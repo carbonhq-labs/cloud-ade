@@ -4,6 +4,7 @@ import { taskActivitySchema, revokeTaskAccess } from "./taskActivity.mjs";
 import { apiKeySchema, revokeProjectKeys } from "./apiKeys.mjs";
 import { gitDefaults, settingsSchema, workflow } from "./settings.mjs";
 import { database } from "./database.mjs";
+import { domainList, domainSchema } from "./domains.mjs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { now, plans, requireThat } from "./plans.mjs";
 
@@ -68,6 +69,7 @@ export function open(file, databaseUrl) {
     CREATE INDEX IF NOT EXISTS allowance ON usage(workspace, period);
     CREATE INDEX IF NOT EXISTS machine_workspace ON machines(workspace);
     ${settingsSchema}
+    ${domainSchema}
     ${artifactSchema}
     ${taskActivitySchema(postgres)}
     ${apiKeySchema}
@@ -213,6 +215,7 @@ export function open(file, databaseUrl) {
         defaultSharing: sharing("") ?? "private", mySharing: sharing(uid) ?? "inherit",
         admin: manager, workflow: plan ? await workflow(connection, w.id) : undefined, git: plan ? await gitDefaults(connection, w.id) : undefined,
         instructions: plan ? (await one("SELECT text FROM workspace_instructions WHERE workspace=?", w.id))?.text ?? "" : "",
+        ...manager && plan && { domains: await domainList(connection, w.id) },
         invites: manager && plan ? await all("SELECT i.token AS id,i.expires,t.email FROM invites i LEFT JOIN invite_targets t ON i.token=t.token WHERE i.workspace=? AND i.expires>? ORDER BY i.expires", w.id, now()) : [],
         id: w.id, name: w.name, owner, plan: plan?.id ?? null, expires: w.expires,
         billing: owner && Boolean(w.subscription), ...(owner && w.customer && { portalAvailable: true }), ...await allowance(w),

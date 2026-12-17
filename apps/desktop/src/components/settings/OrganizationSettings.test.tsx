@@ -2,6 +2,7 @@
 import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import * as cloud from "@/lib/workspaceCloud";
 import OrganizationSettings from "./OrganizationSettings";
 
@@ -45,7 +46,7 @@ function fixture() {
     ({ overview, w, hasSession: true, ready: true, signup: null, plan: w.plan ? plan : undefined }));
   const request = vi.spyOn(cloud, "request").mockResolvedValue({});
   const refresh = vi.spyOn(cloud, "loadOverview").mockResolvedValue(overview);
-  const render = (section: Section) => act(async () => root.render(<OrganizationSettings section={section} />));
+  const render = (section: Section) => act(async () => root.render(<TooltipProvider><OrganizationSettings section={section} /></TooltipProvider>));
   return { w, overview, render, request, refresh, account };
 }
 
@@ -60,7 +61,9 @@ it("uses the hosted scope and keeps unsupported actions disabled", async () => {
   expect(text()).toContain("Admin");
   expect(button("Invite members")?.disabled).toBe(true);
   await render("workspaceIdentity");
-  expect(button("Set up SSO")?.disabled).toBe(true);
+  expect(button("Set up")?.getAttribute("aria-disabled")).toBe("true");
+  expect(document.querySelector<HTMLButtonElement>('[aria-label="Require two-step verification"]')?.disabled).toBe(true);
+  expect(text()).toContain("No domains yet");
   await render("workspaceIssues");
   expect(text()).toContain("Backlog");
   expect(text()).toContain("Bug");

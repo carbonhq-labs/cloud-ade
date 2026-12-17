@@ -6,7 +6,12 @@ export const instructionSchema = `
     workspace TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE, text TEXT NOT NULL, updated INTEGER NOT NULL
   );`;
 
-export const settingsSchema = instructionSchema + `
+export const gitDefaultsSchema = `
+  CREATE TABLE IF NOT EXISTS git_defaults(
+    workspace TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE, settings TEXT NOT NULL
+  );`;
+
+export const settingsSchema = instructionSchema + gitDefaultsSchema + `
   CREATE TABLE IF NOT EXISTS member_details(
     workspace TEXT REFERENCES workspaces ON DELETE CASCADE, member TEXT NOT NULL, role TEXT NOT NULL, joined INTEGER,
     PRIMARY KEY(workspace,member)
@@ -27,9 +32,6 @@ export const settingsSchema = instructionSchema + `
   );
   CREATE TABLE IF NOT EXISTS workflow(
     workspace TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE, prefix TEXT NOT NULL, states TEXT NOT NULL, labels TEXT NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS git_defaults(
-    workspace TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE, settings TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS issue_details(
     workspace TEXT REFERENCES workspaces ON DELETE CASCADE, issue TEXT PRIMARY KEY, number INTEGER NOT NULL, labels TEXT NOT NULL,

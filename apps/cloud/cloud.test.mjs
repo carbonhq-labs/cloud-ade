@@ -14,6 +14,7 @@ import { spawnSync } from "node:child_process";
 import { runtime } from "./runtime.mjs";
 import { agents, connections } from "./connections.mjs";
 import { proxy, verifyProvider } from "./proxy.mjs";
+import { GRACE, recheckDomains } from "./domains.mjs";
 
 import pg from "pg";
 import { randomUUID } from "node:crypto";
@@ -35,12 +36,13 @@ async function isolatedDatabase() {
   };
 }
 
-async function setup(t, driver = {}, file = ":memory:") {
+async function setup(t, driver = {}, file = ":memory:", extra = {}) {
   const database = await isolatedDatabase();
   const polar = fixturePolar("");
   const config = {
     url: "http://127.0.0.1:4719", origins: ["tauri://localhost"], file, databaseUrl: database?.url, authSecret: secret(),
     polar, driver, social: { github: { clientId: "test", clientSecret: secret() }, google: { clientId: "test", clientSecret: secret() } },
+    ...extra,
   };
   let app, url;
   async function restart() {
@@ -897,4 +899,99 @@ test("the dev review runs to completion on the local agent without an external p
   }
   assert.equal((await read()).history[0].state, "Simulated");
   assert.equal((await owner.call("overview")).workspaces[0].machines[0].state, "stopped");
+});
+
+test("a verified domain lets people with a verified email on it join once, and lapses after a week without its record", async t => {
+  const published = new Map();
+  const resolveTxt = async host => {
+    if (host === "_carbon-verification.down.test") throw Object.assign(new Error("timeout"), { code: "ETIMEOUT" });
+    if (!published.has(host)) throw Object.assign(new Error("none"), { code: "ENOTFOUND" });
+    return [[published.get(host).slice(0, 30), published.get(host).slice(30)]];
+  };
+  const { owner, workspace, pay, account, join, store } = await setup(t, {}, ":memory:", { resolveTxt });
+  await owner.call("domainAdd", { workspace, domain: "Acme.test" }, 402);
+  await pay();
+  const added = await owner.call("domainAdd", { workspace, domain: "Acme.test." });
+  assert.deepEqual([added.domain, added.host, added.type], ["acme.test", "_carbon-verification.acme.test", "TXT"]);
+  assert.match(added.value, /^carbon-domain-verification=[0-9a-f]{32}$/);
+  await owner.call("domainAdd", { workspace, domain: "acme.test" }, 409);
+  await owner.call("domainAdd", { workspace, domain: "not a domain" }, 400);
+  await owner.call("domainVerify", { workspace, domain: "acme.test" }, 409);
+  await owner.call("domainAdd", { workspace, domain: "down.test" });
+  await owner.call("domainVerify", { workspace, domain: "down.test" }, 503);
+  const member = await account("member");
+  await join(member);
+  await member.call("domainAdd", { workspace, domain: "other.test" }, 403);
+  assert.equal((await member.call("overview")).workspaces[0].domains, undefined);
+
+  const early = await account("early");
+  const verify = id => store.run(`UPDATE "user" SET "emailVerified"=? WHERE id=?`, store.postgres ? true : 1, id);
+  await store.run(`UPDATE "user" SET email='early@acme.test' WHERE id=?`, early.id);
+  await verify(early.id);
+  published.set(added.host, added.value);
+  const verified = await owner.call("domainVerify", { workspace, domain: "acme.test" });
+  assert(verified.verified);
+  assert.equal((await owner.call("overview")).workspaces[0].domains.find(d => d.domain === "acme.test").verified, verified.verified);
+
+  const rival = await account("rival");
+  const { id: other } = await rival.call("workspace", { name: "Rival" });
+  await store.run("UPDATE workspaces SET plan='plus',expires=? WHERE id=?", now() + 3600, other);
+  const theirs = await rival.call("domainAdd", { workspace: other, domain: "acme.test" });
+  published.set(theirs.host, theirs.value);
+  await rival.call("domainVerify", { workspace: other, domain: "acme.test" }, 409);
+
+  const unverified = await account("unverified");
+  await store.run(`UPDATE "user" SET email='unverified@acme.test' WHERE id=?`, unverified.id);
+  assert.equal((await unverified.call("overview")).workspaces.length, 0);
+  assert.deepEqual((await early.call("overview")).workspaces.map(w => w.id), [workspace]);
+  const roster = (await owner.call("overview")).workspaces[0].members.map(m => m.id);
+  assert(roster.includes(early.id));
+  await owner.call("remove", { workspace, member: early.id });
+  assert.equal((await early.call("overview")).workspaces.length, 0);
+  const activity = (await owner.call("activity", { workspace })).map(e => e.action);
+  assert(activity.includes("Joined through a verified domain") && activity.includes("Verified a domain"));
+
+  published.delete(added.host);
+  const start = now() + 86400 + 1;
+  await recheckDomains(store, resolveTxt, start);
+  let row = await store.one("SELECT * FROM workspace_domains WHERE workspace=? AND domain='acme.test'", workspace);
+  assert.equal(row.missing, start);
+  assert(row.verified);
+  await recheckDomains(store, resolveTxt, start + GRACE - 1);
+  assert((await store.one("SELECT verified FROM workspace_domains WHERE workspace=? AND domain='acme.test'", workspace)).verified);
+  await recheckDomains(store, resolveTxt, start + GRACE + 86400);
+  row = await store.one("SELECT * FROM workspace_domains WHERE workspace=? AND domain='acme.test'", workspace);
+  assert.equal(row.verified, null);
+  const late = await account("late");
+  await store.run(`UPDATE "user" SET email='late@acme.test' WHERE id=?`, late.id);
+  await verify(late.id);
+  assert.equal((await late.call("overview")).workspaces.length, 0);
+
+  published.set(theirs.host, theirs.value);
+  await rival.call("domainVerify", { workspace: other, domain: "acme.test" });
+  await owner.call("domainRemove", { workspace, domain: "acme.test" });
+  assert.deepEqual((await owner.call("overview")).workspaces[0].domains.map(d => d.domain), ["down.test"]);
+});
+
+test("a pending domain verifies itself once its record appears, and DNS that doesn't answer never counts as missing", async t => {
+  const published = new Map();
+  let failing = false;
+  const resolveTxt = async host => {
+    if (failing) throw Object.assign(new Error("servfail"), { code: "ESERVFAIL" });
+    if (!published.has(host)) throw Object.assign(new Error("none"), { code: "ENODATA" });
+    return [[published.get(host)]];
+  };
+  const { owner, workspace, pay, store } = await setup(t, {}, ":memory:", { resolveTxt });
+  await pay();
+  const added = await owner.call("domainAdd", { workspace, domain: "pending.test" });
+  const at = now() + 3600;
+  await recheckDomains(store, resolveTxt, at);
+  assert.equal((await store.one("SELECT verified FROM workspace_domains")).verified, null);
+  published.set(added.host, added.value);
+  await recheckDomains(store, resolveTxt, at + 1000);
+  assert.equal((await store.one("SELECT verified FROM workspace_domains")).verified, at + 1000);
+  failing = true;
+  await recheckDomains(store, resolveTxt, at + 1000 + GRACE * 2);
+  const row = await store.one("SELECT verified,missing FROM workspace_domains");
+  assert.deepEqual([row.verified, row.missing], [at + 1000, null]);
 });

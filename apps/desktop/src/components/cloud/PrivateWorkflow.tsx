@@ -45,9 +45,11 @@ function failure(r: Receipt<unknown>) {
   return "The private worker couldn’t complete this request. Check the history before trying again.";
 }
 
-export async function readWorkflow<T>(workspace: string, action: "scheduleList" | "reviewSettings" | "instructions", data: object, live: () => boolean) {
+export async function readWorkflow<T>(workspace: string, action: "scheduleList" | "reviewSettings" | "instructions" | "domainAdd" | "domainVerify" | "domainRemove",
+  data: object, live: () => boolean) {
   const r = await receipt(workspace, submit<T>(workspace, action, data), live);
-  if (r.state !== "succeeded" || !r.result) throw new Error(failure(r));
+  // The status rides along: a hosted refusal carries no sentence, so a caller with a better one picks it by status.
+  if (r.state !== "succeeded" || !r.result) throw Object.assign(new Error(failure(r)), { status: r.status, receipt: !r.message });
   return r.result;
 }
 

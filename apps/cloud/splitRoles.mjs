@@ -12,8 +12,8 @@ const tasks = "split_runtime members projects project_details project_copies gra
 const policies = {
   api: {
     select: `${common.select} ${tasks} user session account api_keys member_details task_labels issue_sources
-      sharing_defaults invites invite_targets workflow git_defaults workspace_instructions transcripts task_notices task_follows split_onboarding_codes split_checkout_tickets`,
-    insert: `${common.insert} user session account api_keys members member_details dispatch_audit split_onboarding_codes split_checkout_tickets`,
+      sharing_defaults invites invite_targets workflow git_defaults workspace_instructions workspace_domains domain_joins transcripts task_notices task_follows split_onboarding_codes split_checkout_tickets`,
+    insert: `${common.insert} user session account api_keys members member_details domain_joins dispatch_audit split_onboarding_codes split_checkout_tickets`,
     update: "session",
     delete: "session api_keys split_onboarding_codes split_checkout_tickets",
     columns: {
@@ -110,7 +110,10 @@ function runtimePolicies(hosted, workflows, delivery) {
     worker.select += runs + " schedule_projects workflow_results";
     worker.insert += runs + " schedule_projects workflow_results";
     worker.update += " review_settings review_rounds review_findings workspace_instructions";
-    worker.insert += " workspace_instructions";
+    worker.insert += " workspace_instructions workspace_domains";
+    worker.select += " workspace_domains";
+    worker.delete += " workspace_domains";
+    worker.update += " workspace_domains";
     worker.columns.update.project_details = "instructions updated";
     Object.assign(worker.columns.update, {
       schedules: "state due", schedule_policies: "approval signing generation", schedule_approvals: "version",

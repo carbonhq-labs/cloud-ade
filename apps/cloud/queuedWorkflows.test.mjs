@@ -33,9 +33,9 @@ test("hosted v5 upgrades offline with separate worker and ingress privileges", o
   }
 });
 
-async function fixture(t, createGuest, delivery) {
+async function fixture(t, createGuest, delivery, resolveTxt) {
   let code, session;
-  const f = await hostedFixture({ workflows: !delivery, createGuest, delivery, upgrade: !!delivery, mail: message => { code = message.code; } });
+  const f = await hostedFixture({ workflows: !delivery, createGuest, delivery, upgrade: !!delivery, resolveTxt, mail: message => { code = message.code; } });
   t.after(f.close);
   const { store } = f.owner;
   async function post(path, body, status = 200, token = session) {
@@ -854,17 +854,60 @@ test("hosted owners save workspace and project instructions through the worker, 
   }
 });
 
-test("an offline v7 migration adds workspace instructions and their grants", options, async t => {
+test("an offline v7 migration adds workspace instructions, Git defaults, domains and their grants", options, async t => {
   const f = await hostedFixture({ mail() {}, delivery: true, deferWorker: true });
   t.after(f.close);
-  await f.owner.store.exec("DROP TABLE workspace_instructions");
+  await f.owner.store.exec("DROP TABLE workspace_instructions; DROP TABLE git_defaults; DROP TABLE workspace_domains; DROP TABLE domain_joins");
   await f.stop();
   const { workerSecret, dispatchSecret } = f.workerConfig;
   const migration = { ...f.setupConfig, role: "migrate", databaseUrl: f.db(), workerSecret, dispatchSecret, identitySecret: f.apiConfig.identitySecret };
   for (const config of [migration, migration, f.setupConfig, f.apiConfig, f.workerConfig]) await (await deployment(config)).close();
   const client = new pg.Client({ connectionString: f.db("worker") });
   await client.connect();
-  try { await client.query("SELECT text FROM workspace_instructions"); } finally { await client.end(); }
+  try {
+    await client.query("SELECT text FROM workspace_instructions");
+    await client.query("SELECT domain FROM workspace_domains");
+  } finally { await client.end(); }
+});
+
+test("hosted owners verify domains through the worker, which alone writes them, and the API joins people on them", options, async t => {
+  const published = new Map();
+  const resolveTxt = async host => {
+    if (!published.has(host)) throw Object.assign(new Error("none"), { code: "ENOTFOUND" });
+    return [[published.get(host)]];
+  };
+  const { f, run, post, store, teammate } = await fixture(t, undefined, undefined, resolveTxt);
+  const added = await run("domainAdd", { domain: "acme.test" });
+  assert.equal(added.host, "_carbon-verification.acme.test");
+  await run("domainVerify", { domain: "acme.test" }, 409);
+  published.set(added.host, added.value);
+  const verified = await run("domainVerify", { domain: "acme.test" });
+  assert(verified.verified);
+  assert.equal((await post("overview", {})).workspaces[0].domains[0].verified, verified.verified);
+  const ana = await teammate("ana@acme.test");
+  const [joined] = (await ana("overview", {})).workspaces;
+  assert.equal(joined?.name, "Studio");
+  assert.equal(joined.domains, undefined);
+  published.delete(added.host);
+  await store.run("UPDATE workspace_domains SET checked=0");
+  await f.worker.maintain();
+  assert((await store.one("SELECT missing FROM workspace_domains")).missing > 0);
+  for (const [role, sql, denied] of [
+    ["api", "SELECT domain FROM workspace_domains", false],
+    ["api", "UPDATE workspace_domains SET verified=NULL", true],
+    ["api", "DELETE FROM domain_joins", true],
+    ["worker", "UPDATE workspace_domains SET checked=0", false],
+    ["worker", "SELECT member FROM domain_joins", true],
+  ]) {
+    const client = new pg.Client({ connectionString: f.db(role) });
+    await client.connect();
+    try {
+      if (denied) await assert.rejects(client.query(sql), { code: "42501" });
+      else await client.query(sql);
+    } finally { await client.end(); }
+  }
+  await run("domainRemove", { domain: "acme.test" });
+  assert.deepEqual((await post("overview", {})).workspaces[0].domains, []);
 });
 
 test("workflow receipts bind the session and pending work cannot outlive access", options, async t => {
