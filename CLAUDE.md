@@ -6,7 +6,7 @@ File give Claude Code (claude.ai/code) guidance for work with code in this repo.
 
 **Product work = GitHub issue, before first edit.** Feature, bug fix, UX change, refactor. Plan freely without one; create the issue before editing code. Existing issue = use that one.
 
-**Issues live on GitHub, in `carbonhq-labs/ade`, never in Linear.** Linear's free workspace is full and take no new issue. `CBN-`/`DRA-` ids across this file and the code = Linear history, still fine to cite, never to add to. Create with `gh issue create -R carbonhq-labs/ade --assignee matthieu-pm --label <bug|enhancement> --body-file <file>`. Assign every issue to `matthieu-pm`.
+**Issues live on GitHub, in `carbonhq-labs/cloud-ade`, never in Linear.** Linear's free workspace is full and take no new issue. `CBN-`/`DRA-` ids across this file and the code = Linear history, still fine to cite, never to add to. Create with `gh issue create -R carbonhq-labs/cloud-ade --assignee matthieu-pm --label <bug|enhancement> --body-file <file>`. Assign every issue to `matthieu-pm`.
 
 **Housekeeping take no issue.** CLAUDE.md, plan note, tooling config — thing changing how we work, not what ship. Issue there = noise.
 
@@ -21,14 +21,14 @@ File give Claude Code (claude.ai/code) guidance for work with code in this repo.
 
 A bare `@name` notifies that GitHub user: write one only to ping a real login on purpose.
 
-**Keep the issue's state current.** PR body carry `Closes #N`, since the worktree branch is `worktree-<name>` minted by the CLI and carries no issue id; merging then closes the issue. **Exception: work pushed straight to `main`.** Close it after the push with `gh issue close N -R carbonhq-labs/ade --comment "<commit or summary>"`.
+**Keep the issue's state current.** PR body carry `Closes #N`, since the worktree branch is `worktree-<name>` minted by the CLI and carries no issue id; merging then closes the issue. **Exception: work pushed straight to `main`.** Close it after the push with `gh issue close N -R carbonhq-labs/cloud-ade --comment "<commit or summary>"`.
 
 **Default road = work → test → ready PR.**
 
 1. Do the work, then test it for real — run it, not just compile it.
 2. Commit, push, open the PR **ready**.
 
-**A session working an issue links it**: `carbon issue link carbonhq-labs/ade#N --title "<title>" --url "<issue-url>"` — full `owner/repo#N`, never bare `#N`.
+**A session working an issue links it**: `carbon issue link carbonhq-labs/cloud-ade#N --title "<title>" --url "<issue-url>"` — full `owner/repo#N`, never bare `#N`.
 
 `gh` unavailable or not signed in → say so, then carry on with the work. Tell the reader at the end which issue still needs creating.
 

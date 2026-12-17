@@ -28,7 +28,7 @@ export const SETTINGS_TABS = [
   { id: "models", label: "Models", Icon: Cpu, group: "", rows: ["Defaults", "Your connections", "Organization connections", "Members"] },
   { id: "workspaceProjects", label: "Projects & setup", Icon: FolderGit2, group: "", rows: ["Projects", "New project", "GitHub repository", "Issue sources", "Setup", "Snapshot", "Deleted"] },
   { id: "mcp", label: "MCP & plugins", Icon: Plug, group: "", rows: ["Add server", "Plugins"] },
-  { id: "integrations", label: "Integrations", Icon: Blocks, group: "", rows: ["Connections", "GitHub", "Issue tracker", "Carbon Board", "Paper", "Slack"] },
+  { id: "integrations", label: "Integrations", Icon: Blocks, group: "", rows: ["GitHub", "Linear", "Slack", "Paper", "Carbon Board"] },
   { id: "credentials", label: "Cloud credentials", Icon: Cloud, group: "", rows: ["GitHub", "Cloud connections", "Google Cloud", "AWS", "Vault", "Azure", "Turborepo Remote Cache", "Generic OIDC"] },
   { id: "api", label: "API", Icon: KeyRound, group: "", rows: ["API keys", "Service users"] },
   { id: "servers", label: "Devices", Icon: MonitorSmartphone, group: "", rows: ["Paired devices", "Add server", "Remote access"] },
@@ -101,7 +101,7 @@ export function useVisibleSettingsTabs() {
 
 type PickResult = (tab: SettingsTab, row?: string) => void;
 
-function Results({ query, onPick, hasTracker }: { query: string; onPick: PickResult; hasTracker: boolean }) {
+function Results({ query, onPick }: { query: string; onPick: PickResult }) {
   const preview = useWorkspacePreview();
   const { pagesEnabled } = useFeatureFlags();
   const servers = useServers();
@@ -112,7 +112,7 @@ function Results({ query, onPick, hasTracker }: { query: string; onPick: PickRes
   const { w, overview } = useCloudAccount(true);
   const results = useVisibleSettingsTabs().flatMap(page => {
     const rows: string[] = page.id === "cloudAccount" && !overview ? ["Sign in"] : page.rows.filter(row =>
-      (row !== "Issue tracker" || hasTracker) && (row !== "Browser" || chromium) &&
+      (row !== "Browser" || chromium) &&
       !(page.id === "cloudAccount" && (overview?.sandbox || overview?.hosted) && (row === "Password" || row === "Sessions"))
     );
     if (page.id === "workspace" && !overview?.hosted && !overview?.sandbox) {
@@ -163,13 +163,12 @@ function Results({ query, onPick, hasTracker }: { query: string; onPick: PickRes
   );
 }
 
-export default function SettingsNavigation({ tab, onTabChange, onResult, panelId, focusOnMount, hasTracker }: {
+export default function SettingsNavigation({ tab, onTabChange, onResult, panelId, focusOnMount }: {
   tab: SettingsTab;
   onTabChange: (tab: SettingsTab) => void;
   onResult: PickResult;
   panelId: string;
   focusOnMount: boolean;
-  hasTracker: boolean;
 }) {
   const [query, setQuery] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -221,7 +220,7 @@ export default function SettingsNavigation({ tab, onTabChange, onResult, panelId
         {query && <button type="button" aria-label="Clear search" onClick={() => { setQuery(""); input.current?.focus(); }}><X /></button>}
       </div>
       <div ref={list} className="min-h-0 flex-1 overflow-y-auto p-2">
-        {search && <Results query={search} hasTracker={hasTracker} onPick={(page, row) => {
+        {search && <Results query={search} onPick={(page, row) => {
           setQuery("");
           onResult(page, row);
         }} />}

@@ -102,11 +102,29 @@ it("finds section headings and skips settings unavailable on this machine", asyn
   await type("typography");
   await press("Enter");
   expect(document.activeElement?.getAttribute("data-setting")).toBe("Typography");
-  for (const name of ["Wake command", "Issue tracker", "Browser"]) {
+  for (const name of ["Wake command", "Browser"]) {
     await type(name);
     const entries = Array.from(host.querySelectorAll("nav button"), button => button.textContent);
     expect(entries).not.toContain(name);
   }
+});
+
+it("opens an integration's page and leaves it for a search result", async () => {
+  await type("integrations slack");
+  await press("Enter");
+  expect(title()).toBe("Integrations");
+  const slack = document.activeElement as HTMLButtonElement;
+  expect(slack.getAttribute("data-setting")).toBe("Slack");
+  await act(async () => slack.click());
+  expect(title()).toBe("Slack");
+  await act(async () => host.querySelector<HTMLButtonElement>(".integration-back")!.click());
+  expect(title()).toBe("Integrations");
+  await act(async () => host.querySelector<HTMLButtonElement>('[data-setting="GitHub"]')!.click());
+  expect(title()).toBe("GitHub");
+  await type("integrations linear");
+  await press("Enter");
+  expect(title()).toBe("Integrations");
+  expect(document.activeElement?.getAttribute("data-setting")).toBe("Linear");
 });
 
 it("clears a stale shortcut filter before revealing the requested command", async () => {
