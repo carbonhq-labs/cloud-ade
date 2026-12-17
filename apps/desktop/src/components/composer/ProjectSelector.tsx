@@ -112,7 +112,7 @@ export default function ProjectSelector({
       {open === "project" && <ProjectMenu workspace={!!workspace} items={options} current={current} icon={mark} onPick={pick}
         cloudProjectId={cloudOnly} cloudProjects={plan ? projectsInScope : []}
         onCloud={ready && managed?.pick ? (id => { setOpen(null); cloud?.cancel(); onSelect(null); managed.pick?.(id); }) : undefined}
-        onManage={plan ? () => { setOpen(null); openCloudSettings.emit(privateCloud ? "cloudAccount" : "workspaceProjects"); } : undefined}
+        onManage={() => { setOpen(null); openCloudSettings.emit("workspaceProjects"); }}
         onCreate={newProject} />}
     </Popover.Root>
   );

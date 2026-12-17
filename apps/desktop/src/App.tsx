@@ -349,7 +349,7 @@ function App() {
     fastNote,
     permissionMode,
     projects,
-    machineProjects,
+    machineProjects, deletedProjects,
     continueSession, moving, mergeProjects,
     cloud,
     projectPath,
@@ -5223,6 +5223,8 @@ function App() {
       onProfileAppearanceChange={setProfileAppearance}
       onProjectAppearanceChange={setProjectAppearance}
       onSetProjectSpace={setProjectSpace}
+      projectActions={{ projects: machineProjects, onAttached: mergeProjects, onUpdate: updateProject,
+        deleted: deletedProjects.deleted, onRestore: deletedProjects.restore, onRemove: handleRemoveProject }}
       onRemoveProject={handleRemoveProject}
       onCreateSpace={createSpace}
       onRenameSpace={renameSpace}

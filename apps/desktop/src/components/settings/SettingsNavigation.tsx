@@ -26,7 +26,7 @@ export const SETTINGS_TABS = [
   { id: "notifications", label: "Notifications", Icon: Bell, group: "", rows: ["This device", "Slack", "Email", "Desktop notifications", "Task titles", "In-app alerts", "Task sound", "Custom sound", "Task finished", "Needs input", "Local tasks", "Remote tasks"] },
   { id: "shortcuts", label: "Shortcuts", Icon: Keyboard, group: "", rows: ["Search shortcuts"] },
   { id: "models", label: "Models", Icon: Cpu, group: "", rows: ["Defaults", "Your connections", "Organization connections", "Members"] },
-  { id: "workspaceProjects", label: "Projects & setup", Icon: FolderGit2, group: "", rows: ["Projects", "GitHub repository", "Issue sources", "Setup"] },
+  { id: "workspaceProjects", label: "Projects & setup", Icon: FolderGit2, group: "", rows: ["Projects", "New project", "GitHub repository", "Issue sources", "Setup", "Snapshot", "Deleted"] },
   { id: "mcp", label: "MCP & plugins", Icon: Plug, group: "", rows: ["Add server", "Plugins"] },
   { id: "integrations", label: "Integrations", Icon: Blocks, group: "", rows: ["Connections", "GitHub", "Issue tracker", "Carbon Board", "Paper", "Slack"] },
   { id: "credentials", label: "Cloud credentials", Icon: Cloud, group: "", rows: ["GitHub", "Cloud connections", "Google Cloud", "AWS", "Vault", "Azure", "Turborepo Remote Cache", "Generic OIDC"] },
