@@ -98,6 +98,11 @@
   & p { margin-top: 4px; text-wrap: pretty; }
 }
 
+.settings-body, .settings-stack, .settings-card {
+  font-size: var(--text-ui);
+  line-height: var(--text-ui--line-height, 1.4);
+}
+
 .settings-body, .settings-stack {
   display: flex;
   flex-direction: column;
@@ -382,4 +387,31 @@
   & code { font-size: 12px; }
   & button { padding: 2px; border-radius: 6px; color: var(--muted-foreground); cursor: pointer; }
   & button:hover { color: var(--foreground); }
+}
+
+.settings-page:has(.device-settings) {
+  width: min(100% - 48px, 752px);
+  & .settings-heading { margin-bottom: 44px; }
+  & .device-settings { gap: 44px; }
+  & .settings-section { gap: 12px; }
+  & .settings-section > header p { margin-top: 8px; color: var(--muted-foreground); }
+  & .settings-card { border-radius: 8px; overflow: hidden; }
+  & .settings-rows > * { padding-block: 16px; }
+  & .settings-rows > button { min-height: 66px; }
+  & [data-slot="button"] { border-radius: 6px; }
+}
+
+[data-theme="default"][data-mode="dark"] {
+  & .device-settings .settings-card { background: #1b1b1c; }
+  & .session-picker { background: #232324; color-scheme: dark; }
+}
+
+.device-settings, .session-picker {
+  & .session-primary, & [data-slot="switch"][data-state="checked"] {
+    background: #4567f5;
+    color: white;
+  }
+  & .session-primary:hover { background: #385bea; }
+  & [data-slot="switch-thumb"] { background: white; }
+  & input[type="checkbox"], & progress { accent-color: #4567f5; }
 }

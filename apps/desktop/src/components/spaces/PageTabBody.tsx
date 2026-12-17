@@ -21,7 +21,7 @@ export default function PageTabBody({ page: target, shown, active, projects, vis
   onTitle: (title: string, format?: Page["format"]) => void;
   onFlushReady: (flush: () => void) => void;
   onTrashed: () => void;
-  /// The document belongs only to projects the current Profile hides.
+  /// The document belongs only to projects outside this view.
   onHidden: () => void;
   onOpenCurrent: (target: PageTarget, title: string) => void;
 }) {
@@ -48,7 +48,7 @@ export default function PageTabBody({ page: target, shown, active, projects, vis
   useLayoutEffect(() => {
     if (!document || visibleProjects === null || document.projectPaths.length === 0) return;
     if (!document.projectPaths.some((path) => visibleProjects.includes(path))) callbacks.current.onHidden();
-  // Drafts live outside navigation, so a Profile change hides content without losing edits.
+  // Drafts live outside navigation, so a project filter can hide content without losing edits.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visibleProjects?.join("\n"), document?.projectPaths.join("\n")]);
 

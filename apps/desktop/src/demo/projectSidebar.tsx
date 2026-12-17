@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 
 import Sidebar, { filterSessions } from "@/components/Sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { moveSpace, orderProjects, projectMove } from "@/lib/space";
+import { moveProjectPath, orderProjects, projectMove } from "@/lib/space";
 import DemoThemeBar from "@/demo/ThemeBar";
 import type { Draft } from "@/hooks/useDrafts";
 import type { Project, SessionIndexItem, SessionStatus } from "@/types/events";
@@ -156,10 +156,6 @@ export function ProjectSidebarDemo() {
             archivedRequested={settled}
             onToggleArchived={() => { setDraftsShown(false); setSettled(v => !v); }}
             projects={projects}
-            space={null}
-            profiles={[]}
-            profileAppearances={{}}
-            onProfileChange={() => {}}
             onNewSessionInProject={(path) => say(`New chat in ${path}`)}
             onUpdateProject={async (path, edit) => {
               if (edit.name === "fail") throw new Error("no such directory: /Users/me/Projects/nex-tech");
@@ -179,7 +175,7 @@ export function ProjectSidebarDemo() {
               setProjects((list) => {
                 const move = projectMove(list, path, target);
                 if (!move) return list;
-                const order = moveSpace(list.map((p) => p.path), path, move.delta);
+                const order = moveProjectPath(list.map((p) => p.path), path, move.delta);
                 return orderProjects(list, order).map((p) =>
                   p.path === path ? { ...p, pinned: move.pinned ?? p.pinned } : p,
                 );

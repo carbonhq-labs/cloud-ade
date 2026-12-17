@@ -533,7 +533,7 @@ describe("split groups", () => {
       item("older", "2026-01-01T00:00:00Z"),
       item("child", "2026-01-04T00:00:00Z", "older"),
     ];
-    const splits = [{ id: 2, columns: [["older"], ["pinned-member"]], space: null }];
+    const splits = [{ id: 2, columns: [["older"], ["pinned-member"]] }];
     const projects = [project("/repo"), project("/other")];
 
     // The child of a member stays under the project, since dragging a parent
@@ -554,8 +554,8 @@ describe("split groups", () => {
   it("skips a member the list no longer holds and a group left with none", () => {
     const items = [item("a", "2026-01-01T00:00:00Z")];
     const splits = [
-      { id: 1, columns: [["gone"], ["a"]], space: null },
-      { id: 2, columns: [["x"], ["y"]], space: null },
+      { id: 1, columns: [["gone"], ["a"]] },
+      { id: 2, columns: [["x"], ["y"]] },
     ];
     expect(shape(sessionGroups(items, [], live(), splits))).toEqual([["Group 1", ["a"]]]);
   });

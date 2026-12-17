@@ -120,7 +120,7 @@ export default function ProfileMenu({ profile, current, onOpen, onProfile, onSet
       </Tooltip>
       <DropdownMenuContent side="right" align="end" sideOffset={8} collisionPadding={8}
         className="workspace-menu w-56" aria-label="Profile menu">
-        {needsSetup && <DropdownMenuItem onSelect={() => onSettings("cloudAccount")}>
+        {needsSetup && <DropdownMenuItem onSelect={() => onSettings(plan ? "workspaceProjects" : "workspaceBilling")}>
           <ListChecks />Finish setting up
         </DropdownMenuItem>}
         <DropdownMenuItem onSelect={onProfile} aria-current={current === "profile" ? "page" : undefined}>
@@ -136,7 +136,7 @@ export default function ProfileMenu({ profile, current, onOpen, onProfile, onSet
             <Gauge />Usage
           </DropdownMenuItem>
         )}
-        {!onboarding && plan && <DropdownMenuItem onSelect={() => ready ? cloudDialog.emit({}) : onSettings("accounts")}>
+        {!onboarding && plan && <DropdownMenuItem onSelect={() => ready ? cloudDialog.emit({}) : onSettings("models")}>
           <Cloud />Carbon Cloud
         </DropdownMenuItem>}
         {!onboarding && <DropdownMenuItem onSelect={() => onSettings("servers")} aria-current={current === "servers" ? "page" : undefined}>
@@ -194,14 +194,14 @@ export default function ProfileMenu({ profile, current, onOpen, onProfile, onSet
           </DropdownMenuSubContent>
         </DropdownMenuSub>}
         {hasSession && <DropdownMenuItem onSelect={() => {
-          if (current?.startsWith("workspace")) onSettings("accounts");
+          if (current?.startsWith("workspace")) onSettings("models");
           void signOut().catch(error => setError(error instanceof Error ? error.message : "Couldn’t finish logging out."));
         }}>
           <LogOut />Log out
         </DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
-    {dialog === "add" && canAdd && <AddWorkspace onClose={() => setDialog(null)} onCreated={() => onSettings("cloudAccount")} />}
+    {dialog === "add" && canAdd && <AddWorkspace onClose={() => setDialog(null)} onCreated={() => onSettings("workspaceBilling")} />}
     {dialog === "usage" && plan && w && onboarding && w.owner && <Dialog open onOpenChange={() => setDialog(null)}>
       <DialogContent className="sm:max-w-sm" aria-describedby={undefined}>
         <DialogTitle>Machine minutes</DialogTitle>

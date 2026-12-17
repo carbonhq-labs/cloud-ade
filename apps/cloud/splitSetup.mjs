@@ -1,3 +1,5 @@
+import { transfer } from "./threadTransfer.mjs";
+import { modelSettings } from "./modelSettings.mjs";
 import { codexFile } from "./hostedLogins.mjs";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
@@ -10,24 +12,27 @@ import { read } from "./service.mjs";
 import { deployment } from "./splitDeployment.mjs";
 import { hash, secret } from "./store.mjs";
 
-async function eligible({ store, verify }, { workspace, member, session, expires }, lock = false) {
-  const w = await store.access(workspace, member, true, lock);
+async function eligible({ store, verify }, { workspace, member, session, expires, modelAccess }, lock = false) {
+  const w = await store.access(workspace, member, !modelAccess, lock);
   await verify(w, member);
   requireThat(expires > now() && await store.one(`SELECT id FROM session WHERE id=? AND "userId"=? AND "expiresAt">now()`,
     session, member), "Sign in again to finish setup.", 401);
+  return w;
 }
 
-export async function setupTicket(app, workspace, member, session) {
+export async function setupTicket(app, workspace, member, session, modelAccess = false) {
   const { store } = app;
   return store.atomic(async () => {
     const expires = now() + 120;
-    await eligible(app, { workspace, member, session, expires }, true);
+    await eligible(app, { workspace, member, session, expires, modelAccess }, true);
     await store.run("DELETE FROM split_setup_tickets WHERE expires<=?", now());
-    const { count } = await store.one("SELECT count(*) AS count FROM split_setup_tickets WHERE workspace=?", workspace);
-    requireThat(Number(count) < 10, "Wait a moment before trying setup again.", 429);
+    const { count } = modelAccess
+      ? await store.one("SELECT count(*) AS count FROM split_setup_tickets WHERE workspace=? AND member=? AND digest LIKE 'models:%'", workspace, member)
+      : await store.one("SELECT count(*) AS count FROM split_setup_tickets WHERE workspace=? AND digest NOT LIKE 'models:%'", workspace);
+    requireThat(Number(count) < (modelAccess ? 80 : 10), "Wait a moment before trying setup again.", 429);
     const ticket = secret();
     await store.run("INSERT INTO split_setup_tickets(digest,workspace,member,session,expires) VALUES(?,?,?,?,?)",
-      hash(ticket), workspace, member, session, expires);
+      modelAccess ? "models:" + hash(ticket) : hash(ticket), workspace, member, session, expires);
     return { ticket };
   });
 }
@@ -96,11 +101,19 @@ export async function setupService(config, send = fetch) {
   }
 
   async function provision(ticket, data) {
-    const digest = hash(ticket);
+    const modelAccess = !!data?.models;
+    const digest = modelAccess ? "models:" + hash(ticket) : hash(ticket);
     const grant = await store.one(`UPDATE split_setup_tickets SET used=true WHERE digest=? AND NOT used AND expires>?
       RETURNING workspace,member,session,expires`, digest, now());
     requireThat(grant, "Setup expired. Try again.", 403);
-    await eligible(app, grant);
+    grant.modelAccess = modelAccess;
+    const w = await eligible(app, grant);
+    if (modelAccess) {
+      if (data.models.op === "threads") return transfer(store, config.encryptionSecret, w, grant.member, data.models);
+      const operate = current => modelSettings(store, config.encryptionSecret, current, grant.member, data.models);
+      if (data.models.op === "check") return operate(w);
+      return commit(grant, digest, () => operate(w));
+    }
     const { member, workspace } = grant;
     if (data?.connection) return connect(grant, digest, data);
     requireThat(data && typeof data === "object" && !Array.isArray(data) &&
@@ -164,7 +177,7 @@ export async function setupService(config, send = fetch) {
       requireThat(req.method === "POST" && /^application\/json(?:;|$)/i.test(req.headers["content-type"] ?? ""), "Send JSON.");
       const match = /^Bearer ([\w-]{43})$/.exec(req.headers.authorization ?? "");
       requireThat(match, "Request a setup ticket.", 401);
-      const result = await provision(match[1], JSON.parse((await read(req, 128 * 1024)).toString("utf8")));
+      const result = await provision(match[1], JSON.parse((await read(req, 3 * 1024 * 1024)).toString("utf8")));
       res.end(JSON.stringify(result));
     } catch (error) {
       const known = error instanceof Refusal;

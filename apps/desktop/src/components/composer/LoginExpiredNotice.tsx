@@ -60,7 +60,7 @@ export default function LoginExpiredNotice({
   const logIn = async () => {
     try {
       // A remote session's `cwd` exists only on its server, so its login is a
-      // Terminal here logged in to that server, the one Accounts opens.
+      // Terminal here logged in to that server, the one Models opens.
       await (server === LOCAL
         ? invoke("open_login_terminal", { harness: agent.harness, cwd })
         : invoke("run_server_login", { server, harness: agent.harness }, LOCAL));

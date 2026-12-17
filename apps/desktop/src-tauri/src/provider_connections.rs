@@ -52,6 +52,25 @@ mod mac {
         .flatten()
     }
 
+    async fn subscription_slot() -> Result<String, String> {
+        let home = crate::store::get_home_app_dir().await.map_err(|_| ERROR)?;
+        let base = option_env!("VITE_CARBON_CLOUD_URL")
+            .unwrap_or_default()
+            .trim_end_matches('/');
+        Ok(format!("active-claude/{}/{base}", home.display()))
+    }
+
+    #[cfg(not(test))]
+    pub(super) async fn claude_subscription() -> Option<Zeroizing<String>> {
+        let slot = subscription_slot().await.ok()?;
+        let active = tokio::task::spawn_blocking(move || load(&slot))
+            .await
+            .ok()?
+            .ok()??;
+        let (owner, version) = active.split_once(' ')?;
+        crate::cloud::hosted::local_claude(owner, version).await
+    }
+
     /// Reconcile opaque revisions so a change from another device retires the old key.
     #[tauri::command]
     pub async fn mac_provider_connection(
@@ -60,10 +79,12 @@ mod mac {
         provider: Option<String>,
         key: Option<String>,
     ) -> Result<Vec<String>, String> {
+        let slot = subscription_slot().await?;
         tokio::task::spawn_blocking(move || {
             static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
             let _guard = LOCK.lock().map_err(|_| ERROR)?;
             let Some(owner) = owner else {
+                save(&slot, None)?;
                 save("active", None)?;
                 return Ok(Vec::new());
             };
@@ -75,6 +96,11 @@ mod mac {
             {
                 return Err("Invalid Carbon account.".into());
             }
+            let subscription = versions
+                .get("claude_subscription")
+                .filter(|v| v.len() == 24 && v.bytes().all(|c| c.is_ascii_hexdigit()))
+                .map(|v| format!("{owner} {v}"));
+            save(&slot, subscription.as_deref())?;
             let mut active = Vec::new();
             for id in PROVIDERS {
                 let name = format!("{owner}/{id}");
@@ -116,8 +142,10 @@ mod mac {
     ) -> Result<Option<String>, String> {
         let home = crate::store::get_home_app_dir().await.map_err(|_| ERROR)?;
         let name = format!("session/{}/{endpoint}", home.display());
+        let slot = subscription_slot().await?;
         tokio::task::spawn_blocking(move || {
             if write {
+                save(&slot, None)?;
                 save(&name, token.as_deref())?;
                 Ok(None)
             } else {
@@ -163,10 +191,13 @@ mod mac {
 #[cfg(all(feature = "desktop", target_os = "macos"))]
 pub(crate) use mac::*;
 
-/// Keep the Accounts tab in sync with the credentials used for new sessions.
+/// Keep Models in sync with the credentials used for new sessions.
 pub(crate) async fn connected(harness: Harness) -> Vec<&'static str> {
     #[cfg(all(feature = "desktop", target_os = "macos", not(test)))]
     {
+        if harness == Harness::ClaudeCode && mac::claude_subscription().await.is_some() {
+            return vec!["claude_subscription"];
+        }
         let mut providers = Vec::new();
         for &(provider, _) in bindings(Some(harness)) {
             if mac::key(provider).await.is_some() {
@@ -184,6 +215,16 @@ pub(crate) async fn connected(harness: Harness) -> Vec<&'static str> {
 
 /// Apply only the credentials for this process. A remote server cannot request Mac keys.
 pub(crate) async fn configure(command: &mut Command, harness: Option<Harness>) {
+    #[cfg(all(feature = "desktop", target_os = "macos", not(test)))]
+    if harness == Some(Harness::ClaudeCode) {
+        if let Some(token) = mac::claude_subscription().await {
+            command
+                .env_remove("ANTHROPIC_API_KEY")
+                .env_remove("ANTHROPIC_AUTH_TOKEN");
+            command.env("CLAUDE_CODE_OAUTH_TOKEN", token.as_str());
+            return;
+        }
+    }
     #[cfg(all(feature = "desktop", target_os = "macos", not(test)))]
     for &(provider, name) in bindings(harness) {
         if let Some(key) = mac::key(provider).await {

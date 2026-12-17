@@ -4,7 +4,9 @@ import { continuationProject, otherCheckouts } from "@/lib/continueSession";
 import { canLinkTo, machinesOf, remoteOf, type MachineProject } from "@/lib/projectMachines";
 import { useServers } from "@/lib/servers";
 import { LOCAL, serverOfPath } from "@/lib/transport";
-import { managedCloud } from "@/lib/workspaceCloud";
+import { useMoveOptions } from "@/lib/threadMoves";
+import { HostedMove } from "@/components/cloud/HostedMove";
+import { managedCloud, useCloudAccount, transferScope } from "@/lib/workspaceCloud";
 import type { Harness, Project } from "@/types/events";
 import { describeMachine } from "@/components/projects/Machine";
 import AttachProjectDialog from "./AttachProjectDialog";
@@ -15,14 +17,14 @@ type Options = {
   source: { sessionId: string; projectPath: string; archived: boolean } | null;
   harness: Harness;
   projects: MachineProject[];
-  busy: boolean;
+  busy: boolean; blockedLocally?: boolean;
   moving: { source: string; name: string; stage: string } | null;
   continueSession: (path: string, cloud?: { server: string; branch: string }, name?: string) => Promise<void>;
   mergeProjects: (server: string, list: Project[]) => void;
   settings: () => void;
 };
 
-export function useConversationMove({ source, harness, projects, busy, moving, continueSession, mergeProjects, settings }: Options) {
+export function useConversationMove({ source, harness, projects, busy, blockedLocally, moving, continueSession, mergeProjects, settings }: Options) {
   const servers = useServers();
   const [link, setLink] = useState<string | null>(null);
   const path = source?.projectPath ?? "";
@@ -49,6 +51,20 @@ export function useConversationMove({ source, harness, projects, busy, moving, c
   if (project && server === LOCAL && !managedCloud && remoteOf(project)?.startsWith("github.com/")) {
     choices.push({ name: "Cloud", detail: "Fresh machine · Uses credits", select: () => cloud.start(path) });
   }
+  const { w, overview } = useCloudAccount(true);
+  const scope = w?.modelSettings && overview ? transferScope(overview.user.id, w.id) : "";
+  const { automatic } = useMoveOptions(scope);
+  const target = scope && server === LOCAL && w?.owner && overview?.privateTasks && project
+    ? w.projects.find(p => p.audience === "private" && p.creator === overview.user.id && !p.archived &&
+      "github.com/" + p.repo.toLowerCase() === remoteOf(project)?.toLowerCase()) : undefined;
+  const [manual, setManual] = useState("");
+  const [dismissed, dismiss] = useState("");
+  const auto = !!(automatic && blockedLocally && dismissed !== source?.sessionId);
+  if (target && source) choices.push({ name:"Cloud", detail:"Upload a checkpoint and continue", select: () => setManual(source.sessionId) });
+  const hosted = target && source && overview && w && !source.archived && !busy && !moving && (manual === source.sessionId || auto)
+    ? <HostedMove key={scope + source.sessionId} scope={scope} sessionId={source.sessionId} overview={overview}
+        workspace={w.id} project={target.id} repo={target.repo} harness={harness} automatic={auto}
+        close={() => { setManual(""); dismiss(source.sessionId); }} /> : null;
   const available = [LOCAL, ...servers.filter(s => s.status === "connected" && !s.id.startsWith("cloud-")).map(s => s.id)];
   const canLink = project && canLinkTo(project, projects) &&
     available.some(id => !machinesOf(project).some(p => serverOfPath(p.path) === id));
@@ -62,5 +78,5 @@ export function useConversationMove({ source, harness, projects, busy, moving, c
   const pending = active ? <MoveProgress name={active.name} /> : cloud.state && <CloudSetup cloud={cloud} />;
   const dialog = project && link && link === source?.sessionId && <AttachProjectDialog open onClose={() => setLink(null)}
     initialServer={server} projects={members} linkTo={project} onAttached={mergeProjects} />;
-  return { menu, pending, dialog, progress };
+  return { menu, pending, dialog: hosted || dialog, progress };
 }

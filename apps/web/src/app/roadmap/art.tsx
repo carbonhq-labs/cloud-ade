@@ -13,7 +13,6 @@ import { Composer } from "@/components/app/Chat";
 import { RecordingControls } from "@/components/app/Dictate";
 import { IssueRow } from "@/components/app/Issue";
 import { PrRow } from "@/components/app/Panel";
-import { ProfileSwitcher } from "@/components/app/ProfileSwitcher";
 import { Keys, SessionRow } from "@/components/app/Sidebar";
 import { Checkout, CommentBox, FrameLabel, Pin, Selected, Toolbar, Well } from "@/components/design/kit";
 import hm from "@/components/home/motion.module.css";
@@ -883,22 +882,6 @@ function Share() {
   );
 }
 
-function Profiles() {
-  const view = (name: "Work" | "Personal", projects: string[]) => (
-    <span className={cx(PANEL, "block w-[204px] overflow-hidden text-left text-[11px]")}>
-      <span className="block px-3 pt-2 text-muted-foreground">{name}</span>
-      {projects.map(project => <span key={project} className="flex items-center gap-2 px-3 py-1"><Folder className="size-3.5 text-muted-foreground" />{project}</span>)}
-      <ProfileSwitcher value={name} />
-    </span>
-  );
-  return (
-    <div className="relative grid h-full place-items-center">
-      <Swap s={0.45} before={view("Work", ["storefront", "checkout"])} after={view("Personal", ["portfolio", "sketchbook"])} />
-      <Cursor from={[196, 120]} legs={[{ to: [151, 103], t: [0.22, 0.43] }]} show={[0.17, 0.53]} />
-    </div>
-  );
-}
-
 function Phone() {
   return (
     <div className="relative flex h-full items-start justify-center overflow-hidden">
@@ -1293,7 +1276,6 @@ export const ART = {
   remote: { Draw: Remote, dur: "6s" },
   cli: { Draw: Cli, dur: "7s" },
   share: { Draw: Share, dur: "7s" },
-  profiles: { Draw: Profiles, dur: "8s" },
   phone: { Draw: Phone, dur: "8s" },
   spaces: { Draw: Spaces, dur: "7s" },
   sharedMcp: { Draw: SharedMcp, dur: "6s" },

@@ -246,8 +246,8 @@ export function ReviewForm({ w, project, overview, pull, agentOnly, initialMode,
               </div>
             </details>
             <p className="text-xs text-muted-foreground">{expectedSetup !== undefined && `Setup v${expectedSetup} · `}Reviews don’t run project setup scripts or PR code. {hosted || (!settings.status && !settings.approve?.enabled) ? "Carbon won’t approve or block merges." : "Carbon approves or fails its check only where this repository turns that on."}</p>
-            {!connected(selected) ? hosted ? <p>Check the GitHub and Anthropic connections in My account.</p> :
-              <Button variant="outline" size="sm" type="button" onClick={() => openCloudSettings.emit("accounts")}>Connect GitHub and a model</Button> :
+            {!connected(selected) ? hosted ? <p>Check the GitHub and Anthropic connections in Models.</p> :
+              <Button variant="outline" size="sm" type="button" onClick={() => openCloudSettings.emit("models")}>Connect GitHub and a model</Button> :
               enabled && <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" name={hosted ? undefined : "publish"} required checked={consent} onChange={e => setAccepted(e.target.checked ? permission : "")} />
                 {hosted ? "Use my Anthropic key and workspace minutes to review pull requests privately. GitHub access is read-only." :
                   simulated ? "Allow simulated reviews on a sample PR." : "Use my model and workspace minutes to review PRs and publish comments with my GitHub account."}</label>}

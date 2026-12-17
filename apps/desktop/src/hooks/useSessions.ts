@@ -43,11 +43,11 @@ import { isWindowFocused, onFocusChange } from "@/lib/focus";
 import { isAcp } from "@/lib/acpAgents";
 import { pendingAgentOptions, reconcileAgentOptions, rememberAgentOptions, isAgentOptionExplicit } from "@/lib/agentOptions";
 import { lockedMidTurn } from "@/lib/liveControls";
-import { defaultModel, fxListFor, isUnsetModel, landedFxModel, rememberedModel, seededFxModel, usableEffort, usableFxModel, usableModel } from "@/lib/model";
+import { cacheFxModels, readFxModelCache, readFxPicks, recordFxPick, repairFxModel } from "@/lib/fxModelPrefs";
+import { defaultModel, fxListFor, isUnsetModel, landedFxModel, rememberedModel, seededFxModel, usableEffort, usableModel } from "@/lib/model";
 import { notifyOS } from "@/lib/notify";
 import { setOlderLoader } from "@/lib/olderPages";
 import { honoursMode, stanceFor } from "@/lib/permission";
-import type { ProjectMark } from "@/lib/projectAppearance";
 import { isProvisional, nextMainSeq, provisionalId, retireOldestProvisional } from "@/lib/provisional";
 import { questionDrafts } from "@/lib/questionDrafts";
 import { deliverAnswer } from "@/lib/askClaims";
@@ -56,7 +56,7 @@ import { mergeMissed, missedEvents, replayedQueueIds, resetToTail, type LiveStat
 import { forgetTranscript, keepTranscript, takeTranscript } from "@/lib/keptTranscripts";
 import { getSessions, setSessions, setWorking, similar, useSessionDerived, useSessionShapes, type SessionShape } from "@/lib/sessionStore";
 import { playNotification } from "@/lib/sound";
-import { activeSpace, allowedInSpace, moveSpace, orderProjects, PROJECT_ORDER_KEY, SPACE_KEY, SPACE_LIST_KEY } from "@/lib/space";
+import { moveProjectPath, orderProjects, PROJECT_ORDER_KEY } from "@/lib/space";
 import { FIRST_MOUNT } from "@/lib/turnWindow";
 import { forget, stopWaiting, upload, waitFor } from "@/lib/uploads";
 import type { Draft, ExistingWorktree } from "./useDrafts";
@@ -72,45 +72,6 @@ function retireTurnAsks(asks: SessionAsks, sessionId: string): SessionAsks {
 }
 
 const DEFAULT_EFFORT: Effort = "high";
-
-/// fx's model list per provider, kept in local storage so a switch to a
-/// provider visited before shows its shortlist instantly — the same way a
-/// starred list is a fact the reader carries. Gateway's 247 come back from a
-/// ~2s probe, so without this every switch to it blanks the shortlist while it
-/// reloads; with it the cached rows are on screen at once and the probe just
-/// refreshes them.
-const FX_MODELS_KEY = "ade.fxModels";
-
-function readFxModelCache(): Record<string, Model[]> {
-  return readLocalStorage<Record<string, Model[]>>(FX_MODELS_KEY, {});
-}
-
-/// Stores fx's freshly-read list under its own provider (read off the rows, all
-/// of which share it), leaving every other provider's cache untouched.
-function cacheFxModels(list: Model[]): void {
-  const provider = list[0]?.provider;
-  if (!provider) return;
-  writeLocalStorage(FX_MODELS_KEY, { ...readFxModelCache(), [provider]: list });
-}
-
-/// The reader's last-picked fx model per provider, so switching providers
-/// restores the model that provider was left on rather than dropping to "let fx
-/// decide". A provider never picked in has no entry — the honest "nothing to
-/// restore" — and falls to the unset sentinel.
-const FX_PICK_KEY = "ade.fxModelPick";
-
-function readFxPicks(): Record<string, ModelId> {
-  return readLocalStorage<Record<string, ModelId>>(FX_PICK_KEY, {});
-}
-
-function recordFxPick(provider: string | undefined, id: ModelId): void {
-  if (!provider || isUnsetModel(id)) return;
-  writeLocalStorage(FX_PICK_KEY, { ...readFxPicks(), [provider]: id });
-}
-
-/// [`usableFxModel`] with the reader's stored picks read for it.
-const repairFxModel = (list: Model[], picked: ModelId): ModelId =>
-  usableFxModel(list, picked, readFxPicks());
 
 /// Images for a prompt the backend has not archived yet, through `url` and never
 /// `path`: the copy the asset protocol's scope allows is written at flush, so
@@ -602,22 +563,9 @@ const setUseWorktree = (next: boolean | ((prev: boolean) => boolean)) => {
 // attached stamped newest. Attaching a known project just selects it, so this
 // doubles as "switch to one I already have" without the picker growing
 // duplicates.
-//
-// `space` is the profile the reader attached it from, and the project is filed
-// there before it is selected: `add_project` tags nothing, and a pick outside
-// the active profile is cleared at once, which read as the attach doing
-// nothing (CBN-43). A project filed elsewhere moves, since it carries one tag.
-const handleAttachProject = async (server: ServerId, list: Project[], space: string | null = null) => {
+const handleAttachProject = async (server: ServerId, list: Project[]) => {
   const attached = lastSelected(list);
-  let filed = list;
-  if (space && attached && attached.space !== space) {
-    try {
-      filed = await invoke<Project[]>("set_project_space", { path: attached.path, space });
-    } catch (e) {
-      setError(String(e));
-    }
-  }
-  setProjects((prev) => mergeFrom(prev, server, filed, pathOfProject));
+  setProjects((prev) => mergeFrom(prev, server, list, pathOfProject));
   handleSelectProject(attached?.path ?? null);
   return attached?.path;
 };
@@ -670,19 +618,6 @@ const updateProject = async (
   if (projectPath && moved(projectPath) !== projectPath) handleSelectProject(moved(projectPath));
 };
 
-const setProjectAppearance = async (path: string, mark: ProjectMark) => {
-  try {
-    await invoke<void>("set_project_appearance", { path, ...mark });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (message === "unknown command set_project_appearance") {
-      throw new Error("Update the Carbon server to change this project’s icon.");
-    }
-    throw error;
-  }
-  setProjects((prev) => prev.map((project) => project.path === path ? { ...project, ...mark } : project));
-};
-
 // Pins a project to the top of the sidebar, or unpins it.
 const setProjectPinned = async (path: string, pinned: boolean) => {
   try {
@@ -692,18 +627,6 @@ const setProjectPinned = async (path: string, pinned: boolean) => {
   } catch (e) {
     setError(String(e));
     return false;
-  }
-};
-
-// Files a project under a space, or clears it with `null`. Settings is the only
-// caller: the sidebar's switcher moves the reader between spaces, never a
-// project between them.
-const setProjectSpace = async (path: string, space: string | null) => {
-  try {
-    const list = await invoke<Project[]>("set_project_space", { path, space });
-    setProjects((prev) => mergeFrom(prev, serverOfPath(path), list, pathOfProject));
-  } catch (e) {
-    setError(String(e));
   }
 };
 
@@ -717,7 +640,7 @@ const setProjectSpace = async (path: string, space: string | null) => {
 const moveProject = async (path: string, delta: number, pinned?: boolean) => {
   if (pinned !== undefined && !(await setProjectPinned(path, pinned))) return;
   if (!delta) return;
-  const after = moveSpace(orderedProjects.map(pathOfProject), path, delta);
+  const after = moveProjectPath(orderedProjects.map(pathOfProject), path, delta);
   setProjectOrder(after);
   const server = serverOfPath(path);
   const share = (paths: string[]) => paths.filter((p) => serverOfPath(p) === server);
@@ -735,42 +658,6 @@ const moveProject = async (path: string, delta: number, pinned?: boolean) => {
   }
 };
 
-// Moves every project in one space to another, or out of any space with `null`.
-// Answers `false` unless every server took it, which is what lets the caller
-// keep its own record of which spaces exist in step with the tags.
-//
-// A space is device-local and its tags live in each server's projects file,
-// so every server is retagged. One that holds the space and cannot be reached
-// refuses the whole move, since it would come back carrying the old name. One
-// that fails partway is named, and asking again finishes the job: a server
-// already retagged holds nothing under `from` and writes nothing.
-const retagSpace = async (from: string, to: string | null) => {
-  const unreachable = remoteServers().find(
-    (s) => s.status !== "connected" && projects.some((p) => p.space === from && serverOfPath(p.path) === s.id),
-  );
-  if (unreachable) {
-    setError(`${unreachable.name} is disconnected and holds projects in this space. Reconnect it first.`);
-    return false;
-  }
-  const servers = [LOCAL, ...connectedRemotes()];
-  const results = await Promise.allSettled(
-    servers.map((server) => invoke<Project[]>("retag_space", { from, to }, server)),
-  );
-  const failed: string[] = [];
-  results.forEach((result, i) => {
-    if (result.status === "fulfilled") {
-      setProjects((prev) => mergeFrom(prev, servers[i], result.value, pathOfProject));
-    } else {
-      failed.push(`${serverName(servers[i])}: ${String(result.reason)}`);
-    }
-  });
-  if (failed.length) setError(`Could not update the space on ${failed.join("; ")}`);
-  return !failed.length;
-};
-
-// `null` is no project at all, which a space holding none is — and it has to be
-// reachable, since a stale pick still sends: the picker draws "Attach project"
-// while `send_msg` runs happily in the project the reader just walked away from.
 const handleSelectProject = (path: string | null) => {
   pickedProject.current = true;
   if (path !== projectPath) {
@@ -2014,10 +1901,6 @@ const applyWorktreeRemoval = (sessionId: string, updated: SessionIndexItem) => {
 // a cure: the entry is only cleared by that last step, so the settled bar is
 // still carrying the control that runs the rest, whichever end it stopped at.
 const reportWorktreeFailure = (sessionId: string, title: string, reason: string) => {
-  // The removal is started and not awaited, so this can land in a space the
-  // reader has since left — and `subject` is the session's own title.
-  if (!canAnnounce(sessionId)) return;
-
   pushNotice({
     sessionId,
     kind: "worktree-failed",
@@ -2794,10 +2677,6 @@ selectedSessionIdRef.current = selectedSessionId;
 // the live statuses to answer "is the one on screen still unread".
 const sessionIndexItemsRef = useRef(sessionIndexItems);
 sessionIndexItemsRef.current = sessionIndexItems;
-// A space is a tag on the project, so `announce` needs the live project list to
-// answer whether the session that just spoke is one the reader has put away.
-const projectsRef = useRef(projects);
-projectsRef.current = projects;
 const statusBySessionRef = useRef(statusBySession);
 statusBySessionRef.current = statusBySession;
 const tasksBySessionRef = useRef(tasksBySession);
@@ -3333,43 +3212,9 @@ const markSessionUnread = (sessionId: string) => {
 /// stack beside every other app's, so it has to name the session and the
 /// project or it says nothing; the in-app card is the only card on screen next
 /// to a sidebar already marking the row, so it needs the verb and nothing else.
-/// Whether a session may say anything at all right now — the space rule, asked
-/// once for every channel.
-///
-/// Exported from the hook because the cards raised outside `announce` are the
-/// ones most able to break it: both worktree notices land after an `await`, so
-/// the reader can be in another space by the time one arrives, and both carry
-/// the session's own **title**. Read at the call, since these listeners and
-/// handlers are registered once and a held copy would be the space the app
-/// launched in.
-///
-/// Both lists, since the index holds one side of the archived split at a time.
-/// `allowedInSpace` is what refuses a session neither can name — see its own
-/// note for why that direction.
-const canAnnounce = (sessionId: string): boolean => {
-  // An Atom belongs to no project, so no profile could ever hold it; it is
-  // the reader's own assistant, shown in every one.
-  if (quietRef.current.has(sessionId)) return true;
-  const space = activeSpace(
-    projectsRef.current,
-    readLocalStorage<string | null>(SPACE_KEY, null),
-    readLocalStorage<string[]>(SPACE_LIST_KEY, []),
-  );
-  const projectPath =
-    sessionIndexItemsRef.current.find((i) => i.sessionId === sessionId)?.projectPath ??
-    getSessions().find((s) => s.sessionId === sessionId)?.projectPath ??
-    null;
-
-  return allowedInSpace(projectsRef.current, space, projectPath);
-};
-
 const announce = (sessionId: string, kind: NoticeKind, label: string): boolean => {
   const item = sessionIndexItemsRef.current.find((i) => i.sessionId === sessionId);
 
-  // A session in another space keeps running; it just has no channel here.
-  // Both channels name the session out loud, and naming a personal one over a
-  // shared screen is the thing spaces exist to stop.
-  if (!canAnnounce(sessionId)) return false;
   const prefs = taskPreferences();
   const quiet = (kind === "completed" && (!prefs.completed || quietRef.current.has(sessionId))) ||
     (kind === "asking" && !prefs.asking) || !(serverOfSession(sessionId) === LOCAL ? prefs.local : prefs.remote);
@@ -3786,6 +3631,6 @@ const fastNote = useSessionDerived(selectedSessionId, fastNotice);
 
 const contextUsage = useSessionDerived(selectedSessionId, contextUsageOf, similar);
 
-return {cloud, continueSession, moving, mergeProjects, existingWorktree, selectExistingWorktree, harness, setHarness, switchAgent, switchingAgents, sessions, selectedSessionId, selectedSession, newTaskId, sessionIndexItems, statusBySession, askingSessions, asksBySession, archivedShown, archivedRequested: showArchived, setShowArchived, models, refreshModels, reloadModels, seedFxModels, loadingModels, modelId, effort, fast, setFast, fastNote, permissionMode, projects: orderedProjects, machineProjects, deletedProjects, projectPath, branches, branch, worktreeBase, setWorktreeBase, useWorktree, busy, backgroundTasks, liveTaskIds, tasksBySession, contextUsage, error, setError, handleModelChange, loadModelsFor, setPermissionMode, handleAttachProject, handleSelectProject, handleRemoveProject, updateProject, setProjectAppearance, setProjectPinned, setProjectSpace, moveProject, retagSpace, canAnnounce, handleSelectBranch, refreshBranches, pendingBranch, setPendingBranch, runCheckout, setUseWorktree, handleSendMsg, sendCanvasMessage, canvasModelFor, handleInterrupt, handleStopTask, queuedMessages, handleCancelQueued, handleSteerQueued, handleRespondPermission, handleAnswerQuestions, handleSelectSessionIndexItem, handleNewSession, restoreDraftControls, markSessionRead, markSessionUnread, setSessionFlags, forkSession, unlinkIssue, detachSession, deleteSession, removeWorktree, ensureLoaded, setNeighbours, dropNeighbours, setOnScreen, setCrewSeen, setQuietSessions, paneState, indexSide, navGen, activeServer};
+return {cloud, continueSession, moving, mergeProjects, existingWorktree, selectExistingWorktree, harness, setHarness, switchAgent, switchingAgents, sessions, selectedSessionId, selectedSession, newTaskId, sessionIndexItems, statusBySession, askingSessions, asksBySession, archivedShown, archivedRequested: showArchived, setShowArchived, models, refreshModels, reloadModels, seedFxModels, loadingModels, modelId, effort, fast, setFast, fastNote, permissionMode, projects: orderedProjects, machineProjects, deletedProjects, projectPath, branches, branch, worktreeBase, setWorktreeBase, useWorktree, busy, backgroundTasks, liveTaskIds, tasksBySession, contextUsage, error, setError, handleModelChange, loadModelsFor, setPermissionMode, handleAttachProject, handleSelectProject, handleRemoveProject, updateProject, setProjectPinned, moveProject, handleSelectBranch, refreshBranches, pendingBranch, setPendingBranch, runCheckout, setUseWorktree, handleSendMsg, sendCanvasMessage, canvasModelFor, handleInterrupt, handleStopTask, queuedMessages, handleCancelQueued, handleSteerQueued, handleRespondPermission, handleAnswerQuestions, handleSelectSessionIndexItem, handleNewSession, restoreDraftControls, markSessionRead, markSessionUnread, setSessionFlags, forkSession, unlinkIssue, detachSession, deleteSession, removeWorktree, ensureLoaded, setNeighbours, dropNeighbours, setOnScreen, setCrewSeen, setQuietSessions, paneState, indexSide, navGen, activeServer};
 
 }

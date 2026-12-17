@@ -64,7 +64,7 @@ function PlanCard({ plan, sizes, choose, hosted }: { plan: Plan; sizes: Sizes; c
             <Detail label={plan.name + " member pricing"}>The monthly price covers the whole workspace. Adding teammates costs nothing extra.</Detail>
           </li>
           <li><KeyRound aria-hidden />Your own model keys
-            <Detail label={plan.name + " model billing"}>Connect your model provider in Settings → Accounts. Your provider bills you separately for model usage.</Detail>
+            <Detail label={plan.name + " model billing"}>Connect your model provider in Settings → Models. Your provider bills you separately for model usage.</Detail>
           </li>
         </>}
       </ul>

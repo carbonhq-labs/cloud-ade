@@ -1,6 +1,6 @@
 # Pages editor research
 
-Pages remain Markdown documents. Spaces is their workspace; Profiles is the renamed project/session visibility feature. The user tried Milkdown and rejected it as too slow. Do not use Milkdown for this feature. Tiptap 3.33.0 with a focused extension set is the next candidate, subject to real browser and desktop latency checks. Keep a source editor and rendered preview using Carbon's existing Markdown pipeline. This choice is a design decision, not a claim that Notion or Linear uses Tiptap.
+Pages remain Markdown documents. Spaces is their workspace. The user tried Milkdown and rejected it as too slow. Do not use Milkdown for this feature. Tiptap 3.33.0 with a focused extension set is the next candidate, subject to real browser and desktop latency checks. Keep a source editor and rendered preview using Carbon's existing Markdown pipeline. This choice is a design decision, not a claim that Notion or Linear uses Tiptap.
 
 ## Interaction patterns
 

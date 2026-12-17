@@ -54,7 +54,7 @@ export default function ProjectSelector({
       // Two projects of one name read apart the way the sidebar heading draws them.
       project, machines, cloudProject, path: project.path,
       name: ambiguous && serverOfPath(project.path) !== LOCAL ? `${project.name}-${primary.name}` : project.name,
-      detail: ambiguous ? primary.label : project.space ?? undefined,
+      detail: ambiguous ? primary.label : undefined,
       muted: machines.every((m) => m.disabled),
       preferred: preferredPath(project),
       canLink: connected.some((id) => !members.some((p) => serverOfPath(p.path) === id))
@@ -154,7 +154,7 @@ export default function ProjectSelector({
               })}
               {managedCloud ? plan && (!privateCloud || managed) && <button type="button" className={row} aria-pressed={managed?.active} onClick={() => {
                 setOpen(null);
-                if (!ready) return openCloudSettings.emit("accounts");
+                if (!ready) return openCloudSettings.emit("models");
                 if (managed?.active) return;
                 if (managed) {
                   managed.select(true);
@@ -180,7 +180,7 @@ export default function ProjectSelector({
               {configuring && <button type="button" className={row} onClick={() => { setOpen(null); configuring.cancel(); }}>
                 <span className="truncate">Cancel setup for {configuring.repo}</span>
               </button>}
-              {managed?.privateTask && <button type="button" className={row} onClick={() => { setOpen(null); openCloudSettings.emit("accounts"); }}>
+              {managed?.privateTask && <button type="button" className={row} onClick={() => { setOpen(null); openCloudSettings.emit("models"); }}>
                 <Link2 />Cloud connections
               </button>}
               {current?.canLink && <button type="button" className={row} onClick={() => { setOpen(null); setLink(current.project); }}>

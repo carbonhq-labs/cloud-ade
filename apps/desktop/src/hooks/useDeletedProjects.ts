@@ -21,12 +21,11 @@ export function useDeletedProjects(projects: Project[], merge: (server: ServerId
   }
 
   async function restore(project: Project) {
-    const { path, name, icon, color, pinned, space } = project;
+    const { path, name, icon, color, pinned } = project;
     const server = serverOfPath(path);
     const folders = [path, ...project.folders].map(displayPath);
     let list = await invoke<Project[]>("attach_project_folders", { folders, name, icon, color }, server);
     try {
-      if (space) list = await invoke<Project[]>("set_project_space", { path, space }, server);
       if (pinned) list = await invoke<Project[]>("set_project_pinned", { path, pinned }, server);
     } finally {
       // The attachment succeeded even if the machine went offline during the metadata updates.

@@ -67,6 +67,7 @@ export async function proxy(credential, deadline, forward = fetch, provider = "a
       let body = req.method === "POST" ? Buffer.concat(parts) : undefined;
       let url = origin + path;
       const headers = {};
+      let routed;
       if (git) {
         if (!clone || now() >= deadline) return res.writeHead(403).end();
         url = "https://github.com/" + clone.repo + ".git" + req.url.slice("/repo.git".length);
@@ -87,18 +88,19 @@ export async function proxy(credential, deadline, forward = fetch, provider = "a
         }
         if (payload?.background || payload?.prompt?.id || referencesAccountData(payload)) return res.writeHead(403).end();
         if (path === "/v1/responses") body = Buffer.from(JSON.stringify({ ...payload, store: false }));
-        if (typeof model !== "string" || !/^[a-zA-Z0-9._:/-]{1,140}$/.test(model)) return res.writeHead(400).end();
+        if (typeof model !== "string" || !/^[a-zA-Z0-9._:/@+-]{1,256}$/.test(model)) return res.writeHead(400).end();
         const key = await credential();
         if (!key || now() >= deadline) return res.writeHead(403).end();
         headers["content-type"] = "application/json";
-        if (provider === "anthropic") {
+        if (typeof key === "function") routed = key(payload, abort.signal, path);
+        else if (provider === "anthropic") {
           if (!/^claude-(haiku|sonnet|opus)-[a-z0-9.-]+$/.test(model)) return res.writeHead(400).end();
           headers["anthropic-version"] = "2023-06-01";
           headers["x-api-key"] = key;
           if (req.headers["anthropic-beta"]) headers["anthropic-beta"] = req.headers["anthropic-beta"];
         } else headers.authorization = "Bearer " + key;
       }
-      const answer = await forward(url, { method: req.method, headers, body, redirect: "error", signal: abort.signal });
+      const answer = routed ? await routed : await forward(url, { method: req.method, headers, body, redirect: "error", signal: abort.signal });
       if (!answer.ok) return res.writeHead(answer.status).end("Provider request failed.");
       res.writeHead(200, { "Content-Type": answer.headers.get("content-type") ?? "application/json" });
       await pipeline(Readable.fromWeb(answer.body), res);

@@ -457,6 +457,7 @@ async fn probe(harness: Harness, cwd: &str) -> anyhow::Result<Vec<Account>> {
         for id in connected {
             let (provider, label) = match id {
                 "openai" => ("openai", "OpenAI"),
+                "claude_subscription" => ("claude_subscription", "Claude subscription"),
                 "anthropic" => ("anthropic", "Anthropic"),
                 "mistral" => ("mistral", "Mistral"),
                 "xai" => ("xai", "xAI"),
@@ -469,7 +470,11 @@ async fn probe(harness: Harness, cwd: &str) -> anyhow::Result<Vec<Account>> {
                 label: label.to_string(),
                 state: AccountState::LoggedIn,
                 detail: Some("Managed in Your connections".into()),
-                auth_type: Some("API key".into()),
+                auth_type: Some(if id == "claude_subscription" {
+                    "Subscription".into()
+                } else {
+                    "API key".into()
+                }),
                 can_sign_out: false,
                 can_change_method: false,
             });

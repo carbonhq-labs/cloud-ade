@@ -31,7 +31,7 @@ export type ProjectActions = {
   onRestore: (project: Project) => Promise<void>;
 };
 
-type Props = { projects?: MachineProject[]; projectSetup?: ProjectSetup; actions?: ProjectActions; onProfiles?: () => void };
+type Props = { projects?: MachineProject[]; projectSetup?: ProjectSetup; actions?: ProjectActions };
 const noProjects: MachineProject[] = [];
 
 export default function ProjectsSettings(props: Props) {
@@ -40,7 +40,7 @@ export default function ProjectsSettings(props: Props) {
     {...props} overview={overview} w={w} />;
 }
 
-function Projects({ overview, w, projects: attached = noProjects, projectSetup, actions, onProfiles }: Props & Pick<ReturnType<typeof useCloudAccount>, "overview" | "w">) {
+function Projects({ overview, w, projects: attached = noProjects, projectSetup, actions }: Props & Pick<ReturnType<typeof useCloudAccount>, "overview" | "w">) {
   const classic = overview && !overview.hosted && !overview.sandbox && w?.plan;
   const hosted = overview?.hosted && overview.privateTasks && w?.owner && w.plan;
   const canSetup = hosted && nativeMac && overview.macLogins && overview.hosted?.setup;
@@ -189,8 +189,7 @@ function Projects({ overview, w, projects: attached = noProjects, projectSetup, 
       <GitHubIcon className="size-3.5 shrink-0" />Don’t see a repository? Manage the GitHub installation
       <ChevronRight className="ml-auto size-3.5 shrink-0" />
     </button>
-    <div className="mt-3 flex flex-wrap items-center justify-end gap-2 text-muted-foreground">
-      {onProfiles && <Button variant="ghost" size="sm" onClick={onProfiles}>Manage profiles</Button>}
+    <div className="mt-3 flex flex-wrap items-center justify-end gap-2 text-muted-foreground empty:hidden">
       {classic && <Button variant="ghost" size="sm" data-setting="Issue sources" onClick={() => setWorkspaceOpen(true)}>Workspace projects</Button>}
       {canSetup && overview && w && <>
         <Button variant="ghost" size="sm" onClick={() => setSetup("")}>Set up in Cloud</Button>

@@ -94,7 +94,7 @@ function ReviewProjects({ w, overview }: { w: Workspace; overview: Overview }) {
       </SettingRow>}
       {!projects.length ? <div className="flex items-center justify-between gap-2">
         <p>Reviews need a GitHub project you own.</p>
-        <Button type="button" variant="outline" size="sm" onClick={() => openCloudSettings.emit(overview.hosted ? "cloudAccount" : "workspaceProjects")}>Add project</Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => openCloudSettings.emit("workspaceProjects")}>Add project</Button>
       </div> : <SettingRow id="review-project" label="Repository" asGroup>
         <SelectField label="Repository" size="sm" roundedMenu className="max-w-72" value={project!.id} onChange={setPicked}
           options={projects.map(p => ({ value: p.id, label: p.repo }))} />
@@ -112,7 +112,7 @@ export default function AgentPreferences({ section, projects = [] }: { section: 
       return <div className="settings-card settings-rows text-ui"><div className="flex flex-wrap items-center justify-between gap-2">
         <p>{!managedCloud ? "Reviews require Carbon Cloud." : !user ? "Sign in to configure Cloud reviews." :
           !w?.plan ? "Reviews require an active Cloud plan." : "Reviews are unavailable in this workspace."}</p>
-        {managedCloud && <Button size="sm" variant="outline" onClick={() => openCloudSettings.emit("cloudAccount")}>My account</Button>}
+        {managedCloud && <Button size="sm" variant="outline" onClick={() => openCloudSettings.emit(user ? "workspaceBilling" : "personalProfile")}>{user ? "Billing" : "Profile"}</Button>}
       </div></div>;
     }
     if (section === "reviewRepositories") return <ReviewRepositories key={JSON.stringify([user, w.id])} w={w} overview={overview} />;

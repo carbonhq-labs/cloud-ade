@@ -224,17 +224,15 @@ export function IntegrationHeading({ id, onBack }: { id: IntegrationId; onBack: 
 }
 
 /// One integration's page, below the heading `IntegrationHeading` draws.
-export function IntegrationPage({ id, integrations, projects, onManageMcp, onCloudCredentials, onOpenBoardChannel }: {
+export function IntegrationPage({ id, integrations, projects, onManageMcp, onOpenBoardChannel }: {
   id: IntegrationId;
   integrations: Integrations;
   projects: Project[];
   onManageMcp: () => void;
-  /// Where Cloud's GitHub connection is managed when it lives with the cloud credentials.
-  onCloudCredentials?: () => void;
   onOpenBoardChannel?: (path: string) => void;
 }) {
   switch (id) {
-    case "github": return <GithubPage projects={projects} onCloudCredentials={onCloudCredentials} />;
+    case "github": return <GithubPage projects={projects} />;
     case "linear": return <LinearPage {...integrations} />;
     case "slack":
     case "paper": return <ToolPage tool={id} onManageMcp={onManageMcp} />;
@@ -259,7 +257,7 @@ function OpenOnGithub({ path, label }: { path: string; label: string }) {
   );
 }
 
-function GithubPage({ projects, onCloudCredentials }: { projects: Project[]; onCloudCredentials?: () => void }) {
+function GithubPage({ projects }: { projects: Project[] }) {
   const github = useGithub(LOCAL);
   const { overview, plan } = useCloudAccount();
   const [query, setQuery] = useState("");
@@ -331,7 +329,7 @@ function GithubPage({ projects, onCloudCredentials }: { projects: Project[]; onC
           <Row setting="Carbon Cloud" icon={<IntegrationIcon id="github" />} title="Cloud machines"
             description="Private checkouts and automatic reviews">
             {cloudGithub && <StatusChip tone="on">Active</StatusChip>}
-            <Button variant="outline" size="sm" onClick={() => onCloudCredentials ? onCloudCredentials() : openCloudSettings.emit("accounts")}>
+            <Button variant="outline" size="sm" onClick={() => openCloudSettings.emit("models")}>
               {cloudGithub ? "Manage" : "Connect"}
             </Button>
           </Row>

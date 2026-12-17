@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { DotsOutline18, LaptopOutline18, PlusOutline18, ServerOutline18 } from "@/components/icons/nucleo";
 import { CancelOrConfirm } from "@/components/settings/InRowConfirm";
-import { SpaceNameField } from "@/components/settings/SpacesSettings";
+import { ServerNameField } from "@/components/settings/ServerNameField";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import Spinner from "@/components/ui/spinner";
@@ -131,12 +131,11 @@ function ServerCard({ server: s }: { server: ServerInfo }) {
     <Card dim={!s.on}>
       {renaming ? (
         <div className="px-3.5 py-3">
-          <SpaceNameField
+          <ServerNameField
             label={`Rename ${s.name}`}
             initial={s.named ? s.name : ""}
             action="Save"
             placeholder={addressOf(s)}
-            allowEmpty
             onCancel={() => setRenaming(false)}
             onCommit={(name) => {
               setRenaming(false);

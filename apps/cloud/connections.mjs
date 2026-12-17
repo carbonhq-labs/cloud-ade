@@ -3,6 +3,7 @@ import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:cr
 import { requireThat } from "./plans.mjs";
 
 export const providers = ["anthropic", "openai", "xai", "mistral", "vercel", "github"];
+export const defaultTaskModels = { claude_code: "opus", codex: "gpt-6.1-sol", grok: "grok-4.7" };
 export const agents = {
   claude_code: ["anthropic"],
   codex: ["openai"],

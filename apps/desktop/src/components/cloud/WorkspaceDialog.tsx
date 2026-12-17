@@ -55,7 +55,7 @@ function Content({ launch }: { launch: Launch }) {
       <SelectField size="sm" label="Workspace" value={w.id} options={overview.workspaces.filter(x => x.plan).map(x => ({ value: x.id, label: x.name }))}
         onChange={setSelected} className="mb-4 max-w-56" />
       <Workspace key={w.id} w={w} overview={overview} launch={launch} plan={plan}
-        refresh={refresh} run={run} connect={() => openCloudSettings.emit("accounts")} />
+        refresh={refresh} run={run} connect={() => openCloudSettings.emit("models")} />
     </fieldset>
   </>;
 }

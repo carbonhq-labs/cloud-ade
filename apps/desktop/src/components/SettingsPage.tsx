@@ -1,6 +1,7 @@
+import { useImportProgress } from "@/lib/sessionImports";
 import { useCloudAccount } from "@/lib/workspaceCloud";
 import type { UserProfile } from "@/lib/userProfile";
-import { PersonalProfile, DisplaySettings, Unavailable, CredentialsSettings, ApiSettings } from "./settings/PersonalSettings";
+import { PersonalProfile, DisplaySettings, Unavailable } from "./settings/PersonalSettings";
 import OrganizationSettings from "./settings/OrganizationSettings";
 import ModelsSettings from "./settings/ModelsSettings";
 import ProjectsSettings, { type ProjectActions } from "./settings/ProjectsSettings";
@@ -9,7 +10,6 @@ import ImportSettings from "./settings/ImportSettings";
 import ThreadsSettings from "./settings/ThreadsSettings";
 import { IntegrationHeading, IntegrationPage, IntegrationsList, type IntegrationId } from "./settings/IntegrationsSettings";
 import { InputSettings, NotificationSettings, SidebarSettings } from "@/components/settings/TaskPreferences";
-import type { ProfileAppearance, ProfileAppearances } from "@/lib/profileAppearance";
 import type { SettingsFocus } from "@/lib/board/context";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -17,7 +17,8 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import AppIcon from "@/components/AppIcon";
 import type { PanelSide } from "@/components/RightPanel";
 import ShortcutKeys from "@/components/ShortcutKeys";
-import { AccountSettings as MyAccount } from "./settings/CloudPreferences";
+import { CloudApiKeys } from "./settings/CloudApiKeys";
+import { AccountSettings } from "./settings/CloudPreferences";
 import type { ProjectSetup } from "@/lib/workspaceCloud";
 import WorkspaceSettings from "@/components/settings/WorkspaceSettings";
 import SettingsNavigation, { SETTINGS_TABS, type SettingsTab } from "@/components/settings/SettingsNavigation";
@@ -53,7 +54,6 @@ import {
   OPEN_FILE_KEY,
   pickFileOpener,
 } from "@/lib/openWith";
-import AccountsSettings from "@/components/settings/AccountsSettings";
 import AgentsSettings from "@/components/settings/AgentsSettings";
 import McpSettings from "@/components/settings/McpSettings";
 import SkillsSettings from "@/components/settings/SkillsSettings";
@@ -66,14 +66,13 @@ import {
 import AppShell from "@/components/layout/AppShell";
 import WindowToolbar from "@/components/layout/WindowToolbar";
 import { SettingsHeaderSlot } from "@/components/settings/headerAction";
-import ServersSettings from "@/components/settings/ServersSettings";
+import DevicesSettings from "@/components/settings/DevicesSettings";
 import HandoffSettings from "@/components/settings/HandoffSettings";
 import SettingRow from "@/components/settings/SettingRow";
 import MainFontRow from "@/components/settings/MainFontRow";
 import FontSizeRow from "@/components/settings/FontSizeRow";
 import { FONT_SLOTS } from "@/lib/fontSize";
 import ShortcutsSettings from "@/components/settings/ShortcutsSettings";
-import SpacesSettings from "@/components/settings/SpacesSettings";
 import TranscriptionSettings from "@/components/settings/TranscriptionSettings";
 import { useTranscriptionSettings } from "@/hooks/useTranscription";
 import { IS_MAC, FILE_MANAGER, LOCAL_MACHINE } from "@/lib/platform";
@@ -116,18 +115,7 @@ export default function SettingsPage({
   collapsed = false,
   fullscreen,
   projects,
-  spaces,
   ownerProfile, saveOwnerProfile,
-  profileAppearances,
-  onProfileAppearanceChange,
-  onProjectAppearanceChange,
-  onSetProjectSpace,
-  onRemoveProject,
-  onCreateSpace,
-  onRenameSpace,
-  onRemoveSpace,
-  onMoveSpace,
-  onMoveProject,
   autoHidePanel,
   onAutoHidePanelChange,
   panelSide,
@@ -151,22 +139,9 @@ export default function SettingsPage({
   navigation: ReactNode;
   collapsed?: boolean;
   fullscreen: boolean;
-  /// Every attached project, not the active space's — this is where one is
-  /// filed into a space, so a narrowed list would hide the rows to move.
   projects: Project[];
-  spaces: string[];
   ownerProfile?: UserProfile;
   saveOwnerProfile?: (next: UserProfile) => Promise<void>;
-  profileAppearances: ProfileAppearances;
-  onProfileAppearanceChange: (name: string, appearance: ProfileAppearance) => void;
-  onProjectAppearanceChange: Parameters<typeof SpacesSettings>[0]["onProjectAppearanceChange"];
-  onSetProjectSpace: (path: string, space: string | null) => void;
-  onRemoveProject: (path: string) => void;
-  onCreateSpace: (name: string, appearance: ProfileAppearance) => void;
-  onRenameSpace: (from: string, to: string) => void;
-  onRemoveSpace: (name: string) => void;
-  onMoveSpace: (name: string, delta: number) => void;
-  onMoveProject: (path: string, delta: number) => void;
   /// Owned by `App`: the effect that acts on this lives there, and a second
   /// `useLocalStorage` copy here would write a value that effect never sees.
   autoHidePanel: boolean;
@@ -185,7 +160,7 @@ export default function SettingsPage({
   onInstallUpdate: () => void;
   updateChannel: UpdateChannel;
   onBetaUpdatesChange: (enabled: boolean) => void;
-  /// Where the Accounts tab asks its questions: every probe runs here and the
+  /// Where the Models tab asks its questions: every probe runs here and the
   /// login terminal opens here, since a CLI resolves its own config against the
   /// directory it is started in.
   cwd: string;
@@ -199,9 +174,8 @@ export default function SettingsPage({
   onOpenBoardChannel?: (path: string) => void;
 }) {
   const transcription = useTranscriptionSettings(open);
-  const { w, overview } = useCloudAccount(true);
+  const { overview, w } = useCloudAccount(true);
   const split = !!(overview?.hosted || overview?.sandbox);
-  const privateSetup = !!(overview?.hosted && overview.privateTasks && w?.owner && w.plan);
   // The integration whose page is open, which only the Integrations tab has.
   const [integration, setIntegration] = useState<IntegrationId | null>(null);
   useEffect(() => setIntegration(null), [tab, open]);
@@ -234,15 +208,24 @@ export default function SettingsPage({
             <InputSettings />
             <Unavailable title="Startup" items={["Start at login", "Show in menu bar"]} />
         </>,
-        personalProfile: ownerProfile && saveOwnerProfile ?
-          <PersonalProfile profile={ownerProfile} onSave={saveOwnerProfile} /> : <MyAccount />,
+        personalProfile: <>
+          {ownerProfile && saveOwnerProfile && <PersonalProfile profile={ownerProfile} onSave={saveOwnerProfile} />}
+          <AccountSettings key={overview?.user.id} displayName={ownerProfile?.name} />
+        </>,
         security: <>
-          <MyAccount security />
-          <Unavailable title="Account protection" items={["Two-step verification", "Authenticator app", "Recovery codes", "Passkeys"]} />
+          <AccountSettings security key={overview?.user.id} />
+          {split && w && overview && <CloudApiKeys w={w} overview={overview} revokeOnly />}
         </>,
         referrals: null,
         experiments: <>
           <Section title="Early access">
+              <UpdatesRow
+                status={updateStatus}
+                manual={updateManual}
+                blocked={updateBlocked}
+                onCheck={onCheckUpdates}
+                onInstall={onInstallUpdate}
+              />
               <SettingRow
                 id="beta-updates"
                 label="Beta updates"
@@ -255,14 +238,8 @@ export default function SettingsPage({
                 />
               </SettingRow>
           </Section>
-          <Unavailable title="Agent experiments" items={["Memory"]} />
         </>,
-        models: privateSetup ? <>
-          <ModelsSettings />
-          <Unavailable title="Organization connections" items={["Organization default", "Member connections"]} />
-        </> : <AccountsSettings cwd={cwd} />,
-        credentials: <CredentialsSettings done={() => goTo("models")} />,
-        api: <ApiSettings />,
+        models: <ModelsSettings cwd={cwd} />,
         import: <ImportSettings />,
         instructions: <AgentPreferences section="instructions" projects={projects} />,
         git: <AgentPreferences section="git" projects={projects} />,
@@ -291,37 +268,16 @@ export default function SettingsPage({
         composer: <><InputSettings /><HandoffSettings /></>,
         notifications: <><NotificationSettings /><Unavailable title="Other channels" items={["Slack", "Email"]} /></>,
         shortcuts: <ShortcutsSettings reveal={target} />,
-        spaces: (
-          <SpacesSettings
-            projects={projects}
-            spaces={spaces}
-            appearances={profileAppearances}
-            onAppearanceChange={onProfileAppearanceChange}
-            onProjectAppearanceChange={onProjectAppearanceChange}
-            onSetProjectSpace={onSetProjectSpace}
-            onRemoveProject={onRemoveProject}
-            onCreateSpace={onCreateSpace}
-            onRenameSpace={onRenameSpace}
-            onRemoveSpace={onRemoveSpace}
-            onMoveSpace={onMoveSpace}
-            onMoveProject={onMoveProject}
-          />
-        ),
-        servers: <>
-          <ServersSettings reveal={target} />
-          <Unavailable title="Cloud handoff" items={["Cloud checkpoints", "Move threads between devices and Cloud"]} />
-        </>,
-        cloudAccount: <MyAccount />,
+        servers: <DevicesSettings reveal={target} />,
         workspaceReviews: <WorkspaceSettings section="Reviews" />,
         workspaceIssues: split ? <OrganizationSettings section="workspaceIssues" /> : <WorkspaceSettings section="Issues" />,
         workspaceActivity: split ? <OrganizationSettings section="workspaceActivity" /> : <WorkspaceSettings section="Activity" />,
         workspace: split ? <OrganizationSettings section="workspace" /> : <WorkspaceSettings section="General" />,
         workspaceMembers: split ? <OrganizationSettings section="workspaceMembers" /> : <WorkspaceSettings section="Members" />,
-        workspaceProjects: <ProjectsSettings projects={projectActions?.projects ?? projects} actions={projectActions} projectSetup={projectSetup} onProfiles={() => goTo("spaces")} />,
+        workspaceProjects: <ProjectsSettings projects={projectActions?.projects ?? projects} actions={projectActions} projectSetup={projectSetup} />,
         workspaceMachines: <WorkspaceSettings section="Machines" />,
         workspaceUsage: split ? <OrganizationSettings section="workspaceUsage" /> : <WorkspaceSettings section="Usage" />,
         workspaceBilling: split ? <OrganizationSettings section="workspaceBilling" /> : <WorkspaceSettings section="Billing" />,
-        accounts: <AccountsSettings cwd={cwd} />,
         agents: <AgentsSettings cwd={cwd} />,
         mcp: <><McpSettings projects={projects} focus={focus?.tab === "mcp" ? focus : undefined} onFocused={onFocused} />
           <Unavailable title="Plugins" items={["Plugin marketplace"]} /></>,
@@ -340,40 +296,10 @@ export default function SettingsPage({
         ),
         integrations: integration ? (
           <IntegrationPage id={integration} integrations={integrations} projects={projects}
-            onManageMcp={() => goTo("mcp")} onOpenBoardChannel={onOpenBoardChannel}
-            onCloudCredentials={privateSetup && overview?.macLogins && overview.hosted?.setup ? () => goTo("credentials") : undefined} />
+            onManageMcp={() => goTo("mcp")} onOpenBoardChannel={onOpenBoardChannel} />
         ) : <IntegrationsList integrations={integrations} onOpen={setIntegration} />,
         about: (
           <>
-            <Section title="Software">
-              <UpdatesRow
-                status={updateStatus}
-                manual={updateManual}
-                blocked={updateBlocked}
-                onCheck={onCheckUpdates}
-                onInstall={onInstallUpdate}
-              />
-              <SettingRow
-                id="beta-updates"
-                label="Beta updates"
-                description="Get early releases before they’re fully tested."
-              >
-                <Switch
-                  id="beta-updates"
-                  checked={updateChannel === "beta"}
-                  onCheckedChange={onBetaUpdatesChange}
-                />
-              </SettingRow>
-              <SettingRow
-                id="changelog"
-                label="What's new"
-                description="Every release, with what changed in each."
-              >
-                <Button id="changelog" variant="outline" size="sm" onClick={() => goTo("changelog")}>
-                  View changelog
-                </Button>
-              </SettingRow>
-            </Section>
             <Section title="Support">
               <SupportBlock />
             </Section>
@@ -712,6 +638,7 @@ function UpdatesRow({
   const button = (
     <Button
       id={id}
+      data-setting="Check for updates"
       variant="outline"
       size="sm"
       // Only the install has a reason worth a tooltip, so only it gives up
@@ -950,14 +877,12 @@ function Section({ title, children }: { title?: string; children: ReactNode }) {
   );
 }
 
-/// A line under a tab's title saying what the tab is for. Accounts has one
-/// because its harness switches change what the composer's picker offers,
-/// which nothing on the page itself would show.
 const TAB_SUBTITLES: Partial<Record<SettingsTab, string>> = {
   integrations: "Connected accounts and workspaces",
   reviewRepositories: "Where Carbon reviews pull requests",
+  servers: "Run Carbon on your own machine",
+  import: "Bring sessions from other coding agents into Carbon",
   workspaceProjects: "Manage projects, setup, snapshots, and environment variables, or create new projects from repositories.",
-  accounts: "Manage each harness's sign-in. Switch one off to hide it from the model picker.",
   agents: "Choose ACP agents for the agent picker, or add your own command.",
   mcp: `MCP servers on ${LOCAL_MACHINE}, read from each agent’s config. New sessions pick up changes.`,
   instructions: "What agents follow in every new thread.",
@@ -970,6 +895,11 @@ const TAB_SUBTITLES: Partial<Record<SettingsTab, string>> = {
 /// scroll position or expensive render to preserve here, and mounting them all
 /// would have the external-app scan run on every open whichever tab the reader
 /// wanted. App owns the pick so section visits also belong to navigation history.
+function ImportProgress() {
+  const job = useImportProgress();
+  return job && !job.done ? <span role="status" className="mr-3 text-xs text-muted-foreground">Importing threads · {job.imported}/{job.total}</span> : null;
+}
+
 function SettingsTabs({
   tab,
   subpage,
@@ -1049,7 +979,7 @@ function SettingsTabs({
   }, [jump, tab]);
   // On the document, so Escape leaves from wherever focus is, body included.
   // Anything inside that answers Escape itself — a menu, the chord recorder,
-  // the space name field — marks the event handled first, and keeps it.
+  // an inline name field — marks the event handled first, and keeps it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -1070,6 +1000,7 @@ function SettingsTabs({
           <span aria-hidden className="h-4 w-px shrink-0 bg-hairline" />
           <span className="truncate text-ui text-muted-foreground">Settings</span>
           <div className="ml-auto flex shrink-0 items-center">
+            <ImportProgress />
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -1111,7 +1042,7 @@ function SettingsTabs({
             <div role="tabpanel" id={`${id}-panel`}
               aria-label={collapsed ? current.label : undefined}
               aria-labelledby={collapsed ? undefined : `${id}-${tab}`}
-              className="settings-body">
+              className="settings-body text-ui">
               <SettingsHeaderSlot.Provider value={slot}>
                 {children(setTab, jump?.tab === tab ? jump.row : undefined)[tab]}
               </SettingsHeaderSlot.Provider>

@@ -125,7 +125,7 @@ function ProjectRemotesDemo() {
             onOpenDraft={() => {}} onDeleteDraft={() => {}} onSetFlags={async () => {}}
             onFork={async () => {}} onDelete={async () => {}} onDetach={async () => {}} onMarkUnread={() => {}}
             archivedShown={false} archivedRequested={false} onToggleArchived={() => {}}
-            projects={PROJECTS} space={null} profiles={[]} profileAppearances={{}} onProfileChange={() => {}}
+            projects={PROJECTS}
             onNewSessionInProject={setValue} onUpdateProject={async () => {}} onMoveProject={() => {}}
             onSetProjectPinned={() => {}} onRemoveProject={() => {}} onArchiveChats={() => {}}
             updateStatus={null} updateManual="idle"

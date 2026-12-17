@@ -158,7 +158,7 @@ export default function ReviewRepositories({ w, overview }: { w: Workspace; over
           <h2>Repository settings</h2>
           <p className="mt-1 text-muted-foreground">{w.name} pays for the automatic reviews it enables</p>
         </div>
-        <AddRepository off={off} none={!projects.length} hosted={hosted} add={p => { setFilter("all"); setSheet({ id: p.id, mode: "always" }); }} />
+        <AddRepository off={off} none={!projects.length} add={p => { setFilter("all"); setSheet({ id: p.id, mode: "always" }); }} />
       </header>
       <div className="flex gap-2 px-(--settings-inset)">
         <label className="integration-search flex-1">
@@ -287,8 +287,8 @@ function Unavailable({ reason, children }: { reason?: string; children: ReactNod
     <TooltipContent>{reason}</TooltipContent></Tooltip>;
 }
 
-function AddRepository({ off, none, hosted, add }: { off: Project[]; none: boolean; hosted: boolean; add: (p: Project) => void }) {
-  const addProject = () => openCloudSettings.emit(hosted ? "cloudAccount" : "workspaceProjects");
+function AddRepository({ off, none, add }: { off: Project[]; none: boolean; add: (p: Project) => void }) {
+  const addProject = () => openCloudSettings.emit("workspaceProjects");
   if (none || !off.length) return <Button type="button" size="sm" variant="ghost" onClick={addProject}><Plus />Add repository</Button>;
   return <DropdownMenu>
     <DropdownMenuTrigger asChild><Button type="button" size="sm" variant="ghost"><Plus />Add repository</Button></DropdownMenuTrigger>

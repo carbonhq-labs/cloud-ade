@@ -1,3 +1,4 @@
+import { routeProvider } from "./modelSettings.mjs";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -196,7 +197,7 @@ export function boatDriver(forward, boat = runBoat, openTunnel = tunnel, api = c
     disconnect(m.id);
     const clone = startup?.repo && !m.session ? { repo: startup.repo, credential: startup.github, token: secret() } : null;
     const subscription = personalAgent(m.harness, m.modelProvider);
-    const gateway = await proxy(credential, deadline, forward, subscription ? null : m.modelProvider, clone, m.gatewayToken, m.kind === "review");
+    const gateway = await proxy(credential, deadline, forward, subscription ? null : routeProvider(m.modelProvider) || m.modelProvider, clone, m.gatewayToken, m.kind === "review");
     const conn = { gateway, home, deadline };
     connections.set(m.id, conn);
     try {

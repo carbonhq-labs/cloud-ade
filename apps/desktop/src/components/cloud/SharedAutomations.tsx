@@ -205,7 +205,7 @@ function useApproval(w: Workspace, overview: Overview, target: Target, trigger: 
   if (!supportsControls(overview)) return { blocked: false, review: null, consent: undefined };
   const unavailable = fromEvent(trigger) && (!external(overview) || (!!overview.hosted && trigger?.type !== "webhook"));
   const review = unavailable ? <p role="alert">This event trigger is unavailable.</p>
-    : overview.hosted && !github ? <p role="alert">Connect GitHub in My account first.</p>
+    : overview.hosted && !github ? <p role="alert">Connect GitHub in Models first.</p>
     : !size ? <p role="alert">This machine or size is unavailable.</p>
     : !consent || !provider ? <p role="alert">Connect {provider ? connections[provider]?.label ?? provider : "a model provider"} in Settings first.</p>
     : <div className="grid gap-2">

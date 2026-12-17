@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { open as openFolder } from "@tauri-apps/plugin-dialog";
 import { Folder, FolderPlus, X } from "lucide-react";
-import ProfileAppearancePicker from "@/components/settings/ProfileAppearancePicker";
+import ProjectAppearancePicker from "@/components/settings/ProjectAppearancePicker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -115,10 +115,9 @@ export default function EditProjectDialog({
         <DialogTitle className="text-base">Edit project</DialogTitle>
 
         <div className="flex min-w-0 items-center gap-1 rounded-lg border border-border pl-1 focus-within:ring-2 focus-within:ring-ring/50">
-          <ProfileAppearancePicker
+          <ProjectAppearancePicker
             value={appearance}
             label="Change project icon"
-            subject="Project"
             onChange={setAppearance}
           />
           <div className="h-6 w-px bg-border" />

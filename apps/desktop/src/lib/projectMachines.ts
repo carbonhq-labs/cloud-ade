@@ -53,7 +53,7 @@ function bucket<T>(items: T[], keyOf: (item: T) => string): T[][] {
   return [...groups.values()];
 }
 
-const nameKey = (p: Project) => JSON.stringify([p.space, p.name]);
+const nameKey = (p: Project) => p.name;
 
 /// The `origin` a project's copies share, or null where none reports one.
 export const remoteOf = (project: MachineProject) => machinesOf(project).find((p) => p.remote)?.remote ?? null;
@@ -74,7 +74,7 @@ export function canLinkTo(project: MachineProject, projects: MachineProject[]): 
 const oneEach = (group: Project[]) => new Set(group.map((p) => serverOfPath(p.path))).size === group.length;
 
 /// Which records are one project: equal `origin` remotes, whatever their names;
-/// else today's [space, name] match. A record with no remote joins the one
+/// otherwise match by name. A record with no remote joins the one
 /// remote group its name points at, so nothing merged by name before splits,
 /// and two different remotes never meet through it.
 function cluster(projects: Checkout[]): Project[][] {

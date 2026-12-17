@@ -118,7 +118,7 @@ export default function SubscriptionUsageButton({ onAccounts }: { onAccounts: ()
               </Tooltip>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button variant="ghost" size="icon-xs" aria-label="Account settings" onClick={() => { setOpen(false); onAccounts(); }} className="text-muted-foreground">
+                  <Button variant="ghost" size="icon-xs" aria-label="Model settings" onClick={() => { setOpen(false); onAccounts(); }} className="text-muted-foreground">
                     <Cog6ToothIcon className="size-3.5" />
                   </Button>
                 </TooltipTrigger>

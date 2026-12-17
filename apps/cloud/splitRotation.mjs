@@ -1,3 +1,4 @@
+import { sealSettings, unsealSettings } from "./modelSettings.mjs";
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { database } from "./database.mjs";
 import { Refusal, requireThat } from "./plans.mjs";
@@ -80,6 +81,15 @@ async function credentials(store, current, replacement, apply) {
   requireThat(!await store.one(history + " LIMIT 1"), "Encryption rotation requires a pre-compute deployment.");
   requireThat(!await store.one("SELECT 1 FROM provider_connections GROUP BY nonce HAVING count(*)>1 LIMIT 1"),
     "Duplicate provider versions.");
+  for (const table of ["workspace_models", "workspace_threads"]) for (const row of await store.all(`SELECT * FROM ${table}`)) {
+    const data = unsealSettings(current, row);
+    if (apply) {
+      const sealed = sealSettings(replacement, row, data);
+      const result = await store.run(`UPDATE ${table} SET sealed=? WHERE workspace=? AND member=? AND scope=? AND version=?`,
+        sealed, row.workspace, row.member, row.scope, row.version);
+      requireThat(result.changes === 1, "Model connection rotation failed.");
+    }
+  }
   const providerKey = rewrap("provider", current, replacement, apply);
   const projectKey = rewrap("project", current, replacement, apply);
   for (const row of await store.all("SELECT * FROM provider_connections")) {

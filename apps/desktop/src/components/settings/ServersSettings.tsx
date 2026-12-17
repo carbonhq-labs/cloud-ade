@@ -19,7 +19,7 @@ import CommandChip from "@/components/settings/CommandChip";
 import { CancelOrConfirm } from "@/components/settings/InRowConfirm";
 import SettingsHeaderAction from "@/components/settings/headerAction";
 import ServerSetupDialog from "@/components/settings/ServerSetupDialog";
-import { SpaceNameField } from "@/components/settings/SpacesSettings";
+import { ServerNameField } from "@/components/settings/ServerNameField";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -46,7 +46,7 @@ type Tone = "ok" | "busy" | "bad" | "off";
 
 /// A machine's status in a word or two, for its row and its pane's subtitle.
 /// The full sentence, where there is one, is the pane's callout.
-function statusOf(server: ServerInfo): { label: string; tone: Tone } {
+export function statusOf(server: ServerInfo): { label: string; tone: Tone } {
   if (!server.on) return { label: "Off", tone: "off" };
   if (server.status === "waking") return { label: "Waking…", tone: "busy" };
   if (server.status === "connecting") return { label: server.stage ? STAGE_LABELS[server.stage] : "Connecting…", tone: "busy" };
@@ -93,7 +93,7 @@ const SWAP = "transition-[opacity,filter,scale] duration-300 ease-[cubic-bezier(
 const SHOWN = "scale-100 opacity-100 blur-0";
 const HIDDEN = "scale-[0.25] opacity-0 blur-[4px]";
 
-function Dot({ tone, className }: { tone: Tone; className?: string }) {
+export function Dot({ tone, className }: { tone: Tone; className?: string }) {
   return (
     <span
       aria-hidden
@@ -114,13 +114,13 @@ function Dot({ tone, className }: { tone: Tone; className?: string }) {
 /// machine's settings one step in. A remote one's projects and sessions join
 /// the sidebar while it is connected and stay, dimmed, while it is not — its
 /// agents keep running there either way.
-export default function ServersSettings({ reveal }: { reveal?: string }) {
+export default function ServersSettings({ reveal, initial }: { reveal?: string; initial?: string }) {
   const servers = useServers();
   const local = useLocalServer();
   const [adding, setAdding] = useState(false);
   // Chosen on the first render where the list is already known, so the first
   // paint is the right pane; `null` only while the list has yet to arrive.
-  const [picked, setPicked] = useState<string | null>(() => (servers.length ? firstPick(servers, local) : null));
+  const [picked, setPicked] = useState<string | null>(() => initial ?? (servers.length ? firstPick(servers, local) : null));
   useEffect(() => {
     if (picked === null && servers.length) setPicked(firstPick(servers, local));
   }, [picked, servers, local]);
@@ -128,7 +128,7 @@ export default function ServersSettings({ reveal }: { reveal?: string }) {
   const current = servers.find((s) => s.id === picked) ?? null;
   const pickedId = current?.id ?? LOCAL;
   // Only narrow does anything with this: the pane takes the list's place.
-  const [drilled, setDrilled] = useState(false);
+  const [drilled, setDrilled] = useState(!!initial);
   const [focusTo, setFocusTo] = useState<"pane" | "list" | "heading" | "remove" | null>(null);
   const split = useRef<HTMLDivElement>(null);
   const nav = useRef<HTMLElement>(null);
@@ -474,7 +474,7 @@ function Fact({ label, children, action }: { label: string; children: ReactNode;
   );
 }
 
-const HEADING = "truncate text-base font-medium outline-none";
+const HEADING = "truncate text-sm font-medium outline-none";
 
 /// A remote machine's settings: the switch beside its name, what is wrong and
 /// its fix, how it is reached and woken, its release, and Remove.
@@ -529,12 +529,11 @@ function ServerPane({
     <>
       {renaming ? (
         <div className="pb-4">
-          <SpaceNameField
+          <ServerNameField
             label={`Rename ${server.name}`}
             initial={server.named ? server.name : ""}
             action="Save"
             placeholder={address}
-            allowEmpty
             onCancel={() => onRenamed(null)}
             onCommit={onRenamed}
           />

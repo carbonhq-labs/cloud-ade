@@ -22,7 +22,6 @@ explains how to build that site.
 | Diff, repository and file views | [Repo and Files views](repo-and-files-views.md) |
 | Session lists, crew and notices | [Sidebar and crew](sidebar-and-crew.md), [notifications](notifications.md) |
 | PRs and issue trackers | [Pull requests](pull-requests.md), [issues](issues.md) |
-| Project grouping | [Profiles](spaces.md) |
 | Document workspace | [Spaces and Pages](pages.md) |
 | Embedded browser and recordings | [Browser](browser.md) |
 | Dictation | [Transcription](transcription.md) |
