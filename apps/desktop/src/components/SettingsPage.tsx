@@ -3,7 +3,7 @@ import type { UserProfile } from "@/lib/userProfile";
 import { PersonalProfile, DisplaySettings, Unavailable, CredentialsSettings, ApiSettings } from "./settings/PersonalSettings";
 import OrganizationSettings from "./settings/OrganizationSettings";
 import ModelsSettings from "./settings/ModelsSettings";
-import ProjectsSettings from "./settings/ProjectsSettings";
+import ProjectsSettings, { type ProjectActions } from "./settings/ProjectsSettings";
 import AgentPreferences from "./settings/AgentPreferences";
 import ImportSettings from "./settings/ImportSettings";
 import ThreadsSettings from "./settings/ThreadsSettings";
@@ -110,6 +110,7 @@ export default function SettingsPage({
   onTabChange,
   focus,
   projectSetup,
+  projectActions,
   onFocused,
   onOpenBoardChannel,
   rail,
@@ -193,6 +194,7 @@ export default function SettingsPage({
   /// An entry to open on its tab, asked for by a Board chip.
   focus?: SettingsFocus | null;
   projectSetup?: ProjectSetup;
+  projectActions?: ProjectActions & { projects: Project[] };
   /// Acknowledges `focus` once its entry is shown.
   onFocused?: (n: number) => void;
   /// Opens an archived Board channel on the Atoms page, to read it.
@@ -309,17 +311,7 @@ export default function SettingsPage({
         workspaceActivity: split ? <OrganizationSettings section="workspaceActivity" /> : <WorkspaceSettings section="Activity" />,
         workspace: split ? <OrganizationSettings section="workspace" /> : <WorkspaceSettings section="General" />,
         workspaceMembers: split ? <OrganizationSettings section="workspaceMembers" /> : <WorkspaceSettings section="Members" />,
-        workspaceProjects: privateSetup ? <ProjectsSettings projectSetup={projectSetup} /> :
-          !split && w?.plan ? <WorkspaceSettings section="Projects" projectSetup={projectSetup} /> :
-          <Section title="Projects">
-            {projects.map(project => <div key={project.path} className="text-ui">
-              <p>{project.name}</p><p className="truncate text-muted-foreground">{project.path}</p>
-            </div>)}
-            <div className="flex items-center justify-between gap-3 text-ui">
-              <span>{projects.length ? "Group projects into profiles." : "No projects attached."}</span>
-              <Button variant="outline" size="sm" onClick={() => goTo("spaces")}>Manage profiles</Button>
-            </div>
-          </Section>,
+        workspaceProjects: <ProjectsSettings projects={projectActions?.projects ?? projects} actions={projectActions} projectSetup={projectSetup} onProfiles={() => goTo("spaces")} />,
         workspaceMachines: <WorkspaceSettings section="Machines" />,
         workspaceUsage: split ? <OrganizationSettings section="workspaceUsage" /> : <WorkspaceSettings section="Usage" />,
         workspaceBilling: split ? <OrganizationSettings section="workspaceBilling" /> : <WorkspaceSettings section="Billing" />,
@@ -1033,6 +1025,7 @@ function Section({ title, children }: { title?: string; children: ReactNode }) {
 /// because its harness switches change what the composer's picker offers,
 /// which nothing on the page itself would show.
 const TAB_SUBTITLES: Partial<Record<SettingsTab, string>> = {
+  workspaceProjects: "Manage projects, setup, snapshots, and environment variables, or create new projects from repositories.",
   accounts: "Manage each harness's sign-in. Switch one off to hide it from the model picker.",
   agents: "Choose ACP agents for the agent picker, or add your own command.",
   mcp: `MCP servers on ${LOCAL_MACHINE}, read from each agent’s config. New sessions pick up changes.`,
@@ -1172,7 +1165,7 @@ function SettingsTabs({
     >
       <DropdownMenuClass.Provider value="workspace-menu">
         <div ref={scroll} className="settings-scroll">
-          <div className="settings-page">
+          <div className="settings-page" data-page={tab}>
             <header className="settings-heading">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 tabIndex={-1}>{current.label}</h1>

@@ -119,3 +119,22 @@ it("keeps unavailable title, archive and subagent controls disabled while compos
   expect(localStorage.getItem("carbon.threads.idleDays")).toBe("7");
   expect(request).not.toHaveBeenCalled();
 });
+
+it("shows new attachments, merges exact GitHub matches and keeps unrelated names distinct", async () => {
+  const local = { path: "/work/app", name: "app", remote: "github.com/Sam/app", lastSelected: new Date().toISOString(),
+    folders: [] as string[], color: null, icon: null, pinned: false, space: null };
+  const actions = { onUpdate: vi.fn(), onAttached: vi.fn(), onRemove: vi.fn(), deleted: [], onRestore: vi.fn() };
+  const show = (projects: typeof local[]) => act(async () => root.render(<ProjectsSettings projects={projects} actions={actions} />));
+  await show([]);
+  expect(document.querySelectorAll(".project-row:not(.project-deleted)")).toHaveLength(2);
+  await show([local, { ...local, path: "/other/app", remote: "github.com/elsewhere/app" },
+    { ...local, path: "/work/notes", name: "notes", remote: "" }]);
+  const rows = [...document.querySelectorAll(".project-row:not(.project-deleted)")];
+  expect(rows).toHaveLength(4);
+  expect(rows.filter(row => row.textContent?.includes("sam/app"))).toHaveLength(1);
+  expect(rows[0].textContent).toContain("just now");
+  expect(document.body.textContent).toContain("elsewhere/app");
+  expect(document.body.textContent).toContain("notesNo repositories");
+  expect(document.body.textContent).toContain("Deleted 1");
+  expect(document.querySelector(".project-deleted")?.textContent).toContain("old");
+});
