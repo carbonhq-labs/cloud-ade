@@ -127,7 +127,7 @@ export function useComposerTask({ projects, path, branches, draft, update, local
     }
     const providers = active && harness && overview?.agents[harness];
     if (active && (!ready || (providers && !providers.some(id => overview?.connections.includes(id))))) {
-      return openCloudSettings.emit("accounts");
+      return openCloudSettings.emit("models");
     }
     if (active && path && !project) {
       return openCloudSettings.emit(local ? { projects: true, name: group?.name, localPath: path, repo } : "workspaceProjects");
@@ -192,7 +192,7 @@ export function useComposerTask({ projects, path, branches, draft, update, local
     const providers = overview.agents[harness];
     if (!providers) { error("Choose an agent supported by this Cloud workspace."); return false; }
     const modelProvider = providers.find(p => overview.connections.includes(p));
-    if (!modelProvider) { openCloudSettings.emit("accounts"); return false; }
+    if (!modelProvider) { openCloudSettings.emit("models"); return false; }
     if (!available.some(s => s.id === size)) { error("Choose an available machine size."); return false; }
     const extras = launch && setup.current?.();
     if (launch && !extras) return false;

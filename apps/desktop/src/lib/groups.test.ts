@@ -15,7 +15,6 @@ import {
 const group = (id: number, ...columns: string[][]): SplitGroup => ({
   id,
   columns,
-  space: null,
 });
 
 describe("place", () => {
@@ -82,17 +81,17 @@ describe("dropLabel", () => {
 
 describe("openBeside", () => {
   it("makes a group of two from a single view, and a centre drop there is no drop", () => {
-    expect(openBeside([], "a", "b", "right", "work")).toEqual([
-      { id: 1, columns: [["a"], ["b"]], space: "work" },
+    expect(openBeside([], "a", "b", "right")).toEqual([
+      { id: 1, columns: [["a"], ["b"]] },
     ]);
     // Replacing a single view is a click; refused whole, so the dropped
     // session's own group stands.
     const groups = [group(1, ["b"], ["c"])];
-    expect(openBeside(groups, "a", "b", "center", null)).toBe(groups);
+    expect(openBeside(groups, "a", "b", "center")).toBe(groups);
   });
 
   it("builds on the anchor's group", () => {
-    expect(openBeside([group(1, ["a"], ["b"])], "b", "c", "bottom", null)[0].columns).toEqual([
+    expect(openBeside([group(1, ["a"], ["b"])], "b", "c", "bottom")[0].columns).toEqual([
       ["a"],
       ["b", "c"],
     ]);
@@ -100,26 +99,25 @@ describe("openBeside", () => {
 
   it("moves a session out of its old group, dissolving one left with a single member", () => {
     const groups = [group(1, ["a"], ["b"]), group(2, ["c"], ["d"])];
-    expect(openBeside(groups, "c", "a", "top", null)).toEqual([
-      { id: 2, columns: [["a", "c"], ["d"]], space: null },
+    expect(openBeside(groups, "c", "a", "top")).toEqual([
+      { id: 2, columns: [["a", "c"], ["d"]] },
     ]);
   });
 
-  it("leaves a group from another space alone and moves the anchor out of it", () => {
-    const elsewhere = { id: 1, columns: [["a", "b"], ["c"]], space: "work" };
-    expect(openBeside([elsewhere], "a", "d", "right", null)).toEqual([
-      { id: 1, columns: [["b"], ["c"]], space: "work" },
-      { id: 2, columns: [["a"], ["d"]], space: null },
-    ]);
+  it("keeps a legacy tagged split together when a new pane is added", () => {
+    const saved = { id: 1, columns: [["a"], ["b"]], space: "work" };
+    const next = openBeside([saved], "a", "d", "right");
+    expect(next).toHaveLength(1);
+    expect(next[0].columns).toEqual([["a"], ["d"], ["b"]]);
   });
 
   it("grows a full 2×2 rather than refusing", () => {
     const full = [group(1, ["a", "b"], ["c", "d"])];
-    expect(openBeside(full, "a", "e", "bottom", null)[0].columns).toEqual([
+    expect(openBeside(full, "a", "e", "bottom")[0].columns).toEqual([
       ["a", "e", "b"],
       ["c", "d"],
     ]);
-    expect(openBeside(full, "a", "e", "left", null)[0].columns).toEqual([
+    expect(openBeside(full, "a", "e", "left")[0].columns).toEqual([
       ["e"],
       ["a", "b"],
       ["c", "d"],
@@ -127,7 +125,7 @@ describe("openBeside", () => {
   });
 
   it("numbers past the highest id standing", () => {
-    expect(openBeside([group(3, ["a"], ["b"])], "c", "d", "right", null)[1].id).toBe(4);
+    expect(openBeside([group(3, ["a"], ["b"])], "c", "d", "right")[1].id).toBe(4);
   });
 });
 
@@ -147,7 +145,7 @@ describe("pruneGroups", () => {
   it("drops missing members and any group that falls below two", () => {
     const groups = [group(1, ["a", "b"], ["c"]), group(2, ["d"], ["e"])];
     expect(pruneGroups(groups, new Set(["a", "c", "d"]))).toEqual([
-      { id: 1, columns: [["a"], ["c"]], space: null },
+      { id: 1, columns: [["a"], ["c"]] },
     ]);
   });
 });

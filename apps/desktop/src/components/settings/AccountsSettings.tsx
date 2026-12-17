@@ -571,10 +571,12 @@ function MissingAgent({ agent, server }: { agent: AgentAccounts; server: ServerI
 /// Cloud connections also support a separately saved Claude setup token.
 export default function AccountsSettings({
   cwd,
+  shared,
   only,
   focusAgent,
   onFormOpen,
 }: {
+  shared?: { claude: boolean };
   /// Where the terminal button opens. The selected session's directory where
   /// there is one. A courtesy, and the whole of what the directory decides: all
   /// four stores live under the reader's home, so a sign-in run in one tree is
@@ -690,7 +692,7 @@ export default function AccountsSettings({
         )}
       </SettingsHeaderAction>
 
-      {hasPlan && !signingIn && !only && <ProviderSettings />}
+      {hasPlan && !shared && !signingIn && !only && <ProviderSettings />}
       {!signingIn && !only && <div className="settings-card settings-rows"><AgentRecordsRow /></div>}
       {error && <p className="text-ui text-destructive">{error}</p>}
 
@@ -703,7 +705,7 @@ export default function AccountsSettings({
         // one list.
         <div className="flex items-center gap-2 py-4 text-ui text-muted-foreground">
           <Spinner className="size-3.5" />
-          Loading accounts&hellip;
+          Loading agents&hellip;
         </div>
       ) : agent && signingIn ? (
         <SignInForm
@@ -719,7 +721,7 @@ export default function AccountsSettings({
         />
       ) : (
         <div className={only ? "flex flex-col gap-5" : "settings-card settings-rows"}>
-        {agents.filter((agent) => supportsAgent(agent.harness, server) && (focusAgent ? agent.harness === focusAgent : !only || agent.installed)).map((agent) => {
+        {agents.filter((agent) => (!shared || (agent.harness !== "codex" && (!shared.claude || agent.harness !== "claude_code"))) && supportsAgent(agent.harness, server) && (focusAgent ? agent.harness === focusAgent : !only || agent.installed)).map((agent) => {
           const on = only !== undefined || enabledAgents.includes(agent.harness);
           // pi's rows are the providers it is *configured* for, and its own
           // list is a seed rather than a catalogue — a name this build never
@@ -730,7 +732,7 @@ export default function AccountsSettings({
           const canAdd = agent.installed && MULTI_ACCOUNT.includes(agent.harness);
 
           return (
-            <div key={agent.harness} className="flex flex-col gap-1.5">
+            <div key={agent.harness} data-setting={agent.label} className="flex flex-col gap-1.5">
               <div className="flex items-center gap-2">
                 <AgentIcon harness={agent.harness} className="size-4 text-muted-foreground" />
                 <span className="text-ui font-medium">{agent.label}</span>
@@ -842,7 +844,7 @@ export default function AccountsSettings({
         </div>
       )}
 
-      {!focusAgent && !signingIn && (!only || github.account || github.error) && (
+      {!shared && !focusAgent && !signingIn && (!only || github.account || github.error) && (
         <div data-setting="GitHub" className={cn("flex flex-col gap-1.5", !only && "settings-card p-4")}>
           <div className="flex items-center gap-2">
             <GitHubIcon className="size-4 text-muted-foreground" />

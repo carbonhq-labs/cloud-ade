@@ -25,7 +25,7 @@ export function SidebarSettings() {
           <Switch id={"show-" + page} checked={!hiddenPages.includes(page)} onCheckedChange={show =>
             setTaskPreferences({ hiddenPages: show ? hiddenPages.filter(p => p !== page) : [...hiddenPages, page] })} />
         </SettingRow>)}
-      <p className="text-muted-foreground">Hidden pages still open with keyboard shortcuts.</p>
+      <p className="text-ui text-muted-foreground">Hidden pages still open with keyboard shortcuts.</p>
     </div>
   </section>;
 }
@@ -44,7 +44,7 @@ export function InputSettings() {
             value={values[key]} options={actions} onChange={value => setTaskPreferences({ [key]: value })} />
         </SettingRow>)}
       <div className="flex items-center gap-4">
-        <p className="mr-auto text-muted-foreground">Steer sends while the agent works. Queue waits for the next turn. Shift + Enter always starts a new line.</p>
+        <p className="mr-auto text-ui text-muted-foreground">Steer sends while the agent works. Queue waits for the next turn. Shift + Enter always starts a new line.</p>
         <Button size="sm" variant="outline" onClick={() => setTaskPreferences({ enter: defaults.enter, queueKey: defaults.queueKey, altEnter: defaults.altEnter })}><RotateCcw />Reset</Button>
       </div>
     </div>

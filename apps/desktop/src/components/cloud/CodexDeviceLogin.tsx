@@ -119,7 +119,7 @@ export default function CodexDeviceLogin({ owner, workspace, replacing, close, s
           </button>
           <DialogTitle className="text-sm">Connect Codex</DialogTitle>
         </div>
-        <DialogDescription>Use your own subscription for this provider’s models.</DialogDescription>
+        <DialogDescription>Approving the code signs Codex in on this Mac, replacing its current account. You can then use the same sign-in in Cloud.</DialogDescription>
       </DialogHeader>
       <div className="min-w-0 space-y-4 overflow-y-auto px-5 py-4">
         {step.state === "starting" && <p role="status">Getting your sign-in code…</p>}
@@ -152,7 +152,7 @@ export default function CodexDeviceLogin({ owner, workspace, replacing, close, s
           <p role="status" className="flex items-center gap-2"><Check className="size-4 shrink-0" />
             <span className="wrap-anywhere">{step.account.label}</span></p>
           <p className="text-pretty text-muted-foreground">
-            {replacing && "This will replace your current Codex sign-in. "}
+            {replacing && "This will replace your Cloud connection. "}
             Cloud saves an encrypted copy for your private Codex machines. Trusted project code can read it.
             Reconnect when it expires. Your refresh token stays on this Mac.
           </p>

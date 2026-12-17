@@ -81,8 +81,12 @@ pub(super) async fn github(terminal: bool) -> Option<String> {
     (out.status.success() && !token.trim().is_empty()).then(|| token.trim().to_owned())
 }
 
+pub(super) fn codex_home() -> Option<PathBuf> {
+    config_dir("CODEX_HOME", ".codex")
+}
+
 pub(super) async fn codex() -> Option<Value> {
-    match config_dir("CODEX_HOME", ".codex") {
+    match codex_home() {
         Some(home) => read_config(&home.join("auth.json"))
             .await
             .ok()

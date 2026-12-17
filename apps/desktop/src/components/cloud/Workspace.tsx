@@ -129,7 +129,7 @@ export default function Workspace({ w, overview, plan, launch, run, refresh, con
             {connected ? <>
               <Button size="sm" variant="outline" onClick={() => setCreating("task")}><Plus />New task</Button>
               <Button size="sm" onClick={() => setCreating("atom")}><Atom />New Cloud Atom</Button>
-            </> : <Button size="sm" variant="outline" onClick={connect}>Connect a model in Accounts</Button>}
+            </> : <Button size="sm" variant="outline" onClick={connect}>Connect a model in Models</Button>}
           </div>
           {connected && !w.machines.length && <p className="mx-auto max-w-xs py-10 text-center text-muted-foreground">Start a task or create a Cloud Atom.</p>}
           {(machine ? [machine] : w.machines.filter(matches)).sort((a, b) => Number(!!info[b.id]?.pinned) - Number(!!info[a.id]?.pinned)).map(m => <div key={m.id} className={row}>
@@ -162,7 +162,7 @@ export default function Workspace({ w, overview, plan, launch, run, refresh, con
                 <CloudCrew workspace={w.id} m={m} overview={overview} />
                 <MachineControls workspace={w.id} m={m} overview={overview} />
                 {m.needsKey ? <span className="text-muted-foreground">{m.creator === user ?
-                  <Button type="button" size="xs" variant="outline" onClick={connect}>Connect {providers[m.modelProvider].label}</Button> : "Waiting for the owner to connect"}</span> :
+                  <Button type="button" size="xs" variant="outline" onClick={connect}>Connect {providers[m.modelProvider]?.label ?? "model"}</Button> : "Waiting for the owner to connect"}</span> :
                   <Button size="xs" variant="outline" onClick={() => act("resume", { id: m.id })}>Resume</Button>}
                 {m.creator === user && <Button size="xs" variant="ghost" onClick={() => setConfirm(m.id)}>Delete</Button>}
               </>}

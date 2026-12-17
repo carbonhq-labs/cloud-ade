@@ -100,10 +100,9 @@ export function useCloud(path: string | null, base: string | null, projects: Pro
       const ready = await invoke<Ready>("prepare_cloud", { requestId, cwd, base: path === cwd ? startRef : null }, LOCAL);
       if (active.current !== id) return discardCloud(ready.server);
       const folder = qualify(ready.path, ready.server);
-      let list = await invoke<Project[]>("update_project", {
+      const list = await invoke<Project[]>("update_project", {
         path: folder, name: project.name, icon: project.icon, color: project.color, folders: [folder],
       });
-      if (project.space) list = await invoke<Project[]>("set_project_space", { path: folder, space: project.space });
       if (active.current !== id) return;
       attached(ready.server, list);
       setSetup({ source, project: cwd, ready: { ...ready, path: folder } });

@@ -16,7 +16,7 @@ export const providers = {
   github: { label: "GitHub", agents: "Repository access", icon: "github" },
 } as const;
 
-export const machineProviders = {
+export const machineProviders: Record<string, { label: string }> = {
   ...providers,
   chatgpt: { label: "ChatGPT subscription" },
   claude_subscription: { label: "Claude subscription" },

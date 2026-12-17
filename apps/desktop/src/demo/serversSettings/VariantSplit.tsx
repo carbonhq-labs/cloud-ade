@@ -2,7 +2,7 @@ import { useState, type ComponentType, type ReactNode } from "react";
 import { LaptopGlyph18, LaptopOutline18, PlusOutline18, ServerGlyph18, ServerOutline18 } from "@/components/icons/nucleo";
 import Segmented from "@/components/Segmented";
 import { CancelOrConfirm } from "@/components/settings/InRowConfirm";
-import { SpaceNameField } from "@/components/settings/SpacesSettings";
+import { ServerNameField } from "@/components/settings/ServerNameField";
 import { Button } from "@/components/ui/button";
 import Spinner from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
@@ -177,12 +177,11 @@ function ServerPane({ server: s, onRemoved }: { server: ServerInfo; onRemoved: (
     <>
       {renaming ? (
         <div className="pb-4">
-          <SpaceNameField
+          <ServerNameField
             label={`Rename ${s.name}`}
             initial={s.named ? s.name : ""}
             action="Save"
             placeholder={addressOf(s)}
-            allowEmpty
             onCancel={() => setRenaming(false)}
             onCommit={(name) => {
               setRenaming(false);

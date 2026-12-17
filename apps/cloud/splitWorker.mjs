@@ -1,3 +1,5 @@
+import { returnWhenIdle } from "./threadTransfer.mjs";
+import { modelGateway } from "./modelSettings.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { deployment, acquireWorker } from "./splitDeployment.mjs";
 import { agents, connections } from "./connections.mjs";
@@ -150,6 +152,7 @@ async function runWorker(config, connect) {
       },
     };
     const models = await connections(store, authSecret);
+    if (hosted && !driver.simulated) models.gateway = modelGateway(guarded, authSecret);
     const recipe = recipes(guarded, models, authSecret, driver.github);
     const builds = setupBuilds(guarded, driver, recipe, false);
     const environment = environments(guarded, projectConfig(guarded, authSecret), recipe, builds, driver);
@@ -163,7 +166,7 @@ async function runWorker(config, connect) {
       onReserved: workspace => pendingStarts.delete(workspace),
       checkout: config.publisher ? (...args) => workflows.delivery.checkout(...args) : undefined,
       pendingCompletion, workerCapacity: app.workflowSecret ? owner.capacity : undefined });
-    const catalog = { apiAccess: true, privateCheckouts: hosted && !driver.simulated, claudeSubscriptions: config.claudeSubscriptions === true, macLogins: config.profile === "boat" && !driver.simulated, agents: driver.simulated ? { claude_code: agents.claude_code } : agents,
+    const catalog = { apiAccess: true, modelSettings: !!models.gateway, privateCheckouts: hosted && !driver.simulated, claudeSubscriptions: config.claudeSubscriptions === true, macLogins: config.profile === "boat" && !driver.simulated, agents: driver.simulated ? { claude_code: agents.claude_code } : agents,
       sizes: driver.sizes ?? sizes, local: !!driver.simulated };
     workflows = app.workflowSecret && await workerWorkflows(app, guarded, fleet, models,
       { ...catalog, agents: { claude_code: agents.claude_code } }, config, driver.github, owner, { driver, activity, environment });
@@ -186,6 +189,10 @@ async function runWorker(config, connect) {
         const chat = await driver.chat(m);
         await owner.guard();
         await app.chats.save(m, chat);
+        if (hosted && !driver.simulated && m.kind === "task") {
+          await returnWhenIdle(guarded, authSecret, m, chat, driver.capture)
+            .catch(() => console.error("Could not capture the returning thread"));
+        }
         return chat;
       });
     }
@@ -260,6 +267,7 @@ async function runWorker(config, connect) {
       await fleet.sweep(false, true);
       await owner.guard();
       await activity.tick();
+      if (models.gateway) await store.run("DELETE FROM workspace_threads WHERE expires>0 AND expires<=?", Math.floor(Date.now()/1000));
       const saved = new Map();
       if (app.chats) {
         const tasks = await store.all(`SELECT id,workspace,creator FROM machines WHERE state='running'
@@ -310,6 +318,7 @@ async function runWorker(config, connect) {
       await owner.guard();
       if (workflows) await workflows.recover();
       await activity.tick();
+      if (models.gateway) await store.run("DELETE FROM workspace_threads WHERE expires>0 AND expires<=?", Math.floor(Date.now()/1000));
       if (hosted) {
         const ids = driver.sizes.filter(s => s.available).map(s => s.id);
         const published = await store.run(`UPDATE split_runtime SET available_sizes=?${config.delivery ? ",publishing=?" : ""}

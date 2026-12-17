@@ -88,7 +88,7 @@ const TRANSPORT_LABEL: Record<McpTransport, string> = {
 };
 
 /// Green, yellow, red and grey — the sidebar rail's pair plus the two this
-/// page needs, so a dot here reads the way the Accounts tab's already do.
+/// page needs, so a dot here reads the way the Models tab's already do.
 const STATUS: Record<McpStatus, { label: string; dot: string; hint?: string }> = {
   connected: { label: "Connected", dot: "bg-accent-add" },
   needs_auth: {

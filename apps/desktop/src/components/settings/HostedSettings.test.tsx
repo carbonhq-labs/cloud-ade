@@ -6,12 +6,13 @@ import { useThreadView } from "@/hooks/useThreadView";
 import { useComposerPrefs } from "@/hooks/useComposerPrefs";
 import { invoke } from "@/lib/transport";
 import { canProvision, loadOverview, request, useCloudAccount, type Overview } from "@/lib/workspaceCloud";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import ModelsSettings from "./ModelsSettings";
 import ProjectsSettings from "./ProjectsSettings";
 import ThreadsSettings from "./ThreadsSettings";
 
 vi.mock("@/lib/transport", async importOriginal => ({
-  ...await importOriginal<typeof import("@/lib/transport")>(), invoke: vi.fn(),
+  ...await importOriginal<typeof import("@/lib/transport")>(), invoke: vi.fn(), listen: async () => () => {},
 }));
 vi.mock("@/lib/workspaceCloud", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/workspaceCloud")>(), canProvision: vi.fn(), useCloudAccount: vi.fn(),
@@ -83,20 +84,33 @@ function ComposerReader() {
 }
 
 it("shows saved subscriptions and API keys and updates new composer defaults immediately", async () => {
-  vi.mocked(invoke).mockResolvedValue([
-    { id: "gpt6_astra", label: "Astra", efforts: ["high"] },
-    { id: "unsupported", label: "Unavailable", efforts: [] },
-  ]);
-  await act(() => root.render(<><ModelsSettings /><ComposerReader /></>));
-  expect(document.body.textContent).toContain("ChatGPT subscription");
+  overview.privateModels = false;
+  overview.claudeSubscriptions = true;
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "list_models") return (args as { harness: string }).harness === "codex"
+      ? [{ id: "gpt6_astra", label: "Astra", efforts: ["medium", "high"], defaultEffort: "high" }]
+      : [{ id: "opus", label: "Claude Opus", efforts: ["high"], defaultEffort: "high" }];
+    if (cmd === "agent_accounts") return [{ harness: "codex", installed: true, accounts: [], label: "Codex" }];
+    if (cmd === "list_acp_agents") return { agents: [] };
+    return [];
+  });
+  await act(() => root.render(<TooltipProvider><ModelsSettings /><ComposerReader /></TooltipProvider>));
+  expect(document.querySelector('[data-setting="Codex"]')?.textContent).toContain("Saved in Cloud");
   expect(document.body.textContent).toContain("Anthropic API key");
-  const picker = document.querySelector<HTMLElement>('[aria-label="Default agent"]')!;
+  const picker = document.querySelector<HTMLElement>("[data-composer-model]")!;
+  expect(picker.textContent).toContain("Claude OpusHigh");
+  expect(picker.querySelector("svg")).not.toBeNull();
   await act(() => { picker.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
-  const codex = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(el => el.textContent === "Codex")!;
+  const codex = document.querySelector<HTMLElement>('[role="radio"][aria-label="Codex"]')!;
   await act(() => codex.click());
   expect(document.querySelector("output")?.textContent).toBe("codex");
-  expect(document.body.textContent).toContain("Astra");
-  expect(document.body.textContent).not.toContain("Unavailable");
+  expect(picker.textContent).toContain("AstraHigh");
+  expect(document.querySelectorAll('[aria-label="Show Codex in the agent picker"]')).toHaveLength(1);
+  const item = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    .find(el => el.textContent?.startsWith(name))!;
+  await act(() => { item("Astra").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
+  await act(() => item("Medium").click());
+  expect(picker.textContent).toContain("AstraMedium");
 });
 
 function SidebarReader() {

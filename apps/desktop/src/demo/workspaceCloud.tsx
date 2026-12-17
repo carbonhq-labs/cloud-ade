@@ -7,6 +7,7 @@ import { SharedItems } from "@/components/cloud/SharedItems";
 import ProfileMenu from "@/components/profile/ProfileMenu";
 import { AccountSettings } from "@/components/settings/CloudPreferences";
 import { ProviderSettings } from "@/components/cloud/Connections";
+import OrganizationSettings from "@/components/settings/OrganizationSettings";
 import WorkspaceSettings from "@/components/settings/WorkspaceSettings";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
@@ -17,20 +18,21 @@ import "@/components/settings/settings.css";
 
 const sections = ["General", "Members", "Projects", "Machines", "Issues", "Activity", "Reviews", "Usage", "Billing"] as const;
 function Demo() {
-  const [section, setSection] = useState<typeof sections[number] | "My account" | "Accounts">("My account");
+  const [section, setSection] = useState<typeof sections[number] | "Profile" | "Models">("Profile");
   const { w, overview, ready, plan } = useCloudAccount();
   const { w: team } = useCloudAccount("tasks");
   const [selected, select] = useState("");
   useEffect(() => openCloudTask.subscribe(select), []);
   const task = team?.machines.find(m => m.id === selected && isCloudConversation(m, overview, team));
-  useEffect(() => openCloudSettings.subscribe(tab => setSection(tab === "accounts" ? "Accounts" : tab === "cloudAccount" ? "My account" : "Projects")), []);
+  useEffect(() => openCloudSettings.subscribe(tab => setSection(tab === "models" ? "Models" : tab === "personalProfile" ? "Profile" : tab === "workspaceBilling" ? "Billing" : "Projects")), []);
   return <TooltipProvider><main className="h-dvh overflow-y-auto bg-background text-foreground">
     <div className="settings-page">
       <div className="mb-6 flex flex-wrap items-center gap-2">
-        <ProfileMenu profile={{ name: overview?.user.name ?? "Local", avatar: null }} onProfile={() => {}} onSettings={() => setSection("My account")} />
-        <Button onClick={() => setSection("My account")}>My account</Button>
-        {plan && <Button onClick={() => setSection("Accounts")}>Accounts</Button>}
-        {plan && <Button onClick={() => ready ? cloudDialog.emit({}) : setSection("Accounts")}>Open Carbon Cloud</Button>}
+        <ProfileMenu profile={{ name: overview?.user.name ?? "Local", avatar: null }} onProfile={() => {}} onSettings={tab => setSection(tab === "models" ? "Models" : tab === "workspaceBilling" ? "Billing" : tab === "workspaceProjects" ? "Projects" : "Profile")} />
+        <Button onClick={() => setSection("Profile")}>Profile</Button>
+        {overview && !plan && <Button onClick={() => setSection("Billing")}>Billing</Button>}
+        {plan && <Button onClick={() => setSection("Models")}>Models</Button>}
+        {plan && <Button onClick={() => ready ? cloudDialog.emit({}) : setSection("Models")}>Open Carbon Cloud</Button>}
         <SharedItems collection="folder" /><SharedItems collection="space" /><SharedItems collection="issue" /><SharedAutomations />
       </div>
       {w && plan && <>
@@ -44,7 +46,8 @@ function Demo() {
           <CloudTaskChat key={task.id} w={team} m={task} overview={overview} close={() => select("")} />
         </div>}
       </div>}
-      {section === "My account" || !plan ? <AccountSettings /> : section === "Accounts" ? <ProviderSettings /> :
+      {section === "Profile" || (!plan && section !== "Billing") ? <AccountSettings /> : section === "Models" ? <ProviderSettings /> :
+        section === "Billing" && (overview?.hosted || overview?.sandbox) ? <OrganizationSettings section="workspaceBilling" /> :
         <WorkspaceSettings key={section} section={section} />}
     </div>
     <WorkspaceDialog />

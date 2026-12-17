@@ -122,3 +122,33 @@ test("a managed install can be confirmed after losing its reply without replayin
   assert.equal(await readFile(join(cwd, "new.txt"), "utf8"), "ok");
   await assert.rejects(readFile(join(cwd, "unexpected")), { code: "ENOENT" });
 });
+
+test("an imported thread can be checkpointed and continued on a private machine", async t => {
+  const root = await mkdtemp(join(await realpath(tmpdir()), "import-handoff-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const source = join(root, "local", "project");
+  const target = join(root, "machine", "project");
+  await mkdir(source, { recursive: true });
+  await mkdir(join(root, "machine"));
+  const git = (...args) => execFileSync("git", args, { cwd: source, stdio: "pipe" });
+  git("init", "-q");
+  git("commit", "--allow-empty", "-qm", "Initial fixture");
+  git("clone", "-q", source, target);
+  const local = await serve(t, join(root, "local"));
+  const cloud = await serve(t, join(root, "machine"));
+  const input = {
+    project: source, source: randomUUID(), harness: "claude_code", title: "Check the change",
+    messages: [{ role: "user", text: "Describe this patch" }, { role: "assistant", text: "It adds a file" }],
+  };
+  const sessionId = await rpc(local, "import_thread", input);
+  assert.equal(await rpc(local, "import_thread", input), sessionId);
+  await writeFile(join(source, "example.txt"), "local change");
+  const transfer = await rpc(local, "managed_capture", { sessionId });
+  assert.deepEqual(transfer.history.map(e => e.payload.text), ["Describe this patch", "It adds a file", "Import summary · Check the change"]);
+  const task = { kind: "task", harness: input.harness, transfer, prompt: "Continue the task" };
+  task.session = await initialize(cloud, task, target);
+  assert.equal(await readFile(join(target, "example.txt"), "utf8"), "local change");
+  const result = await chat(cloud, task);
+  assert.equal(result.messages[0].text, input.messages[0].text);
+  assert(result.messages.some(m => m.text.includes(task.prompt)));
+});

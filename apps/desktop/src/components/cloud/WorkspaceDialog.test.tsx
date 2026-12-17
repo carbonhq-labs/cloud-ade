@@ -87,7 +87,7 @@ it("requires a provider in Settings before starting tasks and closes the dialog 
   </TooltipProvider>));
   await click("Run on, This computer");
   await act(async () => [...document.querySelectorAll("button")].find(button => button.textContent.startsWith("Cloud"))!.click());
-  expect(settings).toHaveBeenCalledWith("accounts");
+  expect(settings).toHaveBeenCalledWith("models");
   await act(async () => cloudDialog.emit({ kind: "task" }));
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   await click("Connect OpenAI");

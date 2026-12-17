@@ -13,7 +13,7 @@ import { useProfileUsage } from "@/hooks/useProfileUsage";
 import { PROJECT_IMAGE_TYPES, readSquareImage } from "@/lib/projectAppearance";
 import { MAX_PROFILE_NAME_LENGTH, type UserProfile } from "@/lib/userProfile";
 
-export default function ProfilePage({ profile, onSave, onClose, rail, navigation, activity, fullscreen, onAgentRecordsSettings }: {
+export default function ProfilePage({ profile, onSave, onClose, rail, navigation, activity, fullscreen, onAgentRecordsSettings, onProfileSettings }: {
   profile: UserProfile;
   onSave: (profile: UserProfile) => Promise<void>;
   onClose: () => void;
@@ -23,6 +23,7 @@ export default function ProfilePage({ profile, onSave, onClose, rail, navigation
   fullscreen: boolean;
   /// Opens the switch that lets token counts read Claude Code's and Codex's records.
   onAgentRecordsSettings?: () => void;
+  onProfileSettings?: () => void;
 }) {
   const stats = useProfileUsage();
   const [editing, setEditing] = useState(false);
@@ -46,7 +47,8 @@ export default function ProfilePage({ profile, onSave, onClose, rail, navigation
       <WindowToolbar fullscreen={fullscreen}>{navigation}</WindowToolbar>
     }>
       <main aria-label="Profile" className="relative min-h-0 flex-1 overflow-y-auto">
-        <div className="flex justify-end px-3 pt-3 sm:px-5">
+        <div className="flex justify-end gap-1 px-3 pt-3 sm:px-5">
+          {onProfileSettings && <Button variant="ghost" size="sm" onClick={onProfileSettings}>Profile settings</Button>}
           <Button ref={editButton} type="button" variant="ghost" size="sm" onClick={() => {
             opened.current++;
             setEditing(true);

@@ -353,6 +353,84 @@ async fn publish(
     })
 }
 
+pub(crate) async fn import_thread(
+    project: &str,
+    harness: Harness,
+    title: String,
+    messages: Vec<serde_json::Value>,
+    source: String,
+    sink: Sink,
+) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _guard = LOCK.lock().await;
+    ensure!(
+        matches!(harness, Harness::Codex | Harness::ClaudeCode)
+            && messages.len() <= 500
+            && title.len() <= 4096,
+        "Invalid session."
+    );
+    let hash = Sha256::digest(format!("import:{source}:{project}"));
+    let id = uuid::Builder::from_random_bytes(hash[..16].try_into()?)
+        .into_uuid()
+        .to_string();
+    if store::get_session_index_item(&id).await?.is_some() {
+        return Ok(id);
+    }
+    let mut history = Vec::new();
+    let summary =
+        serde_json::json!({"role":"assistant","text":format!("Import summary · {title}")});
+    let title: String = title
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(96)
+        .collect();
+    for row in messages.into_iter().chain([summary]) {
+        let kind = match row["role"].as_str() {
+            Some("user") => "user_message",
+            Some("assistant") => "assistant_text",
+            _ => anyhow::bail!("Invalid message."),
+        };
+        history.push(serde_json::from_value(serde_json::json!({
+            "id":Uuid::new_v4().to_string(),"sessionId":id,"ts":crate::events::now_rfc3339(),"harness":harness,"seq":history.len(),
+            "payload":{"type":kind,"text":row["text"].as_str().context("Missing message")?}
+        }))?);
+    }
+    let log = prepare_log(&id, &mut history)?;
+    let path = fs::canonicalize(project).await?;
+    let project = path.to_str().context("Invalid project")?;
+    if !crate::projects::read_projects()
+        .await
+        .map_err(|_| anyhow::anyhow!("Cannot read projects"))?
+        .iter()
+        .any(|p| p.path == project)
+    {
+        crate::projects::add_project(project)
+            .await
+            .map_err(|_| anyhow::anyhow!("Cannot attach this folder"))?;
+        sink.emit("projects_changed", ()).ok();
+    }
+    let mut item = SessionIndexItem::new(
+        &id,
+        harness,
+        project,
+        project,
+        None,
+        None,
+        &title,
+        ModelId::default(),
+        None,
+        ApprovalPolicy::Manual,
+        false,
+        None,
+    );
+    item.title = title;
+    publish(item, history, log, sink).await?;
+    Ok(id)
+}
+
 pub(crate) async fn restore(
     project: &str,
     mut transfer: Transfer,

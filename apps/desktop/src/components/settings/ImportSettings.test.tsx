@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { parseTranscript } from "@/lib/importTranscript";
 import { setPageOpener } from "@/lib/pages";
 import { invoke, LOCAL } from "@/lib/transport";
-import ImportSettings from "./ImportSettings";
+import ImportSettings from "./TranscriptImport";
 
 vi.mock("@/lib/transport", () => ({ invoke: vi.fn(), LOCAL: "local" }));
 const opened = vi.fn();

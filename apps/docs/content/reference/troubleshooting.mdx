@@ -105,8 +105,6 @@ So a banner never shows while Carbon is in front. If you never see banners from 
 1. Open System Settings → Notifications → Carbon and allow notifications. macOS asks the first time Carbon posts one; if you said no then, nothing more is asked.
 2. Check Focus and Do Not Disturb.
 
-A session in a Profile other than the one you are in announces nothing. See [Notifications](/settings/notifications).
-
 A background subagent that reports back after its turn can make a session announce "finished" twice.
 
 ## The PR tab asks for the GitHub CLI
@@ -143,7 +141,7 @@ If you delete a session and its worktree can't be removed, the folder stays behi
 
 ## Pages or sessions seem to be missing
 
-Check the owning server in Settings → Servers first. Then check the current Profile and the session's settled state, or Trash for a Page. A development build and the release app use different data folders, and setting `CARBON_HOME` also selects a different folder.
+Check the owning server in Settings → Servers first. Then check the session's settled state, or Trash for a Page. A development build and the release app use different data folders, and setting `CARBON_HOME` also selects a different folder.
 
 Do not delete `~/.carbon` to fix an empty list: it contains the transcripts, Pages and credentials. If you need to restore a copy, stop its server first and follow [Back up and restore](/reference/backups).
 

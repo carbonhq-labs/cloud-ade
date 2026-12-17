@@ -5,7 +5,7 @@ const cascades = {
   '("userId") REFERENCES "user"(id)': "account session",
   '(owner) REFERENCES "user"(id)': "provider_connections",
   '(recipient) REFERENCES "user"(id)': "hosted_handoffs",
-  '(workspace, member) REFERENCES members(workspace, "user")': "api_keys split_checkout_tickets split_setup_tickets",
+  '(workspace, member) REFERENCES members(workspace, "user")': "api_keys split_checkout_tickets split_setup_tickets workspace_models workspace_threads",
   "(workspace) REFERENCES workspaces(id)": `api_writes artifact_requests artifacts dispatch_jobs issue_details
     issue_sources member_details schedules split_billing_retries split_entitlements workflow workspace_instructions workspace_log`,
   "(project) REFERENCES projects(id)": `api_keys artifacts project_builds project_copies project_details project_recipes

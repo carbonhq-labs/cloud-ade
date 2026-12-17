@@ -1,6 +1,3 @@
-/// Where split groups are stored. Frontend-only, like the space list: a group
-/// is a way of looking at sessions, so losing one costs the view and never the
-/// work.
 export const GROUPS_KEY = "ade.splitGroups";
 
 export type SplitGroup = {
@@ -8,9 +5,6 @@ export type SplitGroup = {
   id: number;
   /// Left to right, each top to bottom. Every column holds at least one pane.
   columns: string[][];
-  /// The space it was made in. A group made with every project up lives there
-  /// alone and is not drawn inside any one space.
-  space: string | null;
 };
 
 /// Where on a pane a row is let go. `center` replaces the pane; the edges open
@@ -117,8 +111,7 @@ const MOVE_LABELS: Record<Region, string> = {
 };
 
 /// What dropping `dropped` on `anchor`'s pane at `region` would do, as the
-/// sentence the drop zone draws, or `null` where nothing would happen. `groups`
-/// is the active space's own; a group elsewhere is not on screen to drop into.
+/// sentence the drop zone draws, or `null` where nothing would happen.
 export function dropLabel(
   groups: SplitGroup[],
   anchor: string,
@@ -138,22 +131,16 @@ export function dropLabel(
   return (moving ? MOVE_LABELS : REGION_LABELS)[region];
 }
 
-/// Puts `dropped` on `anchor`'s pane at `region`: into the anchor's group in
-/// this space, or into a new group of the two. A session sits in one group at
-/// most, so both leave any other first — which can dissolve that one. The
-/// anchor's group in *another* space counts as another: it is not on screen
-/// here, and building on it would open nothing the reader can see.
+/// Moves the dropped pane into the anchor’s group or creates a group for the pair.
 export function openBeside(
   groups: SplitGroup[],
   anchor: string,
   dropped: string,
   region: Region,
-  space: string | null,
 ): SplitGroup[] {
-  const here = (g: SplitGroup) => g.space === space;
-  if (!dropLabel(groups.filter(here), anchor, dropped, region)) return groups;
+  if (!dropLabel(groups, anchor, dropped, region)) return groups;
 
-  const target = groups.find((g) => here(g) && members(g).includes(anchor));
+  const target = groups.find((g) => members(g).includes(anchor));
   let rest = groups;
   for (const id of [dropped, anchor]) {
     const old = groupOf(rest, id);
@@ -168,7 +155,7 @@ export function openBeside(
       .filter((g) => members(g).length >= 2);
   }
   const id = Math.max(0, ...rest.map((g) => g.id)) + 1;
-  return [...rest, { id, columns, space }];
+  return [...rest, { id, columns }];
 }
 
 /// Takes one session out of its group. A group left with one member is no

@@ -195,7 +195,7 @@ function CloudSetup({ finish, backToTour }: { finish: () => void; backToTour: ()
           refresh={refresh} connect={() => setStep("Connections")} />
       </>}
       {step === "Connections" && overview.compute !== false && <p className="mt-3 text-xs text-muted-foreground">
-        Connect a model to run tasks in Cloud. You can do this later in Settings → Accounts.
+        Connect a model to run tasks in Cloud. You can do this later in Settings → Models.
       </p>}
       <footer className="mt-6 flex items-center justify-end gap-2">
         {!last && <Button variant="ghost" onClick={finish}>Skip Cloud setup</Button>}

@@ -3,7 +3,7 @@ import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import FirstLaunch from "@/components/onboarding/FirstLaunch";
-import { AccountSettings } from "@/components/settings/CloudPreferences";
+import WorkspaceSetup from "./WorkspaceSetup";
 import { hasWorkspace, hostedHandoff, loadOverview, openCloudTask, request, signedIn, signOut, useCloudAccount, useCloudPlan } from "@/lib/workspaceCloud";
 import { CloudTaskChat, CloudTaskRows } from "./CloudTaskChat";
 
@@ -32,7 +32,7 @@ function Desktop() {
     {(paid || legacy.w || legacy.ready) && <p>Legacy tools</p>}
     {w?.plan && overview && <CloudTaskRows w={w} search="" selected={selected} />}
     {w && overview && m && <CloudTaskChat w={w} m={m} overview={overview} close={() => select("")} />}
-    <AccountSettings />
+    <WorkspaceSetup key={overview?.user.id} />
   </>;
 }
 
