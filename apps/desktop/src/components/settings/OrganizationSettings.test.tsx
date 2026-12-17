@@ -181,7 +181,6 @@ it("keeps revocation available for suspended grants only on servers with deliver
   expect(request.mock.calls).toEqual([["team/revoke", { workspace: "org", id: "suspended", grant: "saved-grant" }]]);
 });
 
-<<<<<<< HEAD
 it("sorts and filters members and limits invitation retries to failed addresses", async () => {
   const { render, request, refresh, overview } = fixture();
   overview.hosted!.membership = true;
@@ -264,7 +263,8 @@ it("requires confirmation before an admin removes a regular member", async () =>
   expect(request).not.toHaveBeenCalled();
   await click("Remove");
   expect(request).toHaveBeenCalledExactlyOnceWith("members/remove", { workspace: "org", member: "third" });
-=======
+});
+
 it("separates used and reserved minutes and opens this workspace’s members", async () => {
   const { render, w, overview, request } = fixture();
   const open = vi.spyOn(cloud.openCloudSettings, "emit");
@@ -310,7 +310,6 @@ it("compares the catalog without starting a second checkout and verifies the por
   await click("Upgrade in Polar for Carbon Pro");
   expect(external).toHaveBeenCalledWith("verified");
   expect(document.querySelector('[role="dialog"]')).toBeNull();
->>>>>>> origin/main
 });
 
 const input = (id: string) => document.querySelector<HTMLInputElement>("#" + id)!;
