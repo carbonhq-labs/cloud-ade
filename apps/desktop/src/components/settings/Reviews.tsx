@@ -9,11 +9,11 @@ import { readWorkflow, usePrivateWorkflow } from "@/components/cloud/PrivateWork
 import { sizeAllowed } from "@/lib/taskOptions";
 import { hasPrivateWorkflows, openCloudSettings, external, request, type Project, type Workspace, type Overview, type Provider } from "@/lib/workspaceCloud";
 
-const modes = [
-  { value: "off", label: "Off" },
-  { value: "once", label: "Once per PR" },
-  { value: "always", label: "On every push" },
-  { value: "manual", label: "Manual only" },
+export const modes = [
+  { value: "off", label: "Off", description: "No automatic reviews" },
+  { value: "manual", label: "Manual only", description: "Only pull requests you send for review" },
+  { value: "once", label: "Once", description: "First review only, when a pull request opens" },
+  { value: "always", label: "Every push", description: "Each opening and every later push" },
 ] as const;
 const thresholds = [
   { value: "high", label: "High only" },
@@ -38,7 +38,9 @@ type Run = {
     mergeBase: string; skipped: { path: string; reason: string }[];
   };
 };
-type Settings = {
+export type ApproveRules = { enabled: boolean; threshold: "low" | "medium" | "high"; exclude: string[] };
+export type Settings = {
+  status?: boolean; forks?: boolean; approve?: ApproveRules; own?: boolean; login?: string | null;
   enabled?: boolean; base?: string; authors?: string; ignore?: string; paths?: string; labels?: string;
   instructions?: string; cap?: number; harness?: string; provider?: string; error?: string; expectedSetup?: number;
   mode: typeof modes[number]["value"]; threshold: Finding["severity"]; investigate: boolean;
@@ -71,8 +73,10 @@ function active(run: Run) {
   return ["Queued", "Starting", "Reviewing", "Sending", "Publishing"].includes(run.state);
 }
 
-export function ReviewForm({ w, project, overview, pull, agentOnly }: {
+export function ReviewForm({ w, project, overview, pull, agentOnly, initialMode, onSettings }: {
   pull?: number; agentOnly?: boolean; w: Workspace; project: Project; overview: Overview;
+  /** The mode picked in the repositories table, waiting here for consent. */
+  initialMode?: Settings["mode"]; onSettings?: (settings: Settings) => void;
 }) {
   const workspace = w.id;
   const id = project.id;
@@ -81,7 +85,7 @@ export function ReviewForm({ w, project, overview, pull, agentOnly }: {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [agent, setAgent] = useState("");
-  const [mode, setMode] = useState<Settings["mode"]>();
+  const [mode, setMode] = useState<Settings["mode"] | undefined>(initialMode);
   const [threshold, setThreshold] = useState<Settings["threshold"]>();
   const [accepted, setAccepted] = useState("");
   const pending = useRef(new Map<number, string>());
@@ -91,6 +95,9 @@ export function ReviewForm({ w, project, overview, pull, agentOnly }: {
     setAccepted("");
   });
   const busy = saving || workflow.pending;
+  const reported = useRef(onSettings);
+  reported.current = onSettings;
+  useEffect(() => { if (settings) reported.current?.(settings); }, [settings]);
   const [refresh, setRefresh] = useState(false);
   const readFailed = hosted && !settings && !!error;
   useEffect(() => {
@@ -238,7 +245,7 @@ export function ReviewForm({ w, project, overview, pull, agentOnly }: {
                   <label key={name} className="grid gap-1">{label}<Input name={name} maxLength={240} placeholder={name === "base" ? "All branches" : "Comma-separated values"} defaultValue={settings[name]} /></label>)}
               </div>
             </details>
-            <p className="text-xs text-muted-foreground">{expectedSetup !== undefined && `Setup v${expectedSetup} · `}Reviews don’t run project setup scripts or PR code. Carbon won’t approve or block merges.</p>
+            <p className="text-xs text-muted-foreground">{expectedSetup !== undefined && `Setup v${expectedSetup} · `}Reviews don’t run project setup scripts or PR code. {hosted || (!settings.status && !settings.approve?.enabled) ? "Carbon won’t approve or block merges." : "Carbon approves or fails its check only where this repository turns that on."}</p>
             {!connected(selected) ? hosted ? <p>Check the GitHub and Anthropic connections in Models.</p> :
               <Button variant="outline" size="sm" type="button" onClick={() => openCloudSettings.emit("models")}>Connect GitHub and a model</Button> :
               enabled && <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" name={hosted ? undefined : "publish"} required checked={consent} onChange={e => setAccepted(e.target.checked ? permission : "")} />

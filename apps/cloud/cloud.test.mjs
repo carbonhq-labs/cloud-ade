@@ -832,6 +832,7 @@ test("review worker only posts a completed review once, against the matching PR 
   let done = false;
   const driver = { simulated: true, requiresModel: true, async github(url, opts) {
     if (opts.body) { posted.push(JSON.parse(opts.body)); return Response.json({ html_url: "https://github.com/example/repo/pull/7" }); }
+    if (url.endsWith("/user")) return Response.json({ login: "owner" });
     if (url.includes("/files?")) return Response.json([{ filename: "src/a", patch: "+line" }]);
     if (url.includes("/pulls?")) return Response.json([pr]);
     if (url.endsWith("/7")) return Response.json(pr);

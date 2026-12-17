@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { recipes, recipeSchema } from "./recipes.mjs";
-import { reviews } from "./reviews.mjs";
+import { fromFork, matchesGlob, protectedPath, reviews } from "./reviews.mjs";
 import { now, open, secret } from "./store.mjs";
 import { sizes } from "./plans.mjs";
 
@@ -15,7 +15,7 @@ async function fixture(t) {
   await store.run("UPDATE workspaces SET plan='plus',expires=?", now() + 86400);
   await store.run("INSERT INTO projects VALUES('app',?,'owner','org/app','private')", w.id);
   const f = { starts: [], posted: [], stopped: [], reads: 0, done: false, sha: "a".repeat(40) };
-  const models = { read: async () => "fixture" };
+  const models = { read: async () => "fixture", versions: async () => ({ github: "v1" }) };
   const fleet = {
     async review(w, user, data) {
       f.starts.push(data.expectedSetup);
@@ -30,6 +30,7 @@ async function fixture(t) {
     async finishTask(workspace, owner, id) { f.stopped.push(id); },
   };
   const github = async (url, options) => {
+    if (url.endsWith("/user")) return Response.json({ login: "owner-login" });
     if (url.endsWith("/branches/main")) return Response.json({ name: "main", commit: { sha: f.sha } });
     if (url.includes("/contents/")) return Response.json({ type: "file", encoding: "base64", content: "e30=", sha: f.sha });
     if (options.body) {
@@ -101,4 +102,30 @@ test("legacy settings without a setup pin never grant permission for a new recip
   await f.reviewer.tick();
   assert.deepEqual(f.starts, []);
   assert.equal((await f.settings()).enabled, false);
+});
+
+test("excluded paths match like gitignore and protected files always need a person", () => {
+  for (const [pattern, path] of [["migrations/**", "migrations/2024/01.sql"], ["migrations/", "migrations/01.sql"],
+    ["migrations/", "db/migrations/1.sql"], ["migrations", "db/migrations/1.sql"], ["*.md", "docs/guide/intro.md"],
+    ["src/*.ts", "src/a.ts"], ["/vendor", "vendor/x/y.js"], ["**/fixtures/**", "a/b/fixtures/c.json"]]) {
+    assert(matchesGlob(pattern, path), `${pattern} ${path}`);
+  }
+  for (const [pattern, path] of [["src/*.ts", "src/deep/a.ts"], ["a.b", "axb"], ["docs/**", "a/docs/x.md"],
+    ["migrations/", "migrations"], ["/vendor", "lib/vendor/x.js"], ["", "a"]]) {
+    assert(!matchesGlob(pattern, path), `${pattern} ${path}`);
+  }
+  for (const path of [".github/CODEOWNERS", ".github/workflows/ci.yml", ".github/actions/setup/action.yml", ".github/dependabot.yml",
+    "infra/main.tf", "Dockerfile.dev", "apps/web/pnpm-lock.yaml", "go.sum", "package.json", "apps/web/package.json", ".npmrc",
+    ".yarnrc.yml", ".gitmodules", "requirements-dev.txt", "Makefile", "Cargo.toml"]) {
+    assert(protectedPath(path), path);
+  }
+  for (const path of ["src/index.ts", "docs/lock.md", "src/package.ts", "docs/makefile-notes.md"]) assert(!protectedPath(path), path);
+});
+
+test("a fork is a head in another repository, including a deleted one", () => {
+  const repo = id => ({ id, full_name: "x/y" });
+  assert(!fromFork({ head: { repo: repo(1) }, base: { repo: repo(1) } }, "x/y"));
+  assert(fromFork({ head: { repo: repo(2) }, base: { repo: repo(1) } }, "x/y"));
+  assert(fromFork({ head: { repo: null }, base: { repo: repo(1) } }, "x/y"));
+  assert(!fromFork({ head: { repo: { full_name: "Org/App" } } }, "org/app"));
 });
