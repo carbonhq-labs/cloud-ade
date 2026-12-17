@@ -11,6 +11,7 @@ import {
 import { relativeTime } from "@/lib/format";
 import { botsSeen, orgDefaults, prFeedbackChanged } from "@/lib/prFeedback";
 import { loadOverview, request, type Workspace } from "@/lib/workspaceCloud";
+import { readWorkflow } from "@/components/cloud/PrivateWorkflow";
 import SettingRow from "./SettingRow";
 
 const AUTHORS: { value: Author; label: string; description: string }[] = [
@@ -232,7 +233,7 @@ export function GitYou({ value, change, org }: Editor & { org: PrDefaults | null
 }
 
 /// The Org tab: the workspace's defaults, saved to Carbon Cloud. Read-only for members.
-export function GitOrg({ w }: { w: Workspace }) {
+export function GitOrg({ w, hosted = false }: { w: Workspace; hosted?: boolean }) {
   const saved = orgDefaults(w) ?? PR_DEFAULTS;
   const [value, setValue] = useState(saved);
   const [status, setStatus] = useState("");
@@ -243,7 +244,9 @@ export function GitOrg({ w }: { w: Workspace }) {
     event.preventDefault();
     setBusy(true);
     try {
-      await request("gitDefaults", { workspace: w.id, settings: value });
+      // Hosted Cloud writes settings only through its worker's queue.
+      if (hosted) await readWorkflow(w.id, "gitDefaults", { settings: value }, () => true);
+      else await request("gitDefaults", { workspace: w.id, settings: value });
       await loadOverview();
       prFeedbackChanged();
       setStatus(`Saved for everyone in ${w.name}.`);

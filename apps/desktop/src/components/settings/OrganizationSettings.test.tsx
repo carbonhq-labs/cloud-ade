@@ -3,6 +3,8 @@ import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import * as cloud from "@/lib/workspaceCloud";
+import * as flow from "@/components/cloud/PrivateWorkflow";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import OrganizationSettings from "./OrganizationSettings";
 
 type Section = ComponentProps<typeof OrganizationSettings>["section"];
@@ -45,7 +47,7 @@ function fixture() {
     ({ overview, w, hasSession: true, ready: true, signup: null, plan: w.plan ? plan : undefined }));
   const request = vi.spyOn(cloud, "request").mockResolvedValue({});
   const refresh = vi.spyOn(cloud, "loadOverview").mockResolvedValue(overview);
-  const render = (section: Section) => act(async () => root.render(<OrganizationSettings section={section} />));
+  const render = (section: Section) => act(async () => root.render(<TooltipProvider><OrganizationSettings section={section} /></TooltipProvider>));
   return { w, overview, render, request, refresh, account };
 }
 
@@ -53,8 +55,8 @@ it("uses the hosted scope and keeps unsupported actions disabled", async () => {
   const { render, request, account, overview } = fixture();
   await render("workspace");
   expect(account).toHaveBeenCalledWith(true);
-  expect(text()).toContain("studio/app");
-  expect(document.querySelector<HTMLInputElement>("#organization-name")?.disabled).toBe(true);
+  expect(text()).toContain("Organization ID");
+  expect(document.querySelector<HTMLInputElement>("#organization-id")?.value).toBe("org");
   await render("workspaceMembers");
   expect(text()).toContain("lin@example.test");
   expect(text()).toContain("Admin");
@@ -257,4 +259,68 @@ it("requires confirmation before an admin removes a regular member", async () =>
   expect(request).not.toHaveBeenCalled();
   await click("Remove");
   expect(request).toHaveBeenCalledExactlyOnceWith("members/remove", { workspace: "org", member: "third" });
+});
+
+const input = (id: string) => document.querySelector<HTMLInputElement>("#" + id)!;
+async function type(id: string, value: string) {
+  await act(async () => {
+    const el = input(id);
+    el.focus();
+    el.value = value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.blur();
+  });
+}
+
+it("saves each General row through the hosted queue, and only when it changed", async () => {
+  const { render, refresh } = fixture();
+  const save = vi.spyOn(flow, "readWorkflow").mockResolvedValue({});
+  await render("workspace");
+  expect(input("issue-prefix").value).toBe("ST");
+  await type("organization-name", "Studio");
+  expect(save).not.toHaveBeenCalled();
+  await type("organization-name", "Atelier");
+  await type("issue-prefix", "at-1x");
+  await act(async () => (document.querySelector("#private-work") as HTMLButtonElement).click());
+  expect(save.mock.calls.map(call => call.slice(0, 3))).toEqual([
+    ["org", "organization", { name: "Atelier" }],
+    ["org", "organization", { prefix: "ATX" }],
+    ["org", "organization", { privateWork: false }],
+  ]);
+  expect(refresh).toHaveBeenCalledTimes(3);
+});
+
+it("locks owner rows for members and explains why, and keeps hosted deletion offline", async () => {
+  const { render, w, overview } = fixture();
+  await render("workspace");
+  expect(button("Delete organization")?.disabled).toBe(true);
+  expect(text()).toContain("Contact support");
+  w.owner = false;
+  await render("workspace");
+  expect(input("organization-name").readOnly).toBe(true);
+  expect(button("Change logo")).toBeUndefined();
+  expect(button("Delete organization")).toBeUndefined();
+  expect(text()).toContain("Only the owner can change this.");
+  w.owner = true;
+  overview.workflows = false;
+  await render("workspace");
+  expect(input("organization-name").readOnly).toBe(true);
+  expect(text()).toContain("can’t save organization settings yet");
+});
+
+it("deletes a self-run organization only after its name is typed", async () => {
+  const { render, request, overview, refresh } = fixture();
+  delete overview.hosted;
+  overview.sandbox = { enrollment: false, checkout: false };
+  await render("workspace");
+  await click("Delete organization");
+  expect(button("Delete organization")?.disabled).toBe(true);
+  await act(async () => {
+    const el = input("confirm-organization");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, "Studio");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click("Delete organization");
+  expect(request.mock.calls).toEqual([["deleteWorkspace", { workspace: "org", confirm: "Studio" }]]);
+  expect(refresh).toHaveBeenCalledOnce();
 });

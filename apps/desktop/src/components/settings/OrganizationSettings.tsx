@@ -1,18 +1,23 @@
 import Members from "./Members";
-import { useState, type ReactNode } from "react";
-import { ArrowUpRight, Check, Copy, RefreshCw } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { ArrowUpRight, Check, Copy, RefreshCw, SquarePen, X } from "lucide-react";
 import { ManageLogins } from "@/components/cloud/HostedLogins";
 import MachineMinutes from "@/components/cloud/MachineMinutes";
 import WorkspaceSetup from "@/components/cloud/WorkspaceSetup";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
+import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { readWorkflow } from "@/components/cloud/PrivateWorkflow";
 import {
-  external, hasHostedDelivery, hostedHandoff, loadOverview, request, selectWorkspace, useCloudAccount,
+  external, hasHostedDelivery, hasPrivateWorkflows, hostedHandoff, loadOverview, request, selectWorkspace, useCloudAccount,
   type Overview, type Workspace,
 } from "@/lib/workspaceCloud";
 import { CancelOrConfirm } from "./InRowConfirm";
 import { OrganizationTasks } from "./OrganizationTasks";
+import { initials, rasterLogo } from "./organizationLogo";
+import SettingRow from "./SettingRow";
 
 type Section = "workspace" | "workspaceIdentity" | "workspaceIssues" | "workspaceMembers" | "workspaceBilling"
   | "workspaceUsage" | "workspaceActivity" | "workspaceAudit" | "workspaceDocks";
@@ -51,7 +56,7 @@ function Page({ section, w, overview }: Props & { section: Section }) {
   const plan = overview.plans.find(p => p.id === w.plan);
   const role = w.owner ? "Owner" : w.admin ? "Admin" : shared ? "Shared tasks only" : "Member";
   return <fieldset disabled={busy} className="settings-stack min-w-0 text-ui wrap-anywhere">
-    <div className="flex flex-wrap items-center gap-2 px-4">
+    {(section !== "workspace" || overview.workspaces.length > 1) && <div className="flex flex-wrap items-center gap-2 px-4">
       {overview.workspaces.length > 1 ?
         <SelectField label="Workspace" value={w.id} className="max-w-60" size="sm" onChange={selectWorkspace}
           options={overview.workspaces.map(item => ({ value: item.id, label: item.name }))} /> :
@@ -60,7 +65,7 @@ function Page({ section, w, overview }: Props & { section: Section }) {
       <Button variant="ghost" size="icon-xs" aria-label="Refresh workspace" onClick={() => run(async () => { await loadOverview(); })}>
         <RefreshCw className={busy ? "animate-spin" : ""} />
       </Button>
-    </div>
+    </div>}
     {error && <p role="alert" className="px-4 text-destructive">{error}</p>}
     {section === "workspace" && <General w={w} overview={overview} run={run} />}
     {section === "workspaceIdentity" && <>
@@ -108,36 +113,126 @@ function Page({ section, w, overview }: Props & { section: Section }) {
   </fieldset>;
 }
 
+const DEFAULT_PREFIX = "ISS";
+
+/// Saves organization fields through the hosted worker's queue where the service has one, and directly otherwise.
+async function saveOrganization(overview: Overview, w: Workspace, data: object) {
+  if (overview.hosted) await readWorkflow(w.id, "organization", data, () => true);
+  else await request("organization", { workspace: w.id, ...data });
+  await loadOverview();
+}
+
 function General({ w, overview, run }: Props & { run: Run }) {
   const [copied, setCopied] = useState(false);
+  const [confirm, setConfirm] = useState<string>();
+  const logoInput = useRef<HTMLInputElement>(null);
+  const writable = !overview.hosted || hasPrivateWorkflows(overview);
+  const owner = w.owner && writable;
+  const locked = !writable ? "This Cloud service can’t save organization settings yet." : "Only the owner can change this.";
+  const save = (data: object) => run(() => saveOrganization(overview, w, data));
+  const commit = (current: string, next: string, data: object) => { if (next !== current) save(data); };
+  const prefix = w.workflow?.prefix === DEFAULT_PREFIX ? "" : w.workflow?.prefix ?? "";
+  const everyone = "Everyone at " + w.name;
+  const privateWork = w.privateWork !== false;
   return <>
     <div className="settings-card settings-rows">
-      <div className={row} data-setting="Workspace name">
-        <div><label htmlFor="organization-name">Workspace name</label><p className={muted}>Names are read-only in this beta.</p></div>
-        <Input id="organization-name" className="max-w-60" value={w.name} disabled />
-      </div>
-      <div className={row} data-setting="Workspace ID">
-        <span className="mr-auto">Workspace ID</span><code className="select-all text-xs">{w.id}</code>
-        <Button size="sm" variant="outline" aria-label="Copy workspace ID" onClick={() => run(async () => {
-          await navigator.clipboard.writeText(w.id);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1800);
-        })}>{copied ? <><Check />Copied</> : <><Copy />Copy</>}</Button>
-      </div>
+      <SettingRow id="organization-logo" label="Logo" description={owner ? "Set the image used for this organization" : locked}>
+        <span className="grid size-9 place-items-center overflow-hidden rounded-md bg-foreground/10 text-xs font-semibold">
+          {w.logo ? <img src={w.logo} alt="" className="size-full object-cover" /> : initials(w.name)}
+        </span>
+        {owner && <>
+          <input ref={logoInput} id="organization-logo" type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+            onChange={event => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) run(async () => saveOrganization(overview, w, { logo: await rasterLogo(file) }));
+            }} />
+          <Tooltip><TooltipTrigger asChild>
+            <Button variant="ghost" size="icon-xs" aria-label="Change logo" onClick={() => logoInput.current?.click()}><SquarePen /></Button>
+          </TooltipTrigger><TooltipContent>Change logo</TooltipContent></Tooltip>
+          {w.logo && <Tooltip><TooltipTrigger asChild>
+            <Button variant="ghost" size="icon-xs" aria-label="Remove logo" onClick={() => save({ logo: null })}><X /></Button>
+          </TooltipTrigger><TooltipContent>Remove logo</TooltipContent></Tooltip>}
+        </>}
+      </SettingRow>
+      <SettingRow id="organization-name" label="Name" description={owner ? "Shown on threads, invitations, and integrations" : locked}>
+        <Input key={w.name} id="organization-name" className="w-70" required maxLength={80} defaultValue={w.name} readOnly={!owner}
+          onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
+          onBlur={event => {
+            const name = event.currentTarget.value.trim();
+            if (!name) event.currentTarget.value = w.name;
+            else commit(w.name, name, { name });
+          }} />
+      </SettingRow>
+      <SettingRow id="organization-id" label="Organization ID" description="For support and API requests">
+        <div className="relative w-70">
+          <Input id="organization-id" readOnly value={w.id} className="truncate pr-8" onFocus={event => event.currentTarget.select()} />
+          <Tooltip><TooltipTrigger asChild>
+            <Button variant="ghost" size="icon-xs" className="absolute top-1/2 right-1 -translate-y-1/2"
+              aria-label={copied ? "Copied" : "Copy organization ID"} onClick={async () => {
+                await navigator.clipboard.writeText(w.id);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1800);
+              }}>{copied ? <Check /> : <Copy />}</Button>
+          </TooltipTrigger><TooltipContent>{copied ? "Copied" : "Copy organization ID"}</TooltipContent></Tooltip>
+        </div>
+      </SettingRow>
+      {w.workflow && <SettingRow id="issue-prefix" label="Issue prefix"
+        description={owner ? "Up to 8 letters before each issue number, blank for the default" : locked}>
+        <Input key={prefix} id="issue-prefix" className="w-35 uppercase" maxLength={8} placeholder={DEFAULT_PREFIX}
+          defaultValue={prefix} readOnly={!owner}
+          onInput={event => { event.currentTarget.value = event.currentTarget.value.replace(/[^a-z]/gi, "").toUpperCase(); }}
+          onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
+          onBlur={event => commit(prefix, event.currentTarget.value, { prefix: event.currentTarget.value })} />
+      </SettingRow>}
     </div>
-    {w.plan && <Group title="Sharing defaults">
-      <div className={row}>
-        <div className="flex-1 basis-60"><p>Private tasks</p><p className={muted}>New Cloud tasks start private. This beta keeps that default for everyone.</p></div>
-        <Button size="sm" variant="outline" disabled>Change default</Button>
+    {w.plan && <section className="settings-section" data-setting="Sharing">
+      <h2>Sharing</h2>
+      <div className="settings-card settings-rows">
+        <SettingRow id="my-sharing" asGroup label="My default for new threads and Atoms"
+          description={!overview.hosted || w.owner ? "Preselected when you start a thread or Atom" : locked}>
+          <SelectField label="My default for new threads and Atoms" roundedMenu size="sm" className="w-70" value={w.mySharing}
+            disabled={!writable || (!!overview.hosted && !w.owner)} onChange={mySharing => save({ mySharing })}
+            options={[{ value: "inherit", label: "Organization default" }, { value: "workspace", label: everyone },
+              { value: "private", label: "Only specific people" }]} />
+        </SettingRow>
+        <SettingRow id="default-sharing" asGroup label="New work starts as"
+          description={owner ? "Preselected for everyone who has not picked their own default" : locked}>
+          <SelectField label="New work starts as" roundedMenu size="sm" className="w-70" value={w.defaultSharing} disabled={!owner}
+            onChange={sharing => save({ sharing })}
+            options={[{ value: "workspace", label: everyone }, { value: "private", label: "Only specific people" }]} />
+        </SettingRow>
+        <SettingRow id="private-work" label="Private work"
+          description={owner ? "Threads, Atoms, and projects only the people named can see" : locked}>
+          <Switch id="private-work" checked={privateWork} disabled={!owner} onCheckedChange={value => save({ privateWork: value })} />
+        </SettingRow>
       </div>
-    </Group>}
-    {w.plan && <Group title="Projects">
-      {w.projects.filter(p => !p.archived).map(p => <div key={p.id} className={row}>
-        <div><p>{p.name || p.repo}</p><p className={muted}>{[p.name && p.repo, p.branch].filter(Boolean).join(" · ")}</p></div>
-        <span className={muted}>{p.audience === "workspace" ? "Everyone" : p.audience === "private" ? "Private" : "Selected members"}</span>
-      </div>)}
-      {!w.projects.some(p => !p.archived) && <p className={muted}>No active projects.</p>}
-    </Group>}
+    </section>}
+    {w.owner && <section className="settings-section" data-setting="Danger zone">
+      <h2>Danger zone</h2>
+      <div className="settings-card settings-rows">
+        <SettingRow id="delete-organization" label="Delete organization" description={overview.hosted
+          ? "Carbon removes hosted organizations on request, after billing and machines are settled. Contact support to delete this one."
+          : "Permanently delete this organization and revoke all member access"}>
+          {confirm === undefined && <Button id="delete-organization" variant="ghost" size="sm" className="text-destructive"
+            disabled={!!overview.hosted} onClick={() => setConfirm("")}>Delete organization</Button>}
+        </SettingRow>
+        {confirm !== undefined && <form className="grid gap-3" onSubmit={event => {
+          event.preventDefault();
+          if (confirm === w.name) run(async () => {
+            await request("deleteWorkspace", { workspace: w.id, confirm });
+            await loadOverview();
+          });
+        }}>
+          <label htmlFor="confirm-organization">Cancel the subscription and stop every machine first. Type <strong className="select-all">{w.name}</strong> to confirm.</label>
+          <Input required autoFocus id="confirm-organization" value={confirm} onChange={e => setConfirm(e.target.value)} />
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" type="button" size="sm" onClick={() => setConfirm(undefined)}>Cancel</Button>
+            <Button variant="destructive" size="sm" disabled={confirm !== w.name}>Delete organization</Button>
+          </div>
+        </form>}
+      </div>
+    </section>}
     {!w.owner && overview.hosted?.enrollment && !overview.workspaces.some(item => item.owner) && <WorkspaceSetup />}
   </>;
 }
