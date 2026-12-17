@@ -5,8 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { Switch } from "@/components/ui/switch";
-import { agentKey, cloudScope, instructionPreview, readAgentPreferences, validPrefix, type AgentPreferences as Preferences } from "@/lib/agentPreferences";
-import { LOCAL, serverOfPath } from "@/lib/transport";
+import InstructionsSettings from "./InstructionsSettings";
+import { agentKey, readAgentPreferences, validPrefix, type AgentPreferences as Preferences } from "@/lib/agentPreferences";
 import { hasPrivateWorkflows, managedCloud, openCloudSettings, selectWorkspace, useCloudAccount, type Overview, type Workspace } from "@/lib/workspaceCloud";
 import type { Project } from "@/types/events";
 import { ReviewForm } from "./Reviews";
@@ -14,46 +14,6 @@ import SettingRow from "./SettingRow";
 
 type Section = "instructions" | "git" | "reviewRepositories" | "reviewAgent";
 type Editor = { value: Preferences; change: (patch: Partial<Preferences>) => void };
-type Scope = { value: string; label: string; description?: string };
-
-const field = "w-full resize-y rounded-xl border border-border bg-background px-3 py-2 text-ui outline-none focus-visible:border-ring";
-function Instructions({ value, change, scopes, privateCloud }: Editor & { scopes: Scope[]; privateCloud: boolean }) {
-  const [picked, setPicked] = useState("");
-  const scope = scopes.find(s => s.value === picked)?.value ?? scopes[0]?.value ?? "";
-  const preview = instructionPreview(value, scope);
-  return <>
-    <section className="settings-section">
-      <h2>Personal instructions</h2>
-      <div className="settings-card settings-rows">
-        <SettingRow stacked id="personal-instructions" label="Personal instructions"
-          description="Carbon adds these to the first message of new local threads. They appear in the transcript. Keep secrets out of instructions.">
-          <textarea id="personal-instructions" className={field} rows={5} maxLength={4000} placeholder="Write instructions in Markdown"
-            value={value.personal} onChange={e => change({ personal: e.target.value })} />
-        </SettingRow>
-        {privateCloud && <SettingRow id="cloud-instructions" label="Use personal instructions in Cloud"
-          description="Include your personal instructions and Git preferences in new private Cloud threads from this device.">
-          <Switch id="cloud-instructions" checked={value.cloud} onCheckedChange={cloud => change({ cloud })} />
-        </SettingRow>}
-      </div>
-    </section>
-    <section className="settings-section">
-      <h2>Projects</h2>
-      <div className="settings-card settings-rows">
-        {scope ? <SettingRow stacked id="project-instructions" label="Project instructions"
-          description={scope.startsWith("cloud:") ? "Sent with new private Cloud threads for this project, even when personal instructions are off."
-            : "Only used for this local checkout. The repository’s instruction files stay unchanged."}
-          trailing={<SelectField label="Project" size="sm" roundedMenu className="max-w-64" options={scopes} value={scope} onChange={setPicked} />}>
-          <textarea key={scope} id="project-instructions" className={field} rows={4} maxLength={4000} placeholder="Add project-specific guidance"
-            value={value.projects[scope] ?? ""} onChange={e => change({ projects: { ...value.projects, [scope]: e.target.value } })} />
-        </SettingRow> : <p data-setting="Project instructions" className="text-muted-foreground">Attach a project to give it its own instructions.</p>}
-        <details data-setting="Preview">
-          <summary className="cursor-pointer">Preview</summary>
-          <pre className="mt-3 select-text whitespace-pre-wrap wrap-anywhere text-ui">{preview || "No extra instructions for this thread."}</pre>
-        </details>
-      </div>
-    </section>
-  </>;
-}
 
 function Git({ value, change }: Editor) {
   return <>
@@ -92,7 +52,7 @@ function Git({ value, change }: Editor) {
   </>;
 }
 
-function PreferencesForm({ user, scopes, section, privateCloud }: { user?: string; scopes: Scope[]; section: Section; privateCloud: boolean }) {
+function PreferencesForm({ user }: { user?: string }) {
   const [saved, setSaved] = useState(() => readAgentPreferences(user));
   const [value, setValue] = useState(saved);
   const [status, setStatus] = useState("");
@@ -109,8 +69,7 @@ function PreferencesForm({ user, scopes, section, privateCloud }: { user?: strin
       setStatus("Saved on this device.");
     } catch { setStatus("Couldn’t save these settings. Allow local storage and try again."); }
   }}>
-    {section === "git" ? <Git value={value} change={change} /> :
-      <Instructions value={value} change={change} privateCloud={privateCloud} scopes={scopes} />}
+    <Git value={value} change={change} />
     <div className="flex items-center justify-end gap-2">
       <p className="mr-auto text-muted-foreground" role="status">{status}</p>
       {value !== saved && <Button size="sm" variant="ghost" type="button" onClick={() => { setValue(saved); setStatus(""); }}>Cancel</Button>}
@@ -176,13 +135,6 @@ export default function AgentPreferences({ section, projects = [] }: { section: 
     }
     return <ReviewProjects key={JSON.stringify([user, w.id, section])} w={w} overview={overview} agent={section === "reviewAgent"} />;
   }
-  const privateCloud = !!(overview?.hosted && overview.privateTasks && overview.macLogins && w?.owner);
-  const scopes: Scope[] = projects.filter(p => serverOfPath(p.path) === LOCAL)
-    .map(p => ({ value: "local:" + p.path, label: p.name, description: p.path }));
-  if (privateCloud && w) {
-    for (const p of w.projects) if (p.creator === user && p.audience === "private" && !p.archived && p.repo) {
-      scopes.push({ value: cloudScope(w.id, p.id), label: p.repo, description: "Cloud · " + w.name });
-    }
-  }
-  return <PreferencesForm key={JSON.stringify([user, section])} user={user} scopes={scopes} section={section} privateCloud={privateCloud} />;
+  if (section === "instructions") return <InstructionsSettings key={user ?? ""} projects={projects} />;
+  return <PreferencesForm key={user ?? ""} user={user} />;
 }

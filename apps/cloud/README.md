@@ -370,6 +370,7 @@ This test service supports the six built-in agents through the providers above. 
 ## Settings and reviews
 
 - The workspace owner can promote admins. Admins can invite teammates, revoke codes, remove ordinary members and view recent activity. Invite codes are single use. Optional email restrictions match the account email, which is unverified in the test service. Share codes privately.
+- Owners and admins write the workspace's instructions; a project's creator, the owner and admins write the project's. Every new task in the workspace starts with both, up to 8,000 characters each. Review tasks don't. On the hosted service the write goes through the worker's queue as the `instructions` workflow action.
 - The owner sets a prefix, states and labels for workspace issues. Existing issues must move off a state or label before it can be removed. GitHub and Linear use their own workflows.
 - A project can start empty. The creator can upload a folder copy after confirming the file list. Up to 2,000 files and 12 MiB are encrypted with the project configuration. Review the list for secrets. Members with project access can read the files on new Cloud tasks. Removing the copy leaves existing checkouts intact. Uploaded copies bypass snapshots.
 
