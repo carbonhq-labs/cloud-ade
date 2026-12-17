@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import { ArrowUpRight, Check, Copy, RefreshCw, SquarePen, X } from "lucide-react";
+import { Check, Copy, RefreshCw, SquarePen, X } from "lucide-react";
 import { ManageLogins } from "@/components/cloud/HostedLogins";
 import MachineMinutes from "@/components/cloud/MachineMinutes";
 import WorkspaceSetup from "@/components/cloud/WorkspaceSetup";
@@ -10,10 +10,11 @@ import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { readWorkflow } from "@/components/cloud/PrivateWorkflow";
 import {
-  external, hasHostedDelivery, hasPrivateWorkflows, hostedHandoff, loadOverview, request, selectWorkspace, useCloudAccount,
+  hasHostedDelivery, hasPrivateWorkflows, loadOverview, request, selectWorkspace, useCloudAccount,
   type Overview, type Workspace,
 } from "@/lib/workspaceCloud";
 import { CancelOrConfirm } from "./InRowConfirm";
+import BillingSettings from "./BillingSettings";
 import IdentitySettings from "./IdentitySettings";
 import { OrganizationTasks } from "./OrganizationTasks";
 import { initials, rasterLogo } from "./organizationLogo";
@@ -53,6 +54,9 @@ function Page({ section, w, overview }: Props & { section: Section }) {
   };
   const shared = hasHostedDelivery(overview) && !w.owner && !w.plan;
   const plan = overview.plans.find(p => p.id === w.plan);
+  if (section === "workspaceBilling" && plan) {
+    return <BillingSettings w={w} overview={overview} plan={plan} />;
+  }
   const role = w.owner ? "Owner" : w.admin ? "Admin" : shared ? "Shared tasks only" : "Member";
   const identity = section === "workspaceIdentity";
   return <fieldset disabled={busy} className="settings-stack min-w-0 text-ui wrap-anywhere">
@@ -76,7 +80,7 @@ function Page({ section, w, overview }: Props & { section: Section }) {
     </IdentitySettings>}
     {section === "workspaceMembers" && <Members w={w} overview={overview} />}
     {section === "workspaceIssues" && <Issues w={w} />}
-    {section === "workspaceBilling" && <Billing w={w} overview={overview} run={run} />}
+    {section === "workspaceBilling" && <InactiveBilling w={w} overview={overview} />}
     {section === "workspaceUsage" && <>
       <Group title="Machine minutes">
         {plan ? <>
@@ -286,27 +290,13 @@ function Issues({ w }: { w: Workspace }) {
   </>;
 }
 
-function Billing({ w, overview, run }: Props & { run: Run }) {
-  if (overview.sandbox) return <div data-setting="Plan"><WorkspaceSetup /></div>;
-  const plan = overview.plans.find(p => p.id === w.plan);
-  const available = !!overview.hosted?.checkout && w.owner;
-  const canManage = available && (w.billing || w.portalAvailable);
+function InactiveBilling({ w, overview }: Props) {
+  if (overview.sandbox || (overview.hosted?.checkout && w.owner)) return <div data-setting="Plan"><WorkspaceSetup /></div>;
   return <Group title="Plan">
-    <div className={row}>
-      <div><h3 className="text-lg font-medium">{plan?.name ?? "No verified plan"}</h3>
-        <p className={muted}>{!w.owner ? "The workspace owner manages billing." :
-          !available || (plan && !canManage) ? "Billing is unavailable for this workspace." : plan ?
-          "View invoices, discounts and subscription details in Polar." : "Choose a plan or check your subscription."}</p>
-      </div>
-      {(plan || !available) && <Button variant="outline" size="sm" disabled={!canManage} onClick={() => run(async () => {
-        const { url } = await request<{ url: string }>("portal", { workspace: w.id });
-        if (!hostedHandoff(url)) throw new Error("Couldn’t verify the billing link.");
-        await external(url);
-      })}>Manage subscription<ArrowUpRight /></Button>}
+    <div>
+      <h3>No verified plan</h3>
+      <p className={muted}>{w.owner ? "Billing is unavailable for this workspace." : "The workspace owner manages billing."}</p>
     </div>
-    {plan && <div className={row}><span>Included machine minutes</span><span>{plan.minutes.toLocaleString()}</span></div>}
-    {plan && !!w.expires && <div className={row}><span>Current period ends</span><span>{date(w.expires)}</span></div>}
-    {available && !plan && <div><WorkspaceSetup /></div>}
   </Group>;
 }
 

@@ -24,7 +24,7 @@ function Demo() {
   const [selected, select] = useState("");
   useEffect(() => openCloudTask.subscribe(select), []);
   const task = team?.machines.find(m => m.id === selected && isCloudConversation(m, overview, team));
-  useEffect(() => openCloudSettings.subscribe(tab => setSection(tab === "models" ? "Models" : tab === "personalProfile" ? "Profile" : tab === "workspaceBilling" ? "Billing" : "Projects")), []);
+  useEffect(() => openCloudSettings.subscribe(tab => setSection(tab === "models" ? "Models" : tab === "personalProfile" ? "Profile" : tab === "workspaceBilling" ? "Billing" : tab === "workspaceMembers" ? "Members" : "Projects")), []);
   return <TooltipProvider><main className="h-dvh overflow-y-auto bg-background text-foreground">
     <div className="settings-page">
       <div className="mb-6 flex flex-wrap items-center gap-2">
