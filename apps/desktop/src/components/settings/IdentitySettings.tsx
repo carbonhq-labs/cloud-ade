@@ -14,7 +14,8 @@ import { hasPrivateWorkflows, loadOverview, request, type Domain, type Overview,
 type Action = "domainAdd" | "domainVerify" | "domainRemove";
 const PROVIDERS = "Google Workspace, Okta, Microsoft Entra ID and 5 more";
 const GRACE_DAYS = 7;
-const shape = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$/;
+// The server's rule, so a name it would refuse is caught before the round trip.
+const shape = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/;
 
 /// Tidies typed input the way the server does, so the hint names the domain that will be saved.
 export const domainName = (value: string) => value.trim().toLowerCase().replace(/^@/, "").replace(/\.$/, "");
@@ -83,7 +84,9 @@ export default function IdentitySettings({ w, overview, children }: { w: Workspa
           <span role="columnheader">Single sign-on</span><span role="columnheader"><span className="sr-only">Actions</span></span>
         </div>
         {domains.map(d => <div key={d.domain} className="identity-grid identity-row" role="row">
-          <button type="button" role="cell" className="identity-domain" onClick={() => setOpen(d.domain)}>{d.domain}</button>
+          <span role="cell" className="min-w-0">
+            <button type="button" className="identity-domain" onClick={() => setOpen(d.domain)}>{d.domain}</button>
+          </span>
           <span role="cell"><Status domain={d} /></span>
           <span role="cell" className="text-muted-foreground">{d.verified ? "Not connected" : "Verify first"}</span>
           <span role="cell" className="flex justify-end">
@@ -98,7 +101,7 @@ export default function IdentitySettings({ w, overview, children }: { w: Workspa
             </DropdownMenu>}
           </span>
         </div>)}
-        {!domains.length && <p className="identity-empty">{w.domains || !lock ? "No domains yet" : lock}</p>}
+        {!domains.length && <div role="row"><p role="cell" className="identity-empty">{w.domains || !lock ? "No domains yet" : lock}</p></div>}
       </div>
       {error && <p role="alert" className="text-destructive">{error}</p>}
     </Section>
@@ -157,12 +160,22 @@ export default function IdentitySettings({ w, overview, children }: { w: Workspa
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-    {toast && <Toast text={toast} onDismiss={() => setToast("")} />}
+    <Toast text={toast} onDismiss={() => setToast("")} />
   </div>;
 }
 
 function Status({ domain }: { domain: Domain }) {
-  if (!domain.verified) return <span className="identity-pill"><Clock />Waiting for DNS</span>;
+  if (!domain.verified) {
+    // Cloud checks a pending domain for its first week only, and a lapsed one not at all, so past that it waits on Verify.
+    const idle = domain.missing != null || Date.now() / 1000 - domain.created > GRACE_DAYS * 86400;
+    if (!idle) return <span className="identity-pill"><Clock />Waiting for DNS</span>;
+    return <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="identity-pill" data-tone="warning" tabIndex={0}><TriangleAlert />{domain.missing != null ? "Lapsed" : "Not verified"}</span>
+      </TooltipTrigger>
+      <TooltipContent>Publish the TXT record, then choose Verify</TooltipContent>
+    </Tooltip>;
+  }
   if (domain.missing) {
     const ends = new Date((domain.missing + GRACE_DAYS * 86400) * 1000).toLocaleDateString();
     return <Tooltip>
@@ -283,15 +296,19 @@ function Field({ label, value }: { label: string; value: string }) {
   </div>;
 }
 
+/// The live region stays mounted and empty between toasts: one that arrives already holding its text often goes unread.
 function Toast({ text, onDismiss }: { text: string; onDismiss: () => void }) {
   const dismiss = useEffectEvent(onDismiss);
   useEffect(() => {
+    if (!text) return;
     const timer = setTimeout(dismiss, 6000);
     return () => clearTimeout(timer);
   }, [text]);
-  return <div className="identity-toast" role="status">
-    <CircleCheck className="identity-toast-icon" />
-    <span className="min-w-0 flex-1 truncate">{text}</span>
-    <button type="button" aria-label="Dismiss" onClick={onDismiss}><X className="size-3.5" /></button>
+  return <div role="status">
+    {text && <div className="identity-toast">
+      <CircleCheck className="identity-toast-icon" />
+      <span className="min-w-0 flex-1 truncate">{text}</span>
+      <button type="button" aria-label="Dismiss" onClick={onDismiss}><X className="size-3.5" /></button>
+    </div>}
   </div>;
 }

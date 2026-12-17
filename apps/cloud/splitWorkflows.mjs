@@ -5,7 +5,7 @@ import { credential } from "./artifactPolicy.mjs";
 import { now, requireThat } from "./plans.mjs";
 import { reviews } from "./reviews.mjs";
 import { setGitDefaults, setInstructions, setOrganization } from "./settings.mjs";
-import { domains, recheckDomains } from "./domains.mjs";
+import { domainLookup, domains, recheckDomains } from "./domains.mjs";
 import { hash } from "./store.mjs";
 import { hostedDelivery } from "./splitDelivery.mjs";
 import { hostedPreviews } from "./splitPreviews.mjs";
@@ -201,6 +201,7 @@ export async function workerWorkflows(app, store, fleet, models, catalog, config
       } else result = await team.dispatch(command, w, member, input, check);
       return store.atomic(() => finish(result));
     }
+    const looked = command === "domainVerify" ? await domainLookup(store, workspace, input, config.resolveTxt).catch(() => undefined) : undefined;
     await store.atomic(async () => {
       const { w } = await authorize(app, workspace, member, session);
       const result = command === "reviewSettings" ? await reviewer.dispatch(w, member, input)
@@ -208,7 +209,7 @@ export async function workerWorkflows(app, store, fleet, models, catalog, config
         : command === "organization" ? await setOrganization(store, w, member, input)
         // `authorize` admits the owner alone, who is always an admin.
         : command === "gitDefaults" ? await setGitDefaults(store, { ...w, admin: true }, input)
-        : command.startsWith("domain") ? await domains(store, w, member, command, input, config.resolveTxt)
+        : command.startsWith("domain") ? await domains(store, w, member, command, input, config.resolveTxt, looked)
         : await scheduler.dispatch(command, w, { id: member }, input);
       await finish(result);
     });

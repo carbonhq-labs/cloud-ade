@@ -29,8 +29,9 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-const record = (domain: string, verified: number | null = null, missing: number | null = null): cloud.Domain => ({
-  domain, host: "_carbon-verification." + domain, type: "TXT", value: "carbon-domain-verification=abc", created: 1,
+const record = (domain: string, verified: number | null = null, missing: number | null = null,
+  created = Math.floor(Date.now() / 1000)): cloud.Domain => ({
+  domain, host: "_carbon-verification." + domain, type: "TXT", value: "carbon-domain-verification=abc", created,
   verified, checked: verified, missing,
 });
 
@@ -87,10 +88,16 @@ it("names a hosted refusal by its status, since the worker's receipt carries no 
   expect(document.querySelector("[role=dialog] [role=alert]")?.textContent).toMatch(/^No matching TXT record yet/);
 });
 
-it("warns before verification lapses and keeps domains away from members", async () => {
-  const lapsing = fixture({ domains: [record("acme.test", 100, 200)] });
+it("warns before verification lapses, says when Cloud stopped checking, and keeps domains away from members", async () => {
+  const lapsing = fixture({ domains: [record("acme.test", 100, 200), record("gone.test", null, 200, 1), record("old.test", null, null, 1)] });
   await lapsing.render();
-  expect(text()).toContain("Record missing");
+  const rows = [...document.querySelectorAll(".identity-row")].map(r => r.textContent);
+  expect(rows[0]).toContain("Record missing");
+  expect(rows[1]).toContain("Lapsed");
+  expect(rows[2]).toContain("Not verified");
+  // The name stays a button to a screen reader, inside its cell rather than standing in for it.
+  expect(document.querySelector(".identity-domain")?.getAttribute("role")).toBeNull();
+  expect(document.querySelector(".identity-domain")?.parentElement?.getAttribute("role")).toBe("cell");
   await act(async () => root!.unmount());
   await fixture({ owner: false, domains: null }).render();
   expect(text()).toContain("Only the owner and admins manage domains.");

@@ -2,7 +2,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 
 /// Imported before anything reads `workspaceCloud`, which decides at load whether it runs in the app. The Cloud service
 /// is this page's own: a hosted one whose worker queue answers at once and whose DNS publishes every record but
-/// `nodns.test`'s. `?verified` seeds carbonhq.sh verified, `?missing` seeds it verified with its record gone, and
+/// `nodns.test`'s. `?verified` seeds carbonhq.sh verified, `?missing` seeds it verified with its record gone, `?lapsed` seeds it lapsed beside a pending domain past its week, and
 /// `?member` opens the page as a member, who sees no domains.
 const query = new URLSearchParams(location.search);
 const member = query.has("member");
@@ -14,7 +14,8 @@ const make = (domain: string, verified: number | null = null, missing: number | 
   value: "carbon-domain-verification=" + [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join(""),
 });
 const domains: Domain[] = query.has("verified") ? [make("carbonhq.sh", at - 86400)]
-  : query.has("missing") ? [make("carbonhq.sh", at - 30 * 86400, at - 2 * 86400)] : [];
+  : query.has("missing") ? [make("carbonhq.sh", at - 30 * 86400, at - 2 * 86400)]
+  : query.has("lapsed") ? [make("carbonhq.sh", null, at - 9 * 86400), { ...make("old.example"), created: at - 9 * 86400 }] : [];
 const workspace = {
   id: "studio", name: "Matthieu’s workspace", owner: !member, admin: false, plan: "plus", billing: false, expires: 4102444800,
   used: 0, reserved: 0, sources: [], defaultSharing: "private", mySharing: "inherit", invites: [], members: [], machines: [],

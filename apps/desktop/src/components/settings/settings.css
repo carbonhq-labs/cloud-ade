@@ -468,8 +468,9 @@
   color: var(--muted-foreground);
   box-shadow: inset 0 0 0 1px var(--hairline-strong);
   & svg { width: 13px; height: 13px; }
-  &[data-tone="success"] { color: oklch(0.72 0.17 150); box-shadow: inset 0 0 0 1px color-mix(in oklab, oklch(0.72 0.17 150) 30%, transparent); }
-  &[data-tone="warning"] { color: oklch(0.78 0.15 75); box-shadow: inset 0 0 0 1px color-mix(in oklab, oklch(0.78 0.15 75) 30%, transparent); }
+  &[data-tone="success"] { color: var(--accent-add); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent-add) 30%, transparent); }
+  /* The app's "this is for you" yellow: a missing or lapsed record waits on the admin. */
+  &[data-tone="warning"] { color: var(--accent-command); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent-command) 30%, transparent); }
 }
 .identity-item {
   display: flex;
@@ -541,7 +542,7 @@
   & button { padding: 3px; border-radius: 6px; color: var(--muted-foreground); cursor: pointer; }
   & button:hover { color: var(--foreground); }
 }
-.identity-toast-icon { width: 16px; height: 16px; color: oklch(0.72 0.17 150); }
+.identity-toast-icon { width: 16px; height: 16px; color: var(--accent-add); }
 @keyframes identity-toast-in { from { translate: 0 8px; opacity: 0; } }
 @container (width < 600px) {
   .identity-grid { grid-template-columns: minmax(0, 1fr) 9.5rem 2rem; }

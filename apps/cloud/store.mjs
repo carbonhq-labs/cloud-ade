@@ -140,6 +140,8 @@ export function open(file, databaseUrl) {
   async function removeMember(id, member) {
     await atomic(async () => {
       await run(`DELETE FROM members WHERE workspace=? AND "user"=?`, id, member);
+      // Someone removed, or who left, is never added back by a verified domain.
+      await run("INSERT INTO domain_joins VALUES(?,?,?) ON CONFLICT DO NOTHING", id, member, now());
       await run("DELETE FROM member_details WHERE workspace=? AND member=?", id, member);
       await run("DELETE FROM sharing_defaults WHERE workspace=? AND member=?", id, member);
       await run("UPDATE schedules SET state='Paused' WHERE workspace=? AND (creator=? OR runner=?) AND state!='Deleted'", id, member, member);

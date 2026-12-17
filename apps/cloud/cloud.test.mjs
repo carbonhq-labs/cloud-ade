@@ -935,7 +935,7 @@ test("the dev review runs to completion on the local agent without an external p
   assert.equal((await owner.call("overview")).workspaces[0].machines[0].state, "stopped");
 });
 
-test("a verified domain lets people with a verified email on it join once, and lapses after a week without its record", async t => {
+test("a verified domain lets people with a Carbon-verified email join once, never re-adds anyone removed, and lapses after a week without its record", async t => {
   const published = new Map();
   const resolveTxt = async host => {
     if (host === "_carbon-verification.down.test") throw Object.assign(new Error("timeout"), { code: "ETIMEOUT" });
@@ -962,6 +962,12 @@ test("a verified domain lets people with a verified email on it join once, and l
   const verify = id => store.run(`UPDATE "user" SET "emailVerified"=? WHERE id=?`, store.postgres ? true : 1, id);
   await store.run(`UPDATE "user" SET email='early@acme.test' WHERE id=?`, early.id);
   await verify(early.id);
+  await store.run(`UPDATE "user" SET email='member@acme.test' WHERE id=?`, member.id);
+  await verify(member.id);
+  const github = await account("github");
+  await store.run(`UPDATE "user" SET email='github@acme.test' WHERE id=?`, github.id);
+  await verify(github.id);
+  await store.run(`UPDATE account SET "providerId"='github' WHERE "userId"=?`, github.id);
   published.set(added.host, added.value);
   const verified = await owner.call("domainVerify", { workspace, domain: "acme.test" });
   assert(verified.verified);
@@ -982,6 +988,11 @@ test("a verified domain lets people with a verified email on it join once, and l
   assert(roster.includes(early.id));
   await owner.call("remove", { workspace, member: early.id });
   assert.equal((await early.call("overview")).workspaces.length, 0);
+  // Invited before the domain was verified, then removed: the domain must not bring them back either.
+  await owner.call("remove", { workspace, member: member.id });
+  assert.equal((await member.call("overview")).workspaces.length, 0);
+  // A provider's "verified" flag goes stale when someone leaves a company, so it never joins anyone.
+  assert.equal((await github.call("overview")).workspaces.length, 0);
   const activity = (await owner.call("activity", { workspace })).map(e => e.action);
   assert(activity.includes("Joined through a verified domain") && activity.includes("Verified a domain"));
 
@@ -995,7 +1006,7 @@ test("a verified domain lets people with a verified email on it join once, and l
   assert((await store.one("SELECT verified FROM workspace_domains WHERE workspace=? AND domain='acme.test'", workspace)).verified);
   await recheckDomains(store, resolveTxt, start + GRACE + 86400);
   row = await store.one("SELECT * FROM workspace_domains WHERE workspace=? AND domain='acme.test'", workspace);
-  assert.equal(row.verified, null);
+  assert.deepEqual([row.verified, row.missing], [null, start]);
   const late = await account("late");
   await store.run(`UPDATE "user" SET email='late@acme.test' WHERE id=?`, late.id);
   await verify(late.id);

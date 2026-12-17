@@ -9,6 +9,7 @@ export const domainSchema = `
     created INTEGER NOT NULL, verified INTEGER, checked INTEGER, missing INTEGER, PRIMARY KEY(workspace,domain)
   );
   CREATE UNIQUE INDEX IF NOT EXISTS verified_domain ON workspace_domains(domain) WHERE verified IS NOT NULL;
+  -- A row closes domain join for one person in one workspace: they joined through it, or were removed or left.
   CREATE TABLE IF NOT EXISTS domain_joins(
     workspace TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE, member TEXT NOT NULL REFERENCES "user" ON DELETE CASCADE,
     joined INTEGER NOT NULL, PRIMARY KEY(workspace,member)
@@ -31,8 +32,12 @@ function domainName(value) {
   return domain;
 }
 
+// Node's default resolver retries for most of a minute; a lookup here runs in the worker's maintenance pass.
+const resolver = new dns.promises.Resolver({ timeout: 2000, tries: 1 });
+const lookup = host => resolver.resolveTxt(host);
+
 /// Whether the record is published: `true`, `false`, or `null` when DNS couldn't answer either way.
-export async function hasRecord(domain, token, resolveTxt = dns.promises.resolveTxt) {
+export async function hasRecord(domain, token, resolveTxt = lookup) {
   try {
     const records = await resolveTxt(HOST + domain);
     // A long TXT value arrives split into 255-byte strings; the record is their concatenation.
@@ -59,8 +64,16 @@ export async function domainList(store, workspace) {
   return (await store.all("SELECT * FROM workspace_domains WHERE workspace=? ORDER BY created,domain", workspace)).map(view);
 }
 
-/// Dispatches `domainAdd`, `domainVerify` and `domainRemove` for one workspace.
-export async function domains(store, w, uid, action, data, resolveTxt) {
+/// Looks up a `domainVerify`'s record ahead of the caller's transaction, so DNS never runs under the workspace lock.
+export async function domainLookup(store, workspace, data, resolveTxt) {
+  const row = await store.one("SELECT token FROM workspace_domains WHERE workspace=? AND domain=?", workspace, domainName(data.domain));
+  return row && { token: row.token, found: await hasRecord(domainName(data.domain), row.token, resolveTxt) };
+}
+
+const conflict = error => error?.code === "23505" || /UNIQUE constraint/.test(error?.message ?? "");
+
+/// Dispatches `domainAdd`, `domainVerify` and `domainRemove` for one workspace. `looked` is a `domainLookup` taken earlier.
+export async function domains(store, w, uid, action, data, resolveTxt, looked) {
   await manager(store, w, uid);
   const domain = domainName(data.domain);
   if (action === "domainAdd") {
@@ -68,8 +81,13 @@ export async function domains(store, w, uid, action, data, resolveTxt) {
     requireThat(Number(count) < LIMIT, `Add up to ${LIMIT} domains.`, 409);
     requireThat(!await store.one("SELECT 1 FROM workspace_domains WHERE workspace=? AND domain=?", w.id, domain),
       `${domain} is already on this list.`, 409);
-    await store.run("INSERT INTO workspace_domains(workspace,domain,token,created) VALUES(?,?,?,?)",
-      w.id, domain, randomBytes(16).toString("hex"), now());
+    try {
+      await store.run("INSERT INTO workspace_domains(workspace,domain,token,created) VALUES(?,?,?,?)",
+        w.id, domain, randomBytes(16).toString("hex"), now());
+    } catch (error) {
+      requireThat(!conflict(error), `${domain} is already on this list.`, 409);
+      throw error;
+    }
     await log(store, w.id, uid, "Added a domain");
     return view(await store.one("SELECT * FROM workspace_domains WHERE workspace=? AND domain=?", w.id, domain));
   }
@@ -81,7 +99,7 @@ export async function domains(store, w, uid, action, data, resolveTxt) {
     return {};
   }
   requireThat(action === "domainVerify", "Unknown domain action.");
-  const found = await hasRecord(domain, row.token, resolveTxt);
+  const found = looked?.token === row.token ? looked.found : await hasRecord(domain, row.token, resolveTxt);
   requireThat(found !== null, "DNS didn’t answer. Try again in a minute.", 503);
   requireThat(found, `No matching TXT record at ${HOST + domain} yet. DNS changes can take a few minutes.`, 409);
   await claim(store, row, now());
@@ -92,48 +110,78 @@ export async function domains(store, w, uid, action, data, resolveTxt) {
 async function claim(store, row, at) {
   requireThat(!await store.one("SELECT 1 FROM workspace_domains WHERE domain=? AND workspace!=? AND verified IS NOT NULL",
     row.domain, row.workspace), `Another organization already verified ${row.domain}.`, 409);
-  await store.run(`UPDATE workspace_domains SET verified=COALESCE(verified,?),checked=?,missing=NULL
-    WHERE workspace=? AND domain=?`, at, at, row.workspace, row.domain);
+  try {
+    await store.run(`UPDATE workspace_domains SET verified=COALESCE(verified,?),checked=?,missing=NULL
+      WHERE workspace=? AND domain=?`, at, at, row.workspace, row.domain);
+  } catch (error) {
+    // Two organizations verifying at once: the index lets one through and the other lands here.
+    requireThat(!conflict(error), `Another organization already verified ${row.domain}.`, 409);
+    throw error;
+  }
 }
 
 /// Rechecks domains that are due: verified ones daily, dropping verification after `GRACE` without the record, and
-/// pending ones every 15 minutes for their first `GRACE`, verifying them once the record appears.
-export async function recheckDomains(store, resolveTxt, at = now()) {
+/// pending ones every 15 minutes for their first `GRACE`, verifying them once the record appears. Lookups run a few at a
+/// time and stop after `budget` ms, since this shares the worker's maintenance pass; what's left waits for the next one.
+export async function recheckDomains(store, resolveTxt, at = now(), budget = 15000) {
   const due = await store.all(`SELECT * FROM workspace_domains WHERE
     (verified IS NOT NULL AND COALESCE(checked,0)<=?) OR (verified IS NULL AND created>? AND COALESCE(checked,0)<=?)
-    ORDER BY checked LIMIT 50`, at - DAY, at - GRACE, at - PENDING_EVERY);
-  for (const row of due) {
-    const found = await hasRecord(row.domain, row.token, resolveTxt);
-    await store.atomic(async () => {
-      const current = await store.one("SELECT * FROM workspace_domains WHERE workspace=? AND domain=? AND token=?" + store.lock,
-        row.workspace, row.domain, row.token);
-      if (!current) return;
-      if (found && current.verified == null) {
-        try { await claim(store, current, at); } catch { await mark(store, current, at, null); return; }
-        return log(store, current.workspace, "", "Verified a domain");
+    ORDER BY COALESCE(checked,0) LIMIT 50`, at - DAY, at - GRACE, at - PENDING_EVERY);
+  const stop = Date.now() + budget;
+  let done = 0;
+  for (let i = 0; i < due.length && Date.now() < stop; i += 8) {
+    const batch = due.slice(i, i + 8);
+    const found = await Promise.all(batch.map(row => hasRecord(row.domain, row.token, resolveTxt)));
+    for (const [n, row] of batch.entries()) {
+      try { await recheck(store, row, found[n], at); }
+      catch (error) {
+        if (error.status !== 409) throw error;
+        await mark(store, row, at, null);
       }
-      if (found) return mark(store, current, at, null);
-      // Unanswered lookups never count toward the grace period; only a definite "no record" does.
-      const missing = found === false && current.verified != null ? current.missing ?? at : current.missing;
-      if (current.verified != null && missing != null && at - missing >= GRACE) {
-        await store.run(`UPDATE workspace_domains SET verified=NULL,missing=NULL,checked=? WHERE workspace=? AND domain=?`,
-          at, current.workspace, current.domain);
-        return log(store, current.workspace, "", "Domain verification lapsed");
-      }
-      await mark(store, current, at, missing ?? null);
-    });
+      done++;
+    }
   }
-  return due.length;
+  return done;
+}
+
+async function recheck(store, row, found, at) {
+  await store.atomic(async () => {
+    const current = await store.one("SELECT * FROM workspace_domains WHERE workspace=? AND domain=? AND token=?" + store.lock,
+      row.workspace, row.domain, row.token);
+    if (!current) return;
+    if (found && current.verified == null) {
+      await claim(store, current, at);
+      return log(store, current.workspace, "", "Verified a domain");
+    }
+    if (found) return mark(store, current, at, null);
+    // Unanswered lookups never count toward the grace period; only a definite "no record" does.
+    const missing = found === false && current.verified != null ? current.missing ?? at : current.missing;
+    if (current.verified != null && missing != null && at - missing >= GRACE) {
+      // `missing` stays set, which is how the page tells a lapsed domain from one never verified.
+      await store.run(`UPDATE workspace_domains SET verified=NULL,checked=? WHERE workspace=? AND domain=?`,
+        at, current.workspace, current.domain);
+      return log(store, current.workspace, "", "Domain verification lapsed");
+    }
+    await mark(store, current, at, missing ?? null);
+  });
 }
 
 const mark = (store, row, at, missing) => store.run("UPDATE workspace_domains SET checked=?,missing=? WHERE workspace=? AND domain=?",
   at, missing, row.workspace, row.domain);
 
 /// Adds a user with a verified email to every paid workspace that verified their email's domain, once per workspace,
-/// so someone removed or who left is never added back.
+/// so someone removed or who left is never added back. Never throws: a failure here must not cost the user their overview.
 export async function joinByDomain(store, user) {
+  try { return await joinOnce(store, user); }
+  catch (error) { console.error("Domain join failed", error); return []; }
+}
+
+async function joinOnce(store, user) {
   if (!(user.emailVerified === true || user.emailVerified === 1) || typeof user.email !== "string") return [];
-  const domain = user.email.toLowerCase().split("@")[1];
+  // Only a password account's email was verified by Carbon. GitHub and Google keep calling an address verified long after
+  // its owner left the company, so a provider's flag would let a former employee join.
+  if (!await store.one(`SELECT 1 FROM account WHERE "userId"=? AND "providerId"='credential'`, user.id)) return [];
+  const domain = user.email.toLowerCase().slice(user.email.lastIndexOf("@") + 1);
   if (!domain) return [];
   const candidates = await store.all(`SELECT w.id,w.plan,w.expires FROM workspace_domains d JOIN workspaces w ON w.id=d.workspace
     WHERE d.domain=? AND d.verified IS NOT NULL
