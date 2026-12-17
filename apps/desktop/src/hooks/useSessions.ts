@@ -906,7 +906,7 @@ const handleSendMsg = async (
     return false;
   }
   if (isNewSession && !target && !machine && serverOfPath(cwd) === LOCAL) {
-    message = firstPrompt(message, preferenceOwner, "local:" + cwd, projects.find((p) => p.path === cwd)?.remote);
+    message = firstPrompt(message, preferenceOwner, "local:" + cwd, projects.find((p) => p.path === cwd)?.remote, sessionId ?? newTaskId);
   }
   if (!sessionId) {
     // The browser already uses this id, so its tabs follow the first prompt.

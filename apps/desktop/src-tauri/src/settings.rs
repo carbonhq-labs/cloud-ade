@@ -70,6 +70,46 @@ pub struct AppSettings {
     // Older builds sharing this file still read it; current builds always expose Spaces.
     #[serde(default = "enabled_by_default")]
     pub pages_enabled: bool,
+    /// What a pull request watch wakes its thread for (#4). Here because the
+    /// server's sweep reads it, a headless one included. The app writes the
+    /// reader's choice merged with their workspace's defaults.
+    #[serde(default)]
+    pub pr_feedback: PrFeedback,
+}
+
+/// Which pull request news wakes a watching thread. `true` is React.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "events.ts")]
+#[serde(rename_all = "camelCase", default)]
+pub struct PrFeedback {
+    /// Reviews and comments from people.
+    pub human: bool,
+    /// A check failing, the required checks passing, or none reporting.
+    pub ci: bool,
+    pub conflict: bool,
+    /// A conflict wakes only a thread active within this many days.
+    pub conflict_max_days: u32,
+    /// Reviews and comments from the bots in `bot_list`. Any other bot never wakes.
+    pub bots: bool,
+    /// GitHub bot logins, without the `[bot]` suffix GraphQL leaves off.
+    pub bot_list: Vec<String>,
+}
+
+impl Default for PrFeedback {
+    fn default() -> Self {
+        Self { human: true, ci: true, conflict: true, conflict_max_days: 3, bots: false, bot_list: Vec::new() }
+    }
+}
+
+/// What this server's pull request watches react to.
+pub(crate) async fn pr_feedback() -> Result<PrFeedback, crate::Fail> {
+    Ok(read().await.pr_feedback)
+}
+
+/// Saves what this server's pull request watches react to.
+pub(crate) async fn set_pr_feedback(feedback: PrFeedback) -> Result<(), crate::Fail> {
+    update(|s| s.pr_feedback = feedback).await?;
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -136,6 +176,7 @@ impl Default for AppSettings {
             remote_access: false,
             read_agent_records: None,
             pages_enabled: true,
+            pr_feedback: PrFeedback::default(),
         }
     }
 }
@@ -304,6 +345,7 @@ mod tests {
             transcription: TranscriptionSettings::default(),
             remote_access: true,
             read_agent_records: Some(true),
+            pr_feedback: PrFeedback { bots: true, bot_list: vec!["coderabbitai".into()], ..PrFeedback::default() },
         };
 
         write_to(&dir, &off).await.unwrap();
