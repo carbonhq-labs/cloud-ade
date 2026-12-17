@@ -215,7 +215,6 @@ export default function SettingsPage({
         security: <>
           <AccountSettings security key={overview?.user.id} />
           {split && w && overview && <CloudApiKeys w={w} overview={overview} revokeOnly />}
-          <Unavailable title="Account protection" items={["Two-step verification", "Authenticator app", "Recovery codes", "Passkeys"]} />
         </>,
         referrals: null,
         experiments: <>
