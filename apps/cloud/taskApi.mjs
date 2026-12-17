@@ -1,3 +1,5 @@
+import { prepareMove } from "./threadTransfer.mjs";
+import { routeProvider } from "./modelSettings.mjs";
 import { exchangeLogin, loginReceipt, personalAgent } from "./hostedLogins.mjs";
 import { createHmac, hkdfSync } from "node:crypto";
 import { apiEvents } from "./apiEvents.mjs";
@@ -9,7 +11,11 @@ import { recordActivity } from "./settings.mjs";
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const unavailable = "Task unavailable.";
 
-function taskOptions(harness, { model, effort }) {
+function taskOptions(harness, { model, effort, agent }) {
+  if (routeProvider(agent)) {
+    requireThat(effort === undefined && typeof model === "string" && /^[a-zA-Z0-9._:/@+-]{1,256}$/.test(model), "Choose a connected model.");
+    return { model };
+  }
   if (model === undefined && effort === undefined) return;
   const codex = harness === "codex";
   requireThat(codex || harness === "claude_code", "Choose a supported agent.");
@@ -64,6 +70,8 @@ export function taskApi(store, fleet, models, catalog, authSecret, split) {
     const options = key.desktop && !id && !atom ? taskOptions(policy.harness, claim.job.desktop) : undefined;
     // Omit absent settings so pending requests keep their pre-upgrade fingerprints.
     const settings = atom ? ["atom"] : options ? [options] : [];
+    const move = claim?.job.desktop?.move;
+    if (move) settings.push(move);
     if (policy.checkouts) settings.push(policy.checkouts);
     const fingerprint = createHmac("sha256", identity)
       .update(JSON.stringify([key.project, id, prompt, delivery, ...settings])).digest("hex");
@@ -81,6 +89,7 @@ export function taskApi(store, fleet, models, catalog, authSecret, split) {
       async admit(m, resuming = false) {
         const current = await check(true);
         if (claim && !id) await split.capacity(current.w.id);
+        if (move && !reserved) await prepareMove(store, authSecret, m, move);
         if (current.policy.checkouts) m.privateCheckouts = current.policy.checkouts;
         if (id) {
           const live = await target(current, id, true);
@@ -168,8 +177,13 @@ export function taskApi(store, fleet, models, catalog, authSecret, split) {
 
   async function desktopTask(action, workspace, member, session, body) {
     requireThat(split?.chats, unavailable, 404);
-    const { workspace: _, project, id, size, consent, kind, agent, model, effort, checkouts, ...data } = body;
+    const { workspace: _, project, id, size, consent, kind, agent, model, effort, checkouts, move, ...data } = body;
     requireThat(kind === undefined || (workflows && action === "create" && kind === "atom"), "Invalid machine kind.");
+    requireThat(move === undefined || (catalog.modelSettings && action === "create" && !kind &&
+      typeof move?.returnToDevice === "boolean" && Object.keys(move).every(k => k === "returnToDevice" || k === "source") &&
+      (move.source === undefined ||
+        (typeof move.source?.id === "string" && typeof move.source.version === "string" &&
+        uuid.test(move.source.id) && uuid.test(move.source.version) && Object.keys(move.source).length === 2))), "Invalid thread move.");
     requireThat(checkouts === undefined || (action === "create" && !kind), "Choose repositories only when starting a task.");
     requireThat((model === undefined && effort === undefined) || (action === "create" && !kind),
       "Choose a model and effort only when starting a task.");
@@ -179,9 +193,10 @@ export function taskApi(store, fleet, models, catalog, authSecret, split) {
       if (reply || action === "create") {
         const input = message(data, reply);
         if (kind === "atom") field(input.prompt, "Atom name");
-        const context = await desktop(workspace, member, { session, project, size, consent, agent, checkouts }, true);
-        const options = taskOptions(context.policy.harness, { model, effort });
-        return enqueue(context, id, input, { session, project, size, consent: context.policy.consent, kind, agent, ...options, checkouts: context.policy.checkouts });
+        const context = await desktop(workspace, member, { session, project, size, consent, agent, model, checkouts }, true);
+        requireThat(!kind || !routeProvider(agent), "Choose a task for this model.");
+        const options = reply ? undefined : taskOptions(context.policy.harness, { model, effort, agent });
+        return enqueue(context, id, input, { session, project, size, consent: context.policy.consent, kind, agent, ...options, move, checkouts: context.policy.checkouts });
       }
       const { w, key } = await desktop(workspace, member, { session, project }, false, true);
       if (action === "read") {

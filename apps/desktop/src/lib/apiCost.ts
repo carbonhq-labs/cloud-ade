@@ -45,7 +45,7 @@ const aliases: Record<string, string> = {
   "grok-4.7-build": "grok-4.7", "grok-4.7-latest": "grok-4.7",
 };
 
-function ratesFor(model: string): Rates | undefined {
+export function ratesFor(model: string): Rates | undefined {
   const id = model.toLowerCase().split("/").at(-1)!.replace(/(\[1m\]|-fast|-\d{8}|-\d{4}-\d{2}-\d{2})$/, "");
   const key = id.startsWith("claude-") ? id.replace(".", "-") : aliases[id] ?? id;
   return Object.hasOwn(rates, key) ? rates[key] : undefined;

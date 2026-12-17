@@ -2,7 +2,7 @@ import { ChevronDown, Folder, GitBranch, History, Inbox, Laptop, Link, Lock, Plu
 import { useId, useRef, useState, type ReactNode } from "react";
 import CarbonIcon from "@/components/CarbonIcon";
 import GitHubIcon from "@/components/GitHubIcon";
-import ProfileAppearancePicker from "@/components/settings/ProfileAppearancePicker";
+import ProjectAppearancePicker from "@/components/settings/ProjectAppearancePicker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -298,7 +298,7 @@ function ProjectFlow({ server, choices, onServer, onClose, projects, initialQuer
                   <button type="button" className={row} onClick={() => setIconOpen(true)}>
                     <Smile />Icon<span className={hint}>{customIcon ? PROFILE_ICON_LABELS[mark.icon] : "Default"}</span>
                   </button>
-                  <ProfileAppearancePicker label="Project icon" subject="Project" value={mark} onChange={setMark}
+                  <ProjectAppearancePicker label="Project icon" value={mark} onChange={setMark}
                     open={iconOpen} onOpenChange={setIconOpen} />
                 </div>
                 {step === "empty" && <button type="button" className={row} onClick={() => setName("Untitled project")}>

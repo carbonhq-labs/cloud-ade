@@ -25,7 +25,7 @@ export default function SignIn({ next, skip }: { next?: () => void; skip?: () =>
     {error && <p role="alert" className="my-3 text-destructive">{error === "Failed to fetch" ? "Can’t reach Carbon Cloud. Check your connection and try again." : error}</p>}
     {skip && !hasSession && <div className="mx-auto max-w-xs border-t border-border pt-4">
       <Button type="button" variant="ghost" disabled={busy && !!catalog} onClick={skip}>Continue with Free<ArrowRight /></Button>
-      <p className="mt-1 text-xs text-muted-foreground">Work locally. Sign in later in Settings → My account.</p>
+      <p className="mt-1 text-xs text-muted-foreground">Work locally. Sign in later in Settings → Profile.</p>
     </div>}
   </div>;
 }

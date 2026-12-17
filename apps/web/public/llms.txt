@@ -12,7 +12,7 @@
 
 ### Projects, sessions, and review
 
-- Attach a folder or clone a GitHub repository. A project can group several folders and have a preset or uploaded icon. Profiles organize projects and their sessions, and the sidebar groups conversations by project.
+- Attach a folder or clone a GitHub repository. A project can group several folders and have a preset or uploaded icon. The sidebar groups conversations by project.
 - Start a session in the project checkout or in a separate Git worktree. A worktree gives the session its own branch and files. New worktrees normally start at the remote default branch. The CLI can also base a worktree on another session, branch, tag, or commit.
 - The composer supports model and permission controls, prompt drafts, dictation, slash commands, file mentions with `@`, issue links with `#`, session references with `&`, Page references, and attachments. Messages sent during an active turn can steer it or wait for the next turn, depending on the agent.
 - Follow streamed replies, tool calls, task lists, and context usage in chat. Permission, clarification, and plan approval cards appear when the selected agent supports them. Sessions can be pinned, marked unread, set aside, settled, reopened, renamed, forked where supported, or deleted.
@@ -82,7 +82,6 @@
 - [Permissions and questions](https://carbonhq.sh/docs/using-carbon/permissions.md): Tool approvals, clarifications, and plans.
 - [Sessions and the sidebar](https://carbonhq.sh/docs/using-carbon/sessions.md): Projects, Crew, session controls, drafts, and navigation.
 - [Worktrees](https://carbonhq.sh/docs/using-carbon/worktrees.md): Branch selection, isolation, and cleanup.
-- [Profiles](https://carbonhq.sh/docs/using-carbon/profiles.md): Organize projects and control which group appears in the workspace.
 - [Reviewing work](https://carbonhq.sh/docs/using-carbon/reviewing-work.md): Changes, commits, files, and GitHub pull requests.
 - [Design workspace](https://carbonhq.sh/docs/using-carbon/canvases.md): Canvas tools, layer editing, theme tokens, agent feedback, React, and export.
 - [Spaces and Pages](https://carbonhq.sh/docs/using-carbon/spaces.md): Documents, slides, recordings, attachments, revisions, and Linear sync.

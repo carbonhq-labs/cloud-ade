@@ -1,3 +1,5 @@
+import { useCloudMoves } from "@/lib/threadMoves";
+import { transferScope } from "@/lib/workspaceCloud";
 import { ManageLogins } from "./HostedLogins";
 import ChatInput from "@/components/ChatInput";
 import AgentIcon from "@/components/AgentIcon";
@@ -57,6 +59,7 @@ export function NewWorkerTask({ w, overview, setupOnly, atom }: { w: Workspace; 
 }
 
 type ComposerProps = {
+  continuation?: { project: string; harness: string; source: { id: string; version: string } };
   spend?: CloudUsage;
   overview: Overview; workspace: string; machine?: Machine; disabled?: boolean; working?: boolean; atom?: boolean;
 };
@@ -137,7 +140,7 @@ export function PrivateLaunch({ overview, workspace, ...launch }: Pick<ComposerP
   return <OwnerComposer overview={overview} workspace={workspace} launch={launch} />;
 }
 
-function OwnerComposer({ overview, workspace, machine, disabled, working, atom, launch, spend }: ComposerProps & { launch?: Launch }) {
+function OwnerComposer({ overview, workspace, continuation, machine, disabled, working, atom, launch, spend }: ComposerProps & { launch?: Launch }) {
   const key = storage(overview, workspace, atom ? "new-atom" : machine?.id);
   const w = overview.workspaces.find(item => item.id === workspace);
   const projects = w?.projects.filter(p => !p.archived && (!atom || (p.audience === "private" && p.creator === overview.user.id))) ?? [];
@@ -153,23 +156,29 @@ function OwnerComposer({ overview, workspace, machine, disabled, working, atom, 
   const [checking, setChecking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const sending = useRef(false);
-  const project = projects.find(p => p.id === (launch?.project ?? machine?.project ?? (selected || projects[0]?.id)));
+  const project = projects.find(p => p.id === (continuation?.project ?? launch?.project ?? machine?.project ?? (selected || projects[0]?.id)));
   const size = sizes.find(s => s.id === (machine?.size ?? (launch ? launch.size : sizeId)));
   const hosted = !!overview.hosted;
+  const routes = atom ? [] : w?.modelSettings?.routes ?? [];
   const choices = [
-    ...(hosted && overview.macLogins && overview.versions.chatgpt ? [{ value: "codex", label: "Codex · ChatGPT subscription" }] : []),
-    ...(hosted && overview.macLogins && overview.claudeSubscriptions && overview.versions.claude_subscription ? [{ value: "claude_subscription", label: "Claude Code · Claude subscription" }] : []),
-    ...(overview.versions.anthropic ? [{ value: "claude_code", label: "Claude Code · Anthropic API key" }] : []),
-  ];
-  const [agent, setAgent] = useState(choices[0]?.value ?? "");
-  const connection = launch && choices.find(choice =>
-    (choice.value === "codex" ? "codex" : "claude_code") === launch.harness);
-  const selectedAgent = launch ? connection?.value : machine ? machine.modelProvider === "claude_subscription" ? "claude_subscription" :
-    machine.harness : (agent || choices[0]?.value);
+    ...(w?.modelSettings?.allowPersonal === false ? [] : [
+      ...(hosted && overview.macLogins && overview.versions.chatgpt ? [{ value: "codex", label: "Codex · ChatGPT subscription", harness: "codex" }] : []),
+      ...(hosted && overview.macLogins && overview.claudeSubscriptions && overview.versions.claude_subscription ? [{ value: "claude_subscription", label: "Claude Code · Claude subscription", harness: "claude_code" }] : []),
+      ...(overview.versions.anthropic ? [{ value: "claude_code", label: "Claude Code · Anthropic API key", harness: "claude_code" }] : []),
+    ]),
+    ...routes.map(r => ({ value: r.pin, label: r.model + " · Cloud", harness: r.harness })),
+  ].filter(c => !(continuation || launch) || c.harness === (continuation ?? launch)?.harness);
+  const [agent, setAgent] = useState("");
+  const connection = choices.find(c => c.value === agent) ?? choices[0];
+  const selectedAgent = machine ? machine.modelProvider === "claude_subscription" || machine.modelProvider?.startsWith("route:") ?
+    machine.modelProvider : machine.harness ?? "claude_code" : connection?.value;
+  const route = routes.find(r => r.pin === selectedAgent);
+  const moves = useCloudMoves(w?.modelSettings ? transferScope(overview.user.id, workspace) : "",
+    !machine && !atom && project?.audience === "private" && project.creator === overview.user.id ? project.repo : undefined, connection?.harness);
   const claude = selectedAgent === "claude_subscription";
   const subscription = selectedAgent === "codex" || claude;
-  const model = claude ? overview.versions.claude_subscription :
-    subscription ? overview.versions.chatgpt : overview.versions.anthropic;
+  const model = route?.pin ?? (claude ? overview.versions.claude_subscription :
+    subscription ? overview.versions.chatgpt : selectedAgent === "claude_code" ? overview.versions.anthropic : undefined);
   const resume = hosted && machine?.kind === "atom" && machine.state === "stopped";
   const action = machine ? "reply" : "create";
 
@@ -258,7 +267,7 @@ function OwnerComposer({ overview, workspace, machine, disabled, working, atom, 
       if (!label) {
         sending.current = false;
         setStatus("");
-        setError("Reconnect Claude on this Mac in Cloud connections before starting a task.");
+        setError("Reconnect Claude on this Mac in Models before starting a task.");
         return false;
       }
     }
@@ -277,10 +286,11 @@ function OwnerComposer({ overview, workspace, machine, disabled, working, atom, 
     setSubmitting(true);
     try {
       await request(`desktop/${action}`, { ...item, workspace, id: machine?.id, prompt: promptOverride, size: size.id, ...(atom && { kind: "atom" }),
+        move: continuation ? { source: continuation.source, returnToDevice: !!moves.move?.returnToDevice } : moves.move,
         delivery: machine && (working || queue) ? queue ? "queue" : "steer" : undefined,
-        ...(subscription && { agent: selectedAgent }),
+        ...((subscription || route) && { agent: selectedAgent }),
         ...(launch && overview.privateCheckouts && settings?.checkouts && { checkouts: settings.checkouts }),
-        ...(launch && overview.privateModels && settings?.model && { model: settings.model, effort: settings.effort }),
+        ...(route && !machine ? { model: route.model } : launch && overview.privateModels && settings?.model && { model: settings.model, effort: settings.effort }),
         consent: { model, github: overview.versions.github ?? null, weight: size.weight,
           setup: project.setupVersion ?? 0, copy: project.copyVersion ?? null, branch: project.branch ?? "" } });
     } catch (e) {
@@ -300,7 +310,7 @@ function OwnerComposer({ overview, workspace, machine, disabled, working, atom, 
     launch && !canLaunchOnSize(overview, size) ? "Cloud compute is unavailable." :
     machine && machine.state !== "running" && !resume ? `Machine ${machine.state}.` :
     !project || !model || (hosted && !overview.versions.github) ? hosted
-      ? "Check your private project and connections in My account." : "Waiting for a sandbox project and test connection." :
+      ? "Check your project and connections in Projects & setup." : "Waiting for a sandbox project and test connection." :
     hosted && (!plan || !sizes.length || (machine && !size)) ? "No machine is available for this plan." :
     disabled ? "Waiting for the worker to update this conversation…" : "";
   useImperativeHandle(launch?.dispatch, () => (message, settings) => {
@@ -312,6 +322,10 @@ function OwnerComposer({ overview, workspace, machine, disabled, working, atom, 
   });
   if (launch && !canLaunchOnSize(overview, size) && !pending && !error && !status) return null;
   return <div className={launch ? "mb-2 px-2 text-xs text-muted-foreground" : "grid gap-3"}>
+    {!continuation && !pending && !blocked && moves.list.length > 0 && <SelectField size="sm" label="Continue a thread" value={moves.selected || "new"}
+      onChange={moves.select} options={[{ value:"new", label:"New thread" }, ...moves.list.map(item => ({
+        value:item.id, label:"Continue from device · " + new Date(item.date*1000).toLocaleString(),
+      }))]} />}
     {status && <p role="status" className="text-muted-foreground">{status}</p>}
     {error && <p role="alert" className="text-destructive">{error}</p>}
     {pending ? error && <div className="flex gap-2">
@@ -321,20 +335,21 @@ function OwnerComposer({ overview, workspace, machine, disabled, working, atom, 
       <p role="status">{blocked}</p>
       {launch && (!connection || !overview.versions.github) && <ManageLogins overview={overview} workspace={workspace} />}
     </div> :
-      launch ? <p>{connection?.label} · {size?.weight}× minutes.
+      launch ? <><div className="flex items-center gap-2">
+        {choices.length > 1 && routes.length ? <SelectField size="sm" label="Cloud model" value={selectedAgent ?? null} onChange={setAgent} options={choices} /> : connection?.label} · {size?.weight}× minutes.</div><p>
         {" "}{!overview.privateModels && "Model selection unavailable. Uses the agent’s default model. "}{claude && "Keep Carbon open during setup. "}
-        {subscription ? "Only run trusted projects. Machine code can read your login." : "Anthropic bills API usage separately."}</p> :
+        {route ? "Uses the connected model shown above." : subscription ? "Only run trusted projects. Machine code can read your login." : "Anthropic bills API usage separately."}</p></> :
       <div className="grid min-w-0 grid-cols-1 gap-3">
         {!machine && <div className="flex flex-wrap items-center gap-2">
           {hosted && overview.macLogins && <SelectField label="Agent" value={selectedAgent ?? null} onChange={setAgent} options={choices} />}
-          <SelectField label="Project" value={project?.id ?? ""} onChange={setSelected}
-            options={projects.map(p => ({ value: p.id, label: p.name || p.repo || p.id }))} />
+          {!continuation && <SelectField label="Project" value={project?.id ?? ""} onChange={setSelected}
+            options={projects.map(p => ({ value: p.id, label: p.name || p.repo || p.id }))} />}
           <SelectField label="Machine size" value={size?.id ?? null} placeholder="Choose a size" onChange={setSize}
             options={sizes.map(s => ({ value: s.id, label: `${s.cpu} CPU / ${s.ram} GB · ${s.weight}×` }))} />
         </div>}
         {plan && size && <p className="text-xs text-pretty wrap-anywhere text-muted-foreground">
           Private Boat machine · Each minute uses {size.weight} {size.weight === 1 ? "minute" : "minutes"} from {w?.name}’s {plan.name} allowance.
-          {" "}{claude ? "Claude Code uses your subscription. Keep this window open during setup. Only run trusted projects. Code on this machine can read your login."
+          {" "}{route ? "Uses your connected plans and keys." : claude ? "Claude Code uses your subscription. Keep this window open during setup. Only run trusted projects. Code on this machine can read your login."
             : subscription ? "Codex uses your ChatGPT subscription. Only run trusted projects. Code on this machine can read your login."
             : "Anthropic bills model usage separately to the account behind your API key."}
         </p>}

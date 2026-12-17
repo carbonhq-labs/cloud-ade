@@ -30,7 +30,7 @@ export default function PageMentionPicker({ open, visibleProjects, onOpenChange,
       const document = await readPage(target);
       const current = latest.current;
       if (seq !== generation.current || !current.open) return;
-      if (current.visibleProjects !== null && document.projectPaths.length > 0 && !document.projectPaths.some((path) => current.visibleProjects?.includes(path))) throw new Error("This Page is outside the current Profile.");
+      if (current.visibleProjects !== null && document.projectPaths.length > 0 && !document.projectPaths.some((path) => current.visibleProjects?.includes(path))) throw new Error("This Page is outside the selected projects.");
       current.onSelect(document); current.onOpenChange(false);
     }
     catch (reason) { if (seq === generation.current && latest.current.open) setPickError(String(reason)); }

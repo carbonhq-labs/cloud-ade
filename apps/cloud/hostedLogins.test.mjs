@@ -44,10 +44,15 @@ for (const claudeSubscriptions of [false, true]) {
     const home = mkdtempSync(join(tmpdir(), "login-test-"));
     t.after(() => rmSync(home, { recursive: true, force: true }));
     const starts = [];
+    const transfers = [];
     let code, session;
     const f = await hostedFixture({ ...claudeSubscriptions && { claudeSubscriptions }, mail: data => { code = data.code; }, deferWorker: true,
       createGuest: async () => ({
-        async start(m) { starts.push([m.harness, m.modelProvider, m.model, m.effort]); return randomUUID(); },
+        async start(m) {
+          starts.push([m.harness, m.modelProvider, m.model, m.effort]);
+          if (m.transfer) transfers.push(m.transfer);
+          return randomUUID();
+        },
         async chat(m) { return { session: m.session, messages: [{ role: "assistant", text: "Ready" }], working: false, tasks: [], asks: [], queued: [] }; },
         async taskSignals() { return { events: [], cursor: null }; },
         async pulse() { return { working: false, waiting: false, queued: [] }; },
@@ -105,6 +110,39 @@ for (const claudeSubscriptions of [false, true]) {
     await connect("github", gh);
     await connect("chatgpt", auth);
     if (!claudeSubscriptions) {
+      const configure = async (models, status = 200) =>
+        post("provision", { models }, status, (await post("onboarding/setup", { workspace, models: true })).ticket);
+      await post("provision", { models: { op:"read" } }, 403, await ticket());
+      const initial = await configure({ op:"read" });
+      const draft = { provider:"openai", apiKey:secret(), baseUrl:"https://example.test/v1",
+        name:"Work", models:["example-model"], headers:[] };
+      const saved = await configure({ op:"save", revision:initial.revision, scope:"organization", draft });
+      assert(!JSON.stringify(saved).includes(draft.apiKey));
+      assert.equal(saved.organization[0].name, "Work");
+      await configure({ op:"toggle", revision:initial.revision, id:saved.organization[0].id }, 409);
+      const catalog = (await overview()).workspaces[0].modelSettings;
+      assert.equal(catalog.routes[0].model, "example-model");
+      assert(!JSON.stringify(catalog).includes(draft.apiKey));
+      const id = randomUUID();
+      const checkpoint = { head:"a".repeat(40), history:[], changes:[], harness:"codex", title:"Only for this member" };
+      const { version } = await configure({ op:"threads", method:"save", repo:"studio/demo", id, checkpoint });
+      const list = await configure({ op:"threads", method:"list" });
+      assert.equal(list[0].version,version);
+      assert.deepEqual((await configure({ op:"threads", method:"get", id, version })).checkpoint, checkpoint);
+      const { id: project } = await post("provision", { repo: "studio/demo", useAccounts: true }, 200, await ticket());
+      const { versions } = await overview();
+      const route = catalog.routes[0];
+      const job = { workspace, project, requestId: randomUUID() };
+      await post("desktop/create", { ...job, agent: route.pin, model: route.model, prompt: "Start", size: "small",
+        move: { source: { id, version }, returnToDevice: true },
+        consent: { model: route.pin, github: versions.github, weight: 1, setup: 0, copy: null, branch: "main" } }, 202);
+      await f.worker.drain();
+      const receipt = await post("desktop/receipt", job);
+      assert.equal(receipt.status, 201, JSON.stringify(receipt));
+      assert.deepEqual(transfers, [checkpoint]);
+      assert.deepEqual(starts[0].slice(0, 3), ["codex", route.pin, route.model]);
+      await configure({ op:"threads", method:"delete", id, version });
+      assert.deepEqual(await configure({ op:"threads", method:"list" }), []);
       assert.equal((await overview()).claudeSubscriptions, false);
       await connect("claude_subscription", randomUUID(), null, 403);
       await connect("claude_subscription", token, null, 403);

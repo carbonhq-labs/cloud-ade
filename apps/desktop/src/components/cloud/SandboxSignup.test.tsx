@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import FirstLaunch from "@/components/onboarding/FirstLaunch";
-import { AccountSettings } from "@/components/settings/CloudPreferences";
+import WorkspaceSetup from "./WorkspaceSetup";
 import { hasWorkspace, loadOverview, signedIn, signOut, useCloudAccount, useCloudPlan } from "@/lib/workspaceCloud";
 
 vi.hoisted(() => vi.stubEnv("VITE_CARBON_CLOUD_URL", "http://127.0.0.1:4719"));
@@ -12,7 +12,7 @@ vi.mock("@/lib/servers", () => ({ useServers: () => [], serverName: () => "This 
 function Desktop() {
   const { w, ready } = useCloudAccount();
   const paid = useCloudPlan();
-  return <><p>{w || paid || ready ? "Cloud tools" : "Local desktop"}</p><AccountSettings /></>;
+  return <><p>{w || paid || ready ? "Cloud tools" : "Local desktop"}</p><WorkspaceSetup /></>;
 }
 
 it("verifies the recipient and shows the sandbox allowance only after a signed plan, never as compute access", async ({ onTestFinished }) => {

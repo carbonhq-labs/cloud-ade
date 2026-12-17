@@ -420,8 +420,7 @@ may still require `"pagesEnabled": true`; reconnect after changing an older
 server's configuration. Use the owning server's reported availability.
 
 Spaces holds Markdown documents independently of sessions and worktrees. A Page
-can link to several projects; each link names the same document. Existing project
-groups are called Profiles.
+can link to several projects; each link names the same document.
 
 ```bash
 carbon pages list

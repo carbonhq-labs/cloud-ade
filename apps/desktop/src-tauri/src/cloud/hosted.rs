@@ -74,10 +74,11 @@ fn codex_label(value: &Value) -> Option<String> {
     Some(identity["email"].as_str().unwrap_or(account).to_owned())
 }
 
-/// Open a separate Codex sign-in without changing the Mac's active account.
+/// Let the local Codex CLI own sign-in and refresh. Cloud gets a reviewed snapshot.
 #[tauri::command]
 pub async fn start_hosted_codex_login(owner: String, workspace: String) -> Result<Value, String> {
-    device::start(crate::binpath::codex().await, owner, workspace).await
+    let home = logins::codex_home().ok_or(RECHECK)?;
+    device::start(crate::binpath::codex().await, home, owner, workspace).await
 }
 
 /// Only the label and an opaque confirmation pin leave the native process.
@@ -175,6 +176,9 @@ pub async fn save_hosted_login(
         match checked {
             Some(pin) if provider == "chatgpt" && pin.starts_with("device:") => {
                 let (id, value) = device::checked(&pin, &owner, &workspace).ok_or(RECHECK)?;
+                if login(&provider).await.as_ref() != Some(&value) {
+                    return Err(RECHECK.into());
+                }
                 device_id = Some(id);
                 value
             }
@@ -295,6 +299,14 @@ mod tests {
     }
 
     #[test]
+    fn local_claude_requires_the_current_subscription() {
+        let saved = json!({"version":"first","token":"test-login"});
+        assert!(bound_token(saved.clone(), "replacement").is_none());
+        assert!(bound_token(json!({"version":"first"}), "first").is_none());
+        assert_eq!(bound_token(saved, "first").unwrap().as_str(), "test-login");
+    }
+
+    #[test]
     fn only_the_checked_subscription_can_travel() {
         let mut auth = json!({"auth_mode":"chatgpt","OPENAI_API_KEY":"ignored","last_refresh":"time",
             "tokens":{"account_id":"a","access_token":"one","id_token":"two","refresh_token":""}});
@@ -327,6 +339,23 @@ async fn saved(base: &str, owner: &str) -> Result<Option<Value>, String> {
     bytes
         .map(|value| serde_json::from_str(&Zeroizing::new(value)).map_err(|_| RETRY.into()))
         .transpose()
+}
+
+/// Use only the subscription bound to the current Cloud revision on this Mac.
+#[cfg(not(test))]
+pub(crate) async fn local_claude(owner: &str, version: &str) -> Option<Zeroizing<String>> {
+    let base = option_env!("VITE_CARBON_CLOUD_URL")?.trim_end_matches('/');
+    bound_token(saved(base, owner).await.ok()??, version)
+}
+
+fn bound_token(mut entry: Value, version: &str) -> Option<Zeroizing<String>> {
+    if entry["version"] != version {
+        return None;
+    }
+    match entry["token"].take() {
+        Value::String(token) if !token.is_empty() => Some(Zeroizing::new(token)),
+        _ => None,
+    }
 }
 
 /// A managed login belongs to one Carbon account on one service.

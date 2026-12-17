@@ -1,5 +1,3 @@
-export const PROFILE_APPEARANCE_KEY = "ade.profileAppearance";
-
 export const PROFILE_ICONS = [
   "squares", "briefcase", "home", "user", "users", "folder", "code", "command",
   "trophy", "flag", "star", "heart", "fire", "moon", "sun", "globe",
@@ -33,32 +31,4 @@ export type ProfileAppearance = {
   color: (typeof PROFILE_COLORS)[number]["id"];
 };
 
-export type ProfileAppearances = Record<string, ProfileAppearance>;
-
 export const DEFAULT_PROFILE_APPEARANCE: ProfileAppearance = { icon: "folder", color: "gray" };
-
-/// Invalid or older stored values fall back without hiding a profile.
-export function profileAppearance(appearances: unknown, name: string): ProfileAppearance {
-  const value = appearances && typeof appearances === "object" && Object.hasOwn(appearances, name)
-    ? (appearances as Record<string, unknown>)[name] : null;
-  if (!value || typeof value !== "object") return DEFAULT_PROFILE_APPEARANCE;
-  const { icon, color } = value as ProfileAppearance;
-  return {
-    icon: PROFILE_ICONS.includes(icon) ? icon : DEFAULT_PROFILE_APPEARANCE.icon,
-    color: PROFILE_COLORS.some((entry) => entry.id === color) ? color : DEFAULT_PROFILE_APPEARANCE.color,
-  };
-}
-
-/// A renamed profile keeps its mark; removal leaves no mark for a later namesake.
-export function moveProfileAppearance(appearances: ProfileAppearances, from: string, to: string | null): ProfileAppearances {
-  const next = { ...appearances };
-  delete next[from];
-  return to === null ? next : { ...next, [to]: profileAppearance(appearances, from) };
-}
-
-/// New profiles start with a color the reader has not used yet, while any remain.
-export function newProfileAppearance(appearances: ProfileAppearances, names: string[]): ProfileAppearance {
-  const used = new Set(names.map((name) => profileAppearance(appearances, name).color));
-  const color = PROFILE_COLORS.find((entry) => entry.id !== "gray" && !used.has(entry.id))?.id ?? "blue";
-  return { icon: "folder", color };
-}

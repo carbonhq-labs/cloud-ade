@@ -125,6 +125,8 @@ pub mod wake;
 #[cfg(feature = "desktop")]
 pub mod servers;
 #[cfg(feature = "desktop")]
+mod session_import;
+#[cfg(feature = "desktop")]
 mod cloud;
 pub mod session;
 pub mod worktree_setup;
@@ -1111,6 +1113,9 @@ pub fn run() {
             // lists these names again to tell the two apart, and a test holds
             // the two lists together.
             servers::list_servers,
+            session_import::session_import_access,
+            session_import::session_sources,
+            session_import::read_source_session,
             servers::local_server,
             servers::local_machine_name,
             cloud::cloud_onboarding_complete,

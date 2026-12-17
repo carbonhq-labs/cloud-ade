@@ -126,7 +126,7 @@ it("leaves the new Atom's own channel out of the Board step", async () => {
   expect(options).toEqual(["Private channel, atoms/rover", "Private channel, dev"]);
 });
 
-it("shows Cloud on paid plans and sends missing connections to Accounts", async ({ onTestFinished }) => {
+it("shows Cloud on paid plans and sends missing connections to Models", async ({ onTestFinished }) => {
   board = { state: "off", channels: [], counts: { inbox: 0, threads: 0, mentions: 0, tasks: 0 } };
   let paid = false;
   const connections: string[] = [];
@@ -145,7 +145,7 @@ it("shows Cloud on paid plans and sends missing connections to Accounts", async 
   paid = true;
   await act(async () => { await loadOverview(); });
   await click(button("Create in Carbon Cloud"));
-  expect(settings).toHaveBeenCalledWith("accounts");
+  expect(settings).toHaveBeenCalledWith("models");
   expect(launch).not.toHaveBeenCalled();
   connections.push("anthropic");
   await act(async () => { await loadOverview(); });

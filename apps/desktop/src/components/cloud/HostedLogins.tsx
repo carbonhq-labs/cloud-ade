@@ -53,6 +53,7 @@ export function HostedLogins({ overview, workspace, done, manage, initial }: Pro
     if (version) void invoke<string | null>("hosted_claude_label", { owner, endpoint, version }, LOCAL)
       .catch(() => null)
       .then(label => { if (live) setClaude({ owner, version, label }); });
+    if (initial) return () => { live = false; };
     void Promise.all([
       invoke<AgentAccounts[]>("agent_accounts", { cwd: "" }, LOCAL),
       invoke<AcpAgentCatalog>("list_acp_agents", { recheck: true }, LOCAL).catch(() => null),
@@ -62,10 +63,10 @@ export function HostedLogins({ overview, workspace, done, manage, initial }: Pro
       setExtra(acp?.agents.filter(a => a.installed).map(a => a.name) ?? []);
     }).catch(() => { if (live) setError("Couldn’t check your installed agents. Try again."); });
     return () => { live = false; };
-  }, [refresh, version, owner]);
+  }, [refresh, version, owner, initial]);
 
   if (!nativeMac) return <p>Open Carbon on your Mac to connect GitHub and your installed agents.</p>;
-  const ids = providerIds.filter(id => id === "github" || id === "codex" || (id === "claude_code" && overview.claudeSubscriptions) ||
+  const ids = providerIds.filter(id => initial ? id === initial : id === "github" || id === "codex" || (id === "claude_code" && overview.claudeSubscriptions) ||
     agents?.some(a => a.harness === id && a.installed)).sort((a, b) => Number(b === "github") - Number(a === "github"));
   function show(id: CloudProvider | null) {
     setActive(id);
@@ -76,6 +77,7 @@ export function HostedLogins({ overview, workspace, done, manage, initial }: Pro
     setRemoving(false);
   }
   function next(id: CloudProvider) {
+    if (initial) return done();
     show(manage ? null : ids[ids.indexOf(id) + 1] ?? null);
   }
   async function run(action: () => Promise<void>) {
@@ -97,7 +99,7 @@ export function HostedLogins({ overview, workspace, done, manage, initial }: Pro
   }
 
   return <fieldset disabled={busy} className="grid min-w-0 gap-3">
-    <p className="text-pretty text-muted-foreground">Start with GitHub, then choose which accounts to use in Cloud.</p>
+    {!manage && <p className="text-pretty text-muted-foreground">Start with GitHub, then choose which accounts to use in Cloud.</p>}
     <div className="min-w-0 divide-y divide-hairline rounded-lg border border-border">
       {ids.map(id => {
         const card = cloudProviders[id];
@@ -149,6 +151,7 @@ export function HostedLogins({ overview, workspace, done, manage, initial }: Pro
               <CommandChip command={card.command} className="h-auto min-h-8 py-1 [&_code]:whitespace-normal [&_code]:break-words" />
               <p className="text-muted-foreground">{card.step}</p>
             </>}
+            {id === "codex" && <p className="text-muted-foreground">Use your current Mac sign-in or connect a new account. Approving a new code changes the Codex account on this Mac. You’ll confirm Cloud access separately.</p>}
             <div className="flex flex-wrap gap-2">
               {id === "codex" ? <Button type="button" size="sm" onClick={() => {
                 show("codex");
@@ -201,12 +204,12 @@ export function HostedLogins({ overview, workspace, done, manage, initial }: Pro
         </div>;
       })}
     </div>
-    {!agents && !error && <p role="status">Checking installed agents…</p>}
-    {extra.length > 0 && <p className="text-muted-foreground">Use each agent’s own sign-in for {extra.join(", ")}. These ACP agents stay on your Mac.</p>}
-    {!versions.chatgpt && !versions.claude_subscription && !versions.anthropic && <p className="text-muted-foreground">You can save a project now. Connect {overview.claudeSubscriptions ? "a Codex or Claude subscription" : "Codex"} to run private tasks.</p>}
+    {!initial && !agents && !error && <p role="status">Checking installed agents…</p>}
+    {!initial && extra.length > 0 && <p className="text-muted-foreground">Use each agent’s own sign-in for {extra.join(", ")}. These ACP agents stay on your Mac.</p>}
+    {!manage && !versions.chatgpt && !versions.claude_subscription && !versions.anthropic && <p className="text-muted-foreground">You can save a project now. Connect {overview.claudeSubscriptions ? "a Codex or Claude subscription" : "Codex"} to run private tasks.</p>}
     {error && <p role="alert" className="text-destructive">{error}</p>}
-    <div className="flex justify-between gap-2">
-      <Button type="button" variant="ghost" onClick={() => { show("github"); setRefresh(n => n + 1); }}>Check installed agents</Button>
+    <div className="flex justify-end gap-2">
+      {!initial && <Button type="button" variant="ghost" onClick={() => { show("github"); setRefresh(n => n + 1); }}>Check installed agents</Button>}
       <Button type="button" disabled={!manage && (!versions.github || !agents)} onClick={done}>{manage ? "Done" : "Continue to project"}</Button>
     </div>
   </fieldset>;

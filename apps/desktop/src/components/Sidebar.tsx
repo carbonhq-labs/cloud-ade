@@ -24,7 +24,6 @@ import type { BranchMark } from "@/lib/pr";
 import { useSessionDerived } from "@/lib/sessionStore";
 import { atomPreview } from "@/components/atoms/types";
 import { ThreadActions, ThreadMenuItems, UnavailableThreadActions } from "@/components/sidebar/ThreadActions";
-import ProfileSwitcher from "@/components/ProfileSwitcher";
 import EditProjectDialog, { type ProjectEdit } from "@/components/sidebar/EditProjectDialog";
 import { describeMachine } from "@/components/projects/Machine";
 import ProjectRow from "@/components/sidebar/ProjectRow";
@@ -45,7 +44,6 @@ import {
   shownRows,
   type SessionListRow,
 } from "@/lib/sessionGroups";
-import type { ProfileAppearances } from "@/lib/profileAppearance";
 import Orb from "@/components/Orb";
 import CrewAvatar from "@/components/CrewAvatar";
 
@@ -109,7 +107,7 @@ type SidebarProps = {
   onMarkAllRead?: () => void;
   hero?: React.ReactNode;
   cloudTasks?: React.ReactNode;
-  // Already scoped to the space and to `search` by the caller, so the list and
+  // Already filtered by `search` by the caller, so the list and
   // the ⌘⇧↑/↓ walk step through exactly the same rows.
   items: SessionIndexItem[];
   // The live search query. Owned by the caller, because the list it narrows is
@@ -144,7 +142,7 @@ type SidebarProps = {
   onSelect: (sessionId: string) => void;
   /// See `SessionRow`'s own.
   onPrefetch?: (sessionId: string) => void;
-  /// The split groups of the active space, drawn as runs of their own ahead
+  /// The split groups, drawn as runs of their own ahead
   /// of everything else. Each holds only sessions in `items`.
   groups: SplitGroup[];
   /// A row dropped on the transcript column: `anchor` is the session it landed
@@ -190,15 +188,7 @@ type SidebarProps = {
   /// Anything else reading it is the remount `archivedShown` exists to avoid.
   archivedRequested: boolean;
   onToggleArchived: () => void;
-  /// Already narrowed to the active space by the caller, like `items` — so
-  /// everything below reads one list and the filter, the headings and the rows
-  /// cannot disagree about which projects exist.
   projects: Project[];
-  /// `null` is every project, whatever space it is filed under.
-  space: string | null;
-  profiles: string[];
-  profileAppearances: ProfileAppearances;
-  onProfileChange: (name: string | null) => void;
   /// Starts a new task with the composer's project picker already on this
   /// project, from the project row's pencil.
   onNewSessionInProject: (projectPath: string) => void;
@@ -354,10 +344,6 @@ export default function Sidebar({
   archivedRequested,
   onToggleArchived,
   projects,
-  space,
-  profiles,
-  profileAppearances,
-  onProfileChange,
   onDetach,
   onNewSessionInProject,
   onUpdateProject,
@@ -484,7 +470,7 @@ export default function Sidebar({
   }, [collapsed]);
   useEffect(() => {
     listRef.current?.scrollTo({ top: 0 });
-  }, [archivedRequested, space, draftsShown, grouping.groupBy, filter]);
+  }, [archivedRequested, draftsShown, grouping.groupBy, filter]);
 
   // Read for the re-render alone: a server dropping or coming back moves the
   // dimming on its rows and projects.
@@ -509,20 +495,10 @@ export default function Sidebar({
   // A filtered list that comes up empty is a different fact from an empty app,
   // and saying "No tasks yet" over a search reads as data loss.
   const emptyText = draftsShown
-    ? searching
-      ? `No drafts matching "${search.trim()}".`
-      : space
-        ? `No drafts in ${space}.`
-        : "No drafts yet."
+    ? searching ? `No drafts matching "${search.trim()}".` : "No drafts yet."
     : searching
       ? search.trim() ? `No threads matching "${search.trim()}".` : "No matching threads."
-      : space
-        ? archivedShown
-          ? `Nothing settled in ${space}.`
-          : `No threads in ${space}.`
-        : archivedShown
-          ? "Nothing settled yet."
-          : "No threads yet.";
+      : archivedShown ? "Nothing settled yet." : "No threads yet.";
 
   const workspacePreview = useWorkspacePreview();
   // Filled by `sessionRow` as this render draws rows, read after it commits.
@@ -818,7 +794,6 @@ export default function Sidebar({
         manual={updateManual}
       />
 
-      {profiles.length > 0 && <ProfileSwitcher profiles={profiles} appearances={profileAppearances} value={space} onChange={onProfileChange} />}
 
       {/* Under the update row, and last in the column: both are standing
           information, and this is the half nobody is waiting on. */}

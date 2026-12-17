@@ -74,9 +74,7 @@ function Demo() {
       <DemoThemeBar />
       <div className="min-h-0 flex-1">
         <SettingsPage open onClose={noop} tab={tab} onTabChange={setTab} rail={null} navigation={null}
-          fullscreen projects={projects} spaces={[]} profileAppearances={{}} onProfileAppearanceChange={noop}
-          onProjectAppearanceChange={noop} onSetProjectSpace={noop} onRemoveProject={noop}
-          onCreateSpace={noop} onRenameSpace={noop} onRemoveSpace={noop} onMoveSpace={noop} onMoveProject={noop}
+          fullscreen projects={projects}
           autoHidePanel={false} onAutoHidePanelChange={noop} panelSide="right" onPanelSideChange={noop}
           integrations={integrations} updateStatus={null} updateManual="idle" updateBlocked={false}
           onCheckUpdates={noop} onInstallUpdate={noop} updateChannel="stable" onBetaUpdatesChange={noop} cwd="" />

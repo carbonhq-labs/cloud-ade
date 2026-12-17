@@ -1,97 +1,203 @@
-import { useState } from "react";
-import { FileUp } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ChevronRight, CloudUpload, Eye, Folder } from "lucide-react";
+import AgentIcon from "@/components/AgentIcon";
+import GitHubIcon from "@/components/GitHubIcon";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { maxTranscriptBytes, messageMarkdown, parseTranscript } from "@/lib/importTranscript";
-import { openPage } from "@/lib/pages";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { SelectField } from "@/components/ui/select-field";
+import { LOCAL_MACHINE_LOWER as here } from "@/lib/platform";
+import { groupSessions, startImport, useImportProgress, type Batch, type Source, type SourceAgent } from "@/lib/sessionImports";
 import { invoke, LOCAL } from "@/lib/transport";
+import { transferScope, useCloudAccount, type Workspace } from "@/lib/workspaceCloud";
+import type { Project } from "@/types/events";
+import TranscriptImport from "./TranscriptImport";
+
+const agents = { claude_code: "Claude Code", codex: "Codex" };
+const count = (n: number) => n + (n === 1 ? " session" : " sessions");
+const icon = "grid size-8 shrink-0 place-items-center rounded-md bg-foreground/8 [&_svg]:size-4";
+const hint = "mt-0.5 block text-xs text-muted-foreground";
+const panel = "session-picker flex max-h-[76dvh] w-[calc(100vw-32px)] max-w-xl flex-col gap-4 text-ui";
+const date = (value: string | number) => new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
 export default function ImportSettings() {
-  const [preview, setPreview] = useState<ReturnType<typeof parseTranscript>>();
-  const [title, setTitle] = useState("");
-  const [excluded, setExcluded] = useState<number[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { w, overview } = useCloudAccount(true);
+  const scope = transferScope(overview?.user.id ?? "", w?.id ?? "");
+  return <Access key={scope} scope={scope} settings={w?.modelSettings} />;
+}
 
-  async function read(file: File) {
-    setBusy(true);
-    setError("");
-    setPreview(undefined);
-    setExcluded([]);
-    try {
-      if (!/\.jsonl$/i.test(file.name) || file.size > maxTranscriptBytes) {
-        setError("Choose a .jsonl file up to 16 MB.");
-        return;
-      }
-      const text = await file.text();
-      try {
-        const transcript = parseTranscript(text);
-        setTitle(transcript.provider + " conversation");
-        setPreview(transcript);
-      } catch (e) { setError(e instanceof Error ? e.message : "Couldn’t read this transcript."); }
-    } catch { setError("Couldn’t read the selected file."); }
-    finally { setBusy(false); }
+function Access({ scope, settings }: { scope: string; settings: Workspace["modelSettings"] }) {
+  const [since, set] = useState<string | null>(null);
+  const [busy, wait] = useState(true);
+  const [error, fail] = useState("");
+  const [dialog, open] = useState<SourceAgent | "progress">();
+  const job = useImportProgress();
+  const progress = job?.scope === scope ? job : undefined;
+  async function access(allow?: boolean) {
+    wait(true);
+    fail("");
+    try { set(await invoke<string | null>("session_import_access", { scope, allow }, LOCAL)); }
+    catch { fail("Open Carbon on your computer to manage session access."); }
+    finally { wait(false); }
   }
-
-  async function save() {
-    if (!preview || busy || !title.trim() || preview.messages.length === excluded.length) return;
-    setBusy(true);
-    setError("");
-    const markdown = preview.messages.filter((_, i) => !excluded.includes(i)).map(messageMarkdown).join("");
-    try {
-      const page = await invoke<{ id: string }>("create_page", { title: title.trim(), markdown, projectPaths: [] }, LOCAL);
-      setPreview(undefined);
-      openPage({ server: LOCAL, id: page.id });
-    } catch { setError("Couldn’t save this page. Check local Pages before trying again."); }
-    finally { setBusy(false); }
-  }
-
-  return <section className="settings-section text-ui" data-setting="Import history">
-    <header>
-      <h2>Import history</h2>
-      <p className="text-muted-foreground">Preview a JSONL conversation and keep a copy in Pages on this computer.</p>
-    </header>
-    <div className="settings-card settings-rows">
-      <div className="grid gap-1">
-        <p data-setting="Claude Code">Claude Code <code className="ml-2 text-muted-foreground">~/.claude/projects</code></p>
-        <p data-setting="Codex">Codex <code className="ml-2 text-muted-foreground">~/.codex/sessions</code></p>
-      </div>
-      <div>
-        <label className="flex flex-wrap items-center justify-between gap-2">
-          <span className="flex items-center gap-2"><FileUp className="size-4" />Choose a transcript</span>
-          <input type="file" aria-label="Choose a transcript" accept=".jsonl" disabled={busy}
-            className="min-w-0 max-w-64 file:mr-2 file:cursor-pointer file:rounded-full file:border file:border-border file:px-3 file:py-1"
-            onChange={event => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) void read(file);
-            }} />
-        </label>
-        <p className="mt-2 text-muted-foreground">Up to 16 MB and 500 messages. Tool activity and likely credentials are skipped. Check the preview for private information before saving.</p>
-      </div>
-    </div>
-    {error && <p role="alert" className="px-4 text-destructive">{error}</p>}
-    {preview && <fieldset className="settings-card settings-rows min-w-0" disabled={busy}>
-      <label className="grid gap-2">Page title<Input maxLength={240} value={title} onChange={e => setTitle(e.target.value)} /></label>
-      <div>
-        <h2>Preview</h2>
-        <p className="text-muted-foreground">{preview.messages.length - excluded.length} of {preview.messages.length} messages selected.
-          {preview.omitted > 0 && " Some entries were skipped."}</p>
-        <div className="mt-3 max-h-80 divide-y divide-border overflow-y-auto">
-          {preview.messages.map(({ role, text }, i) => <label key={i} className="flex items-start gap-3 py-3">
-            <input type="checkbox" className="mt-1" aria-label={"Include message " + (i + 1)} checked={!excluded.includes(i)}
-              onChange={event => setExcluded(event.target.checked ? excluded.filter(n => n !== i) : [...excluded, i])} />
-            <span className="min-w-0">
-              <strong className="font-medium">{role === "user" ? "You" : preview.provider}</strong>
-              <span className="block select-text whitespace-pre-wrap wrap-anywhere">{text}</span>
-            </span>
-          </label>)}
+  useEffect(() => { void access(); }, []);
+  const close = () => open(undefined);
+  return <div className="settings-stack device-settings">
+    <section className="settings-section" data-setting={"Session access on " + here}>
+      <header><h2>Session access on {here}</h2><p>What Carbon reads and sends to find sessions</p></header>
+      <div className="settings-card settings-rows">
+        <div className="flex items-center gap-3"><span className={icon}><Eye /></span>
+          <div>Finds Claude Code and Codex sessions on {here}<span className={hint}>Uses dates, repositories, and folders on this device to suggest projects</span></div>
+        </div>
+        <div className="flex items-center gap-3"><span className={icon}><CloudUpload /></span>
+          <div>Uploads only the sessions you pick<span className={hint}>Carbon Cloud stores their messages and sends conversation text to your chosen model for a summary</span></div>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <div>{since ? "Allowed" : "Not allowed"}<p className="text-muted-foreground">{since ? "On " + here + " since " + date(since) : "No session file is read until you allow it"}</p></div>
+          <Button className={since ? "" : "session-primary"} size="sm" variant={since ? "outline" : "default"} disabled={busy} onClick={() => void access(!since)}>{since ? "Revoke" : "Allow"}</Button>
         </div>
       </div>
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" onClick={() => { setPreview(undefined); setError(""); }}>Cancel</Button>
-        <Button type="button" size="sm" disabled={!title.trim() || excluded.length === preview.messages.length} onClick={() => void save()}>Save as local page</Button>
+      {error && <p role="alert">{error}</p>}
+    </section>
+    <section className="settings-section" data-setting="Import history">
+      <header><h2>Import history</h2><p>{since ? "Find sessions on " + here + ", then choose which become threads" : "Allow access above to find sessions"}</p></header>
+      <div className="settings-card settings-rows">
+        {(Object.keys(agents) as SourceAgent[]).map(agent => <button key={agent} data-setting={agents[agent]}
+          className="flex w-full items-center gap-3 text-left enabled:hover:bg-foreground/5 disabled:opacity-50"
+          disabled={!since || (!!job && !job.done)} onClick={() => open(agent)}>
+          <span className={icon}><AgentIcon harness={agent} /></span>
+          <span>{agents[agent]}<span className={hint}>Sessions in ~/.{agent === "codex" ? "codex" : "claude"}</span></span>
+          <ChevronRight className="ml-auto size-3 text-muted-foreground" />
+        </button>)}
       </div>
-    </fieldset>}
-  </section>;
+      {progress && <button className="text-left text-muted-foreground" onClick={() => open("progress")}>
+        {progress.done ? "Imported " + count(progress.imported) : "Importing threads…"} {progress.error && "· View details"}
+      </button>}
+    </section>
+    <details><summary className="cursor-pointer px-4 text-muted-foreground">Save a transcript as a local page</summary><TranscriptImport /></details>
+    {dialog && <Dialog open onOpenChange={v => { if (!v) close(); }}>
+      <DialogContent className={panel}>
+        {dialog !== "progress" ? <Picker agent={dialog} scope={scope} close={close} settings={settings} started={() => open("progress")} />
+          : progress && <>
+            <DialogTitle className="text-sm">{progress.done ? "Import finished" : "Importing sessions"}</DialogTitle>
+            <DialogDescription className="text-ui">{progress.done ? "Imported threads are in their projects." : "You can close this dialog while your sessions import in the background"}</DialogDescription>
+            <div role="status" className="text-xs text-muted-foreground">{progress.imported} of {count(progress.total)} imported
+              <progress max={progress.total} value={progress.imported} className="mt-2 block h-1 w-full accent-primary" /></div>
+            {progress.error && <p role="alert">{progress.failed > 0 && progress.failed + " failed. "}{progress.error}</p>}
+            <Button className="self-end" variant="ghost" size="sm" onClick={close}>Close</Button>
+          </>}
+      </DialogContent>
+    </Dialog>}
+  </div>;
+}
+
+function Picker({ agent, scope, close, started, settings }: {
+  agent: SourceAgent; scope: string; close: () => void; started: () => void; settings: Workspace["modelSettings"];
+}) {
+  const [groups, setGroups] = useState<Batch[]>();
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [selected, select] = useState(new Set<string>());
+  const [older, setOlder] = useState(0);
+  const [mapping, map] = useState<Record<string,string>>({});
+  const [second, next] = useState(false);
+  const [error, fail] = useState("");
+  const [pin, choose] = useState(settings?.routes[0]?.pin);
+  const route = settings?.routes.find(r => r.pin === pin);
+  useEffect(() => {
+    let live = true;
+    void Promise.all([invoke<Source[]>("session_sources", { agent, scope }, LOCAL), invoke<Project[]>("list_projects", {}, LOCAL)])
+      .then(([rows, projects]) => {
+        if (!live) return;
+        const groups = groupSessions(rows, projects);
+        const recent = rows.filter(r => r.date >= Date.now() - 7*86400000);
+        setOlder(rows.length - recent.length);
+        select(new Set(recent.map(r => r.id)));
+        map(Object.fromEntries(groups.map(g => [g.key, g.suggested])));
+        setProjects(projects);
+        setGroups(groups);
+      }).catch(e => { if (live) fail(String(e)); });
+    return () => { live = false; };
+  }, [scope,agent]);
+  function toggle(rows: Source[], checked: boolean) {
+    const ids = new Set(selected);
+    for (const row of rows) { if (checked) ids.add(row.id); else ids.delete(row.id); }
+    select(ids);
+  }
+  const total = groups?.reduce((n,g) => n + g.rows.length,0);
+  const chosen = (groups ?? []).map(g => ({ ...g, rows: g.rows.filter(r => selected.has(r.id)) })).filter(g => g.rows.length);
+  const ready = chosen.every(g => mapping[g.key]);
+  const version = groups?.[0]?.rows[0]?.version;
+  return <>
+    <div className="grid gap-2">
+      <DialogTitle className="flex items-center gap-3 text-sm">{second ? "Map projects" : "Select " + agents[agent] + " sessions"}
+        <span className="text-xs font-normal text-muted-foreground">{second ? 2 : 1} of 2</span>
+      </DialogTitle>
+      <DialogDescription className="text-ui">{second ? "Carbon stores the selected sessions in these projects and a model provider summarizes them."
+        : error || (total === undefined ? "Finding " + agents[agent] + " sessions on " + here :
+          count(total) + " from " + agents[agent] + (version ? " " + version : "") + " on " + here)}</DialogDescription>
+    </div>
+    {!second ? <div className="min-h-0 overflow-y-auto">
+      {!!older && <p className="px-2 pb-2 text-xs text-muted-foreground">{count(older)} older than 7 days {older === 1 ? "is" : "are"} initially unselected</p>}
+      {!groups && !error && <div aria-busy className="space-y-2 motion-safe:animate-pulse">
+        <div className="h-8 rounded-lg bg-foreground/5" />{[1,2,3].map(i => <div key={i} className="mx-3 h-4 w-2/3 rounded bg-foreground/10" />)}
+      </div>}
+      {[true,false].map(repo => {
+        const list = groups?.filter(g => !!g.repo === repo);
+        return !!list?.length && <div key={String(repo)} className="mb-1">
+          <h3 className="mb-0.5 rounded-lg bg-foreground/5 p-2 text-xs text-muted-foreground">{repo ? "Repositories" : "Local folders"}　{list.length}</h3>
+          {list.map(g => <Group key={g.key} group={g} selected={selected} toggle={toggle} />)}
+        </div>;
+      })}
+    </div> : <>
+      {settings?.routes.length ? <div className="flex items-center justify-between gap-2">Summary model
+        <SelectField size="sm" label="Summary model" value={pin ?? null} onChange={choose} options={settings.routes.map(r => ({ value:r.pin,label:r.model }))} />
+      </div> : <p role="alert">Connect a model API key in Models to summarize imported sessions.</p>}
+      <div className="min-h-0 overflow-y-auto divide-y divide-border">
+        <div className="grid grid-cols-2 gap-4 pb-2 text-xs text-muted-foreground"><span>Repository or folder</span><span>Carbon project</span></div>
+        {chosen.map(g => {
+          const options = projects.map(p => ({ value:p.path, label:p.name, description:p.path }));
+          const paths = new Set(g.rows.filter(r => !r.deleted).map(r => r.cwd));
+          for (const path of paths) if (!projects.some(p => p.path === path)) options.push({ value:path, label:"New project · " + path.split("/").pop(), description:path });
+          return <div key={g.key} className="grid grid-cols-2 items-center gap-4 py-2">
+            <div className="flex min-w-0 items-center gap-2"><Mark group={g} /><span className="truncate">{g.repo ?? g.path}<span className={hint}>{count(g.rows.length)}</span></span></div>
+            {options.length ? <SelectField label={"Project for " + g.name} size="sm" className="w-full min-w-0" placeholder="Choose project"
+              options={options} value={mapping[g.key] || null} onChange={path => map({...mapping,[g.key]:path})} /> : <span>Add a project first</span>}
+          </div>;
+        })}
+      </div>
+    </>}
+    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+      <span className="mr-auto">{second && !ready ? "Choose a project to continue" : selected.size ? selected.size + " selected" : "Nothing to import"}</span>
+      <Button variant="ghost" size="sm" onClick={() => second ? next(false) : close()}>{second ? "Back" : "Cancel"}</Button>
+      <Button className="session-primary" size="sm" disabled={!selected.size || (second && (!route || !ready))} onClick={() => {
+        if (!second) next(true);
+        else if (route) { void startImport(scope,agent,chosen,mapping,route.pin,route.model); started(); }
+      }}>{second ? "Import" : "Next"}</Button>
+    </div>
+  </>;
+}
+
+function Mark({ group }: { group: Batch }) {
+  const Icon = group.repo ? GitHubIcon : Folder;
+  return <Icon className="size-4 shrink-0 text-muted-foreground" />;
+}
+
+function Group({ group, selected, toggle }: { group: Batch; selected: Set<string>; toggle: (rows: Source[], on: boolean) => void }) {
+  const [open, expand] = useState(false);
+  const n = group.rows.filter(r => selected.has(r.id)).length;
+  return <>
+    <div className="flex items-center gap-2 rounded-md px-2 hover:bg-foreground/5">
+      <input type="checkbox" className="size-4 shrink-0" aria-label={group.name} checked={n === group.rows.length}
+        ref={el => { if (el) el.indeterminate = n > 0 && n < group.rows.length; }} onChange={e => toggle(group.rows,e.target.checked)} />
+      <button className="flex h-[29px] min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={open} onClick={() => expand(!open)}>
+        <Mark group={group} /><span className="truncate">{group.name}</span>
+        {!group.repo && <span className="min-w-0 truncate text-muted-foreground">{group.path}{group.rows[0].deleted && " (deleted)"}</span>}
+        <span className="ml-auto text-xs text-muted-foreground">{group.rows.length}</span>
+        <ChevronRight className={"size-3 shrink-0 text-muted-foreground " + (open ? "rotate-90" : "")} />
+      </button>
+    </div>
+    {open && group.rows.map(r => <label key={r.id} className="flex items-center gap-2 py-1 pl-8 text-xs">
+      <input type="checkbox" className="size-4 shrink-0" checked={selected.has(r.id)} onChange={e => toggle([r],e.target.checked)} />
+      {date(r.date)} · {new Date(r.date).toLocaleTimeString()}<span className="truncate text-muted-foreground">{r.cwd}</span>
+    </label>)}
+  </>;
 }

@@ -1,5 +1,5 @@
 // Setting a server up, end to end, with no server: the real Settings page, the
-// real Add server dialog, the real install dialog and the real Accounts tab,
+// real Add server dialog, the real install dialog and the real Models tab,
 // over a scripted fake of the Tauri commands they call. Every state is a
 // button in the bar across the top; a state past the first screen is reached
 // by the bar clicking through the real UI, the way a reader would.
@@ -620,8 +620,8 @@ async function toLogins(d: Drive) {
 type Scenario = {
   id: string;
   label: string;
-  tab: "servers" | "accounts";
-  /// The selected session's directory; a `carbon://` one picks that server on Accounts.
+  tab: "servers" | "models";
+  /// The selected session's directory; a `carbon://` one picks that server on Models.
   cwd?: string;
   /// The composer's Attach project dialog, open over the page on the VPS.
   attach?: boolean;
@@ -854,10 +854,10 @@ const GROUPS: { title: string; scenarios: Scenario[] }[] = [
     ],
   },
   {
-    title: "Accounts",
+    title: "Models",
     scenarios: [
       {
-        id: "accounts-cloud", label: "Cloud connections", tab: "accounts",
+        id: "accounts-cloud", label: "Cloud connections", tab: "models",
         setup: () => {
           const id = "cloud-demo";
           servers = [serverInfo({ id, name: "Cloud demo", url: "cloud://demo" })];
@@ -866,11 +866,11 @@ const GROUPS: { title: string; scenarios: Scenario[] }[] = [
             .map((a) => ({ ...a, installed: true, accounts: REMOTE_LOGINS[a.harness]?.() ?? a.accounts })));
         },
       },
-      { id: "accounts-mac", label: "This Mac, a server added", tab: "accounts", setup: setUpVps },
+      { id: "accounts-mac", label: "This Mac, a server added", tab: "models", setup: setUpVps },
       {
         id: "accounts-remote",
         label: "A server picked",
-        tab: "accounts",
+        tab: "models",
         cwd: "carbon://vps1/root/app",
         setup: setUpVps,
       },
@@ -993,17 +993,6 @@ function Demo() {
               footer={<SettingsButton current onOpen={() => {}} />} />}
             navigation={<NavButtons canBack={false} canForward={false} onBack={() => {}} onForward={() => {}} />}
             projects={[]}
-            spaces={[]}
-            profileAppearances={{}}
-            onProfileAppearanceChange={() => {}}
-            onProjectAppearanceChange={() => {}}
-            onSetProjectSpace={() => {}}
-            onRemoveProject={() => {}}
-            onCreateSpace={() => {}}
-            onRenameSpace={() => {}}
-            onRemoveSpace={() => {}}
-            onMoveSpace={() => {}}
-            onMoveProject={() => {}}
             autoHidePanel={false}
             onAutoHidePanelChange={() => {}}
             panelSide="right"

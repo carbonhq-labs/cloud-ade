@@ -80,10 +80,10 @@ it("enables Create or join workspace on shared Cloud", async () => {
   expect(item("Create or join workspace").getAttribute("aria-disabled")).not.toBe("true");
 });
 
-it("resumes unfinished hosted setup from My account", async () => {
+it("resumes paid project setup in Projects & setup", async () => {
   await open("hosted", false);
   await act(async () => item("Finish setting up").click());
-  expect(onSettings).toHaveBeenCalledWith("cloudAccount");
+  expect(onSettings).toHaveBeenCalledWith("workspaceProjects");
 });
 
 it("shows the hosted allowance without opening unavailable workspace settings", async () => {

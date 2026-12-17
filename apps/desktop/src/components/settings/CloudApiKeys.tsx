@@ -208,11 +208,11 @@ function NewKey({ w, overview, created, cancel }: Props & { created: (result: Cr
           <span className="text-muted-foreground">Add an active project first.</span>}
       </div>}
       {write && <>
-        {needsGitHub && <p role="alert">Connect GitHub in Accounts to use this project.</p>}
+        {needsGitHub && <p role="alert">Connect GitHub in Models to use this project.</p>}
         <div className="flex flex-wrap items-center justify-between gap-2">
           Agent and connection
           {agents.length ? <SelectField label="Agent and connection" className="max-w-full" size="sm" value={agentId} onChange={setAgent} options={agents} /> :
-            <span className="text-muted-foreground">Connect a model in Accounts first.</span>}
+            <span className="text-muted-foreground">Connect a model in Models first.</span>}
         </div>
         {create && <div className="flex flex-wrap items-center justify-between gap-2">
           New task size

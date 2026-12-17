@@ -49,7 +49,7 @@ export default function CloudClaudeSetup({ label, hosted, ...card }: ConnectionP
   }
 
   return (
-    <ConnectionCard {...card} id="claude_code" description="Link your Claude subscription to use Claude Code"
+    <ConnectionCard {...card} id="claude_code" description={hosted ? "Use one Claude subscription on this Mac and in Cloud" : "Link your Claude subscription to use Claude Code"}
       busy={busy} error={error} onSubmit={save} disabled={!filled}
       action={pending === "connect" ? "Connecting…" : "Verify and connect"}>
       <ConnectionCommand command="claude setup-token" />
@@ -75,7 +75,7 @@ export default function CloudClaudeSetup({ label, hosted, ...card }: ConnectionP
       {label && <div className="col-start-2 flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">Forgetting a token leaves copies on existing machines.</p>
         <Button type="button" variant="outline" size="sm" disabled={busy} onClick={forget}>
-          {pending === "forget" ? "Forgetting…" : hosted ? "Disconnect from Cloud" : "Forget on this Mac"}
+          {pending === "forget" ? "Forgetting…" : hosted ? "Disconnect Claude" : "Forget on this Mac"}
         </Button>
       </div>}
     </ConnectionCard>

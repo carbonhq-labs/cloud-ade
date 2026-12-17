@@ -1,10 +1,10 @@
+import { Check, Copy } from "lucide-react";
 import SignIn from "@/components/cloud/SignIn";
-import WorkspaceSetup from "@/components/cloud/WorkspaceSetup";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
-import { loadOverview, managedCloud, request, signOut, useCloudAccount, type Workspace } from "@/lib/workspaceCloud";
+import { managedCloud, request, signOut, useCloudAccount, type Workspace } from "@/lib/workspaceCloud";
 
 type Account = { providers: string[]; sessions: { id: string; current: boolean; created: string; expires: string; device?: string }[] };
 type Event = { id: string; action: string; actor: string; created: number };
@@ -12,9 +12,9 @@ type Usage = { creator: string; size: string; kind: string; started: number; wei
 const options = (values: string[]) => values.map(value => ({ value, label: value }));
 const date = (seconds: number) => new Date(seconds * 1000).toLocaleString();
 
-export function AccountSettings({ security = false }: { security?: boolean } = {}) {
+export function AccountSettings({ security = false, displayName }: { security?: boolean; displayName?: string }) {
   const { overview } = useCloudAccount();
-  const [showPlans, setShowPlans] = useState(false);
+  const [copied, setCopied] = useState("");
   const [account, setAccount] = useState<Account>();
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
@@ -27,7 +27,10 @@ export function AccountSettings({ security = false }: { security?: boolean } = {
     }).catch(e => { if (current) setStatus(e.message); });
     return () => { current = false; };
   }, [user?.id, onboarding]);
-  if (!user) return managedCloud ? <div data-setting="Sign in"><SignIn /></div> : null;
+  if (!user) return managedCloud ? <section className="settings-section text-ui" data-setting="My account">
+    <h2>Sign in</h2>
+    <div className="settings-card p-4" data-setting="Sign in"><SignIn /></div>
+  </section> : null;
   async function update(path: string, form?: HTMLFormElement, revoke?: string) {
     setBusy(true);
     setStatus("");
@@ -35,32 +38,36 @@ export function AccountSettings({ security = false }: { security?: boolean } = {
       if (path === "logout") return await signOut();
       if (path !== "revoke") await request("api/auth/" + path, form ? Object.fromEntries(new FormData(form)) : {});
       if (path === "change-password") form?.reset();
-      if (path === "update-user") await loadOverview();
       setAccount(await request<Account>("accountDetails", { revoke }));
-      setStatus(path === "revoke" ? "Session revoked." : path === "update-user" ? "Profile saved." : path === "change-password" ? "Password changed." : "Signed out of other sessions.");
+      setStatus(path === "revoke" ? "Session revoked." : path === "change-password" ? "Password changed." : "Signed out of other sessions.");
     } catch (e) { setStatus(String(e)); }
     finally { setBusy(false); }
   }
-  return <fieldset disabled={busy} className="settings-section min-w-0 text-ui">
-    <h2 data-setting="Sign-in methods">{security ? "Sign-in methods" : "Profile"}</h2>
+  function detail(label: string, value: string) {
+    return <div data-setting={label} className="flex items-center gap-3">
+      <span className="mr-auto shrink-0">{label}</span>
+      <span className="select-text truncate text-muted-foreground" title={value}>{value || "Not set"}</span>
+      <Button type="button" size="icon-sm" variant="ghost" disabled={!value} aria-label={"Copy " + label} onClick={async () => {
+        try { await navigator.clipboard.writeText(value); setCopied(label); }
+        catch { setCopied("failed"); }
+      }}>{copied === label ? <Check /> : <Copy />}</Button>
+    </div>;
+  }
+  return <fieldset disabled={busy} className="settings-section min-w-0 text-ui" data-setting={security ? "Sign-in methods" : "My account"}>
+    <h2>{security ? "Sign-in methods" : "Account"}</h2>
     <div className="settings-card settings-rows">
-      {security ? null : onboarding ? <div data-setting="Display name" className="flex items-center justify-between gap-2"><span>Display name</span>
-        <span className="truncate text-muted-foreground">{user.name}</span></div>
-        : <form className="flex items-center gap-2" data-setting="Display name" onSubmit={e => { e.preventDefault(); void update("update-user", e.currentTarget); }}>
-        <label className="mr-auto" htmlFor="account-name">Display name</label>
-        <Input className="max-w-60" id="account-name" name="name" required maxLength={80} defaultValue={user.name} />
-        <Button size="sm">Save</Button>
-      </form>}
-      <div className="flex flex-wrap items-center gap-2"><span className="mr-auto">{user.email}</span>
+      {!security && <>
+        {detail("Display name", displayName ?? user.name)}
+        {user.email && detail("Email", user.email)}
+        {detail("User ID", user.id)}
+        {copied === "failed" && <p role="alert">Couldn’t copy. Select the text to copy it manually.</p>}
+      </>}
+      <div className="flex flex-wrap items-center gap-2" data-setting="Log out">
+        <span className="mr-auto truncate">{security ? user.email : "Signed in on this device"}</span>
         {account?.providers.map(p => <span className="capitalize text-muted-foreground" key={p}>{p === "credential" ? "Email" : p}</span>)}
-        <Button variant="outline" size="sm" onClick={() => update("logout")}>Log out</Button></div>
+        <Button variant="outline" size="sm" onClick={() => update("logout")}>Log out</Button>
+      </div>
     </div>
-    {!security && <div data-setting="Plans and workspaces" className="mt-5">
-      {onboarding ? <WorkspaceSetup key={user.id} /> : <><Button variant="outline" size="sm" aria-expanded={showPlans} onClick={() => setShowPlans(!showPlans)}>
-        Plans and workspaces
-      </Button>
-      {showPlans && <div className="mt-4"><WorkspaceSetup /></div>}</>}
-    </div>}
     {status && <p role="status" className="px-4">{status}</p>}
     {account?.providers.includes("credential") && <>
       <h2 className="mt-5">Password</h2>

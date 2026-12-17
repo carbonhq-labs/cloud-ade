@@ -122,7 +122,6 @@ export default function SpacesView({ active, projects, visibleProjects, request,
         editSpaceTabs((s) => updateSpaceView(s, tab.id, { project: null }));
       }
     }
-  // Only a Profile change can hide a project a tab already points at.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visibleProjects?.join("\n")]);
 

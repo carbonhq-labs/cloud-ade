@@ -4,6 +4,8 @@ import { requireThat } from "./plans.mjs";
 import { connections } from "./connections.mjs";
 import { polarId } from "./billing.mjs";
 import { deleteWorkspaceData, migrateCore } from "./service.mjs";
+import { threadSchema } from "./threadTransfer.mjs";
+import { modelSchema } from "./modelSettings.mjs";
 import { setupBuilds } from "./setupBuilds.mjs";
 import { splitBillingSchema, splitBilling } from "./splitBilling.mjs";
 import { dispatchSchema, dispatchQueue } from "./dispatchQueue.mjs";
@@ -186,7 +188,8 @@ export async function deployment(config) {
       !(await store.one(`SELECT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND
         tablename='provider_connections' AND cmd='DELETE') AND
         to_regclass('public.hosted_machine_logins') IS NOT NULL AND
-        to_regclass('public.hosted_login_requests') IS NOT NULL AS ready`)).ready;
+        to_regclass('public.hosted_login_requests') IS NOT NULL AND
+        to_regclass('public.workspace_models') IS NOT NULL AND to_regclass('public.workspace_threads') IS NOT NULL AS ready`)).ready;
     if (store.initializeSchema && (installed !== version || addLogins)) {
       requireThat((await store.one("SELECT expires FROM split_runtime WHERE id=1")).expires === 0, "Stop the worker before migration.", 409);
       if (!installed) {
@@ -199,6 +202,8 @@ export async function deployment(config) {
         await store.exec(chatSchema);
         if (hosted) {
           await store.exec(setupTicketSchema);
+          await store.exec(modelSchema);
+          await store.exec(threadSchema);
           await store.exec(loginSchema);
           await store.exec("ALTER TABLE split_runtime ADD COLUMN IF NOT EXISTS available_sizes TEXT[]");
         }

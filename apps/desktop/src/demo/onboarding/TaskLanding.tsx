@@ -97,7 +97,7 @@ export default function TaskLanding({ profile, project, changeProject, onRemove,
         onDesign={() => show("Design")} onIssues={() => show("Issues")}
         footer={<ProfileMenu profile={profile} onProfile={onProfile} onSettings={onSettings} />} />}
       sidebar={<Sidebar threads={threads}
-        collapsed={false} projects={[project]} space={null} profiles={[]} profileAppearances={{}} onProfileChange={() => {}}
+        collapsed={false} projects={[project]}
         search={search} onSearchChange={setSearch} searchOpen={searchOpen} onSearchOpenChange={setSearchOpen}
         onNewSession={newTask} onNewSessionInProject={newTask} onRemoveProject={onRemove}
         onUpdateProject={async (_, edit) => changeProject({

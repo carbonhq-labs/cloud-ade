@@ -38,7 +38,7 @@ Then each event adds its own:
 | `feature_used` | A feature works | Which feature, from a fixed list (below). |
 | `error` | Something breaks | Where it broke, never what it said (below). |
 
-`feature_used` names one of: `dictation` (with the dictation model's id, and where you dictated: `app` or `phone`), `fork`, `pr_merged`, `linear_connected`, `space_created` (a Profile was created), `worktree_deleted`, `settle`, `unsettle`, `pin`, `unpin`, `set_aside`, `unset_aside`, `handoff_commit`, `handoff_pr`, `handoff_runServer`, `handoff_custom`, `browser_open`, `remote_access`, `share`, `server_added` and `server_connected`.
+`feature_used` names one of: `dictation` (with the dictation model's id, and where you dictated: `app` or `phone`), `fork`, `pr_merged`, `linear_connected`, `worktree_deleted`, `settle`, `unsettle`, `pin`, `unpin`, `set_aside`, `unset_aside`, `handoff_commit`, `handoff_pr`, `handoff_runServer`, `handoff_custom`, `browser_open`, `remote_access`, `share`, `server_added` and `server_connected`.
 
 `browser_open` reports only `localhost` for a local or private-network page, or `site` for another website. It never carries the URL or hostname. It counts pages you open through the interface, not an agent's browser commands or every navigation. A share adds `app` or `cli`; a server event adds `ssh` or `address`. Never the port, the address or the server's name. `server_connected` is sent at most once a day per kind.
 

@@ -38,7 +38,7 @@ it("starts a projectless Cloud task once with the selected settings and no stale
   await act(() => task.destination.select(true));
   expect(task.destination.active).toBe(true);
   await act(async () => { expect(await task.sendCloud("Hello", "codex", {})).toBe(false); });
-  expect(openCloudSettings.emit).toHaveBeenCalledWith("accounts");
+  expect(openCloudSettings.emit).toHaveBeenCalledWith("models");
   expect(cloudDialog.emit).not.toHaveBeenCalled();
   await act(() => task.change({ size: "xlarge" }));
   await act(async () => { expect(await task.sendCloud("Hello", "claude_code", {})).toBe(false); });

@@ -341,7 +341,6 @@ function answer(cmd: string, args: Record<string, unknown>, server = "local"): u
         }],
       }));
     case "update_project":
-    case "set_project_space":
     case "list_projects": return cloud ? [cloud] : params.get("project") === "none" ? [] : projects;
     case "list_session_index_items": return index.filter(i => (sessionStores.get(i.sessionId) ?? "local") === server && i.archived === Boolean(args.archived));
     case "session_index_item": return item ?? null;
