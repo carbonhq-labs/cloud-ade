@@ -109,9 +109,9 @@ function runtimePolicies(hosted, workflows, delivery) {
     const runs = " schedules schedule_runs schedule_events schedule_approvals schedule_policies review_settings review_rounds review_findings";
     worker.select += runs + " schedule_projects workflow_results";
     worker.insert += runs + " schedule_projects workflow_results";
-    worker.update += " review_settings review_rounds review_findings workspace_instructions workspace_profile sharing_defaults workflow";
-    worker.insert += " workspace_instructions workspace_profile sharing_defaults workflow";
-    worker.select += " workspace_profile sharing_defaults workflow";
+    worker.update += " review_settings review_rounds review_findings workspace_instructions workspace_profile sharing_defaults workflow git_defaults";
+    worker.insert += " workspace_instructions workspace_profile sharing_defaults workflow git_defaults";
+    worker.select += " workspace_profile sharing_defaults workflow git_defaults";
     worker.delete += " sharing_defaults";
     worker.columns.update.workspaces += " name";
     worker.columns.update.project_details = "instructions updated";
