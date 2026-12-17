@@ -85,7 +85,7 @@ export function WorkspaceProjects({ w, overview, refresh, run, launch, share, co
               {p.repo && ("setupVersion" in p && p.setupVersion ? <p className="text-muted-foreground">Manage branches in Setup and snapshots.</p> :
                 <label className="grid gap-1">Base branch<Input name="branch" placeholder="Repository default" defaultValue={p.branch ?? ""} /></label>)}
               <MachineDefault w={w} overview={overview} p={p} />
-              <label className="grid gap-1">Instructions for the creator’s Cloud tasks
+              <label className="grid gap-1">Instructions for every Cloud task in this project
                 <textarea className="rounded-xl border border-border bg-background p-3" name="instructions" maxLength={8000} defaultValue={p.instructions} rows={3} /></label>
               {mine && !p.archived && <Button className="justify-self-end" size="sm">Save settings</Button>}
             </fieldset>

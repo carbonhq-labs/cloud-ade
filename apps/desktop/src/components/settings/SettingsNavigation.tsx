@@ -32,7 +32,7 @@ export const SETTINGS_TABS = [
   { id: "integrations", label: "Integrations", Icon: Blocks, group: "", rows: ["GitHub", "Linear", "Slack", "Paper", "Carbon Board"] },
   { id: "servers", label: "Devices", Icon: MonitorSmartphone, group: "", rows: ["Your devices", "Add server", "Remote access", "Moving threads", "Cloud checkpoints"] },
   { id: "import", label: "Import", Icon: Import, group: "", rows: ["Session access on this Mac", "Import history", "Claude Code", "Codex"] },
-  { id: "instructions", label: "Instructions", Icon: NotebookPen, group: "Agent", rows: ["Personal instructions", "Project instructions", "Preview"] },
+  { id: "instructions", label: "Instructions", Icon: NotebookPen, group: "Agent", rows: ["Organization instructions", "Project instructions", "Personal instructions", "Your project instructions", "Use your instructions in Cloud"] },
   { id: "skills", label: "Skills", Icon: Boxes, group: "Agent", rows: ["Import", "New skill"] },
   { id: "threads", label: "Threads", Icon: MessageSquareText, group: "Agent", rows: ["During a turn", "Enter", "Alt / Option + Enter", "Quick actions", "Title instructions", "Set aside idle threads", "Regenerate the title when", "Archive idle threads", "Concurrent subagents", "Nested subagent depth"] },
   { id: "git", label: "Git & pull requests", Icon: GitBranch, group: "Agent", rows: ["Commit author", "Signed commits", "Branch prefix", "Pull requests"] },

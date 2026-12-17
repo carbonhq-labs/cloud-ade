@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { now, field, requireThat, sizes, canRun } from "./plans.mjs";
 
-export const settingsSchema = `
+export const instructionSchema = `
+  CREATE TABLE IF NOT EXISTS workspace_instructions(
+    workspace TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE, text TEXT NOT NULL, updated INTEGER NOT NULL
+  );`;
+
+export const settingsSchema = instructionSchema + `
   CREATE TABLE IF NOT EXISTS member_details(
     workspace TEXT REFERENCES workspaces ON DELETE CASCADE, member TEXT NOT NULL, role TEXT NOT NULL, joined INTEGER,
     PRIMARY KEY(workspace,member)
@@ -82,6 +87,37 @@ export async function projectSettings(store, w, uid, data, catalog) {
     id, name, branch, size, instructions, archived, now());
 }
 
+const instructionLimit = 8000;
+function instructionText(value) {
+  requireThat(typeof value === "string" && value.length <= instructionLimit && !value.includes("\0"),
+    "Use up to 8,000 characters for instructions.");
+  return value;
+}
+
+/// Writes the workspace's own instructions, or one project's when `data.project` is set. Owners and admins write
+/// both; a project's creator writes that project's too, as `projectSettings` always let them.
+export async function setInstructions(store, w, uid, data) {
+  const text = instructionText(data.text);
+  const manager = w.owner === uid || await store.admin(w.id, uid);
+  if (data.project === undefined) {
+    requireThat(manager, "Only the owner and admins can change workspace instructions.", 403);
+    return store.run(`INSERT INTO workspace_instructions VALUES(?,?,?) ON CONFLICT(workspace) DO UPDATE SET
+      text=excluded.text,updated=excluded.updated`, w.id, text, now());
+  }
+  const p = await store.one("SELECT * FROM projects WHERE workspace=? AND id=?", w.id, field(data.project, "project"));
+  requireThat(p && (p.creator === uid || manager), "Only the project creator, owner and admins can change these instructions.", 403);
+  // Update first: the hosted worker may change these two columns of an existing row and nothing else.
+  const { changes } = await store.run("UPDATE project_details SET instructions=?,updated=? WHERE project=?", text, now(), p.id);
+  if (!Number(changes)) await store.run("INSERT INTO project_details VALUES(?,?,NULL,NULL,?,0,?)", p.id, p.repo, text, now());
+}
+
+/// The workspace's and the project's instructions joined, as every new task in that project starts with them.
+export async function sharedInstructions(store, workspace, project) {
+  const org = await store.one("SELECT text FROM workspace_instructions WHERE workspace=?", workspace);
+  const details = project && await store.one("SELECT instructions FROM project_details WHERE project=?", project);
+  return [org?.text, details?.instructions].map(text => text?.trim()).filter(Boolean).join("\n\n");
+}
+
 const actions = {
   previewCreate: "Created a private preview", previewShare: "Changed preview access", previewRevoke: "Revoked a preview",
   handoffCapture: "Captured a task checkpoint", handoffRestore: "Restored a task checkpoint",
@@ -92,7 +128,7 @@ const actions = {
   reviewSettings: "Updated automatic reviews", invite: "Created an invitation", revoke: "Revoked an invitation", join: "Joined the workspace", leave: "Left the workspace",
   remove: "Removed a member", role: "Changed a member role", rename: "Renamed the workspace", sharingDefault: "Changed the sharing default",
   issueSource: "Changed issue sources", workflow: "Updated issue settings", project: "Created a project",
-  projectSettings: "Updated project settings", projectFiles: "Changed the uploaded project copy", projectConfig: "Changed project environment", share: "Changed access",
+  projectSettings: "Updated project settings", instructions: "Changed instructions", projectFiles: "Changed the uploaded project copy", projectConfig: "Changed project environment", share: "Changed access",
   create: "Started a machine", resume: "Resumed a machine", stop: "Stopped a machine", delete: "Deleted a machine",
   transcriptCreate: "Shared a local task", transcriptDelete: "Stopped sharing a local task",
   scheduleCreate: "Created an automation", scheduleDelete: "Deleted an automation", scheduleEnable: "Enabled an automation",

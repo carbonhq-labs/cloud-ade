@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { field, requireThat, sizes, Refusal } from "./plans.mjs";
 import { agents } from "./connections.mjs";
 import { now } from "./store.mjs";
+import { sharedInstructions } from "./settings.mjs";
 import { leases } from "./leases.mjs";
 import { jobs } from "./jobs.mjs";
 import { checkPort, handoff, pendingHandoff, reconcileHandoff } from "./machineTools.mjs";
@@ -252,7 +253,8 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
       if (driver.requiresModel) requireThat(await modelAccess(m), "The owner must connect this provider in Connections.", 409);
       if (fresh && m.kind === "task") {
         m.prompt = data.name.trim();
-        if (!review && details?.instructions && projectRow.creator === uid) m.prompt = details.instructions + "\n\n" + m.prompt;
+        const shared = !review && await sharedInstructions(store, w.id, projectRow?.id);
+        if (shared) m.prompt = shared + "\n\n" + m.prompt;
         if (data.branch) {
           m.branch = field(data.branch, "branch", 240);
           requireThat(m.project && /^[^./-][^\s~^:?*\[\\]*$/.test(m.branch) && !m.branch.includes(".."), "Choose a pushed branch.");
