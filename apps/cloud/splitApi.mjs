@@ -11,6 +11,7 @@ import { read } from "./service.mjs";
 import { deployment, signInConfig } from "./splitDeployment.mjs";
 import { taskApi } from "./taskApi.mjs";
 import { betaInvites, onboarding } from "./splitOnboarding.mjs";
+import { hostedMembers } from "./splitMembers.mjs";
 import { modelCatalog } from "./modelSettings.mjs";
 import { setupTicket } from "./splitSetup.mjs";
 import { workflowApi } from "./splitWorkflows.mjs";
@@ -61,10 +62,11 @@ export async function hostedApi(config) {
     },
   };
   const { access } = machines(store, { disabled: true }, models, {}, { authSecret: config.identitySecret });
+  const members = hosted && config.organizationId && !loginOnly && config.mail && hostedMembers(app, config.mail, invites);
   const enrollment = { enrollment: !!config.mail, checkout: !loginOnly && !!app.checkout };
   const catalog = { apiAccess: !loginOnly, compute: false, local: !hosted, demo: false, providers: [],
     ...hosted && !loginOnly ? { macLogins: true, modelSettings: true, claudeSubscriptions: config.claudeSubscriptions === true } : {},
-    ...hosted ? { hosted: { ...enrollment, setup: !loginOnly } } : { sandbox: enrollment },
+    ...hosted ? { hosted: { ...enrollment, setup: !loginOnly, ...members && { membership: true } } } : { sandbox: enrollment },
     ...limitedBeta ? { agents: {}, plans: [], sizes: [] } : { agents: { claude_code: agents.claude_code }, plans, sizes } };
   async function availableSizes() {
     if (limitedBeta) return [];
@@ -143,13 +145,15 @@ export async function hostedApi(config) {
       const task = app.chats && /^desktop\/(create|reply|receipt|read)$/.exec(action);
       const workflow = workflows && /^workflows\/(submit|receipt)$/.exec(action);
       const handoff = app.checkout && ["checkout","portal"].includes(action);
-      requireThat(task || workflow || handoff || (hosted && action === "onboarding/setup") || (app.team && action === "team/revoke") ||
+      const membership = members && /^members\/(inspect|join|invite|revoke|role|remove)$/.exec(action);
+      requireThat(membership || task || workflow || handoff || (hosted && action === "onboarding/setup") || (app.team && action === "team/revoke") ||
         ["overview","apiKeyCreate","apiKeyList","apiKeyRevoke","onboarding/workspace"].includes(action), "Unknown route.", 404);
       const session = await auth.api.getSession({ headers: new Headers({ authorization: req.headers.authorization ?? "" }) });
       requireThat(session?.user, "Sign in again.", 401);
       const { id, name, email } = session.user;
       requireThat(!invites || invites.includes(email?.toLowerCase()), "Sign in again.", 401);
       await verified(id);
+      if (membership) return json(await members(membership[1], session.user, await data()));
       if (action === "onboarding/workspace") return json(await enroll("workspace", await data(), id));
       if (action === "overview") {
         if (limitedBeta) {

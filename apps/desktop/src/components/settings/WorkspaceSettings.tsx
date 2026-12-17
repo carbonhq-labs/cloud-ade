@@ -1,3 +1,4 @@
+import Members from "./Members";
 import MachineMinutes from "@/components/cloud/MachineMinutes";
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import WorkspaceSetup from "@/components/cloud/WorkspaceSetup";
@@ -25,6 +26,7 @@ export default function WorkspaceSettings({ section, projectSetup }: { section: 
     return <div data-setting="Plan"><WorkspaceSetup key={w?.id ?? overview.user.id} /></div>;
   }
   if (!w || !overview) return null;
+  if (section === "Members" && plan) return <Members key={JSON.stringify([overview.user.id, w.id])} w={w} overview={overview} />;
   const refresh = async () => { await loadOverview(); };
   const run = async (action: () => Promise<void>) => {
     setBusy(true);

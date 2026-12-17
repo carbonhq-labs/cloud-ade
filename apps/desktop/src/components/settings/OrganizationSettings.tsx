@@ -1,3 +1,4 @@
+import Members from "./Members";
 import { useState, type ReactNode } from "react";
 import { ArrowUpRight, Check, Copy, RefreshCw } from "lucide-react";
 import { ManageLogins } from "@/components/cloud/HostedLogins";
@@ -32,6 +33,7 @@ export default function OrganizationSettings({ section }: { section: Section }) 
   const { w, overview } = useCloudAccount(true);
   if (!overview?.hosted && !overview?.sandbox) return null;
   if (!w) return <WorkspaceSetup key={overview.user.id} />;
+  if (section === "workspaceMembers") return <Members key={JSON.stringify([overview.user.id, w.id, w.plan])} w={w} overview={overview} />;
   return <Page key={JSON.stringify([overview.user.id, w.id, w.plan, section])} w={w} overview={overview} section={section} />;
 }
 
@@ -83,7 +85,6 @@ function Page({ section, w, overview }: Props & { section: Section }) {
       </Group>}
       {w.owner && hasHostedDelivery(overview) && <Grants w={w} run={run} />}
     </>}
-    {section === "workspaceMembers" && <Members w={w} overview={overview} />}
     {section === "workspaceIssues" && <Issues w={w} />}
     {section === "workspaceBilling" && <Billing w={w} overview={overview} run={run} />}
     {section === "workspaceUsage" && <>
@@ -138,32 +139,6 @@ function General({ w, overview, run }: Props & { run: Run }) {
       {!w.projects.some(p => !p.archived) && <p className={muted}>No active projects.</p>}
     </Group>}
     {!w.owner && overview.hosted?.enrollment && !overview.workspaces.some(item => item.owner) && <WorkspaceSetup />}
-  </>;
-}
-
-function Members({ w, overview }: Props) {
-  const [query, setQuery] = useState("");
-  const people = w.members.filter(m => (m.name + " " + m.email).toLowerCase().includes(query.trim().toLowerCase()));
-  return <>
-    <Group title="Members" note="Membership and roles are read-only in this beta.">
-      {!!w.members.length && <div>
-        <Input type="search" aria-label="Search members" placeholder="Search by name or email" value={query} onChange={e => setQuery(e.target.value)} />
-      </div>}
-      {people.map(m => <div key={m.id} className={row}>
-        <div><p>{m.name}{m.id === overview.user.id && " (you)"}</p><p className={muted}>{m.email}</p></div>
-        <span>{m.owner ? "Owner" : m.role === "admin" ? "Admin" : "Member"}</span>
-      </div>)}
-      {!people.length && <p className={muted}>{w.members.length ? "No matching members." : "The member directory is unavailable for this workspace."}</p>}
-    </Group>
-    {(w.admin || w.owner) && <Group title="Invitations">
-      <div className={row}>
-        <p className={muted}>New workspace invitations are unavailable in this beta.</p>
-        <Button size="sm" variant="outline" disabled>Invite members</Button>
-      </div>
-      {w.invites.map(invite => <div key={invite.id} className={row}>
-        <span>{invite.email || "Invitation link"}</span><span className={muted}>Expires {date(invite.expires)}</span>
-      </div>)}
-    </Group>}
   </>;
 }
 

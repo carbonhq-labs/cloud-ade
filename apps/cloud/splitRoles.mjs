@@ -85,6 +85,10 @@ function runtimePolicies(hosted, workflows, delivery) {
   if (!hosted) return policies;
   const { api, worker } = structuredClone(policies);
   for (const op of ["select","insert","delete"]) api[op] += " split_setup_tickets";
+  api.insert += " invites invite_targets";
+  api.delete += " invites members member_details";
+  api.columns.update.member_details = "role";
+  api.columns.select.workspace_log = "workspace action created";
   api.select += " hosted_login_requests hosted_machine_logins";
   worker.select += " hosted_machine_logins workspace_models";
   for (const op of ["select","insert","update","delete"]) worker[op] += " workspace_threads";
@@ -145,7 +149,7 @@ export async function grantMonitor(store, deployment) {
 
 async function policyDigest(store) {
   const rows = await store.all(`SELECT tablename,policyname,permissive,roles::text,cmd,qual,with_check
-    FROM pg_policies WHERE schemaname='public' AND tablename IN ('grants','api_writes','project_config','provider_connections')
+    FROM pg_policies WHERE schemaname='public' AND tablename IN ('grants','api_writes','project_config','provider_connections','members','member_details')
     ORDER BY tablename,policyname`);
   return hash(JSON.stringify(rows));
 }
@@ -204,6 +208,19 @@ export async function installRoles(store, deployment, hosted = false, workflows 
         WITH CHECK (${table === "api_writes" ? "accepted=1" : condition})`);
     }
     if (hosted) {
+      const api = quote(login(deployment, "api"));
+      for (const [table, column] of [["members", '"user"'], ["member_details", "member"]]) {
+        const nonOwner = `EXISTS (SELECT 1 FROM workspaces w WHERE w.id=${table}.workspace AND w.owner<>${table}.${column})`;
+        await store.run(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`);
+        for (const op of ["SELECT", "INSERT", "UPDATE", "DELETE"]) {
+          await store.run(`DROP POLICY IF EXISTS split_${op} ON ${table}`);
+          // All roles that lock membership rows need UPDATE visibility, but only on the inert split_guard column.
+          const condition = op === "DELETE" || (op === "UPDATE" && table === "member_details") ? nonOwner : "true";
+          const clause = op === "INSERT" ? "WITH CHECK" : "USING";
+          await store.run(`CREATE POLICY split_${op} ON ${table} FOR ${op} TO ${["DELETE","INSERT"].includes(op) ? api : "PUBLIC"}
+            ${clause} (${condition})`);
+        }
+      }
       const setupRole = quote(login(deployment, "setup"));
       await store.run("ALTER TABLE provider_connections ENABLE ROW LEVEL SECURITY");
       for (const policy of ["split_read", "setup_add", "setup_remove"]) {
@@ -259,6 +276,9 @@ export async function verifyRole(store, { deployment, role, profile, organizatio
   const { count } = await store.one(`SELECT COUNT(*) AS count FROM pg_class WHERE relnamespace='public'::regnamespace
     AND relname IN ('project_config','grants','api_writes') AND relrowsecurity`);
   requireThat(Number(count) === 3, "Missing row security.", 503);
+  if (profile === "boat" && organizationId) requireThat(Number((await store.one(`SELECT COUNT(*) AS count FROM pg_class
+    WHERE relnamespace='public'::regnamespace AND relname IN ('members','member_details') AND relrowsecurity`)).count) === 2,
+    "Missing membership security.", 503);
   if (role === "setup") requireThat(await store.one(`SELECT 1 FROM pg_class WHERE relnamespace='public'::regnamespace
     AND relname='provider_connections' AND relrowsecurity`), "Missing connection security.", 503);
   const manifest = await store.one("SELECT policies FROM split_manifest WHERE id=1");

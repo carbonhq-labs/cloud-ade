@@ -1,4 +1,5 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { accountMail } from "../../accountMail.mjs";
 import { boatWindow } from "../../boatWindow.mjs";
 
 const ports = { "boat-api": "4719", "boat-billing": "4720", "boat-setup": "4721", "boat-worker": "4722" };
@@ -23,12 +24,11 @@ export function settings(image, { ROLE, ROLE_ENV, INSTANCE, BOAT_CREDENTIAL, MAI
 }
 
 export function sendmail(token, send = fetch) {
-  return async ({ email, code }) => {
+  return async ({ email, ...message }) => {
     const response = await send("https://api.resend.com/emails", {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(15000),
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: "Carbon <verify@carbonhq.sh>", to: [email], subject: "Verify your Carbon email",
-        text: `Enter this code in Carbon within 10 minutes:\n\n${code}\n\nIf you did not request it, ignore this email.\n` }),
+      body: JSON.stringify({ from: "Carbon <verify@carbonhq.sh>", to: [email], ...accountMail(message) }),
     });
     const result = await response.json();
     if (!response.ok || typeof result?.id !== "string" || !result.id.trim()) throw new Error("Mail submission failed.");
