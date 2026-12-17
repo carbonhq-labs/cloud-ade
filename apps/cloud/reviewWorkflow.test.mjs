@@ -451,7 +451,8 @@ test("a member adds rules for their own repository but never for every repositor
   await f.rule({ add: { kind: "instruction", project: null, text: "Check units." } }, 403);
   await f.rule({ remove: added.rules[0].id }, 403);
   const own = await f.rule({ add: { kind: "ignore", project: f.project(), patterns: ["docs/"] } });
-  assert.deepEqual(own.rules.map(r => [r.kind, r.authorId === owner, r.editable]), [["instruction", true, false], ["ignore", true, true]]);
+  assert.deepEqual(own.rules.map(r => [r.kind, r.authorId === owner, r.editable]).sort(),
+    [["ignore", true, true], ["instruction", true, false]]);
 });
 
 test("with guides on, a review stores a guide of files it read and the PR panel reads it back", async t => {
