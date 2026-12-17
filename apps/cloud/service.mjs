@@ -1,5 +1,5 @@
 import { reviews } from "./reviews.mjs";
-import { recordActivity, projectSettings, setGitDefaults, setWorkflow, usageRows } from "./settings.mjs";
+import { recordActivity, projectSettings, setGitDefaults, setInstructions, setWorkflow, usageRows } from "./settings.mjs";
 import { projectConfig } from "./projectConfig.mjs";
 import { transcript } from "./tasks.mjs";
 import { connections, agents, providers } from "./connections.mjs";
@@ -229,6 +229,10 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
         await store.run("INSERT INTO member_details VALUES(?,?,?,NULL) ON CONFLICT(workspace,member) DO UPDATE SET role=excluded.role", id, member, data.role);
       });
     }
+    if (action === "instructions") return store.atomic(async () => {
+      await store.access(id, uid, false, true);
+      await setInstructions(store, w, uid, data);
+    });
     if (action === "projectSettings") return store.atomic(async () => {
       await store.access(id, uid, false, true);
       await projectSettings(store, w, uid, data, catalog);

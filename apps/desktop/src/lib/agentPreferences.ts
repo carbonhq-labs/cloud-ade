@@ -1,4 +1,5 @@
 import { readLocalStorage } from "@/hooks/useLocalStorage";
+import { sharedInstructions } from "@/lib/workspaceCloud";
 
 /// Who authors commits. Carbon's identity is fixed so GitHub groups its commits under one name.
 export type Author = "coauthor" | "me" | "carbon-coauthor" | "carbon";
@@ -81,8 +82,10 @@ export function readAgentPreferences(user?: string): AgentPreferences {
     sign: raw?.sign === true,
     prefix: typeof raw?.prefix === "string" && validPrefix(raw.prefix) ? raw.prefix : "",
     pr,
-    // An older save that chose an author or a draft pick counts as a choice.
-    git: raw?.git === true || ["me", "coauthor"].includes(author as string) || raw?.pull === "draft" || raw?.pull === "ready",
+    // A save from before #4 has no `git`, and counts as a choice where it picked an author or a draft mode.
+    // Every later save writes `git`, since "coauthor" is now the default any save carries.
+    git: typeof raw?.git === "boolean" ? raw.git
+      : ["me", "coauthor"].includes(author as string) || raw?.pull === "draft" || raw?.pull === "ready",
   };
 }
 
@@ -123,7 +126,8 @@ export function gitInstructions(prefs: AgentPreferences, { org = null, commitOnl
   ].filter(Boolean).join(" ");
 }
 
-export function instructionPreview(prefs: AgentPreferences, scope: string, sessionId?: string, org: PrDefaults | null = null) {
+/// Your own instructions for `scope`: personal (kept out of Cloud unless allowed), this project's, and Git preferences.
+export function personalInstructions(prefs: AgentPreferences, scope: string, sessionId?: string, org: PrDefaults | null = null) {
   const personal = !scope.startsWith("cloud:") || prefs.cloud;
   const git = personal && (prefs.git || org) && gitInstructions(prefs, { org, sessionId, local: !scope.startsWith("cloud:") });
   return [
@@ -133,8 +137,12 @@ export function instructionPreview(prefs: AgentPreferences, scope: string, sessi
   ].filter(Boolean).join("\n\n");
 }
 
-export function firstPrompt(message: string, user: string | undefined, scope: string, sessionId?: string) {
+/// The first message of a new thread with its instructions appended. A Cloud task gets the workspace's and the
+/// project's from the server, so only a local thread, whose checkout is `remote`, adds them here.
+export function firstPrompt(message: string, user: string | undefined, scope: string, remote?: string | null, sessionId?: string) {
   if (!message.trim() || message.trimStart().startsWith("/")) return message;
-  const instructions = instructionPreview(readAgentPreferences(user), scope, sessionId, readOrgDefaults(user));
+  const shared = scope.startsWith("cloud:") ? [] : sharedInstructions(user, remote);
+  const own = personalInstructions(readAgentPreferences(user), scope, sessionId, readOrgDefaults(user));
+  const instructions = [...shared.map(text => text.trim()), own].filter(Boolean).join("\n\n");
   return instructions ? message + "\n\n---\nMy Carbon instructions\n" + instructions : message;
 }

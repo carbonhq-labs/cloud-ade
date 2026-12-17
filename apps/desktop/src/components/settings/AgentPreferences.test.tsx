@@ -9,7 +9,7 @@ import { agentKey, cloudScope, firstPrompt, gitInstructions, orgKey, readAgentPr
 import HandoffRow from "@/components/composer/HandoffRow";
 import AgentPreferences from "./AgentPreferences";
 
-const project = { path: "/app", name: "App", space: null, color: null, icon: null, lastSelected: "", folders: [], pinned: false, remote: null };
+const project = { path: "/app", name: "App", space: null, color: null, icon: null, lastSelected: "", folders: [], pinned: false, remote: "github.com/sam/app" };
 const sends: Record<string, unknown>[] = [];
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/api/core", async (original) => ({
@@ -56,32 +56,69 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("previews and saves instructions for the chosen checkout and adds them once to the first local message", async () => {
+const open = (setting: string) => act(async () => document.querySelector<HTMLElement>(`[data-setting="${setting}"]`)!.click());
+function write(label: string, value: string) {
+  const field = document.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`)!;
+  return act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+async function save(setting: string, label: string, value: string) {
+  await open(setting);
+  await write(label, value);
+  await click("Save");
+}
+
+it("saves each file from its sheet and adds every file once to the first local message", async () => {
+  const shared = vi.spyOn(cloud, "sharedInstructions").mockImplementation((user, remote) =>
+    user === "sam" && remote === "github.com/sam/app" ? ["Write tests.", "Use the repo’s scripts."] : []);
+  const request = vi.spyOn(cloud, "request").mockResolvedValue({ state: "succeeded", status: 200, result: {} });
+  vi.spyOn(cloud, "loadOverview").mockResolvedValue({} as cloud.Overview);
   await act(() => root.render(<AgentPreferences section="instructions" projects={[project]} />));
-  await fill("personal-instructions", "Be concise.");
-  await fill("project-instructions", "Use pnpm.");
-  expect(document.querySelector("pre")?.textContent).toBe("Be concise.\n\nUse pnpm.");
-  expect(firstPrompt("Hi", "sam", "local:/app")).toBe("Hi");
-  await click("Save changes");
+  expect([...document.querySelectorAll("[data-setting]")].map(row => row.textContent)).toEqual([
+    "StudioOrganizationEmpty", "sam/appProjectEmpty", "YouEvery projectEmpty", "You in AppOnly you, only hereEmpty",
+    expect.stringContaining("Use your instructions in Cloud"),
+  ]);
+  await save("Personal instructions", "Your instructions", "Be concise.");
+  await save("Your project instructions", "Your project instructions", "Use pnpm.");
+  expect(document.body.textContent).toContain("Be concise.");
+  await save("Project instructions", "Project instructions", "Use the repo’s scripts.");
+  expect(request).toHaveBeenCalledWith("workflows/submit", expect.objectContaining({
+    workspace: "studio", action: "instructions", data: { text: "Use the repo’s scripts.", project: "app" } }));
   expect(firstPrompt("Hi", "lee", "local:/app")).toBe("Hi");
-  expect(firstPrompt("/review", "sam", "local:/app")).toBe("/review");
+  expect(firstPrompt("/review", "sam", "local:/app", project.remote)).toBe("/review");
   expect(firstPrompt("Hi", "sam", "local:/other")).not.toContain("Use pnpm.");
-  expect(firstPrompt("Hi", "sam", cloudScope("studio", "app"))).toBe("Hi");
   let app!: ReturnType<typeof useSessions>;
   function Composer() { app = useSessions(); return null; }
   await act(() => root.render(<Composer />));
   await act(() => app.handleSelectProject(project.path));
   await act(async () => { await app.handleSendMsg("Hello"); });
   await act(async () => { await app.handleSendMsg("Again"); });
-  expect(sends[0].prompt).toContain("Be concise.\n\nUse pnpm.");
+  expect(sends[0].prompt).toBe("Hello\n\n---\nMy Carbon instructions\nWrite tests.\n\nUse the repo’s scripts.\n\nBe concise.\n\nUse pnpm.");
   expect(sends[1].prompt).toBe("Again");
+  expect(shared).toHaveBeenCalledWith("sam", "github.com/sam/app");
 });
 
-it("uses private project instructions in the selected workspace and normalizes the Codex model", async () => {
+it("shows shared files read-only to members who may not change them", async () => {
+  const { w, overview } = cloud.useCloudAccount(true);
+  vi.spyOn(cloud, "useCloudAccount").mockReturnValue({ w: { ...w!, owner: false, admin: false,
+    instructions: "Write tests.", projects: w!.projects.map(p => ({ ...p, creator: "lee" })) }, overview, ready: true, hasSession: true, signup: null, plan: undefined });
+  await act(() => root.render(<AgentPreferences section="instructions" projects={[project]} />));
+  expect(document.querySelector('[data-setting="Organization instructions"]')?.textContent).toContain("Write tests.");
+  await open("Organization instructions");
+  expect(document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Organization instructions"]')!.readOnly).toBe(true);
+  expect(document.body.textContent).toContain("Only the owner and admins can change these.");
+  expect([...document.querySelectorAll("button")].some(b => b.textContent === "Save")).toBe(false);
+  expect(cloud.linkedProject(w!, "github.com/SAM/app")?.id).toBe("app");
+  expect(cloud.linkedProject(w!, "gitlab.com/sam/app")).toBeUndefined();
+});
+
+it("keeps workspace and project files out of Cloud prompts, which the server adds", async () => {
+  vi.spyOn(cloud, "sharedInstructions").mockReturnValue(["Write tests.", "Use pnpm."]);
   await act(() => root.render(<AgentPreferences section="instructions" />));
-  await fill("personal-instructions", "Device only.");
-  await fill("project-instructions", "Check tests.");
-  await click("Save changes");
+  await save("Personal instructions", "Your instructions", "Device only.");
+  await save("Your project instructions", "Your project instructions", "Check tests.");
   expect(firstPrompt("Hi", "sam", cloudScope("other", "app"))).toBe("Hi");
   const error = vi.fn();
   let task!: ReturnType<typeof useComposerTask>;
@@ -124,14 +161,14 @@ it("checks branch prefixes and applies signed commits to built-in actions only",
 });
 
 it("keeps first messages clean until Git settings are chosen, then follows the workspace's defaults", async () => {
-  expect(firstPrompt("Hi", "sam", "local:/app", "s1")).toBe("Hi");
+  expect(firstPrompt("Hi", "sam", "local:/app", null, "s1")).toBe("Hi");
   localStorage.setItem(orgKey("sam"), JSON.stringify({ pull: "draft", ci: false, human: false, conflict: false }));
-  const prompt = firstPrompt("Hi", "sam", "local:/app", "0193f2a4-7b1c");
+  const prompt = firstPrompt("Hi", "sam", "local:/app", null, "0193f2a4-7b1c");
   expect(prompt).toContain("Open pull requests as drafts");
   expect(prompt).toContain("[Open in Carbon](https://carbonhq.sh/open/session/0193f2a4-7b1c)");
   expect(prompt).not.toContain("carbon pr watch");
   localStorage.setItem(agentKey("sam"), JSON.stringify({ git: true, author: "carbon", pr: { human: true, openLink: false } }));
-  const own = firstPrompt("Hi", "sam", "local:/app", "s1");
+  const own = firstPrompt("Hi", "sam", "local:/app", null, "s1");
   expect(own).toContain("Author commits as Carbon <agent@carbonhq.sh>");
   expect(own).toContain("carbon pr watch");
   expect(own).not.toContain("Open in Carbon");

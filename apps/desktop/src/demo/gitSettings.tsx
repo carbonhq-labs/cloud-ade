@@ -64,7 +64,7 @@ function Demo() {
       <details className="mt-8 text-ui">
         <summary>What the agent and this Mac receive</summary>
         <pre className="mt-2 whitespace-pre-wrap">{JSON.stringify(feedback, null, 2)}</pre>
-        <pre className="mt-2 whitespace-pre-wrap">{firstPrompt("Fix the login bug", overview?.user.id, "local:/demo", "0193f2a4-7b1c-7d3e-9f00-123456789abc")}</pre>
+        <pre className="mt-2 whitespace-pre-wrap">{firstPrompt("Fix the login bug", overview?.user.id, "local:/demo", null, "0193f2a4-7b1c-7d3e-9f00-123456789abc")}</pre>
       </details>
     </div>
   </main></TooltipProvider>;

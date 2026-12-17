@@ -7,7 +7,7 @@ const cascades = {
   '(recipient) REFERENCES "user"(id)': "hosted_handoffs",
   '(workspace, member) REFERENCES members(workspace, "user")': "api_keys split_checkout_tickets split_setup_tickets",
   "(workspace) REFERENCES workspaces(id)": `api_writes artifact_requests artifacts dispatch_jobs issue_details
-    git_defaults issue_sources member_details schedules split_billing_retries split_entitlements workflow workspace_log`,
+    git_defaults issue_sources member_details schedules split_billing_retries split_entitlements workflow workspace_instructions workspace_log`,
   "(project) REFERENCES projects(id)": `api_keys artifacts project_builds project_copies project_details project_recipes
     recipe_sync review_findings review_rounds review_settings reviews schedule_projects`,
   "(machine) REFERENCES machines(id)": `api_pins artifacts hosted_handoffs hosted_holds hosted_machine_logins hosted_work machine_jobs machine_leases

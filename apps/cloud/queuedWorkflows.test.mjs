@@ -828,6 +828,45 @@ test("hosted sign-out confirms deletion and withdraws outstanding billing links"
   assert.equal((await fetch(f.billing + new URL(url).pathname, { redirect: "manual" })).status, 404);
 });
 
+test("hosted owners save workspace and project instructions through the worker, which alone may write them", options, async t => {
+  const { f, run, post, project, store } = await fixture(t);
+  await run("instructions", { text: "Write tests." });
+  await run("instructions", { project, text: "Use pnpm." });
+  await run("instructions", { text: "x".repeat(8001) }, 400);
+  await run("instructions", { project: "missing", text: "" }, 403);
+  const [w] = (await post("overview", {})).workspaces;
+  assert.equal(w.instructions, "Write tests.");
+  assert.equal(w.projects.find(p => p.id === project).instructions, "Use pnpm.");
+  assert.equal((await store.one("SELECT branch FROM project_details WHERE project=?", project)).branch, "main");
+  for (const [role, sql, denied] of [
+    ["api", "SELECT text FROM workspace_instructions", false],
+    ["api", "UPDATE workspace_instructions SET text=''", true],
+    ["api", "UPDATE project_details SET instructions=''", true],
+    ["worker", "SELECT text FROM workspace_instructions", false],
+    ["worker", "UPDATE project_details SET branch='other'", true],
+  ]) {
+    const client = new pg.Client({ connectionString: f.db(role) });
+    await client.connect();
+    try {
+      if (denied) await assert.rejects(client.query(sql), { code: "42501" });
+      else await client.query(sql);
+    } finally { await client.end(); }
+  }
+});
+
+test("an offline v7 migration adds workspace instructions and their grants", options, async t => {
+  const f = await hostedFixture({ mail() {}, delivery: true, deferWorker: true });
+  t.after(f.close);
+  await f.owner.store.exec("DROP TABLE workspace_instructions");
+  await f.stop();
+  const { workerSecret, dispatchSecret } = f.workerConfig;
+  const migration = { ...f.setupConfig, role: "migrate", databaseUrl: f.db(), workerSecret, dispatchSecret, identitySecret: f.apiConfig.identitySecret };
+  for (const config of [migration, migration, f.setupConfig, f.apiConfig, f.workerConfig]) await (await deployment(config)).close();
+  const client = new pg.Client({ connectionString: f.db("worker") });
+  await client.connect();
+  try { await client.query("SELECT text FROM workspace_instructions"); } finally { await client.end(); }
+});
+
 test("workflow receipts bind the session and pending work cannot outlive access", options, async t => {
   const { f, workspace, submit, command, receipt, schedule, post, login, webhook, store } = await fixture(t);
   const create = command("scheduleCreate", schedule);
