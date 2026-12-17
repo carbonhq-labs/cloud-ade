@@ -1,4 +1,8 @@
+<<<<<<< HEAD
 import Members from "./Members";
+=======
+import BillingSettings from "./BillingSettings";
+>>>>>>> origin/main
 import MachineMinutes from "@/components/cloud/MachineMinutes";
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import WorkspaceSetup from "@/components/cloud/WorkspaceSetup";
@@ -26,7 +30,13 @@ export default function WorkspaceSettings({ section, projectSetup }: { section: 
     return <div data-setting="Plan"><WorkspaceSetup key={w?.id ?? overview.user.id} /></div>;
   }
   if (!w || !overview) return null;
+<<<<<<< HEAD
   if (section === "Members" && plan) return <Members key={JSON.stringify([overview.user.id, w.id])} w={w} overview={overview} />;
+=======
+  if (section === "Billing" && plan) {
+    return <BillingSettings key={JSON.stringify([overview.user.id, w.id, w.plan])} w={w} overview={overview} plan={plan} />;
+  }
+>>>>>>> origin/main
   const refresh = async () => { await loadOverview(); };
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -62,7 +72,7 @@ export default function WorkspaceSettings({ section, projectSetup }: { section: 
       section === "Issues" ? <Workflow key={w.id} w={w} change={change} /> :
       section === "Activity" ? w.admin && <Report key={w.id} w={w} activity /> :
       section === "Usage" ? <><Usage w={w} minutes={plan.minutes} /><Report key={w.id} w={w} /></> :
-      <div className="settings-card px-4">
+      (section === "Machines" || section === "Members" || section === "Projects") && <div className="settings-card px-4">
         <Workspace key={w.id + section} w={w} overview={overview} plan={plan} section={section} launch={projectSetup ?? {}}
           refresh={refresh} run={run} connect={() => openCloudSettings.emit("models")} />
       </div>}

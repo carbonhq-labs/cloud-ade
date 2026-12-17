@@ -38,6 +38,17 @@ function PrivateWorkflows({ w, overview }: { w: Workspace; overview: Overview })
   </>;
 }
 
+export function WorkspaceActions({ w, overview }: { w: Workspace; overview: Overview }) {
+  if (hasHostedDelivery(overview) && !w.owner) return null;
+  const hasProject = w.projects.some(p => !p.archived);
+  return <div key={JSON.stringify([overview.user.id, w.id])} className="flex flex-wrap items-center justify-center gap-2 empty:hidden">
+    {overview.privateTasks && (hasPendingTask(overview, w.id) || !overview.hosted || (!overview.macLogins && hasProject)) &&
+      <NewWorkerTask w={w} overview={overview} />}
+    {hasPrivateWorkflows(overview) && <PrivateWorkflows w={w} overview={overview} />}
+    <CloudActivity w={w} overview={overview} />
+  </div>;
+}
+
 function SuspendedHandoffs({ w, run, refresh }: { w: Workspace; run: Run; refresh: () => Promise<void> }) {
   const [error, setError] = useState("");
   const revoke = (id: string, grant: string) => run(async () => {
@@ -151,13 +162,7 @@ export default function WorkspaceSetup({ onFree }: { onFree?: () => void }) {
           : w.owner && hosted.setup
             ? <NewWorkerTask key={`${overview.user.id}:${w.id}`} w={w} overview={overview} setupOnly />
             : <p className="text-muted-foreground">Private project setup is unavailable for this workspace.</p>)}
-        {!onFree && (!hasHostedDelivery(overview) || w.owner) &&
-          <div key={`actions:${overview.user.id}:${w.id}`} className="flex flex-wrap items-center justify-center gap-2 empty:hidden">
-            {overview.privateTasks && (hasPendingTask(overview, w.id) || !hosted || (!overview.macLogins && project)) &&
-              <NewWorkerTask w={w} overview={overview} />}
-            {hasPrivateWorkflows(overview) && <PrivateWorkflows w={w} overview={overview} />}
-            <CloudActivity w={w} overview={overview} />
-          </div>}
+        {!onFree && <WorkspaceActions w={w} overview={overview} />}
         <div className="flex flex-wrap justify-center gap-2">
           {w.owner && overview.macLogins && hosted?.setup && <ManageLogins key={w.id} overview={overview} workspace={w.id} />}
           {w.owner && onboarding.checkout && <Button variant="outline" onClick={() => run(() => portal(w.id))}>Manage subscription</Button>}

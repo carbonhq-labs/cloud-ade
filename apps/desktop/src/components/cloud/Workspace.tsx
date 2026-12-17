@@ -20,7 +20,7 @@ import { ArrowLeft, ArrowUp, Atom, Cloud, Plus, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
-import { canPublish, hasModelConnection, openCloudTask, external, request, type Chat, type Launch, type Machine, type Overview, type Resource, type Workspace as Team } from "@/lib/workspaceCloud";
+import { canPublish, hasModelConnection, openCloudTask, openCloudSettings, request, type Chat, type Launch, type Machine, type Overview, type Resource, type Workspace as Team } from "@/lib/workspaceCloud";
 import { WorkerComposer } from "./WorkerComposer";
 import { machineProviders as providers } from "./Connections";
 import { cloudProviders, type CloudProvider } from "@/lib/cloudAccounts";
@@ -31,7 +31,7 @@ type Props = {
   w: Team; overview: Overview; plan: Overview["plans"][number]; launch: Launch;
   run: Run; connect: () => void; refresh: () => Promise<void>;
 };
-type View = "Machines" | "Projects" | "Members" | "Billing";
+type View = "Machines" | "Projects" | "Members";
 type Call = (action: string, data?: object) => Promise<{ id: string; url: string; code: string }>;
 const row = "flex flex-wrap items-center gap-2 border-b border-border py-3 last:border-0";
 const label = { workspace: "Everyone", private: "Only me", specific: "Specific people" };
@@ -84,9 +84,10 @@ export default function Workspace({ w, overview, plan, launch, run, refresh, con
     close={() => setSelected("")} access={share(machine)} />;
   return <>
     {!section && <nav className="flex flex-wrap gap-1 border-b border-border pb-2" aria-label="Workspace sections">
-      {(["Machines", "Projects", "Members", "Billing"] as const).map(v =>
+      {(["Machines", "Projects", "Members"] as const).map(v =>
         <Button key={v} size="sm" variant={v === view ? "secondary" : "ghost"} aria-pressed={view === v}
           onClick={() => { setConfirm(""); setView(v); }}>{v}</Button>)}
+      <Button size="sm" variant="ghost" onClick={() => openCloudSettings.emit("workspaceBilling")}>Billing</Button>
       <div className="ml-auto flex items-center gap-2">
         <CloudActivity w={w} overview={overview} />
         <CloudArtifacts w={w} overview={overview} />
@@ -169,15 +170,6 @@ export default function Workspace({ w, overview, plan, launch, run, refresh, con
       {environment && configure && <ProjectEnvironment panel={environment.panel} project={configure} workspace={w.id} overview={overview} w={w}
         close={() => setEnvironment(undefined)} owner={configure.creator === user} simulated={overview.local} />}
       {view === "Members" && <Members w={w} overview={overview} embedded />}
-      {view === "Billing" && <div data-setting="Plan" className="grid gap-3">
-        <h2 className="font-medium">{plan.name} · ${plan.dollars}/month</h2>
-        <p>{plan.minutes.toLocaleString("en-US")} shared machine minutes for unlimited members. No per-seat fee.</p>
-        <p className="text-muted-foreground">{Math.ceil(w.used / 60)} minutes used. {Math.ceil((w.reserved - w.used) / 60)} reserved for active machines.
-          {w.expires && " Period ends " + new Date(w.expires * 1000).toLocaleDateString() + "."}</p>
-        {w.owner && <Button className="justify-self-start" variant="outline" onClick={() => run(async () => {
-          await external((await call("portal")).url);
-        })}>Manage subscription</Button>}
-      </div>}
     </div>
     {!section && <footer className="flex justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
       <span>{plan.name}</span><span className="tabular-nums">{available.toLocaleString("en-US")} machine minutes available</span>
