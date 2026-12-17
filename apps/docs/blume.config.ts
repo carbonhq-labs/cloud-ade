@@ -61,7 +61,7 @@ export default defineConfig({
       Object.entries(agentSearch).map(([key, value]) => [`agent:${key}`, value]),
     ),
   },
-  github: { owner: "carbonhq-labs", repo: "ade", dir: "apps/docs" },
+  github: { owner: "carbonhq-labs", repo: "cloud-ade", dir: "apps/docs" },
   footer: {
     copyright: `© ${new Date().getFullYear()} Carbon`,
   },

@@ -1,5 +1,5 @@
-const REPO = "https://github.com/carbonhq-labs/ade";
-const MANIFEST = "https://carbonhq-labs.github.io/ade/stable.json";
+const REPO = "https://github.com/carbonhq-labs/cloud-ade";
+const MANIFEST = "https://carbonhq-labs.github.io/cloud-ade/stable.json";
 export const LINUX_ARCHES = ["x86_64", "aarch64"] as const;
 export type LinuxArch = typeof LINUX_ARCHES[number];
 export const LINUX_FORMATS = ["appimage", "deb", "rpm"] as const;
@@ -34,7 +34,7 @@ export async function linuxDownloads(request: typeof fetch = fetch): Promise<Lin
     const manifest = await response.json();
     if (typeof manifest.version !== "string" || !/^\d+\.\d+\.\d+$/.test(manifest.version)) return {};
     if (!manifest.platforms || !LINUX_ARCHES.some(arch => LINUX_FORMATS.some(format => manifest.platforms[`linux-${arch}-${format}`]))) return {};
-    const releaseResponse = await get(`https://api.github.com/repos/carbonhq-labs/ade/releases/tags/v${manifest.version}`);
+    const releaseResponse = await get(`https://api.github.com/repos/carbonhq-labs/cloud-ade/releases/tags/v${manifest.version}`);
     if (!releaseResponse.ok) return {};
     const release = await releaseResponse.json();
     if (release.draft || release.prerelease || release.tag_name !== `v${manifest.version}` || !Array.isArray(release.assets)) return {};

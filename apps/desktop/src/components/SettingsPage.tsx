@@ -87,7 +87,7 @@ import type {
 
 export type { SettingsTab } from "@/components/settings/SettingsNavigation";
 
-const REPO_URL = "https://github.com/carbonhq-labs/ade";
+const REPO_URL = "https://github.com/carbonhq-labs/cloud-ade";
 const ISSUES_URL = `${REPO_URL}/issues/new`;
 // The landing page's own link, so both ask through one door.
 
