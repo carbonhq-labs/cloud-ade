@@ -47,6 +47,9 @@ jobs:
       TRANSCRIBE_CMAKE_ARGS: '-DTRANSCRIBE_USE_SYSTEM_BLAS=OFF -DGGML_NATIVE=OFF -DTRANSCRIBE_X86_CONSERVATIVE=ON -DGGML_OPENMP=OFF'
       CEF_PATH: ${{ github.workspace }}/apps/desktop/src-tauri/target/cef-sdk
     steps:
+      - name: Free space for Chromium and the three Linux installers
+        if: runner.environment == 'github-hosted' && runner.arch == 'X64'
+        run: sudo rm -rf /usr/local/lib/android/sdk
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
         with:
           persist-credentials: false

@@ -1,3 +1,4 @@
+import { useThreadMoves } from "@/lib/threadMoves";
 import { AtomConversation, useAtomConversation } from "@/components/atoms/AtomConversation";
 import { useDesktopWorkspace, WorkspaceData } from "@/components/workspace/DesktopWorkspace";
 import { WorkspacePreview, PreviewNavigation, useInspectedThread, useWorkspacePreview, type PreviewSearchProps } from "@/components/WorkspacePreview";
@@ -100,7 +101,6 @@ import { useWorkStatus } from "@/hooks/useWorkStatus";
 import HandoffRow from "@/components/composer/HandoffRow";
 import HomeCards, { type ProfileHeatmap } from "@/components/home/HomeCards";
 import WorkspaceBar, { type DestinationProps } from "@/components/composer/WorkspaceBar";
-import { trackFeature } from "@/lib/analytics";
 import { handoffActions } from "@/lib/handoff";
 import { prTabVisible, usePullRequest } from "@/hooks/usePullRequest";
 import RightPanel, {
@@ -240,7 +240,7 @@ import {
   sameMods,
   showJumpBadges,
 } from "@/lib/digitChords";
-import { dismissNotice, getNotices, pushNotice } from "@/hooks/useNotices";
+import { pushNotice } from "@/hooks/useNotices";
 import { useCloudNotifications } from "@/hooks/useCloudNotifications";
 import { checkChangelog, markChangelogSeen, type Release } from "@/lib/changelog";
 import WhatsNewCard from "@/components/WhatsNewCard";
@@ -281,18 +281,7 @@ import { atomAskSessions, atomChildAsks, sameChildAsks, uncoveredAsks, type Chil
 import { usePendingSecretSessions } from "@/lib/secrets";
 import { panelMove } from "@/lib/sidebarAuto";
 import { playCelebration, playNotification } from "@/lib/sound";
-import {
-  activeSpace,
-  allowedInSpace,
-  inSpace,
-  projectMove,
-  moveSpace,
-  sessionInSpace,
-  spaceNames,
-  SPACE_KEY,
-  SPACE_LIST_KEY,
-} from "@/lib/space";
-import { PROFILE_APPEARANCE_KEY, moveProfileAppearance, type ProfileAppearance, type ProfileAppearances } from "@/lib/profileAppearance";
+import { projectMove } from "@/lib/space";
 import { worktreeNoticeDetail } from "@/lib/worktree";
 import { useEnabledAgents } from "@/hooks/useEnabledAgents";
 import { useHandoffConfig } from "@/hooks/useHandoffConfig";
@@ -318,6 +307,8 @@ function SettingsReady({ onReady }: { onReady: (ready: boolean) => void }) {
 const SessionCanvasEditor = lazy(() => import("@/components/canvases/sdk/CanvasEditor").then(m => ({ default: m.CanvasEditor })));
 /// One empty set, so clearing the rail's open rows twice is one state change.
 const NO_ROWS: ReadonlySet<string> = new Set();
+
+const allProjects = () => true;
 
 function App() {
   const demoUI = useWorkspacePreview();
@@ -374,12 +365,8 @@ function App() {
     handleSelectProject,
     handleRemoveProject,
     updateProject,
-    setProjectAppearance,
     setProjectPinned,
-    setProjectSpace,
     moveProject,
-    retagSpace,
-    canAnnounce,
     handleSelectBranch,
     refreshBranches,
     pendingBranch,
@@ -447,6 +434,7 @@ function App() {
   const composerKey = selectedSessionId ?? (openDraftId ? draftKey(openDraftId) : null);
 
   const { w: cloudTeam, overview: cloudOverview } = useCloudAccount("tasks");
+  useThreadMoves(cloudTeam, cloudOverview?.user.id);
   const [cloudTaskId, selectCloudTask] = useState("");
   const taskAccess = cloudTeam && hasTaskAccess(cloudTeam, cloudOverview);
   const cloudTask = !selectedSessionId && taskAccess && cloudTeam.machines.find(m => m.id === cloudTaskId && isCloudConversation(m, cloudOverview, cloudTeam));
@@ -612,6 +600,7 @@ function App() {
   const agentLabel = useAgentAvailability(activeServer)?.find((a) => a.harness === harness)?.label ?? harness;
   const switchingTo = selectedSessionId ? switchingAgents[selectedSessionId] : undefined;
   const move = useConversationMove({
+    blockedLocally: !!missingAgent && !backgroundTasks.length && !selectedSession?.forkFrom,
     source: selectedSession, harness, projects: machineProjects, busy: busy || queuedMessages.length > 0 || !!switchingTo,
     moving, continueSession, mergeProjects, settings: () => openSettings("servers"),
   });
@@ -655,31 +644,6 @@ function App() {
   // Owned here for the same reason: `RightPanel`, the shell and the settings
   // row all read it.
   const [panelSide, setPanelSide] = useLocalStorage<PanelSide>("ade.panelSide", "right");
-  // The sidebar's scope: a space is a tag on a project, so
-  // this narrows the project list itself and everything reading it follows.
-  // Stored under the key `announce` reads, since notifications answer to the
-  // same scope and there is only one right answer to which space is up.
-  const [storedSpace, setStoredSpace] = useLocalStorage<string | null>(SPACE_KEY, null);
-  // Spaces the reader has made but not yet filled. Membership is the tag on the
-  // project, so this list only has to carry the ones no project names yet —
-  // `spaceNames` reads the two as one set.
-  const [declaredSpaces, setDeclaredSpaces] = useLocalStorage<string[]>(
-    SPACE_LIST_KEY,
-    [],
-  );
-  const [profileAppearances, setProfileAppearances] = useLocalStorage<ProfileAppearances>(PROFILE_APPEARANCE_KEY, {});
-  const setProfileAppearance = (name: string, appearance: ProfileAppearance) =>
-    setProfileAppearances((prev) => ({ ...prev, [name]: appearance }));
-  const spaces = useMemo(
-    () => spaceNames(projects, declaredSpaces),
-    [projects, declaredSpaces],
-  );
-  // Derived rather than corrected in place: a space that was removed takes its
-  // stored name with it, and rewriting that from a render would be a write
-  // nobody asked for.
-  const space = activeSpace(projects, storedSpace, declaredSpaces);
-  const sidebarProjects = useMemo(() => inSpace(machineProjects, space), [machineProjects, space]);
-  const spaceProjects = useMemo(() => inSpace(projects, space), [projects, space]);
   const {
     channel: updateChannel,
     setBetaUpdates,
@@ -911,7 +875,7 @@ function App() {
   // Read by a link resolved after its click, when this render's values are old.
   const atomsShown = useRef(false);
   atomsShown.current = atomsOpen && !settingsOpen;
-  const canvasLibrary = useCanvasLibrary(spaceProjects, canvasHome && !settingsOpen);
+  const canvasLibrary = useCanvasLibrary(projects, canvasHome && !settingsOpen);
   const canvasEditorOpen = canvasHome && !settingsOpen && !!canvasLibrary.active;
   const canvasFile = canvasLibrary.active;
   const canvasDock = useCanvasChat(canvasFile ? canvasKey(canvasFile) : null);
@@ -1155,11 +1119,7 @@ function App() {
       return;
     }
 
-    // The disposition read above is an `await`, so this card can arrive in a
-    // space the reader has moved to since settling the session — and it names
-    // the session's own title. The dialog route above is deliberately not
-    // guarded: the reader pressed a button and is owed its answer.
-    if (!canAnnounce(sessionId) || disposition.lockedBy) return;
+    if (disposition.lockedBy) return;
 
     pushNotice({
       sessionId,
@@ -1216,46 +1176,28 @@ function App() {
   // Filtered here rather than inside the sidebar, so the list and the ⌘⇧↑/↓ walk
   // read one array. `projectPath` on the item is the repo root, so a worktree
   // session stays under the project it forked from.
-  // The space is applied here: this list is what the sidebar draws, what the
-  // chords walk and what the PR marks and the ready notice are read from, so
-  // narrowing it once is the whole of "another space is running, out of sight".
   const atomRoot = atoms.inventory?.root ?? null;
   const visibleSessions = useMemo(
-    () => sessionIndexItems.filter((i) => sessionInSpace(projects, space, i.projectPath) && !isAtomSession(i, atomRoot)),
-    [sessionIndexItems, projects, space, atomRoot],
+    () => sessionIndexItems.filter((i) => !isAtomSession(i, atomRoot)),
+    [sessionIndexItems, atomRoot],
   );
 
   const [activityOpen, setActivityOpen] = useLocalStorage("carbon.newTask.activityOpen", false);
   const allSessions = useAllSessions(sessionIndexItems, indexSide, profileOpen || (activityOpen && selectedSessionId === null));
   const homeSessions = useMemo(
-    () => allSessions.filter((i) => sessionInSpace(projects, space, i.projectPath) && !isAtomSession(i, atomRoot)),
-    [allSessions, projects, space, atomRoot],
+    () => allSessions.filter((i) => !isAtomSession(i, atomRoot)),
+    [allSessions, atomRoot],
   );
-  const homeTokensInScope = useCallback(
-    (cwd: string) => sessionInSpace(projects, space, cwd),
-    [projects, space],
-  );
-
-  // Split groups: frontend-only, filed under the space they were made in. A
-  // member whose project has since left the space is not drawn, and a group
-  // that leaves fewer than two is no group here. Not narrowed by the project
-  // filter — the grid shows the whole group, and the sidebar's run narrows
-  // itself to the rows it draws.
   const [groups, setGroups] = useLocalStorage<SplitGroup[]>(GROUPS_KEY, []);
-  const spaceGroups = useMemo(() => {
-    const shown = new Set(
-      sessionIndexItems
-        .filter((i) => sessionInSpace(projects, space, i.projectPath))
-        .map((i) => i.sessionId),
-    );
+  const visibleGroups = useMemo(() => {
+    const shown = new Set(sessionIndexItems.map(i => i.sessionId));
     return groups
-      .filter((g) => g.space === space)
       .map((g) => ({
         ...g,
         columns: g.columns.map((c) => c.filter((id) => shown.has(id))).filter((c) => c.length),
       }))
       .filter((g) => members(g).length >= 2);
-  }, [groups, space, projects, sessionIndexItems]);
+  }, [groups, sessionIndexItems]);
 
   // A deleted or archived member leaves its group. Gated on the *loaded* list
   // being the live one — not on `showArchived`, which flips before the live
@@ -1270,7 +1212,7 @@ function App() {
 
   // Selecting a member is what activates a group; the selected session is the
   // focused pane, so every control that serves one session keeps doing so.
-  const activeGroup = groupOf(spaceGroups, selectedSessionId);
+  const activeGroup = groupOf(visibleGroups, selectedSessionId);
   const memberKey = activeGroup ? members(activeGroup).join("\n") : "";
   const paneColumns = useMemo(
     () =>
@@ -1329,7 +1271,7 @@ function App() {
     () => crewRows(visibleSessions, crewAnchorId, { statusBySession, askingSessions }),
     [visibleSessions, crewAnchorId, statusBySession, askingSessions],
   );
-  const crewExists = !demoUI && crew.length > 0 && !groupOf(spaceGroups, crewAnchorId);
+  const crewExists = !demoUI && crew.length > 0 && !groupOf(visibleGroups, crewAnchorId);
   const previewAtom = selectedSessionId && previewUI?.isAtom(selectedSessionId) ? selectedSessionId : null;
   const summaryEligible = !previewAtom && !designOpen && !issuesOpen && !spacesOpen && !fullPageOpen && !settingsOpen && viewTab === "chat" && selectedSessionId !== null;
   // The anchor owns the summary choice, so focusing a child keeps the rail or popover open.
@@ -1539,9 +1481,9 @@ function App() {
   // on a drop that opens something: selecting after a refused one would swap
   // the grid for that session's single view.
   const dropSession = ({ sessionId: anchor, region }: DropTarget, dropped: string) => {
-    if (!dropLabel(spaceGroups, anchor, dropped, region)) return;
+    if (!dropLabel(visibleGroups, anchor, dropped, region)) return;
     // Nothing open, so the drop is the click: the session opens whole.
-    if (anchor !== EMPTY_VIEW) setGroups((prev) => openBeside(prev, anchor, dropped, region, space));
+    if (anchor !== EMPTY_VIEW) setGroups((prev) => openBeside(prev, anchor, dropped, region));
     void handleSelectSessionIndexItem(dropped);
   };
 
@@ -1560,7 +1502,7 @@ function App() {
     drag?.over && !activeGroup && drag.over.sessionId === (selectedSessionId ?? EMPTY_VIEW)
       ? {
           region: selectedSessionId ? drag.over.region : ("center" as const),
-          label: dropLabel(spaceGroups, drag.over.sessionId, drag.sessionId, drag.over.region),
+          label: dropLabel(visibleGroups, drag.over.sessionId, drag.sessionId, drag.over.region),
         }
       : null;
 
@@ -1578,16 +1520,10 @@ function App() {
   // mounted at all.
   const [searchOpen, setSearchOpen] = useState(false);
   const [commandMenu, setCommandMenu] = useState<"All" | "Threads" | null>(null);
-  // Narrowed the way the sessions above are, so a draft never sits under a
-  // project the list is not drawing.
   const sidebarDrafts = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    return drafts.filter(
-      (d) =>
-        sessionInSpace(projects, space, d.projectPath) &&
-        d.prompt.toLowerCase().includes(needle),
-    );
-  }, [drafts, projects, space, search]);
+    return drafts.filter(d => d.prompt.toLowerCase().includes(needle));
+  }, [drafts, search]);
   // A hidden session's card lights its parent's row, the only row it has.
   const sidebarAsking = useMemo(
     () => withHiddenAsks(sessionIndexItems, askingSessions),
@@ -2010,22 +1946,10 @@ function App() {
   // resolves against the same directory for the same reason, and off the same
   // expression so the two can't answer for different trees.
   const composerCwd = selectedSession?.cwd ?? (!selectedSessionId && !cloud.state ? existingWorktree?.path : null) ?? projectPath;
-  // What the `&` picker offers: the space's sessions in the repo this composer
-  // is aimed at. The **space** is the same outer scope `visibleSessions` takes,
-  // and for the same reason — a session another space is running must not be
-  // nameable from here any more than it is drawable. The project filter is
-  // deliberately not applied: that is a way of looking at the sidebar, where
-  // this follows where the prompt is actually going, and the two come apart the
-  // moment a session is open in a project the reader has filtered away.
   const composerProject = selectedSession?.projectPath ?? projectPath;
   const composerSessions = useMemo(
-    () =>
-      sessionIndexItems.filter(
-        (i) =>
-          sessionInSpace(projects, space, i.projectPath) &&
-          (!composerProject || i.projectPath === composerProject),
-      ),
-    [sessionIndexItems, projects, space, composerProject],
+    () => sessionIndexItems.filter(i => !composerProject || i.projectPath === composerProject),
+    [sessionIndexItems, composerProject],
   );
   const mcpServers = useMcpMentions(composerCwd, harness);
   const { commands: slashCommands, loading: slashCommandsLoading } = useSlashCommands(
@@ -2170,10 +2094,10 @@ function App() {
   // sidebar is collapsed and there is nothing on screen to follow — project
   // list included, since that is what orders the groups it steps through.
   const units = useMemo(() => sessionUnits(
-    searchedSessions, sidebarProjects, archivedShown ? undefined : { statusBySession, asking: sidebarAsking },
-    archivedShown ? [] : spaceGroups, grouping,
+    searchedSessions, machineProjects, archivedShown ? undefined : { statusBySession, asking: sidebarAsking },
+    archivedShown ? [] : visibleGroups, grouping,
   ),
-  [searchedSessions, sidebarProjects, archivedShown, statusBySession, sidebarAsking, spaceGroups, grouping]);
+  [searchedSessions, machineProjects, archivedShown, statusBySession, sidebarAsking, visibleGroups, grouping]);
   const ordered = useMemo(() => units.flat(), [units]);
 
   // Wraps downward only. Falling off the bottom returns to the newest session,
@@ -2200,8 +2124,8 @@ function App() {
   // The drafts view's rows, in the order it draws them.
   const draftRows = useMemo(
     () =>
-      draftRuns(sidebarDrafts, sidebarProjects).flatMap((run) => run.drafts),
-    [sidebarDrafts, sidebarProjects],
+      draftRuns(sidebarDrafts, machineProjects).flatMap((run) => run.drafts),
+    [sidebarDrafts, machineProjects],
   );
   const stepThrough = (units: SessionIndexItem[][], delta: number) => {
     const id = stepTarget(units, delta, selectedSessionId);
@@ -2568,7 +2492,7 @@ function App() {
     selectCloudTask("");
     cancelPendingIssueConversation(newTaskId);
     resetSession();
-    const next = newTaskProject(sidebarProjects, projectPath, selectedSession?.projectPath, path);
+    const next = newTaskProject(machineProjects, projectPath, selectedSession?.projectPath, path);
     if (next !== projectPath || path) handleSelectProject(next);
     showNewTaskComposer();
   };
@@ -2614,12 +2538,12 @@ function App() {
     if (p.page === "spaces" || p.page === "design-spaces") return pagesEnabled;
     if (p.page === "canvas") {
       const { project, folder } = p.location;
-      if (project && !spaceProjects.some((item) => item.path === project)) return false;
+      if (project && !projects.some((item) => item.path === project)) return false;
       const inventory = canvasLibrary.libraries[project];
       if (folder && inventory && !inventory.folders.includes(folder)) return false;
       const file = p.file;
       if (!file) return true;
-      return spaceProjects.some((item) => item.path === file.project) &&
+      return projects.some((item) => item.path === file.project) &&
         !!canvasLibrary.libraries[file.project]?.canvases.some((item) =>
           !item.archived && item.folder === file.folder && item.name === file.name);
     }
@@ -2686,35 +2610,7 @@ function App() {
     });
   };
 
-  /// Moves the whole window to another space. The screen catches up in the
-  /// effect below, which answers for every way membership can change and not
-  /// only for this one.
-  ///
-  /// Notices go here rather than there: a card raised before the switch names a
-  /// session the reader has just put away, and clicking it would open that
-  /// transcript. They are transient anyway, so dropping one costs a glance at
-  /// something the sidebar still marks.
-  ///
-  /// Kept only where the session can be *shown* to belong here — `allowedInSpace`,
-  /// the same reading `announce` makes, since a card and a banner say the same
-  /// sentence. A settled session is in neither list the moment the reader is on
-  /// the live one, so matching on the index alone kept exactly the cards nobody
-  /// could account for.
-  const changeSpace = (next: string | null) => {
-    setStoredSpace(next);
-    for (const notice of getNotices()) {
-      const path =
-        sessionIndexItems.find((i) => i.sessionId === notice.sessionId)?.projectPath ??
-        sessions.find((s) => s.sessionId === notice.sessionId)?.projectPath ??
-        null;
-      if (!allowedInSpace(projects, next, path)) {
-        dismissNotice(notice.sessionId, notice.kind);
-      }
-    }
-  };
-
   /// Opens a session named by a notice or a banner, which can be in any project.
-  /// Outside the space, the space effect below closes it instead.
   const openFromNotice = async (sessionId: string) => {
     setDesignOpen(false);
     await handleSelectSessionIndexItem(sessionId);
@@ -2733,9 +2629,6 @@ function App() {
     noteSession(id, server);
     const item = await indexItem(id);
     if (!item) return setError("This session is no longer available.");
-    if (!sessionInSpace(projects, space, item.projectPath)) {
-      changeSpace(projects.find(p => p.path === item.projectPath)?.space ?? null);
-    }
     goToSession(() => {
       leaveCrew();
       setViewTabs(tabs => ({ ...tabs, [id]: "chat" }));
@@ -2800,100 +2693,11 @@ function App() {
     }, () => {});
   }, []);
 
-  /// Declares a space, and reports it only where one is actually made.
-  ///
-  /// The check is duplicated outside the updater rather than read from inside
-  /// it, and that is the point: React may call an updater twice, so a report in
-  /// there would count one space as two. Judged against `spaces`, the union —
-  /// re-declaring a name some project already carries as a tag is not a new
-  /// space to the reader, whatever the declared half of the list says.
-  const createSpace = (name: string, appearance: ProfileAppearance) => {
-    if (!spaces.includes(name)) setProfileAppearance(name, appearance);
-    setDeclaredSpaces((prev) => (prev.includes(name) ? prev : [...prev, name]));
-    if (!spaces.includes(name)) trackFeature("space_created");
-  };
-
-  /// Steps a space one place in the order the switcher walks.
-  ///
-  /// The **whole** list goes down, not the declared half of it: order is the
-  /// declared list, and a space carried only by a project's tag has no place in
-  /// it yet — so a name is declared here on the way past, which is the only way
-  /// it can have somewhere to be moved to. Membership is untouched either way,
-  /// since the tag on the project is what records that.
-  const moveSpaceBy = (name: string, delta: number) =>
-    setDeclaredSpaces(moveSpace(spaces, name, delta));
-
-  /// Renames a space wherever it is written down: every project carrying the
-  /// tag, the declared list, and the reader's own pick.
-  ///
-  /// The tags move first and in **one** call, and the local record follows only
-  /// once that lands. A loop of writes with the record updated up front left
-  /// half-renamed tags beside a list claiming the rename was done, which is a
-  /// disagreement nothing on screen could explain.
-  const renameSpace = async (from: string, to: string) => {
-    if (!(await retagSpace(from, to))) return;
-    setDeclaredSpaces((prev) => [...new Set(prev.map((s) => (s === from ? to : s)))]);
-    setProfileAppearances((prev) => moveProfileAppearance(prev, from, to));
-    // Groups are filed by the space's name, so they follow it — left tagged
-    // with the old one they would vanish, and come back under a later space
-    // that happened to take the name.
-    setGroups((prev) => prev.map((g) => (g.space === from ? { ...g, space: to } : g)));
-    if (storedSpace === from) setStoredSpace(to);
-  };
-
-  /// Removes a space and files its projects under none. The projects and their
-  /// sessions are untouched — a space is a way of looking at them, so losing one
-  /// costs the view and never the work.
-  const removeSpace = async (name: string) => {
-    if (!(await retagSpace(name, null))) return;
-    setDeclaredSpaces((prev) => prev.filter((s) => s !== name));
-    setProfileAppearances((prev) => moveProfileAppearance(prev, name, null));
-    // Its groups go where its projects go: under none, which is every project.
-    setGroups((prev) => prev.map((g) => (g.space === name ? { ...g, space: null } : g)));
-    if (storedSpace === name) changeSpace(null);
-  };
-
-  /// Keeps what is *on screen* inside the active space — the composer's project
-  /// and the open transcript, neither of which the sidebar's filtering reaches.
-  ///
-  /// An effect rather than three lines inside the switcher, because switching
-  /// is not the only way a session leaves the space it was in: filing a project
-  /// into another space or detaching it moves the same boundary, and a stale
-  /// notification opening a session moves the reader across it. Written as
-  /// "what is showing must be in the space" rather than as a list of the ways
-  /// it stops being, each of which was its own bug.
-  ///
-  /// The project is judged first and independently: a space holding nothing is
-  /// an ordinary state, and clearing the pick there is what stops the composer
-  /// starting a task in a project the reader can no longer see.
-  ///
-  /// A session whose project neither the index nor the loaded snapshot can name
-  /// is left alone. That is "we cannot tell", not "it is elsewhere", and
-  /// closing a transcript on a guess is worse than drawing one a moment longer.
-  ///
-  /// **Layout, not effect**: an ordinary effect runs after the browser paints,
-  /// so the switch drew one frame of the transcript being switched away from.
-  /// A frame is nothing to a reader who chose to switch and everything to the
-  /// room watching them share the screen, which is the whole reason spaces
-  /// exist. The body is two array scans, which is what makes blocking paint on
-  /// it affordable.
   useLayoutEffect(() => {
-    if (projectPath && !spaceProjects.some((p) => p.path === projectPath)) {
-      handleSelectProject(sidebarProjects.length ? preferredPath(sidebarProjects[0]) : null);
+    if (projectPath && !projects.some((p) => p.path === projectPath)) {
+      handleSelectProject(machineProjects.length ? preferredPath(machineProjects[0]) : null);
     }
-
-    if (!selectedSessionId) return;
-    const openPath =
-      selectedSession?.projectPath ??
-      sessionIndexItems.find((i) => i.sessionId === selectedSessionId)?.projectPath;
-    if (openPath && !sessionInSpace(projects, space, openPath)) {
-      goToSession(handleNewSession);
-    }
-    // The membership question and its two answers. `handleSelectProject` and
-    // `handleNewSession` are rebuilt every render, so listing them would run
-    // this on every one.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [space, projects, spaceProjects, sidebarProjects, projectPath, selectedSessionId, selectedSession, sessionIndexItems]);
+  }, [projects, machineProjects, projectPath]);
 
   /// Leaves the issues page for the empty composer, with the issue tagged in
   /// the draft.
@@ -3028,16 +2832,13 @@ function App() {
   useHotkey(
     "project.next",
     () => {
-      const current = groupFor(sidebarProjects, projectPath);
-      const index = current ? sidebarProjects.indexOf(current) : -1;
-      const next = sidebarProjects[(index + 1) % sidebarProjects.length];
+      const current = groupFor(machineProjects, projectPath);
+      const index = current ? machineProjects.indexOf(current) : -1;
+      const next = machineProjects[(index + 1) % machineProjects.length];
       if (next) handleSelectProject(preferredPath(next));
     },
     {
-      // The chord steps exactly what the picker draws, which under a space is
-      // that space's projects — a chord landing on one the menu never offered
-      // is a session started somewhere the reader cannot see.
-      enabled: !selectedSessionId && !issuesOpen && sidebarProjects.length > 1,
+      enabled: !selectedSessionId && !issuesOpen && machineProjects.length > 1,
     },
   );
   // ⌘⇧ rather than plain ⌘: the composer is focused most of the time, where
@@ -3673,7 +3474,6 @@ function App() {
     design: path => {
       const project = projects.find(p => p.path === path);
       if (path && !project) throw Error("Attach the project before opening its canvas.");
-      if (project && !spaceProjects.includes(project)) changeSpace(project.space ?? null);
       closeSettings();
       setDesignOpen(true);
       setDesignPlace("home");
@@ -3770,7 +3570,7 @@ function App() {
       footer={
         <>
           <UpdateRailButton status={updateStatus} blocked={anyRunning} failure={updateFailure(updateManual)} onInstall={() => void installUpdate()} />
-          <SubscriptionUsageButton onAccounts={() => openSettings("accounts")} />
+          <SubscriptionUsageButton onAccounts={() => openSettings("models")} />
           <ProfileMenu profile={userProfile} current={settingsOpen ? settingsTab : undefined}
             onOpen={closePeek} onProfile={() => openSettings("profile")} onSettings={openSettings} />
         </>
@@ -3780,14 +3580,11 @@ function App() {
 
   const destination: DestinationProps = {
     managed: task.destination,
-    projects: sidebarProjects,
+    projects: machineProjects,
     projectPath,
     cloud: "__TAURI_INTERNALS__" in window ? cloud : undefined,
-    onSelectProject: (path) => {
-      if (!path && space) changeSpace(null);
-      handleSelectProject(path);
-    },
-    onAttachProject: (server, list) => handleAttachProject(server, list, space),
+    onSelectProject: handleSelectProject,
+    onAttachProject: handleAttachProject,
     branches: managedTask ? task.pushed : branches,
     branch: managedTask ? task.options.branch ?? task.project?.branch ?? null : useWorktree ? worktreeBase : branch,
     onSelectBranch: managedTask ? ref => task.change({ branch: ref }) : useWorktree ? setWorktreeBase : handleSelectBranch,
@@ -4037,11 +3834,7 @@ function App() {
       onSearchChange={setSearch}
       searchOpen={searchOpen}
       onSearchOpenChange={previewUI ? open => setCommandMenu(open ? "Threads" : null) : setSearchOpen}
-      projects={sidebarProjects}
-      space={space}
-      profiles={spaces}
-      profileAppearances={profileAppearances}
-      onProfileChange={changeSpace}
+      projects={machineProjects}
       onUpdateProject={updateProject}
       onMoveProject={(path, target) => {
         const move = projectMove(projects, path, target);
@@ -4069,7 +3862,7 @@ function App() {
       // another row and back.
       onSelect={(sessionId) => goToSession(() => void selectAndLeaveCrew(sessionId))}
       onPrefetch={(sessionId) => void ensureLoaded(sessionId, false)}
-      groups={spaceGroups}
+      groups={visibleGroups}
       onDropSession={dropSession}
       onNewSession={() => goToSession(handleNewSession)}
       onNewSessionInProject={(path) =>
@@ -4593,8 +4386,8 @@ function App() {
       asking={askingSessions}
       prFor={prMarks.prFor}
       onOpenSession={previewUI ? openPreviewThread : (sessionId) => goToSession(() => void selectAndLeaveCrew(sessionId))}
-      inScope={homeTokensInScope}
-      onAgentRecordsSettings={() => openSettings("accounts")}
+      inScope={allProjects}
+      onAgentRecordsSettings={() => openSettings("models")}
     />
   );
 
@@ -4645,9 +4438,9 @@ function App() {
       sidebarMode={sidebarMode}
       page={<>
         {atomsOpen && <AtomsPage {...atomPageProps} active={atomChatOpen} fullView={atomFullView} mainHost={setAtomMainHost} boardActive={boardShown || newTabShown} boardBody={newTabShown ? atomsNewTab : boardBody} />}
-        {automationsOpen && <Automations key={activeServer} server={activeServer} projects={spaceProjects}
+        {automationsOpen && <Automations key={activeServer} server={activeServer} projects={projects}
           viewsHost={atomViewsHost} alignX={tabsStart}
-          scoped={!!space} onSession={openAutomationSession}
+          scoped={false} onSession={openAutomationSession}
           prefill={automationPrefill} onPrefillDone={() => setAutomationPrefill(null)} />}
         <MountOnce when={canvasHome || preview === "design"}>
           <div className={cn("min-w-0 flex-1", canvasHome ? "flex" : "hidden")}>
@@ -4656,7 +4449,7 @@ function App() {
             } : null}>
               <CanvasComposerSlot.Provider value={canvasComposer}>
               <CanvasInspectorSlot.Provider value={canvasSummary}>
-                <CanvasLibrary key={canvasHomeVisit} library={canvasLibrary} projects={spaceProjects} collapsed={collapsed}
+                <CanvasLibrary key={canvasHomeVisit} library={canvasLibrary} projects={projects} collapsed={collapsed}
                   controlsOpen={canvasControlsOpen} visible={canvasHome && !settingsOpen}
                   onPeekHover={preview === "design" ? over => hoverPeek("design", over) : undefined}
                   onPeekNavigate={preview === "design" ? () => {
@@ -4678,7 +4471,7 @@ function App() {
             peek={preview === "spaces"} onPeekHover={over => hoverPeek("spaces", over)}
             onNavigate={openSpaces}
             onDockedWidth={setSpacesDrawn} closeTabRef={spaceTabCloser}
-            visibleProjects={space ? spaceProjects.map((p) => p.path) : null}
+            visibleProjects={null}
             onClose={() => designOpen ? openCanvasHome() : setSpacesOpen(false)} />
         </MountOnce>
       )}</>}
@@ -5009,7 +4802,7 @@ function App() {
           columns={paneColumns}
           focusedId={selectedSessionId}
           paneState={paneState}
-          groups={spaceGroups}
+          groups={visibleGroups}
           onFocus={(id) => void handleSelectSessionIndexItem(id)}
           onClose={closeSessionPane}
           onDrop={dropSession}
@@ -5187,12 +4980,12 @@ function App() {
     )}
     {pagesEnabled && <MountOnce when={pagePickerOpen}>
       <PageMentionPicker contextKey={`${composerKey ?? "new"}:${activeServer}`} open={pagePickerOpen} onOpenChange={setPagePickerOpen}
-        visibleProjects={space ? spaceProjects.map((p) => p.path) : null} onSelect={referencePage} />
+        visibleProjects={null} onSelect={referencePage} />
     </MountOnce>}
     {move.dialog}
     {canvasAttach && <AttachProjectDialog open onClose={() => setCanvasAttach(null)} initialServer={activeServer} projects={projects}
       onAttached={async (server, list) => {
-        const path = await handleAttachProject(server, list, space);
+        const path = await handleAttachProject(server, list);
         if (path) canvasAttach.onPicked?.(path);
       }} />}
     <DragGhost />
@@ -5202,7 +4995,7 @@ function App() {
     {profileOpen && (
       <ProfilePage profile={userProfile} onSave={saveProfile} onClose={closeSettings} rail={rail}
         navigation={navigation} activity={activityCards} fullscreen={fullscreen}
-        onAgentRecordsSettings={() => openSettings("accounts")} />
+        onProfileSettings={() => openSettings("personalProfile")} onAgentRecordsSettings={() => openSettings("models")} />
     )}
     {/* Mounted here rather than in the sidebar, which unmounts whole when it
         collapses and would take ⌘, with it. Not before idle, see
@@ -5225,23 +5018,9 @@ function App() {
       rail={rail}
       navigation={<>{navigation}<SidebarToggle onToggle={toggleSidebar} /></>}
       fullscreen={fullscreen}
-      // Every project, not the active space's: this is where a project is filed
-      // into one, and a list narrowed by the space would hide exactly the rows
-      // somebody opens it to move.
       projects={projects}
-      spaces={spaces}
-      profileAppearances={profileAppearances}
-      onProfileAppearanceChange={setProfileAppearance}
-      onProjectAppearanceChange={setProjectAppearance}
-      onSetProjectSpace={setProjectSpace}
       projectActions={{ projects: machineProjects, onAttached: mergeProjects, onUpdate: updateProject,
         deleted: deletedProjects.deleted, onRestore: deletedProjects.restore, onRemove: handleRemoveProject }}
-      onRemoveProject={handleRemoveProject}
-      onCreateSpace={createSpace}
-      onRenameSpace={renameSpace}
-      onRemoveSpace={removeSpace}
-      onMoveSpace={moveSpaceBy}
-      onMoveProject={moveProject}
       autoHidePanel={autoHidePanel}
       onAutoHidePanelChange={setAutoHidePanel}
       panelSide={panelSide}
@@ -5254,7 +5033,7 @@ function App() {
       onInstallUpdate={installUpdate}
       updateChannel={updateChannel}
       onBetaUpdatesChange={setBetaUpdates}
-      // Where the Accounts tab runs its probes and opens its terminal: the
+      // Where the Models tab runs its probes and opens its terminal: the
       // selected session's directory, the picked project otherwise. Empty is
       // ordinary — a new task has no session yet. This Mac's alone: the tab
       // signs agents in through a terminal here, which a remote server's

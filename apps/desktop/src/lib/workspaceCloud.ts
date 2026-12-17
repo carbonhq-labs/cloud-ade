@@ -7,7 +7,7 @@ import { channel } from "@/lib/channel";
 import type { PendingAsk } from "@/lib/transcript";
 
 export type ProjectSetup = { projects: true; localPath: string; name?: string; repo?: string };
-export const openCloudSettings = channel<"accounts" | "workspaceReviews" | "workspaceProjects" | "cloudAccount" | ProjectSetup>();
+export const openCloudSettings = channel<"models" | "workspaceReviews" | "workspaceProjects" | "personalProfile" | "workspaceBilling" | ProjectSetup>();
 export const openCloudTask = channel<string>();
 export type Launch = { onboarding?: boolean; projects?: boolean; localPath?: string; machine?: string; kind?: "task" | "atom"; name?: string; repo?: string };
 export const cloudDialog = channel<Launch>();
@@ -41,7 +41,7 @@ export type Job = {
   finished?: number | null; exitCode?: number | null; output?: string;
 };
 export type PendingPrompt = { id: string; text: string; state: "queued" | "uncertain" | "interrupted" };
-export type ModelProvider = Provider | "chatgpt" | "claude_subscription";
+export type ModelProvider = Provider | "chatgpt" | "claude_subscription" | `route:${string}`;
 export type Provider = "anthropic" | "openai" | "xai" | "mistral" | "vercel" | "github";
 export type Catalog = {
   macLogins?: boolean;
@@ -65,6 +65,7 @@ export type Catalog = {
   providers: string[]; local: boolean; demo: boolean;
 };
 export type Workspace = {
+  modelSettings?: { routes: { pin: string; harness: string; model: string }[]; disabled: string[]; allowPersonal: boolean };
   feed?: CloudFeed;
   admin?: boolean; workflow?: { prefix: string; states: string[]; labels: string[] };
   /// Pull request defaults for every member; absent on a server older than #4.
@@ -267,7 +268,7 @@ export async function loadOverview() {
   if (!session || session !== token) throw new Error("Sign in again.");
   if (!overview.user?.id) throw new Error("Couldn’t verify your account.");
   if (n !== revision) return overview;
-  if (!overview.local && overview.compute !== false && nativeMac) {
+  if (!overview.local && nativeMac && (overview.compute !== false || overview.hosted?.setup)) {
     const owner = overview.workspaces.some(w => w.plan) ? overview.user.id : null;
     const version = JSON.stringify([owner, overview.versions]);
     overview.mac = active === version ? account.overview?.mac : await macConnection(owner, overview.versions);
@@ -379,4 +380,39 @@ export async function socialLogin(provider: string) {
     const result = await request<{ token: string; newAccount?: boolean }>("login/exchange/" + encodeURIComponent(code.trim()), {}, verifier);
     await setSession(result.token, result.newAccount ? "signup" : "login");
   };
+}
+
+export function transferScope(user: string, workspace: string) {
+  return JSON.stringify([endpoint, user, workspace]);
+}
+
+export function currentTransferScope() {
+  const w = currentWorkspace(account, true);
+  return w?.modelSettings && account.overview && transferScope(account.overview.user.id, w.id);
+}
+
+export async function transferThread<T>(scope: string, action: object, grant?: string): Promise<T> {
+  const w = currentWorkspace(account, true);
+  if (!w || scope !== currentTransferScope()) throw new Error("Open this workspace in Carbon Cloud first.");
+  let ticket: string;
+  const deadline = Date.now() + 125_000;
+  for (;;) {
+    try {
+      ({ ticket } = await request<{ ticket: string }>("onboarding/setup", { workspace: w.id, models: true }));
+      break;
+    } catch (error) {
+      if (!grant || (error as { status?: number }).status !== 429 ||
+          Date.now() >= deadline) throw error;
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      if (scope !== currentTransferScope() || grant !== await invoke("session_import_access", { scope }, LOCAL))
+        throw new Error("Session access changed.");
+    }
+  }
+  if (scope !== currentTransferScope()) throw new Error("Workspace changed.");
+  if ("method" in action && action.method === "import" &&
+      (!grant || grant !== await invoke("session_import_access", { scope }, LOCAL))) throw new Error("Session access changed.");
+  if (scope !== currentTransferScope()) throw new Error("Workspace changed.");
+  const result = await request<T>("provision", { models: { op: "threads", ...action } }, ticket);
+  if (scope !== currentTransferScope()) throw new Error("Workspace changed.");
+  return result;
 }

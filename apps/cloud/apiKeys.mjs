@@ -1,3 +1,5 @@
+import { defaultTaskModels } from "./connections.mjs";
+import { modelCatalog, routeProvider } from "./modelSettings.mjs";
 import { personalAgent } from "./hostedLogins.mjs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { canRun, field, now, requireThat } from "./plans.mjs";
@@ -54,15 +56,17 @@ export function apiKeys(store, models, catalog, verify) {
   async function approve(w, member, project, config, changed = stale, desktopLogin = false) {
     const { harness, modelProvider, size, consent } = config;
     const subscription = desktopLogin && catalog.macLogins && personalAgent(harness, modelProvider);
+    const routed = desktopLogin && catalog.modelSettings && routeProvider(modelProvider);
     if (subscription) requireThat(w.owner === member && project.creator === member && project.audience === "private",
       "Choose your own private project.", 403);
-    requireThat(subscription || (typeof harness === "string" && Object.hasOwn(catalog.agents, harness) &&
+    requireThat(routed || subscription || (typeof harness === "string" && Object.hasOwn(catalog.agents, harness) &&
       catalog.agents[harness].includes(modelProvider)), "Choose a supported agent.");
     const rates = size && catalog.availableSizes ? await catalog.availableSizes() : catalog.sizes;
     const rate = size && rates.find(item => item.id === size);
     if (size) requireThat(rate && canRun(w.plan, rate), "Machine size unavailable.", 403);
     const versions = await models.versions(member);
-    requireThat(versions[modelProvider] && consent?.model === versions[modelProvider] &&
+    const revision = routed ? modelProvider : versions[modelProvider];
+    requireThat(revision && consent?.model === revision &&
       consent.github === (versions.github ?? null) && (!size || !project.repo || versions.github || catalog.local) &&
       consent.weight === (rate?.weight ?? null) && consent.setup === project.setup &&
       consent.copy === project.copy && consent.branch === (project.branch ?? ""), changed, 409);
@@ -167,7 +171,7 @@ export function apiKeys(store, models, catalog, verify) {
     return selected;
   }
 
-  async function desktop(workspace, member, { session, project, size, consent, agent, checkouts }, lock, readOnly = false) {
+  async function desktop(workspace, member, { session, project, size, consent, agent, model, checkouts, startingTask }, lock, readOnly = false) {
     const w = await access(workspace, member, false, lock);
     paid(w);
     const verified = await verify(w, member);
@@ -178,8 +182,16 @@ export function apiKeys(store, models, catalog, verify) {
     const p = await projectFor(workspace, member, project);
     const key = { id: "desktop:" + digest(JSON.stringify([workspace, member, project])), project, expires, desktop: true };
     if (readOnly) return { w, member, key };
-    requireThat(agent === undefined || (catalog.macLogins && (agent === "codex" || (agent === "claude_subscription" && catalog.claudeSubscriptions))), "Choose a connected agent.");
-    const policy = { harness: agent === "codex" ? "codex" : "claude_code",
+    const settings = catalog.modelSettings && await modelCatalog(store, w, member);
+    const route = settings && settings.routes.find(r => r.pin === agent);
+    if (settings) {
+      requireThat(route || settings.allowPersonal, "Choose an organization connection.", 403);
+      const effective = model ?? (startingTask && !route ? defaultTaskModels[agent === "codex" ? "codex" : "claude_code"] : undefined);
+      requireThat(!settings.disabled.includes(effective) && (!route || model === undefined || route.model === model),
+        "Choose an enabled model.", 403);
+    }
+    requireThat(route || agent === undefined || (catalog.macLogins && (agent === "codex" || (agent === "claude_subscription" && catalog.claudeSubscriptions))), "Choose a connected agent.");
+    const policy = { harness: route ? route.harness : agent === "codex" ? "codex" : "claude_code",
       modelProvider: agent === "codex" ? "chatgpt" : agent ?? "anthropic", size: field(size, "size"), dailyLimit: 100 };
     policy.consent = await approve(w, member, p, { ...policy, consent }, "The connection or project changed. Refresh before sending.", true);
     if (checkouts !== undefined) policy.checkouts = await privateCheckouts(w, member, p, checkouts);

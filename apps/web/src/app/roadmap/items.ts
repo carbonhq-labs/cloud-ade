@@ -322,13 +322,6 @@ export const THEMES: Theme[] = [
         docs: "/cli/share",
       },
       {
-        title: "Profiles",
-        art: "profiles",
-        body: "Group projects and switch between them, with notifications for each.",
-        status: "shipped",
-        docs: "/using-carbon/profiles",
-      },
-      {
         title: "Carbon for iPhone",
         art: "phone",
         body: "Follow and answer your sessions from your phone.",

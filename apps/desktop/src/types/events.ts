@@ -1776,10 +1776,7 @@ icon: string | null, color: string | null,
  */
 pinned: boolean, 
 /**
- * Which space the project belongs to, or `None` for one nobody filed.
- * The tag is the whole record of a space — there is no spaces file — so a
- * space exists exactly while some project names it, and the last project
- * leaving takes it with them.
+ * Retain legacy profile tags when saving an older client’s project file.
  */
 space: string | null, 
 /**

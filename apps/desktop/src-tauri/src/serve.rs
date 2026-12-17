@@ -1633,6 +1633,7 @@ async fn dispatch_core(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<
         continuation_target(cwd: String) => crate::continuation::target(&cwd).await.map_err(crate::Fail::from);
         capture_continuation(session_id: String, target: String) => crate::continuation::capture(&session_id, &target).await.map_err(crate::Fail::from);
         restore_continuation(cwd: String, transfer: crate::continuation::Transfer) => crate::continuation::restore(&cwd, transfer, sink).await.map_err(crate::Fail::from);
+        import_thread(project: String, harness: crate::session::Harness, title: String, messages: Vec<serde_json::Value>, source: String) => crate::continuation::import_thread(&project, harness, title, messages, source, sink).await.map_err(crate::Fail::from);
         managed_capture(session_id: String) => crate::continuation::managed::capture(&session_id).await.map_err(crate::Fail::from);
         managed_restore(cwd: String, checkpoint: crate::continuation::managed::Checkpoint, in_place: bool) => crate::continuation::managed::restore(&cwd, checkpoint, in_place, sink).await.map_err(crate::Fail::from);
         managed_install(cwd: String, checkpoint: crate::continuation::managed::Checkpoint, operation: String) => crate::continuation::managed::install_cloud(&cwd, checkpoint, operation, sink).await.map_err(crate::Fail::from);
@@ -1727,12 +1728,10 @@ async fn dispatch_core(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<
         clone_github_repo(slug: String) => crate::projects::clone_github_repo(slug, sink).await;
         remove_project(path: String) => crate::projects::remove_project(&path).await;
         set_last_selected_project(path: String) => crate::projects::set_last_selected_project(&path).await;
-        set_project_space(path: String, space: Option<String>) => crate::projects::set_project_space(&path, space).await;
         move_project(path: String, delta: isize) => crate::projects::move_project(&path, delta).await;
         update_project(path: String, name: String, icon: Option<String>, color: Option<String>, folders: Vec<String>, replace_appearance: Option<bool>) => crate::projects::update_project(&path, name, icon, color, folders, replace_appearance).await;
         set_project_appearance(path: String, icon: Option<String>, color: Option<String>) => crate::projects::set_project_appearance(&path, icon, color).await;
         set_project_pinned(path: String, pinned: bool) => crate::projects::set_project_pinned(&path, pinned).await;
-        retag_space(from: String, to: Option<String>) => crate::projects::retag_space(&from, to).await;
         analytics_identity() => ok(crate::analytics::analytics_identity().await);
         track_feature(feature: String, target: Option<crate::BrowserTarget>) => ok(crate::track_feature(feature, target));
         track_render_error(code: Option<u32>, frames: Vec<String>) => ok(crate::track_render_error(code, frames));

@@ -5,9 +5,23 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import SettingsPage, { type SettingsTab } from "@/components/SettingsPage";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import type { UserProfile } from "@/lib/userProfile";
 import { useIntegrations } from "@/hooks/useIntegrations";
 
-const backend = vi.hoisted(() => ({ status: null as Promise<unknown> | null }));
+const backend = vi.hoisted(() => ({ status: null as Promise<unknown> | null, signedIn: false, request: vi.fn() }));
+
+vi.mock("@/lib/workspaceCloud", async original => {
+  const cloud = await original<typeof import("@/lib/workspaceCloud")>();
+  return {
+    ...cloud,
+    request: backend.request,
+    get managedCloud() { return backend.signedIn; },
+    useCloudAccount: () => backend.signedIn ? {
+      overview: { user: { name: "Sam Lee", email: "sam@example.test", id: "sam-id" }, hosted: {}, workspaces: [], apiAccess: true },
+      w: { id: "studio", name: "Studio", projects: [] },
+    } : {},
+  };
+});
 
 vi.mock("@/lib/transport", async original => ({
   ...await original<typeof import("@/lib/transport")>(),
@@ -16,18 +30,20 @@ vi.mock("@/lib/transport", async original => ({
 }));
 
 const close = vi.fn();
-const saveProfile = vi.fn(async () => {});
+const saveProfile = vi.fn(async (_profile: UserProfile) => {});
 const noop = () => {};
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
 function Page() {
   const [tab, setTab] = useState<SettingsTab>("appearance");
+  const [profile, setProfile] = useState<UserProfile>({ name: "Sam", avatar: null });
   return <TooltipProvider>
-    <SettingsPage open ownerProfile={{ name: "Sam", avatar: null }} saveOwnerProfile={saveProfile} onClose={close} tab={tab} onTabChange={setTab} rail={null} navigation={null}
-      fullscreen projects={[]} spaces={[]} profileAppearances={{}} onProfileAppearanceChange={noop}
-      onProjectAppearanceChange={noop} onSetProjectSpace={noop} onRemoveProject={noop}
-      onCreateSpace={noop} onRenameSpace={noop} onRemoveSpace={noop} onMoveSpace={noop} onMoveProject={noop}
+    <SettingsPage open ownerProfile={profile} saveOwnerProfile={async next => {
+      await saveProfile(next);
+      setProfile(next);
+    }} onClose={close} tab={tab} onTabChange={setTab} rail={null} navigation={null}
+      fullscreen projects={[]}
       autoHidePanel={false} onAutoHidePanelChange={noop} panelSide="right" onPanelSideChange={noop}
       integrations={useIntegrations(false)} updateStatus={null} updateManual="idle" updateBlocked={false}
       onCheckUpdates={noop} onInstallUpdate={noop} updateChannel="stable" onBetaUpdatesChange={noop} cwd="" />
@@ -47,6 +63,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   backend.status = null;
+  backend.signedIn = false;
   vi.unstubAllGlobals();
 });
 
@@ -71,6 +88,8 @@ async function press(key: string) {
 it("keeps arrow navigation across groups and clears search before leaving Settings", async () => {
   await press("End");
   expect(title()).toBe("About");
+  expect(host.textContent).not.toContain("Software");
+  expect(host.textContent).not.toContain("Check for updates");
   await press("ArrowDown");
   expect(title()).toBe("General");
   await type("nothing matches here");
@@ -87,6 +106,7 @@ it("finds rows across pages without changing the open page while typing", async 
   expect(title()).toBe("Appearance");
   await press("Enter");
   expect(title()).toBe("Experiments");
+  expect(host.textContent).toContain("Check for updates");
   expect(document.activeElement?.getAttribute("data-setting")).toBe("Beta updates");
   expect(search().value).toBe("");
   await type("font size");
@@ -157,6 +177,10 @@ it.each([true, false])("waits for microphone settings while focus stays on the p
 it("shows unavailable settings and skips them in keyboard navigation and search", async () => {
   const tabs = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
   expect(tabs.slice(0, 6).map(t => t.textContent)).toEqual(["General", "Appearance", "Profile", "Security", "Referrals", "Experiments"]);
+  expect(tabs.some(t => t.textContent === "Profiles")).toBe(false);
+  const names = tabs.map(t => t.textContent);
+  expect(names).not.toContain("Accounts");
+  expect(names[names.indexOf("Shortcuts") + 1]).toBe("Composer");
   expect(tabs.find(t => t.textContent === "Referrals")?.disabled).toBe(true);
   expect(tabs.find(t => t.textContent === "Docks")?.disabled).toBe(true);
   await press("ArrowDown");
@@ -179,6 +203,22 @@ it("opens settings across groups and highlights individual controls", async () =
   expect(title()).toBe("General");
 });
 
+it("finds My account in Profile alongside the local profile editor", async () => {
+  backend.signedIn = true;
+  await type("my account");
+  await press("Enter");
+  expect(title()).toBe("Profile");
+  expect(host.querySelector('[role="tablist"]')?.textContent).not.toContain("My account");
+  expect(host.textContent).toContain("Edit profile");
+  expect(host.querySelectorAll('[data-setting="Email"]')).toHaveLength(1);
+  expect(host.querySelector('[data-setting="Email"]')?.textContent).toContain("sam@example.test");
+  expect(host.querySelector('[data-setting="User ID"]')?.textContent).toContain("sam-id");
+  expect(host.textContent).toContain("Log out");
+  expect(host.textContent).not.toContain("Plans and workspaces");
+  await type("plans and workspaces");
+  expect(host.querySelector('[role=status]')?.textContent).toContain("No matching settings");
+});
+
 it("uses the same editable owner profile as the rail", async () => {
   await press("ArrowDown");
   const edit = [...host.querySelectorAll("button")].find(b => b.textContent === "Edit profile")!;
@@ -187,6 +227,25 @@ it("uses the same editable owner profile as the rail", async () => {
   await type("Taylor", form.querySelector<HTMLInputElement>("input")!);
   await act(async () => { form.requestSubmit(); });
   expect(saveProfile).toHaveBeenCalledWith({ name: "Taylor", avatar: null });
+});
+
+it("updates the account display name and its copy action only after saving Edit profile", async () => {
+  backend.signedIn = true;
+  await press("ArrowDown");
+  const row = () => host.querySelector<HTMLElement>('[data-setting="Display name"]')!;
+  expect(row().textContent).toBe("Display nameSam");
+  const edit = [...host.querySelectorAll("button")].find(b => b.textContent === "Edit profile")!;
+  await act(() => edit.click());
+  const field = host.querySelector<HTMLInputElement>('input[autocomplete="name"]')!;
+  await type("  Carbon Boss  ", field);
+  expect(row().textContent).toBe("Display nameSam");
+  await act(async () => { field.form!.requestSubmit(); });
+  expect(host.querySelector('[data-setting="Name"]')?.textContent).toContain("Carbon Boss");
+  expect(row().textContent).toBe("Display nameCarbon Boss");
+  const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  await act(async () => row().querySelector("button")!.click());
+  expect(copy).toHaveBeenCalledWith("Carbon Boss");
+  copy.mockRestore();
 });
 
 it("persists backdrop opacity across settings visits", async () => {
@@ -202,11 +261,27 @@ it("persists backdrop opacity across settings visits", async () => {
 });
 
 it("renders local project, agent, thread and notification controls from the catalog", async () => {
-  for (const [label, expected] of [["Projects & setup", "Manage profiles"], ["Instructions", "Every project"],
+  for (const [label, expected] of [["Projects & setup", "New project"], ["Instructions", "Every project"],
     ["Threads", "Set aside idle threads"], ["Notifications", "Desktop notifications"]]) {
     const tab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(t => t.textContent === label)!;
     await act(async () => tab.click());
     expect(title()).toBe(label);
     expect(host.querySelector('[role="tabpanel"]')?.textContent).toContain(expected);
   }
+});
+
+it("revokes existing hosted keys in Security without restoring API setup", async () => {
+  backend.signedIn = true;
+  backend.request.mockResolvedValueOnce({ keys: [
+    { id: "old", name: "Report", created: 1, expires: 10, lastUsed: null, scopes: ["usage:read"] },
+  ] });
+  await type("API keys");
+  await press("Enter");
+  expect(title()).toBe("Security");
+  expect(host.textContent).not.toContain("New key");
+  expect(Array.from(host.querySelectorAll('[role="tab"]'), el => el.textContent)).not.toContain("API");
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Revoke Report"]')!.click());
+  await act(async () => Array.from(host.querySelectorAll("button")).find(el => el.textContent === "Confirm revoke")!.click());
+  expect(backend.request).toHaveBeenLastCalledWith("apiKeyRevoke", { workspace: "studio", id: "old" });
+  expect(host.textContent).toContain("No API keys");
 });

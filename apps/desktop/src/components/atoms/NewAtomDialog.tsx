@@ -149,7 +149,7 @@ Read the original conversation for context with \`carbon session read ${source.s
               </p>}
               {!source && plan && <Button type="button" variant="outline" onClick={() => {
                 onClose();
-                if (!cloudReady) return openCloudSettings.emit("accounts");
+                if (!cloudReady) return openCloudSettings.emit("models");
                 cloudDialog.emit({ kind: "atom", name: name.trim() });
               }}>Create in Carbon Cloud</Button>}
               {notice && <p role="note" className="text-ui text-muted-foreground">{notice}</p>}

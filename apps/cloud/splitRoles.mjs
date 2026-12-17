@@ -71,11 +71,12 @@ function monitorPolicy(delivery) {
 }
 
 const setup = {
-  select: `${common.select} members projects provider_connections split_setup_tickets`,
-  insert: "projects project_details project_config provider_connections",
-  delete: "provider_connections",
+  select: `${common.select} members projects provider_connections split_setup_tickets workspace_models workspace_threads`,
+  insert: "projects project_details project_config provider_connections workspace_models workspace_threads",
+  update: "workspace_models workspace_threads",
+  delete: "provider_connections workspace_threads",
   columns: {
-    select: { user: "id emailVerified", session: "id userId expiresAt" },
+    select: { user: "id emailVerified", session: "id userId expiresAt", member_details: "workspace member role" },
     update: { workspaces: "split_guard", members: "split_guard", split_setup_tickets: "used" },
   },
 };
@@ -85,7 +86,9 @@ function runtimePolicies(hosted, workflows, delivery) {
   const { api, worker } = structuredClone(policies);
   for (const op of ["select","insert","delete"]) api[op] += " split_setup_tickets";
   api.select += " hosted_login_requests hosted_machine_logins";
-  worker.select += " hosted_machine_logins";
+  worker.select += " hosted_machine_logins workspace_models";
+  for (const op of ["select","insert","update","delete"]) worker[op] += " workspace_threads";
+  api.columns.select.workspace_models = "workspace member scope version catalog";
   worker.insert += " hosted_machine_logins";
   api.columns.update.hosted_login_requests = "envelope";
   for (const op of ["select","insert","delete"]) worker[op] += " hosted_login_requests";

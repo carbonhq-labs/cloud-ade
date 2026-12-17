@@ -80,8 +80,13 @@ fn account(bytes: &[u8]) -> Option<Account> {
     })
 }
 
-pub(super) async fn start(bin: PathBuf, owner: String, workspace: String) -> Result<Value, String> {
-    if !bin.is_absolute() || owner.is_empty() || workspace.is_empty() {
+pub(super) async fn start(
+    bin: PathBuf,
+    codex_home: PathBuf,
+    owner: String,
+    workspace: String,
+) -> Result<Value, String> {
+    if !bin.is_absolute() || !codex_home.is_absolute() || owner.is_empty() || workspace.is_empty() {
         return Err(FAILED.into());
     }
     let id = Uuid::new_v4().to_string();
@@ -101,7 +106,7 @@ pub(super) async fn start(bin: PathBuf, owner: String, workspace: String) -> Res
     let key = id.clone();
     tokio::spawn(async move {
         let run = async {
-            if let Some(account) = authorize(bin, tx).await {
+            if let Some(account) = authorize(bin, codex_home, tx).await {
                 if let Ok(mut logins) = LOGINS.lock() {
                     if let Some(login) = logins.get_mut(&key) {
                         login.account = Some(account);
@@ -124,8 +129,12 @@ pub(super) async fn start(bin: PathBuf, owner: String, workspace: String) -> Res
     Ok(json!({"id":id, "userCode":code, "verificationUri":URL}))
 }
 
-/// Codex owns the OAuth exchange. Drop its entire process group and isolated home on every exit.
-async fn authorize(bin: PathBuf, prompt: oneshot::Sender<String>) -> Option<Account> {
+/// Keep project hooks out of sign-in. Codex stores the result in its normal local account store.
+async fn authorize(
+    bin: PathBuf,
+    codex_home: PathBuf,
+    prompt: oneshot::Sender<String>,
+) -> Option<Account> {
     let home = tempfile::Builder::new()
         .permissions(Permissions::from_mode(0o700))
         .tempdir()
@@ -135,9 +144,9 @@ async fn authorize(bin: PathBuf, prompt: oneshot::Sender<String>) -> Option<Acco
         .env_clear()
         .env("PATH", harness::agent_path(&bin))
         .env("HOME", home.path())
-        .env("CODEX_HOME", home.path())
+        .env("CODEX_HOME", &codex_home)
         .current_dir(home.path())
-        .args(["app-server", "-c", "cli_auth_credentials_store=\"file\""])
+        .arg("app-server")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -152,6 +161,10 @@ async fn authorize(bin: PathBuf, prompt: oneshot::Sender<String>) -> Option<Acco
     input.write_all(format!("{init}\n").as_bytes()).await.ok()?;
     let mut prompt = Some(prompt);
     let mut login = None;
+    let previous = tokio::fs::read(codex_home.join("auth.json"))
+        .await
+        .ok()
+        .map(Zeroizing::new);
     while let Some(line) = lines.next_line().await.ok()? {
         let msg: Value = serde_json::from_str(&line).ok()?;
         if msg["id"] == 1 {
@@ -186,7 +199,10 @@ async fn authorize(bin: PathBuf, prompt: oneshot::Sender<String>) -> Option<Acco
             if params["loginId"] != login.as_ref()?.as_str() || params["success"] != true {
                 return None;
             }
-            let bytes = Zeroizing::new(tokio::fs::read(home.path().join("auth.json")).await.ok()?);
+            let bytes = Zeroizing::new(tokio::fs::read(codex_home.join("auth.json")).await.ok()?);
+            if previous.as_ref() == Some(&bytes) {
+                return None;
+            }
             return account(&bytes);
         }
     }
@@ -211,8 +227,8 @@ mod tests {
         let script = format!(
             r#"#!/bin/sh
 set -eu
-[ "$1" = app-server ] && [ "$3" = 'cli_auth_credentials_store="file"' ] || exit 1
-[ "$HOME" = "$CODEX_HOME" ] && [ ! -e "$HOME/auth.json" ] || exit 1
+[ "$1" = app-server ] && [ "$#" = 1 ] || exit 1
+[ "$HOME" != "$CODEX_HOME" ] && [ ! -e "$HOME/auth.json" ] || exit 1
 echo "$HOME" > "$0.home"
 read -r init
 echo '{{"id":1,"result":{{}}}}'
@@ -221,7 +237,7 @@ read -r request
 case "$request" in *chatgptDeviceCode*) ;; *) exit 1;; esac
 echo '{response}'
 if [ "{finish}" = false ]; then read -r wait; fi
-echo '{auth}' > "$HOME/auth.json"
+echo '{auth}' > "$CODEX_HOME/auth.json"
 echo '{{"method":"account/login/completed","params":{{"loginId":"login","success":true}}}}'
 read -r wait
 "#
@@ -245,13 +261,21 @@ read -r wait
     #[tokio::test]
     async fn device_pin_stays_scoped_and_never_carries_the_refresh_token() {
         let dir = tempfile::tempdir().unwrap();
-        let reply = start(fake(&dir, URL, true), "owner".into(), "workspace".into())
-            .await
-            .unwrap();
+        let reply = start(
+            fake(&dir, URL, true),
+            dir.path().to_owned(),
+            "owner".into(),
+            "workspace".into(),
+        )
+        .await
+        .unwrap();
         assert_eq!(reply["verificationUri"], URL);
         assert_eq!(reply["userCode"], "ABCD-12345");
         let id = reply["id"].as_str().unwrap();
         removed(&dir).await;
+        let local: Value =
+            serde_json::from_slice(&fs::read(dir.path().join("auth.json")).unwrap()).unwrap();
+        assert_eq!(local["tokens"]["refresh_token"], "never");
         let result = poll(id).unwrap().unwrap();
         let pin = result["pin"].as_str().unwrap();
         assert_eq!(result, json!({"pin":pin,"label":"test@example.invalid"}));
@@ -266,9 +290,14 @@ read -r wait
     #[tokio::test]
     async fn cancelling_a_pending_login_removes_the_isolated_home() {
         let dir = tempfile::tempdir().unwrap();
-        let reply = start(fake(&dir, URL, false), "owner".into(), "workspace".into())
-            .await
-            .unwrap();
+        let reply = start(
+            fake(&dir, URL, false),
+            dir.path().to_owned(),
+            "owner".into(),
+            "workspace".into(),
+        )
+        .await
+        .unwrap();
         let id = reply["id"].as_str().unwrap();
         assert_eq!(poll(id).unwrap(), None);
         cancel(id);
@@ -279,9 +308,14 @@ read -r wait
     #[tokio::test]
     async fn an_unanswered_code_expires_and_releases_the_login_directory() {
         let dir = tempfile::tempdir().unwrap();
-        let reply = start(fake(&dir, URL, false), "owner".into(), "workspace".into())
-            .await
-            .unwrap();
+        let reply = start(
+            fake(&dir, URL, false),
+            dir.path().to_owned(),
+            "owner".into(),
+            "workspace".into(),
+        )
+        .await
+        .unwrap();
         let id = reply["id"].as_str().unwrap();
         tokio::time::pause();
         tokio::time::advance(LIFETIME + Duration::from_secs(1)).await;
@@ -299,9 +333,14 @@ read -r wait
             false,
         );
         assert_eq!(
-            start(bin, "owner".into(), "workspace".into())
-                .await
-                .unwrap_err(),
+            start(
+                bin,
+                dir.path().to_owned(),
+                "owner".into(),
+                "workspace".into()
+            )
+            .await
+            .unwrap_err(),
             FAILED
         );
         removed(&dir).await;

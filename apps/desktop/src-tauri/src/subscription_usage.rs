@@ -88,14 +88,14 @@ async fn read(harness: Harness) -> SubscriptionUsage {
             row.windows = windows;
             if row.windows.is_empty() {
                 row.unavailable_reason = Some(
-                    "No subscription allowance reported. Check your sign-in method in Accounts."
+                    "No subscription allowance reported. Check your sign-in method in Models."
                         .into(),
                 );
             }
         }
         Err(_) => {
             row.unavailable_reason = Some(
-                "Couldn't read usage. Check your connection and sign-in in Accounts, then refresh."
+                "Couldn't read usage. Check your connection and sign-in in Models, then refresh."
                     .into(),
             )
         }

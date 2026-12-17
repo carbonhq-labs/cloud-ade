@@ -11,6 +11,7 @@ import { read } from "./service.mjs";
 import { deployment, signInConfig } from "./splitDeployment.mjs";
 import { taskApi } from "./taskApi.mjs";
 import { betaInvites, onboarding } from "./splitOnboarding.mjs";
+import { modelCatalog } from "./modelSettings.mjs";
 import { setupTicket } from "./splitSetup.mjs";
 import { workflowApi } from "./splitWorkflows.mjs";
 
@@ -62,7 +63,7 @@ export async function hostedApi(config) {
   const { access } = machines(store, { disabled: true }, models, {}, { authSecret: config.identitySecret });
   const enrollment = { enrollment: !!config.mail, checkout: !loginOnly && !!app.checkout };
   const catalog = { apiAccess: !loginOnly, compute: false, local: !hosted, demo: false, providers: [],
-    ...hosted && !loginOnly ? { macLogins: true, claudeSubscriptions: config.claudeSubscriptions === true } : {},
+    ...hosted && !loginOnly ? { macLogins: true, modelSettings: true, claudeSubscriptions: config.claudeSubscriptions === true } : {},
     ...hosted ? { hosted: { ...enrollment, setup: !loginOnly } } : { sandbox: enrollment },
     ...limitedBeta ? { agents: {}, plans: [], sizes: [] } : { agents: { claude_code: agents.claude_code }, plans, sizes } };
   async function availableSizes() {
@@ -172,6 +173,9 @@ export async function hostedApi(config) {
           }
         }
         if (app.team) await app.team.overview(workspaces, id);
+        if (hosted && !loginOnly) for (const w of workspaces) {
+          if (w.plan) w.modelSettings = await modelCatalog(store, await store.access(w.id, id), id);
+        }
         const versions = await models.versions(id);
         const privateTasks = !loginOnly && !!app.chats;
         return json({ ...await capabilities(), sizes: await availableSizes(), privateTasks,
@@ -189,7 +193,7 @@ export async function hostedApi(config) {
         requireThat(latest.m.handoffGrant === m.handoffGrant, "Handoff changed.", 403);
         return json(chat);
       }
-      if (action === "onboarding/setup") return json(await setupTicket(app, workspace, id, session.session.id));
+      if (action === "onboarding/setup") return json(await setupTicket(app, workspace, id, session.session.id, body.models === true));
       if (workflow) {
         if (!catalog.automationEvents && body.action === "scheduleCreate") {
           requireThat(["manual", "interval"].includes(body.data?.trigger?.type), "External automation events are disabled.", 403);

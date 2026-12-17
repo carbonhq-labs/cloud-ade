@@ -21,6 +21,9 @@ export default function WorkspaceSettings({ section, projectSetup }: { section: 
   const [error, setError] = useState("");
   const preview = useWorkspacePreview();
   if (preview && (preview.demo || !w) && section === "General") return <preview.Settings />;
+  if (section === "Billing" && overview && (!w || (w.owner && !plan && !w.billing))) {
+    return <div data-setting="Plan"><WorkspaceSetup key={w?.id ?? overview.user.id} /></div>;
+  }
   if (!w || !overview) return null;
   const refresh = async () => { await loadOverview(); };
   const run = async (action: () => Promise<void>) => {
@@ -52,14 +55,14 @@ export default function WorkspaceSettings({ section, projectSetup }: { section: 
         <p>{w.owner ? "This workspace has no active subscription." : "Ask the owner to renew workspace access."}</p>
         {w.owner && (w.billing ? <Button onClick={() => run(async () => {
           await external((await request<{ url: string }>("portal", { workspace: w.id })).url);
-        })}>Manage subscription</Button> : <Button onClick={() => openCloudSettings.emit("cloudAccount")}>Choose a plan</Button>)}
+        })}>Manage subscription</Button> : <Button onClick={() => openCloudSettings.emit("workspaceBilling")}>Choose a plan</Button>)}
       </div> : section === "Reviews" ? <Reviews key={w.id} w={w} overview={overview} /> :
       section === "Issues" ? <Workflow key={w.id} w={w} change={change} /> :
       section === "Activity" ? w.admin && <Report key={w.id} w={w} activity /> :
       section === "Usage" ? <><Usage w={w} minutes={plan.minutes} /><Report key={w.id} w={w} /></> :
       <div className="settings-card px-4">
         <Workspace key={w.id + section} w={w} overview={overview} plan={plan} section={section} launch={projectSetup ?? {}}
-          refresh={refresh} run={run} connect={() => openCloudSettings.emit("accounts")} />
+          refresh={refresh} run={run} connect={() => openCloudSettings.emit("models")} />
       </div>}
     {plan && section === "Projects" && <TrackerSources key={w.id} w={w} run={run} refresh={refresh} />}
   </fieldset>;

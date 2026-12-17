@@ -1,102 +1,168 @@
 import { useEffect, useState } from "react";
-import { Plus } from "lucide-react";
 import AgentIcon from "@/components/AgentIcon";
+import GitHubIcon from "@/components/GitHubIcon";
 import { HostedLogins } from "@/components/cloud/HostedLogins";
+import ModelSelector from "@/components/composer/ModelSelector";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { SelectField } from "@/components/ui/select-field";
+import { Switch } from "@/components/ui/switch";
 import { useComposerPrefs } from "@/hooks/useComposerPrefs";
-import { useEnabledNativeAgents } from "@/hooks/useEnabledAgents";
-import { AGENT_NAMES, EFFORT_LABELS, rememberedModel, usableEffort, usableModel } from "@/lib/model";
-import { invoke, LOCAL } from "@/lib/transport";
-import { nativeMac, openCloudSettings, useCloudAccount, type Overview } from "@/lib/workspaceCloud";
-import type { Model } from "@/types/events";
+import { setAgentEnabled, useEnabledAgents } from "@/hooks/useEnabledAgents";
+import { isAcp } from "@/lib/acpAgents";
+import { cacheFxModels, readFxModelCache, recordFxPick, repairFxModel } from "@/lib/fxModelPrefs";
+import { AGENT_NAMES, rememberedModel, usableEffort, usableModel } from "@/lib/model";
+import { invoke, listen, LOCAL } from "@/lib/transport";
+import { request, loadOverview, nativeMac, useCloudAccount, type Overview } from "@/lib/workspaceCloud";
+import type { Harness, Model } from "@/types/events";
+import OrganizationModels from "./OrganizationModels";
+import type { ModelState } from "./modelConnections";
+import AccountsSettings from "./AccountsSettings";
 import { drawer } from "./ConnectionCard";
 
-const models = {
-  codex: ["gpt-6.1-sol", "gpt-6-astra", "gpt6_astra", "gpt-6-luna"],
-  claude_code: ["opus", "sonnet", "haiku", "fable"],
-};
-type Agent = keyof typeof models;
-
-export default function ModelsSettings() {
+export default function ModelsSettings({ cwd = "" }: { cwd?: string }) {
   const { overview, w } = useCloudAccount(true);
-  if (!overview?.hosted || !overview.privateTasks || !w?.owner || !w.plan) {
-    return <Button variant="outline" onClick={() => openCloudSettings.emit("cloudAccount")}>Open Cloud account</Button>;
-  }
-  return <Models key={JSON.stringify([overview.user.id, w.id])} overview={overview} workspace={w.id} />;
+  const shared = nativeMac && overview?.hosted?.setup && overview.privateTasks && overview.macLogins && w?.owner && w.plan;
+  return <div className="settings-stack">
+    <section className="settings-section" data-setting="Defaults">
+      <header><h2>Defaults</h2><p className="text-muted-foreground">New tasks start with your last composer choices.</p></header>
+      <div className="settings-card settings-rows">
+        <div className="flex flex-wrap items-center justify-between gap-2" data-setting="New task">
+          <span>New task</span>
+          <DefaultModel />
+        </div>
+      </div>
+    </section>
+    {shared && <SharedConnections key={JSON.stringify([overview.user.id, w.id])} overview={overview} workspace={w.id} />}
+    {overview && w?.modelSettings && <WorkspaceModels key={JSON.stringify([overview.user.id, w.id])} workspace={w.id} />}
+    <section className="settings-section" data-setting={shared ? "Local agents" : "Your connections"}>
+      <h2>{shared ? "Local agents" : "Your connections"}</h2>
+      <AccountsSettings cwd={cwd} shared={shared ? { claude: !!overview.claudeSubscriptions } : undefined} />
+    </section>
+  </div>;
 }
 
-function Models({ overview, workspace }: { overview: Overview; workspace: string }) {
-  const [initial, setInitial] = useState<Agent>();
+type SavedModels = ModelState & { revision: string };
+
+async function configure<T>(workspace: string, models: object) {
+  const { ticket } = await request<{ ticket: string }>("onboarding/setup", { workspace, models: true });
+  return request<T>("provision", { models }, ticket);
+}
+
+function WorkspaceModels({ workspace }: { workspace: string }) {
+  const [state, set] = useState<SavedModels>();
+  const [details, list] = useState<Model[]>([]);
+  const [error, fail] = useState("");
+  const [generation, refresh] = useState(0);
+  useEffect(() => {
+    let live = true;
+    fail("");
+    void configure<SavedModels>(workspace, { op: "read" }).then(result => {
+      if (live) set(result);
+    }).catch(e => { if (live) fail(e.message); });
+    void Promise.all(["claude_code", "codex"].map(harness =>
+      invoke<Model[]>("list_models", { harness }, LOCAL).catch(() => [])))
+      .then(rows => { if (live) list(rows.flat().filter(Boolean)); });
+    return () => { live = false; };
+  }, [workspace, generation]);
+  if (error) return <div role="alert">{error} <Button size="sm" onClick={() => refresh(n => n + 1)}>Retry</Button></div>;
+  if (!state) return <p role="status">Loading model connections…</p>;
+  const revision = state.revision;
+  return <OrganizationModels state={state} details={details} catalog={details.map(m => m.id)}
+    change={async action => {
+      try {
+        set(await configure<SavedModels>(workspace, { ...action, revision }));
+        void loadOverview().catch(() => fail("Refresh to see your new model choices."));
+      } catch (e) {
+        if ((e as { status?: number }).status === 409) refresh(n => n + 1);
+        throw e;
+      }
+    }}
+    check={async (draft, id) => (await configure<{ models: string[] }>(workspace, { op: "check", draft, id, revision })).models} />;
+}
+
+function DefaultModel() {
   const [prefs, patch] = useComposerPrefs();
-  const enabled = useEnabledNativeAgents();
-  const { versions, macLogins, claudeSubscriptions } = overview;
-  const connected: { agent: Agent; label: string; subscription: boolean }[] = [];
-  if (macLogins && versions.chatgpt) connected.push({ agent: "codex", label: "ChatGPT subscription", subscription: true });
-  if (macLogins && claudeSubscriptions && versions.claude_subscription) connected.push({ agent: "claude_code", label: "Claude subscription", subscription: true });
-  if (versions.anthropic) connected.push({ agent: "claude_code", label: "Anthropic API key", subscription: false });
-  const agents = [...new Set(connected.map(c => c.agent))].filter(a => enabled.includes(a));
-  const selected = agents.find(a => a === prefs.harness);
-  const manage = !!(overview.hosted?.setup && nativeMac && macLogins);
-  return <div className="settings-stack text-ui">
-    <section className="settings-section" data-setting="Defaults">
-      <header><h2>Defaults</h2><p className="text-muted-foreground">New tasks on this Mac start with your last composer choices.</p></header>
-      <div className="settings-card settings-rows">
-        {agents.length ? <div className="flex flex-wrap items-center gap-2">
-          <span className="mr-auto">New task</span>
-          <SelectField size="sm" label="Default agent" placeholder="Choose agent" value={selected ?? null}
-            options={agents.map(value => ({ value, label: AGENT_NAMES[value] }))} onChange={harness => patch({ harness })} />
-          {selected && overview.privateModels && <ModelControls key={selected} agent={selected} />}
-        </div> : <div className="text-muted-foreground">{connected.length ? "Turn on a connected agent in Agent settings." : "Connect an agent to choose a default model."}</div>}
-      </div>
-    </section>
-    <section className="settings-section" data-setting="Your connections">
-      <header><h2>Your connections</h2><p className="text-muted-foreground">Available to your private Cloud tasks.</p></header>
-      <div className="settings-card settings-rows">
-        <div className="flex items-center justify-between gap-2">
-          {connected.length === 0 ? "No connections" : connected.length === 1 ? "1 connection" : `${connected.length} connections`}
-          <Button size="sm" variant="outline" disabled={!manage}
-            onClick={() => setInitial(versions.chatgpt && claudeSubscriptions ? "claude_code" : "codex")}><Plus />Add a connection</Button>
-        </div>
-        {connected.map(({ agent, label, subscription }) => <div key={label} className="flex items-center gap-3">
-          <AgentIcon harness={agent} className="size-5" brand />
-          <div className="mr-auto">{AGENT_NAMES[agent]}<p className="text-muted-foreground">{label}</p></div>
-          {subscription && <Button size="sm" variant="outline" disabled={!manage} onClick={() => setInitial(agent)}>Manage</Button>}
-        </div>)}
-      </div>
-    </section>
-    <Dialog open={manage && !!initial} onOpenChange={open => { if (!open) setInitial(undefined); }}>
+  const enabled = useEnabledAgents(LOCAL);
+  const harness = enabled.includes(prefs.harness) ? prefs.harness : enabled[0];
+  const [result, setResult] = useState<{ harness: Harness; models: Model[] }>();
+  const [generation, reload] = useState(0);
+  const refresh = () => reload(n => n + 1);
+  useEffect(() => {
+    const off = listen("models_changed", ({ server }) => { if (server === LOCAL) refresh(); });
+    return () => { void off.then(stop => stop()).catch(() => {}); };
+  }, []);
+  useEffect(() => {
+    if (isAcp(harness)) return;
+    let live = true;
+    void invoke<Model[]>("list_models", { harness }, LOCAL).catch(() => []).then(models => {
+      if (!live) return;
+      if (harness === "fx" && models) cacheFxModels(models);
+      setResult({ harness, models: models ?? [] });
+    });
+    return () => { live = false; };
+  }, [harness, generation]);
+  const models = result?.harness === harness ? result.models : [];
+  const remembered = rememberedModel(prefs.modelByHarness, harness);
+  const id = harness === "fx" ? repairFxModel(models, remembered) : usableModel(models, remembered, harness);
+  const model = models.find(m => m.id === id);
+  const saved = prefs.effortByModel[id] ?? null;
+  return <div data-setting="Default model">
+    <ModelSelector server={LOCAL} harness={harness} models={models} modelId={id}
+      effort={model ? usableEffort(model, saved, "high") : saved}
+      fast={prefs.fast} fastNote={null} onFastChange={fast => patch({ fast })}
+      isNewSession busy={false} loadingModels={!isAcp(harness) && result?.harness !== harness}
+      onHarnessChange={harness => patch({ harness })}
+      onChange={(modelId, effort) => {
+        if (harness === "fx") recordFxPick(models[0]?.provider, modelId);
+        patch({ harness, modelByHarness: { ...prefs.modelByHarness, [harness]: modelId },
+          ...(effort && { effortByModel: { ...prefs.effortByModel, [modelId]: effort } }) });
+      }}
+      onRefreshModels={() => void invoke("refresh_models", {}, LOCAL).catch(() => {}).then(refresh)}
+      onReloadModels={refresh}
+      onSeedProvider={provider => {
+        const cached = readFxModelCache()[provider];
+        if (cached?.length) setResult({ harness: "fx", models: cached });
+      }} />
+  </div>;
+}
+
+type SharedProvider = "codex" | "claude_code" | "github";
+
+function SharedConnections({ overview, workspace }: { overview: Overview; workspace: string }) {
+  const [initial, setInitial] = useState<SharedProvider>();
+  const enabled = useEnabledAgents();
+  const { versions, claudeSubscriptions } = overview;
+  const rows: SharedProvider[] = ["codex"];
+  if (claudeSubscriptions) rows.push("claude_code");
+  rows.push("github");
+  return <section className="settings-section" data-setting="Your connections">
+    <header><h2>Your connections</h2><p className="text-muted-foreground">Connect once for this Mac and Cloud.</p></header>
+    <div className="settings-card settings-rows">
+      {rows.map(id => {
+        const label = id === "github" ? "GitHub" : AGENT_NAMES[id];
+        const saved = id === "github" ? versions.github : id === "codex" ? versions.chatgpt : versions.claude_subscription;
+        const on = id !== "github" && enabled.includes(id);
+        return <div key={id} data-setting={label} className="flex items-center gap-3">
+          {id === "github" ? <GitHubIcon className="size-5" /> : <AgentIcon harness={id} className="size-5" brand />}
+          <div className="mr-auto">{label}
+            <p className="text-muted-foreground">{saved ? "Saved in Cloud" : "Not connected to Cloud"}</p>
+          </div>
+          <Button size="sm" variant="outline" aria-label={`${saved ? "Manage" : "Connect"} ${label}`}
+            onClick={() => setInitial(id)}>{saved ? "Manage" : "Connect"}</Button>
+          {id !== "github" && <Switch aria-label={`Show ${label} in the agent picker`} checked={on}
+            disabled={on && enabled.length === 1} onCheckedChange={value => setAgentEnabled(id, value)} />}
+        </div>;
+      })}
+      {versions.anthropic && <div className="flex items-center gap-3">
+        <AgentIcon harness="claude_code" className="size-5" brand />Anthropic API key
+      </div>}
+    </div>
+    <Dialog open={!!initial} onOpenChange={open => { if (!open) setInitial(undefined); }}>
       <DialogContent className={`${drawer} content-start`}>
-        <DialogTitle>Cloud connections</DialogTitle>
+        <DialogTitle>Connections</DialogTitle>
         <DialogDescription>{overview.user.email ?? overview.user.name}</DialogDescription>
         {initial && <HostedLogins overview={overview} workspace={workspace} initial={initial} manage done={() => setInitial(undefined)} />}
       </DialogContent>
     </Dialog>
-  </div>;
-}
-
-function ModelControls({ agent }: { agent: Agent }) {
-  const [prefs, patch] = useComposerPrefs();
-  const [list, setList] = useState<Model[]>();
-  useEffect(() => {
-    let live = true;
-    void invoke<Model[]>("list_models", { harness: agent }, LOCAL).then(rows => {
-      if (live) setList(rows.filter(row => models[agent].includes(row.id)));
-    }).catch(() => { if (live) setList([]); });
-    return () => { live = false; };
-  }, [agent]);
-  if (!list?.length) return <span className="text-muted-foreground">{list ? "Models unavailable" : "Loading models…"}</span>;
-  const id = usableModel(list, rememberedModel(prefs.modelByHarness, agent), agent);
-  const model = list.find(m => m.id === id);
-  const efforts = model?.efforts.filter(e => ["low", "medium", "high", "xhigh", "max"].includes(e) ||
-    (e === "ultra" && agent === "codex" && id !== "gpt-6-luna")) ?? [];
-  return <>
-    <SelectField size="sm" label="Default model" value={id} options={list.map(m => ({ value: m.id, label: m.label }))}
-      onChange={value => patch({ modelByHarness: { ...prefs.modelByHarness, [agent]: value } })} />
-    {model && efforts.length > 0 && <SelectField size="sm" label="Default effort"
-      value={usableEffort({ ...model, efforts }, prefs.effortByModel[id] ?? null, "high")}
-      options={efforts.map(value => ({ value, label: EFFORT_LABELS[value] }))}
-      onChange={value => patch({ effortByModel: { ...prefs.effortByModel, [id]: value } })} />}
-  </>;
+  </section>;
 }

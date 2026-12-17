@@ -60,7 +60,7 @@ Carbon keeps replaced and deleted versions in local history under `atoms-shared-
 
 **The page reads Atom chats off the active list, whichever list the sidebar shows.** The sidebar holds one side of the settled split at a time. While it shows settled sessions, `useAtoms` reads the active list itself on its own clock (`active`), or the Atom's chat would never load and its Tasks tab would empty.
 
-**An Atom's finished turn raises no Done notice.** Routines and handoffs end turns all day, and the rail's dot already says one is unread. `setQuietSessions` hands `announce` the Atom chat ids; a question an Atom asks still announces, in every profile, since an Atom belongs to no project. Clicking a notice for an Atom, or for a hidden session one started, opens the Atoms page, never the Tasks view.
+**An Atom's finished turn raises no Done notice.** Routines and handoffs end turns all day, and the rail's dot already says one is unread. `setQuietSessions` hands `announce` the Atom chat ids; a question an Atom asks still announces. Clicking a notice for an Atom, or for a hidden session one started, opens the Atoms page, never the Tasks view.
 
 **Sessions an Atom starts are ordinary sessions.** They show in the sidebar and in the Atom's Tasks tab, joined on `parentSessionId`. A card waiting in one lights the Atom's row and the rail button. PR state comes from the sidebar's own marks.
 

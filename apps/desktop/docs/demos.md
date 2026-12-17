@@ -29,8 +29,6 @@ Today: [more-panel.html](../demo/more-panel.html) for the More tab's checklist b
 
 [atom-timestamps.html](../demo/atom-timestamps.html) mounts the real `Chat` over one conversation spanning a year, drawn as an Atom's (`messages`) beside a task's (`work`), for the time lines above Atom messages (#284). Days count back from the real today, so Today and Yesterday read true whenever it opens.
 
-[profiles.html](../demo/profiles.html) mounts profile settings and the footer switcher with saved demo profiles, for icon and color selection, keyboard access and overflow at different sidebar widths.
-
 [main-font.html](../demo/main-font.html) mounts the real font picker beside interface, chat and code samples. Its **Run keyboard checks** button verifies IME confirmation, WebKit's composition Enter, unmatched searches and keyboard selection.
 
 [slides.html](../demo/slides.html) mounts Spaces with three decks in different authored themes and the deck editor around them. Saves land in memory, and **Agent edit** writes a revision behind the editor, so an edit made just before it reaches the conflict dialog. Covers draw on scroll into view, so a hidden browser tab (the session browser) shows the glyph until IntersectionObserver fires.

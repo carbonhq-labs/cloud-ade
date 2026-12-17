@@ -32,11 +32,12 @@ beforeEach(() => {
   vi.mocked(serverConnected).mockReturnValue(true);
 });
 
-it("groups only unambiguous exact names in the same space", () => {
+it("groups only unambiguous exact names regardless of legacy profile tags", () => {
   const personal = { ...mac, space: "Personal", path: "/personal/app" };
   const lower = { ...box, name: "app", path: onBox("/srv/app") };
   const other = { ...mac, path: "/elsewhere/app" };
-  expect(groupProjects([box, personal, mac, lower])).toEqual([personal, group, lower]);
+  expect(groupProjects([box, personal, mac, lower])).toEqual([box, personal, mac, lower]);
+  expect(groupProjects([box, { ...mac, space: "Personal" }])).toHaveLength(1);
   expect(groupProjects([mac, other, box])).toEqual([mac, other, box]);
   expect(machinesOf(group)).toEqual([mac, box]);
   expect(projectOf([group], onBox("/srv/repo/tests/unit"))).toBe(group);
@@ -87,14 +88,14 @@ it("checks connectivity before any edit and restores the first machine if the se
   }), "local");
 });
 
-it("links a fresh checkout with its own path, shared folders and the source space", async () => {
+it("links a fresh checkout with its own path, shared folders and no profile tag", async () => {
   const added = { ...box, space: null, name: "repo", folders: [] };
-  vi.mocked(invoke).mockResolvedValueOnce([]).mockResolvedValueOnce([added]).mockResolvedValueOnce([box]);
+  vi.mocked(invoke).mockResolvedValueOnce([]).mockResolvedValueOnce([box]);
   await expect(linkProjectMachine(mac, "dev", async () => [added])).resolves.toEqual([box]);
   expect(invoke).toHaveBeenNthCalledWith(2, "update_project", expect.objectContaining({
     name: mac.name, folders: [box.path, onBox("/srv/docs")],
   }), "dev");
-  expect(invoke).toHaveBeenNthCalledWith(3, "set_project_space", { path: box.path, space: "Work" }, "dev");
+  expect(invoke).toHaveBeenCalledTimes(2);
 });
 
 it("never repurposes an existing project and detaches only a failed new link", async () => {

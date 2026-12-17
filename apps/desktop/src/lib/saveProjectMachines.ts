@@ -6,7 +6,7 @@ import { invoke, serverOfPath } from "./transport";
 import type { Project } from "@/types/events";
 
 function layout(project: MachineProject) {
-  return JSON.stringify(machinesOf(project).map((p) => [p.space, p.name, p.folderRoot, projectFolders(p)]));
+  return JSON.stringify(machinesOf(project).map((p) => [p.name, p.folderRoot, projectFolders(p)]));
 }
 
 export async function saveProjectMachines(project: MachineProject, edit: ProjectEdit, opened = project) {
@@ -28,7 +28,7 @@ export async function saveProjectMachines(project: MachineProject, edit: Project
   for (const { member, server, folders } of changes) {
     try {
       const list = await invoke<Project[]>("update_project", { ...edit, path: member.path, folders, name }, server);
-      const matches = list.filter((p) => p.name === name && p.space === member.space);
+      const matches = list.filter((p) => p.name === name);
       const updated = list.find((p) => p.path === folders[0])
         ?? list.find((p) => p.folders?.includes(member.path))
         ?? (matches.length === 1 ? matches[0] : undefined);
@@ -77,16 +77,14 @@ export async function linkProjectMachine(
       throw Error(`That folder's origin is ${latest.remote}, not ${remote}. Choose a checkout of ${project.name}.`);
     }
     // With no origin it joins by name, which another project of that name would share.
-    const twin = projects.find((p) => p.space === project.space && p.name === project.name && p.remote && p.remote !== remote);
+    const twin = projects.find((p) => p.name === project.name && p.remote && p.remote !== remote);
     if (!latest.remote && remote && twin) {
       throw Error(`That folder has no origin remote, so it can't be told apart from ${project.name} on ${serverName(serverOfPath(twin.path))}. Choose a checkout with its origin set.`);
     }
     const folders = projectFoldersOn(project, latest, sourceFolders);
-    const updated = await invoke<Project[]>("update_project", {
+    return await invoke<Project[]>("update_project", {
       path, folders, name: project.name, icon: project.icon, color: project.color, replaceAppearance: true,
     }, server);
-    if (!project.space) return updated;
-    return await invoke<Project[]>("set_project_space", { path, space: project.space }, server);
   } catch (error) {
     try {
       await invoke("remove_project", { path }, server);

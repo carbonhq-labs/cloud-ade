@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -26,11 +26,12 @@ const catalog = {
 };
 function Desktop() {
   const paid = useCloudPlan();
+  const [billing, setBilling] = useState(false);
   return <TooltipProvider>
     <p>Desktop</p>
     <ProfileMenu profile={{ name: "Sam", avatar: null }} onProfile={vi.fn()} onSettings={vi.fn()} />
-    <SettingsNavigation tab="appearance" onTabChange={vi.fn()} onResult={vi.fn()} panelId="test" focusOnMount={false} />
-    {paid ? <WorkspaceSettings section="General" /> : <AccountSettings />}
+    <SettingsNavigation tab={billing ? "workspaceBilling" : "appearance"} onTabChange={tab => setBilling(tab === "workspaceBilling")} onResult={vi.fn()} panelId="test" focusOnMount={false} />
+    {paid ? <WorkspaceSettings section="General" /> : billing ? <WorkspaceSettings section="Billing" /> : <AccountSettings />}
   </TooltipProvider>;
 }
 const render = (key = 1) => act(async () => root.render(<FirstLaunch key={key}><Desktop /></FirstLaunch>));
@@ -109,7 +110,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("remembers local Free access until sign-in from My account", async () => {
+it("remembers local Free access until sign-in from Profile", async () => {
   await click("Get started");
   await click("Continue with Free");
   expect(host.textContent).toContain("Set up your profile");
@@ -124,7 +125,8 @@ it("remembers local Free access until sign-in from My account", async () => {
   expect(host.textContent).toContain("Desktop");
   await render(2);
   expect(host.textContent).toContain("Desktop");
-  expect(host.textContent).toContain("My account");
+  expect(host.textContent).toContain("Profile");
+  expect(host.textContent).not.toContain("My account");
   expect(host.textContent).not.toMatch(/Cloud(?! credentials)|Plans and workspaces|Continue with Free/);
   expect(signedIn()).toBe(false);
   expect(calls).not.toContain("/overview");
@@ -160,7 +162,8 @@ it("offers plans after signup and keeps Free signed in without checkout", async 
   await click("Skip for now");
   await click("Skip tour");
   await click("Skip local setup");
-  expect(host.textContent).toContain("Plans and workspaces");
+  expect(host.textContent).not.toContain("Plans and workspaces");
+  expect(host.textContent).toContain("Log out");
   expect(host.textContent).not.toMatch(/Choose a plan|Cloud machines/);
   expect(calls).not.toContain("/workspace");
   expect(calls).not.toContain("/checkout");
@@ -182,7 +185,8 @@ it("offers Free when creating an account from Settings after local setup", async
   await click("Skip tour");
   expect(host.textContent).toContain("Set up your agents");
   await click("Skip local setup");
-  expect(host.textContent).toContain("Plans and workspaces");
+  expect(host.textContent).not.toContain("Plans and workspaces");
+  expect(host.textContent).toContain("Log out");
   expect(host.textContent).not.toContain("Choose a plan");
   expect(calls).not.toContain("/checkout");
 });
@@ -289,13 +293,14 @@ it("takes signed-in Free users directly to local setup", async () => {
   expect(calls).toContain("/overview");
 });
 
-it("only offers Free users upgrades and invitations in account settings", async () => {
+it("offers upgrades and invitations in Billing and keeps them out of Profile", async () => {
   await login();
   expect(host.textContent).toContain("Set up your agents");
   expect(host.textContent).not.toMatch(/Cloud|Choose a plan|Join a workspace/);
   await click("Skip local setup");
   expect(host.textContent).not.toMatch(/Cloud(?! credentials)|Choose a plan|Join a workspace/);
-  await click("Plans and workspaces");
+  expect(host.textContent).not.toContain("Plans and workspaces");
+  await click("Billing");
   expect(host.textContent).toContain("Get Carbon Plus");
   await click("Join a workspace");
   input("value").value = "demo-code";
