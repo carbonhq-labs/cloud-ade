@@ -80,7 +80,7 @@ pub async fn cloud_claude_label() -> Result<Option<String>, String> {
 }
 
 /// A separate config and environment prevent another account or project hooks from answering.
-async fn verify(token: &str) -> Result<(), String> {
+pub(super) async fn verify(token: &str) -> Result<(), String> {
     let bin = binpath::claude().await;
     if !bin.is_absolute() {
         return Err("Install Claude Code on this Mac first.".into());

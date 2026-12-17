@@ -16,6 +16,12 @@ export const providers = {
   github: { label: "GitHub", agents: "Repository access", icon: "github" },
 } as const;
 
+export const machineProviders = {
+  ...providers,
+  chatgpt: { label: "ChatGPT subscription" },
+  claude_subscription: { label: "Claude subscription" },
+};
+
 export function ProviderSettings() {
   const { overview, busy, run, refresh, error } = useCloud();
   if (!overview || !overview.workspaces.some(w => w.plan)) return null;

@@ -1,3 +1,4 @@
+import { personalAgent } from "./hostedLogins.mjs";
 import { saveLabels } from "./tasks.mjs";
 import { randomUUID } from "node:crypto";
 import { field, requireThat, sizes, Refusal } from "./plans.mjs";
@@ -47,6 +48,11 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
         return models.read(m.creator, provider, provider === "github" ? config.connection : config.modelConnection);
       }
       const pins = crewPins && ["task","atom"].includes(current.kind) ? await crewPins(m.id) : [];
+      if (provider === m.modelProvider && personalAgent(m.harness, provider)) {
+        const pin = await one("SELECT model FROM hosted_machine_logins WHERE machine=?", m.id);
+        if (!pin) return null;
+        pins.push(pin);
+      }
       const apiPin = await one("SELECT model,github FROM api_pins WHERE machine=?", m.id);
       if (apiPin) pins.push(apiPin);
       if (pendingCompletion && (tools || workerCapacity) && current.kind !== "setup") {
@@ -69,7 +75,9 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
     const harness = data.harness ?? "claude_code";
     requireThat(typeof harness === "string" && Object.hasOwn(agents, harness) && (!driver.simulated || harness === "claude_code"), "Choose an agent.");
     const modelProvider = data.modelProvider ?? agents[harness][0];
-    requireThat(agents[harness].includes(modelProvider), "Choose a supported provider.");
+    const subscription = workerGuard && personalAgent(harness, modelProvider) &&
+      data.audience === "private" && w.owner === uid;
+    requireThat(subscription || agents[harness].includes(modelProvider), "Choose a supported provider.");
     const size = (driver.sizes ?? sizes).find(s => s.id === data.size);
     requireThat(size, "Choose a size.");
     const id = randomUUID();
@@ -226,6 +234,9 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
       if (fresh && details) data = { ...data, size: data.size ?? details.size, branch: data.branch ?? details.branch };
       const id = fresh ? await create(w, uid, automation && data.scheduleName ? { ...data, name: data.scheduleName } : data) : field(data.id, "machine");
       const m = await access(w.id, uid, id);
+      if (personalAgent(m.harness, m.modelProvider)) requireThat(api && !automation && !review && m.creator === uid &&
+        m.audience === "private" && projectRow?.creator === uid && projectRow.audience === "private",
+        "Subscription tasks must stay private.", 403);
       requireThat(m.kind !== "review", "Review machines are disposable.", 409);
       requireThat(m.state === "stopped" && !busy.has(id), "Machine already started.", 409);
       if (driver.requiresModel) requireThat(await models.read(m.creator, m.modelProvider), "The owner must connect this provider in Connections.", 409);
@@ -545,6 +556,9 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
     share: (w, uid, id, audience, users, changed) => withStableAccess(id, () => atomic(async () => {
       await store.access(w.id, uid, false, true);
       await requireSettled(id);
+      const machine = await one('SELECT harness,"modelProvider" FROM machines WHERE id=?', id);
+      requireThat(!personalAgent(machine?.harness, machine?.modelProvider),
+        "Subscription tasks must stay private.", 403);
       await store.share(w, uid, id, audience, users);
       await changed?.(w.id, id);
     })),

@@ -28,7 +28,7 @@ function agentLabel(harness: string, provider: Provider) {
 
 export function CloudApiKeys({ w, overview }: Props) {
   if (!overview.apiAccess || overview.preview) return null;
-  return <section className="settings-section min-w-0 wrap-anywhere" data-setting="API keys">
+  return <section className="settings-section min-w-0 text-ui wrap-anywhere" data-setting="API keys">
     <h2>API keys</h2>
     <Keys key={JSON.stringify([overview.user.id, w.id, !!w.plan])} w={w} overview={overview} />
   </section>;

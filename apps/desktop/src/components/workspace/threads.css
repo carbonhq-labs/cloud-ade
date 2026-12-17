@@ -4,11 +4,6 @@ html[data-mode="dark"] .chat-scroll {
   background: #121214;
 }
 
-html[data-mode="dark"] aside:has(.thread-hero) {
-  background: #0a0a0b;
-  --sidebar-accent: #1c1c1e;
-}
-
 [role="tablist"]:has(> .tab-strip > .tab-close) {
   overflow-x: auto;
   scrollbar-width: none;

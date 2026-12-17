@@ -1123,6 +1123,20 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             provider_connections::github_device_login,
             cloud::logins::cloud_login_settings,
+            #[cfg(target_os = "macos")]
+            cloud::hosted::hosted_login,
+            #[cfg(target_os = "macos")]
+            cloud::hosted::start_hosted_codex_login,
+            #[cfg(target_os = "macos")]
+            cloud::hosted::poll_hosted_codex_login,
+            #[cfg(target_os = "macos")]
+            cloud::hosted::cancel_hosted_codex_login,
+            #[cfg(target_os = "macos")]
+            cloud::hosted::save_hosted_login,
+            #[cfg(target_os = "macos")]
+            cloud::hosted::hosted_claude_label,
+            #[cfg(target_os = "macos")]
+            cloud::hosted::deliver_hosted_claude,
             cloud::logins::set_cloud_login_enabled,
             #[cfg(target_os = "macos")]
             cloud::claude::cloud_claude_label,

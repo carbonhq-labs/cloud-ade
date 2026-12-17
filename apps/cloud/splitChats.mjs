@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
+import { chatSpend } from "./carbon.mjs";
 import { now, requireThat } from "./plans.mjs";
 
 export const chatSchema = `CREATE TABLE IF NOT EXISTS split_chats(
@@ -22,7 +23,7 @@ export function splitChats(store, secret) {
     const nonce = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", key, nonce);
     cipher.setAAD(binding(m));
-    const body = cipher.update(JSON.stringify({ messages, working: !!chat.working, updated: now() }));
+    const body = cipher.update(JSON.stringify({ messages, working: !!chat.working, spend: chatSpend(chat.spend), updated: now() }));
     const end = cipher.final();
     await store.run(`INSERT INTO split_chats(machine,payload) VALUES(?,?)
       ON CONFLICT(machine) DO UPDATE SET payload=excluded.payload`, m.id, Buffer.concat([nonce, cipher.getAuthTag(), body, end]));

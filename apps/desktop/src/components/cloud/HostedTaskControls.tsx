@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { sizeAllowed } from "@/lib/taskOptions";
-import { loadOverview, request, type Machine, type Overview, type Workspace } from "@/lib/workspaceCloud";
+import { usesSubscription, loadOverview, request, type Machine, type Overview, type Workspace } from "@/lib/workspaceCloud";
 import { MachinePreviews } from "./MachinePreviews";
 import { useTaskWorkflow } from "./PrivateWorkflow";
 import { TaskDelivery } from "./TaskDelivery";
@@ -35,7 +35,7 @@ export function HostedTaskControls({ w, m, overview }: Props) {
       </DialogContent>
     </Dialog>}
     {owner && <>
-      <TaskAccess w={w} m={m} overview={overview} size={size} />
+      {!usesSubscription(m) && <TaskAccess w={w} m={m} overview={overview} size={size} />}
       <TaskPower w={w} m={m} overview={overview} size={size} />
     </>}
   </>;
@@ -115,7 +115,7 @@ function TaskPower({ w, m, overview, size }: Props & { size?: Size }) {
         <DialogDescription>{m.name} · {w.name}</DialogDescription>
       </header>
       {size && sizeAllowed(w, size) ? <>
-        <p>This machine uses {size.weight}× workspace minutes. Anthropic bills your API key separately.</p>
+        <p>This machine uses {size.weight}× workspace minutes. {usesSubscription(m) ? "Your agent uses your subscription." : "Anthropic bills your API key separately."}</p>
         {m.handoff && <p>{m.handoff.email} still has access and can reply when the machine resumes.</p>}
         <Button className="justify-self-end" disabled={flow.pending} onClick={() =>
           flow.send("taskResume", { confirm: true, size: size.id, weight: size.weight })}>Confirm resume</Button>

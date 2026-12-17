@@ -7,7 +7,7 @@ import Counts from "@/components/changes/Counts";
 import Note, { unreadableText } from "@/components/changes/Note";
 import DiffView from "@/components/chat/DiffView";
 import { useFileVersions } from "@/hooks/useChanges";
-import { useLocalStorage } from "@/hooks/useLocalStorage";
+import { useDiffView } from "@/lib/viewPreferences";
 import { splitPath } from "@/lib/changes";
 import type { ChangedFile } from "@/types/events";
 
@@ -69,7 +69,7 @@ export default function DiffPane({
   // Split by default, which is also the library's own default and what anyone
   // arriving from another git client expects. Stored, because it is a way of
   // reading rather than a property of the file being read.
-  const [diffStyle, setDiffStyle] = useLocalStorage<DiffStyle>("ade.diffStyle", "split");
+  const [diffStyle, setDiffStyle] = useDiffView();
 
   const readable = !!file && !file.binary;
   const { versions, error } = useFileVersions(

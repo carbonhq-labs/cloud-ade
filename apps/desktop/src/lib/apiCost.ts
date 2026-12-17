@@ -52,8 +52,12 @@ function ratesFor(model: string): Rates | undefined {
 }
 
 type Spend = { tokens: number; usd: number };
+type Counts = Pick<Usage, "inputTokens" | "outputTokens" | "cachedInputTokens" | "cacheWriteTokens" | "costUsd">;
+type ModelCounts = Counts & Pick<ModelUsage, "model">;
+export type TurnUsage = Counts & { model: string | null; perModel: ModelCounts[] };
+type SpendTurn = { harness: string; usage: TurnUsage | null; inherited?: boolean };
 
-function price(usage: Usage | ModelUsage, model: string, includesCache: boolean): Spend | null {
+function price(usage: Counts, model: string, includesCache: boolean): Spend | null {
   const rate = ratesFor(model);
   if (!rate || usage.inputTokens == null || usage.outputTokens == null) return null;
   const [input, output, cached, write = input] = rate;
@@ -73,13 +77,23 @@ function delta(now: number | null | undefined, previous: number | null | undefin
 
 export function sessionSpend(events: AgentEvent[], session: SessionSnapshot | null) {
   if (!session) return null;
-  const model = session.model || "";
   const created = Date.parse(session.created);
+  function* turns(): Generator<SpendTurn> {
+    for (const { payload, ts, subagent, harness } of events) {
+      if (subagent || payload.type !== "turn_completed") continue;
+      // A fork inherits the parent's counters, but only spends the difference after creation.
+      yield { harness, usage: payload.usage, inherited: Date.parse(ts) < created };
+    }
+  }
+  return usageSpend(session.model || "", turns());
+}
+
+export function usageSpend(model: string, turns: Iterable<SpendTurn>) {
   const total = { tokens: 0, usd: 0 };
-  const previous = new Map<string, ModelUsage>();
+  const previous = new Map<string, ModelCounts>();
   const rows = new Map<string, { model: string; tokens: number; usd: number | null }>();
   let input = 0, output = 0, cached = 0, writes = 0;
-  function record(usage: Usage | ModelUsage, id: string, includesCache: boolean, estimate: boolean) {
+  function record(usage: Counts, id: string, includesCache: boolean, estimate: boolean) {
     const part = price(usage, id, includesCache);
     const reads = usage.cachedInputTokens ?? 0;
     const fresh = Math.max(0, (usage.inputTokens ?? 0) - (includesCache ? reads : 0));
@@ -99,20 +113,16 @@ export function sessionSpend(events: AgentEvent[], session: SessionSnapshot | nu
       total.usd += part.usd;
     }
   }
-  let agent: AgentEvent["harness"] | undefined;
+  let agent: string | undefined;
   let lastCost: number | undefined;
   let reported: number | undefined;
-  for (const { payload, ts, subagent, harness } of events) {
-    if (subagent || payload.type !== "turn_completed") continue;
+  for (const { harness, usage, inherited } of turns) {
     if (agent !== harness) {
       previous.clear();
       lastCost = undefined;
       agent = harness;
     }
-    const usage = payload.usage;
     if (!usage) continue;
-    // A fork inherits the parent's counters, but only spends the difference after creation.
-    const inherited = Date.parse(ts) < created;
     const billed = delta(usage.costUsd, lastCost);
     if (billed != null && usage.costUsd != null) {
       if (!inherited) reported = (reported ?? 0) + billed;

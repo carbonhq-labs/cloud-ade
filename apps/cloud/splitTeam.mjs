@@ -1,3 +1,4 @@
+import { personalAgent } from "./hostedLogins.mjs";
 import { randomUUID } from "node:crypto";
 import { canRun, field, now, requireThat } from "./plans.mjs";
 
@@ -94,7 +95,7 @@ export function teamAccess(app) {
   return { task, shared, revoke, overview };
 }
 
-export function teamCommands({ app, store, fleet, models, driver }) {
+export function teamCommands({ app, store, fleet, models, driver, environment }) {
   const { one, run } = store;
   const { task } = app.team;
   async function access(workspace, uid, id, ownerOnly) {
@@ -141,6 +142,8 @@ export function teamCommands({ app, store, fleet, models, driver }) {
       return fleet.apiResume(w, { id: member }, id, { admit: check, check, release: async () => {} });
     }
     requireThat(action === "teamGrant", "Unknown command.");
+    requireThat(!personalAgent(m.harness, m.modelProvider), "Subscription tasks must stay private.", 403);
+    requireThat((await environment.describe(m)).repositories.length <= 1, "Tasks with multiple repositories must stay private.", 403);
     requireThat(Number.isSafeInteger(data.accessRevision) && (await run(`UPDATE machines SET handoff_revision=handoff_revision+1
       WHERE id=? AND handoff_revision=?`, id, data.accessRevision)).changes, "Refresh the task before sharing.", 409);
     const email = field(data.email, "verified email", 254).toLowerCase();

@@ -1,3 +1,4 @@
+import { codexFile } from "./hostedLogins.mjs";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { connections } from "./connections.mjs";
@@ -56,6 +57,44 @@ export async function setupService(config, send = fetch) {
   const { store } = app;
   const models = await connections(store, config.encryptionSecret);
   const personal = projectConfig(store, config.encryptionSecret);
+  async function commit(grant, digest, apply) {
+    return store.atomic(async () => {
+      await eligible(app, grant, true);
+      requireThat(await store.one(`SELECT digest FROM split_setup_tickets WHERE digest=? AND used AND expires>? FOR UPDATE`,
+        digest, now()), "Setup expired. Try again.", 403);
+      return apply();
+    });
+  }
+
+  async function connect(grant, digest, data) {
+    const { member, workspace } = grant;
+    const { connection, previous, value } = data;
+    requireThat(connection !== "claude_subscription" || config.claudeSubscriptions === true,
+      "Claude subscription setup is unavailable.", 403);
+    requireThat(data.owner === member && data.workspace === workspace, "Check the Cloud account.", 403);
+    requireThat(Object.keys(data).every(key => ["connection","owner","workspace","previous","value"].includes(key)) &&
+      ["github","chatgpt","claude_subscription"].includes(connection) &&
+      (previous === null || (typeof previous === "string" && /^[a-f0-9]{24}$/.test(previous))) &&
+      (value !== null || previous), "Check the connection.");
+    let file;
+    if (value !== null) {
+      if (connection === "github") {
+        requireThat(typeof value === "string" && /^[!-~]{16,512}$/.test(value) && !value.startsWith("sk-"), "Check GitHub sign-in.");
+        await verifyProvider("github", value, send);
+        file = value;
+      } else file = connection === "chatgpt" ? codexFile(value) : value;
+    }
+    return commit(grant, digest, async () => {
+      if (previous) {
+        await store.one("SELECT set_config('carbon.setup_ticket', ?, true)", digest);
+        const result = await store.run("DELETE FROM provider_connections WHERE owner=? AND provider=? AND nonce=?",
+          member, connection, Buffer.from(previous, "hex"));
+        requireThat(result.changes, "Refresh your connections.", 409);
+      }
+      return { version: file ? await models.save(member, connection, file, undefined, true) : null };
+    });
+  }
+
   async function provision(ticket, data) {
     const digest = hash(ticket);
     const grant = await store.one(`UPDATE split_setup_tickets SET used=true WHERE digest=? AND NOT used AND expires>?
@@ -63,8 +102,9 @@ export async function setupService(config, send = fetch) {
     requireThat(grant, "Setup expired. Try again.", 403);
     await eligible(app, grant);
     const { member, workspace } = grant;
+    if (data?.connection) return connect(grant, digest, data);
     requireThat(data && typeof data === "object" && !Array.isArray(data) &&
-      Object.keys(data).every(k => ["repo","branch","github","anthropic","initialize","variables"].includes(k)), "Check setup details.");
+      Object.keys(data).every(k => ["repo","branch","github","anthropic","initialize","variables","useAccounts"].includes(k)), "Check setup details.");
     const repo = field(data.repo, "repository", 180);
     const { branch = "", initialize = "", variables = {} } = data;
     location(repo, branch);
@@ -72,7 +112,11 @@ export async function setupService(config, send = fetch) {
     requireThat(typeof initialize === "string" && initialize.length <= 16384 && !initialize.includes("\0"), "Check the setup command.");
     const versions = await models.versions(member);
     const keys = {};
-    for (const provider of ["github","anthropic"]) {
+    const accounts = data.useAccounts === true;
+    if (accounts) requireThat(versions.github && data.anthropic === undefined && data.github === undefined,
+      "Connect GitHub on your Mac first.", 409);
+    const required = accounts ? ["github"] : ["github","anthropic"];
+    for (const provider of required) {
       requireThat(!versions[provider] || data[provider] === undefined, "Refresh to use your existing connection.", 409);
       const key = versions[provider] ? await models.read(member, provider, versions[provider]) : data[provider];
       requireThat(typeof key === "string" && /^[!-~]{16,512}$/.test(key) &&
@@ -83,16 +127,13 @@ export async function setupService(config, send = fetch) {
     requireThat(!Object.values(keys).some(key => setup.some(value => value.includes(key))), "Keep provider credentials out of setup.");
     const selected = await checkRepository(send, keys.github, repo, branch);
     requireThat(!Object.values(keys).some(key => selected.includes(key)), "Keep provider credentials out of the branch name.");
-    await verifyProvider("anthropic", keys.anthropic, send);
-    return store.atomic(async () => {
-      await eligible(app, grant, true);
-      requireThat(await store.one("SELECT digest FROM split_setup_tickets WHERE digest=? AND used AND expires>? FOR UPDATE",
-        digest, now()), "Setup expired. Try again.", 403);
+    if (!accounts) await verifyProvider("anthropic", keys.anthropic, send);
+    return commit(grant, digest, async () => {
       const projects = await store.all("SELECT repo FROM projects WHERE workspace=? AND creator=?", workspace, member);
       requireThat(projects.length < 100, "Project limit reached.", 409);
       requireThat(!projects.some(p => p.repo.toLowerCase() === repo.toLowerCase()), "This repository is already connected.", 409);
       const current = await models.versions(member);
-      for (const provider of ["github","anthropic"]) {
+      for (const provider of required) {
         requireThat(current[provider] === versions[provider], "Your connections changed. Refresh and try again.", 409);
         if (!current[provider]) await models.save(member, provider, keys[provider], undefined, true);
       }

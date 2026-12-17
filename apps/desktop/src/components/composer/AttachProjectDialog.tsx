@@ -24,24 +24,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import Spinner from "@/components/ui/spinner";
-import { readLocalStorage, writeLocalStorage } from "@/hooks/useLocalStorage";
+import { useProjectRepos } from "./useProjectRepos";
 import { machinesOf, type MachineProject } from "@/lib/projectMachines";
 import { linkProjectMachine } from "@/lib/saveProjectMachines";
 import { serverName, useServers } from "@/lib/servers";
 import { invoke, listen, LOCAL, qualify, serverOfPath, type ServerId } from "@/lib/transport";
 import { cn } from "@/lib/utils";
-import type { CloneProgress, GithubRepo, PrUnavailable, Project } from "@/types/events";
-
-/// The last list each server answered, drawn at once while a fresh one is read
-/// behind it — a long account pages through `gh` for a second or two. Kept in
-/// local storage so the first open after a launch is instant too; a stale
-/// Attached or Cloned mark lasts only until that read lands.
-const REPOS_KEY = "ade.githubRepos";
-const lastRead = {
-  get: (server: ServerId) => readLocalStorage<Record<string, GithubRepo[]>>(REPOS_KEY, {})[server],
-  set: (server: ServerId, list: GithubRepo[]) =>
-    writeLocalStorage(REPOS_KEY, { ...readLocalStorage(REPOS_KEY, {}), [server]: list }),
-};
+import type { CloneProgress, GithubRepo, Project } from "@/types/events";
 
 /// Attaching a project on any server: a GitHub repo the reader can reach,
 /// cloned into `~/carbon` on that machine, or a folder already there. On a remote
@@ -51,6 +40,7 @@ export default function AttachProjectDialog({
   open,
   onClose,
   initialServer,
+  initialQuery = "",
   localOnly = false,
   linkTo,
   projects,
@@ -61,6 +51,7 @@ export default function AttachProjectDialog({
   /// The server the picker is showing, which is where the reader most likely
   /// means to attach.
   initialServer: ServerId;
+  initialQuery?: string;
   localOnly?: boolean;
   linkTo?: MachineProject | null;
   projects: Project[];
@@ -75,9 +66,7 @@ export default function AttachProjectDialog({
   const { ready: cloudReady } = useCloudAccount();
   const [share, setShare] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [repos, setRepos] = useState<GithubRepo[] | null>(null);
-  const [unavailable, setUnavailable] = useState<PrUnavailable | null>(null);
-  const [loading, setLoading] = useState(false);
+  const { repos, unavailable, loading, read } = useProjectRepos(server, open && choices.includes(server));
   const [query, setQuery] = useState("");
   const [path, setPath] = useState("");
   /// The path field is behind a button: most attaches are a repo or the
@@ -98,7 +87,7 @@ export default function AttachProjectDialog({
     if (!open) return;
     if (!cloning)
       setServer(choices.includes(initialServer) ? initialServer : choices[0] ?? LOCAL);
-    setQuery("");
+    setQuery(initialQuery);
     setPath("");
     setTyping(false);
     setFailure(null);
@@ -110,37 +99,7 @@ export default function AttachProjectDialog({
   }, [open]);
 
   const search = useRef<HTMLInputElement>(null);
-  // Only the newest read may land. A server switch and a recheck both start
-  // one, and an older read finishing late — a failure after the recheck that
-  // succeeded — would otherwise put back what the newer one replaced.
-  const reads = useRef(0);
-
-  const read = () => {
-    const asked = server;
-    const n = ++reads.current;
-    setRepos(lastRead.get(asked) ?? null);
-    setUnavailable(null);
-    setLoading(true);
-    invoke<GithubRepo[]>("github_repos", {}, asked)
-      .then((list) => {
-        if (n !== reads.current) return;
-        lastRead.set(asked, list);
-        setRepos(list);
-      })
-      .catch((e: unknown) => {
-        if (n !== reads.current) return;
-        // A typed reason from `gh`, or the transport's own sentence.
-        setUnavailable(e && typeof e === "object" && "kind" in e ? (e as PrUnavailable) : { kind: "other", detail: String(e) });
-      })
-      .finally(() => n === reads.current && setLoading(false));
-  };
-
-  useEffect(() => {
-    if (!open || !choices.includes(server)) return;
-    setPicked(null);
-    read();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, server]);
+  useEffect(() => { setPicked(null); }, [open, server]);
 
   useEffect(() => {
     if (!cloning) return;

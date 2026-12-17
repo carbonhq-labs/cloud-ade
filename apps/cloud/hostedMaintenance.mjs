@@ -10,14 +10,14 @@ const cascades = {
     issue_sources member_details schedules split_billing_retries split_entitlements workflow workspace_log`,
   "(project) REFERENCES projects(id)": `api_keys artifacts project_builds project_copies project_details project_recipes
     recipe_sync review_findings review_rounds review_settings reviews schedule_projects`,
-  "(machine) REFERENCES machines(id)": `api_pins artifacts hosted_handoffs hosted_holds hosted_work machine_jobs machine_leases
+  "(machine) REFERENCES machines(id)": `api_pins artifacts hosted_handoffs hosted_holds hosted_machine_logins hosted_work machine_jobs machine_leases
     machine_setup pending_handoffs pending_prompts port_previews previous_sessions split_chats task_cursors task_delivery
     task_events task_follows`,
   "(parent) REFERENCES machines(id)": "crew_items crew_requests",
   "(machine, id) REFERENCES machine_jobs(machine, id)": "machine_job_boots",
   "(machine, member) REFERENCES task_follows(machine, member)": "task_notices",
   "(event) REFERENCES task_events(id)": "task_notices",
-  "(job) REFERENCES dispatch_jobs(id)": "dispatch_audit hosted_holds hosted_work workflow_results",
+  "(job) REFERENCES dispatch_jobs(id)": "dispatch_audit hosted_holds hosted_login_requests hosted_work workflow_results",
   "(artifact) REFERENCES artifacts(id)": "artifact_versions",
   "(handoff) REFERENCES hosted_handoffs(grant_id)": "hosted_preview_grants",
   "(preview) REFERENCES port_previews(id)": "hosted_preview_grants",

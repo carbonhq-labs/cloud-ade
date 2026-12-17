@@ -48,6 +48,10 @@ export type PreviewSearchProps = {
   initial: "All" | "Threads";
   atoms: Atom[];
   threads: SessionIndexItem[];
+  cloud?: {
+    threads: { id: string; kind: "task" | "atom"; name: string; projectName: string; keywords: string }[];
+    open: (id: string) => void;
+  };
   status?: SessionIndexItem["status"];
   selected: string | null;
   onClose: () => void;
@@ -78,6 +82,7 @@ export type PreviewAutomationsProps = ComponentProps<typeof AutomationsPage>;
 
 export const WorkspacePreview = createContext<{
   demo: boolean;
+  CloudRepositories?: ComponentType<{ server: string; branch: string }>;
   Automations?: ComponentType<PreviewAutomationsProps>;
   startOnAutomations?: boolean;
   HomeRow: ComponentType<PreviewHomeRowProps>;

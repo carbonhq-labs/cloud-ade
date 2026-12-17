@@ -73,6 +73,7 @@ function monitorPolicy(delivery) {
 const setup = {
   select: `${common.select} members projects provider_connections split_setup_tickets`,
   insert: "projects project_details project_config provider_connections",
+  delete: "provider_connections",
   columns: {
     select: { user: "id emailVerified", session: "id userId expiresAt" },
     update: { workspaces: "split_guard", members: "split_guard", split_setup_tickets: "used" },
@@ -83,6 +84,11 @@ function runtimePolicies(hosted, workflows, delivery) {
   if (!hosted) return policies;
   const { api, worker } = structuredClone(policies);
   for (const op of ["select","insert","delete"]) api[op] += " split_setup_tickets";
+  api.select += " hosted_login_requests hosted_machine_logins";
+  worker.select += " hosted_machine_logins";
+  worker.insert += " hosted_machine_logins";
+  api.columns.update.hosted_login_requests = "envelope";
+  for (const op of ["select","insert","delete"]) worker[op] += " hosted_login_requests";
   if (workflows) {
     api.select += " workflow_results schedule_projects schedule_approvals";
     Object.assign(api.columns.select, {
@@ -134,7 +140,7 @@ export async function grantMonitor(store, deployment) {
 
 async function policyDigest(store) {
   const rows = await store.all(`SELECT tablename,policyname,permissive,roles::text,cmd,qual,with_check
-    FROM pg_policies WHERE schemaname='public' AND tablename IN ('grants','api_writes','project_config')
+    FROM pg_policies WHERE schemaname='public' AND tablename IN ('grants','api_writes','project_config','provider_connections')
     ORDER BY tablename,policyname`);
   return hash(JSON.stringify(rows));
 }
@@ -193,6 +199,17 @@ export async function installRoles(store, deployment, hosted = false, workflows 
         WITH CHECK (${table === "api_writes" ? "accepted=1" : condition})`);
     }
     if (hosted) {
+      const setupRole = quote(login(deployment, "setup"));
+      await store.run("ALTER TABLE provider_connections ENABLE ROW LEVEL SECURITY");
+      for (const policy of ["split_read", "setup_add", "setup_remove"]) {
+        await store.run(`DROP POLICY IF EXISTS ${policy} ON provider_connections`);
+      }
+      await store.run("CREATE POLICY split_read ON provider_connections FOR SELECT USING (true)");
+      await store.run(`CREATE POLICY setup_add ON provider_connections FOR INSERT TO ${setupRole} WITH CHECK (true)`);
+      await store.run(`CREATE POLICY setup_remove ON provider_connections FOR DELETE TO ${setupRole}
+        USING (provider IN ('chatgpt','github','claude_subscription') AND EXISTS (SELECT 1 FROM split_setup_tickets t
+          WHERE t.digest=current_setting('carbon.setup_ticket',true) AND t.used AND t.member=provider_connections.owner
+            AND t.expires>extract(epoch FROM now())))`);
       await store.run("DROP POLICY IF EXISTS setup_add ON project_config");
       await store.run(`CREATE POLICY setup_add ON project_config FOR INSERT TO ${quote(login(deployment, "setup"))}
         WITH CHECK (EXISTS (SELECT 1 FROM projects p WHERE p.id=project_config.project AND p.creator=project_config.member
@@ -237,6 +254,8 @@ export async function verifyRole(store, { deployment, role, profile, organizatio
   const { count } = await store.one(`SELECT COUNT(*) AS count FROM pg_class WHERE relnamespace='public'::regnamespace
     AND relname IN ('project_config','grants','api_writes') AND relrowsecurity`);
   requireThat(Number(count) === 3, "Missing row security.", 503);
+  if (role === "setup") requireThat(await store.one(`SELECT 1 FROM pg_class WHERE relnamespace='public'::regnamespace
+    AND relname='provider_connections' AND relrowsecurity`), "Missing connection security.", 503);
   const manifest = await store.one("SELECT policies FROM split_manifest WHERE id=1");
   requireThat(manifest?.policies === await policyDigest(store), "Unexpected row security policies.", 503);
 }

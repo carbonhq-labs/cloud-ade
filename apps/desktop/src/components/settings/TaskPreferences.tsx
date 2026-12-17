@@ -92,8 +92,8 @@ export function NotificationSettings() {
   const values = useTaskPreferences();
   return <>
     <section className="settings-section">
-      <h2>On this device</h2>
-      <div className="settings-card settings-rows">
+      <h2 data-setting="This device">On this device</h2>
+      <div className="settings-card settings-rows text-ui">
         <Toggle name="desktop" label="Desktop notifications" description="Show system banners while Carbon is in the background." />
         <Toggle name="preview" label="Task titles" description="Include the task name in system banners." />
         <Toggle name="inApp" label="In-app alerts" description="Show a card when a different task needs your attention." />

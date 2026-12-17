@@ -20,6 +20,10 @@ use crate::{
     Fail,
 };
 
+#[path = "project_sources.rs"]
+mod sources;
+pub use sources::{create_machine_project, project_folders};
+
 /// A directory the user attached, and the root a session runs in. Distinct from
 /// [`crate::store::SessionIndexItem::project_path`], which records where a
 /// session *did* run — a project can be detached without rewriting history.
@@ -147,21 +151,9 @@ pub async fn add_project(path: &str) -> Result<Vec<Project>, Fail> {
     let _guard = PROJECTS_LOCK.lock().await;
     let _across = crate::store::lock_across_processes("projects.json").await;
     let mut projects = read_projects().await?;
-    let now = now_rfc3339();
-
     match projects.iter_mut().find(|p| p.path == path) {
-        Some(existing) => existing.last_selected = now,
-        None => projects.push(Project {
-            name: basename(&path),
-            path,
-            folders: Vec::new(),
-            icon: None,
-            color: None,
-            pinned: false,
-            space: None,
-            last_selected: now,
-            remote: None,
-        }),
+        Some(existing) => existing.last_selected = now_rfc3339(),
+        None => projects.push(Project::new(path)),
     }
 
     write_projects(&projects).await?;
@@ -199,6 +191,27 @@ pub async fn update_project(
     folders: Vec<String>,
     replace_appearance: Option<bool>,
 ) -> Result<Vec<Project>, Fail> {
+    save_project(Some(path), name, icon, color, folders, replace_appearance).await
+}
+
+/// Register a new group in one write, without changing a project already using its primary folder.
+pub async fn attach_project_folders(
+    folders: Vec<String>,
+    name: String,
+    icon: Option<String>,
+    color: Option<String>,
+) -> Result<Vec<Project>, Fail> {
+    save_project(None, name, icon, color, folders, Some(true)).await
+}
+
+async fn save_project(
+    path: Option<&str>,
+    name: String,
+    icon: Option<String>,
+    color: Option<String>,
+    folders: Vec<String>,
+    replace_appearance: Option<bool>,
+) -> Result<Vec<Project>, Fail> {
     let mut wanted: Vec<String> = Vec::new();
     for folder in &folders {
         let folder = canonical(folder).await?;
@@ -213,8 +226,13 @@ pub async fn update_project(
     let _guard = PROJECTS_LOCK.lock().await;
     let _across = crate::store::lock_across_processes("projects.json").await;
     let mut projects = read_projects().await?;
-    let Some(i) = projects.iter().position(|p| p.path == path) else {
-        return Err(anyhow!("no such project: {path}").into());
+    let i = match path {
+        Some(path) => projects.iter().position(|p| p.path == path)
+            .ok_or_else(|| anyhow!("no such project: {path}"))?,
+        None => {
+            projects.push(Project::new(wanted[0].clone()));
+            projects.len() - 1
+        }
     };
     check_primary(&projects, i, &wanted[0])?;
     let project = &mut projects[i];
@@ -308,6 +326,20 @@ pub async fn set_project_pinned(path: &str, pinned: bool) -> Result<Vec<Project>
 }
 
 impl Project {
+    fn new(path: String) -> Self {
+        Self {
+            name: basename(&path),
+            path,
+            folders: Vec::new(),
+            icon: None,
+            color: None,
+            pinned: false,
+            space: None,
+            last_selected: now_rfc3339(),
+            remote: None,
+        }
+    }
+
     /// The primary first, then the rest.
     pub fn all_folders(&self) -> impl Iterator<Item = &str> {
         std::iter::once(self.path.as_str()).chain(self.folders.iter().map(String::as_str))
@@ -557,6 +589,22 @@ pub async fn github_repos() -> Result<Vec<GithubRepo>, PrUnavailable> {
     Ok(repos)
 }
 
+/// List pushed branches for a Cloud checkout, even without a local clone.
+pub async fn github_branches(slug: String) -> Result<Vec<String>, PrUnavailable> {
+    if repo_name(&slug).is_none() {
+        return Err(PrUnavailable::Other("Choose a GitHub repository.".into()));
+    }
+    let home = home().map_err(|e| PrUnavailable::Other(e.to_string()))?;
+    let path = format!("repos/{slug}/branches?per_page=100");
+    let names = github::gh(
+        &home.to_string_lossy(),
+        &["api", "--hostname", "github.com", "--paginate", &path, "--jq", ".[].name"],
+    )
+    .await
+    .map_err(github::unavailable)?;
+    Ok(names.lines().filter(|s| !s.is_empty()).map(str::to_owned).collect())
+}
+
 /// Lowercased `owner/name` → where that repo already lives here. Attached
 /// projects are read first and win, being the copy the reader chose.
 async fn local_copies(home: &Path) -> HashMap<String, String> {
@@ -683,13 +731,18 @@ async fn clone(slug: &str, dir: &Path, sink: &Sink) -> Result<(), String> {
     let bin = binpath::gh().await.ok_or(github::NO_CLI)?;
     let mut command = binpath::command(bin);
     crate::provider_connections::configure(&mut command, None).await;
-    let mut child = command
+    command
         .args(["repo", "clone", slug])
         .arg(dir)
         // git writes progress to a terminal alone unless asked.
         .args(["--", "--progress"])
         .env("GH_PROMPT_DISABLED", "1")
-        .env("GH_NO_UPDATE_NOTIFIER", "1")
+        .env("GH_NO_UPDATE_NOTIFIER", "1");
+    run_clone(command, slug, sink).await
+}
+
+async fn run_clone(mut command: tokio::process::Command, slug: &str, sink: &Sink) -> Result<(), String> {
+    let mut child = command
         // A credential prompt nobody can answer is a clone that never returns.
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
@@ -697,9 +750,9 @@ async fn clone(slug: &str, dir: &Path, sink: &Sink) -> Result<(), String> {
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|e| format!("could not run gh: {e}"))?;
+        .map_err(|e| format!("could not start clone: {e}"))?;
 
-    let mut stderr = child.stderr.take().ok_or("gh gave no stderr")?;
+    let mut stderr = child.stderr.take().ok_or("clone gave no stderr")?;
     let mut buf = [0u8; 4096];
     let mut pending = String::new();
     // Lines ended by `\n` are messages; `\r` ends a progress redraw, which is
@@ -730,7 +783,7 @@ async fn clone(slug: &str, dir: &Path, sink: &Sink) -> Result<(), String> {
         return Ok(());
     }
     let tail = said[said.len().saturating_sub(4)..].join("\n");
-    Err(if tail.is_empty() { "gh repo clone failed".to_string() } else { tail })
+    Err(if tail.is_empty() { "Repository clone failed.".to_string() } else { tail })
 }
 
 /// Trailing path segment. Mirrors the frontend's `basename` so a project's

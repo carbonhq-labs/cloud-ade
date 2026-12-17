@@ -27,6 +27,15 @@ export function environments(store, personal, recipes, builds, driver) {
       requested.every(repo => shared.repositories.some(r => r.lazy && r.repo === repo)), "Select on-demand repositories from the project.");
     const repositories = shared.repositories.filter(r => !r.lazy || requested.includes(r.repo));
     const first = repositories[0];
+    if (m.privateCheckouts) {
+      requireThat(m.kind === "task" && m.audience === "private" && repositories.length === 1 &&
+        first.repo === m.privateCheckouts[0].repo && m.branch === m.privateCheckouts[0].branch,
+        "Project checkout changed. Refresh before sending.", 409);
+      // Extra checkouts supply source only. Never load another project's setup or variables.
+      for (const { repo, branch } of m.privateCheckouts.slice(1)) {
+        repositories.push({ repo, branch, lazy: false, scripts: {}, timeouts: {}, startup: [], commands: [] });
+      }
+    }
     if (m.branch) first.branch = m.branch;
     if (config.setup?.trim()) first.scripts.initialize = [first.scripts.initialize, config.setup].filter(Boolean).join("\n");
     if (config.startup?.trim()) first.startup.push({ name: "Personal startup", command: config.startup, timeout: 300 });

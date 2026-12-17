@@ -1,8 +1,11 @@
+import { useBackdrop, useIntensity } from "@/lib/viewPreferences";
 import { useEffect, useRef } from "react";
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import { useTheme } from "@/hooks/useTheme";
 
 export default function WorkspaceBackdrop() {
+  const [effect] = useBackdrop();
+  const [opacity] = useIntensity();
   const preview = useWorkspacePreview();
   const { theme, resolvedMode } = useTheme();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -19,7 +22,7 @@ export default function WorkspaceBackdrop() {
     const paint = () => {
       window.clearTimeout(timer);
       if (!width || !height) return;
-      const t = motion.matches ? 0 : performance.now() / 1000;
+      const t = motion.matches || effect === "still" ? 0 : performance.now() / 1000;
       context.clearRect(0, 0, width, height);
       context.beginPath();
       for (let y = 3, row = 0; y < height; y += 6, row++) {
@@ -37,7 +40,7 @@ export default function WorkspaceBackdrop() {
         }
       }
       context.fill();
-      if (visible && !document.hidden && !motion.matches) timer = window.setTimeout(paint, 50);
+      if (effect === "motion" && visible && !document.hidden && !motion.matches) timer = window.setTimeout(paint, 50);
     };
 
     const intersection = new IntersectionObserver(([entry]) => {
@@ -64,9 +67,10 @@ export default function WorkspaceBackdrop() {
       motion.removeEventListener("change", paint);
       document.removeEventListener("visibilitychange", paint);
     };
-  }, [theme, resolvedMode]);
+  }, [theme, resolvedMode, effect]);
 
+  if (effect === "off") return null;
   return <canvas ref={canvas} aria-hidden
-    className="pointer-events-none absolute inset-x-0 top-0 -z-10 w-full text-foreground opacity-[0.15]"
-    style={{ height: preview ? "58.8%" : "42%" }} />;
+    className="pointer-events-none absolute inset-x-0 top-0 -z-10 w-full text-foreground"
+    style={{ opacity: opacity / 100, height: preview ? "58.8%" : "42%" }} />;
 }

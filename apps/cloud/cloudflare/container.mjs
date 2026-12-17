@@ -14,7 +14,7 @@ const exact = (values, keys) => Object.keys(values).length === keys.length && ke
   return typeof value === "string" && value.length && !value.includes("\0");
 });
 
-export async function environment({ ROLE, SHARED, BUILD, ROLE_ENV, MAIL_TOKEN, BOAT_CREDENTIAL,
+export async function environment({ ROLE, SHARED, BUILD, ROLE_ENV, MAIL_TOKEN, BOAT_CREDENTIAL, CLAUDE_SUBSCRIPTIONS,
   INVITE_ONLY, DATABASE_TARGET, BETA_MODE, BETA_EMAILS, BOAT_WINDOW }) {
   if (!Object.hasOwn(ports, ROLE) || !/^[a-f0-9]{64}$/.test(BUILD) || !SHARED ||
       !exact(SHARED, common) || SHARED.CARBON_SPLIT_PROFILE !== "boat" ||
@@ -36,6 +36,10 @@ export async function environment({ ROLE, SHARED, BUILD, ROLE_ENV, MAIL_TOKEN, B
       db.search !== "?sslmode=verify-full" || db.hash) return null;
   const port = worker ? "CARBON_BOAT_PREVIEW_PORT" : "CARBON_BOAT_LISTEN_PORT";
   const values = { ...SHARED, ...settings, [port]: ports[ROLE] };
+  if (CLAUDE_SUBSCRIPTIONS !== undefined) {
+    if (INVITE_ONLY !== true || CLAUDE_SUBSCRIPTIONS !== name || ROLE === "boat-billing") return null;
+    values.CARBON_BOAT_CLAUDE_SUBSCRIPTIONS = name;
+  }
   const env = { ROLE, BUILD, ROLE_ENV: JSON.stringify(values, Object.keys(values).sort()) };
   if (INVITE_ONLY !== undefined || DATABASE_TARGET !== undefined || BETA_MODE !== undefined || BETA_EMAILS !== undefined) {
     if (INVITE_ONLY !== true || !db.password || db.port || !/^\/[a-z][a-z0-9_]*$/.test(db.pathname) ||

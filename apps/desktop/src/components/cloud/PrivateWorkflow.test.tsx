@@ -4,6 +4,9 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import * as cloud from "@/lib/workspaceCloud";
 import { CloudTaskChat, CloudTaskRows } from "./CloudTaskChat";
+import WorkspaceSetup from "./WorkspaceSetup";
+
+vi.mock("@/lib/servers", () => ({ useServers: () => [], serverName: () => "This computer" }));
 
 let root: ReturnType<typeof createRoot>;
 afterEach(async () => {
@@ -43,26 +46,30 @@ function fixture() {
   const user = { id: "sam", name: "Sam" };
   const atom = { id: "atom", kind: "atom", creator: user.id, audience: "private", name: "Build", project: "app",
     size: "small", state: "stopped", harness: "claude_code", modelProvider: "anthropic" } as cloud.Machine;
-  const w = { id: "team", name: "Studio", plan: "plus", members: [user],
+  const w = { id: "team", name: "Studio", plan: "plus", owner: true, reserved: 0, members: [user],
     machines: [atom, { ...atom, id: "other", name: "Other", creator: "guest" }, { ...atom, id: "shared", name: "Shared", audience: "workspace" }],
     projects: [{ id: "app", repo: "sam/app", creator: user.id, audience: "private", branch: "trunk", setupVersion: 3 }] } as cloud.Workspace;
   const overview: cloud.Overview = { user, workspaces: [w], hosted: { setup: true, checkout: true, enrollment: true }, privateTasks: true, workflows: true, compute: false,
     sizes: [{ id: "small", weight: 2, cpu: 2, ram: 8 }], plans: [{ id: "plus", name: "Plus", minutes: 30000, dollars: 20 }],
     local: false, demo: false, providers: [], connections: ["anthropic", "github"], agents: { claude_code: ["anthropic"] },
     versions: { anthropic: consent.model, github: consent.github } };
-  vi.spyOn(cloud, "useCloudAccount").mockReturnValue({ w: undefined, overview, ready: false, hasSession: true, signup: null, plan: undefined });
+  vi.spyOn(cloud, "useCloudAccount").mockReturnValue({ w, overview, ready: false, hasSession: true, signup: null, plan: overview.plans[0] });
+  vi.spyOn(cloud, "signedIn").mockReturnValue(true);
   vi.spyOn(cloud, "loadOverview").mockResolvedValue(overview);
   const request = vi.spyOn(cloud, "request");
   const submissions = (action: string) => request.mock.calls.filter(([path, body]) =>
     path === "workflows/submit" && (body as Submission).action === action).map(([, body]) => body as Submission);
-  const render = () => act(async () => root.render(<CloudTaskRows w={w} search="" selected="" />));
-  return { w, atom, overview, request, submissions, render };
+  const rows = () => act(async () => root.render(<CloudTaskRows w={w} search="" selected="" />));
+  const render = () => act(async () => root.render(<WorkspaceSetup />));
+  return { w, atom, overview, request, submissions, render, rows };
 }
 
 it("keeps older hosted profiles and sandbox workers on private tasks only", async () => {
-  const { atom, overview, request, render } = fixture();
-  for (const profile of [{ workflows: undefined }, { workflows: false }, { workflows: true, hosted: undefined }]) {
+  const { atom, overview, request, render, rows } = fixture();
+  for (const profile of [{ workflows: undefined }, { workflows: false }, { workflows: true, hosted: undefined, sandbox: { checkout: true, enrollment: true } }]) {
     Object.assign(overview, profile);
+    await rows();
+    expect(document.body.textContent).toBe("");
     await render();
     expect(button("New private task")).toBeDefined();
     expect(document.body.textContent).not.toMatch(/Atom|Build|Automations|Private reviews/);
@@ -72,7 +79,9 @@ it("keeps older hosted profiles and sandbox workers on private tasks only", asyn
 });
 
 it("creates a private Atom by name and resumes a stopped Atom even when its saved chat is stale", async () => {
-  const { w, atom, overview, request, render } = fixture();
+  const { w, atom, overview, request, render, rows } = fixture();
+  overview.taskActivity = true;
+  w.feed = { unread: 2, latest: [], cursor: 0 };
   const opened = vi.spyOn(cloud.openCloudTask, "emit");
   let action = "create";
   request.mockImplementation(async (path, data) => {
@@ -80,8 +89,12 @@ it("creates a private Atom by name and resumes a stopped Atom even when its save
     if (path === "desktop/receipt") return { ...data, action, state: "succeeded", taskId: atom.id };
     return { state: "queued" };
   });
+  await rows();
+  expect(document.body.textContent).toContain("Build");
+  expect(document.querySelectorAll("button")).toHaveLength(1);
+  expect(document.body.textContent).not.toMatch(/Other|Shared|Studio|Private Boat|New private|Automations|Private reviews/);
   await render();
-  expect(document.body.textContent).not.toMatch(/Other|Shared/);
+  expect(button("Inbox, 2 unread")).toBeDefined();
   expect(cloud.isCloudConversation(atom, overview)).toBe(true);
   expect(cloud.isCloudConversation(atom, { ...overview, hosted: undefined })).toBe(false);
   await click("New private Atom");
@@ -92,8 +105,12 @@ it("creates a private Atom by name and resumes a stopped Atom even when its save
   expect(opened).toHaveBeenCalledWith("atom");
   action = "reply";
   await act(async () => root.render(<CloudTaskChat w={w} m={atom} overview={overview} close={vi.fn()} />));
-  await fill("Message", "Check the build");
-  await click("Resume and send");
+  const reply = document.querySelector('[role="textbox"][contenteditable]')!;
+  await act(async () => {
+    reply.textContent = "Check the build";
+    reply.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click("Send");
   expect(request).toHaveBeenCalledWith("desktop/reply", expect.objectContaining({ id: "atom", prompt: "Check the build", delivery: undefined }));
   expect(request.mock.calls.every(([path]) => path.startsWith("desktop/"))).toBe(true);
 });

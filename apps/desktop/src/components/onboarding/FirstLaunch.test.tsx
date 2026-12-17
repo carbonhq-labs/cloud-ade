@@ -12,6 +12,7 @@ import * as transport from "@/lib/transport";
 import FirstLaunch from "./FirstLaunch";
 
 vi.hoisted(() => vi.stubEnv("VITE_CARBON_CLOUD_URL", "http://127.0.0.1:4719"));
+vi.mock("@/hooks/useFeatureFlags", () => ({ useFeatureFlags: () => ({ pagesEnabled: true, canvasEnabled: false }) }));
 vi.mock("@/lib/servers", () => ({ useServers: () => [], serverName: () => "This computer" }));
 
 let root: ReturnType<typeof createRoot>;
@@ -124,7 +125,7 @@ it("remembers local Free access until sign-in from My account", async () => {
   await render(2);
   expect(host.textContent).toContain("Desktop");
   expect(host.textContent).toContain("My account");
-  expect(host.textContent).not.toMatch(/Cloud|Plans and workspaces|Continue with Free/);
+  expect(host.textContent).not.toMatch(/Cloud(?! credentials)|Plans and workspaces|Continue with Free/);
   expect(signedIn()).toBe(false);
   expect(calls).not.toContain("/overview");
   membership = "owner";
@@ -293,7 +294,7 @@ it("only offers Free users upgrades and invitations in account settings", async 
   expect(host.textContent).toContain("Set up your agents");
   expect(host.textContent).not.toMatch(/Cloud|Choose a plan|Join a workspace/);
   await click("Skip local setup");
-  expect(host.textContent).not.toMatch(/Cloud|Choose a plan|Join a workspace/);
+  expect(host.textContent).not.toMatch(/Cloud(?! credentials)|Choose a plan|Join a workspace/);
   await click("Plans and workspaces");
   expect(host.textContent).toContain("Get Carbon Plus");
   await click("Join a workspace");

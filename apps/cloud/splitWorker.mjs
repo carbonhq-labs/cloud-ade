@@ -163,7 +163,7 @@ async function runWorker(config, connect) {
       onReserved: workspace => pendingStarts.delete(workspace),
       checkout: config.publisher ? (...args) => workflows.delivery.checkout(...args) : undefined,
       pendingCompletion, workerCapacity: app.workflowSecret ? owner.capacity : undefined });
-    const catalog = { apiAccess: true, agents: driver.simulated ? { claude_code: agents.claude_code } : agents,
+    const catalog = { apiAccess: true, privateCheckouts: hosted && !driver.simulated, claudeSubscriptions: config.claudeSubscriptions === true, macLogins: config.profile === "boat" && !driver.simulated, agents: driver.simulated ? { claude_code: agents.claude_code } : agents,
       sizes: driver.sizes ?? sizes, local: !!driver.simulated };
     workflows = app.workflowSecret && await workerWorkflows(app, guarded, fleet, models,
       { ...catalog, agents: { claude_code: agents.claude_code } }, config, driver.github, owner, { driver, activity, environment });

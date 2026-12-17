@@ -63,7 +63,9 @@ For a provider check, use a disposable [Polar sandbox](https://sandbox.polar.sh)
 
 The script creates a private $15 monthly Plus product and a single-use [100% forever discount](https://polar.sh/docs/features/discounts) restricted to that product. It applies the discount by ID with code entry disabled and uses a unique [test inbox](https://resend.com/docs/dashboard/emails/send-test-emails). It confirms only a sandbox checkout showing $0 due and no payment or card setup.
 
-Polar reports $0 on the subscription and customer state, but $15 on the catalog price. The normal billing check would not grant Plus for that $0 amount. Only this script, after verifying the price ID, discount, subscription and paid $0 order, supplies the catalog amount to Carbon's in-memory plan lookup. It then revokes the subscription immediately and checks that access ends. This does not test webhook delivery, an actual renewal or a production entitlement. Hosted billing continues to reject discounts.
+Polar reports $0 on the subscription and customer state and $15 on the catalog price. After verifying the price ID, discount, subscription and paid $0 order, the script supplies the catalog amount to its in-memory plan lookup. It revokes the subscription immediately and checks that access ends. This script does not test webhook delivery, renewal or production access.
+
+Hosted checkout accepts Polar discount codes. Carbon checks the original monthly price, the discount and the resulting amount against Polar before granting the full plan limits. The hosted service uses the actual subscription amount, including $0.
 
 The script deletes the discount and archives the product. Polar retains sandbox history, including the synthetic customer and order. If interrupted or uncertain, use the printed run ID to find `Carbon Plus test <id>` in the sandbox. Check for a subscription, revoke it if still active, delete the discount and archive the product before another run. Retire the test token. Do not reuse the token in hosted services.
 

@@ -12,7 +12,7 @@ type Usage = { creator: string; size: string; kind: string; started: number; wei
 const options = (values: string[]) => values.map(value => ({ value, label: value }));
 const date = (seconds: number) => new Date(seconds * 1000).toLocaleString();
 
-export function AccountSettings() {
+export function AccountSettings({ security = false }: { security?: boolean } = {}) {
   const { overview } = useCloudAccount();
   const [showPlans, setShowPlans] = useState(false);
   const [account, setAccount] = useState<Account>();
@@ -42,9 +42,9 @@ export function AccountSettings() {
     finally { setBusy(false); }
   }
   return <fieldset disabled={busy} className="settings-section min-w-0 text-ui">
-    <h2>Profile</h2>
+    <h2 data-setting="Sign-in methods">{security ? "Sign-in methods" : "Profile"}</h2>
     <div className="settings-card settings-rows">
-      {onboarding ? <div data-setting="Display name" className="flex items-center justify-between gap-2"><span>Display name</span>
+      {security ? null : onboarding ? <div data-setting="Display name" className="flex items-center justify-between gap-2"><span>Display name</span>
         <span className="truncate text-muted-foreground">{user.name}</span></div>
         : <form className="flex items-center gap-2" data-setting="Display name" onSubmit={e => { e.preventDefault(); void update("update-user", e.currentTarget); }}>
         <label className="mr-auto" htmlFor="account-name">Display name</label>
@@ -55,12 +55,12 @@ export function AccountSettings() {
         {account?.providers.map(p => <span className="capitalize text-muted-foreground" key={p}>{p === "credential" ? "Email" : p}</span>)}
         <Button variant="outline" size="sm" onClick={() => update("logout")}>Log out</Button></div>
     </div>
-    <div data-setting="Plans and workspaces" className="mt-5">
+    {!security && <div data-setting="Plans and workspaces" className="mt-5">
       {onboarding ? <WorkspaceSetup key={user.id} /> : <><Button variant="outline" size="sm" aria-expanded={showPlans} onClick={() => setShowPlans(!showPlans)}>
         Plans and workspaces
       </Button>
       {showPlans && <div className="mt-4"><WorkspaceSetup /></div>}</>}
-    </div>
+    </div>}
     {status && <p role="status" className="px-4">{status}</p>}
     {account?.providers.includes("credential") && <>
       <h2 className="mt-5">Password</h2>

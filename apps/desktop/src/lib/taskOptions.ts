@@ -1,11 +1,14 @@
 import { channel } from "./channel";
+import type { CloudRepositoryProps } from "@/components/composer/CloudRepositories";
 import { useEffect } from "react";
 import { readLocalStorage, writeLocalStorage } from "@/hooks/useLocalStorage";
 import { invoke, listen, LOCAL } from "./transport";
 import { hasWorkspace, request, type Overview, type Workspace, type Resource, type TaskLabels } from "./workspaceCloud";
-import type { AgentEvent, BranchList, SessionSnapshot } from "@/types/events";
+import type { AgentEvent, BranchList, Project, SessionSnapshot } from "@/types/events";
 
+export type Checkout = { repo: string; branch: string };
 export type TaskOptions = {
+  checkouts?: Checkout[];
   cloud?: boolean;
   workspace?: string;
   user?: string;
@@ -20,11 +23,24 @@ export type TaskOptions = {
   tags?: string[];
 };
 
-export type Destination = { projectName?: string; repo?: string; pick?: (id: string) => void; active: boolean; select: (active: boolean) => void };
+export type Destination = {
+  privateTask?: boolean; cloudReady?: boolean;
+  configuring?: { repo: string; cancel: () => void };
+  repositories?: CloudRepositoryProps;
+  projectId?: string; projectName?: string; fixedBranch?: string; repo?: string;
+  pick?: (id: string) => void; active: boolean;
+  select: (active: boolean, nextPath?: string, attached?: Project) => void;
+};
 
 export function sizeAllowed(w: Pick<Workspace, "plan">, size: Overview["sizes"][number]) {
   const ranks = ["plus", "pro", "max"];
   return size.available !== false && ranks.indexOf(w.plan ?? "") >= ranks.indexOf(size.plan ?? "plus");
+}
+
+export function canLaunchOnSize(overview: Overview, size: Overview["sizes"][number] | undefined) {
+  // The hosted API keeps general compute off and publishes leased private worker sizes separately.
+  if (overview.hosted && overview.privateTasks && overview.macLogins) return size?.available === true;
+  return overview.compute !== false && !!size;
 }
 
 export function cloudBranches(branches: BranchList | null): BranchList | null {

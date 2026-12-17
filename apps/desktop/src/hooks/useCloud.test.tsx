@@ -114,6 +114,10 @@ it("holds the draft through setup, ignores late results and routes only this tas
   }
   await act(async () => app.setHarness("claude_code"));
   expect(app.cloud.state?.ready?.server).toBe(pending[2].server);
+  const machine = button("Run on, Cloud");
+  expect(machine.textContent).toBe("Cloud");
+  expect(machine.querySelector('[aria-label="Cloud ready"]')).not.toBeNull();
+  expect(host.textContent).not.toContain("Cloud ready");
   await act(async () => app.setHarness("codex"));
   expect(await app.handleSendMsg("still missing")).toBe(false);
   await click("Log in");

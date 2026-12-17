@@ -59,7 +59,9 @@ async function openLink(store, config, w, { action, plan }) {
       (method === "get" || result.status === "open"), "Checkout mismatch.", 502);
     if (boat) {
       requireThat(result.organization_id === organizationId && result.metadata?.carbon_binding === manifest.binding &&
-        (result.status !== "open" || (liveCheckout(result, config.polar) && result.is_payment_required === true &&
+        (result.status !== "open" || (liveCheckout(result, config.polar) &&
+          result.is_payment_required === (result.total_amount > 0) &&
+          (method !== "create" || (result.allow_discount_codes === true && result.discount_id === null)) &&
           result.return_url === config.url + "/return" && result.success_url === config.url + "/return" &&
           Date.parse(result.expires_at) > Date.now())),
         "Checkout mismatch.", 502);
@@ -82,7 +84,7 @@ async function openLink(store, config, w, { action, plan }) {
     checkouts: {
       get: id => order("get", id),
       update: (id, fields) => order("update", id, fields),
-      create: fields => order("create", boat ? { ...fields, metadata: { carbon_binding: manifest.binding } } : fields),
+      create: fields => order("create", boat ? { ...fields, allow_discount_codes: true, metadata: { carbon_binding: manifest.binding } } : fields),
     },
     customerSessions: { create: session },
   } }, config.url);

@@ -194,6 +194,7 @@ export default function ModelSelector({
   fastNote,
   isNewSession,
   allowHandoff = false,
+  privateTask = false,
   switchingTo,
   busy,
   onChange,
@@ -218,6 +219,7 @@ export default function ModelSelector({
   /// the row. Never reconciled into `fast` above — see `fastNotice`.
   fastNote: string | null;
   allowHandoff?: boolean;
+  privateTask?: boolean;
   switchingTo?: Harness;
   isNewSession: boolean;
   /// Whether this session's turn is in flight. The provider switch waits on it,
@@ -320,7 +322,7 @@ export default function ModelSelector({
   const selected = models.find((m) => m.id === modelId) ?? null;
   const enabledAgents = useEnabledAgents(server);
   const showAgents = isNewSession || allowHandoff;
-  const agents = enabledAgents.map((id) => ({ id, label: AGENT_LABELS[id] ?? acpLabel(id, server) }));
+  const agents = enabledAgents.filter(id => !privateTask || id === "codex" || id === "claude_code").map((id) => ({ id, label: AGENT_LABELS[id] ?? acpLabel(id, server) }));
   const activeAgent = agents.findIndex((a) => a.id === (switchingTo ?? harness));
   // fx lists one provider at a time, so every row shares its provider — the
   // active one, which is what the segmented control marks. A pending switch
@@ -512,7 +514,7 @@ export default function ModelSelector({
                   competes with the yellow the sidebar spends on sessions
                   wanting the reader. A glyph was the other try; among two words
                   it read as a badge stuck on the label. */}
-              {fast && offersFast(harness, selected) && (
+              {!privateTask && fast && offersFast(harness, selected) && (
                 <span className="text-muted-foreground/60">Fast</span>
               )}
             </Button>
@@ -685,7 +687,7 @@ export default function ModelSelector({
             Drawn only
             where the harness *and* the model have one, so it is never a control
             that acks and changes nothing. */}
-        {!switchingTo && offersFast(harness, selected) && (
+        {!privateTask && !switchingTo && offersFast(harness, selected) && (
           <>
             <DropdownMenuItem
               className="cursor-pointer text-ui"
@@ -724,7 +726,7 @@ export default function ModelSelector({
         )}
         {/* Where the switch went, so a reader used to it on Opus 4.8 is not
             left guessing. Plain text for `fastNote`'s reason: nothing to pick. */}
-        {fastRetired(harness, selected) && (
+        {!privateTask && fastRetired(harness, selected) && (
           <p className="px-2 py-1.5 text-ui text-muted-foreground">
             Fast mode is retired on {selected?.label}. Opus 5.5 has it.
           </p>

@@ -88,7 +88,7 @@ export default function TaskControls({ options, change, overview, w, project, ba
         </Button>
       </DropdownMenuTrigger></TooltipTrigger><TooltipContent>Task options</TooltipContent></Tooltip>
       <DropdownMenuContent align="start" side="bottom" collisionPadding={8} className={menu}>
-        {w && <>
+        {w && !overview?.privateTasks && <>
           <Sub icon={audience === "private" ? <LockKeyhole /> : <Globe />} title="Access"
             value={audience === "workspace" ? "Everyone" : audience === "specific" ? "Specific people" : "Only me"}>
             <Item onSelect={() => change({ audience: "private", users: [] })}><LockKeyhole />Only me{audience === "private" && <Check className="ml-auto" />}</Item>
@@ -115,7 +115,7 @@ export default function TaskControls({ options, change, overview, w, project, ba
             </Item>)}
           </Sub>
           <Divider />
-          {(Object.keys(panels) as Panel[]).map(key => {
+          {!overview?.privateTasks && (Object.keys(panels) as Panel[]).map(key => {
             const { icon: Icon, label } = panels[key];
             return <Item key={key} disabled={!project} onSelect={() => setPanel(key)}><Icon />{label}</Item>;
           })}
@@ -134,8 +134,8 @@ export default function TaskControls({ options, change, overview, w, project, ba
         {!cloud && <Item onSelect={onMcp}><Puzzle />MCP servers</Item>}
         <Divider />
         <Item onSelect={() => change({ pinned: !options.pinned })}><Pin />{options.pinned ? "Unpin" : "Pin"}{options.pinned && <Check className="ml-auto" />}</Item>
-        <Labels kind="folders" options={options} change={change} w={w} />
-        <Labels kind="tags" options={options} change={change} w={w} />
+        <Labels kind="folders" options={options} change={change} w={overview?.privateTasks ? undefined : w} />
+        <Labels kind="tags" options={options} change={change} w={overview?.privateTasks ? undefined : w} />
       </DropdownMenuContent>
     </DropdownMenu>
     {panel && project && w && overview && <ProjectEnvironment key={project.id} panel={panel} project={project} workspace={w.id} overview={overview} w={w}

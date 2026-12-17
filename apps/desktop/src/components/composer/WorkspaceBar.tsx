@@ -9,6 +9,8 @@ import BranchSelector from "./BranchSelector";
 import BranchSwitchDialog from "./BranchSwitchDialog";
 import type { ComposerToolbarProps } from "./ComposerToolbar";
 import ProjectSelector from "./ProjectSelector";
+import { useWorkspacePreview } from "@/components/WorkspacePreview";
+import CloudRepositories from "./CloudRepositories";
 import "./workspace.css";
 
 export type DestinationProps = Pick<ComposerToolbarProps,
@@ -83,8 +85,10 @@ export default function WorkspaceBar({
   setUseWorktree: (create: boolean) => void;
   draftKey: string | null;
 }) {
+  const PreviewRepositories = useWorkspacePreview()?.CloudRepositories;
+  const ready = cloud?.state?.ready;
   const checkout = existingWorktree ? "Existing worktree" : useWorktree ? "New worktree" : "Current checkout";
-  const fixed = managed?.active ? null : cloud?.state ? cloud.state.ready?.branch : existingWorktree
+  const fixed = !managed?.active && !cloud?.state && existingWorktree
     ? existingWorktree.branch ?? pathBasename(readablePath(existingWorktree.path)) : null;
 
   return (
@@ -95,8 +99,10 @@ export default function WorkspaceBar({
             onChoose={create => { setUseWorktree(create); close(); }}
             onExisting={tree => { selectExistingWorktree(tree); close(); }} />
         ) }} />
-      {(projectPath || managed?.repo) && <>
-        {!managed?.active && <button type="button" className="project-setup" onClick={() => {
+      {managed?.repositories ? <CloudRepositories {...managed.repositories} /> :
+        ready && PreviewRepositories ? <PreviewRepositories key={ready.server} server={ready.server} branch={ready.branch} /> :
+        (projectPath || managed?.repo) && <>
+        {!managed?.active && !cloud?.state && <button type="button" className="project-setup" onClick={() => {
           appendToDraft(draftKey, "Configure worktree setup in carbon.json at the project root. Inspect the project’s scripts and package manager, preserve existing settings, and set worktree.setup to the command a fresh worktree needs. Test it and explain what runs.");
           focusComposerEnd();
         }}><Database />Ask Carbon to set up</button>}

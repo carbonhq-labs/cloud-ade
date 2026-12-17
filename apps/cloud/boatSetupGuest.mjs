@@ -31,7 +31,7 @@ def scrub(path):
 for name in (".carbon .carbon-env .carbon-startup .carbon-setup .carbon-copy .carbon-gateway "
              ".env .env.local .gitconfig .git-credentials .netrc .npmrc .pypirc .ssh .aws .azure .docker "
              ".bash_history .zsh_history .python_history .node_repl_history .lesshst "
-             ".claude .claude.json .codex .grok .fx .vibe .pi .kube").split():
+             ".claude .claude.json .carbon-claude .codex .grok .fx .vibe .pi .kube").split():
     scrub(home / name)
 for name in (".config/gh", ".config/gcloud", ".config/git", ".local/share/fish/fish_history",
              ".cargo/credentials", ".cargo/credentials.toml", ".config/pip/pip.conf"):

@@ -84,14 +84,20 @@ test("verified hosted signup, checkout and private setup reach a worker without 
     }
     const consent = { model: current.versions.anthropic, github: current.versions.github, weight: 1, copy: null, branch: p.branch, setup: 0 };
     const scope = { workspace, project };
-    const task = { ...scope, consent, prompt: "Inspect the project", requestId: randomUUID(), size: "small" };
+    const task = { ...scope, consent, prompt: "Inspect the project", requestId: randomUUID(), size: "small", model: "haiku", effort: "low" };
+    for (const invalid of [{ model: "gpt-6.1-sol" }, { model: "--print" }, { model: null }, { model: ["opus"] },
+      { effort: "ultra" }, { effort: true }, { fast: true }, { permissionMode: "bypassPermissions" }, { kind: "atom" }]) {
+      await post("desktop/create", { ...task, ...invalid }, 400);
+    }
     await post("desktop/create", { ...task, size: "default", consent: { ...consent, weight: 2 } }, 403);
     await post("desktop/create", task, 202);
     await f.worker.drain();
     const receipt = await post("desktop/receipt", { ...scope, requestId: task.requestId });
     assert.equal(receipt.status, 201);
-    assert.deepEqual(f.launches, [{ repo: data.repo, branch: "main", variables: data.variables, setup: data.initialize }]);
+    assert.deepEqual(f.launches, [{ repo: data.repo, branch: "main", variables: data.variables, setup: data.initialize,
+      model: "haiku", effort: "low" }]);
     assert.deepEqual(await post("desktop/create", task), receipt);
+    await post("desktop/create", { ...task, model: "sonnet" }, 409);
     assert.equal((await store.all("SELECT id FROM usage")).length, 1);
     const revoked = await ticket();
     const { get } = f.polar.api.subscriptions;

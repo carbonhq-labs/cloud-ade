@@ -1,3 +1,4 @@
+import MachineMinutes from "@/components/cloud/MachineMinutes";
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import WorkspaceSetup from "@/components/cloud/WorkspaceSetup";
 import { Reviews } from "./Reviews";
@@ -130,19 +131,10 @@ function General({ w, overview, change }: { w: Team; overview: Overview; change:
 }
 
 function Usage({ w, minutes }: { w: Team; minutes: number }) {
-  const used = Math.ceil(w.used / 60);
-  const reserved = Math.ceil(w.reserved / 60);
   return <section className="settings-section" data-setting="Machine minutes">
     <h2>Machine minutes</h2>
     <div className="settings-card settings-rows tabular-nums">
-      <div className="grid gap-3">
-        <p><strong className="text-xl font-medium">{used.toLocaleString()}</strong> of {minutes.toLocaleString()} used</p>
-        <div className="flex h-2 overflow-hidden rounded-full bg-muted">
-          <div className="bg-foreground" style={{ width: used / minutes * 100 + "%" }} />
-          <div className="bg-foreground/30" style={{ width: (reserved - used) / minutes * 100 + "%" }} />
-        </div>
-        <p className="text-muted-foreground">{(reserved - used).toLocaleString()} reserved · {Math.max(0, minutes - reserved).toLocaleString()} available</p>
-      </div>
+      <MachineMinutes w={w} minutes={minutes} />
       <p>One minute on a 4 GB machine uses one machine minute. The 8, 16 and 32 GB sizes use 2, 4 and 12 minutes respectively. Stopping a machine releases unused minutes.</p>
       {w.expires && <p>Current period ends {new Date(w.expires * 1000).toLocaleDateString()}.</p>}
     </div>

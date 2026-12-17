@@ -203,13 +203,13 @@ it("keeps the customer portal available without a verified plan or a live worker
   expect(document.body.textContent).not.toContain("Manage subscription");
 });
 
-it("reuses saved credentials from New private task and abandons an outstanding ticket on account change", async () => {
+it("reuses saved credentials from project setup and abandons an outstanding ticket on account change", async () => {
   const { state, calls } = fixture();
   Object.assign(state, { connected: true, name: "Studio", paid: true });
   await request("api/auth/sign-in/email", {});
   await loadOverview();
   await act(async () => root.render(<Desktop />));
-  await click("New private task");
+  await click("Set up private project");
   expect(document.querySelector('input[type="password"]')).toBeNull();
   let release!: (ticket: string) => void;
   state.ticket = new Promise(resolve => { release = resolve; });
@@ -221,10 +221,33 @@ it("reuses saved credentials from New private task and abandons an outstanding t
   await act(async () => release("old-ticket"));
   expect(calls.map(c => c.path)).not.toContain("/provision");
   state.ticket = Promise.resolve("new-ticket");
-  await click("New private task");
+  await click("Set up private project");
   await fill("repo", "sam/app");
   await click("Create private project");
   expect(calls.find(c => c.path === "/provision")).toEqual({ path: "/provision", auth: "Bearer new-ticket",
     data: { repo: "sam/app", branch: "", initialize: "", variables: {} } });
+  expect(document.body.textContent).toContain("sam/app is ready");
+  await click("New private task");
   expect(document.body.textContent).toContain("Start task");
+});
+
+it("keeps the hosted sidebar for conversations and restores pending delivery from the account", async () => {
+  const { state, catalog, calls } = fixture();
+  Object.assign(state, { connected: true, name: "Studio", paid: true, project: true, task: true });
+  Object.assign(catalog, { macLogins: true });
+  await request("api/auth/sign-in/email", {});
+  await loadOverview();
+  await act(async () => root.render(<Desktop />));
+  expect(document.body.textContent).toContain("Choose Cloud in the new thread composer");
+  expect(document.body.textContent).not.toMatch(/New private task|Check task delivery/);
+  const rows = document.querySelector('[aria-label="Cloud tasks"]')!;
+  expect(rows.textContent).toBe("Inspect");
+  expect(rows.querySelectorAll("button")).toHaveLength(1);
+  localStorage.setItem("carbon.dispatch.https://cloud.example.test.sam.team.new", JSON.stringify({ project: "repo", requestId: "pending" }));
+  await act(async () => { await loadOverview(); });
+  expect(rows.textContent).toBe("Inspect");
+  await click("Check task delivery");
+  expect(calls.find(c => c.path === "/desktop/receipt")?.data).toEqual({ workspace: "team", project: "repo", requestId: "pending" });
+  expect(calls.some(c => c.path === "/desktop/create")).toBe(false);
+  expect(document.body.textContent).toContain("Ready to go");
 });

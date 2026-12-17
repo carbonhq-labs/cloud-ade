@@ -27,6 +27,7 @@
 !apps/cloud/boatWindow.mjs
 !apps/cloud/carbon.mjs
 !apps/cloud/connections.mjs
+!apps/cloud/hostedLogins.mjs
 !apps/cloud/crew.mjs
 !apps/cloud/crewProtocol.mjs
 !apps/cloud/crewReader.mjs

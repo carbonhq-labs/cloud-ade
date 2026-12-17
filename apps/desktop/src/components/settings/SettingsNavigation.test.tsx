@@ -11,11 +11,12 @@ const backend = vi.hoisted(() => ({ status: null as Promise<unknown> | null }));
 
 vi.mock("@/lib/transport", async original => ({
   ...await original<typeof import("@/lib/transport")>(),
-  invoke: vi.fn(async (cmd: string) => cmd === "list_servers" ? [] : cmd === "transcription_status" ? backend.status : null),
+  invoke: vi.fn(async (cmd: string) => cmd === "list_servers" || cmd === "list_open_apps" ? [] : cmd === "transcription_status" ? backend.status : null),
   listen: async () => () => {},
 }));
 
 const close = vi.fn();
+const saveProfile = vi.fn(async () => {});
 const noop = () => {};
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -23,7 +24,7 @@ let root: ReturnType<typeof createRoot>;
 function Page() {
   const [tab, setTab] = useState<SettingsTab>("appearance");
   return <TooltipProvider>
-    <SettingsPage open onClose={close} tab={tab} onTabChange={setTab} rail={null} navigation={null}
+    <SettingsPage open ownerProfile={{ name: "Sam", avatar: null }} saveOwnerProfile={saveProfile} onClose={close} tab={tab} onTabChange={setTab} rail={null} navigation={null}
       fullscreen projects={[]} spaces={[]} profileAppearances={{}} onProfileAppearanceChange={noop}
       onProjectAppearanceChange={noop} onSetProjectSpace={noop} onRemoveProject={noop}
       onCreateSpace={noop} onRenameSpace={noop} onRemoveSpace={noop} onMoveSpace={noop} onMoveProject={noop}
@@ -71,7 +72,7 @@ it("keeps arrow navigation across groups and clears search before leaving Settin
   await press("End");
   expect(title()).toBe("About");
   await press("ArrowDown");
-  expect(title()).toBe("Personalization");
+  expect(title()).toBe("General");
   await type("nothing matches here");
   expect(host.querySelector('[role=status]')?.textContent).toContain("No matching settings");
   await press("Escape");
@@ -83,9 +84,9 @@ it("keeps arrow navigation across groups and clears search before leaving Settin
 
 it("finds rows across pages without changing the open page while typing", async () => {
   await type("BETA updates");
-  expect(title()).toBe("Personalization");
+  expect(title()).toBe("Appearance");
   await press("Enter");
-  expect(title()).toBe("About");
+  expect(title()).toBe("Experiments");
   expect(document.activeElement?.getAttribute("data-setting")).toBe("Beta updates");
   expect(search().value).toBe("");
   await type("font size");
@@ -133,4 +134,61 @@ it.each([true, false])("waits for microphone settings while focus stays on the p
     expect(row).toBeTruthy();
     expect(document.activeElement).toBe(stay ? row : search());
   });
+});
+
+it("shows unavailable settings and skips them in keyboard navigation and search", async () => {
+  const tabs = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  expect(tabs.slice(0, 6).map(t => t.textContent)).toEqual(["General", "Appearance", "Profile", "Security", "Referrals", "Experiments"]);
+  expect(tabs.find(t => t.textContent === "Referrals")?.disabled).toBe(true);
+  expect(tabs.find(t => t.textContent === "Docks")?.disabled).toBe(true);
+  await press("ArrowDown");
+  expect(title()).toBe("Profile");
+  await press("ArrowDown");
+  expect(title()).toBe("Experiments");
+  await type("Referrals");
+  expect(host.querySelector("nav button")).toBeNull();
+});
+
+it("opens settings across groups and highlights individual controls", async () => {
+  await type("background effect");
+  await press("Enter");
+  expect(document.activeElement?.getAttribute("data-setting")).toBe("Background effect");
+  await type("git branch prefix");
+  await press("Enter");
+  expect(title()).toBe("Git & pull requests");
+  await type("sidebar pages");
+  await press("Enter");
+  expect(title()).toBe("General");
+});
+
+it("uses the same editable owner profile as the rail", async () => {
+  await press("ArrowDown");
+  const edit = [...host.querySelectorAll("button")].find(b => b.textContent === "Edit profile")!;
+  await act(() => edit.click());
+  const form = host.querySelector("form")!;
+  await type("Taylor", form.querySelector<HTMLInputElement>("input")!);
+  await act(async () => { form.requestSubmit(); });
+  expect(saveProfile).toHaveBeenCalledWith({ name: "Taylor", avatar: null });
+});
+
+it("persists backdrop opacity across settings visits", async () => {
+  const range = () => host.querySelector<HTMLInputElement>("#background-intensity")!;
+  await type("21", range());
+  expect(localStorage.getItem("carbon.home.intensity")).toBe("21");
+  await type("sidebar pages");
+  await press("Enter");
+  await type("dashboard background");
+  await press("Enter");
+  expect(range().value).toBe("21");
+  await type("15", range());
+});
+
+it("renders local project, agent, thread and notification controls from the catalog", async () => {
+  for (const [label, expected] of [["Projects & setup", "Manage profiles"], ["Instructions", "Personal instructions"],
+    ["Threads", "Set aside idle threads"], ["Notifications", "Desktop notifications"]]) {
+    const tab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(t => t.textContent === label)!;
+    await act(async () => tab.click());
+    expect(title()).toBe(label);
+    expect(host.querySelector('[role="tabpanel"]')?.textContent).toContain(expected);
+  }
 });

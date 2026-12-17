@@ -15,7 +15,7 @@ mod mac {
     const ERROR: &str = "Couldn’t access your Mac Keychain.";
     const MISSING: i32 = -25300;
 
-    fn load(name: &str) -> Result<Option<String>, String> {
+    pub(crate) fn load(name: &str) -> Result<Option<String>, String> {
         match get_generic_password(SERVICE, name) {
             Ok(bytes) => String::from_utf8(bytes).map(Some).map_err(|_| ERROR.into()),
             Err(e) if e.code() == MISSING => Ok(None),
@@ -23,7 +23,7 @@ mod mac {
         }
     }
 
-    fn save(name: &str, value: Option<&str>) -> Result<(), String> {
+    pub(crate) fn save(name: &str, value: Option<&str>) -> Result<(), String> {
         match value {
             Some(data) => set_generic_password(SERVICE, name, data.as_bytes()),
             None => delete_generic_password(SERVICE, name),

@@ -1,3 +1,4 @@
+import { readCodexFile } from "./hostedLogins.mjs";
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { requireThat } from "./plans.mjs";
 
@@ -18,8 +19,14 @@ export async function connections(store, secret) {
     nonce ${store.postgres ? "BYTEA" : "BLOB"} NOT NULL, ciphertext ${store.postgres ? "BYTEA" : "BLOB"} NOT NULL, tag ${store.postgres ? "BYTEA" : "BLOB"} NOT NULL, PRIMARY KEY(owner,provider)
   )`);
   async function save(owner, provider, value, verify, insertOnly = false) {
-    requireThat(providers.includes(provider), "Unknown provider.");
-    requireThat(typeof value === "string" && /^[!-~]{16,512}$/.test(value), "Enter a valid key.");
+    if (provider === "claude_subscription") {
+      requireThat(insertOnly && typeof value === "string" && /^[a-f0-9-]{36}$/.test(value), "Check the Mac connection.");
+    } else if (provider === "chatgpt") {
+      requireThat(insertOnly && readCodexFile(value), "Check the Codex subscription.");
+    } else {
+      requireThat(providers.includes(provider), "Unknown provider.");
+      requireThat(typeof value === "string" && /^[!-~]{16,512}$/.test(value), "Enter a valid key.");
+    }
     if (provider === "anthropic") requireThat(/^sk-ant-api/.test(value), "Use an Anthropic API key.");
     await verify?.(provider, value);
     const nonce = randomBytes(12);
@@ -35,7 +42,8 @@ export async function connections(store, secret) {
   async function read(owner, provider, version) {
     const row = await store.one("SELECT * FROM provider_connections WHERE owner=? AND provider=?", owner, provider);
     if (version && (!row || Buffer.from(row.nonce).toString("hex") !== version)) return null;
-    return decode(owner, provider, row);
+    const value = decode(owner, provider, row);
+    return provider === "chatgpt" ? readCodexFile(value) : value;
   }
   function decode(owner, provider, row) {
     if (!row) return null;

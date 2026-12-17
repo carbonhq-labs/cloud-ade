@@ -33,7 +33,7 @@ export type Machine = Resource & {
     heartbeat: number; activity: number; awakeUntil: number | null; reason: string | null;
     working: boolean; waiting: boolean; job: boolean; deadline: number | null;
   };
-  harness: string; modelProvider: Provider; needsKey: boolean; name: string; kind: "task" | "atom"; state: string; size: string; deadline: number | null; project: string | null;
+  harness: string; modelProvider: ModelProvider; needsKey: boolean; name: string; kind: "task" | "atom"; state: string; size: string; deadline: number | null; project: string | null;
 };
 export type Job = {
   id: string; command: string; started: number; deadline: number;
@@ -41,11 +41,16 @@ export type Job = {
   finished?: number | null; exitCode?: number | null; output?: string;
 };
 export type PendingPrompt = { id: string; text: string; state: "queued" | "uncertain" | "interrupted" };
+export type ModelProvider = Provider | "chatgpt" | "claude_subscription";
 export type Provider = "anthropic" | "openai" | "xai" | "mistral" | "vercel" | "github";
 export type Catalog = {
+  macLogins?: boolean;
+  claudeSubscriptions?: boolean;
   sandbox?: { enrollment: boolean; checkout: boolean };
   hosted?: { enrollment: boolean; checkout: boolean; setup: boolean };
   privateTasks?: boolean;
+  privateModels?: boolean;
+  privateCheckouts?: boolean;
   workflows?: boolean;
   delivery?: boolean;
   apiAccess?: boolean;
@@ -71,7 +76,7 @@ export type Workspace = {
   invites: { email?: string; id: string; expires: number }[];
   expires: number | null; used: number; reserved: number; members: (Person & { role?: string; joined?: number; email: string; owner: boolean })[]; projects: Project[]; machines: Machine[];
 };
-export type Overview = Catalog & { versions: Partial<Record<Provider, string>>; mac?: Provider[]; connections: Provider[]; user: Person; workspaces: Workspace[] };
+export type Overview = Catalog & { versions: Partial<Record<ModelProvider, string>>; mac?: Provider[]; connections: Provider[]; user: Person; workspaces: Workspace[] };
 export function hasPrivateWorkflows(overview?: Overview) {
   return !!overview?.hosted && overview.privateTasks === true && overview.workflows === true;
 }
@@ -96,6 +101,7 @@ export function canPublish(catalog: Catalog) {
   return catalog.publishing === true && !catalog.preview && !catalog.local && !catalog.demo && catalog.compute !== false;
 }
 export type Chat = {
+  spend?: import("@/components/cloud/CloudSpend").CloudUsage;
   pending?: boolean; stale?: boolean;
   working: boolean; messages: { role: string; text: string }[]; tasks: { id: string; title: string }[];
   queued?: { id: string; text: string }[]; asks?: PendingAsk[];
@@ -263,12 +269,14 @@ export function hostedHandoff(url: string) {
     /^\/handoff\/[\w-]{43}$/.test(url.slice(endpoint.length));
 }
 
-export function canProvision(overview: Overview, workspace: string) {
+export function canProvision(overview: Overview, workspace: string, repo?: string) {
   const latest = account.overview;
   const w = currentWorkspace(account, true);
   return latest?.hosted?.setup && latest.user.id === overview.user.id && w?.id === workspace && w.owner && !!w.plan &&
     latest.versions.anthropic === overview.versions.anthropic && latest.versions.github === overview.versions.github &&
-    !w.projects.some(p => !p.archived);
+    (repo === undefined ? !w.projects.some(p => !p.archived) :
+      !!latest.privateTasks && !!latest.macLogins && !!latest.versions.github &&
+      !w.projects.some(p => p.creator === latest.user.id && p.repo.toLowerCase() === repo.toLowerCase()));
 }
 
 export async function request<T>(path: string, data?: object, bearer = token, previewCode?: string): Promise<T> {
@@ -302,6 +310,9 @@ export async function signInAfterVerification(email: string, password: string) {
   await request("api/auth/sign-in/email", { email, password });
   publish(undefined, "", "plans");
 }
+
+export const usesSubscription = (machine: Machine) =>
+  machine.modelProvider === "chatgpt" || machine.modelProvider === "claude_subscription";
 
 export const nativeMac = IS_MAC && typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 export async function macConnection(owner: string | null, versions: Overview["versions"] = {}, provider?: Provider, key?: string) {

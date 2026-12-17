@@ -1,8 +1,26 @@
-import { useEffect, useMemo, useState } from "react";
-import { useLocalStorage } from "@/hooks/useLocalStorage";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { readLocalStorage, writeLocalStorage, useLocalStorage } from "@/hooks/useLocalStorage";
 import { organization, organizationChanged, THREAD_FOLDERS_KEY } from "@/lib/taskOptions";
-import type { ThreadGrouping } from "@/lib/sessionGroups";
+import { channel } from "@/lib/channel";
+import { DEFAULT_IDLE_DAYS, type ThreadGrouping } from "@/lib/sessionGroups";
 import type { SessionIndexItem, SessionStatus } from "@/types/events";
+
+const idleKey = "carbon.threads.idleDays";
+export const idleIntervals = [0, 1, DEFAULT_IDLE_DAYS, 7, 14, 30];
+const stored = readLocalStorage(idleKey, DEFAULT_IDLE_DAYS);
+let interval: number = idleIntervals.includes(stored) ? stored : DEFAULT_IDLE_DAYS;
+const changed = channel<void>();
+
+export function setIdleDays(days: number) {
+  if (!idleIntervals.includes(days)) return;
+  interval = days;
+  writeLocalStorage(idleKey, days);
+  changed.emit();
+}
+
+export function useIdleDays() {
+  return useSyncExternalStore(changed.subscribe, () => interval, () => DEFAULT_IDLE_DAYS);
+}
 
 type GroupBy = ThreadGrouping["groupBy"];
 export type Density = "Detailed" | "Compact";
@@ -27,7 +45,8 @@ export function useThreadView(initial: GroupBy = "None", key = "carbon.threads")
   const [labels, setLabels] = useState(organization);
   useEffect(() => organizationChanged.subscribe(() => setLabels(organization())), []);
   const folders = useMemo(() => [...new Set([...created, ...Object.values(labels).flatMap(l => l.folders)])], [created, labels]);
-  const grouping = useMemo(() => ({ groupBy, labels, folders }), [groupBy, labels, folders]);
+  const idleDays = useIdleDays();
+  const grouping = useMemo<ThreadGrouping>(() => ({ groupBy, labels, folders, idleDays }), [groupBy, labels, folders, idleDays]);
   return {
     grouping, setGroupBy, density, setDensity, filter, setFilter,
     createFolder: (name: string) => {

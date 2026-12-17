@@ -63,8 +63,11 @@ async fn read_config(path: &std::path::Path) -> Result<Value, String> {
     serde_json::from_slice(&data).map_err(|_| "Check the JSON in the settings file.".into())
 }
 
-async fn github() -> Option<String> {
+pub(super) async fn github(terminal: bool) -> Option<String> {
     let mut command = binpath::command(binpath::gh().await?);
+    if terminal {
+        command.env_remove("GH_TOKEN").env_remove("GITHUB_TOKEN");
+    }
     command
         .args(["auth", "token", "--hostname", "github.com"])
         .stdin(Stdio::null())
@@ -78,7 +81,7 @@ async fn github() -> Option<String> {
     (out.status.success() && !token.trim().is_empty()).then(|| token.trim().to_owned())
 }
 
-async fn codex() -> Option<Value> {
+pub(super) async fn codex() -> Option<Value> {
     match config_dir("CODEX_HOME", ".codex") {
         Some(home) => read_config(&home.join("auth.json"))
             .await
@@ -179,7 +182,7 @@ pub(super) async fn sync(machine: &str) -> Result<(), String> {
     let access = &current["effective"];
     let disabled = preferences().await?;
     let gh = if access["passGithub"] == true && !disabled.contains("github") {
-        github().await
+        github(false).await
     } else {
         None
     };

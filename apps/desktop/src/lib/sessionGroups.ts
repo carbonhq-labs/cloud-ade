@@ -98,6 +98,7 @@ export type ThreadGrouping = {
   groupBy: "None" | "Projects" | "Folders";
   labels: ReturnType<typeof organization>;
   folders: string[];
+  idleDays?: number;
 };
 
 export type SessionGroup =
@@ -106,15 +107,14 @@ export type SessionGroup =
   | { kind: "folder"; name: string; rows: SessionListRow[]; asideFrom: number }
   | { kind: "other"; rows: SessionListRow[]; asideFrom: number };
 
-/// Three untouched days set a session aside without being asked.
-const ASIDE_AFTER_MS = 3 * 24 * 60 * 60 * 1000;
+export const DEFAULT_IDLE_DAYS = 3;
 
 /// Untouched long enough to count as set aside. Unsetting restamps
 /// `modified`, which is what lets an old one come back.
 // ponytail: read against the clock at render, so a row crosses the line on
 // the next re-render rather than on the minute; a timer if that ever shows.
-const stale = (item: SessionIndexItem) =>
-  Date.now() - Date.parse(item.modified) > ASIDE_AFTER_MS;
+const stale = (item: SessionIndexItem, days: number) =>
+  days > 0 && Date.now() - Date.parse(item.modified) > days * 86_400_000;
 
 /// The rows drawn at the bottom of their project, grayed, and everything else.
 ///
@@ -124,6 +124,7 @@ const stale = (item: SessionIndexItem) =>
 /// still moving, since that work hangs off it.
 function splitAside(
   items: SessionIndexItem[],
+  days = DEFAULT_IDLE_DAYS,
 ): [aside: SessionIndexItem[], rest: SessionIndexItem[]] {
   const kids = new Map<string, SessionIndexItem[]>();
   for (const item of items) {
@@ -143,7 +144,7 @@ function splitAside(
     if (known !== undefined) return known;
     memo.set(item.sessionId, false);
     const v =
-      (!item.aside && !stale(item)) ||
+      (!item.aside && !stale(item, days)) ||
       (kids.get(item.sessionId) ?? []).some(moving);
     memo.set(item.sessionId, v);
     return v;
@@ -234,7 +235,7 @@ export function sessionGroups(
 
   // Split before the walk, so an aside child whose parent stayed is drawn as a
   // root at the bottom rather than reaching for a rail that isn't there.
-  const [asideItems, activeItems] = live ? splitAside(ungrouped) : [[], ungrouped];
+  const [asideItems, activeItems] = live ? splitAside(ungrouped, grouping?.idleDays) : [[], ungrouped];
 
   // Every subtree the walk emits opens with its own root, so a depth-0 row is
   // where one nest ends and the next begins.

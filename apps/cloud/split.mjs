@@ -47,6 +47,10 @@ function hostedEnvironment() {
     throw new Error("Use a hosted v7 role.");
   }
   const allowed = new Set([...shared, ...roles[role]].map(key => `CARBON_${key}`));
+  if (!signIn && ["boat-api", "boat-setup", "boat-worker"].includes(role)) {
+    allowed.add("CARBON_BOAT_CLAUDE_SUBSCRIPTIONS");
+    config.claudeSubscriptions = env.CARBON_BOAT_CLAUDE_SUBSCRIPTIONS === config.deployment;
+  }
   if (signIn) {
     if (!["migrate", "boat-api"].includes(role)) throw new Error("Sign-in staging has no provider services.");
     allowed.add("CARBON_SIGNIN_EMAILS");

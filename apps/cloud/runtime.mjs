@@ -1,3 +1,4 @@
+import { personalAgent } from "./hostedLogins.mjs";
 import { agents } from "./connections.mjs";
 import { requireThat } from "./plans.mjs";
 
@@ -14,7 +15,8 @@ const base = "http://127.0.0.1:7412";
 const path = 'export PATH="$HOME/.local/bin:$HOME/.grok/bin:$HOME/.pi/agent/bin:$HOME/.bun/bin:$PATH"';
 
 export function runtime({ harness = "claude_code", modelProvider = "anthropic" }, token) {
-  requireThat(Object.hasOwn(agents, harness) && agents[harness].includes(modelProvider) &&
+  const subscription = personalAgent(harness, modelProvider);
+  requireThat((subscription || (Object.hasOwn(agents, harness) && agents[harness].includes(modelProvider))) &&
     (token === undefined || (typeof token === "string" && /^[\w-]+$/.test(token))), "Unsupported connection.");
   token ??= '"$(cat "$HOME/.carbon-gateway")"';
   const [bin, url] = binaries[harness];
@@ -28,9 +30,17 @@ export function runtime({ harness = "claude_code", modelProvider = "anthropic" }
   let config;
   switch (harness) {
     case "claude_code":
+      if (subscription) {
+        env = 'CLAUDE_CODE_OAUTH_TOKEN="$(cat "$HOME/.carbon-claude/login")"';
+        break;
+      }
       env = `ANTHROPIC_BASE_URL=${base} ANTHROPIC_AUTH_TOKEN=${token}`;
       break;
     case "codex":
+      if (subscription) {
+        env = 'CODEX_HOME="$HOME/.codex"';
+        break;
+      }
       env = `OPENAI_BASE_URL=${base}/v1 OPENAI_API_KEY=${token}`;
       config = [".codex", "config.toml", `model_provider = "carbon"
 [model_providers.carbon]

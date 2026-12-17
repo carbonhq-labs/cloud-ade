@@ -5,6 +5,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import * as cloud from "@/lib/workspaceCloud";
 import { CloudTaskChat, CloudTaskRows } from "./CloudTaskChat";
 import WorkspaceSetup from "./WorkspaceSetup";
+import { ThreadHero } from "../workspace/ThreadHero";
+import { TooltipProvider } from "../ui/tooltip";
+
+vi.mock("@/lib/servers", () => ({ useServers: () => [], serverName: () => "This computer" }));
 
 vi.hoisted(() => vi.stubEnv("VITE_CARBON_CLOUD_URL", "http://127.0.0.1:4719"));
 
@@ -271,7 +275,11 @@ it("shows only the named task and shared previews to a recipient and recovers a 
   submitted("previewOpen", { preview: link.id });
   expect(external).toHaveBeenCalledWith(`${link.url}/_carbon/open#ticket`);
   await click("Close");
-  await fill('[aria-label="Message"]', "Private message");
+  const reply = document.querySelector('[role="textbox"][contenteditable]')!;
+  await act(async () => {
+    reply.textContent = "Private message";
+    reply.dispatchEvent(new Event("input", { bubbles: true }));
+  });
   await click("Send");
   const requestId = submitted("teamReply", { prompt: "Private message", grant });
   expect(localStorage.length).toBe(1);
@@ -310,9 +318,20 @@ it("lets a verified recipient continue without buying a plan and switch workspac
   overview.workspaces.unshift({ ...w, plan: "plus", id: "mine", owner: true, name: "Personal", machines: [] });
   const select = vi.spyOn(cloud, "selectWorkspace").mockImplementation(() => {});
   await rows();
-  await act(async () => { button("Switch workspace")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+  expect(button("Switch workspace")).toBeUndefined();
+  expect(document.body.textContent).toBe("Build");
+  await act(async () => root.render(<WorkspaceSetup />));
+  await act(async () => { button("Workspace")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
   const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(o => o.textContent?.startsWith("Personal"));
   await act(async () => option!.click());
+  expect(select).toHaveBeenCalledWith("mine");
+  select.mockClear();
+  await act(async () => root.render(<TooltipProvider><ThreadHero atoms={[]} selected={null} onSelect={vi.fn()}
+    onCreate={vi.fn()} onNew={vi.fn()} onSettings={vi.fn()} onSearch={vi.fn()} /></TooltipProvider>));
+  expect(cloud.useCloudAccount).toHaveBeenLastCalledWith("tasks");
+  await act(async () => { button("Studio workspace")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(o => o.textContent === "Personal");
+  await act(async () => item!.click());
   expect(select).toHaveBeenCalledWith("mine");
 });
 

@@ -1,14 +1,42 @@
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, CircleCheck, LoaderCircle, RefreshCw, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarClock, CircleCheck, GitPullRequest, LoaderCircle, RefreshCw, Users } from "lucide-react";
 import { AlertDialog as Alert } from "radix-ui";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Reviews } from "@/components/settings/Reviews";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
-import { hasHostedDelivery, request, selectWorkspace, type Workspace } from "@/lib/workspaceCloud";
+import { hasHostedDelivery, hasPrivateWorkflows, request, selectWorkspace, type Overview, type Workspace } from "@/lib/workspaceCloud";
 import Plans from "./Plans";
-import { NewWorkerTask } from "./WorkerComposer";
+import { Schedules } from "./SharedAutomations";
+import { ManageLogins } from "./HostedLogins";
+import { CloudActivity } from "./CloudActivity";
+import { hasPendingTask, NewWorkerTask } from "./WorkerComposer";
 import { useCloud, type Run } from "./useCloud";
+
+function PrivateWorkflows({ w, overview }: { w: Workspace; overview: Overview }) {
+  const [view, setView] = useState<"automations" | "reviews">();
+  return <>
+    <NewWorkerTask w={w} overview={overview} atom />
+    <Button variant="ghost" size="sm" onClick={() => setView("automations")}>
+      <CalendarClock />Automations
+    </Button>
+    <Button variant="ghost" size="sm" onClick={() => setView("reviews")}>
+      <GitPullRequest />Private reviews
+    </Button>
+    <Dialog open={!!view} onOpenChange={show => { if (!show) setView(undefined); }}>
+      {view === "automations" && <Schedules w={w} overview={overview} />}
+      {view === "reviews" && <DialogContent className="max-h-[90dvh] w-[92vw] max-w-xl grid-cols-[minmax(0,1fr)] gap-3 overflow-auto text-ui motion-reduce:animate-none">
+        <div className="grid gap-1 pe-6">
+          <DialogTitle>Private reviews</DialogTitle>
+          <DialogDescription>Read pull requests with your GitHub connection. Findings stay in Carbon.</DialogDescription>
+        </div>
+        <Reviews w={w} overview={overview} />
+      </DialogContent>}
+    </Dialog>
+  </>;
+}
 
 function SuspendedHandoffs({ w, run, refresh }: { w: Workspace; run: Run; refresh: () => Promise<void> }) {
   const [error, setError] = useState("");
@@ -76,7 +104,7 @@ export default function WorkspaceSetup({ onFree }: { onFree?: () => void }) {
     if (route === "home" && hasHostedDelivery(overview) && w && !w.owner) return <section className="mx-auto grid max-w-md justify-items-center gap-3 text-center">
       <Users aria-hidden className="size-6 text-muted-foreground" />
       <h2 className="text-lg font-medium">Tasks shared with you</h2>
-      <p className="wrap-anywhere text-muted-foreground">Open a task from {w.name} in the sidebar. The workspace owner pays for machine time and model usage. You don’t need a subscription.</p>
+      <p className="wrap-anywhere text-muted-foreground">Open a shared thread from {w.name}. The workspace owner pays for machine time and model usage. You don’t need a subscription.</p>
       {onFree ? <Button onClick={onFree}>Continue<ArrowRight /></Button> : <Button variant="outline" onClick={again}><RefreshCw />Refresh</Button>}
       {!onFree && hosted?.enrollment && !overview.workspaces.some(item => item.owner) &&
         <Button variant="ghost" onClick={() => { setChoice(""); setRoute("create"); }}>Create my own workspace</Button>}
@@ -115,15 +143,23 @@ export default function WorkspaceSetup({ onFree }: { onFree?: () => void }) {
           <strong className="text-2xl font-medium tracking-tight tabular-nums">{available.toLocaleString("en-US")}</strong>
           <p>of {plan.minutes.toLocaleString("en-US")} weighted machine minutes available</p>
           <p className="mt-1 text-xs text-muted-foreground">{hosted
-            ? "Private Boat tasks use this allowance. Anthropic bills model usage separately."
+            ? "Private tasks use this allowance. Your agent account covers model usage."
             : "Test allowance only. No real charges or paid machines."}</p>
         </div>
         {hosted && (project
-          ? <p role="status" className="wrap-anywhere">{project.repo} is ready. Choose New private task in the sidebar.</p>
+          ? <p role="status" className="wrap-anywhere">{project.repo} is ready. {overview.macLogins && "Choose Cloud in the new thread composer."}</p>
           : w.owner && hosted.setup
             ? <NewWorkerTask key={`${overview.user.id}:${w.id}`} w={w} overview={overview} setupOnly />
             : <p className="text-muted-foreground">Private project setup is unavailable for this workspace.</p>)}
+        {!onFree && (!hasHostedDelivery(overview) || w.owner) &&
+          <div key={`actions:${overview.user.id}:${w.id}`} className="flex flex-wrap items-center justify-center gap-2 empty:hidden">
+            {overview.privateTasks && (hasPendingTask(overview, w.id) || !hosted || (!overview.macLogins && project)) &&
+              <NewWorkerTask w={w} overview={overview} />}
+            {hasPrivateWorkflows(overview) && <PrivateWorkflows w={w} overview={overview} />}
+            <CloudActivity w={w} overview={overview} />
+          </div>}
         <div className="flex flex-wrap justify-center gap-2">
+          {w.owner && overview.macLogins && hosted?.setup && <ManageLogins key={w.id} overview={overview} workspace={w.id} />}
           {w.owner && onboarding.checkout && <Button variant="outline" onClick={() => run(() => portal(w.id))}>Manage subscription</Button>}
           {onFree ? <Button onClick={onFree}>Continue<ArrowRight /></Button> : <Button onClick={again}><RefreshCw />Refresh</Button>}
         </div>
@@ -165,6 +201,7 @@ export default function WorkspaceSetup({ onFree }: { onFree?: () => void }) {
       </div>
     </>;
     return <div className="flex flex-wrap gap-2">
+      <CloudActivity w={w} overview={overview} />
       <Button variant="outline" size="sm" onClick={() => setRoute("join")}>Join a workspace</Button>
       <Button variant="outline" size="sm" onClick={() => { setChoice(""); setRoute("create"); }}>New workspace</Button>
     </div>;

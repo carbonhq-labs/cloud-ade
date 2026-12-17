@@ -115,7 +115,7 @@ export function splitBilling(store, polar, proofSecret, boatBinding) {
   function entitlement(customer, sub, at) {
     const plan = plans[products.indexOf(sub?.product_id)];
     if (!plan || !identifier(sub.id) || sub.status !== "active" || sub.currency !== "usd" ||
-        sub.amount !== plan.dollars * 100 || sub.recurring_interval !== "month" ||
+        (sub.amount !== plan.dollars * 100 && !(live && polarId(sub.discount_id))) || sub.recurring_interval !== "month" ||
         (sub.recurring_interval_count !== undefined && sub.recurring_interval_count !== 1)) return;
     const period = seconds(sub.current_period_start);
     const end = seconds(sub.current_period_end);
@@ -229,6 +229,8 @@ export function splitBilling(store, polar, proofSecret, boatBinding) {
         return revoke(w, { error: new Refusal(409, "Subscription mismatch."), link: same ? link : undefined, inactive: true });
       }
       if (!link && (!liveCheckout(checkout, polar) || checkout.status !== "succeeded" ||
+          (w.checkout && checkout.discount_id !== subscription.discount_id &&
+            !(checkout.discount?.duration === "once" && subscription.discount_id === null)) ||
           checkout.metadata?.carbon_binding !== boatBinding ||
           checkout.id !== subscription.checkout_id || (w.checkout && checkout.id !== w.checkout) ||
           checkout.customer_id !== customer.id || checkout.external_customer_id !== id ||

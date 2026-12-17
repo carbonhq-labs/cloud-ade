@@ -1,3 +1,8 @@
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { ThreadActivity } from "@/components/workspace/ThreadActivity";
+import UserMessage from "@/components/chat/UserMessage";
+import { Markdown } from "@/components/chat/Markdown";
+import MessageActions from "@/components/chat/MessageActions";
 import { WorkspaceProjects } from "./WorkspaceProjects";
 import { SharedTranscript } from "./SharedTranscript";
 import { MachineControls, clock, machineActivity } from "./MachineControls";
@@ -16,7 +21,7 @@ import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { canPublish, hasModelConnection, openCloudTask, external, request, type Chat, type Launch, type Machine, type Overview, type Resource, type Workspace as Team } from "@/lib/workspaceCloud";
 import { WorkerComposer } from "./WorkerComposer";
-import { providers } from "./Connections";
+import { machineProviders as providers } from "./Connections";
 import { cloudProviders, type CloudProvider } from "@/lib/cloudAccounts";
 import type { Run } from "./WorkspaceDialog";
 
@@ -299,6 +304,9 @@ export function Access({ w, item, close, save }: { w: Team; item: Resource; clos
   </div>;
 }
 
+// A worker path belongs to the machine. Never resolve it against the Mac.
+const workerMarkdown = { img: ({ alt }: { alt?: string }) => <span>{alt}</span> };
+
 export function Conversation({ m, workspace, overview, close, access, full }: {
   full?: boolean; m: Machine; workspace: string; overview: Overview; close: () => void; access: React.ReactNode;
 }) {
@@ -362,7 +370,7 @@ export function Conversation({ m, workspace, overview, close, access, full }: {
   function send(queue: boolean) {
     if (prompt.trim()) void update({ prompt, ...working && { delivery: queue ? "queue" : "steer" } });
   }
-  return <fieldset disabled={busy} className={full ? "flex min-h-0 min-w-0 flex-1 flex-col gap-3" : "grid min-w-0 grid-cols-1 gap-3"}>
+  return <TooltipProvider><fieldset disabled={busy} className={full ? "flex min-h-0 min-w-0 flex-1 flex-col gap-3" : "grid min-w-0 grid-cols-1 gap-3"}>
     <div className="flex flex-wrap items-center gap-2"><Button variant="ghost" size="icon-sm" aria-label={full ? "Back to tasks" : "Back to machines"} onClick={close}><ArrowLeft /></Button>
       <div className="min-w-0 flex-[1_1_10rem]">
         <h2 className="truncate font-medium">{m.name}</h2>
@@ -379,14 +387,22 @@ export function Conversation({ m, workspace, overview, close, access, full }: {
       setChat(undefined); setTask(value); setPrompt(""); setActionError("");
     }}
       options={[{ value: "", label: "Atom" }, ...chat.tasks.map(t => ({ value: t.id, label: t.title }))]} />}
-    <div role="log" ref={log} className={"flex flex-col gap-3 overflow-y-auto select-text " + (full ? "min-h-0 flex-1 py-4" : "h-[36dvh] rounded-xl bg-muted/50 p-3")}>
+    <div role="log" ref={log} className={"chat-scroll flex flex-col gap-4 overflow-y-auto select-text " + (full ? "min-h-0 flex-1 py-4" : "h-[36dvh] rounded-xl bg-muted/50 p-3")}>
       {error || !chat ? <p>{error || "Loading…"}</p> : !chat.messages.length ?
         <p className="text-muted-foreground">{atom ? "Send a message to start working in this Atom." : isolated && m.state !== "running" ? "No saved messages." : "Waiting for a reply…"}</p> : chat.messages.map((msg, i) =>
         msg.role === "tool" || msg.role === "output" ? <details key={i} className="rounded-xl border border-border px-3 py-2 text-xs">
           <summary className="cursor-pointer truncate text-muted-foreground">{msg.role === "tool" ? msg.text.split(" ")[0] : "Tool output"}</summary>
           <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap wrap-anywhere">{msg.text}</pre>
-        </details> : <p key={i} className={`max-w-[90%] whitespace-pre-wrap wrap-anywhere ${msg.role === "user" ? "self-end rounded-xl bg-card px-3 py-2" : ""}`}>{msg.text}</p>)}
-      {chat?.working && !chat.stale && !liveControls && !!chat.messages.length && <span role="status" className="text-xs text-muted-foreground">Working…</span>}
+        </details> : isolated && msg.role === "user" ? <UserMessage key={i} text={msg.text} /> :
+          isolated && msg.role === "assistant" ? <div key={i} className="assistant-message group/message flex min-w-0 flex-col gap-1.5">
+            <Markdown className="assistant-prose" components={workerMarkdown}>{msg.text}</Markdown>
+            <MessageActions text={msg.text} copyLabel="Copy response" tooltipAlign="start" />
+          </div> : <p key={i} className={`max-w-[90%] whitespace-pre-wrap wrap-anywhere ${msg.role === "user" ? "self-end rounded-xl bg-card px-3 py-2" : ""}`}>{msg.text}</p>)}
+      {chat?.working && !chat.stale && (!liveControls || isolated) && !!chat.messages.length &&
+        <span role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+          <ThreadActivity state={chat.asks?.length ? "waiting" : "working"} />
+          <span className="thread-shine">{chat.asks?.length ? "Waiting for input" : "Working…"}</span>
+        </span>}
     </div>
     {liveControls && <div className="grid max-h-[38dvh] shrink-0 grid-cols-1 gap-2 overflow-y-auto empty:hidden">
       {chat && <ChatControls chat={chat} control={update} owner={owner} scope={`${overview.user.id}:${workspace}:${id}:${task}`} />}
@@ -396,7 +412,7 @@ export function Conversation({ m, workspace, overview, close, access, full }: {
       }} />}
     </div>}
     {actionError && <p role="alert" className="text-destructive">{actionError}</p>}
-    {isolated ? <WorkerComposer overview={overview} workspace={workspace} machine={m} disabled={!chat || (!resume && (!!chat.pending || !!chat.stale))}
+    {isolated ? <WorkerComposer spend={chat?.spend} overview={overview} workspace={workspace} machine={m} disabled={busy || !chat || (!resume && (!!chat.pending || !!chat.stale))}
       working={!resume && chat?.working} /> : <form className={full || working ? "grid grid-cols-1 gap-2 rounded-2xl border border-border bg-card p-3 shadow-sm" : "flex gap-2"} onSubmit={event => {
       event.preventDefault();
       send(false);
@@ -416,5 +432,5 @@ export function Conversation({ m, workspace, overview, close, access, full }: {
         <Button size="sm" disabled={!prompt.trim()}>Steer</Button>
       </div>}
     </form>}
-  </fieldset>;
+  </fieldset></TooltipProvider>;
 }
