@@ -955,6 +955,7 @@ function Section({ title, children }: { title?: string; children: ReactNode }) {
 /// which nothing on the page itself would show.
 const TAB_SUBTITLES: Partial<Record<SettingsTab, string>> = {
   integrations: "Connected accounts and workspaces",
+  git: "How the agent commits and handles pull requests",
   workspaceProjects: "Manage projects, setup, snapshots, and environment variables, or create new projects from repositories.",
   accounts: "Manage each harness's sign-in. Switch one off to hide it from the model picker.",
   agents: "Choose ACP agents for the agent picker, or add your own command.",

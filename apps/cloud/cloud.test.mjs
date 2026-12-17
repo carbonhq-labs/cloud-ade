@@ -495,6 +495,23 @@ test("connections require current paid membership, even when a provider was link
   await owner.call("disconnect", input);
 });
 
+test("Git defaults are admin-only, validated and shared with every member", async t => {
+  const { owner, workspace, account, pay, join } = await setup(t);
+  const guest = await account("guest");
+  await pay();
+  await join(guest);
+  const git = async user => (await user.call("overview")).workspaces[0].git;
+  assert.deepEqual(await git(guest), { pull: "ready", openLink: true, human: true, ci: true, conflict: true,
+    conflictMaxDays: 3, bots: false, botList: [] });
+  const settings = { ...await git(owner), pull: "draft", bots: true, botList: ["CodeRabbitAI[bot]", "coderabbitai", "vercel"] };
+  await guest.call("gitDefaults", { workspace, settings }, 403);
+  await owner.call("gitDefaults", { workspace, settings: { ...settings, conflictMaxDays: 0 } }, 400);
+  await owner.call("gitDefaults", { workspace, settings: { ...settings, botList: ["not a bot!"] } }, 400);
+  await owner.call("gitDefaults", { workspace, settings });
+  assert.deepEqual((await git(guest)).botList, ["coderabbitai", "vercel"]);
+  assert.equal((await git(guest)).pull, "draft");
+});
+
 test("workspace settings respect roles, personal defaults and invite revocation", async t => {
   const { owner, workspace, account, pay, join } = await setup(t);
   const guest = await account("guest");

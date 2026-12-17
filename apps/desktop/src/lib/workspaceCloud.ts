@@ -67,6 +67,8 @@ export type Catalog = {
 export type Workspace = {
   feed?: CloudFeed;
   admin?: boolean; workflow?: { prefix: string; states: string[]; labels: string[] };
+  /// Pull request defaults for every member; absent on a server older than #4.
+  git?: Record<string, unknown>;
   id: string; name: string; owner: boolean; plan: string | null; billing: boolean; portalAvailable?: boolean;
   verifiedUntil?: number;
   handoffs?: { id: string; grant: string; email: string }[];

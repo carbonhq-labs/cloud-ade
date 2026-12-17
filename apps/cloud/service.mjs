@@ -1,5 +1,5 @@
 import { reviews } from "./reviews.mjs";
-import { recordActivity, projectSettings, setWorkflow, usageRows } from "./settings.mjs";
+import { recordActivity, projectSettings, setGitDefaults, setWorkflow, usageRows } from "./settings.mjs";
 import { projectConfig } from "./projectConfig.mjs";
 import { transcript } from "./tasks.mjs";
 import { connections, agents, providers } from "./connections.mjs";
@@ -219,6 +219,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
     if (action === "activity") return store.all("SELECT id,actor,action,created FROM workspace_log WHERE workspace=? ORDER BY created DESC LIMIT 300", id);
     if (action === "usage") return usageRows(store, w, uid);
     if (action === "workflow") return setWorkflow(store, w, data);
+    if (action === "gitDefaults") return setGitDefaults(store, w, data);
     if (action === "role") {
       const member = field(data.member, "member");
       requireThat(member !== w.owner && ["member","admin"].includes(data.role), "Choose a member and role.");

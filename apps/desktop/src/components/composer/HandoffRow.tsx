@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { handoffIcon } from "@/components/composer/handoffIcons";
 import { trackFeature } from "@/lib/analytics";
 import type { HandoffAction } from "@/lib/handoff";
-import { gitInstructions, readAgentPreferences } from "@/lib/agentPreferences";
+import { gitInstructions, readAgentPreferences, readOrgDefaults } from "@/lib/agentPreferences";
 import { useCloudAccount } from "@/lib/workspaceCloud";
 
 /// The row of canned prompts, parked behind the composer. Mostly they hand work
@@ -65,8 +65,11 @@ export default function HandoffRow({
   actions,
   onSend,
   disabled = false,
+  sessionId,
 }: {
   actions: HandoffAction[];
+  /// The session a Create PR links back to.
+  sessionId?: string | null;
   onSend: (prompt: string) => void;
   /// No session to send into. Nothing fires, but the reserve still stands — its
   /// absence would move the composer.
@@ -143,7 +146,9 @@ export default function HandoffRow({
                 onClick={() => {
                   trackFeature(action.builtin ? `handoff_${action.builtin}` : "handoff_custom");
                   const git = (action.builtin === "commit" || action.builtin === "pr") &&
-                    gitInstructions(readAgentPreferences(owner), action.builtin === "commit");
+                    gitInstructions(readAgentPreferences(owner), {
+                      org: readOrgDefaults(owner), commitOnly: action.builtin === "commit", sessionId: sessionId ?? undefined,
+                    });
                   onSend(git ? action.prompt + "\n\n" + git : action.prompt);
                 }}
                 // Capped, so a long label truncates; never shrunk, since a row

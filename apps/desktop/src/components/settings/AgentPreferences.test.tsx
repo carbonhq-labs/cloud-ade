@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useSessions } from "@/hooks/useSessions";
 import { useComposerTask } from "@/hooks/useComposerTask";
 import * as cloud from "@/lib/workspaceCloud";
-import { agentKey, cloudScope, firstPrompt, readAgentPreferences } from "@/lib/agentPreferences";
+import { agentKey, cloudScope, firstPrompt, gitInstructions, orgKey, readAgentPreferences } from "@/lib/agentPreferences";
 import HandoffRow from "@/components/composer/HandoffRow";
 import AgentPreferences from "./AgentPreferences";
 
@@ -121,6 +121,49 @@ it("checks branch prefixes and applies signed commits to built-in actions only",
   expect(onSend.mock.calls[1][0]).toBe("Test");
   localStorage.setItem(agentKey("sam"), "null");
   expect(firstPrompt("Hi", "sam", "local:/app")).toBe("Hi");
+});
+
+it("keeps first messages clean until Git settings are chosen, then follows the workspace's defaults", async () => {
+  expect(firstPrompt("Hi", "sam", "local:/app", "s1")).toBe("Hi");
+  localStorage.setItem(orgKey("sam"), JSON.stringify({ pull: "draft", ci: false, human: false, conflict: false }));
+  const prompt = firstPrompt("Hi", "sam", "local:/app", "0193f2a4-7b1c");
+  expect(prompt).toContain("Open pull requests as drafts");
+  expect(prompt).toContain("[Open in Carbon](https://carbonhq.sh/open/session/0193f2a4-7b1c)");
+  expect(prompt).not.toContain("carbon pr watch");
+  localStorage.setItem(agentKey("sam"), JSON.stringify({ git: true, author: "carbon", pr: { human: true, openLink: false } }));
+  const own = firstPrompt("Hi", "sam", "local:/app", "s1");
+  expect(own).toContain("Author commits as Carbon <agent@carbonhq.sh>");
+  expect(own).toContain("carbon pr watch");
+  expect(own).not.toContain("Open in Carbon");
+  expect(firstPrompt("Hi", "sam", cloudScope("studio", "app"))).toBe("Hi");
+  // An older save's "default" pick carries no choice.
+  localStorage.removeItem(orgKey("sam"));
+  localStorage.setItem(agentKey("sam"), JSON.stringify({ author: "default", pull: "default" }));
+  expect(firstPrompt("Hi", "sam", "local:/app")).toBe("Hi");
+  expect(gitInstructions(readAgentPreferences("sam"), { commitOnly: true })).toContain("Co-authored-by: Carbon");
+});
+
+it("saves Org defaults to the workspace and shows them inherited on the You tab", async () => {
+  const w = cloud.useCloudAccount(true).w!;
+  Object.assign(w, { admin: true, git: { pull: "ready", openLink: true, human: true, ci: true, conflict: true, conflictMaxDays: 3, bots: false, botList: [] } });
+  const request = vi.spyOn(cloud, "request").mockResolvedValue(undefined);
+  vi.spyOn(cloud, "loadOverview").mockResolvedValue(undefined as never);
+  await act(() => root.render(<AgentPreferences section="git" />));
+  expect(document.body.textContent).toContain("Commit author");
+  expect(document.querySelector('[data-setting="Human feedback"]')!.textContent).toContain("ReactOrg");
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(t => t.textContent === "Org")!.click());
+  expect(document.body.textContent).not.toContain("Commit author");
+  await fill("conflict-max-age", "7");
+  await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Add bot"]')!.click());
+  const name = document.querySelector<HTMLInputElement>('[aria-label="Bot name"]')!;
+  await act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "CodeRabbitAI[bot]");
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click("Add");
+  await click("Save changes");
+  expect(request).toHaveBeenCalledExactlyOnceWith("gitDefaults", { workspace: "studio", settings: expect.objectContaining({
+    conflictMaxDays: 7, botList: ["coderabbitai"] }) });
 });
 
 it("loads only the selected owned repository, keeping review runs out of agent configuration", async () => {
