@@ -85,6 +85,10 @@ test("offline v7 revocation rejects downstream state and invalidates only one ac
         SELECT 'queued',id,owner,'test','request','create','digest',1,0,1 FROM workspaces LIMIT 1`, "DELETE FROM dispatch_jobs"],
       ["INSERT INTO split_billing_receipts VALUES('fixture',0)", "DELETE FROM split_billing_receipts"],
       ["CREATE TABLE unreviewed(id int)", "DROP TABLE unreviewed"],
+      ["DROP TABLE review_statuses",
+        "CREATE TABLE review_statuses(round TEXT PRIMARY KEY REFERENCES review_rounds ON DELETE CASCADE)"],
+      ["ALTER TABLE review_statuses DROP CONSTRAINT review_statuses_round_fkey",
+        "ALTER TABLE review_statuses ADD FOREIGN KEY (round) REFERENCES review_rounds ON DELETE CASCADE"],
     ]) {
       await owner(db => db.run(set));
       await assert.rejects(revokeBeta(apply, "apply"));
@@ -108,4 +112,6 @@ test("offline v7 revocation rejects downstream state and invalidates only one ac
     const after = await revokeBeta(env, "check");
     assert(Object.keys(counts).every(table => after[table] === 0));
     assert.deepEqual(await revokeBeta({ ...env, CARBON_BETA_REVOKE_ACCOUNT: other.id }, "check"), { action: "check", ...counts });
+    await owner(db => db.run("DROP TABLE review_people, review_statuses"));
+    assert.deepEqual(await revokeBeta(env, "check"), after);
   });

@@ -151,6 +151,7 @@ test("offline v7 deletion refuses unsafe state and removes only the verified pri
   await blocked(/customer deletion/, "UPDATE split_deleted_customers SET digest='x' || digest",
     "UPDATE split_deleted_customers SET digest=substr(digest,2)");
   await blocked(/external links/, "INSERT INTO port_previews VALUES('preview',?,3000,1)", "DELETE FROM port_previews", machine);
+  await blocked(/external links/, "INSERT INTO review_people(member,own) VALUES(?,1)", "DELETE FROM review_people", account);
   await blocked(/external links/, `INSERT INTO task_delivery(machine,repo,pr,head,held,revision,data)
     VALUES(?,'studio/demo',1,'head',1,1,'test')`, "DELETE FROM task_delivery", machine);
   await blocked(/Drain/, "INSERT INTO pending_prompts VALUES('p',?,NULL,'uncertain','test',1,'task')", "DELETE FROM pending_prompts", machine);
