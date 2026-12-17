@@ -2,7 +2,7 @@ import { reviewSchema } from "./reviews.mjs";
 import { artifactSchema, revokeArtifacts } from "./artifacts.mjs";
 import { taskActivitySchema, revokeTaskAccess } from "./taskActivity.mjs";
 import { apiKeySchema, revokeProjectKeys } from "./apiKeys.mjs";
-import { gitDefaults, settingsSchema, workflow } from "./settings.mjs";
+import { gitDefaults, profile, settingsSchema, workflow } from "./settings.mjs";
 import { database } from "./database.mjs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { now, plans, requireThat } from "./plans.mjs";
@@ -167,6 +167,8 @@ export function open(file, databaseUrl) {
       ?? await one("SELECT *, 'transcript' AS kind FROM transcripts WHERE id=? AND workspace=?", id, w.id);
     requireThat(item && item.creator === uid, "Only the creator can change access.", 403);
     requireThat(["private","specific","workspace"].includes(audience) && Array.isArray(users), "Choose who has access.");
+    requireThat(audience !== "specific" || (await profile(connection, w.id)).privateWork,
+      "Private work is off in this organization. Share with everyone or keep it to yourself.", 403);
     await atomic(async () => {
       await run("DELETE FROM grants WHERE resource=?", id);
       if (audience === "specific") {
@@ -214,6 +216,7 @@ export function open(file, databaseUrl) {
         defaultSharing: sharing("") ?? "private", mySharing: sharing(uid) ?? "inherit",
         admin: manager, workflow: plan ? await workflow(connection, w.id) : undefined, git: plan ? await gitDefaults(connection, w.id) : undefined,
         instructions: plan ? (await one("SELECT text FROM workspace_instructions WHERE workspace=?", w.id))?.text ?? "" : "",
+        ...await profile(connection, w.id),
         invites: manager && plan ? await all("SELECT i.token AS id,i.expires,t.email FROM invites i LEFT JOIN invite_targets t ON i.token=t.token WHERE i.workspace=? AND i.expires>? ORDER BY i.expires", w.id, now()) : [],
         id: w.id, name: w.name, owner, plan: plan?.id ?? null, expires: w.expires,
         billing: owner && Boolean(w.subscription), ...(owner && w.customer && { portalAvailable: true }), ...await allowance(w),

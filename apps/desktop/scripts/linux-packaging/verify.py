@@ -148,7 +148,7 @@ with tempfile.TemporaryDirectory() as temporary:
             shutil.copy2(file, output / file.name)
         platforms[f"linux-{arch}-{kind}"] = {
             "signature": signature.read_text().strip(), "url":
-            f"https://github.com/{os.environ.get('GITHUB_REPOSITORY', 'carbonhq-labs/ade')}/releases/download/{tag}/{package.name}"}
+            f"https://github.com/{os.environ.get('GITHUB_REPOSITORY', 'carbonhq-labs/cloud-ade')}/releases/download/{tag}/{package.name}"}
     manifest = {"version": config["version"], "platforms": platforms}
     (output / f"linux-{arch}.json").write_text(json.dumps(manifest, indent=2) + "\n")
     with (output / "SHA256SUMS").open("w") as checksums:

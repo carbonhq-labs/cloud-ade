@@ -3,6 +3,8 @@ import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import * as cloud from "@/lib/workspaceCloud";
+import * as flow from "@/components/cloud/PrivateWorkflow";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import OrganizationSettings from "./OrganizationSettings";
 
 type Section = ComponentProps<typeof OrganizationSettings>["section"];
@@ -45,7 +47,7 @@ function fixture() {
     ({ overview, w, hasSession: true, ready: true, signup: null, plan: w.plan ? plan : undefined }));
   const request = vi.spyOn(cloud, "request").mockResolvedValue({});
   const refresh = vi.spyOn(cloud, "loadOverview").mockResolvedValue(overview);
-  const render = (section: Section) => act(async () => root.render(<OrganizationSettings section={section} />));
+  const render = (section: Section) => act(async () => root.render(<TooltipProvider><OrganizationSettings section={section} /></TooltipProvider>));
   return { w, overview, render, request, refresh, account };
 }
 
@@ -53,8 +55,8 @@ it("uses the hosted scope and keeps unsupported actions disabled", async () => {
   const { render, request, account, overview } = fixture();
   await render("workspace");
   expect(account).toHaveBeenCalledWith(true);
-  expect(text()).toContain("studio/app");
-  expect(document.querySelector<HTMLInputElement>("#organization-name")?.disabled).toBe(true);
+  expect(text()).toContain("Organization ID");
+  expect(document.querySelector<HTMLInputElement>("#organization-id")?.value).toBe("org");
   await render("workspaceMembers");
   expect(text()).toContain("lin@example.test");
   expect(text()).toContain("Admin");
@@ -106,10 +108,14 @@ it("opens only a verified hosted portal for an owner", async () => {
   w.owner = false;
   await render("workspaceBilling");
   expect(button("Manage subscription")?.disabled).toBe(true);
+  expect(button("Change plan")?.disabled).toBe(true);
+  expect(button("View invoices")?.disabled).toBe(true);
   w.owner = true;
   overview.hosted!.checkout = false;
   await render("workspaceBilling");
   expect(button("Manage subscription")?.disabled).toBe(true);
+  expect(button("Change plan")?.disabled).toBe(true);
+  expect(button("View invoices")?.disabled).toBe(true);
 });
 
 it("shows only accessible activity and loads usage on request without showing messages", async () => {
@@ -173,4 +179,128 @@ it("keeps revocation available for suspended grants only on servers with deliver
   await click("Revoke");
   await click("Revoke access");
   expect(request.mock.calls).toEqual([["team/revoke", { workspace: "org", id: "suspended", grant: "saved-grant" }]]);
+});
+
+it("separates used and reserved minutes and opens this workspace’s members", async () => {
+  const { render, w, overview, request } = fixture();
+  const open = vi.spyOn(cloud.openCloudSettings, "emit");
+  overview.sizes = [{ id: "small", cpu: 1, ram: 4, weight: 1 }, { id: "large", cpu: 8, ram: 32, weight: 12, plan: "pro" }];
+  w.used = 61;
+  w.reserved = 180;
+  await render("workspaceBilling");
+  const meter = () => document.querySelector('[role="meter"]')!;
+  expect(meter().getAttribute("aria-valuenow")).toBe("97");
+  expect(text()).toContain("About 1 hour on 1 CPU / 4 GB");
+  const details = document.querySelector("details")!;
+  expect(details.open).toBe(false);
+  details.querySelector("summary")!.click();
+  expect(details.open).toBe(true);
+  expect([...details.querySelectorAll("td")].map(cell => cell.textContent)).toEqual(["2", "1", "97"]);
+  w.reserved = 6000;
+  await render("workspaceBilling");
+  expect(meter().getAttribute("aria-valuenow")).toBe("0");
+  await click("Members");
+  expect(open).toHaveBeenCalledWith("workspaceMembers");
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("compares the catalog without starting a second checkout and verifies the portal link", async () => {
+  const { render, overview, request } = fixture();
+  overview.plans.push({ id: "pro", name: "Carbon Pro", minutes: 50000, dollars: 50 });
+  overview.sizes = [{ id: "small", cpu: 1, ram: 4, weight: 1 }];
+  const external = vi.spyOn(cloud, "external").mockResolvedValue(undefined);
+  const validate = vi.spyOn(cloud, "hostedHandoff").mockReturnValue(false);
+  request.mockResolvedValue({ url: "untrusted" });
+  await render("workspaceBilling");
+  await click("Change plan");
+  expect(button("Current plan")?.disabled).toBe(true);
+  expect(text()).toContain("50,000 machine minutes");
+  expect(text()).toContain("$50");
+  expect(request).not.toHaveBeenCalled();
+  await click("Upgrade in Polar for Carbon Pro");
+  expect(request.mock.calls).toEqual([["portal", { workspace: "org" }]]);
+  expect(external).not.toHaveBeenCalled();
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Couldn’t verify");
+  validate.mockReturnValue(true);
+  request.mockResolvedValue({ url: "verified" });
+  await click("Upgrade in Polar for Carbon Pro");
+  expect(external).toHaveBeenCalledWith("verified");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+const input = (id: string) => document.querySelector<HTMLInputElement>("#" + id)!;
+async function type(id: string, value: string) {
+  await act(async () => {
+    const el = input(id);
+    el.focus();
+    el.value = value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.blur();
+  });
+}
+
+it("saves each General row through the hosted queue, and only when it changed", async () => {
+  const { render, refresh } = fixture();
+  const save = vi.spyOn(flow, "readWorkflow").mockResolvedValue({});
+  await render("workspace");
+  expect(input("issue-prefix").value).toBe("ST");
+  await type("organization-name", "Studio");
+  expect(save).not.toHaveBeenCalled();
+  await type("organization-name", "Atelier");
+  await type("issue-prefix", "at-1x");
+  await act(async () => (document.querySelector("#private-work") as HTMLButtonElement).click());
+  expect(save.mock.calls.map(call => call.slice(0, 3))).toEqual([
+    ["org", "organization", { name: "Atelier" }],
+    ["org", "organization", { prefix: "ATX" }],
+    ["org", "organization", { privateWork: false }],
+  ]);
+  expect(refresh).toHaveBeenCalledTimes(3);
+});
+
+it("locks owner rows for members and explains why, and keeps hosted deletion offline", async () => {
+  const { render, w, overview } = fixture();
+  await render("workspace");
+  expect(button("Delete organization")?.disabled).toBe(true);
+  expect(text()).toContain("Contact support");
+  w.owner = false;
+  await render("workspace");
+  expect(input("organization-name").readOnly).toBe(true);
+  expect(button("Change logo")).toBeUndefined();
+  expect(button("Delete organization")).toBeUndefined();
+  expect(text()).toContain("Only the owner can change this.");
+  w.owner = true;
+  overview.workflows = false;
+  await render("workspace");
+  expect(input("organization-name").readOnly).toBe(true);
+  expect(text()).toContain("can’t save organization settings yet");
+});
+
+it("deletes a self-run organization only after its name is typed", async () => {
+  const { render, request, overview, refresh } = fixture();
+  delete overview.hosted;
+  overview.sandbox = { enrollment: false, checkout: false };
+  await render("workspace");
+  await click("Delete organization");
+  expect(button("Delete organization")?.disabled).toBe(true);
+  await act(async () => {
+    const el = input("confirm-organization");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, "Studio");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click("Delete organization");
+  expect(request.mock.calls).toEqual([["deleteWorkspace", { workspace: "org", confirm: "Studio" }]]);
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
+it("keeps plan changes available to subscribers when hosted machines are offline", async () => {
+  const { render, overview, w, request } = fixture();
+  overview.plans.push({ id: "pro", name: "Carbon Pro", minutes: 50000, dollars: 50 });
+  overview.sizes = [{ id: "small", cpu: 1, ram: 4, weight: 1, available: false }];
+  w.plan = "pro";
+  await render("workspaceBilling");
+  await click("Change plan");
+  expect(text()).toContain("Machines unavailable");
+  expect(button("Current plan")?.disabled).toBe(true);
+  await click("Downgrade in Polar for Carbon Plus");
+  expect(request.mock.calls).toEqual([["portal", { workspace: "org" }]]);
 });

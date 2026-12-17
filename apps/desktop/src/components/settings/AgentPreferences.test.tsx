@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useSessions } from "@/hooks/useSessions";
 import { useComposerTask } from "@/hooks/useComposerTask";
 import * as cloud from "@/lib/workspaceCloud";
+import * as flow from "@/components/cloud/PrivateWorkflow";
 import { agentKey, cloudScope, firstPrompt, gitInstructions, orgKey, readAgentPreferences } from "@/lib/agentPreferences";
 import HandoffRow from "@/components/composer/HandoffRow";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -183,10 +184,11 @@ it("keeps first messages clean until Git settings are chosen, then follows the w
   expect(gitInstructions(readAgentPreferences("sam"), { commitOnly: true })).toContain("Co-authored-by: Carbon");
 });
 
-it("saves Org defaults to the workspace and shows them inherited on the You tab", async () => {
+it("saves Org defaults to the workspace through the hosted worker and shows them inherited on the You tab", async () => {
   const w = cloud.useCloudAccount(true).w!;
   Object.assign(w, { admin: true, git: { pull: "ready", openLink: true, human: true, ci: true, conflict: true, conflictMaxDays: 3, bots: false, botList: [], saved: true } });
   const request = vi.spyOn(cloud, "request").mockResolvedValue(undefined);
+  const queued = vi.spyOn(flow, "readWorkflow").mockResolvedValue({});
   vi.spyOn(cloud, "loadOverview").mockResolvedValue(undefined as never);
   await act(() => root.render(<AgentPreferences section="git" />));
   expect(document.body.textContent).toContain("Commit author");
@@ -202,8 +204,9 @@ it("saves Org defaults to the workspace and shows them inherited on the You tab"
   });
   await click("Add");
   await click("Save changes");
-  expect(request).toHaveBeenCalledExactlyOnceWith("gitDefaults", { workspace: "studio", settings: expect.objectContaining({
-    conflictMaxDays: 7, botList: ["coderabbitai"] }) });
+  expect(request).not.toHaveBeenCalledWith("gitDefaults", expect.anything());
+  expect(queued).toHaveBeenCalledExactlyOnceWith("studio", "gitDefaults", { settings: expect.objectContaining({
+    conflictMaxDays: 7, botList: ["coderabbitai"] }) }, expect.any(Function));
 });
 
 it("lists every owned private repository through the private worker and keeps review runs out of agent configuration", async () => {

@@ -56,10 +56,10 @@
 - [Server and CLI installer](https://carbonhq.sh/install.sh): Shell installer for the standalone CLI and Linux server.
 - [Changelog](https://carbonhq.sh/changelog): Published changes by release.
 - [Roadmap](https://carbonhq.sh/roadmap): Shipped and planned work by area.
-- [Source repository](https://github.com/carbonhq-labs/ade): Project source, build instructions, and contribution history.
-- [GitHub releases](https://github.com/carbonhq-labs/ade/releases): App and CLI releases and artifacts.
-- [GitHub issues](https://github.com/carbonhq-labs/ade/issues): Project bug reports and feature requests.
-- [Apache License 2.0](https://github.com/carbonhq-labs/ade/blob/main/LICENSE): Carbon's software license.
+- [Source repository](https://github.com/carbonhq-labs/cloud-ade): Project source, build instructions, and contribution history.
+- [GitHub releases](https://github.com/carbonhq-labs/cloud-ade/releases): App and CLI releases and artifacts.
+- [GitHub issues](https://github.com/carbonhq-labs/cloud-ade/issues): Project bug reports and feature requests.
+- [Apache License 2.0](https://github.com/carbonhq-labs/cloud-ade/blob/main/LICENSE): Carbon's software license.
 
 ## Documentation exports
 
@@ -124,11 +124,11 @@
 
 ## Engineering
 
-- [Subsystem guide](https://github.com/carbonhq-labs/ade/tree/main/apps/desktop/docs): Source map and verification instructions for the desktop, server, and CLI.
-- [Server and transport internals](https://github.com/carbonhq-labs/ade/blob/main/apps/desktop/docs/server-and-transport.md): Process ownership, request routing, and reconnect behavior.
-- [CLI agent skill](https://github.com/carbonhq-labs/ade/blob/main/apps/cli/skill/SKILL.md): How agents use Carbon to coordinate sessions and work with project tools.
-- [iOS development](https://github.com/carbonhq-labs/ade/blob/main/apps/ios/README.md): Native build, wire compatibility, and live test setup.
-- [Documentation development](https://github.com/carbonhq-labs/ade/blob/main/apps/docs/README.md): Docs build, hosting, and website rewrite.
+- [Subsystem guide](https://github.com/carbonhq-labs/cloud-ade/tree/main/apps/desktop/docs): Source map and verification instructions for the desktop, server, and CLI.
+- [Server and transport internals](https://github.com/carbonhq-labs/cloud-ade/blob/main/apps/desktop/docs/server-and-transport.md): Process ownership, request routing, and reconnect behavior.
+- [CLI agent skill](https://github.com/carbonhq-labs/cloud-ade/blob/main/apps/cli/skill/SKILL.md): How agents use Carbon to coordinate sessions and work with project tools.
+- [iOS development](https://github.com/carbonhq-labs/cloud-ade/blob/main/apps/ios/README.md): Native build, wire compatibility, and live test setup.
+- [Documentation development](https://github.com/carbonhq-labs/cloud-ade/blob/main/apps/docs/README.md): Docs build, hosting, and website rewrite.
 
 ## Optional
 

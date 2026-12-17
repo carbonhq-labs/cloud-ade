@@ -45,7 +45,7 @@ function failure(r: Receipt<unknown>) {
   return "The private worker couldn’t complete this request. Check the history before trying again.";
 }
 
-export async function readWorkflow<T>(workspace: string, action: "scheduleList" | "reviewSettings" | "reviewRules" | "instructions", data: object, live: () => boolean) {
+export async function readWorkflow<T>(workspace: string, action: "scheduleList" | "reviewSettings" | "reviewRules" | "instructions" | "organization" | "gitDefaults", data: object, live: () => boolean) {
   const r = await receipt(workspace, submit<T>(workspace, action, data), live);
   if (r.state !== "succeeded" || !r.result) throw new Error(failure(r));
   return r.result;

@@ -97,14 +97,14 @@ export default function AgentPreferences({ section, projects = [] }: { section: 
   const form = <PreferencesForm key={user ?? ""} user={user} org={orgDefaults(w)} />;
   // Org defaults are a paid workspace's, like its other settings: Cloud answers `git` only for one.
   if (!w?.git) return form;
-  return <GitScopes w={w} you={form} />;
+  return <GitScopes w={w} overview={overview} you={form} />;
 }
 
 /// The Git page under a workspace: your own settings, or the workspace's defaults.
-function GitScopes({ w, you }: { w: Workspace; you: ReactNode }) {
+function GitScopes({ w, overview, you }: { w: Workspace; overview?: Overview; you: ReactNode }) {
   const [scope, setScope] = useState<"you" | "org">("you");
   return <div className="settings-stack">
     <ScopeTabs scope={scope} onScope={setScope} />
-    {scope === "you" ? you : <GitOrg key={w.id} w={w} />}
+    {scope === "you" ? you : <GitOrg key={w.id} w={w} hosted={!!overview?.hosted} />}
   </div>;
 }

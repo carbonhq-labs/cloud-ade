@@ -87,7 +87,7 @@ import type {
 
 export type { SettingsTab } from "@/components/settings/SettingsNavigation";
 
-const REPO_URL = "https://github.com/carbonhq-labs/ade";
+const REPO_URL = "https://github.com/carbonhq-labs/cloud-ade";
 const ISSUES_URL = `${REPO_URL}/issues/new`;
 // The landing page's own link, so both ask through one door.
 
@@ -877,12 +877,16 @@ function Section({ title, children }: { title?: string; children: ReactNode }) {
   );
 }
 
+/// A page whose heading says more than its sidebar label, which sits under a group already naming it.
+const TAB_HEADINGS: Partial<Record<SettingsTab, string>> = { workspace: "Organization" };
+
 const TAB_SUBTITLES: Partial<Record<SettingsTab, string>> = {
   integrations: "Connected accounts and workspaces",
   git: "How the agent commits and handles pull requests",
   reviewRepositories: "Where Carbon reviews pull requests",
   servers: "Run Carbon on your own machine",
   import: "Bring sessions from other coding agents into Carbon",
+  workspaceBilling: "Plan, machine minutes, and invoices for this organization",
   workspaceProjects: "Manage projects, setup, snapshots, and environment variables, or create new projects from repositories.",
   agents: "Choose ACP agents for the agent picker, or add your own command.",
   mcp: `MCP servers on ${LOCAL_MACHINE}, read from each agent’s config. New sessions pick up changes.`,
@@ -1035,7 +1039,7 @@ function SettingsTabs({
             <header className="settings-heading">
               {subpage ? subpage.heading : <>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h1 tabIndex={-1}>{current.label}</h1>
+                  <h1 tabIndex={-1}>{TAB_HEADINGS[tab] ?? current.label}</h1>
                   <div ref={setSlot} className="contents" />
                 </div>
                 {TAB_SUBTITLES[tab] && <p className="text-ui text-muted-foreground">{TAB_SUBTITLES[tab]}</p>}
