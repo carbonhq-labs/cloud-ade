@@ -883,7 +883,7 @@ function App() {
   const canvasChatVisible = !!canvasDock?.open && !canvasDock.minimized && canvasEditorOpen;
   const canvasComposerKey = canvasEditorOpen && canvasFile && canvasDock ? canvasDraftKey(canvasFile, canvasDock) : null;
   const [canvasChatPicks, setCanvasChatPicks] = useState<Record<string, CanvasPick>>({});
-  const atoms = useAtoms(atomsOpen, indexSide === false);
+  const atoms = useAtoms(atomsOpen || dock.active === "atom" || viewTab === "atom", indexSide === false);
   // Atom chats and their tasks live on the active side, whichever side the sidebar shows.
   const atomItems = indexSide === false ? sessionIndexItems : atoms.active ?? NO_ITEMS;
   const workspaceItems = useMemo(() => indexSide === false ? sessionIndexItems : [...atomItems, ...sessionIndexItems],
@@ -1692,7 +1692,7 @@ function App() {
     const status = atomStatus(atom.sessionId);
     const tasks = atomTasks(atom);
     return {
-      atom, presence: atomPresence(status, !!atoms.activity.get(atom.sessionId)?.thinking, askingSessions.has(atom.sessionId), tasks),
+      atom, tasks, presence: atomPresence(status, !!atoms.activity.get(atom.sessionId)?.thinking, askingSessions.has(atom.sessionId), tasks),
       needsYou: atomNeedsYou(atom, tasks, status, askingSessions),
     };
   });
@@ -2650,24 +2650,15 @@ function App() {
   /// so it opens the parent — where the parent still exists.
   const openNotice = async (id: string) => {
     if (inspectManaged(id)) return;
-    if (previewUI?.isAtom(id)) return selectAndLeaveCrew(id);
+    if (previewUI.isAtom(id)) return selectAndLeaveCrew(id);
     // Claimed by bumping before the lookups, so any move landing during them —
     // a click, a second notice — wins and this gives up.
     const nav = ++navGen.current;
-    const isAtom = (sessionId: string) => atoms.inventory?.atoms.find((a) => a.sessionId === sessionId);
-    const direct = isAtom(id);
-    const item = direct ? null : await indexItem(id);
+    const item = await indexItem(id);
     const parent = item?.hidden && item.parentSessionId ? await indexItem(item.parentSessionId) : null;
     if (nav !== navGen.current) return;
     const target = parent?.sessionId ?? id;
-    // An Atom's chat lives on its page, never in the Tasks view. A hidden child
-    // of one goes there too: the page's "Waiting on you" strip is where it shows.
-    const atom = direct ?? isAtom(target);
-    if (atom) {
-      pickAtom(atom.id);
-      openAtoms();
-      return;
-    }
+    if (parent && previewUI.isAtom(parent.sessionId)) return selectAndLeaveCrew(parent.sessionId);
     await openFromNotice(target);
   };
 
@@ -3123,10 +3114,7 @@ function App() {
     });
     openAutomations();
   };
-  /// The Atoms page as its lit tab left it; from the page itself, that tab
-  /// goes to the Board's Inbox, the page's base.
-  const openAtoms = () => {
-    if ((previewUI && !boardRoute) || (atomsOpen && !settingsOpen)) goAtoms(ATOMS_INBOX);
+  const showBoardWorkspace = () => {
     closeSettings();
     closePeek();
     setDesignOpen(false);
@@ -3134,7 +3122,11 @@ function App() {
     setIssuesOpen(false);
     setFullPage("atoms");
   };
-  useHotkey("atoms.open", openAtoms);
+  const openBoard = () => {
+    if (!boardRoute || (atomsOpen && !settingsOpen)) goAtoms(ATOMS_INBOX);
+    showBoardWorkspace();
+  };
+  useHotkey("atoms.open", openBoard);
   // Docked beside the content unless ⌘B put it away or Spaces, which brings
   // a sidebar of its own, holds the sheet.
   const sidebarMode = !collapsed && !spacesOpen ? "docked" : "hidden";
@@ -3325,7 +3317,7 @@ function App() {
         });
         await atoms.refresh();
       }).catch(error => {
-        if (visibleAtom.current === sessionId) setError(String(error));
+        if (visibleAtom.current === sessionId || lastSelectedRef.current === sessionId) setError(String(error));
       });
     };
   };
@@ -3563,7 +3555,7 @@ function App() {
       onSpaces={openSpaces}
       onIssues={openIssues}
       onAutomations={openAutomations}
-      onAtoms={openAtoms}
+      onAtoms={openBoard}
       atomsNeedYou={!atomsOpen && atomStates.some(atom => atom.needsYou)}
       atomsPresence={rosterPresence(atomStates.map(atom => atom.presence))}
       onHover={collapsed ? hoverPeek : undefined}
@@ -3605,8 +3597,18 @@ function App() {
     onAttach: () => void pickAttachments(attachmentKey(composerKey, composerProject)),
     onMentionPage: pagesEnabled ? () => setPagePickerOpen(true) : undefined,
   };
-  const activeAtom = demoUI ? undefined : atomStates.find(({ atom }) => atom.sessionId === previewAtom);
-  const atomContext = useAtomConversation(activeAtom?.atom, activeAtom?.presence ?? "idle", atoms.act);
+  const activeAtom = atomStates.find(({ atom }) => atom.sessionId === previewAtom);
+  // A reset replaces the session ID. Follow it only while the same chat is selected.
+  const previousAtom = useRef<Atom | undefined>(undefined);
+  useLayoutEffect(() => {
+    const previous = previousAtom.current;
+    previousAtom.current = activeAtom?.atom;
+    if (!previous || previous.sessionId !== selectedSessionId || activeAtom?.atom || !atoms.inventory) return;
+    const replacement = atoms.inventory.atoms.find(atom => atom.id === previous.id);
+    if (replacement) void selectAndLeaveCrew(replacement.sessionId);
+    else handleNewSession();
+  }, [activeAtom?.atom, selectedSessionId, atoms.inventory]);
+  const atomContext = useAtomConversation(demoUI ? undefined : activeAtom?.atom, activeAtom?.presence ?? "idle", atoms.act);
   const composer = (floating: boolean) => (
     <AtomConversation value={atomContext}>
     <ChatInput
@@ -3807,17 +3809,19 @@ function App() {
       onApply={view => { openIssues(); applySavedIssueView(view); }} />
   );
   const openThreadTab = (sessionId: string) => {
-    openAtoms();
+    showBoardWorkspace();
+    clearBoardSelection();
     editAtomsTabs(s => openAtomsTabIn(s, { kind: "task", sessionId }));
   };
+  const manageAtom = activeAtom?.atom ?? atoms.inventory?.atoms[0];
   const homeSidebar = (
     <Sidebar
       hero={previewUI && <previewUI.Hero atoms={atoms.inventory?.atoms ?? []} selected={selectedSessionId}
         onSelect={id => goToSession(() => void selectAndLeaveCrew(id))}
-        onManage={atoms.inventory?.atoms.length ? () => {
-          openAtoms();
-          pickAtom(atoms.inventory!.atoms.find(a => a.sessionId === selectedSessionId)?.id ?? atoms.inventory!.atoms[0].id);
-        } : undefined}
+        onManage={manageAtom && (() => goToSession(() => {
+          void selectAndLeaveCrew(manageAtom.sessionId);
+          showPanel("atom", manageAtom.sessionId);
+        }))}
         onCreate={() => setAtomSource(null)} onSettings={() => openSettings("workspace")}
         onSearch={() => setCommandMenu("All")} onNew={() => goToSession(handleNewSession)} />}
       cloudTasks={taskAccess && (cloudOverview?.privateTasks
@@ -3952,7 +3956,17 @@ function App() {
   const requested = requestedPull?.id === pullOwner ? requestedPull.number : undefined;
   const focused = prs.find(pr => pr.number === requested);
   const orderedPulls = focused ? [focused, ...prs.filter(pr => pr !== focused)] : prs;
+  const presenceOf = (atom: Atom) => atomStates.find(state => state.atom.id === atom.id)?.presence ?? "idle";
+  const atomDetails = (atom: Atom, open: boolean, onOpenSession: (id: string) => void) => {
+    const state = atomStates.find(state => state.atom.id === atom.id);
+    return <AtomPanel atom={atom} tasks={state?.tasks ?? []} open={open} presence={state?.presence ?? "idle"}
+      agents={atomAgents} onSwitchAgent={agentPickerFor(atom)}
+      favorite={atom.favorite} onToggleFavorite={() => toggleFavorite(atoms.inventory?.atoms ?? [], atom, atoms.move)}
+      favoriteRefusal={favoritesFull(atoms.inventory?.atoms ?? []) ? FAVORITES_FULL : undefined}
+      act={atoms.act} onOpenSession={onOpenSession} />;
+  };
   const toolBodies = shownSession && {
+    atom: activeAtom && atomDetails(activeAtom.atom, visibleTool("atom"), id => openPreviewThread(id)),
     threads: previewUI && <previewUI.ThreadPanel sessionId={shownSession.sessionId}
       onDetach={detachSession} onArchive={id => handleSetSessionFlags(id, { archived: true })}
       composer={managedComposer} onStop={stopManaged} onStart={() => {
@@ -4265,8 +4279,6 @@ function App() {
   // A task draws its own session row, as on the Tasks page; an Atom's chat
   // and the Board draw theirs through `AtomTools` and `BoardTools`.
   const sessionTabs = sessionTabsPlace(atomsOpen, boardShown ? ATOMS_INBOX : atomsView);
-  const presenceOf = (atom: Atom) =>
-    atomPresence(atomStatus(atom.sessionId), !!atoms.activity.get(atom.sessionId)?.thinking, askingSessions.has(atom.sessionId), atomTasks(atom));
   // Group a conversation's tools beside its tab so shortcuts and drag work
   // across the whole row. Read labels live so renames reach open tabs.
   const atomsTabLook = (view: AtomsView): { label: string; icon: ReactNode } => {
@@ -4331,7 +4343,7 @@ function App() {
     fullTools: dock.full,
     fullTerminals: dock.fullTerminals,
     closeTerminal: (id) => terminalControls.current?.close(id),
-    availableTools: tabs,
+    availableTools: activeAtom ? ["atom", ...tabs] : tabs,
     openTool: showPanel,
     restoreTool: (tab) => changeDock((d) => ({ ...expandTab(d, tab), active: d.active === tab ? null : d.active })),
     closeTool: closeView,
@@ -4413,7 +4425,7 @@ function App() {
       })}
       onOpen={openPreviewThread}
       pages={{ home: openRailHome, design: openDesign, issues: openIssues, spaces: pagesEnabled ? openSpaces : undefined }}
-      onFlags={handleSetSessionFlags} onUnread={markSessionUnread} onAtom={setAtomSource} onBoard={openAtoms}
+      onFlags={handleSetSessionFlags} onUnread={markSessionUnread} onAtom={setAtomSource} onBoard={openBoard}
       onAutomations={id => id ? void automateSession(id) : openAutomations()} onSettings={openSettings} onError={setError} />}
     {atomSource !== undefined && <NewAtomDialog source={atomSource ?? undefined} act={atoms.act} agents={atomAgents} harness={atomSource?.harness ?? harness}
       onClose={() => setAtomSource(undefined)}
@@ -4552,7 +4564,11 @@ function App() {
           )}
           {terminalSession && (
             <div role="group" aria-label="Session tools" className="flex shrink-0 items-center gap-0.5">
-              {previewUI?.isAtom(terminalSession) && <HeaderIconButton label="Threads" expanded={visibleTool("threads")}
+              {activeAtom && <HeaderIconButton label="Atom" expanded={visibleTool("atom")}
+                onClick={() => dock.active === "atom" ? hideDock() : showPanel("atom")}>
+                <AtomAvatar look={activeAtom.atom.look} presence="idle" size={16} />
+              </HeaderIconButton>}
+              {previewUI.isAtom(terminalSession) && <HeaderIconButton label="Threads" expanded={visibleTool("threads")}
                 onClick={() => { previewUI.threadDock.list(terminalSession); showPanel("threads"); }}>
                 <SessionToolIcon tab="threads" className="size-4" />
               </HeaderIconButton>}
@@ -4641,15 +4657,9 @@ function App() {
             ? () => setBoardTerminalRequest((current) => current === shownAtom.sessionId ? undefined : current)
             : undefined}
           pages={pagesEnabled}
-          details={
-            <AtomPanel atom={shownAtom} tasks={atomTasks(shownAtom)}
-              open={!boardShown && !settingsOpen && (shownAtomDock.main === "atom" || (shownAtomDock.open && shownAtomDock.active === "atom"))}
-              presence={atomPresence(atomStatus(shownAtom.sessionId), !!atoms.activity.get(shownAtom.sessionId)?.thinking, askingSessions.has(shownAtom.sessionId), atomTasks(shownAtom))}
-              agents={atomAgents} onSwitchAgent={agentPickerFor(shownAtom)}
-              favorite={shownAtom.favorite} onToggleFavorite={() => toggleFavorite(atoms.inventory?.atoms ?? [], shownAtom, atoms.move)}
-              favoriteRefusal={favoritesFull(atoms.inventory?.atoms ?? []) ? FAVORITES_FULL : undefined}
-              act={atoms.act} onOpenSession={openInAtoms} />
-          } />
+          details={atomDetails(shownAtom,
+            !boardShown && !settingsOpen && (shownAtomDock.main === "atom" || (shownAtomDock.open && shownAtomDock.active === "atom")),
+            openInAtoms)} />
       ) : terminalSession && !boardShown && (dock.active || dock.fullTerminals.length > 0 || fullTerminalAsked) && <Suspense fallback={null}>
         <TerminalPane key={terminalSession} sessionId={terminalSession} hide={hideDock}
           openFull={fullTerminalAsked ? () => setFullTerminalAsked(false) : undefined}
@@ -5012,7 +5022,7 @@ function App() {
       projectSetup={projectSetup?.workspace === cloudTeam?.id ? projectSetup?.project : undefined}
       onFocused={settingsFocused}
       onOpenBoardChannel={(path) => {
-        openAtoms();
+        showBoardWorkspace();
         pickBoard({ kind: "channel", path });
       }}
       rail={rail}
