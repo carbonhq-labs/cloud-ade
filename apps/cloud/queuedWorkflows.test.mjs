@@ -854,10 +854,37 @@ test("hosted owners save workspace and project instructions through the worker, 
   }
 });
 
-test("an offline v7 migration adds workspace instructions, Git defaults, domains and their grants", options, async t => {
+test("hosted owners save organization settings and Git defaults through the worker, which alone may write them", options, async t => {
+  const { f, run, post } = await fixture(t);
+  const logo = "data:image/png;base64,iVBORw0KGgo=";
+  await run("organization", { name: "Atelier", logo, prefix: "atx", sharing: "workspace", mySharing: "private", privateWork: false });
+  await run("organization", { logo: "data:image/svg+xml;base64,PHN2Zz4=" }, 400);
+  const settings = { pull: "draft", openLink: true, human: true, ci: false, conflict: true, bots: true, conflictMaxDays: 7, botList: ["coderabbitai"] };
+  await run("gitDefaults", { settings });
+  const [w] = (await post("overview", {})).workspaces;
+  assert.deepEqual([w.name, w.logo, w.workflow.prefix, w.defaultSharing, w.mySharing, w.privateWork],
+    ["Atelier", logo, "ATX", "workspace", "private", false]);
+  assert.deepEqual([w.git.pull, w.git.saved, w.git.botList], ["draft", true, ["coderabbitai"]]);
+  for (const [role, sql, denied] of [
+    ["api", "SELECT logo FROM workspace_profile", false],
+    ["api", "UPDATE workspace_profile SET logo=NULL", true],
+    ["api", "UPDATE git_defaults SET settings='{}'", true],
+    ["api", "UPDATE workspaces SET name='x'", true],
+    ["worker", "UPDATE workspaces SET plan=NULL", true],
+  ]) {
+    const client = new pg.Client({ connectionString: f.db(role) });
+    await client.connect();
+    try {
+      if (denied) await assert.rejects(client.query(sql), { code: "42501" });
+      else await client.query(sql);
+    } finally { await client.end(); }
+  }
+});
+
+test("an offline v7 migration adds workspace instructions, Git defaults, the profile and domains, with their grants", options, async t => {
   const f = await hostedFixture({ mail() {}, delivery: true, deferWorker: true });
   t.after(f.close);
-  await f.owner.store.exec("DROP TABLE workspace_instructions; DROP TABLE git_defaults; DROP TABLE workspace_domains; DROP TABLE domain_joins");
+  await f.owner.store.exec("DROP TABLE workspace_instructions; DROP TABLE git_defaults; DROP TABLE workspace_profile; DROP TABLE workspace_domains; DROP TABLE domain_joins");
   await f.stop();
   const { workerSecret, dispatchSecret } = f.workerConfig;
   const migration = { ...f.setupConfig, role: "migrate", databaseUrl: f.db(), workerSecret, dispatchSecret, identitySecret: f.apiConfig.identitySecret };
@@ -866,6 +893,8 @@ test("an offline v7 migration adds workspace instructions, Git defaults, domains
   await client.connect();
   try {
     await client.query("SELECT text FROM workspace_instructions");
+    await client.query("SELECT settings FROM git_defaults");
+    await client.query("SELECT logo FROM workspace_profile");
     await client.query("SELECT domain FROM workspace_domains");
   } finally { await client.end(); }
 });

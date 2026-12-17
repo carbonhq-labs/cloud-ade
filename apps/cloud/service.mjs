@@ -1,5 +1,5 @@
 import { reviews } from "./reviews.mjs";
-import { recordActivity, projectSettings, setGitDefaults, setInstructions, setWorkflow, usageRows } from "./settings.mjs";
+import { recordActivity, projectSettings, setGitDefaults, setInstructions, setOrganization, setWorkflow, usageRows } from "./settings.mjs";
 import { projectConfig } from "./projectConfig.mjs";
 import { transcript } from "./tasks.mjs";
 import { connections, agents, providers } from "./connections.mjs";
@@ -56,7 +56,7 @@ export function deleteWorkspaceData(store, builds, id) {
     }
     await store.run("DELETE FROM project_config WHERE project IN (SELECT id FROM projects WHERE workspace=?)", id);
     await builds.retire("project IN (SELECT id FROM projects WHERE workspace=?)", id);
-    for (const table of ["task_labels", "transcripts", "usage", "machines", "projects", "invites", "sharing_defaults", "members"]) {
+    for (const table of ["task_labels", "transcripts", "usage", "machines", "projects", "invites", "sharing_defaults", "workspace_profile", "members"]) {
       await store.run(`DELETE FROM ${table} WHERE workspace=?`, id);
     }
     await store.run("DELETE FROM workspaces WHERE id=?", id);
@@ -266,6 +266,10 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
       else await store.run("INSERT INTO issue_sources VALUES(?,?,?,?) ON CONFLICT(workspace,tracker,id) DO UPDATE SET name=excluded.name", id, data.tracker, source, field(data.name, "source name", 180));
       return;
     }
+    if (action === "organization") return store.atomic(async () => {
+      await store.access(id, uid, false, true);
+      await setOrganization(store, w, uid, data);
+    });
     if (action === "rename") {
       await store.run("UPDATE workspaces SET name=? WHERE id=?", field(data.name, "workspace name"), id);
       return;
