@@ -7,7 +7,7 @@ import ProjectsSettings, { type ProjectActions } from "./settings/ProjectsSettin
 import AgentPreferences from "./settings/AgentPreferences";
 import ImportSettings from "./settings/ImportSettings";
 import ThreadsSettings from "./settings/ThreadsSettings";
-import { AgentIntegrations } from "./settings/AgentIntegrations";
+import { IntegrationHeading, IntegrationPage, IntegrationsList, type IntegrationId } from "./settings/IntegrationsSettings";
 import { InputSettings, NotificationSettings, SidebarSettings } from "@/components/settings/TaskPreferences";
 import type { ProfileAppearance, ProfileAppearances } from "@/lib/profileAppearance";
 import type { SettingsFocus } from "@/lib/board/context";
@@ -15,7 +15,6 @@ import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useSt
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 import AppIcon from "@/components/AppIcon";
-import LinearIcon from "@/components/LinearIcon";
 import type { PanelSide } from "@/components/RightPanel";
 import ShortcutKeys from "@/components/ShortcutKeys";
 import { AccountSettings as MyAccount } from "./settings/CloudPreferences";
@@ -55,7 +54,6 @@ import {
   pickFileOpener,
 } from "@/lib/openWith";
 import AccountsSettings from "@/components/settings/AccountsSettings";
-import BoardRow from "@/components/settings/BoardSettings";
 import AgentsSettings from "@/components/settings/AgentsSettings";
 import McpSettings from "@/components/settings/McpSettings";
 import SkillsSettings from "@/components/settings/SkillsSettings";
@@ -204,11 +202,19 @@ export default function SettingsPage({
   const { w, overview } = useCloudAccount(true);
   const split = !!(overview?.hosted || overview?.sandbox);
   const privateSetup = !!(overview?.hosted && overview.privateTasks && w?.owner && w.plan);
+  // The integration whose page is open, which only the Integrations tab has.
+  const [integration, setIntegration] = useState<IntegrationId | null>(null);
+  useEffect(() => setIntegration(null), [tab, open]);
+  const subpage = tab === "integrations" && integration ? {
+    key: integration,
+    heading: <IntegrationHeading id={integration} onBack={() => setIntegration(null)} />,
+    leave: () => setIntegration(null),
+  } : undefined;
 
   if (!open) return null;
 
   return (
-    <SettingsTabs tab={tab} onTabChange={onTabChange} onClose={onClose} hasTracker={integrations.connected.linear} rail={rail} collapsed={collapsed} navigation={navigation} fullscreen={fullscreen}>
+    <SettingsTabs tab={tab} onTabChange={onTabChange} onClose={onClose} subpage={subpage} rail={rail} collapsed={collapsed} navigation={navigation} fullscreen={fullscreen}>
       {(goTo, target) => ({
         general: <>
             <Section title="Workspace">
@@ -332,21 +338,11 @@ export default function SettingsPage({
             onSetMute={transcription.setMute}
           />
         ),
-        integrations: (
-          <>
-            <Section title="Connections">
-              <SettingRow label="GitHub" id="github-connection" description="Manage the account Carbon uses to access repositories.">
-                <Button id="github-connection" size="sm" variant="outline"
-                  onClick={() => goTo(privateSetup && overview?.macLogins && overview.hosted?.setup ? "credentials" : "accounts")}>
-                  Manage
-                </Button>
-              </SettingRow>
-              <IssueTrackerRow {...integrations} />
-              <BoardRow onOpenChannel={onOpenBoardChannel} />
-            </Section>
-            <AgentIntegrations manage={() => goTo("mcp")} />
-          </>
-        ),
+        integrations: integration ? (
+          <IntegrationPage id={integration} integrations={integrations} projects={projects}
+            onManageMcp={() => goTo("mcp")} onOpenBoardChannel={onOpenBoardChannel}
+            onCloudCredentials={privateSetup && overview?.macLogins && overview.hosted?.setup ? () => goTo("credentials") : undefined} />
+        ) : <IntegrationsList integrations={integrations} onOpen={setIntegration} />,
         about: (
           <>
             <Section title="Software">
@@ -902,73 +898,6 @@ function BrowserRow() {
   );
 }
 
-/// The connected issue tracker — and **only** when there is one.
-///
-/// Connecting happens on the issues page, not here. That page is the surface
-/// with nothing to show without a key, so it is where the field that fixes it
-/// belongs; a second copy in this page would be a second form for one slot,
-/// and a settings row offering to connect something the reader has never seen
-/// is a row they cannot judge. What is left here is what settings are actually
-/// for: seeing what is connected, and taking it back.
-function IssueTrackerRow({
-  integrations,
-  busy,
-  error,
-  disconnect,
-}: ReturnType<typeof useIntegrations>) {
-  const id = useId();
-  /// The button arms a confirm that replaces it — the same shape the sidebar's
-  /// delete and the PR panel's merge use. Asked for because the key is not
-  /// recoverable from here: taking it back means finding the tracker's own
-  /// settings page and minting a new one, which is a long way to be sent by a
-  /// button pressed on the way to somewhere else.
-  const [confirming, setConfirming] = useState(false);
-
-  const account = integrations?.linear ?? null;
-
-  // Nothing connected is nothing to say. The reader is not missing a control:
-  // the Issues page in the sidebar is where this starts.
-  if (!account) return null;
-
-  return (
-    <div className="flex flex-col gap-2">
-        <SettingRow
-          id={id}
-          label="Issue tracker"
-          description={
-            confirming
-              ? "Carbon will forget the key. Sessions keep the issues they are tagged with."
-              : // The mark rather than the word, since the word is already the row's
-                // subject — and it is what makes this row findable at a glance in a
-                // dialog of sentences.
-                <span className="flex items-center gap-1.5">
-                  <LinearIcon className="size-3.5" />
-                  {account.orgName}, as {account.userName}
-                </span>
-          }
-        >
-          {confirming ? (
-            <CancelOrConfirm
-              verb="Disconnect"
-              busy={busy}
-              onCancel={() => setConfirming(false)}
-              onConfirm={async () => {
-                await disconnect();
-                setConfirming(false);
-              }}
-            />
-          ) : (
-            <Button variant="outline" size="sm" onClick={() => setConfirming(true)}>
-              Disconnect
-            </Button>
-          )}
-        </SettingRow>
-
-      {error && <p className="text-ui text-destructive">{error}</p>}
-    </div>
-  );
-}
-
 /// Feedback goes to public issues so others can find existing reports.
 function ContactBlock() {
   return (
@@ -1025,6 +954,7 @@ function Section({ title, children }: { title?: string; children: ReactNode }) {
 /// because its harness switches change what the composer's picker offers,
 /// which nothing on the page itself would show.
 const TAB_SUBTITLES: Partial<Record<SettingsTab, string>> = {
+  integrations: "Connected accounts and workspaces",
   workspaceProjects: "Manage projects, setup, snapshots, and environment variables, or create new projects from repositories.",
   accounts: "Manage each harness's sign-in. Switch one off to hide it from the model picker.",
   agents: "Choose ACP agents for the agent picker, or add your own command.",
@@ -1040,7 +970,7 @@ const TAB_SUBTITLES: Partial<Record<SettingsTab, string>> = {
 /// wanted. App owns the pick so section visits also belong to navigation history.
 function SettingsTabs({
   tab,
-  hasTracker,
+  subpage,
   onTabChange: setTab,
   onClose,
   rail,
@@ -1056,7 +986,8 @@ function SettingsTabs({
   navigation: ReactNode;
   collapsed?: boolean;
   fullscreen: boolean;
-  hasTracker: boolean;
+  /// A page inside the tab, drawn under its own heading in place of the tab's.
+  subpage?: { key: string; heading: ReactNode; leave: () => void };
   children: (goTo: (tab: SettingsTab) => void, target?: string) => Record<SettingsTab, ReactNode>;
 }) {
   const id = useId();
@@ -1069,7 +1000,7 @@ function SettingsTabs({
   const [jump, setJump] = useState<{ tab: SettingsTab; row?: string } | null>(null);
   useLayoutEffect(() => {
     if (scroll.current) scroll.current.scrollTop = 0;
-  }, [tab]);
+  }, [tab, subpage?.key]);
   useLayoutEffect(() => {
     if (!jump) return;
     if (jump.tab !== tab) {
@@ -1159,7 +1090,7 @@ function SettingsTabs({
       }
       sidebar={
         <SettingsNavigation tab={tab} onTabChange={setTab} panelId={id} focusOnMount={!collapsed}
-          hasTracker={hasTracker} onResult={(tab, row) => { setTab(tab); setJump({ tab, row }); }} />
+          onResult={(tab, row) => { subpage?.leave(); setTab(tab); setJump({ tab, row }); }} />
       }
       footer={null}
     >
@@ -1167,11 +1098,13 @@ function SettingsTabs({
         <div ref={scroll} className="settings-scroll">
           <div className="settings-page" data-page={tab}>
             <header className="settings-heading">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 tabIndex={-1}>{current.label}</h1>
-                <div ref={setSlot} className="contents" />
-              </div>
-              {TAB_SUBTITLES[tab] && <p className="text-ui text-muted-foreground">{TAB_SUBTITLES[tab]}</p>}
+              {subpage ? subpage.heading : <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 tabIndex={-1}>{current.label}</h1>
+                  <div ref={setSlot} className="contents" />
+                </div>
+                {TAB_SUBTITLES[tab] && <p className="text-ui text-muted-foreground">{TAB_SUBTITLES[tab]}</p>}
+              </>}
             </header>
             <div role="tabpanel" id={`${id}-panel`}
               aria-label={collapsed ? current.label : undefined}

@@ -883,7 +883,7 @@ export default function AccountsSettings({
 /// ponytail: `get_integrations` folds a failed `gh api user` into "nobody", so
 /// a network blip reads as signed out. A command answering three states is the
 /// upgrade if that ever shows up.
-function useGithub(server: ServerId) {
+export function useGithub(server: ServerId) {
   // `false` is no `gh` there, `null` not read yet.
   const [account, setAccount] = useState<Account | false | null>(null);
   const [busy, setBusy] = useState(false);

@@ -29,7 +29,7 @@ function Desktop() {
   return <TooltipProvider>
     <p>Desktop</p>
     <ProfileMenu profile={{ name: "Sam", avatar: null }} onProfile={vi.fn()} onSettings={vi.fn()} />
-    <SettingsNavigation tab="appearance" onTabChange={vi.fn()} onResult={vi.fn()} panelId="test" focusOnMount={false} hasTracker={false} />
+    <SettingsNavigation tab="appearance" onTabChange={vi.fn()} onResult={vi.fn()} panelId="test" focusOnMount={false} />
     {paid ? <WorkspaceSettings section="General" /> : <AccountSettings />}
   </TooltipProvider>;
 }
