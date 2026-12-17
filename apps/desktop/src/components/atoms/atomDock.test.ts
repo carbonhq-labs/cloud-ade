@@ -9,9 +9,9 @@ import {
 const newAtomDock = (open: boolean) => fresh("s1", open);
 
 describe("Atom tool rail", () => {
-  it("offers no repository tools and no Atom button", () => {
+  it("puts Atom first and leaves repository tools to tasks", () => {
     expect([...ATOM_TOOLS].sort()).toEqual(["browser", "design", "docs", "more", "plan"]);
-    expect(ATOM_TOOL_BUTTONS).toEqual(["terminal", "browser", "design", "docs", "more"]);
+    expect(ATOM_TOOL_BUTTONS).toEqual(["atom", "terminal", "browser", "design", "docs", "more"]);
   });
 
   it("opens on the Atom tab by default", () => {

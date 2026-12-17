@@ -6,7 +6,18 @@ export const instructionSchema = `
     workspace TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE, text TEXT NOT NULL, updated INTEGER NOT NULL
   );`;
 
-export const settingsSchema = instructionSchema + `
+/// One row per workspace that changed its logo or turned private work off; no row reads as no logo, private work on.
+export const profileSchema = `
+  CREATE TABLE IF NOT EXISTS workspace_profile(
+    workspace TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE, logo TEXT, private_work INTEGER NOT NULL
+  );`;
+
+export const gitDefaultsSchema = `
+  CREATE TABLE IF NOT EXISTS git_defaults(
+    workspace TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE, settings TEXT NOT NULL
+  );`;
+
+export const settingsSchema = instructionSchema + profileSchema + gitDefaultsSchema + `
   CREATE TABLE IF NOT EXISTS member_details(
     workspace TEXT REFERENCES workspaces ON DELETE CASCADE, member TEXT NOT NULL, role TEXT NOT NULL, joined INTEGER,
     PRIMARY KEY(workspace,member)
@@ -27,9 +38,6 @@ export const settingsSchema = instructionSchema + `
   );
   CREATE TABLE IF NOT EXISTS workflow(
     workspace TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE, prefix TEXT NOT NULL, states TEXT NOT NULL, labels TEXT NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS git_defaults(
-    workspace TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE, settings TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS issue_details(
     workspace TEXT REFERENCES workspaces ON DELETE CASCADE, issue TEXT PRIMARY KEY, number INTEGER NOT NULL, labels TEXT NOT NULL,
@@ -111,6 +119,53 @@ export async function setWorkflow(store, w, data) {
   });
 }
 
+/// The workspace's logo and whether private work is allowed, as the overview and the sharing checks read them.
+export async function profile(store, workspace) {
+  const row = await store.one("SELECT logo,private_work FROM workspace_profile WHERE workspace=?", workspace);
+  return { logo: row?.logo ?? null, privateWork: row ? !!row.private_work : true };
+}
+
+// The app rasterizes every upload to a small PNG, JPEG or WebP first, so SVG and its scripts never reach a viewer.
+const logoPattern = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+export const logoLimit = 48 * 1024;
+
+/// Owner-only workspace settings: name, logo, issue prefix, private work and the workspace's sharing default.
+/// `mySharing` is every member's own. Each field is optional, so one row of the page saves without the others.
+export async function setOrganization(store, w, uid, data) {
+  requireThat(w.owner === uid || ["name", "logo", "prefix", "privateWork", "sharing"].every(key => data[key] === undefined),
+    "Only the owner can change organization settings.", 403);
+  if (data.name !== undefined) await store.run("UPDATE workspaces SET name=? WHERE id=?", field(data.name, "workspace name"), w.id);
+  if (data.logo !== undefined || data.privateWork !== undefined) {
+    const old = await profile(store, w.id);
+    const logo = data.logo === undefined ? old.logo : data.logo;
+    requireThat(logo === null || (typeof logo === "string" && logo.length <= logoLimit && logoPattern.test(logo)),
+      "Use a PNG, JPEG or WebP image under 48 KB.");
+    requireThat(data.privateWork === undefined || typeof data.privateWork === "boolean", "Choose whether private work is allowed.");
+    const privateWork = data.privateWork ?? old.privateWork;
+    const { changes } = await store.run("UPDATE workspace_profile SET logo=?,private_work=? WHERE workspace=?", logo, Number(privateWork), w.id);
+    if (!Number(changes)) await store.run("INSERT INTO workspace_profile VALUES(?,?,?)", w.id, logo, Number(privateWork));
+  }
+  if (data.prefix !== undefined) {
+    // Not through setWorkflow: the prefix moves no issue between states, and hosted Cloud has no shared_items to check.
+    const prefix = data.prefix === "" ? initialWorkflow.prefix : field(data.prefix, "issue prefix", 8).toUpperCase();
+    requireThat(/^[A-Z]{1,8}$/.test(prefix), "Use up to eight letters.");
+    const { changes } = await store.run("UPDATE workflow SET prefix=? WHERE workspace=?", prefix, w.id);
+    if (!Number(changes)) await store.run("INSERT INTO workflow VALUES(?,?,?,?)", w.id, prefix,
+      JSON.stringify(initialWorkflow.states), JSON.stringify(initialWorkflow.labels));
+  }
+  for (const [key, member] of [["sharing", ""], ["mySharing", uid]]) {
+    const audience = data[key];
+    if (audience === undefined) continue;
+    if (member && audience === "inherit") {
+      await store.run("DELETE FROM sharing_defaults WHERE workspace=? AND member=?", w.id, member);
+      continue;
+    }
+    requireThat(["private", "workspace"].includes(audience), "Choose a sharing default.");
+    const { changes } = await store.run("UPDATE sharing_defaults SET audience=? WHERE workspace=? AND member=?", audience, w.id, member);
+    if (!Number(changes)) await store.run("INSERT INTO sharing_defaults VALUES(?,?,?)", w.id, member, audience);
+  }
+}
+
 export async function projectSettings(store, w, uid, data, catalog) {
   const id = field(data.id, "project");
   const p = await store.one("SELECT * FROM projects WHERE workspace=? AND id=?", w.id, id);
@@ -174,6 +229,7 @@ const actions = {
   deliveryReply: "Replied to a task review", deliveryHold: "Changed task publishing hold",
   reviewSettings: "Updated automatic reviews", invite: "Created an invitation", revoke: "Revoked an invitation", join: "Joined the workspace", leave: "Left the workspace",
   remove: "Removed a member", role: "Changed a member role", rename: "Renamed the workspace", sharingDefault: "Changed the sharing default",
+  organization: "Changed organization settings",
   issueSource: "Changed issue sources", workflow: "Updated issue settings", gitDefaults: "Updated Git defaults", project: "Created a project",
   projectSettings: "Updated project settings", instructions: "Changed instructions", projectFiles: "Changed the uploaded project copy", projectConfig: "Changed project environment", share: "Changed access",
   create: "Started a machine", resume: "Resumed a machine", stop: "Stopped a machine", delete: "Deleted a machine",

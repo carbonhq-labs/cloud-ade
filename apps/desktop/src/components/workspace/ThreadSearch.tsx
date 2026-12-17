@@ -56,14 +56,14 @@ export function ThreadSearch(props: Props) {
   const items: Command[] = atoms.map(atom => ({
     group: "Atoms", label: atom.name, detail: relativeTime(atom.created), keywords: atom.role,
     icon: <AtomAvatar look={atom.look} presence="idle" size={16} />,
-    run: () => onOpen(atom.sessionId), newTab: () => onOpen(atom.sessionId, "tab"),
+    run: () => onOpen(atom.sessionId),
   }));
 
   if (query.trim() || category === "Atoms") {
     for (const atom of atoms) {
       for (const child of props.managed(atom.sessionId)) {
         items.push({ group: "Atoms", label: child.title, detail: [props.code(child), atom.name].filter(Boolean).join(" · "), keywords: [props.code(child), atom.name].join(" "),
-          icon: <MessageSquare />, run: () => onOpen(child.sessionId), newTab: () => onOpen(child.sessionId, "tab") });
+          icon: <MessageSquare />, run: () => onOpen(child.sessionId) });
       }
     }
   }
