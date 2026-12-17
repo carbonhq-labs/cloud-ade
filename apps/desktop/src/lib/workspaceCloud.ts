@@ -68,6 +68,8 @@ export type Workspace = {
   modelSettings?: { routes: { pin: string; harness: string; model: string }[]; disabled: string[]; allowPersonal: boolean };
   feed?: CloudFeed;
   admin?: boolean; workflow?: { prefix: string; states: string[]; labels: string[] };
+  /// Pull request defaults for every member; absent on a server older than #4.
+  git?: Record<string, unknown>;
   /// What every Cloud task in the workspace starts with; owners and admins write it.
   instructions?: string;
   id: string; name: string; owner: boolean; plan: string | null; billing: boolean; portalAvailable?: boolean;

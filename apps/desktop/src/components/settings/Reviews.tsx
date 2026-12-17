@@ -11,11 +11,11 @@ import { readWorkflow, usePrivateWorkflow } from "@/components/cloud/PrivateWork
 import { sizeAllowed } from "@/lib/taskOptions";
 import { hasPrivateWorkflows, openCloudSettings, external, request, type Project, type Workspace, type Overview } from "@/lib/workspaceCloud";
 
-const modes = [
-  { value: "off", label: "Off", description: "Carbon doesn’t review this repository" },
-  { value: "once", label: "Once per PR", description: "Carbon reviews each pull request once" },
-  { value: "always", label: "On every push", description: "Carbon reviews again after every push" },
-  { value: "manual", label: "Manual only", description: "Carbon reviews when you ask" },
+export const modes = [
+  { value: "off", label: "Off", description: "No automatic reviews" },
+  { value: "manual", label: "Manual only", description: "Only pull requests you send for review" },
+  { value: "once", label: "Once", description: "First review only, when a pull request opens" },
+  { value: "always", label: "Every push", description: "Each opening and every later push" },
 ] as const;
 const thresholds = [
   { value: "high", label: "High only" },
@@ -40,8 +40,10 @@ type Run = {
     mergeBase: string; skipped: { path: string; reason: string }[];
   };
 };
+export type ApproveRules = { enabled: boolean; threshold: "low" | "medium" | "high"; exclude: string[] };
 export type Guide = { pr: number; sha: string; created: number; chapters: { title: string; summary: string; files: string[] }[] };
-type Settings = {
+export type Settings = {
+  status?: boolean; forks?: boolean; approve?: ApproveRules; own?: boolean; login?: string | null;
   enabled?: boolean; cap?: number; error?: string; expectedSetup?: number; guides?: boolean; guide?: Guide | null;
   model?: { harness: string; provider: string; model: string; effort: string; connected: boolean };
   mode: typeof modes[number]["value"]; threshold: Finding["severity"]; investigate: boolean;
@@ -74,12 +76,14 @@ function active(run: Run) {
   return ["Queued", "Starting", "Reviewing", "Sending", "Publishing"].includes(run.state);
 }
 
-export function ReviewForm({ w, project, overview, pull, agentOnly, picker, heading }: {
+export function ReviewForm({ w, project, overview, pull, agentOnly, picker, heading, initialMode, onSettings }: {
   pull?: number; agentOnly?: boolean; w: Workspace; project: Project; overview: Overview;
   /// Rows drawn first in the review card, such as the repository picker on Agent config.
   picker?: ReactNode;
   /// Agent config's section header; the form then draws its own sections, Guides included.
   heading?: ReactNode;
+  /** The mode picked in the repositories table, waiting here for consent. */
+  initialMode?: Settings["mode"]; onSettings?: (settings: Settings) => void;
 }) {
   const workspace = w.id;
   const id = project.id;
@@ -87,7 +91,7 @@ export function ReviewForm({ w, project, overview, pull, agentOnly, picker, head
   const [settings, setSettings] = useState<Settings>();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [mode, setMode] = useState<Settings["mode"]>();
+  const [mode, setMode] = useState<Settings["mode"] | undefined>(initialMode);
   const [threshold, setThreshold] = useState<Settings["threshold"]>();
   const [investigate, setInvestigate] = useState<boolean>();
   const [accepted, setAccepted] = useState("");
@@ -100,6 +104,9 @@ export function ReviewForm({ w, project, overview, pull, agentOnly, picker, head
     setDirty(false);
   });
   const busy = saving || workflow.pending;
+  const reported = useRef(onSettings);
+  reported.current = onSettings;
+  useEffect(() => { if (settings) reported.current?.(settings); }, [settings]);
   const [refresh, setRefresh] = useState(false);
   const readFailed = hosted && !settings && !!error;
   useEffect(() => {
@@ -221,7 +228,7 @@ export function ReviewForm({ w, project, overview, pull, agentOnly, picker, head
       {note && <div className="wrap-anywhere">{note}</div>}
       {ready && <p className="text-muted-foreground">{size && !simulated && `${w.name} pays ${size.weight}× workspace minutes for a ${size.cpu} CPU / ${size.ram} GB machine. `}
         Carbon pays for the model, GPT-6.2 Sol at medium effort. {expectedSetup !== undefined && `Setup v${expectedSetup}. `}
-        Reviews don’t run project setup scripts or PR code, and never approve or block merges.</p>}
+        Reviews don’t run project setup scripts or PR code. {hosted || (!settings.status && !settings.approve?.enabled) ? "Carbon won’t approve or block merges." : "Carbon approves or fails its check only where this repository turns that on."}</p>}
       {ready && enabled && <>
         <SettingRow id={`review-cap-${id}`} label="Daily limit" description="Reviews per day in this repository, counted in UTC.">
           <Input id={`review-cap-${id}`} type="number" name="cap" className="w-20" required min={1} max={50} defaultValue={settings.cap ?? 5}

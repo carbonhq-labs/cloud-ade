@@ -39,6 +39,7 @@ async function fixture(t, source) {
     assert.equal(options.body, undefined);
     assert.equal(options.redirect, "error");
     const path = new URL(url).pathname;
+    if (path === "/user") return Response.json({ login: "owner-login" });
     if (path === "/repos/owner/repo") return Response.json(repo);
     if (path === "/repos/owner/repo/pulls") return Response.json([pr]);
     if (path === "/repos/owner/repo/pulls/7") return Response.json({ ...pr, changed_files: files.length });
@@ -209,4 +210,11 @@ test("recovery retires an interrupted send without launching or resending it", a
   assert.equal(f.queued.length, 1);
   assert.equal(f.prompts.length, 1);
   assert.deepEqual(f.stopped, ["machine-1"]);
+});
+
+test("hosted reviews refuse the GitHub status check and auto-approve but take the fork switch", async t => {
+  const f = await fixture(t, await reviewFixture(t));
+  await assert.rejects(f.settings({ options: { status: true } }), /cannot post GitHub statuses/);
+  await assert.rejects(f.settings({ options: { approve: { enabled: true, threshold: "low", exclude: [] } } }), /cannot approve/);
+  assert.equal((await f.settings({ options: { forks: false, status: false } })).forks, false);
 });

@@ -495,6 +495,24 @@ test("connections require current paid membership, even when a provider was link
   await owner.call("disconnect", input);
 });
 
+test("Git defaults are admin-only, validated and shared with every member", async t => {
+  const { owner, workspace, account, pay, join } = await setup(t);
+  const guest = await account("guest");
+  await pay();
+  await join(guest);
+  const git = async user => (await user.call("overview")).workspaces[0].git;
+  assert.deepEqual(await git(guest), { pull: "ready", openLink: true, human: true, ci: true, conflict: true,
+    conflictMaxDays: 3, bots: false, botList: [], saved: false });
+  const settings = { ...await git(owner), pull: "draft", bots: true, botList: ["CodeRabbitAI[bot]", "coderabbitai", "vercel"] };
+  await guest.call("gitDefaults", { workspace, settings }, 403);
+  await owner.call("gitDefaults", { workspace, settings: { ...settings, conflictMaxDays: 0 } }, 400);
+  await owner.call("gitDefaults", { workspace, settings: { ...settings, botList: ["not a bot!"] } }, 400);
+  await owner.call("gitDefaults", { workspace, settings });
+  assert.deepEqual((await git(guest)).botList, ["coderabbitai", "vercel"]);
+  assert.equal((await git(guest)).pull, "draft");
+  assert.equal((await git(guest)).saved, true);
+});
+
 test("workspace settings respect roles, personal defaults and invite revocation", async t => {
   const { owner, workspace, account, pay, join } = await setup(t);
   const guest = await account("guest");
@@ -832,6 +850,7 @@ test("review worker only posts a completed review once, against the matching PR 
   let done = false;
   const driver = { simulated: true, requiresModel: true, async github(url, opts) {
     if (opts.body) { posted.push(JSON.parse(opts.body)); return Response.json({ html_url: "https://github.com/example/repo/pull/7" }); }
+    if (url.endsWith("/user")) return Response.json({ login: "owner" });
     if (url.includes("/files?")) return Response.json([{ filename: "src/a", patch: "+line" }]);
     if (url.includes("/pulls?")) return Response.json([pr]);
     if (url.endsWith("/7")) return Response.json(pr);

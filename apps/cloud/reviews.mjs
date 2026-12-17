@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, randomUUID } from "node:crypto";
 import { now, field, requireThat, Refusal, canRun } from "./plans.mjs";
-import { findingSchema, reviewFindings } from "./reviewFindings.mjs";
+import { eligible, findingSchema, reviewFindings, severity } from "./reviewFindings.mjs";
 import { excluded, excludedCoverage, guidePass, planReview, readFindings, readGuide, reviewBody } from "./reviewPasses.mjs";
 import { applied, reviewRules, ruleSchema, skippedByRules } from "./reviewRules.mjs";
 import { guideSchema, reviewGuides } from "./reviewGuides.mjs";
@@ -26,9 +26,15 @@ export const reviewSchema = `
     FROM reviews WHERE project IS NOT NULL ON CONFLICT(id) DO NOTHING;
   CREATE INDEX IF NOT EXISTS round_history ON review_rounds(project,started);
   CREATE INDEX IF NOT EXISTS round_heads ON review_rounds(project,pr,sha);
+  CREATE TABLE IF NOT EXISTS review_people(
+    member TEXT PRIMARY KEY, own INTEGER NOT NULL, login TEXT, connection TEXT
+  );
+  CREATE TABLE IF NOT EXISTS review_statuses(round TEXT PRIMARY KEY REFERENCES review_rounds ON DELETE CASCADE);
   ${findingSchema}${ruleSchema}${guideSchema}`;
 
 const modes = ["off", "manual", "once", "always"];
+// Marks Carbon's own approvals, which is how a later round finds the ones to dismiss.
+const approvalNote = "\n\nApproved automatically: no findings block approval and every changed file was reviewed.";
 const modeOf = config => config.enabled ? config.mode ?? "always" : "off";
 const shaPattern = /^[0-9a-f]{40}$/;
 const active = "('Queued','Starting','Reviewing','Sending','Publishing')";
@@ -52,6 +58,44 @@ function roundData(secret) {
   return { seal, open };
 }
 
+// Changes here need a person even when a review finds nothing: they decide who approves, what runs in CI,
+// where code deploys and which dependencies install.
+const protectedPaths = [
+  /(^|\/)CODEOWNERS$/, /^\.github\//, /^\.circleci\//, /^\.gitmodules$/, /(^|\/)(\.gitlab-ci\.ya?ml|Jenkinsfile|azure-pipelines\.ya?ml)$/,
+  /(^|\/)(Dockerfile|Containerfile)[^/]*$/i, /(^|\/)(docker-)?compose[^/]*\.ya?ml$/, /\.(tf|tfvars|hcl)$/,
+  /(^|\/)(terraform|infra|infrastructure|k8s|kubernetes|helm|charts)\//,
+  /(^|\/)(wrangler\.(toml|jsonc?)|vercel\.json|fly\.toml|netlify\.toml|serverless\.ya?ml|Procfile)$/,
+  /(^|\/)(Makefile|GNUmakefile|justfile|Taskfile\.ya?ml|\.npmrc|\.yarnrc(\.yml)?|\.pnpmfile\.cjs|pnpm-workspace\.yaml|\.tool-versions|\.nvmrc)$/,
+  /(^|\/)(package\.json|requirements[^/]*\.txt|pyproject\.toml|setup\.(py|cfg)|Pipfile|Cargo\.toml|go\.mod|Gemfile|[^/]+\.gemspec|composer\.json|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|pom\.xml|mix\.exs|Podfile|pubspec\.yaml|deno\.jsonc?)$/,
+  /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|Gemfile\.lock|poetry\.lock|Pipfile\.lock|uv\.lock|composer\.lock|go\.sum|mix\.lock|Podfile\.lock|pubspec\.lock|packages\.lock\.json|flake\.lock)$/,
+];
+export const protectedPath = path => protectedPaths.some(rule => rule.test(path));
+
+/**
+ * Gitignore's rules: a pattern with no slash but a trailing one matches at any depth, a slash anywhere else anchors it
+ * to the root, `**` crosses folders, and a pattern naming a folder takes everything under it.
+ */
+export function matchesGlob(pattern, path) {
+  let glob = pattern.trim();
+  const folder = glob.endsWith("/");
+  glob = glob.replace(/\/+$/, "");
+  const anchored = glob.includes("/");
+  glob = glob.replace(/^\//, "");
+  if (!glob) return false;
+  const source = glob.split(/(\*\*\/|\*\*|\*|\?)/).map(part => part === "**/" ? "(?:.*/)?" : part === "**" ? ".*" :
+    part === "*" ? "[^/]*" : part === "?" ? "[^/]" : part.replace(/[.+^${}()|[\]\\]/g, "\\$&")).join("");
+  const rule = new RegExp("^" + (anchored ? "" : "(?:.*/)?") + source + "$");
+  const parts = path.split("/");
+  // Every ancestor is a folder the pattern may name; the path itself counts only when the pattern isn't folder-only.
+  return parts.some((_, i) => (i < parts.length - 1 || !folder) && rule.test(parts.slice(0, i + 1).join("/")));
+}
+
+/** A pull request from another repository. A deleted fork leaves `head.repo` null, which still counts. */
+export function fromFork(pr, repo) {
+  if (!pr.head?.repo) return true;
+  return pr.base?.repo?.id ? pr.head.repo.id !== pr.base.repo.id : pr.head.repo.full_name?.toLowerCase() !== repo.toLowerCase();
+}
+
 /// Drafts, closed pull requests and bots are never reviewed; filter rules skip the rest.
 export function matchesReview(pr, config) {
   return !pr.draft && pr.state === "open" && !pr.user?.login?.endsWith("[bot]") && !skippedByRules(pr, config.filters ?? []);
@@ -68,7 +112,7 @@ export function reviews(store, fleet, models, catalog, github = fetch, authSecre
   const rules = reviewRules(store);
   const guides = authSecret && reviewGuides(store, authSecret);
   const model = catalog.local ? simulatedReviewModel : reviewModel;
-  const eligible = p => !privateOnly || p.audience === "private";
+  const ruleProject = p => !privateOnly || p.audience === "private";
   async function withRules(p, config) {
     return { ...config, ...applied(await rules.forProject(p, config)) };
   }
@@ -84,13 +128,78 @@ export function reviews(store, fleet, models, catalog, github = fetch, authSecre
     const versions = await models.versions(p.creator);
     return config.repository && config.connection && versions.github === config.connection;
   }
-  async function api(project, path, body) {
+  async function githubLogin(uid) {
+    const version = (await models.versions(uid)).github;
+    const known = await one("SELECT login,connection FROM review_people WHERE member=?", uid);
+    if (known?.login && known.connection === version) return known.login;
+    const key = await models.read(uid, "github");
+    requireThat(key, "Connect GitHub first.", 409);
+    const res = await github("https://api.github.com/user", { method: "GET", signal: AbortSignal.timeout(15000), redirect: "error",
+      headers: { authorization: "Bearer " + key, "user-agent": "Carbon", accept: "application/vnd.github+json" } });
+    const login = res.ok && (await res.json()).login;
+    requireThat(typeof login === "string" && login,
+      "Could not read your GitHub account, which reviews need to skip your own pull requests. Reconnect GitHub, or turn on reviews of your pull requests.", 409);
+    await run(`INSERT INTO review_people(member,own,login,connection) VALUES(?,0,?,?)
+      ON CONFLICT(member) DO UPDATE SET login=excluded.login,connection=excluded.connection`, uid, login, version);
+    return login;
+  }
+  async function person(uid) {
+    const row = await one("SELECT own,login FROM review_people WHERE member=?", uid);
+    return { own: row?.own === 1, login: row?.login ?? null };
+  }
+  function options(input, config) {
+    requireThat(input && typeof input === "object" && !Array.isArray(input), "Choose review options.");
+    const next = {};
+    for (const key of ["status", "forks"]) if (input[key] !== undefined) {
+      requireThat(typeof input[key] === "boolean", "Choose on or off.");
+      next[key] = input[key];
+    }
+    requireThat(!privateOnly || !next.status, "Private reviews cannot post GitHub statuses.", 403);
+    if (input.approve !== undefined) {
+      const { enabled, threshold, exclude } = input.approve ?? {};
+      requireThat(typeof enabled === "boolean" && ["low", "medium", "high"].includes(threshold), "Choose auto-approve rules.");
+      requireThat(Array.isArray(exclude) && exclude.length <= 25, "Add at most 25 excluded paths.");
+      requireThat(!privateOnly || !enabled, "Private reviews cannot approve on GitHub.", 403);
+      next.approve = { enabled, threshold, exclude: [...new Set(exclude.map(path => field(path, "path", 200)))] };
+    }
+    if (input.mode !== undefined) {
+      requireThat(["manual", "once", "always"].includes(input.mode), "Choose a review mode.");
+      requireThat(config.enabled, "Turn reviews on first.", 409);
+      next.mode = input.mode;
+    }
+    requireThat(Object.keys(next).length, "Choose review options.");
+    return next;
+  }
+  /** Posts the round's commit status. A round that posted pending always closes it, even after the check is switched off. */
+  async function report(job, verdict, link) {
+    if (privateOnly) return;
+    try {
+      const p = await one(projectSql + " WHERE p.id=?", job.project);
+      const opened = await one("SELECT 1 FROM review_statuses WHERE round=?", job.id);
+      if (!p || (!JSON.parse(p.config).status && !opened)) return;
+      p.connection = JSON.parse(p.config).connection;
+      await api(p, "/statuses/" + job.sha, { context: "Carbon review", ...verdict, ...(link && { target_url: link }) });
+      if (verdict.state === "pending") await run("INSERT INTO review_statuses VALUES(?) ON CONFLICT(round) DO NOTHING", job.id);
+      else if (opened) await run("DELETE FROM review_statuses WHERE round=?", job.id);
+    } catch { console.error("Could not post review status", job.id); }
+  }
+  /** Dismisses Carbon's earlier approvals on a pull request, so one never stands over commits nobody reviewed. */
+  async function withdraw(p, number) {
+    const login = (await githubLogin(p.creator)).toLowerCase();
+    const reviews = await api(p, `/pulls/${number}/reviews?per_page=100`);
+    requireThat(Array.isArray(reviews), "Invalid GitHub review list.");
+    for (const r of reviews) {
+      if (r.state !== "APPROVED" || r.user?.login?.toLowerCase() !== login || !r.body?.includes(approvalNote.trim())) continue;
+      await api(p, `/pulls/${number}/reviews/${r.id}/dismissals`, { message: "New commits need a fresh Carbon review.", event: "DISMISS" }, "PUT");
+    }
+  }
+  async function api(project, path, body, method = body ? "POST" : "GET") {
     requireThat(!privateOnly || !body, "Private reviews cannot publish to GitHub.", 403);
     const key = await models.read(project.creator, "github", project.connection);
     requireThat(key, "Connect GitHub first.", 409);
     try {
       const res = await github("https://api.github.com/repos/" + project.repo + path, {
-        method: body ? "POST" : "GET", signal: AbortSignal.timeout(15000), redirect: "error",
+        method, signal: AbortSignal.timeout(15000), redirect: "error",
         headers: { authorization: "Bearer " + key, "user-agent": "Carbon", accept: "application/vnd.github+json", "content-type": "application/json" },
         body: body && JSON.stringify(body),
       });
@@ -107,6 +216,17 @@ export function reviews(store, fleet, models, catalog, github = fetch, authSecre
       !repo.disabled && repo.permissions?.pull !== false, "Check the GitHub repository and read access.", 403);
   }
   async function dispatch(w, uid, data) {
+    if (data.project === undefined && data.own === undefined) {
+      await githubLogin(uid).catch(() => null);
+      return person(uid);
+    }
+    if (data.own !== undefined && data.project === undefined) {
+      requireThat(typeof data.own === "boolean", "Choose on or off.");
+      const login = data.own ? (await person(uid)).login : await githubLogin(uid);
+      await run(`INSERT INTO review_people(member,own,login) VALUES(?,?,?)
+        ON CONFLICT(member) DO UPDATE SET own=excluded.own`, uid, Number(data.own), login);
+      return person(uid);
+    }
     const id = field(data.project, "project");
     const p = await one(`SELECT p.*,${setupVersion} FROM projects p WHERE workspace=? AND id=?`, w.id, id);
     requireThat(p?.creator === uid && p.repo, "Choose your own GitHub project.", 403);
@@ -115,13 +235,24 @@ export function reviews(store, fleet, models, catalog, github = fetch, authSecre
       requireThat(data.publish === undefined || data.publish === false, "Private reviews cannot publish to GitHub.");
     }
     const toggle = data.enabled === undefined ? data.guides : undefined;
-    requireThat([data.enabled, data.run, data.finding, toggle].filter(v => v !== undefined).length <= 1, "Choose one review action.");
-    const previous = JSON.parse((await one("SELECT config FROM review_settings WHERE project=?", id))?.config ?? "{}");
+    requireThat([data.enabled, data.run, data.finding, data.options, toggle].filter(v => v !== undefined).length <= 1,
+      "Choose one review action.");
+    if (data.options !== undefined) await store.atomic(async () => {
+      const row = await one("SELECT config FROM review_settings WHERE project=?" + store.lock, id);
+      const config = JSON.parse(row?.config ?? '{"enabled":false,"mode":"off"}');
+      const next = { ...config, ...options(data.options, config) };
+      // Same version on purpose: a bumped one would cancel every review in flight over a column switch.
+      await run(`INSERT INTO review_settings VALUES(?,?,?,0,NULL) ON CONFLICT(project) DO UPDATE SET
+        config=excluded.config,due=0`, id, JSON.stringify(next), randomUUID());
+    });
     if (toggle !== undefined) {
       requireThat(typeof toggle === "boolean", "Choose whether to write guides.");
-      const config = { enabled: false, mode: "off", ...previous, guides: toggle };
-      await run(`INSERT INTO review_settings VALUES(?,?,?,0,NULL) ON CONFLICT(project) DO UPDATE SET config=excluded.config`,
-        id, JSON.stringify(config), randomUUID());
+      await store.atomic(async () => {
+        const row = await one("SELECT config FROM review_settings WHERE project=?" + store.lock, id);
+        const config = { enabled: false, mode: "off", ...JSON.parse(row?.config ?? "{}"), guides: toggle };
+        await run(`INSERT INTO review_settings VALUES(?,?,?,0,NULL) ON CONFLICT(project) DO UPDATE SET config=excluded.config`,
+          id, JSON.stringify(config), randomUUID());
+      });
     }
     if (data.finding !== undefined) {
       requireThat(findings && catalog.compute, "Review triage is unavailable.", 409);
@@ -170,9 +301,14 @@ export function reviews(store, fleet, models, catalog, github = fetch, authSecre
         else requireThat(repo.permissions?.push || repo.permissions?.admin, "GitHub write access required.", 403);
         if (exact) config.repository = repo.id;
       }
-      config.guides = typeof data.guides === "boolean" ? data.guides : previous.guides === true;
-      await run(`INSERT INTO review_settings VALUES(?,?,?,0,NULL) ON CONFLICT(project) DO UPDATE SET
-        config=excluded.config,version=excluded.version,due=0,error=NULL`, id, JSON.stringify(config), randomUUID());
+      await store.atomic(async () => {
+        // Options saved while GitHub was being checked are read here, under the lock, or they would be lost.
+        const prior = JSON.parse((await one("SELECT config FROM review_settings WHERE project=?" + store.lock, id))?.config ?? "{}");
+        for (const k of ["status", "forks", "approve"]) if (k in prior) config[k] = prior[k];
+        config.guides = typeof data.guides === "boolean" ? data.guides : prior.guides === true;
+        await run(`INSERT INTO review_settings VALUES(?,?,?,0,NULL) ON CONFLICT(project) DO UPDATE SET
+          config=excluded.config,version=excluded.version,due=0,error=NULL`, id, JSON.stringify(config), randomUUID());
+      });
     }
     const settings = await one(projectSql + " WHERE p.id=?", id);
     const config = JSON.parse(settings?.config ?? "{}");
@@ -184,8 +320,9 @@ export function reviews(store, fleet, models, catalog, github = fetch, authSecre
     const { connection, modelConnection, repository, ...visible } = config;
     const guide = data.guide === undefined ? undefined : Number.isSafeInteger(data.guide) && data.guide > 0 && guides
       ? await guides.read(id, data.guide) : null;
-    return { ...visible, model: { ...model, connected: catalog.local || !!reviewGatewayKey() }, guides: config.guides === true,
-      ...(guide !== undefined && { guide }), mode: paused ? "off" : modeOf(config), enabled: !paused && !!config.enabled,
+    return { ...visible, ...await person(uid), model: { ...model, connected: catalog.local || !!reviewGatewayKey() },
+      guides: config.guides === true, ...(guide !== undefined && { guide }), mode: paused ? "off" : modeOf(config),
+      enabled: !paused && !!config.enabled,
       error: paused ?? settings?.error, findings: findings ? await findings.list(id) : [],
       history: history.map(row => ({ ...row, coverage: row.coverage ? JSON.parse(row.coverage) : undefined })) };
   }
@@ -241,10 +378,12 @@ export function reviews(store, fleet, models, catalog, github = fetch, authSecre
   async function scan(p) {
     const { config } = await context(p);
     if (privateOnly) await recheckRepository(p, config);
+    const own = !(await person(p.creator)).own && (await githubLogin(p.creator)).toLowerCase();
     for (let page = 1; page <= 10; page++) {
       const prs = await api(p, `/pulls?state=open&sort=updated&direction=desc&per_page=100&page=${page}`);
       for (const pr of prs) {
-        if (!matchesReview(pr, config)) continue;
+        if (!matchesReview(pr, config) || (config.forks === false && fromFork(pr, p.repo)) ||
+          (own && pr.user.login.toLowerCase() === own)) continue;
         const job = await claim(p, config, pr);
         if (job) return submit({ workspace: p.workspace, member: p.creator, project: job.project, id: job.id });
       }
@@ -280,11 +419,15 @@ export function reviews(store, fleet, models, catalog, github = fetch, authSecre
       }
     } catch { console.error("Could not retire review machine", job.id); }
   }
-  async function finish(job, state, link = null) {
+  async function finish(job, state, link = null, verdict) {
     const coverage = job.coverage && JSON.parse(job.coverage);
     if (coverage && coverage.completed !== coverage.passes) coverage.incomplete = true;
     await run("UPDATE review_rounds SET state=?,url=?,work=NULL,coverage=? WHERE id=?",
       state, link, coverage ? JSON.stringify(coverage) : null, job.id);
+    // A round that ended without judging the commit must not leave a required check red with nothing to clear it.
+    await report(job, verdict ?? (state === "Skipped" ? { state: "success", description: "No reviewable changes" } :
+      ["Cancelled", "Superseded"].includes(state) ? { state: "success", description: "Review " + state.toLowerCase() + ", not required" } :
+      { state: "error", description: "Review " + state.toLowerCase() }), link);
     await release(job);
   }
   function failure(e) {
@@ -316,6 +459,7 @@ export function reviews(store, fleet, models, catalog, github = fetch, authSecre
         if (batch.length < 100) break;
       }
       const pr = await head(job, p, config);
+      if (exact && !privateOnly) await withdraw(p, job.pr);
       const paths = config.paths;
       const data = { kind: "task", project: p.id, expectedSetup: config.expectedSetup ?? 0,
         name: `Review ${p.repo} #${job.pr} at ${job.sha}`, size: size.id, harness: model.harness,
@@ -357,8 +501,10 @@ export function reviews(store, fleet, models, catalog, github = fetch, authSecre
           await current(job);
           if (privateOnly) await recheckRepository(p, config);
           await head(job, p, config);
+          // Renames keep their old paths: moving a protected file away must still need a person.
+          const previous = spec.files.map(f => f.previous_filename).filter(Boolean);
           await run("UPDATE review_rounds SET coverage=?,work=? WHERE id=?", job.coverage,
-            work.seal(job.id, { passes, issues: [] }), job.id);
+            work.seal(job.id, { passes, issues: [], previous }), job.id);
           return passes[0].prompt;
         };
       } else {
@@ -370,6 +516,7 @@ export function reviews(store, fleet, models, catalog, github = fetch, authSecre
       job.machine = id;
       requireThat(!exact || job.coverage, "No verified checkout.");
       await run("UPDATE review_rounds SET machine=?,state='Reviewing' WHERE id=?", id, job.id);
+      await report(job, { state: "pending", description: "Carbon is reviewing" });
     } catch (e) {
       await finish(job, e.status === 422 ? "Skipped" : failure(e));
     }
@@ -435,7 +582,7 @@ export function reviews(store, fleet, models, catalog, github = fetch, authSecre
       await current(job);
       const claimed = await run("UPDATE review_rounds SET state='Publishing',coverage=? WHERE id=? AND state='Reviewing'", job.coverage, job.id);
       if (!claimed.changes) return;
-      await head(job, p, config);
+      const pr = await head(job, p, config);
       await current(job);
       if (exact) {
         pending = await store.atomic(async () => {
@@ -447,14 +594,43 @@ export function reviews(store, fleet, models, catalog, github = fetch, authSecre
         payload.comments = pending;
         payload.body = reviewBody(coverage, issues, pending.length);
       }
-      const review = await api(p, `/pulls/${job.pr}/reviews`, payload);
+      const unresolved = exact ? (await findings.list(p.id, job.pr)).filter(f => f.sha === job.sha && f.status === "open") : [];
+      const body = payload.body;
+      if (exact && await approves(p, config, pr, coverage, work.open(job), unresolved)) {
+        payload.event = "APPROVE";
+        payload.body += approvalNote;
+      }
+      let review;
+      try { review = await api(p, `/pulls/${job.pr}/reviews`, payload); }
+      catch (e) {
+        // GitHub refuses some approvals (branch rules, the token's own PR); nothing was posted, so post the comment.
+        if (payload.event !== "APPROVE" || e.status === 504) throw e;
+        Object.assign(payload, { event: "COMMENT", body });
+        review = await api(p, `/pulls/${job.pr}/reviews`, payload);
+      }
       posted = true;
       if (exact) await findings.published(p.id, job.pr, job.sha, payload.comments);
-      await finish(job, catalog.local && !review.html_url ? "Simulated" : "Published", review.html_url);
+      const blocking = unresolved.filter(eligible(config)).length;
+      await finish(job, catalog.local && !review.html_url ? "Simulated" : "Published", review.html_url,
+        blocking ? { state: "failure", description: `${blocking} finding${blocking === 1 ? "" : "s"} to resolve` } :
+          { state: "success", description: "No blocking findings" + (payload.event === "APPROVE" ? " · approved" :
+            coverage && (coverage.incomplete || coverage.reviewed !== coverage.total) ? " · partial coverage" : "") });
     } catch (e) {
       if (pending && !posted && e.status !== 504) await findings.published(job.project, job.pr, job.sha, pending, "rejected");
       await finish(job, posted ? "Publication unconfirmed" : failure(e));
     }
+  }
+  async function approves(p, config, pr, coverage, plan, unresolved) {
+    const rules = config.approve;
+    // Every push only: under once or manual, a later push is never reviewed and nothing would withdraw the approval.
+    if (!rules?.enabled || privateOnly || modeOf(config) !== "always") return false;
+    const complete = coverage.reviewed === coverage.total && coverage.completed === coverage.passes &&
+      !coverage.incomplete && !coverage.skipped.length;
+    const paths = [...plan.passes.flatMap(pass => pass.paths), ...plan.previous ?? []];
+    if (!complete || unresolved.some(f => severity[f.severity] >= severity[rules.threshold]) ||
+      paths.some(path => protectedPath(path) || rules.exclude.some(glob => matchesGlob(glob, path)))) return false;
+    try { return pr.user.login.toLowerCase() !== (await githubLogin(p.creator)).toLowerCase(); }
+    catch { return false; }
   }
   let polling;
   function complete() {
@@ -502,6 +678,6 @@ export function reviews(store, fleet, models, catalog, github = fetch, authSecre
     }
   }
   /// Review rules for the workspace; only GitHub projects this member owns can carry one.
-  const ruleDispatch = (w, uid, data) => rules.dispatch(w, uid, data, eligible);
+  const ruleDispatch = (w, uid, data) => rules.dispatch(w, uid, data, ruleProject);
   return { dispatch, rules: ruleDispatch, tick, complete, provision, recover, runQueued, expireQueued };
 }

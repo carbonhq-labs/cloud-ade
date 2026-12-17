@@ -21,6 +21,7 @@ use crate::{
     events::{AgentEventPayload, ToolType},
     github::{self, CheckState, Remark, WatchedCheck, WatchedPr},
     session::manager,
+    settings::{self, PrFeedback},
     store,
 };
 use anyhow::{bail, Context, Result};
@@ -162,6 +163,53 @@ fn parse(at: &str) -> Option<DateTime<Utc>> {
 
 // ── the evaluator ─────────────────────────────────────────────────────────────
 
+/// What a watch may wake for (#4): the reader's settings, with a conflict
+/// muted on a thread idle past the max age. Ignored news still moves `Seen`,
+/// so turning a setting back on never replays what was skipped.
+#[derive(Debug, Clone)]
+pub(crate) struct Reacts {
+    pub human: bool,
+    pub ci: bool,
+    pub conflict: bool,
+    /// Bots whose remarks wake, lowercased. Empty when bot feedback is ignored.
+    pub bots: Vec<String>,
+}
+
+impl Reacts {
+    /// Every kind of news, and no bot.
+    pub(crate) fn all() -> Self {
+        Self { human: true, ci: true, conflict: true, bots: Vec::new() }
+    }
+
+    /// `active` is when the thread last ran, read off its index entry.
+    pub(crate) fn of(feedback: &PrFeedback, active: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Self {
+        let recent = active.is_none_or(|at| now - at <= chrono::Duration::days(feedback.conflict_max_days.into()));
+        Self {
+            human: feedback.human,
+            ci: feedback.ci,
+            conflict: feedback.conflict && recent,
+            bots: match feedback.bots {
+                true => feedback.bot_list.iter().map(|b| bot_login(b)).filter(|b| !b.is_empty()).collect(),
+                false => Vec::new(),
+            },
+        }
+    }
+
+    fn remark(&self, remark: &Remark) -> bool {
+        match remark.bot {
+            true => self.bots.contains(&bot_login(&remark.author)),
+            false => self.human,
+        }
+    }
+}
+
+/// A bot's login as the list keeps it: lowercase, with no `[bot]`, which
+/// GraphQL leaves off and a reader may paste in.
+pub(crate) fn bot_login(login: &str) -> String {
+    let login = login.trim().to_lowercase();
+    login.strip_suffix("[bot]").unwrap_or(&login).to_owned()
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Change {
     ChecksFailed(Vec<(String, Option<String>)>),
@@ -196,7 +244,7 @@ fn live_checks(pr: &WatchedPr) -> Vec<&WatchedCheck> {
 
 /// What changed since `seen`, and what has been told once the agent hears it.
 /// Pure: every read and every clock is the caller's.
-pub(crate) fn evaluate(seen: &Seen, pr: &WatchedPr, now: DateTime<Utc>) -> Report {
+pub(crate) fn evaluate(seen: &Seen, pr: &WatchedPr, now: DateTime<Utc>, reacts: &Reacts) -> Report {
     let mut changes = Vec::new();
     let head = if pr.head_sha.is_empty() { seen.head_sha.clone() } else { pr.head_sha.clone() };
     let moved = head != seen.head_sha;
@@ -213,7 +261,7 @@ pub(crate) fn evaluate(seen: &Seen, pr: &WatchedPr, now: DateTime<Utc>) -> Repor
             .filter(|c| !failed_checks.contains(&c.name))
             .map(|c| (c.name.clone(), c.url.clone()))
             .collect();
-        if !newly.is_empty() {
+        if !newly.is_empty() && reacts.ci {
             changes.push(Change::ChecksFailed(newly));
         }
         failed_checks = failing.iter().map(|c| c.name.clone()).collect();
@@ -224,7 +272,7 @@ pub(crate) fn evaluate(seen: &Seen, pr: &WatchedPr, now: DateTime<Utc>) -> Repor
         let names: Vec<String> = gate.iter().map(|c| c.name.clone()).collect();
         // A required check can register after the others passed; that is news again.
         let grew = !required.is_empty() && names.iter().any(|n| !passed_checks.contains(n));
-        if passed_now && (!passed || grew) {
+        if passed_now && (!passed || grew) && reacts.ci {
             changes.push(Change::ChecksPassed { count: gate.len(), required: !required.is_empty() });
         }
         passed = passed_now;
@@ -236,7 +284,9 @@ pub(crate) fn evaluate(seen: &Seen, pr: &WatchedPr, now: DateTime<Utc>) -> Repor
         awaited = None;
     } else if let Some(since) = awaited.as_deref().and_then(parse) {
         if now - since >= NO_CHECKS_AFTER {
-            changes.push(Change::NoChecks { minutes: (now - since).num_minutes() });
+            if reacts.ci {
+                changes.push(Change::NoChecks { minutes: (now - since).num_minutes() });
+            }
             awaited = None;
         }
     }
@@ -251,7 +301,7 @@ pub(crate) fn evaluate(seen: &Seen, pr: &WatchedPr, now: DateTime<Utc>) -> Repor
                 (Some(floor), Some(at)) => at > floor,
                 (Some(_), None) => false,
             };
-            recent && !seen.remark_ids.contains(&r.id) && !r.author.eq_ignore_ascii_case(&pr.viewer)
+            recent && !seen.remark_ids.contains(&r.id) && !r.author.eq_ignore_ascii_case(&pr.viewer) && reacts.remark(r)
         })
         .cloned()
         .collect();
@@ -262,7 +312,7 @@ pub(crate) fn evaluate(seen: &Seen, pr: &WatchedPr, now: DateTime<Utc>) -> Repor
 
     // A conflict a push did not resolve is news for the new head.
     let told = !moved && seen.conflicting;
-    if pr.mergeable == "CONFLICTING" && !told {
+    if pr.mergeable == "CONFLICTING" && !told && reacts.conflict {
         changes.push(Change::Conflicting);
     }
     // `UNKNOWN` is GitHub still working it out after a push: only a clean answer clears it.
@@ -320,7 +370,7 @@ pub(crate) fn seed(pr: &WatchedPr, now: DateTime<Utc>) -> Seen {
     // Evaluated against an empty past, then the changes are dropped: the agent
     // reads them in the answer instead of a wake.
     let blank = Seen { head_sha: pr.head_sha.clone(), remarks_through: String::new(), ..Seen::default() };
-    let report = evaluate(&blank, pr, now);
+    let report = evaluate(&blank, pr, now, &Reacts::all());
     seen.failed_checks = report.next.failed_checks;
     seen.passed = report.next.passed;
     seen.passed_checks = report.next.passed_checks;
@@ -441,7 +491,7 @@ fn gave_up_text(watch: &Watch, why: &str) -> String {
 
 /// What `carbon pr watch` answers: the state the watch starts from, so the agent
 /// handles what is already there instead of waiting for a wake that never comes.
-fn started_text(watch: &Watch, pr: &WatchedPr, already: bool) -> String {
+fn started_text(watch: &Watch, pr: &WatchedPr, already: bool, reacts: &Reacts) -> String {
     let mut lines = vec![if already {
         format!("Already watching pull request #{} ({}).", watch.number, watch.url)
     } else {
@@ -459,11 +509,30 @@ fn started_text(watch: &Watch, pr: &WatchedPr, already: bool) -> String {
     if pr.mergeable == "CONFLICTING" {
         lines.push(format!("The branch conflicts with {}.", pr.base_branch));
     }
-    let others = pr.remarks.iter().filter(|r| !r.author.eq_ignore_ascii_case(&pr.viewer)).count();
+    let others = pr.remarks.iter().filter(|r| !r.author.eq_ignore_ascii_case(&pr.viewer) && reacts.remark(r)).count();
     if others > 0 {
         lines.push(format!("{others} existing comments or reviews do not wake you: read them now if they need an answer."));
     }
-    lines.push("End your turn now. Carbon wakes you with a new turn when a check fails, the required checks pass, a review or comment lands, the branch conflicts, or no checks report after a push. The watch ends when the PR merges or closes, or when this session settles.".into());
+    let mut wakes = Vec::new();
+    if reacts.ci {
+        wakes.push("a check fails, the required checks pass, or no checks report after a push");
+    }
+    match (reacts.human, reacts.bots.is_empty()) {
+        (true, true) => wakes.push("a person reviews or comments"),
+        (true, false) => wakes.push("a person or a listed review bot reviews or comments"),
+        (false, false) => wakes.push("a listed review bot reviews or comments"),
+        (false, true) => {}
+    }
+    if reacts.conflict {
+        wakes.push("the branch conflicts");
+    }
+    lines.push(match wakes.is_empty() {
+        true => "The reader's settings ignore every kind of pull request news, so this watch will not wake you. End your turn now.".into(),
+        false => format!(
+            "End your turn now. Carbon wakes you with a new turn when {}. The reader's settings ignore anything else. The watch ends when the PR merges or closes, or when this session settles.",
+            wakes.join("; ")
+        ),
+    });
     lines.join("\n")
 }
 
@@ -578,10 +647,12 @@ async fn watch(session_id: &str, number: Option<u64>) -> Result<Response> {
         }
     };
     let pr = github::watched_pr(&cwd, number).await.map_err(anyhow::Error::msg)?;
+    note_bots(std::slice::from_ref(&pr)).await;
     if pr.state != "OPEN" {
         bail!("pull request #{number} is {}, so there is nothing to watch", pr.state.to_lowercase());
     }
     let now = Utc::now();
+    let reacts = Reacts::of(&settings::read().await.pr_feedback, parse(&item.modified), now);
     let fresh = Watch {
         id: uuid::Uuid::now_v7().to_string(),
         session_id: session_id.to_owned(),
@@ -615,7 +686,7 @@ async fn watch(session_id: &str, number: Option<u64>) -> Result<Response> {
         (watch, already, mine)
     })
     .await?;
-    Ok(answer(started_text(&watch, &pr, already), &mine))
+    Ok(answer(started_text(&watch, &pr, already, &reacts), &mine))
 }
 
 fn in_flight(pr: &WatchedPr) -> bool {
@@ -671,6 +742,60 @@ async fn read_tail(path: &std::path::Path, bytes: u64) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
+// ── bots seen ─────────────────────────────────────────────────────────────────
+
+/// When each bot last left a remark on a pull request watched here, keyed by
+/// [`bot_login`]. Settings shows it beside the bot list, so a reader can see
+/// which listed bots are actually reviewing.
+#[derive(Default, Serialize, Deserialize)]
+struct BotsSeen {
+    #[serde(default)]
+    bots: std::collections::BTreeMap<String, String>,
+}
+
+async fn bots_path() -> Result<PathBuf> {
+    Ok(store::get_home_app_dir().await?.join("pr-bots-seen.json"))
+}
+
+/// Records the bots on these reads. Best effort: the list is a hint, never a reason to fail a sweep.
+async fn note_bots(read: &[WatchedPr]) {
+    let mut found: Vec<(String, String)> = read
+        .iter()
+        .flat_map(|pr| pr.remarks.iter().filter(|r| r.bot && !r.author.is_empty()))
+        .map(|r| (bot_login(&r.author), r.at.clone()))
+        .collect();
+    if found.is_empty() {
+        return;
+    }
+    found.sort();
+    let saved = async {
+        let _guard = LOCK.lock().await;
+        let path = bots_path().await?;
+        let mut seen = store::read_json::<BotsSeen>(&path).await?;
+        let mut moved = false;
+        for (login, at) in found {
+            let newer = seen.bots.get(&login).is_none_or(|old| parse(old) < parse(&at));
+            if newer {
+                seen.bots.insert(login, at);
+                moved = true;
+            }
+        }
+        if moved {
+            store::write_atomic(&path, serde_json::to_vec_pretty(&seen)?).await?;
+        }
+        anyhow::Ok(())
+    };
+    if let Err(error) = saved.await {
+        eprintln!("[pr watch] could not record bots seen: {error:#}");
+    }
+}
+
+/// Every bot seen on a watched pull request, with when.
+pub(crate) async fn bots_seen() -> Result<std::collections::BTreeMap<String, String>, crate::Fail> {
+    let path = bots_path().await?;
+    Ok(store::read_json::<BotsSeen>(&path).await?.bots)
+}
+
 // ── the sweep ─────────────────────────────────────────────────────────────────
 
 /// Starts the one sweep for every watch on this server.
@@ -718,13 +843,17 @@ async fn sweep(every: Duration) -> Result<()> {
         return Ok(());
     }
     let now = Utc::now();
+    let feedback = settings::read().await.pr_feedback;
     let mut outcomes: Vec<(String, Outcome)> = Vec::new();
-    let mut by_repo: HashMap<String, Vec<Watch>> = HashMap::new();
+    let mut by_repo: HashMap<String, Vec<(Watch, Reacts)>> = HashMap::new();
     for watch in watches {
         match store::get_session_index_item(&watch.session_id).await {
             // A wake not yet accepted is retried first; reading again would overwrite it.
             Ok(Some(item)) if !item.archived && watch.pending.is_some() => {}
-            Ok(Some(item)) if !item.archived => by_repo.entry(watch.repo.clone()).or_default().push(watch),
+            Ok(Some(item)) if !item.archived => {
+                let reacts = Reacts::of(&feedback, parse(&item.modified), now);
+                by_repo.entry(watch.repo.clone()).or_default().push((watch, reacts))
+            }
             Ok(_) => outcomes.push((watch.id.clone(), Outcome::End)),
             Err(error) => eprintln!("[pr watch] could not read session {}: {error:#}", watch.session_id),
         }
@@ -735,7 +864,7 @@ async fn sweep(every: Duration) -> Result<()> {
         // Any checkout of the repo answers for all of it, so one removed worktree
         // cannot fail every watch beside it.
         let mut marks = Err("no checkout to read from".to_owned());
-        let mut cwds: Vec<&str> = group.iter().map(|w| w.cwd.as_str()).collect();
+        let mut cwds: Vec<&str> = group.iter().map(|(w, _)| w.cwd.as_str()).collect();
         cwds.dedup();
         for cwd in cwds {
             marks = github::shared_marks(cwd, every).await;
@@ -744,7 +873,7 @@ async fn sweep(every: Duration) -> Result<()> {
             }
         }
         let mut details: HashMap<u64, Result<WatchedPr, String>> = HashMap::new();
-        for watch in group {
+        for (watch, reacts) in group {
             let outcome = match &marks {
                 Err(why) => Outcome::Failed(why.clone()),
                 Ok(marks) => {
@@ -762,7 +891,7 @@ async fn sweep(every: Duration) -> Result<()> {
                             }
                             match &details[&watch.number] {
                                 Err(why) => Outcome::Failed(why.clone()),
-                                Ok(pr) => judge(&watch, pr, print, now),
+                                Ok(pr) => judge(&watch, pr, print, now, &reacts),
                             }
                         }
                     }
@@ -770,6 +899,8 @@ async fn sweep(every: Duration) -> Result<()> {
             };
             outcomes.push((watch.id.clone(), outcome));
         }
+        let read: Vec<WatchedPr> = details.into_values().filter_map(Result::ok).collect();
+        note_bots(&read).await;
     }
     apply(outcomes, now).await?;
     deliver_pending().await
@@ -788,7 +919,7 @@ fn due(watch: &Watch, print: Option<&str>, now: DateTime<Utc>) -> bool {
     print.is_none() || watch.fingerprint.as_deref() != print || watch.in_flight || checks_due || stale
 }
 
-fn judge(watch: &Watch, pr: &WatchedPr, print: Option<String>, now: DateTime<Utc>) -> Outcome {
+fn judge(watch: &Watch, pr: &WatchedPr, print: Option<String>, now: DateTime<Utc>, reacts: &Reacts) -> Outcome {
     let read = (stamp(now), in_flight(pr));
     match pr.state.as_str() {
         "MERGED" => Outcome::End,
@@ -800,7 +931,7 @@ fn judge(watch: &Watch, pr: &WatchedPr, print: Option<String>, now: DateTime<Utc
             read,
         },
         _ => {
-            let report = evaluate(&watch.seen, pr, now);
+            let report = evaluate(&watch.seen, pr, now, reacts);
             if report.changes.is_empty() {
                 Outcome::Quiet { seen: report.next, fingerprint: print, read: Some(read) }
             } else {
@@ -922,6 +1053,10 @@ async fn deliver_pending() -> Result<()> {
 mod tests {
     use super::*;
 
+    fn evaluate(seen: &Seen, pr: &WatchedPr, now: DateTime<Utc>) -> Report {
+        super::evaluate(seen, pr, now, &Reacts::all())
+    }
+
     fn at(minute: i64) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339("2026-12-12T10:00:00Z").unwrap().with_timezone(&Utc) + chrono::Duration::minutes(minute)
     }
@@ -939,6 +1074,7 @@ mod tests {
             url: format!("https://gh/{id}"),
             path: None,
             review_state: None,
+            bot: false,
         }
     }
 
@@ -1171,5 +1307,60 @@ mod tests {
         assert!(due(&watch, Some("x"), at(10)));
         watch.in_flight = true;
         assert!(due(&watch, Some("x"), at(2)));
+    }
+
+    fn bot(id: &str, author: &str, minute: i64) -> Remark {
+        Remark { bot: true, ..remark(id, author, minute) }
+    }
+
+    #[test]
+    fn only_listed_bots_wake_and_only_while_bot_feedback_reacts() {
+        let seen = seed(&pr("a", vec![], vec![], "MERGEABLE"), at(0));
+        let later = pr("a", vec![], vec![bot("b1", "coderabbitai", 1), bot("b2", "vercel", 1), remark("h1", "alice", 1)], "MERGEABLE");
+        let listed = PrFeedback { bots: true, bot_list: vec!["CodeRabbitAI[bot]".into()], ..PrFeedback::default() };
+        let report = super::evaluate(&seen, &later, at(2), &Reacts::of(&listed, None, at(2)));
+        let Change::Remarks(woke) = &report.changes[0] else { panic!("{:?}", report.changes) };
+        assert_eq!(woke.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["b1", "h1"]);
+
+        let ignored = PrFeedback { bots: false, ..listed };
+        let report = super::evaluate(&seen, &later, at(2), &Reacts::of(&ignored, None, at(2)));
+        let Change::Remarks(woke) = &report.changes[0] else { panic!() };
+        assert_eq!(woke.len(), 1);
+        // What was skipped still counts as told, so turning bots on later replays nothing.
+        assert!(report.next.remark_ids.contains(&"b1".to_owned()));
+    }
+
+    #[test]
+    fn ignored_ci_and_people_wake_nothing_but_still_move_what_was_told() {
+        let seen = seed(&pr("a", vec![check("build", CheckState::Pending, false)], vec![], "MERGEABLE"), at(0));
+        let now = pr("a", vec![check("build", CheckState::Failure, false)], vec![remark("c", "alice", 1)], "MERGEABLE");
+        let quiet = PrFeedback { human: false, ci: false, ..PrFeedback::default() };
+        let report = super::evaluate(&seen, &now, at(2), &Reacts::of(&quiet, None, at(2)));
+        assert!(report.changes.is_empty());
+        assert_eq!(report.next.failed_checks, ["build"]);
+        assert!(evaluate(&report.next, &now, at(3)).changes.is_empty());
+    }
+
+    #[test]
+    fn a_conflict_wakes_only_a_thread_active_within_the_max_age() {
+        let seen = seed(&pr("a", vec![], vec![], "MERGEABLE"), at(0));
+        let conflict = pr("a", vec![], vec![], "CONFLICTING");
+        let feedback = PrFeedback { conflict_max_days: 3, ..PrFeedback::default() };
+        let fresh = Reacts::of(&feedback, Some(at(0) - chrono::Duration::days(2)), at(0));
+        let stale = Reacts::of(&feedback, Some(at(0) - chrono::Duration::days(4)), at(0));
+        assert_eq!(kinds(&super::evaluate(&seen, &conflict, at(1), &fresh)), ["conflicting"]);
+        let muted = super::evaluate(&seen, &conflict, at(1), &stale);
+        assert!(muted.changes.is_empty() && muted.next.conflicting);
+    }
+
+    #[test]
+    fn the_start_answer_names_only_what_wakes() {
+        let open = pr("a", vec![], vec![], "MERGEABLE");
+        let only_ci = Reacts { human: false, conflict: false, ..Reacts::all() };
+        let text = started_text(&watch_for(), &open, false, &only_ci);
+        assert!(text.contains("when a check fails"));
+        assert!(!text.contains("reviews or comments") && !text.contains("conflicts."));
+        let none = Reacts { ci: false, ..only_ci };
+        assert!(started_text(&watch_for(), &open, false, &none).contains("will not wake you"));
     }
 }

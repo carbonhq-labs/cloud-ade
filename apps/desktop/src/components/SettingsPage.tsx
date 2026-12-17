@@ -215,7 +215,6 @@ export default function SettingsPage({
         security: <>
           <AccountSettings security key={overview?.user.id} />
           {split && w && overview && <CloudApiKeys w={w} overview={overview} revokeOnly />}
-          <Unavailable title="Account protection" items={["Two-step verification", "Authenticator app", "Recovery codes", "Passkeys"]} />
         </>,
         referrals: null,
         experiments: <>
@@ -880,6 +879,8 @@ function Section({ title, children }: { title?: string; children: ReactNode }) {
 
 const TAB_SUBTITLES: Partial<Record<SettingsTab, string>> = {
   integrations: "Connected accounts and workspaces",
+  git: "How the agent commits and handles pull requests",
+  reviewRepositories: "Where Carbon reviews pull requests",
   servers: "Run Carbon on your own machine",
   import: "Bring sessions from other coding agents into Carbon",
   workspaceProjects: "Manage projects, setup, snapshots, and environment variables, or create new projects from repositories.",
