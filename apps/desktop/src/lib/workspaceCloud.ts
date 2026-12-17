@@ -76,6 +76,10 @@ export type Workspace = {
   transcripts?: Transcript[];
   sources: { id: string; name: string; tracker: "linear" | "github" }[];
   defaultSharing: "private" | "workspace"; mySharing: "private" | "workspace" | "inherit";
+  /// A small PNG, JPEG or WebP data URL the owner uploaded, or null for initials.
+  logo?: string | null;
+  /// Off means nothing in the workspace can be shared with named people only.
+  privateWork?: boolean;
   invites: { email?: string; id: string; expires: number }[];
   expires: number | null; used: number; reserved: number; members: (Person & { role?: string; joined?: number; email: string; owner: boolean })[]; projects: Project[]; machines: Machine[];
 };

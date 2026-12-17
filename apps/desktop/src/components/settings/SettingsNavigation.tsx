@@ -111,6 +111,11 @@ function Results({ query, onPick }: { query: string; onPick: PickResult }) {
       rows.push(w?.owner ? "Delete workspace" : "Leave workspace");
       if (!w?.plan) rows.splice(rows.indexOf("Sharing defaults"), 1);
     }
+    if (page.id === "workspace" && (overview?.hosted || overview?.sandbox)) {
+      rows.splice(0, rows.length, "Logo", "Name", "Organization ID", ...w?.workflow ? ["Issue prefix"] : [],
+        ...w?.plan ? ["My default for new threads and Atoms", "New work starts as", "Private work"] : [],
+        ...w?.owner ? ["Delete organization"] : []);
+    }
     if (page.id === "security" && (overview?.hosted || overview?.sandbox)) {
       rows.splice(0, rows.length, "Sign-in methods");
       if (w && overview.apiAccess && !overview.preview) rows.push("API keys");

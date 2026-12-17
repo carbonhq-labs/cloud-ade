@@ -826,6 +826,40 @@ test("workspace and project instructions start every member's task, written by o
   assert.equal((await owner.call("activity", { workspace })).filter(e => e.action === "Changed instructions").length, 3);
 });
 
+test("organization settings save per field, owner-only except each member's own default, and gate named sharing", async t => {
+  const { owner, workspace, pay, account, join } = await setup(t);
+  await pay();
+  const member = await account("member");
+  await join(member);
+  const read = async who => (await who.call("overview")).workspaces[0];
+  assert.deepEqual([(await read(owner)).logo, (await read(owner)).privateWork], [null, true]);
+  const logo = "data:image/png;base64,iVBORw0KGgo=";
+  await owner.call("organization", { workspace, name: "Renamed", logo, prefix: "mat" });
+  let w = await read(owner);
+  assert.deepEqual([w.name, w.logo, w.workflow.prefix], ["Renamed", logo, "MAT"]);
+  await owner.call("organization", { workspace, logo: "data:image/svg+xml;base64,PHN2Zz4=" }, 400);
+  await owner.call("organization", { workspace, logo: "data:image/png;base64," + "A".repeat(48 * 1024) }, 400);
+  await owner.call("organization", { workspace, prefix: "TOOLONGPREFIX" }, 400);
+  await owner.call("organization", { workspace, prefix: "" });
+  assert.equal((await read(owner)).workflow.prefix, "ISS");
+  await member.call("organization", { workspace, name: "Mine" }, 403);
+  await member.call("organization", { workspace, sharing: "workspace" }, 403);
+  await member.call("organization", { workspace, mySharing: "workspace" });
+  await owner.call("organization", { workspace, sharing: "workspace" });
+  assert.deepEqual([(await read(member)).defaultSharing, (await read(member)).mySharing], ["workspace", "workspace"]);
+  await member.call("organization", { workspace, mySharing: "inherit" });
+  assert.equal((await read(member)).mySharing, "inherit");
+  const { id } = await owner.call("project", { workspace, name: "Named", audience: "private" });
+  await owner.call("organization", { workspace, privateWork: false });
+  w = await read(owner);
+  assert.deepEqual([w.privateWork, w.logo], [false, logo]);
+  await owner.call("share", { workspace, id, audience: "specific", users: [member.id] }, 403);
+  await owner.call("share", { workspace, id, audience: "workspace", users: [] });
+  await owner.call("organization", { workspace, privateWork: true, logo: null });
+  await owner.call("share", { workspace, id, audience: "specific", users: [member.id] });
+  assert.equal((await read(owner)).logo, null);
+});
+
 test("review worker only posts a completed review once, against the matching PR head", async t => {
   const pr = { number: 7, state: "open", base: { ref: "main" }, head: { sha: "abc" }, title: "Change", labels: [], user: { login: "contributor" } };
   const posted = [];

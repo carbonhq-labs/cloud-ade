@@ -877,6 +877,9 @@ function Section({ title, children }: { title?: string; children: ReactNode }) {
   );
 }
 
+/// A page whose heading says more than its sidebar label, which sits under a group already naming it.
+const TAB_HEADINGS: Partial<Record<SettingsTab, string>> = { workspace: "Organization" };
+
 const TAB_SUBTITLES: Partial<Record<SettingsTab, string>> = {
   integrations: "Connected accounts and workspaces",
   reviewRepositories: "Where Carbon reviews pull requests",
@@ -1033,7 +1036,7 @@ function SettingsTabs({
             <header className="settings-heading">
               {subpage ? subpage.heading : <>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h1 tabIndex={-1}>{current.label}</h1>
+                  <h1 tabIndex={-1}>{TAB_HEADINGS[tab] ?? current.label}</h1>
                   <div ref={setSlot} className="contents" />
                 </div>
                 {TAB_SUBTITLES[tab] && <p className="text-ui text-muted-foreground">{TAB_SUBTITLES[tab]}</p>}
