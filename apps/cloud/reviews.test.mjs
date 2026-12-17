@@ -5,6 +5,8 @@ import { reviews } from "./reviews.mjs";
 import { now, open, secret } from "./store.mjs";
 import { sizes } from "./plans.mjs";
 
+process.env.CARBON_REVIEW_GATEWAY_KEY ??= "vck_review_test";
+
 async function fixture(t) {
   const store = open(":memory:");
   t.after(() => store.close());

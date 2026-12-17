@@ -1,14 +1,15 @@
-import { useContext, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, CircleCheck, CircleDashed, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, MessageSquare, Settings, X } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { openCloudSettings, useCloudAccount, hasPrivateWorkflows } from "@/lib/workspaceCloud";
+import { openCloudSettings, useCloudAccount, hasPrivateWorkflows, request } from "@/lib/workspaceCloud";
+import { readWorkflow } from "../cloud/PrivateWorkflow";
 import { mergeReadiness, summarizeChecks } from "@/lib/pr";
 import { openIssue } from "@/lib/issue";
 import { relativeTime } from "@/lib/format";
 import type { PullRequest, PrComment } from "@/types/events";
 import Avatar from "../Avatar";
 import { Markdown } from "../chat/Markdown";
-import { ReviewForm } from "../settings/Reviews";
+import { ReviewForm, type Guide } from "../settings/Reviews";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { ThreadActivity } from "./ThreadActivity";
 import { PreviewNavigation, useWorkspacePreview } from "../WorkspacePreview";
@@ -113,13 +114,40 @@ export function PullOverview({ pr, info, children, copy, onChecks, onDiff, statu
   </>;
 }
 
-export function PullReview({ pr }: { pr: PullRequest }) {
+/// The Cloud project Carbon reviews this pull request's repository under, when the reader owns one.
+function useReviewProject(pr: PullRequest) {
   const { w, overview, ready } = useCloudAccount();
   const repo = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/\d+\/?$/.exec(pr.url)?.[1];
   const project = ready && w && overview && repo && !overview.preview && !overview.local && !overview.demo &&
     (!overview.hosted || hasPrivateWorkflows(overview)) && w.projects.find(p =>
       p.repo.toLowerCase() === repo.toLowerCase() && p.creator === overview.user.id && !p.archived &&
-      (!overview.hosted || p.audience === "private"));
+      (!overview.hosted || p.audience === "private")) || undefined;
+  return { w, overview, project };
+}
+
+/// The guide Carbon's last review wrote for this pull request: `undefined` while reading, `null` for none.
+export function useReviewGuide(pr: PullRequest, active: boolean) {
+  const { w, overview, project } = useReviewProject(pr);
+  const key = w && project ? `${w.id}/${project.id}/${pr.number}` : "";
+  const hosted = !!overview?.hosted;
+  const [read, setRead] = useState<{ key: string; guide: Guide | null }>();
+  useEffect(() => {
+    if (!active || !key) return;
+    const [workspace, id] = key.split("/");
+    const data = { project: id, guide: pr.number };
+    let live = true;
+    (hosted ? readWorkflow<{ guide?: Guide | null }>(workspace, "reviewSettings", data, () => live)
+      : request<{ guide?: Guide | null }>("reviewSettings", { workspace, ...data }))
+      .then(result => { if (live) setRead({ key, guide: result.guide ?? null }); })
+      .catch(() => { if (live) setRead({ key, guide: null }); });
+    return () => { live = false; };
+  }, [key, active, hosted, pr.number, pr.updatedAt]);
+  if (!key) return null;
+  return read?.key === key ? read.guide : undefined;
+}
+
+export function PullReview({ pr }: { pr: PullRequest }) {
+  const { w, overview, project } = useReviewProject(pr);
   return <details className="pull-section" open>
     <summary>Carbon Review <ChevronDown/></summary>
     {project && w && overview && pr.state === "OPEN"

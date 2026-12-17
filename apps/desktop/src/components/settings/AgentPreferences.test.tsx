@@ -7,6 +7,7 @@ import { useComposerTask } from "@/hooks/useComposerTask";
 import * as cloud from "@/lib/workspaceCloud";
 import { agentKey, cloudScope, firstPrompt, readAgentPreferences } from "@/lib/agentPreferences";
 import HandoffRow from "@/components/composer/HandoffRow";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import AgentPreferences from "./AgentPreferences";
 
 const project = { path: "/app", name: "App", space: null, color: null, icon: null, lastSelected: "", folders: [], pinned: false, remote: "github.com/sam/app" };
@@ -172,7 +173,9 @@ it("loads only the selected owned repository, keeping review runs out of agent c
     action: "reviewSettings", workspace: "studio", data: { project: "app" },
   }));
   expect(document.body.textContent).toContain("Review history");
-  await act(() => root.render(<AgentPreferences section="reviewAgent" />));
+  await act(() => root.render(<TooltipProvider><AgentPreferences section="reviewAgent" /></TooltipProvider>));
   expect(document.body.textContent).not.toContain("Review history");
-  expect(document.body.textContent).toContain("Review mode");
+  for (const text of ["Generate pull request guides", "PR filters", "Ignore paths", "Custom instructions"]) {
+    expect(document.body.textContent).toContain(text);
+  }
 });

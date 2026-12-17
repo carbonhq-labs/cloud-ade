@@ -2,6 +2,7 @@ import { agentFor, routeProvider } from "./modelSettings.mjs";
 import { personalAgent } from "./hostedLogins.mjs";
 import { agents } from "./connections.mjs";
 import { requireThat } from "./plans.mjs";
+import { reviewModel } from "./reviewModel.mjs";
 
 const binaries = {
   claude_code: ["claude", "claude.ai/install.sh"],
@@ -87,7 +88,7 @@ alias = "carbon"`];
       config = [".fx", "settings.json", JSON.stringify({
         provider: "carbon", providers: { carbon: { protocol: "openai-chat-completions",
           base_url: base + "/v1", auth: { type: "bearer", env: "AI_GATEWAY_API_KEY" } } },
-        models: { carbon: routed ? model : "openai/gpt-5.4-nano" },
+        models: { carbon: routed || model === reviewModel.model ? model : "openai/gpt-5.4-nano" },
       })];
       break;
   }

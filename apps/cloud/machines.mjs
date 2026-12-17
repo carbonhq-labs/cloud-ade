@@ -9,6 +9,7 @@ import { sharedInstructions } from "./settings.mjs";
 import { leases } from "./leases.mjs";
 import { jobs } from "./jobs.mjs";
 import { checkPort, handoff, pendingHandoff, reconcileHandoff } from "./machineTools.mjs";
+import { reviewGatewayKey } from "./reviewModel.mjs";
 
 export function machines(store, driver, models, configApi, { checkout, authSecret, clock = now, builds, pendingCompletion, tools, pauseDelivery, crewPins, removeCrew, activity, workerGuard, workerCapacity, onReserved }) {
   const { one, all, run, atomic, allowed } = store;
@@ -37,7 +38,8 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
     if (driver.requiresVerifiedLease && ["starting","running"].includes(m.state)) await lease.confirm(w, m, await lease.read(m.id));
     return m;
   }
-  function modelAccess(m) {
+  function modelAccess(m, review = m.kind === "review") {
+    if (review && !driver.simulated) return reviewGatewayKey();
     return routeProvider(m.modelProvider)
       ? models.gateway?.(m.workspace, m.creator, m.modelProvider, m.id)
       : models.read(m.creator, m.modelProvider);
@@ -51,8 +53,8 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
         const settings = await one(`SELECT s.config FROM review_rounds r JOIN review_settings s
           ON s.project=r.project AND s.version=r.version WHERE r.machine=? AND r.state IN ('Starting','Reviewing','Sending')`, m.id);
         if (!settings) return null;
-        const config = JSON.parse(settings.config);
-        return models.read(m.creator, provider, provider === "github" ? config.connection : config.modelConnection);
+        if (provider !== "github") return modelAccess(m, true);
+        return models.read(m.creator, provider, JSON.parse(settings.config).connection);
       }
       const pins = crewPins && ["task","atom"].includes(current.kind) ? await crewPins(m.id) : [];
       if (provider === m.modelProvider && personalAgent(m.harness, provider)) {
@@ -250,7 +252,8 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
         "Subscription tasks must stay private.", 403);
       requireThat(m.kind !== "review", "Review machines are disposable.", 409);
       requireThat(m.state === "stopped" && !busy.has(id), "Machine already started.", 409);
-      if (driver.requiresModel) requireThat(await modelAccess(m), "The owner must connect this provider in Connections.", 409);
+      if (driver.requiresModel) requireThat(await modelAccess(m, review), review ? "Carbon's review model is unavailable on this server."
+        : "The owner must connect this provider in Connections.", review ? 503 : 409);
       if (fresh && m.kind === "task") {
         m.prompt = data.name.trim();
         const shared = !review && await sharedInstructions(store, w.id, projectRow?.id);

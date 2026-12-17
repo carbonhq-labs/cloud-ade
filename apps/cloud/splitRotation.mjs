@@ -75,7 +75,7 @@ function rewrap(context, current, replacement, apply) {
 }
 
 async function credentials(store, current, replacement, apply) {
-  const unsupported = ["machines", "api_writes", "project_recipes", "review_rounds", "review_findings",
+  const unsupported = ["machines", "api_writes", "project_recipes", "review_rounds", "review_findings", "review_guides",
     "pending_prompts", "machine_jobs", "task_delivery", "artifacts", "artifact_requests", "crew_items", "crew_requests"];
   const history = unsupported.map(table => `SELECT 1 FROM ${table}`).join(" UNION ALL ");
   requireThat(!await store.one(history + " LIMIT 1"), "Encryption rotation requires a pre-compute deployment.");

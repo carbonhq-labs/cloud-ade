@@ -125,7 +125,7 @@ const actions = {
   jobStart: "Requested a supervised job", jobCancel: "Requested job cancellation", keepAwake: "Changed machine keep-awake",
   deliveryPublish: "Published task changes", deliveryMerge: "Merged a task pull request",
   deliveryReply: "Replied to a task review", deliveryHold: "Changed task publishing hold",
-  reviewSettings: "Updated automatic reviews", invite: "Created an invitation", revoke: "Revoked an invitation", join: "Joined the workspace", leave: "Left the workspace",
+  reviewSettings: "Updated automatic reviews", reviewRules: "Changed review rules", invite: "Created an invitation", revoke: "Revoked an invitation", join: "Joined the workspace", leave: "Left the workspace",
   remove: "Removed a member", role: "Changed a member role", rename: "Renamed the workspace", sharingDefault: "Changed the sharing default",
   issueSource: "Changed issue sources", workflow: "Updated issue settings", project: "Created a project",
   projectSettings: "Updated project settings", instructions: "Changed instructions", projectFiles: "Changed the uploaded project copy", projectConfig: "Changed project environment", share: "Changed access",
@@ -142,6 +142,11 @@ const actions = {
   apiTaskCreate: "Started a task through the API", apiTaskReply: "Sent a reply through the API",
 };
 export async function recordActivity(store, action, actor, data, result) {
+  if (action === "reviewRules" && data.add === undefined && data.remove === undefined && data.enable === undefined) return;
+  if (action === "reviewSettings" && data.enabled === undefined && typeof data.guides === "boolean") {
+    return store.run("INSERT INTO workspace_log VALUES(?,?,?,?,?)", randomUUID(), data.workspace, actor,
+      data.guides ? "Turned on pull request guides" : "Turned off pull request guides", now());
+  }
   if (action === "reviewSettings" && data.enabled === undefined) {
     if (data.run === undefined && data.finding === undefined) return;
     return store.run("INSERT INTO workspace_log VALUES(?,?,?,?,?)", randomUUID(), data.workspace, actor,

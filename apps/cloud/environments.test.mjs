@@ -8,6 +8,8 @@ import { service } from "./service.mjs";
 import { availableFleet } from "./boat.mjs";
 import { now, secret } from "./store.mjs";
 
+process.env.CARBON_REVIEW_GATEWAY_KEY ??= "vck_review_test";
+
 const main = { repo: "org/repo", branch: "main", lazy: false, scripts: { initialize: "install" },
   commands: [{ name: "Test", command: "pnpm test", timeout: 1200 }] };
 const lazy = { repo: "org/tools", branch: "tools", lazy: true };

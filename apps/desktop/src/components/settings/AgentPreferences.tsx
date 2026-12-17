@@ -10,6 +10,7 @@ import { agentKey, readAgentPreferences, validPrefix, type AgentPreferences as P
 import { hasPrivateWorkflows, managedCloud, openCloudSettings, selectWorkspace, useCloudAccount, type Overview, type Workspace } from "@/lib/workspaceCloud";
 import type { Project } from "@/types/events";
 import { ReviewForm } from "./Reviews";
+import ReviewRules from "./ReviewRules";
 import SettingRow from "./SettingRow";
 
 type Section = "instructions" | "git" | "reviewRepositories" | "reviewAgent";
@@ -84,24 +85,46 @@ function ReviewProjects({ w, overview, agent }: { w: Workspace; overview: Overvi
   const projects = w.projects.filter(p => p.creator === overview.user.id && p.repo && !p.archived && (!overview.hosted || p.audience === "private"));
   const project = projects.find(p => p.id === picked) ?? (agent ? projects[0] : undefined);
   const matches = projects.filter(p => p.repo.toLowerCase().includes(query.trim().toLowerCase()));
+  const workspaces = overview.workspaces.length > 1 && <SettingRow id="review-workspace" label="Workspace" asGroup>
+    <SelectField label="Workspace" value={w.id} options={overview.workspaces.map(item => ({ value: item.id, label: item.name }))}
+      roundedMenu size="sm" variant="ghost" onChange={selectWorkspace} />
+  </SettingRow>;
+  if (agent) {
+    const heading = <header>
+      <h2>Reviews</h2>
+      <p className="text-muted-foreground">When Carbon reviews pull requests in a repository</p>
+    </header>;
+    return <>
+      {project ? <ReviewForm key={project.id} w={w} overview={overview} project={project} agentOnly heading={heading} picker={<>
+        {workspaces}
+        <SettingRow id="review-project" label="Repository" asGroup description="Mode, daily limit and guides apply to this repository.">
+          <SelectField label="Repository" size="sm" variant="ghost" roundedMenu className="max-w-72" value={project.id} onChange={setPicked}
+            options={projects.map(p => ({ value: p.id, label: p.repo }))} />
+        </SettingRow>
+      </>} /> : <section className="settings-section">
+        {heading}
+        <div className="settings-card settings-rows">
+          {workspaces}
+          <div className="flex items-center justify-between gap-2">
+            <p>Reviews need a GitHub project you own.</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => openCloudSettings.emit("workspaceProjects")}>Add project</Button>
+          </div>
+        </div>
+      </section>}
+      <ReviewRules w={w} overview={overview} projects={projects} />
+    </>;
+  }
   return <section className="settings-section text-ui">
     <header>
-      <h2>{agent ? "Review agent" : "Repositories"}</h2>
-      <p className="text-muted-foreground">{agent ? "Set instructions, filters and a daily limit per repository. Choose a review mode to save changes." :
-        "Choose a repository to configure automatic reviews, review a pull request or inspect recent findings."}</p>
+      <h2>Repositories</h2>
+      <p className="text-muted-foreground">Choose a repository to configure automatic reviews, review a pull request or inspect recent findings.</p>
     </header>
     <div className="settings-card settings-rows">
-      {overview.workspaces.length > 1 && <SettingRow id="review-workspace" label="Workspace" asGroup>
-        <SelectField label="Workspace" value={w.id} options={overview.workspaces.map(item => ({ value: item.id, label: item.name }))}
-          roundedMenu size="sm" onChange={selectWorkspace} />
-      </SettingRow>}
+      {workspaces}
       {!projects.length ? <div className="flex items-center justify-between gap-2">
         <p>Reviews need a GitHub project you own.</p>
         <Button type="button" variant="outline" size="sm" onClick={() => openCloudSettings.emit("workspaceProjects")}>Add project</Button>
-      </div> : agent ? <SettingRow id="review-project" label="Repository" asGroup>
-        <SelectField label="Repository" size="sm" roundedMenu className="max-w-72" value={project!.id} onChange={setPicked}
-          options={projects.map(p => ({ value: p.id, label: p.repo }))} />
-      </SettingRow> : <div data-setting="Repositories" className="grid gap-2">
+      </div> : <div data-setting="Repositories" className="grid gap-2">
         <Input aria-label="Search repositories" placeholder="Search repositories" value={query} onChange={e => setQuery(e.target.value)} />
         <div className="max-h-64 overflow-auto">
           {matches.map(p => <button key={p.id} type="button" aria-pressed={p.id === project?.id}
@@ -116,8 +139,8 @@ function ReviewProjects({ w, overview, agent }: { w: Workspace; overview: Overvi
       </div>}
     </div>
     {project && <>
-      {!agent && <header><h2 className="wrap-anywhere">{project.repo}</h2></header>}
-      <ReviewForm key={project.id} w={w} overview={overview} project={project} agentOnly={agent} />
+      <header><h2 className="wrap-anywhere">{project.repo}</h2></header>
+      <ReviewForm key={project.id} w={w} overview={overview} project={project} />
     </>}
   </section>;
 }

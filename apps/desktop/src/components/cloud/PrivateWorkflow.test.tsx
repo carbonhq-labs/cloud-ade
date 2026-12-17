@@ -259,9 +259,11 @@ it("sends only a versioned private review policy, supports manual review and tri
   await accept();
   await click("Turn on reviews");
   const saved = submissions("reviewSettings")[1].data;
-  expect(saved).toMatchObject({ enabled: true, mode: "manual", cap: 5, project: "app", expectedSetup: 3, consent,
-    harness: "claude_code", provider: "anthropic" });
-  expect(saved).not.toHaveProperty("publish");
+  expect(saved).toMatchObject({ enabled: true, mode: "manual", cap: 5, project: "app", expectedSetup: 3,
+    consent: { size: consent.size, weight: consent.weight, github: consent.github } });
+  // Carbon picks and pays for the review model, so the owner's harness and model consent never ride along.
+  for (const key of ["publish", "harness", "provider"]) expect(saved).not.toHaveProperty(key);
+  expect(saved.consent).not.toHaveProperty("model");
   await fill("pr", "7");
   await click("Review PR");
   expect(document.body.textContent).toContain("Fix the boundary check");

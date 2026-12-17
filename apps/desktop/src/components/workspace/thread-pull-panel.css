@@ -252,3 +252,9 @@
   .pull-panel[data-view=Guide] .pull-toolbar { gap: 1px; }
   .pull-panel[data-view=Guide] .pull-toolbar .pull-control[aria-pressed] { padding-inline: 6px; }
 }
+.pull-guide .guide-chapter { margin-top: 64px; }
+.pull-guide .guide-chapter > .change-index { margin: 0 0 6px; }
+.pull-guide .guide-chapter > .pull-description { margin-top: 10px; }
+.pull-guide .guide-chapter .change-section { margin-top: 36px; }
+.pull-guide h4 { font-size: 15px; font-weight: 520; line-height: 22px; }
+.pull-guide .guide-source, .pull-guide .guide-count { color: var(--pr-muted); }

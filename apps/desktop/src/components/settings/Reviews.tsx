@@ -1,19 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Settings as SettingsIcon } from "lucide-react";
 import LogoOrb from "../LogoOrb";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
+import { Switch } from "@/components/ui/switch";
+import SettingRow from "./SettingRow";
 import { readWorkflow, usePrivateWorkflow } from "@/components/cloud/PrivateWorkflow";
 import { sizeAllowed } from "@/lib/taskOptions";
-import { hasPrivateWorkflows, openCloudSettings, external, request, type Project, type Workspace, type Overview, type Provider } from "@/lib/workspaceCloud";
+import { hasPrivateWorkflows, openCloudSettings, external, request, type Project, type Workspace, type Overview } from "@/lib/workspaceCloud";
 
 const modes = [
-  { value: "off", label: "Off" },
-  { value: "once", label: "Once per PR" },
-  { value: "always", label: "On every push" },
-  { value: "manual", label: "Manual only" },
+  { value: "off", label: "Off", description: "Carbon doesn’t review this repository" },
+  { value: "once", label: "Once per PR", description: "Carbon reviews each pull request once" },
+  { value: "always", label: "On every push", description: "Carbon reviews again after every push" },
+  { value: "manual", label: "Manual only", description: "Carbon reviews when you ask" },
 ] as const;
 const thresholds = [
   { value: "high", label: "High only" },
@@ -38,9 +40,10 @@ type Run = {
     mergeBase: string; skipped: { path: string; reason: string }[];
   };
 };
+export type Guide = { pr: number; sha: string; created: number; chapters: { title: string; summary: string; files: string[] }[] };
 type Settings = {
-  enabled?: boolean; base?: string; authors?: string; ignore?: string; paths?: string; labels?: string;
-  instructions?: string; cap?: number; harness?: string; provider?: string; error?: string; expectedSetup?: number;
+  enabled?: boolean; cap?: number; error?: string; expectedSetup?: number; guides?: boolean; guide?: Guide | null;
+  model?: { harness: string; provider: string; model: string; effort: string; connected: boolean };
   mode: typeof modes[number]["value"]; threshold: Finding["severity"]; investigate: boolean;
   history: Run[]; findings: Finding[];
 };
@@ -71,8 +74,12 @@ function active(run: Run) {
   return ["Queued", "Starting", "Reviewing", "Sending", "Publishing"].includes(run.state);
 }
 
-export function ReviewForm({ w, project, overview, pull, agentOnly }: {
+export function ReviewForm({ w, project, overview, pull, agentOnly, picker, heading }: {
   pull?: number; agentOnly?: boolean; w: Workspace; project: Project; overview: Overview;
+  /// Rows drawn first in the review card, such as the repository picker on Agent config.
+  picker?: ReactNode;
+  /// Agent config's section header; the form then draws its own sections, Guides included.
+  heading?: ReactNode;
 }) {
   const workspace = w.id;
   const id = project.id;
@@ -80,15 +87,17 @@ export function ReviewForm({ w, project, overview, pull, agentOnly }: {
   const [settings, setSettings] = useState<Settings>();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [agent, setAgent] = useState("");
   const [mode, setMode] = useState<Settings["mode"]>();
   const [threshold, setThreshold] = useState<Settings["threshold"]>();
+  const [investigate, setInvestigate] = useState<boolean>();
   const [accepted, setAccepted] = useState("");
+  const [dirty, setDirty] = useState(false);
   const pending = useRef(new Map<number, string>());
   const workflow = usePrivateWorkflow<Settings>(overview, workspace, `reviews.${id}`, updated => {
     setSettings(updated);
     setMode(undefined);
     setAccepted("");
+    setDirty(false);
   });
   const busy = saving || workflow.pending;
   const [refresh, setRefresh] = useState(false);
@@ -117,7 +126,7 @@ export function ReviewForm({ w, project, overview, pull, agentOnly }: {
     try {
       setSettings(await request<Settings>("reviewSettings", { workspace, project: id, ...data }));
       if ("enabled" in data) {
-        setMode(undefined); setThreshold(undefined); setAgent(""); setAccepted("");
+        setMode(undefined); setThreshold(undefined); setInvestigate(undefined); setAccepted(""); setDirty(false);
       }
       return true;
     } catch (e) { setError(String(e)); return false; }
@@ -126,12 +135,8 @@ export function ReviewForm({ w, project, overview, pull, agentOnly }: {
   if (!settings) return <>{workflow.notice}{error ? <div role="alert">{error} <Button size="sm" disabled={busy} onClick={() => save({})}>Retry</Button></div>
     : !workflow.pending && <p role="status" className="px-4 text-muted-foreground">Loading reviews…</p>}</>;
 
-  const agents = Object.entries(overview.agents).flatMap(([harness, providers]) => providers.filter(p => overview.connections.includes(p))
-    .map(p => ({ value: harness + "/" + p, label: harness.replaceAll("_", " ") + " · " + p })));
-  const savedAgent = settings.harness && `${settings.harness}/${settings.provider}`;
-  const selected = hosted ? "claude_code/anthropic" : agent || savedAgent || agents[0]?.value || "";
-  const connected = (value?: string) => hosted ? !!(overview.versions.github && overview.versions.anthropic) :
-    overview.connections.includes("github") && agents.some(a => a.value === value);
+  const github = hosted ? !!overview.versions.github : overview.connections.includes("github");
+  const modelReady = settings.model?.connected !== false;
   const expectedSetup = hosted || overview.projectSetup ? project.setupVersion ?? 0 : undefined;
   const stale = expectedSetup !== undefined && settings.enabled && (settings.expectedSetup ?? 0) !== expectedSetup;
   const size = overview.sizes.find(s => sizeAllowed(w, s));
@@ -140,12 +145,12 @@ export function ReviewForm({ w, project, overview, pull, agentOnly }: {
   const current = mode ?? settings.mode ?? "off";
   const enabled = current !== "off";
   const ready = !unavailable && !!settings.mode && (simulated || !!size);
-  const canRun = ready && !!settings.enabled && settings.mode !== "off" && !stale && connected(savedAgent);
-  const approval = (hosted || overview.checkoutReviews) && size ? { size: size.id, weight: size.weight,
-    github: overview.versions.github, model: overview.versions[selected.split("/")[1] as Provider] } : undefined;
-  const permission = JSON.stringify([current, selected, expectedSetup, simulated, size?.id, size?.weight, approval]);
+  const canRun = ready && !!settings.enabled && settings.mode !== "off" && !stale && github && modelReady;
+  const approval = (hosted || overview.checkoutReviews) && size ? { size: size.id, weight: size.weight, github: overview.versions.github } : undefined;
+  const permission = JSON.stringify([current, expectedSetup, simulated, size?.id, size?.weight, approval]);
   const consent = accepted === permission;
-  const canSave = enabled ? ready && connected(selected) && consent : !!settings.enabled;
+  const canSave = enabled ? ready && github && modelReady && consent : !!settings.enabled;
+  const changed = dirty || investigate !== undefined || current !== (settings.enabled && !stale ? settings.mode : "off");
 
   async function run(pr: number) {
     if (!canRun || busy || !Number.isSafeInteger(pr) || pr < 1) return;
@@ -180,89 +185,112 @@ export function ReviewForm({ w, project, overview, pull, agentOnly }: {
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-        <span className="text-center">Uses workspace minutes{hosted ? " and your Anthropic key" : " and may post comments on GitHub"}.</span>
+        <span className="text-center">Uses workspace minutes{hosted ? "" : " and may post comments on GitHub"}.</span>
       </> : <p>Review unavailable with the saved settings.</p>}
     </div>;
   }
-  return <>
-    <div className="settings-card settings-rows">
-      <form onSubmit={e => {
-        e.preventDefault();
-        if (!canSave || busy) return;
-        if (hosted) {
-          const fields = Object.fromEntries(new FormData(e.currentTarget));
-          void save(enabled ? { ...fields, enabled, mode: current, cap: Number(fields.cap), harness: "claude_code",
-            provider: "anthropic", expectedSetup, consent: approval } : { enabled: false });
-          return;
-        }
-        if (!ready) {
-          void save({ enabled: false, mode: "off", publish: false });
-          return;
-        }
-        const data = Object.fromEntries(new FormData(e.currentTarget));
-        const [harness, provider] = selected.split("/");
-        void save({ ...data, enabled, mode: current, ...(enabled && approval && { consent: approval }), threshold: threshold ?? settings.threshold ?? "medium",
-          investigate: data.investigate === "on", cap: Number(data.cap), publish: enabled && consent, harness, provider, expectedSetup });
-      }}>
-        <fieldset disabled={busy} className="grid min-w-0 grid-cols-1 gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div data-setting="Review mode">Review mode
-              <p className="text-xs text-muted-foreground">{settings.enabled && !stale ? `Active: ${modes.find(m => m.value === settings.mode)?.label ?? "Automatic"}` : "Reviews off"}</p>
-            </div>
-            <SelectField label="Review mode" value={current} onChange={value => { setMode(value); setAccepted(""); }} options={modes} />
-          </div>
-          {settings.error && <p role="alert" className="wrap-anywhere text-destructive">{settings.error}</p>}
-          {stale && <p role="alert">Project setup changed. Save again to resume reviews.</p>}
-          {unavailable ? <p>This preview cannot run reviews or post to GitHub.</p> :
-            !settings.mode ? <p>Update your Cloud worker to configure reviews.</p> :
-            simulated ? <p>Simulation only. Carbon uses sample PR #1, with no GitHub posts or charges.</p> :
-            size ? <p className="text-muted-foreground">{w.name} pays {size.weight}× workspace minutes for a {size.cpu} CPU / {size.ram} GB machine. {hosted ? "Anthropic bills your API key separately." : "Your model provider bills separately."}</p> :
-            <p>No review machine is available on this plan.</p>}
-          {ready && <>
-            <div data-setting="Review agent" className="flex flex-wrap items-center justify-between gap-2">
-              {hosted ? <span>Claude Code · Anthropic</span> :
-                <SelectField label="Review agent" className="max-w-full" value={selected} onChange={value => { setAgent(value); setAccepted(""); }} options={agents} />}
-              <label data-setting="Daily limit" className="flex items-center gap-2">Daily limit (UTC)<Input type="number" name="cap" className="w-20" required min={1} max={50} defaultValue={settings.cap ?? 5} onChange={() => { if (hosted) setAccepted(""); }} /></label>
-            </div>
-            {!hosted && <><div className="flex flex-wrap items-center justify-between gap-2">Minimum severity to post
-              <SelectField label="Minimum severity to post" value={threshold ?? settings.threshold ?? "medium"} onChange={setThreshold} options={thresholds} />
-            </div>
-            <label className="flex items-start gap-2"><input type="checkbox" name="investigate" className="mt-1" defaultChecked={settings.investigate} />
-              Also post findings that need investigation</label></>}
-            <label data-setting="Review instructions" className="grid min-w-0 gap-1">Review instructions<textarea aria-label="Review instructions" rows={agentOnly ? 5 : 2} className="min-w-0 rounded-xl border border-border bg-background p-3" name="instructions" maxLength={1600} defaultValue={settings.instructions} /></label>
-            <details data-setting="PR filters" open={agentOnly}>
-              <summary className="cursor-pointer">PR filters</summary>
-              <div className="mt-3 grid gap-2">
-                <p className="text-xs text-muted-foreground">Carbon skips drafts and bots.</p>
-                {([["base", "Only this base branch"], ["authors", "Skip authors"], ["labels", "Skip labels"], ["ignore", "Skip titles containing"], ["paths", "Ignore path prefixes"]] as const).map(([name, label]) =>
-                  <label key={name} className="grid gap-1">{label}<Input name={name} maxLength={240} placeholder={name === "base" ? "All branches" : "Comma-separated values"} defaultValue={settings[name]} /></label>)}
-              </div>
-            </details>
-            <p className="text-xs text-muted-foreground">{expectedSetup !== undefined && `Setup v${expectedSetup} · `}Reviews don’t run project setup scripts or PR code. Carbon won’t approve or block merges.</p>
-            {!connected(selected) ? hosted ? <p>Check the GitHub and Anthropic connections in Models.</p> :
-              <Button variant="outline" size="sm" type="button" onClick={() => openCloudSettings.emit("models")}>Connect GitHub and a model</Button> :
-              enabled && <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" name={hosted ? undefined : "publish"} required checked={consent} onChange={e => setAccepted(e.target.checked ? permission : "")} />
-                {hosted ? "Use my Anthropic key and workspace minutes to review pull requests privately. GitHub access is read-only." :
-                  simulated ? "Allow simulated reviews on a sample PR." : "Use my model and workspace minutes to review PRs and publish comments with my GitHub account."}</label>}
-          </>}
-          {(enabled || settings.enabled) && <Button className="justify-self-end" size="sm" formNoValidate={!enabled} disabled={!canSave}>{!enabled ? "Turn off" : settings.enabled ? "Save changes" : "Turn on reviews"}</Button>}
-        </fieldset>
-      </form>
-      {!agentOnly && canRun && <form className="grid gap-1.5" onSubmit={e => {
-        e.preventDefault();
-        void run(Number(new FormData(e.currentTarget).get("pr")));
-      }}>
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="mr-auto flex items-center gap-2">PR number<Input name="pr" required type="number" min={1} defaultValue={simulated ? 1 : undefined} readOnly={simulated} className="w-28" /></label>
-          <Button variant="outline" size="sm" disabled={busy}>{simulated ? "Simulate review" : "Review PR"}</Button>
-        </div>
-        <p className="text-xs text-muted-foreground">Manual reviews and rechecks use the saved settings and count toward the daily limit of {settings.cap}.{!hosted && !simulated && " They can post to GitHub."}</p>
-      </form>}
+  const status = stale ? "Project setup changed. Save again to resume reviews." : settings.error ? undefined :
+    modes.find(m => m.value === current)?.description;
+  const note = settings.error ? <p role="alert" className="wrap-anywhere text-destructive">{settings.error}</p>
+    : unavailable ? <p>This preview cannot run reviews or post to GitHub.</p>
+    : !settings.mode ? <p>Update your Cloud worker to configure reviews.</p>
+    : !modelReady ? <p>Carbon’s review model isn’t set up on this server yet.</p>
+    : simulated ? <p className="text-muted-foreground">Simulation only. Carbon uses sample PR #1, with no GitHub posts or charges.</p>
+    : !size ? <p>No review machine is available on this plan.</p> : null;
+  const form = <form onSubmit={e => {
+    e.preventDefault();
+    if (!canSave || busy) return;
+    const fields = Object.fromEntries(new FormData(e.currentTarget));
+    if (hosted) {
+      void save(enabled ? { enabled, mode: current, cap: Number(fields.cap), expectedSetup, consent: approval } : { enabled: false });
+      return;
+    }
+    if (!ready) {
+      void save({ enabled: false, mode: "off", publish: false });
+      return;
+    }
+    void save({ enabled, mode: current, ...(enabled && approval && { consent: approval }), threshold: threshold ?? settings.threshold ?? "medium",
+      investigate: investigate ?? settings.investigate === true, cap: Number(fields.cap), publish: enabled && consent, expectedSetup });
+  }} onChange={() => setDirty(true)}>
+    <fieldset disabled={busy} className="settings-rows min-w-0">
+      {picker}
+      <SettingRow id={`review-mode-${id}`} label="Mode" asGroup description={status}>
+        <SelectField label="Review mode" roundedMenu size="sm" variant="ghost" value={current} options={modes}
+          onChange={value => { setMode(value); setAccepted(""); }} />
+      </SettingRow>
+      {note && <div className="wrap-anywhere">{note}</div>}
+      {ready && <p className="text-muted-foreground">{size && !simulated && `${w.name} pays ${size.weight}× workspace minutes for a ${size.cpu} CPU / ${size.ram} GB machine. `}
+        Carbon pays for the model, GPT-6.2 Sol at medium effort. {expectedSetup !== undefined && `Setup v${expectedSetup}. `}
+        Reviews don’t run project setup scripts or PR code, and never approve or block merges.</p>}
+      {ready && enabled && <>
+        <SettingRow id={`review-cap-${id}`} label="Daily limit" description="Reviews per day in this repository, counted in UTC.">
+          <Input id={`review-cap-${id}`} type="number" name="cap" className="w-20" required min={1} max={50} defaultValue={settings.cap ?? 5}
+            onChange={() => { if (hosted) setAccepted(""); }} />
+        </SettingRow>
+        {!hosted && <>
+          <SettingRow id={`review-threshold-${id}`} label="Minimum severity to post" asGroup description="Findings below it stay in Carbon.">
+            <SelectField label="Minimum severity to post" roundedMenu size="sm" variant="ghost" value={threshold ?? settings.threshold ?? "medium"}
+              onChange={value => { setThreshold(value); setDirty(true); }} options={thresholds} />
+          </SettingRow>
+          <SettingRow id={`review-investigate-${id}`} label="Post findings that need investigation"
+            description="Off keeps unconfirmed findings in Carbon until you triage them.">
+            <Switch id={`review-investigate-${id}`} checked={investigate ?? !!settings.investigate} onCheckedChange={setInvestigate} />
+          </SettingRow>
+        </>}
+        {!github ? <div className="flex flex-wrap items-center justify-between gap-2">
+          <p>{hosted ? "Check the GitHub connection in Models." : "Connect GitHub to review pull requests."}</p>
+          {!hosted && <Button variant="outline" size="sm" type="button" onClick={() => openCloudSettings.emit("models")}>Connect GitHub</Button>}
+        </div> : modelReady && <label className="flex items-start gap-2">
+          <input type="checkbox" className="mt-1" name={hosted ? undefined : "publish"} required checked={consent} onChange={e => setAccepted(e.target.checked ? permission : "")} />
+          {hosted ? "Use workspace minutes to review pull requests privately. GitHub access is read-only." :
+            simulated ? "Allow simulated reviews on a sample PR." : "Use workspace minutes to review PRs and publish comments with my GitHub account."}
+        </label>}
+      </>}
+      {(enabled || settings.enabled) && changed && <div className="flex items-center justify-end gap-2">
+        <Button size="sm" variant="ghost" type="reset" onClick={() => {
+          setMode(undefined); setThreshold(undefined); setInvestigate(undefined); setAccepted(""); setDirty(false);
+        }}>Cancel</Button>
+        <Button size="sm" formNoValidate={!enabled} disabled={!canSave}>{!enabled ? "Turn off" : settings.enabled ? "Save changes" : "Turn on reviews"}</Button>
+      </div>}
+    </fieldset>
+  </form>;
+  const manual = !agentOnly && canRun && <form className="grid gap-1.5" onSubmit={e => {
+    e.preventDefault();
+    void run(Number(new FormData(e.currentTarget).get("pr")));
+  }}>
+    <div className="flex flex-wrap items-center gap-2">
+      <label className="mr-auto flex items-center gap-2">PR number<Input name="pr" required type="number" min={1} defaultValue={simulated ? 1 : undefined} readOnly={simulated} className="w-28" /></label>
+      <Button variant="outline" size="sm" disabled={busy}>{simulated ? "Simulate review" : "Review PR"}</Button>
+    </div>
+    <p className="text-xs text-muted-foreground">Manual reviews and rechecks use the saved settings and count toward the daily limit of {settings.cap}.{!hosted && !simulated && " They can post to GitHub."}</p>
+  </form>;
+  const card = <>
+    <div className="settings-card" data-setting="Review mode">
+      {form}
+      {manual && <div className="border-t border-hairline px-(--settings-inset) py-3.5">{manual}</div>}
     </div>
     {error && <p role="alert" className="px-4 wrap-anywhere text-destructive">{error}</p>}
     {workflow.notice}
-    {!agentOnly && <ReviewResults settings={settings} busy={busy || refresh} simulated={simulated} hosted={hosted} publicReviews={!hosted && !simulated && !unavailable}
-      save={save} recheck={canRun ? run : undefined} />}
+  </>;
+  if (agentOnly) return <>
+    <section className="settings-section">{heading}{card}</section>
+    <section className="settings-section" data-setting="Guides">
+      <header>
+        <h2>Guides</h2>
+        <p className="text-muted-foreground">Review pull requests in chapters with summaries linked to the changed files</p>
+      </header>
+      <div className="settings-card settings-rows">
+        <SettingRow id={`review-guides-${id}`} label="Generate pull request guides"
+          description={`Writes a guide with each review of ${project.repo}. Read it in a pull request’s Guide tab.`}>
+          <Switch id={`review-guides-${id}`} checked={!!settings.guides} disabled={busy} onCheckedChange={guides => void save({ guides })} />
+        </SettingRow>
+      </div>
+    </section>
+  </>;
+  return <>
+    {card}
+    <ReviewResults settings={settings} busy={busy || refresh} simulated={simulated} hosted={hosted} publicReviews={!hosted && !simulated && !unavailable}
+      save={save} recheck={canRun ? run : undefined} />
   </>;
 }
 

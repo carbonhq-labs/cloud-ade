@@ -148,6 +148,7 @@ export function open(file, databaseUrl) {
         await run(`UPDATE ${table} SET audience='private' WHERE workspace=? AND creator=?`, id, member);
       }
       await run("DELETE FROM review_settings WHERE project IN (SELECT id FROM projects WHERE workspace=? AND creator=?)", id, member);
+      await run("DELETE FROM review_rules WHERE project IN (SELECT id FROM projects WHERE workspace=? AND creator=?)", id, member);
       await run("DELETE FROM project_config WHERE member=? AND project IN (SELECT id FROM projects WHERE workspace=?)", member, id);
       await run(`DELETE FROM project_config WHERE member IN (SELECT ':task:' || id FROM machines WHERE workspace=? AND creator=?)`, id, member);
       await run("DELETE FROM invites WHERE workspace=?", id);

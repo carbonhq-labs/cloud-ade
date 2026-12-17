@@ -12,8 +12,25 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem as Item, DropdownMe
 import { DisplayTools, Reviewed, Tool, toggle } from "./PullDisplayTools";
 import { changeDisplay, type Display } from "./pullDisplayState";
 import type { PullProps, PullInfo } from "./PullControls";
+import { useReviewGuide } from "./PullDetails";
 
 type File = { path: string; added: number; removed: number; raw: string; diff?: FileDiffMetadata };
+type Chapter = { title: string; summary: string; files: File[] };
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/// Orders the diff by the review's chapters, keeping files the guide missed in a last chapter of their own.
+export function guideChapters(guide: { chapters: { title: string; summary: string; files: string[] }[] }, files: File[]): Chapter[] {
+  const byPath = new Map(files.map(file => [file.path, file]));
+  const placed = new Set<string>();
+  const chapters = guide.chapters.map(c => ({ title: c.title, summary: c.summary, files: c.files.flatMap(path => {
+    const file = byPath.get(path);
+    if (!file || placed.has(path)) return [];
+    placed.add(path);
+    return [file];
+  }) })).filter(c => c.files.length);
+  const rest = files.filter(file => !placed.has(file.path));
+  return rest.length ? [...chapters, { title: chapters.length ? "Other changes" : "Changes", summary: "", files: rest }] : chapters;
+}
 
 export function parseFiles(patch: string): File[] {
   return patch.split(/^(?=diff --git )/m).filter(raw => raw.trim()).map(raw => {
@@ -72,6 +89,7 @@ export function PullDiff({ cwd, pr, info, guide, displays, heading, toolbar, cop
   const key = oid || (info?.headRefOid && info.baseRefOid ? info.baseRefOid + info.headRefOid : pr.updatedAt);
   const [, refresh] = useReducer(n => n + 1, 0);
   const list = useRef<HTMLDivElement>(null);
+  const stored = useReviewGuide(pr, guide);
   useEffect(() => {
     let live = true;
     const read = oid ? invoke<string>("pr_commit_diff", { cwd, oid }) : invoke<string>("pr_diff", { cwd, number: pr.number });
@@ -90,7 +108,60 @@ export function PullDiff({ cwd, pr, info, guide, displays, heading, toolbar, cop
   function jump(file: File) {
     d.collapsed.delete(file.path);
     refresh();
-    requestAnimationFrame(() => list.current?.children[files.indexOf(file)]?.scrollIntoView({ block: "start" }));
+    requestAnimationFrame(() => [...list.current?.querySelectorAll<HTMLElement>("[data-path]") ?? []]
+      .find(el => el.dataset.path === file.path)?.scrollIntoView({ block: "start" }));
+  }
+  const chapters = guide && stored?.chapters.length ? guideChapters(stored, files) : null;
+  const outdated = !!stored && !!info?.headRefOid && stored.sha !== info.headRefOid;
+  function section(file: File) {
+    const i = files.indexOf(file);
+    const { path, diff } = file;
+    const expanded = !d.collapsed.has(path);
+    const markdown = /\.md(x|own)?$/i.test(path) && !!diff?.additionLines.length;
+    const preview = markdown && !d.source.has(path);
+    const threads = pr.comments.flatMap(c => [c, ...c.replies]).filter(c => !c.resolved && c.path?.replace(/:\d+$/, "") === path);
+    function mode(source: boolean) {
+      if (source) d.source.add(path); else d.source.delete(path);
+      d.collapsed.delete(path);
+      refresh();
+    }
+    return <section className="change-section" key={path} data-path={path}>
+      {guide && <>
+        {chapters ? <h4>{basename(path)}</h4> : <h3>{basename(path)}</h3>}
+        <div className="change-index">{pad(i + 1)} / {pad(files.length)}
+          <Reviewed display={d} refresh={refresh} path={path} section/>
+        </div>
+        <div className="pull-description">
+          {diff?.prevName && <p>Renamed from <code>{diff.prevName}</code></p>}
+          {diff?.hunks.slice(0, 4).map((h, j) => h.hunkContext && <p key={j}><code>{h.hunkContext}</code></p>)}
+          {threads.map(c => <p key={c.url}><button onClick={() => void openUrl(c.url)}>{c.author} · {c.path}</button> {c.body}</p>)}
+        </div>
+      </>}
+      <div className="change-box">
+        <div className="change-head">
+          <button aria-expanded={expanded} onClick={() => { toggle(d.collapsed, path); refresh(); }}>
+            {expanded ? <ChevronDown/> : <ChevronRight/>}<FileText/><span className="truncate">{path}</span>
+          </button>
+          {markdown && <Tool label="Rendered preview" selected={preview} onClick={() => mode(false)}><Eye/></Tool>}
+          <Tool label="Source diff" selected={!preview} onClick={() => mode(true)}><SquareCode/></Tool>
+          <DropdownMenu>
+            <DropdownMenuTrigger className="pull-icon" aria-label={"Options for " + path}><Ellipsis/></DropdownMenuTrigger>
+            <DropdownMenuContent className="pull-menu" align="end">
+              <Item onSelect={() => copy(path)}><Copy/>Copy file path</Item>
+              <Item onSelect={() => copy(file.raw)}><Copy/>Copy patch</Item>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {guide && <><span className="change-add">+{file.added}</span><span className="change-del">−{file.removed}</span></>}
+          <Reviewed display={d} refresh={refresh} path={path}/>
+        </div>
+        {expanded && (preview && diff ? <div className="change-render">
+          {diff.hunks.map((h, j) => <div key={j}>
+            {!!h.collapsedBefore && <div className="change-context">{h.collapsedBefore} unchanged lines</div>}
+            <div className="change-block"><Markdown>{diff.additionLines.slice(h.additionLineIndex,h.additionLineIndex + h.additionCount).join("")}</Markdown></div>
+          </div>)}
+        </div> : <Patch file={file} display={d}/>)}
+      </div>
+    </section>;
   }
   const menu = <div className="change-bar">
     <DropdownMenu>
@@ -121,9 +192,14 @@ export function PullDiff({ cwd, pr, info, guide, displays, heading, toolbar, cop
           <h3>Overview</h3>
           <div className="pull-description">
             {info?.body && <Markdown>{info.body}</Markdown>}
-            <ol>{files.map(file => <li key={file.path}>
+            {chapters ? <>
+              <p className="guide-source">Chapters from Carbon’s review of <code>{stored!.sha.slice(0, 7)}</code>{outdated && " · Pushed since"}</p>
+              <ol>{chapters.map((c, n) => <li key={n}>
+                <button onClick={() => jump(c.files[0])}>{c.title}</button> <span className="guide-count">{c.files.length} {c.files.length === 1 ? "file" : "files"}</span>
+              </li>)}</ol>
+            </> : <ol>{files.map(file => <li key={file.path}>
               <button onClick={() => jump(file)}><FileText/>{file.path}</button>
-            </li>)}</ol>
+            </li>)}</ol>}
           </div>
           {!!files.length && <div className="change-box change-summary">
             <button className="change-head" aria-expanded={d.summaryOpen} onClick={() => { d.summaryOpen = !d.summaryOpen; refresh(); }}>
@@ -144,55 +220,12 @@ export function PullDiff({ cwd, pr, info, guide, displays, heading, toolbar, cop
           <button onClick={() => void openUrl(oid ? pr.url + "/commits/" + oid : pr.url + "/files")}>View on GitHub <ExternalLink/></button>
         </div> : !files.length && <p className="py-4">No changes</p>}
         <div ref={list}>
-          {files.map((file, i) => {
-            const { path, diff } = file;
-            const expanded = !d.collapsed.has(path);
-            const markdown = /\.md(x|own)?$/i.test(path) && !!diff?.additionLines.length;
-            const preview = markdown && !d.source.has(path);
-            const threads = pr.comments.flatMap(c => [c, ...c.replies]).filter(c => !c.resolved && c.path?.replace(/:\d+$/, "") === path);
-            function mode(source: boolean) {
-              if (source) d.source.add(path); else d.source.delete(path);
-              d.collapsed.delete(path);
-              refresh();
-            }
-            return <section className="change-section" key={path}>
-              {guide && <>
-                <h3>{basename(path)}</h3>
-                <div className="change-index">{String(i + 1).padStart(2,"0")} / {String(files.length).padStart(2,"0")}
-                  <Reviewed display={d} refresh={refresh} path={path} section/>
-                </div>
-                <div className="pull-description">
-                  {diff?.prevName && <p>Renamed from <code>{diff.prevName}</code></p>}
-                  {diff?.hunks.slice(0, 4).map((h, j) => h.hunkContext && <p key={j}><code>{h.hunkContext}</code></p>)}
-                  {threads.map(c => <p key={c.url}><button onClick={() => void openUrl(c.url)}>{c.author} · {c.path}</button> {c.body}</p>)}
-                </div>
-              </>}
-              <div className="change-box">
-                <div className="change-head">
-                  <button aria-expanded={expanded} onClick={() => { toggle(d.collapsed, path); refresh(); }}>
-                    {expanded ? <ChevronDown/> : <ChevronRight/>}<FileText/><span className="truncate">{path}</span>
-                  </button>
-                  {markdown && <Tool label="Rendered preview" selected={preview} onClick={() => mode(false)}><Eye/></Tool>}
-                  <Tool label="Source diff" selected={!preview} onClick={() => mode(true)}><SquareCode/></Tool>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger className="pull-icon" aria-label={"Options for " + path}><Ellipsis/></DropdownMenuTrigger>
-                    <DropdownMenuContent className="pull-menu" align="end">
-                      <Item onSelect={() => copy(path)}><Copy/>Copy file path</Item>
-                      <Item onSelect={() => copy(file.raw)}><Copy/>Copy patch</Item>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                  {guide && <><span className="change-add">+{file.added}</span><span className="change-del">−{file.removed}</span></>}
-                  <Reviewed display={d} refresh={refresh} path={path}/>
-                </div>
-                {expanded && (preview && diff ? <div className="change-render">
-                  {diff.hunks.map((h, j) => <div key={j}>
-                    {!!h.collapsedBefore && <div className="change-context">{h.collapsedBefore} unchanged lines</div>}
-                    <div className="change-block"><Markdown>{diff.additionLines.slice(h.additionLineIndex,h.additionLineIndex + h.additionCount).join("")}</Markdown></div>
-                  </div>)}
-                </div> : <Patch file={file} display={d}/>)}
-              </div>
-            </section>;
-          })}
+          {chapters ? chapters.map((c, n) => <div className="guide-chapter" key={n}>
+            <div className="change-index">Chapter {pad(n + 1)} / {pad(chapters.length)}</div>
+            <h3>{c.title}</h3>
+            {c.summary && <div className="pull-description"><p>{c.summary}</p></div>}
+            {c.files.map(section)}
+          </div>) : files.map(section)}
         </div>
       </div>
     </div>
