@@ -12,7 +12,7 @@ const tasks = "split_runtime members projects project_details project_copies gra
 const policies = {
   api: {
     select: `${common.select} ${tasks} user session account api_keys member_details task_labels issue_sources
-      sharing_defaults invites invite_targets workflow transcripts task_notices task_follows split_onboarding_codes split_checkout_tickets`,
+      sharing_defaults invites invite_targets workflow workspace_instructions transcripts task_notices task_follows split_onboarding_codes split_checkout_tickets`,
     insert: `${common.insert} user session account api_keys members member_details dispatch_audit split_onboarding_codes split_checkout_tickets`,
     update: "session",
     delete: "session api_keys split_onboarding_codes split_checkout_tickets",
@@ -26,7 +26,7 @@ const policies = {
   },
   worker: {
     select: `${common.select} ${tasks} provider_connections project_recipes project_config machine_leases machine_setup
-      pending_prompts api_pins api_writes task_follows task_cursors`,
+      pending_prompts api_pins api_writes task_follows task_cursors workspace_instructions`,
     insert: `${common.insert} machines usage project_config machine_leases machine_setup pending_prompts api_pins api_writes split_chats
       task_events task_follows task_cursors task_notices dispatch_audit`,
     update: "split_runtime machines machine_leases machine_setup pending_prompts task_cursors split_chats",
@@ -106,7 +106,9 @@ function runtimePolicies(hosted, workflows, delivery) {
     const runs = " schedules schedule_runs schedule_events schedule_approvals schedule_policies review_settings review_rounds review_findings";
     worker.select += runs + " schedule_projects workflow_results";
     worker.insert += runs + " schedule_projects workflow_results";
-    worker.update += " review_settings review_rounds review_findings";
+    worker.update += " review_settings review_rounds review_findings workspace_instructions";
+    worker.insert += " workspace_instructions";
+    worker.columns.update.project_details = "instructions updated";
     Object.assign(worker.columns.update, {
       schedules: "state due", schedule_policies: "approval signing generation", schedule_approvals: "version",
       schedule_runs: "machine state started finished", schedule_events: "context approval reason attempt deferrals ready",

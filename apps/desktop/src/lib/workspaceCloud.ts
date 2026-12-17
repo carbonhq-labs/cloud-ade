@@ -67,6 +67,8 @@ export type Catalog = {
 export type Workspace = {
   feed?: CloudFeed;
   admin?: boolean; workflow?: { prefix: string; states: string[]; labels: string[] };
+  /// What every Cloud task in the workspace starts with; owners and admins write it.
+  instructions?: string;
   id: string; name: string; owner: boolean; plan: string | null; billing: boolean; portalAvailable?: boolean;
   verifiedUntil?: number;
   handoffs?: { id: string; grant: string; email: string }[];
@@ -184,6 +186,23 @@ export function requireCanvasAccess(user: string, workspace: string) {
   if (account.overview?.user.id !== user || active?.id !== workspace || !active.plan) {
     throw new Error("Return to the original workspace to sync this canvas.");
   }
+}
+
+/// The workspace project a local checkout belongs to, matched on its GitHub remote (`github.com/owner/repo`), or
+/// `undefined` when none or several match.
+export function linkedProject(w: Workspace, remote: string | null | undefined) {
+  const repo = remote?.startsWith("github.com/") ? remote.slice(11).toLowerCase() : undefined;
+  const matches = repo ? w.projects.filter(p => !p.archived && p.repo.toLowerCase() === repo) : [];
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+/// The selected workspace's instructions and its project's for this checkout — what a Cloud task there starts with,
+/// so a local thread starts with them too.
+export function sharedInstructions(user: string | undefined, remote: string | null | undefined) {
+  if (!user || account.overview?.user.id !== user) return [];
+  const w = currentWorkspace(account, true);
+  if (!w?.plan) return [];
+  return [w.instructions ?? "", linkedProject(w, remote)?.instructions ?? ""];
 }
 
 export function hasModelConnection(overview: Overview) {
