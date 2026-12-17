@@ -62,10 +62,11 @@ function gitDefaultsFrom(saved) {
   };
 }
 
+/// `saved` is false until an admin saves: members' prompts follow only defaults someone chose.
 export async function gitDefaults(store, workspace) {
   const row = await store.one("SELECT settings FROM git_defaults WHERE workspace=?", workspace);
-  if (!row) return initialGitDefaults;
-  try { return gitDefaultsFrom(JSON.parse(row.settings)); } catch { return initialGitDefaults; }
+  if (!row) return { ...initialGitDefaults, saved: false };
+  try { return { ...gitDefaultsFrom(JSON.parse(row.settings)), saved: true }; } catch { return { ...initialGitDefaults, saved: false }; }
 }
 
 export async function setGitDefaults(store, w, data) {

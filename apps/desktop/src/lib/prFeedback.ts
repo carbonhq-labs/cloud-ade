@@ -31,9 +31,9 @@ function useVersion() {
   );
 }
 
-/// A workspace's pull request defaults, or `null` where its server predates them.
+/// A workspace's pull request defaults, or `null` until an admin has saved some.
 export function orgDefaults(w?: Workspace | null): PrDefaults | null {
-  return w?.git ? { ...PR_DEFAULTS, ...readPrRows(w.git) } : null;
+  return w?.git?.saved === true ? { ...PR_DEFAULTS, ...readPrRows(w.git) } : null;
 }
 
 export function feedbackOf(pr: PrDefaults): PrFeedback {
@@ -51,7 +51,7 @@ export function botsSeen(server: ServerId = LOCAL): Promise<Record<string, strin
 /// Keeps the selected workspace's defaults cached for prompts, and every
 /// connected server's watch policy current. Mounted once, in `App`.
 export function usePrFeedbackSync() {
-  const { w, overview } = useCloudAccount(true);
+  const { w, overview, hasSession } = useCloudAccount(true);
   const user = overview?.user.id;
   const servers = useServers();
   const changes = useVersion();
@@ -62,6 +62,8 @@ export function usePrFeedbackSync() {
   const org = JSON.stringify(orgDefaults(w));
 
   useEffect(() => {
+    // Signed in but not yet read: the signed-out preferences would overwrite the reader's own on every server.
+    if (hasSession && !overview) return;
     try {
       if (org === "null") localStorage.removeItem(orgKey(user));
       else localStorage.setItem(orgKey(user), org);
@@ -72,7 +74,11 @@ export function usePrFeedbackSync() {
       if (sent.get(id) === body) continue;
       sent.set(id, body);
       // A server too old to know the command keeps reacting to everything, as it did.
-      invoke("set_pr_feedback", { feedback }, id).catch(() => sent.delete(id));
+      invoke("set_pr_feedback", { feedback }, id).catch((error) => {
+        sent.delete(id);
+        // A local server restarting comes back on its own address, so nothing else would write it again.
+        if (!String(error).includes("unknown command")) setTimeout(prFeedbackChanged, 30_000);
+      });
     }
-  }, [org, user, ids, changes]);
+  }, [org, user, ids, changes, hasSession, overview]);
 }

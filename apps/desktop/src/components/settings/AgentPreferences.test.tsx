@@ -177,12 +177,14 @@ it("keeps first messages clean until Git settings are chosen, then follows the w
   localStorage.removeItem(orgKey("sam"));
   localStorage.setItem(agentKey("sam"), JSON.stringify({ author: "default", pull: "default" }));
   expect(firstPrompt("Hi", "sam", "local:/app")).toBe("Hi");
+  expect(gitInstructions(readAgentPreferences("sam"))).toBe("");
+  localStorage.setItem(agentKey("sam"), JSON.stringify({ author: "coauthor" }));
   expect(gitInstructions(readAgentPreferences("sam"), { commitOnly: true })).toContain("Co-authored-by: Carbon");
 });
 
 it("saves Org defaults to the workspace and shows them inherited on the You tab", async () => {
   const w = cloud.useCloudAccount(true).w!;
-  Object.assign(w, { admin: true, git: { pull: "ready", openLink: true, human: true, ci: true, conflict: true, conflictMaxDays: 3, bots: false, botList: [] } });
+  Object.assign(w, { admin: true, git: { pull: "ready", openLink: true, human: true, ci: true, conflict: true, conflictMaxDays: 3, bots: false, botList: [], saved: true } });
   const request = vi.spyOn(cloud, "request").mockResolvedValue(undefined);
   vi.spyOn(cloud, "loadOverview").mockResolvedValue(undefined as never);
   await act(() => root.render(<AgentPreferences section="git" />));

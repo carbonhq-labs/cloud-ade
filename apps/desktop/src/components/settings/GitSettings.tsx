@@ -80,7 +80,7 @@ function MaxAge({ own, base, mark, onChange }: {
   const inherits = mark !== null && own === undefined;
   return <div className="flex items-center gap-1.5">
     <Input id="conflict-max-age" className="w-16 text-right" inputMode="numeric" value={text}
-      aria-invalid={!validDays(Number(text))}
+      aria-invalid={!validDays(Number(text))} onBlur={() => setText(String(own ?? base))}
       onChange={e => {
         setText(e.target.value);
         const days = Number(e.target.value);

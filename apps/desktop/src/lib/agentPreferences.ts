@@ -109,7 +109,9 @@ export const openLink = (sessionId: string) => `https://carbonhq.sh/open/session
 
 type Context = { org?: PrDefaults | null; commitOnly?: boolean; sessionId?: string; local?: boolean };
 
+/// What the Commit and Create PR buttons and a first message ask of Git; nothing until the reader or their workspace chose.
 export function gitInstructions(prefs: AgentPreferences, { org = null, commitOnly = false, sessionId, local = true }: Context = {}) {
+  if (!prefs.git && !org) return "";
   const pr = effectivePr(prefs, org);
   const me = prefs.email ? `my configured Git name with the email ${prefs.email}` : "my configured Git identity";
   return [
@@ -129,7 +131,7 @@ export function gitInstructions(prefs: AgentPreferences, { org = null, commitOnl
 /// Your own instructions for `scope`: personal (kept out of Cloud unless allowed), this project's, and Git preferences.
 export function personalInstructions(prefs: AgentPreferences, scope: string, sessionId?: string, org: PrDefaults | null = null) {
   const personal = !scope.startsWith("cloud:") || prefs.cloud;
-  const git = personal && (prefs.git || org) && gitInstructions(prefs, { org, sessionId, local: !scope.startsWith("cloud:") });
+  const git = personal && gitInstructions(prefs, { org, sessionId, local: !scope.startsWith("cloud:") });
   return [
     personal && prefs.personal.trim(),
     prefs.projects[scope]?.trim(),

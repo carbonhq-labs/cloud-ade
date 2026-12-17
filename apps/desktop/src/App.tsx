@@ -2788,6 +2788,8 @@ function App() {
   useEffect(() => {
     const unlisten = listen<string>("notification_activated", (event) => {
       openFromNoticeRef.current(event.payload);
+      // A `carbon://` link delivered here is spent; left held, a webview reload would open it again.
+      invoke("take_opened_session").catch(() => {});
     });
     return () => void unlisten.then((f) => f());
   }, []);

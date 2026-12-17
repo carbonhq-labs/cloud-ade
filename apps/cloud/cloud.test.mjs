@@ -502,7 +502,7 @@ test("Git defaults are admin-only, validated and shared with every member", asyn
   await join(guest);
   const git = async user => (await user.call("overview")).workspaces[0].git;
   assert.deepEqual(await git(guest), { pull: "ready", openLink: true, human: true, ci: true, conflict: true,
-    conflictMaxDays: 3, bots: false, botList: [] });
+    conflictMaxDays: 3, bots: false, botList: [], saved: false });
   const settings = { ...await git(owner), pull: "draft", bots: true, botList: ["CodeRabbitAI[bot]", "coderabbitai", "vercel"] };
   await guest.call("gitDefaults", { workspace, settings }, 403);
   await owner.call("gitDefaults", { workspace, settings: { ...settings, conflictMaxDays: 0 } }, 400);
@@ -510,6 +510,7 @@ test("Git defaults are admin-only, validated and shared with every member", asyn
   await owner.call("gitDefaults", { workspace, settings });
   assert.deepEqual((await git(guest)).botList, ["coderabbitai", "vercel"]);
   assert.equal((await git(guest)).pull, "draft");
+  assert.equal((await git(guest)).saved, true);
 });
 
 test("workspace settings respect roles, personal defaults and invite revocation", async t => {
