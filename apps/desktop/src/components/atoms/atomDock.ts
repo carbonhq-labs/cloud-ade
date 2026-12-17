@@ -6,7 +6,7 @@ import { isTerminalView, terminalView, type TerminalTab, type TerminalView } fro
 import type { NewTabView } from "@/components/layout/ViewTabs";
 import type { DocView } from "@/lib/docTabs";
 
-export type AtomTool = "atom" | PanelTab;
+export type AtomTool = PanelTab;
 export type AtomPaneTab = AtomTool | "terminal";
 /// New tabs and Pages fill the view only; neither docks in the side pane.
 export type AtomMainTab = "chat" | NewTabView | DocView | AtomTool | TerminalView;
@@ -41,9 +41,7 @@ export const ATOM_TOOLS: readonly PanelTab[] = tabOrder({
   pr: false, docs: true, design: true, issue: false, more: true, plan: true,
 }).filter((tab) => tab !== "changes");
 
-/// The titlebar's buttons. No Atom button: the chat's name pill opens that
-/// panel.
-export const ATOM_TOOL_BUTTONS: readonly AtomPaneTab[] = ["terminal", "browser", "design", "docs", "more"];
+export const ATOM_TOOL_BUTTONS: readonly AtomPaneTab[] = ["atom", "terminal", "browser", "design", "docs", "more"];
 
 export function showAtomTab(dock: AtomDock, tab: AtomPaneTab): AtomDock {
   if (tab === "terminal") return { ...dock, open: true, active: "terminal", terminals: true };
