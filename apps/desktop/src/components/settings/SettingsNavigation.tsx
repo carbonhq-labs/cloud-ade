@@ -20,7 +20,7 @@ export const SETTINGS_TABS = [
   { id: "appearance", label: "Appearance", Icon: Paintbrush, group: "",
     rows: ["Appearance", "Theme", "Mode", "Typography", "Main font", ...FONT_SLOTS.map(s => s.label), "Zoom", "Dashboard background", "Background effect", "Diff view", "Markdown view"] },
   { id: "personalProfile", label: "Profile", Icon: CircleUser, group: "", rows: ["Profile picture", "Name"] },
-  { id: "security", label: "Security", Icon: Shield, group: "", rows: ["Sign-in methods", "Sessions", "Password", "Passkeys", "Two-step verification"] },
+  { id: "security", label: "Security", Icon: Shield, group: "", rows: ["Sign-in methods", "Sessions", "Password"] },
   { id: "referrals", label: "Referrals", Icon: Gift, group: "", rows: ["Referral link", "Invite by email", "History"] },
   { id: "experiments", label: "Experiments", Icon: FlaskConical, group: "", rows: ["Updates", "Check for updates", "Beta updates"] },
   { id: "notifications", label: "Notifications", Icon: Bell, group: "", rows: ["This device", "Slack", "Email", "Desktop notifications", "Task titles", "In-app alerts", "Task sound", "Custom sound", "Task finished", "Needs input", "Local tasks", "Remote tasks"] },
@@ -36,7 +36,7 @@ export const SETTINGS_TABS = [
   { id: "skills", label: "Skills", Icon: Boxes, group: "Agent", rows: ["Import", "New skill"] },
   { id: "threads", label: "Threads", Icon: MessageSquareText, group: "Agent", rows: ["During a turn", "Enter", "Alt / Option + Enter", "Quick actions", "Title instructions", "Set aside idle threads", "Regenerate the title when", "Archive idle threads", "Concurrent subagents", "Nested subagent depth"] },
   { id: "git", label: "Git & pull requests", Icon: GitBranch, group: "Agent", rows: ["Commit author", "Commit email", "Signed commits", "Branch prefix", "Open pull requests as", "Open in Carbon link", "Human feedback", "CI results", "Conflict response", "Merge-conflict max thread age", "Review bot feedback", "Bot list"] },
-  { id: "reviewRepositories", label: "Repositories", Icon: GitPullRequest, group: "Review", rows: ["Repositories", "Review mode", "Review history"] },
+  { id: "reviewRepositories", label: "Repositories", Icon: GitPullRequest, group: "Review", rows: ["Repositories", "Your pull requests"] },
   { id: "reviewAgent", label: "Agent config", Icon: ListFilter, group: "Review", rows: ["Review agent", "Review instructions", "PR filters", "Daily limit"] },
   { id: "workspace", label: "General", Icon: Building2, group: "Organization", rows: ["Workspace name", "Workspace ID", "Sharing defaults"] },
   { id: "workspaceIdentity", label: "Identity & access", Icon: ShieldCheck, group: "Organization", rows: ["Domains", "Require two-step verification", "Access"] },
@@ -112,7 +112,7 @@ function Results({ query, onPick }: { query: string; onPick: PickResult }) {
       if (!w?.plan) rows.splice(rows.indexOf("Sharing defaults"), 1);
     }
     if (page.id === "security" && (overview?.hosted || overview?.sandbox)) {
-      rows.splice(0, rows.length, "Sign-in methods", "Passkeys", "Two-step verification");
+      rows.splice(0, rows.length, "Sign-in methods");
       if (w && overview.apiAccess && !overview.preview) rows.push("API keys");
     }
     if (page.id === "workspaceActivity" && (overview?.hosted || overview?.sandbox)) rows.splice(0, rows.length, "Cloud activity");

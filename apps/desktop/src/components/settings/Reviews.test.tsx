@@ -11,7 +11,9 @@ const input = (name: string) => document.querySelector<HTMLInputElement>(`input[
 const click = (label: string) => act(async () => button(label)!.click());
 async function choose(label: string, value: string) {
   await act(async () => { button(label)!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
-  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(o => o.textContent === value);
+  const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+  // Options with a description carry it in their text, after the label.
+  const option = options.find(o => o.textContent === value) ?? options.find(o => o.firstElementChild?.firstElementChild?.textContent === value);
   await act(async () => option!.click());
 }
 
@@ -56,7 +58,7 @@ it("saves policy, filters and setup version only with publishing consent, withou
   await render();
   expect(document.body.textContent).toContain("Owner: Alex");
   expect(document.body.textContent).toContain("2× workspace minutes");
-  await choose("Review mode", "Once per PR");
+  await choose("Review mode", "Once");
   await choose("Minimum severity to post", "High only");
   await act(async () => input("investigate").click());
   expect(button("Turn on reviews")!.disabled).toBe(true);

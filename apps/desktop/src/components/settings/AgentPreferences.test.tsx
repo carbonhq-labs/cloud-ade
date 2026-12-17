@@ -7,6 +7,7 @@ import { useComposerTask } from "@/hooks/useComposerTask";
 import * as cloud from "@/lib/workspaceCloud";
 import { agentKey, cloudScope, firstPrompt, gitInstructions, orgKey, readAgentPreferences } from "@/lib/agentPreferences";
 import HandoffRow from "@/components/composer/HandoffRow";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import AgentPreferences from "./AgentPreferences";
 
 const project = { path: "/app", name: "App", space: null, color: null, icon: null, lastSelected: "", folders: [], pinned: false, remote: "github.com/sam/app" };
@@ -205,19 +206,19 @@ it("saves Org defaults to the workspace and shows them inherited on the You tab"
     conflictMaxDays: 7, botList: ["coderabbitai"] }) });
 });
 
-it("loads only the selected owned repository, keeping review runs out of agent configuration", async () => {
+it("lists every owned private repository through the private worker and keeps review runs out of agent configuration", async () => {
   const request = vi.spyOn(cloud, "request").mockResolvedValue({
-    state: "succeeded", result: { mode: "manual", history: [], enabled: true },
+    state: "succeeded", result: { mode: "manual", history: [], enabled: true, own: false, login: "sam-gh" },
   });
-  await act(() => root.render(<AgentPreferences section="reviewRepositories" />));
-  expect(document.body.textContent).not.toMatch(/other\/app|sam\/old|sam\/team/);
-  expect(request).not.toHaveBeenCalled();
-  await click("sam/appmain");
+  await act(() => root.render(<TooltipProvider><AgentPreferences section="reviewRepositories" /></TooltipProvider>));
   expect(request).toHaveBeenCalledExactlyOnceWith("workflows/submit", expect.objectContaining({
     action: "reviewSettings", workspace: "studio", data: { project: "app" },
   }));
-  expect(document.body.textContent).toContain("Review history");
-  await act(() => root.render(<AgentPreferences section="reviewAgent" />));
+  expect(document.body.textContent).toContain("sam/app");
+  expect(document.body.textContent).not.toMatch(/other\/app|sam\/old|sam\/team/);
+  expect(document.body.textContent).toContain("Reviews skip pull requests sam-gh authors");
+  expect(document.querySelector<HTMLButtonElement>('[aria-label="GitHub status for sam/app"]')!.disabled).toBe(true);
+  await act(() => root.render(<TooltipProvider><AgentPreferences section="reviewAgent" /></TooltipProvider>));
   expect(document.body.textContent).not.toContain("Review history");
   expect(document.body.textContent).toContain("Review mode");
 });

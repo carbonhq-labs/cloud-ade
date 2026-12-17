@@ -32,20 +32,35 @@ async function setup(t, source) {
   const pr = { number: 7, title: "Update checkout", state: "open", user: { login: "author" }, labels: [],
     base: { ref: "main", sha: source?.spec.baseSha ?? "b".repeat(40) },
     head: { sha: source?.spec.sha ?? "a".repeat(40), repo: { full_name: "fork/web" } } };
-  const f = { posts: [], pages: [], prompts: [], starts: [], removed: [], files, pr, sizes: structuredClone(sizes) };
+  const f = { posts: [], attempts: [], dismissed: [], statuses: [], pages: [], prompts: [], starts: [], removed: [], files, pr, sizes: structuredClone(sizes) };
   const chats = new Map();
   const reply = (m, text) => {
     f.prompts.push(text);
-    const findings = text.includes("return amount * 1000;") ? [defect] : [];
+    const findings = !f.clean && text.includes("return amount * 1000;") ? [defect] : [];
     chats.get(m.id).push({ role: "user", text }, { role: "assistant", text: JSON.stringify({ findings }) });
   };
   const driver = {
     setup: true, reviewCheckout: true, requiresModel: true, sizes: f.sizes,
     async github(url, opts) {
       const { pathname, searchParams } = new URL(url);
+      if (pathname === "/user") return Response.json({ login: f.login ?? "owner-login" });
       assert(pathname.startsWith("/repos/owner/repo"));
+      if (opts.method === "PUT" && pathname.endsWith("/dismissals")) {
+        f.dismissed.push(Number(pathname.split("/").at(-2)));
+        return Response.json({});
+      }
+      if (opts.method === "GET" && pathname.endsWith("/pulls/7/reviews")) {
+        return Response.json(f.posts.map((p, id) => ({ id, body: p.body, user: { login: "owner-login" },
+          state: f.dismissed.includes(id) ? "DISMISSED" : p.event === "APPROVE" ? "APPROVED" : "COMMENTED" })));
+      }
+      if (opts.method === "POST" && pathname.startsWith("/repos/owner/repo/statuses/")) {
+        f.statuses.push({ sha: pathname.split("/").pop(), ...JSON.parse(opts.body) });
+        return Response.json({});
+      }
       if (opts.method === "POST") {
         assert.equal(pathname, "/repos/owner/repo/pulls/7/reviews");
+        f.attempts.push(JSON.parse(opts.body).event);
+        if (f.refuseApproval && JSON.parse(opts.body).event === "APPROVE") return Response.json({}, { status: 422 });
         f.posts.push(JSON.parse(opts.body));
         if (f.lostResponse) throw new Error("Connection closed after posting");
         if (f.truncatedResponse) return new Response('{"html_url":', { status: 201 });
@@ -71,7 +86,7 @@ async function setup(t, source) {
         ...spec, mergeBase: "c".repeat(40), rules: "Check calculations.",
         files: spec.files.map(({ filename: path }) => path === target
           ? { path, patch: "@@ -2 +2,2 @@\n-  return amount * 100;\n+  if (amount < 0) return 0;\n+  return amount * 1000;\n" }
-          : { path, reason: "Binary file" }),
+          : f.patched?.includes(path) ? { path, patch: "@@ -1 +1 @@\n-a\n+b\n" } : { path, reason: "Binary file" }),
       });
       await m.beforeInitialSend("session");
       chats.set(m.id, []);
@@ -410,3 +425,138 @@ for (const change of ["head", "base", "permission"]) {
     assert.equal(f.removed.length, 1);
   });
 }
+
+const approve = (extra = {}) => ({ options: { status: true, approve: { enabled: true, threshold: "low", exclude: [], ...extra } } });
+
+test("the status check fails on a blocking finding and approval waits for a clean review", async t => {
+  const f = await setup(t);
+  await f.settings(approve());
+  await f.enable();
+  await f.reviewer.tick();
+  const result = await f.complete();
+  assert.equal(result.history[0].state, "Published");
+  assert.equal(result.status, true);
+  assert.deepEqual(f.statuses.map(s => s.state), ["pending", "failure"]);
+  assert.equal(f.statuses[1].context, "Carbon review");
+  assert.deepEqual(f.attempts, ["COMMENT"]);
+});
+
+test("a clean, fully reviewed pull request is approved and its check passes", async t => {
+  const f = await setup(t);
+  f.clean = true;
+  await f.settings(approve());
+  await f.enable();
+  await f.reviewer.tick();
+  await f.complete();
+  assert.equal(f.posts[0].event, "APPROVE");
+  assert.match(f.posts[0].body, /Approved automatically/);
+  assert.deepEqual(f.statuses.map(s => s.state), ["pending", "success"]);
+});
+
+test("protected, renamed and excluded paths, the owner's own PR, once mode and a refused approval all post a plain comment", async t => {
+  for (const [name, arrange, mode = "always"] of [
+    ["lockfile", f => { f.files.push({ filename: "pnpm-lock.yaml", status: "modified" }); f.patched = ["pnpm-lock.yaml"]; }],
+    ["manifest", f => { f.files.push({ filename: "web/package.json", status: "modified" }); f.patched = ["web/package.json"]; }],
+    ["renamed", f => { Object.assign(f.files[0], { status: "renamed", previous_filename: ".github/CODEOWNERS" }); }],
+    ["excluded", (f, rules) => { rules.exclude = ["src/"]; }],
+    ["own", f => { f.login = "author"; }],
+    ["once", () => {}, "once"],
+    ["refused", f => { f.refuseApproval = true; }],
+  ]) {
+    await t.test(name, async t => {
+      const f = await setup(t);
+      f.clean = true;
+      const rules = {};
+      arrange(f, rules);
+      await f.settings({ own: true, project: undefined });
+      await f.settings(approve(rules));
+      await f.enable(mode);
+      await f.reviewer.tick();
+      await f.complete();
+      assert.equal(f.posts.length, 1);
+      assert.equal(f.posts[0].event, "COMMENT");
+      assert.doesNotMatch(f.posts[0].body, /Approved automatically/);
+      assert.deepEqual(f.attempts, name === "refused" ? ["APPROVE", "COMMENT"] : ["COMMENT"]);
+      assert.equal(f.statuses.at(-1).state, "success");
+    });
+  }
+});
+
+test("a new push dismisses Carbon's earlier approval before it is reviewed", async t => {
+  const f = await setup(t);
+  f.clean = true;
+  await f.settings(approve());
+  await f.enable();
+  await f.reviewer.tick();
+  await f.complete();
+  assert.equal(f.posts[0].event, "APPROVE");
+  f.clean = false;
+  f.pr.head.sha = "d".repeat(40);
+  await f.due();
+  await f.reviewer.tick();
+  assert.deepEqual(f.dismissed, [0]);
+  await f.complete();
+  assert.equal(f.posts[1].event, "COMMENT");
+  assert.deepEqual(f.dismissed, [0]);
+});
+
+test("a pending check is always closed, and a cancelled round never leaves it red", async t => {
+  for (const [name, change] of [
+    ["status off", f => f.settings({ options: { status: false } })],
+    ["reviews off", f => f.settings({ enabled: false })],
+  ]) {
+    await t.test(name, async t => {
+      const f = await setup(t);
+      await f.settings(approve());
+      await f.enable();
+      await f.reviewer.tick();
+      assert.deepEqual(f.statuses.map(s => s.state), ["pending"]);
+      await change(f);
+      await f.complete();
+      assert.equal(f.statuses.length, 2);
+      assert.equal(f.statuses[1].state, name === "reviews off" ? "success" : "failure");
+    });
+  }
+});
+
+test("options keep their values across turning reviews off and on, and need reviews on to change mode", async t => {
+  const f = await setup(t);
+  await f.settings({ options: { mode: "once" } }, 409);
+  await f.settings({ options: {} }, 400);
+  const saved = await f.settings({ options: { forks: false, approve: { enabled: true, threshold: "medium", exclude: ["docs/", "docs/"] } } });
+  assert.equal(saved.forks, false);
+  assert.deepEqual(saved.approve.exclude, ["docs/"]);
+  await f.enable();
+  await f.settings({ options: { mode: "once" } });
+  assert.equal((await f.settings()).mode, "once");
+  await f.settings({ enabled: false });
+  const off = await f.settings();
+  assert.equal(off.forks, false);
+  assert.equal(off.approve.threshold, "medium");
+  assert.deepEqual(await f.settings({ project: undefined }), { own: false, login: "owner-login" });
+});
+
+test("fork PRs are skipped by automatic reviews when switched off", async t => {
+  const f = await setup(t);
+  await f.settings({ options: { forks: false } });
+  await f.enable();
+  await f.reviewer.tick();
+  assert.equal(f.starts.length, 0);
+  await f.settings({ options: { forks: true } });
+  await f.due();
+  await f.reviewer.tick();
+  assert.equal(f.starts.length, 1);
+});
+
+test("the owner's own PRs are skipped by automatic reviews until the personal switch is on", async t => {
+  const f = await setup(t);
+  f.login = "Author";
+  await f.enable();
+  await f.reviewer.tick();
+  assert.equal(f.starts.length, 0);
+  assert.equal((await f.settings()).own, false);
+  assert.deepEqual(await f.settings({ own: true, project: undefined }), { own: true, login: "Author" });
+  await f.due();
+  await f.reviewer.tick();
+  assert.equal(f.starts.length, 1);
+});
