@@ -143,9 +143,13 @@ const actions = {
 };
 export async function recordActivity(store, action, actor, data, result) {
   if (action === "reviewSettings" && data.enabled === undefined) {
-    if (data.run === undefined && data.finding === undefined) return;
-    return store.run("INSERT INTO workspace_log VALUES(?,?,?,?,?)", randomUUID(), data.workspace, actor,
-      data.finding ? "Triaged a review finding" : "Requested a pull request review", now());
+    const o = data.options ?? {};
+    const what = data.finding !== undefined ? "Triaged a review finding" : data.run !== undefined ? "Requested a pull request review" :
+      data.own !== undefined ? `Turned ${data.own ? "on" : "off"} reviews of their own pull requests` :
+      data.options !== undefined ? "Changed " + [o.approve && "auto-approve rules", o.status !== undefined && "the review status check",
+        o.forks !== undefined && "fork pull request reviews", o.mode && "the review mode"].filter(Boolean).join(", ") : null;
+    if (!what) return;
+    return store.run("INSERT INTO workspace_log VALUES(?,?,?,?,?)", randomUUID(), data.workspace, actor, what, now());
   }
   if (!Object.hasOwn(actions, action) || (["projectConfig","projectSetup"].includes(action) && !data.edit)) return;
   await store.run("INSERT INTO workspace_log VALUES(?,?,?,?,?)", randomUUID(), action === "join" ? result.id : data.workspace,

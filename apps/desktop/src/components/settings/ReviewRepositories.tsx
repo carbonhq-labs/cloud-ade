@@ -49,6 +49,22 @@ export default function ReviewRepositories({ w, overview }: { w: Workspace; over
     merge(id, { settings, error: undefined });
     if (settings.own !== undefined) setOwn(current => current?.saving ? current : { own: !!settings.own, login: settings.login });
   };
+  // The form's read can land after a table edit; the table owns these three, so a late read keeps them.
+  const learnForm = (id: string, settings: Settings) => setRows(current => {
+    const prior = current[id]?.settings;
+    const next = prior ? { ...settings, status: prior.status, forks: prior.forks, approve: prior.approve } : settings;
+    return { ...current, [id]: { ...current[id], settings: next, error: undefined } };
+  });
+  const scrolled = useRef("");
+
+  useEffect(() => {
+    if (ids) return;
+    let live = true;
+    reviewCall(w, overview, {}, () => live)
+      .then(result => { if (live) setOwn({ own: !!result.own, login: result.login }); })
+      .catch(() => { if (live) setOwn({ own: false }); });
+    return () => { live = false; };
+  }, [w.id, ids]);
 
   useEffect(() => {
     let live = true;
@@ -79,7 +95,7 @@ export default function ReviewRepositories({ w, overview }: { w: Workspace; over
   const options = (id: string, value: Options) => save(id, { options: value });
   function pickMode(p: Project, mode: Mode) {
     const settings = rows[p.id]?.settings;
-    if (mode === (settings?.mode ?? "off")) return;
+    if (mode === (settings?.mode ?? "off") && !(mode === "off" && paused(p))) return;
     if (mode === "off") return void save(p.id, { enabled: false });
     // Turning on spends minutes and a model key, so it waits for consent in the sheet.
     if (!settings?.enabled) return setSheet({ id: p.id, mode });
@@ -98,6 +114,8 @@ export default function ReviewRepositories({ w, overview }: { w: Workspace; over
   }
 
   const enabled = (p: Project) => !!rows[p.id]?.settings?.enabled;
+  // A paused repository reads as off but is still on underneath; Off is what clears it.
+  const paused = (p: Project) => { const s = rows[p.id]?.settings; return !!s && !s.enabled && !!s.error; };
   const needle = query.trim().toLowerCase();
   const visible = projects.filter(p => (filter === "all" || enabled(p) || p.id === sheet?.id) && p.repo.toLowerCase().includes(needle));
   const selected = visible.filter(p => picked.has(p.id));
@@ -120,7 +138,7 @@ export default function ReviewRepositories({ w, overview }: { w: Workspace; over
     const message = done(skipped);
     if (message) setNotice(message);
   }
-  const bulkMode = (mode: Mode) => bulk(p => mode === "off" ? enabled(p) ? { enabled: false } : null : enabled(p) ? { options: { mode } } : null,
+  const bulkMode = (mode: Mode) => bulk(p => mode === "off" ? enabled(p) || paused(p) ? { enabled: false } : null : enabled(p) ? { options: { mode } } : null,
     skipped => skipped && mode !== "off" ? `${skipped} ${skipped === 1 ? "repository is" : "repositories are"} off. Open each to turn reviews on.` : "");
 
   const index = sheet ? visible.findIndex(p => p.id === sheet.id) : -1;
@@ -226,7 +244,7 @@ export default function ReviewRepositories({ w, overview }: { w: Workspace; over
         run: () => bulk(() => ({ options: { forks } }), () => "") }))} />
       <Button type="button" size="icon-sm" variant="ghost" aria-label="Clear selection" onClick={() => setPicked(new Set())}><X /></Button>
     </div>}
-    <DialogPrimitive.Root open={!!open} onOpenChange={value => { if (!value) setSheet(null); }}>
+    <DialogPrimitive.Root open={!!open} onOpenChange={value => { if (!value) { setSheet(null); scrolled.current = ""; } }}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/50 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
         {open && <DialogPrimitive.Content className="review-sheet" aria-describedby={undefined}>
@@ -241,9 +259,12 @@ export default function ReviewRepositories({ w, overview }: { w: Workspace; over
           <div className="review-sheet-body settings-section text-ui">
             {!hosted && <ApproveSection key={open.id} repo={open.repo} focus={!!sheet?.approve} settings={rows[open.id]?.settings}
               saving={!!rows[open.id]?.saving} save={approve => options(open.id, { approve })} />}
-            <h2 className="mt-2" ref={node => { if (node && sheet?.mode) node.scrollIntoView({ block: "start" }); }}>Automatic review</h2>
+            <h2 className="mt-2" ref={node => {
+              const key = sheet?.mode ? `${sheet.id}:${sheet.mode}` : "";
+              if (node && key && scrolled.current !== key) { scrolled.current = key; node.scrollIntoView({ block: "start" }); }
+            }}>Automatic review</h2>
             <ReviewForm key={open.id} w={w} overview={overview} project={open} initialMode={sheet?.mode}
-              onSettings={settings => learn(open.id, settings)} />
+              onSettings={settings => learnForm(open.id, settings)} />
           </div>
           <footer className="flex items-center gap-1 border-t border-(--hairline) px-4 py-3 text-ui">
             <Button type="button" size="icon-sm" variant="ghost" aria-label="Previous repository" disabled={index <= 0}
@@ -305,7 +326,7 @@ function ApproveSection({ repo, focus, settings, saving, save }: {
     <div className="settings-card settings-rows"><div className="flex items-center justify-between gap-4">
       <label htmlFor="review-approve" className="min-w-0">
         Approve clean pull requests
-        <span className="block text-muted-foreground">Submits a GitHub approval when a review finishes with no blocking findings</span>
+        <span className="block text-muted-foreground">Submits a GitHub approval when a review finishes with no blocking findings. Approves only in Every push mode, so a later push is reviewed too.</span>
       </label>
       <Switch id="review-approve" disabled={disabled} checked={rules.enabled} onCheckedChange={enabled => void change({ enabled })} />
     </div></div>
@@ -315,17 +336,18 @@ function ApproveSection({ repo, focus, settings, saving, save }: {
         <p className="text-muted-foreground">Lowest finding severity that requires human approval</p>
       </header>
       <div role="radiogroup" aria-labelledby="review-block" className="settings-card settings-list">
-        {thresholds.map(t => <button key={t.value} type="button" role="radio" aria-checked={rules.threshold === t.value} disabled={disabled}
+        {thresholds.map(t => <button key={t.value} type="button" role="radio" aria-checked={rules.threshold === t.value} aria-disabled={disabled}
           tabIndex={rules.threshold === t.value ? 0 : -1} className="review-choice"
           onKeyDown={e => {
             const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
             if (!step) return;
             e.preventDefault();
+            if (disabled) return;
             const next = thresholds[(thresholds.findIndex(x => x.value === rules.threshold) + step + thresholds.length) % thresholds.length];
             void change({ threshold: next.value });
             (e.currentTarget.parentElement?.querySelector(`[data-value="${next.value}"]`) as HTMLElement | null)?.focus();
           }}
-          data-value={t.value} onClick={() => void change({ threshold: t.value })}>
+          data-value={t.value} onClick={() => { if (!disabled && rules.threshold !== t.value) void change({ threshold: t.value }); }}>
           <span className="min-w-0 flex-1">{t.label}<span className="block text-muted-foreground">{t.description}</span></span>
           {rules.threshold === t.value && <Check className="size-4" />}
         </button>)}
@@ -334,7 +356,7 @@ function ApproveSection({ repo, focus, settings, saving, save }: {
     <div className="grid gap-2">
       <header className="px-(--settings-inset)">
         <h2>Exclude paths <span className="font-normal text-muted-foreground">Optional</span></h2>
-        <p className="text-muted-foreground">Matching files in {repo} are reviewed normally, never auto-approved</p>
+        <p className="text-muted-foreground">Matching files in {repo} are reviewed normally, never auto-approved. Patterns follow .gitignore rules.</p>
       </header>
       <div className="settings-card grid gap-2 p-(--settings-inset)">
         <form className="flex gap-2" onSubmit={e => { e.preventDefault(); void addPath(); }}>
@@ -350,7 +372,7 @@ function ApproveSection({ repo, focus, settings, saving, save }: {
           </li>)}
         </ul> : <p className="text-muted-foreground">No excluded paths for {repo}</p>}
       </div>
-      <p className="px-(--settings-inset) text-muted-foreground">CODEOWNERS, GitHub workflows, infra files, and lockfiles always need human approval. Reviews never approve the owner’s own pull requests.</p>
+      <p className="px-(--settings-inset) text-muted-foreground">CODEOWNERS, anything under .github, CI and infra files, dependency manifests, and lockfiles always need human approval. Reviews never approve the owner’s own pull requests.</p>
     </div>
   </div>;
 }

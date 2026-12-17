@@ -105,16 +105,21 @@ test("legacy settings without a setup pin never grant permission for a new recip
 });
 
 test("excluded paths match like gitignore and protected files always need a person", () => {
-  assert(matchesGlob("migrations/**", "migrations/2024/01.sql"));
-  assert(matchesGlob("migrations/", "migrations/01.sql"));
-  assert(matchesGlob("*.md", "docs/guide/intro.md"));
-  assert(matchesGlob("src/*.ts", "src/a.ts"));
-  assert(!matchesGlob("src/*.ts", "src/deep/a.ts"));
-  assert(!matchesGlob("a.b", "axb"));
-  for (const path of [".github/CODEOWNERS", ".github/workflows/ci.yml", "infra/main.tf", "Dockerfile.dev", "apps/web/pnpm-lock.yaml", "go.sum"]) {
+  for (const [pattern, path] of [["migrations/**", "migrations/2024/01.sql"], ["migrations/", "migrations/01.sql"],
+    ["migrations/", "db/migrations/1.sql"], ["migrations", "db/migrations/1.sql"], ["*.md", "docs/guide/intro.md"],
+    ["src/*.ts", "src/a.ts"], ["/vendor", "vendor/x/y.js"], ["**/fixtures/**", "a/b/fixtures/c.json"]]) {
+    assert(matchesGlob(pattern, path), `${pattern} ${path}`);
+  }
+  for (const [pattern, path] of [["src/*.ts", "src/deep/a.ts"], ["a.b", "axb"], ["docs/**", "a/docs/x.md"],
+    ["migrations/", "migrations"], ["/vendor", "lib/vendor/x.js"], ["", "a"]]) {
+    assert(!matchesGlob(pattern, path), `${pattern} ${path}`);
+  }
+  for (const path of [".github/CODEOWNERS", ".github/workflows/ci.yml", ".github/actions/setup/action.yml", ".github/dependabot.yml",
+    "infra/main.tf", "Dockerfile.dev", "apps/web/pnpm-lock.yaml", "go.sum", "package.json", "apps/web/package.json", ".npmrc",
+    ".yarnrc.yml", ".gitmodules", "requirements-dev.txt", "Makefile", "Cargo.toml"]) {
     assert(protectedPath(path), path);
   }
-  for (const path of ["src/index.ts", "docs/lock.md", ".github/ISSUE_TEMPLATE.md"]) assert(!protectedPath(path), path);
+  for (const path of ["src/index.ts", "docs/lock.md", "src/package.ts", "docs/makefile-notes.md"]) assert(!protectedPath(path), path);
 });
 
 test("a fork is a head in another repository, including a deleted one", () => {
