@@ -101,7 +101,7 @@ function PlanCard({ plan, sizes, choose, hosted, current, busy }: CardProps) {
       </ul>
     </div>
     <div className="px-2.5 pt-1 pb-2.5">
-      <Button type="button" className="h-7 w-full rounded-md! text-xs" disabled={busy || selected || (hosted && !largest)}
+      <Button type="button" className="h-7 w-full rounded-md! text-xs" disabled={busy || selected || (!current && hosted && !largest)}
         onClick={() => choose(plan.id)}>
         {action}{current && !selected && <><span className="sr-only"> for {plan.name}</span><ArrowUpRight aria-hidden className="size-3.5" /></>}
       </Button>

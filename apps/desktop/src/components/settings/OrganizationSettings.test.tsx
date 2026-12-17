@@ -291,3 +291,16 @@ it("deletes a self-run organization only after its name is typed", async () => {
   expect(request.mock.calls).toEqual([["deleteWorkspace", { workspace: "org", confirm: "Studio" }]]);
   expect(refresh).toHaveBeenCalledOnce();
 });
+
+it("keeps plan changes available to subscribers when hosted machines are offline", async () => {
+  const { render, overview, w, request } = fixture();
+  overview.plans.push({ id: "pro", name: "Carbon Pro", minutes: 50000, dollars: 50 });
+  overview.sizes = [{ id: "small", cpu: 1, ram: 4, weight: 1, available: false }];
+  w.plan = "pro";
+  await render("workspaceBilling");
+  await click("Change plan");
+  expect(text()).toContain("Machines unavailable");
+  expect(button("Current plan")?.disabled).toBe(true);
+  await click("Downgrade in Polar for Carbon Plus");
+  expect(request.mock.calls).toEqual([["portal", { workspace: "org" }]]);
+});
