@@ -7,6 +7,7 @@ import { createServer } from "node:net";
 import { once } from "node:events";
 import { setTimeout as wait } from "node:timers/promises";
 import * as carbon from "./carbon.mjs";
+import { createGuestKey, installGuestLogin, personalAgent, readCodexFile } from "./hostedLogins.mjs";
 import { checkGateway, probeServer, runtime } from "./runtime.mjs";
 import { proxy, verifyProvider } from "./proxy.mjs";
 import { now, secret } from "./store.mjs";
@@ -38,6 +39,20 @@ async function runBoat(...args) {
     });
   return stdout.trim();
 }
+export const installCodex = `import os, pathlib, sys
+home = pathlib.Path.home()
+source = home / sys.argv[1]
+try:
+    target = home / ".codex"
+    target.mkdir(mode=0o700, exist_ok=True)
+    if target.is_symlink() or source.is_symlink():
+        raise SystemExit(1)
+    target.chmod(0o700)
+    source.chmod(0o600)
+    os.replace(source, target / "auth.json")
+finally:
+    source.unlink(missing_ok=True)`;
+
 async function upload(boat, vm, file, content, destination = home + "/" + file) {
   const dir = await mkdtemp(join(tmpdir(), "carbon-cloud-"));
   try {
@@ -180,12 +195,34 @@ export function boatDriver(forward, boat = runBoat, openTunnel = tunnel, api = c
   async function connect(m, vm, credential, deadline, startup) {
     disconnect(m.id);
     const clone = startup?.repo && !m.session ? { repo: startup.repo, credential: startup.github, token: secret() } : null;
-    const gateway = await proxy(credential, deadline, forward, m.modelProvider, clone, m.gatewayToken, m.kind === "review");
+    const subscription = personalAgent(m.harness, m.modelProvider);
+    const gateway = await proxy(credential, deadline, forward, subscription ? null : m.modelProvider, clone, m.gatewayToken, m.kind === "review");
     const conn = { gateway, home, deadline };
     connections.set(m.id, conn);
     try {
       conn.outgoing = await openTunnel(vm, 7412, gateway.port, true);
       const path = m.project ? home + "/project" : null;
+      if (subscription) requireThat(m.audience === "private" && ["task","atom"].includes(m.kind),
+        "Subscription tasks must stay private.", 403);
+      if (m.modelProvider === "claude_subscription") {
+        const binding = await credential();
+        requireThat(typeof binding === "string" && /^[a-f0-9-]{36}$/.test(binding), "Reconnect Claude on your Mac.", 409);
+        if (!m.session) {
+          const result = await boat("exec", vm, "--json", "--", "python3", "-I", "-c", createGuestKey);
+          const encrypted = await m.exchangeLogin(binding, JSON.parse(result).stdout);
+          const source = ".carbon-login-" + secret();
+          await upload(boat, vm, source, encrypted);
+          await boat("exec", vm, "--", "python3", "-I", "-c", installGuestLogin, source, binding);
+        } else {
+          await boat("exec", vm, "--", "sh", "-ec", 'test "$(cat "$HOME/.carbon-claude/binding")" = "$1" && test -s "$HOME/.carbon-claude/login"', "sh", binding);
+        }
+      } else if (subscription) {
+        const file = readCodexFile(await credential());
+        requireThat(file, "Reconnect Codex on your Mac.", 409);
+        const source = ".carbon-login-" + secret();
+        await upload(boat, vm, source, file);
+        await boat("exec", vm, "--", "python3", "-I", "-c", installCodex, source);
+      }
       if (startup) {
         if (clone) await checkout(boat, vm, m, clone.repo, { token: clone.token, finishClone: gateway.finishClone });
         await upload(boat, vm, ".carbon-gateway", gateway.token);

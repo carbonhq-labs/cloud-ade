@@ -176,6 +176,28 @@ test("an unsupported guest architecture is rejected before setup", async t => {
   assert(!existsSync(join(f.home, "project")));
 });
 
+test("private branches clone independently and only the primary checkout sets the PR base", async t => {
+  const f = fixture(t);
+  const primary = { repo: "owner/main", branch: "feature/one" };
+  const secondary = { repo: "owner/library", branch: "stable" };
+  const sha = f.source(primary.repo)("source", "app", primary.branch);
+  f.source(secondary.repo)("source", "lib", secondary.branch);
+  const privateCheckouts = [primary, secondary];
+  const repositories = privateCheckouts.map(item => ({ ...recipe(item.repo), ...item }));
+  const callbacks = [];
+  const task = { privateCheckouts, branch: primary.branch, onCheckout: info => callbacks.push(info) };
+  assert.equal(await f.start(repositories, {}, task), "session");
+  assert.deepEqual(callbacks, [{ base: primary.branch, baseSha: sha }]);
+  assert.equal(f.read("project/source"), "app");
+  assert.equal(f.read("repos/owner/library/source"), "lib");
+  assert.match(f.read(".claude/CLAUDE.md"), /repos\/owner\/library \(branch stable\)/);
+  assert.equal(f.tunnels.size, 0);
+  const missing = { ...secondary, branch: "missing" };
+  await assert.rejects(f.start([repositories[0], { ...repositories[1], ...missing }], {},
+    { ...task, privateCheckouts: [primary, missing] }), /Checkout owner\/library/);
+  assert.equal(callbacks.length, 1);
+});
+
 test("bake, inspect an independent restore, and update only the repositories that moved", async t => {
   const f = fixture(t);
   const push = f.source("owner/main");

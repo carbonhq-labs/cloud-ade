@@ -62,6 +62,7 @@ export async function hostedApi(config) {
   const { access } = machines(store, { disabled: true }, models, {}, { authSecret: config.identitySecret });
   const enrollment = { enrollment: !!config.mail, checkout: !loginOnly && !!app.checkout };
   const catalog = { apiAccess: !loginOnly, compute: false, local: !hosted, demo: false, providers: [],
+    ...hosted && !loginOnly ? { macLogins: true, claudeSubscriptions: config.claudeSubscriptions === true } : {},
     ...hosted ? { hosted: { ...enrollment, setup: !loginOnly } } : { sandbox: enrollment },
     ...limitedBeta ? { agents: {}, plans: [], sizes: [] } : { agents: { claude_code: agents.claude_code }, plans, sizes } };
   async function availableSizes() {
@@ -70,7 +71,7 @@ export async function hostedApi(config) {
     const worker = await store.one("SELECT available_sizes FROM split_runtime WHERE id=1 AND expires>?", now());
     return sizes.map(s => ({ ...s, available: s.available !== false && !!worker?.available_sizes?.includes(s.id) }));
   }
-  const api = taskApi(store, { access }, models, { ...catalog, availableSizes }, config.identitySecret, app);
+  const api = taskApi(store, { access }, models, { ...catalog, availableSizes, privateCheckouts: hosted && !loginOnly }, config.identitySecret, app);
   const workflows = !loginOnly && app.workflowSecret && await workflowApi(app, models, catalog, config.url);
   if (workflows) Object.assign(catalog, { workflows: true, automationEvents: config.automationEvents !== false, checkoutReviews: true });
   async function capabilities() {
@@ -172,7 +173,9 @@ export async function hostedApi(config) {
         }
         if (app.team) await app.team.overview(workspaces, id);
         const versions = await models.versions(id);
-        return json({ ...await capabilities(), sizes: await availableSizes(), privateTasks: !loginOnly && !!app.chats,
+        const privateTasks = !loginOnly && !!app.chats;
+        return json({ ...await capabilities(), sizes: await availableSizes(), privateTasks,
+          ...hosted && privateTasks ? { privateModels: true, privateCheckouts: true } : {},
           user: { id, name, email }, workspaces, versions, connections: Object.keys(versions), providers: [] });
       }
       const body = await data(task || workflow ? 100 * 1024 : undefined);

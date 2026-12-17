@@ -109,7 +109,14 @@ export function boatSetup(boat, vm, m, { upload, openTunnel, forward, github, ch
     } finally { await exec("rmdir", dir); }
   }
   async function clone(recipe, i) {
-    const gateway = await proxy(null, deadline(), forward, null, { repo: recipe.repo, credential: github });
+    const credential = m.privateCheckouts ? async repo => {
+      const expected = m.privateCheckouts[i];
+      requireThat(repo === expected?.repo && recipe.branch === expected.branch, "Repository changed.", 403);
+      const key = await github(repo);
+      requireThat(key, "Reconnect GitHub.", 403);
+      return key;
+    } : github;
+    const gateway = await proxy(null, deadline(), forward, null, { repo: recipe.repo, credential });
     let tunnel;
     try {
       tunnel = await openTunnel(vm, 7412, gateway.port, true);
@@ -190,6 +197,18 @@ export function boatSetup(boat, vm, m, { upload, openTunnel, forward, github, ch
         await exec("sh", "-ec", 'mkdir -p "$HOME/project"');
         if (config.files) await python(copyFiles, await put(JSON.stringify(config.files)));
       });
+    }
+    if (m.privateCheckouts?.length > 1) {
+      const instructions = ["Additional Git checkouts on this machine, relative to your home directory:",
+        ...m.privateCheckouts.slice(1).map(({ repo, branch }) => `- repos/${repo} (branch ${branch})`),
+        "Carbon publishes changes from the primary checkout only."].join("\n");
+      const file = m.harness === "codex" ? ".codex/AGENTS.md" : ".claude/CLAUDE.md";
+      await phase("Repository locations", () => python(`import os, pathlib, sys
+os.umask(0o077)
+target = pathlib.Path.home() / sys.argv[1]
+target.parent.mkdir(exist_ok=True)
+if target.parent.is_symlink(): raise SystemExit(1)
+with target.open("x") as f: f.write(sys.argv[2])`, file, instructions));
     }
     const scripts = [];
     for (const [i, r] of repos.entries()) {

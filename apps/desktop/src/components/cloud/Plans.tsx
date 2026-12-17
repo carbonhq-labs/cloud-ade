@@ -58,7 +58,7 @@ function PlanCard({ plan, sizes, choose, hosted }: { plan: Plan; sizes: Sizes; c
         </li>
         {hosted ? <>
           <li><FolderGit2 aria-hidden />Private GitHub project</li>
-          <li><KeyRound aria-hidden />Your Anthropic API key</li>
+          <li><KeyRound aria-hidden />Your own agent account</li>
         </> : <>
           <li><Users aria-hidden />Unlimited members
             <Detail label={plan.name + " member pricing"}>The monthly price covers the whole workspace. Adding teammates costs nothing extra.</Detail>
@@ -71,7 +71,7 @@ function PlanCard({ plan, sizes, choose, hosted }: { plan: Plan; sizes: Sizes; c
       <ul className="grid gap-0.5 px-2.5 py-3">
         <li><Cpu aria-hidden />{largest ? <span>Up to <strong>{largest.cpu} CPU / {largest.ram} GB</strong></span> : "Machines unavailable"}</li>
         {hosted ? <>
-          <li><Cloud aria-hidden />Claude Code on Boat</li>
+          <li><Cloud aria-hidden />Private machines on Boat</li>
           {largest && <li><Clock aria-hidden />{sizes.length > 1 && `${sizes[0].weight}–`}{largest.weight}× machine minutes</li>}
         </> : <>
           <li><FolderGit2 aria-hidden />Shared projects</li>
@@ -89,7 +89,7 @@ export default function Plans({ catalog, choose, account }: { catalog: Catalog; 
   return <section className="@container pt-3 text-center" aria-labelledby="plan-title">
     <h2 id="plan-title" className="text-[22px]! font-medium tracking-tight">Choose a plan</h2>
     <p className="mt-1 text-sm wrap-anywhere text-muted-foreground">{catalog.hosted
-      ? <>Polar will charge you monthly for {account}. Anthropic bills model usage separately.</>
+      ? <>Polar will charge you monthly for {account}. Your agent account covers model usage.</>
       : catalog.sandbox
       ? "Polar sandbox · Test checkout only. No real charges or paid machines."
       : "One monthly subscription for your workspace."}</p>

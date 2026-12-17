@@ -1,13 +1,14 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockConvertFileSrc, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { useContext, useEffect, useLayoutEffect } from "react";
+import CloudRepositories from "@/components/composer/CloudRepositories";
+import { useContext, useEffect, useLayoutEffect, useState } from "react";
 import { PreviewNavigation, WorkspacePreview, type PreviewHeroProps, type PreviewNotice, type PreviewSearchProps } from "@/components/WorkspacePreview";
 import { pushNotice } from "@/hooks/useNotices";
 import { pullPreview } from "./pullPreview";
 import { atomExample } from "./atomExample";
-import { devices, type DeviceId } from "./workspaceMachines";
+import { devices } from "./workspaceMachines";
 import { createTeam } from "./threadTeam";
-import { AGENT_NAMES } from "@/lib/model";
+import { AGENT_NAMES, HARNESS_ORDER } from "@/lib/model";
 import { handoff } from "./handoff";
 import { cancelRun, playback } from "./threadPlayback";
 import { atomPreview } from "@/components/atoms/types";
@@ -22,7 +23,7 @@ import { browserCommand } from "./threadBrowser";
 import { terminalCommand } from "./threadTerminal";
 import { branchPulls, documentCommand, repoCommand, workspace, workspacePulls } from "./threadWorkspace";
 import { models } from "./composerModels";
-import type { AgentEvent, Harness, PrMark, Project, SessionIndexItem, SubscriptionUsage } from "@/types/events";
+import type { AgentAccounts, AgentEvent, Harness, PrMark, Project, SessionIndexItem, SubscriptionUsage } from "@/types/events";
 import type { Run, Schedule } from "@/components/automations/types";
 import { recipe, sample, trigger, type Entry, type Recipe } from "./automations/recipes";
 import ComposerUsage from "./ComposerUsage";
@@ -229,9 +230,28 @@ function currentWorkspace(item: SessionIndexItem) {
 }
 
 // The mock keeps the same session store and working files across simulated moves.
-const sessionStores = new Map<string, DeviceId>();
-function answer(cmd: string, args: Record<string, unknown>, server: DeviceId = "local"): unknown {
+const repositoryPicks = new Map<string, Map<string, string>>();
+function PreviewRepositories({ server, branch }: { server: string; branch: string }) {
+  const name = team.servers.cloud.get(server)?.name ?? projects[0].name;
+  const names = [...new Set([name, "carbon-cloud-rehearsal", ...projects.map(p => p.name)])];
+  const [picked, setPicked] = useState(() => repositoryPicks.get(server) ??
+    new Map([[name, branch], ["carbon-cloud-rehearsal", "main"]]));
+  return <CloudRepositories items={names.map(repo => ({
+    repo, branch: picked.get(repo) ?? "main", selected: picked.has(repo), defaultBranch: "main",
+    branches: [...new Set(["main", "release", ...chats.map(c => c.branch), picked.get(repo) ?? "main"])],
+  }))} onChange={(repo, next) => {
+    const updated = new Map(picked);
+    if (next) updated.set(repo, next);
+    else updated.delete(repo);
+    repositoryPicks.set(server, updated);
+    setPicked(updated);
+  }} />;
+}
+const sessionStores = new Map<string, string>();
+function answer(cmd: string, args: Record<string, unknown>, server = "local"): unknown {
   const item = index.find(i => i.sessionId === args.sessionId);
+  const cloud = team.servers.cloud.get(server);
+  if (server.startsWith("cloud-") && !cloud) throw new Error("Cloud setup cancelled.");
   if (cmd.includes("page") || cmd === "create_slide_deck") {
     const result = documentCommand(cmd, args);
     if (result !== undefined) return result;
@@ -304,7 +324,25 @@ function answer(cmd: string, args: Record<string, unknown>, server: DeviceId = "
       return null;
     case "list_servers": return team.servers.list;
     case "wake_server": return team.servers.wake(String(args.server));
-    case "list_projects": return params.get("project") === "none" ? [] : projects;
+    case "prepare_cloud": {
+      const project = projects.find(p => p.path === args.cwd);
+      if (!project) throw new Error("Choose a project first.");
+      return team.servers.prepare(String(args.requestId), project, typeof args.base === "string" ? args.base : null);
+    }
+    case "discard_cloud":
+      repositoryPicks.delete(String(args.server));
+      return team.servers.discard(String(args.server));
+    case "agent_accounts":
+      return HARNESS_ORDER.map((harness): AgentAccounts => ({
+        harness, label: AGENT_NAMES[harness], installed: true, providers: [], providerFreeform: false,
+        error: null, loginHint: null, accounts: [{
+          provider: null, label: AGENT_NAMES[harness], state: "logged_in", detail: "Demo account",
+          authType: null, canSignOut: false, canChangeMethod: false,
+        }],
+      }));
+    case "update_project":
+    case "set_project_space":
+    case "list_projects": return cloud ? [cloud] : params.get("project") === "none" ? [] : projects;
     case "list_session_index_items": return index.filter(i => (sessionStores.get(i.sessionId) ?? "local") === server && i.archived === Boolean(args.archived));
     case "session_index_item": return item ?? null;
     case "get_session_by_id": return item ? { ...item, events: logs.get(item.sessionId), olderBefore: null } : null;
@@ -373,7 +411,7 @@ function answer(cmd: string, args: Record<string, unknown>, server: DeviceId = "
       return null;
     }
     case "send_msg": {
-      const project = projects.find(p => p.path === args.cwd) ?? projects[0];
+      const project = cloud ?? projects.find(p => p.path === args.cwd) ?? projects[0];
       const sessionId = String(args.sessionId);
       if (example?.id === sessionId) example.finish();
       const text = String(args.prompt);
@@ -394,9 +432,10 @@ function answer(cmd: string, args: Record<string, unknown>, server: DeviceId = "
       events.push(event);
       if (item) void emit("agent_event", event);
       else {
-        current.branch = String(args.branch ?? "main");
+        current.branch = repositoryPicks.get(server)?.get(project.name) ?? String(args.branch ?? "main");
         sessionStores.set(sessionId, server);
-        team.machines.set(sessionId, server);
+        if (cloud) team.servers.retain(server);
+        team.machines.set(sessionId, cloud ? "cloud" : devices.find(device => device.id === server)?.id ?? "local");
         team.register(current);
         if (args.useWorktree) current.worktreeName = team.code(current)?.toLowerCase() ?? current.branch;
         else if (args.existingWorktree) current.worktreeName = String(args.existingWorktree).split("/").pop() ?? null;
@@ -447,7 +486,7 @@ const convert = internals.convertFileSrc;
 internals.convertFileSrc = path => path === welcomeFrame ? welcomeImage : convert(path);
 mockIPC(async (cmd, args) => {
   const a = (args ?? {}) as Record<string, unknown>;
-  const server = devices.find(device => device.id === a.server)?.id;
+  const server = typeof a.server === "string" ? a.server : undefined;
   const result = cmd === "server_invoke" ? answer(String(a.cmd), a.args as Record<string, unknown> ?? {}, server) : answer(cmd, a);
   return structuredClone(await result);
 }, { shouldMockEvents: true });
@@ -559,7 +598,7 @@ function Hero(props: PreviewHeroProps) {
 
 const root = ReactDOM.createRoot(document.getElementById("root")!);
 root.render(
-  <WorkspacePreview value={{ demo: true, ComposerUsage, Automations: WorkspaceAutomations, startOnAutomations: params.has("automations"), ...teamUI, ...pullUI, isAtom: id => !!team.atomFor(id), isManaged: t => !t.archived && !!team.atomFor(t.parentSessionId), Hero, Search, Notices, Settings: WorkspaceIdentity, Activity: ThreadActivity, ...conversation,
+  <WorkspacePreview value={{ demo: true, CloudRepositories: PreviewRepositories, ComposerUsage, Automations: WorkspaceAutomations, startOnAutomations: params.has("automations"), ...teamUI, ...pullUI, isAtom: id => !!team.atomFor(id), isManaged: t => !t.archived && !!team.atomFor(t.parentSessionId), Hero, Search, Notices, Settings: WorkspaceIdentity, Activity: ThreadActivity, ...conversation,
     atomSession: id => atoms.find(a => a.id === id)?.sessionId }}>
     <App />
   </WorkspacePreview>

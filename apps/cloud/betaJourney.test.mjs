@@ -105,7 +105,8 @@ async function checkPreview(f, { send, post }, workspace, id) {
   return workflow;
 }
 
-test("compiled beta edge: invited desktop to one paid private task and a revocable preview",
+for (const discounted of [false, true]) test(
+  `compiled beta edge: invited desktop to one private task and a revocable preview (${discounted ? "100% off" : "full price"})`,
   { skip: !bundle }, async t => {
     const localFetch = globalThis.fetch;
     t.mock.method(globalThis, "fetch", (input, options) => {
@@ -177,7 +178,20 @@ test("compiled beta edge: invited desktop to one paid private task and a revocab
     assert.match(redirect.headers.get("location"), /^https:\/\/polar\.sh\/checkout\//);
     await send(handoff, 404);
     assert.equal((await overview()).workspaces[0].plan, null);
-    const payment = f.polar.pay(workspace);
+    f.polar.pay(workspace);
+    const customer = f.polar.customers.get(workspace);
+    if (discounted) {
+      const [state] = customer.active_subscriptions;
+      const sub = f.polar.subscriptions.get(state.id);
+      const order = f.polar.checkouts.get(sub.checkout_id);
+      assert.equal(order.allow_discount_codes, true);
+      const discount = { id: randomUUID(), type: "percentage", basis_points: 10000, duration: "forever" };
+      Object.assign(order, { discount, discount_id: discount.id, discount_amount: order.amount,
+        total_amount: 0, tax_amount: 0, net_amount: 0 });
+      Object.assign(state, { amount: 0, discount_id: discount.id });
+      Object.assign(sub, { ...state, discount });
+    }
+    const payment = f.polar.signed(workspace);
     await webhook(payment, 204);
     await webhook(payment, 204);
     assert.equal((await store.all("SELECT digest FROM split_billing_receipts")).length, 1);

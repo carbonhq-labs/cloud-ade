@@ -1,0 +1,176 @@
+// @vitest-environment happy-dom
+import { act, type ComponentProps } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
+import * as cloud from "@/lib/workspaceCloud";
+import OrganizationSettings from "./OrganizationSettings";
+
+type Section = ComponentProps<typeof OrganizationSettings>["section"];
+const text = () => document.body.textContent;
+const button = (label: string) => [...document.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") || b.textContent) === label);
+const click = (label: string) => act(async () => button(label)!.click());
+
+let root: ReturnType<typeof createRoot>;
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function fixture() {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  const user = { id: "owner", name: "Alex", email: "alex@example.test" };
+  const members = [{ ...user, owner: true, joined: 12345 }, { id: "other", name: "Lin", email: "lin@example.test", owner: false, role: "admin" }];
+  const machine: cloud.Machine = {
+    id: "task", creator: user.id, kind: "task", name: "Build", harness: "codex", modelProvider: "chatgpt",
+    project: "project", size: "small", state: "running", deadline: null, audience: "private", users: [], needsKey: false,
+    handoff: { grant: "grant", email: members[1].email },
+  };
+  const w: cloud.Workspace = {
+    id: "org", name: "Studio", owner: true, admin: true, members, invites: [], plan: "plus", billing: true,
+    defaultSharing: "private", mySharing: "inherit", sources: [], expires: 2000000000, reserved: 120, used: 60,
+    projects: [{ id: "project", creator: user.id, audience: "private", users: [], repo: "studio/app" }],
+    machines: [machine, { ...machine, id: "other", creator: "other", name: "Hidden", handoff: undefined }],
+    workflow: { prefix: "ST", states: ["Backlog", "Done"], labels: ["Bug"] },
+  };
+  const plan = { id: "plus", name: "Carbon Plus", dollars: 15, minutes: 100 };
+  const overview: cloud.Overview = {
+    user, workspaces: [w], plans: [plan], agents: {}, sizes: [], local: false, demo: false, providers: [],
+    versions: {}, connections: [], hosted: { enrollment: false, checkout: true, setup: true },
+    privateTasks: true, workflows: true, delivery: true,
+  };
+  const account = vi.spyOn(cloud, "useCloudAccount").mockImplementation(() =>
+    ({ overview, w, hasSession: true, ready: true, signup: null, plan: w.plan ? plan : undefined }));
+  const request = vi.spyOn(cloud, "request").mockResolvedValue({});
+  const refresh = vi.spyOn(cloud, "loadOverview").mockResolvedValue(overview);
+  const render = (section: Section) => act(async () => root.render(<OrganizationSettings section={section} />));
+  return { w, overview, render, request, refresh, account };
+}
+
+it("uses the hosted scope and keeps unsupported actions disabled", async () => {
+  const { render, request, account, overview } = fixture();
+  await render("workspace");
+  expect(account).toHaveBeenCalledWith(true);
+  expect(text()).toContain("studio/app");
+  expect(document.querySelector<HTMLInputElement>("#organization-name")?.disabled).toBe(true);
+  await render("workspaceMembers");
+  expect(text()).toContain("lin@example.test");
+  expect(text()).toContain("Admin");
+  expect(button("Invite members")?.disabled).toBe(true);
+  await render("workspaceIdentity");
+  expect(button("Set up SSO")?.disabled).toBe(true);
+  await render("workspaceIssues");
+  expect(text()).toContain("Backlog");
+  expect(text()).toContain("Bug");
+  expect(button("Edit workflow")?.disabled).toBe(true);
+  await render("workspaceDocks");
+  expect(button("Add dock")?.disabled).toBe(true);
+  await render("workspaceAudit");
+  expect(text()).toContain("Alex joined");
+  expect(request).not.toHaveBeenCalled();
+  delete overview.hosted;
+  await render("workspace");
+  expect(text()).toBe("");
+});
+
+it("requires confirmation and targets only the selected handoff", async () => {
+  const { render, request, refresh } = fixture();
+  await render("workspaceIdentity");
+  await click("Revoke");
+  await click("Cancel");
+  expect(request).not.toHaveBeenCalled();
+  await click("Revoke");
+  await click("Revoke access");
+  expect(request.mock.calls).toEqual([["team/revoke", { workspace: "org", id: "task", grant: "grant" }]]);
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
+it("opens only a verified hosted portal for an owner", async () => {
+  const { render, w, overview, request } = fixture();
+  const external = vi.spyOn(cloud, "external").mockResolvedValue(undefined);
+  const validate = vi.spyOn(cloud, "hostedHandoff").mockReturnValue(false);
+  request.mockResolvedValue({ url: "untrusted" });
+  await render("workspaceBilling");
+  expect(text()).toContain("Carbon Plus");
+  expect(text()).not.toContain("$15");
+  await click("Manage subscription");
+  expect(request).toHaveBeenCalledWith("portal", { workspace: "org" });
+  expect(external).not.toHaveBeenCalled();
+  expect(text()).toContain("Couldn’t verify");
+  validate.mockReturnValue(true);
+  request.mockResolvedValue({ url: "verified" });
+  await click("Manage subscription");
+  expect(external).toHaveBeenCalledWith("verified");
+  w.owner = false;
+  await render("workspaceBilling");
+  expect(button("Manage subscription")?.disabled).toBe(true);
+  w.owner = true;
+  overview.hosted!.checkout = false;
+  await render("workspaceBilling");
+  expect(button("Manage subscription")?.disabled).toBe(true);
+});
+
+it("shows only accessible activity and loads usage on request without showing messages", async () => {
+  const { render, request, w } = fixture();
+  const open = vi.spyOn(cloud.openCloudTask, "emit");
+  await render("workspaceActivity");
+  expect(text()).toContain("1 of 1 running");
+  expect(text()).not.toContain("Hidden");
+  await click("Open Build");
+  expect(open).toHaveBeenCalledWith("task");
+  await render("workspaceUsage");
+  expect(text()).toContain("1 reserved · 98 available");
+  expect(request).not.toHaveBeenCalled();
+  request.mockResolvedValue({ messages: [{ text: "Private message" }], spend: { model: "gpt-6.1-sol", tokens: 100000, turns: [] } });
+  await click("View usage");
+  expect(request.mock.calls).toEqual([["desktop/read", { workspace: "org", id: "task", project: "project" }]]);
+  expect(text()).toContain("$0.20");
+  expect(text()).not.toContain("Private message");
+  w.plan = null;
+  await render("workspaceUsage");
+  expect(text()).not.toContain("$0.20");
+  expect(button("View usage")).toBeUndefined();
+});
+
+it("never restores access to a previous task when its usage request resolves late", async () => {
+  const { render, request, w } = fixture();
+  let resolve!: (value: cloud.Chat) => void;
+  request.mockReturnValueOnce(new Promise<cloud.Chat>(done => { resolve = done; }));
+  await render("workspaceUsage");
+  await click("View usage");
+  w.machines = [];
+  await render("workspaceUsage");
+  await act(async () => resolve({ working: false, messages: [], tasks: [], spend: { model: "opus", tokens: 100000, turns: [] } }));
+  expect(text()).not.toContain("$0.40");
+  expect(text()).toContain("No Cloud tasks available");
+});
+
+it("allows retry after usage errors and never renders the server error body", async () => {
+  const { render, request } = fixture();
+  request.mockRejectedValueOnce(new Error("private diagnostic")).mockResolvedValueOnce({ pending: true });
+  await render("workspaceUsage");
+  await click("View usage");
+  expect(text()).toContain("Usage unavailable");
+  expect(text()).not.toContain("private diagnostic");
+  await click("Refresh usage for Build");
+  expect(text()).toContain("Waiting for usage");
+  expect(text()).not.toContain("Usage unavailable");
+});
+
+it("keeps revocation available for suspended grants only on servers with delivery", async () => {
+  const { render, w, overview, request } = fixture();
+  w.plan = null;
+  w.machines = [];
+  w.handoffs = [{ id: "suspended", grant: "saved-grant", email: "former@example.test" }];
+  overview.delivery = false;
+  await render("workspaceIdentity");
+  expect(button("Revoke")).toBeUndefined();
+  overview.delivery = true;
+  await render("workspaceIdentity");
+  expect(text()).toContain("former@example.test");
+  await click("Revoke");
+  await click("Revoke access");
+  expect(request.mock.calls).toEqual([["team/revoke", { workspace: "org", id: "suspended", grant: "saved-grant" }]]);
+});

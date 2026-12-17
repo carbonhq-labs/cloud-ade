@@ -6,6 +6,8 @@ import * as cloud from "@/lib/workspaceCloud";
 import { CloudTaskChat } from "./CloudTaskChat";
 import { WorkerComposer } from "./WorkerComposer";
 
+vi.mock("@/lib/servers", () => ({ useServers: () => [], useLocalServer: () => null }));
+
 it("recovers an interrupted creation without resending, then queues and steers on the same task", async ({ onTestFinished }) => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.body.appendChild(document.createElement("div"));
@@ -26,7 +28,9 @@ it("recovers an interrupted creation without resending, then queues and steers o
   vi.spyOn(cloud, "loadOverview").mockResolvedValue(overview);
   let action = "create", requestId = "", offline = true;
   const request = vi.spyOn(cloud, "request").mockImplementation(async (path, body) => {
-    if (path === "desktop/read") return { tasks: [], messages: [{ role: "assistant", text: "Ready" }], working: true };
+    if (path === "desktop/read") return { tasks: [], messages: [
+      { role: "user", text: "Check setup" }, { role: "assistant", text: "**Ready**" },
+    ], working: true };
     if (path === "desktop/receipt") {
       if (offline) throw new Error("Offline");
       return { requestId, action, state: "succeeded", taskId: m.id };
@@ -36,12 +40,13 @@ it("recovers an interrupted creation without resending, then queues and steers o
     return { requestId, state: "queued" };
   });
   async function send(text: string, label: string) {
-    const input = host.querySelector("textarea")!;
+    const input = host.querySelector("textarea, [role=textbox]")!;
     await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, text);
+      if (input instanceof HTMLTextAreaElement) Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, text);
+      else input.textContent = text;
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const button = [...host.querySelectorAll("button")].find(b => b.textContent === label);
+    const button = [...host.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") || b.textContent) === label);
     await act(async () => button!.click());
   }
   const form = <WorkerComposer overview={overview} workspace={w.id} />;
@@ -64,11 +69,21 @@ it("recovers an interrupted creation without resending, then queues and steers o
   expect(localStorage.length).toBe(0);
   action = "reply";
   await act(async () => root.render(<CloudTaskChat m={m} w={w} overview={overview} close={vi.fn()} />));
-  expect(host.textContent).toContain("Ready");
+  expect(host.querySelector(".user-message")?.textContent).toContain("Check setup");
+  expect(host.querySelector(".assistant-prose")?.textContent).toBe("Ready");
+  expect(host.querySelector(".conversation-composer [role=textbox]")).toBeTruthy();
   expect(host.textContent).not.toContain("Stop machine");
+  await send("a".repeat(16001), "Queue");
+  expect(host.textContent).toContain("16,000 characters");
+  expect(request.mock.calls.some(([path]) => path === "desktop/reply")).toBe(false);
+  request.mockRejectedValueOnce(Object.assign(new Error("Busy"), { status: 429 }));
   await send("Later", "Queue");
+  expect(host.querySelector('[role="textbox"]')?.textContent).toBe("Later");
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("Busy");
+  await send("Later", "Queue");
+  expect(host.querySelector('[role="textbox"]')?.textContent).toBe("");
   const queued = requestId;
-  await send("Now", "Steer");
+  await send("Now", "Send");
   expect(new Set([first, queued, requestId]).size).toBe(3);
   expect(request).toHaveBeenCalledWith("desktop/reply", expect.objectContaining({ id: m.id, delivery: "queue", prompt: "Later" }));
   expect(request).toHaveBeenCalledWith("desktop/reply", expect.objectContaining({ id: m.id, delivery: "steer", prompt: "Now" }));

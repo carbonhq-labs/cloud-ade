@@ -3,10 +3,12 @@ import { useDesktopWorkspace, WorkspaceData } from "@/components/workspace/Deskt
 import { WorkspacePreview, PreviewNavigation, useInspectedThread, useWorkspacePreview, type PreviewSearchProps } from "@/components/WorkspacePreview";
 import TaskControls from "@/components/composer/TaskControls";
 import { MachineSetupLaunch } from "@/components/cloud/MachineSetupLaunch";
+import { PrivateLaunch } from "@/components/cloud/WorkerComposer";
 import { useComposerTask } from "@/hooks/useComposerTask";
 import { hasTaskAccess, isCloudConversation, openCloudSettings, openCloudTask, useCloudAccount, type ProjectSetup } from "@/lib/workspaceCloud";
-import { CloudTaskChat, CloudTaskRows } from "@/components/cloud/CloudTaskChat";
+import { CloudTaskChat, CloudTaskRows, cloudThreads } from "@/components/cloud/CloudTaskChat";
 import { useConversationMove } from "@/components/composer/useConversationMove";
+import { ComposerProjectSetup } from "@/components/composer/ComposerProjectSetup";
 import CloudSetup from "@/components/composer/CloudSetup";
 import { IS_MAC } from "@/lib/platform";
 import { useCanvasDesktop } from "@/hooks/useCanvasDesktop";
@@ -1011,13 +1013,13 @@ function App() {
   }, []);
   // The visible section also belongs to history. Closing resets the next
   // open to Personalization; Back and Forward restore their own section instead.
-  const [settingsTab, setSettingsTab] = useState<SettingsTab | "profile">("appearance");
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | "profile">("general");
   const [userProfile, saveProfile] = useOwnerProfile();
   const profileOpen = settingsOpen && settingsTab === "profile";
   // The pane acknowledges a Board chip's request once its entry is shown.
   const [settingsFocus, setSettingsFocus] = useState<SettingsFocus | null>(null);
   const settingsFocused = useCallback((n: number) => setSettingsFocus((current) => acknowledgeFocus(current, n)), []);
-  const openSettings = (tab: SettingsTab | "profile" = settingsTab === "profile" ? "appearance" : settingsTab) => {
+  const openSettings = (tab: SettingsTab | "profile" = settingsTab === "profile" ? "general" : settingsTab) => {
     closePeek();
     setSettingsTab(tab);
     setSettingsOpen(true);
@@ -1034,7 +1036,7 @@ function App() {
   }, [settingsOpen, settingsTab, cloudTeam?.id, projectSetup]);
   const closeSettings = useCallback(() => {
     setSettingsOpen(false);
-    setSettingsTab("appearance");
+    setSettingsTab("general");
   }, []);
   useEffect(() => {
     if (!settingsOpen || profileOpen) setSettingsFocus(null);
@@ -3896,6 +3898,12 @@ function App() {
         <>
         {selectedSessionId && move.pending}
         {!selectedSessionId && cloud.state && <CloudSetup cloud={cloud} />}
+        {managedTask && task.privateSetup && <ComposerProjectSetup
+          key={JSON.stringify([task.privateSetup.overview.user.id, task.privateSetup.workspace, composerKey, task.privateSetup.path, task.privateSetup.repo])}
+          {...task.privateSetup} />}
+        {managedTask && task.privateLaunch && <PrivateLaunch
+          key={JSON.stringify([task.privateLaunch.overview.user.id, task.privateLaunch.workspace, composerKey])}
+          {...task.privateLaunch} />}
         {managedTask && task.launch && <div className="mb-2 px-2">
           <MachineSetupLaunch key={`${composerKey}:${task.overview?.user.id}:${task.launch.w.id}:${task.launch.project}:${task.project?.setupVersion}`} {...task.launch} />
         </div>}
@@ -3914,6 +3922,7 @@ function App() {
         </>
       }
       held={sendHeld}
+      hideHeldHint={!!(managedTask && task.destination.configuring)}
       activity={{ open: activityOpen, toggle: () => setActivityOpen((open) => !open) }}
       draftHint={
         openDraftId ? (
@@ -4003,7 +4012,9 @@ function App() {
         } : undefined}
         onCreate={() => setAtomSource(null)} onSettings={() => openSettings("workspace")}
         onSearch={() => setCommandMenu("All")} onNew={() => goToSession(handleNewSession)} />}
-      cloudTasks={taskAccess && (cloudOverview?.privateTasks || cloudTeam.feed || cloudTeam.machines.some(m => m.kind === "task")) ?
+      cloudTasks={taskAccess && (cloudOverview?.privateTasks
+        ? cloudTeam.machines.some(m => isCloudConversation(m, cloudOverview, cloudTeam))
+        : cloudTeam.feed || cloudTeam.machines.some(m => m.kind === "task")) ?
         <CloudTaskRows threads={threads} w={cloudTeam} search={search} selected={cloudTaskId} /> : null}
       threads={threads}
       onTransform={setAtomSource}
@@ -4587,6 +4598,9 @@ function App() {
     <BoardOwnerContext value={boardOverview.data?.owner}>
     {previewUI && commandMenu && <previewUI.Search initial={commandMenu} onClose={() => setCommandMenu(null)}
       status={selectedSessionId ? statusBySession[selectedSessionId] : undefined}
+      cloud={!demoUI && taskAccess && cloudOverview?.privateTasks ? {
+        threads: cloudThreads(cloudTeam, cloudOverview, grouping.labels), open: openCloudTask.emit,
+      } : undefined}
       threads={sidebarSessions} atoms={atoms.inventory?.atoms ?? []} selected={selectedSessionId}
       onNew={text => goToSession(() => {
         handleNewSession();
@@ -5187,7 +5201,8 @@ function App() {
       open={settingsOpen && !profileOpen}
       collapsed={collapsed}
       onClose={closeSettings}
-      tab={settingsTab === "profile" ? "appearance" : settingsTab}
+      ownerProfile={userProfile} saveOwnerProfile={saveProfile}
+      tab={settingsTab === "profile" ? "general" : settingsTab}
       onTabChange={(tab) => { setSettingsFocus(null); setSettingsTab(tab); }}
       focus={settingsFocus}
       projectSetup={projectSetup?.workspace === cloudTeam?.id ? projectSetup?.project : undefined}

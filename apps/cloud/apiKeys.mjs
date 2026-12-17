@@ -1,7 +1,9 @@
+import { personalAgent } from "./hostedLogins.mjs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { canRun, field, now, requireThat } from "./plans.mjs";
 import { resourceAccess } from "./visibility.mjs";
 import { credential } from "./artifactPolicy.mjs";
+import { location } from "./recipes.mjs";
 
 export const apiKeySchema = `
   CREATE TABLE IF NOT EXISTS api_keys(
@@ -49,10 +51,13 @@ export function apiKeys(store, models, catalog, verify) {
     return p;
   }
 
-  async function approve(w, member, project, config, changed = stale) {
+  async function approve(w, member, project, config, changed = stale, desktopLogin = false) {
     const { harness, modelProvider, size, consent } = config;
-    requireThat(typeof harness === "string" && Object.hasOwn(catalog.agents, harness) &&
-      catalog.agents[harness].includes(modelProvider), "Choose a supported agent.");
+    const subscription = desktopLogin && catalog.macLogins && personalAgent(harness, modelProvider);
+    if (subscription) requireThat(w.owner === member && project.creator === member && project.audience === "private",
+      "Choose your own private project.", 403);
+    requireThat(subscription || (typeof harness === "string" && Object.hasOwn(catalog.agents, harness) &&
+      catalog.agents[harness].includes(modelProvider)), "Choose a supported agent.");
     const rates = size && catalog.availableSizes ? await catalog.availableSizes() : catalog.sizes;
     const rate = size && rates.find(item => item.id === size);
     if (size) requireThat(rate && canRun(w.plan, rate), "Machine size unavailable.", 403);
@@ -140,7 +145,29 @@ export function apiKeys(store, models, catalog, verify) {
       return { key, policy, w, member, verifiedUntil: verified?.verifiedUntil };
     };
   }
-  async function desktop(workspace, member, { session, project, size, consent }, lock, readOnly = false) {
+  async function privateCheckouts(w, member, primary, checkouts) {
+    requireThat(catalog.privateCheckouts && w.owner === member && primary.creator === member && primary.audience === "private",
+      "Choose your own private project.", 403);
+    requireThat(Array.isArray(checkouts) && checkouts.length >= 1 && checkouts.length <= 5, "Choose one to five repositories.");
+    const seen = new Set();
+    const selected = checkouts.map(entry => {
+      requireThat(entry && typeof entry === "object" && !Array.isArray(entry) &&
+        Object.keys(entry).every(key => key === "repo" || key === "branch"), "Check repository options.");
+      const { repo, branch } = entry;
+      location(repo, branch);
+      requireThat(branch && !credential.test(branch) && !credential.test(repo), "Choose a pushed branch.");
+      requireThat(!seen.has(repo.toLowerCase()), "Choose distinct repositories.");
+      seen.add(repo.toLowerCase());
+      return { repo, branch };
+    });
+    requireThat(selected[0].repo === primary.repo, "Keep the primary repository first.");
+    const available = await all(`SELECT p.repo FROM projects p JOIN project_details d ON d.project=p.id
+      WHERE p.workspace=? AND p.creator=? AND p.audience='private' AND d.archived=0`, w.id, member);
+    requireThat(selected.every(item => available.some(p => p.repo === item.repo)), "Choose connected private repositories.", 403);
+    return selected;
+  }
+
+  async function desktop(workspace, member, { session, project, size, consent, agent, checkouts }, lock, readOnly = false) {
     const w = await access(workspace, member, false, lock);
     paid(w);
     const verified = await verify(w, member);
@@ -151,8 +178,11 @@ export function apiKeys(store, models, catalog, verify) {
     const p = await projectFor(workspace, member, project);
     const key = { id: "desktop:" + digest(JSON.stringify([workspace, member, project])), project, expires, desktop: true };
     if (readOnly) return { w, member, key };
-    const policy = { harness: "claude_code", modelProvider: "anthropic", size: field(size, "size"), dailyLimit: 100 };
-    policy.consent = await approve(w, member, p, { ...policy, consent }, "The connection or project changed. Refresh before sending.");
+    requireThat(agent === undefined || (catalog.macLogins && (agent === "codex" || (agent === "claude_subscription" && catalog.claudeSubscriptions))), "Choose a connected agent.");
+    const policy = { harness: agent === "codex" ? "codex" : "claude_code",
+      modelProvider: agent === "codex" ? "chatgpt" : agent ?? "anthropic", size: field(size, "size"), dailyLimit: 100 };
+    policy.consent = await approve(w, member, p, { ...policy, consent }, "The connection or project changed. Refresh before sending.", true);
+    if (checkouts !== undefined) policy.checkouts = await privateCheckouts(w, member, p, checkouts);
     return { w, member, policy, key, verifiedUntil: verified?.verifiedUntil };
   }
   return { manage, authenticate, desktop, byId: (id, scope) => authorize("id", id, scope) };

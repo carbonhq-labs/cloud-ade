@@ -114,7 +114,7 @@ test("hosted beta enforces invitations across API restarts and login-only stages
       assert.deepEqual(overview.workspaces.map(w => w.id), [workspace.id]);
       for (const data of [catalog, overview]) {
         assert.deepEqual(data.hosted, { enrollment: true, checkout: false, setup: false });
-        assert(!data.privateTasks && !data.compute && !data.apiAccess && !data.delivery && !data.workflows &&
+        assert(!data.privateTasks && !data.privateModels && !data.privateCheckouts && !data.compute && !data.apiAccess && !data.delivery && !data.workflows &&
           !data.publishing && !data.portPreviews && !data.automationEvents && !data.checkoutReviews);
         assert.deepEqual(data.plans, []);
         assert.deepEqual(data.sizes, []);
@@ -125,6 +125,8 @@ test("hosted beta enforces invitations across API restarts and login-only stages
     }
     await start("full", owner);
     const { data } = await request("overview", {}, allowed);
+    assert.equal(data.privateModels, true);
+    assert.equal(data.privateCheckouts, true);
     assert(data.hosted.checkout && data.hosted.setup && data.apiAccess && data.delivery && data.sizes.some(s => s.available));
     await request("onboarding/finish", { email: pending, name: "Pending", password, code: inbox.get(pending) }, null, 400);
     await request("overview", {}, old, 401);

@@ -13,6 +13,8 @@ use uuid::Uuid;
 #[cfg(target_os = "macos")]
 pub(crate) mod claude;
 pub(crate) mod logins;
+#[cfg(target_os = "macos")]
+pub(crate) mod hosted;
 
 const ROOT: &str = "/home/user/carbon-task";
 const CONNECT: &str = "Couldn’t connect to Cloud. Try again.";

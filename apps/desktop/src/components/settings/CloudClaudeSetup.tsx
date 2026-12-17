@@ -4,7 +4,10 @@ import { Input } from "@/components/ui/input";
 import { invoke, LOCAL } from "@/lib/transport";
 import { ConnectionCard, ConnectionCommand, type ConnectionProps } from "./ConnectionCard";
 
-export default function CloudClaudeSetup({ label, ...card }: ConnectionProps & { label: string | null }) {
+export default function CloudClaudeSetup({ label, hosted, ...card }: ConnectionProps & {
+  label: string | null;
+  hosted?: (token: string | null, label: string) => Promise<void>;
+}) {
   const [filled, setFilled] = useState(false);
   const [pending, setPending] = useState<"connect" | "forget" | null>(null);
   const busy = pending !== null;
@@ -22,7 +25,8 @@ export default function CloudClaudeSetup({ label, ...card }: ConnectionProps & {
     setPending("connect");
     setError("");
     try {
-      await invoke("connect_cloud_claude", { token, label: name.value.trim() }, LOCAL);
+      if (hosted) await hosted(token, name.value.trim());
+      else await invoke("connect_cloud_claude", { token, label: name.value.trim() }, LOCAL);
       card.done();
     } catch (e) {
       setError(String(e));
@@ -34,7 +38,8 @@ export default function CloudClaudeSetup({ label, ...card }: ConnectionProps & {
   async function forget() {
     setPending("forget");
     try {
-      await invoke("forget_cloud_claude", {}, LOCAL);
+      if (hosted) await hosted(null, "");
+      else await invoke("forget_cloud_claude", {}, LOCAL);
       card.done();
     } catch (e) {
       setError(String(e));
@@ -57,6 +62,7 @@ export default function CloudClaudeSetup({ label, ...card }: ConnectionProps & {
         <p id="claude-token-hint" className="text-xs text-muted-foreground">
           Carbon checks the token with one short request before saving it to your Mac Keychain.
         </p>
+        {hosted && <p className="text-xs text-muted-foreground">Keep Carbon open on this Mac while a new machine starts. Your Mac encrypts the token for that machine. Only run trusted projects.</p>}
       </div>
       <div className="col-start-2 grid gap-1.5">
         <label htmlFor="claude-label">Label</label>
@@ -69,7 +75,7 @@ export default function CloudClaudeSetup({ label, ...card }: ConnectionProps & {
       {label && <div className="col-start-2 flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">Forgetting a token leaves copies on existing machines.</p>
         <Button type="button" variant="outline" size="sm" disabled={busy} onClick={forget}>
-          {pending === "forget" ? "Forgetting…" : "Forget on this Mac"}
+          {pending === "forget" ? "Forgetting…" : hosted ? "Disconnect from Cloud" : "Forget on this Mac"}
         </Button>
       </div>}
     </ConnectionCard>

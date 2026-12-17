@@ -1,6 +1,8 @@
 import { moveConversation, continuationProject, otherCheckouts } from "@/lib/continueSession";
 import { readDraft, writeDraft } from "@/hooks/useDraft";
 import { taskPreferences } from "@/lib/taskPreferences";
+import { firstPrompt } from "@/lib/agentPreferences";
+import { useCloudAccount } from "@/lib/workspaceCloud";
 import { discardCloud, useCloud } from "@/hooks/useCloud";
 import { supportsAgent } from "@/lib/agentPlatform";
 import { groupProjects, groupFor, lastSelected, preferredPath, rootsAfterSave } from "@/lib/projectMachines";
@@ -287,6 +289,7 @@ type UnsentPick = Partial<Pick<SessionIndexItem, "model" | "effort" | "permissio
 };
 
 export function useSessions() {
+    const preferenceOwner = useCloudAccount().overview?.user.id;
 
     // The sticky defaults. Live state below seeds from these and writes back on
     // every user-initiated change; restoring a session writes live state only.
@@ -1010,6 +1013,9 @@ const handleSendMsg = async (
   if (cwd === null || (!cwd && (target || !isNewSession))) {
     setError("Attach a project first.");
     return false;
+  }
+  if (isNewSession && !target && !machine && serverOfPath(cwd) === LOCAL) {
+    message = firstPrompt(message, preferenceOwner, "local:" + cwd);
   }
   if (!sessionId) {
     // The browser already uses this id, so its tabs follow the first prompt.

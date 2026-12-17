@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from "react";
-import { Check, ChevronDown, Cloud, FolderClosed, Laptop, Link2 } from "lucide-react";
+import { Check, ChevronDown, Cloud, FolderClosed, Laptop, Link2, LoaderCircle } from "lucide-react";
 import { Popover } from "radix-ui";
+import { uniqueProject } from "@/components/cloud/SetupReview";
+import NewProjectDialog from "./NewProjectDialog";
 import AttachProjectDialog from "@/components/composer/AttachProjectDialog";
 import ProfileIcon from "@/components/ProfileIcon";
 import { describeMachine, MachineAction } from "@/components/projects/Machine";
@@ -8,9 +10,10 @@ import ProjectDestination from "@/components/projects/ProjectDestination";
 import ProjectMenu from "@/components/projects/ProjectMenu";
 import { Button } from "@/components/ui/button";
 import type { CloudPicker } from "@/hooks/useCloud";
-import { cloudDialog, managedCloud, openCloudSettings, useCloudAccount } from "@/lib/workspaceCloud";
+import { useComposerAccount } from "@/hooks/useComposerAccount";
+import { cloudDialog, managedCloud, openCloudSettings } from "@/lib/workspaceCloud";
 import { projectAppearance } from "@/lib/projectAppearance";
-import { remoteOf, byMachineName, canLinkTo, machinesOf, preferredPath, type MachineProject } from "@/lib/projectMachines";
+import { remoteOf, byMachineName, canLinkTo, lastSelected, machinesOf, preferredPath, type MachineProject } from "@/lib/projectMachines";
 import { serverName, useServers } from "@/lib/servers";
 import { LOCAL, serverOfPath, type ServerId } from "@/lib/transport";
 import { IS_MAC, LOCAL_MACHINE } from "@/lib/platform";
@@ -32,21 +35,24 @@ export default function ProjectSelector({
   managed?: import("@/lib/taskOptions").Destination;
   cloud?: CloudPicker;
 }) {
-  const { plan, ready } = useCloudAccount();
+  const { plan, ready, privateCloud, projectsInScope } = useComposerAccount();
   const [open, setOpen] = useState<"project" | "machine" | null>(null);
-  const [attaching, setAttaching] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const [attaching, setAttaching] = useState<string | null>(null);
   const [link, setLink] = useState<MachineProject | null>(null);
   const servers = useServers();
   const connected = [LOCAL, ...servers.filter((s) => s.status === "connected" && !s.id.startsWith("cloud-")).map((s) => s.id)];
   const options = projects.map((project) => {
     const members = machinesOf(project);
+    const remote = remoteOf(project);
+    const cloudProject = remote?.startsWith("github.com/") ? uniqueProject(projectsInScope, remote.slice(11)) : undefined;
     const ambiguous = projects.some((p) => p !== project && p.name === project.name);
     const machines = members.map((p) => describeMachine(p.path, servers))
       .sort((a, b) => byMachineName(serverOfPath(a.path), serverOfPath(b.path), serverName));
     const primary = machines.find((m) => m.path === project.path)!;
     return {
       // Two projects of one name read apart the way the sidebar heading draws them.
-      project, machines, path: project.path,
+      project, machines, cloudProject, path: project.path,
       name: ambiguous && serverOfPath(project.path) !== LOCAL ? `${project.name}-${primary.name}` : project.name,
       detail: ambiguous ? primary.label : project.space ?? undefined,
       muted: machines.every((m) => m.disabled),
@@ -55,11 +61,18 @@ export default function ProjectSelector({
         && canLinkTo(project, projects),
     };
   });
-  const current = options.find((o) => o.machines.some((m) => m.path === value)) ?? null;
+  const checkout = options.find(o => o.machines.some(m => m.path === value));
+  const linked = managed?.projectId && options.find(o => o.cloudProject?.id === managed.projectId);
+  const current = linked || checkout || null;
+  const cloudOnly = linked ? undefined : managed?.projectId;
+  const projectName = linked ? linked.name : managed?.projectName ?? current?.name;
   const device = current?.machines.find((m) => m.path === value);
   const local = !device || serverOfPath(device.path) === LOCAL;
   const localName = workspace ? LOCAL_MACHINE : "This computer";
   const inCloud = managedCloud ? ready && managed?.active : cloud?.state;
+  const branch = managedCloud ? managed?.fixedBranch : cloud?.state?.ready?.branch;
+  const cloudReady = inCloud && (managedCloud ? managed?.cloudReady : !!cloud?.state?.ready);
+  const configuring = inCloud && managed?.configuring;
   const name = inCloud ? "Cloud" : local ? localName : device.name;
   const destination = workspace && current && !inCloud ? `${name} · ${workspace.checkout}` : name;
   const Icon = inCloud ? Cloud : local ? Laptop : device.icon;
@@ -70,29 +83,37 @@ export default function ProjectSelector({
 
   function pick(item: typeof current) {
     setOpen(null);
-    if (item === current && !managed?.projectName) return;
+    if (item === current && !cloudOnly && (item || !managed?.active)) return;
     const same = item?.machines.find((m) => serverOfPath(m.path) === serverOfPath(value ?? ""));
     const path = same?.path ?? item?.preferred ?? null;
-    managed?.select(false);
+    if (privateCloud && inCloud && path) managed?.select(true, path);
+    else managed?.select(false);
     onSelect(path);
     if (cloud?.state && path && serverOfPath(path) === LOCAL) cloud.start(path);
     else cloud?.cancel();
+  }
+
+  function newProject(query: string) {
+    setOpen(null);
+    if (!hidden) setAttaching(query);
+    setHidden(false);
   }
 
   const projectPicker = (
     <Popover.Root open={open === "project"} onOpenChange={toggle("project")}>
       <Popover.Trigger asChild>
         <Button type="button" variant="ghost" size="sm"
-          className={cn(workspace ? "destination-picker" : trigger, "min-w-0 max-w-52 shrink", !current && "text-muted-foreground/80")}
-          aria-label={managed?.projectName || current ? `Project, ${managed?.projectName ?? current?.name}` : "Choose project"}>
-          {current ? mark(current) : <FolderClosed />}<span className="truncate">{managed?.projectName ?? current?.name ?? "Choose project"}</span>
-          {workspace && current && <ChevronDown />}
+          className={cn(workspace ? "destination-picker" : trigger, "min-w-0 max-w-52 shrink", !projectName && "text-muted-foreground/80")}
+          aria-label={projectName ? `Project, ${projectName}` : "Choose project"}>
+          {cloudOnly ? <Cloud /> : current ? mark(current) : <FolderClosed />}<span className="truncate">{projectName ?? "Choose project"}</span>
+          {workspace && projectName && <ChevronDown />}
         </Button>
       </Popover.Trigger>
       {open === "project" && <ProjectMenu workspace={!!workspace} items={options} current={current} icon={mark} onPick={pick}
+        cloudProjectId={cloudOnly} cloudProjects={plan ? projectsInScope : []}
         onCloud={ready && managed?.pick ? (id => { setOpen(null); cloud?.cancel(); onSelect(null); managed.pick?.(id); }) : undefined}
-        onManage={() => { setOpen(null); openCloudSettings.emit("workspaceProjects"); }}
-        onCreate={() => { setOpen(null); setAttaching(true); }} />}
+        onManage={plan ? () => { setOpen(null); openCloudSettings.emit(privateCloud ? "cloudAccount" : "workspaceProjects"); } : undefined}
+        onCreate={newProject} />}
     </Popover.Root>
   );
 
@@ -100,14 +121,17 @@ export default function ProjectSelector({
     <>
       {headline ? (
         <ProjectDestination headline options={options} value={value} open={open === "project"} onOpen={toggle("project")}
-          onPick={onSelect} onAttach={() => setAttaching(true)} onLink={setLink} />
+          onPick={onSelect} onAttach={() => newProject("")} onLink={setLink} />
       ) : <>
         {workspace && projectPicker}
         <Popover.Root open={open === "machine"} onOpenChange={toggle("machine")}>
           <Popover.Trigger asChild>
-            <Button type="button" variant="ghost" size="sm" className={cn(workspace ? "destination-picker" : trigger, "min-w-0 max-w-44")} aria-label={`Run on, ${destination}`}>
+            <Button type="button" variant="ghost" size="sm" className={cn(workspace ? "destination-picker" : trigger, "min-w-0 max-w-44")} aria-label={`Run on, ${destination}`}
+              aria-busy={!!configuring} aria-description={configuring ? "Setting up " + configuring.repo : cloudReady ? "Project ready" : undefined}>
               <Icon /><span className="truncate">{destination}</span>
-              {workspace && <ChevronDown />}
+              {configuring && <LoaderCircle aria-hidden className="size-3! motion-safe:animate-spin" />}
+              {cloudReady && <span role="status" aria-label={managed?.privateTask ? "Cloud project ready" : "Cloud ready"} className="size-1.5 shrink-0 rounded-full bg-accent-add" />}
+              {workspace && !inCloud && <ChevronDown />}
             </Button>
           </Popover.Trigger>
           <Popover.Portal>
@@ -128,15 +152,19 @@ export default function ProjectSelector({
                   <MachineAction machine={machine} />
                 </div>;
               })}
-              {managedCloud ? plan && <button type="button" className={row} aria-pressed={managed?.active} onClick={() => {
+              {managedCloud ? plan && (!privateCloud || managed) && <button type="button" className={row} aria-pressed={managed?.active} onClick={() => {
                 setOpen(null);
                 if (!ready) return openCloudSettings.emit("accounts");
                 if (managed?.active) return;
-                if (managed) return managed.select(true);
+                if (managed) {
+                  managed.select(true);
+                  if (privateCloud && !current && !managed.projectName) setOpen("project");
+                  return;
+                }
                 const remote = current && remoteOf(current.project);
                 cloudDialog.emit({ kind: "task", repo: remote?.startsWith("github.com/") ? remote.slice(11) : undefined });
               }}>
-                <Cloud />Cloud<span className="ml-auto text-muted-foreground">Workspace</span>{managed?.active && <Check />}
+                <Cloud />Cloud<span className="ml-auto text-muted-foreground">{branch || "Workspace"}</span>{managed?.active && <Check />}
               </button> : cloud && <button type="button" className={row} disabled={!current || !local} aria-pressed={!!cloud.state}
                 onClick={() => {
                   setOpen(null);
@@ -145,9 +173,15 @@ export default function ProjectSelector({
                 <Cloud />Cloud
                 <span className="text-muted-foreground/80">
                   {!current ? "Choose a project first" : !local ? "Choose this computer first" : !cloud.state ? (IS_MAC ? "Shares Mac logins · Uses credits" : "Pushed branch · Uses credits")
-                    : cloud.state.error ? "Retry setup" : cloud.state.login ? "Check sign-in" : cloud.state.ready ? "Ready" : "Setting up…"}
+                    : cloud.state.error ? "Retry setup" : cloud.state.login ? "Check sign-in" : cloud.state.ready ? branch || "Ready" : "Setting up…"}
                 </span>
                 {cloud.state && <Check className="ml-auto" />}
+              </button>}
+              {configuring && <button type="button" className={row} onClick={() => { setOpen(null); configuring.cancel(); }}>
+                <span className="truncate">Cancel setup for {configuring.repo}</span>
+              </button>}
+              {managed?.privateTask && <button type="button" className={row} onClick={() => { setOpen(null); openCloudSettings.emit("accounts"); }}>
+                <Link2 />Cloud connections
               </button>}
               {current?.canLink && <button type="button" className={row} onClick={() => { setOpen(null); setLink(current.project); }}>
                 <Link2 />Link another machine
@@ -158,14 +192,23 @@ export default function ProjectSelector({
         </Popover.Root>
         {!workspace && projectPicker}
       </>}
-      <AttachProjectDialog
-        open={attaching || !!link}
-        onClose={() => { setAttaching(false); setLink(null); }}
+      {link && <AttachProjectDialog open linkTo={link} onClose={() => setLink(null)}
+        initialServer={value ? serverOfPath(value) : LOCAL} projects={projects.flatMap(machinesOf)} onAttached={onAttached} />}
+      {attaching !== null && <NewProjectDialog
+        initialQuery={attaching}
+        hidden={hidden} setHidden={setHidden}
+        onClose={() => { setHidden(false); setAttaching(null); }}
         initialServer={value ? serverOfPath(value) : LOCAL}
         projects={projects.flatMap(machinesOf)}
-        linkTo={link}
-        onAttached={onAttached}
-      />
+        onAttached={(server, list) => {
+          onAttached(server, list);
+          const attached = lastSelected(list);
+          if (!attached) return;
+          if (privateCloud && inCloud) managed?.select(!!attached.remote?.startsWith("github.com/"), attached.path, attached);
+          else if (cloud?.state && server === LOCAL) cloud.start(attached.path);
+          else cloud?.cancel();
+        }}
+      />}
     </>
   );
 }

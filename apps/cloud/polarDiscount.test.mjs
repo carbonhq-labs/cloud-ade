@@ -116,7 +116,7 @@ test("the sandbox SDK confirms a cardless $0 order, Carbon syncs Plus and loses 
   assert(!f.messages.join(" ").includes(f.checkout.discount.code));
 });
 
-test("the hosted checkout and subscription still reject a sandbox-style 100% discount", async () => {
+test("a discount ID alone cannot prove a hosted discount", async () => {
   const polar = boatPolarFixture();
   const id = randomUUID();
   const checkout = await polar.api.checkouts.create({ products: polar.products, currency: "usd", allow_trial: false,

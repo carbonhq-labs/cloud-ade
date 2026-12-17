@@ -180,6 +180,7 @@ type ChatInputProps = {
   /// Why sending is held, or `null`. Blocks like `notice` but is no failure:
   /// the agent's CLI is updating, and a session should start on the new one.
   held?: string | null;
+  hideHeldHint?: boolean;
   /// Whether the picked model can be handed an image at all.
   ///
   /// `true` where nothing says otherwise, which covers the model list not
@@ -289,6 +290,7 @@ export default function ChatInput({
   activity,
   draftHint,
   held = null,
+  hideHeldHint = false,
   modelTakesImages = true,
   handoff,
   busy = false,
@@ -1343,7 +1345,7 @@ export default function ChatInput({
             )}
           >
             <div className="flex min-w-0 flex-wrap items-center gap-1 text-ui text-muted-foreground/60">
-              {held ?? (
+              {hideHeldHint ? null : held ?? (
                 <>
                   <CornerDownLeft className="size-3" strokeWidth={2} /> to send
                   {draftHint && <span className="flex items-center gap-1">· {draftHint}</span>}

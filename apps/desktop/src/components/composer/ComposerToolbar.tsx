@@ -169,6 +169,7 @@ export default function ComposerToolbar({
       onFastChange={onFastChange}
       isNewSession={isNewSession}
       switchingTo={conversation?.switchingTo}
+      privateTask={managed?.privateTask}
       allowHandoff={!!conversation && !conversation.machine?.progress && !conversation.handoffLocked}
       busy={busy}
       onChange={onModelChange}
@@ -203,7 +204,9 @@ export default function ComposerToolbar({
         />
       ))}
 
-      {offersPermissionModes(harness) && (
+      {managed?.privateTask ? <Tooltip><TooltipTrigger asChild>
+        <Button type="button" variant="ghost" size="sm" aria-disabled="true" className="text-muted-foreground">Auto</Button>
+      </TooltipTrigger><TooltipContent>Private Cloud tasks use Auto permissions.</TooltipContent></Tooltip> : offersPermissionModes(harness) && (
         <PermissionSelector
           harness={harness}
           value={permissionMode}

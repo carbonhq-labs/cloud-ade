@@ -1714,7 +1714,13 @@ async fn dispatch_core(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<
         // Projects and settings.
         list_projects() => crate::projects::list_projects().await;
         add_project(path: String) => crate::projects::add_project(&path).await;
+        project_folders(path: Option<String>) => crate::projects::project_folders(path).await;
+        attach_project_folders(folders: Vec<String>, name: String, icon: Option<String>, color: Option<String>) =>
+            crate::projects::attach_project_folders(folders, name, icon, color).await;
+        create_machine_project(parent: String, name: String, source: Option<String>, github: Option<bool>, folder_only: Option<bool>) =>
+            crate::projects::create_machine_project(parent, name, source, github, folder_only, sink).await;
         github_repos() => crate::projects::github_repos().await;
+        github_branches(slug: String) => crate::projects::github_branches(slug).await;
         clone_github_repo(slug: String) => crate::projects::clone_github_repo(slug, sink).await;
         remove_project(path: String) => crate::projects::remove_project(&path).await;
         set_last_selected_project(path: String) => crate::projects::set_last_selected_project(&path).await;

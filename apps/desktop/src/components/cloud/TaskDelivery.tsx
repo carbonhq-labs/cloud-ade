@@ -172,7 +172,7 @@ function Publish({ pr, change, run, hosted, weight }: {
       {(!hosted || !!weight) && pr.rounds < 2 && <div className="grid gap-1">
         <label className="flex items-center justify-between gap-3">Fix feedback automatically<Switch checked={auto} onCheckedChange={setAuto} /></label>
         <p className="text-xs text-muted-foreground">Allow up to two rounds of fixes, tests and pushes. Carbon may resume this machine
-          {hosted ? ` at ${weight}× workspace minutes. Anthropic bills your API key separately.` : " at normal rates."}</p>
+          {hosted ? ` at ${weight}× workspace minutes. Your agent account covers model usage.` : " at normal rates."}</p>
         {auto && <label className="mt-2 grid gap-1.5">Test command before each automatic push
           <Input value={command} onChange={e => setCommand(e.target.value)} autoComplete="off" className="font-mono" placeholder="pnpm test" />
           <span className="text-xs text-muted-foreground">Tests run untrusted code in the Cloud checkout. Don’t include secrets.</span>

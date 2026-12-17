@@ -1,24 +1,38 @@
 import { useRef, useState } from "react";
+import { HostedLogins } from "./HostedLogins";
 import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { canProvision, hasPrivateWorkflows, loadOverview, request, type Overview } from "@/lib/workspaceCloud";
 
-export function PrivateProjectSetup({ overview, workspace }: { overview: Overview; workspace: string }) {
+export function PrivateProjectSetup({ overview, workspace, initialRepo, onCreated }: {
+  overview: Overview;
+  workspace: string;
+  initialRepo?: string;
+  onCreated?: (repo: string) => void;
+}) {
   const [rows, setRows] = useState<number[]>([]);
   const next = useRef(0);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
-  const { versions } = overview;
+  const { versions, macLogins } = overview;
+  const [accountsDone, setAccountsDone] = useState(!!onCreated && !!versions.github);
+  if (macLogins && (!accountsDone || !versions.github)) {
+    return <HostedLogins overview={overview} workspace={workspace} done={() => setAccountsDone(true)} />;
+  }
 
   async function submit(form: HTMLFormElement) {
-    if (busy || saved || !canProvision(overview, workspace)) return;
+    if (busy || saved) return;
     const data = new FormData(form);
     const field = (key: string) => String(data.get(key) ?? "").trim();
     const repo = field("repo");
     if (!/^[a-z0-9][a-z0-9-]*\/[a-z0-9_][a-z0-9._-]*$/i.test(repo)) {
       return setError("Use a GitHub repository in the form owner/repo.");
+    }
+    const target = macLogins && onCreated ? repo : undefined;
+    if (!canProvision(overview, workspace, target)) {
+      return setError("Check your workspace and choose a repository you haven’t connected yet.");
     }
     const variables: Record<string, string> = Object.create(null);
     for (const id of rows) {
@@ -32,17 +46,17 @@ export function PrivateProjectSetup({ overview, workspace }: { overview: Overvie
     setError("");
     try {
       const { ticket } = await request<{ ticket: string }>("onboarding/setup", { workspace });
-      if (!form.isConnected || !canProvision(overview, workspace) || typeof ticket !== "string" || !ticket.trim()) {
+      if (!form.isConnected || !canProvision(overview, workspace, target) || typeof ticket !== "string" || !ticket.trim()) {
         return setError("Setup changed. Check your account and workspace before trying again.");
       }
       await request<{ id: string }>("provision", {
         repo, branch: field("branch"), initialize: field("initialize"), variables,
-        ...(!versions.anthropic && { anthropic: field("anthropic") }),
+        ...(macLogins ? { useAccounts: true } : !versions.anthropic && { anthropic: field("anthropic") }),
         ...(!versions.github && { github: field("github") }),
       }, ticket);
       form.reset();
       setSaved(true);
-      await loadOverview().catch(() => {});
+      await loadOverview().then(() => onCreated?.(repo)).catch(() => {});
     } catch (error) {
       const status = error instanceof Error && "status" in error ? error.status : null;
       setError(error instanceof Error && (status === 400 || status === 409 || status === 429)
@@ -60,13 +74,13 @@ export function PrivateProjectSetup({ overview, workspace }: { overview: Overvie
     <fieldset className="grid min-w-0 gap-3" disabled={busy}>
       <div className="grid grid-cols-[3fr_2fr] gap-2">
         <label className="grid min-w-0 gap-1">GitHub repository
-          <Input autoFocus required name="repo" placeholder="owner/repo" maxLength={180} spellCheck={false} />
+          <Input autoFocus required name="repo" defaultValue={initialRepo} placeholder="owner/repo" maxLength={180} spellCheck={false} />
         </label>
         <label className="grid min-w-0 gap-1">Branch
           <Input name="branch" placeholder="Default" maxLength={200} spellCheck={false} />
         </label>
       </div>
-      {versions.anthropic ? <p>Using your saved Anthropic API key.</p> :
+      {macLogins ? null : versions.anthropic ? <p>Using your saved Anthropic API key.</p> :
         <label className="grid gap-1">Anthropic API key
           <Input type="password" required name="anthropic" autoComplete="off" />
         </label>}
@@ -87,7 +101,7 @@ export function PrivateProjectSetup({ overview, workspace }: { overview: Overvie
       <Button className="justify-self-start" type="button" variant="outline" size="sm" disabled={rows.length >= 50}
         onClick={() => setRows([...rows, next.current++])}><Plus />Add environment variable</Button>
       <p className="text-xs text-pretty text-muted-foreground">
-        Only use trusted code. The agent can read these variables after initialization. The initialize command cannot. Anthropic bills your key separately.
+        Only use trusted code. The agent can read these variables after initialization. The initialize command cannot.{!macLogins && " Anthropic bills your key separately."}
       </p>
       {error && <p role="alert" className="text-destructive">{error}</p>}
       <Button>{busy ? "Setting up…" : "Create private project"}</Button>

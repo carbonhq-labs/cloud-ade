@@ -43,11 +43,31 @@ function liveProduct(product, id, { products, organizationId }) {
     Array.isArray(product.prices) && product.prices.length === 1 && fixedPrice(product.prices[0], id, plan.dollars * 100);
 }
 
-function fullPriceTotal({ status, amount, net_amount: net, tax_amount: tax, tax_behavior: behavior, total_amount: total }) {
-  if (tax === null && behavior === null) return status === "open" && net === amount && total === amount;
+function discountAmount({ discount_id: id, discount }, price) {
+  if (id === null && discount == null) return 0;
+  if (!polarId(id) || discount?.id !== id) return null;
+  if (discount.duration === "repeating") {
+    if (!Number.isSafeInteger(discount.duration_in_months) || discount.duration_in_months < 1) return null;
+  } else if (!["once", "forever"].includes(discount.duration)) return null;
+  if (discount.type === "fixed") {
+    const cents = discount.amounts?.usd;
+    return Number.isSafeInteger(cents) && cents > 0 ? Math.min(price, cents) : null;
+  }
+  const points = discount.basis_points;
+  if (discount.type !== "percentage" || !Number.isInteger(points) || points < 1 || points > 10000) return null;
+  return Math.round(price * points / 10000);
+}
+
+function checkoutTotal(order) {
+  const { status, amount, net_amount: net, tax_amount: tax, tax_behavior: behavior, total_amount: total } = order;
+  const discount = discountAmount(order, amount);
+  if (discount === null || order.discount_amount !== discount) return false;
+  const due = amount - discount;
+  if (due === 0) return net === 0 && total === 0 && (tax === 0 || tax === null) && order.is_payment_required === false;
+  if (tax === null && behavior === null) return status === "open" && net === due && total === due;
   if (!Number.isSafeInteger(tax) || tax < 0 || !Number.isSafeInteger(net) || net <= 0 ||
       !Number.isSafeInteger(total) || net + tax !== total) return false;
-  return (behavior === "inclusive" && total === amount) || (behavior === "exclusive" && net === amount);
+  return (behavior === "inclusive" && total === due) || (behavior === "exclusive" && net === due);
 }
 
 export function liveCheckout(order, polar) {
@@ -55,8 +75,8 @@ export function liveCheckout(order, polar) {
   const plan = plans[polar.products.indexOf(id)];
   return plan && polarId(order.id) && order.organization_id === polar.organizationId &&
     order.currency === "usd" && order.amount === plan.dollars * 100 && order.allow_trial === false &&
-    order.allow_discount_codes === false && order.discount_id === null && order.discount_amount === 0 &&
-    fullPriceTotal(order) && order.is_free_product_price === false && liveProduct(order.product, id, polar) &&
+    typeof order.allow_discount_codes === "boolean" && checkoutTotal(order) &&
+    order.is_free_product_price === false && liveProduct(order.product, id, polar) &&
     Array.isArray(order.products) && order.products.length === polar.products.length &&
     polar.products.every(pid => {
       const product = order.products.find(p => p?.id === pid);
@@ -71,14 +91,19 @@ export function liveCheckout(order, polar) {
 }
 
 export function liveSubscription(sub, customer, state, polar) {
-  return sub?.id === state.id && sub.customer_id === customer.id && sub.customer?.id === customer.id &&
+  const plan = plans[polar.products.indexOf(state.product_id)];
+  if (!plan || !sub) return false;
+  const price = plan.dollars * 100;
+  const discount = discountAmount(sub, price);
+  return discount !== null && sub.amount === price - discount && sub.id === state.id &&
+    sub.customer_id === customer.id && sub.customer?.id === customer.id &&
     sub.customer.external_id === customer.external_id && sub.customer.organization_id === polar.organizationId &&
     sub.customer.deleted_at === null && sub.ended_at === null && sub.paused_at === null &&
-    sub.discount_id === null && state.discount_id === null &&
+    sub.discount_id === state.discount_id &&
     sub.recurring_interval_count === 1 && ["product_id","status","amount","currency","recurring_interval",
       "current_period_start","current_period_end","ends_at"].every(field => sub[field] === state[field]) &&
     liveProduct(sub.product, sub.product_id, polar) && Array.isArray(sub.prices) && sub.prices.length === 1 &&
-    fixedPrice(sub.prices[0], sub.product_id, sub.amount) && sub.prices[0].id === sub.product.prices[0].id;
+    fixedPrice(sub.prices[0], sub.product_id, price) && sub.prices[0].id === sub.product.prices[0].id;
 }
 
 const seconds = date => Math.floor(Date.parse(date) / 1000);

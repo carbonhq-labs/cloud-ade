@@ -1,6 +1,7 @@
-import { useCallback } from "react";
+import { useSyncExternalStore } from "react";
 
-import { useLocalStorage } from "@/hooks/useLocalStorage";
+import { readLocalStorage, writeLocalStorage } from "@/hooks/useLocalStorage";
+import { channel } from "@/lib/channel";
 import type { ModelByHarness } from "@/lib/model";
 import type { ApprovalPolicy, Effort, Harness, ModelId } from "@/types/events";
 
@@ -49,6 +50,16 @@ type ComposerPrefs = {
   fast: boolean;
 };
 
+const key = "ade.composerPrefs";
+const changed = channel<void>();
+let prefs: ComposerPrefs = { ...SEED, ...readLocalStorage<Partial<ComposerPrefs>>(key, {}) };
+
+function patch(next: Partial<ComposerPrefs>) {
+  prefs = { ...prefs, ...next };
+  writeLocalStorage(key, prefs);
+  changed.emit();
+}
+
 /// The sticky half of the composer. Every control the user can change writes here,
 /// so "I always want acceptEdits on Sonnet" survives both a session switch and a
 /// relaunch, and `handleNewSession` seeds from it instead of from a constant.
@@ -56,16 +67,5 @@ type ComposerPrefs = {
 /// Restoring a *session's* settings must never write here — clicking through old
 /// sessions would otherwise rewrite the defaults behind the user's back.
 export function useComposerPrefs() {
-  const [prefs, setPrefs] = useLocalStorage<ComposerPrefs>("ade.composerPrefs", SEED);
-
-  // Merged over the seed on read, so a record written by an older build that
-  // lacks a key gets the seed for it rather than `undefined` reaching a picker.
-  const merged: ComposerPrefs = { ...SEED, ...prefs };
-
-  const patch = useCallback(
-    (next: Partial<ComposerPrefs>) => setPrefs((prev) => ({ ...SEED, ...prev, ...next })),
-    [setPrefs],
-  );
-
-  return [merged, patch] as const;
+  return [useSyncExternalStore(changed.subscribe, () => prefs, () => prefs), patch] as const;
 }

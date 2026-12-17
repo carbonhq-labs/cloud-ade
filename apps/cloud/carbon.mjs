@@ -257,6 +257,32 @@ export async function history(conn, machine, before) {
   return { messages, olderBefore };
 }
 
+const count = n => Number.isSafeInteger(n) && n >= 0 ? n : null;
+const modelId = id => typeof id === "string" && id.length <= 64 &&
+  /^(?:codex|(?:claude-)?(?:opus|sonnet|haiku|fable)(?:-\d+(?:[.-]\d+)*)?|gpt-\d+(?:\.\d+)?(?:-[a-z0-9]+)*)$/.test(id) ? id : null;
+
+function usageRow(row) {
+  return {
+    model: modelId(row.model), inputTokens: count(row.inputTokens), outputTokens: count(row.outputTokens),
+    cachedInputTokens: count(row.cachedInputTokens), cacheWriteTokens: count(row.cacheWriteTokens),
+    costUsd: Number.isFinite(row.costUsd) && row.costUsd >= 0 && row.costUsd <= Number.MAX_SAFE_INTEGER ? row.costUsd : null,
+  };
+}
+
+export function chatSpend(value) {
+  const model = modelId(value?.model);
+  if (!model || !Array.isArray(value.turns)) return;
+  const tokens = count(value.tokens);
+  const turns = [];
+  for (const turn of value.turns.slice(-30)) {
+    if (!turn || typeof turn !== "object" || Array.isArray(turn)) continue;
+    const perModel = Array.isArray(turn.perModel)
+      ? turn.perModel.slice(0, 8).filter(row => modelId(row?.model)).map(usageRow) : [];
+    turns.push({ ...usageRow(turn), perModel });
+  }
+  return { model, ...tokens !== null && { tokens }, turns };
+}
+
 async function transcript(conn, machine, target, sessions, crewTurn) {
   const tasks = sessions.filter(s => s.parentSessionId === machine.session)
     .map(({ sessionId, title }) => ({ id: sessionId, title }));
@@ -265,9 +291,11 @@ async function transcript(conn, machine, target, sessions, crewTurn) {
     liveState(conn, [target]),
   ]);
   const outcomes = {};
+  const turns = [];
   let run;
   for (const { payload, subagent } of events) {
     if (subagent) continue;
+    if (payload.type === "turn_completed" && payload.usage) turns.push(payload.usage);
     if (payload.type === "user_message") run = payload.text.match(/\[Automation run ([a-f0-9-]{36})\]$/)?.[1];
     if (run && payload.type === "turn_completed") {
       outcomes[run] = turnKind(payload) === "completed" ? "success" : "error";
@@ -287,6 +315,7 @@ async function transcript(conn, machine, target, sessions, crewTurn) {
     if (outcome) crew[crewTurn] = outcome;
     cursor = page.olderBefore;
   }
-  return { session: target.sessionId, tasks, messages, outcomes, crew, lastTurn: last?.authFailed ? "error" : last?.status,
+  const spend = target.sessionId === machine.session && chatSpend({ model: target.model, tokens: target.tokens, turns });
+  return { session: target.sessionId, tasks, messages, outcomes, crew, ...spend && { spend }, lastTurn: last?.authFailed ? "error" : last?.status,
     working, queued, asks };
 }

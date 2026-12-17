@@ -1,14 +1,13 @@
-import { useState } from "react";
-import { Atom, CalendarClock, Cloud, GitPullRequest, Pin, Users } from "lucide-react";
+import { Fragment, useState } from "react";
+import { Atom, Cloud, Pin, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { SelectField } from "@/components/ui/select-field";
-import { Reviews } from "@/components/settings/Reviews";
+import { cn } from "@/lib/utils";
 import { organization } from "@/lib/taskOptions";
 import {
-  canPublish, hasHostedDelivery, hasPrivateWorkflows, hasTaskAccess, isCloudConversation, loadOverview,
-  openCloudTask, request, selectWorkspace, useCloudAccount, type Workspace, type Machine, type Overview,
+  canPublish, hasHostedDelivery, hasTaskAccess, isCloudConversation, loadOverview,
+  openCloudTask, request, useCloudAccount, type Workspace, type Machine, type Overview,
 } from "@/lib/workspaceCloud";
+import { ThreadActivity } from "@/components/workspace/ThreadActivity";
 import { ThreadContent } from "@/components/sidebar/ThreadContent";
 import { matchesThread, type ThreadView } from "@/hooks/useThreadView";
 import { AGENT_NAMES } from "@/lib/model";
@@ -20,81 +19,93 @@ import { CloudActivity } from "./CloudActivity";
 import { TaskDelivery } from "./TaskDelivery";
 import { HostedTaskControls } from "./HostedTaskControls";
 import { Access, Conversation } from "./Workspace";
-import { NewWorkerTask } from "./WorkerComposer";
-import { Schedules } from "./SharedAutomations";
 
-function PrivateWorkflows({ w, overview }: { w: Workspace; overview: Overview }) {
-  const [view, setView] = useState<"automations" | "reviews">();
-  return <>
-    <NewWorkerTask w={w} overview={overview} atom />
-    <Button variant="ghost" size="sm" className="justify-start rounded-full" onClick={() => setView("automations")}>
-      <CalendarClock />Automations
-    </Button>
-    <Button variant="ghost" size="sm" className="justify-start rounded-full" onClick={() => setView("reviews")}>
-      <GitPullRequest />Private reviews
-    </Button>
-    <Dialog open={!!view} onOpenChange={show => { if (!show) setView(undefined); }}>
-      {view === "automations" && <Schedules w={w} overview={overview} />}
-      {view === "reviews" && <DialogContent className="max-h-[90dvh] w-[92vw] max-w-xl grid-cols-[minmax(0,1fr)] gap-3 overflow-auto text-ui motion-reduce:animate-none">
-        <div className="grid gap-1 pe-6">
-          <DialogTitle>Private reviews</DialogTitle>
-          <DialogDescription>Read pull requests with your GitHub connection. Findings stay in Carbon.</DialogDescription>
-        </div>
-        <Reviews w={w} overview={overview} />
-      </DialogContent>}
-    </Dialog>
-  </>;
+// Keep Cloud IDs out of the local session list. Its actions include file reads, edits and automation.
+export function cloudThreads(w: Workspace, overview: Overview | undefined, labels: ThreadView["grouping"]["labels"]) {
+  if (!overview?.workspaces.includes(w) || !hasTaskAccess(w, overview)) return [];
+  const projects = new Map(w.projects.map(p => [p.id, p]));
+  const manage = !hasHostedDelivery(overview) || w.owner;
+  return w.machines.filter(m => isCloudConversation(m, overview, w)).map(m => {
+    const project = m.project ? projects.get(m.project) : undefined;
+    const projectName = project?.name || project?.repo?.split("/").pop() || w.name;
+    const local = labels[m.id];
+    const pinned = !!local?.pinned;
+    const folders = [...local?.folders ?? [], ...m.labels?.folders ?? []];
+    const pull = manage && m.pull ? { number: m.pull.number, status: m.pull.status } : undefined;
+    const harness = Object.hasOwn(AGENT_NAMES, m.harness) ? m.harness as Harness : undefined;
+    const lease = m.state === "running" ? m.lease : undefined;
+    const activity = lease?.waiting ? "waiting" : lease?.working ? "working" : undefined;
+    const state = m.state !== "running" ? m.state : lease?.job ? "Job" : null;
+    const keywords = ["Carbon Cloud", w.name, projectName, project?.repo, m.kind, harness && AGENT_NAMES[harness],
+      pinned && "pinned", m.unread && "unread", activity, state, pull && `PR #${pull.number} ${pull.status}`,
+      ...folders, ...local?.tags ?? [], ...m.labels?.tags ?? []].filter(Boolean).join(" ");
+    return { id: m.id, kind: m.kind, name: m.name, project: m.project, projectName, harness, pinned,
+      folder: folders[0], unread: m.unread, activity, state, pull, keywords };
+  }).sort((a, b) => Number(b.pinned) - Number(a.pinned));
+}
+
+type Thread = ReturnType<typeof cloudThreads>[number];
+
+function cloudGroups(tasks: Thread[], grouping?: ThreadView["grouping"]) {
+  const groups = new Map<string, { heading?: string; tasks: Thread[] }>();
+  const project = grouping?.groupBy === "Projects";
+  const folder = grouping?.groupBy === "Folders";
+  for (const task of tasks) {
+    const key = project ? task.project ?? "" : folder ? task.folder ?? "" : "";
+    const heading = project ? task.projectName : folder ? task.folder || "No folder" : undefined;
+    const group: { heading?: string; tasks: Thread[] } = groups.get(key) ?? { heading, tasks: [] };
+    group.tasks.push(task);
+    groups.set(key, group);
+  }
+  return groups;
 }
 
 export function CloudTaskRows({ w, search, selected, threads }: {
   w: Workspace; search: string; selected: string; threads?: ThreadView;
 }) {
-  const { overview } = useCloudAccount();
+  const { overview } = useCloudAccount("tasks");
   const labels = threads?.grouping.labels ?? organization();
   const filter = threads?.filter ?? "All";
-  const isolated = overview?.privateTasks;
-  const hosted = hasHostedDelivery(overview);
-  const manage = !hosted || w.owner;
-  const workspaces = hosted && overview?.workspaces.filter(item => hasTaskAccess(item, overview));
-  const tasks = w.machines.filter(m => isCloudConversation(m, overview, w) &&
-    (filter === "Unread" ? !!m.unread : matchesThread(filter, { pinned: !!labels[m.id]?.pinned },
-      m.lease?.working ? "in_progress" : "idle", !!m.lease?.waiting)) &&
-    [m.name, ...m.labels?.folders ?? [], ...m.labels?.tags ?? []]
-    .join(" ").toLowerCase().includes(search.trim().toLowerCase())).sort((a, b) => Number(!!labels[b.id]?.pinned) - Number(!!labels[a.id]?.pinned));
-  if (!tasks.length && !isolated && (!overview?.taskActivity || search)) return null;
-  return <section aria-label="Cloud tasks" className="mb-2 grid min-w-0 grid-cols-1 gap-px text-ui">
-    <div className="flex min-w-0 items-center justify-between gap-1">
-      {workspaces && workspaces.length > 1 ?
-        <SelectField label="Switch workspace" size="sm" variant="ghost" value={w.id} onChange={selectWorkspace}
-          className="w-full text-xs text-muted-foreground" options={workspaces.map(item => ({
-            value: item.id, label: `${item.name} · ${item.owner ? "Private Boat" : "Shared"}`,
-          }))} /> :
-        (threads?.grouping.groupBy !== "None" || hosted || isolated) && <h3 className="truncate px-2 py-1 text-xs text-muted-foreground">{w.name} · {!manage ? "Shared" : overview?.hosted ? "Private Boat" : isolated ? "Sandbox" : "Cloud"}</h3>}
-      {manage && overview && <CloudActivity w={w} overview={overview} compact />}
-    </div>
-    {manage && isolated && <NewWorkerTask key={`${overview.user.id}:${w.id}`} w={w} overview={overview} />}
-    {manage && overview && hasPrivateWorkflows(overview) && w.plan && <PrivateWorkflows key={`workflows:${overview.user.id}:${w.id}`} w={w} overview={overview} />}
-    {tasks.map(m => {
-      const project = w.projects.find(p => p.id === m.project);
-      const pinned = labels[m.id]?.pinned;
-      const title = <>
-        {m.kind === "atom" && <Atom aria-label="Private Atom" className="size-3.5 shrink-0" />}
-        <span className={`mr-auto truncate ${m.unread ? "font-semibold" : ""}`}>{m.name}</span>
-        {!!m.unread && <span aria-label={`${m.unread} unread updates`} className="rounded-full bg-muted px-1.5 text-xs tabular-nums">{m.unread}</span>}
-      </>;
-      const pull = manage && m.pull && <span className="shrink-0 text-xs text-muted-foreground">#{m.pull.number} · {m.pull.status}</span>;
-      const state = m.state !== "running" ? m.state : overview?.lifecycle &&
-        (m.lease?.waiting ? "Waiting" : m.lease?.working ? "Working" : m.lease?.job ? "Job" : null);
-      const status = state && <span className="shrink-0 text-xs text-muted-foreground">{state}</span>;
-      return <button key={m.id} type="button"
-        className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sidebar-foreground/80 hover:bg-sidebar-accent/50 aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground"
-        aria-pressed={m.id === selected} onClick={() => openCloudTask.emit(m.id)}>
-        {threads?.density === "Detailed" ? <ThreadContent name={project?.name || project?.repo.split("/").pop() || w.name}
-          harness={Object.hasOwn(AGENT_NAMES, m.harness) ? m.harness as Harness : undefined} machine="Carbon Cloud"
-          pinned={pinned} title={title} status={status} pull={pull} />
-          : <>{pinned ? <Pin className="size-3.5 shrink-0" /> : m.kind !== "atom" && <Cloud className="size-3.5 shrink-0" />}{title}{pull}{status}</>}
-      </button>;
-    })}
+  const detailed = threads?.density === "Detailed";
+  const terms = search.trim().toLowerCase().split(/\s+/);
+  const tasks = cloudThreads(w, overview, labels).filter(m =>
+    (filter === "Unread" ? !!m.unread : matchesThread(filter, m,
+      m.activity === "working" ? "in_progress" : "idle", m.activity === "waiting")) &&
+    terms.every(term => (m.name + " " + m.keywords).toLowerCase().includes(term)));
+  if (!tasks.length) return null;
+  return <section aria-label="Cloud tasks" className="grid min-w-0 grid-cols-1 gap-px text-ui">
+    {Array.from(cloudGroups(tasks, threads?.grouping), ([key, group]) => <Fragment key={key}>
+      {group.heading && <h3 className="flex min-h-6 items-center truncate pr-0.5 pl-2 text-ui text-muted-foreground/70">
+        <span className="truncate">{group.heading}</span>
+      </h3>}
+      {group.tasks.map(m => {
+        const { pinned } = m;
+        const waiting = m.activity === "waiting";
+        const title = <>
+          {m.kind === "atom" && <Atom aria-label="Private Atom" className="size-3.5 shrink-0" />}
+          <span className={cn("min-w-0 flex-1 truncate", detailed && "thread-fade text-sm leading-5")}>{m.name}</span>
+        </>;
+        const pull = m.pull && <span className="shrink-0 text-xs text-muted-foreground">#{m.pull.number} · {m.pull.status}</span>;
+        const status = m.activity ? <ThreadActivity state={waiting ? "waiting" : "working"} label={waiting ? "Waiting" : "Working"} />
+          : m.state && <span className="shrink-0 text-xs text-muted-foreground">{m.state}</span>;
+        return <button key={m.id} type="button"
+          className={cn("relative flex w-full min-w-0 shrink-0 cursor-pointer items-center rounded-md text-left text-sidebar-foreground/80 hover:bg-sidebar-accent/50 focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground",
+            detailed ? "min-h-13 py-1.5 pr-2" : "min-h-7 pr-0.5")}
+          aria-pressed={m.id === selected} onClick={() => openCloudTask.emit(m.id)}>
+          <span className="flex w-2 shrink-0 items-center self-stretch">
+            {(waiting || !!m.unread) && <span role="img" aria-label={waiting ? "Waiting for you" : `${m.unread} unread updates`}
+              className={cn("h-1.5 w-0.5 rounded-[1px]", waiting ? "bg-accent-command" : "bg-accent-add")} />}
+          </span>
+          {detailed ? <ThreadContent name={m.projectName}
+            harness={m.harness} machine="Carbon Cloud"
+            pinned={pinned} title={title} status={status} pull={pull} />
+            : <span className="flex min-w-0 flex-1 items-center gap-1.5">
+              {pinned && <Pin className="size-3 shrink-0 text-muted-foreground" aria-label="Pinned" />}
+              {title}{pull}{status}
+            </span>}
+        </button>;
+      })}
+    </Fragment>)}
   </section>;
 }
 

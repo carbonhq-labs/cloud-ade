@@ -449,7 +449,9 @@ test("rejects unapproved configuration, stale consent, credentials and privilege
   const { token } = await mint();
   for (const fields of [{ task: "child" }, { workspace: f.workspace }, { permissionMode: "bypassPermissions" },
     { size: "large" }, { project }, { user: member.id }, { audience: "workspace" }, { prompt: token },
-    { requestId: "bad" }, { delivery: "queue" }]) await api(token, create, { ...message(), ...fields }, 400);
+    { model: "opus" }, { effort: "high" }, { requestId: "bad" }, { delivery: "queue" }]) {
+    await api(token, create, { ...message(), ...fields }, 400);
+  }
   await f.connect(owner);
   await api(token, create, message(), 409);
   const next = (await mint()).token;

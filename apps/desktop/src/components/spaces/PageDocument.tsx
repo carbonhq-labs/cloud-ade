@@ -1,3 +1,4 @@
+import { useMarkdownView } from "@/lib/viewPreferences";
 import { ShareCopy } from "@/components/cloud/SharedItems";
 import { pathBasename } from "@/lib/paths";
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -40,7 +41,8 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
   const [uploading, setUploading] = useState<number | null>(null);
   const [linkPickerOpen, setLinkPickerOpen] = useState(false);
   const reason = richMarkdownReason(draft.markdown);
-  const [mode, setMode] = useState<Mode>(() => reason ? "source" : "rich");
+  const [preferred] = useMarkdownView();
+  const [mode, setMode] = useState<Mode>(() => reason && preferred === "rich" ? "source" : preferred);
   const [editorPending, setEditorPending] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);

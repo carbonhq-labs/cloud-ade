@@ -1,3 +1,12 @@
+import { useCloudAccount } from "@/lib/workspaceCloud";
+import type { UserProfile } from "@/lib/userProfile";
+import { PersonalProfile, DisplaySettings, Unavailable, CredentialsSettings, ApiSettings } from "./settings/PersonalSettings";
+import OrganizationSettings from "./settings/OrganizationSettings";
+import ModelsSettings from "./settings/ModelsSettings";
+import ProjectsSettings from "./settings/ProjectsSettings";
+import AgentPreferences from "./settings/AgentPreferences";
+import ImportSettings from "./settings/ImportSettings";
+import ThreadsSettings from "./settings/ThreadsSettings";
 import { AgentIntegrations } from "./settings/AgentIntegrations";
 import { InputSettings, NotificationSettings, SidebarSettings } from "@/components/settings/TaskPreferences";
 import type { ProfileAppearance, ProfileAppearances } from "@/lib/profileAppearance";
@@ -109,6 +118,7 @@ export default function SettingsPage({
   fullscreen,
   projects,
   spaces,
+  ownerProfile, saveOwnerProfile,
   profileAppearances,
   onProfileAppearanceChange,
   onProjectAppearanceChange,
@@ -146,6 +156,8 @@ export default function SettingsPage({
   /// filed into a space, so a narrowed list would hide the rows to move.
   projects: Project[];
   spaces: string[];
+  ownerProfile?: UserProfile;
+  saveOwnerProfile?: (next: UserProfile) => Promise<void>;
   profileAppearances: ProfileAppearances;
   onProfileAppearanceChange: (name: string, appearance: ProfileAppearance) => void;
   onProjectAppearanceChange: Parameters<typeof SpacesSettings>[0]["onProjectAppearanceChange"];
@@ -187,12 +199,71 @@ export default function SettingsPage({
   onOpenBoardChannel?: (path: string) => void;
 }) {
   const transcription = useTranscriptionSettings(open);
+  const { w, overview } = useCloudAccount(true);
+  const split = !!(overview?.hosted || overview?.sandbox);
+  const privateSetup = !!(overview?.hosted && overview.privateTasks && w?.owner && w.plan);
 
   if (!open) return null;
 
   return (
     <SettingsTabs tab={tab} onTabChange={onTabChange} onClose={onClose} hasTracker={integrations.connected.linear} rail={rail} collapsed={collapsed} navigation={navigation} fullscreen={fullscreen}>
       {(goTo, target) => ({
+        general: <>
+            <Section title="Workspace">
+              <AutoHideRow
+                label="Auto-hide side tabs outside Chat"
+                checked={autoHidePanel}
+                onChange={onAutoHidePanelChange}
+              />
+              <PanelSideRow value={panelSide} onChange={onPanelSideChange} />
+              <SoundsRow />
+            </Section>
+            <SidebarSettings />
+            <Section title="Applications">
+              <OpenFilesRow />
+              <BrowserRow />
+            </Section>
+            <InputSettings />
+            <Unavailable title="Startup" items={["Start at login", "Show in menu bar"]} />
+        </>,
+        personalProfile: ownerProfile && saveOwnerProfile ?
+          <PersonalProfile profile={ownerProfile} onSave={saveOwnerProfile} /> : <MyAccount />,
+        security: <>
+          <MyAccount security />
+          <Unavailable title="Account protection" items={["Two-step verification", "Authenticator app", "Recovery codes", "Passkeys"]} />
+        </>,
+        referrals: null,
+        experiments: <>
+          <Section title="Early access">
+              <SettingRow
+                id="beta-updates"
+                label="Beta updates"
+                description="Get early releases before they’re fully tested."
+              >
+                <Switch
+                  id="beta-updates"
+                  checked={updateChannel === "beta"}
+                  onCheckedChange={onBetaUpdatesChange}
+                />
+              </SettingRow>
+          </Section>
+          <Unavailable title="Agent experiments" items={["Memory"]} />
+        </>,
+        models: privateSetup ? <>
+          <ModelsSettings />
+          <Unavailable title="Organization connections" items={["Organization default", "Member connections"]} />
+        </> : <AccountsSettings cwd={cwd} />,
+        credentials: <CredentialsSettings done={() => goTo("models")} />,
+        api: <ApiSettings />,
+        import: <ImportSettings />,
+        instructions: <AgentPreferences section="instructions" projects={projects} />,
+        git: <AgentPreferences section="git" projects={projects} />,
+        threads: <ThreadsSettings />,
+        reviewRepositories: <AgentPreferences section="reviewRepositories" projects={projects} />,
+        reviewAgent: <AgentPreferences section="reviewAgent" projects={projects} />,
+        workspaceIdentity: <OrganizationSettings section="workspaceIdentity" />,
+        workspaceDocks: null,
+        workspaceAudit: split ? null : <WorkspaceSettings section="Activity" />,
         appearance: (
           <>
             <Section title="Appearance">
@@ -206,20 +277,11 @@ export default function SettingsPage({
               ))}
               <ZoomRow />
             </Section>
-            <Section title="Workspace">
-              <AutoHideRow
-                label="Auto-hide side tabs outside Chat"
-                checked={autoHidePanel}
-                onChange={onAutoHidePanelChange}
-              />
-              <PanelSideRow value={panelSide} onChange={onPanelSideChange} />
-              <SoundsRow />
-            </Section>
-            <SidebarSettings />
+            <DisplaySettings />
           </>
         ),
         composer: <><InputSettings /><HandoffSettings /></>,
-        notifications: <NotificationSettings />,
+        notifications: <><NotificationSettings /><Unavailable title="Other channels" items={["Slack", "Email"]} /></>,
         shortcuts: <ShortcutsSettings reveal={target} />,
         spaces: (
           <SpacesSettings
@@ -237,20 +299,34 @@ export default function SettingsPage({
             onMoveProject={onMoveProject}
           />
         ),
-        servers: <ServersSettings reveal={target} />,
+        servers: <>
+          <ServersSettings reveal={target} />
+          <Unavailable title="Cloud handoff" items={["Cloud checkpoints", "Move threads between devices and Cloud"]} />
+        </>,
         cloudAccount: <MyAccount />,
         workspaceReviews: <WorkspaceSettings section="Reviews" />,
-        workspaceIssues: <WorkspaceSettings section="Issues" />,
-        workspaceActivity: <WorkspaceSettings section="Activity" />,
-        workspace: <WorkspaceSettings section="General" />,
-        workspaceMembers: <WorkspaceSettings section="Members" />,
-        workspaceProjects: <WorkspaceSettings section="Projects" projectSetup={projectSetup} />,
+        workspaceIssues: split ? <OrganizationSettings section="workspaceIssues" /> : <WorkspaceSettings section="Issues" />,
+        workspaceActivity: split ? <OrganizationSettings section="workspaceActivity" /> : <WorkspaceSettings section="Activity" />,
+        workspace: split ? <OrganizationSettings section="workspace" /> : <WorkspaceSettings section="General" />,
+        workspaceMembers: split ? <OrganizationSettings section="workspaceMembers" /> : <WorkspaceSettings section="Members" />,
+        workspaceProjects: privateSetup ? <ProjectsSettings projectSetup={projectSetup} /> :
+          !split && w?.plan ? <WorkspaceSettings section="Projects" projectSetup={projectSetup} /> :
+          <Section title="Projects">
+            {projects.map(project => <div key={project.path} className="text-ui">
+              <p>{project.name}</p><p className="truncate text-muted-foreground">{project.path}</p>
+            </div>)}
+            <div className="flex items-center justify-between gap-3 text-ui">
+              <span>{projects.length ? "Group projects into profiles." : "No projects attached."}</span>
+              <Button variant="outline" size="sm" onClick={() => goTo("spaces")}>Manage profiles</Button>
+            </div>
+          </Section>,
         workspaceMachines: <WorkspaceSettings section="Machines" />,
-        workspaceUsage: <WorkspaceSettings section="Usage" />,
-        workspaceBilling: <WorkspaceSettings section="Billing" />,
+        workspaceUsage: split ? <OrganizationSettings section="workspaceUsage" /> : <WorkspaceSettings section="Usage" />,
+        workspaceBilling: split ? <OrganizationSettings section="workspaceBilling" /> : <WorkspaceSettings section="Billing" />,
         accounts: <AccountsSettings cwd={cwd} />,
         agents: <AgentsSettings cwd={cwd} />,
-        mcp: <McpSettings projects={projects} focus={focus?.tab === "mcp" ? focus : undefined} onFocused={onFocused} />,
+        mcp: <><McpSettings projects={projects} focus={focus?.tab === "mcp" ? focus : undefined} onFocused={onFocused} />
+          <Unavailable title="Plugins" items={["Plugin marketplace"]} /></>,
         skills: <SkillsSettings focus={focus?.tab === "skills" ? focus : undefined} onFocused={onFocused} />,
         transcription: (
           <TranscriptionSettings
@@ -266,11 +342,13 @@ export default function SettingsPage({
         ),
         integrations: (
           <>
-            <Section title="Applications">
-              <OpenFilesRow />
-              <BrowserRow />
-            </Section>
             <Section title="Connections">
+              <SettingRow label="GitHub" id="github-connection" description="Manage the account Carbon uses to access repositories.">
+                <Button id="github-connection" size="sm" variant="outline"
+                  onClick={() => goTo(privateSetup && overview?.macLogins && overview.hosted?.setup ? "credentials" : "accounts")}>
+                  Manage
+                </Button>
+              </SettingRow>
               <IssueTrackerRow {...integrations} />
               <BoardRow onOpenChannel={onOpenBoardChannel} />
             </Section>

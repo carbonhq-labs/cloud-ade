@@ -71,7 +71,9 @@ function active(run: Run) {
   return ["Queued", "Starting", "Reviewing", "Sending", "Publishing"].includes(run.state);
 }
 
-export function ReviewForm({ w, project, overview, pull }: { pull?: number; w: Workspace; project: Project; overview: Overview }) {
+export function ReviewForm({ w, project, overview, pull, agentOnly }: {
+  pull?: number; agentOnly?: boolean; w: Workspace; project: Project; overview: Overview;
+}) {
   const workspace = w.id;
   const id = project.id;
   const hosted = !!overview.hosted;
@@ -204,7 +206,7 @@ export function ReviewForm({ w, project, overview, pull }: { pull?: number; w: W
       }}>
         <fieldset disabled={busy} className="grid min-w-0 grid-cols-1 gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>Review mode
+            <div data-setting="Review mode">Review mode
               <p className="text-xs text-muted-foreground">{settings.enabled && !stale ? `Active: ${modes.find(m => m.value === settings.mode)?.label ?? "Automatic"}` : "Reviews off"}</p>
             </div>
             <SelectField label="Review mode" value={current} onChange={value => { setMode(value); setAccepted(""); }} options={modes} />
@@ -217,18 +219,18 @@ export function ReviewForm({ w, project, overview, pull }: { pull?: number; w: W
             size ? <p className="text-muted-foreground">{w.name} pays {size.weight}× workspace minutes for a {size.cpu} CPU / {size.ram} GB machine. {hosted ? "Anthropic bills your API key separately." : "Your model provider bills separately."}</p> :
             <p>No review machine is available on this plan.</p>}
           {ready && <>
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div data-setting="Review agent" className="flex flex-wrap items-center justify-between gap-2">
               {hosted ? <span>Claude Code · Anthropic</span> :
                 <SelectField label="Review agent" className="max-w-full" value={selected} onChange={value => { setAgent(value); setAccepted(""); }} options={agents} />}
-              <label className="flex items-center gap-2">Daily limit (UTC)<Input type="number" name="cap" className="w-20" required min={1} max={50} defaultValue={settings.cap ?? 5} onChange={() => { if (hosted) setAccepted(""); }} /></label>
+              <label data-setting="Daily limit" className="flex items-center gap-2">Daily limit (UTC)<Input type="number" name="cap" className="w-20" required min={1} max={50} defaultValue={settings.cap ?? 5} onChange={() => { if (hosted) setAccepted(""); }} /></label>
             </div>
             {!hosted && <><div className="flex flex-wrap items-center justify-between gap-2">Minimum severity to post
               <SelectField label="Minimum severity to post" value={threshold ?? settings.threshold ?? "medium"} onChange={setThreshold} options={thresholds} />
             </div>
             <label className="flex items-start gap-2"><input type="checkbox" name="investigate" className="mt-1" defaultChecked={settings.investigate} />
               Also post findings that need investigation</label></>}
-            <label className="grid min-w-0 gap-1">Review instructions<textarea aria-label="Review instructions" rows={2} className="min-w-0 rounded-xl border border-border bg-background p-3" name="instructions" maxLength={1600} defaultValue={settings.instructions} /></label>
-            <details data-setting="PR filters">
+            <label data-setting="Review instructions" className="grid min-w-0 gap-1">Review instructions<textarea aria-label="Review instructions" rows={agentOnly ? 5 : 2} className="min-w-0 rounded-xl border border-border bg-background p-3" name="instructions" maxLength={1600} defaultValue={settings.instructions} /></label>
+            <details data-setting="PR filters" open={agentOnly}>
               <summary className="cursor-pointer">PR filters</summary>
               <div className="mt-3 grid gap-2">
                 <p className="text-xs text-muted-foreground">Carbon skips drafts and bots.</p>
@@ -246,7 +248,7 @@ export function ReviewForm({ w, project, overview, pull }: { pull?: number; w: W
           {(enabled || settings.enabled) && <Button className="justify-self-end" size="sm" formNoValidate={!enabled} disabled={!canSave}>{!enabled ? "Turn off" : settings.enabled ? "Save changes" : "Turn on reviews"}</Button>}
         </fieldset>
       </form>
-      {canRun && <form className="grid gap-1.5" onSubmit={e => {
+      {!agentOnly && canRun && <form className="grid gap-1.5" onSubmit={e => {
         e.preventDefault();
         void run(Number(new FormData(e.currentTarget).get("pr")));
       }}>
@@ -259,8 +261,8 @@ export function ReviewForm({ w, project, overview, pull }: { pull?: number; w: W
     </div>
     {error && <p role="alert" className="px-4 wrap-anywhere text-destructive">{error}</p>}
     {workflow.notice}
-    <ReviewResults settings={settings} busy={busy || refresh} simulated={simulated} hosted={hosted} publicReviews={!hosted && !simulated && !unavailable}
-      save={save} recheck={canRun ? run : undefined} />
+    {!agentOnly && <ReviewResults settings={settings} busy={busy || refresh} simulated={simulated} hosted={hosted} publicReviews={!hosted && !simulated && !unavailable}
+      save={save} recheck={canRun ? run : undefined} />}
   </>;
 }
 

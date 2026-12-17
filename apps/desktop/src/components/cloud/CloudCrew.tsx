@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { looksSecret } from "@/lib/wake";
 import { loadOverview, openCloudTask, request, type Machine, type Overview, type Project, type Workspace } from "@/lib/workspaceCloud";
-import { providers } from "./Connections";
+import { machineProviders as providers } from "./Connections";
 import { area, CrewDrafts, type Draft, type Execute } from "./CrewDrafts";
 
 type Props = { workspace: string; m: Machine; overview: Overview; working?: boolean };

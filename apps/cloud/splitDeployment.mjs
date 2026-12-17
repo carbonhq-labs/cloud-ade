@@ -7,6 +7,7 @@ import { deleteWorkspaceData, migrateCore } from "./service.mjs";
 import { setupBuilds } from "./setupBuilds.mjs";
 import { splitBillingSchema, splitBilling } from "./splitBilling.mjs";
 import { dispatchSchema, dispatchQueue } from "./dispatchQueue.mjs";
+import { loginSchema } from "./hostedLogins.mjs";
 import { installRoles, verifyRole } from "./splitRoles.mjs";
 import { onboardingSchema, setupTicketSchema } from "./splitOnboarding.mjs";
 import { checkoutSchema, splitCheckout } from "./splitCheckout.mjs";
@@ -181,7 +182,12 @@ export async function deployment(config) {
       return { report: inventory => fleetReport(store, config.deployment, inventory, config.delivery), close: store.close };
     }
     const installed = await verifyManifest(store, config, fingerprint, version);
-    if (store.initializeSchema && installed !== version) {
+    const addLogins = store.initializeSchema && hosted && installed === version &&
+      !(await store.one(`SELECT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND
+        tablename='provider_connections' AND cmd='DELETE') AND
+        to_regclass('public.hosted_machine_logins') IS NOT NULL AND
+        to_regclass('public.hosted_login_requests') IS NOT NULL AS ready`)).ready;
+    if (store.initializeSchema && (installed !== version || addLogins)) {
       requireThat((await store.one("SELECT expires FROM split_runtime WHERE id=1")).expires === 0, "Stop the worker before migration.", 409);
       if (!installed) {
         await migrateCore(store, signInConfig(store, config));
@@ -193,6 +199,7 @@ export async function deployment(config) {
         await store.exec(chatSchema);
         if (hosted) {
           await store.exec(setupTicketSchema);
+          await store.exec(loginSchema);
           await store.exec("ALTER TABLE split_runtime ADD COLUMN IF NOT EXISTS available_sizes TEXT[]");
         }
         if (config.workflows) {

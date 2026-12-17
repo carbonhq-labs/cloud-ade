@@ -4,7 +4,7 @@ import { hash, now } from "./store.mjs";
 
 export function variableName(value) {
   const name = field(value, "name");
-  requireThat(/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !/^(?:CARBON_|LD_|DYLD_|GIT_|BASH_|ANTHROPIC_|OPENAI_|HOME$|PATH$|NODE_OPTIONS$|ENV$|__proto__$|PYTHONPATH$|PYTHONHOME$|SHELLOPTS$|BASHOPTS$)/i.test(name), "Use a non-reserved variable name.");
+  requireThat(/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !/^(?:CARBON_|LD_|DYLD_|GIT_|BASH_|ANTHROPIC_|OPENAI_|CODEX_|CLAUDE_|HOME$|PATH$|NODE_OPTIONS$|ENV$|__proto__$|PYTHONPATH$|PYTHONHOME$|SHELLOPTS$|BASHOPTS$)/i.test(name), "Use a non-reserved variable name.");
   return name;
 }
 

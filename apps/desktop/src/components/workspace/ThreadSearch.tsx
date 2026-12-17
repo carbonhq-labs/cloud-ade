@@ -92,6 +92,17 @@ export function ThreadSearch(props: Props) {
       icon: pinned ? <Pin /> : <MessageSquare />, detail: relativeTime(modified),
       run: () => onOpen(id), newTab: thread.archived ? undefined : () => onOpen(id, "tab") });
   }
+  const { cloud } = props;
+  if (cloud) {
+    for (const thread of cloud.threads) {
+      const atom = thread.kind === "atom";
+      items.push({
+        group: atom && category !== "Threads" ? "Atoms" : "Threads", label: thread.name, keywords: thread.keywords,
+        detail: "Cloud · " + thread.projectName, icon: atom ? <AtomIcon /> : <MessageSquare />,
+        run: () => cloud.open(thread.id),
+      });
+    }
+  }
   const seen = new Set<string>();
   for (const thread of threads) {
     for (const pr of props.pulls(thread)) {

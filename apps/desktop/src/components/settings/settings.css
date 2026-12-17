@@ -156,3 +156,9 @@
     gap: 10px;
   }
 }
+
+.settings-nav .settings-link:disabled {
+  opacity: .42;
+  cursor: default;
+  background: transparent;
+}

@@ -466,6 +466,57 @@ test("only a fresh signed event for the completed checkout grants access in this
   assert.equal((await workspace()).subscription, null);
 });
 
+for (const [label, terms, cents] of [
+  ["100% forever", { type: "percentage", basis_points: 10000, duration: "forever" }, 1500],
+  ["fractional percentage", { type: "percentage", basis_points: 3330, duration: "once" }, 500],
+  ["fixed USD", { type: "fixed", amounts: { usd: 300, eur: 400 }, duration: "repeating", duration_in_months: 2 }, 300],
+  ["fixed above price", { type: "fixed", amounts: { usd: 2000 }, duration: "forever" }, 1500],
+]) {
+  test(`verified ${label} grants Plus through refresh and stops on cancellation`, async t => {
+    const { polar, workspace, visit, id, send, worker, hosted } = await fixture(t);
+    await visit();
+    const order = polar.checkouts.get((await workspace()).checkout);
+    assert.equal(order.allow_discount_codes, true);
+    const discount = { id: randomUUID(), ...terms };
+    const due = order.amount - cents;
+    Object.assign(order, { discount, discount_id: discount.id, discount_amount: cents, net_amount: due,
+      total_amount: due, is_payment_required: due > 0 });
+    assert.equal(await visit(), order.url);
+    await assert.rejects(worker.verify(await workspace()), refused(402));
+    polar.pay(id);
+    const customer = polar.customers.get(id);
+    const [state] = customer.active_subscriptions;
+    const sub = polar.subscriptions.get(state.id);
+    Object.assign(order, { net_amount: due, tax_behavior: "exclusive", tax_amount: 0 });
+    Object.assign(state, { amount: due, discount_id: discount.id });
+    Object.assign(sub, { ...state, discount });
+    for (const [target, change] of [
+      [order, { discount_amount: cents - 1 }], [order, { total_amount: due + 1 }],
+      [sub, { amount: due + 1 }], [sub, { discount: { ...discount, id: randomUUID() } }],
+      [state, { discount_id: randomUUID() }], [sub, { discount: { ...discount, duration: "invalid" } }],
+      [order.product.prices[0], { price_amount: 1499 }],
+    ]) {
+      const original = { ...target };
+      Object.assign(target, change);
+      await assert.rejects(send(), refused(409));
+      await assert.rejects(worker.verify(await workspace()), refused(402));
+      Object.assign(target, original);
+    }
+    await send();
+    assert.equal(await worker.verify(await workspace()), plans[0]);
+    if (terms.duration !== "forever") {
+      Object.assign(state, { amount: 1500, discount_id: null });
+      Object.assign(sub, { ...state, discount: null });
+    }
+    t.mock.timers.tick(halfDay + 1000);
+    await hosted.refresh();
+    assert.equal(await worker.verify(await workspace()), plans[0]);
+    customer.active_subscriptions = [];
+    await send();
+    await assert.rejects(worker.verify(await workspace()), refused(402));
+  });
+}
+
 test("a full-price checkout grants access with tax included or added, never with inconsistent totals", async t => {
   const { polar, workspace, visit, id, send, worker } = await fixture(t);
   await visit();
@@ -557,7 +608,7 @@ test("the live listener rejects foreign checkout and portal replies before redir
   for (const change of [
     { url: "https://sandbox.polar.sh/checkout/id" }, { url: url + "/fixture/id" }, { organization_id: randomUUID() },
     { return_url: url + "/other" }, { amount: 1 }, { currency: "eur" }, { allow_trial: true },
-    { allow_discount_codes: true }, { product_price_id: randomUUID() }, { products: [] }, { is_payment_required: false },
+    { allow_discount_codes: false }, { product_price_id: randomUUID() }, { products: [] }, { is_payment_required: false },
     { metadata: { carbon_binding: hash("other") } },
   ]) {
     polar.api.checkouts.create = async fields => ({ ...await create(fields), ...change });

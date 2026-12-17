@@ -1,0 +1,309 @@
+use super::{codex_label, subscription};
+use crate::{binpath, harness, local_servers::ProcessTree};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::{LazyLock, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::sync::oneshot;
+use tokio::time::{timeout, Instant};
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+const URL: &str = "https://auth.openai.com/codex/device";
+const FAILED: &str = "Couldn’t start device sign-in. Update Codex and try again.";
+const EXPIRED: &str = "Codex sign-in ended. Request a new code and try again.";
+const LIFETIME: Duration = Duration::from_secs(15 * 60);
+
+struct Account {
+    pin: String,
+    label: String,
+    auth: Zeroizing<String>,
+}
+
+struct Login {
+    owner: String,
+    workspace: String,
+    expires: Instant,
+    account: Option<Account>,
+    _cancel: oneshot::Sender<()>,
+}
+
+static LOGINS: LazyLock<Mutex<HashMap<String, Login>>> = LazyLock::new(Default::default);
+
+pub(super) fn poll(id: &str) -> Result<Option<Value>, String> {
+    let logins = LOGINS.lock().map_err(|_| EXPIRED)?;
+    let login = logins
+        .get(id)
+        .filter(|l| l.expires > Instant::now())
+        .ok_or(EXPIRED)?;
+    Ok(login
+        .account
+        .as_ref()
+        .map(|a| json!({"pin":a.pin,"label":a.label})))
+}
+
+pub(super) fn cancel(id: &str) {
+    if let Ok(mut logins) = LOGINS.lock() {
+        logins.remove(id);
+    }
+}
+
+/// A device pin is valid for one Carbon account and workspace, even across drawer switches.
+pub(super) fn checked(pin: &str, owner: &str, workspace: &str) -> Option<(String, Value)> {
+    let logins = LOGINS.lock().ok()?;
+    let (id, login) = logins.iter().find(|(_, l)| {
+        l.owner == owner
+            && l.workspace == workspace
+            && l.expires > Instant::now()
+            && l.account.as_ref().is_some_and(|a| a.pin == pin)
+    })?;
+    let value = serde_json::from_str(&login.account.as_ref()?.auth).ok()?;
+    codex_label(&value)?;
+    Some((id.clone(), value))
+}
+
+fn account(bytes: &[u8]) -> Option<Account> {
+    let mut auth: Value = serde_json::from_slice(bytes).ok()?;
+    if auth["tokens"]["refresh_token"].is_string() {
+        auth["tokens"]["refresh_token"] = json!("");
+    }
+    let value = subscription(&auth)?;
+    Some(Account {
+        pin: format!("device:{}", Uuid::new_v4()),
+        label: codex_label(&value)?,
+        auth: Zeroizing::new(value.to_string()),
+    })
+}
+
+pub(super) async fn start(bin: PathBuf, owner: String, workspace: String) -> Result<Value, String> {
+    if !bin.is_absolute() || owner.is_empty() || workspace.is_empty() {
+        return Err(FAILED.into());
+    }
+    let id = Uuid::new_v4().to_string();
+    let (tx, rx) = oneshot::channel();
+    let (cancelled, mut stop) = oneshot::channel();
+    let expires = Instant::now() + LIFETIME;
+    LOGINS.lock().map_err(|_| FAILED)?.insert(
+        id.clone(),
+        Login {
+            owner,
+            workspace,
+            expires,
+            account: None,
+            _cancel: cancelled,
+        },
+    );
+    let key = id.clone();
+    tokio::spawn(async move {
+        let run = async {
+            if let Some(account) = authorize(bin, tx).await {
+                if let Ok(mut logins) = LOGINS.lock() {
+                    if let Some(login) = logins.get_mut(&key) {
+                        login.account = Some(account);
+                    }
+                }
+                std::future::pending::<()>().await;
+            }
+        };
+        tokio::select! {
+            _ = &mut stop => {},
+            _ = tokio::time::sleep_until(expires) => {},
+            _ = run => {}
+        }
+        cancel(&key);
+    });
+    let Ok(Ok(code)) = timeout(Duration::from_secs(30), rx).await else {
+        cancel(&id);
+        return Err(FAILED.into());
+    };
+    Ok(json!({"id":id, "userCode":code, "verificationUri":URL}))
+}
+
+/// Codex owns the OAuth exchange. Drop its entire process group and isolated home on every exit.
+async fn authorize(bin: PathBuf, prompt: oneshot::Sender<String>) -> Option<Account> {
+    let home = tempfile::Builder::new()
+        .permissions(Permissions::from_mode(0o700))
+        .tempdir()
+        .ok()?;
+    let mut command = binpath::command(&bin);
+    command
+        .env_clear()
+        .env("PATH", harness::agent_path(&bin))
+        .env("HOME", home.path())
+        .env("CODEX_HOME", home.path())
+        .current_dir(home.path())
+        .args(["app-server", "-c", "cli_auth_credentials_store=\"file\""])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let (mut child, _group) = ProcessTree::spawn(&mut command).ok()?;
+    let mut input = child.stdin.take()?;
+    let mut lines = BufReader::new(child.stdout.take()?.take(1024 * 1024)).lines();
+    let init = json!({"id":1,"method":"initialize","params":{
+        "clientInfo":{"name":"carbon","title":"Carbon","version":env!("CARGO_PKG_VERSION")},
+        "capabilities":{"experimentalApi":true}
+    }});
+    input.write_all(format!("{init}\n").as_bytes()).await.ok()?;
+    let mut prompt = Some(prompt);
+    let mut login = None;
+    while let Some(line) = lines.next_line().await.ok()? {
+        let msg: Value = serde_json::from_str(&line).ok()?;
+        if msg["id"] == 1 {
+            if !msg["result"].is_object() {
+                return None;
+            }
+            let ready = json!({"method":"initialized", "params":{}});
+            let request = json!({"id":2,"method":"account/login/start","params":{"type":"chatgptDeviceCode"}});
+            input
+                .write_all(format!("{ready}\n{request}\n").as_bytes())
+                .await
+                .ok()?;
+        } else if msg["id"] == 2 {
+            let response = &msg["result"];
+            let code = response["userCode"].as_str()?;
+            if response["type"] != "chatgptDeviceCode"
+                || response["verificationUrl"] != URL
+                || !(6..=24).contains(&code.len())
+                || !code.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+            {
+                return None;
+            }
+            login = Some(
+                response["loginId"]
+                    .as_str()
+                    .filter(|id| !id.is_empty())?
+                    .to_owned(),
+            );
+            prompt.take()?.send(code.to_owned()).ok()?;
+        } else if msg["method"] == "account/login/completed" {
+            let params = &msg["params"];
+            if params["loginId"] != login.as_ref()?.as_str() || params["success"] != true {
+                return None;
+            }
+            let bytes = Zeroizing::new(tokio::fs::read(home.path().join("auth.json")).await.ok()?);
+            return account(&bytes);
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+    use std::fs;
+
+    fn fake(dir: &tempfile::TempDir, url: &str, finish: bool) -> PathBuf {
+        let path = dir.path().join("fake");
+        let claims = json!({"email":"test@example.invalid", "exp":chrono::Utc::now().timestamp()+3600,
+            "https://api.openai.com/auth":{"chatgpt_account_id":"acct"}});
+        let jwt = format!("h.{}.s", URL_SAFE_NO_PAD.encode(claims.to_string()));
+        let auth = json!({"auth_mode":"chatgpt","last_refresh":"2026-01-01T00:00:00Z",
+            "tokens":{"id_token":jwt,"access_token":jwt,"refresh_token":"never","account_id":"acct"}});
+        let response = json!({"id":2,"result":{"type":"chatgptDeviceCode","userCode":"ABCD-12345",
+            "verificationUrl":url,"loginId":"login"}});
+        let script = format!(
+            r#"#!/bin/sh
+set -eu
+[ "$1" = app-server ] && [ "$3" = 'cli_auth_credentials_store="file"' ] || exit 1
+[ "$HOME" = "$CODEX_HOME" ] && [ ! -e "$HOME/auth.json" ] || exit 1
+echo "$HOME" > "$0.home"
+read -r init
+echo '{{"id":1,"result":{{}}}}'
+read -r initialized
+read -r request
+case "$request" in *chatgptDeviceCode*) ;; *) exit 1;; esac
+echo '{response}'
+if [ "{finish}" = false ]; then read -r wait; fi
+echo '{auth}' > "$HOME/auth.json"
+echo '{{"method":"account/login/completed","params":{{"loginId":"login","success":true}}}}'
+read -r wait
+"#
+        );
+        fs::write(&path, script).unwrap();
+        fs::set_permissions(&path, Permissions::from_mode(0o700)).unwrap();
+        path
+    }
+
+    async fn removed(dir: &tempfile::TempDir) {
+        let home = fs::read_to_string(dir.path().join("fake.home")).unwrap();
+        timeout(Duration::from_secs(3), async {
+            while std::path::Path::new(home.trim()).exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn device_pin_stays_scoped_and_never_carries_the_refresh_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let reply = start(fake(&dir, URL, true), "owner".into(), "workspace".into())
+            .await
+            .unwrap();
+        assert_eq!(reply["verificationUri"], URL);
+        assert_eq!(reply["userCode"], "ABCD-12345");
+        let id = reply["id"].as_str().unwrap();
+        removed(&dir).await;
+        let result = poll(id).unwrap().unwrap();
+        let pin = result["pin"].as_str().unwrap();
+        assert_eq!(result, json!({"pin":pin,"label":"test@example.invalid"}));
+        assert!(checked(pin, "other", "workspace").is_none());
+        assert!(checked(pin, "owner", "other").is_none());
+        let (_, auth) = checked(pin, "owner", "workspace").unwrap();
+        assert_eq!(auth["tokens"]["refresh_token"], "");
+        cancel(id);
+        assert!(checked(pin, "owner", "workspace").is_none());
+    }
+
+    #[tokio::test]
+    async fn cancelling_a_pending_login_removes_the_isolated_home() {
+        let dir = tempfile::tempdir().unwrap();
+        let reply = start(fake(&dir, URL, false), "owner".into(), "workspace".into())
+            .await
+            .unwrap();
+        let id = reply["id"].as_str().unwrap();
+        assert_eq!(poll(id).unwrap(), None);
+        cancel(id);
+        assert!(poll(id).is_err());
+        removed(&dir).await;
+    }
+
+    #[tokio::test]
+    async fn an_unanswered_code_expires_and_releases_the_login_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let reply = start(fake(&dir, URL, false), "owner".into(), "workspace".into())
+            .await
+            .unwrap();
+        let id = reply["id"].as_str().unwrap();
+        tokio::time::pause();
+        tokio::time::advance(LIFETIME + Duration::from_secs(1)).await;
+        tokio::time::resume();
+        assert!(poll(id).is_err());
+        removed(&dir).await;
+    }
+
+    #[tokio::test]
+    async fn rejects_an_untrusted_device_url() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = fake(
+            &dir,
+            "https://auth.openai.com/codex/device?redirect=evil",
+            false,
+        );
+        assert_eq!(
+            start(bin, "owner".into(), "workspace".into())
+                .await
+                .unwrap_err(),
+            FAILED
+        );
+        removed(&dir).await;
+    }
+}

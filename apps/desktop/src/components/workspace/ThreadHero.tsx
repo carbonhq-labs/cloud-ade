@@ -38,7 +38,7 @@ function saveAvatar(id: string, avatar: string) {
 
 function useWorkspaces() {
   const demo = useWorkspacePreview()?.demo;
-  const { w, overview } = useCloudAccount();
+  const { w, overview } = useCloudAccount("tasks");
   useSyncExternalStore(changed.subscribe, () => images);
   const list = useSyncExternalStore(changed.subscribe, () => spaces);
   function select(w: Workspace) {
@@ -244,10 +244,10 @@ export function ThreadHero({ atoms, onNew, onSettings, onSearch, onCreate, onMan
       <Action label="New Task" icon={<SquarePen className="size-3.5" />} onClick={onNew} />
     </div>
     <div className="mt-3 mb-2 flex shrink-0 items-center gap-1 pl-2 text-ui">
-      <h2 className="mr-auto"><button aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>Atoms</button></h2>
-      <Action label="New Atom" icon={<Plus />} onClick={onCreate} />
+      <h2 className="mr-auto truncate"><button className="text-ui" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>Atoms</button></h2>
+      <Action label="New Atom" icon={<Plus className="size-4" />} onClick={onCreate} />
       <DropdownMenu>
-        <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs" aria-label="Atom options" className="text-muted-foreground"><Ellipsis /></Button></DropdownMenuTrigger>
+        <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs" aria-label="Atom options" className="text-muted-foreground"><Ellipsis className="size-4" /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="start">
           <DropdownMenuItem onSelect={onCreate}><Plus />New Atom</DropdownMenuItem>
           {onManage && <DropdownMenuItem onSelect={onManage}>Manage Atoms</DropdownMenuItem>}

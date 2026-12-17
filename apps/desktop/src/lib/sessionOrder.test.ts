@@ -359,6 +359,20 @@ describe("sessionGroups", () => {
     vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
   });
 
+  it("changes the idle threshold without clearing manual set-aside choices", () => {
+    const rows = [
+      item("old", "2025-12-27T00:00:00Z"),
+      { ...item("manual", "2025-12-31T23:59:00Z"), aside: true },
+    ];
+    const activeCount = (idleDays: number) => {
+      const [group] = sessionGroups(rows, [], live(), [], false, { groupBy: "None", labels: {}, folders: [], idleDays });
+      return group.kind !== "group" && group.asideFrom;
+    };
+    expect(activeCount(3)).toBe(0);
+    expect(activeCount(7)).toBe(1);
+    expect(activeCount(0)).toBe(1);
+  });
+
   it("neither leads with pins nor sets anything aside in the settled list", () => {
     const items = [
       item("newer", "2026-01-02T00:00:00Z"),
