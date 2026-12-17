@@ -141,6 +141,9 @@ for (const claudeSubscriptions of [false, true]) {
       assert.equal(receipt.status, 201, JSON.stringify(receipt));
       assert.deepEqual(transfers, [checkpoint]);
       assert.deepEqual(starts[0].slice(0, 3), ["codex", route.pin, route.model]);
+      await configure({ op: "policy", revision: saved.revision, patch: { disabled: ["gpt-6.1-sol"] } });
+      await post("desktop/create", { workspace, project, requestId: randomUUID(), agent: "codex", prompt: "Start", size: "small",
+        consent: { model: versions.chatgpt, github: versions.github, weight: 1, setup: 0, copy: null, branch: "main" } }, 403);
       await configure({ op:"threads", method:"delete", id, version });
       assert.deepEqual(await configure({ op:"threads", method:"list" }), []);
       assert.equal((await overview()).claudeSubscriptions, false);

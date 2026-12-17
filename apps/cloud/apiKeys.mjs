@@ -1,3 +1,4 @@
+import { defaultTaskModels } from "./connections.mjs";
 import { modelCatalog, routeProvider } from "./modelSettings.mjs";
 import { personalAgent } from "./hostedLogins.mjs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -170,7 +171,7 @@ export function apiKeys(store, models, catalog, verify) {
     return selected;
   }
 
-  async function desktop(workspace, member, { session, project, size, consent, agent, model, checkouts }, lock, readOnly = false) {
+  async function desktop(workspace, member, { session, project, size, consent, agent, model, checkouts, startingTask }, lock, readOnly = false) {
     const w = await access(workspace, member, false, lock);
     paid(w);
     const verified = await verify(w, member);
@@ -185,7 +186,8 @@ export function apiKeys(store, models, catalog, verify) {
     const route = settings && settings.routes.find(r => r.pin === agent);
     if (settings) {
       requireThat(route || settings.allowPersonal, "Choose an organization connection.", 403);
-      requireThat(!settings.disabled.includes(model) && (!route || model === undefined || route.model === model),
+      const effective = model ?? (startingTask && !route ? defaultTaskModels[agent === "codex" ? "codex" : "claude_code"] : undefined);
+      requireThat(!settings.disabled.includes(effective) && (!route || model === undefined || route.model === model),
         "Choose an enabled model.", 403);
     }
     requireThat(route || agent === undefined || (catalog.macLogins && (agent === "codex" || (agent === "claude_subscription" && catalog.claudeSubscriptions))), "Choose a connected agent.");

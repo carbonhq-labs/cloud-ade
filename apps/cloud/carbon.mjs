@@ -1,3 +1,4 @@
+import { defaultTaskModels } from "./connections.mjs";
 import { randomUUID } from "node:crypto";
 import { field, requireThat, Refusal } from "./plans.mjs";
 import { crewOutcomes } from "./crewProtocol.mjs";
@@ -60,13 +61,12 @@ export async function initialize(conn, machine, path) {
     return atoms.find(a => a.id === id).sessionId;
   }
   const id = randomUUID();
-  const defaults = { claude_code: "opus", codex: "gpt-6.1-sol", grok: "grok-4.7" };
   if (machine.transfer) {
     await rpc(conn, "managed_install", { cwd:path, checkpoint:machine.transfer, operation:id });
     machine.prompt = "Moved from your device to Carbon Cloud.\n\n" + machine.prompt;
   }
   await machine.beforeInitialSend?.(id);
-  await send(conn, id, path ?? conn.home, machine.prompt ?? machine.name, !machine.transfer, harness, machine.model ?? defaults[harness] ?? "", machine);
+  await send(conn, id, path ?? conn.home, machine.prompt ?? machine.name, !machine.transfer, harness, machine.model ?? defaultTaskModels[harness] ?? "", machine);
   return id;
 }
 async function scope(conn, machine, task) {

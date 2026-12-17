@@ -57,7 +57,7 @@ async function read(store, w, member, secret) {
 }
 
 function visible(state) {
-  const redact = list => list.map(({ apiKey, headers, ...rest }) => ({ ...rest, headerNames: headers.map(h => h.name) }));
+  const redact = list => list.map(({ apiKey, headers, binding, ...rest }) => ({ ...rest, headerNames: headers.map(h => h.name) }));
   return { ...state, personal: redact(state.personal), organization: redact(state.organization) };
 }
 
@@ -105,7 +105,10 @@ export async function modelSettings(store, secret, w, member, action, check = ch
     requireThat(scope === action.scope, permissions, 403);
     const draft = prepare(action.draft, previous);
     requireThat(draft.models.length, "Choose at least one model.");
-    const entry = { ...draft, id: previous?.id ?? randomUUID(), enabled: previous?.enabled ?? true };
+    const unchanged = previous && previous.provider === draft.provider && previous.baseUrl === draft.baseUrl &&
+      previous.apiKey === draft.apiKey && JSON.stringify(previous.headers) === JSON.stringify(draft.headers);
+    const binding = (unchanged && previous.binding) || randomUUID();
+    const entry = { ...draft, binding, id: previous?.id ?? randomUUID(), enabled: previous?.enabled ?? true };
     if (previous) list[index] = entry;
     else list.push(entry);
     requireThat(list.length <= 32 && JSON.stringify(list).length <= 512000, "Remove an unused connection first.");
@@ -122,7 +125,7 @@ export async function modelSettings(store, secret, w, member, action, check = ch
   const owner = scope === "personal" ? member : w.owner;
   const defaults = scope === "personal" ? personalDefaults : orgDefaults;
   const info = Object.fromEntries(Object.keys(defaults).map(k => [k,state[k]]));
-  info[scope] = list.map(({ models, enabled, provider }) => ({ models, enabled, provider }));
+  info[scope] = list.map(({ models, enabled, provider, binding }) => ({ models, enabled, provider, binding }));
   const row = { workspace: w.id, member: owner, scope, version: randomUUID(), catalog: JSON.stringify(info) };
   await store.run(`INSERT INTO workspace_models(workspace,member,scope,version,catalog,sealed) VALUES(?,?,?,?,?,?)
     ON CONFLICT(workspace,member,scope) DO UPDATE SET version=excluded.version,catalog=excluded.catalog,sealed=excluded.sealed`,
@@ -130,32 +133,38 @@ export async function modelSettings(store, secret, w, member, action, check = ch
   return visible({ ...await read(store, w, member, secret), admin: state.admin });
 }
 
-function routes(state) {
+function routes(state, workspace, member) {
   const result = new Map();
   const blocked = new Set(state.disabled);
-  for (const c of [...state.allowPersonal ? state.personal : [], ...state.organization]) {
-    if (!c.enabled) continue;
-    const wire = protocol(c.provider);
-    for (const model of c.models) {
-      if (blocked.has(model)) continue;
-      const key = wire + "/" + model;
-      if (!result.has(key)) result.set(key, { model, harness: agentFor[wire],
-        pin: "route:" + wire + ":" + digest([state.revision, wire, model]) });
+  for (const scope of state.allowPersonal ? ["personal", "organization"] : ["organization"]) {
+    for (const c of state[scope]) {
+      if (!c.enabled) continue;
+      const wire = protocol(c.provider);
+      for (const model of c.models) {
+        if (blocked.has(model)) continue;
+        const key = wire + "/" + model;
+        if (!result.has(key)) result.set(key, { wire, model, personal: [], organization: [] });
+        result.get(key)[scope].push(c.binding ?? state.revision);
+      }
     }
   }
-  return [...result.values()];
+  // Reordering and policy edits apply live, but a different credential needs fresh consent.
+  return [...result.values()].map(({ wire, model, personal, organization }) => {
+    const pin = digest([workspace, member, wire, model, personal.sort(), organization.sort()]);
+    return { model, harness: agentFor[wire], pin: "route:" + wire + ":" + pin };
+  });
 }
 
 export async function modelCatalog(store, w, member) {
   const state = await read(store, w, member);
-  return { routes: routes(state), disabled: state.disabled, allowPersonal: state.allowPersonal };
+  return { routes: routes(state, w.id, member), disabled: state.disabled, allowPersonal: state.allowPersonal };
 }
 
 export function modelGateway(store, secret, send = runEndpoint) {
   return async (workspace, member, pin, thread) => {
     const w = await store.access(workspace, member);
     const state = await read(store, w, member, secret);
-    const route = routes(state).find(r => r.pin === pin);
+    const route = routes(state, workspace, member).find(r => r.pin === pin);
     if (!route) return null;
     const serving = list => list.filter(c => c.enabled && protocol(c.provider) === routeProvider(pin) && c.models.includes(route.model));
     const own = state.allowPersonal ? serving(state.personal) : [];

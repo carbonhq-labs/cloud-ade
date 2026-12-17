@@ -151,7 +151,8 @@ export function taskApi(store, fleet, models, catalog, authSecret, split) {
     requireThat(reply ? uuid.test(job.machine) : job.action === "create" && job.machine === null, unavailable, 403);
     requireThat(!job.desktop || split.chats, unavailable, 403);
     requireThat(job.desktop?.checkouts === undefined || (!reply && job.desktop.kind === undefined), unavailable, 403);
-    const resolve = job.desktop ? lock => desktop(job.workspace, job.member, job.desktop, lock)
+    const resolve = job.desktop ? lock => desktop(job.workspace, job.member,
+      { ...job.desktop, startingTask: !reply && !job.desktop.kind }, lock)
       : byId(job.keyId, reply ? "tasks:reply" : "tasks:create");
     const check = async lock => {
       const context = await resolve(lock);
@@ -193,7 +194,7 @@ export function taskApi(store, fleet, models, catalog, authSecret, split) {
       if (reply || action === "create") {
         const input = message(data, reply);
         if (kind === "atom") field(input.prompt, "Atom name");
-        const context = await desktop(workspace, member, { session, project, size, consent, agent, model, checkouts }, true);
+        const context = await desktop(workspace, member, { session, project, size, consent, agent, model, checkouts, startingTask: !reply && !kind }, true);
         requireThat(!kind || !routeProvider(agent), "Choose a task for this model.");
         const options = reply ? undefined : taskOptions(context.policy.harness, { model, effort, agent });
         return enqueue(context, id, input, { session, project, size, consent: context.policy.consent, kind, agent, ...options, move, checkouts: context.policy.checkouts });

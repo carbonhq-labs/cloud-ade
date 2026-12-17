@@ -17,6 +17,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import AppIcon from "@/components/AppIcon";
 import type { PanelSide } from "@/components/RightPanel";
 import ShortcutKeys from "@/components/ShortcutKeys";
+import { CloudApiKeys } from "./settings/CloudApiKeys";
 import { AccountSettings } from "./settings/CloudPreferences";
 import type { ProjectSetup } from "@/lib/workspaceCloud";
 import WorkspaceSettings from "@/components/settings/WorkspaceSettings";
@@ -173,7 +174,7 @@ export default function SettingsPage({
   onOpenBoardChannel?: (path: string) => void;
 }) {
   const transcription = useTranscriptionSettings(open);
-  const { overview } = useCloudAccount(true);
+  const { overview, w } = useCloudAccount(true);
   const split = !!(overview?.hosted || overview?.sandbox);
   // The integration whose page is open, which only the Integrations tab has.
   const [integration, setIntegration] = useState<IntegrationId | null>(null);
@@ -213,6 +214,7 @@ export default function SettingsPage({
         </>,
         security: <>
           <AccountSettings security key={overview?.user.id} />
+          {split && w && overview && <CloudApiKeys w={w} overview={overview} revokeOnly />}
           <Unavailable title="Account protection" items={["Two-step verification", "Authenticator app", "Recovery codes", "Passkeys"]} />
         </>,
         referrals: null,

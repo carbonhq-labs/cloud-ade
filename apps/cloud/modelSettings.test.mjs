@@ -44,9 +44,9 @@ test("restricts edits, encrypts keys, honors order, stop, disable and stale rout
   assert.equal((await run(first)).status,200);
   assert.deepEqual(calls,["personal-key","team-key"]);
   await write("owner",{op:"policy",patch:{fallback:"stop"}});
-  assert.equal(await gateway("studio","sam",first.pin,"task"),null);
-  assert.equal((await run(await catalog())).status,429);
+  assert.equal((await run(first)).status,429);
   await write("owner",{op:"policy",patch:{allowPersonal:false}});
+  assert.equal(await gateway("studio","sam",first.pin,"task"),null);
   assert.equal((await run(await catalog())).status,200);
   await write("owner",{op:"policy",patch:{disabled:first ? [first.model] : []}});
   assert.equal(await catalog(),undefined);
@@ -88,4 +88,33 @@ test("moves a pinned checkpoint to the matching private task and returns it once
   assert(list.some(row=>row.from==="cloud" && row.id===m.id));
   await store.run("UPDATE workspace_threads SET expires=1");
   assert.deepEqual(await send({method:"list"}),[]);
+});
+
+test("a task keeps its route across unrelated edits but loses it on a credential change", async t => {
+  const { store, write, catalog } = await fixture(t);
+  const state = await write("sam", { op: "save", scope: "personal", draft });
+  const first = await catalog();
+  await write("owner", { op: "save", scope: "organization", draft: { ...draft, models: ["another"] } });
+  await write("owner", { op: "policy", patch: { disabled: ["another"] } });
+  const edit = { op: "save", id: state.personal[0].id, scope: "personal" };
+  await write("sam", { ...edit, draft: { ...draft, name: "Renamed" } });
+  assert.equal((await catalog()).pin, first.pin);
+  const gateway = modelGateway(store, secret);
+  assert(await gateway("studio", "sam", first.pin, "task"));
+  await write("sam", { ...edit, draft: { ...draft, apiKey: "replacement-key" } });
+  assert.equal(await gateway("studio", "sam", first.pin, "task"), null);
+});
+
+test("a running task follows the new connection order until a key is disabled", async t => {
+  const { store, write, catalog } = await fixture(t);
+  await write("sam", { op: "save", scope: "personal", draft });
+  const state = await write("sam", { op: "save", scope: "personal", draft: { ...draft, apiKey: "second" } });
+  const first = await catalog();
+  const id = state.personal[1].id;
+  await write("sam", { op: "move", id, direction: -1 });
+  const gateway = modelGateway(store, secret, async c => new Response(c.apiKey));
+  const send = await gateway("studio", "sam", first.pin, "task");
+  assert.equal(await (await send({ model: first.model })).text(), "second");
+  await write("sam", { op: "toggle", id });
+  assert.equal(await gateway("studio", "sam", first.pin, "task"), null);
 });

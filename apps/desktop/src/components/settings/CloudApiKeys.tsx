@@ -26,11 +26,12 @@ function agentLabel(harness: string, provider: Provider) {
   return (cloudProviders[harness as CloudProvider]?.name ?? harness) + " · " + (providers[provider]?.label ?? provider);
 }
 
-export function CloudApiKeys({ w, overview }: Props) {
+export function CloudApiKeys({ w, overview, revokeOnly }: Props & { revokeOnly?: boolean }) {
   if (!overview.apiAccess || overview.preview) return null;
+  const id = JSON.stringify([overview.user.id, w.id, !!w.plan]);
   return <section className="settings-section min-w-0 text-ui wrap-anywhere" data-setting="API keys">
     <h2>API keys</h2>
-    <Keys key={JSON.stringify([overview.user.id, w.id, !!w.plan])} w={w} overview={overview} />
+    {revokeOnly ? <KeyList key={id} w={w} overview={overview} /> : <Keys key={id} w={w} overview={overview} />}
   </section>;
 }
 
@@ -71,7 +72,7 @@ function CopyOnce({ created, close }: { created: Created; close: () => void }) {
 
 const date = (time: number) => new Date(time * 1000).toLocaleDateString();
 
-function KeyList({ w, overview, create }: Props & { create: () => void }) {
+function KeyList({ w, overview, create }: Props & { create?: () => void }) {
   const [keys, setKeys] = useState<Key[]>();
   const [retry, setRetry] = useState(0);
   const [confirm, setConfirm] = useState("");
@@ -102,10 +103,11 @@ function KeyList({ w, overview, create }: Props & { create: () => void }) {
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="min-w-0 flex-1 basis-48">
         <p>Personal keys run as {overview.user.email || overview.user.name} in {w.name}.</p>
-        {!w.plan && <p className="text-muted-foreground">An active plan is required to create keys.</p>}
+        {create && !w.plan && <p className="text-muted-foreground">An active plan is required to create keys.</p>}
       </div>
-      <Button size="sm" variant="outline" disabled={!w.plan || !keys} onClick={create}>New key</Button>
+      {create && <Button size="sm" variant="outline" disabled={!w.plan || !keys} onClick={create}>New key</Button>}
     </div>
+    {!create && keys?.length === 0 && <p className="text-muted-foreground">No API keys</p>}
     {!keys && (error ? <div className="flex items-center justify-between gap-2" role="alert">
       {error}<Button size="sm" variant="outline" onClick={() => setRetry(n => n + 1)}>Retry</Button>
     </div> : <p role="status" className="text-muted-foreground">Loading keys…</p>)}

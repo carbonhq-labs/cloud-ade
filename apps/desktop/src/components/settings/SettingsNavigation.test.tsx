@@ -8,15 +8,17 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { UserProfile } from "@/lib/userProfile";
 import { useIntegrations } from "@/hooks/useIntegrations";
 
-const backend = vi.hoisted(() => ({ status: null as Promise<unknown> | null, signedIn: false }));
+const backend = vi.hoisted(() => ({ status: null as Promise<unknown> | null, signedIn: false, request: vi.fn() }));
 
 vi.mock("@/lib/workspaceCloud", async original => {
   const cloud = await original<typeof import("@/lib/workspaceCloud")>();
   return {
     ...cloud,
+    request: backend.request,
     get managedCloud() { return backend.signedIn; },
     useCloudAccount: () => backend.signedIn ? {
-      overview: { user: { name: "Sam Lee", email: "sam@example.test", id: "sam-id" }, hosted: {}, workspaces: [] },
+      overview: { user: { name: "Sam Lee", email: "sam@example.test", id: "sam-id" }, hosted: {}, workspaces: [], apiAccess: true },
+      w: { id: "studio", name: "Studio", projects: [] },
     } : {},
   };
 });
@@ -266,4 +268,20 @@ it("renders local project, agent, thread and notification controls from the cata
     expect(title()).toBe(label);
     expect(host.querySelector('[role="tabpanel"]')?.textContent).toContain(expected);
   }
+});
+
+it("revokes existing hosted keys in Security without restoring API setup", async () => {
+  backend.signedIn = true;
+  backend.request.mockResolvedValueOnce({ keys: [
+    { id: "old", name: "Report", created: 1, expires: 10, lastUsed: null, scopes: ["usage:read"] },
+  ] });
+  await type("API keys");
+  await press("Enter");
+  expect(title()).toBe("Security");
+  expect(host.textContent).not.toContain("New key");
+  expect(Array.from(host.querySelectorAll('[role="tab"]'), el => el.textContent)).not.toContain("API");
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Revoke Report"]')!.click());
+  await act(async () => Array.from(host.querySelectorAll("button")).find(el => el.textContent === "Confirm revoke")!.click());
+  expect(backend.request).toHaveBeenLastCalledWith("apiKeyRevoke", { workspace: "studio", id: "old" });
+  expect(host.textContent).toContain("No API keys");
 });

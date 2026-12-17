@@ -111,7 +111,10 @@ function Results({ query, onPick }: { query: string; onPick: PickResult }) {
       rows.push(w?.owner ? "Delete workspace" : "Leave workspace");
       if (!w?.plan) rows.splice(rows.indexOf("Sharing defaults"), 1);
     }
-    if (page.id === "security" && (overview?.hosted || overview?.sandbox)) rows.splice(0, rows.length, "Sign-in methods", "Passkeys", "Two-step verification");
+    if (page.id === "security" && (overview?.hosted || overview?.sandbox)) {
+      rows.splice(0, rows.length, "Sign-in methods", "Passkeys", "Two-step verification");
+      if (w && overview.apiAccess && !overview.preview) rows.push("API keys");
+    }
     if (page.id === "workspaceActivity" && (overview?.hosted || overview?.sandbox)) rows.splice(0, rows.length, "Cloud activity");
     if (page.id === "workspaceMembers" && !(w?.admin || w?.owner)) rows.length = 0;
     if (page.id === "servers" && servers.length) {
