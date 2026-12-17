@@ -9,7 +9,11 @@ export const findingSchema = `
   CREATE INDEX IF NOT EXISTS finding_history ON review_findings(project,updated);
   CREATE INDEX IF NOT EXISTS finding_pr ON review_findings(project,pr,updated);`;
 
-const severity = { low: 1, medium: 2, high: 3 };
+export const severity = { low: 1, medium: 2, high: 3 };
+
+/** Whether a finding meets the repository's posting threshold; the same bar fails the GitHub status check. */
+export const eligible = config => f => severity[f.severity] >= (severity[config.threshold] ?? severity.medium) &&
+  (f.confidence === "confirmed" || config.investigate === true);
 
 function comment(id, { path, line, side, category, severity, confidence, body }) {
   const text = body.replaceAll("@", "@\u200b").replaceAll("<!--", "&lt;!--");
@@ -48,9 +52,8 @@ export function reviewFindings(store, authSecret) {
     requireThat(result.changes, "Finding not found.", 404);
   }
   async function prepare(project, pr, sha, findings, config = {}) {
-    const threshold = severity[config.threshold] ?? severity.medium;
-    const eligible = f => severity[f.severity] >= threshold && (f.confidence === "confirmed" || config.investigate === true);
-    const ranked = [...findings].sort((a, b) => Number(eligible(b)) - Number(eligible(a)) ||
+    const posts = eligible(config);
+    const ranked = [...findings].sort((a, b) => Number(posts(b)) - Number(posts(a)) ||
       severity[b.severity] - severity[a.severity] || Number(b.confidence === "confirmed") - Number(a.confidence === "confirmed"));
     const unique = new Map();
     for (const f of ranked) {
@@ -69,7 +72,7 @@ export function reviewFindings(store, authSecret) {
         posted=CASE WHEN ${regression} THEN 0 ELSE review_findings.posted END
       RETURNING id,status,posted`, ...values.flat());
     const pending = new Set(rows.filter(row => row.status === "open" && !row.posted).map(row => row.id));
-    return [...unique].filter(([id, f]) => pending.has(id) && eligible(f)).slice(0, 40).map(([id, f]) => comment(id, f));
+    return [...unique].filter(([id, f]) => pending.has(id) && posts(f)).slice(0, 40).map(([id, f]) => comment(id, f));
   }
   async function published(project, pr, sha, comments, state = "confirmed") {
     const value = { confirmed: 1, pending: 2, rejected: 0 }[state];

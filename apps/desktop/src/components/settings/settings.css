@@ -267,3 +267,119 @@
   & input { min-width: 0; flex: 1; color: var(--foreground); outline: none; background: transparent; }
   & input::placeholder { color: var(--muted-foreground); }
 }
+
+.settings-page[data-page="reviewRepositories"] {
+  width: min(100% - 32px, 63rem);
+}
+
+.review-repos {
+  container-type: inline-size;
+  & h2 + p { text-wrap: pretty; }
+}
+.review-table { padding: 6px; }
+.review-grid {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 20px minmax(0, 1fr) minmax(0, 9rem) 7.5rem 5rem 8rem 6.5rem;
+  gap: 12px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  & input[type="checkbox"] { display: block; accent-color: var(--primary); }
+}
+.review-head {
+  min-height: 36px;
+  color: var(--muted-foreground);
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+}
+.review-row {
+  min-height: 48px;
+  & + & { margin-top: 2px; }
+  &:hover { background: color-mix(in oklab, var(--foreground) 3%, transparent); }
+  &[aria-selected="true"] { background: color-mix(in oklab, var(--primary) 16%, transparent); }
+}
+.review-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  cursor: pointer;
+  text-align: left;
+  &:hover { text-decoration: underline; text-underline-offset: 3px; }
+}
+@container (width < 760px) {
+  .review-grid { grid-template-columns: 20px minmax(0, 1fr) 6.5rem 4rem 7.5rem 5rem; }
+  .review-billing { display: none; }
+}
+.review-empty {
+  padding: 72px 16px;
+  text-align: center;
+  color: var(--muted-foreground);
+}
+
+.review-bulk {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  z-index: 40;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 14px;
+  font-size: var(--text-ui);
+  background: var(--popover);
+  backdrop-filter: blur(24px);
+  box-shadow: 0 0 0 1px var(--hairline-strong), 0 8px 24px oklch(0 0 0 / 24%);
+  & [data-slot="button"] { border-radius: 10px; }
+}
+
+.review-sheet {
+  position: fixed;
+  inset: 8px 8px 8px auto;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  width: min(36rem, calc(100% - 16px));
+  border-radius: 16px;
+  background: var(--popover);
+  backdrop-filter: blur(24px);
+  color: var(--popover-foreground);
+  box-shadow: 0 0 0 1px var(--hairline-strong), 0 16px 48px oklch(0 0 0 / 32%);
+  --settings-inset: 16px;
+  &[data-state="open"] { animation: review-sheet-in 200ms cubic-bezier(.2, .8, .2, 1); }
+  & [data-slot="button"] { border-radius: 9999px; }
+  & h2 { font-size: max(14px, var(--text-ui)); font-weight: 500; }
+}
+@keyframes review-sheet-in { from { translate: 24px 0; opacity: 0; } }
+.review-sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 16px 24px;
+  gap: 16px;
+}
+.review-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  text-align: left;
+  cursor: pointer;
+  &:hover:not(:disabled) { background: color-mix(in oklab, var(--foreground) 4%, transparent); }
+  &:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+  &:disabled { cursor: default; opacity: .6; }
+}
+.review-path {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 8px;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+  & code { font-size: 12px; }
+  & button { padding: 2px; border-radius: 6px; color: var(--muted-foreground); cursor: pointer; }
+  & button:hover { color: var(--foreground); }
+}

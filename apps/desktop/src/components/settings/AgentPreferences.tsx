@@ -1,6 +1,4 @@
 import { useState } from "react";
-import { Check, ChevronRight } from "lucide-react";
-import GitHubIcon from "@/components/GitHubIcon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
@@ -10,6 +8,7 @@ import { LOCAL, serverOfPath } from "@/lib/transport";
 import { hasPrivateWorkflows, managedCloud, openCloudSettings, selectWorkspace, useCloudAccount, type Overview, type Workspace } from "@/lib/workspaceCloud";
 import type { Project } from "@/types/events";
 import { ReviewForm } from "./Reviews";
+import ReviewRepositories from "./ReviewRepositories";
 import SettingRow from "./SettingRow";
 
 type Section = "instructions" | "git" | "reviewRepositories" | "reviewAgent";
@@ -119,17 +118,15 @@ function PreferencesForm({ user, scopes, section, privateCloud }: { user?: strin
   </form>;
 }
 
-function ReviewProjects({ w, overview, agent }: { w: Workspace; overview: Overview; agent: boolean }) {
-  const [query, setQuery] = useState("");
+/** Review › Agent config: one repository at a time, its agent, instructions, filters and limit. */
+function ReviewProjects({ w, overview }: { w: Workspace; overview: Overview }) {
   const [picked, setPicked] = useState("");
   const projects = w.projects.filter(p => p.creator === overview.user.id && p.repo && !p.archived && (!overview.hosted || p.audience === "private"));
-  const project = projects.find(p => p.id === picked) ?? (agent ? projects[0] : undefined);
-  const matches = projects.filter(p => p.repo.toLowerCase().includes(query.trim().toLowerCase()));
+  const project = projects.find(p => p.id === picked) ?? projects[0];
   return <section className="settings-section text-ui">
     <header>
-      <h2>{agent ? "Review agent" : "Repositories"}</h2>
-      <p className="text-muted-foreground">{agent ? "Set instructions, filters and a daily limit per repository. Choose a review mode to save changes." :
-        "Choose a repository to configure automatic reviews, review a pull request or inspect recent findings."}</p>
+      <h2>Review agent</h2>
+      <p className="text-muted-foreground">Set instructions, filters and a daily limit per repository. Choose a review mode to save changes.</p>
     </header>
     <div className="settings-card settings-rows">
       {overview.workspaces.length > 1 && <SettingRow id="review-workspace" label="Workspace" asGroup>
@@ -139,27 +136,12 @@ function ReviewProjects({ w, overview, agent }: { w: Workspace; overview: Overvi
       {!projects.length ? <div className="flex items-center justify-between gap-2">
         <p>Reviews need a GitHub project you own.</p>
         <Button type="button" variant="outline" size="sm" onClick={() => openCloudSettings.emit(overview.hosted ? "cloudAccount" : "workspaceProjects")}>Add project</Button>
-      </div> : agent ? <SettingRow id="review-project" label="Repository" asGroup>
+      </div> : <SettingRow id="review-project" label="Repository" asGroup>
         <SelectField label="Repository" size="sm" roundedMenu className="max-w-72" value={project!.id} onChange={setPicked}
           options={projects.map(p => ({ value: p.id, label: p.repo }))} />
-      </SettingRow> : <div data-setting="Repositories" className="grid gap-2">
-        <Input aria-label="Search repositories" placeholder="Search repositories" value={query} onChange={e => setQuery(e.target.value)} />
-        <div className="max-h-64 overflow-auto">
-          {matches.map(p => <button key={p.id} type="button" aria-pressed={p.id === project?.id}
-            className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2 py-2 text-left hover:bg-accent aria-pressed:bg-accent"
-            onClick={() => setPicked(p.id)}>
-            <GitHubIcon className="text-muted-foreground" /><span className="truncate">{p.repo}</span>
-            <span className="ml-auto truncate text-muted-foreground">{p.branch}</span>
-            {project?.id === p.id ? <Check className="size-3.5" /> : <ChevronRight className="size-3.5 text-muted-foreground" />}
-          </button>)}
-          {!matches.length && <p role="status" className="p-2 text-muted-foreground">No matching repositories.</p>}
-        </div>
-      </div>}
+      </SettingRow>}
     </div>
-    {project && <>
-      {!agent && <header><h2 className="wrap-anywhere">{project.repo}</h2></header>}
-      <ReviewForm key={project.id} w={w} overview={overview} project={project} agentOnly={agent} />
-    </>}
+    {project && <ReviewForm key={project.id} w={w} overview={overview} project={project} agentOnly />}
   </section>;
 }
 
@@ -174,7 +156,8 @@ export default function AgentPreferences({ section, projects = [] }: { section: 
         {managedCloud && <Button size="sm" variant="outline" onClick={() => openCloudSettings.emit("cloudAccount")}>My account</Button>}
       </div></div>;
     }
-    return <ReviewProjects key={JSON.stringify([user, w.id, section])} w={w} overview={overview} agent={section === "reviewAgent"} />;
+    if (section === "reviewRepositories") return <ReviewRepositories key={JSON.stringify([user, w.id])} w={w} overview={overview} />;
+    return <ReviewProjects key={JSON.stringify([user, w.id, section])} w={w} overview={overview} />;
   }
   const privateCloud = !!(overview?.hosted && overview.privateTasks && overview.macLogins && w?.owner);
   const scopes: Scope[] = projects.filter(p => serverOfPath(p.path) === LOCAL)

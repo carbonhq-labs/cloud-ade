@@ -24,6 +24,7 @@ export async function local(agent = new URL("fixture-agent.mjs", import.meta.url
       const sample = { number: 1, title: "Test change", user: { login: "demo" }, labels: [], state: "open",
         head: { sha: "a1b2c3d" }, base: { ref: "main" } };
       if (options.method === "POST") return Response.json({ html_url: null });
+      if (url.endsWith("/user")) return Response.json({ login: "you" });
       if (url.includes("/files?")) return Response.json([{ filename: "demo.js", patch: "+const greeting = 'Hello'" }]);
       if (url.includes("/pulls?")) return Response.json([sample]);
       if (url.endsWith("/pulls/1")) return Response.json(sample);
