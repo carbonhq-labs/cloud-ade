@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Clock, Cloud, Cpu, FolderGit2, Info, KeyRound, Users } from "lucide-react";
+import { ArrowUpRight, Clock, Cloud, Cpu, FolderGit2, Info, KeyRound, Layers, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { sizeAllowed } from "@/lib/taskOptions";
@@ -21,7 +21,11 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
   </Tooltip>;
 }
 
-function Usage({ plan, sizes }: { plan: Plan; sizes: Sizes }) {
+export function planSizes(catalog: Catalog, plan: Plan) {
+  return catalog.sizes.filter(size => sizeAllowed({ plan: plan.id }, size)).sort((a, b) => a.cpu - b.cpu);
+}
+
+export function PlanUsage({ plan, sizes }: { plan: Plan; sizes: Sizes }) {
   return <>
     <p className="font-medium">{plan.minutes.toLocaleString("en-US")} machine minutes a month</p>
     {sizes.length > 0 && <table className="mt-2 w-full text-right tabular-nums">
@@ -40,12 +44,27 @@ function Usage({ plan, sizes }: { plan: Plan; sizes: Sizes }) {
   </>;
 }
 
-function PlanCard({ plan, sizes, choose, hosted }: { plan: Plan; sizes: Sizes; choose: (id: string) => void; hosted: boolean }) {
+type CardProps = {
+  plan: Plan;
+  sizes: Sizes;
+  choose: (id: string) => void;
+  hosted: boolean;
+  current?: Plan;
+  busy?: boolean;
+};
+
+function PlanCard({ plan, sizes, choose, hosted, current, busy }: CardProps) {
+  const selected = current?.id === plan.id;
+  const action = !current ? "Get " + plan.name : selected ? "Current plan" :
+    plan.dollars > current.dollars ? "Upgrade in Polar" : "Downgrade in Polar";
   const largest = sizes.at(-1);
   return <article className="flex min-w-0 flex-col rounded-xl bg-card p-1.5 text-left shadow-(--shadow-surface) ring-1 ring-foreground/10 dark:bg-[color-mix(in_oklab,var(--background),var(--card)_45%)]">
     <header className="relative isolate flex h-[124px] flex-col justify-between overflow-hidden rounded-[calc(var(--radius-xl)-6px)] bg-[#0a0e14] px-5 py-[21px] text-white">
       <PlanArtwork plan={plan.id} />
-      <h3 className="text-sm font-medium">{plan.name}</h3>
+      <h3 className="flex items-center gap-2 text-[13px] font-medium">
+        {plan.name}
+        {selected && <span className="rounded-full border border-white/10 bg-[#1b1b1c] px-2 py-1 text-xs leading-[14px] font-normal">Current</span>}
+      </h3>
       <p className="flex items-baseline gap-1.5">
         <strong className="text-[30px] leading-9 font-medium tracking-tight">${plan.dollars}</strong>
         <span className="text-sm text-white/70">/mo</span>
@@ -54,7 +73,7 @@ function PlanCard({ plan, sizes, choose, hosted }: { plan: Plan; sizes: Sizes; c
     <div className="flex-1 divide-y divide-hairline text-[13px] @min-[666px]:@max-[720px]:text-xs leading-5 [&_li]:flex [&_li]:min-h-6 [&_li]:items-center [&_li]:gap-1.5 [&_li>svg]:size-3.5 [&_li>svg]:shrink-0 [&_li>svg]:stroke-[1.5] [&_li>svg]:text-muted-foreground [&_strong]:font-medium">
       <ul className="grid gap-0.5 px-2.5 py-3">
         <li><Clock aria-hidden /><span><strong>{plan.minutes.toLocaleString("en-US")}</strong> machine minutes</span>
-          <Detail label={plan.name + " machine hours"}><Usage plan={plan} sizes={sizes} /></Detail>
+          <Detail label={plan.name + " machine hours"}><PlanUsage plan={plan} sizes={sizes} /></Detail>
         </li>
         {hosted ? <>
           <li><FolderGit2 aria-hidden />Private GitHub project</li>
@@ -69,6 +88,8 @@ function PlanCard({ plan, sizes, choose, hosted }: { plan: Plan; sizes: Sizes; c
         </>}
       </ul>
       <ul className="grid gap-0.5 px-2.5 py-3">
+        {current && plan.concurrentSandboxes != null &&
+          <li><Layers aria-hidden /><span><strong>{plan.concurrentSandboxes}</strong> concurrent machines</span></li>}
         <li><Cpu aria-hidden />{largest ? <span>Up to <strong>{largest.cpu} CPU / {largest.ram} GB</strong></span> : "Machines unavailable"}</li>
         {hosted ? <>
           <li><Cloud aria-hidden />Private machines on Boat</li>
@@ -80,7 +101,10 @@ function PlanCard({ plan, sizes, choose, hosted }: { plan: Plan; sizes: Sizes; c
       </ul>
     </div>
     <div className="px-2.5 pt-1 pb-2.5">
-      <Button type="button" className="h-7 w-full rounded-md! text-xs" disabled={hosted && !largest} onClick={() => choose(plan.id)}>Get {plan.name}</Button>
+      <Button type="button" className="h-7 w-full rounded-md! text-xs" disabled={busy || selected || (hosted && !largest)}
+        onClick={() => choose(plan.id)}>
+        {action}{current && !selected && <><span className="sr-only"> for {plan.name}</span><ArrowUpRight aria-hidden className="size-3.5" /></>}
+      </Button>
     </div>
   </article>;
 }
@@ -95,11 +119,15 @@ export default function Plans({ catalog, choose, account }: { catalog: Catalog; 
       : "One monthly subscription for your workspace."}</p>
     <p className="mt-1.5 text-xs text-muted-foreground">Free includes local tasks with your own subscriptions and keys.</p>
     {catalog.preview && <p className="mt-2">Test checkout only. Machines and Cloud Atoms are disabled in this preview.</p>}
-    <TooltipProvider delayDuration={180}>
-      <div className="mt-6 grid grid-cols-[minmax(0,22rem)] justify-center gap-3 @min-[666px]:grid-cols-3">
-        {catalog.plans.map(plan => <PlanCard key={plan.id} plan={plan} choose={choose} hosted={!!catalog.hosted}
-          sizes={catalog.sizes.filter(size => sizeAllowed({ plan: plan.id }, size)).sort((a, b) => a.cpu - b.cpu)} />)}
-      </div>
-    </TooltipProvider>
+    <PlanGrid catalog={catalog} choose={choose} />
   </section>;
+}
+
+export function PlanGrid({ catalog, ...props }: Pick<CardProps, "choose" | "current" | "busy"> & { catalog: Catalog }) {
+  return <TooltipProvider delayDuration={180}>
+    <div className="mt-6 grid grid-cols-[minmax(0,22rem)] justify-center gap-3 @min-[666px]:grid-cols-3">
+      {catalog.plans.map(plan => <PlanCard key={plan.id} plan={plan} hosted={!!catalog.hosted}
+        sizes={planSizes(catalog, plan)} {...props} />)}
+    </div>
+  </TooltipProvider>;
 }

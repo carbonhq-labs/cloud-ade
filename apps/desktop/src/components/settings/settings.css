@@ -389,10 +389,10 @@
   & button:hover { color: var(--foreground); }
 }
 
-.settings-page:has(.device-settings) {
+.settings-page:has(.device-settings, .billing-settings) {
   width: min(100% - 48px, 752px);
   & .settings-heading { margin-bottom: 44px; }
-  & .device-settings { gap: 44px; }
+  & :is(.device-settings, .billing-settings) { gap: 44px; }
   & .settings-section { gap: 12px; }
   & .settings-section > header p { margin-top: 8px; color: var(--muted-foreground); }
   & .settings-card { border-radius: 8px; overflow: hidden; }
@@ -402,7 +402,9 @@
 }
 
 [data-theme="default"][data-mode="dark"] {
-  & .device-settings .settings-card { background: #1b1b1c; }
+  & :is(.device-settings, .billing-settings) .settings-card, & .billing-chooser article { background: #1b1b1c; }
+  &:not([data-vibrancy][data-transparency]) .settings-scroll:has(.billing-settings) { background: #121213; }
+  & .billing-chooser { background: #0a0a0b; }
   & .session-picker { background: #232324; color-scheme: dark; }
 }
 
@@ -414,4 +416,17 @@
   & .session-primary:hover { background: #385bea; }
   & [data-slot="switch-thumb"] { background: white; }
   & input[type="checkbox"], & progress { accent-color: #4567f5; }
+}
+
+.billing-settings {
+  & .settings-section > h2 { line-height: 28px; }
+  & .settings-card { line-height: 1.32; }
+  & .settings-rows > * { font-weight: 450; }
+  & .settings-rows .text-muted-foreground { font-weight: 400; }
+  & [data-slot="button"][data-variant="ghost"] {
+    font-size: 12px;
+    font-weight: 450;
+    color: var(--muted-foreground);
+    &:hover { color: var(--foreground); }
+  }
 }

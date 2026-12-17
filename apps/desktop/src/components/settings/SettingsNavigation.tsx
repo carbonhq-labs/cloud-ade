@@ -116,6 +116,7 @@ function Results({ query, onPick }: { query: string; onPick: PickResult }) {
       if (w && overview.apiAccess && !overview.preview) rows.push("API keys");
     }
     if (page.id === "workspaceActivity" && (overview?.hosted || overview?.sandbox)) rows.splice(0, rows.length, "Cloud activity");
+    if (page.id === "workspaceBilling" && w?.plan) rows.push("Machine minutes", "Balance details", "Workspace", "Payment", "Billing activity");
     if (page.id === "workspaceMembers" && !(w?.admin || w?.owner)) rows.length = 0;
     if (page.id === "servers" && servers.length) {
       rows.push("Connection", "Release", "Release channel");
