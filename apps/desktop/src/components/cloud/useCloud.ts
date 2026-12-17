@@ -3,6 +3,15 @@ import { external, hostedHandoff, loadOverview, request, selectWorkspace, signed
 
 export type Run = (action: () => Promise<void>) => void;
 
+export async function openBilling(overview: Catalog | undefined, action: "checkout" | "portal", workspace: string, plan?: string) {
+  const { url } = await request<{ url: string }>(action, plan ? { workspace, plan } : { workspace });
+  if (overview?.hosted && !hostedHandoff(url)) throw new Error("Couldn’t verify the hosted billing link.");
+  if (overview?.sandbox && !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/handoff\/[\w-]{43}$/.test(url)) {
+    throw new Error("Couldn’t verify the sandbox billing link.");
+  }
+  await external(url);
+}
+
 export function useCloud(billing = false) {
   const [catalog, setCatalog] = useState<Catalog>();
   const { overview, hasSession, w, plan } = useCloudAccount(billing);
@@ -54,16 +63,8 @@ export function useCloud(billing = false) {
     window.addEventListener("focus", sync);
     return () => { clearInterval(timer); window.removeEventListener("focus", sync); };
   }, [busy, overview, refresh, pending]);
-  async function openBilling(action: "checkout" | "portal", workspace: string, plan?: string) {
-    const { url } = await request<{ url: string }>(action, { workspace, plan });
-    if (overview?.hosted && !hostedHandoff(url)) throw new Error("Couldn’t verify the hosted billing link.");
-    if (overview?.sandbox && !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/handoff\/[\w-]{43}$/.test(url)) {
-      throw new Error("Couldn’t verify the sandbox billing link.");
-    }
-    await external(url);
-  }
   async function checkout(workspace: string, plan: string) {
-    await openBilling("checkout", workspace, plan);
+    await openBilling(overview, "checkout", workspace, plan);
     setPending(workspace);
   }
   async function logout() {
@@ -80,5 +81,5 @@ export function useCloud(billing = false) {
     return id;
   }
   return { catalog: overview ?? catalog, overview, hasSession, w, plan, pending, busy, error, setError, setSelected: selectWorkspace, setPending,
-    run, refresh, checkout, portal: (workspace: string) => openBilling("portal", workspace), enterWorkspace, logout };
+    run, refresh, checkout, portal: (workspace: string) => openBilling(overview, "portal", workspace), enterWorkspace, logout };
 }

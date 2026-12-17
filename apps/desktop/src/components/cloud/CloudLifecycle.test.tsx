@@ -231,3 +231,12 @@ it("pulses every 45 seconds only in the visible, focused conversation", async ()
   await tick();
   expect(pulses()).toHaveLength(2);
 });
+
+it("opens the Billing settings page from the Cloud dialog", async () => {
+  const { w, overview } = fixture();
+  const open = vi.spyOn(cloud.openCloudSettings, "emit");
+  await act(async () => root.render(<Workspace w={w} overview={overview} launch={{}} plan={{ id: "plus", name: "Plus", dollars: 20, minutes: 100 }}
+    run={vi.fn()} refresh={vi.fn()} connect={vi.fn()} />));
+  await click("Billing");
+  expect(open).toHaveBeenCalledWith("workspaceBilling");
+});

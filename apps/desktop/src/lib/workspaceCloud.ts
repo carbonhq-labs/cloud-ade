@@ -7,7 +7,7 @@ import { channel } from "@/lib/channel";
 import type { PendingAsk } from "@/lib/transcript";
 
 export type ProjectSetup = { projects: true; localPath: string; name?: string; repo?: string };
-export const openCloudSettings = channel<"models" | "workspaceReviews" | "workspaceProjects" | "personalProfile" | "workspaceBilling" | ProjectSetup>();
+export const openCloudSettings = channel<"models" | "workspaceReviews" | "workspaceProjects" | "personalProfile" | "workspaceBilling" | "workspaceMembers" | ProjectSetup>();
 export const openCloudTask = channel<string>();
 export type Launch = { onboarding?: boolean; projects?: boolean; localPath?: string; machine?: string; kind?: "task" | "atom"; name?: string; repo?: string };
 export const cloudDialog = channel<Launch>();
@@ -60,7 +60,7 @@ export type Catalog = {
   preview?: boolean; compute?: boolean; publishing?: boolean; lifecycle?: boolean; jobs?: boolean;
   projectSetup?: boolean; setupBuilds?: boolean; checkoutReviews?: boolean; automationEvents?: boolean;
   agents: Record<string, Provider[]>;
-  plans: { id: string; name: string; minutes: number; dollars: number }[];
+  plans: { id: string; name: string; minutes: number; dollars: number; concurrentSandboxes?: number }[];
   sizes: { id: string; ram: number; cpu: number; weight: number; plan?: string; available?: boolean }[];
   providers: string[]; local: boolean; demo: boolean;
 };
