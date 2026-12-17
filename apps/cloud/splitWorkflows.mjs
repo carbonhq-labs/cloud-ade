@@ -4,13 +4,14 @@ import { automationQueue } from "./automationQueue.mjs";
 import { credential } from "./artifactPolicy.mjs";
 import { now, requireThat } from "./plans.mjs";
 import { reviews } from "./reviews.mjs";
+import { setInstructions } from "./settings.mjs";
 import { hash } from "./store.mjs";
 import { hostedDelivery } from "./splitDelivery.mjs";
 import { hostedPreviews } from "./splitPreviews.mjs";
 import { teamCommands } from "./splitTeam.mjs";
 
 const commands = new Set(["scheduleList", "scheduleCreate", "scheduleRun", "scheduleEnable", "schedulePause",
-  "scheduleDelete", "reviewSettings"]);
+  "scheduleDelete", "reviewSettings", "instructions"]);
 const taskCommands = new Set(["deliveryStatus", "deliveryDiff", "deliveryPublish", "deliveryHold", "deliveryReply", "deliveryMerge",
   "previewList", "previewCreate", "previewOpen", "previewShare", "previewRevoke", "teamGrant", "teamReply", "taskStop", "taskResume"]);
 const delegated = new Set(["teamReply", "previewList", "previewOpen"]);
@@ -201,6 +202,7 @@ export async function workerWorkflows(app, store, fleet, models, catalog, config
     await store.atomic(async () => {
       const { w } = await authorize(app, workspace, member, session);
       const result = command === "reviewSettings" ? await reviewer.dispatch(w, member, input)
+        : command === "instructions" ? await setInstructions(store, w, member, input)
         : await scheduler.dispatch(command, w, { id: member }, input);
       await finish(result);
     });

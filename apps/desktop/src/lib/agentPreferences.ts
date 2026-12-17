@@ -1,4 +1,5 @@
 import { readLocalStorage } from "@/hooks/useLocalStorage";
+import { sharedInstructions } from "@/lib/workspaceCloud";
 
 export type AgentPreferences = {
   personal: string;
@@ -42,7 +43,8 @@ export function gitInstructions(prefs: AgentPreferences, commitOnly = false) {
   ].filter(Boolean).join(" ");
 }
 
-export function instructionPreview(prefs: AgentPreferences, scope: string) {
+/// Your own instructions for `scope`: personal (kept out of Cloud unless allowed), this project's, and Git preferences.
+export function personalInstructions(prefs: AgentPreferences, scope: string) {
   const personal = !scope.startsWith("cloud:") || prefs.cloud;
   const git = personal && gitInstructions(prefs);
   return [
@@ -52,8 +54,12 @@ export function instructionPreview(prefs: AgentPreferences, scope: string) {
   ].filter(Boolean).join("\n\n");
 }
 
-export function firstPrompt(message: string, user: string | undefined, scope: string) {
+/// The first message of a new thread with its instructions appended. A Cloud task gets the workspace's and the
+/// project's from the server, so only a local thread, whose checkout is `remote`, adds them here.
+export function firstPrompt(message: string, user: string | undefined, scope: string, remote?: string | null) {
   if (!message.trim() || message.trimStart().startsWith("/")) return message;
-  const instructions = instructionPreview(readAgentPreferences(user), scope);
+  const shared = scope.startsWith("cloud:") ? [] : sharedInstructions(user, remote);
+  const instructions = [...shared.map(text => text.trim()), personalInstructions(readAgentPreferences(user), scope)]
+    .filter(Boolean).join("\n\n");
   return instructions ? message + "\n\n---\nMy Carbon instructions\n" + instructions : message;
 }

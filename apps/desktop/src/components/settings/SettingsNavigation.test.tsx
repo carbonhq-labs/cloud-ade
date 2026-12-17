@@ -202,7 +202,7 @@ it("persists backdrop opacity across settings visits", async () => {
 });
 
 it("renders local project, agent, thread and notification controls from the catalog", async () => {
-  for (const [label, expected] of [["Projects & setup", "Manage profiles"], ["Instructions", "Personal instructions"],
+  for (const [label, expected] of [["Projects & setup", "Manage profiles"], ["Instructions", "Every project"],
     ["Threads", "Set aside idle threads"], ["Notifications", "Desktop notifications"]]) {
     const tab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(t => t.textContent === label)!;
     await act(async () => tab.click());

@@ -802,6 +802,30 @@ test("project defaults, archive guard, encrypted folder copies and usage", async
   assert.equal((await owner.call("overview")).workspaces[0].projects[0].fileCount, null);
 });
 
+test("workspace and project instructions start every member's task, written by owners, admins and creators", async t => {
+  const prompts = [];
+  const driver = { start: async m => { prompts.push(m.prompt); return "demo"; }, stop: async () => {} };
+  const { owner, workspace, pay, account, join } = await setup(t, driver);
+  await pay();
+  const member = await account("member");
+  await join(member);
+  const { id: project } = await owner.call("project", { workspace, name: "Shared", audience: "workspace" });
+  await owner.call("instructions", { workspace, text: "Write tests." });
+  await owner.call("instructions", { workspace, project, text: "Use pnpm." });
+  await member.call("instructions", { workspace, text: "Mine." }, 403);
+  await member.call("instructions", { workspace, project, text: "Mine." }, 403);
+  await owner.call("instructions", { workspace, text: "x".repeat(8001) }, 400);
+  assert.equal((await member.call("overview")).workspaces[0].instructions, "Write tests.");
+  const { id: machine } = await member.call("create", { workspace, project, kind: "task", name: "Hello", size: "default" });
+  assert.equal(prompts.at(-1), "Write tests.\n\nUse pnpm.\n\nHello");
+  await member.call("stop", { workspace, id: machine });
+  await owner.call("role", { workspace, member: member.id, role: "admin" });
+  await member.call("instructions", { workspace, project, text: "" });
+  await member.call("create", { workspace, kind: "task", name: "Loose", size: "default" });
+  assert.equal(prompts.at(-1), "Write tests.\n\nLoose");
+  assert.equal((await owner.call("activity", { workspace })).filter(e => e.action === "Changed instructions").length, 3);
+});
+
 test("review worker only posts a completed review once, against the matching PR head", async t => {
   const pr = { number: 7, state: "open", base: { ref: "main" }, head: { sha: "abc" }, title: "Change", labels: [], user: { login: "contributor" } };
   const posted = [];
