@@ -93,6 +93,8 @@ pub mod models;
 pub mod markdown_export;
 #[cfg(feature = "desktop")]
 pub mod notifications;
+#[cfg(feature = "desktop")]
+pub mod deep_link;
 pub mod orchestration;
 pub(crate) mod peer;
 pub(crate) mod pr_watch;
@@ -1217,6 +1219,7 @@ pub fn run() {
             #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux", windows)))]
             chromium::chromium_remove,
             notifications::notify_session,
+            deep_link::take_opened_session,
             updater::check_update,
             updater::install_update,
             quit::confirm_quit,
@@ -1243,6 +1246,11 @@ pub fn run() {
         .build(context)
         .expect("error while building tauri application")
         .run(|_app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                let urls: Vec<String> = urls.iter().map(|u| u.to_string()).collect();
+                deep_link::open(_app, &urls);
+            }
             // The record of what the output was before a dictation muted it
             // lives in this process and nowhere else, so quitting mid-recording
             // is the one ordinary way to leave a machine silent with nothing

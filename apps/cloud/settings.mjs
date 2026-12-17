@@ -34,6 +34,9 @@ export const settingsSchema = instructionSchema + profileSchema + `
   CREATE TABLE IF NOT EXISTS workflow(
     workspace TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE, prefix TEXT NOT NULL, states TEXT NOT NULL, labels TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS git_defaults(
+    workspace TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE, settings TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS issue_details(
     workspace TEXT REFERENCES workspaces ON DELETE CASCADE, issue TEXT PRIMARY KEY, number INTEGER NOT NULL, labels TEXT NOT NULL,
     UNIQUE(workspace,number)
@@ -43,6 +46,50 @@ export const initialWorkflow = { prefix: "ISS", states: ["Open", "In progress", 
 export async function workflow(store, workspace) {
   const row = await store.one("SELECT * FROM workflow WHERE workspace=?", workspace);
   return row ? { prefix: row.prefix, states: JSON.parse(row.states), labels: JSON.parse(row.labels) } : initialWorkflow;
+}
+
+// What members' pull requests inherit unless they override it in their own settings.
+export const initialGitDefaults = {
+  pull: "ready", openLink: true, human: true, ci: true, conflict: true, conflictMaxDays: 3, bots: false, botList: [],
+};
+const BOT = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/;
+
+/// A stored row read leniently: a field this build cannot read falls back alone.
+function gitDefaultsFrom(saved) {
+  const d = initialGitDefaults;
+  const bool = (v, fallback) => typeof v === "boolean" ? v : fallback;
+  return {
+    pull: saved?.pull === "draft" || saved?.pull === "ready" ? saved.pull : d.pull,
+    openLink: bool(saved?.openLink, d.openLink), human: bool(saved?.human, d.human), ci: bool(saved?.ci, d.ci),
+    conflict: bool(saved?.conflict, d.conflict), bots: bool(saved?.bots, d.bots),
+    conflictMaxDays: Number.isInteger(saved?.conflictMaxDays) && saved.conflictMaxDays >= 1 && saved.conflictMaxDays <= 30
+      ? saved.conflictMaxDays : d.conflictMaxDays,
+    botList: Array.isArray(saved?.botList) ? saved.botList.filter(b => typeof b === "string" && BOT.test(b)) : d.botList,
+  };
+}
+
+/// `saved` is false until an admin saves: members' prompts follow only defaults someone chose.
+export async function gitDefaults(store, workspace) {
+  const row = await store.one("SELECT settings FROM git_defaults WHERE workspace=?", workspace);
+  if (!row) return { ...initialGitDefaults, saved: false };
+  try { return { ...gitDefaultsFrom(JSON.parse(row.settings)), saved: true }; } catch { return { ...initialGitDefaults, saved: false }; }
+}
+
+export async function setGitDefaults(store, w, data) {
+  requireThat(w.admin, "Only workspace admins can change Git defaults.", 403);
+  const input = data.settings;
+  requireThat(input && typeof input === "object", "Choose Git defaults.");
+  requireThat(["ready", "draft"].includes(input.pull), "Choose how pull requests open.");
+  for (const key of ["openLink", "human", "ci", "conflict", "bots"]) requireThat(typeof input[key] === "boolean", "Choose React or Ignore.");
+  requireThat(Number.isInteger(input.conflictMaxDays) && input.conflictMaxDays >= 1 && input.conflictMaxDays <= 30,
+    "Use 1 to 30 days.");
+  requireThat(Array.isArray(input.botList) && input.botList.length <= 50, "List up to 50 bots.");
+  const botList = [...new Set(input.botList.map(b => typeof b === "string" ? b.trim().toLowerCase().replace(/\[bot\]$/, "") : ""))];
+  requireThat(botList.every(b => BOT.test(b)), "Use GitHub bot names, like coderabbitai.");
+  const settings = gitDefaultsFrom({ ...input, botList });
+  await store.run("INSERT INTO git_defaults VALUES(?,?) ON CONFLICT(workspace) DO UPDATE SET settings=excluded.settings",
+    w.id, JSON.stringify(settings));
+  return settings;
 }
 
 export async function setWorkflow(store, w, data) {
@@ -181,7 +228,7 @@ const actions = {
   reviewSettings: "Updated automatic reviews", invite: "Created an invitation", revoke: "Revoked an invitation", join: "Joined the workspace", leave: "Left the workspace",
   remove: "Removed a member", role: "Changed a member role", rename: "Renamed the workspace", sharingDefault: "Changed the sharing default",
   organization: "Changed organization settings",
-  issueSource: "Changed issue sources", workflow: "Updated issue settings", project: "Created a project",
+  issueSource: "Changed issue sources", workflow: "Updated issue settings", gitDefaults: "Updated Git defaults", project: "Created a project",
   projectSettings: "Updated project settings", instructions: "Changed instructions", projectFiles: "Changed the uploaded project copy", projectConfig: "Changed project environment", share: "Changed access",
   create: "Started a machine", resume: "Resumed a machine", stop: "Stopped a machine", delete: "Deleted a machine",
   transcriptCreate: "Shared a local task", transcriptDelete: "Stopped sharing a local task",

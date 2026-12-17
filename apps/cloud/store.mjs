@@ -2,7 +2,7 @@ import { reviewSchema } from "./reviews.mjs";
 import { artifactSchema, revokeArtifacts } from "./artifacts.mjs";
 import { taskActivitySchema, revokeTaskAccess } from "./taskActivity.mjs";
 import { apiKeySchema, revokeProjectKeys } from "./apiKeys.mjs";
-import { profile, settingsSchema, workflow } from "./settings.mjs";
+import { gitDefaults, profile, settingsSchema, workflow } from "./settings.mjs";
 import { database } from "./database.mjs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { now, plans, requireThat } from "./plans.mjs";
@@ -213,7 +213,7 @@ export function open(file, databaseUrl) {
       return {
         sources: plan ? await all("SELECT tracker,id,name FROM issue_sources WHERE workspace=?", w.id) : [],
         defaultSharing: sharing("") ?? "private", mySharing: sharing(uid) ?? "inherit",
-        admin: manager, workflow: plan ? await workflow(connection, w.id) : undefined,
+        admin: manager, workflow: plan ? await workflow(connection, w.id) : undefined, git: plan ? await gitDefaults(connection, w.id) : undefined,
         instructions: plan ? (await one("SELECT text FROM workspace_instructions WHERE workspace=?", w.id))?.text ?? "" : "",
         ...await profile(connection, w.id),
         invites: manager && plan ? await all("SELECT i.token AS id,i.expires,t.email FROM invites i LEFT JOIN invite_targets t ON i.token=t.token WHERE i.workspace=? AND i.expires>? ORDER BY i.expires", w.id, now()) : [],

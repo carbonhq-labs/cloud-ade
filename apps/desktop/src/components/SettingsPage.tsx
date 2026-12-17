@@ -882,6 +882,7 @@ const TAB_HEADINGS: Partial<Record<SettingsTab, string>> = { workspace: "Organiz
 
 const TAB_SUBTITLES: Partial<Record<SettingsTab, string>> = {
   integrations: "Connected accounts and workspaces",
+  git: "How the agent commits and handles pull requests",
   reviewRepositories: "Where Carbon reviews pull requests",
   servers: "Run Carbon on your own machine",
   import: "Bring sessions from other coding agents into Carbon",

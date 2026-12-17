@@ -312,6 +312,9 @@ struct RawAuthor {
     #[serde(default)]
     login: String,
     avatar_url: Option<String>,
+    /// `Bot` for a GitHub App, whose login GraphQL gives without `[bot]`.
+    #[serde(rename = "__typename", default)]
+    kind: String,
 }
 
 #[derive(Deserialize)]
@@ -1436,9 +1439,9 @@ query($owner:String!,$repo:String!,$number:Int!){
  repository(owner:$owner,name:$repo){
   pullRequest(number:$number){
    number url state baseRefName headRefOid mergeable updatedAt
-   comments(last:30){nodes{id author{login} body publishedAt url}}
-   reviews(last:30){nodes{id author{login} body state publishedAt url}}
-   reviewThreads(last:30){nodes{path comments(last:20){nodes{id author{login} body publishedAt url}}}}
+   comments(last:30){nodes{id author{__typename login} body publishedAt url}}
+   reviews(last:30){nodes{id author{__typename login} body state publishedAt url}}
+   reviewThreads(last:30){nodes{path comments(last:20){nodes{id author{__typename login} body publishedAt url}}}}
    commits(last:1){nodes{commit{oid statusCheckRollup{state contexts(first:100){nodes{
     __typename
     ... on StatusContext{context state targetUrl isRequired(pullRequestNumber:$number)}
@@ -1469,6 +1472,8 @@ pub(crate) struct Remark {
     pub path: Option<String>,
     /// `APPROVED` or `CHANGES_REQUESTED` on a review, which may carry no body.
     pub review_state: Option<String>,
+    /// Left by a GitHub App rather than a person.
+    pub bot: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -1617,8 +1622,10 @@ fn remark(raw: RawRemark, path: Option<String>, review: bool) -> Option<Remark> 
     } else {
         None
     };
+    let bot = raw.author.as_ref().is_some_and(|a| a.kind == "Bot");
     Some(Remark {
         id: raw.id,
+        bot,
         author: raw.author.map(|a| a.login).unwrap_or_default(),
         body: raw.body,
         at,

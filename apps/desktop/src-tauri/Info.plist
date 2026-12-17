@@ -20,5 +20,17 @@
     <string>Websites in Carbon's browser use Bluetooth to sign you in with a passkey on a nearby phone.</string>
     <key>NSCameraUsageDescription</key>
     <string>Websites in Carbon's browser can ask to use your camera, for example for a video call.</string>
+    <!-- carbon://session/<id> opens that thread, linked from pull requests (#4). -->
+    <key>CFBundleURLTypes</key>
+    <array>
+      <dict>
+        <key>CFBundleURLName</key>
+        <string>Carbon session link</string>
+        <key>CFBundleURLSchemes</key>
+        <array>
+          <string>carbon</string>
+        </array>
+      </dict>
+    </array>
   </dict>
 </plist>

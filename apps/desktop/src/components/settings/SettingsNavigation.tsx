@@ -35,7 +35,7 @@ export const SETTINGS_TABS = [
   { id: "instructions", label: "Instructions", Icon: NotebookPen, group: "Agent", rows: ["Organization instructions", "Project instructions", "Personal instructions", "Your project instructions", "Use your instructions in Cloud"] },
   { id: "skills", label: "Skills", Icon: Boxes, group: "Agent", rows: ["Import", "New skill"] },
   { id: "threads", label: "Threads", Icon: MessageSquareText, group: "Agent", rows: ["During a turn", "Enter", "Alt / Option + Enter", "Quick actions", "Title instructions", "Set aside idle threads", "Regenerate the title when", "Archive idle threads", "Concurrent subagents", "Nested subagent depth"] },
-  { id: "git", label: "Git & pull requests", Icon: GitBranch, group: "Agent", rows: ["Commit author", "Signed commits", "Branch prefix", "Pull requests"] },
+  { id: "git", label: "Git & pull requests", Icon: GitBranch, group: "Agent", rows: ["Commit author", "Commit email", "Signed commits", "Branch prefix", "Open pull requests as", "Open in Carbon link", "Human feedback", "CI results", "Conflict response", "Merge-conflict max thread age", "Review bot feedback", "Bot list"] },
   { id: "reviewRepositories", label: "Repositories", Icon: GitPullRequest, group: "Review", rows: ["Repositories", "Your pull requests"] },
   { id: "reviewAgent", label: "Agent config", Icon: ListFilter, group: "Review", rows: ["Review agent", "Review instructions", "PR filters", "Daily limit"] },
   { id: "workspace", label: "General", Icon: Building2, group: "Organization", rows: ["Workspace name", "Workspace ID", "Sharing defaults"] },

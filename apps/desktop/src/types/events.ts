@@ -519,7 +519,13 @@ remoteAccess: boolean,
  * from those folders until the reader agrees. Here because the server
  * counts tokens, a headless one included, with no webview to ask.
  */
-readAgentRecords: boolean | null, pagesEnabled: boolean, };
+readAgentRecords: boolean | null, pagesEnabled: boolean, 
+/**
+ * What a pull request watch wakes its thread for (#4). Here because the
+ * server's sweep reads it, a headless one included. The app writes the
+ * reader's choice merged with their workspace's defaults.
+ */
+prFeedback: PrFeedback, };
 
 /**
  * Permission stance a session *runs under*, in roughly increasing order of
@@ -1670,13 +1676,36 @@ resolved: boolean,
 replies: Array<PrComment>, };
 
 /**
+ * Which pull request news wakes a watching thread. `true` is React.
+ */
+export type PrFeedback = { 
+/**
+ * Reviews and comments from people.
+ */
+human: boolean, 
+/**
+ * A check failing, the required checks passing, or none reporting.
+ */
+ci: boolean, conflict: boolean, 
+/**
+ * A conflict wakes only a thread active within this many days.
+ */
+conflictMaxDays: number, 
+/**
+ * Reviews and comments from the bots in `bot_list`. Any other bot never wakes.
+ */
+bots: boolean, 
+/**
+ * GitHub bot logins, without the `[bot]` suffix GraphQL leaves off.
+ */
+botList: Array<string>, };
+
+/**
  * One pull request, cut down to what a sidebar row can draw.
  *
- * Deliberately not a `PullRequest`: the row says "this branch has a PR, and
- * what became of it" and nothing else, so carrying checks, comments and review
- * threads for every session in the list would be payload nobody reads.
+ * Sidebar rows, hover cards and search share one read per repository.
  */
-export type PrMark = { number: number, title?: string, author?: string, avatarUrl?: string, additions?: number, deletions?: number,
+export type PrMark = { number: number, title?: string, author?: string, avatarUrl?: string, additions?: number, deletions?: number, 
 /**
  * The branch it was opened from — what the caller matches a session by.
  */
@@ -1747,10 +1776,7 @@ icon: string | null, color: string | null,
  */
 pinned: boolean, 
 /**
- * Which space the project belongs to, or `None` for one nobody filed.
- * The tag is the whole record of a space — there is no spaces file — so a
- * space exists exactly while some project names it, and the last project
- * leaving takes it with them.
+ * Retain legacy profile tags when saving an older client’s project file.
  */
 space: string | null, 
 /**

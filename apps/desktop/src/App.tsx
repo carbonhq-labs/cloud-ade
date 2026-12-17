@@ -7,6 +7,7 @@ import { MachineSetupLaunch } from "@/components/cloud/MachineSetupLaunch";
 import { PrivateLaunch } from "@/components/cloud/WorkerComposer";
 import { useComposerTask } from "@/hooks/useComposerTask";
 import { hasTaskAccess, isCloudConversation, openCloudSettings, openCloudTask, useCloudAccount, type ProjectSetup } from "@/lib/workspaceCloud";
+import { usePrFeedbackSync } from "@/lib/prFeedback";
 import { CloudTaskChat, CloudTaskRows, cloudThreads } from "@/components/cloud/CloudTaskChat";
 import { useConversationMove } from "@/components/composer/useConversationMove";
 import { ComposerProjectSetup } from "@/components/composer/ComposerProjectSetup";
@@ -860,6 +861,7 @@ function App() {
   // hook per surface is a second answer to "are we connected" free to disagree
   // with the first.
   const { pagesEnabled } = useFeatureFlags();
+  usePrFeedbackSync();
   const integrations = useIntegrations(true);
   // Either one is enough to draw the page and open the picker: the two are
   // alternatives rather than halves of one connection, and a reader with only
@@ -2679,8 +2681,16 @@ function App() {
   useEffect(() => {
     const unlisten = listen<string>("notification_activated", (event) => {
       openFromNoticeRef.current(event.payload);
+      // A `carbon://` link delivered here is spent; left held, a webview reload would open it again.
+      invoke("take_opened_session").catch(() => {});
     });
     return () => void unlisten.then((f) => f());
+  }, []);
+  // A `carbon://session/<id>` link that launched the app landed before the listener above.
+  useEffect(() => {
+    invoke<string | null>("take_opened_session").then((id) => {
+      if (id) openFromNoticeRef.current(id);
+    }, () => {});
   }, []);
 
   useLayoutEffect(() => {
@@ -3672,6 +3682,7 @@ function App() {
           // turn already running queues it, like any other send.
           onSend={(prompt) => void handleSendMsg(prompt)}
           disabled={!selectedSessionId || !!sendHeld}
+          sessionId={selectedSessionId}
         />
       }
       // Only on a new task. An agent is fixed at creation, so a live
