@@ -408,7 +408,7 @@
   & .session-picker { background: #232324; color-scheme: dark; }
 }
 
-.device-settings, .session-picker {
+.device-settings, .session-picker, .identity-dialog {
   & .session-primary, & [data-slot="switch"][data-state="checked"] {
     background: #4567f5;
     color: white;
@@ -462,6 +462,136 @@
   & .rule-label { line-height: 32px; color: var(--muted-foreground); }
 }
 
+.identity-settings {
+  & .identity-note {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 8px;
+  }
+  & .settings-section > header .identity-note p { margin-top: 0; }
+}
+/* The table is the container, never the page: containment there would trap the fixed toast inside it. */
+.identity-table { padding: 6px; container-type: inline-size; }
+.identity-grid {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) 11rem 9.5rem 2rem;
+  gap: 12px;
+  padding: 0 10px;
+}
+.identity-head {
+  min-height: 34px;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+}
+.identity-row { min-height: 52px; }
+.identity-domain {
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  &:hover { text-decoration: underline; text-underline-offset: 3px; }
+}
+.identity-empty {
+  padding: 46px 16px 52px;
+  text-align: center;
+  color: var(--muted-foreground);
+}
+.identity-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+  & svg { width: 13px; height: 13px; }
+  &[data-tone="success"] { color: var(--accent-add); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent-add) 30%, transparent); }
+  /* The app's "this is for you" yellow: a missing or lapsed record waits on the admin. */
+  &[data-tone="warning"] { color: var(--accent-command); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent-command) 30%, transparent); }
+}
+.identity-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.identity-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+  & svg { width: 16px; height: 16px; }
+}
+.identity-sub {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted-foreground);
+}
+.identity-dialog {
+  font-size: var(--text-ui);
+  & [data-slot="button"] { border-radius: 6px; }
+  & [data-slot="input"] { height: 32px; border-radius: 6px; }
+  & [data-slot="input"]:focus-visible { border-color: #4567f5; box-shadow: 0 0 0 1px #4567f5; }
+  & [data-slot="dialog-description"] { text-wrap: pretty; }
+}
+.identity-record { display: grid; gap: 8px; }
+.identity-field {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  align-items: center;
+}
+.identity-value {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 4px 0 10px;
+  border-radius: 6px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+  & code { flex: 1; min-width: 0; font-family: inherit; font-size: inherit; }
+}
+.identity-box {
+  padding: 10px 14px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+}
+.identity-toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(19rem, calc(100% - 40px));
+  min-height: 38px;
+  padding: 8px 10px 8px 14px;
+  border-radius: 8px;
+  font-size: var(--text-ui);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  backdrop-filter: blur(24px);
+  box-shadow: 0 0 0 1px var(--hairline-strong), 0 8px 24px oklch(0 0 0 / 24%);
+  animation: identity-toast-in 200ms cubic-bezier(.2, .8, .2, 1);
+  & button { padding: 3px; border-radius: 6px; color: var(--muted-foreground); cursor: pointer; }
+  & button:hover { color: var(--foreground); }
+}
+.identity-toast-icon { width: 16px; height: 16px; color: var(--accent-add); }
+@keyframes identity-toast-in { from { translate: 0 8px; opacity: 0; } }
+@container (width < 600px) {
+  .identity-grid { grid-template-columns: minmax(0, 1fr) 9.5rem 2rem; }
+  .identity-grid > :nth-child(3) { display: none; }
+}
 .billing-settings {
   & .settings-section > h2 { line-height: 28px; }
   & .settings-card { line-height: 1.32; }

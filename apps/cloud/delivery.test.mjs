@@ -237,12 +237,14 @@ test("signed duplicate CI events wake one task and a restart recovers the tested
   assert.equal(f.state.pushes.length, 2);
   assert.equal(f.state.opens, 1);
   assert.match((await f.call("deliveryStatus")).activity.join(" "), /tests passed/);
-  f.pr.feedback.push({ id: "failed/2", text: "Please adjust this." });
+  f.pr.feedback.push({ id: "review:2", text: "Please adjust this." });
   await f.tick();
   await f.tick();
   f.pr.feedback.push({ id: "failed/3", text: "Another failure." });
   await f.tick();
   assert.equal(f.state.prompts.length, 2);
+  const { tasks } = await f.call("activityReport");
+  assert.deepEqual(tasks.filter(e => e.kind.startsWith("feedback_")).map(e => e.kind), ["feedback_ci", "feedback_review"]);
   assert.equal((await f.call("deliveryStatus")).auto, false);
 });
 

@@ -887,6 +887,7 @@ const TAB_SUBTITLES: Partial<Record<SettingsTab, string>> = {
   reviewRepositories: "Where Carbon reviews pull requests",
   servers: "Run Carbon on your own machine",
   import: "Bring sessions from other coding agents into Carbon",
+  workspaceActivity: "What Carbon got done for this organization",
   workspaceAudit: "Who changed what in this organization",
   workspaceBilling: "Plan, machine minutes, and invoices for this organization",
   workspaceProjects: "Manage projects, setup, snapshots, and environment variables, or create new projects from repositories.",

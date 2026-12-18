@@ -5,13 +5,15 @@ import { credential } from "./artifactPolicy.mjs";
 import { now, requireThat } from "./plans.mjs";
 import { reviews } from "./reviews.mjs";
 import { recordActivity, setGitDefaults, setInstructions, setOrganization } from "./settings.mjs";
+import { domainLookup, domains, recheckDomains } from "./domains.mjs";
 import { hash } from "./store.mjs";
 import { hostedDelivery } from "./splitDelivery.mjs";
 import { hostedPreviews } from "./splitPreviews.mjs";
 import { teamCommands } from "./splitTeam.mjs";
 
 const commands = new Set(["scheduleList", "scheduleCreate", "scheduleRun", "scheduleEnable", "schedulePause",
-  "scheduleDelete", "reviewSettings", "reviewRules", "instructions", "organization", "gitDefaults"]);
+  "scheduleDelete", "reviewSettings", "reviewRules", "instructions", "organization", "gitDefaults",
+  "domainAdd", "domainVerify", "domainRemove"]);
 const taskCommands = new Set(["deliveryStatus", "deliveryDiff", "deliveryPublish", "deliveryHold", "deliveryReply", "deliveryMerge",
   "previewList", "previewCreate", "previewOpen", "previewShare", "previewRevoke", "teamGrant", "teamReply", "taskStop", "taskResume"]);
 const delegated = new Set(["teamReply", "previewList", "previewOpen"]);
@@ -200,6 +202,7 @@ export async function workerWorkflows(app, store, fleet, models, catalog, config
       } else result = await team.dispatch(command, w, member, input, check);
       return store.atomic(() => finish(result));
     }
+    const looked = command === "domainVerify" ? await domainLookup(store, workspace, input, config.resolveTxt).catch(() => undefined) : undefined;
     await store.atomic(async () => {
       const { w } = await authorize(app, workspace, member, session);
       const result = command === "reviewSettings" ? await reviewer.dispatch(w, member, input)
@@ -208,6 +211,7 @@ export async function workerWorkflows(app, store, fleet, models, catalog, config
         : command === "organization" ? await setOrganization(store, w, member, input)
         // `authorize` admits the owner alone, who is always an admin.
         : command === "gitDefaults" ? await setGitDefaults(store, { ...w, admin: true }, input)
+        : command.startsWith("domain") ? await domains(store, w, member, command, input, config.resolveTxt, looked)
         : await scheduler.dispatch(command, w, { id: member }, input);
       await finish(result);
     });
@@ -225,6 +229,8 @@ export async function workerWorkflows(app, store, fleet, models, catalog, config
       await engine.provision();
     }
     await delivery?.maintain();
+    await guard();
+    await recheckDomains(store, config.resolveTxt);
   }
   return { execute, recover, maintain, needsStart, delivery, previewServer: previews?.server };
 }
