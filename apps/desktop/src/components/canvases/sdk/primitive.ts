@@ -810,16 +810,17 @@ export const canvasEditor = definePrimitive({
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("blur", onBlur);
-    // A layer sized in vw or vh moves when the window or the webview zoom does (`applyZoom` sends
-    // a resize too), and no observer or edit says so; the overlays measure again once a frame.
-    let resizeFrame = 0;
-    const onResize = () => {
-      resizeFrame ||= requestAnimationFrame(() => {
-        resizeFrame = 0;
+    // Layers can move with no observer or edit saying so: one sized in vw or vh when the window or
+    // the webview zoom changes (`applyZoom` sends a resize too), and every child of a frame that
+    // scrolls, by caret or scrollbar. The overlays measure again, once a frame.
+    let relayoutFrame = 0;
+    const relayoutSoon = () => {
+      relayoutFrame ||= requestAnimationFrame(() => {
+        relayoutFrame = 0;
         relayout();
       });
     };
-    window.addEventListener("resize", onResize);
+    window.addEventListener("resize", relayoutSoon);
     // A drag or a lasso touches a few layers. One subscriber writes their styles, rather than a
     // live binding on every layer, which ran on every pan step for every layer on the page.
     const drafted = new Map<string, string[]>();
@@ -885,8 +886,8 @@ export const canvasEditor = definePrimitive({
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("blur", onBlur);
-      window.removeEventListener("resize", onResize);
-      cancelAnimationFrame(resizeFrame);
+      window.removeEventListener("resize", relayoutSoon);
+      cancelAnimationFrame(relayoutFrame);
       sizes.disconnect();
     });
 
@@ -990,6 +991,11 @@ export const canvasEditor = definePrimitive({
       followLasso: (event: PointerEvent, done: boolean) => lassoTo(event, done),
       cancelLasso: () => context.store.set({ lasso: null }),
       relayout,
+      /** Has the overlays measure again when anything in the world scrolls; scroll does not bubble, so it is caught on the way down. */
+      followScroll(world: Element) {
+        world.addEventListener("scroll", relayoutSoon, { capture: true, passive: true });
+        return () => world.removeEventListener("scroll", relayoutSoon, { capture: true });
+      },
       /** The rendered box of a layer inside its parent, for fields whose CSS says hug or fill. */
       size: (key: string) => local(key),
       /** The selection's box: the layer's own for one, the bounding box of all for several. */
@@ -1276,6 +1282,7 @@ export const canvasEditor = definePrimitive({
     // inherited custom property, so every zoom step restyled every layer on the page (CBN-352).
     world: slot({
       attrs: () => ({ style: css({ position: "absolute", left: "0", top: "0" }) }),
+      bind: (el, { api }) => api.followScroll(el),
       live: live((s: State) => ({ style: `transform:translate(${s.viewport.x}px,${s.viewport.y}px) scale(${s.viewport.zoom});transform-origin:0 0` })),
     }),
     // What draws at a constant screen size reads the zoom here, beside the layers rather than above

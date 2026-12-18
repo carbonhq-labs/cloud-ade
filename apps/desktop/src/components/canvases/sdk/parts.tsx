@@ -786,7 +786,8 @@ function TextBody({ layer, editing, api }: { layer: Layer; editing: boolean; api
     el.addEventListener("input", input);
     el.addEventListener("compositionstart", start);
     el.addEventListener("compositionend", end);
-    el.focus();
+    // Scrolled into view, the text would move its clipped frame's children under the overlays.
+    el.focus({ preventScroll: true });
     getSelection()?.selectAllChildren(el);
     return () => {
       el.removeEventListener("beforeinput", remember);

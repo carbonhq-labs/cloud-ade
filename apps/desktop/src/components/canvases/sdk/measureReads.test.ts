@@ -546,3 +546,24 @@ it("reads every layer the overlays want behind one read of the world, before any
   expect(reads.world).toBe(1);
   expectInPlace(board, "relayout");
 });
+
+it("measures again when something inside the world scrolls, once a frame", async () => {
+  board = draw(6);
+  const key = board.layers[2].id;
+  const el = board.els.get(key)!;
+  board.api.selection.choose(key, why);
+  hoverOver(board, board.layers[4].id);
+  board.api.edit(key);
+  // The caret scrolls a clipped frame and its children move; nothing reports a size.
+  boxes.set(el, { ...boxes.get(el)!, y: boxes.get(el)!.y - 30 });
+  el.dispatchEvent(new Event("scroll"));
+  board.api.viewport.setViewport({ x: -25, y: 14, zoom: 1.25 });
+  await frame();
+  expectInPlace(board, "scrolled");
+  let relayouts = 0;
+  const off = board.instance.subscribe(() => relayouts++);
+  for (let i = 0; i < 5; i++) el.dispatchEvent(new Event("scroll"));
+  await frame();
+  off();
+  expect(relayouts).toBe(1);
+});
