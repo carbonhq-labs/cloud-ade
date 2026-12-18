@@ -179,6 +179,8 @@ import Rail, { RAIL_W, useSidebarPeek } from "@/components/layout/Rail";
 import IssueTabs, { HeaderIconButton } from "@/components/layout/IssueTabs";
 import IssuesSidebar from "@/components/IssuesSidebar";
 import { applyIssueView, type SavedIssueView } from "@/lib/issueViews";
+import { trackView } from "@/lib/analytics";
+import { viewName } from "@/lib/viewName";
 import { beginIssueConversation, cancelPendingIssueConversation, usePendingIssueConversation } from "@/lib/issueDraft";
 import { setIssueTracker } from "@/lib/issueTracker";
 import SpaceTabs from "@/components/layout/SpaceTabs";
@@ -2568,6 +2570,12 @@ function App() {
   // `place` is rebuilt every render; its key is the whole of what it says.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hereKey]);
+  const shownView = viewName(place, viewTab, !!selectedSessionId);
+  useEffect(() => trackView(shownView), [shownView]);
+  const sidePanel = sessionToolsVisible && selectedSessionId ? dock.active : null;
+  useEffect(() => {
+    if (sidePanel) trackView(`panel:${sidePanel}`);
+  }, [sidePanel]);
   const placeUsable = (p: Place) => {
     if (p.page === "spaces" || p.page === "design-spaces") return pagesEnabled;
     if (p.page === "canvas") {

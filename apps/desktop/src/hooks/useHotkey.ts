@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef } from "react";
 
 import { useChord } from "@/hooks/useShortcuts";
+import { trackShortcut } from "@/lib/analytics";
 import {
   DIGIT_CHORDS,
   type DigitChordId,
@@ -146,6 +147,7 @@ export function useHotkey(
       // contenteditable and would otherwise fire both.
       e.preventDefault();
       handlerRef.current();
+      trackShortcut(id);
     };
 
     document.addEventListener("keydown", onKeyDown);
@@ -183,6 +185,7 @@ export function useDigitHotkey(
       e.preventDefault();
       e.stopPropagation();
       handlerRef.current(slot);
+      trackShortcut(id);
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);

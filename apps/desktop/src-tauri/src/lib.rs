@@ -1117,6 +1117,7 @@ pub fn run() {
             // lists these names again to tell the two apart, and a test holds
             // the two lists together.
             servers::list_servers,
+            analytics::track_event,
             session_import::session_import_access,
             session_import::session_sources,
             session_import::read_source_session,

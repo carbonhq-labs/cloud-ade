@@ -3,6 +3,7 @@ import { Check, ChevronDown, ChevronUp } from "lucide-react";
 import { Select } from "radix-ui";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { fixedChoice, useSettingReport } from "@/lib/settingReport";
 
 type Value = string | number;
 
@@ -49,6 +50,7 @@ export function SelectField<T extends Value>({
   onCloseAutoFocus?: ComponentProps<typeof Select.Content>["onCloseAutoFocus"];
 }) {
   const id = useId();
+  const report = useSettingReport();
   const selected = options.find((option) => option.value === value);
   return (
     <Select.Root
@@ -57,7 +59,9 @@ export function SelectField<T extends Value>({
       required={required}
       onValueChange={(key) => {
         const option = options.find((item) => optionKey(item.value) === key);
-        if (option) onChange(option.value);
+        if (!option) return;
+        onChange(option.value);
+        report?.(fixedChoice(option.value));
       }}
     >
       <Select.Trigger asChild>

@@ -2,6 +2,7 @@ import * as React from "react"
 import { Switch as SwitchPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
+import { useSettingReport } from "@/lib/settingReport"
 
 /// The track the composer's own toggle draws by hand, made a control.
 ///
@@ -10,10 +11,16 @@ import { cn } from "@/lib/utils"
 /// thing being pressed and has to take a click on its own.
 function Switch({
   className,
+  onCheckedChange,
   ...props
 }: React.ComponentProps<typeof SwitchPrimitive.Root>) {
+  const report = useSettingReport()
   return (
     <SwitchPrimitive.Root
+      onCheckedChange={(checked) => {
+        onCheckedChange?.(checked)
+        report?.(checked)
+      }}
       data-slot="switch"
       className={cn(
         "peer inline-flex h-4 w-7 shrink-0 cursor-pointer items-center rounded-full p-px transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-switch-on data-[state=unchecked]:bg-muted-foreground/30",
