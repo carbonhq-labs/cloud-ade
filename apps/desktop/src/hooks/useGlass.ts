@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { Effect, EffectState, getCurrentWindow } from "@tauri-apps/api/window";
 
 import { useTheme } from "@/hooks/useTheme";
 import { flatWhenWindowed, keepsGlassInFullscreen, modeFor } from "@/lib/theme";
@@ -9,8 +9,30 @@ import { flatWhenWindowed, keepsGlassInFullscreen, modeFor } from "@/lib/theme";
 /// non-macOS window has no material behind the webview, so it must stay opaque.
 const VIBRANT = document.documentElement.dataset.vibrancy !== undefined;
 
+/// tauri.conf.json's `windowEffects`, which puts the material in at launch.
+const MATERIAL = { effects: [Effect.Sidebar], state: EffectState.FollowsWindowActiveState };
+
+/// Whether the native material is behind the webview now. True at launch.
+let material = true;
+
+/// Puts the native material behind the webview or takes it away.
+///
+/// Under an opaque body the material is invisible, but WindowServer still blurs
+/// whatever sits behind the window on every frame the window draws (#87).
+function setMaterial(on: boolean): Promise<void> {
+  if (on === material) return Promise.resolve();
+  material = on;
+  try {
+    const win = getCurrentWindow();
+    return (on ? win.setEffects(MATERIAL) : win.clearEffects()).catch(noop);
+  } catch {
+    // Throws outside a Tauri webview: no native window to dress.
+    return Promise.resolve();
+  }
+}
+
 /// Owns both translucency attributes for the length of a fullscreen session, and
-/// the appearance of the native material behind them.
+/// the native material behind them: present only while `data-vibrancy` is.
 ///
 /// Windowed, the app is always translucent — there is a desktop behind it, and a
 /// window that layers over the thing it is sitting on is the whole look. So there
@@ -47,8 +69,25 @@ export function useGlass(fullscreen: boolean) {
     }
 
     if (!VIBRANT) return;
-    if (fullscreen || flat) delete el.dataset.vibrancy;
-    else el.dataset.vibrancy = "";
+    // Material and attribute move in an order that never shows a translucent
+    // body over no material: the material goes in before the body clears, and
+    // comes out only once the opaque body has painted.
+    let live = true;
+    let frame = 0;
+    if (fullscreen || flat) {
+      delete el.dataset.vibrancy;
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => void setMaterial(false));
+      });
+    } else {
+      void setMaterial(true).then(() => {
+        if (live) el.dataset.vibrancy = "";
+      });
+    }
+    return () => {
+      live = false;
+      cancelAnimationFrame(frame);
+    };
   }, [fullscreen, theme, resolvedMode]);
 
   // An NSVisualEffectView blurs in the appearance it is *given* and inherits the

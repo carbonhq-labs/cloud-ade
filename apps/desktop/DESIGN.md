@@ -27,7 +27,9 @@ Only body punch through, and that work because nothing else paint edge to edge: 
 
 Two placement facts, both failure looking like taste. Attribute stamped on `<html>` in [index.html](index.html)'s pre-paint script, not on mount — React land frame or two in, long enough to watch app open opaque and turn to glass — and gated on macOS. Rule itself live on **`body`**: palette blocks (`[data-theme][data-mode]`) out-specify any `html[data-vibrancy]` selector, so `--sidebar` override on `:root` silently lose.
 
-**Fullscreen drop it, in CSS alone.** Nothing behind fullscreen window but space's own black, so material go flat grey and read as theme washing out. [useGlass](src/hooks/useGlass.ts) take `fullscreen` off `useFullscreen` and remove attribute. Native effect left applied: invisible under body's own fill, and clearing it need Rust round trip on every resize to buy nothing. What dropping it now cost = only *what* surfaces layer over, see below.
+**Fullscreen drop it.** Nothing behind fullscreen window but space's own black, so material go flat grey and read as theme washing out. [useGlass](src/hooks/useGlass.ts) take `fullscreen` off `useFullscreen` and remove attribute. What dropping it now cost = only *what* surfaces layer over, see below.
+
+**Native material live only while `data-vibrancy` on** (#87). Wherever body opaque — fullscreen, and Carbon dark windowed (`flatWhenWindowed`) — `useGlass` clear the effect. Invisible there, but not free: WindowServer still blur whatever behind window each time window draw. Order matter both ways: material go in *before* attribute come back, and come out only two frames after attribute leave, so translucent body never sit over no material. Clearing = one round trip per toggle, not per resize, since effect key on `fullscreen` boolean.
 
 **Window drag need permission _and_ `deep`, and both fail silently.** `titleBarStyle: "Overlay"` mean app draw own titlebar, so `h-(--titlebar-h)` row in `App`, `Sidebar` and `RightPanel` = whole of what user can drag by.
 
