@@ -1,7 +1,7 @@
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import { Fragment, useEffect, useRef, useState } from "react";
 import {
-  Shield, Gift, FlaskConical, PanelsTopLeft, MonitorSmartphone, Import, NotebookPen, GitBranch, ListFilter, ShieldCheck, Container, ScrollText, GitPullRequest, Activity, CircleUser, ListChecks, Bell, Building2, ChartColumn, Cloud, CreditCard, FolderGit2, Users, Blocks, Boxes, Info, Cpu, Keyboard, MessageSquareText,
+  Shield, Gift, FlaskConical, PanelsTopLeft, MonitorSmartphone, Import, NotebookPen, GitBranch, ListFilter, ShieldCheck, Container, History, GitPullRequest, Activity, CircleUser, ListChecks, Bell, Building2, ChartColumn, Cloud, CreditCard, FolderGit2, Users, Blocks, Boxes, Info, Cpu, Keyboard, MessageSquareText,
   Mic, Newspaper, Paintbrush, Plug, Search, X,
 } from "lucide-react";
 
@@ -45,8 +45,8 @@ export const SETTINGS_TABS = [
   { id: "workspaceMembers", label: "Members", Icon: Users, group: "Organization", rows: ["Invitations"] },
   { id: "workspaceBilling", label: "Billing", Icon: CreditCard, group: "Organization", rows: ["Plan"] },
   { id: "workspaceUsage", label: "Usage", Icon: ChartColumn, group: "Organization", rows: ["Usage breakdown", "Spend and tokens", "Your subscriptions", "Threads"] },
-  { id: "workspaceActivity", label: "Activity", Icon: Activity, group: "Organization", rows: ["Audit log"] },
-  { id: "workspaceAudit", label: "Audit log", Icon: ScrollText, group: "Organization", rows: ["Audit log"] },
+  { id: "workspaceActivity", label: "Activity", Icon: Activity, group: "Organization", rows: [] },
+  { id: "workspaceAudit", label: "Audit log", Icon: History, group: "Organization", rows: ["Search by person or subject", "Filter and order"] },
   { id: "agents", label: "Agents", Icon: Cpu, group: "Carbon", rows: ["Filter agents", "Add agent"] },
   { id: "transcription", label: "Transcription", Icon: Mic, group: "Carbon", rows: ["Model", "Input", "Microphone", "Mute while recording"] },
   { id: "workspaceMachines", label: "Cloud machines", Icon: Cloud, group: "Carbon", rows: [] },
@@ -74,7 +74,7 @@ function useSettingsCatalog() {
         case "workspace": return !w && !preview;
         case "workspaceIdentity": return !w || !split;
         case "workspaceIssues": return split ? !w?.workflow : !w?.plan;
-        case "workspaceAudit": return split || !w?.admin || !w.plan;
+        case "workspaceAudit": return !w?.plan || !(w.owner || w.admin);
         case "workspaceActivity": return !w?.plan || (!split && !w.admin);
         case "workspaceUsage": return false;
         case "workspaceBilling": return !overview;

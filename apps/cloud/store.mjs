@@ -2,7 +2,7 @@ import { reviewSchema } from "./reviews.mjs";
 import { artifactSchema, revokeArtifacts } from "./artifacts.mjs";
 import { taskActivitySchema, revokeTaskAccess } from "./taskActivity.mjs";
 import { apiKeySchema, revokeProjectKeys } from "./apiKeys.mjs";
-import { gitDefaults, profile, settingsSchema, workflow } from "./settings.mjs";
+import { gitDefaults, profile, recordActivity, settingsSchema, workflow } from "./settings.mjs";
 import { database } from "./database.mjs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { now, plans, requireThat } from "./plans.mjs";
@@ -122,6 +122,7 @@ export function open(file, databaseUrl) {
       await run("INSERT INTO workspaces(id,name,owner) VALUES(?,?,?)", id, name, owner);
       await run("INSERT INTO members VALUES(?,?)", id, owner);
       await run("INSERT INTO member_details VALUES(?,?,'owner',?)", id, owner, now());
+      await recordActivity(connection, "organizationCreated", owner, { workspace: id });
     });
     return { id };
   }

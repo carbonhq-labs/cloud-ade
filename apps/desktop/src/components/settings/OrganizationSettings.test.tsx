@@ -6,6 +6,7 @@ import * as transport from "@/lib/transport";
 import * as cloud from "@/lib/workspaceCloud";
 import * as flow from "@/components/cloud/PrivateWorkflow";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import AuditLog from "./AuditLog";
 import OrganizationSettings from "./OrganizationSettings";
 
 type Section = ComponentProps<typeof OrganizationSettings>["section"];
@@ -70,8 +71,6 @@ it("uses the hosted scope and keeps unsupported actions disabled", async () => {
   expect(button("Edit workflow")?.disabled).toBe(true);
   await render("workspaceDocks");
   expect(button("Add dock")?.disabled).toBe(true);
-  await render("workspaceAudit");
-  expect(text()).toContain("Alex joined");
   expect(request).not.toHaveBeenCalled();
   delete overview.hosted;
   await render("workspace");
@@ -356,4 +355,45 @@ it("keeps plan changes available to subscribers when hosted machines are offline
   expect(button("Current plan")?.disabled).toBe(true);
   await click("Downgrade in Polar for Carbon Plus");
   expect(request.mock.calls).toEqual([["portal", { workspace: "org" }]]);
+});
+
+it("limits audit access to admins and searches full names, emails and subjects in either time order", async () => {
+  const { w, overview, request } = fixture();
+  const render = () => act(async () => root.render(<TooltipProvider><AuditLog w={w} overview={overview} /></TooltipProvider>));
+  w.owner = w.admin = false;
+  await render();
+  expect(request).not.toHaveBeenCalled();
+  w.admin = true;
+  request.mockResolvedValue([
+    { id: "1", created: 12345, actor: "owner", action: "Created organization", subject: "Studio", kind: "organization" },
+    { id: "2", created: 12346, actor: "other", action: "Created a project", subject: "new-project", kind: "project" },
+    { id: "3", created: 12347, actor: "gone", action: "Left the workspace" },
+  ]);
+  await render();
+  expect(request.mock.calls).toEqual([["activity", { workspace: "org" }]]);
+  const first = () => document.querySelector("tbody tr")?.textContent;
+  expect(first()).toContain("Former member");
+  await click("When");
+  expect(first()).toContain("Alex");
+  const input = document.querySelector("input")!;
+  const search = (value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  for (const term of ["  NEW-Proj ", "LIN", "lin@example"]) {
+    await search(term);
+    expect(document.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(first()).toContain("new-project");
+  }
+  await search("missing");
+  expect(text()).toContain("No matching events");
+});
+
+it("retries an unavailable audit log without falling back to membership dates", async () => {
+  const { w, overview, request } = fixture();
+  request.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce([]);
+  await act(async () => root.render(<TooltipProvider><AuditLog w={w} overview={overview} /></TooltipProvider>));
+  expect(text()).toContain("Couldn’t load");
+  await click("Try again");
+  expect(text()).toContain("No events yet");
 });

@@ -20,7 +20,7 @@ import { initials, rasterLogo } from "./organizationLogo";
 import SettingRow from "./SettingRow";
 
 type Section = "workspace" | "workspaceIdentity" | "workspaceIssues" | "workspaceMembers" | "workspaceBilling"
-  | "workspaceUsage" | "workspaceActivity" | "workspaceAudit" | "workspaceDocks";
+  | "workspaceUsage" | "workspaceActivity" | "workspaceDocks";
 type Props = { overview: Overview; w: Workspace };
 type Run = (action: () => Promise<void>) => void;
 const date = (seconds: number) => new Date(seconds * 1000).toLocaleDateString();
@@ -97,7 +97,6 @@ function Page({ section, w, overview }: Props & { section: Section }) {
     {section === "workspaceIssues" && <Issues w={w} />}
     {section === "workspaceBilling" && <InactiveBilling w={w} overview={overview} />}
     {section === "workspaceActivity" && <OrganizationTasks w={w} overview={overview} />}
-    {section === "workspaceAudit" && <Audit w={w} />}
     {section === "workspaceDocks" && <Group title="Docks">
       <div className={row}>
         <div className="flex-1 basis-60"><p>Private hosts</p><p className={muted}>This beta runs Cloud tasks on managed machines. You can’t attach your own host to this workspace.</p></div>
@@ -302,15 +301,5 @@ function InactiveBilling({ w, overview }: Props) {
       <h3>No verified plan</h3>
       <p className={muted}>{w.owner ? "Billing is unavailable for this workspace." : "The workspace owner manages billing."}</p>
     </div>
-  </Group>;
-}
-
-function Audit({ w }: { w: Workspace }) {
-  const joins = w.members.filter(m => m.joined).sort((a, b) => b.joined! - a.joined!);
-  return <Group title="Audit log" note="The hosted beta doesn’t provide a full audit log. Only join dates for current members are available here.">
-    {joins.map(m => <div className={row} key={m.id}>
-      <span>{m.name || m.email} joined</span><time className={muted}>{date(m.joined!)}</time>
-    </div>)}
-    {!joins.length && <p className={muted}>No join dates available.</p>}
   </Group>;
 }

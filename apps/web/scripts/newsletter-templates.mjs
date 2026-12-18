@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { APPLE_MARK, CARBON_MARKS } from "./email-assets.mjs";
 
 const SITE = "https://carbonhq.sh";
-const REPO = "https://github.com/carbonhq-labs/ade";
+const REPO = "https://github.com/carbonhq-labs/cloud-ade";
 const INSTALL = "curl -fsSL https://carbonhq.sh/install.sh | sh";
 const escape = (value) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 

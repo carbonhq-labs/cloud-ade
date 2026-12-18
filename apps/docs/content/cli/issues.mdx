@@ -9,10 +9,10 @@ sidebar:
 
 ## Link an issue
 
-For work on Carbon itself, start with a [GitHub issue](https://github.com/carbonhq-labs/ade/issues). Link it to the session with the full repository name and issue number. If your pull request resolves it, use `Closes #N` in the PR description.
+For work on Carbon itself, start with a [GitHub issue](https://github.com/carbonhq-labs/cloud-ade/issues). Link it to the session with the full repository name and issue number. If your pull request resolves it, use `Closes #N` in the PR description.
 
 ```bash
-carbon issue link carbonhq-labs/ade#265 --title "Foreground commands counted as subagents" --url https://github.com/carbonhq-labs/ade/issues/265
+carbon issue link carbonhq-labs/cloud-ade#265 --title "Foreground commands counted as subagents" --url https://github.com/carbonhq-labs/cloud-ade/issues/265
 ```
 
 Prints every issue the session now carries, one per line: identifier, title and address.
@@ -20,7 +20,7 @@ Prints every issue the session now carries, one per line: identifier, title and 
 Run from inside a session, it tags that session. From your own terminal, name the session with `--session`:
 
 ```bash
-carbon issue link carbonhq-labs/ade#265 --session 0198f0a2-1c5e-7000-8000-000000000000
+carbon issue link carbonhq-labs/cloud-ade#265 --session 0198f0a2-1c5e-7000-8000-000000000000
 ```
 
 You can also put the session id first, before the issues. Name the session one way, not both.
@@ -44,7 +44,7 @@ carbon issue link DRA-53 DRA-54
 | Tracker | Form | Example |
 |---|---|---|
 | Linear | Team key and number | `DRA-53` |
-| GitHub | `owner/repo#number` | `carbonhq-labs/ade#255` |
+| GitHub | `owner/repo#number` | `carbonhq-labs/cloud-ade#255` |
 
 A bare `#255` is refused. A number alone names no repository, so Carbon will not guess one.
 
