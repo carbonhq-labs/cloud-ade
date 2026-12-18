@@ -12,7 +12,7 @@ import { CanvasCommentTarget, CanvasComposerSlot, CanvasInspectorSlot } from "@/
 import { canvasKey, type CanvasFile } from "@/lib/canvasFile";
 import { EmbeddedCanvas, useEditorStatus } from "@/lib/canvasWindow";
 import type { Project } from "@/types/events";
-import { useCanvasDocument } from "../useCanvasDocument";
+import { useCanvasDocument, useCanvasSaving, type CanvasSession } from "../useCanvasDocument";
 import { EditorInspector, EditorNav, EditorNotice, EditorRoot, EditorStage, useEditorPages, useEditorState, type CanvasSdkApi } from "./parts";
 import { EditorTransfer, ImportTool, TransferActions, TransferNotice } from "./Transfer";
 import { useAgentPresence, usePreviewAgent, useSteadyDraft } from "./useAgentPresence";
@@ -58,7 +58,7 @@ export function CanvasEditor({
   rememberView?: boolean;
 }) {
   const embedded = useContext(EmbeddedCanvas);
-  const { doc, preview, previewOwner, error, saving, conflict, session } = useCanvasDocument(file);
+  const { doc, preview, previewOwner, error, conflict, session } = useCanvasDocument(file);
   const target = useContext(CanvasCommentTarget);
   const composer = useContext(CanvasComposerSlot);
   useEditorStatus(canvasKey(file), !!doc, doc ? "" : error);
@@ -224,9 +224,7 @@ export function CanvasEditor({
       {error && (
         <div role="alert" className="cs-notice">
           {error}
-          <Button size="sm" disabled={saving} onClick={() => void (conflict ? session.keepMine() : session.flush())}>
-            {conflict ? "Keep my edits" : "Retry save"}
-          </Button>
+          <RetrySave session={session} conflict={conflict} />
           <Button
             size="sm"
             variant="secondary"
@@ -280,7 +278,7 @@ export function CanvasEditor({
       {!embedded && (
         <aside className="cs-inspector" hidden={!controlsOpen} aria-label="Canvas inspector">
           <header className="cs-inspector-head">
-            <span aria-live="polite">{saving ? "Saving…" : "Inspector"}</span>
+            <SaveStatus session={session} />
           </header>
           {controlsOpen && notices}
           <div className="cs-scroll">
@@ -291,6 +289,19 @@ export function CanvasEditor({
       )}
       </EditorTransfer>
     </EditorRoot>
+  );
+}
+
+/** "Saving…" while a save runs. Its own component, so a save re-renders this label and not the editor. */
+function SaveStatus({ session }: { session: CanvasSession }) {
+  return <span aria-live="polite">{useCanvasSaving(session) ? "Saving…" : "Inspector"}</span>;
+}
+
+function RetrySave({ session, conflict }: { session: CanvasSession; conflict: boolean }) {
+  return (
+    <Button size="sm" disabled={useCanvasSaving(session)} onClick={() => void (conflict ? session.keepMine() : session.flush())}>
+      {conflict ? "Keep my edits" : "Retry save"}
+    </Button>
   );
 }
 

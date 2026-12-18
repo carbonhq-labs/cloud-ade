@@ -55,6 +55,10 @@ import {
   type ShownRow,
 } from "./doc";
 import { alignments, distances, shift, snapEdges, snapMove, union, type Line, type Rect } from "./guides";
+import { foldWheel, stepsOf, wheelFrame } from "./wheelFrame";
+
+const MIN_ZOOM = 0.05,
+  MAX_ZOOM = 16;
 
 /** What a press on the board makes: a box tool or a shape drags to size, Pen and Pencil draw paths. */
 export type DrawTool = Extract<LayerKind, "Frame" | "Rectangle" | "Text"> | ShapeTool;
@@ -579,9 +583,15 @@ export const canvasEditor = definePrimitive({
     const viewport = createViewport(context, {
       key: "viewport",
       surface: () => context.element("board"),
-      minZoom: () => 0.05,
-      maxZoom: () => 16,
+      minZoom: () => MIN_ZOOM,
+      maxZoom: () => MAX_ZOOM,
     });
+    const wheels = wheelFrame((events) => {
+      const surface = context.element("board") as HTMLElement | null | undefined;
+      if (!surface) return;
+      viewport.setViewport(foldWheel(viewport.get(), stepsOf(events, surface), MIN_ZOOM, MAX_ZOOM), { reason: "wheel", event: events.at(-1) });
+    });
+    context.onDestroy(() => wheels.cancel());
     const selection = createSelection(context, {
       key: "selected",
       set: (value, details) => change("selected", value, details),
@@ -893,6 +903,12 @@ export const canvasEditor = definePrimitive({
 
     return {
       viewport,
+      /** Pans or zooms with a wheel event, written with the rest of its frame's events (see `wheelFrame`). */
+      wheel(event: WheelEvent) {
+        if (!context.element("board")) return;
+        event.preventDefault();
+        wheels.push(event);
+      },
       camera: {
         get: viewport.get,
         subscribe: (notify: () => void) => context.store.subscribe((_, __, changed) => {
@@ -1217,7 +1233,7 @@ export const canvasEditor = definePrimitive({
       },
       on: {
         wheel: (event, { api }) => {
-          if (!(event.target as Element)?.closest(".ce-comment-box")) api.viewport.wheel(event as WheelEvent);
+          if (!(event.target as Element)?.closest(".ce-comment-box")) api.wheel(event as WheelEvent);
         },
         keydown: (event, { api }) => {
           // A focused layer's arrows move it; the board's own pan the view.

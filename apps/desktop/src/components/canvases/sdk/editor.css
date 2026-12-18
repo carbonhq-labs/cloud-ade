@@ -686,7 +686,9 @@ button.cs-fold:hover { color: var(--foreground); }
 
 /* The layers paint apart from the overlays above them: a selection box or a handle changing
    would otherwise repaint every layer on a large page. The layer keeps the scale it was drawn at,
-   so useCrispLayers drops the hint for a frame once a zoom settles. */
-.cs-layers { position: absolute; left: 0; top: 0; will-change: transform; }
+   so once a zoom settles useCrispLayers moves the hint to `.cs-raster`, or back, for a fresh one. */
+.cs-raster,
+.cs-layers { position: absolute; left: 0; top: 0; }
+.cs-layers { will-change: transform; }
 /* The host's pinned summary under Page brings its own sections and rules. */
 .cs-inspector-idle { padding: 2px; }
