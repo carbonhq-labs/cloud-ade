@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import type { PullRequest } from "@/types/events";
 import { invoke } from "@/lib/transport";
+import PrPanel from "../PrPanel";
 import { TooltipProvider } from "../ui/tooltip";
 import { PullDiff, parseFiles } from "./PullDiff";
 import { PullComment, usePullOptions, PullFields } from "./PullControls";
@@ -13,7 +14,7 @@ vi.mock("@/hooks/useHighlighter", () => ({ useHighlighter: () => false }));
 const account = vi.hoisted(() => ({ plan: "plus" as string | null }));
 vi.mock("@/lib/workspaceCloud", async original => ({
   ...await original<typeof import("@/lib/workspaceCloud")>(),
-  useCloudAccount: () => ({ w: account.plan ? { id: "studio", plan: account.plan } : undefined }),
+  useCloudAccount: () => ({ w: { id: "studio", plan: account.plan } }),
 }));
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 const mock = vi.mocked(invoke);
@@ -28,20 +29,39 @@ afterEach(() => {
   account.plan = "plus";
 });
 
-it("leaves reviewers and labels out for a free user", async () => {
-  account.plan = null;
+it("keeps paid controls out of the free PR panel even when access changes on Guide", async () => {
   root = createRoot(container);
+  const pr = { ...props.pr, checks: [], author: "alex", updatedAt: "2026-01-01", title: "Search", headRefName: "search", baseRefName: "main" };
   mock.mockResolvedValueOnce({ pullRequest: { url, viewerCanUpdate: true, reviewRequests: { nodes: [] }, labels: { nodes: [] } },
-    assignableUsers: { nodes: [] }, labels: { nodes: [] } });
-  function Fields() {
-    return <PullFields {...props} options={usePullOptions(props)}/>;
-  }
-  await act(async () => root.render(<TooltipProvider><Fields/></TooltipProvider>));
-  expect(container.textContent).toBe("");
-  account.plan = "plus";
-  await act(async () => root.render(<TooltipProvider><Fields/></TooltipProvider>));
+    assignableUsers: { nodes: [] }, labels: { nodes: [] } }).mockResolvedValue("");
+  const show = async (plan: string | null) => {
+    account.plan = plan;
+    await act(async () => root.render(<TooltipProvider>
+      <PrPanel cwd={props.cwd} branch="search" prs={[pr]} loading={false} acting={false} error={null}
+        act={vi.fn()} refresh={props.refresh} select={vi.fn()} newThread={vi.fn()}/>
+    </TooltipProvider>));
+  };
+  const tabs = () => [...container.querySelectorAll<HTMLButtonElement>(".pull-toolbar [aria-pressed]")];
+  const expectFree = () => {
+    expect(tabs().map(t => t.textContent)).toEqual(["Overview", "Diff"]);
+    expect(container.textContent).not.toMatch(/Carbon Review|Review settings|Add reviewers|Add labels/);
+    expect(container.querySelector('[aria-label="Merge"]')).toBeTruthy();
+    expect(container.querySelector('[aria-label="Leave a comment"]')).toBeTruthy();
+  };
+  await show(null);
+  expectFree();
+  await show("plus");
   expect(container.textContent).toContain("Add reviewers");
   expect(container.textContent).toContain("Add labels");
+  expect(container.textContent).toContain("Carbon Review");
+  await act(async () => tabs().find(t => t.textContent === "Guide")!.click());
+  expect(container.querySelector('[aria-label="Carbon Review"]')).toBeTruthy();
+  await show(null);
+  expectFree();
+  expect(container.querySelector(".pull-guide")).toBeNull();
+  expect(tabs()[0].getAttribute("aria-pressed")).toBe("true");
+  await act(async () => tabs()[1].click());
+  expect(container.querySelector(".pull-diff")).toBeTruthy();
 });
 
 it("keeps failed GitHub comments and posts the draft only on explicit submission", async () => {

@@ -2,7 +2,6 @@ import { paintPalette, palette, type Copies } from "./palettes";
 
 export type ThemeName =
   | "default"
-  | "capy"
   | "absolutely"
   | "oled"
   | "codex"
@@ -57,7 +56,6 @@ export type Theme = {
 
 export const THEMES: Theme[] = [
   { id: "default", label: "Carbon", flatInFullscreen: true },
-  { id: "capy", label: "Capy", flatInFullscreen: true },
   { id: "absolutely", label: "Absolutely", flatInFullscreen: true },
   { id: "oled", label: "OLED", flatInFullscreen: true },
   {

@@ -331,8 +331,9 @@ it("keeps each preset selectable and edits light and dark on the same resettable
     act(() => accent().blur());
   };
   pick("Dark");
-  pick("Capy");
-  expect(accent().value).toBe("#456af6");
+  expect(host.querySelector(".appearance-themes")?.textContent).not.toContain("Capy");
+  pick("OLED");
+  expect(accent().value).toBe("#6992ff");
   pick("Carbon");
   expect(accent().value).toBe("#458ff2");
   await edit("#abcdef");

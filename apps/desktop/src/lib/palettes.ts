@@ -31,7 +31,6 @@ function pair(dark: string[], light = ["#f1f1f3", "#202023", "#3457df"]) {
 
 export const palettes: Record<ThemeName, Record<ResolvedMode, Palette>> = {
   default: pair(["#0a0a0a", "#fafafa", "#458ff2", "#1c1c1d", "#99999a"], ["#eef4fc", "#171b20", "#2187e6", "#fafcff"]),
-  capy: pair(["#09090a", "#ebebec", "#456af6", "#1b1b1c", "#99999a"]),
   absolutely: pair(["#252523", "#f2eee9", "#e57c60"], ["#f4f1ec", "#332e29", "#bc5232"]),
   oled: pair(["#000000", "#ebebec", "#6992ff", "#0c0c0c"], ["#ffffff", "#101010", "#285ce0", "#f5f5f5"]),
   catppuccin: pair(["#181825", "#cdd6f4", "#cba6f7", "#313244", "#a6adc8"], ["#e6e9ef", "#4c4f69", "#8839ef", "#eff1f5", "#6c6f85"]),
