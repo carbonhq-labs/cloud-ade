@@ -75,6 +75,19 @@ test("the private readiness probe is separate from traffic and the role sees onl
   assert.equal(result.body, "text");
 });
 
+test("invitation mail goes to one address and keeps the link out of the subject", async () => {
+  const invitation = "https://carbonhq.sh/open/invite.html#" + secret();
+  const email = "invitee@example.test";
+  await sendmail(mail, async (_, options) => {
+    const body = JSON.parse(options.body);
+    assert.deepEqual(body.to, [email]);
+    assert.match(body.subject, /invited/);
+    assert(!body.subject.includes(invitation));
+    assert(body.text.includes(invitation) && body.text.includes("24 hours"));
+    return Response.json({ id: randomUUID() });
+  })({ email, invitation });
+});
+
 test("verification mail goes to Resend over HTTPS and needs an accepted message id", async () => {
   const email = "owner@example.test", code = secret();
   await sendmail(mail, async (url, options) => {

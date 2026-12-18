@@ -131,7 +131,8 @@ test("the TLS edge separates API, setup, billing and preview traffic on loopback
     try { assert.equal(await send("/health"), "api"); break; }
     catch (error) { if (error.code !== "ECONNREFUSED" || i >= 40) throw error; await wait(25); }
   }
-  for (const path of ["/return?status=ok","/desktop/read","/api/v1/tasks","/team/revoke","/workflows/submit","/api/auth/sign-out"]) {
+  for (const path of ["/return?status=ok","/desktop/read","/api/v1/tasks","/team/revoke","/workflows/submit","/api/auth/sign-out",
+    "/members/inspect","/members/join","/members/invite","/members/role","/members/remove","/members/revoke"]) {
     assert.equal(await send(path), "api");
   }
   assert.equal(await send("/provision", api, "{}"), "setup");

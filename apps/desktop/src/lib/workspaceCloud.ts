@@ -47,7 +47,7 @@ export type Catalog = {
   macLogins?: boolean;
   claudeSubscriptions?: boolean;
   sandbox?: { enrollment: boolean; checkout: boolean };
-  hosted?: { enrollment: boolean; checkout: boolean; setup: boolean };
+  hosted?: { enrollment: boolean; checkout: boolean; setup: boolean; membership?: boolean };
   privateTasks?: boolean;
   privateModels?: boolean;
   privateCheckouts?: boolean;
@@ -55,21 +55,28 @@ export type Catalog = {
   delivery?: boolean;
   apiAccess?: boolean;
   taskActivity?: boolean;
+  activityReport?: boolean;
   artifacts?: boolean; artifactCapture?: boolean;
   inspection?: boolean; portPreviews?: boolean; handoff?: boolean; delegation?: boolean;
   preview?: boolean; compute?: boolean; publishing?: boolean; lifecycle?: boolean; jobs?: boolean;
   projectSetup?: boolean; setupBuilds?: boolean; checkoutReviews?: boolean; automationEvents?: boolean;
   agents: Record<string, Provider[]>;
-  plans: { id: string; name: string; minutes: number; dollars: number; concurrentSandboxes?: number }[];
+  plans: { id: string; name: string; minutes: number; dollars: number; concurrentSandboxes?: number; startsPerMinute?: number }[];
   sizes: { id: string; ram: number; cpu: number; weight: number; plan?: string; available?: boolean }[];
   providers: string[]; local: boolean; demo: boolean;
 };
+/// A domain the workspace claims. `verified` is when DNS first proved it; `missing` is when a recheck first found the
+/// record gone, and verification ends a week after that unless it returns.
+export type Domain = { domain: string; host: string; type: "TXT"; value: string; created: number; verified: number | null;
+  checked: number | null; missing: number | null };
 export type Workspace = {
   modelSettings?: { routes: { pin: string; harness: string; model: string }[]; disabled: string[]; allowPersonal: boolean };
   feed?: CloudFeed;
   admin?: boolean; workflow?: { prefix: string; states: string[]; labels: string[] };
   /// Pull request defaults for every member; absent on a server older than #4.
   git?: Record<string, unknown>;
+  /// Email domains and their DNS proof, sent to owners and admins alone.
+  domains?: Domain[];
   /// What every Cloud task in the workspace starts with; owners and admins write it.
   instructions?: string;
   id: string; name: string; owner: boolean; plan: string | null; billing: boolean; portalAvailable?: boolean;
@@ -83,6 +90,7 @@ export type Workspace = {
   /// Off means nothing in the workspace can be shared with named people only.
   privateWork?: boolean;
   invites: { email?: string; id: string; expires: number }[];
+  period?: number; capacity?: { running: number; starts: number };
   expires: number | null; used: number; reserved: number; members: (Person & { role?: string; joined?: number; email: string; owner: boolean })[]; projects: Project[]; machines: Machine[];
 };
 export type Overview = Catalog & { versions: Partial<Record<ModelProvider, string>>; mac?: Provider[]; connections: Provider[]; user: Person; workspaces: Workspace[] };

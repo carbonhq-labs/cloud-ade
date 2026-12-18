@@ -11,6 +11,7 @@
 !apps/cloud/package.json
 !apps/cloud/cloudflare/image/start.mjs
 !apps/cloud/cloudflare/image/boat
+!apps/cloud/accountMail.mjs
 !apps/cloud/apiEvents.mjs
 !apps/cloud/apiKeys.mjs
 !apps/cloud/artifactCapture.mjs
@@ -66,6 +67,7 @@
 !apps/cloud/splitCheckout.mjs
 !apps/cloud/splitDelivery.mjs
 !apps/cloud/splitDeployment.mjs
+!apps/cloud/splitMembers.mjs
 !apps/cloud/splitMonitor.mjs
 !apps/cloud/splitOnboarding.mjs
 !apps/cloud/splitPreviews.mjs

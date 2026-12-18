@@ -2,13 +2,15 @@ import { isDeepStrictEqual } from "node:util";
 import { plans, requireThat } from "./plans.mjs";
 
 const cascades = {
+  "(event) REFERENCES workspace_log(id)": "workspace_log_subjects",
   '("userId") REFERENCES "user"(id)': "account session",
   '(owner) REFERENCES "user"(id)': "provider_connections",
   '(recipient) REFERENCES "user"(id)': "hosted_handoffs",
-  '(workspace, member) REFERENCES members(workspace, "user")': "api_keys split_checkout_tickets split_setup_tickets workspace_models workspace_threads",
+  '(member) REFERENCES "user"(id)': "domain_joins",
+  '(workspace, member) REFERENCES members(workspace, "user")': "api_keys local_activity split_checkout_tickets split_setup_tickets workspace_models workspace_threads",
   "(workspace) REFERENCES workspaces(id)": `api_writes artifact_requests artifacts dispatch_jobs issue_details
-    git_defaults issue_sources member_details schedules split_billing_retries split_entitlements workflow workspace_instructions workspace_log
-    workspace_profile`,
+    domain_joins git_defaults issue_sources member_details schedules split_billing_retries split_entitlements workflow workspace_domains
+    workspace_instructions workspace_log workspace_profile`,
   "(project) REFERENCES projects(id)": `api_keys artifacts project_builds project_copies project_details project_recipes
     recipe_sync review_findings review_rounds review_settings reviews schedule_projects`,
   "(machine) REFERENCES machines(id)": `api_pins artifacts hosted_handoffs hosted_holds hosted_machine_logins hosted_work machine_jobs machine_leases
@@ -44,18 +46,26 @@ export async function lockHostedTables(store) {
 }
 
 export async function verifyDeletionPaths(store) {
+  // Older hosted databases predate both review tables. A partial upgrade must still fail closed.
+  const { reviews } = await store.one(`SELECT count(*)=2 AS reviews FROM pg_tables
+    WHERE schemaname='public' AND tablename IN ('review_people','review_statuses')`);
+  if (reviews) await store.run("LOCK TABLE public.review_people, public.review_statuses IN ACCESS EXCLUSIVE MODE NOWAIT");
+  const allowed = reviews ? [...tables, "review_people", "review_statuses"] : tables;
+  const expected = reviews ? [...edges, {
+    table: "review_statuses", definition: "FOREIGN KEY (round) REFERENCES review_rounds(id) ON DELETE CASCADE",
+  }] : edges;
   requireThat(!await store.one(`SELECT 1 FROM pg_tables WHERE schemaname='public' AND NOT (tablename=ANY(?::text[]))
     UNION ALL SELECT 1 FROM pg_rules WHERE schemaname='public'
     UNION ALL SELECT 1 FROM pg_trigger WHERE (NOT tgisinternal OR tgenabled<>'O') AND tgrelid IN
       (SELECT oid FROM pg_class WHERE relnamespace='public'::regnamespace)
     UNION ALL SELECT 1 FROM pg_constraint WHERE contype='f' AND (NOT convalidated OR connamespace<>'public'::regnamespace)
       AND confrelid IN (SELECT oid FROM pg_class WHERE relnamespace='public'::regnamespace)
-    UNION ALL SELECT 1 WHERE current_setting('session_replication_role')<>'origin'`, tables),
+    UNION ALL SELECT 1 WHERE current_setting('session_replication_role')<>'origin'`, allowed),
   "Unexpected schema. Revocation or removal would be unsafe.");
   const actual = await store.all(`SELECT t.relname AS "table",pg_get_constraintdef(c.oid) AS definition
     FROM pg_constraint c JOIN pg_class t ON t.oid=c.conrelid
     WHERE c.contype='f' AND c.confdeltype NOT IN ('a','r') AND t.relnamespace='public'::regnamespace`);
-  requireThat(actual.length === edges.length && isDeepStrictEqual(new Set(actual), new Set(edges)),
+  requireThat(actual.length === expected.length && isDeepStrictEqual(new Set(actual), new Set(expected)),
     "Unexpected deletion paths. Review before deleting.");
 }
 

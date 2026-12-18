@@ -7,14 +7,17 @@ import { toNodeHandler } from "better-auth/node";
 import { agents } from "./connections.mjs";
 import { machines } from "./machines.mjs";
 import { now, plans, sizes, field, Refusal, requireThat } from "./plans.mjs";
-import { recordActivity } from "./settings.mjs";
+import { auditRows, recordActivity, usageRows } from "./settings.mjs";
 import { read } from "./service.mjs";
 import { deployment, signInConfig } from "./splitDeployment.mjs";
+import { syncActivity, activityReport } from "./taskActivity.mjs";
 import { taskApi } from "./taskApi.mjs";
 import { betaInvites, onboarding } from "./splitOnboarding.mjs";
+import { hostedMembers } from "./splitMembers.mjs";
 import { modelCatalog } from "./modelSettings.mjs";
 import { setupTicket } from "./splitSetup.mjs";
 import { workflowApi } from "./splitWorkflows.mjs";
+import { joinByDomain } from "./domains.mjs";
 
 const signInPaths = new Set(["/plans", "/onboarding/start", "/onboarding/finish", "/onboarding/workspace",
   "/api/auth/sign-in/email", "/api/auth/sign-out", "/overview"]);
@@ -62,10 +65,11 @@ export async function hostedApi(config) {
     },
   };
   const { access } = machines(store, { disabled: true }, models, {}, { authSecret: config.identitySecret });
+  const members = hosted && config.organizationId && !loginOnly && config.mail && hostedMembers(app, config.mail, invites);
   const enrollment = { enrollment: !!config.mail, checkout: !loginOnly && !!app.checkout };
-  const catalog = { apiAccess: !loginOnly, compute: false, local: !hosted, demo: false, providers: [],
+  const catalog = { activityReport: !loginOnly && !!app.chats, apiAccess: !loginOnly, compute: false, local: !hosted, demo: false, providers: [],
     ...hosted && !loginOnly ? { macLogins: true, modelSettings: true, claudeSubscriptions: config.claudeSubscriptions === true } : {},
-    ...hosted ? { hosted: { ...enrollment, setup: !loginOnly } } : { sandbox: enrollment },
+    ...hosted ? { hosted: { ...enrollment, setup: !loginOnly, ...members && { membership: true } } } : { sandbox: enrollment },
     ...limitedBeta ? { agents: {}, plans: [], sizes: [] } : { agents: { claude_code: agents.claude_code }, plans, sizes } };
   async function availableSizes() {
     if (limitedBeta) return [];
@@ -144,8 +148,10 @@ export async function hostedApi(config) {
       const task = app.chats && /^desktop\/(create|reply|receipt|read)$/.exec(action);
       const workflow = workflows && /^workflows\/(submit|receipt)$/.exec(action);
       const handoff = app.checkout && ["checkout","portal"].includes(action);
-      requireThat(task || workflow || handoff || (hosted && action === "onboarding/setup") || (app.team && action === "team/revoke") ||
-        ["appearance","wallpaper","overview","apiKeyCreate","apiKeyList","apiKeyRevoke","onboarding/workspace"].includes(action), "Unknown route.", 404);
+      const membership = members && /^members\/(inspect|join|invite|revoke|role|remove)$/.exec(action);
+      requireThat(membership || (catalog.activityReport && ["activityReport", "syncActivity"].includes(action)) ||
+        task || workflow || handoff || (hosted && action === "onboarding/setup") || (app.team && action === "team/revoke") ||
+        (action === "usage" && !limitedBeta) || ["appearance","wallpaper","overview","activity","apiKeyCreate","apiKeyList","apiKeyRevoke","onboarding/workspace"].includes(action), "Unknown route.", 404);
       const session = await auth.api.getSession({ headers: new Headers({ authorization: req.headers.authorization ?? "" }) });
       requireThat(session?.user, "Sign in again.", 401);
       const { id, name, email } = session.user;
@@ -155,6 +161,7 @@ export async function hostedApi(config) {
         const upload = action === "wallpaper";
         return json(await appearance(store, id, await data(upload ? uploadLimit : 65536), upload));
       }
+      if (membership) return json(await members(membership[1], session.user, await data()));
       if (action === "onboarding/workspace") return json(await enroll("workspace", await data(), id));
       if (action === "overview") {
         if (limitedBeta) {
@@ -163,6 +170,7 @@ export async function hostedApi(config) {
             used: 0, reserved: 0, invites: [], members: [], sources: [], projects: [], machines: [] }));
           return json({ ...catalog, privateTasks: false, user: { id, name, email }, workspaces, versions: {}, connections: [] });
         }
+        await joinByDomain(store, session.user);
         const workspaces = await store.overview(id);
         for (const [index, w] of workspaces.entries()) {
           if (!w.plan) continue;
@@ -187,13 +195,30 @@ export async function hostedApi(config) {
           ...hosted && privateTasks ? { privateModels: true, privateCheckouts: true } : {},
           user: { id, name, email }, workspaces, versions, connections: Object.keys(versions), providers: [] });
       }
-      const body = await data(task || workflow ? 100 * 1024 : undefined);
+      const body = await data(action === "syncActivity" ? 2 * 1024 * 1024 : task || workflow ? 100 * 1024 : undefined);
       const workspace = field(body?.workspace, "workspace");
+      if (action === "usage") {
+        const w = await store.access(workspace, id);
+        await billing.verifiedAccess(w);
+        w.admin = await store.admin(workspace, id);
+        return json(await usageRows(store, w, id));
+      }
+      if (action === "activity") {
+        const w = await store.access(workspace, id);
+        requireThat(w.owner === id || await store.admin(workspace, id), "Only workspace admins can do that.", 403);
+        await billing.verifiedAccess(w);
+        return json(await auditRows(store, w, id));
+      }
+      if (action === "activityReport" || action === "syncActivity") {
+        await app.verify(await store.access(workspace, id), id);
+        return json(action === "syncActivity" ? await syncActivity(store, workspace, id, body)
+          : await activityReport(store, workspace, id, !!workflows));
+      }
       if (app.team && action === "team/revoke") return json(await app.team.revoke(workspace, id, body));
       if (app.team && task?.[1] === "read" && !await store.one("SELECT 1 FROM workspaces WHERE id=? AND owner=?", workspace, id)) {
         const { m } = await app.team.task(workspace, id, field(body.id, "task"));
         requireThat(m.handoffGrant && m.project === body.project, "Task unavailable.", 403);
-        const chat = await app.chats.read(m);
+        const chat = await app.chats.read(m, body.usageOnly === true);
         const latest = await app.team.task(workspace, id, m.id);
         requireThat(latest.m.handoffGrant === m.handoffGrant, "Handoff changed.", 403);
         return json(chat);

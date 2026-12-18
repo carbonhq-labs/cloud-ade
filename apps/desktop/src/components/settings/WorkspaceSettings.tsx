@@ -1,10 +1,12 @@
+import Members from "./Members";
+import Activity from "./activity/Activity";
 import BillingSettings from "./BillingSettings";
-import MachineMinutes from "@/components/cloud/MachineMinutes";
+import UsageSettings from "./usage/UsageSettings";
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import WorkspaceSetup from "@/components/cloud/WorkspaceSetup";
 import { Reviews } from "./Reviews";
 import { CloudApiKeys } from "./CloudApiKeys";
-import { Workflow, Report } from "./CloudPreferences";
+import { Workflow } from "./CloudPreferences";
 import { TrackerSources } from "@/components/cloud/TrackerSources";
 import { useState } from "react";
 import { Check, Copy, RefreshCw } from "lucide-react";
@@ -21,11 +23,14 @@ export default function WorkspaceSettings({ section, projectSetup }: { section: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const preview = useWorkspacePreview();
+  if (section === "Usage") return <UsageSettings w={w} overview={overview} />;
   if (preview && (preview.demo || !w) && section === "General") return <preview.Settings />;
   if (section === "Billing" && overview && (!w || (w.owner && !plan && !w.billing))) {
     return <div data-setting="Plan"><WorkspaceSetup key={w?.id ?? overview.user.id} /></div>;
   }
   if (!w || !overview) return null;
+  if (section === "Members" && plan) return <Members key={JSON.stringify([overview.user.id, w.id])} w={w} overview={overview} />;
+  if (section === "Activity" && plan) return <Activity key={JSON.stringify([overview.user.id, w.id])} w={w} overview={overview} />;
   if (section === "Billing" && plan) {
     return <BillingSettings key={JSON.stringify([overview.user.id, w.id, w.plan])} w={w} overview={overview} plan={plan} />;
   }
@@ -62,8 +67,6 @@ export default function WorkspaceSettings({ section, projectSetup }: { section: 
         })}>Manage subscription</Button> : <Button onClick={() => openCloudSettings.emit("workspaceBilling")}>Choose a plan</Button>)}
       </div> : section === "Reviews" ? <Reviews key={w.id} w={w} overview={overview} /> :
       section === "Issues" ? <Workflow key={w.id} w={w} change={change} /> :
-      section === "Activity" ? w.admin && <Report key={w.id} w={w} activity /> :
-      section === "Usage" ? <><Usage w={w} minutes={plan.minutes} /><Report key={w.id} w={w} /></> :
       (section === "Machines" || section === "Members" || section === "Projects") && <div className="settings-card px-4">
         <Workspace key={w.id + section} w={w} overview={overview} plan={plan} section={section} launch={projectSetup ?? {}}
           refresh={refresh} run={run} connect={() => openCloudSettings.emit("models")} />
@@ -135,15 +138,4 @@ function General({ w, overview, change }: { w: Team; overview: Overview; change:
       </div>
     </section>
   </>;
-}
-
-function Usage({ w, minutes }: { w: Team; minutes: number }) {
-  return <section className="settings-section" data-setting="Machine minutes">
-    <h2>Machine minutes</h2>
-    <div className="settings-card settings-rows tabular-nums">
-      <MachineMinutes w={w} minutes={minutes} />
-      <p>One minute on a 4 GB machine uses one machine minute. The 8, 16 and 32 GB sizes use 2, 4 and 12 minutes respectively. Stopping a machine releases unused minutes.</p>
-      {w.expires && <p>Current period ends {new Date(w.expires * 1000).toLocaleDateString()}.</p>}
-    </div>
-  </section>;
 }

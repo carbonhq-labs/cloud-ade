@@ -141,6 +141,8 @@ pub mod sink;
 pub mod skills;
 pub mod store;
 mod profile_usage;
+mod session_usage;
+mod organization_activity;
 mod token_ledger;
 mod terminal;
 #[cfg(feature = "desktop")]
@@ -1220,6 +1222,7 @@ pub fn run() {
             chromium::chromium_remove,
             notifications::notify_session,
             deep_link::take_opened_session,
+            deep_link::take_opened_invite,
             updater::check_update,
             updater::install_update,
             quit::confirm_quit,

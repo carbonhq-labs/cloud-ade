@@ -1,7 +1,7 @@
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import { Fragment, useEffect, useRef, useState } from "react";
 import {
-  Shield, Gift, FlaskConical, PanelsTopLeft, MonitorSmartphone, Import, NotebookPen, GitBranch, ListFilter, ShieldCheck, Container, ScrollText, GitPullRequest, Activity, CircleUser, ListChecks, Bell, Building2, ChartColumn, Cloud, CreditCard, FolderGit2, Users, Blocks, Boxes, Info, Cpu, Keyboard, MessageSquareText,
+  Shield, Gift, FlaskConical, PanelsTopLeft, MonitorSmartphone, Import, NotebookPen, GitBranch, ListFilter, ShieldCheck, Container, History, GitPullRequest, Activity, CircleUser, ListChecks, Bell, Building2, ChartColumn, Cloud, CreditCard, FolderGit2, Users, Blocks, Boxes, Info, Cpu, Keyboard, MessageSquareText,
   Mic, Newspaper, Paintbrush, Plug, Search, X,
 } from "lucide-react";
 
@@ -39,14 +39,14 @@ export const SETTINGS_TABS = [
   { id: "reviewRepositories", label: "Repositories", Icon: GitPullRequest, group: "Review", rows: ["Repositories", "Your pull requests"] },
   { id: "reviewAgent", label: "Agent config", Icon: ListFilter, group: "Review", rows: ["Review agent", "Review instructions", "PR filters", "Daily limit"] },
   { id: "workspace", label: "General", Icon: Building2, group: "Organization", rows: ["Workspace name", "Workspace ID", "Sharing defaults"] },
-  { id: "workspaceIdentity", label: "Identity & access", Icon: ShieldCheck, group: "Organization", rows: ["Domains", "Require two-step verification", "Access"] },
+  { id: "workspaceIdentity", label: "Identity & access", Icon: ShieldCheck, group: "Organization", rows: ["Domains", "Single sign-on", "Require two-step verification"] },
   { id: "workspaceIssues", label: "Issue states", Icon: ListChecks, group: "Organization", rows: ["Issue prefix", "Issue states", "Labels"] },
   { id: "workspaceDocks", label: "Docks", Icon: Container, group: "Organization", rows: ["Docks"] },
   { id: "workspaceMembers", label: "Members", Icon: Users, group: "Organization", rows: ["Invitations"] },
   { id: "workspaceBilling", label: "Billing", Icon: CreditCard, group: "Organization", rows: ["Plan"] },
-  { id: "workspaceUsage", label: "Usage", Icon: ChartColumn, group: "Organization", rows: ["Machine minutes", "Usage breakdown"] },
-  { id: "workspaceActivity", label: "Activity", Icon: Activity, group: "Organization", rows: ["Audit log"] },
-  { id: "workspaceAudit", label: "Audit log", Icon: ScrollText, group: "Organization", rows: ["Audit log"] },
+  { id: "workspaceUsage", label: "Usage", Icon: ChartColumn, group: "Organization", rows: ["Usage breakdown", "Spend and tokens", "Your subscriptions", "Threads"] },
+  { id: "workspaceActivity", label: "Activity", Icon: Activity, group: "Organization", rows: ["Contribution", "Issues detected", "PRs contributed to", "Pull requests merged with Carbon vs without", "Feedback loops", "Agent hours", "Agent hours by weekday and hour"] },
+  { id: "workspaceAudit", label: "Audit log", Icon: History, group: "Organization", rows: ["Search by person or subject", "Filter and order"] },
   { id: "agents", label: "Agents", Icon: Cpu, group: "Carbon", rows: ["Filter agents", "Add agent"] },
   { id: "transcription", label: "Transcription", Icon: Mic, group: "Carbon", rows: ["Model", "Input", "Microphone", "Mute while recording"] },
   { id: "workspaceMachines", label: "Cloud machines", Icon: Cloud, group: "Carbon", rows: [] },
@@ -74,8 +74,8 @@ function useSettingsCatalog() {
         case "workspace": return !w && !preview;
         case "workspaceIdentity": return !w || !split;
         case "workspaceIssues": return split ? !w?.workflow : !w?.plan;
-        case "workspaceAudit": return split || !w?.admin || !w.plan;
-        case "workspaceActivity": return !w?.plan || (!split && !w.admin);
+        case "workspaceAudit": return !w?.plan || !(w.owner || w.admin);
+        case "workspaceUsage": return false;
         case "workspaceBilling": return !overview;
         case "security": return !overview;
         default: return page.group === "Organization" && !w?.plan;
@@ -120,7 +120,8 @@ function Results({ query, onPick }: { query: string; onPick: PickResult }) {
       rows.splice(0, rows.length, "Sign-in methods");
       if (w && overview.apiAccess && !overview.preview) rows.push("API keys");
     }
-    if (page.id === "workspaceActivity" && (overview?.hosted || overview?.sandbox)) rows.splice(0, rows.length, "Cloud activity");
+    if (page.id === "workspaceActivity" && (overview?.hosted || overview?.sandbox)) rows.push("Cloud activity");
+    if (page.id === "workspaceUsage" && w?.plan) rows.push("Machine minutes", "Plan allowance");
     if (page.id === "workspaceBilling" && w?.plan) rows.push("Machine minutes", "Balance details", "Workspace", "Payment", "Billing activity");
     if (page.id === "workspaceMembers" && !(w?.admin || w?.owner)) rows.length = 0;
     if (page.id === "servers" && servers.length) {

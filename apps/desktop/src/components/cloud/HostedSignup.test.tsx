@@ -3,6 +3,7 @@ import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import FirstLaunch from "@/components/onboarding/FirstLaunch";
+import * as transport from "@/lib/transport";
 import WorkspaceSetup from "./WorkspaceSetup";
 import { hasWorkspace, hostedHandoff, loadOverview, openCloudTask, request, signedIn, signOut, useCloudAccount, useCloudPlan } from "@/lib/workspaceCloud";
 import { CloudTaskChat, CloudTaskRows } from "./CloudTaskChat";
@@ -50,7 +51,7 @@ function fixture() {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.setItem("carbon.cloud-onboarding.complete", "2");
   root = createRoot(document.body.appendChild(document.createElement("div")));
-  const catalog = { hosted: { enrollment: true, checkout: true, setup: true }, local: false, compute: false,
+  const catalog = { hosted: { enrollment: true, checkout: true, setup: true, membership: true }, local: false, compute: false,
     plans: [{ id: "plus", name: "Carbon Plus", minutes: 30000, dollars: 20 }], agents: { claude_code: ["anthropic"] },
     sizes: [{ id: "default", ram: 8, cpu: 2, weight: 2 }], providers: [] };
   const state = { name: "", paid: false, project: false, task: false, owner: true, user: "sam", connected: false,
@@ -67,6 +68,10 @@ function fixture() {
       case "/onboarding/finish":
       case "/api/auth/sign-out": return Response.json({});
       case "/api/auth/sign-in/email": return Response.json({}, { headers: { "set-auth-token": "fixture-session" } });
+      case "/members/inspect": return Response.json({ name: "Studio" });
+      case "/members/join":
+        Object.assign(state, { name: "Studio", paid: true, owner: false });
+        return Response.json({ id: "team" });
       case "/onboarding/workspace":
         state.name = data.name;
         return Response.json({ id: "team" });
@@ -107,6 +112,33 @@ async function fill(name: string, value: string) {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+
+it("keeps a cold-start invite through verified signup without creating a workspace", async () => {
+  const { calls } = fixture();
+  vi.stubGlobal("__TAURI_INTERNALS__", {});
+  const code = "z".repeat(43);
+  vi.spyOn(transport, "listen").mockResolvedValue(() => {});
+  vi.spyOn(transport, "invoke").mockImplementation(async command =>
+    command === "take_opened_invite" ? code : command === "cloud_onboarding_complete" ? 2 : null);
+  await act(async () => root.render(<FirstLaunch><p>Desktop</p></FirstLaunch>));
+  await click("Create an account");
+  await fill("email", "sam@example.test");
+  await click("Send verification code");
+  await fill("code", "fixture-code");
+  await fill("name", "Sam");
+  await fill("password", "fixture-password");
+  await click("Verify and create account");
+  expect(document.body.textContent).toContain("Join Studio?");
+  expect(calls.filter(c => c.path.startsWith("/members/"))).toEqual([
+    { path: "/members/inspect", data: { code }, auth: "Bearer fixture-session" },
+  ]);
+  await click("Join organization");
+  expect(calls.filter(c => c.path === "/members/join")).toEqual([
+    { path: "/members/join", data: { code }, auth: "Bearer fixture-session" },
+  ]);
+  expect(calls.some(c => c.path === "/onboarding/workspace")).toBe(false);
+  expect(document.body.textContent).not.toContain("Join Studio?");
+});
 
 it("uses verified signup, refreshes payment without sync and provisions with a ticket, not the login", async () => {
   const { calls, open, state } = fixture();

@@ -298,6 +298,8 @@ export function deliveries({ store, fleet, driver, models, publisher, authSecret
       await check();
       if (hosted) await hosted.send(w, user, { id, prompt }, check);
       else await fleet.act(w, user, "send", { id, prompt });
+      const review = unseen.some(f => /^(issue|inline|review):/.test(f.id));
+      await activity?.record(id, review ? "feedback_review" : "feedback_ci", { source: "feedback:" + d.job.id });
       return;
     }
     const outcome = chat.outcomes?.[d.job.id];

@@ -456,6 +456,7 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
       requireThat(after.state === "running" && after.deadline > clock(), "The machine has stopped.", 409);
       if (moving) requireThat(after.audience === "private", "The task is no longer private.", 403);
       if (action !== "read" && !(action === "machineInspect" && data.op === "read")) await lease.touch(id);
+      if (action === "read" && data.usageOnly === true) return { spend: result.spend };
       return result;
     }
     if (tools && action === "read" && await pendingHandoff(store, id)) {

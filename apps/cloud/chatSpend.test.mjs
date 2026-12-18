@@ -12,7 +12,7 @@ test("the chat exposes only completed main-session usage and the session token c
   const payload = { type: "turn_completed", usage: { ...usage, contextWindow: 123, reasoningTokens: 7,
     perModel: [{ ...usage, private: "hidden" }, { model: "../secret" }] } };
   const events = [
-    { sessionId: "main", payload },
+    { sessionId: "main", payload, ts: "2026-01-03T00:00:00Z", seq: 42 },
     { sessionId: "main", subagent: "nested", payload },
     { sessionId: "main", payload: { ...payload, type: "turn_started" } },
     { sessionId: "child", payload },
@@ -28,7 +28,7 @@ test("the chat exposes only completed main-session usage and the session token c
       this.onmessage({ data: JSON.stringify(cmd ? { id, ok } : { v: 1 }) });
     }
   });
-  assert.deepEqual((await chat({}, machine)).spend, { model: "opus", tokens: 200, turns: [{ ...usage, perModel: [usage] }] });
+  assert.deepEqual((await chat({}, machine)).spend, { model: "opus", tokens: 200, turns: [{ ...usage, at: 1767398400000, seq: 42, perModel: [usage] }] });
   assert.equal((await chat({}, machine, null, "child")).spend, undefined);
 });
 
@@ -60,4 +60,34 @@ test("encrypted snapshots bound usage and discard unrelated fields, invalid coun
     cacheWriteTokens: null, costUsd: null, perModel: [] });
   for (const key of ["workspace", "creator", "project", "session"]) await assert.rejects(chats.read({ ...machine, [key]: "other" }));
   assert.equal(chatSpend({ model: "sk-ant-secret", turns }), undefined);
+});
+
+test("usage-only snapshots retain dated readings once across overlapping pages and omit all messages", async () => {
+  let payload;
+  const store = { run(_, id, bytes) { payload = bytes; }, one() { return { payload }; } };
+  const chats = splitChats(store, randomBytes(32));
+  const now = Date.now();
+  const turns = Array.from({ length: 42 }, (_, seq) => ({ ...usage, seq, at: now - (42 - seq) * 1000 }));
+  for (const page of [turns.slice(0, 30), turns.slice(12)]) {
+    await chats.save(machine, { session: "main", messages: [{ role: "user", text: "private" }], spend: { model: "opus", turns: page, partial: page[0].seq > 0 } });
+  }
+  const report = await chats.read(machine, true);
+  assert.deepEqual(Object.keys(report), ["spend"]);
+  assert.equal(report.spend.partial, false);
+  assert.deepEqual(report.spend.turns.map(t => t.at), turns.map(t => t.at));
+  const chat = await chats.read(machine);
+  assert.equal(chat.history, undefined);
+  assert.equal(chat.spend.turns.length, 30);
+  assert.equal(chat.messages[0].text, "private");
+});
+
+test("a truncated first snapshot keeps its baseline flag on subsequent saves", async () => {
+  let payload;
+  const store = { run(_, id, bytes) { payload = bytes; }, one() { return { payload }; } };
+  const chats = splitChats(store, randomBytes(32));
+  const spend = { model: "opus", partial: true, turns: [{ ...usage, seq: 30, at: Date.now() }] };
+  for (const partial of [true, false]) {
+    await chats.save(machine, { session: "main", messages: [], spend: { ...spend, partial } });
+    assert.equal((await chats.read(machine, true)).spend.partial, true);
+  }
 });

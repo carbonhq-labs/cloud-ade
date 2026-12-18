@@ -2,9 +2,11 @@
 import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
+import * as transport from "@/lib/transport";
 import * as cloud from "@/lib/workspaceCloud";
 import * as flow from "@/components/cloud/PrivateWorkflow";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import AuditLog from "./AuditLog";
 import OrganizationSettings from "./OrganizationSettings";
 
 type Section = ComponentProps<typeof OrganizationSettings>["section"];
@@ -62,15 +64,15 @@ it("uses the hosted scope and keeps unsupported actions disabled", async () => {
   expect(text()).toContain("Admin");
   expect(button("Invite members")?.disabled).toBe(true);
   await render("workspaceIdentity");
-  expect(button("Set up SSO")?.disabled).toBe(true);
+  expect(button("Set up")?.getAttribute("aria-disabled")).toBe("true");
+  expect(document.querySelector<HTMLButtonElement>('[aria-label="Require two-step verification"]')?.disabled).toBe(true);
+  expect(text()).toContain("No domains yet");
   await render("workspaceIssues");
   expect(text()).toContain("Backlog");
   expect(text()).toContain("Bug");
   expect(button("Edit workflow")?.disabled).toBe(true);
   await render("workspaceDocks");
   expect(button("Add dock")?.disabled).toBe(true);
-  await render("workspaceAudit");
-  expect(text()).toContain("Alex joined");
   expect(request).not.toHaveBeenCalled();
   delete overview.hosted;
   await render("workspace");
@@ -116,6 +118,58 @@ it("opens only a verified hosted portal for an owner", async () => {
   expect(button("Manage subscription")?.disabled).toBe(true);
   expect(button("Change plan")?.disabled).toBe(true);
   expect(button("View invoices")?.disabled).toBe(true);
+});
+
+it("combines local and authorized Cloud readings without sending local details", async () => {
+  const { render, request, w } = fixture();
+  const at = Date.now() - 60000;
+  w.period = Math.floor(at / 1000) - 60;
+  const model = "gpt-6.1-sol";
+  const usage = { model, inputTokens: 100000, outputTokens: 0, perModel: [] };
+  const local = { id: "local", title: "Device only", model, turns: [{ at, harness: "codex", usage }] };
+  const invoke = vi.spyOn(transport, "invoke").mockImplementation(async cmd => cmd === "session_usage" ? [local] : []);
+  request.mockResolvedValueOnce([{ machine: "task", creator: "owner", size: "small", kind: "task",
+    started: w.period, seconds: 60, weight: 1 }]).mockResolvedValueOnce({ spend: { model, turns: [{ at, ...usage }] } });
+  await render("workspaceUsage");
+  expect(invoke).toHaveBeenCalledWith("session_usage", { since: w.period * 1000 }, transport.LOCAL);
+  expect(request.mock.calls).toEqual([
+    ["usage", { workspace: "org" }],
+    ["desktop/read", { workspace: "org", id: "task", project: "project", usageOnly: true }],
+  ]);
+  expect(text()).toContain("Device only");
+  expect(text()).not.toContain("Hidden");
+  expect(text()).toContain("$0.40");
+  await act(async () => document.querySelector<HTMLInputElement>('input[aria-label="Tokens"]')!.click());
+  await click("Token type");
+  expect(text()).toContain("Input200K");
+  await click("Plan allowance");
+  expect(text()).toContain("1 of 100");
+});
+
+it("keeps local usage available without a Cloud account", async () => {
+  const { render, account, request } = fixture();
+  account.mockReturnValue({ hasSession: false, ready: true, signup: null, overview: undefined, w: undefined, plan: undefined });
+  vi.spyOn(transport, "invoke").mockResolvedValue([]);
+  await render("workspaceUsage");
+  expect(text()).toContain("Your subscriptions");
+  expect(text()).toContain("Est. API value");
+  expect(text()).not.toContain("Machine minutes");
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("drops a late usage snapshot after access is removed", async () => {
+  const { render, w, request } = fixture();
+  const at = Date.now() - 1000;
+  w.period = Math.floor(at / 1000) - 60;
+  vi.spyOn(transport, "invoke").mockResolvedValue([]);
+  let resolve!: (value: unknown) => void;
+  request.mockResolvedValueOnce([]).mockReturnValueOnce(new Promise(done => { resolve = done; })).mockResolvedValue([]);
+  await render("workspaceUsage");
+  w.machines = [];
+  await render("workspaceUsage");
+  await act(async () => resolve({ spend: { model: "opus", turns: [{ at, costUsd: 99, perModel: [] }] } }));
+  expect(text()).not.toContain("$99");
+  expect(text()).not.toContain("Build");
 });
 
 it("shows only accessible activity and loads usage on request without showing messages", async () => {
@@ -179,6 +233,90 @@ it("keeps revocation available for suspended grants only on servers with deliver
   await click("Revoke");
   await click("Revoke access");
   expect(request.mock.calls).toEqual([["team/revoke", { workspace: "org", id: "suspended", grant: "saved-grant" }]]);
+});
+
+it("sorts and filters members and limits invitation retries to failed addresses", async () => {
+  const { render, request, refresh, overview } = fixture();
+  overview.hosted!.membership = true;
+  await render("workspaceMembers");
+  const rows = () => [...document.querySelectorAll(".member-row")].map(r => r.children[1].textContent);
+  expect(rows()).toEqual(["alex@example.test", "lin@example.test"]);
+  await click("Status");
+  expect(rows()).toEqual(["lin@example.test", "alex@example.test"]);
+  async function fill(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  await fill(document.querySelector("input[type=search]")!, "LIN@");
+  expect(rows()).toEqual(["lin@example.test"]);
+  await click("Invite");
+  const input = document.querySelector("textarea")!;
+  const submit = () => act(async () => input.form!.requestSubmit());
+  await fill(input, "bad");
+  await submit();
+  expect(request).not.toHaveBeenCalled();
+  await fill(input, "a@example.test, A@example.test\nb@example.test");
+  request.mockResolvedValueOnce({ failed: ["b@example.test"] }).mockResolvedValueOnce({ failed: [] });
+  await submit();
+  expect(input.value).toBe("b@example.test");
+  await submit();
+  expect(request.mock.calls).toEqual([
+    ["members/invite", { workspace: "org", emails: "a@example.test,b@example.test" }],
+    ["members/invite", { workspace: "org", emails: "b@example.test" }],
+  ]);
+  expect(refresh).toHaveBeenCalledTimes(2);
+});
+
+it("keeps all management actions off the directory for regular members", async () => {
+  const { render, overview, w } = fixture();
+  overview.hosted!.membership = true;
+  w.owner = w.admin = false;
+  w.invites = [{ email: "private@example.test", id: "pending", expires: 2000000000 }];
+  await render("workspaceMembers");
+  expect(button("Invite")).toBeUndefined();
+  expect(button("Actions for Lin")).toBeUndefined();
+  expect(text()).not.toContain("private@example.test");
+  expect(text()).toContain("lin@example.test");
+});
+
+async function openMemberMenu(name: string) {
+  await act(async () => {
+    button("Actions for " + name)!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }));
+  });
+}
+const menuItem = (label: string) => [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find(item => item.textContent === label)!;
+
+it("protects the owner and lets the owner set a teammate’s role", async () => {
+  const { render, request, overview } = fixture();
+  overview.hosted!.membership = true;
+  await render("workspaceMembers");
+  await openMemberMenu("Alex");
+  expect(menuItem("Remove from organization").hasAttribute("data-disabled")).toBe(true);
+  await act(async () => menuItem("Set role").click());
+  expect(menuItem("Owner").getAttribute("aria-checked")).toBe("true");
+  for (const role of ["Admin", "Member"]) expect(menuItem(role).hasAttribute("data-disabled")).toBe(true);
+  await act(async () => menuItem("Owner").click());
+  await openMemberMenu("Lin");
+  await act(async () => menuItem("Set role").click());
+  expect(menuItem("Owner").hasAttribute("data-disabled")).toBe(true);
+  await act(async () => menuItem("Member").click());
+  expect(request).toHaveBeenCalledExactlyOnceWith("members/role", { workspace: "org", member: "other", role: "member" });
+});
+
+it("requires confirmation before an admin removes a regular member", async () => {
+  const { render, request, overview, w } = fixture();
+  overview.hosted!.membership = true;
+  w.owner = false;
+  w.members.push({ id: "third", name: "Pat", email: "pat@example.test", owner: false, role: "member" });
+  await render("workspaceMembers");
+  await openMemberMenu("Pat");
+  await act(async () => menuItem("Remove from organization").click());
+  expect(text()).toContain("Pat (pat@example.test) will lose access to Studio");
+  expect(request).not.toHaveBeenCalled();
+  await click("Remove");
+  expect(request).toHaveBeenCalledExactlyOnceWith("members/remove", { workspace: "org", member: "third" });
 });
 
 it("separates used and reserved minutes and opens this workspace’s members", async () => {
@@ -303,4 +441,45 @@ it("keeps plan changes available to subscribers when hosted machines are offline
   expect(button("Current plan")?.disabled).toBe(true);
   await click("Downgrade in Polar for Carbon Plus");
   expect(request.mock.calls).toEqual([["portal", { workspace: "org" }]]);
+});
+
+it("limits audit access to admins and searches full names, emails and subjects in either time order", async () => {
+  const { w, overview, request } = fixture();
+  const render = () => act(async () => root.render(<TooltipProvider><AuditLog w={w} overview={overview} /></TooltipProvider>));
+  w.owner = w.admin = false;
+  await render();
+  expect(request).not.toHaveBeenCalled();
+  w.admin = true;
+  request.mockResolvedValue([
+    { id: "1", created: 12345, actor: "owner", action: "Created organization", subject: "Studio", kind: "organization" },
+    { id: "2", created: 12346, actor: "other", action: "Created a project", subject: "new-project", kind: "project" },
+    { id: "3", created: 12347, actor: "gone", action: "Left the workspace" },
+  ]);
+  await render();
+  expect(request.mock.calls).toEqual([["activity", { workspace: "org" }]]);
+  const first = () => document.querySelector("tbody tr")?.textContent;
+  expect(first()).toContain("Former member");
+  await click("When");
+  expect(first()).toContain("Alex");
+  const input = document.querySelector("input")!;
+  const search = (value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  for (const term of ["  NEW-Proj ", "LIN", "lin@example"]) {
+    await search(term);
+    expect(document.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(first()).toContain("new-project");
+  }
+  await search("missing");
+  expect(text()).toContain("No matching events");
+});
+
+it("retries an unavailable audit log without falling back to membership dates", async () => {
+  const { w, overview, request } = fixture();
+  request.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce([]);
+  await act(async () => root.render(<TooltipProvider><AuditLog w={w} overview={overview} /></TooltipProvider>));
+  expect(text()).toContain("Couldn’t load");
+  await click("Try again");
+  expect(text()).toContain("No events yet");
 });
