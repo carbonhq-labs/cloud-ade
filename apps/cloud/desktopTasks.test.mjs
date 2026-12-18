@@ -103,6 +103,13 @@ test("a desktop session dispatches private work, recovers receipts and loses acc
     const messages = await conversation(2);
     assert.equal(messages.filter(m => m.text.includes(reply.prompt)).length, 1);
     assert.equal((await f.store.all("SELECT id FROM usage")).length, 1);
+    const rows = await post("usage", { workspace });
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].machine, id);
+    assert.equal(rows[0].weight, 1);
+    const report = await post("desktop/read", { ...scope, id, usageOnly: true });
+    assert.equal(report.messages, undefined);
+    assert.equal(report.tasks, undefined);
     const chat = await f.store.one("SELECT payload FROM split_chats WHERE machine=?", id);
     assert(!chat.payload.includes(task.prompt));
     await post("desktop/read", { ...scope, id, project: randomUUID() }, 403);
@@ -115,6 +122,8 @@ test("a desktop session dispatches private work, recovers receipts and loses acc
     await f.store.run(`INSERT INTO members(workspace,"user") VALUES(?,?)`, workspace, member);
     await f.store.run("UPDATE projects SET audience='workspace' WHERE id=?", project);
     await post("desktop/read", { ...scope, id }, 403);
+    await post("desktop/read", { ...scope, id, usageOnly: true }, 403);
+    assert.deepEqual(await post("usage", { workspace }), []);
     await post("desktop/receipt", { ...scope, requestId: task.requestId }, 404);
     await f.store.run("UPDATE projects SET audience='private' WHERE id=?", project);
     session = owner;

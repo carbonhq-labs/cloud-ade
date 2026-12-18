@@ -4,7 +4,7 @@ import { automationQueue } from "./automationQueue.mjs";
 import { credential } from "./artifactPolicy.mjs";
 import { now, requireThat } from "./plans.mjs";
 import { reviews } from "./reviews.mjs";
-import { setGitDefaults, setInstructions, setOrganization } from "./settings.mjs";
+import { recordActivity, setGitDefaults, setInstructions, setOrganization } from "./settings.mjs";
 import { hash } from "./store.mjs";
 import { hostedDelivery } from "./splitDelivery.mjs";
 import { hostedPreviews } from "./splitPreviews.mjs";
@@ -168,6 +168,7 @@ export async function workerWorkflows(app, store, fleet, models, catalog, config
     }
     async function finish(result) {
       await check();
+      await recordActivity(store, command, member, { ...input, workspace }, result);
       await store.run("INSERT INTO workflow_results VALUES(?,?,?)", claim.id, now() + 900,
         results.seal(claim.id, JSON.stringify(result ?? {})));
       await queue.finish(claim, { status: 200 });

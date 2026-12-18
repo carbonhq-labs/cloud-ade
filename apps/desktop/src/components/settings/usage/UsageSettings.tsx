@@ -1,0 +1,241 @@
+import { useMemo, useState } from "react";
+import { ChevronDown, RefreshCw } from "lucide-react";
+import AgentIcon from "@/components/AgentIcon";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { SelectField } from "@/components/ui/select-field";
+import { useSubscriptionUsage } from "@/hooks/useSubscriptionUsage";
+import { relativeTime } from "@/lib/format";
+import { resetLabel, subscriptionRemaining } from "@/lib/subscriptionUsage";
+import { hasTaskAccess, loadOverview, openCloudSettings, selectWorkspace, type Overview, type Workspace } from "@/lib/workspaceCloud";
+import SettingsHeaderAction from "../headerAction";
+import { OrganizationTasks } from "../OrganizationTasks";
+import { date, Filter, format, Meter, number, Segments } from "./controls";
+import { day, machineEntries, report, sessionEntries, shift, type Group, type Interval, type Metric, type Report } from "./report";
+import { Spend } from "./Spend";
+import { useUsage, visibleMachines } from "./useUsage";
+import "./usage.css";
+
+type Props = { w?: Workspace; overview?: Overview };
+type Plan = Overview["plans"][number];
+const line = "usage-line";
+const muted = "text-muted-foreground";
+
+function Allowances({ w, plan }: { w: Workspace; plan: Plan }) {
+  const end = w.expires && w.expires * 1000;
+  const left = end && Math.max(0, Math.ceil((end - Date.now()) / 86400000));
+  const reserved = Math.ceil(w.reserved / 60);
+  const cards = [
+    { label: "Machine minutes", used: reserved, limit: plan.minutes,
+      note: number(reserved - Math.ceil(w.used / 60)) + " reserved · " + number(Math.max(0, plan.minutes - reserved)) + " available" },
+    { label: "Concurrent machines", used: w.capacity?.running, limit: plan.concurrentSandboxes, note: "Freed when machines stop" },
+    { label: "Machine starts", used: w.capacity?.starts, limit: plan.startsPerMinute, note: "Rolling 60-second limit" },
+  ];
+  return <section className="settings-section" data-setting="Machine minutes">
+    <header className={line}>
+      <div className="flex flex-wrap items-baseline gap-2"><h2>What’s left</h2>
+        {!!end && <span className={muted}>{w.period && date(w.period * 1000) + " – "}{date(end)}, {left} {left === 1 ? "day" : "days"} left</span>}
+      </div>
+      <Button variant="ghost" size="sm" onClick={() => openCloudSettings.emit("workspaceBilling")}>Manage billing</Button>
+    </header>
+    <div className="usage-balances">
+      {cards.map(({ label, used, limit, note }) => {
+        if (used == null || !limit) return null;
+        const remaining = Math.max(0, limit - used);
+        return <div key={label} className="settings-card">
+          <h3>{label}</h3>
+          <div><strong>{number(remaining)} left</strong> of {number(limit)}</div>
+          <Meter label={label} percent={remaining / limit * 100} />
+          <span>{note}</span>
+        </div>;
+      })}
+    </div>
+  </section>;
+}
+
+function Subscriptions() {
+  const { rows, now, loading, error, refresh } = useSubscriptionUsage();
+  return <section className="settings-section" data-setting="Your subscriptions">
+    <header><h2>Your subscriptions</h2>
+      <div className={line}><p>Limits reported by accounts connected on this device.</p>
+        <Button size="sm" variant="ghost" onClick={() => openCloudSettings.emit("models")}>Manage</Button>
+      </div>
+    </header>
+    <div className="settings-card settings-rows">
+      {rows.map(row => {
+        const primary = row.windows.find(window => window.label === "Weekly") ?? row.windows[0];
+        const percent = (window: typeof primary) => error ? null : subscriptionRemaining({ ...row, windows: [window] }, now);
+        const remaining = percent(primary);
+        return <details key={row.harness}>
+          <summary className="usage-account">
+            <span className="flex items-center gap-3"><span className="grid size-8 place-items-center rounded-md bg-foreground/8"><AgentIcon harness={row.harness} /></span>
+              <span>{row.label}<small>{row.plan?.replaceAll("_", " ") || "Account"} <ChevronDown className="inline size-3" /></small></span>
+            </span>
+            <span>{remaining !== null && <Meter label={row.label} percent={remaining} />}
+              <small>{remaining === null ? "Current limit unavailable" : resetLabel(primary.resetsAt, now, "Next reset")}</small></span>
+            <span className="text-right">{remaining === null ? "—" : Math.floor(remaining) + "% left"}<small>{primary.label} limit</small></span>
+          </summary>
+          {row.windows.map(window => <div key={window.label} className={line + " pt-3"}>
+            <span>{window.label}</span><span>{percent(window) === null ? "Unavailable" : Math.floor(percent(window)!) + "% left · " + resetLabel(window.resetsAt, now)}</span>
+          </div>)}
+        </details>;
+      })}
+      {(error || !rows.length) && <div className={line}>{error ? "Subscription usage unavailable." : loading ? "Checking subscriptions…" : "No subscription limits reported."}
+        {error && <Button variant="ghost" size="sm" onClick={() => refresh(true)}>Retry</Button>}</div>}
+    </div>
+  </section>;
+}
+
+function AllowanceTable({ rows, size, w, plan }: { rows: Interval[]; size: (id: string) => string; w: Workspace; plan: Plan }) {
+  const totals = new Map<string, { minutes: number; counted: number }>();
+  for (const row of rows) {
+    const item = totals.get(row.size) ?? { minutes: 0, counted: 0 };
+    item.minutes += row.seconds / 60;
+    item.counted += row.seconds / 60 * row.weight;
+    totals.set(row.size, item);
+  }
+  return <>
+    <p className="px-4 text-xs text-muted-foreground">{w.expires && "Resets " + date(w.expires * 1000) + ". "}Larger machines count for more minutes. Stopping a machine releases its reservation.</p>
+    <div className="usage-table"><table aria-label="Plan allowance">
+      <thead><tr><th>Item</th><th>Used</th><th>Counted</th></tr></thead>
+      <tbody>
+        <tr className="usage-summary"><th>Machine minutes</th><td colSpan={2}>{number(w.used / 60)} of {number(plan.minutes)}</td></tr>
+        {[...totals].map(([key, row]) => <tr key={key}><th>{size(key)}</th>
+          <td>{row.minutes >= 60 ? number(row.minutes / 60) + " h" : number(row.minutes) + " min"}</td><td>{number(row.counted)}</td></tr>)}
+      </tbody>
+    </table></div>
+  </>;
+}
+
+function Member({ name }: { name: string }) {
+  return <><span aria-hidden className="usage-initial">{name[0]?.toUpperCase()}</span>{name}</>;
+}
+
+function Breakdown({ data, range, titles, member, plan, w, size, intervals }: {
+  data: Report; range: string; titles: Map<string, string>; member: (key: string) => string;
+  plan?: Plan; w?: Workspace; size: (key: string) => string; intervals: Interval[];
+}) {
+  const [tab, setTab] = useState("Threads");
+  const [sort, setSort] = useState("By cost");
+  const [query, setQuery] = useState("");
+  const machines = !!plan;
+  const field = sort === "By tokens" ? "tokens" : sort === "By minutes" ? "minutes" : "usd";
+  const threads = data.threads.filter(([key]) => titles.get(key)?.toLowerCase().includes(query.trim().toLowerCase()))
+    .sort(([, a], [, b]) => sort === "Recent" ? b.last - a.last : b[field] - a[field]);
+  const members = [...data.members].sort(([, a], [, b]) => b[field] - a[field]);
+  return <section className="settings-section" data-setting="Threads">
+    <header className="flex items-center gap-2"><h2>{machines ? "Threads and members" : "Threads"}</h2>
+      {tab !== "Plan allowance" && <span className={muted}>{range}</span>}</header>
+    <div className={line} data-setting="Plan allowance">
+      {machines && <Segments label="Breakdown" values={["Threads", "Members", "Plan allowance"]} value={tab}
+        change={value => { setTab(value); if (sort === "Recent") setSort("By cost"); }} />}
+      {tab === "Threads" && <Input type="search" aria-label="Filter threads" value={query} onChange={event => setQuery(event.target.value)}
+        placeholder="Search threads" className="max-w-48" />}
+      {tab !== "Plan allowance" && <Filter label="Sort by" value={sort} change={setSort}
+        values={["By cost", "By tokens", ...machines ? ["By minutes"] : [], ...tab === "Threads" ? ["Recent"] : []]} />}
+    </div>
+    {tab === "Plan allowance" && plan && w ? <AllowanceTable rows={intervals} size={size} plan={plan} w={w} /> :
+      <div className="usage-table"><table aria-label={tab}>
+        <thead><tr><th>{tab === "Threads" ? "Thread" : "Member"}</th>
+          {tab === "Threads" ? <>{machines && <th>Member</th>}<th>Last activity</th></> : <th>Threads</th>}
+          {machines && <th>Minutes</th>}<th>Tokens</th><th>Est. API value</th></tr></thead>
+        <tbody>
+          <tr className="usage-summary"><th colSpan={6}>{tab} {tab === "Threads" ? threads.length : members.length}</th></tr>
+          {tab === "Threads" ? threads.map(([key, row]) => <tr key={key}>
+            <th>{titles.get(key)}</th>{machines && <td><Member name={member(row.owner)} /></td>}
+            <td>{relativeTime(new Date(row.last).toISOString())}</td>{machines && <td>{format("minutes", row.minutes)}</td>}
+            <td>{format("tokens", row.tokens)}</td><td>{machines && <small className="usage-badge">{row.source}</small>}{format("usd", row.usd, row.unpriced)}</td>
+          </tr>) : members.map(([key, row]) => <tr key={key}>
+            <th><Member name={member(key)} /></th><td>{row.threads.size}</td><td>{format("minutes", row.minutes)}</td>
+            <td>{format("tokens", row.tokens)}</td><td>{format("usd", row.usd, row.unpriced)}</td>
+          </tr>)}
+        </tbody>
+      </table></div>}
+  </section>;
+}
+
+export default function UsageSettings({ w, overview }: Props) {
+  const plan = overview?.plans.find(p => p.id === w?.plan);
+  const workspace = w && hasTaskAccess(w, overview) ? w : undefined;
+  const scope = [overview?.user.id, overview?.privateTasks, !!(overview?.sandbox || overview?.hosted), w?.id, w?.plan, w?.period, w?.admin, w?.owner,
+    visibleMachines(workspace, overview).map(m => [m.id, m.project, m.creator, m.handoff?.grant, m.accessRevision, m.harness, m.state, m.modelProvider, m.audience])];
+  return <Dashboard key={JSON.stringify(scope)} w={workspace} overview={overview} plan={plan} />;
+}
+
+function Dashboard({ w, overview, plan }: Props & { plan?: Plan }) {
+  const [revision, reload] = useState(0);
+  const [error, setError] = useState(false);
+  const { data, loading } = useUsage(w, overview, revision);
+  const [metric, setMetric] = useState<Metric>(plan ? "minutes" : "usd");
+  const [group, setGroup] = useState<Group>(plan ? "Machines" : "Models");
+  const [source, setSource] = useState("All sources");
+  const [period, setPeriod] = useState(w?.period ? "Current period" : "Last 7 days");
+  const now = data?.now ?? Date.now();
+  const since = w?.period ? w.period * 1000 : shift(day(now), -29);
+  const start = period === "Current period" ? since : Math.max(since, shift(day(now), period === "Today" ? 0 : period === "Last 7 days" ? -6 : -29));
+  const range = day(start) === day(now) ? date(now) : date(start) + " – " + date(now);
+  const size = (id: string) => {
+    const match = overview?.sizes.find(s => s.id === id);
+    return match ? match.cpu + " CPU / " + match.ram + " GB" : id;
+  };
+  const member = (id: string) => !id ? "You (local)" : w?.members.find(m => m.id === id)?.name || (id === overview?.user.id ? "You" : "Former member");
+  const name = group === "Members" ? member : group === "Machines" ? size : (key: string) => key;
+  const { entries, titles } = useMemo(() => {
+    const machines = new Map(visibleMachines(w, overview).map(m => [m.id, m]));
+    const titles = new Map<string, string>();
+    for (const m of machines.values()) titles.set("cloud:" + m.id, m.name);
+    const entries = machineEntries(data?.intervals ?? [], machines, since, now);
+    for (const session of data?.local ?? []) {
+      titles.set("local:" + session.id, session.title || "Untitled thread");
+      entries.push(...sessionEntries(session, since));
+    }
+    for (const session of data?.cloud ?? []) {
+      const m = machines.get(session.id);
+      if (m) entries.push(...sessionEntries(session, since, m));
+    }
+    return { entries, titles };
+  }, [data, w, overview, since, now]);
+  const result = useMemo(() => report(entries, start, now, source, metric, group), [entries, start, now, source, metric, group]);
+  const groups = (m: Metric): Group[] => [
+    "Total", ...m === "minutes" ? ["Machines", "Type"] as const : ["Models"] as const,
+    ...plan ? ["Members", "Private work"] as const : [], ...m === "tokens" ? ["Token type"] as const : [],
+  ];
+  function select(m: Metric) {
+    setMetric(m);
+    if (!groups(m).includes(group)) setGroup(m === "minutes" ? "Machines" : "Models");
+  }
+  async function refresh() {
+    setError(false);
+    if (overview) await loadOverview().catch(() => setError(true));
+    reload(n => n + 1);
+  }
+  return <div className="usage-settings settings-stack">
+    <SettingsHeaderAction>
+      {overview && overview.workspaces.length > 1 && <SelectField label="Workspace" variant="ghost" size="sm" value={w?.id ?? null}
+        onChange={selectWorkspace} options={overview.workspaces.map(item => ({ value: item.id, label: item.name }))} />}
+      <Button variant="ghost" size="icon-xs" aria-label="Refresh usage" onClick={refresh} disabled={loading}><RefreshCw /></Button>
+    </SettingsHeaderAction>
+    {w && plan && <Allowances w={w} plan={plan} />}
+    <section className="settings-section" data-setting="Spend and tokens">
+      <header className={line}>
+        <div className="flex flex-wrap items-center gap-2"><h2>Spend and tokens</h2><span className={muted}>{range}</span></div>
+        <div className="flex flex-wrap">
+          <Filter label="Date range" value={period} change={setPeriod} values={[...w?.period ? ["Current period"] : ["Last 30 days"], "Last 7 days", "Today"]} />
+          {w && <Filter label="Source" value={source} values={["All sources", "Local", "Cloud", "Subscription", "API key"]}
+            change={v => { setSource(v); if (v === "Local" && metric === "minutes") select("usd"); }} />}
+        </div>
+      </header>
+      {loading && <p role="status" className="px-4 text-muted-foreground">Loading usage…</p>}
+      {error && <p role="alert" className="px-4">Couldn’t refresh workspace.</p>}
+      {data && <Spend data={result} metric={metric} metrics={plan && source !== "Local" ? ["minutes", "usd", "tokens"] : ["usd", "tokens"]}
+        select={select} group={group} groups={groups(metric)} setGroup={setGroup} name={name} />}
+      {w && data && <p className="px-4 text-xs text-muted-foreground">
+        {plan ? (w.owner || w.admin ? "Workspace machine time" : "Your machine time") + " and model usage from accessible threads." : "The owner covers machine time for shared tasks."} Local usage stays on this device.
+      </p>}
+      {data?.notes.map(note => <p role="status" className="px-4 text-xs text-muted-foreground" key={note}>{note}</p>)}
+    </section>
+    <Subscriptions />
+    {data && <Breakdown data={result} range={range} member={member} titles={titles} w={w} plan={plan} size={size} intervals={data.intervals} />}
+    {w && overview?.privateTasks && !w.period && <OrganizationTasks w={w} overview={overview} usage />}
+  </div>;
+}

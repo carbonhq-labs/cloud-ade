@@ -17,6 +17,12 @@ export const gitDefaultsSchema = `
     workspace TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE, settings TEXT NOT NULL
   );`;
 
+export const subjectSchema = `
+  CREATE TABLE IF NOT EXISTS workspace_log_subjects(
+    event TEXT PRIMARY KEY REFERENCES workspace_log ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('project','model')), subject TEXT NOT NULL
+  );`;
+
 export const settingsSchema = instructionSchema + profileSchema + gitDefaultsSchema + `
   CREATE TABLE IF NOT EXISTS member_details(
     workspace TEXT REFERENCES workspaces ON DELETE CASCADE, member TEXT NOT NULL, role TEXT NOT NULL, joined INTEGER,
@@ -28,6 +34,7 @@ export const settingsSchema = instructionSchema + profileSchema + gitDefaultsSch
   CREATE TABLE IF NOT EXISTS workspace_log(
     id TEXT PRIMARY KEY, workspace TEXT REFERENCES workspaces ON DELETE CASCADE, actor TEXT NOT NULL, action TEXT NOT NULL, created INTEGER NOT NULL
   );
+  ${subjectSchema}
   CREATE INDEX IF NOT EXISTS workspace_events ON workspace_log(workspace, created);
   CREATE TABLE IF NOT EXISTS project_copies(
     project TEXT PRIMARY KEY REFERENCES projects ON DELETE CASCADE, count INTEGER NOT NULL, updated TEXT NOT NULL
@@ -221,6 +228,7 @@ export async function sharedInstructions(store, workspace, project) {
 }
 
 const actions = {
+  organizationCreated: "Created organization", modelConnection: "Updated model connection",
   previewCreate: "Created a private preview", previewShare: "Changed preview access", previewRevoke: "Revoked a preview",
   handoffCapture: "Captured a task checkpoint", handoffRestore: "Restored a task checkpoint",
   projectBuild: "Requested a setup build", projectSetup: "Changed project setup", taskVariable: "Changed a task variable",
@@ -245,30 +253,54 @@ const actions = {
   apiTaskCreate: "Started a task through the API", apiTaskReply: "Sent a reply through the API",
 };
 export async function recordActivity(store, action, actor, data, result) {
+  if (!Object.hasOwn(actions, action) || (["projectConfig","projectSetup"].includes(action) && !data.edit)) return;
+  let label = actions[action];
   if (action === "reviewRules" && data.add === undefined && data.remove === undefined && data.enable === undefined) return;
-  if (action === "reviewSettings" && data.enabled === undefined && typeof data.guides === "boolean") {
-    return store.run("INSERT INTO workspace_log VALUES(?,?,?,?,?)", randomUUID(), data.workspace, actor,
-      data.guides ? "Turned on pull request guides" : "Turned off pull request guides", now());
-  }
   if (action === "reviewSettings" && data.enabled === undefined) {
     const o = data.options ?? {};
     const what = data.finding !== undefined ? "Triaged a review finding" : data.run !== undefined ? "Requested a pull request review" :
       data.own !== undefined ? `Turned ${data.own ? "on" : "off"} reviews of their own pull requests` :
+      typeof data.guides === "boolean" ? `Turned ${data.guides ? "on" : "off"} pull request guides` :
       data.options !== undefined ? "Changed " + [o.approve && "auto-approve rules", o.status !== undefined && "the review status check",
         o.forks !== undefined && "fork pull request reviews", o.mode && "the review mode"].filter(Boolean).join(", ") : null;
     if (!what) return;
-    return store.run("INSERT INTO workspace_log VALUES(?,?,?,?,?)", randomUUID(), data.workspace, actor, what, now());
+    label = what;
   }
-  if (!Object.hasOwn(actions, action) || (["projectConfig","projectSetup"].includes(action) && !data.edit)) return;
-  await store.run("INSERT INTO workspace_log VALUES(?,?,?,?,?)", randomUUID(), action === "join" ? result.id : data.workspace,
-    actor, actions[action], now());
+  const workspace = action === "join" ? result.id : data.workspace;
+  const project = action === "project" ? result.id : action === "projectSettings" ? data.id :
+    ["reviewSettings", "instructions"].includes(action) ? data.project : null;
+  const event = randomUUID();
+  await store.atomic(async () => {
+    await store.run("INSERT INTO workspace_log VALUES(?,?,?,?,?)", event, workspace, actor, label, now());
+    if (project) await store.run("INSERT INTO workspace_log_subjects VALUES(?,'project',?)", event, project);
+    if (action === "modelConnection") await store.run("INSERT INTO workspace_log_subjects VALUES(?,'model',?)", event, data.provider);
+  });
+}
+
+/// Resolve names at read time so revoking access also hides a private project's name in older events.
+export async function auditRows(store, w, member) {
+  const rows = await store.all(`SELECT l.id,l.actor,l.action,l.created,coalesce(d.name,p.repo) AS project,
+      CASE WHEN s.kind='model' THEN s.subject END AS model
+    FROM workspace_log l LEFT JOIN workspace_log_subjects s ON s.event=l.id
+    LEFT JOIN projects p ON s.kind='project' AND p.id=s.subject AND p.workspace=l.workspace AND
+      (p.creator=? OR p.audience='workspace' OR (p.audience='specific' AND EXISTS
+        (SELECT 1 FROM grants g WHERE g.resource=p.id AND g."user"=?)))
+    LEFT JOIN project_details d ON d.project=p.id
+    WHERE l.workspace=? ORDER BY l.created DESC,l.id DESC LIMIT 300`, member, member, w.id);
+  const organization = new Set([actions.organizationCreated, actions.rename, actions.organization, actions.workflow, actions.sharingDefault]);
+  return rows.map(({ project, model, ...row }) => {
+    if (model) return { ...row, subject: model, kind: "model" };
+    if (project) return { ...row, subject: project, kind: "project" };
+    if (organization.has(row.action)) return { ...row, subject: w.name, kind: "organization" };
+    return row;
+  });
 }
 
 export async function usageRows(store, w, uid) {
-  const rows = await store.all(`SELECT u.started,u."end" AS until,u.weight,m.size,m.creator,m.kind
+  const rows = await store.all(`SELECT u.started,u."end" AS until,u.weight,m.size,m.creator,m.kind,u.machine
     FROM usage u JOIN machines m ON m.id=u.machine WHERE u.workspace=? AND u.period=? ORDER BY u.started DESC`, w.id, w.period);
   const at = now();
-  return rows.filter(r => w.owner === uid || w.admin || r.creator === uid).map(({ until, ...row }) => ({
-    ...row, seconds: Math.max(0, Math.min(at, until) - row.started),
+  return rows.filter(r => w.owner === uid || w.admin || r.creator === uid).map(({ until, machine, ...row }) => ({
+    ...row, ...row.creator === uid && { machine }, seconds: Math.max(0, Math.min(at, until) - row.started),
   }));
 }

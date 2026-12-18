@@ -6,7 +6,7 @@ import { toNodeHandler } from "better-auth/node";
 import { agents } from "./connections.mjs";
 import { machines } from "./machines.mjs";
 import { now, plans, sizes, field, Refusal, requireThat } from "./plans.mjs";
-import { recordActivity } from "./settings.mjs";
+import { auditRows, recordActivity, usageRows } from "./settings.mjs";
 import { read } from "./service.mjs";
 import { deployment, signInConfig } from "./splitDeployment.mjs";
 import { taskApi } from "./taskApi.mjs";
@@ -144,7 +144,7 @@ export async function hostedApi(config) {
       const workflow = workflows && /^workflows\/(submit|receipt)$/.exec(action);
       const handoff = app.checkout && ["checkout","portal"].includes(action);
       requireThat(task || workflow || handoff || (hosted && action === "onboarding/setup") || (app.team && action === "team/revoke") ||
-        ["overview","apiKeyCreate","apiKeyList","apiKeyRevoke","onboarding/workspace"].includes(action), "Unknown route.", 404);
+        (action === "usage" && !limitedBeta) || ["overview","activity","apiKeyCreate","apiKeyList","apiKeyRevoke","onboarding/workspace"].includes(action), "Unknown route.", 404);
       const session = await auth.api.getSession({ headers: new Headers({ authorization: req.headers.authorization ?? "" }) });
       requireThat(session?.user, "Sign in again.", 401);
       const { id, name, email } = session.user;
@@ -184,11 +184,23 @@ export async function hostedApi(config) {
       }
       const body = await data(task || workflow ? 100 * 1024 : undefined);
       const workspace = field(body?.workspace, "workspace");
+      if (action === "usage") {
+        const w = await store.access(workspace, id);
+        await billing.verifiedAccess(w);
+        w.admin = await store.admin(workspace, id);
+        return json(await usageRows(store, w, id));
+      }
+      if (action === "activity") {
+        const w = await store.access(workspace, id);
+        requireThat(w.owner === id || await store.admin(workspace, id), "Only workspace admins can do that.", 403);
+        await billing.verifiedAccess(w);
+        return json(await auditRows(store, w, id));
+      }
       if (app.team && action === "team/revoke") return json(await app.team.revoke(workspace, id, body));
       if (app.team && task?.[1] === "read" && !await store.one("SELECT 1 FROM workspaces WHERE id=? AND owner=?", workspace, id)) {
         const { m } = await app.team.task(workspace, id, field(body.id, "task"));
         requireThat(m.handoffGrant && m.project === body.project, "Task unavailable.", 403);
-        const chat = await app.chats.read(m);
+        const chat = await app.chats.read(m, body.usageOnly === true);
         const latest = await app.team.task(workspace, id, m.id);
         requireThat(latest.m.handoffGrant === m.handoffGrant, "Handoff changed.", 403);
         return json(chat);

@@ -8,6 +8,7 @@ import { field, now, Refusal, requireThat } from "./plans.mjs";
 import { projectConfig, validateVariables } from "./projectConfig.mjs";
 import { verifyProvider } from "./proxy.mjs";
 import { location } from "./recipes.mjs";
+import { recordActivity } from "./settings.mjs";
 import { read } from "./service.mjs";
 import { deployment } from "./splitDeployment.mjs";
 import { hash, secret } from "./store.mjs";
@@ -112,7 +113,13 @@ export async function setupService(config, send = fetch) {
       if (data.models.op === "threads") return transfer(store, config.encryptionSecret, w, grant.member, data.models);
       const operate = current => modelSettings(store, config.encryptionSecret, current, grant.member, data.models);
       if (data.models.op === "check") return operate(w);
-      return commit(grant, digest, () => operate(w));
+      return commit(grant, digest, async () => {
+        const result = await operate(w);
+        if (data.models.op === "save" && data.models.scope === "organization") {
+          await recordActivity(store, "modelConnection", grant.member, { workspace: w.id, provider: data.models.draft.provider });
+        }
+        return result;
+      });
     }
     const { member, workspace } = grant;
     if (data?.connection) return connect(grant, digest, data);
@@ -155,6 +162,7 @@ export async function setupService(config, send = fetch) {
       await store.run("INSERT INTO project_details VALUES(?,?,?,'small','',0,?)", id, repo, selected, now());
       await personal.save(id, member, { variables, servers: [], setup: initialize, startup: "", snapshots: false,
         version: randomUUID(), environment: randomUUID() }, true);
+      await recordActivity(store, "project", member, { workspace }, { id });
       return { id };
     });
   }
