@@ -91,6 +91,21 @@ describe("AtomAvatar", () => {
     await act(async () => root.unmount());
   });
 
+  // Snapping is for a presence the canvas has not shown yet; leaving in the
+  // middle of a blend freezes it where it is.
+  it("freezes on leaving mid-motion instead of snapping", async () => {
+    const { root, rerender } = await mount();
+    flush();
+    await rerender("working");
+    flush();
+    paint.mockClear();
+    setActive(false);
+    flush();
+    expect(paint.mock.calls.map((call) => call.slice(1))).toEqual([["working", 0, false, false]]);
+    expect(frames.size).toBe(0);
+    await act(async () => root.unmount());
+  });
+
   it("paints a presence change while inactive, snapped, and schedules nothing", async () => {
     setActive(false);
     const { root, rerender } = await mount();

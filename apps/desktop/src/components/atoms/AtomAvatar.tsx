@@ -40,6 +40,7 @@ export default memo(function AtomAvatar({ look, presence, size, railIcon = false
     let visible = true;
     let frame = 0;
     let last = 0;
+    let painted: AtomPresence | undefined;
 
     const draw = (now: number) => {
       frame = 0;
@@ -54,10 +55,13 @@ export default memo(function AtomAvatar({ look, presence, size, railIcon = false
       }
       ctx.clearRect(0, 0, pixels, pixels);
       // Unfocused, a mount or a presence change still paints, snapped to the
-      // new presence, and nothing is scheduled after; the first frame back
-      // steps by zero, since `last` is cleared whenever the loop stops.
+      // new presence, and nothing is scheduled after. Leaving mid-motion
+      // freezes the frame where it is rather than snapping. The first frame
+      // back steps by zero, since `last` is cleared whenever the loop stops.
       const active = isAppActive();
-      const moving = paint(ctx, target.current, dt, motion.matches, !active);
+      const snap = !active && target.current !== painted;
+      const moving = paint(ctx, target.current, active ? dt : 0, motion.matches, snap);
+      painted = target.current;
       if (moving && active) {
         last = now;
         frame = requestAnimationFrame(draw);
