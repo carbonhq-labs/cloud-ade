@@ -39,15 +39,33 @@ export default function ClampedBody({
   // the same twenty lines is a control that does nothing. Read only while
   // collapsed — expanded, the element is its own full height and reports no
   // overflow, which would retire the button that collapses it again.
+  //
+  // Once clipped, only the room around the bubble changing can unclip it. The
+  // button widens a shrink-wrapped bubble — measured at 479 against 500px —
+  // and a wall just past twenty lines then fits, so unclipping on that took
+  // the button away, narrowed the bubble and clipped it again, every frame
+  // for as long as it was mounted (#81).
   useLayoutEffect(() => {
     const el = body.current;
     if (!el || open) return;
+    const frame = el.parentElement?.parentElement ?? el;
 
-    const measure = () => setClipped(el.scrollHeight > el.clientHeight + 1);
+    let held = false;
+    let room = -1;
+    const measure = () => {
+      const width = frame.clientWidth;
+      const over = el.scrollHeight > el.clientHeight + 1;
+      if (!(held && !over && width === room)) {
+        held = over;
+        setClipped(over);
+      }
+      room = width;
+    };
     measure();
 
     const observer = new ResizeObserver(measure);
     observer.observe(el);
+    observer.observe(frame);
     return () => observer.disconnect();
   }, [open]);
 

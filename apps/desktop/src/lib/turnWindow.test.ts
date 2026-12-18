@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { FIRST_MOUNT, MOUNT_STEP, firstMount, grow, mountedTurns } from "./turnWindow";
+import { FIRST_MOUNT, MOUNT_CAP, MOUNT_STEP, around, firstMount, newest, stepNewer, stepOlder } from "./turnWindow";
 
 describe("firstMount", () => {
   it("starts FIRST_MOUNT turns from the end", () => {
@@ -13,36 +13,46 @@ describe("firstMount", () => {
   });
 });
 
-describe("mountedTurns", () => {
-  it("keeps everything from the start index in order", () => {
-    expect(mountedTurns([1, 2, 3, 4, 5], 3)).toEqual([4, 5]);
-    expect(mountedTurns([1, 2, 3], 0)).toEqual([1, 2, 3]);
-  });
-
-  it("keeps a turn appended after the window was chosen", () => {
-    const start = firstMount(61);
-    const turns = Array.from({ length: 62 }, (_, i) => i);
-    const shown = mountedTurns(turns, start);
-    expect(shown[0]).toBe(start);
-    expect(shown.at(-1)).toBe(61);
-    expect(shown).toHaveLength(FIRST_MOUNT + 1);
+describe("newest", () => {
+  it("ends at the live end", () => {
+    expect(newest(61)).toEqual({ start: 61 - FIRST_MOUNT, end: 61 });
   });
 });
 
-describe("grow", () => {
-  it("steps down by MOUNT_STEP and stops at zero", () => {
-    expect(grow(53)).toBe(53 - MOUNT_STEP);
-    expect(grow(5)).toBe(0);
-    expect(grow(0)).toBe(0);
+describe("stepOlder", () => {
+  it("steps up by MOUNT_STEP and stops at zero", () => {
+    expect(stepOlder({ start: 53, end: 61 }, false).start).toBe(53 - MOUNT_STEP);
+    expect(stepOlder({ start: 5, end: 61 }, false).start).toBe(0);
   });
 
-  it("reaches the oldest turn of a long session in a bounded number of steps", () => {
-    let start = firstMount(61);
-    let steps = 0;
-    while (start > 0) {
-      start = grow(start);
-      steps++;
+  it("unmounts the newest turns past the cap", () => {
+    let span = newest(583);
+    while (span.start > 0) span = stepOlder(span, false);
+    expect(span).toEqual({ start: 0, end: MOUNT_CAP });
+  });
+
+  it("keeps the live end while following it", () => {
+    let span = newest(583);
+    for (let i = 0; i < 10; i++) span = stepOlder(span, true);
+    expect(span.end).toBe(583);
+  });
+});
+
+describe("stepNewer", () => {
+  it("rejoins the live end and never mounts more than the cap", () => {
+    let span = { start: 0, end: MOUNT_CAP };
+    while (span.end < 583) {
+      span = stepNewer(span, 583);
+      expect(span.end - span.start).toBeLessThanOrEqual(MOUNT_CAP);
     }
-    expect(steps).toBeLessThanOrEqual(10);
+    expect(span).toEqual({ start: 583 - MOUNT_CAP, end: 583 });
+  });
+});
+
+describe("around", () => {
+  it("holds the turn near the top with room below", () => {
+    expect(around(100, 583)).toEqual({ start: 98, end: 98 + MOUNT_CAP });
+    expect(around(1, 583)).toEqual({ start: 0, end: MOUNT_CAP });
+    expect(around(580, 583)).toEqual({ start: 578, end: 583 });
   });
 });
