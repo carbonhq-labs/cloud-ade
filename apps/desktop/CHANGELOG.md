@@ -33,6 +33,23 @@ reads:
   roadmap's vote store from `apps/web/.env.local` (`vercel env pull`) and
   freezes the counts here.
 
+## 0.1.2 · 2026-12-18
+
+### New
+
+- **Search Settings.** Find a setting by name and jump to its page. Each integration now has its own page.
+- **Customize Appearance.** Edit a preset or choose a wallpaper for your Mac.
+
+### Improved
+
+- **Keep browsing while agents work.** When an agent opens a page, Carbon reuses a matching idle tab or opens a background tab.
+- **Move a conversation between checkouts.** Continue a thread on another connected machine from the composer.
+- Carbon runs without a Carbon account. This Mac release leaves Cloud, shared workspaces and billing off.
+
+### Contributors
+
+@matthieu-pm
+
 ## 0.1.1 · 2026-12-13
 
 ### New
