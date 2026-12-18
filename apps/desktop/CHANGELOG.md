@@ -33,6 +33,25 @@ reads:
   roadmap's vote store from `apps/web/.env.local` (`vercel env pull`) and
   freezes the counts here.
 
+## 0.1.3 · 2026-12-18
+
+### Improved
+
+- **New Thread** replaces New Task throughout Carbon, including menus and shortcuts.
+- The Mac app and companion CLI remain free to use without a Carbon account.
+
+### Fixed
+
+- Carbon stops suggesting worktree setup once it detects a setup command for the project.
+- The Board dot now appears only for unread messages in regular channels and clears while you’re viewing Board.
+- Messages no longer show through the Needs you card.
+- The free pull request panel hides paid review controls, including reviewer and label editing.
+- Buttons keep their usual styling, and switches are white again in dark mode. The Capy theme has been removed.
+
+### Contributors
+
+Matthieu
+
 ## 0.1.2 · 2026-12-18
 
 ### New
