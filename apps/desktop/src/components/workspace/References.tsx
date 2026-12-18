@@ -6,12 +6,13 @@ import { Anchor } from "@/components/chat/Markdown";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useChatSession } from "@/hooks/useChatSession";
 import { referenceFromAnchor } from "@/lib/board/context";
+import { taskPreferences } from "@/lib/taskPreferences";
 import { activateTab, useBrowserTabs } from "@/lib/browser";
 import { canvasPath } from "@/lib/canvasFile";
 import { basename } from "@/lib/format";
 import { openIssue } from "@/lib/issue";
 import { safeLinkUrl } from "@/lib/linkMark";
-import { openLink } from "@/lib/openLink";
+import { linkUsesSystem, openLink } from "@/lib/openLink";
 import { openSurface } from "@/lib/surfaceOpen";
 import { sessionBranch } from "@/lib/pr";
 import { WorkspaceData } from "./data";
@@ -27,7 +28,7 @@ export function Reference({ href, children, icon, name, title, detail, onOpen, i
     <TooltipTrigger asChild>
       <a href={href} className="thread-reference" onClick={event => {
         event.preventDefault();
-        if ((event.metaKey || event.ctrlKey) && /^https?:/.test(href)) openLink(href, event);
+        if ((event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) && /^https?:/.test(href)) openLink(href, event);
         else onOpen();
       }}>
         {icon}<span>{children}</span>
@@ -51,7 +52,7 @@ function BrowserLink({ id, url, children }: { id: string; url: URL; children: Re
   const Icon = tab ? PanelsTopLeft : Globe;
   return <Reference href={url.href} icon={<Icon size={12}/>} name={tab ? "Browser tab" : "Browser"}
     title={url.host + url.pathname + url.search} onOpen={async () => {
-      if (!tab) return openLink(url.href);
+      if (!tab || taskPreferences().reuseTabs === "never" || linkUsesSystem(url.href)) return openLink(url.href);
       if (!tab.active) await activateTab(id, tab.id);
       openSurface({ kind: "browser", sessionId: id, url: null });
     }}>{children}</Reference>;
@@ -108,7 +109,7 @@ function Link(props: ComponentProps<"a">) {
       return <Reference href={url} name={name + "#" + number} title={pull.title ?? t.title}
         icon={<PrStateIcon pr={pull} className="size-3"/>} detail={pull.additions != null && pull.deletions != null && <span className="flex gap-1 font-mono text-xs">
           <span className="text-accent-add">+{pull.additions}</span><span className="text-destructive">−{pull.deletions}</span></span>}
-        onOpen={() => open(t.sessionId, { pull: number })}>{children}</Reference>;
+        onOpen={() => taskPreferences().prLinks === "system" && /^https?:/.test(url) ? openLink(url) : open(t.sessionId, { pull: number })}>{children}</Reference>;
     }
   }
   if (label) {
@@ -148,10 +149,12 @@ export function ThreadPullSummary({ text }: { text: string }) {
   if (!mentions?.some(value => value.toLowerCase() === name.toLowerCase() ||
     (slug && value.toLowerCase() === slug.toLowerCase() + "#" + pull.number) ||
     ("url" in pull && value === pull.url))) return null;
+  const url = "url" in pull ? pull.url : slug ? `https://github.com/${slug}/pull/${pull.number}` : null;
   return <div className="thread-pull mt-4 text-chat leading-normal">
     <div className="px-3 py-2 text-xs leading-4 text-muted-foreground">{prStateLabel(pull)} {name}</div>
     <button type="button" className="flex h-9 w-full items-center gap-2 px-3 text-left"
-      onClick={() => open(sessionId, { pull: pull.number })}>
+      onClick={e => url && (taskPreferences().prLinks === "system" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey)
+        ? openLink(url, e) : open(sessionId, { pull: pull.number })}>
       <PrStateIcon pr={pull} className="size-3.5 shrink-0"/>
       <span className="shrink-0 text-muted-foreground">{name}</span>
       <span className="min-w-0 flex-1 truncate">{pull.title || "View pull request"}</span>

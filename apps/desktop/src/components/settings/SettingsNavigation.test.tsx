@@ -285,3 +285,16 @@ it("revokes existing hosted keys in Security without restoring API setup", async
   expect(backend.request).toHaveBeenLastCalledWith("apiKeyRevoke", { workspace: "studio", id: "old" });
   expect(host.textContent).toContain("No API keys");
 });
+
+it("opens General at a new control and keeps Carbon input defaults", async () => {
+  await type("search engine");
+  await press("Enter");
+  expect(title()).toBe("General");
+  expect(document.activeElement?.getAttribute("data-setting")).toBe("Search engine");
+  const input = host.querySelector('[data-setting="Input"]')!;
+  expect(Array.from(input.querySelectorAll('[role="combobox"]'), button => button.textContent))
+    .toEqual(["Steer", "Queue", "New line"]);
+  expect(host.querySelector('[data-setting="Sidebar layout"]')).toBeNull();
+  expect(host.querySelector('[data-setting="Pages at top"]')).toBeNull();
+  expect(host.querySelector('[data-setting="Issue details position"]')).toBeTruthy();
+});

@@ -20,6 +20,7 @@ import {
   newTabDocument,
   newTabToAtom,
   openTab,
+  openTaskTab,
   readAtomsTabs,
   reorderRow,
   returnsToLoan,
@@ -508,4 +509,17 @@ describe("stepping back to the Tasks page during a loan", () => {
     expect(returnsToLoan(draftLoan, "other", null)).toBe(false);
     expect(returnsToLoan({ from: { session: "s1", draft: null }, task: "t1" }, "t1", "s2")).toBe(false);
   });
+});
+
+it("can switch to a task's existing tab or open a second tab", () => {
+  const state = openTab(initialTabs(), task("a"), true, "existing");
+  expect(openTaskTab(state, "a", true)).toEqual({ ...state, active: "existing" });
+  const next = openTaskTab(state, "a", false);
+  expect(activeView(next)).toEqual(task("a"));
+  expect(next.tabs).toHaveLength(3);
+  expect(next.active).not.toBe("existing");
+  const click = { newTab: false, tab: state.active, at: "board:inbox" };
+  expect(follow(state, task("a"), click).active).toBe(state.active);
+  expect(follow(state, task("a"), { ...click, reuse: true }).active).toBe("existing");
+  expect(follow(state, task("a"), { ...click, reuse: false }).active).toBe(state.active);
 });

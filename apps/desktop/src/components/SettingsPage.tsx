@@ -9,7 +9,8 @@ import AgentPreferences from "./settings/AgentPreferences";
 import ImportSettings from "./settings/ImportSettings";
 import ThreadsSettings from "./settings/ThreadsSettings";
 import { IntegrationHeading, IntegrationPage, IntegrationsList, type IntegrationId } from "./settings/IntegrationsSettings";
-import { InputSettings, NotificationSettings, SidebarSettings } from "@/components/settings/TaskPreferences";
+import { InterfaceSettings, DesktopSettings } from "./settings/GeneralSettings";
+import { InputSettings, NotificationSettings } from "@/components/settings/TaskPreferences";
 import type { SettingsFocus } from "@/lib/board/context";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -73,7 +74,7 @@ import MainFontRow from "@/components/settings/MainFontRow";
 import FontSizeRow from "@/components/settings/FontSizeRow";
 import { FONT_SLOTS } from "@/lib/fontSize";
 import ShortcutsSettings from "@/components/settings/ShortcutsSettings";
-import TranscriptionSettings from "@/components/settings/TranscriptionSettings";
+import TranscriptionSettings, { MicrophoneRow } from "@/components/settings/TranscriptionSettings";
 import { useTranscriptionSettings } from "@/hooks/useTranscription";
 import { IS_MAC, FILE_MANAGER, LOCAL_MACHINE } from "@/lib/platform";
 import { hasLightMode, modeFor, type ThemeMode } from "@/lib/theme";
@@ -191,6 +192,15 @@ export default function SettingsPage({
     <SettingsTabs tab={tab} onTabChange={onTabChange} onClose={onClose} subpage={subpage} rail={rail} collapsed={collapsed} navigation={navigation} fullscreen={fullscreen}>
       {(goTo, target) => ({
         general: <>
+            <InterfaceSettings />
+            <DesktopSettings><OpenFilesRow /></DesktopSettings>
+            <InputSettings>
+              {transcription.unavailable
+                ? <SettingRow asGroup id="no-microphone" label="Microphone" description="Couldn’t read audio devices on this computer.">
+                    <Button size="sm" variant="outline" onClick={transcription.refresh}>Retry</Button>
+                  </SettingRow>
+                : <MicrophoneRow status={transcription.status} onSelectDevice={transcription.selectDevice} />}
+            </InputSettings>
             <Section title="Workspace">
               <AutoHideRow
                 label="Auto-hide side tabs outside Chat"
@@ -199,14 +209,8 @@ export default function SettingsPage({
               />
               <PanelSideRow value={panelSide} onChange={onPanelSideChange} />
               <SoundsRow />
-            </Section>
-            <SidebarSettings />
-            <Section title="Applications">
-              <OpenFilesRow />
               <BrowserRow />
             </Section>
-            <InputSettings />
-            <Unavailable title="Startup" items={["Start at login", "Show in menu bar"]} />
         </>,
         personalProfile: <>
           {ownerProfile && saveOwnerProfile && <PersonalProfile profile={ownerProfile} onSave={saveOwnerProfile} />}
@@ -416,10 +420,10 @@ function OpenFilesRow() {
   return (
     <SettingRow
       id={id}
-      label="Open files with"
+      label="Open files in"
       description={
         unavailable ??
-        `Where a filename in the chat opens. Markdown opens in the panel instead, and ${FILE_MANAGER} selects a file rather than opening it.`
+        "Editor for local files. Markdown opens in the panel."
       }
     >
       {/* Opening the menu re-reads the list — see `refresh`. */}
@@ -706,8 +710,7 @@ function AutoHideRow({
   return (
     <SettingRow
       id={id}
-      // "Auto" carries what the sentence under it used to: the pane comes back
-      // on its own on the way out.
+      description="Restore side tabs when you return to Chat"
       label={label}
     >
       <Switch id={id} checked={checked} onCheckedChange={onChange} />

@@ -171,7 +171,7 @@ export function newTabToAtom(state: AtomsTabsState, atomId: string, tabId = stat
 /// new tab, which tab it was made in and what that tab showed (`viewKey`).
 /// Taken before anything async, so a link resolved later still lands where it
 /// was clicked.
-export type AtomsClick = { newTab: boolean; tab: string; at: string };
+export type AtomsClick = { reuse?: boolean; newTab: boolean; tab: string; at: string };
 
 /// Where a link clicked on the Atoms page goes: a view a tab can show, or a
 /// page the Atoms page has to give way to — a session off the active list, or
@@ -217,13 +217,18 @@ export function land(state: AtomsTabsState, to: AtomsDestination, click: AtomsCl
   return still ? to : { kind: "stale" };
 }
 
-/// Follows a link clicked as `click` says: its own tab in the background, or
-/// the tab it was clicked in, lit or not by now. A task has one tab at most —
-/// two composers on one draft would each send it.
+export function openTaskTab(state: AtomsTabsState, sessionId: string, reuse: boolean) {
+  const view: AtomsView = { kind: "task", sessionId };
+  const existing = reuse && tabShowing(state, view);
+  return existing ? activate(state, existing.id) : openTab(state, view);
+}
+
+/// Never steal focus if the reader switched tabs before the destination resolved.
 export function follow(state: AtomsTabsState, view: AtomsView, click: AtomsClick): AtomsTabsState {
-  if (!click.newTab) return navigate(state, view, click.tab);
-  if (view.kind === "task" && tabShowing(state, view)) return state;
-  return openTab(state, view, true, undefined, click.tab);
+  const existing = (click.reuse ?? click.newTab) && view.kind === "task" && tabShowing(state, view);
+  if (click.newTab) return existing ? state : openTab(state, view, true, undefined, click.tab);
+  if (existing && state.active === click.tab) return activate(state, existing.id);
+  return navigate(state, view, click.tab);
 }
 
 /// Where a tab dragged to index `to` of `[...before, lit, ...after]` (the

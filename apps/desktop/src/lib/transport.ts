@@ -239,6 +239,8 @@ export const APP_COMMANDS = new Set([
   "confirm_quit",
   "dismiss_quit",
   "list_open_apps",
+  "login_item",
+  "set_menu_bar",
   "open_in_app",
   "open_login_terminal",
   "run_agent_login",
