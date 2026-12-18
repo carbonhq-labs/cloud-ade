@@ -168,6 +168,23 @@ test("three Postgres logins verify onboarding, sign and refresh entitlements and
     const { token } = await call("/apiKeyCreate", { workspace, project, scopes: ["tasks:create","tasks:reply","usage:read"],
       name: "Verified", days: 7, dailyLimit: 3, harness: "claude_code", modelProvider: "anthropic", size: "small",
       consent: { model, github: null, weight: 1, copy: null, branch: "", setup: 0 } }, 200, session);
+    await call("/activity", { workspace }, 401);
+    await call("/activity", { workspace: randomUUID() }, 403, session);
+    const events = await call("/activity", { workspace }, 200, session);
+    assert.equal(events.filter(e => e.actor === member && e.action === "Created organization" && e.subject === "Team").length, 1);
+    assert(events.some(e => e.action === "Created an API key"));
+    assert(!JSON.stringify(events).includes(token));
+    const reader = { email: "reader@example.test", password: secret() };
+    await call("/onboarding/start", { email: reader.email }, 200);
+    await call("/onboarding/finish", { ...reader, name: "Reader", code: mailbox.at(-1).code }, 200);
+    const other = await call("/api/auth/sign-in/email", reader, 200);
+    const { user: { id } } = await call("/overview", {}, 200, other);
+    await owner.store.run("INSERT INTO members VALUES(?,?)", workspace, id);
+    await call("/activity", { workspace }, 403, other);
+    await owner.store.run("INSERT INTO member_details VALUES(?,?,'admin',NULL)", workspace, id);
+    assert.deepEqual(await call("/activity", { workspace }, 200, other), events);
+    await owner.store.run("UPDATE member_details SET role='member' WHERE workspace=? AND member=?", workspace, id);
+    await call("/activity", { workspace }, 403, other);
     const body = { requestId: randomUUID(), prompt: "Check the isolated guest" };
     await call("/api/v1/tasks", body, 202, token);
     const sent = [], removed = [];

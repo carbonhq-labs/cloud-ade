@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import SignIn from "@/components/cloud/SignIn";
+import Invitation, { useOpenedInvite } from "@/components/cloud/Invitation";
 import Connections from "@/components/cloud/Connections";
 import Workspace from "@/components/cloud/Workspace";
 import WorkspaceSetup from "@/components/cloud/WorkspaceSetup";
@@ -23,6 +24,7 @@ const currentVersion = 2;
 
 export default function FirstLaunch({ children }: { children: ReactNode }) {
   const { overview, signup } = useCloudAccount();
+  const invite = useOpenedInvite();
   const [localOnly, setLocalOnly] = useLocalStorage("carbon.local-only", false);
   const [started, setStarted] = useState(false);
   const [version, setVersion] = useState<number>();
@@ -48,10 +50,15 @@ export default function FirstLaunch({ children }: { children: ReactNode }) {
     setVersion(currentVersion);
   }, []);
   useEffect(() => {
+    if (invite.code) setStarted(true);
+  }, [invite.code]);
+  useEffect(() => {
     if (overview && localOnly) setLocalOnly(false);
     if (managedCloud && !overview && !localOnly) setLanding(false);
   }, [overview, localOnly, setLocalOnly]);
   if (version === undefined) return null;
+  const invitation = invite.code && <Invitation {...invite} />;
+  if (invitation && (!version || signup || (!overview && !localOnly))) return <Screen>{invitation}</Screen>;
   if (!version && !started) return <Screen><Intro start={() => setStarted(true)} /></Screen>;
   if (managedCloud && !overview && !localOnly) return <Screen><SignIn skip={() => setLocalOnly(true)} /></Screen>;
   if (overview && signup === "plans") return <Screen><WorkspaceSetup onFree={() => advanceSignup("setup")} /></Screen>;
@@ -63,6 +70,7 @@ export default function FirstLaunch({ children }: { children: ReactNode }) {
       land={() => window.matchMedia("(prefers-reduced-motion: reduce)").matches || !("__TAURI_INTERNALS__" in window)
         ? finish() : setLanding(true)} />}
     {landing && <LandingMorph done={finish} />}
+    {invitation}
   </>;
 }
 

@@ -2,6 +2,7 @@ import { useImportProgress } from "@/lib/sessionImports";
 import { useCloudAccount } from "@/lib/workspaceCloud";
 import type { UserProfile } from "@/lib/userProfile";
 import { PersonalProfile, DisplaySettings, Unavailable } from "./settings/PersonalSettings";
+import AuditLog from "./settings/AuditLog";
 import OrganizationSettings from "./settings/OrganizationSettings";
 import ModelsSettings from "./settings/ModelsSettings";
 import ProjectsSettings, { type ProjectActions } from "./settings/ProjectsSettings";
@@ -252,7 +253,7 @@ export default function SettingsPage({
         reviewAgent: <AgentPreferences section="reviewAgent" projects={projects} />,
         workspaceIdentity: <OrganizationSettings section="workspaceIdentity" />,
         workspaceDocks: null,
-        workspaceAudit: split ? null : <WorkspaceSettings section="Activity" />,
+        workspaceAudit: overview && w && <AuditLog key={JSON.stringify([overview.user.id, w.id])} w={w} overview={overview} />,
         appearance: (
           <>
             <Section title="Appearance">
@@ -889,6 +890,8 @@ const TAB_SUBTITLES: Partial<Record<SettingsTab, string>> = {
   reviewRepositories: "Where Carbon reviews pull requests",
   servers: "Run Carbon on your own machine",
   import: "Bring sessions from other coding agents into Carbon",
+  workspaceActivity: "What Carbon got done for this organization",
+  workspaceAudit: "Who changed what in this organization",
   workspaceBilling: "Plan, machine minutes, and invoices for this organization",
   workspaceProjects: "Manage projects, setup, snapshots, and environment variables, or create new projects from repositories.",
   agents: "Choose ACP agents for the agent picker, or add your own command.",

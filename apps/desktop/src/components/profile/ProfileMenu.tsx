@@ -7,7 +7,6 @@ import {
 } from "lucide-react";
 import { useCloud } from "@/components/cloud/useCloud";
 import { Input } from "@/components/ui/input";
-import MachineMinutes from "@/components/cloud/MachineMinutes";
 import { useTheme } from "@/hooks/useTheme";
 import { profileInitials } from "@/lib/profileAvatar";
 import { hasLightMode, modeFor } from "@/lib/theme";
@@ -97,7 +96,7 @@ export default function ProfileMenu({ profile, current, onOpen, onProfile, onSet
 }) {
   const { overview, w, plan, ready, hasSession } = useCloudAccount(true);
   const [error, setError] = useState("");
-  const [dialog, setDialog] = useState<"usage" | "add" | null>(null);
+  const [dialog, setDialog] = useState<"add" | null>(null);
   const onboarding = overview?.hosted ?? overview?.sandbox;
   const canAdd = overview && (!onboarding || (overview.hosted?.enrollment && !overview.workspaces.some(item => item.owner)));
   const needsSetup = overview && (!w ? !onboarding || onboarding.enrollment :
@@ -131,11 +130,9 @@ export default function ProfileMenu({ profile, current, onOpen, onProfile, onSet
           <Settings />Settings
           <ShortcutKeys ids={["settings"]} className="ml-auto" />
         </DropdownMenuItem>
-        {plan && w && (!onboarding || w.owner) && (
-          <DropdownMenuItem onSelect={() => onboarding ? setDialog("usage") : onSettings("workspaceUsage")}>
-            <Gauge />Usage
-          </DropdownMenuItem>
-        )}
+        <DropdownMenuItem onSelect={() => onSettings("workspaceUsage")}>
+          <Gauge />Usage
+        </DropdownMenuItem>
         {!onboarding && plan && <DropdownMenuItem onSelect={() => ready ? cloudDialog.emit({}) : onSettings("models")}>
           <Cloud />Carbon Cloud
         </DropdownMenuItem>}
@@ -202,14 +199,6 @@ export default function ProfileMenu({ profile, current, onOpen, onProfile, onSet
       </DropdownMenuContent>
     </DropdownMenu>
     {dialog === "add" && canAdd && <AddWorkspace onClose={() => setDialog(null)} onCreated={() => onSettings("workspaceBilling")} />}
-    {dialog === "usage" && plan && w && onboarding && w.owner && <Dialog open onOpenChange={() => setDialog(null)}>
-      <DialogContent className="sm:max-w-sm" aria-describedby={undefined}>
-        <DialogTitle>Machine minutes</DialogTitle>
-        <p className="text-ui wrap-anywhere text-muted-foreground">{w.name} · {plan.name}</p>
-        <MachineMinutes w={w} minutes={plan.minutes} />
-        {w.expires && <p className="text-ui text-muted-foreground">Current period ends {new Date(w.expires * 1000).toLocaleDateString()}.</p>}
-      </DialogContent>
-    </Dialog>}
     {error && <Dialog open onOpenChange={() => setError("")}>
       <DialogContent aria-describedby={undefined}>
         <DialogTitle>Carbon</DialogTitle>

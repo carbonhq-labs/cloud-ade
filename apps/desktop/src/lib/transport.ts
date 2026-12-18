@@ -234,6 +234,7 @@ export const APP_COMMANDS = new Set([
   "chromium_remove",
   "notify_session",
   "take_opened_session",
+  "take_opened_invite",
   "check_update",
   "install_update",
   "confirm_quit",

@@ -38,6 +38,8 @@ const labels = {
   crew_started: ["Crew started"], crew_decision: ["Crew needs a decision", "asking", true],
   crew_completed: ["Crew task finished", "completed"], crew_failed: ["Crew task failed", "failed"],
   artifact: ["Shared an artifact"], published: ["Published a pull request", null, true],
+  feedback_ci: ["Following up on failed checks", null, true],
+  feedback_review: ["Following up on review feedback", null, true],
   merged: ["Pull request merged", "completed", true],
 };
 
@@ -58,10 +60,11 @@ export function resetTaskCursor(store, machine, session) {
     session=excluded.session,marker=NULL`, machine, session);
 }
 
-const select = `SELECT e.id,e.machine,e.kind,e.created,e.actor,n.seen FROM task_events e
+const visibleEvents = `FROM task_events e
   JOIN (${audience}) a ON a.machine=e.machine
   LEFT JOIN task_notices n ON n.event=e.id AND n.member=a.viewer
   WHERE a.workspace=? AND a.viewer=? AND (e.private=0 OR a.creator=a.viewer)`;
+const select = `SELECT e.id,e.machine,e.kind,e.created,e.actor,n.seen ${visibleEvents}`;
 const inbox = `SELECT n.event,n.machine,n.seen FROM task_notices n
   JOIN (${audience}) a ON a.machine=n.machine AND a.viewer=n.member WHERE a.workspace=? AND a.viewer=?`;
 const idValid = n => Number.isSafeInteger(n) && n > 0 && n <= 2147483647;
@@ -74,16 +77,16 @@ export { select as taskEventSelect, serialize as serializeTaskEvent };
 
 export function taskActivity(store, driver, enabled) {
   const { all, one, run, atomic } = store;
-  async function record(machine, kind, { actor = null, source = randomUUID(), created = now() } = {}) {
+  async function record(machine, kind, { actor = null, source = randomUUID(), created = now(), duration = null } = {}) {
     const [, alert, privateEvent] = labels[kind];
     const key = createHash("sha256").update(source).digest("hex");
     return atomic(async () => {
       const m = await one(`SELECT creator FROM machines WHERE id=? AND kind IN ('task','atom')
         AND state NOT IN ('deleted','deleting')` + (store.postgres ? " FOR NO KEY UPDATE" : ""), machine);
       if (!m) return;
-      const event = await one(`INSERT INTO task_events(machine,source,kind,created,actor,private)
-        VALUES(?,?,?,?,?,?) ON CONFLICT(machine,source) DO NOTHING RETURNING id`,
-        machine, key, kind, created, actor, Number(!!privateEvent));
+      const event = await one(`INSERT INTO task_events(machine,source,kind,created,actor,private,duration_ms)
+        VALUES(?,?,?,?,?,?,?) ON CONFLICT(machine,source) DO NOTHING RETURNING id`,
+        machine, key, kind, created, actor, Number(!!privateEvent), duration);
       if (!event || !alert) return;
       await run("INSERT INTO task_follows VALUES(?,?,1) ON CONFLICT DO NOTHING", machine, m.creator);
       await run(`INSERT INTO task_notices(event,machine,member)
@@ -111,10 +114,10 @@ export function taskActivity(store, driver, enabled) {
       if (!live) return;
       const current = await one("SELECT * FROM task_cursors WHERE machine=?", m.id);
       if (current?.session !== prior?.session || current?.marker !== prior?.marker) return;
-      for (const { id, kind, created } of result.events) {
+      for (const { id, kind, created, duration } of result.events) {
         const asking = kind === "question" || kind === "permission";
         if (asking ? stopping : !known) continue;
-        await record(m.id, kind, { source: JSON.stringify([m.session, id]), created });
+        await record(m.id, kind, { source: JSON.stringify([m.session, id]), created, duration });
       }
       await run(`INSERT INTO task_cursors VALUES(?,?,?) ON CONFLICT(machine) DO UPDATE SET
         session=excluded.session,marker=excluded.marker`, m.id, m.session, result.cursor);
@@ -200,4 +203,89 @@ export function taskActivity(store, driver, enabled) {
   let collecting;
   const tick = () => collecting ??= collect().finally(() => { collecting = null; });
   return { dispatch, annotate, begin, record, tick, remove, beforeDisconnect };
+}
+
+/// Only return timestamps and counts. Use the same task and private-event access as the timeline.
+export async function activityReport(store, workspace, viewer, reviews = true) {
+  const since = now() - 732 * 86400;
+  const events = await store.all(`SELECT e.machine,e.kind,e.created,e.duration_ms ${visibleEvents}
+    AND e.created>=? ORDER BY e.machine,e.created,e.id`, workspace, viewer, since);
+  const started = new Map();
+  const tasks = [];
+  for (const { machine, kind, created, duration_ms } of events) {
+    if (["started", "message", "answered"].includes(kind)) {
+      if (!started.has(machine)) started.set(machine, created);
+    } else if (["stopped", "asleep", "halted", "resumed", "question", "permission"].includes(kind)) {
+      started.delete(machine);
+    } else if (["completed", "failed", "interrupted"].includes(kind)) {
+      const elapsed = created - (started.get(machine) ?? created);
+      started.delete(machine);
+      tasks.push({ machine, at: created * 1000, kind: "turn", duration: duration_ms == null ? elapsed * 1000 : Number(duration_ms) });
+    } else if (["published", "merged", "feedback_ci", "feedback_review"].includes(kind)) {
+      tasks.push({ machine, at: created * 1000, kind });
+    }
+  }
+  const local = [];
+  for (const row of await store.all(`SELECT member,device,payload FROM local_activity
+    WHERE workspace=? AND updated>=?`, workspace, since)) {
+    const visible = await sharedProjects(store, workspace, row.member, viewer);
+    const groups = JSON.parse(row.payload).filter(g => !g.project || visible.has(g.project));
+    if (groups.length) local.push({ member: row.member, groups, ...row.member === viewer && { device: row.device } });
+  }
+  if (!reviews) return { tasks, local, reviews: [], findings: [] };
+  const rounds = await store.all(`SELECT r.project,r.pr,r.started FROM review_rounds r
+    JOIN projects p ON p.id=r.project WHERE p.workspace=? AND p.creator=? AND r.started>=? AND r.state='Completed'`,
+    workspace, viewer, since);
+  const findings = await store.all(`SELECT f.project,f.pr,f.updated FROM review_findings f
+    JOIN projects p ON p.id=f.project WHERE p.workspace=? AND p.creator=? AND f.updated>=?`,
+    workspace, viewer, since * 1000);
+  return { tasks, local, reviews: rounds, findings };
+}
+
+export async function installActivity({ exec, postgres, db }) {
+  if (postgres) await exec("ALTER TABLE task_events ADD COLUMN IF NOT EXISTS duration_ms BIGINT");
+  else if (!db.prepare("PRAGMA table_info(task_events)").all().some(c => c.name === "duration_ms")) {
+    db.exec("ALTER TABLE task_events ADD COLUMN duration_ms INTEGER");
+  }
+  await exec(`CREATE TABLE IF NOT EXISTS local_activity(
+    workspace TEXT NOT NULL, member TEXT NOT NULL, device TEXT NOT NULL, updated INTEGER NOT NULL, payload TEXT NOT NULL,
+    PRIMARY KEY(workspace,member,device),
+    FOREIGN KEY(workspace,member) REFERENCES members(workspace,"user") ON DELETE CASCADE
+  )`);
+}
+
+async function sharedProjects(store, workspace, member, viewer) {
+  const rows = await store.all(`SELECT p.id FROM projects p JOIN members a ON a.workspace=p.workspace
+    JOIN members b ON b.workspace=p.workspace WHERE p.workspace=? AND a."user"=? AND b."user"=?
+    AND ${resourceAccess("p", 'a."user"')} AND ${resourceAccess("p", 'b."user"')}`, workspace, member, viewer);
+  return new Set(rows.map(r => r.id));
+}
+
+/// Replace each installation's snapshot so a retry never adds a second copy.
+export async function syncActivity(store, workspace, member, { device, groups }) {
+  const check = valid => requireThat(valid, "Invalid activity snapshot.");
+  check(typeof device === "string" && /^[a-f0-9-]{36}$/.test(device) && Array.isArray(groups) && groups.length <= 2048);
+  const visible = await sharedProjects(store, workspace, member, member);
+  const at = now();
+  const validRow = (row, length) => Array.isArray(row) && row.length === length &&
+    row.every(n => Number.isSafeInteger(n) && n >= 0);
+  const clean = groups.map(group => {
+    check(group && (group.project === null || visible.has(group.project)) &&
+      Array.isArray(group.hours) && Array.isArray(group.pulls));
+    const { project, hours, pulls } = group;
+    check(hours.every(row => validRow(row, 6) && row[0] <= at / 3600 + 1 &&
+      row[0] >= at / 3600 - 734 * 24 && row.slice(1).every(n => n <= 3600000000)));
+    check(pulls.every(row => project && validRow(row, 2) && row[0] > 0 && row[1] <= (at + 3600) * 1000));
+    return { project, hours, pulls };
+  });
+  return store.atomic(async () => {
+    await store.access(workspace, member, false, true);
+    const { count } = await store.one("SELECT count(*) AS count FROM local_activity WHERE workspace=? AND member=? AND device<>?",
+      workspace, member, device);
+    check(Number(count) < 32);
+    await store.run(`INSERT INTO local_activity(workspace,member,device,updated,payload) VALUES(?,?,?,?,?)
+      ON CONFLICT(workspace,member,device) DO UPDATE SET updated=excluded.updated,payload=excluded.payload`,
+    workspace, member, device, at, JSON.stringify(clean));
+    return { updated: at };
+  });
 }

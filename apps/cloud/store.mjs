@@ -1,9 +1,10 @@
 import { reviewSchema } from "./reviews.mjs";
 import { artifactSchema, revokeArtifacts } from "./artifacts.mjs";
-import { taskActivitySchema, revokeTaskAccess } from "./taskActivity.mjs";
+import { installActivity, taskActivitySchema, revokeTaskAccess } from "./taskActivity.mjs";
 import { apiKeySchema, revokeProjectKeys } from "./apiKeys.mjs";
-import { gitDefaults, profile, settingsSchema, workflow } from "./settings.mjs";
+import { gitDefaults, profile, recordActivity, settingsSchema, workflow } from "./settings.mjs";
 import { database } from "./database.mjs";
+import { domainList, domainSchema } from "./domains.mjs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { now, plans, requireThat } from "./plans.mjs";
 
@@ -68,11 +69,13 @@ export function open(file, databaseUrl) {
     CREATE INDEX IF NOT EXISTS allowance ON usage(workspace, period);
     CREATE INDEX IF NOT EXISTS machine_workspace ON machines(workspace);
     ${settingsSchema}
+    ${domainSchema}
     ${artifactSchema}
     ${taskActivitySchema(postgres)}
     ${apiKeySchema}
     ${reviewSchema}
   `);
+    await installActivity(connection);
     if (!postgres) {
       const columns = db.prepare("PRAGMA table_info(machines)").all();
       if (!columns.some(c => c.name === "harness")) db.exec("ALTER TABLE machines ADD COLUMN harness TEXT NOT NULL DEFAULT 'claude_code'");
@@ -98,12 +101,16 @@ export function open(file, databaseUrl) {
     requireThat(plan, "Choose a paid plan to use this workspace.", 402);
     return plan;
   }
-  async function startCapacity(w, at = now()) {
-    const plan = paid(w);
+  async function capacity(w, at) {
     const { running, starts } = await one(`SELECT
       (SELECT COUNT(*) FROM machines WHERE workspace=? AND state NOT IN ('stopped','deleted')) AS running,
       (SELECT COUNT(*) FROM usage WHERE workspace=? AND started>?) AS starts`, w.id, w.id, at - 60);
-    return Number(running) < plan.concurrentSandboxes && Number(starts) < plan.startsPerMinute;
+    return { running: Number(running), starts: Number(starts) };
+  }
+  async function startCapacity(w, at = now()) {
+    const plan = paid(w);
+    const { running, starts } = await capacity(w, at);
+    return running < plan.concurrentSandboxes && starts < plan.startsPerMinute;
   }
   async function allowance(w) {
     const { used, reserved } = await one(`SELECT
@@ -118,6 +125,7 @@ export function open(file, databaseUrl) {
       await run("INSERT INTO workspaces(id,name,owner) VALUES(?,?,?)", id, name, owner);
       await run("INSERT INTO members VALUES(?,?)", id, owner);
       await run("INSERT INTO member_details VALUES(?,?,'owner',?)", id, owner, now());
+      await recordActivity(connection, "organizationCreated", owner, { workspace: id });
     });
     return { id };
   }
@@ -138,6 +146,8 @@ export function open(file, databaseUrl) {
   async function removeMember(id, member) {
     await atomic(async () => {
       await run(`DELETE FROM members WHERE workspace=? AND "user"=?`, id, member);
+      // Someone removed, or who left, is never added back by a verified domain.
+      await run("INSERT INTO domain_joins VALUES(?,?,?) ON CONFLICT DO NOTHING", id, member, now());
       await run("DELETE FROM member_details WHERE workspace=? AND member=?", id, member);
       await run("DELETE FROM sharing_defaults WHERE workspace=? AND member=?", id, member);
       await run("UPDATE schedules SET state='Paused' WHERE workspace=? AND (creator=? OR runner=?) AND state!='Deleted'", id, member, member);
@@ -216,8 +226,10 @@ export function open(file, databaseUrl) {
         admin: manager, workflow: plan ? await workflow(connection, w.id) : undefined, git: plan ? await gitDefaults(connection, w.id) : undefined,
         instructions: plan ? (await one("SELECT text FROM workspace_instructions WHERE workspace=?", w.id))?.text ?? "" : "",
         ...await profile(connection, w.id),
+        ...manager && plan && { domains: await domainList(connection, w.id) },
         invites: manager && plan ? await all("SELECT i.token AS id,i.expires,t.email FROM invites i LEFT JOIN invite_targets t ON i.token=t.token WHERE i.workspace=? AND i.expires>? ORDER BY i.expires", w.id, now()) : [],
         id: w.id, name: w.name, owner, plan: plan?.id ?? null, expires: w.expires,
+        ...plan && { period: w.period, capacity: await capacity(w, now()) },
         billing: owner && Boolean(w.subscription), ...(owner && w.customer && { portalAvailable: true }), ...await allowance(w),
         members: plan ? (await all(`SELECT u.id,u.name,u.email,u.id=? AS owner,d.joined,d.role FROM "user" u JOIN members m ON u.id=m."user"
           LEFT JOIN member_details d ON d.member=u.id AND d.workspace=m.workspace WHERE m.workspace=?`, w.owner, w.id)).map(m => ({ ...m, owner: !!m.owner })) : [],

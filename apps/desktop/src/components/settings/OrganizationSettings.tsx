@@ -1,7 +1,8 @@
+import Members from "./Members";
 import { useRef, useState, type ReactNode } from "react";
 import { Check, Copy, RefreshCw, SquarePen, X } from "lucide-react";
 import { ManageLogins } from "@/components/cloud/HostedLogins";
-import MachineMinutes from "@/components/cloud/MachineMinutes";
+import UsageSettings from "./usage/UsageSettings";
 import WorkspaceSetup from "@/components/cloud/WorkspaceSetup";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,15 +16,15 @@ import {
 } from "@/lib/workspaceCloud";
 import { CancelOrConfirm } from "./InRowConfirm";
 import BillingSettings from "./BillingSettings";
-import { OrganizationTasks } from "./OrganizationTasks";
+import Activity from "./activity/Activity";
+import IdentitySettings from "./IdentitySettings";
 import { initials, rasterLogo } from "./organizationLogo";
 import SettingRow from "./SettingRow";
 
 type Section = "workspace" | "workspaceIdentity" | "workspaceIssues" | "workspaceMembers" | "workspaceBilling"
-  | "workspaceUsage" | "workspaceActivity" | "workspaceAudit" | "workspaceDocks";
+  | "workspaceUsage" | "workspaceActivity" | "workspaceDocks";
 type Props = { overview: Overview; w: Workspace };
 type Run = (action: () => Promise<void>) => void;
-const date = (seconds: number) => new Date(seconds * 1000).toLocaleDateString();
 const row = "flex flex-wrap items-center justify-between gap-3";
 const muted = "text-muted-foreground";
 
@@ -36,8 +37,10 @@ function Group({ title, note, children }: { title: string; note?: string; childr
 
 export default function OrganizationSettings({ section }: { section: Section }) {
   const { w, overview } = useCloudAccount(true);
+  if (section === "workspaceUsage") return <UsageSettings w={w} overview={overview} />;
   if (!overview?.hosted && !overview?.sandbox) return null;
   if (!w) return <WorkspaceSetup key={overview.user.id} />;
+  if (section === "workspaceMembers") return <Members key={JSON.stringify([overview.user.id, w.id, w.plan])} w={w} overview={overview} />;
   return <Page key={JSON.stringify([overview.user.id, w.id, w.plan, section])} w={w} overview={overview} section={section} />;
 }
 
@@ -56,9 +59,11 @@ function Page({ section, w, overview }: Props & { section: Section }) {
   if (section === "workspaceBilling" && plan) {
     return <BillingSettings w={w} overview={overview} plan={plan} />;
   }
+  if (section === "workspaceActivity") return w.plan ? <Activity w={w} overview={overview} /> : null;
   const role = w.owner ? "Owner" : w.admin ? "Admin" : shared ? "Shared tasks only" : "Member";
+  const identity = section === "workspaceIdentity";
   return <fieldset disabled={busy} className="settings-stack min-w-0 text-ui wrap-anywhere">
-    {(section !== "workspace" || overview.workspaces.length > 1) && <div className="flex flex-wrap items-center gap-2 px-4">
+    {(!["workspace", "workspaceIdentity"].includes(section) || overview.workspaces.length > 1) && <div className="flex flex-wrap items-center gap-2 px-4">
       {overview.workspaces.length > 1 ?
         <SelectField label="Workspace" value={w.id} className="max-w-60" size="sm" onChange={selectWorkspace}
           options={overview.workspaces.map(item => ({ value: item.id, label: item.name }))} /> :
@@ -70,43 +75,14 @@ function Page({ section, w, overview }: Props & { section: Section }) {
     </div>}
     {error && <p role="alert" className="px-4 text-destructive">{error}</p>}
     {section === "workspace" && <General w={w} overview={overview} run={run} />}
-    {section === "workspaceIdentity" && <>
-      <Group title="Identity & access">
-        <div className={row}><span>Signed in as</span><span className="select-text">{overview.user.email || overview.user.name}</span></div>
-        <div className={row} data-setting="Access"><span>Your access</span><span className={muted}>{role}</span></div>
-      </Group>
-      <Group title="Sign-in policies" note="This beta uses email sign-in. Organization sign-in policies are unavailable.">
-        <div className={row} data-setting="Domains">
-          <span>Domains</span><Button size="sm" variant="outline" disabled>Add domain</Button>
-        </div>
-        <div className={row} data-setting="Single sign-on">
-          <span>Single sign-on</span>
-          <Button size="sm" variant="outline" disabled>Set up SSO</Button>
-        </div>
-        <div className={row} data-setting="Require two-step verification">
-          <span>Require two-step verification</span><Button size="sm" variant="outline" disabled>Set policy</Button>
-        </div>
-      </Group>
+    {identity && <IdentitySettings w={w} overview={overview}>
       {w.owner && w.plan && overview.macLogins && overview.hosted?.setup && <Group title="Cloud connections">
         <div className={row}><span>Your GitHub and agent accounts</span><ManageLogins workspace={w.id} overview={overview} /></div>
       </Group>}
       {w.owner && hasHostedDelivery(overview) && <Grants w={w} run={run} />}
-    </>}
-    {section === "workspaceMembers" && <Members w={w} overview={overview} />}
+    </IdentitySettings>}
     {section === "workspaceIssues" && <Issues w={w} />}
     {section === "workspaceBilling" && <InactiveBilling w={w} overview={overview} />}
-    {section === "workspaceUsage" && <>
-      <Group title="Machine minutes">
-        {plan ? <>
-          <MachineMinutes w={w} minutes={plan.minutes} />
-          <p className={muted}>Larger machines use more minutes. Stopping a machine releases unused reservations.
-            {w.expires && " Current period ends " + date(w.expires) + "."}</p>
-        </> : <p className={muted}>{shared ? "The owner covers machine time for shared tasks." : "No active machine allowance."}</p>}
-      </Group>
-      {plan && <OrganizationTasks w={w} overview={overview} usage />}
-    </>}
-    {section === "workspaceActivity" && <OrganizationTasks w={w} overview={overview} />}
-    {section === "workspaceAudit" && <Audit w={w} />}
     {section === "workspaceDocks" && <Group title="Docks">
       <div className={row}>
         <div className="flex-1 basis-60"><p>Private hosts</p><p className={muted}>This beta runs Cloud tasks on managed machines. You can’t attach your own host to this workspace.</p></div>
@@ -240,32 +216,6 @@ function General({ w, overview, run }: Props & { run: Run }) {
   </>;
 }
 
-function Members({ w, overview }: Props) {
-  const [query, setQuery] = useState("");
-  const people = w.members.filter(m => (m.name + " " + m.email).toLowerCase().includes(query.trim().toLowerCase()));
-  return <>
-    <Group title="Members" note="Membership and roles are read-only in this beta.">
-      {!!w.members.length && <div>
-        <Input type="search" aria-label="Search members" placeholder="Search by name or email" value={query} onChange={e => setQuery(e.target.value)} />
-      </div>}
-      {people.map(m => <div key={m.id} className={row}>
-        <div><p>{m.name}{m.id === overview.user.id && " (you)"}</p><p className={muted}>{m.email}</p></div>
-        <span>{m.owner ? "Owner" : m.role === "admin" ? "Admin" : "Member"}</span>
-      </div>)}
-      {!people.length && <p className={muted}>{w.members.length ? "No matching members." : "The member directory is unavailable for this workspace."}</p>}
-    </Group>
-    {(w.admin || w.owner) && <Group title="Invitations">
-      <div className={row}>
-        <p className={muted}>New workspace invitations are unavailable in this beta.</p>
-        <Button size="sm" variant="outline" disabled>Invite members</Button>
-      </div>
-      {w.invites.map(invite => <div key={invite.id} className={row}>
-        <span>{invite.email || "Invitation link"}</span><span className={muted}>Expires {date(invite.expires)}</span>
-      </div>)}
-    </Group>}
-  </>;
-}
-
 function Grants({ w, run }: { w: Workspace; run: Run }) {
   const [confirm, setConfirm] = useState("");
   const grants = w.plan ? w.machines.flatMap(m => m.handoff?.email ?
@@ -311,15 +261,5 @@ function InactiveBilling({ w, overview }: Props) {
       <h3>No verified plan</h3>
       <p className={muted}>{w.owner ? "Billing is unavailable for this workspace." : "The workspace owner manages billing."}</p>
     </div>
-  </Group>;
-}
-
-function Audit({ w }: { w: Workspace }) {
-  const joins = w.members.filter(m => m.joined).sort((a, b) => b.joined! - a.joined!);
-  return <Group title="Audit log" note="The hosted beta doesn’t provide a full audit log. Only join dates for current members are available here.">
-    {joins.map(m => <div className={row} key={m.id}>
-      <span>{m.name || m.email} joined</span><time className={muted}>{date(m.joined!)}</time>
-    </div>)}
-    {!joins.length && <p className={muted}>No join dates available.</p>}
   </Group>;
 }
