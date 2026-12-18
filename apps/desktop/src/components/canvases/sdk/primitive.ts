@@ -55,7 +55,7 @@ import {
   type ShownRow,
 } from "./doc";
 import { alignments, distances, shift, snapEdges, snapMove, union, type Line, type Rect } from "./guides";
-import { foldWheel, wheelFrame } from "./wheelFrame";
+import { foldWheel, stepsOf, wheelFrame } from "./wheelFrame";
 
 const MIN_ZOOM = 0.05,
   MAX_ZOOM = 16;
@@ -482,13 +482,7 @@ export const canvasEditor = definePrimitive({
     const wheels = wheelFrame((events) => {
       const surface = context.element("board") as HTMLElement | null | undefined;
       if (!surface) return;
-      // Measured once for the frame, and only when a step zooms about the pointer.
-      const box = events.some((e) => e.ctrlKey || e.metaKey) ? surface.getBoundingClientRect() : { left: 0, top: 0 };
-      const steps = events.map((e) => {
-        const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? surface.clientHeight : 1;
-        return { dx: e.deltaX * unit, dy: e.deltaY * unit, zoom: e.ctrlKey || e.metaKey, x: e.clientX - box.left, y: e.clientY - box.top };
-      });
-      viewport.setViewport(foldWheel(viewport.get(), steps, MIN_ZOOM, MAX_ZOOM), { reason: "wheel", event: events.at(-1) });
+      viewport.setViewport(foldWheel(viewport.get(), stepsOf(events, surface), MIN_ZOOM, MAX_ZOOM), { reason: "wheel", event: events.at(-1) });
     });
     context.onDestroy(() => wheels.cancel());
     const selection = createSelection(context, {

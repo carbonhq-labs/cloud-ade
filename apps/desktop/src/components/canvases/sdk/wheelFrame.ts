@@ -4,6 +4,18 @@ import type { Viewport } from "@ui-sdk/core";
 export type WheelStep = { dx: number; dy: number; zoom: boolean; x: number; y: number };
 
 /**
+ * A frame's wheel events as steps, read the way the SDK's `wheel` reads each one: lines and pages
+ * scaled to pixels, Ctrl or ⌘ as a zoom. The board is measured once, and only when a step zooms.
+ */
+export function stepsOf(events: readonly WheelEvent[], surface: Pick<HTMLElement, "getBoundingClientRect" | "clientHeight">): WheelStep[] {
+  const box = events.some((e) => e.ctrlKey || e.metaKey) ? surface.getBoundingClientRect() : { left: 0, top: 0 };
+  return events.map((e) => {
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? surface.clientHeight : 1;
+    return { dx: e.deltaX * unit, dy: e.deltaY * unit, zoom: e.ctrlKey || e.metaKey, x: e.clientX - box.left, y: e.clientY - box.top };
+  });
+}
+
+/**
  * Where a run of wheel steps leaves the view, each step taken exactly as the SDK's `wheel` takes
  * one event: a pan by the deltas, or with Ctrl or ⌘ (how a trackpad pinch arrives) a zoom about
  * the pointer, clamped at every step so a pinch past the limit stops where one event at a time would.
