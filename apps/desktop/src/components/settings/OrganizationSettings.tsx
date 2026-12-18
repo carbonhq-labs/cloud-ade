@@ -15,6 +15,7 @@ import {
 } from "@/lib/workspaceCloud";
 import { CancelOrConfirm } from "./InRowConfirm";
 import BillingSettings from "./BillingSettings";
+import IdentitySettings from "./IdentitySettings";
 import { OrganizationTasks } from "./OrganizationTasks";
 import { initials, rasterLogo } from "./organizationLogo";
 import SettingRow from "./SettingRow";
@@ -58,8 +59,9 @@ function Page({ section, w, overview }: Props & { section: Section }) {
     return <BillingSettings w={w} overview={overview} plan={plan} />;
   }
   const role = w.owner ? "Owner" : w.admin ? "Admin" : shared ? "Shared tasks only" : "Member";
+  const identity = section === "workspaceIdentity";
   return <fieldset disabled={busy} className="settings-stack min-w-0 text-ui wrap-anywhere">
-    {(section !== "workspace" || overview.workspaces.length > 1) && <div className="flex flex-wrap items-center gap-2 px-4">
+    {(!["workspace", "workspaceIdentity"].includes(section) || overview.workspaces.length > 1) && <div className="flex flex-wrap items-center gap-2 px-4">
       {overview.workspaces.length > 1 ?
         <SelectField label="Workspace" value={w.id} className="max-w-60" size="sm" onChange={selectWorkspace}
           options={overview.workspaces.map(item => ({ value: item.id, label: item.name }))} /> :
@@ -71,28 +73,12 @@ function Page({ section, w, overview }: Props & { section: Section }) {
     </div>}
     {error && <p role="alert" className="px-4 text-destructive">{error}</p>}
     {section === "workspace" && <General w={w} overview={overview} run={run} />}
-    {section === "workspaceIdentity" && <>
-      <Group title="Identity & access">
-        <div className={row}><span>Signed in as</span><span className="select-text">{overview.user.email || overview.user.name}</span></div>
-        <div className={row} data-setting="Access"><span>Your access</span><span className={muted}>{role}</span></div>
-      </Group>
-      <Group title="Sign-in policies" note="This beta uses email sign-in. Organization sign-in policies are unavailable.">
-        <div className={row} data-setting="Domains">
-          <span>Domains</span><Button size="sm" variant="outline" disabled>Add domain</Button>
-        </div>
-        <div className={row} data-setting="Single sign-on">
-          <span>Single sign-on</span>
-          <Button size="sm" variant="outline" disabled>Set up SSO</Button>
-        </div>
-        <div className={row} data-setting="Require two-step verification">
-          <span>Require two-step verification</span><Button size="sm" variant="outline" disabled>Set policy</Button>
-        </div>
-      </Group>
+    {identity && <IdentitySettings w={w} overview={overview}>
       {w.owner && w.plan && overview.macLogins && overview.hosted?.setup && <Group title="Cloud connections">
         <div className={row}><span>Your GitHub and agent accounts</span><ManageLogins workspace={w.id} overview={overview} /></div>
       </Group>}
       {w.owner && hasHostedDelivery(overview) && <Grants w={w} run={run} />}
-    </>}
+    </IdentitySettings>}
     {section === "workspaceMembers" && <Members w={w} overview={overview} />}
     {section === "workspaceIssues" && <Issues w={w} />}
     {section === "workspaceBilling" && <InactiveBilling w={w} overview={overview} />}

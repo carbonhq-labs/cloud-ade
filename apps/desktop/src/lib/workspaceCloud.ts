@@ -64,12 +64,18 @@ export type Catalog = {
   sizes: { id: string; ram: number; cpu: number; weight: number; plan?: string; available?: boolean }[];
   providers: string[]; local: boolean; demo: boolean;
 };
+/// A domain the workspace claims. `verified` is when DNS first proved it; `missing` is when a recheck first found the
+/// record gone, and verification ends a week after that unless it returns.
+export type Domain = { domain: string; host: string; type: "TXT"; value: string; created: number; verified: number | null;
+  checked: number | null; missing: number | null };
 export type Workspace = {
   modelSettings?: { routes: { pin: string; harness: string; model: string }[]; disabled: string[]; allowPersonal: boolean };
   feed?: CloudFeed;
   admin?: boolean; workflow?: { prefix: string; states: string[]; labels: string[] };
   /// Pull request defaults for every member; absent on a server older than #4.
   git?: Record<string, unknown>;
+  /// Email domains and their DNS proof, sent to owners and admins alone.
+  domains?: Domain[];
   /// What every Cloud task in the workspace starts with; owners and admins write it.
   instructions?: string;
   id: string; name: string; owner: boolean; plan: string | null; billing: boolean; portalAvailable?: boolean;
