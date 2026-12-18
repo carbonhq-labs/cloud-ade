@@ -86,15 +86,8 @@ it("resumes paid project setup in Projects & setup", async () => {
   expect(onSettings).toHaveBeenCalledWith("workspaceProjects");
 });
 
-it("shows the hosted allowance without opening unavailable workspace settings", async () => {
-  await open("hosted");
-  await act(async () => item("Usage").click());
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("3 reserved · 95 available");
-  expect(onSettings).not.toHaveBeenCalled();
-});
-
-it("keeps the workspace usage page for shared Cloud", async () => {
-  await open("shared");
+it.each(["hosted", "shared", "local"] as const)("opens the usage dashboard from %s", async mode => {
+  await open(mode);
   await act(async () => item("Usage").click());
   expect(onSettings).toHaveBeenCalledWith("workspaceUsage");
 });

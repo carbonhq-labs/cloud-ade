@@ -2,6 +2,7 @@
 import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
+import * as transport from "@/lib/transport";
 import * as cloud from "@/lib/workspaceCloud";
 import * as flow from "@/components/cloud/PrivateWorkflow";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -116,6 +117,58 @@ it("opens only a verified hosted portal for an owner", async () => {
   expect(button("Manage subscription")?.disabled).toBe(true);
   expect(button("Change plan")?.disabled).toBe(true);
   expect(button("View invoices")?.disabled).toBe(true);
+});
+
+it("combines local and authorized Cloud readings without sending local details", async () => {
+  const { render, request, w } = fixture();
+  const at = Date.now() - 60000;
+  w.period = Math.floor(at / 1000) - 60;
+  const model = "gpt-6.1-sol";
+  const usage = { model, inputTokens: 100000, outputTokens: 0, perModel: [] };
+  const local = { id: "local", title: "Device only", model, turns: [{ at, harness: "codex", usage }] };
+  const invoke = vi.spyOn(transport, "invoke").mockImplementation(async cmd => cmd === "session_usage" ? [local] : []);
+  request.mockResolvedValueOnce([{ machine: "task", creator: "owner", size: "small", kind: "task",
+    started: w.period, seconds: 60, weight: 1 }]).mockResolvedValueOnce({ spend: { model, turns: [{ at, ...usage }] } });
+  await render("workspaceUsage");
+  expect(invoke).toHaveBeenCalledWith("session_usage", { since: w.period * 1000 }, transport.LOCAL);
+  expect(request.mock.calls).toEqual([
+    ["usage", { workspace: "org" }],
+    ["desktop/read", { workspace: "org", id: "task", project: "project", usageOnly: true }],
+  ]);
+  expect(text()).toContain("Device only");
+  expect(text()).not.toContain("Hidden");
+  expect(text()).toContain("$0.40");
+  await act(async () => document.querySelector<HTMLInputElement>('input[aria-label="Tokens"]')!.click());
+  await click("Token type");
+  expect(text()).toContain("Input200K");
+  await click("Plan allowance");
+  expect(text()).toContain("1 of 100");
+});
+
+it("keeps local usage available without a Cloud account", async () => {
+  const { render, account, request } = fixture();
+  account.mockReturnValue({ hasSession: false, ready: true, signup: null, overview: undefined, w: undefined, plan: undefined });
+  vi.spyOn(transport, "invoke").mockResolvedValue([]);
+  await render("workspaceUsage");
+  expect(text()).toContain("Your subscriptions");
+  expect(text()).toContain("Est. API value");
+  expect(text()).not.toContain("Machine minutes");
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("drops a late usage snapshot after access is removed", async () => {
+  const { render, w, request } = fixture();
+  const at = Date.now() - 1000;
+  w.period = Math.floor(at / 1000) - 60;
+  vi.spyOn(transport, "invoke").mockResolvedValue([]);
+  let resolve!: (value: unknown) => void;
+  request.mockResolvedValueOnce([]).mockReturnValueOnce(new Promise(done => { resolve = done; })).mockResolvedValue([]);
+  await render("workspaceUsage");
+  w.machines = [];
+  await render("workspaceUsage");
+  await act(async () => resolve({ spend: { model: "opus", turns: [{ at, costUsd: 99, perModel: [] }] } }));
+  expect(text()).not.toContain("$99");
+  expect(text()).not.toContain("Build");
 });
 
 it("shows only accessible activity and loads usage on request without showing messages", async () => {

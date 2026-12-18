@@ -97,7 +97,7 @@ test("host and path checks never dispatch ambiguous URLs, workers.dev, unknown r
     "/polar/", "/polar?extra", "/provision?extra", handoff + "?extra", handoff.slice(0, -1), handoff + "a", "/plans/"]) {
     assert.equal((await send(path, { method: "POST" })).status, 404, path);
   }
-  for (const [path, method] of [["/health", "HEAD"], ["/plans", "POST"], ["/overview", "GET"], ["/api/v1/tasks", "GET"],
+  for (const [path, method] of [["/health", "HEAD"], ["/plans", "POST"], ["/overview", "GET"], ["/usage", "GET"], ["/api/v1/tasks", "GET"],
     ["/provision", "GET"], ["/polar", "GET"], ["/polar", "OPTIONS"], [handoff, "POST"], [handoff, "OPTIONS"]]) {
     assert.equal((await send(path, { method })).status, 405);
   }
@@ -111,7 +111,7 @@ test("the hosted desktop and task API use exact methods, the original URL and pe
     ["GET", "API_LIMIT", ["/plans", "/health", "/return", "/return?status=ok&token=a%2Fb", "/api/v1/usage",
       `/api/v1/tasks/${id}/events`, `/api/v1/requests/${id}`]],
     ["POST", "AUTH_LIMIT", [login, "/api/auth/sign-out", "/onboarding/start", "/onboarding/finish", "/onboarding/workspace", "/onboarding/setup"]],
-    ["POST", "API_LIMIT", ["/apiKeyList", "/apiKeyCreate", "/apiKeyRevoke", "/checkout", "/portal", "/overview", "/team/revoke",
+    ["POST", "API_LIMIT", ["/apiKeyList", "/apiKeyCreate", "/apiKeyRevoke", "/checkout", "/portal", "/overview", "/usage", "/team/revoke",
       "/desktop/read", "/desktop/create", "/desktop/reply", "/desktop/receipt", "/workflows/submit", "/workflows/receipt",
       "/api/v1/tasks", `/api/v1/tasks/${id}/replies`]],
   ]) {
