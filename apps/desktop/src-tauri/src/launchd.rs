@@ -358,9 +358,91 @@ pub async fn stop() -> Result<()> {
     Ok(())
 }
 
+/// Only launch the window once at login. The server has its own KeepAlive job.
+#[tauri::command]
+pub async fn login_item(enabled: Option<bool>) -> Result<bool, String> {
+    if crate::is_dev() {
+        return Err("Start at login is available in the installed app.".into());
+    }
+    let home = std::env::home_dir().ok_or("No home directory")?;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    window_login(&home, &exe, enabled).await.map_err(|e| e.to_string())
+}
+
+async fn window_login(home: &std::path::Path, exe: &std::path::Path, enabled: Option<bool>) -> Result<bool> {
+    let folder = home.join("Library/LaunchAgents");
+    let path = folder.join("com.yogesh.carbon.window.plist");
+    if enabled == Some(true) {
+        check_server_path(exe)?;
+        let bundle = exe.ancestors().find(|p| p.extension().is_some_and(|s| s == "app"))
+            .and_then(|p| p.to_str()).context("Install Carbon in Applications first.")?;
+        tokio::fs::create_dir_all(folder).await?;
+        crate::store::write_atomic(&path, window_plist(bundle)).await?;
+    } else if enabled == Some(false) && path.try_exists()? {
+        tokio::fs::remove_file(&path).await?;
+    }
+    Ok(path.try_exists()?)
+}
+
+fn window_plist(bundle: &str) -> String {
+    format!(r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.yogesh.carbon.window</string>
+  <key>ProgramArguments</key><array><string>/usr/bin/open</string><string>{}</string></array>
+  <key>RunAtLoad</key><true/>
+</dict></plist>
+"#, escape(bundle))
+}
+
+/// Clicking the item brings the existing window back, even when minimized.
+#[tauri::command]
+pub fn set_menu_bar(app: tauri::AppHandle, visible: bool, count: Option<u32>) -> Result<(), String> {
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    use tauri::Manager;
+    const ID: &str = "carbon-threads";
+    if !visible {
+        app.remove_tray_by_id(ID);
+        return Ok(());
+    }
+    let item = match app.tray_by_id(ID) {
+        Some(item) => item,
+        None => TrayIconBuilder::with_id(ID)
+            .icon(app.default_window_icon().ok_or("Missing Carbon icon")?.clone())
+            .tooltip("Open Carbon")
+            .on_tray_icon_event(|icon, event| {
+                if matches!(event, TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. }) {
+                    if let Some(window) = icon.app_handle().get_webview_window("main") {
+                        let _ = window.show();
+                        let _ = window.unminimize();
+                        let _ = window.set_focus();
+                    }
+                }
+            })
+            .build(&app).map_err(|e| e.to_string())?,
+    };
+    item.set_title(count.map(|n| n.to_string())).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn login_opens_the_bundle_once_without_restarting_the_server() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let exe = std::path::Path::new("/Applications/A & B.app/Contents/MacOS/carbon");
+        assert!(!window_login(home, exe, None).await.unwrap());
+        assert!(window_login(home, exe, Some(true)).await.unwrap());
+        assert!(window_login(home, exe, None).await.unwrap());
+        let path = home.join("Library/LaunchAgents/com.yogesh.carbon.window.plist");
+        let xml = std::fs::read_to_string(&path).unwrap();
+        assert!(xml.contains("<string>/usr/bin/open</string><string>/Applications/A &amp; B.app</string>"));
+        assert!(!xml.contains("KeepAlive") && !xml.contains("--serve"));
+        assert!(std::process::Command::new("/usr/bin/plutil").arg("-lint").arg(&path).output().unwrap().status.success());
+        assert!(!window_login(home, exe, Some(false)).await.unwrap());
+        assert!(!window_login(home, exe, Some(false)).await.unwrap());
+    }
 
     #[test]
     fn a_live_server_lock_blocks_replacing_its_job() {

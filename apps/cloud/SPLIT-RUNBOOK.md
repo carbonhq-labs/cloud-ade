@@ -187,6 +187,12 @@ Use an organization token with checkout read/write, customer state read, `subscr
 
 After verification, the owner selects **Set up private project**. Each connection change and project submission uses a single-use ticket tied to the login for two minutes. Existing Anthropic API-key projects continue to work. Private variables reach the agent after initialization. Use only trusted projects.
 
+### Organization invitations
+
+For an approved hosted upgrade, stop admission, drain work, stop all roles and back up Postgres. Rerun the offline owner's `node split.mjs migrate` with the original pins and secrets. This updates membership policies and grants within the current hosted version. Check `status` before restarting. Deploy the site's `/open/invite.html` and a Mac build that handles `carbon://invite/` before enabling the updated API and edge routes.
+
+The hosted API uses the verification mail transport. Test with `CARBON_TEST_PG_SOCKET` and `node --test splitMembers.test.mjs` on a disposable Postgres instance. Sign-in and billing previews stay read-only. Full beta invitations require an approved address and an active plan. Each link works once for the verified recipient within 24 hours. Limits are 25 addresses per request and 100 attempts per organization per rolling day.
+
 ### Mac connections on private machines
 
 Rehearse locally with `CARBON_TEST_PG_SOCKET` pointing to a disposable Postgres cluster and `node --test hostedLogins.test.mjs`. The test uses synthetic credentials, local guest directories and simulated providers. Build the Mac client with the same HTTPS origin exported as `VITE_CARBON_CLOUD_URL` for both Cargo and Vite.

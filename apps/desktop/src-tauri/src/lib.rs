@@ -1222,12 +1222,17 @@ pub fn run() {
             chromium::chromium_remove,
             notifications::notify_session,
             deep_link::take_opened_session,
+            deep_link::take_opened_invite,
             updater::check_update,
             updater::install_update,
             quit::confirm_quit,
             quit::dismiss_quit,
             apps::list_open_apps,
             fonts::list_font_families,
+            #[cfg(target_os = "macos")]
+            desktop_service::login_item,
+            #[cfg(target_os = "macos")]
+            desktop_service::set_menu_bar,
             apps::open_in_app,
             apps::open_login_terminal,
             accounts::run_agent_login,

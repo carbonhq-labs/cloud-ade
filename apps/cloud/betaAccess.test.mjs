@@ -120,7 +120,7 @@ test("hosted beta enforces invitations across API restarts and login-only stages
         assert.deepEqual(data.sizes, []);
       }
       for (const path of ["checkout", "portal", "polar", "onboarding/setup", "provision", "apiKeyCreate", "desktop/create",
-        "workflows/submit", "team/revoke", "api/auth/sign-up/email"]) await request(path, {}, allowed, 404);
+        "workflows/submit", "team/revoke", "members/invite", "members/join", "api/auth/sign-up/email"]) await request(path, {}, allowed, 404);
       await request("api/v1/usage", undefined, allowed, 404);
     }
     await start("full", owner);

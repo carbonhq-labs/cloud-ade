@@ -112,6 +112,7 @@ test("the hosted desktop and task API use exact methods, the original URL and pe
       `/api/v1/tasks/${id}/events`, `/api/v1/requests/${id}`]],
     ["POST", "AUTH_LIMIT", [login, "/api/auth/sign-out", "/onboarding/start", "/onboarding/finish", "/onboarding/workspace", "/onboarding/setup"]],
     ["POST", "API_LIMIT", ["/apiKeyList", "/apiKeyCreate", "/apiKeyRevoke", "/checkout", "/portal", "/overview", "/usage", "/activity", "/team/revoke",
+      "/members/invite", "/members/inspect", "/members/join", "/members/revoke", "/members/role", "/members/remove",
       "/desktop/read", "/desktop/create", "/desktop/reply", "/desktop/receipt", "/workflows/submit", "/workflows/receipt",
       "/api/v1/tasks", `/api/v1/tasks/${id}/replies`]],
   ]) {

@@ -1,3 +1,4 @@
+import { AppearanceSync } from "@/hooks/useAppearanceSync";
 import { useThreadMoves } from "@/lib/threadMoves";
 import { AtomConversation, useAtomConversation } from "@/components/atoms/AtomConversation";
 import { useDesktopWorkspace, WorkspaceData } from "@/components/workspace/DesktopWorkspace";
@@ -80,6 +81,7 @@ import {
   closeTab,
   navigate,
   openInBackground,
+  openBrowserLink,
   openInBrowser,
   reachableUrl,
   setPendingTab,
@@ -90,7 +92,9 @@ import {
   useBrowserTabs,
 } from "@/lib/browser";
 import { boardLinkRoute, linkRoute } from "@/lib/linkRoute";
-import { setLinkOpener } from "@/lib/openLink";
+import { useMenuBar } from "@/hooks/useMenuBar";
+import { taskPreferences } from "@/lib/taskPreferences";
+import { isPullLink, setLinkOpener } from "@/lib/openLink";
 import { setSurfaceOpener } from "@/lib/surfaceOpen";
 import { repoChanged } from "@/lib/prSync";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -166,7 +170,7 @@ import { automationFromSession } from "@/lib/automateSession";
 
 import { expandAtomTab, showAtomLink, showAtomTool, toggleAtomDetails as atomDetailsToggled, toggleAtomPane, toggleAtomTerminal, useAtomDocks, type AtomDock, type AtomRef } from "@/components/atoms/atomDock";
 import AtomsPage, { AtomList, atomNeedsYou } from "@/components/atoms/AtomsPage";
-import { activate as activateAtomsTab, ATOMS_INBOX, closeTab as closeAtomsTabIn, editAtomsTabs, giveBack, lendSelection, moveTab as moveAtomsTab, land as landAtomsLink, newTabDocument, newTabToAtom, openTab as openAtomsTabIn, readAtomsTabs, sessionDestination, viewKey as atomsViewKey, activeView as activeAtomsView, reorderRow, returnsToLoan, sessionTabsPlace, settle as settleAtoms, settleLoan, stepTab as stepAtomsTab, useAtomsTabs, viewOf, type AtomsClick, type AtomsDestination, type AtomsTab, type AtomsView, type SelectionLoan } from "@/lib/atomTabs";
+import { activate as activateAtomsTab, ATOMS_INBOX, closeTab as closeAtomsTabIn, editAtomsTabs, giveBack, lendSelection, moveTab as moveAtomsTab, land as landAtomsLink, newTabDocument, newTabToAtom, openTaskTab, openTab as openAtomsTabIn, readAtomsTabs, sessionDestination, viewKey as atomsViewKey, activeView as activeAtomsView, reorderRow, returnsToLoan, sessionTabsPlace, settle as settleAtoms, settleLoan, stepTab as stepAtomsTab, useAtomsTabs, viewOf, type AtomsClick, type AtomsDestination, type AtomsTab, type AtomsView, type SelectionLoan } from "@/lib/atomTabs";
 import { installNewTabIntent, wantsNewTab } from "@/lib/newTabIntent";
 import { atomPresence, rosterPresence, isAtomSession, type Atom, type AtomTask } from "@/components/atoms/types";
 import { useAtoms } from "@/hooks/useAtoms";
@@ -731,7 +735,9 @@ function App() {
   /// `await`: past one the intent is gone and the lit tab may have changed.
   const atomsClick = (): AtomsClick => {
     const s = readAtomsTabs();
-    return { newTab: wantsNewTab(), tab: s.active, at: atomsViewKey(activeAtomsView(s)) };
+    const newTab = wantsNewTab();
+    const mode = taskPreferences().reuseTabs;
+    return { reuse: mode === "default" ? newTab : mode === "always", newTab, tab: s.active, at: atomsViewKey(activeAtomsView(s)) };
   };
   /// Follows a link clicked on the Atoms page (`land`): into the tab clicked
   /// in, a tab of its own behind it on ⌘-click and middle-click, or off the
@@ -1538,6 +1544,16 @@ function App() {
   const { grouping, filter } = threads;
   const sidebarSessions = useMemo(() => (demoUI ? visibleSessions : inSidebar(visibleSessions))
     .filter(t => !previewUI.isManaged(t)), [visibleSessions, previewUI, demoUI]);
+  const localCounts = useMemo(() => {
+    const counts = { running: 0, waiting: 0 };
+    for (const item of inSidebar(sessionIndexItems)) {
+      if (item.archived || atomSessionIds.has(item.sessionId)) continue;
+      if (sidebarAsking.has(item.sessionId)) counts.waiting++;
+      else if ((statusBySession[item.sessionId] ?? item.status) === "in_progress") counts.running++;
+    }
+    return counts;
+  }, [sessionIndexItems, atomSessionIds, sidebarAsking, statusBySession]);
+  useMenuBar(cloudOverview, cloudTeam, localCounts);
   const unread = useMemo(() => sidebarSessions.filter(item =>
     (statusBySession[item.sessionId] ?? item.status) === "completed"), [sidebarSessions, statusBySession]);
   const searchedSessions = useMemo(() => {
@@ -2336,17 +2352,22 @@ function App() {
     return () => setIssueOpener(null);
   }, [designOpen]);
 
-  // A link in the transcript opens as a new tab in the session's browser and
-  // opens its Browser tab where the reader last put it. On an Atom's chat that
-  // is the Atom's own Browser, and the reader stays on the Atom.
-  // ⌘-click, or no session to hold one, goes to the system browser.
+  // An Atom's browser belongs to the Atom even while a different session is selected.
   const linkAtom = useRef<AtomRef | null>(null);
   linkAtom.current = atomComposerKey && shownAtom ? { id: shownAtom.id, sessionId: shownAtom.sessionId } : null;
   const changeAtomDocks = useRef(atomDocks.change);
   changeAtomDocks.current = atomDocks.change;
   useEffect(() => {
     setLinkOpener((url, { external }) => {
-      const route = linkRoute(linkAtom.current, selectedSessionId);
+      if (issuesOpen && !external && isPullLink(url)) {
+        const gen = navGen.current;
+        void openBrowserLink(browserSessionId, url).then(() => {
+          if (gen !== navGen.current) return;
+          goToSession(() => selectedSessionId ? setBrowserWanted(selectedSessionId) : setViewTab("browser"));
+        }).catch(() => openUrl(url).catch(console.error));
+        return;
+      }
+      const route = linkRoute(linkAtom.current, issuesOpen || spacesOpen || designOpen ? null : selectedSessionId);
       if (route.to === "system") {
         void openUrl(url).catch(console.error);
         return;
@@ -2358,7 +2379,7 @@ function App() {
       void reachableUrl(sessionId, url).then(
         (reached) => {
           if (external) return void openUrl(reached).catch(console.error);
-          void openInBrowser(sessionId, reached, true)
+          void openBrowserLink(sessionId, reached)
             .then(() => {
               trackBrowserOpen(reached);
               if (route.to === "session") return setBrowserWanted(sessionId);
@@ -2379,7 +2400,7 @@ function App() {
       );
     });
     return () => setLinkOpener(null);
-  }, [selectedSessionId, navGen, setError]);
+  }, [selectedSessionId, browserSessionId, issuesOpen, spacesOpen, designOpen, navGen, setError, setViewTab]);
 
   const openBrowserChat = useCallback(() => {
     setViewTab("chat");
@@ -3813,7 +3834,7 @@ function App() {
   const openThreadTab = (sessionId: string) => {
     showBoardWorkspace();
     clearBoardSelection();
-    editAtomsTabs(s => openAtomsTabIn(s, { kind: "task", sessionId }));
+    editAtomsTabs(s => openTaskTab(s, sessionId, taskPreferences().reuseTabs === "always"));
   };
   const manageAtom = activeAtom?.atom ?? atoms.inventory?.atoms[0];
   const homeSidebar = (
@@ -4407,6 +4428,7 @@ function App() {
 
   return (
     <TooltipProvider>
+    <AppearanceSync owner={cloudOverview?.user.id ?? ""} />
     <DiffWorkerPool pair={codeThemePair} enabled={!demoUI}>
     <WorkspacePreview value={previewUI}>
     <WorkspaceData value={{ items: workspaceItems, prefetch: id => void ensureLoaded(id, false), drafts, projectPath, atoms: atoms.inventory?.atoms ?? [], projects, status: statusBySession,

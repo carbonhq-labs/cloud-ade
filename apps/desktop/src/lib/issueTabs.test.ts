@@ -110,3 +110,14 @@ describe("issue tabs", () => {
     expect(old.tabs[0]).toMatchObject({ tracker: "github" });
   });
 });
+
+it("reuses a duplicate issue after the original tab closes", () => {
+  const state = openIssueTab(initialIssueTabs(), ref(2));
+  const duplicate = openIssueTab(state, ref(2), false);
+  expect(duplicate.tabs).toHaveLength(3);
+  expect(duplicate.active).not.toBe(state.active);
+  const reopened = coerceIssueTabs(closeIssueTab(duplicate, state.active));
+  const next = openIssueTab(reopened, ref(2), true);
+  expect(next.active).toBe(duplicate.active);
+  expect(next.tabs).toHaveLength(2);
+});

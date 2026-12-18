@@ -9,7 +9,7 @@ import { PriorityMenu, StatusMenu } from "@/components/IssueMenus";
 import IssueLabelChip from "@/components/IssueLabelChip";
 import { RelationList } from "@/components/IssueRelations";
 import IssueStateIcon, { IssuePriorityIcon } from "@/components/IssueStateIcon";
-import { Markdown } from "@/components/chat/Markdown";
+import { Anchor, Markdown } from "@/components/chat/Markdown";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { relativeTime } from "@/lib/format";
@@ -61,9 +61,7 @@ function target(link: IssueRef, detail: IssueDetail) {
 /// tab that 401s. These two send the request through the backend, where the key
 /// is, which is the whole of the fix.
 ///
-/// Anything *not* an upload is left exactly as it was — an ordinary link in an
-/// issue is an ordinary link, and rewriting it would take the app's own link
-/// dialog off it.
+/// Other links follow the same destination preferences as chat.
 const ASSETS: Components = {
   img: ({ src, alt }) =>
     typeof src === "string" && isUpload(src) ? (
@@ -77,9 +75,7 @@ const ASSETS: Components = {
       // is the only place the name survives — the URL itself is an opaque key.
       <IssueFile href={href} name={typeof children === "string" ? children : href} />
     ) : (
-      <a href={href} {...rest}>
-        {children}
-      </a>
+      <Anchor href={href} {...rest}>{children}</Anchor>
     ),
 };
 

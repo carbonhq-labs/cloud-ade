@@ -60,7 +60,9 @@ async function checkScope(store, id, email) {
       IS DISTINCT FROM (${project})`,
     `api_keys WHERE project IS NOT NULL AND (${project}) IS DISTINCT FROM (${workspace})`,
     `split_setup_tickets t JOIN session s ON s.id=t.session WHERE t.member<>s."userId"`);
+  const hasReviewPeople = await store.one("SELECT 1 WHERE to_regclass('public.review_people') IS NOT NULL");
   await reject("Resolve external links, publications and unsupported work first.",
+    ...(hasReviewPeople ? ["review_people WHERE member=uid"] : []),
     "verification", "login_codes", "snapshot_cleanup", "project_builds", "crew_items", "machine_jobs",
     `issue_sources WHERE ${workspace}`, `issue_details WHERE ${workspace}`,
     `task_delivery WHERE ${machine}`, `port_previews WHERE ${machine}`,

@@ -1,3 +1,4 @@
+import { hiddenFile, useHiddenFiles, useDiffColors, useDiffMarkdown, useDiffView } from "@/lib/viewPreferences";
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { getFiletypeFromFileName, parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
 import { FileDiff } from "@pierre/diffs/react";
@@ -83,8 +84,21 @@ export function PullDiff({ cwd, pr, info, guide, displays, heading, toolbar, cop
 
   const current = result?.key === key ? result : undefined;
   const files = current?.files ?? [];
+  const [selected] = useHiddenFiles();
+  const [colors] = useDiffColors();
+  const [layout] = useDiffView();
+  const [markdownView] = useDiffMarkdown();
+  const hidden = new Set(files.filter(file => hiddenFile(file.path, selected)));
+  const visible = files.filter(file => !hidden.has(file));
+  const added = Array.from(hidden).reduce((sum, f) => sum - f.added, pr.additions);
+  const removed = Array.from(hidden).reduce((sum, f) => sum - f.removed, pr.deletions);
   if (!displays.has(key)) displays.set(key, changeDisplay());
   const d = displays.get(key)!;
+  const defaults = { blue: colors === "accessible", split: layout === "split", source: markdownView === "source" };
+  if (defaults.blue !== d.defaults.blue) d.blue = defaults.blue;
+  if (defaults.split !== d.defaults.split) d.split = defaults.split;
+  if (defaults.source !== d.defaults.source) d.source.clear();
+  d.defaults = defaults;
   const commits = info?.commits;
   const tools = files.length ? <DisplayTools display={d} files={files} refresh={refresh}/> : null;
   function jump(file: File) {
@@ -96,7 +110,7 @@ export function PullDiff({ cwd, pr, info, guide, displays, heading, toolbar, cop
     <DropdownMenu>
       <DropdownMenuTrigger disabled={!files.length}>Files <span>{files.length}</span><ChevronDown/></DropdownMenuTrigger>
       <DropdownMenuContent className="pull-menu max-w-80" align="start">
-        {files.map(file => <Item key={file.path} onSelect={() => jump(file)}><FileText/><span className="truncate">{file.path}</span>
+        {files.map(file => <Item className={hidden.has(file) ? "opacity-50" : undefined} key={file.path} onSelect={() => jump(file)}><FileText/><span className="truncate">{file.path}</span>
           {d.reviewed.has(file.path) && <Check className="ml-auto"/>}</Item>)}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -121,20 +135,20 @@ export function PullDiff({ cwd, pr, info, guide, displays, heading, toolbar, cop
           <h3>Overview</h3>
           <div className="pull-description">
             {info?.body && <Markdown>{info.body}</Markdown>}
-            <ol>{files.map(file => <li key={file.path}>
+            <ol>{files.map(file => <li className={hidden.has(file) ? "opacity-50" : undefined} key={file.path}>
               <button onClick={() => jump(file)}><FileText/>{file.path}</button>
             </li>)}</ol>
           </div>
           {!!files.length && <div className="change-box change-summary">
             <button className="change-head" aria-expanded={d.summaryOpen} onClick={() => { d.summaryOpen = !d.summaryOpen; refresh(); }}>
               {d.summaryOpen ? <ChevronDown/> : <ChevronRight/>}Before / after
-              <span className="ml-auto change-add">+{pr.additions}</span><span className="change-del">−{pr.deletions}</span>
+              <span className="ml-auto change-add">+{added}</span><span className="change-del">−{removed}</span>
             </button>
-            {d.summaryOpen && files.slice(0, 8).map(file => <div key={file.path}>
+            {d.summaryOpen && visible.slice(0, 8).map(file => <div key={file.path}>
               <button className="change-caption" onClick={() => jump(file)}>{file.path}</button><Lines file={file}/>
             </div>)}
-            {d.summaryOpen && files.length > 8 && <button className="change-caption" onClick={() => jump(files[8])}>
-              {files.length - 8} more files
+            {d.summaryOpen && visible.length > 8 && <button className="change-caption" onClick={() => jump(visible[8])}>
+              {visible.length - 8} more files
             </button>}
           </div>}
         </> : menu}
@@ -147,15 +161,15 @@ export function PullDiff({ cwd, pr, info, guide, displays, heading, toolbar, cop
           {files.map((file, i) => {
             const { path, diff } = file;
             const expanded = !d.collapsed.has(path);
-            const markdown = /\.md(x|own)?$/i.test(path) && !!diff?.additionLines.length;
-            const preview = markdown && !d.source.has(path);
+            const markdown = /\.(?:mdx?|markdown|mdown)$/i.test(path) && !!diff?.additionLines.length;
+            const preview = markdown && (d.source.has(path) === defaults.source);
             const threads = pr.comments.flatMap(c => [c, ...c.replies]).filter(c => !c.resolved && c.path?.replace(/:\d+$/, "") === path);
             function mode(source: boolean) {
-              if (source) d.source.add(path); else d.source.delete(path);
+              if (source !== defaults.source) d.source.add(path); else d.source.delete(path);
               d.collapsed.delete(path);
               refresh();
             }
-            return <section className="change-section" key={path}>
+            return <section className="change-section" data-hidden={hidden.has(file)} key={path}>
               {guide && <>
                 <h3>{basename(path)}</h3>
                 <div className="change-index">{String(i + 1).padStart(2,"0")} / {String(files.length).padStart(2,"0")}

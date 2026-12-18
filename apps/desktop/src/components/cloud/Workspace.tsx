@@ -1,3 +1,4 @@
+import Members from "@/components/settings/Members";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThreadActivity } from "@/components/workspace/ThreadActivity";
 import UserMessage from "@/components/chat/UserMessage";
@@ -48,15 +49,9 @@ export default function Workspace({ w, overview, plan, launch, run, refresh, con
   const [view, setView] = useState<View>(section ?? (launch.projects || launch.repo && !w.projects.some(p => p.repo === launch.repo) ? "Projects" : "Machines"));
   const [creating, setCreating] = useState(launch.kind);
   const connected = hasModelConnection(overview);
-  const [invite, setInvite] = useState<{ email: string; code: string }[]>([]);
-  const [emails, setEmails] = useState("");
-  const [role, setRole] = useState("");
-  const [memberSearch, setMemberSearch] = useState("");
-  const admin = w.owner || w.admin;
   const [selected, setSelected] = useState(launch.machine ?? "");
   const [editing, setEditing] = useState("");
   const [confirm, setConfirm] = useState("");
-  useEffect(() => { setInvite([]); }, [w.members.length]);
   const user = overview.user.id;
   const call: Call = (action, data) => request(action, { workspace: w.id, ...data });
   const machine = w.machines.find(m => m.id === selected);
@@ -174,44 +169,7 @@ export default function Workspace({ w, overview, plan, launch, run, refresh, con
       {view === "Projects" && <WorkspaceProjects w={w} overview={overview} launch={launch} share={share} configure={setEnvironment} refresh={refresh} run={run} />}
       {environment && configure && <ProjectEnvironment panel={environment.panel} project={configure} workspace={w.id} overview={overview} w={w}
         close={() => setEnvironment(undefined)} owner={configure.creator === user} simulated={overview.local} />}
-      {view === "Members" && <>
-        {admin && <div data-setting="Invitations" className="grid gap-2">
-          <div className="flex items-center gap-2">
-            <Input placeholder="Restrict to emails (optional)" aria-label="Invitation emails" value={emails} onChange={e => setEmails(e.target.value)} />
-            <Button size="sm" onClick={() => run(async () => {
-              const result = await request<{ codes?: typeof invite; code: string }>("invite", { workspace: w.id, emails: emails.trim() });
-              setInvite(result.codes ?? [{ email: "", code: result.code }]);
-              setEmails("");
-              await refresh();
-            })}>{emails.trim() ? "Create invite codes" : "Create invite code"}</Button>
-          </div>
-          <p className="text-xs text-muted-foreground">Separate emails with commas. Send each code privately. It works once and expires in 24 hours.</p>
-          {invite.map(({ email, code }) => <label key={code} className="grid gap-1">{email}
-            <Input readOnly value={code} aria-label="Invite code" onFocus={e => e.target.select()} /></label>)}
-        </div>}
-        {admin && w.invites?.map(item => <div key={item.id} className={row}>
-          <span className="mr-auto text-muted-foreground">{item.email || "Invite"} expires {new Date(item.expires * 1000).toLocaleString()}</span>
-          <Button size="xs" variant="outline" onClick={() => run(async () => {
-            await call("revoke", { id: item.id }); setInvite([]); await refresh();
-          })}>Revoke</Button>
-        </div>)}
-        <div className="my-3 flex gap-2">
-          <Input type="search" aria-label="Search members" placeholder="Search members" value={memberSearch} onChange={e => setMemberSearch(e.target.value)} />
-          <SelectField label="Filter roles" roundedMenu value={role} onChange={setRole} options={["", "owner", "admin", "member"].map(value => ({ value, label: value ? value[0].toUpperCase() + value.slice(1) : "All roles" }))} />
-        </div>
-        {w.members.filter(p => (!role || role === (p.owner ? "owner" : p.role || "member")) && (p.name + " " + p.email).toLowerCase().includes(memberSearch.trim().toLowerCase())).map(p => <div key={p.id} className={row}>
-          <div className="mr-auto min-w-0"><p className="truncate">{p.name}{p.id === user && " (you)"}</p>
-            <p className="truncate text-xs text-muted-foreground">{p.email}{p.joined && " · Joined " + new Date(p.joined * 1000).toLocaleDateString()}</p></div>
-          {w.owner && !p.owner ? <SelectField label={"Role for " + p.name} size="sm" roundedMenu value={p.role ?? "member"}
-            options={[{ value: "member", label: "Member" }, { value: "admin", label: "Admin" }]}
-            onChange={role => act("role", { member: p.id, role })} /> :
-            <span className="capitalize text-muted-foreground">{p.owner ? "Owner" : p.role || "member"}</span>}
-          {admin && !p.owner && (w.owner || p.role !== "admin") && p.id !== user && (confirm === p.id ?
-            <><Button size="xs" variant="ghost" onClick={() => setConfirm("")}>Cancel</Button>
-              <Button size="xs" variant="destructive" onClick={() => act("remove", { member: p.id })}>Confirm removal</Button></> :
-            <Button size="xs" variant="outline" onClick={() => setConfirm(p.id)}>Remove</Button>)}
-        </div>)}
-      </>}
+      {view === "Members" && <Members w={w} overview={overview} embedded />}
     </div>
     {!section && <footer className="flex justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
       <span>{plan.name}</span><span className="tabular-nums">{available.toLocaleString("en-US")} machine minutes available</span>

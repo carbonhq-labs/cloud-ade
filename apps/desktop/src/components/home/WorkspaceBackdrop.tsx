@@ -1,13 +1,20 @@
+import { useWallpaper } from "@/lib/wallpapers";
 import { useBackdrop, useIntensity } from "@/lib/viewPreferences";
 import { useEffect, useRef } from "react";
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import { useTheme } from "@/hooks/useTheme";
 
+// A 4×4 Bayer matrix sets the threshold at each pixel, including on animated GIFs.
+const thresholds = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+const tile = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4">' + thresholds.map((n, i) =>
+  `<rect x="${i % 4}" y="${Math.floor(i / 4)}" width="1" height="1" fill="hsl(0 0% ${(n + .5) * 6.25}%)"/>`).join("") + "</svg>";
+
 export default function WorkspaceBackdrop() {
+  const wallpaper = useWallpaper();
   const [effect] = useBackdrop();
   const [opacity] = useIntensity();
   const preview = useWorkspacePreview();
-  const { theme, resolvedMode } = useTheme();
+  const { theme, resolvedMode, copies, custom } = useTheme();
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const node = canvas.current;
@@ -22,7 +29,7 @@ export default function WorkspaceBackdrop() {
     const paint = () => {
       window.clearTimeout(timer);
       if (!width || !height) return;
-      const t = motion.matches || effect === "still" ? 0 : performance.now() / 1000;
+      const t = motion.matches || effect !== "motion" ? 0 : performance.now() / 1000;
       context.clearRect(0, 0, width, height);
       context.beginPath();
       for (let y = 3, row = 0; y < height; y += 6, row++) {
@@ -67,10 +74,20 @@ export default function WorkspaceBackdrop() {
       motion.removeEventListener("change", paint);
       document.removeEventListener("visibilitychange", paint);
     };
-  }, [theme, resolvedMode, effect]);
+  }, [theme, resolvedMode, copies, custom, effect, wallpaper]);
 
-  if (effect === "off") return null;
-  return <canvas ref={canvas} aria-hidden
+  return <>
+    {wallpaper && <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden" style={{
+      opacity: opacity / 100,
+      filter: effect === "dither" ? "grayscale(1) contrast(100)" : undefined,
+    }}>
+      <img className="size-full object-cover" alt="" src={wallpaper.image}
+        style={{ filter: effect === "blur" ? "blur(14px)" : undefined }}/>
+      {effect === "dither" && <div className="absolute inset-0 opacity-50"
+        style={{ backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(tile)}")` }}/>}
+    </div>}
+    {effect !== "off" && effect !== "blur" && !(effect === "dither" && wallpaper) && <canvas ref={canvas} aria-hidden
     className="pointer-events-none absolute inset-x-0 top-0 -z-10 w-full text-foreground"
-    style={{ opacity: opacity / 100, height: preview ? "58.8%" : "42%" }} />;
+    style={{ opacity: opacity / 100, height: preview ? "58.8%" : "42%" }} />}
+  </>;
 }

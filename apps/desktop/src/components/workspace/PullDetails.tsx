@@ -1,3 +1,4 @@
+import { hiddenFile, useHiddenFiles } from "@/lib/viewPreferences";
 import { useContext, useState, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, CircleCheck, CircleDashed, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, MessageSquare, Settings, X } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -38,19 +39,20 @@ export function checkLabel(pr: PullRequest) {
 }
 
 function BranchStats({ pr, files, onDiff }: { pr: PullRequest; files?: PullInfo["files"]; onDiff: () => void }) {
-  const tests = files?.nodes.filter(f => /(?:^|\/)(?:__tests__|tests?)\/|[._](?:test|spec)\./i.test(f.path)) ?? [];
-  const added = tests.reduce((n, f) => n + f.additions, 0);
-  const removed = tests.reduce((n, f) => n + f.deletions, 0);
+  const [selected] = useHiddenFiles();
+  const hidden = files?.nodes.filter(f => hiddenFile(f.path, selected)) ?? [];
+  const added = hidden.reduce((n, f) => n + f.additions, 0);
+  const removed = hidden.reduce((n, f) => n + f.deletions, 0);
   return <Tooltip>
     <TooltipTrigger asChild>
       <button className="pull-stats" aria-label={"View diff for " + pr.changedFiles + " files"} onClick={onDiff}>
-        <span>+{pr.additions}</span><span>−{pr.deletions}</span>
+        <span>+{pr.additions - added}</span><span>−{pr.deletions - removed}</span>
       </button>
     </TooltipTrigger>
     <TooltipContent side="bottom" className="grid grid-cols-[1fr_auto_auto] gap-x-3 gap-y-1 text-xs">
       {files && files.nodes.length === files.totalCount && files.totalCount === pr.changedFiles ? <>
         <span>Code</span><span className="text-accent-add">+{pr.additions - added}</span><span className="text-destructive">−{pr.deletions - removed}</span>
-        <span>Tests · {tests.length} files</span><span>+{added}</span><span>−{removed}</span>
+        <span>Hidden · {hidden.length} files</span><span>+{added}</span><span>−{removed}</span>
       </> : <span>{pr.changedFiles} files changed</span>}
     </TooltipContent>
   </Tooltip>;

@@ -143,17 +143,22 @@ fn request_auth_once() {
     });
 }
 
+/// Deep links and notification clicks can arrive while the window is hidden.
+pub(crate) fn raise_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
 /// Bring the window forward and tell the frontend which session was asked for.
 ///
 /// Both halves are needed and neither implies the other: the OS raises the app
 /// on its own, but nothing about being frontmost selects a session.
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub fn activate(app: &AppHandle, session_id: &str) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+    raise_window(app);
     if let Err(e) = app.emit("notification_activated", session_id) {
         eprintln!("[notify emit err] {e}");
     }

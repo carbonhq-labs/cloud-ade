@@ -285,3 +285,52 @@ it("revokes existing hosted keys in Security without restoring API setup", async
   expect(backend.request).toHaveBeenLastCalledWith("apiKeyRevoke", { workspace: "studio", id: "old" });
   expect(host.textContent).toContain("No API keys");
 });
+
+it("keeps each preset selectable and edits light and dark on the same resettable copy", async () => {
+  const pick = (label: string) => {
+    const button = [...host.querySelectorAll<HTMLButtonElement>(".settings-body button")].find(
+      item => item.getAttribute("aria-label") === label || item.textContent === label);
+    act(() => button!.click());
+  };
+  const accent = () => host.querySelector<HTMLInputElement>("#color-accent")!;
+  const edit = async (value: string) => {
+    await type(value, accent());
+    act(() => accent().blur());
+  };
+  pick("Dark");
+  pick("Capy");
+  expect(accent().value).toBe("#456af6");
+  pick("Carbon");
+  expect(accent().value).toBe("#458ff2");
+  await edit("#abcdef");
+  expect(document.documentElement.style.getPropertyValue("--primary")).toBe("#abcdef");
+  act(() => host.querySelector<HTMLButtonElement>(".appearance-toggle button")!.click());
+  await edit("#123456");
+  expect(document.documentElement.style.getPropertyValue("--primary")).toBe("#abcdef");
+  expect(host.querySelectorAll(".appearance-themes [aria-checked=true]")).toHaveLength(1);
+  pick("Light");
+  expect(accent().value).toBe("#123456");
+  await edit("invalid");
+  expect(accent().value).toBe("#123456");
+  pick("Carbon");
+  expect(accent().value).not.toBe("#123456");
+  pick("Carbon copy");
+  expect(accent().value).toBe("#123456");
+  pick("Reset");
+  expect(host.querySelector(".appearance-themes")?.textContent).not.toContain("Carbon copy");
+  expect(host.textContent).not.toContain("Create theme");
+  pick("System");
+});
+
+it("opens General at a new control and keeps Carbon input defaults", async () => {
+  await type("search engine");
+  await press("Enter");
+  expect(title()).toBe("General");
+  expect(document.activeElement?.getAttribute("data-setting")).toBe("Search engine");
+  const input = host.querySelector('[data-setting="Input"]')!;
+  expect(Array.from(input.querySelectorAll('[role="combobox"]'), button => button.textContent))
+    .toEqual(["Steer", "Queue", "New line"]);
+  expect(host.querySelector('[data-setting="Sidebar layout"]')).toBeNull();
+  expect(host.querySelector('[data-setting="Pages at top"]')).toBeNull();
+  expect(host.querySelector('[data-setting="Issue details position"]')).toBeTruthy();
+});
