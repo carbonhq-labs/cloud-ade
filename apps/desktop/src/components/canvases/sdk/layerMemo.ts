@@ -10,7 +10,6 @@ type Drawn = { layer: Layer; doc: Document; childMap: Map<string | null, Layer[]
  */
 export function drawsAlike(a: Drawn, b: Drawn) {
   if (a.layer !== b.layer || a.editing !== b.editing || a.api !== b.api || a.doc.tokens !== b.doc.tokens) return false;
-  if (a.doc === b.doc) return a.childMap === b.childMap || sameSubtree(a.childMap, b.childMap, a.layer.id);
   return inFlow(a.doc, a.layer) === inFlow(b.doc, b.layer) && sameSubtree(a.childMap, b.childMap, a.layer.id);
 }
 
