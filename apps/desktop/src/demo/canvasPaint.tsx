@@ -284,7 +284,7 @@ function Demo() {
         <header className="flex flex-col gap-1">
           <h1 className="m-0 text-xl font-semibold">Canvas paint: old and new</h1>
           <p className="m-0 max-w-[760px] text-sm text-muted-foreground">
-            Each fixture is drawn by the board's own LayerNode twice. New is this branch. Old puts back the two paints it replaces: a solid text fill clipped to the text as a gradient, and every frame's clip. Each pair is rasterised through an SVG image at 1x and 2x and compared pixel by pixel, every channel. In the diffs, pink is a change of 1 or 2 out of 255, which is antialiasing rounding; red is anything larger.
+            Each fixture is drawn by the board's own LayerNode twice. New is the board as it paints today. Old puts back the two paints it replaced: a solid text fill clipped to the text as a gradient, and every frame's clip. Each pair is rasterised through an SVG image at 1x and 2x and compared pixel by pixel, every channel. In the diffs, pink is a change of 1 or 2 out of 255, which is antialiasing rounding; red is anything larger.
           </p>
         </header>
         {fixtures.map((f) => <Panel key={f.name} fixture={f} />)}
