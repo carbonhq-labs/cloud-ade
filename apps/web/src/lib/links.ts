@@ -1,4 +1,4 @@
-export const REPO = "https://github.com/carbonhq-labs/ade";
+export const REPO = "https://github.com/carbonhq-labs/cloud-ade";
 export const X_PROFILE = "https://x.com/carbonhq_";
 export const INSTAGRAM = "https://www.instagram.com/carbonhq/";
 export const LINKEDIN = "https://www.linkedin.com/company/carbonhq-global/";

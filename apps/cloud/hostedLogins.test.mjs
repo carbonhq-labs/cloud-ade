@@ -130,6 +130,10 @@ for (const claudeSubscriptions of [false, true]) {
       assert.equal(list[0].version,version);
       assert.deepEqual((await configure({ op:"threads", method:"get", id, version })).checkpoint, checkpoint);
       const { id: project } = await post("provision", { repo: "studio/demo", useAccounts: true }, 200, await ticket());
+      const events = await post("activity", { workspace });
+      assert(events.some(e => e.kind === "model" && e.subject === "openai"));
+      assert(events.some(e => e.kind === "project" && e.subject === "studio/demo"));
+      assert(!JSON.stringify(events).includes(draft.apiKey));
       const { versions } = await overview();
       const route = catalog.routes[0];
       const job = { workspace, project, requestId: randomUUID() };

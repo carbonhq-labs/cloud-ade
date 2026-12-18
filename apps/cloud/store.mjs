@@ -2,7 +2,7 @@ import { reviewSchema } from "./reviews.mjs";
 import { artifactSchema, revokeArtifacts } from "./artifacts.mjs";
 import { taskActivitySchema, revokeTaskAccess } from "./taskActivity.mjs";
 import { apiKeySchema, revokeProjectKeys } from "./apiKeys.mjs";
-import { gitDefaults, profile, settingsSchema, workflow } from "./settings.mjs";
+import { gitDefaults, profile, recordActivity, settingsSchema, workflow } from "./settings.mjs";
 import { database } from "./database.mjs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { now, plans, requireThat } from "./plans.mjs";
@@ -98,12 +98,16 @@ export function open(file, databaseUrl) {
     requireThat(plan, "Choose a paid plan to use this workspace.", 402);
     return plan;
   }
-  async function startCapacity(w, at = now()) {
-    const plan = paid(w);
+  async function capacity(w, at) {
     const { running, starts } = await one(`SELECT
       (SELECT COUNT(*) FROM machines WHERE workspace=? AND state NOT IN ('stopped','deleted')) AS running,
       (SELECT COUNT(*) FROM usage WHERE workspace=? AND started>?) AS starts`, w.id, w.id, at - 60);
-    return Number(running) < plan.concurrentSandboxes && Number(starts) < plan.startsPerMinute;
+    return { running: Number(running), starts: Number(starts) };
+  }
+  async function startCapacity(w, at = now()) {
+    const plan = paid(w);
+    const { running, starts } = await capacity(w, at);
+    return running < plan.concurrentSandboxes && starts < plan.startsPerMinute;
   }
   async function allowance(w) {
     const { used, reserved } = await one(`SELECT
@@ -118,6 +122,7 @@ export function open(file, databaseUrl) {
       await run("INSERT INTO workspaces(id,name,owner) VALUES(?,?,?)", id, name, owner);
       await run("INSERT INTO members VALUES(?,?)", id, owner);
       await run("INSERT INTO member_details VALUES(?,?,'owner',?)", id, owner, now());
+      await recordActivity(connection, "organizationCreated", owner, { workspace: id });
     });
     return { id };
   }
@@ -218,6 +223,7 @@ export function open(file, databaseUrl) {
         ...await profile(connection, w.id),
         invites: manager && plan ? await all("SELECT i.token AS id,i.expires,t.email FROM invites i LEFT JOIN invite_targets t ON i.token=t.token WHERE i.workspace=? AND i.expires>? ORDER BY i.expires", w.id, now()) : [],
         id: w.id, name: w.name, owner, plan: plan?.id ?? null, expires: w.expires,
+        ...plan && { period: w.period, capacity: await capacity(w, now()) },
         billing: owner && Boolean(w.subscription), ...(owner && w.customer && { portalAvailable: true }), ...await allowance(w),
         members: plan ? (await all(`SELECT u.id,u.name,u.email,u.id=? AS owner,d.joined,d.role FROM "user" u JOIN members m ON u.id=m."user"
           LEFT JOIN member_details d ON d.member=u.id AND d.workspace=m.workspace WHERE m.workspace=?`, w.owner, w.id)).map(m => ({ ...m, owner: !!m.owner })) : [],

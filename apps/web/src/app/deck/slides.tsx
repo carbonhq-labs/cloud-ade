@@ -889,7 +889,7 @@ export const SLIDES: Slide[] = [
               ["X", "x.com/matthieu_pm", "https://x.com/matthieu_pm"],
               ["GitHub", "github.com/matthieu-pm", "https://github.com/matthieu-pm"],
               ["Carbon", "carbonhq.sh", "https://carbonhq.sh"],
-              ["Source", "github.com/carbonhq-labs/ade", "https://github.com/carbonhq-labs/ade"],
+              ["Source", "github.com/carbonhq-labs/cloud-ade", "https://github.com/carbonhq-labs/cloud-ade"],
             ].map(([label, value, href]) => (
               <div key={label}>
                 <dt>{label}</dt>

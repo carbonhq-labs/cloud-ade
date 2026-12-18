@@ -174,6 +174,8 @@ test("offline v7 deletion refuses unsafe state and removes only the verified pri
   assert.deepEqual(await remove({ action: "check", confirm: undefined }), { action: "check", ...summary });
   const guards = () => db(async c => Promise.all(["split_billing_receipts", "split_deleted_customers", "github_receipts"]
     .map(table => c.all(`SELECT * FROM ${table} ORDER BY 1`))));
+  const keptLog = await db(c => c.all("SELECT * FROM workspace_log WHERE workspace=? ORDER BY id", other.workspaces[0].id));
+  assert.ok(keptLog.length);
   const before = await guards();
   assert.deepEqual(before.map(rows => rows.length), [2, 1, 1]);
   const dir = await mkdtemp("/tmp/carbon-account-");
@@ -199,9 +201,10 @@ test("offline v7 deletion refuses unsafe state and removes only the verified pri
   assert.deepEqual(await guards(), before);
   await db(async c => {
     for (const table of ["provider_connections", "machines", "usage", "projects", "project_config", "split_chats",
-      "split_setup_tickets", "split_checkout_tickets", "workspace_log", "api_keys", "api_writes", "dispatch_jobs", "dispatch_audit"]) {
+      "split_setup_tickets", "split_checkout_tickets", "api_keys", "api_writes", "dispatch_jobs", "dispatch_audit"]) {
       assert.equal(await c.one(`SELECT 1 FROM ${table}`), undefined, table);
     }
+    assert.deepEqual(await c.all("SELECT * FROM workspace_log ORDER BY id"), keptLog);
     assert.deepEqual(await c.all(`SELECT id FROM "user"`), [{ id: other.account }]);
     assert.deepEqual(await c.all("SELECT id,name FROM workspaces"), other.workspaces);
     for (const table of ["session", "account"]) assert.deepEqual(await c.all(`SELECT "userId" FROM ${table}`), [{ userId: other.account }]);

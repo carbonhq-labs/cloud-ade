@@ -189,7 +189,7 @@ Handy's name and brand assets are not used here.
 [website]: https://carbonhq.sh/
 [docs]: https://carbonhq.sh/docs
 [changelog]: https://carbonhq.sh/changelog
-[releases]: https://github.com/carbonhq-labs/ade/releases
+[releases]: https://github.com/carbonhq-labs/cloud-ade/releases
 [agents]: https://carbonhq.sh/docs/using-carbon/agents
 [install]: https://carbonhq.sh/docs/get-started/install
 [server]: https://carbonhq.sh/docs/server
@@ -198,5 +198,5 @@ Handy's name and brand assets are not used here.
 [spaces]: https://carbonhq.sh/docs/using-carbon/spaces
 [trackers]: https://carbonhq.sh/docs/settings/issues
 [automations]: https://carbonhq.sh/docs/cli/automations
-[issues]: https://github.com/carbonhq-labs/ade/issues
+[issues]: https://github.com/carbonhq-labs/cloud-ade/issues
 [sponsor]: https://github.com/sponsors/carbonhq-labs

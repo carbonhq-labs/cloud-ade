@@ -11,7 +11,7 @@ const common = {
 const tasks = "split_runtime members projects project_details project_copies grants machines usage task_events dispatch_lock dispatch_jobs split_chats";
 const policies = {
   api: {
-    select: `${common.select} ${tasks} user session account api_keys member_details task_labels issue_sources
+    select: `${common.select} ${tasks} workspace_log workspace_log_subjects user session account api_keys member_details task_labels issue_sources
       sharing_defaults invites invite_targets workflow git_defaults workspace_instructions workspace_profile transcripts task_notices task_follows split_onboarding_codes split_checkout_tickets`,
     insert: `${common.insert} user session account api_keys members member_details dispatch_audit split_onboarding_codes split_checkout_tickets`,
     update: "session",
@@ -27,7 +27,7 @@ const policies = {
   worker: {
     select: `${common.select} ${tasks} provider_connections project_recipes project_config machine_leases machine_setup
       pending_prompts api_pins api_writes task_follows task_cursors workspace_instructions`,
-    insert: `${common.insert} machines usage project_config machine_leases machine_setup pending_prompts api_pins api_writes split_chats
+    insert: `${common.insert} workspace_log_subjects machines usage project_config machine_leases machine_setup pending_prompts api_pins api_writes split_chats
       task_events task_follows task_cursors task_notices dispatch_audit`,
     update: "split_runtime machines machine_leases machine_setup pending_prompts task_cursors split_chats",
     delete: `machine_leases machine_setup pending_prompts api_pins api_writes task_events task_follows task_cursors
@@ -72,7 +72,7 @@ function monitorPolicy(delivery) {
 
 const setup = {
   select: `${common.select} members projects provider_connections split_setup_tickets workspace_models workspace_threads`,
-  insert: "projects project_details project_config provider_connections workspace_models workspace_threads",
+  insert: "workspace_log workspace_log_subjects projects project_details project_config provider_connections workspace_models workspace_threads",
   update: "workspace_models workspace_threads",
   delete: "provider_connections workspace_threads",
   columns: {
@@ -88,7 +88,6 @@ function runtimePolicies(hosted, workflows, delivery) {
   api.insert += " invites invite_targets";
   api.delete += " invites members member_details";
   api.columns.update.member_details = "role";
-  api.columns.select.workspace_log = "workspace action created";
   api.select += " hosted_login_requests hosted_machine_logins";
   worker.select += " hosted_machine_logins workspace_models";
   for (const op of ["select","insert","update","delete"]) worker[op] += " workspace_threads";

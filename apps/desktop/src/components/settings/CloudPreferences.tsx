@@ -8,8 +8,6 @@ import { managedCloud, request, signOut, useCloudAccount, type Workspace } from 
 
 type Account = { providers: string[]; sessions: { id: string; current: boolean; created: string; expires: string; device?: string }[] };
 type Event = { id: string; action: string; actor: string; created: number };
-type Usage = { creator: string; size: string; kind: string; started: number; weight: number; seconds: number };
-const options = (values: string[]) => values.map(value => ({ value, label: value }));
 const date = (seconds: number) => new Date(seconds * 1000).toLocaleString();
 
 export function AccountSettings({ security = false, displayName }: { security?: boolean; displayName?: string }) {
@@ -112,61 +110,29 @@ export function Workflow({ w, change }: { w: Workspace; change: (action: string,
   </form>;
 }
 
-export function Report({ w, activity }: { w: Workspace; activity?: boolean }) {
+export function Report({ w }: { w: Workspace }) {
   const [error, setError] = useState("");
   const [events, setEvents] = useState<Event[]>([]);
-  const [usage, setUsage] = useState<Usage[]>([]);
   const [filter, setFilter] = useState("");
   const [member, setMember] = useState("");
-  const [group, setGroup] = useState("Day");
-  const [days, setDays] = useState("Period");
   useEffect(() => {
     let live = true;
     setError("");
-    const loading = activity ? request<Event[]>("activity", { workspace: w.id }).then(rows => { if (live) setEvents(rows); })
-      : request<Usage[]>("usage", { workspace: w.id }).then(rows => { if (live) setUsage(rows); });
+    const loading = request<Event[]>("activity", { workspace: w.id }).then(rows => { if (live) setEvents(rows); });
     loading.catch(e => { if (live) setError(e.message); });
     return () => { live = false; };
-  }, [w, activity]);
+  }, [w]);
   const name = (id: string) => w.members.find(m => m.id === id)?.name ?? "Former member";
   if (error) return <p role="alert">{error}</p>;
-  if (activity) {
-    const rows = events.filter(e => (!member || e.actor === member) && (e.action + " " + name(e.actor)).toLowerCase().includes(filter.toLowerCase()));
-    return <section className="settings-section" data-setting="Audit log">
-      <h2>Audit log</h2>
-      <div className="settings-card settings-rows">
-        <div className="flex gap-2"><Input type="search" aria-label="Filter activity" placeholder="Search recent activity" value={filter} onChange={e => setFilter(e.target.value)} />
-          <SelectField label="Member" value={member} onChange={setMember} options={[{ value: "", label: "All members" }, ...w.members.map(m => ({ value: m.id, label: m.name }))]} /></div>
-        {!rows.length && <p className="text-muted-foreground">No matching activity.</p>}
-        {rows.map(e => <div className="flex flex-wrap items-center justify-between gap-2" key={e.id}>
-          <div>{e.action}<p className="text-muted-foreground">{name(e.actor)}</p></div><time className="text-muted-foreground">{date(e.created)}</time>
-        </div>)}
-      </div>
-    </section>;
-  }
-  const totals = new Map<string, number>();
-  const since = days === "Period" ? 0 : Date.now() / 1000 - parseInt(days) * 86400;
-  for (const row of usage) {
-    let start = Math.max(row.started, since);
-    const end = row.started + row.seconds;
-    while (start < end) {
-      const dt = new Date(start * 1000);
-      const key = group === "Member" ? name(row.creator) : group === "Machine" ? row.size : group === "Type" ? row.kind : dt.toLocaleDateString();
-      const until = group === "Day" ? Math.min(end, dt.setHours(24, 0, 0, 0) / 1000) : end;
-      totals.set(key, (totals.get(key) ?? 0) + (until - start) * row.weight / 60);
-      start = until;
-    }
-  }
-  const max = Math.max(...totals.values());
-  return <section className="settings-section" data-setting="Usage breakdown">
-    <h2>{w.admin ? "Workspace breakdown" : "My usage"}</h2>
-    <div className="settings-card settings-rows tabular-nums">
-      <div className="flex flex-wrap gap-2"><SelectField label="Group by" value={group} onChange={setGroup} options={options(["Day", "Member", "Machine", "Type"])} />
-        <SelectField label="Date range" value={days} onChange={setDays} options={options(["Period", "7 days", "1 day"])} /></div>
-      {!totals.size && <p className="text-muted-foreground">No machine usage in this period.</p>}
-      {[...totals].map(([key, value]) => <div key={key} className="grid grid-cols-[7rem_1fr_auto] items-center gap-3">
-        <span className="truncate">{key}</span><div className="rounded-full bg-muted"><div className="h-2 rounded-full bg-foreground/70" style={{ width: value / max * 100 + "%" }} /></div>
-        <span>{value.toLocaleString(undefined, { maximumFractionDigits: 2 })} min</span>
+  const rows = events.filter(e => (!member || e.actor === member) && (e.action + " " + name(e.actor)).toLowerCase().includes(filter.toLowerCase()));
+  return <section className="settings-section" data-setting="Audit log">
+    <h2>Audit log</h2>
+    <div className="settings-card settings-rows">
+      <div className="flex gap-2"><Input type="search" aria-label="Filter activity" placeholder="Search recent activity" value={filter} onChange={e => setFilter(e.target.value)} />
+        <SelectField label="Member" value={member} onChange={setMember} options={[{ value: "", label: "All members" }, ...w.members.map(m => ({ value: m.id, label: m.name }))]} /></div>
+      {!rows.length && <p className="text-muted-foreground">No matching activity.</p>}
+      {rows.map(e => <div className="flex flex-wrap items-center justify-between gap-2" key={e.id}>
+        <div>{e.action}<p className="text-muted-foreground">{name(e.actor)}</p></div><time className="text-muted-foreground">{date(e.created)}</time>
       </div>)}
     </div>
   </section>;

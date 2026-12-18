@@ -56,8 +56,13 @@ test("hosted invitations are verified, single use and scoped to the current memb
     assert.deepEqual(await admin.action("join", { code }), { id: workspace });
     await admin.action("join", { code }, 404);
     await admin.action("invite", { emails: member.email }, 403);
+    await admin.post("activity", { workspace }, 403);
     await owner.action("role", { member: admin.id, role: "owner" }, 400);
     await owner.action("role", { member: admin.id, role: "admin" });
+    const audit = await admin.post("activity", { workspace });
+    assert(audit.some(event => event.actor === admin.id && event.action === "Joined the workspace"));
+    assert(audit.some(event => event.actor === owner.id && event.action === "Changed a member role"));
+    assert(!JSON.stringify(audit).includes(code));
     const { run } = f.owner.store;
     await run("INSERT INTO projects VALUES('project',?,?,'studio/secret','private')", workspace, owner.id);
     await run("INSERT INTO project_details VALUES('project','Secret','main',NULL,'',0,1)");
@@ -83,6 +88,8 @@ test("hosted invitations are verified, single use and scoped to the current memb
     await run("INSERT INTO hosted_handoffs VALUES('task','grant',?,'model','github')", member.id);
     assert.equal((await member.post("overview")).workspaces[0].machines[0].id, "task");
     await admin.action("remove", { member: member.id });
+    assert((await owner.post("activity", { workspace })).some(event =>
+      event.actor === admin.id && event.action === "Removed a member"));
     assert.deepEqual((await member.post("overview")).workspaces, []);
     await member.post("desktop/read", { workspace, project: "project", id: "task" }, 403);
     await owner.action("remove", { member: admin.id });

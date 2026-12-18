@@ -94,6 +94,7 @@ test("offline v7 revocation rejects downstream state and invalidates only one ac
       await assert.rejects(revokeBeta(apply, "apply"));
       await owner(db => db.run(undo));
     }
+    const log = await owner(db => db.all("SELECT * FROM workspace_log ORDER BY id"));
     const counts = { split_setup_tickets: 1, split_checkout_tickets: 1, api_keys: 1, session: 1, split_onboarding_codes: 1 };
     for (const action of ["check", "apply"]) {
       const result = command(action === "check" ? env : apply, action);
@@ -104,7 +105,8 @@ test("offline v7 revocation rejects downstream state and invalidates only one ac
         for (const table of Object.keys(counts)) {
           assert.equal((await db.all(`SELECT 1 FROM ${table}`)).length, action === "check" ? 2 : 1);
         }
-        for (const table of ["user", "account", "workspaces", "workspace_log", "members"]) {
+        assert.deepEqual(await db.all("SELECT * FROM workspace_log ORDER BY id"), log);
+        for (const table of ["user", "account", "workspaces", "members"]) {
           assert.equal((await db.all(`SELECT 1 FROM "${table}"`)).length, 2);
         }
       });
