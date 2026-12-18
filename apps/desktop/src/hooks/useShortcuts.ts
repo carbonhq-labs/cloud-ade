@@ -1,3 +1,4 @@
+import { trackSetting } from "@/lib/analytics";
 import { useSyncExternalStore } from "react";
 
 import { channel } from "@/lib/channel";
@@ -124,6 +125,7 @@ export function setChord(id: ShortcutId, chord: Chord) {
   if (sameChord(chord, defaultChord(id))) delete next[id];
   else next[id] = chord;
   commit(next);
+  trackSetting("shortcut", `set:${id}`);
 }
 
 /// Puts the default back, unless another shortcut has since been moved onto
@@ -136,6 +138,7 @@ export function resetChord(id: ShortcutId): ShortcutId | null {
   const next = { ...store() };
   delete next[id];
   commit(next);
+  trackSetting("shortcut", `reset:${id}`);
   return null;
 }
 
@@ -146,10 +149,12 @@ export function resetChord(id: ShortcutId): ShortcutId | null {
 /// default, so unbinding that way would put the chord straight back.
 export function clearChord(id: ShortcutId) {
   commit({ ...store(), [id]: null });
+  trackSetting("shortcut", `clear:${id}`);
 }
 
 export function resetAllChords() {
   commit({});
+  trackSetting("shortcut", "reset_all");
 }
 
 /// The chord one shortcut currently answers to; re-renders on any rebinding.

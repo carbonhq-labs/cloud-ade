@@ -1,3 +1,4 @@
+import { fixedChoice, useSettingReport } from "@/lib/settingReport";
 import AppearanceSettings from "./settings/AppearanceSettings";
 import { useImportProgress } from "@/lib/sessionImports";
 import { useCloudAccount } from "@/lib/workspaceCloud";
@@ -467,9 +468,14 @@ function SegmentedRadio<T extends string>({
   onPick: (next: T) => void;
   labelledBy: string;
 }) {
+  const report = useSettingReport();
+  const pick = (next: T) => {
+    onPick(next);
+    report?.(fixedChoice(next));
+  };
   const index = options.findIndex((o) => o.id === value);
   const { refs, onKeyDown } = useRovingGroup(options.length, index, (next) =>
-    onPick(options[next].id),
+    pick(options[next].id),
   );
 
   return (
@@ -489,7 +495,7 @@ function SegmentedRadio<T extends string>({
           role="radio"
           aria-checked={value === id}
           tabIndex={value === id ? 0 : -1}
-          onClick={() => onPick(id)}
+          onClick={() => pick(id)}
           className={cn(
             "rounded-full px-3 py-1 text-ui",
             "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",

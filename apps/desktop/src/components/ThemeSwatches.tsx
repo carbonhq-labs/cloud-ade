@@ -1,3 +1,4 @@
+import { fixedChoice, useSettingReport } from "@/lib/settingReport";
 import { palette } from "@/lib/palettes";
 import { useRef } from "react";
 
@@ -14,7 +15,12 @@ export default function ThemeSwatches({
   label?: string;
   compact?: boolean;
 }) {
-  const { theme, mode, setTheme } = useTheme();
+  const { theme, mode, setTheme: applyTheme } = useTheme();
+  const report = useSettingReport();
+  const setTheme = (name: (typeof THEMES)[number]["id"]) => {
+    applyTheme(name);
+    report?.(fixedChoice(name));
+  };
   const index = THEMES.findIndex((t) => t.id === theme);
   const { refs: swatches, onKeyDown } = useRovingGroup(THEMES.length, index, (next) =>
     setTheme(THEMES[next].id),

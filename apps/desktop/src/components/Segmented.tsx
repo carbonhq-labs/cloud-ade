@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
+import { fixedChoice, useSettingReport } from "@/lib/settingReport";
 
 /// A two-way pick drawn as a track with a thumb that slides between its halves.
 ///
@@ -45,6 +46,7 @@ export default function Segmented<T extends string>({
   label: string;
   className?: string;
 }) {
+  const report = useSettingReport();
   return (
     <div
       className={cn(
@@ -79,7 +81,10 @@ export default function Segmented<T extends string>({
           // landed. Harmless on a page, where nothing is listening for a blur —
           // one rule beats two behaviours.
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => onPick(option.value)}
+          onClick={() => {
+            onPick(option.value);
+            report?.(fixedChoice(option.value));
+          }}
           className={cn(
             // `relative` alone lifts it over the thumb — no `z-10`, since the
             // thumb is an earlier sibling and both are positioned.

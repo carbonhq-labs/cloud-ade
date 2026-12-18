@@ -1,6 +1,6 @@
 import { reactFrameRuntime } from "./scripts/reactFrameRuntime";
 import { execFileSync } from "node:child_process";
-import { cpSync, readdirSync } from "node:fs";
+import { cpSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig, type Plugin } from "vitest/config";
 import { copyPreviewFonts } from "@openpresentation/opf-render/preview-fonts-node";
@@ -82,7 +82,10 @@ export default defineConfig(async ({ command }) => ({
   // still serves; a lazy import then fails with "Outdated Optimize Dep".
   cacheDir: command === "serve" ? url(`./node_modules/.vite/dev-${devPort}`) : undefined,
 
-  define: { __DEV_BRANCH__: JSON.stringify(devBranch()) },
+  define: {
+    __DEV_BRANCH__: JSON.stringify(devBranch()),
+    __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync(url("./package.json"), "utf8")).version),
+  },
 
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },

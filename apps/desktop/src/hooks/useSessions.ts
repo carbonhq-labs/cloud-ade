@@ -1,3 +1,5 @@
+import { track } from "@/lib/analytics";
+import { messageProperties } from "@/lib/messageEvent";
 import { moveConversation, continuationProject, otherCheckouts } from "@/lib/continueSession";
 import { readDraft, writeDraft } from "@/hooks/useDraft";
 import { taskPreferences } from "@/lib/taskPreferences";
@@ -1115,6 +1117,11 @@ const handleSendMsg = async (
       isNewSession,
       delivery: delivery ?? null,
     });
+    track("message_sent", messageProperties(
+      message, attachments,
+      isNewSession ? "new" : outcome.queued ? "queue" : wasBusy ? "steer" : "turn",
+      harness,
+    ));
 
     if (isNewSession && !target && !machine && cwd) {
       const members = groupFor(machineProjects, cwd)?.machines;
