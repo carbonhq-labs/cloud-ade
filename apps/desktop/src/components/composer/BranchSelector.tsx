@@ -119,7 +119,6 @@ export default function BranchSelector({
       <DropdownMenuSubContent
         align="end"
         alignOffset={-4}
-        sideOffset={10}
         collisionPadding={8}
         className="flex w-[260px] flex-col overflow-hidden"
       >

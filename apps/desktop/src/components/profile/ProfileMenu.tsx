@@ -143,13 +143,13 @@ export default function ProfileMenu({ profile, current, onOpen, onProfile, onSet
           <DropdownMenuSubTrigger aria-current={current === "appearance" ? "page" : undefined}>
             <Contrast />Appearance
           </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="workspace-menu w-56" sideOffset={12} alignOffset={-6} collisionPadding={8}>
+          <DropdownMenuSubContent className="workspace-menu w-56" alignOffset={-6} collisionPadding={8}>
             <AppearanceOptions onCustomize={() => onSettings("appearance")} />
           </DropdownMenuSubContent>
         </DropdownMenuSub>
         <DropdownMenuSub>
           <DropdownMenuSubTrigger><MessageCircleQuestion />Support</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="workspace-menu w-56" sideOffset={12} alignOffset={-6} collisionPadding={8}>
+          <DropdownMenuSubContent className="workspace-menu w-56" alignOffset={-6} collisionPadding={8}>
             <DropdownMenuItem onSelect={async () => {
               try { await external("https://carbonhq.sh/docs"); }
               catch { setError("Couldn’t open the documentation."); }
@@ -162,7 +162,7 @@ export default function ProfileMenu({ profile, current, onOpen, onProfile, onSet
         {(w || hasSession) && <DropdownMenuSeparator />}
         {overview && w && <DropdownMenuSub>
           <DropdownMenuSubTrigger><ArrowRightLeft />Switch organization</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="workspace-menu w-56" sideOffset={12} alignOffset={-6} collisionPadding={8}>
+          <DropdownMenuSubContent className="workspace-menu w-56" alignOffset={-6} collisionPadding={8}>
             <DropdownMenuRadioGroup value={w.id} onValueChange={selectWorkspace}>
               {overview.workspaces.map(item => {
                 const workspacePlan = overview.plans.find(p => p.id === item.plan);
