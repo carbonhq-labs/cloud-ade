@@ -10,9 +10,26 @@ import { cn } from "@/lib/utils";
 // unfocused or hidden. Its `paused` prop is not the way: that also switches the
 // renderer to its still mode, which draws differently. Held, each canvas keeps
 // its last frame, and the first frame after release steps by zero.
+//
+// A state change only sets the character's target, so a held loop would keep
+// drawing the old state. One is let run for `MORPH_MS`, long enough for the
+// morph to land, then held again.
+const MORPH_MS = 500;
+let morphs = 0;
+const syncHold = () => holdBotAvatarFrames(!isAppActive() && morphs === 0);
+
+function playMorph() {
+  morphs++;
+  syncHold();
+  setTimeout(() => {
+    morphs--;
+    syncHold();
+  }, MORPH_MS);
+}
+
 if (typeof document !== "undefined") {
-  holdBotAvatarFrames(!isAppActive());
-  onAppActiveChange((active) => holdBotAvatarFrames(!active));
+  syncHold();
+  onAppActiveChange(syncHold);
 }
 
 const waiting = new Map<Element, () => void>();
@@ -49,6 +66,12 @@ export default memo(function CrewAvatar({ sessionId, state = "default", size = 2
     if (shown || !spot.current) return;
     return whenSeen(spot.current, () => setShown(true));
   }, [shown]);
+  const drawn = useRef(state);
+  useEffect(() => {
+    if (drawn.current === state) return;
+    drawn.current = state;
+    if (!isAppActive()) playMorph();
+  }, [state]);
   const { shape, color, seed } = crewAvatar(sessionId);
   // The library's `auto` reads `data-theme`, which here names the palette, and
   // finds no `light` class in light mode, so it would follow the OS instead.

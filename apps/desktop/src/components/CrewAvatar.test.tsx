@@ -61,6 +61,29 @@ describe("CrewAvatar", () => {
     expect(hold.mock.calls.map(([held]) => held)).toEqual([true, false]);
   });
 
+  // A state change sets only the character's target: held, the old state
+  // would stay drawn. The loop runs for one morph, then holds again.
+  it("lets one morph play after a state change while inactive", async () => {
+    vi.useFakeTimers();
+    const hold = vi.mocked((await import("bot-avatars")).holdBotAvatarFrames);
+    const { default: CrewAvatar } = await import("./CrewAvatar");
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(CrewAvatar, { sessionId: "s1", state: "working" })));
+    setActive(false);
+    hold.mockClear();
+    await act(async () => root.render(createElement(CrewAvatar, { sessionId: "s1", state: "done" })));
+    expect(hold.mock.calls).toEqual([[false]]);
+    await act(async () => { vi.advanceTimersByTime(499); });
+    expect(hold.mock.calls).toEqual([[false]]);
+    await act(async () => { vi.advanceTimersByTime(1); });
+    expect(hold.mock.calls).toEqual([[false], [true]]);
+    await act(async () => root.unmount());
+    host.remove();
+    vi.useRealTimers();
+  });
+
   // The patch itself, on the real library: a held loop requests no frame at
   // all, and a released one starts again on the next refresh.
   it("stops the library's frame loop outright while held", async () => {
