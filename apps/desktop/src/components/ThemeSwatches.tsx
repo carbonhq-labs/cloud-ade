@@ -1,21 +1,10 @@
+import { palette } from "@/lib/palettes";
 import { useRef } from "react";
 
 import { useTheme } from "@/hooks/useTheme";
 import { resolvedModeFor, THEMES } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
-/// Every palette as a named square, picked by looking at it. Settings' Theme row
-/// and the demo pages' theme bar draw the same one.
-///
-/// Each swatch carries `data-theme` and `data-mode` itself, so the palette blocks in
-/// App.css match it exactly as they match `<html>` and it paints that theme's own
-/// backdrop — gradient and all. A swatch therefore cannot drift from the theme it
-/// stands for, which a table of colours in this file could and eventually would.
-///
-/// Names are drawn, not hovered for. A colour says what a theme *looks* like and the
-/// name says which one it is, and both are wanted at once. It also puts the name
-/// inside the button, so the accessible name is the visible one. `compact` drops
-/// them for a small square, where the name moves to `aria-label`.
 export default function ThemeSwatches({
   labelledBy,
   label,
@@ -54,6 +43,7 @@ export default function ThemeSwatches({
           className="group flex cursor-pointer flex-col items-center gap-1.5 outline-none"
         >
           <span
+            style={{ background: palette(name, resolvedModeFor(name, mode)).background }}
             data-theme={name}
             // What clicking it gives: the reader's chosen mode as this
             // theme renders it, not the document's. On a dark-only theme the

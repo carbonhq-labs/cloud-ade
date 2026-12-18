@@ -86,3 +86,18 @@ it("keeps review progress for the current revision across Guide and Diff", async
   await show(false, "next");
   expect(reviewed().checked).toBe(false);
 });
+
+it("greys out hidden files and excludes their lines from the guide", async () => {
+  root = createRoot(container);
+  const patch = ["file.ts", "file.test.ts", "db/generated.sql"].map(path =>
+    `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n+new\n`).join("");
+  mock.mockImplementation(async () => patch);
+  await act(async () => root.render(<TooltipProvider>
+    <PullDiff {...props} pr={{...props.pr, additions: 3, deletions: 3}} heading={null} toolbar={() => null}
+      guide displays={new Map()} copy={vi.fn()}/>
+  </TooltipProvider>));
+  expect(container.querySelector(".change-summary .change-add")?.textContent).toBe("+1");
+  expect(container.querySelector(".change-summary .change-del")?.textContent).toBe("−1");
+  expect(container.querySelectorAll(".change-section[data-hidden=true]")).toHaveLength(2);
+  expect(container.querySelectorAll(".change-summary .change-caption")).toHaveLength(1);
+});

@@ -1,3 +1,4 @@
+import { AppearanceSync } from "@/hooks/useAppearanceSync";
 import { useThreadMoves } from "@/lib/threadMoves";
 import { AtomConversation, useAtomConversation } from "@/components/atoms/AtomConversation";
 import { useDesktopWorkspace, WorkspaceData } from "@/components/workspace/DesktopWorkspace";
@@ -4405,6 +4406,7 @@ function App() {
 
   return (
     <TooltipProvider>
+    <AppearanceSync owner={cloudOverview?.user.id ?? ""} />
     <DiffWorkerPool pair={codeThemePair} enabled={!demoUI}>
     <WorkspacePreview value={previewUI}>
     <WorkspaceData value={{ items: workspaceItems, prefetch: id => void ensureLoaded(id, false), drafts, projectPath, atoms: atoms.inventory?.atoms ?? [], projects, status: statusBySession,

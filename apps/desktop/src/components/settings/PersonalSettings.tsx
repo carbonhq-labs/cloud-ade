@@ -2,10 +2,7 @@ import { useState, type ReactNode } from "react";
 import { ProfileEditor } from "@/components/profile/ProfilePage";
 import { UserAvatar } from "@/components/profile/ProfileMenu";
 import { Button } from "@/components/ui/button";
-import { SelectField } from "@/components/ui/select-field";
-import { useBackdrop, useDiffView, useIntensity, useMarkdownView } from "@/lib/viewPreferences";
 import type { UserProfile } from "@/lib/userProfile";
-import SettingRow from "./SettingRow";
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return <section className="settings-section" data-setting={title}>
@@ -43,34 +40,4 @@ export function PersonalProfile({ profile, onSave }: {
       </div>
     </Group>
   );
-}
-
-export function DisplaySettings() {
-  const [backdrop, setBackdrop] = useBackdrop();
-  const [intensity, setIntensity] = useIntensity();
-  const [diff, setDiff] = useDiffView();
-  const [page, setPage] = useMarkdownView();
-  return <>
-    <Group title="Dashboard background">
-      <SettingRow asGroup id="background-effect" label="Background effect" description="Choose the pattern behind the new task composer.">
-        <SelectField roundedMenu label="Background effect" value={backdrop} onChange={setBackdrop}
-          options={[{ value: "motion", label: "Animated dots" }, { value: "still", label: "Still dots" }, { value: "off", label: "None" }]} />
-      </SettingRow>
-      {backdrop !== "off" && <SettingRow id="background-intensity" label="Opacity">
-        <input type="range" min="1" max="50" id="background-intensity" value={intensity}
-          onChange={event => setIntensity(event.target.valueAsNumber)} />
-        <output className="w-10 text-right text-ui text-muted-foreground tabular-nums">{intensity}%</output>
-      </SettingRow>}
-    </Group>
-    <Group title="Files">
-      <SettingRow asGroup id="diff-view" label="Diff view" description="Compare changes side by side or in one column.">
-        <SelectField roundedMenu label="Diff view" value={diff} onChange={setDiff}
-          options={[{ value: "split", label: "Split" }, { value: "unified", label: "Unified" }]} />
-      </SettingRow>
-      <SettingRow asGroup id="markdown-view" label="Markdown view" description="Choose how Markdown pages open in Spaces.">
-        <SelectField roundedMenu label="Markdown view" value={page} onChange={setPage}
-          options={[{ value: "rich", label: "Editor" }, { value: "source", label: "Source" }, { value: "preview", label: "Preview" }]} />
-      </SettingRow>
-    </Group>
-  </>;
 }

@@ -59,6 +59,8 @@ function route(path, preview) {
   if (path === "/polar") return { service: "BILLING", method: "POST", max: 512 * 1024 - 1 };
   if (/^\/handoff\/[\w-]{43}$/.test(path)) return { service: "BILLING", method: "GET" };
   if (path === "/provision") return { service: "SETUP", method: "POST", max: 128 * 1024 - 1 };
+  if (path === "/appearance") return { service: "API", method: "POST", max: 65535 };
+  if (path === "/wallpaper") return { service: "API", method: "POST", max: 7 * 1024 * 1024 - 1 };
   if (path === "/syncActivity") return { service: "API", method: "POST", max: 2 * 1024 * 1024 - 1 };
   if (auth.has(path) || actions.has(path)) return { service: "API", method: "POST", max: 16 * 1024 - 1 };
   const task = /^\/api\/v1\/tasks\/([^/]+)\/(events|replies)$/.exec(path);

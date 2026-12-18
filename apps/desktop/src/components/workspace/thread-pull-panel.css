@@ -252,3 +252,5 @@
   .pull-panel[data-view=Guide] .pull-toolbar { gap: 1px; }
   .pull-panel[data-view=Guide] .pull-toolbar .pull-control[aria-pressed] { padding-inline: 6px; }
 }
+
+.change-section[data-hidden=true]:not(:hover, :focus-within) { opacity: .55; }

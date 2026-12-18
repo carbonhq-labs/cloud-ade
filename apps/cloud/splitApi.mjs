@@ -1,3 +1,4 @@
+import { appearance, uploadLimit } from "./appearance.mjs";
 import { createServer } from "node:http";
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
@@ -150,12 +151,16 @@ export async function hostedApi(config) {
       const membership = members && /^members\/(inspect|join|invite|revoke|role|remove)$/.exec(action);
       requireThat(membership || (catalog.activityReport && ["activityReport", "syncActivity"].includes(action)) ||
         task || workflow || handoff || (hosted && action === "onboarding/setup") || (app.team && action === "team/revoke") ||
-        (action === "usage" && !limitedBeta) || ["overview","activity","apiKeyCreate","apiKeyList","apiKeyRevoke","onboarding/workspace"].includes(action), "Unknown route.", 404);
+        (action === "usage" && !limitedBeta) || ["appearance","wallpaper","overview","activity","apiKeyCreate","apiKeyList","apiKeyRevoke","onboarding/workspace"].includes(action), "Unknown route.", 404);
       const session = await auth.api.getSession({ headers: new Headers({ authorization: req.headers.authorization ?? "" }) });
       requireThat(session?.user, "Sign in again.", 401);
       const { id, name, email } = session.user;
       requireThat(!invites || invites.includes(email?.toLowerCase()), "Sign in again.", 401);
       await verified(id);
+      if (action === "appearance" || action === "wallpaper") {
+        const upload = action === "wallpaper";
+        return json(await appearance(store, id, await data(upload ? uploadLimit : 65536), upload));
+      }
       if (membership) return json(await members(membership[1], session.user, await data()));
       if (action === "onboarding/workspace") return json(await enroll("workspace", await data(), id));
       if (action === "overview") {
