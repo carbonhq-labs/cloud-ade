@@ -1,11 +1,12 @@
 import Members from "./Members";
+import Activity from "./activity/Activity";
 import BillingSettings from "./BillingSettings";
 import UsageSettings from "./usage/UsageSettings";
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import WorkspaceSetup from "@/components/cloud/WorkspaceSetup";
 import { Reviews } from "./Reviews";
 import { CloudApiKeys } from "./CloudApiKeys";
-import { Workflow, Report } from "./CloudPreferences";
+import { Workflow } from "./CloudPreferences";
 import { TrackerSources } from "@/components/cloud/TrackerSources";
 import { useState } from "react";
 import { Check, Copy, RefreshCw } from "lucide-react";
@@ -29,6 +30,7 @@ export default function WorkspaceSettings({ section, projectSetup }: { section: 
   }
   if (!w || !overview) return null;
   if (section === "Members" && plan) return <Members key={JSON.stringify([overview.user.id, w.id])} w={w} overview={overview} />;
+  if (section === "Activity" && plan) return <Activity key={JSON.stringify([overview.user.id, w.id])} w={w} overview={overview} />;
   if (section === "Billing" && plan) {
     return <BillingSettings key={JSON.stringify([overview.user.id, w.id, w.plan])} w={w} overview={overview} plan={plan} />;
   }
@@ -65,7 +67,6 @@ export default function WorkspaceSettings({ section, projectSetup }: { section: 
         })}>Manage subscription</Button> : <Button onClick={() => openCloudSettings.emit("workspaceBilling")}>Choose a plan</Button>)}
       </div> : section === "Reviews" ? <Reviews key={w.id} w={w} overview={overview} /> :
       section === "Issues" ? <Workflow key={w.id} w={w} change={change} /> :
-      section === "Activity" ? w.admin && <Report key={w.id} w={w} /> :
       (section === "Machines" || section === "Members" || section === "Projects") && <div className="settings-card px-4">
         <Workspace key={w.id + section} w={w} overview={overview} plan={plan} section={section} launch={projectSetup ?? {}}
           refresh={refresh} run={run} connect={() => openCloudSettings.emit("models")} />

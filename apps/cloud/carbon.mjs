@@ -194,7 +194,12 @@ async function taskTurns(read, sessionId, after) {
       if (e.id === after) return { cursor, turns };
       if (e.payload.type !== "turn_completed") continue;
       const kind = turnKind(e.payload);
-      if (kind) turns.set(e.id, signal(e, e.id, kind));
+      if (kind) {
+        const duration = e.payload.durationMs;
+        const event = signal(e, e.id, kind);
+        if (Number.isSafeInteger(duration) && duration >= 0) event.duration = duration;
+        turns.set(e.id, event);
+      }
     }
     if (recovered) break;
     if (page.olderBefore == null) return { cursor: cursor ?? null, turns: after ? new Map() : turns };

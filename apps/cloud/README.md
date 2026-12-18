@@ -290,6 +290,14 @@ After explicit billing approval only, run `node check-setup-boat.mjs --bill-boat
 - Shared canvases support documents up to 8 MB and exclude executable React layers. On the machine service, multiple authorized Atoms can propose edits to the same canvas. An agent request must fit the 16,000-character prompt including the document. Replies have 90 seconds to arrive.
 - Under Projects, the owner selects GitHub repositories and Linear teams. Only source identifiers and names are shared. All issues reads and edits each external tracker with the current member's own account. Workspace issues and assignments live in Carbon.
 
+### Organization Activity
+
+**Settings → Organization → Activity** combines visible Cloud tasks and reviews with local sessions. A touch is a completed agent turn or review. Agent hours use turn durations when available. Older Cloud records use elapsed time when a start and completion are available. Feedback loops count agent follow-ups on PR feedback, conflicts and failed checks.
+
+While the Mac app is open, it syncs automatically on sign-in, on a workspace change, on reconnect and every ten minutes. The selected paid workspace receives up to 732 days of hourly touch counts, agent time and follow-up counts by trigger from all indexed local projects. A matching workspace project also receives PR numbers and contribution times. Other local projects share one unnamed total. Session text, local paths and branch names stay on the Mac. Each upload replaces the previous snapshot for that member and installation. Removing the member deletes their snapshots.
+
+Carbon reads up to 1,000 recently updated PRs per repository with the Mac’s GitHub access. It matches local turns to non-fork branches from 30 days before the PR opened until it closed. A merge without a visible matching contribution appears under **Without Carbon**. Missing GitHub access or an incomplete history can affect the comparison.
+
 ### Follow a Cloud task or Atom
 
 Open **Activity** on a running or stopped machine to see what happened. Creators follow automatically. **Follow** adds future notifications to your personal workspace **Inbox**. **Mute** stops new notifications without deleting old ones. Use the bell in the Cloud sidebar or open **Inbox** from Cloud machines. Opening the inbox marks nothing read. Choose a row to mark just that update read and open its machine, or mark the displayed unread rows together. Neither action resumes a machine.

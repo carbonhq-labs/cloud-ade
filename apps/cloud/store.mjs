@@ -1,6 +1,6 @@
 import { reviewSchema } from "./reviews.mjs";
 import { artifactSchema, revokeArtifacts } from "./artifacts.mjs";
-import { taskActivitySchema, revokeTaskAccess } from "./taskActivity.mjs";
+import { installActivity, taskActivitySchema, revokeTaskAccess } from "./taskActivity.mjs";
 import { apiKeySchema, revokeProjectKeys } from "./apiKeys.mjs";
 import { gitDefaults, profile, recordActivity, settingsSchema, workflow } from "./settings.mjs";
 import { database } from "./database.mjs";
@@ -75,6 +75,7 @@ export function open(file, databaseUrl) {
     ${apiKeySchema}
     ${reviewSchema}
   `);
+    await installActivity(connection);
     if (!postgres) {
       const columns = db.prepare("PRAGMA table_info(machines)").all();
       if (!columns.some(c => c.name === "harness")) db.exec("ALTER TABLE machines ADD COLUMN harness TEXT NOT NULL DEFAULT 'claude_code'");
