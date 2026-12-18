@@ -328,7 +328,7 @@ function OwnerComposer({ overview, workspace, continuation, machine, disabled, w
   if (launch && !canLaunchOnSize(overview, size) && !pending && !error && !status) return null;
   return <div className={launch ? "mb-2 px-2 text-xs text-muted-foreground" : "grid gap-3"}>
     {!continuation && !pending && !blocked && moves.list.length > 0 && <SelectField size="sm" label="Continue a thread" value={moves.selected || "new"}
-      onChange={moves.select} options={[{ value:"new", label:"New thread" }, ...moves.list.map(item => ({
+      onChange={moves.select} options={[{ value:"new", label:"New Thread" }, ...moves.list.map(item => ({
         value:item.id, label:"Continue from device · " + new Date(item.date*1000).toLocaleString(),
       }))]} />}
     {status && <p role="status" className="text-muted-foreground">{status}</p>}

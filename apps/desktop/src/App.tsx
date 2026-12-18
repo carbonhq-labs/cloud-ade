@@ -412,7 +412,7 @@ function App() {
     activeServer,
   } = useSessions();
 
-  // Tasks saved to start later. One is open while the new-task composer shows
+  // Tasks saved to start later. One is open while the new thread composer shows
   // it: its text sits under `draftKey(id)` rather than the new-task key, and
   // edits to the text and the picks save back as they happen.
   const {
@@ -597,7 +597,7 @@ function App() {
   // the error a read or send would raise, and cleared by the reconnect itself.
   const currentServer = useServers().find((server) => server.id === activeServer);
   const offlineServer = selectedSessionId && currentServer?.status !== "connected" ? currentServer : undefined;
-  // Held on a new task for every agent, so the session starts on the new
+  // Held on a new thread for every agent, so the session starts on the new
   // version. A live session only for pi and fx, whose update overwrites files
   // its child reads; the other three install beside the running binary.
   // Keyed on the running update alone, never on the update list, which a
@@ -855,7 +855,7 @@ function App() {
 
   const browserSessionId = selectedSessionId ?? newTaskId;
   const savedViewTab = viewTabs[browserSessionId] ?? "chat";
-  // A new task has no session, so only what needs none: its browser, its New
+  // A new thread has no session, so only what needs none: its browser, its New
   // tabs and the Pages they opened.
   const viewTab = selectedSessionId || savedViewTab === "browser" || isNewTabView(savedViewTab) || isDocView(savedViewTab) ? savedViewTab : "chat";
 
@@ -2632,7 +2632,7 @@ function App() {
   useHotkey("nav.back", () => goHistory(-1), { enabled: canBack });
   useHotkey("nav.forward", () => goHistory(1), { enabled: canForward });
 
-  /// The new-task composer, carrying a draft's text and picks.
+  /// The new thread composer, carrying a draft's text and picks.
   const openDraft = (id: string) => {
     const draft = getDraft(id);
     if (!draft) return;
@@ -2849,7 +2849,7 @@ function App() {
   });
   useHotkey("session.new", () => issuesOpen ? newIssue() : openRailHome());
   // Steps the composer's project picker, and only while that picker is on
-  // screen: it is drawn for a new task alone, and `enabled` unregisters rather
+  // screen: it is drawn for a new thread alone, and `enabled` unregisters rather
   // than no-opping, so a session's composer doesn't have ⌘⌥P eaten from it.
   // Wraps, since one key with a clamp dead-ends on the last project with no way
   // back. Nothing picked yet finds no index and lands on the first, which is
@@ -3016,7 +3016,7 @@ function App() {
     enabled: !issuesOpen && viewTab === "chat" && !visibleTool("docs"),
   });
   // ⌘1–⌘9 live in `ViewTabs`, which is drawn only where there is a row to
-  // switch, so the issues page and a new task need no guard of their own.
+  // switch, so the issues page and a new thread need no guard of their own.
   useHotkey("settings", () => openSettings());
   // No notice on landing: the whole window changing is the answer.
   useHotkey("theme.next", cycleTheme);
@@ -3518,7 +3518,7 @@ function App() {
     ? mainGroup
       ? groupName(mainGroup)
       : `${projectNameOf(projects, shownSession.projectPath)} / ${shownSession.title}`
-    : "New Task";
+    : "New Thread";
   const summaryCard = shownSession && (
     <PinnedSummary
       key={summaryId}
@@ -3722,7 +3722,7 @@ function App() {
           sessionId={selectedSessionId}
         />
       }
-      // Only on a new task. An agent is fixed at creation, so a live
+      // Only on a new thread. An agent is fixed at creation, so a live
       // session cannot be pointed at one that is missing — and a session
       // that already exists has a CLI that already ran.
       notice={
@@ -4042,7 +4042,7 @@ function App() {
     plan: <PlanPanel sessionId={selectedSessionId} />,
     issue: <IssuePanel sessionId={selectedSessionId} issues={sessionIssues} onUnlink={unlinkIssue} {...issueData} />,
   };
-  // The New tab's tools for the session on screen, or for a new task, which
+  // The New tab's tools for the session on screen, or for a new thread, which
   // has only its browser. Each settles the New tab first, so what it opens
   // takes the New tab's slot in the row.
   const fromNewTab = (open: () => void) => () => {
@@ -4792,7 +4792,7 @@ function App() {
           {composer(false)}
         </>
       }
-      // A new task's full browser floats one too, with no session behind it yet.
+      // A new thread's full browser floats one too, with no session behind it yet.
       float={canvasFullTab ? null : floatingComposer}
     >
       {/* Hidden rather than unmounted, like everything else in this column:
@@ -5086,7 +5086,7 @@ function App() {
       onBetaUpdatesChange={setBetaUpdates}
       // Where the Models tab runs its probes and opens its terminal: the
       // selected session's directory, the picked project otherwise. Empty is
-      // ordinary — a new task has no session yet. This Mac's alone: the tab
+      // ordinary — a new thread has no session yet. This Mac's alone: the tab
       // signs agents in through a terminal here, which a remote server's
       // agents cannot use.
       cwd={composerCwd && serverOfPath(composerCwd) === LOCAL ? composerCwd : ""}

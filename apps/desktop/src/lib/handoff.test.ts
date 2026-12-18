@@ -149,7 +149,7 @@ describe("handoffActions", () => {
     expect(ids(status({ branch: "main" }), false, true)).toEqual(["runServer"]);
   });
 
-  // A prompt needs somewhere to land, and the new-task composer has no session.
+  // A prompt needs somewhere to land, and the new thread composer has no session.
   it("offers no run server without a session", () => {
     expect(ids(status({ dirty: 1 }), false)).not.toContain("runServer");
     expect(ids(null, false)).toEqual([]);

@@ -78,7 +78,7 @@ export default function ProjectsSidebar({
         <div className="max-sm:hidden">{handle}</div>
         <div className="flex flex-col gap-px px-2 pt-3">
           <Button size="sm" variant="ghost" className={sidebarRow} onClick={newTask}>
-            <Plus />New Task
+            <Plus />New Thread
             <ShortcutKeys ids={["session.new"]} className="ml-auto" />
           </Button>
           <SidebarSearch open={searchOpen} onOpenChange={setSearchOpen} value={search}
@@ -152,7 +152,7 @@ export default function ProjectsSidebar({
       <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) setEditing(null); }}>
         {editing && <DialogContent>
           <DialogTitle>Edit {editing.name}</DialogTitle>
-          <DialogDescription>Set the folder for new tasks on each machine.</DialogDescription>
+          <DialogDescription>Set the folder for new threads on each machine.</DialogDescription>
           <form className="grid gap-3 text-ui" onSubmit={(event) => {
             event.preventDefault();
             const fields = new FormData(event.currentTarget);

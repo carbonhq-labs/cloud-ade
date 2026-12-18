@@ -45,7 +45,7 @@ export type AtomsPageProps = {
   inventory: AtomInventory | null;
   error: string;
   act: <T>(command: string, args: Record<string, unknown>) => Promise<T>;
-  /// The agent a new task would start on, offered first for a new Atom.
+  /// The agent a new thread would start on, offered first for a new Atom.
   harness: Harness;
   agents: Harness[];
   /// The Atom whose chat is shown; null while a task tab is lit.

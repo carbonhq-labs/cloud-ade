@@ -3,7 +3,7 @@ import { useCallback, useSyncExternalStore } from "react";
 import { channel } from "@/lib/channel";
 
 /// Unsent composer text, keyed by the session it was typed into. `null` is the
-/// new-task composer's own key, which a session UUID can never collide with.
+/// new thread composer's own key, which a session UUID can never collide with.
 ///
 /// Module-level rather than a ref, because the composer does not survive the
 /// trip: `AppShell` renders the footer in a different position when it is

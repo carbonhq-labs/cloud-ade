@@ -8,7 +8,7 @@ import { startAgentUpdateChecks } from "@/hooks/useAgentUpdates";
 import type { AgentCheck } from "@/types/events";
 import "../App.css";
 
-/// The update line under the new-task composer, with its ⌘U keycaps (#769).
+/// The update line under the new thread composer, with its ⌘U keycaps (#769).
 ///
 /// An update can't be looked at on a machine whose agents are current, so the
 /// bridge answers one for Claude Code and pi. Update, or ⌘U, runs a fake

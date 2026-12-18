@@ -85,12 +85,12 @@ export default function ThreadHeader({ view, drafts, settled, onNew, onSearch, o
         <button className="truncate text-xs text-muted-foreground hover:text-foreground" onClick={onAll}>{view.filter} ×</button>}
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button variant="ghost" size="icon-xs" aria-label={active ? "New task" : "Show threads"}
+          <Button variant="ghost" size="icon-xs" aria-label={active ? "New Thread" : "Show threads"}
             onClick={active ? onNew : onAll} className="text-muted-foreground">
             {active ? <Plus className="size-4" /> : <Undo2 className="size-3.5" />}
           </Button>
         </TooltipTrigger>
-        <TooltipContent>{active ? <>New task <ShortcutKeys ids={["session.new"]} /></> : "Show threads"}</TooltipContent>
+        <TooltipContent>{active ? <>New Thread <ShortcutKeys ids={["session.new"]} /></> : "Show threads"}</TooltipContent>
       </Tooltip>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

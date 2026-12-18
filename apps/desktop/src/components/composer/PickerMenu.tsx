@@ -82,7 +82,7 @@ export default function PickerMenu<T>({
   /// Two independently lit rows would leave Enter and the click landing on
   /// different items, which is the one thing this list must never do.
   onHover: (index: number) => void;
-  /// Opens under the composer rather than over it. The new-task composer
+  /// Opens under the composer rather than over it. The new thread composer
   /// sits near the top of its column, so a list opening upward would run off
   /// the scroller; in a session the transcript above is the room there is. The
   /// hint row swaps ends to match, staying on the far side from the input.

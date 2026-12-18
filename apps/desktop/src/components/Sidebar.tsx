@@ -156,7 +156,7 @@ type SidebarProps = {
   /// settled, rather than rows mixed into the live list.
   draftsShown: boolean;
   onToggleDrafts: () => void;
-  /// The draft the new-task composer is showing, lit like a selected row.
+  /// The draft the new thread composer is showing, lit like a selected row.
   openDraftId: string | null;
   onOpenDraft: (id: string) => void;
   onDeleteDraft: (id: string) => void;
@@ -189,7 +189,7 @@ type SidebarProps = {
   archivedRequested: boolean;
   onToggleArchived: () => void;
   projects: Project[];
-  /// Starts a new task with the composer's project picker already on this
+  /// Starts a new thread with the composer's project picker already on this
   /// project, from the project row's pencil.
   onNewSessionInProject: (projectPath: string) => void;
   /// The Edit project dialog's save. Throws, so the dialog can say why.
@@ -738,7 +738,7 @@ export default function Sidebar({
           className={sidebarRow}
         >
           <Plus />
-          New Task
+          New Thread
           <ShortcutKeys ids={["session.new"]} className="ml-auto" />
         </Button>}
 
@@ -879,7 +879,7 @@ function HeadingRow({
     <button
       type="button"
       onClick={onClick}
-      aria-label={`New task in ${label}`}
+      aria-label={`New Thread in ${label}`}
       aria-describedby={reason ? reasonId : undefined}
       // Hover stops short of `--foreground`: at full strength the heading became
       // the brightest text in the pane, louder than the sessions it labels.

@@ -15,7 +15,7 @@
 .sidebar-floating > .spaces-sidebar { width: var(--spaces-sidebar-w, 240px); border-right: 0; background: none; }
 @media (prefers-reduced-motion: reduce) { .spaces-sidebar-frame[data-motion="true"], .spaces-sidebar-frame[data-motion="true"][data-open="false"], .spaces-sidebar-frame[data-motion="true"] > .spaces-sidebar { transition: none; } }
 .spaces-sidebar { width: calc(var(--spaces-sidebar-w, 240px) + 1px); flex-shrink: 0; padding: 12px 8px 16px; display: flex; flex-direction: column; gap: 1px; border-right: 1px solid var(--hairline); background: color-mix(in oklab, var(--surface-frame) 50%, transparent); }
-/* The Home sidebar's rows (`Sidebar`'s New Task and Search, its session rows):
+/* The Home sidebar's rows (`Sidebar`'s New Thread and Search, its session rows):
    a small ghost button at `/80` text, `--sidebar-accent` at half strength
    under the cursor and whole when current. */
 .spaces-nav { display: flex; align-items: center; gap: 4px; flex-shrink: 0; height: 28px; padding: 0 6px; width: 100%; border: 1px solid transparent; border-radius: min(var(--radius-md), 12px); text-align: left; font-size: var(--text-ui); line-height: var(--text-ui--line-height); font-weight: 500; white-space: nowrap; cursor: pointer; color: color-mix(in oklab, var(--sidebar-foreground) 80%, transparent); }

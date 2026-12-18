@@ -9,16 +9,16 @@ The composer is the box at the bottom of the window where you write to the agent
 
 {/* screenshot: the in-session composer with the control row under it */}
 
-## New task and follow-up
+## New Thread and follow-up
 
 The composer has two shapes.
 
-- **New task.** Press `⌘N` or click **New Task** in the sidebar. The composer sits alone in the middle of the window, with its controls above the text. The placeholder reads "Describe a task." You press `⏎` to send; there is no send button. `⌘S` saves the text as a draft instead (see [Prompts](/using-carbon/prompts#drafts)).
+- **New Thread.** Press `⌘N` or click **New Thread** in the sidebar. The composer sits alone in the middle of the window, with its controls above the text. The placeholder reads "Describe a task." You press `⏎` to send; there is no send button. `⌘S` saves the text as a draft instead (see [Prompts](/using-carbon/prompts#drafts)).
 - **Follow-up.** Once a session exists, the composer sits under the transcript with its controls below the text. The placeholder reads "Follow-up." and a round send button sits on the right.
 
 `⏎` sends. `Shift+⏎` adds a new line. A new line inside a list carries the list marker with it.
 
-## Pick where a new task runs
+## Pick where a new thread runs
 
 Pick a project, then click **…** beside it to open **Additional settings**. These controls are available until you start the session.
 
@@ -38,7 +38,7 @@ With **New worktree** off, choosing another branch switches your checkout. If yo
 
 The model button shows the agent's mark, the model name, and the effort beside it. Click it to open the model menu.
 
-- **Agent.** On a new task, a row of agent marks sits at the top of the menu: Claude Code, Codex, pi, fx and Grok. `⌘⇧A` cycles them. An agent that is not installed carries a red dot; picking it shows how to install it under the composer. The agent is fixed once the session starts.
+- **Agent.** On a new thread, a row of agent marks sits at the top of the menu: Claude Code, Codex, pi, fx and Grok. `⌘⇧A` cycles them. An agent that is not installed carries a red dot; picking it shows how to install it under the composer. The agent is fixed once the session starts.
 - **Model.** Click a model to pick it. Hover a model with effort levels to open its effort submenu.
 - **fx provider.** On fx, the top row also holds fx's providers. This one can change mid-session, but not while a turn runs ("Provider can't be changed mid-stream"). It also changes fx's own default provider on your machine.
 
@@ -156,15 +156,15 @@ They are prompts to the agent. In [Settings → Composer](/settings/composer), h
 |---|---|
 | `⏎` | Send |
 | `Shift+⏎` | New line |
-| `⌘N` | New task |
+| `⌘N` | New Thread |
 | `Shift+Tab` | Next model |
 | `⌘⇧E` | Next effort level |
 | `⌘⇧F` | Toggle fast mode |
-| `⌘⇧A` | Next agent (new task) |
-| `⌘⌥P` | Next project (new task) |
-| `⌘⇧T` | Toggle worktree (new task) |
+| `⌘⇧A` | Next agent (new thread) |
+| `⌘⌥P` | Next project (new thread) |
+| `⌘⇧T` | Toggle worktree (new thread) |
 | `⌘⏎` | Send queued prompts now (fx) |
-| `⌘S` | Save as draft (new task) |
+| `⌘S` | Save as draft (new thread) |
 
 You can change any of these in Settings → Shortcuts.
 

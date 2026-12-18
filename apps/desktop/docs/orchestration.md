@@ -345,7 +345,7 @@ the CLI (`cargo build` in `apps/cli`).
 
 **The transcript has no business parsing it back out.** Not for forgery — `from_session_id` comes from `CARBON_SESSION_ID` in the child env, so the **field is no more authentic than the prose**. Refused because a parse *fails silently*: a title holding a bracket, a reworded prefix or another harness's shape each break the regex and leave a relayed message drawn as the user's own. The bubble instead **rebuilds** the exact string `attribute` builds ([stripSenderPrefix](../src/lib/relay.ts)) and drops it only on `startsWith`, so drift fails by leaving the line **drawn**, never by eating the sentence after it. The log is untouched.
 
-**A sender can outlive the session it names, so selection rolls back on an empty read.** Leaving a dead id selected looks harmless and isn't: `selectedSession` goes null while `selectedSessionId` still holds it, and `centered`/`isNewTask` both derive from that null — so the reader gets a *new task* composer while `handleSendMsg` still finds the id and resumes a session that is gone. `handleSelectSessionIndexItem` restores the previous pick and says "Session not found", which also covers a stale sidebar row.
+**A sender can outlive the session it names, so selection rolls back on an empty read.** Leaving a dead id selected looks harmless and isn't: `selectedSession` goes null while `selectedSessionId` still holds it, and `centered`/`isNewTask` both derive from that null — so the reader gets a *new thread* composer while `handleSendMsg` still finds the id and resumes a session that is gone. `handleSelectSessionIndexItem` restores the previous pick and says "Session not found", which also covers a stale sidebar row.
 
 **Two refs, answering different questions.** `selectedSessionIdRef` mirrors state, so it is a **render behind** and a read landing in that gap still sees itself as current. `selectionRequestRef` is written at *call* time and claimed at every site selection moves, and the rollback fires only where it still names this read. The rollback target likewise cannot be "whatever is selected", since selection is optimistic until its own read lands — hence `restorable` is the previous pick *only if loaded in `sessions`*, else `null`. Validity is judged **at rollback, not at capture, off `sessionsRef`**, since the closure's `sessions` is the render's copy and the rollback runs after an `await`. General rule: **state read across an await must come from a ref, not a closure.**
 
@@ -422,7 +422,7 @@ writes; a malformed or unsupported registry stays untouched. Neither blocks
 server startup. Every harness reader settles a dead child through the same
 child-identity guard.
 
-Recovery notices belong to an existing session, not a new task's composer.
+Recovery notices belong to an existing session, not a new thread's composer.
 Dismiss acknowledges an inspected outcome durably without changing its receipt,
 delivery fence or task result. An acknowledged uncertain delivery can no longer
 block an explicit continuation; its original message is never resubmitted.

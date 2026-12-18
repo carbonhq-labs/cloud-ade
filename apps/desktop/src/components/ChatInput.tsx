@@ -143,7 +143,7 @@ type ChatInputProps = {
   /// themselves are drawn by the transcript, above this component.
   queuedCount?: number;
   /// Rendered below the card in a session, and inside it as the bottom row on
-  /// a new task. A node rather than the controls' own props, so this component
+  /// a new thread. A node rather than the controls' own props, so this component
   /// keeps owning layout and measurement and nothing else.
   toolbar?: ReactNode;
   /// Conversations put Add context beside the primary action and the toolbar below.
@@ -170,11 +170,11 @@ type ChatInputProps = {
   /// Drawn where `notice` is, but never blocks sending: something already
   /// arranged that a send would cancel, like an auto-continue.
   pending?: ReactNode;
-  /// Drawn under the new-task composer, below the send hint. Informational
+  /// Drawn under the new thread composer, below the send hint. Informational
   /// only, unlike `notice`: it never blocks sending.
   agentUpdate?: ReactNode;
   activity?: { open: boolean; toggle: () => void };
-  /// Beside the new-task composer's send hint: how to save the text as a
+  /// Beside the new thread composer's send hint: how to save the text as a
   /// draft, or that the draft on screen saves itself.
   draftHint?: ReactNode;
   /// Why sending is held, or `null`. Blocks like `notice` but is no failure:
@@ -191,16 +191,16 @@ type ChatInputProps = {
   /// on hover. A node for the toolbar's reason, and placed here rather than by
   /// the shell so it sits inside the same `max-w-3xl` column and against the
   /// card's own top edge — it clips itself to that edge, so nothing can come
-  /// between them. Absent on a new task: there is no session to send into.
+  /// between them. Absent on a new thread: there is no session to send into.
   handoff?: ReactNode;
   busy?: boolean;
   /// Which session's draft is in the box, and what the composer refocuses on
-  /// when the user switches. `null` is the new task's own draft, not the
+  /// when the user switches. `null` is the new thread's own draft, not the
   /// absence of one.
   sessionId?: string | null;
   /** A canvas draft stays with its file when its primary conversation is replaced. */
   draftKey?: string | null;
-  /// No session yet, so the composer leads the new-task home. The card grows a
+  /// No session yet, so the composer leads the new thread home. The card grows a
   /// control row of its own: the text sits on top with room for a few lines,
   /// and the toolbar, dictation and Send share the row under it — in a session
   /// the toolbar sits below the card and Send rides the text's line.
@@ -242,7 +242,7 @@ type ChatInputProps = {
 };
 
 const MAX_ROWS = 10;
-// The new task has no transcript above it to crowd, so the box can take more of
+// The new thread has no transcript above it to crowd, so the box can take more of
 // the window before it starts scrolling.
 const NEW_TASK_MAX_ROWS = 20;
 
@@ -802,7 +802,7 @@ export default function ChatInput({
           pressing it can't also submit.
 
           Enter-to-send lives in `onKeyDown`, not in this button being the form's
-          submitter. On a new task it only ever sends: neither `busy` nor a
+          submitter. On a new thread it only ever sends: neither `busy` nor a
           queue is reachable before a session exists. */}
       {!dictating && !micPrimary &&
         (() => {
@@ -1021,7 +1021,7 @@ export default function ChatInput({
             when it hid the handoff row by being opaque; [HandoffRow] clips
             itself now, which is what freed it. */}
         <div className="relative">
-          {/* On a new task the list opens downward: the composer sits near the
+          {/* On a new thread the list opens downward: the composer sits near the
               top of its column with the logo just above, so upward it would run
               off the scroller's top edge. It covers the home cards instead,
               which is why it keeps its frame there. */}
@@ -1086,7 +1086,7 @@ export default function ChatInput({
               // darker than itself, and the card is glass there, so being lighter
               // than the page does not draw the box on its own.
               //
-              // A new task's card takes the home cards' surface whole instead —
+              // A new thread's card takes the home cards' surface whole instead —
               // fill, edge and shadow. Nothing scrolls under it there, so it sits
               // in the page as they do, and a float veil beside five card veils
               // read as a sixth card in the wrong colour.
@@ -1142,7 +1142,7 @@ export default function ChatInput({
             )}
 
             {/* In a session the controls ride the text's row at one line and
-                wrap under it past that — see `stacked`. A new task's sit in the
+                wrap under it past that — see `stacked`. A new thread's sit in the
                 card's bottom row instead, so the text always has the full width. */}
             <div
               className={cn(
@@ -1183,11 +1183,6 @@ export default function ChatInput({
                   // they would do something: a reader offered a tag they cannot
                   // use learns the app is missing a feature rather than that
                   // they haven't set one up.
-                  //
-                  // `&tasks`, not `&sessions`. Task is the word this app says
-                  // out loud — the sidebar's own button is New task — where
-                  // session is what the index, the CLI and this file call the
-                  // same thing.
                   placeholder={answer ? "Type your answer…" : placeholder ?? (
                     !isNewTask && target ? target
                       : conversation ? "Ask anything, @ to mention, / for commands"
@@ -1297,7 +1292,7 @@ export default function ChatInput({
                       setCaret(at.start + 1);
                     }
                   }}
-                  // Room for three lines on a new task, and the height is the
+                  // Room for three lines on a new thread, and the height is the
                   // editor's own so a click anywhere in that space lands in it.
                   className={cn("px-1 py-1 text-prompt", isNewTask && !floating && "min-h-[3.5lh]")}
                 />

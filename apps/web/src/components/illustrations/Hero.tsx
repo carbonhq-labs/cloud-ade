@@ -46,7 +46,7 @@ import s from "./Hero.module.css";
 /// the list is scenery.
 type Fixed = "linear" | "speedrun" | "comments" | "background";
 
-/// One the visitor started from the new task page. No agent reads the
+/// One the visitor started from the new thread page. No agent reads the
 /// prompt, so it answers with one of `GENERIC` once `done`.
 type Started = {
   id: string;
@@ -335,7 +335,7 @@ export function Hero({ className, startX = desktopHeroWindow.startX, onWorkspace
         }
         tabs={
           isNew ? (
-            <ItemTab icon={<ChatIcon />} label="New task" active />
+            <ItemTab icon={<ChatIcon />} label="New Thread" active />
           ) : (
             <>
               <ItemTab

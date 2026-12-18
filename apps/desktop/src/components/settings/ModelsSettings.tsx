@@ -24,10 +24,10 @@ export default function ModelsSettings({ cwd = "" }: { cwd?: string }) {
   const shared = nativeMac && overview?.hosted?.setup && overview.privateTasks && overview.macLogins && w?.owner && w.plan;
   return <div className="settings-stack">
     <section className="settings-section" data-setting="Defaults">
-      <header><h2>Defaults</h2><p className="text-muted-foreground">New tasks start with your last composer choices.</p></header>
+      <header><h2>Defaults</h2><p className="text-muted-foreground">New threads start with your last composer choices.</p></header>
       <div className="settings-card settings-rows">
-        <div className="flex flex-wrap items-center justify-between gap-2" data-setting="New task">
-          <span>New task</span>
+        <div className="flex flex-wrap items-center justify-between gap-2" data-setting="New Thread">
+          <span>New Thread</span>
           <DefaultModel />
         </div>
       </div>

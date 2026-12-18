@@ -463,7 +463,7 @@ const effort: Effort | null = model
 const fast = fastFor(fastState, harness, models, modelId);
 
 // Every composer default — model, effort, stance, fast — moves only from the
-// new-task composer. A pick made inside a session is that session's, and
+// new thread composer. A pick made inside a session is that session's, and
 // changing it there must not change what the next task starts on.
 const setFast = (next: boolean) => {
   setFastState(next);
@@ -533,7 +533,7 @@ const setHarness = (next: Harness) => {
 };
 
 // Wrapped rather than exported raw: the hotkey in App.tsx goes through here too.
-// A default only from the new-task composer, like the rest — see `setFast`.
+// A default only from the new thread composer, like the rest — see `setFast`.
 const setPermissionMode = (mode: ApprovalPolicy) => {
   setPermissionModeState(mode);
   rememberPick({ permissionMode: mode });
@@ -1226,7 +1226,7 @@ const handleSendMsg = async (
     // text under the new-task key.
     if (isNewSession) {
       // A late failure can leave an indexed session behind. Only give its id
-      // back to New Task if the server confirms it is still free.
+      // back to New Thread if the server confirms it is still free.
       const indexed = await invoke<SessionIndexItem | null>("session_index_item", { sessionId })
         .catch(() => undefined);
       if (machine && !indexed) discardCloud(machine.server);
@@ -1259,7 +1259,7 @@ const handleSendMsg = async (
 
 /// What a canvas conversation runs on: the picks made in its composer, else the
 /// session's own record, else the reader's defaults. A conversation with no
-/// session yet reads the defaults, as a new task does.
+/// session yet reads the defaults, as a new thread does.
 const canvasModelFor = (server: ServerId, item?: SessionIndexItem | null, override: CanvasPick = {}) => {
   const preferred = item?.harness ?? prefs.harness;
   const harness = item || supportsAgent(preferred, server) ? preferred : "claude_code";
@@ -1509,7 +1509,7 @@ const restoreSessionControls = (
   setFastState(item.fast);
 };
 
-/// A new task carrying a saved draft's picks. Through the raw setters, like a
+/// A new thread carrying a saved draft's picks. Through the raw setters, like a
 /// session's: opening a draft must not rewrite the reader's defaults. Unlike a
 /// session, project and worktree are restored too, since a draft has not
 /// started and the composer still shows both.
@@ -1592,7 +1592,7 @@ const handleSelectSessionIndexItem = async (sessionId: string): Promise<boolean>
     // it was. Leaving it is not the harmless-looking half-state it reads as:
     // `selectedSession` would be null while `selectedSessionId` still held the
     // dead id, and both `centered` and `isNewTask` derive from that null — so
-    // the reader gets the *new task* composer while `handleSendMsg` still finds
+    // the reader gets the *new thread* composer while `handleSendMsg` still finds
     // an id, computes `isNewSession: false`, and resumes a session that is gone.
     //
     // Reached by a relayed message naming a sender since deleted: the
@@ -2573,7 +2573,7 @@ useEffect(() => {
             // persisted, and `EventRow` already draws it as a red row in that
             // session's transcript — where the slot is one value for the whole
             // app, so a mirrored copy followed the reader to every other
-            // session and to the new-task composer, outliving the conversation
+            // session and to the new thread composer, outliving the conversation
             // it was about. One decision for every harness: persisted errors
             // live in the transcript, the slot reports the reader's own last
             // action failing.

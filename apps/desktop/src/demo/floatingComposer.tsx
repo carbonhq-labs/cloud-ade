@@ -63,7 +63,7 @@ function Demo() {
         <Button size="sm" variant="secondary" onClick={() => setBusy(!busy)}>{busy ? "Stop turn" : "Start turn"}</Button>
         <Button size="sm" variant="secondary" onClick={() => setNarrow(!narrow)}>{narrow ? "Wide column" : "Narrow column"}</Button>
         <Button size="sm" variant="secondary" disabled={fresh} aria-pressed={atom} onClick={() => setAtom(!atom)}>Atom</Button>
-        <Button size="sm" variant="secondary" onClick={() => setFresh(!fresh)}>{fresh ? "Session" : "New task"}</Button>
+        <Button size="sm" variant="secondary" onClick={() => setFresh(!fresh)}>{fresh ? "Session" : "New Thread"}</Button>
         <Button size="sm" variant="secondary" onClick={() => void resizeCheck().then(note)}>Run resize check</Button>
         <output aria-label="Last action" className="text-ui text-muted-foreground">{log[0]}</output>
       </div>

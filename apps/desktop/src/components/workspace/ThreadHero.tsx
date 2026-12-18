@@ -241,7 +241,7 @@ export function ThreadHero({ atoms, onNew, onSettings, onSearch, onCreate, onMan
         </DropdownMenuContent>
       </DropdownMenu>}
       <Action label="Search" icon={<Search className="size-3.5" />} onClick={onSearch} />
-      <Action label="New Task" icon={<SquarePen className="size-3.5" />} onClick={onNew} />
+      <Action label="New Thread" icon={<SquarePen className="size-3.5" />} onClick={onNew} />
     </div>
     <div className="mt-3 mb-2 flex shrink-0 items-center gap-1 pl-2 text-ui">
       <h2 className="mr-auto truncate"><button className="text-ui" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>Atoms</button></h2>

@@ -442,14 +442,14 @@ describe("the Tasks page's selection", () => {
     expect(settleLoan(loan, false, "t1")).toEqual({ loan: null, restore: { session: "s", draft: null } });
   });
 
-  it("brings back a new task with its open draft", () => {
+  it("brings back a new thread with its open draft", () => {
     const loan = lendSelection(null, "t1", { session: null, draft: "d1" });
     expect(settleLoan(loan, false, "t1").restore).toEqual({ session: null, draft: "d1" });
   });
 
   it("comes back when the borrowed task is deleted or settled", () => {
     const loan = lendSelection(null, "t1", tasks);
-    // Deleting the selected task resets to a new task; that reset is not a pick.
+    // Deleting the selected task resets to a new thread; that reset is not a pick.
     expect(settleLoan(loan, false, null, true)).toEqual({ loan: null, restore: tasks });
     // A plain close with the task still selected comes back as before.
     expect(settleLoan(loan, false, "t1", false).restore).toEqual(tasks);
@@ -489,7 +489,7 @@ describe("giving the selection back", () => {
     expect(giveBack({ session: null, draft: "d1" }, (id) => drafts.get(id))).toEqual({ kind: "draft", draft: saved });
   });
 
-  it("falls back to a new task when the draft was deleted while lent", () => {
+  it("falls back to a new thread when the draft was deleted while lent", () => {
     expect(giveBack({ session: null, draft: "gone" }, (id) => drafts.get(id))).toEqual({ kind: "new" });
     expect(giveBack({ session: null, draft: null }, (id) => drafts.get(id))).toEqual({ kind: "new" });
   });
@@ -501,7 +501,7 @@ describe("giving the selection back", () => {
 
 describe("stepping back to the Tasks page during a loan", () => {
   const draftLoan = { from: { session: null, draft: "d1" }, task: "t1" };
-  it("leaves a lent draft to the give-back rather than opening a new task", () => {
+  it("leaves a lent draft to the give-back rather than opening a new thread", () => {
     expect(returnsToLoan(draftLoan, "t1", null)).toBe(true);
   });
   it("selects as usual anywhere else", () => {

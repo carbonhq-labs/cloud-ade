@@ -75,7 +75,7 @@ export default function HandoffRow({
   /// absence would move the composer.
   disabled?: boolean;
 }) {
-  // Near-dead now Run server is unconditional — only the new-task composer,
+  // Near-dead now Run server is unconditional — only the new thread composer,
   // with no session to send into, reaches it. Kept because the reserve has to
   // go with the row: a sliver standing over nothing would open onto nothing.
   const owner = useCloudAccount().overview?.user.id;
