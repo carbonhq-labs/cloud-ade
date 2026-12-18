@@ -9,6 +9,7 @@ import ProfileMenu from "./ProfileMenu";
 
 vi.mock("@/lib/workspaceCloud", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/workspaceCloud")>(),
+  get managedCloud() { return managedCloud; },
   useCloudAccount: vi.fn(),
   selectWorkspace: vi.fn(),
 }));
@@ -18,6 +19,7 @@ vi.mock("@/hooks/useTheme", () => ({
 }));
 
 const onSettings = vi.fn();
+let managedCloud: boolean;
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
@@ -40,16 +42,17 @@ const press = (node: HTMLElement, key: string) => act(async () => {
   node.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
 });
 
-async function open(account: "hosted" | "shared" | "local", setup = true) {
+async function open(account: "hosted" | "shared" | "free" | "signedOut" | "local", setup = true) {
+  managedCloud = account !== "local";
   const plan = { id: "plus", name: "Carbon Plus", minutes: 100 };
   const w = { id: "one", plan: plan.id, name: "First Workspace", owner: true, projects: setup ? [{}] : [], used: 120, reserved: 300 };
   const overview = {
     plans: [plan, { id: "pro", name: "Carbon Pro", minutes: 200 }],
-    workspaces: [w, { id: "two", name: "Other workspace", owner: false, plan: "pro" }],
+    workspaces: account === "free" ? [] : [w, { id: "two", name: "Other workspace", owner: false, plan: "pro" }],
     hosted: account === "hosted" ? { setup: true, enrollment: true } : undefined,
   };
-  vi.mocked(useCloudAccount).mockReturnValue((account === "local" ? { hasSession: false } : {
-    overview, w, hasSession: true, plan,
+  vi.mocked(useCloudAccount).mockReturnValue((account === "local" || account === "signedOut" ? { hasSession: false } : {
+    overview, hasSession: true, ...(account === "free" ? {} : { w, plan }),
   }) as ReturnType<typeof useCloudAccount>);
   await act(async () => root.render(<TooltipProvider>
     <ProfileMenu profile={{ name: "Sam", avatar: null }} onProfile={vi.fn()} onSettings={onSettings} />
@@ -80,8 +83,25 @@ it("enables Create or join workspace on shared Cloud", async () => {
   expect(item("Create or join workspace").getAttribute("aria-disabled")).not.toBe("true");
 });
 
+it("opens the existing Profile settings for signed-out users", async () => {
+  await open("signedOut");
+  expect(item("Create an account")).toBeUndefined();
+  expect(item("Upgrade plan")).toBeUndefined();
+  await act(async () => item("Log in").click());
+  expect(onSettings).toHaveBeenCalledWith("personalProfile");
+});
+
+it("offers Cloud plans in Billing instead of a generic setup link for Free users", async () => {
+  await open("free");
+  expect(item("Log in")).toBeUndefined();
+  expect(item("Finish setting up")).toBeUndefined();
+  await act(async () => item("Upgrade plan").click());
+  expect(onSettings).toHaveBeenCalledWith("workspaceBilling");
+});
+
 it("resumes paid project setup in Projects & setup", async () => {
   await open("hosted", false);
+  expect(item("Upgrade plan")).toBeUndefined();
   await act(async () => item("Finish setting up").click());
   expect(onSettings).toHaveBeenCalledWith("workspaceProjects");
 });
@@ -94,6 +114,8 @@ it.each(["hosted", "shared", "local"] as const)("opens the usage dashboard from 
 
 it("changes appearance from a standalone menu without account controls", async () => {
   await open("local");
+  expect(item("Log in")).toBeUndefined();
+  expect(item("Upgrade plan")).toBeUndefined();
   expect(item("Log out")).toBeUndefined();
   expect(item("Switch organization")).toBeUndefined();
   await press(item("Appearance"), "ArrowRight");

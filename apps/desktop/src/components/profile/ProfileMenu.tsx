@@ -25,12 +25,30 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { UserProfile } from "@/lib/userProfile";
-import { cloudDialog, external, selectWorkspace, signOut, useCloudAccount } from "@/lib/workspaceCloud";
+import { cloudDialog, external, managedCloud, selectWorkspace, signOut, useCloudAccount } from "@/lib/workspaceCloud";
 import { cn } from "@/lib/utils";
 import "@/components/composer/workspace.css";
 
 export function UserAvatar({ profile, className }: { profile: UserProfile; className?: string }) {
   return <ProfileAvatar name={profile.name} avatar={profile.avatar} className={className} />;
+}
+
+const diamondRadii = [
+  [0.8, 0.65, 0.55, 0.7, 0],
+  [0.85, 0.55, 0.8, 0.8, 0.55, 0.85],
+  [0.5, 0.9, 0.7, 0.5, 0.7, 0.9, 0.5],
+  [0.9, 0.8, 0.6, 0.8, 0.9],
+  [0.9, 0.75, 0.9],
+  [0.85],
+];
+
+function CloudDiamond() {
+  return <svg viewBox="0 0 14 14" fill="#2784fa" aria-hidden="true">
+    {diamondRadii.map((row, y) => row.map((r, x) =>
+      <circle key={x} cx={7.5 - row.length + x * 2} cy={3 + y * 2} r={r} />
+    ))}
+    <path fill="#b9f1ff" stroke="#2784fa" strokeWidth=".6" d="M11.5 0Q12 2 14 2.5 12 3 11.5 5 11 3 9 2.5 11 2 11.5 0Z" />
+  </svg>;
 }
 
 const modes = [
@@ -119,8 +137,11 @@ export default function ProfileMenu({ profile, current, onOpen, onProfile, onSet
       </Tooltip>
       <DropdownMenuContent side="right" align="end" sideOffset={8} collisionPadding={8}
         className="workspace-menu w-56" aria-label="Profile menu">
+        {managedCloud && !hasSession && <DropdownMenuItem onSelect={() => onSettings("personalProfile")}>
+          <CloudDiamond />Log in
+        </DropdownMenuItem>}
         {needsSetup && <DropdownMenuItem onSelect={() => onSettings(plan ? "workspaceProjects" : "workspaceBilling")}>
-          <ListChecks />Finish setting up
+          {plan ? <><ListChecks />Finish setting up</> : <><CloudDiamond />Upgrade plan</>}
         </DropdownMenuItem>}
         <DropdownMenuItem onSelect={onProfile} aria-current={current === "profile" ? "page" : undefined}>
           <CircleUserRound />Profile
