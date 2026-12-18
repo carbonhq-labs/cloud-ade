@@ -32,6 +32,16 @@ const PROTOCOL: u32 = 1;
 /// reach, so coming back soon matters more than sparing a refused connect.
 const MAX_BACKOFF: Duration = Duration::from_secs(10);
 
+/// How long a connection must stay up before its drop starts the backoff over.
+const STEADY: Duration = Duration::from_secs(30);
+
+/// The backoff after a connection that was admitted and lived `lived`. One
+/// dropped soon after its admit keeps backing off, or a server that admits
+/// and hangs up reconnects every second for as long as the app is open.
+fn backoff_after(backoff: Duration, lived: Duration) -> Duration {
+    if lived >= STEADY { Duration::from_secs(1) } else { backoff }
+}
+
 /// A remote socket can die without closing — the Mac sleeps, the network
 /// moves, a tunnel drops it — and then nothing reaches `run`'s retry and a
 /// call waits forever. So a remote is pinged, and one silent for `SILENCE`
@@ -569,7 +579,6 @@ async fn run(id: String) {
         };
         match admitted {
             Ok((mut ws, welcome)) => {
-                backoff = Duration::from_secs(1);
                 // Once a day per route, so it reads as servers in use rather
                 // than as reconnects. Tags alone: never the address or name.
                 let via = if tunnel.is_some() { "ssh" } else { "address" };
@@ -592,7 +601,9 @@ async fn run(id: String) {
                 // The hourly read skips a launch with no servers, so a server
                 // added since would wait an hour for its row to say anything.
                 tokio::spawn(refresh_releases(RELEASES_FRESH));
+                let up = tokio::time::Instant::now();
                 serve(&id, ws).await;
+                backoff = backoff_after(backoff, up.elapsed());
                 set_status(&id, ServerStatus::Disconnected, Some("connection lost".into()));
             }
             Err(_) if tunnel.is_none() && saved.ssh.is_none() && tunnel_gone(&url).await => {
@@ -1731,6 +1742,20 @@ pub async fn upload_attachment(server: String, path: String, id: String) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server that admits and hangs up at once backs off like one that
+    /// refuses; only a connection that stayed up starts over at a second.
+    #[test]
+    fn an_admit_that_drops_at_once_keeps_backing_off() {
+        let mut backoff = Duration::from_secs(1);
+        for _ in 0..6 {
+            backoff = backoff_after(backoff, Duration::from_millis(50));
+            backoff = (backoff * 2).min(MAX_BACKOFF);
+        }
+        assert_eq!(backoff, MAX_BACKOFF);
+        assert_eq!(backoff_after(backoff, STEADY - Duration::from_secs(1)), MAX_BACKOFF);
+        assert_eq!(backoff_after(backoff, STEADY), Duration::from_secs(1));
+    }
 
     #[test]
     fn keeps_attachments_alone_within_budget() {

@@ -16,10 +16,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
-    sync::{LazyLock, Mutex},
+    sync::{Arc, LazyLock, Mutex},
     time::Duration,
 };
-use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
+use tokio_tungstenite::{
+    tungstenite::{client::IntoClientRequest, Message},
+    Connector,
+};
 
 /// How long a probe or a reconnect may take to be admitted.
 pub const ADMIT: Duration = Duration::from_secs(5);
@@ -164,10 +167,39 @@ pub struct Welcome {
 /// How a server saying no to us starts, apart from one that never answered.
 const REFUSED: &str = "the server refused: ";
 
+/// How many times this process has read the system's trust store.
+static ROOT_LOADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// TLS for every `wss://` connect, built once per process. `connect_async`
+/// builds its own each time, and that reads the whole system trust store:
+/// a reconnecting app spent 1.27s of 46 there (Board #850). A store that read
+/// empty is not kept, so a later connect tries again.
+fn tls() -> Connector {
+    static CONFIG: Mutex<Option<Arc<rustls::ClientConfig>>> = Mutex::new(None);
+    let mut config = CONFIG.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(config) = config.as_ref() {
+        return Connector::Rustls(config.clone());
+    }
+    ROOT_LOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+    let built = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .expect("ring supports the default protocol versions")
+        .with_root_certificates(roots.clone())
+        .with_no_client_auth();
+    let built = Arc::new(built);
+    if !roots.is_empty() {
+        *config = Some(built.clone());
+    }
+    Connector::Rustls(built)
+}
+
 /// Connects and says `hello`. Answers the admitted socket, or why not.
 pub async fn admit_with(url: &str, hello: Value) -> Result<(Socket, Welcome), String> {
     let attempt = async {
-        let (mut ws, _) = tokio_tungstenite::connect_async(url)
+        // A `ws://` address never touches the connector.
+        let (mut ws, _) = tokio_tungstenite::connect_async_tls_with_config(url, None, false, Some(tls()))
             .await
             .map_err(|e| format!("could not reach {url}: {e}"))?;
         ws.send(Message::text(hello.to_string()))
@@ -660,6 +692,29 @@ mod tests {
         saved.url = format!("ws://{}", closed.local_addr().unwrap());
         drop(closed);
         assert_eq!(answer(&saved).await, Answer::Down);
+    }
+
+    /// Every `wss://` connect shares one root store: a server reconnecting
+    /// over and over reads the system's trust store once, not per attempt.
+    #[tokio::test]
+    async fn reads_the_trust_store_once_per_process() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("wss://{}", listener.local_addr().unwrap());
+        // Hangs up on every handshake, the way a dead tunnel does.
+        tokio::spawn(async move {
+            while let Ok((tcp, _)) = listener.accept().await {
+                drop(tcp);
+            }
+        });
+        let attempts = (0..6).map(|_| admit_with(&url, json!({})));
+        for failed in futures_util::future::join_all(attempts).await {
+            assert!(failed.is_err());
+        }
+        assert!(admit_with(&url, json!({})).await.is_err());
+        assert_eq!(ROOT_LOADS.load(std::sync::atomic::Ordering::Relaxed), 1);
+        let (Connector::Rustls(a), Connector::Rustls(b)) = (tls(), tls()) else { panic!("rustls") };
+        assert!(Arc::ptr_eq(&a, &b));
+        assert_eq!(ROOT_LOADS.load(std::sync::atomic::Ordering::Relaxed), 1);
     }
 
     #[test]

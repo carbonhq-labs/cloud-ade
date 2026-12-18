@@ -260,7 +260,7 @@ import { useAgentAvailability, useMissingAgent } from "@/hooks/useAgentAvailabil
 import AgentMissingNotice from "@/components/composer/AgentMissingNotice";
 import ServerOfflineNotice from "@/components/composer/ServerOfflineNotice";
 import TranscriptSkeleton from "@/components/chat/TranscriptSkeleton";
-import { serverName, useLocalServer, useServers } from "@/lib/servers";
+import { serverName, useLocalServer, useServer } from "@/lib/servers";
 import AgentUpdateLine from "@/components/composer/AgentUpdateLine";
 import { useAgentUpdates } from "@/hooks/useAgentUpdates";
 import LoginExpiredNotice from "@/components/composer/LoginExpiredNotice";
@@ -597,7 +597,7 @@ function App() {
   const missingAgent = useMissingAgent(harness, activeServer);
   // The open session's server, while it cannot be reached. Shown in place of
   // the error a read or send would raise, and cleared by the reconnect itself.
-  const currentServer = useServers().find((server) => server.id === activeServer);
+  const currentServer = useServer(activeServer);
   const offlineServer = selectedSessionId && currentServer?.status !== "connected" ? currentServer : undefined;
   // Held on a new thread for every agent, so the session starts on the new
   // version. A live session only for pi and fx, whose update overwrites files
