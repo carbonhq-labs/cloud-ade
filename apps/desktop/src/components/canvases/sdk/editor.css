@@ -286,6 +286,8 @@ button.cs-fold:hover { color: var(--foreground); }
   --resize-width: initial;
   --resize-height: initial;
 }
+/* A layer being dragged or resized; see `lifted` in primitive.ts. */
+.cs-layer[data-lifted] { will-change: transform; }
 /* `--px` is set on the layer itself while it is ringed; see `ringed` in primitive.ts. */
 .cs-layer[data-lassoed] { box-shadow: 0 0 0 var(--px) var(--ring); }
 .cs-text { display: block; outline: none; min-width: 1ch; }
