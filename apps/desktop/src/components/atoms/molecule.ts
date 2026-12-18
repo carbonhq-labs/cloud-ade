@@ -65,7 +65,12 @@ export function molecule(model: AtomLook, seed: number, initial: AtomPresence, s
   // A completion already on screen at mount starts settled.
   let age = initial === "done" ? SPIN_SECONDS : 0;
 
-  return (ctx: CanvasRenderingContext2D, presence: AtomPresence, dt: number, still: boolean) => {
+  /// `snap` paints a frame Carbon draws while paused: the new presence at once
+  /// — pose, fold and signal at their ends — with time and turn left where they
+  /// stood, so the motion carries on from there on return. `still` would reset
+  /// the turn to the seed's angle and jump.
+  return (ctx: CanvasRenderingContext2D, presence: AtomPresence, dt: number, still: boolean, snap = false) => {
+    if (snap) dt = 0;
     if (presence !== state) {
       if (presence === "thinking") signalAge = 0;
       state = presence;
@@ -75,7 +80,7 @@ export function molecule(model: AtomLook, seed: number, initial: AtomPresence, s
     if (!still) age += dt;
     else if (state === "done") age = SPIN_SECONDS;
     const target = still ? REST[state] : motionAt(state, age);
-    const blend = still ? 1 : 1 - Math.exp(-18 * dt);
+    const blend = still || snap ? 1 : 1 - Math.exp(-18 * dt);
     let morphing = false;
     for (const key of keys) {
       pose[key] += (target[key] - pose[key]) * blend;
@@ -89,9 +94,9 @@ export function molecule(model: AtomLook, seed: number, initial: AtomPresence, s
     }
 
     const blocked = state === "blocked";
-    fold = still ? Number(blocked) : Math.max(0, Math.min(1, fold + (blocked ? dt : -dt) / 0.46));
+    fold = still || snap ? Number(blocked) : Math.max(0, Math.min(1, fold + (blocked ? dt : -dt) / 0.46));
     const thinking = state === "thinking";
-    signal = still ? Number(thinking) : Math.max(0, Math.min(1, signal + (thinking ? dt : -dt) / 0.16));
+    signal = still || snap ? Number(thinking) : Math.max(0, Math.min(1, signal + (thinking ? dt : -dt) / 0.16));
     if (signal && !still) signalAge += dt;
     render(ctx, { ...pose, yaw: pose.yaw + (still ? start : turn) },
       fold * fold * (3 - 2 * fold), signal, still ? 0 : signalAge);

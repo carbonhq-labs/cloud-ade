@@ -1481,6 +1481,13 @@ body.session-drag * {
   .app-shell[data-sidebar-motion="true"] header [role="tablist"] { transition: none; }
 }
 
+/* Held while Carbon is unfocused or hidden (lib/appActive.ts, Board #850), the
+   way the activity dots are: spinners, shimmers and the recording blink resume
+   where they stopped. */
+:root[data-app-inactive] :is(.animate-shimmer, .shimmer-text, .animate-spin, .animate-rec-blink) {
+  animation-play-state: paused !important;
+}
+
 /* The summary lies over the canvas and reserves nothing: opening it must not move the chat. */
 .conversation-content { display: flex; height: 100%; min-height: 0; }
 .conversation-summary {
