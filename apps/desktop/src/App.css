@@ -156,6 +156,8 @@
    a tint on the near-white foreground, and text faintly carrying the theme's hue
    looks like a rendering fault rather than a palette. */
 [data-mode="dark"] {
+  /* Lightning CSS needs both schemes in CSS to compile light-dark() in production. */
+  color-scheme: dark;
   --hue: 0;
   --chroma: 0;
 
@@ -341,6 +343,7 @@
    looking at, not a fallback nothing reaches. The two ported themes name their own
    rungs over the top of it. */
 [data-mode="light"] {
+  color-scheme: light;
   --profile-orange: #e5660c;
   --profile-green: #0e9f63;
   --profile-teal: #0496a2;
