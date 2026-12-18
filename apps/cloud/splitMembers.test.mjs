@@ -87,6 +87,7 @@ test("hosted invitations are verified, single use and scoped to the current memb
     await owner.action("role", { member: member.id, role: "member" });
     await run("INSERT INTO hosted_handoffs VALUES('task','grant',?,'model','github')", member.id);
     assert.equal((await member.post("overview")).workspaces[0].machines[0].id, "task");
+    await run("INSERT INTO workspace_domains VALUES(?, 'example.test', 'test', 1, 1, 1, NULL)", workspace);
     await admin.action("remove", { member: member.id });
     assert((await owner.post("activity", { workspace })).some(event =>
       event.actor === admin.id && event.action === "Removed a member"));

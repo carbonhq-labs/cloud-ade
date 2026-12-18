@@ -75,6 +75,8 @@ export function hostedMembers(app, mail, allowed) {
           requireThat(w.owner === user.id || !await store.admin(workspace, member), "Only owners can remove admins.", 403);
           if (app.team) await run(`DELETE FROM hosted_handoffs WHERE recipient=? AND machine IN
             (SELECT id FROM machines WHERE workspace=?)`, member, workspace);
+          // A verified domain must not undo an explicit removal on the next overview.
+          await run("INSERT INTO domain_joins VALUES(?,?,?) ON CONFLICT DO NOTHING", workspace, member, now());
           await run("DELETE FROM member_details WHERE workspace=? AND member=?", workspace, member);
           await run('DELETE FROM members WHERE workspace=? AND "user"=?', workspace, member);
         }
