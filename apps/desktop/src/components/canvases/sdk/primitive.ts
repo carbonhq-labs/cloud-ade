@@ -275,11 +275,20 @@ export const canvasEditor = definePrimitive({
     const measured = new Map<string, { width: number; height: number }>();
     const observed = new WeakMap<Element, string>();
     const reportOnce = new WeakSet<Element>();
+    // Frame names mounted, and size reports counted per named top-level layer, so a frame's name
+    // measures again when something inside it changed size, not when any layer on the page did.
+    const names = new Set<string>();
+    const resized = new Map<string, number>();
+    const rootOf = (doc: Document, key: string) => ancestorsOf(doc, key).at(-1) ?? key;
     const sizes = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const key = observed.get(entry.target),
           el = entry.target as HTMLElement;
-        if (key) measured.set(key, { width: el.offsetWidth, height: el.offsetHeight });
+        if (key) {
+          measured.set(key, { width: el.offsetWidth, height: el.offsetHeight });
+          const root = rootOf(get().doc, key);
+          if (names.has(root)) resized.set(root, (resized.get(root) ?? 0) + 1);
+        }
         if (reportOnce.delete(el)) sizes.unobserve(el);
       }
       context.store.set({ layout: get().layout + 1 });
@@ -334,9 +343,7 @@ export const canvasEditor = definePrimitive({
     // Layers are plain elements, registered by their ref: as SDK parts each one cost a check
     // and a binding on every change to the editor, which a page of thousands paid per pan step.
     const nodes = new Map<string, HTMLElement>();
-    const nameBoxes = new Map<string, { at: unknown[]; frame: Frame | undefined }>();
     const element = (key: string) => nodes.get(key);
-    /** A layer's bounding box on the page, read off the board, so auto layout and drafts in flight count. */
     // The world's zoom as it stands on screen, parsed once per transform rather than per layer.
     let transform = "",
       parsed = NaN;
@@ -344,29 +351,128 @@ export const canvasEditor = definePrimitive({
       if (t !== transform) [transform, parsed] = [t, t ? new DOMMatrix(t).a : NaN];
       return parsed;
     };
-    const rect = (key: string): Rect | undefined => {
-      const el = element(key);
-      if (!el) return;
-      // Measured against the world as it is on screen, not through the viewport: on a pan or zoom an
-      // overlay can re-read before the world takes its new transform, and `rectOf` would mix the old
-      // transform with the new viewport, leaving the selection a step behind the layer.
+    /** Where the world sits on screen and its zoom; none before it has a transform. */
+    type Origin = { left: number; top: number; zoom: number } | undefined;
+    const origin = (): Origin => {
       const world = context.element("world") as HTMLElement | null | undefined;
       const zoom = world ? appliedZoom(world.style.transform) : NaN;
-      if (!world || !(zoom > 0)) return viewport.rectOf(el);
-      const w = world.getBoundingClientRect(),
-        r = el.getBoundingClientRect();
-      return { left: (r.left - w.left) / zoom, top: (r.top - w.top) / zoom, right: (r.right - w.left) / zoom, bottom: (r.bottom - w.top) / zoom };
+      if (!world || !(zoom > 0)) return;
+      const w = world.getBoundingClientRect();
+      return { left: w.left, top: w.top, zoom };
+    };
+    // Measured against the world as it is on screen, not through the viewport: on a pan or zoom an
+    // overlay can re-read before the world takes its new transform, and `rectOf` would mix the old
+    // transform with the new viewport, leaving the selection a step behind the layer.
+    const rectIn = (el: HTMLElement, at: Origin): Rect => {
+      if (!at) return viewport.rectOf(el);
+      const r = el.getBoundingClientRect();
+      return { left: (r.left - at.left) / at.zoom, top: (r.top - at.top) / at.zoom, right: (r.right - at.left) / at.zoom, bottom: (r.bottom - at.top) / at.zoom };
+    };
+    /** A layer's bounding box on the page, read off the board, so auto layout and drafts in flight count. */
+    const rect = (key: string): Rect | undefined => {
+      const el = element(key);
+      return el && rectIn(el, origin());
     };
     /** A layer's own box: its unrotated size about the rendered centre, which CSS rotation keeps. */
+    const frameFrom = (key: string, r: Rect, width: number, height: number): Frame => ({
+      left: (r.left + r.right) / 2 - width / 2,
+      top: (r.top + r.bottom) / 2 - height / 2,
+      width,
+      height,
+      rotate: degrees(layers().get(key)?.style.rotate),
+    });
+    /** A layer's own box read off the board now, for callers outside the overlays' shared measurement. */
     const frameOf = (key: string): Frame | undefined => {
       const el = element(key),
         r = rect(key);
-      if (!el || !r) return;
-      const cx = (r.left + r.right) / 2,
-        cy = (r.top + r.bottom) / 2;
-      const rotate = degrees(layers().get(key)?.style.rotate);
-      return { left: cx - el.offsetWidth / 2, top: cy - el.offsetHeight / 2, width: el.offsetWidth, height: el.offsetHeight, rotate };
+      return el && r && frameFrom(key, r, el.offsetWidth, el.offsetHeight);
     };
+
+    type Look = { rect: Rect; width: number; height: number };
+    const look = (key: string, at: Origin): Look | undefined => {
+      const el = element(key);
+      return el && { rect: rectIn(el, at), width: el.offsetWidth, height: el.offsetHeight };
+    };
+    // The box each mounted name last measured, with what it was measured under.
+    const nameBoxes = new Map<string, { at: unknown[]; frame: Frame | undefined }>();
+    // Bumped by `relayout`: React has drawn, so any layer may sit somewhere new.
+    let drawnAt = 0;
+    /** Has the overlays measure the board again; see `State.layout`. */
+    const relayout = () => {
+      drawnAt++;
+      context.store.set({ layout: get().layout + 1 });
+    };
+    const resizingRoot = perState((s: State) => (s.resizing ? rootOf(s.doc, s.resizing.key) : null));
+    /**
+     * What a name's box depends on. A drag moves only its own layers, and a translate moves nothing
+     * else; a resize or a size report reaches no further than the top-level layer it lands under.
+     * `rev` rather than `doc`, so an entry holds no document alive.
+     */
+    const nameAt = (s: State, key: string): unknown[] => [
+      s.rev,
+      s.page,
+      drawnAt,
+      resized.get(key) ?? 0,
+      s.moving?.keys.includes(key) ? s.moving : null,
+      resizingRoot(s) === key ? s.resizing : null,
+      s.reordering,
+    ];
+    const nameFresh = (s: State, key: string, at = nameAt(s, key)) => {
+      const last = nameBoxes.get(key);
+      return !!last && last.at.every((v, i) => v === at[i]);
+    };
+    /** The layers this state's overlays will read: stale names, the selection, hover and the agent's target. */
+    const wanted = (s: State, ats: Map<string, unknown[]>) => {
+      const keys = new Set<string>();
+      for (const key of names) {
+        const at = nameAt(s, key);
+        ats.set(key, at);
+        if (!nameFresh(s, key, at)) keys.add(key);
+      }
+      // Outlines draw every selected layer through a lasso too, though the selection box hides.
+      for (const key of s.selected) keys.add(key);
+      if (s.hovered && (s.measuring || (!s.moving && !s.resizing && !s.lasso))) keys.add(s.hovered);
+      if (s.agentTarget) keys.add(s.agentTarget);
+      return keys;
+    };
+    /**
+     * What can move a layer on the page; never the camera, which the world and the overlays both
+     * take as a transform. `layout` covers relayouts and size reports, which is how an edited text,
+     * a playing video or a window resize lands. No `page`: a page switch derives a new `rev`.
+     */
+    const placedAt = (s: State): unknown[] => [s.rev, s.layout, s.moving, s.resizing];
+    /**
+     * One look at the board per placement, shared by every overlay: reading per overlay put a layout
+     * between each overlay's write and the next one's read. Kept while `placedAt` holds, so a pan or
+     * zoom step reads nothing, where each read forced a layout right after the world's transform.
+     */
+    let pass: { placed: unknown[]; looks: Map<string, Look | undefined>; batched?: State } | undefined;
+    // The state the overlays last asked for, and what its names depend on.
+    let asked: { s: State; placed: unknown[]; ats: Map<string, unknown[]> } | undefined;
+    /** Reads the keys the pass lacks, after one fresh read of the world, since a binding may have moved it. */
+    const lookInto = (p: NonNullable<typeof pass>, keys: Iterable<string>) => {
+      let at: Origin | null = null;
+      for (const k of keys) {
+        if (p.looks.has(k)) continue;
+        if (at === null) at = origin();
+        p.looks.set(k, look(k, at));
+      }
+    };
+    const seen = (s: State, key: string) => {
+      if (asked?.s !== s) asked = { s, placed: placedAt(s), ats: new Map() };
+      if (!pass || pass.placed.some((v, i) => v !== asked!.placed[i])) pass = { placed: asked.placed, looks: new Map() };
+      if (pass.batched !== s) {
+        pass.batched = s;
+        lookInto(pass, wanted(s, asked.ats));
+      }
+      lookInto(pass, [key]);
+      return pass.looks.get(key);
+    };
+    const frameAt = (s: State, key: string) => {
+      const l = seen(s, key);
+      return l && frameFrom(key, l.rect, l.width, l.height);
+    };
+    const rectAt = (s: State, key: string) => seen(s, key)?.rect;
     /** Where the board put a layer inside its parent, and its size. */
     const local = (key: string) => {
       const el = element(key);
@@ -421,9 +527,10 @@ export const canvasEditor = definePrimitive({
     let snap: { targets: Rect[]; moving?: Rect; origin?: Point; flow?: boolean } | null = null;
     const targetsBesides = (keys: string[]) => {
       const family = subtree(get().doc, keys);
+      const at = origin();
       return onPage().flatMap((l) => {
-        const r = family.has(l.id) ? undefined : rect(l.id);
-        return r ? [r] : [];
+        const el = family.has(l.id) ? undefined : element(l.id);
+        return el ? [rectIn(el, at)] : [];
       });
     };
     function snapped(patch: Partial<State>): Partial<State> {
@@ -492,9 +599,9 @@ export const canvasEditor = definePrimitive({
       multiple: () => true,
     });
     /** A layer's box on the page: as drawn when it is, else from the document, for culled ones. */
-    const pageBox = (l: Layer) => {
-      const r = rect(l.id);
-      if (r) return r;
+    const pageBox = (l: Layer, at: Origin) => {
+      const el = element(l.id);
+      if (el) return rectIn(el, at);
       const b = boxOf(l, measured.get(l.id));
       return { left: b.x, top: b.y, right: b.x + b.width, bottom: b.y + b.height };
     };
@@ -513,11 +620,13 @@ export const canvasEditor = definePrimitive({
       const moved = d.moved || Math.hypot(x - d.start.x, y - d.start.y) > 3;
       const a = viewport.toCanvas(r.left + area.left, r.top + area.top),
         b = viewport.toCanvas(r.left + area.right, r.top + area.bottom);
+      // The world read once for the whole page, not once per layer.
+      const at = moved ? origin() : undefined;
       const keys = moved
         ? onPage()
             .filter((l) => {
               if (l.parent || locked(l.id)) return false;
-              const box = pageBox(l);
+              const box = pageBox(l, at);
               return box.left <= b.x && box.top <= b.y && box.right >= a.x && box.bottom >= a.y;
             })
             .map((l) => l.id)
@@ -711,6 +820,17 @@ export const canvasEditor = definePrimitive({
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("blur", onBlur);
+    // Layers can move with no observer or edit saying so: one sized in vw or vh when the window or
+    // the webview zoom changes (`applyZoom` sends a resize too), and every child of a frame that
+    // scrolls, by caret or scrollbar. The overlays measure again, once a frame.
+    let relayoutFrame = 0;
+    const relayoutSoon = () => {
+      relayoutFrame ||= requestAnimationFrame(() => {
+        relayoutFrame = 0;
+        relayout();
+      });
+    };
+    window.addEventListener("resize", relayoutSoon);
     // A drag or a lasso touches a few layers. One subscriber writes their styles, rather than a
     // live binding on every layer, which ran on every pan step for every layer on the page.
     const drafted = new Map<string, string[]>();
@@ -776,6 +896,8 @@ export const canvasEditor = definePrimitive({
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("resize", relayoutSoon);
+      cancelAnimationFrame(relayoutFrame);
       sizes.disconnect();
     });
 
@@ -827,16 +949,23 @@ export const canvasEditor = definePrimitive({
        * zoom or hover reuses the last, and a page of frames measures nothing per pan step.
        */
       nameBox(s: State, key: string) {
-        // `rev` rather than `doc`, so an entry holds no document alive.
-        const at = [s.rev, s.page, s.layout, s.moving, s.resizing, s.reordering];
-        const last = nameBoxes.get(key);
-        if (last && last.at.every((v, i) => v === at[i])) return last.frame;
-        const frame = frameOf(key);
+        const at = (asked?.s === s && asked.ats.get(key)) || nameAt(s, key);
+        if (nameFresh(s, key, at)) return nameBoxes.get(key)!.frame;
+        const frame = frameAt(s, key);
         nameBoxes.set(key, { at, frame });
         return frame;
       },
-      /** Drops a name's box once it leaves the board, culled or deleted. */
-      forgetName: (key: string) => void nameBoxes.delete(key),
+      /** Has a frame's name measured with the other overlays; the cleanup drops it once it leaves the board, culled or deleted. */
+      watchName(key: string) {
+        names.add(key);
+        return () => {
+          names.delete(key);
+          nameBoxes.delete(key);
+          resized.delete(key);
+        };
+      },
+      /** A layer's box as this state's overlays see it, measured once for all of them. */
+      frameAt,
       /** A drawn layer's element, for presses that start outside it, as on a frame's name. */
       element,
       /**
@@ -846,6 +975,7 @@ export const canvasEditor = definePrimitive({
        */
       attach(el: HTMLElement, key: string, sizesItself = true) {
         nodes.set(key, el);
+        pass = undefined;
         observed.set(el, key);
         // A layer with a size in pixels is observed for its first report alone. WebKit checks every
         // observed element on every frame, which was a quarter of each pan step on a page of
@@ -862,6 +992,7 @@ export const canvasEditor = definePrimitive({
           sizes.unobserve(el);
           observed.delete(el);
           if (nodes.get(key) === el) nodes.delete(key);
+          pass = undefined;
         };
       },
       /** Starts a lasso on empty board. */
@@ -875,14 +1006,18 @@ export const canvasEditor = definePrimitive({
       },
       followLasso: (event: PointerEvent, done: boolean) => lassoTo(event, done),
       cancelLasso: () => context.store.set({ lasso: null }),
-      /** Has the overlays measure the board again; see `State.layout`. */
-      relayout: () => context.store.set({ layout: get().layout + 1 }),
+      relayout,
+      /** Has the overlays measure again when anything in the world scrolls; scroll does not bubble, so it is caught on the way down. */
+      followScroll(world: Element) {
+        world.addEventListener("scroll", relayoutSoon, { capture: true, passive: true });
+        return () => world.removeEventListener("scroll", relayoutSoon, { capture: true });
+      },
       /** The rendered box of a layer inside its parent, for fields whose CSS says hug or fill. */
       size: (key: string) => local(key),
       /** The selection's box: the layer's own for one, the bounding box of all for several. */
       selectionFrame: perState((s: State): Frame | undefined => {
-        if (s.selected.length === 1) return frameOf(s.selected[0]);
-        const u = union(s.selected.flatMap((k) => rect(k) ?? []));
+        if (s.selected.length === 1) return frameAt(s, s.selected[0]);
+        const u = union(s.selected.flatMap((k) => rectAt(s, k) ?? []));
         return u && { left: u.left, top: u.top, width: u.right - u.left, height: u.bottom - u.top, rotate: 0 };
       }),
       /** The size badge, like Figma's "97 Hug × 26 Hug". */
@@ -900,8 +1035,8 @@ export const canvasEditor = definePrimitive({
       lines: perState((s: State): Line[] => {
         if (s.guides.length) return s.guides;
         if (!s.measuring || s.moving || s.resizing || !s.hovered || !s.selected.length || s.selected.includes(s.hovered)) return [];
-        const sel = union(s.selected.flatMap((k) => rect(k) ?? [])),
-          hov = rect(s.hovered);
+        const sel = union(s.selected.flatMap((k) => rectAt(s, k) ?? [])),
+          hov = rectAt(s, s.hovered);
         return sel && hov ? distances(sel, hov) : [];
       }),
       /** Figma's alignment buttons: inside the parent for one layer, to each other for several. */
@@ -1163,6 +1298,7 @@ export const canvasEditor = definePrimitive({
     // inherited custom property, so every zoom step restyled every layer on the page (CBN-352).
     world: slot({
       attrs: () => ({ style: css({ position: "absolute", left: "0", top: "0" }) }),
+      bind: (el, { api }) => api.followScroll(el),
       live: live((s: State) => ({ style: `transform:translate(${s.viewport.x}px,${s.viewport.y}px) scale(${s.viewport.zoom});transform-origin:0 0` })),
     }),
     // What draws at a constant screen size reads the zoom here, beside the layers rather than above
@@ -1191,7 +1327,7 @@ export const canvasEditor = definePrimitive({
       props: { value: "string" },
       attrs: () => ({ "aria-hidden": "true" }),
       live: live((s: State, { api, key }) => {
-        const f = s.selected.length > 1 ? api.frameOf(key) : undefined;
+        const f = s.selected.length > 1 ? api.frameAt(s, key) : undefined;
         return { style: f ? frameCss(f) : "display:none" };
       }),
     }),
@@ -1199,7 +1335,7 @@ export const canvasEditor = definePrimitive({
     agentSelection: slot({
       attrs: () => ({ "aria-hidden": "true" }),
       live: live((s: State, { api }) => {
-        const f = s.agent && s.agentTarget ? api.frameOf(s.agentTarget) : undefined;
+        const f = s.agent && s.agentTarget ? api.frameAt(s, s.agentTarget) : undefined;
         return f
           ? { style: frameCss(f) + `;--agent:${s.agent!.color}`, "data-name": s.agent!.name }
           : { style: "display:none", "data-name": undefined };
@@ -1208,7 +1344,7 @@ export const canvasEditor = definePrimitive({
     agentCursor: slot({
       attrs: () => ({ "aria-hidden": "true" }),
       live: live((s: State, { api }) => {
-        const f = s.agentTarget ? api.frameOf(s.agentTarget) : undefined;
+        const f = s.agentTarget ? api.frameAt(s, s.agentTarget) : undefined;
         return s.agent && f
           ? { style: css({ left: f.left + f.width * 0.6 + "px", top: f.top + f.height * 0.6 + "px", "--agent": s.agent.color }), "data-name": s.agent.name }
           : { style: "display:none", "data-name": undefined };
@@ -1217,7 +1353,7 @@ export const canvasEditor = definePrimitive({
     hover: slot({
       attrs: () => ({ "aria-hidden": "true" }),
       live: live((s: State, { api }) => {
-        const f = s.hovered && !s.selected.includes(s.hovered) && !s.moving && !s.resizing && !s.lasso ? api.frameOf(s.hovered) : undefined;
+        const f = s.hovered && !s.selected.includes(s.hovered) && !s.moving && !s.resizing && !s.lasso ? api.frameAt(s, s.hovered) : undefined;
         return { style: f ? frameCss(f) : "display:none" };
       }),
     }),
@@ -1226,7 +1362,7 @@ export const canvasEditor = definePrimitive({
     frameName: slot<{ value: string }>({
       props: { value: "string" },
       attrs: (s: State, { key }) => ({ "aria-hidden": "true", "data-selected": s.selected.includes(key) ? "" : undefined }),
-      bind: (_el, { api, key }) => () => api.forgetName(key),
+      bind: (_el, { api, key }) => api.watchName(key),
       live: live((s: State, { api, key }) => {
         // The agent's name chip takes the same corner while it works on this frame.
         const f = s.agent && s.agentTarget === key ? undefined : api.nameBox(s, key);

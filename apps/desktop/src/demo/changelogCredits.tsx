@@ -7,9 +7,9 @@ import DemoThemeBar from "@/demo/ThemeBar";
 import type { Release } from "@/lib/changelog";
 import "../App.css";
 
-/// Settings → Changelog over a faked feed (CBN-336): a release crediting
-/// handles and a plain name with two roadmap vote counts, one crediting
-/// nobody, and one shaped like a feed from a site deployed before credits.
+/// Settings → Changelog over a faked feed (CBN-336): a release with two roadmap
+/// vote counts, one with none, and one shaped like a feed from a site deployed
+/// before vote counts.
 const FEED: Release[] = [
   {
     version: "0.32.0",
@@ -39,12 +39,6 @@ const FEED: Release[] = [
         items: [{ title: null, body: "**Canvas edits are kept** when an agent saves.", media: [], votes: null }],
       },
     ],
-    contributors: [
-      { name: "matthieu-pm", github: "matthieu-pm" },
-      { name: "yogesharc", github: "yogesharc" },
-      { name: "lucasjlhuang", github: "lucasjlhuang" },
-      { name: "Jane Doe", github: null },
-    ],
   },
   {
     version: "0.31.17",
@@ -57,7 +51,6 @@ const FEED: Release[] = [
         items: [{ title: "Faster while agents work", body: "Opening a session paints sooner.", media: [], votes: null }],
       },
     ],
-    contributors: [],
   },
   {
     version: "0.31.16",

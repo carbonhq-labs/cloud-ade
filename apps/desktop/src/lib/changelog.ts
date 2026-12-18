@@ -6,8 +6,8 @@ import type { UpdateChannel } from "@/types/events";
 /// What carbonhq.sh/changelog.json answers, parsed from CHANGELOG.md by the
 /// site. Stated again here because the two apps share no code; the site's
 /// [changelog-parse.ts](../../../web/src/lib/changelog-parse.ts) is the one to
-/// change first. `votes` and `contributors` are optional because a feed from a
-/// site deployed before them carries neither.
+/// change first. `votes` is optional because a feed from a site deployed before
+/// it carries none.
 export type ChangelogMedia = { kind: "image" | "video"; url: string; alt: string };
 export type ChangelogVotes = { count: number; roadmap: string };
 export type ChangelogItem = {
@@ -17,14 +17,12 @@ export type ChangelogItem = {
   votes?: ChangelogVotes | null;
 };
 export type ChangelogSection = { kind: "new" | "improved" | "fixed"; items: ChangelogItem[] };
-export type Contributor = { name: string; github: string | null };
 export type Release = {
   version: string;
   date: string | null;
   notify: boolean;
   beta: boolean;
   sections: ChangelogSection[];
-  contributors?: Contributor[];
 };
 
 /// `www`, not the apex: the apex answers with a redirect, and a redirect
