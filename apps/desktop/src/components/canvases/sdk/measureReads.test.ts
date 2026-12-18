@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { applyAttrs, attrs, bind } from "@ui-sdk/core/renderer";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newLayer, type Document, type Layer } from "../document";
 import { canvasEditor, handles } from "./primitive";
+import { MAX_LIFTED } from "./liftedDrafts";
 
 // happy-dom lays nothing out, so the board's geometry is modelled here: each layer's box from its
 // inline style and drag drafts, placed on screen by the world's transform. Every read the editor
@@ -27,9 +28,11 @@ function shown(el: HTMLElement): Box {
     const raw = el.style.getPropertyValue(name);
     return raw ? parseFloat(raw) : fallback;
   };
+  // A drag rides on `translate`; a resize's new corner on `translate` when lifted, else on `left`/`top`.
+  const [dx = 0, dy = 0] = el.style.getPropertyValue("translate").split(/\s+/).filter(Boolean).map(parseFloat);
   return {
-    x: v("--resize-x", base.x) + v("--move-x", 0),
-    y: v("--resize-y", base.y) + v("--move-y", 0),
+    x: v("--resize-x", base.x) + dx,
+    y: v("--resize-y", base.y) + dy,
     w: v("--resize-width", base.w),
     h: v("--resize-height", base.h),
   };
@@ -566,4 +569,135 @@ it("measures again when something inside the world scrolls, once a frame", async
   await frame();
   off();
   expect(relayouts).toBe(1);
+});
+
+describe("lifting drafted layers", () => {
+  const isLifted = (key: string) => board!.els.get(key)!.hasAttribute("data-lifted");
+  const translateOf = (key: string) => board!.els.get(key)!.style.getPropertyValue("translate");
+
+  it("lifts a dragged frame, and lowers it two frames after the drop", async () => {
+    board = draw(4);
+    const key = board.layers[1].id;
+    const run = await drag(board, key, 3);
+    expect(isLifted(key)).toBe(true);
+    await run.drop();
+    expect(isLifted(key)).toBe(true);
+    await frame();
+    expect(isLifted(key)).toBe(false);
+  });
+
+  it("lifts none of a drag of more layers than the cap, which still move", async () => {
+    board = draw(30);
+    const keys = board.layers.slice(0, MAX_LIFTED + 5).map((l) => l.id);
+    board.api.select(keys);
+    const run = await drag(board, keys[0], 2);
+    expect(keys.filter(isLifted)).toEqual([]);
+    // Snapping may round the offset, but every layer in the drag moves by the same one.
+    expect(translateOf(keys[0])).not.toBe("");
+    expect(new Set(keys.map(translateOf)).size).toBe(1);
+    await run.drop();
+  });
+
+  it("lowers a dropped frame on its own frames while the next drag runs", async () => {
+    board = draw(4);
+    const [a, b] = [board.layers[0].id, board.layers[2].id];
+    const run = await drag(board, a, 2);
+    await run.drop();
+    // The next drag starts inside the dropped frame's two frames, and steps every frame after.
+    board.els.get(b)!.dispatchEvent(pointer("pointerdown", 10, 10));
+    for (let i = 1; i <= 4; i++) {
+      document.dispatchEvent(pointer("pointermove", 10 + i * 7, 10));
+      await frame();
+    }
+    expect(isLifted(b)).toBe(true);
+    expect(isLifted(a)).toBe(false);
+    document.dispatchEvent(pointer("pointerup", 38, 10, 0));
+  });
+
+  it("lifts a resize only where its subtree keeps its stacking, and places an unlifted one with left and top", async () => {
+    board = draw(4);
+    const [plain, blended] = [board.layers[1].id, board.layers[2].id];
+    const blend = { ...newLayer("Rectangle", "p", blended, 10, 10), style: { ...newLayer("Rectangle", "p", blended, 10, 10).style, mixBlendMode: "multiply" } };
+    board.instance.setOptions({ id: "board", document: { ...board.doc, elements: [...board.doc.elements, blend] } } as never);
+    const seen: { key: string; lifted: boolean; translate: string; x: string }[] = [];
+    for (const key of [plain, blended]) {
+      await pick(board, key);
+      await resize(board, 2, () => seen.push({ key, lifted: isLifted(key), translate: translateOf(key), x: board!.els.get(key)!.style.getPropertyValue("--resize-x") }));
+    }
+    expect(seen.filter((s) => s.key === plain).every((s) => s.lifted && s.x === "")).toBe(true);
+    expect(seen.filter((s) => s.key === blended).every((s) => !s.lifted && !s.translate && s.x !== "")).toBe(true);
+  });
+
+  it("keeps a lifted resize on its draft when the document moves the layer mid-resize", async () => {
+    board = draw(4);
+    const layer = board.layers[2];
+    const el = board.els.get(layer.id)!;
+    await pick(board, layer.id);
+    const handle = board.selection.querySelector<HTMLElement>('[data-resize-handle="se"]')!;
+    handle.dispatchEvent(pointer("pointerdown", 1175, 400));
+    document.dispatchEvent(pointer("pointermove", 1187, 408));
+    await frame();
+    expect(isLifted(layer.id)).toBe(true);
+    // An agent's edit moves the frame 50 right; React draws it there, and the draft's box stays put.
+    const moved = { ...board.doc, elements: board.doc.elements.map((l) => (l.id === layer.id ? { ...l, x: l.x + 50 } : l)) };
+    board.instance.setOptions({ id: "board", document: moved } as never);
+    boxes.set(el, { ...boxes.get(el)!, x: layer.x + 50 });
+    expect(translateOf(layer.id)).toBe("-50px 0px");
+    expect(shown(el).x).toBe(board.instance.get().resizing!.box.x);
+    document.dispatchEvent(pointer("pointerup", 1187, 408, 0));
+  });
+
+  it("rounds a lifted move again for a zoom taken mid-drag, with no pointer move", async () => {
+    board = draw(4);
+    board.api.viewport.setViewport({ x: 0, y: 0, zoom: 0.1 });
+    const key = board.layers[1].id;
+    board.els.get(key)!.dispatchEvent(pointer("pointerdown", 10, 10));
+    document.dispatchEvent(pointer("pointermove", 10.7, 13.4));
+    document.dispatchEvent(pointer("pointermove", 16.6, 13.4));
+    await frame();
+    board.api.viewport.setViewport({ x: 0, y: 0, zoom: 4 });
+    const { dx, dy } = board.instance.get().moving!;
+    const [tx, ty] = translateOf(key).split(" ").map(parseFloat);
+    // Rounded at 10% it sat up to 5 canvas units off, 20 device pixels at 400%.
+    expect(Math.abs(tx - dx) * 4).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(ty - dy) * 4).toBeLessThanOrEqual(0.5);
+    document.dispatchEvent(pointer("pointerup", 16, 13, 0));
+  });
+
+  it("places a lifted resize's corner exactly, unrounded, so the anchored edge holds still", async () => {
+    vi.stubGlobal("devicePixelRatio", 2);
+    board = draw(4);
+    board.api.viewport.setViewport({ x: 0, y: 0, zoom: 1.37 });
+    const layer = board.layers[2];
+    await pick(board, layer.id);
+    const handle = board.selection.querySelector<HTMLElement>('[data-resize-handle="nw"]')!;
+    handle.dispatchEvent(pointer("pointerdown", 400, 400));
+    for (const [x, y] of [[412.3, 419.9], [425.1, 431.7], [431.3, 447.9]]) {
+      document.dispatchEvent(pointer("pointermove", x, y));
+      await frame();
+      const { box } = board.instance.get().resizing!;
+      expect(isLifted(layer.id)).toBe(true);
+      expect(translateOf(layer.id)).toBe(`${box.x - layer.x}px ${box.y - layer.y}px`);
+    }
+    // The corner sat between device pixels at least once, so rounding it would have shown.
+    const { box } = board.instance.get().resizing!;
+    expect(Math.abs((box.x - layer.x) * 1.37 * 2 - Math.round((box.x - layer.x) * 1.37 * 2))).toBeGreaterThan(0.01);
+    document.dispatchEvent(pointer("pointerup", 431, 447, 0));
+  });
+
+  it("moves a lifted layer by whole device pixels, at a fractional zoom on a 2x display", async () => {
+    vi.stubGlobal("devicePixelRatio", 2);
+    board = draw(4);
+    const zoom = 1.37;
+    board.api.viewport.setViewport({ x: 0, y: 0, zoom });
+    const key = board.layers[1].id;
+    board.els.get(key)!.dispatchEvent(pointer("pointerdown", 10, 10));
+    for (const [x, y] of [[17.3, 12.2], [23.9, 15.55], [31.15, 19.4]]) {
+      document.dispatchEvent(pointer("pointermove", x, y));
+      await frame();
+      const [dx, dy] = translateOf(key).split(" ").map(parseFloat);
+      for (const d of [dx, dy]) expect(Math.abs(d * zoom * 2 - Math.round(d * zoom * 2))).toBeLessThan(1e-6);
+    }
+    document.dispatchEvent(pointer("pointerup", 31, 19, 0));
+  });
 });

@@ -292,6 +292,8 @@ button.cs-fold:hover { color: var(--foreground); }
 /* A lassoed or building layer draws a ring one screen pixel wide, which zoomed out passes the
    page-pixel margin `clipIsIdle` keeps from the edge. */
 .cs-layer[data-idle-clip]:has(.cs-layer[data-lassoed], .cs-layer[data-building]) { overflow: hidden !important; }
+/* A layer being dragged or resized; see `lifted` in primitive.ts. */
+.cs-layer[data-lifted] { will-change: transform; }
 /* `--px` is set on the layer itself while it is ringed; see `ringed` in primitive.ts. */
 .cs-layer[data-lassoed] { box-shadow: 0 0 0 var(--px) var(--ring); }
 .cs-text { display: block; outline: none; min-width: 1ch; }

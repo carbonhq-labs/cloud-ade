@@ -56,6 +56,7 @@ import {
 } from "./doc";
 import { alignments, distances, shift, snapEdges, snapMove, union, type Line, type Rect } from "./guides";
 import { foldWheel, stepsOf, wheelFrame } from "./wheelFrame";
+import { keepsStacking, MAX_LIFTED, onDevicePixels } from "./liftedDrafts";
 
 const MIN_ZOOM = 0.05,
   MAX_ZOOM = 16;
@@ -838,6 +839,84 @@ export const canvasEditor = definePrimitive({
     let marked = { selected: [] as string[], building: [] as string[] };
     let ringed = new Set<string>(),
       ringedAt = 0;
+    /**
+     * Whether a drafted layer is lifted onto a compositing layer of its own (`data-lifted`): on the
+     * layers' shared one every drag step repainted it, text glyphs and all (Board task
+     * carbonlabs/cloud-ade #850 (Design canvas 120 fps)). A move already rides on `translate`, so a
+     * lift changes no stacking; a resize lifts only where its subtree paints the same in a stacking
+     * context of its own. A drag of more than `MAX_LIFTED` layers lifts none.
+     */
+    const lifts = (s: State, key: string, count: number) =>
+      count <= MAX_LIFTED && (!!s.moving?.keys.includes(key) || keepsStacking(s.doc, key));
+    /**
+     * A drafted layer's live style. A lifted layer moves by `translate` alone, a resize's new corner
+     * included, so a step only moves its compositing layer; a lifted move goes by whole device pixels
+     * at the current zoom, so its bitmap is never resampled. An unlifted resize places its corner
+     * with `left`/`top`, as it always did.
+     */
+    const draftStyle = (s: State, key: string, up: boolean) => {
+      const out: [string, string][] = [];
+      let dx = 0,
+        dy = 0;
+      // Only a move is rounded: a resize redraws the layer at its new size anyway, and rounding its
+      // corner but not its size would shake the anchored edge by half a device pixel.
+      if (s.moving?.keys.includes(key)) [dx, dy] = up
+        ? [onDevicePixels(s.moving.dx, s.viewport.zoom, devicePixelRatio), onDevicePixels(s.moving.dy, s.viewport.zoom, devicePixelRatio)]
+        : [s.moving.dx, s.moving.dy];
+      if (s.resizing?.key === key) {
+        const { box } = s.resizing,
+          l = layers().get(key);
+        out.push(["--resize-width", box.width + "px"], ["--resize-height", box.height + "px"]);
+        // Read off the document each time, so an undo or an agent's edit mid-resize moves it too.
+        // An auto layout child is placed by its parent, which never reads a resize's corner.
+        if (l && !inFlow(s.doc, l)) {
+          if (up) [dx, dy] = [dx + box.x - l.x, dy + box.y - l.y];
+          else out.push(["--resize-x", box.x + "px"], ["--resize-y", box.y + "px"]);
+        }
+      }
+      if (dx || dy) out.push(["translate", `${dx}px ${dy}px`]);
+      return out;
+    };
+    // A lift outlives its drop by two frames, so the commit's frame never pays for the repaint as
+    // well. Each layer keeps its own two frames: one shared timer, restarted by the next drop,
+    // left the first layer lifted through the whole of the next drag.
+    const lifted = new Set<string>(),
+      lowering = new Map<string, number>();
+    let liftedAt = 0,
+      styledAt = 0,
+      lowered = false,
+      reliftFrame = 0,
+      relifting: ReturnType<typeof setTimeout> | undefined;
+    const lift = (keys: Iterable<string>, on: boolean) => {
+      for (const key of keys) element(key)?.toggleAttribute("data-lifted", on);
+    };
+    const twoFrames = (then: () => void, set: (frame: number) => void) =>
+      set(requestAnimationFrame(() => set(requestAnimationFrame(then))));
+    const raise = (key: string) => {
+      cancelAnimationFrame(lowering.get(key) ?? 0);
+      lowering.delete(key);
+      if (lifted.has(key)) return;
+      lifted.add(key);
+      lift([key], true);
+    };
+    const lowerSoon = (key: string) => {
+      if (!lifted.has(key) || lowering.has(key)) return;
+      twoFrames(
+        () => {
+          lowering.delete(key);
+          if (drafted.has(key)) return;
+          lifted.delete(key);
+          lift([key], false);
+        },
+        (frame) => lowering.set(key, frame),
+      );
+    };
+    const lowerAll = () => {
+      for (const frame of lowering.values()) cancelAnimationFrame(frame);
+      lowering.clear();
+      lift(lifted, false);
+      lifted.clear();
+    };
     const unsubscribeDrafts = context.store.subscribe((_, __, changed) => {
       const s = get();
       for (const attr of ["selected", "building"] as const) {
@@ -857,29 +936,53 @@ export const canvasEditor = definePrimitive({
         for (const key of now) element(key)?.style.setProperty("--px", 1 / s.viewport.zoom + "px");
         ringed = now;
       }
-      if (!changed.some((k) => k === "moving" || k === "resizing" || k === "lasso")) return;
-      const next = new Map<string, string>();
-      for (const key of s.moving?.keys ?? []) next.set(key, move.style(s, key) ?? "");
-      if (s.resizing) next.set(s.resizing.key, [next.get(s.resizing.key), resize.style(s, s.resizing.key)].filter(Boolean).join(";"));
+      // A lifted layer keeps the scale it was lifted at, as the layers' shared compositing layer does
+      // (see `useCrispLayers`), so once a zoom in mid-drag settles the lift is dropped for a frame and
+      // taken again at the new scale.
+      if (changed.includes("viewport") && lifted.size && s.viewport.zoom !== liftedAt) {
+        clearTimeout(relifting);
+        relifting = setTimeout(() => {
+          const zoom = get().viewport.zoom;
+          if (!drafted.size || (zoom <= liftedAt && zoom >= liftedAt / 4)) return;
+          liftedAt = zoom;
+          lowerAll();
+          lowered = true;
+          // The first frame paints the layers on the shared layer, the second lifts them at this scale.
+          cancelAnimationFrame(reliftFrame);
+          twoFrames(() => {
+            lowered = false;
+            const now = get();
+            for (const key of drafted.keys()) if (lifts(now, key, drafted.size)) raise(key);
+          }, (frame) => (reliftFrame = frame));
+        }, 150);
+      }
+      // `rev`: the document changed under a resize, which places its corner against the committed box.
+      // A zoom: a lifted move is rounded to the device pixels of the zoom it was written at.
+      const rezoomed = changed.includes("viewport") && drafted.size > 0 && s.viewport.zoom !== styledAt;
+      if (!rezoomed && !changed.some((k) => k === "moving" || k === "resizing" || k === "lasso" || (k === "rev" && drafted.size))) return;
+      styledAt = s.viewport.zoom;
+      const keys = new Set([...(s.moving?.keys ?? []), ...(s.resizing ? [s.resizing.key] : [])]);
       for (const [key, props] of drafted) {
-        if (next.has(key)) continue;
+        if (keys.has(key)) continue;
         const el = element(key);
         for (const prop of props) el?.style.removeProperty(prop);
         drafted.delete(key);
+        lowerSoon(key);
       }
-      for (const [key, css] of next) {
+      if (keys.size && !drafted.size) liftedAt = s.viewport.zoom;
+      for (const key of keys) {
         const el = element(key);
         if (!el) continue;
-        const props: string[] = [];
-        for (const pair of css.split(";")) {
-          const at = pair.indexOf(":");
-          if (at < 0) continue;
-          const prop = pair.slice(0, at).trim();
-          el.style.setProperty(prop, pair.slice(at + 1).trim());
-          props.push(prop);
+        const up = lifts(s, key, keys.size);
+        const pairs = draftStyle(s, key, up);
+        for (const [prop, value] of pairs) el.style.setProperty(prop, value);
+        for (const prop of drafted.get(key) ?? []) if (!pairs.some(([p]) => p === prop)) el.style.removeProperty(prop);
+        drafted.set(key, pairs.map(([p]) => p));
+        if (up && !lowered) raise(key);
+        else if (!up && lifted.has(key)) {
+          lifted.delete(key);
+          lift([key], false);
         }
-        for (const prop of drafted.get(key) ?? []) if (!props.includes(prop)) el.style.removeProperty(prop);
-        drafted.set(key, props);
       }
       const touched = s.lasso?.keys ?? [];
       for (const key of lassoed) if (!touched.includes(key)) element(key)?.removeAttribute("data-lassoed");
@@ -892,6 +995,9 @@ export const canvasEditor = definePrimitive({
     });
     context.onDestroy(() => {
       unsubscribeDrafts();
+      for (const frame of lowering.values()) cancelAnimationFrame(frame);
+      cancelAnimationFrame(reliftFrame);
+      clearTimeout(relifting);
       unsubscribeFolds();
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("keydown", onKeyDown);
