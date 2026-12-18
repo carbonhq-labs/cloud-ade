@@ -116,4 +116,8 @@ test("offline v7 revocation rejects downstream state and invalidates only one ac
     assert.deepEqual(await revokeBeta({ ...env, CARBON_BETA_REVOKE_ACCOUNT: other.id }, "check"), { action: "check", ...counts });
     await owner(db => db.run("DROP TABLE review_people, review_statuses"));
     assert.deepEqual(await revokeBeta(env, "check"), after);
+    await owner(db => db.run("DROP TABLE wallpapers"));
+    await assert.rejects(revokeBeta(env, "check"), /Unexpected schema/);
+    await owner(db => db.run("DROP TABLE appearance"));
+    assert.deepEqual(await revokeBeta(env, "check"), after);
   });

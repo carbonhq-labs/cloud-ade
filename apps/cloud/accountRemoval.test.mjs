@@ -170,6 +170,10 @@ test("offline v7 deletion refuses unsafe state and removes only the verified pri
     assert.ok(await c.one("SELECT 1 FROM api_keys WHERE member=?", account));
   });
   await change(`ALTER TABLE "user" DROP COLUMN dependent`);
+  for (const owner of [account, other.account]) {
+    await change("INSERT INTO appearance(owner) VALUES(?)", owner);
+    await change("INSERT INTO wallpapers(owner,id,image) VALUES(?,'test','test')", owner);
+  }
   const summary = { workspaces: 1, machines: 1, credentials: 2 };
   assert.deepEqual(await remove({ action: "check", confirm: undefined }), { action: "check", ...summary });
   const guards = () => db(async c => Promise.all(["split_billing_receipts", "split_deleted_customers", "github_receipts"]
@@ -206,6 +210,9 @@ test("offline v7 deletion refuses unsafe state and removes only the verified pri
     }
     assert.deepEqual(await c.all("SELECT * FROM workspace_log ORDER BY id"), keptLog);
     assert.deepEqual(await c.all(`SELECT id FROM "user"`), [{ id: other.account }]);
+    for (const table of ["appearance", "wallpapers"]) {
+      assert.deepEqual(await c.all(`SELECT owner FROM ${table}`), [{ owner: other.account }]);
+    }
     assert.deepEqual(await c.all("SELECT id,name FROM workspaces"), other.workspaces);
     for (const table of ["session", "account"]) assert.deepEqual(await c.all(`SELECT "userId" FROM ${table}`), [{ userId: other.account }]);
     assert.equal((await c.all("SELECT 1 FROM split_onboarding_codes")).length, 1);
