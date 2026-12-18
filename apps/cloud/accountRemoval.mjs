@@ -71,7 +71,8 @@ async function checkScope(store, id, email) {
       OR (${machine} AND (grant_id IS NOT NULL OR h.action NOT IN ('taskStop','taskResume')))`,
     `schedules WHERE creator=uid OR runner=uid OR ${workspace} OR atom IN (SELECT id FROM machine_ids)`,
     `schedule_projects WHERE ${project}`, `schedule_runs WHERE ${machine}`,
-    `review_settings WHERE ${project}`, `review_findings WHERE ${project}`,
+    `review_settings WHERE ${project}`, `review_findings WHERE ${project}`, `review_guides WHERE ${project}`,
+    `review_rules WHERE author=uid OR ${workspace} OR ${project}`,
     `reviews WHERE ${project} OR ${machine}`, `review_rounds WHERE ${project} OR ${machine}`,
     `account WHERE ("userId"=uid AND ("providerId"<>'credential' OR "accountId"<>uid))
       OR ("accountId"=uid AND "userId"<>uid)`);

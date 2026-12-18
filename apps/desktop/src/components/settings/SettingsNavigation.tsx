@@ -43,7 +43,7 @@ export const SETTINGS_TABS = [
   { id: "threads", label: "Threads", Icon: MessageSquareText, group: "Agent", rows: ["During a turn", "Enter", "Alt / Option + Enter", "Quick actions", "Title instructions", "Set aside idle threads", "Regenerate the title when", "Archive idle threads", "Concurrent subagents", "Nested subagent depth"] },
   { id: "git", label: "Git & pull requests", Icon: GitBranch, group: "Agent", rows: ["Commit author", "Commit email", "Signed commits", "Branch prefix", "Open pull requests as", "Open in Carbon link", "Human feedback", "CI results", "Conflict response", "Merge-conflict max thread age", "Review bot feedback", "Bot list"] },
   { id: "reviewRepositories", label: "Repositories", Icon: GitPullRequest, group: "Review", rows: ["Repositories", "Your pull requests"] },
-  { id: "reviewAgent", label: "Agent config", Icon: ListFilter, group: "Review", rows: ["Review agent", "Review instructions", "PR filters", "Daily limit"] },
+  { id: "reviewAgent", label: "Agent config", Icon: ListFilter, group: "Review", rows: ["Review mode", "Guides", "PR filters", "Ignore paths", "Custom instructions"] },
   { id: "workspace", label: "General", Icon: Building2, group: "Organization", rows: ["Workspace name", "Workspace ID", "Sharing defaults"] },
   { id: "workspaceIdentity", label: "Identity & access", Icon: ShieldCheck, group: "Organization", rows: ["Domains", "Single sign-on", "Require two-step verification"] },
   { id: "workspaceIssues", label: "Issue states", Icon: ListChecks, group: "Organization", rows: ["Issue prefix", "Issue states", "Labels"] },
@@ -56,7 +56,7 @@ export const SETTINGS_TABS = [
   { id: "agents", label: "Agents", Icon: Cpu, group: "Carbon", rows: ["Filter agents", "Add agent"] },
   { id: "transcription", label: "Transcription", Icon: Mic, group: "Carbon", rows: ["Model", "Input", "Microphone", "Mute while recording"] },
   { id: "workspaceMachines", label: "Cloud machines", Icon: Cloud, group: "Carbon", rows: [] },
-  { id: "workspaceReviews", label: "PR reviews", Icon: GitPullRequest, group: "Carbon", rows: ["Automatic reviews", "PR filters", "Review history"] },
+  { id: "workspaceReviews", label: "PR reviews", Icon: GitPullRequest, group: "Carbon", rows: ["Automatic reviews", "Review history"] },
   { id: "changelog", label: "Changelog", Icon: Newspaper, group: "Carbon", rows: [] },
   { id: "about", label: "About", Icon: Info, group: "Carbon", rows: ["Support", "Feedback"] },
 ] as const;

@@ -7,6 +7,8 @@ import { reviewFixture } from "./reviewCheckout.test.mjs";
 import { reviews } from "./reviews.mjs";
 import { now, open, secret } from "./store.mjs";
 
+process.env.CARBON_REVIEW_GATEWAY_KEY ??= "vck_review_test";
+
 const defect = { path: "src/file-34.js", line: 3, side: "RIGHT", severity: "high", confidence: "confirmed",
   category: "bug", body: "The multiplier charges ten times the amount. Use 100 cents per dollar." };
 
@@ -177,7 +179,7 @@ test("a base push while the model works discards the result and releases the rev
   assert.deepEqual(f.stopped, ["machine-1"]);
 });
 
-for (const change of ["settings", "repository", "model", "head", "plan"]) {
+for (const change of ["settings", "repository", "head", "plan"]) {
   test(`the worker rechecks the ${change} before launching a queued round`, async t => {
     const f = await fixture(t);
     await f.enable();
@@ -185,7 +187,6 @@ for (const change of ["settings", "repository", "model", "head", "plan"]) {
     await f.reviewer.provision();
     if (change === "settings") await f.settings({ enabled: false });
     if (change === "repository") f.repo.id++;
-    if (change === "model") f.versions.anthropic = "new";
     if (change === "head") f.pr.head.sha = "d".repeat(40);
     if (change === "plan") await f.store.run("UPDATE workspaces SET expires=0");
     await f.reviewer.runQueued(f.queued[0]);

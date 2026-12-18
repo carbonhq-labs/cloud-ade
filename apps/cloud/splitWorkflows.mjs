@@ -12,7 +12,7 @@ import { hostedPreviews } from "./splitPreviews.mjs";
 import { teamCommands } from "./splitTeam.mjs";
 
 const commands = new Set(["scheduleList", "scheduleCreate", "scheduleRun", "scheduleEnable", "schedulePause",
-  "scheduleDelete", "reviewSettings", "instructions", "organization", "gitDefaults",
+  "scheduleDelete", "reviewSettings", "reviewRules", "instructions", "organization", "gitDefaults",
   "domainAdd", "domainVerify", "domainRemove"]);
 const taskCommands = new Set(["deliveryStatus", "deliveryDiff", "deliveryPublish", "deliveryHold", "deliveryReply", "deliveryMerge",
   "previewList", "previewCreate", "previewOpen", "previewShare", "previewRevoke", "teamGrant", "teamReply", "taskStop", "taskResume"]);
@@ -206,6 +206,7 @@ export async function workerWorkflows(app, store, fleet, models, catalog, config
     await store.atomic(async () => {
       const { w } = await authorize(app, workspace, member, session);
       const result = command === "reviewSettings" ? await reviewer.dispatch(w, member, input)
+        : command === "reviewRules" ? await reviewer.rules(w, member, input)
         : command === "instructions" ? await setInstructions(store, w, member, input)
         : command === "organization" ? await setOrganization(store, w, member, input)
         // `authorize` admits the owner alone, who is always an admin.

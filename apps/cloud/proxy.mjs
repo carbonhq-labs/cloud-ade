@@ -4,6 +4,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { requireThat } from "./plans.mjs";
 import { secret, now } from "./store.mjs";
+import { reviewModel } from "./reviewModel.mjs";
 
 const destinations = {
   anthropic: ["https://api.anthropic.com", "/v1/messages", "/v1/messages/count_tokens"],
@@ -79,11 +80,14 @@ export async function proxy(credential, deadline, forward = fetch, provider = "a
         let payload;
         try { payload = JSON.parse(body); }
         catch { return res.writeHead(400).end(); }
-        const model = payload?.model;
+        let model = payload?.model;
         if (review && model) {
           for (const field of ["tools", "tool_choice", "parallel_tool_calls", "functions", "function_call", "mcp_servers", "tool_resources"]) {
             delete payload[field];
           }
+          // Carbon's own key pays for review tokens, so the agent never picks the model, titles included.
+          if (provider === reviewModel.provider) payload.model = reviewModel.model;
+          model = payload.model;
           body = Buffer.from(JSON.stringify(payload));
         }
         if (payload?.background || payload?.prompt?.id || referencesAccountData(payload)) return res.writeHead(403).end();

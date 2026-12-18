@@ -52,21 +52,21 @@ function fixture() {
   return { render, overview, settings, request, project, filters, run, finding };
 }
 
-it("saves policy, filters and setup version only with publishing consent, without running setup", async () => {
-  const { render, overview, settings, request, filters } = fixture();
+it("saves policy and setup version only with publishing consent, without running setup", async () => {
+  const { render, overview, settings, request } = fixture();
   settings.mode = "off"; settings.enabled = false;
   await render();
   expect(document.body.textContent).toContain("Owner: Alex");
   expect(document.body.textContent).toContain("2× workspace minutes");
   await choose("Review mode", "Once");
   await choose("Minimum severity to post", "High only");
-  await act(async () => input("investigate").click());
+  await act(async () => document.getElementById("review-investigate-web")!.click());
   expect(button("Turn on reviews")!.disabled).toBe(true);
   expect(request.mock.calls).toEqual([["reviewSettings", scope]]);
   await act(async () => input("publish").click());
   await click("Turn on reviews");
-  expect(request).toHaveBeenLastCalledWith("reviewSettings", { ...scope, ...filters, enabled: true, publish: true, mode: "once", threshold: "high",
-    investigate: true, harness: "codex", provider: "openai", cap: 3, expectedSetup: 4 });
+  expect(request).toHaveBeenLastCalledWith("reviewSettings", { ...scope, enabled: true, publish: true, mode: "once", threshold: "high",
+    investigate: true, cap: 3, expectedSetup: 4 });
   expect(input("publish").checked).toBe(false);
   overview.connections = [];
   await render();
@@ -169,7 +169,7 @@ it("only offers projects owned by the signed-in user", async () => {
   expect(request).not.toHaveBeenCalled();
 });
 
-it("binds review consent to the displayed machine rate and both connections", async () => {
+it("binds review consent to the displayed machine rate and the GitHub connection", async () => {
   const { render, overview, request } = fixture();
   overview.checkoutReviews = true;
   overview.versions = { github: "first", openai: "model" };
@@ -181,6 +181,6 @@ it("binds review consent to the displayed machine rate and both connections", as
   await act(async () => input("publish").click());
   await click("Save changes");
   expect(request).toHaveBeenLastCalledWith("reviewSettings", expect.objectContaining({
-    consent: { size: "default", weight: 2, github: "second", model: "model" },
+    consent: { size: "default", weight: 2, github: "second" },
   }));
 });

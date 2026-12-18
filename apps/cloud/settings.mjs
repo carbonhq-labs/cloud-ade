@@ -236,7 +236,7 @@ const actions = {
   jobStart: "Requested a supervised job", jobCancel: "Requested job cancellation", keepAwake: "Changed machine keep-awake",
   deliveryPublish: "Published task changes", deliveryMerge: "Merged a task pull request",
   deliveryReply: "Replied to a task review", deliveryHold: "Changed task publishing hold",
-  reviewSettings: "Updated automatic reviews", invite: invitationActivity, revoke: "Revoked an invitation", join: "Joined the workspace", leave: "Left the workspace",
+  reviewSettings: "Updated automatic reviews", reviewRules: "Changed review rules", invite: invitationActivity, revoke: "Revoked an invitation", join: "Joined the workspace", leave: "Left the workspace",
   remove: "Removed a member", role: "Changed a member role", rename: "Renamed the workspace", sharingDefault: "Changed the sharing default",
   organization: "Changed organization settings",
   issueSource: "Changed issue sources", workflow: "Updated issue settings", gitDefaults: "Updated Git defaults", project: "Created a project",
@@ -256,10 +256,12 @@ const actions = {
 export async function recordActivity(store, action, actor, data, result) {
   if (!Object.hasOwn(actions, action) || (["projectConfig","projectSetup"].includes(action) && !data.edit)) return;
   let label = actions[action];
+  if (action === "reviewRules" && data.add === undefined && data.remove === undefined && data.enable === undefined) return;
   if (action === "reviewSettings" && data.enabled === undefined) {
     const o = data.options ?? {};
     const what = data.finding !== undefined ? "Triaged a review finding" : data.run !== undefined ? "Requested a pull request review" :
       data.own !== undefined ? `Turned ${data.own ? "on" : "off"} reviews of their own pull requests` :
+      typeof data.guides === "boolean" ? `Turned ${data.guides ? "on" : "off"} pull request guides` :
       data.options !== undefined ? "Changed " + [o.approve && "auto-approve rules", o.status !== undefined && "the review status check",
         o.forks !== undefined && "fork pull request reviews", o.mode && "the review mode"].filter(Boolean).join(", ") : null;
     if (!what) return;

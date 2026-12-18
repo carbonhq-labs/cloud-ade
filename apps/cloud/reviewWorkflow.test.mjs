@@ -9,6 +9,7 @@ import { sizes } from "./plans.mjs";
 import { proxy } from "./proxy.mjs";
 import { reviewFixture } from "./reviewCheckout.test.mjs";
 
+process.env.CARBON_REVIEW_GATEWAY_KEY ??= "vck_review_test";
 const target = "src/file-34.js";
 const defect = { path: target, line: 3, side: "RIGHT", severity: "high", confidence: "confirmed",
   category: "bug", body: "The multiplier of 1000 overcharges customers tenfold. Use 100 cents per dollar." };
@@ -37,7 +38,10 @@ async function setup(t, source) {
   const reply = (m, text) => {
     f.prompts.push(text);
     const findings = !f.clean && text.includes("return amount * 1000;") ? [defect] : [];
-    chats.get(m.id).push({ role: "user", text }, { role: "assistant", text: JSON.stringify({ findings }) });
+    const answer = text.includes("reader's guide") ? f.guideReply ?? JSON.stringify({ chapters: [
+      { title: "Pricing", summary: "Negative amounts now return zero before conversion.", files: [target, "not/in/pr.js"] }] })
+      : JSON.stringify({ findings });
+    chats.get(m.id).push({ role: "user", text }, { role: "assistant", text: answer });
   };
   const driver = {
     setup: true, reviewCheckout: true, requiresModel: true, sizes: f.sizes,
@@ -136,14 +140,15 @@ async function setup(t, source) {
     }
     return settings();
   };
-  return Object.assign(f, { call, settings, enable, due, complete, reviewer, store, consent });
+  const rule = (data, status) => call("reviewRules", data, status);
+  return Object.assign(f, { call, settings, enable, due, complete, reviewer, store, consent, rule, project: () => project });
 }
 
 test("review inference does not offer CLI tools to any managed model provider", async t => {
-  for (const [provider, route, model] of [
+  for (const [provider, route, model, asked = model] of [
     ["anthropic", "messages", "claude-sonnet-4"], ["openai", "responses", "gpt-5"],
     ["xai", "responses", "grok"], ["mistral", "chat/completions", "devstral-latest"],
-    ["vercel", "chat/completions", "openai/gpt-5.4-nano"],
+    ["vercel", "chat/completions", "openai/gpt-6.2-sol", "openai/gpt-5.4-nano"],
   ]) {
     let sent;
     const relay = await proxy(() => secret(), now() + 60, async (_, request) => {
@@ -153,7 +158,7 @@ test("review inference does not offer CLI tools to any managed model provider", 
     t.after(() => relay.close());
     const result = await fetch(`http://127.0.0.1:${relay.port}/v1/${route}`, {
       method: "POST", headers: { authorization: `Bearer ${relay.token}` },
-      body: JSON.stringify({ model, tools: [{ type: "function", name: "shell" }], tool_choice: "auto",
+      body: JSON.stringify({ model: asked, tools: [{ type: "function", name: "shell" }], tool_choice: "auto",
         functions: [{}], function_call: "auto", parallel_tool_calls: true, mcp_servers: [{}] }),
     });
     assert.equal(result.status, 200);
@@ -342,7 +347,8 @@ test("a push on the last GitHub read prevents even an already prepared review", 
 test("a fully excluded change records coverage without spending machine minutes", async t => {
   const f = await setup(t);
   f.files.push({ filename: "moved.js", status: "renamed", previous_filename: "src/old.js" });
-  await f.enable("always", { paths: "src/" });
+  await f.rule({ add: { kind: "ignore", project: null, patterns: ["src/"] } });
+  await f.enable("always");
   await f.reviewer.tick();
   const result = await f.complete();
   assert.equal(f.starts.length, 0);
@@ -363,19 +369,118 @@ test("a truncated success response does not misreport a submitted review as fail
   assert.equal(result.history[0].state, "Publication unconfirmed");
 });
 
-test("changing the model pauses reviews and does not count pending files as reviewed", async t => {
+test("reviews run on Carbon's model whatever the owner connects", async t => {
   const f = await setup(t);
   await f.enable();
   await f.reviewer.tick();
   await f.call("connect", { provider: "anthropic", key: "sk-ant-api-" + secret() });
   const result = await f.complete();
-  assert.equal(result.enabled, false);
-  assert.equal(result.mode, "off");
-  assert.match(result.error, /connections/);
-  assert.equal(result.history[0].state, "Cancelled");
-  assert.equal(result.history[0].coverage.reviewed, 0);
-  assert.equal(result.history[0].coverage.incomplete, true);
-  assert.equal(f.posts.length, 0);
+  assert.equal(result.enabled, true);
+  assert.equal(result.history[0].state, "Published");
+  const [m] = f.starts;
+  assert.deepEqual([m.harness, m.modelProvider, m.model, m.effort], ["fx", "vercel", "openai/gpt-6.2-sol", "medium"]);
+  assert.deepEqual(result.model, { harness: "fx", provider: "vercel", model: "openai/gpt-6.2-sol", effort: "medium", connected: true });
+});
+
+test("without Carbon's gateway key reviews cannot be turned on", async t => {
+  const f = await setup(t);
+  const key = process.env.CARBON_REVIEW_GATEWAY_KEY;
+  delete process.env.CARBON_REVIEW_GATEWAY_KEY;
+  t.after(() => { process.env.CARBON_REVIEW_GATEWAY_KEY = key; });
+  await f.enable("always", {}, 503);
+  assert.equal((await f.settings()).model.connected, false);
+});
+
+test("a filter rule skips the pull requests all its conditions match", async t => {
+  const f = await setup(t);
+  await f.enable();
+  const { rules } = await f.rule({ add: { kind: "filter", project: f.project(), conditions: [
+    { field: "label", op: "any", values: ["wip"] }, { field: "head", op: "any", values: ["dependabot/*"] }] } });
+  assert.equal(rules.length, 1);
+  assert.deepEqual([rules[0].author, rules[0].repo, rules[0].editable], ["Owner", "owner/repo", true]);
+  f.pr.labels = [{ name: "WIP" }];
+  f.pr.head.ref = "dependabot/npm";
+  await f.reviewer.tick();
+  assert.equal(f.starts.length, 0);
+  f.pr.head.ref = "feature";
+  await f.due();
+  await f.reviewer.tick();
+  assert.equal(f.starts.length, 1);
+  await f.rule({ add: { kind: "filter", project: null, conditions: [{ field: "author", op: "any", values: [] }] } }, 400);
+  await f.rule({ add: { kind: "filter", project: null, conditions: [{ field: "title", op: "any", values: ["x"] }] } }, 400);
+});
+
+test("instructions that are on reach the review prompt and switched-off ones do not", async t => {
+  const f = await setup(t);
+  const added = await f.rule({ add: { kind: "instruction", project: null, text: "Flag currency rounding." } });
+  await f.rule({ add: { kind: "instruction", project: f.project(), text: "Ignore copy changes." } });
+  await f.rule({ enable: added.rules[0].id, enabled: false });
+  await f.enable();
+  await f.reviewer.tick();
+  await f.complete();
+  assert.match(f.prompts[0], /Ignore copy changes/);
+  assert.doesNotMatch(f.prompts[0], /currency rounding/);
+  const { rules } = await f.rule({ remove: added.rules[0].id });
+  assert.deepEqual(rules.map(r => r.text), ["Ignore copy changes."]);
+});
+
+test("legacy comma-separated filters become rules the first time settings are read", async t => {
+  const f = await setup(t);
+  await f.enable();
+  const row = await f.store.one("SELECT config FROM review_settings");
+  await f.store.run("UPDATE review_settings SET config=?", JSON.stringify({ ...JSON.parse(row.config),
+    labels: "skip-review, wip", paths: "docs/", instructions: "Check units." }));
+  const settings = await f.settings();
+  assert.equal(settings.labels, undefined);
+  const { rules } = await f.rule({});
+  assert.deepEqual(rules.map(r => r.kind), ["filter", "ignore", "instruction"]);
+  assert.deepEqual(rules[0].conditions, [{ field: "label", op: "any", values: ["skip-review", "wip"] }]);
+  assert.deepEqual(rules[1].patterns, ["docs/**"]);
+  await f.settings();
+  assert.equal((await f.rule({})).rules.length, 3);
+});
+
+test("a member adds rules for their own repository but never for every repository", async t => {
+  const f = await setup(t);
+  const added = await f.rule({ add: { kind: "instruction", project: null, text: "Flag currency rounding." } });
+  const { owner } = await f.store.one("SELECT owner FROM workspaces");
+  await f.store.run("UPDATE workspaces SET owner=NULL");
+  const listed = await f.rule({});
+  assert.equal(listed.workspaceRules, false);
+  assert.equal(listed.rules[0].editable, false);
+  await f.rule({ add: { kind: "instruction", project: null, text: "Check units." } }, 403);
+  await f.rule({ remove: added.rules[0].id }, 403);
+  const own = await f.rule({ add: { kind: "ignore", project: f.project(), patterns: ["docs/"] } });
+  assert.deepEqual(own.rules.map(r => [r.kind, r.authorId === owner, r.editable]).sort(),
+    [["ignore", true, true], ["instruction", true, false]]);
+});
+
+test("with guides on, a review stores a guide of files it read and the PR panel reads it back", async t => {
+  const f = await setup(t);
+  await f.settings({ guides: true });
+  await f.enable();
+  assert.equal((await f.settings()).guides, true);
+  await f.reviewer.tick();
+  const result = await f.complete();
+  assert.equal(result.history[0].state, "Published");
+  assert.equal(f.posts[0].comments.length, 1);
+  assert.match(f.prompts.at(-1), /reader's guide/);
+  const { guide } = await f.settings({ guide: 7 });
+  assert.equal(guide.sha, f.pr.head.sha);
+  assert.deepEqual(guide.chapters, [{ title: "Pricing", summary: "Negative amounts now return zero before conversion.", files: [target] }]);
+  assert.equal((await f.settings({ guide: 8 })).guide, null);
+});
+
+test("a malformed guide costs the guide alone, never the findings", async t => {
+  const f = await setup(t);
+  f.guideReply = "Here is your guide: https://example.com";
+  await f.settings({ guides: true });
+  await f.enable();
+  await f.reviewer.tick();
+  const result = await f.complete();
+  assert.equal(result.history[0].state, "Published");
+  assert.equal(f.posts[0].comments.length, 1);
+  assert.equal((await f.settings({ guide: 7 })).guide, null);
 });
 
 test("a lost POST response is not automatically replayed after recovery", async t => {

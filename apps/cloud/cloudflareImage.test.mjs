@@ -37,6 +37,13 @@ test("a container accepts only its role, v7 settings and dedicated credential", 
   assert.equal(settings("worker", worker).BOAT_CREDENTIAL, undefined);
   assert.throws(() => settings("worker", { ...worker, MAIL_TOKEN: mail }));
   assert.throws(() => settings("worker", { ...worker, BOAT_CREDENTIAL: undefined }));
+  const review = "vck_" + secret();
+  assert.equal(settings("worker", worker).CARBON_REVIEW_GATEWAY_KEY, undefined);
+  assert.equal(settings("worker", { ...worker, REVIEW_GATEWAY_KEY: review }).CARBON_REVIEW_GATEWAY_KEY, review);
+  assert.throws(() => settings("worker", { ...worker, REVIEW_GATEWAY_KEY: "short" }));
+  assert.throws(() => settings("service", { ...env, REVIEW_GATEWAY_KEY: review }));
+  assert.throws(() => settings("worker", { ...worker,
+    ROLE_ENV: JSON.stringify({ ...JSON.parse(worker.ROLE_ENV), CARBON_REVIEW_GATEWAY_KEY: review }) }));
   const failed = spawnSync(process.execPath, ["cloudflare/image/start.mjs", "service"],
     { env: { ...env, ROLE_ENV: mail }, encoding: "utf8", timeout: 10000 });
   assert.equal(failed.status, 1);

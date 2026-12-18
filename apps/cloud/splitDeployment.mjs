@@ -23,6 +23,8 @@ import { checkPreviewDomain, previewGrantSchema } from "./splitPreviews.mjs";
 import { installActivity } from "./taskActivity.mjs";
 import { gitDefaultsSchema, instructionSchema, profileSchema, subjectSchema } from "./settings.mjs";
 import { domainSchema } from "./domains.mjs";
+import { ruleSchema } from "./reviewRules.mjs";
+import { guideSchema } from "./reviewGuides.mjs";
 
 const schema = `
   CREATE TABLE IF NOT EXISTS split_manifest(
@@ -197,7 +199,8 @@ export async function deployment(config) {
         to_regclass('public.hosted_login_requests') IS NOT NULL AND
         to_regclass('public.workspace_models') IS NOT NULL AND to_regclass('public.workspace_threads') IS NOT NULL AS ready`)).ready;
     // Settings tables can arrive within a version. Existing deployments also need their grants.
-    const settingsTables = ["workspace_instructions", "git_defaults", "workspace_profile", "workspace_log_subjects", "workspace_domains", "domain_joins", "local_activity", "appearance", "wallpapers"];
+    const settingsTables = ["workspace_instructions", "git_defaults", "workspace_profile", "workspace_log_subjects", "workspace_domains", "domain_joins", "local_activity", "appearance", "wallpapers",
+      "review_rules", "review_guides"];
     const addSettings = store.initializeSchema && installed === version && !(await store.one(store.postgres
       ? `SELECT ${settingsTables.map(name => `to_regclass('public.${name}') IS NOT NULL`).join(" AND ")} AS ready`
       : `SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table'
@@ -212,7 +215,8 @@ export async function deployment(config) {
         await connections(store, config.encryptionSecret);
       }
       await installActivity(store);
-      await store.exec([splitBillingSchema, dispatchSchema, onboardingSchema, instructionSchema, gitDefaultsSchema, profileSchema, subjectSchema, domainSchema, appearanceSchema].join("\n"));
+      await store.exec([splitBillingSchema, dispatchSchema, onboardingSchema, instructionSchema, gitDefaultsSchema, profileSchema, subjectSchema, domainSchema, appearanceSchema,
+        ruleSchema, guideSchema].join("\n"));
       if (isolated) {
         await store.exec(checkoutSchema);
         await store.exec(chatSchema);

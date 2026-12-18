@@ -46,7 +46,7 @@ function failure(r: Receipt<unknown>) {
 }
 
 export async function readWorkflow<T>(workspace: string,
-  action: "scheduleList" | "reviewSettings" | "instructions" | "organization" | "gitDefaults" | "domainAdd" | "domainVerify" | "domainRemove",
+  action: "scheduleList" | "reviewSettings" | "reviewRules" | "instructions" | "organization" | "gitDefaults" | "domainAdd" | "domainVerify" | "domainRemove",
   data: object, live: () => boolean) {
   const r = await receipt(workspace, submit<T>(workspace, action, data), live);
   // The status rides along: a hosted refusal carries no sentence, so a caller with a better one picks it by status.

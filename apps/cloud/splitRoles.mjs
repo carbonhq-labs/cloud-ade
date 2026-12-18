@@ -113,10 +113,10 @@ function runtimePolicies(hosted, workflows, delivery) {
     api.sequences += " schedule_runs_rowid_seq";
     for (const op of ["select","insert"]) worker[op] += " review_people";
     worker.columns.update.review_people = "own login connection";
-    const runs = " schedules schedule_runs schedule_events schedule_approvals schedule_policies review_settings review_rounds review_findings";
+    const runs = " schedules schedule_runs schedule_events schedule_approvals schedule_policies review_settings review_rounds review_findings review_rules review_guides";
     worker.select += runs + " schedule_projects workflow_results";
     worker.insert += runs + " schedule_projects workflow_results";
-    worker.update += " review_settings review_rounds review_findings workspace_instructions workspace_profile sharing_defaults workflow git_defaults workspace_domains";
+    worker.update += " review_settings review_rounds review_findings review_rules review_guides workspace_instructions workspace_profile sharing_defaults workflow git_defaults workspace_domains";
     worker.insert += " workspace_instructions workspace_profile sharing_defaults workflow git_defaults workspace_domains";
     worker.select += " workspace_profile sharing_defaults workflow git_defaults workspace_domains";
     worker.delete += " sharing_defaults workspace_domains";
@@ -126,7 +126,7 @@ function runtimePolicies(hosted, workflows, delivery) {
       schedules: "state due", schedule_policies: "approval signing generation", schedule_approvals: "version",
       schedule_runs: "machine state started finished", schedule_events: "context approval reason attempt deferrals ready",
     });
-    worker.delete += " workflow_results";
+    worker.delete += " workflow_results review_rules";
     worker.columns.insert = { dispatch_jobs: api.columns.insert.dispatch_jobs };
     worker.columns.update.dispatch_lock += " position";
     worker.sequences += " schedules_rowid_seq schedule_runs_rowid_seq";

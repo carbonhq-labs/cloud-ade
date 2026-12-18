@@ -9,6 +9,7 @@ import type { Project } from "@/types/events";
 import { GitOrg, GitYou, ScopeTabs } from "./GitSettings";
 import { ReviewForm } from "./Reviews";
 import ReviewRepositories from "./ReviewRepositories";
+import ReviewRules from "./ReviewRules";
 import SettingRow from "./SettingRow";
 
 type Section = "instructions" | "git" | "reviewRepositories" | "reviewAgent";
@@ -44,30 +45,38 @@ function PreferencesForm({ user, org }: { user?: string; org: PrDefaults | null 
 }
 
 /** Review › Agent config: one repository at a time, its agent, instructions, filters and limit. */
+/// Agent config: one repository's mode and guides, then the workspace's review rules.
 function ReviewProjects({ w, overview }: { w: Workspace; overview: Overview }) {
   const [picked, setPicked] = useState("");
   const projects = w.projects.filter(p => p.creator === overview.user.id && p.repo && !p.archived && (!overview.hosted || p.audience === "private"));
   const project = projects.find(p => p.id === picked) ?? projects[0];
-  return <section className="settings-section text-ui">
-    <header>
-      <h2>Review agent</h2>
-      <p className="text-muted-foreground">Set instructions, filters and a daily limit per repository. Choose a review mode to save changes.</p>
-    </header>
-    <div className="settings-card settings-rows">
-      {overview.workspaces.length > 1 && <SettingRow id="review-workspace" label="Workspace" asGroup>
-        <SelectField label="Workspace" value={w.id} options={overview.workspaces.map(item => ({ value: item.id, label: item.name }))}
-          roundedMenu size="sm" onChange={selectWorkspace} />
-      </SettingRow>}
-      {!projects.length ? <div className="flex items-center justify-between gap-2">
-        <p>Reviews need a GitHub project you own.</p>
-        <Button type="button" variant="outline" size="sm" onClick={() => openCloudSettings.emit("workspaceProjects")}>Add project</Button>
-      </div> : <SettingRow id="review-project" label="Repository" asGroup>
-        <SelectField label="Repository" size="sm" roundedMenu className="max-w-72" value={project!.id} onChange={setPicked}
+  const workspaces = overview.workspaces.length > 1 && <SettingRow id="review-workspace" label="Workspace" asGroup>
+    <SelectField label="Workspace" value={w.id} options={overview.workspaces.map(item => ({ value: item.id, label: item.name }))}
+      roundedMenu size="sm" variant="ghost" onChange={selectWorkspace} />
+  </SettingRow>;
+  const heading = <header>
+    <h2>Reviews</h2>
+    <p className="text-muted-foreground">When Carbon reviews pull requests in a repository</p>
+  </header>;
+  return <>
+    {project ? <ReviewForm key={project.id} w={w} overview={overview} project={project} agentOnly heading={heading} picker={<>
+      {workspaces}
+      <SettingRow id="review-project" label="Repository" asGroup description="Mode, daily limit and guides apply to this repository.">
+        <SelectField label="Repository" size="sm" variant="ghost" roundedMenu className="max-w-72" value={project.id} onChange={setPicked}
           options={projects.map(p => ({ value: p.id, label: p.repo }))} />
-      </SettingRow>}
-    </div>
-    {project && <ReviewForm key={project.id} w={w} overview={overview} project={project} agentOnly />}
-  </section>;
+      </SettingRow>
+    </>} /> : <section className="settings-section">
+      {heading}
+      <div className="settings-card settings-rows">
+        {workspaces}
+        <div className="flex items-center justify-between gap-2">
+          <p>Reviews need a GitHub project you own.</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => openCloudSettings.emit("workspaceProjects")}>Add project</Button>
+        </div>
+      </div>
+    </section>}
+    <ReviewRules w={w} overview={overview} projects={projects} />
+  </>;
 }
 
 export default function AgentPreferences({ section, projects = [] }: { section: Section; projects?: Project[] }) {

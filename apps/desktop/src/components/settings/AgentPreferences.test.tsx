@@ -223,5 +223,7 @@ it("lists every owned private repository through the private worker and keeps re
   expect(document.querySelector<HTMLButtonElement>('[aria-label="GitHub status for sam/app"]')!.disabled).toBe(true);
   await act(() => root.render(<TooltipProvider><AgentPreferences section="reviewAgent" /></TooltipProvider>));
   expect(document.body.textContent).not.toContain("Review history");
-  expect(document.body.textContent).toContain("Review mode");
+  for (const text of ["Generate pull request guides", "PR filters", "Ignore paths", "Custom instructions"]) {
+    expect(document.body.textContent).toContain(text);
+  }
 });

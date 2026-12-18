@@ -145,6 +145,16 @@ test("the scheduler and concurrent requests share a cold start, never a customer
   assert.equal(calls.length, 2);
 });
 
+test("the review gateway key reaches the worker alone and moves its instance", async () => {
+  const plain = await environment(service("boat-worker"));
+  const bindings = { ...service("boat-worker"), REVIEW_GATEWAY_KEY: "vck_" + randomUUID() };
+  const keyed = await environment(bindings);
+  assert.equal(plain.REVIEW_GATEWAY_KEY, undefined);
+  assert.equal(keyed.REVIEW_GATEWAY_KEY, bindings.REVIEW_GATEWAY_KEY);
+  assert.equal(JSON.parse(keyed.ROLE_ENV).CARBON_REVIEW_GATEWAY_KEY, undefined);
+  assert.notEqual(keyed.INSTANCE, (await environment({ ...bindings, REVIEW_GATEWAY_KEY: "vck_" + randomUUID() })).INSTANCE);
+});
+
 test("missing approvals, misplaced credentials and stale configurations fail closed before dispatch", async () => {
   for (const bindings of [
     service("boat-worker", { CARBON_BOAT_APPROVE: "other" }),
@@ -157,6 +167,8 @@ test("missing approvals, misplaced credentials and stale configurations fail clo
     service("boat-api", { CARBON_SPLIT_DATABASE_URL: "postgres://carbon_beta_eu1_worker@db.example.test/beta?sslmode=verify-full" }),
     service("boat-billing", { CARBON_SPLIT_DATABASE_URL: "postgres://db.example.test/beta?sslmode=disable" }),
     { ...service("boat-billing"), BOAT_CREDENTIAL: randomUUID() },
+    { ...service("boat-api"), REVIEW_GATEWAY_KEY: "vck_" + randomUUID() },
+    { ...service("boat-worker"), REVIEW_GATEWAY_KEY: "short" },
     { ...service("boat-api"), MAIL_TOKEN: "" },
     { ...service("boat-worker"), ROLE_ENV: "{" },
   ]) {

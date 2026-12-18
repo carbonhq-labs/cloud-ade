@@ -247,6 +247,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
     if (action.startsWith("transcript")) return transcript(store, w, uid, action, data);
     if (["domainAdd", "domainVerify", "domainRemove"].includes(action)) return domains(store, w, uid, action, data, resolveTxt);
     if (action === "reviewSettings") return reviewer.dispatch(w, uid, data);
+    if (action === "reviewRules") return reviewer.rules(w, uid, data);
     if (action === "projectFiles") return configApi.files(w, uid, data);
     if (action === "projectSetup") {
       const result = await setup.dispatch(w, uid, data);
