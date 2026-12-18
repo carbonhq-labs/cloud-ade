@@ -1,23 +1,23 @@
 {
-  "version": "0.1.2",
-  "notes": "### New\n\n- **Search Settings.** Find a setting by name and jump to its page. Each integration now has its own page.\n- **Customize Appearance.** Edit a preset or choose a wallpaper for your Mac.\n\n### Improved\n\n- **Keep browsing while agents work.** When an agent opens a page, Carbon reuses a matching idle tab or opens a background tab.\n- **Move a conversation between checkouts.** Continue a thread on another connected machine from the composer.\n- Carbon runs without a Carbon account. This Mac release leaves Cloud, shared workspaces and billing off.\n\n### Contributors\n\n@matthieu-pm",
-  "pub_date": "2026-12-18T02:38:13.415Z",
+  "version": "0.1.3",
+  "notes": "### Improved\n\n- **New Thread** replaces New Task throughout Carbon, including menus and shortcuts.\n- The Mac app and companion CLI remain free to use without a Carbon account.\n\n### Fixed\n\n- Carbon stops suggesting worktree setup once it detects a setup command for the project.\n- The Board dot now appears only for unread messages in regular channels and clears while you’re viewing Board.\n- Messages no longer show through the Needs you card.\n- The free pull request panel hides paid review controls, including reviewer and label editing.\n- Buttons keep their usual styling, and switches are white again in dark mode. The Capy theme has been removed.\n\n### Contributors\n\nMatthieu",
+  "pub_date": "2026-12-18T04:56:48.419Z",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUVFFxbHloSUFWWmsvdzc1eG9TYjFtOFlzZTZwOVh5azJ3NTdFZFlRc3QyUFJldUNhUE9zYS9YVStQMEpjdWQ0Qk41SUl6NHBMQXFVSzM4eTJCRmJESHR5Umsrc0YzV1F3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NTYxNDcxCWZpbGU6Q2FyYm9uLmFwcC50YXIuZ3oJdmVyc2lvbjowLjEuMgpHNjB3YlF3alhmelFoUG9VOWhhR1AvYWdVUFhZMU9yTUlFUUZpeVA0OUhSUzFxZjNCR1dMczFJbWczTE13bzZLS3FaaGEwa2RHcnN0NFNYR3dRK2NCUT09Cg==",
-      "url": "https://github.com/carbonhq-labs/cloud-ade/releases/download/v0.1.2/Carbon_universal.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUVFFxbHloSUFWWnR4SG9wTzVVU1hIYzVtbGNqZ3JOOGk3K0ZNUDVzZjA0OEVpWkdoZWg0a2ZWY2JYd2JtSi82a1owbnEwT1RNSGhhc3lNTHdoRlJDWlJPbkJsUk5JdWcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NTY5Nzg1CWZpbGU6Q2FyYm9uLmFwcC50YXIuZ3oJdmVyc2lvbjowLjEuMwp4Qk5tZ3NZbXlvK0NwNi9GTWZhTDhKQkVMRWVWOTJlQTl1VC9vdzVZNXJLVTgxcEdmaFpTNTNIUFMwNzdzSzFNMkVpNTFGb0xCYWNYVWtHT2FnQ3pBdz09Cg==",
+      "url": "https://github.com/carbonhq-labs/cloud-ade/releases/download/v0.1.3/Carbon_universal.app.tar.gz"
     },
     "darwin-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUVFFxbHloSUFWWmsvdzc1eG9TYjFtOFlzZTZwOVh5azJ3NTdFZFlRc3QyUFJldUNhUE9zYS9YVStQMEpjdWQ0Qk41SUl6NHBMQXFVSzM4eTJCRmJESHR5Umsrc0YzV1F3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NTYxNDcxCWZpbGU6Q2FyYm9uLmFwcC50YXIuZ3oJdmVyc2lvbjowLjEuMgpHNjB3YlF3alhmelFoUG9VOWhhR1AvYWdVUFhZMU9yTUlFUUZpeVA0OUhSUzFxZjNCR1dMczFJbWczTE13bzZLS3FaaGEwa2RHcnN0NFNYR3dRK2NCUT09Cg==",
-      "url": "https://github.com/carbonhq-labs/cloud-ade/releases/download/v0.1.2/Carbon_universal.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUVFFxbHloSUFWWnR4SG9wTzVVU1hIYzVtbGNqZ3JOOGk3K0ZNUDVzZjA0OEVpWkdoZWg0a2ZWY2JYd2JtSi82a1owbnEwT1RNSGhhc3lNTHdoRlJDWlJPbkJsUk5JdWcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NTY5Nzg1CWZpbGU6Q2FyYm9uLmFwcC50YXIuZ3oJdmVyc2lvbjowLjEuMwp4Qk5tZ3NZbXlvK0NwNi9GTWZhTDhKQkVMRWVWOTJlQTl1VC9vdzVZNXJLVTgxcEdmaFpTNTNIUFMwNzdzSzFNMkVpNTFGb0xCYWNYVWtHT2FnQ3pBdz09Cg==",
+      "url": "https://github.com/carbonhq-labs/cloud-ade/releases/download/v0.1.3/Carbon_universal.app.tar.gz"
     },
     "darwin-aarch64-app": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUVFFxbHloSUFWWmsvdzc1eG9TYjFtOFlzZTZwOVh5azJ3NTdFZFlRc3QyUFJldUNhUE9zYS9YVStQMEpjdWQ0Qk41SUl6NHBMQXFVSzM4eTJCRmJESHR5Umsrc0YzV1F3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NTYxNDcxCWZpbGU6Q2FyYm9uLmFwcC50YXIuZ3oJdmVyc2lvbjowLjEuMgpHNjB3YlF3alhmelFoUG9VOWhhR1AvYWdVUFhZMU9yTUlFUUZpeVA0OUhSUzFxZjNCR1dMczFJbWczTE13bzZLS3FaaGEwa2RHcnN0NFNYR3dRK2NCUT09Cg==",
-      "url": "https://github.com/carbonhq-labs/cloud-ade/releases/download/v0.1.2/Carbon_universal.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUVFFxbHloSUFWWnR4SG9wTzVVU1hIYzVtbGNqZ3JOOGk3K0ZNUDVzZjA0OEVpWkdoZWg0a2ZWY2JYd2JtSi82a1owbnEwT1RNSGhhc3lNTHdoRlJDWlJPbkJsUk5JdWcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NTY5Nzg1CWZpbGU6Q2FyYm9uLmFwcC50YXIuZ3oJdmVyc2lvbjowLjEuMwp4Qk5tZ3NZbXlvK0NwNi9GTWZhTDhKQkVMRWVWOTJlQTl1VC9vdzVZNXJLVTgxcEdmaFpTNTNIUFMwNzdzSzFNMkVpNTFGb0xCYWNYVWtHT2FnQ3pBdz09Cg==",
+      "url": "https://github.com/carbonhq-labs/cloud-ade/releases/download/v0.1.3/Carbon_universal.app.tar.gz"
     },
     "darwin-x86_64-app": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUVFFxbHloSUFWWmsvdzc1eG9TYjFtOFlzZTZwOVh5azJ3NTdFZFlRc3QyUFJldUNhUE9zYS9YVStQMEpjdWQ0Qk41SUl6NHBMQXFVSzM4eTJCRmJESHR5Umsrc0YzV1F3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NTYxNDcxCWZpbGU6Q2FyYm9uLmFwcC50YXIuZ3oJdmVyc2lvbjowLjEuMgpHNjB3YlF3alhmelFoUG9VOWhhR1AvYWdVUFhZMU9yTUlFUUZpeVA0OUhSUzFxZjNCR1dMczFJbWczTE13bzZLS3FaaGEwa2RHcnN0NFNYR3dRK2NCUT09Cg==",
-      "url": "https://github.com/carbonhq-labs/cloud-ade/releases/download/v0.1.2/Carbon_universal.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUVFFxbHloSUFWWnR4SG9wTzVVU1hIYzVtbGNqZ3JOOGk3K0ZNUDVzZjA0OEVpWkdoZWg0a2ZWY2JYd2JtSi82a1owbnEwT1RNSGhhc3lNTHdoRlJDWlJPbkJsUk5JdWcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NTY5Nzg1CWZpbGU6Q2FyYm9uLmFwcC50YXIuZ3oJdmVyc2lvbjowLjEuMwp4Qk5tZ3NZbXlvK0NwNi9GTWZhTDhKQkVMRWVWOTJlQTl1VC9vdzVZNXJLVTgxcEdmaFpTNTNIUFMwNzdzSzFNMkVpNTFGb0xCYWNYVWtHT2FnQ3pBdz09Cg==",
+      "url": "https://github.com/carbonhq-labs/cloud-ade/releases/download/v0.1.3/Carbon_universal.app.tar.gz"
     }
   }
 }
