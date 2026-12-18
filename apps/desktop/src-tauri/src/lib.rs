@@ -1229,6 +1229,10 @@ pub fn run() {
             quit::dismiss_quit,
             apps::list_open_apps,
             fonts::list_font_families,
+            #[cfg(target_os = "macos")]
+            desktop_service::login_item,
+            #[cfg(target_os = "macos")]
+            desktop_service::set_menu_bar,
             apps::open_in_app,
             apps::open_login_terminal,
             accounts::run_agent_login,

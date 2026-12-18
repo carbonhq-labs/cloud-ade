@@ -1,0 +1,32 @@
+import { useEffect, useSyncExternalStore } from "react";
+import { channel } from "@/lib/channel";
+import { IS_MAC } from "@/lib/platform";
+import { useTaskPreferences } from "@/lib/taskPreferences";
+import { invoke } from "@/lib/transport";
+import { hasTaskAccess, isCloudConversation, type Overview, type Workspace } from "@/lib/workspaceCloud";
+
+export const macDesktop = IS_MAC && typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+const changed = channel<void>();
+let error = "";
+export const useMenuError = () => useSyncExternalStore(changed.subscribe, () => error);
+
+export function useMenuBar(overview: Overview | undefined, current: Workspace | undefined, local: { running: number; waiting: number }) {
+  const { menuBar, menuItem, menuWorkspace } = useTaskPreferences();
+  const workspace = overview?.workspaces.find(w => w.id === menuWorkspace) ?? current;
+  const count = menuItem === "icon" ? null : workspace && hasTaskAccess(workspace, overview)
+    ? workspace.machines.filter(m => isCloudConversation(m, overview, workspace) && m.state === "running" &&
+      (menuItem === "waiting" ? m.lease?.waiting : m.lease?.working && !m.lease.waiting)).length
+    : local[menuItem];
+  useEffect(() => {
+    if (!macDesktop) return;
+    let active = true;
+    const finish = (message: string) => {
+      if (active && error !== message) {
+        error = message;
+        changed.emit();
+      }
+    };
+    void invoke("set_menu_bar", { visible: menuBar, count }).then(() => finish(""), e => finish(String(e)));
+    return () => { active = false; };
+  }, [menuBar, count]);
+}

@@ -687,3 +687,52 @@
 @container settings (max-width: 600px) {
   .settings-page[data-page="workspaceAudit"] { width: calc(100% - 32px); padding-top: 24px; }
 }
+
+.settings-page[data-page="general"] {
+  width: min(100% - 48px, 752px);
+  padding-top: clamp(32px, 6vh, 64px);
+  & .settings-heading { margin-bottom: 44px; }
+  & h1 { font-size: max(22px, 1.5em); font-weight: 500; }
+  & .settings-body { gap: 44px; }
+  & .settings-section { gap: 16px; }
+  & h2 { line-height: 20px; }
+  & .settings-card {
+    border-radius: 8px;
+    box-shadow: 0 0 0 1px var(--hairline), 0 1px 3px #0001;
+  }
+  & .settings-rows > * { padding-block: 15px; }
+  & .setting-row { min-height: 67px; }
+  & .setting-row > div:first-child { gap: 0; }
+  & .setting-row :is(label, p) { line-height: max(18px, 1.35em); }
+  & .setting-control > :is([role="combobox"], [aria-haspopup="menu"]) {
+    width: 144px;
+    height: 28px;
+    border-radius: 6px;
+    padding-inline: 8px;
+    border: 1px solid var(--hairline-strong);
+    background: transparent;
+    box-shadow: inset 0 1px 2px #ffffff08, 0 1px 2px #0002;
+    font-size: var(--text-ui);
+    &:hover:not(:disabled) { background: var(--muted); }
+    & > svg:last-child { width: 12px; opacity: .6; }
+  }
+  & [data-setting="Interface"] [role="combobox"], & [data-setting="Input"] [role="combobox"] { width: 128px; }
+  & [data-setting^="Menu bar"] [role="combobox"] { width: 176px; }
+  & [data-setting="Microphone"] [aria-haspopup] { width: 224px; }
+  & [data-slot="switch"] { padding: 2px; box-shadow: inset 0 0 0 1px var(--hairline); }
+  & [data-slot="switch-thumb"] { width: 12px; height: 12px; background: white; box-shadow: 0 1px 2px #0005; }
+}
+[data-theme="default"] .settings-page[data-page="general"] [role="switch"][aria-checked="true"] { background: #4567f5; }
+[data-theme="default"][data-mode="dark"] {
+  & .settings-page[data-page="general"] .settings-card { background: #1b1b1c; }
+  &:not([data-vibrancy][data-transparency]) .settings-scroll:has([data-page="general"]) { background: #121213; }
+}
+@container settings (width < 620px) {
+  .settings-page[data-page="general"] {
+    width: calc(100% - 32px);
+    padding-top: 24px;
+    & .settings-heading { margin-bottom: 24px; }
+    & .settings-body { gap: 24px; }
+    & .setting-row:has([role="combobox"]) { flex-direction: column; align-items: start; gap: 10px; }
+  }
+}

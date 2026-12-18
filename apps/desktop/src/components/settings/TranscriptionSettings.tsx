@@ -300,11 +300,6 @@ export default function TranscriptionSettings({
     );
   }
 
-  const selectedDevice =
-    status.devices.find((d) => d.name === status.selectedDevice)?.name ?? SYSTEM_DEFAULT;
-  const deviceLabel =
-    selectedDevice === SYSTEM_DEFAULT ? "System default" : selectedDevice;
-
   return (
     <div className="settings-stack">
       <section className="settings-section">
@@ -355,40 +350,7 @@ export default function TranscriptionSettings({
       <section className="settings-section" data-setting="Input">
         <h2>Input</h2>
         <div className="settings-card settings-rows">
-          <SettingRow label="Microphone" id="transcription-device"
-            description={!status.devices.length && "No microphone was found."}>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  id="transcription-device"
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="max-w-56 justify-between"
-                >
-                  <span className="truncate">{deviceLabel}</span>
-                  <ChevronDownOutline18 className="size-3 shrink-0 opacity-60" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuRadioGroup
-                  value={selectedDevice}
-                  onValueChange={(next) =>
-                    onSelectDevice(next === SYSTEM_DEFAULT ? null : next)
-                  }
-                >
-                  <DropdownMenuRadioItem value={SYSTEM_DEFAULT}>
-                    System default
-                  </DropdownMenuRadioItem>
-                  {status.devices.map((device) => (
-                    <DropdownMenuRadioItem key={device.name} value={device.name}>
-                      {device.name}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </SettingRow>
+          <MicrophoneRow status={status} onSelectDevice={onSelectDevice} />
           <SettingRow label="Mute while recording" id="transcription-mute"
             description="Keeps other audio out of the transcript. Audio unmutes when recording stops.">
             <Switch id="transcription-mute" checked={status.muteWhileRecording} onCheckedChange={onSetMute} />
@@ -397,4 +359,50 @@ export default function TranscriptionSettings({
       </section>
     </div>
   );
+}
+
+export function MicrophoneRow({ status, onSelectDevice }: {
+  status: TranscriptionStatus | null;
+  onSelectDevice: (device: string | null) => void;
+}) {
+  if (!status) return <p className="text-muted-foreground">Reading microphones…</p>;
+  const selectedDevice =
+    status.devices.find((d) => d.name === status.selectedDevice)?.name ?? SYSTEM_DEFAULT;
+  const deviceLabel =
+    selectedDevice === SYSTEM_DEFAULT ? "System default" : selectedDevice;
+
+  return <SettingRow label="Microphone" id="transcription-device"
+    description={status.devices.length ? "Used for voice input on this device" : "No microphone was found."}>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          id="transcription-device"
+          type="button"
+          size="sm"
+          variant="outline"
+          className="w-56 justify-between font-normal"
+        >
+          <span className="truncate">{deviceLabel}</span>
+          <ChevronDownOutline18 className="size-3 shrink-0 opacity-60" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuRadioGroup
+          value={selectedDevice}
+          onValueChange={(next) =>
+            onSelectDevice(next === SYSTEM_DEFAULT ? null : next)
+          }
+        >
+          <DropdownMenuRadioItem value={SYSTEM_DEFAULT}>
+            System default
+          </DropdownMenuRadioItem>
+          {status.devices.map((device) => (
+            <DropdownMenuRadioItem key={device.name} value={device.name}>
+              {device.name}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  </SettingRow>;
 }

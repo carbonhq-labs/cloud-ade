@@ -22,6 +22,7 @@ export default function SettingRow({
   id,
   label,
   description,
+  searchLabel = label,
   asGroup = false,
   stacked = false,
   trailing,
@@ -29,6 +30,7 @@ export default function SettingRow({
 }: {
   id: string;
   label: string;
+  searchLabel?: string;
   /// A node, not a string: a row whose reason is best said with a mark beside
   /// it should not have to reach past this for the privilege.
   description?: ReactNode;
@@ -54,7 +56,7 @@ export default function SettingRow({
 
   if (stacked) {
     return (
-      <div data-setting={label} className="flex flex-col gap-3">
+      <div data-setting={searchLabel} className="flex flex-col gap-3">
         <div className="flex flex-col gap-0.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             {labelEl}
@@ -68,7 +70,7 @@ export default function SettingRow({
   }
 
   return (
-    <div data-setting={label} className="setting-row flex items-center justify-between gap-4">
+    <div data-setting={searchLabel} className="setting-row flex items-center justify-between gap-4">
       <div className="flex min-w-0 flex-col gap-0.5">
         {labelEl}
         {descriptionEl}

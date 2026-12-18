@@ -1,5 +1,4 @@
-import { useFeatureFlags } from "@/hooks/useFeatureFlags";
-import { useEffect, useRef, useId, useState } from "react";
+import { type ReactNode, useEffect, useRef, useId, useState } from "react";
 import { Bell, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -7,51 +6,45 @@ import { SelectField } from "@/components/ui/select-field";
 import { invoke } from "@/lib/transport";
 import { defaults, useTaskPreferences, setTaskPreferences, type TaskPreferences } from "@/lib/taskPreferences";
 import { useChord } from "@/hooks/useShortcuts";
-import { formatChord } from "@/lib/shortcuts";
+import { defaultChord, formatChord, sameChord } from "@/lib/shortcuts";
 import SettingRow from "./SettingRow";
 
 const actions = [
-  { value: "steer", label: "Steer" }, { value: "queue", label: "Queue" }, { value: "newline", label: "New line" },
+  { value: "steer", label: "Steer", description: "Send during the current turn" },
+  { value: "queue", label: "Queue", description: "Wait for the turn to finish" },
+  { value: "newline", label: "New line" },
 ] as const;
 
-export function SidebarSettings() {
-  const { pagesEnabled } = useFeatureFlags();
-  const { hiddenPages } = useTaskPreferences();
-  return <section className="settings-section" data-setting="Sidebar pages">
-    <h2>Sidebar pages</h2>
-    <div className="settings-card settings-rows">
-      {["Atoms", "Spaces", "Automations", "Design", "Issues"].filter(page => page !== "Spaces" || pagesEnabled).map(page =>
-        <SettingRow key={page} id={"show-" + page} label={page}>
-          <Switch id={"show-" + page} checked={!hiddenPages.includes(page)} onCheckedChange={show =>
-            setTaskPreferences({ hiddenPages: show ? hiddenPages.filter(p => p !== page) : [...hiddenPages, page] })} />
-        </SettingRow>)}
-      <p className="text-ui text-muted-foreground">Hidden pages still open with keyboard shortcuts.</p>
-    </div>
-  </section>;
-}
-
-export function InputSettings() {
+export function InputSettings({ children }: { children?: ReactNode }) {
   const values = useTaskPreferences();
   const chord = useChord("queue.send");
-  const keys = { enter: "Enter", queueKey: chord ? formatChord(chord).join("") : "Queue shortcut", altEnter: "Alt / Option + Enter" };
-  return <section className="settings-section" data-setting="During a turn">
-    <h2>During a turn</h2>
+  const shortcut = chord ? formatChord(chord).join("+") : "Queue shortcut";
+  const queueLabel = chord && sameChord(chord, defaultChord("queue.send")) ? "⌘/Ctrl+Enter" : shortcut;
+  const keys = { enter: "Enter", queueKey: shortcut, altEnter: "Alt / Option + Enter" };
+  const title = children ? "Input" : "During a turn";
+  return <section className="settings-section" data-setting={title}>
+    <h2>{title}</h2>
     <div className="settings-card settings-rows">
-      {(Object.keys(keys) as (keyof typeof keys)[]).map(key =>
-        <SettingRow key={key} asGroup id={"mid-turn-" + key} label={keys[key]}
-          description={key === "queueKey" && !chord ? "Assign a queue shortcut in Shortcuts first." : undefined}>
-          <SelectField roundedMenu label={keys[key]} disabled={key === "queueKey" && !chord}
+      {(Object.keys(keys) as (keyof typeof keys)[]).map(key => {
+        const name = children ? { enter: "Enter behavior", queueKey: `${queueLabel} behavior`, altEnter: "⌥/Alt+Enter behavior" }[key] : keys[key];
+        return <SettingRow key={key} asGroup id={"mid-turn-" + key} label={name}
+          searchLabel={children && key === "queueKey" ? "⌘/Ctrl+Enter behavior" : undefined}
+          description={key === "queueKey" && !chord ? "Assign a queue shortcut in Shortcuts first." :
+            key === "enter" ? "What Enter does during a turn. Shift+Enter always starts a new line." :
+            `What ${key === "queueKey" ? queueLabel : "⌥/Alt+Enter"} does during a turn`}>
+          <SelectField label={name} disabled={key === "queueKey" && !chord}
             value={values[key]} options={actions} onChange={value => setTaskPreferences({ [key]: value })} />
-        </SettingRow>)}
-      <div className="flex items-center gap-4">
-        <p className="mr-auto text-ui text-muted-foreground">Steer sends while the agent works. Queue waits for the next turn. Shift + Enter always starts a new line.</p>
-        <Button size="sm" variant="outline" onClick={() => setTaskPreferences({ enter: defaults.enter, queueKey: defaults.queueKey, altEnter: defaults.altEnter })}><RotateCcw />Reset</Button>
-      </div>
+        </SettingRow>;
+      })}
+      {children}
+    </div>
+    <div className="flex items-center justify-end px-2">
+      <Button size="sm" variant="ghost" onClick={() => setTaskPreferences({ enter: defaults.enter, queueKey: defaults.queueKey, altEnter: defaults.altEnter })}><RotateCcw />Reset input behavior</Button>
     </div>
   </section>;
 }
 
-type Flag = Exclude<keyof TaskPreferences, "hiddenPages" | "enter" | "altEnter" | "queueKey">;
+type Flag = { [K in keyof TaskPreferences]: TaskPreferences[K] extends boolean ? K : never }[keyof TaskPreferences];
 function Toggle({ name, label, description }: { name: Flag; label: string; description: string }) {
   const id = useId();
   const values = useTaskPreferences();

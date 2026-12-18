@@ -1,3 +1,4 @@
+import { engines, taskPreferences } from "./taskPreferences";
 import { IS_MAC, IS_WINDOWS } from "@/lib/platform";
 import { invoke, listen, LOCAL, serverOfSession } from "@/lib/transport";
 import { DOING } from "@/lib/browserVerbs";
@@ -271,6 +272,12 @@ export function useOpenError(sessionId: string): string | null {
 export function clearOpenError(sessionId: string) {
   openErrors.delete(sessionId);
   notify();
+}
+
+/// A link follows the tab preference. Explicit new-tab commands always create one.
+export function openBrowserLink(sessionId: string, url: string) {
+  const tab = taskPreferences().reuseTabs === "always" && tabsBySession.get(sessionId)?.find(t => t.url === url);
+  return tab ? activateTab(sessionId, tab.id) : openInBrowser(sessionId, url, true);
 }
 
 /// `fromBlank` is the blank tab the URL was typed into, which the page
@@ -1095,7 +1102,7 @@ export function normalizeUrl(input: string): string {
   const loopback = /^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(:\d+)?$/i.test(host);
   if (loopback) return `http://${s}`;
   if (/\s/.test(s) || !host.includes(".")) {
-    return `https://www.google.com/search?q=${encodeURIComponent(s)}`;
+    return (engines[taskPreferences().engine] ?? engines.Google) + encodeURIComponent(s);
   }
   return `https://${s}`;
 }

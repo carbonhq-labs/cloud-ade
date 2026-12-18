@@ -1,3 +1,5 @@
+import { browserTarget } from "./browser";
+import { taskPreferences } from "./taskPreferences";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { parsePageUrl } from "@/lib/pageLinks";
 import { openPage } from "@/lib/pages";
@@ -31,14 +33,21 @@ export function usePendingLink(): string | null {
   return useSyncExternalStore(changed.subscribe, () => pending);
 }
 
-/// A click opens the link in Carbon's browser; ⌘-click (Ctrl elsewhere) leaves
-/// for the system one, the way it means "not here" in every browser's own tab
-/// strip. `LinkDialog` is left mounted but nothing raises it: `askLink` is its
-/// way back in.
-export function openLink(url: string, event?: { metaKey: boolean; ctrlKey: boolean }) {
+export function isPullLink(url: string) {
+  return /^https?:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+(?:[/?#]|$)/i.test(url);
+}
+
+export function linkUsesSystem(url: string) {
+  const prefs = taskPreferences();
+  if (isPullLink(url)) return prefs.prLinks === "system";
+  return (browserTarget(url) === "localhost" ? prefs.previewLinks : prefs.externalLinks) === "system";
+}
+
+export function openLink(url: string, event?: { metaKey: boolean; ctrlKey: boolean; altKey?: boolean; shiftKey?: boolean }) {
   const page = parsePageUrl(url);
   if (page) { openPage(page); return; }
-  opener(url, { external: !!(event?.metaKey || event?.ctrlKey) });
+  const modified = event?.metaKey || event?.ctrlKey || event?.altKey || event?.shiftKey;
+  opener(url, { external: !!modified || linkUsesSystem(url) });
 }
 
 /// Puts the question to the reader instead — in Carbon or outside.

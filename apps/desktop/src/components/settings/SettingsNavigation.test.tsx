@@ -321,3 +321,16 @@ it("keeps each preset selectable and edits light and dark on the same resettable
   expect(host.textContent).not.toContain("Create theme");
   pick("System");
 });
+
+it("opens General at a new control and keeps Carbon input defaults", async () => {
+  await type("search engine");
+  await press("Enter");
+  expect(title()).toBe("General");
+  expect(document.activeElement?.getAttribute("data-setting")).toBe("Search engine");
+  const input = host.querySelector('[data-setting="Input"]')!;
+  expect(Array.from(input.querySelectorAll('[role="combobox"]'), button => button.textContent))
+    .toEqual(["Steer", "Queue", "New line"]);
+  expect(host.querySelector('[data-setting="Sidebar layout"]')).toBeNull();
+  expect(host.querySelector('[data-setting="Pages at top"]')).toBeNull();
+  expect(host.querySelector('[data-setting="Issue details position"]')).toBeTruthy();
+});
