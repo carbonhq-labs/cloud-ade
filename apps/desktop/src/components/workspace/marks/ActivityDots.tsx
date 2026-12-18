@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { readLocalStorage, writeLocalStorage } from "@/hooks/useLocalStorage";
+import { isAppActive, onAppActiveChange } from "@/lib/appActive";
 import { channel } from "@/lib/channel";
 import { defaultMotions, motions, type DotState, type Motion } from "./dotMotions";
 import "./activity-dots.css";
@@ -32,6 +33,33 @@ export function useMotion(state: DotState) {
   return options.find(m => m.name === name) ?? options.find(m => m.name === defaultMotions[state])!;
 }
 
+/// The time every mark's animation is aligned to: the document timeline less
+/// the time Carbon spent inactive, when CSS holds every mark paused
+/// (`data-app-inactive`, activity-dots.css). Marks that ran through a pause
+/// all lost the same span, so a mark mounted later lines up with them, and a
+/// mark mounted during one waits at the paused instant rather than starting
+/// over, so nothing jumps on resume.
+export function dotClock() {
+  let pausedAt: number | null = null;
+  let lost = 0;
+  return {
+    pause(now: number) { pausedAt ??= now; },
+    resume(now: number) {
+      if (pausedAt === null) return;
+      lost += now - pausedAt;
+      pausedAt = null;
+    },
+    at: (now: number) => (pausedAt ?? now) - lost,
+  };
+}
+
+const clock = dotClock();
+const timeline = () => Number(document.timeline?.currentTime ?? performance.now());
+if (typeof document !== "undefined") {
+  if (!isAppActive()) clock.pause(timeline());
+  onAppActiveChange((active) => (active ? clock.resume(timeline()) : clock.pause(timeline())));
+}
+
 export const ActivityDots = memo(function ActivityDots({ state, motion, size = 11, paused, speed = 1, label }: {
   state: DotState; motion: Motion; size?: number; paused?: boolean; speed?: number; label?: string;
 }) {
@@ -42,8 +70,11 @@ export const ActivityDots = memo(function ActivityDots({ state, motion, size = 1
   // Align the same motion across independently mounted rows and timers.
   useLayoutEffect(() => {
     if (paused) return;
+    // `currentTime`, not `startTime`: setting the start time plays an animation
+    // CSS holds paused (measured in WebKit), seeking keeps it held.
+    const at = clock.at(timeline());
     for (const animation of strip.current?.getAnimations({ subtree: true }) ?? []) {
-      animation.startTime = 0;
+      animation.currentTime = at;
     }
   }, [motion, paused, speed]);
 

@@ -24,5 +24,7 @@ minimumReleaseAgeExclude:
 patchedDependencies:
   # Crew avatars (CBN-370): tall pill eyes in place of round ones. The library
   # exposes no eye shape, so this edits three constants in its eye stroke.
+  # It also adds `holdBotAvatarFrames`, which stops the shared frame loop while
+  # Carbon is unfocused or hidden (lib/appActive.ts, Board #850).
   # Re-apply by hand on any bump.
   bot-avatars@0.2.2: patches/bot-avatars@0.2.2.patch

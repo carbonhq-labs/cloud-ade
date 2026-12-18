@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type CSSProperties } from "react";
+import { memo, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Check, Users } from "lucide-react";
 
 import SubagentAvatar from "@/components/SubagentAvatar";
@@ -36,12 +36,13 @@ export default memo(function SubagentCard({
     return laneOf(call, subagentById.get(id), resultByCallId.get(id));
   }), [group.calls, subagentById, resultByCallId]);
   const anyLive = lanes.some(isLive);
-  const now = useNow(anyLive);
+  const card = useRef<HTMLDivElement>(null);
+  const now = useNow(anyLive, card);
   const summary = cardSummary(lanes, now);
   const stoppable = lanes.filter((lane) => lane.state === "working" && lane.taskId !== null);
 
   return (
-    <div className="@container w-full max-w-xl rounded-xl border border-hairline bg-card p-1.5 shadow-(--shadow-card)">
+    <div ref={card} className="@container w-full max-w-xl rounded-xl border border-hairline bg-card p-1.5 shadow-(--shadow-card)">
       {/* On the lanes' own columns: the mark centred over the avatars, the title
           starting where the agents' names do. */}
       <div className="flex min-h-8 items-center gap-3 px-2 pt-1 pb-1.5">

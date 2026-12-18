@@ -1,0 +1,83 @@
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const app = vi.hoisted(() => ({ active: true, listeners: new Set<(v: boolean) => void>() }));
+vi.mock("@/lib/appActive", () => ({
+  isAppActive: () => app.active,
+  onAppActiveChange: (listener: (v: boolean) => void) => {
+    app.listeners.add(listener);
+    return () => app.listeners.delete(listener);
+  },
+}));
+vi.mock("bot-avatars", async (original) => {
+  const real = await original<typeof import("bot-avatars")>();
+  return { ...real, holdBotAvatarFrames: vi.fn(real.holdBotAvatarFrames) };
+});
+const setActive = (next: boolean) => {
+  app.active = next;
+  app.listeners.forEach((listener) => listener(next));
+};
+
+// Frames by hand: `flush` runs what is queued, as one display refresh would.
+let frames = new Map<number, FrameRequestCallback>();
+let nextFrame = 1;
+let clock = 0;
+const flush = () => {
+  const due = frames;
+  frames = new Map();
+  clock += 16;
+  due.forEach((run) => run(clock));
+};
+
+beforeEach(() => {
+  vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => { frames.set(nextFrame, run); return nextFrame++; });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
+  // Every character is on screen, and draws into a canvas that takes any call.
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(private readonly report: (entries: { isIntersecting: boolean }[]) => void) {}
+    observe() { this.report([{ isIntersecting: true }]); }
+    unobserve() {}
+    disconnect() {}
+  });
+  const sink: unknown = new Proxy(() => sink, { get: (_, key) => (key === "canvas" ? document.createElement("canvas") : sink), apply: () => sink });
+  HTMLCanvasElement.prototype.getContext = (() => sink) as never;
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+});
+afterEach(() => {
+  setActive(true);
+  vi.unstubAllGlobals();
+});
+
+describe("CrewAvatar", () => {
+  it("holds the shared loop while Carbon is inactive and releases it on return", async () => {
+    const hold = vi.mocked((await import("bot-avatars")).holdBotAvatarFrames);
+    await import("./CrewAvatar");
+    expect(hold.mock.calls).toEqual([[false]]);
+    hold.mockClear();
+    setActive(false);
+    setActive(true);
+    expect(hold.mock.calls.map(([held]) => held)).toEqual([true, false]);
+  });
+
+  // The patch itself, on the real library: a held loop requests no frame at
+  // all, and a released one starts again on the next refresh.
+  it("stops the library's frame loop outright while held", async () => {
+    const { BotAvatar, holdBotAvatarFrames } = await import("bot-avatars");
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(BotAvatar, { size: 24, seed: 1 })));
+    flush();
+    expect(frames.size).toBe(1);
+    holdBotAvatarFrames(true);
+    expect(frames.size).toBe(0);
+    flush();
+    expect(frames.size).toBe(0);
+    holdBotAvatarFrames(false);
+    expect(frames.size).toBe(1);
+    await act(async () => root.unmount());
+    host.remove();
+  });
+});

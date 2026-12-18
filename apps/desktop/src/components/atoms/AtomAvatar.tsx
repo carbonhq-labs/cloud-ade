@@ -3,6 +3,7 @@ import { memo, useLayoutEffect, useRef } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { avatarSeed } from "@/lib/avatarSeed";
 import { useTheme } from "@/hooks/useTheme";
+import { isAppActive, onAppActiveChange } from "@/lib/appActive";
 import { ATOM_COLORS, atomColor, atomLook } from "./looks";
 import { molecule } from "./molecule";
 import type { AtomPresence } from "./types";
@@ -43,18 +44,21 @@ export default memo(function AtomAvatar({ look, presence, size, railIcon = false
     const draw = (now: number) => {
       frame = 0;
       if (!visible || document.hidden) { last = 0; return; }
+      // Unfocused, it still paints a mount or a presence change, frozen, and
+      // schedules nothing after; the first frame back steps by zero.
+      const held = !isAppActive();
       // The first frame is stamped with `performance.now()` and the rest with
       // rAF's frame time, which can be earlier: a negative step ran the
       // thinking lamp's index below zero and the painter threw.
-      const dt = last ? Math.max(0, Math.min((now - last) / 1000, 0.05)) : 0;
-      last = now;
+      const dt = last && !held ? Math.max(0, Math.min((now - last) / 1000, 0.05)) : 0;
+      last = held ? 0 : now;
       const pixels = Math.round(size * devicePixelRatio);
       if (host.width !== pixels || host.height !== pixels) {
         host.width = host.height = pixels;
       }
       ctx.clearRect(0, 0, pixels, pixels);
       const moving = paint(ctx, target.current, dt, motion.matches);
-      if (moving) frame = requestAnimationFrame(draw);
+      if (moving && !held) frame = requestAnimationFrame(draw);
       else last = 0;
     };
     function wake() {
@@ -65,6 +69,7 @@ export default memo(function AtomAvatar({ look, presence, size, railIcon = false
     motion.addEventListener("change", wake);
     window.addEventListener("resize", wake);
     document.addEventListener("visibilitychange", wake);
+    const offActive = onAppActiveChange(wake);
     repaint.current = wake;
     draw(performance.now());
     return () => {
@@ -74,6 +79,7 @@ export default memo(function AtomAvatar({ look, presence, size, railIcon = false
       motion.removeEventListener("change", wake);
       window.removeEventListener("resize", wake);
       document.removeEventListener("visibilitychange", wake);
+      offActive();
     };
   }, [model, seed, size, tint, resolvedMode, railIcon]);
 

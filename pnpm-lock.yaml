@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  bot-avatars@0.2.2: 054be1ad0440beef84f6216d645966cce48c8c4208ceb2bd1e2a3a60cf9aaf02
+  bot-avatars@0.2.2: 35bbab637580b0acb34f99387b980585a558ee3bf577075fb77cc5751fa65830
 
 importers:
 
@@ -147,7 +147,7 @@ importers:
         version: 1.4.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       bot-avatars:
         specifier: 0.2.2
-        version: 0.2.2(patch_hash=054be1ad0440beef84f6216d645966cce48c8c4208ceb2bd1e2a3a60cf9aaf02)(react@19.3.1)
+        version: 0.2.2(patch_hash=35bbab637580b0acb34f99387b980585a558ee3bf577075fb77cc5751fa65830)(react@19.3.1)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -12803,7 +12803,7 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  bot-avatars@0.2.2(patch_hash=054be1ad0440beef84f6216d645966cce48c8c4208ceb2bd1e2a3a60cf9aaf02)(react@19.3.1):
+  bot-avatars@0.2.2(patch_hash=35bbab637580b0acb34f99387b980585a558ee3bf577075fb77cc5751fa65830)(react@19.3.1):
     dependencies:
       react: 19.3.1
 

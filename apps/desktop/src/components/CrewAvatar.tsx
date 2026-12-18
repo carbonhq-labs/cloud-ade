@@ -1,9 +1,19 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { BotAvatar } from "bot-avatars";
+import { BotAvatar, holdBotAvatarFrames } from "bot-avatars";
 
 import { useTheme } from "@/hooks/useTheme";
+import { isAppActive, onAppActiveChange } from "@/lib/appActive";
 import { crewAvatar, type CrewAvatarState } from "@/lib/crewAvatars";
 import { cn } from "@/lib/utils";
+
+// Every character shares the library's one frame loop, held while Carbon is
+// unfocused or hidden. Its `paused` prop is not the way: that also switches the
+// renderer to its still mode, which draws differently. Held, each canvas keeps
+// its last frame, and the first frame after release steps by zero.
+if (typeof document !== "undefined") {
+  holdBotAvatarFrames(!isAppActive());
+  onAppActiveChange((active) => holdBotAvatarFrames(!active));
+}
 
 const waiting = new Map<Element, () => void>();
 let watcher: IntersectionObserver | null = null;
