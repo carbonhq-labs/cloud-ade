@@ -1,7 +1,7 @@
 import { sessionBranch } from "@/lib/pr";
 import type { PrMark, SessionIndexItem } from "@/types/events";
 
-/// The figures the new-task home draws, read off the session index and, for
+/// The figures the new thread home draws, read off the session index and, for
 /// tokens, the server's token ledger. Days are **local calendar days** and
 /// weeks start on Monday, so a session started at 11pm counts for the day the
 /// reader was sitting in.

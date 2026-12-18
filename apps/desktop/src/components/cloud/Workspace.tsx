@@ -123,7 +123,7 @@ export default function Workspace({ w, overview, plan, launch, run, refresh, con
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="mr-auto font-medium">Cloud machines</h2>
             {connected ? <>
-              <Button size="sm" variant="outline" onClick={() => setCreating("task")}><Plus />New task</Button>
+              <Button size="sm" variant="outline" onClick={() => setCreating("task")}><Plus />New Thread</Button>
               <Button size="sm" onClick={() => setCreating("atom")}><Atom />New Cloud Atom</Button>
             </> : <Button size="sm" variant="outline" onClick={connect}>Connect a model in Models</Button>}
           </div>
@@ -203,7 +203,7 @@ function Create({ w, overview, launch, kind, close, submit }: Pick<Props, "w" | 
     if (extras !== null) submit({ kind, size, project, harness: selected.harness, modelProvider: selected.modelProvider, audience,
       ...Object.fromEntries(new FormData(e.currentTarget)), ...extras });
   }}>
-    <h2 className="font-medium">{atom ? "New Cloud Atom" : "New Cloud task"}</h2>
+    <h2 className="font-medium">{atom ? "New Cloud Atom" : "New Cloud Thread"}</h2>
     <Input name="name" autoFocus required maxLength={atom ? 80 : 16000} defaultValue={atom ? launch.name : ""}
       aria-label={atom ? "Atom name" : "Task"} placeholder={atom ? "Name your Atom" : "What should the agent do?"} />
     <div className="grid gap-2 sm:grid-cols-2">

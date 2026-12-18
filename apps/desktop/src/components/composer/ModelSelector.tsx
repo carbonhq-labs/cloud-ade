@@ -600,7 +600,7 @@ export default function ModelSelector({
                       className="relative flex size-6 items-center justify-center rounded-sm opacity-55 transition-opacity hover:opacity-100 aria-checked:opacity-100 disabled:opacity-30"
                     >
                       <AgentIcon harness={agent.id} server={server} brand className="size-3.5" />
-                      {/* On New Task, marked, not disabled. Disabling leaves nowhere to say
+                      {/* On New Thread, marked, not disabled. Disabling leaves nowhere to say
                           why — a tooltip is the only slot left, and the cure is
                           two lines and two buttons. Picking it is what draws the
                           notice under the composer, so the mark is an invitation

@@ -28,7 +28,7 @@ export type Draft = {
 };
 
 /// The composer key an open draft's text lives under in `useDraft`, apart from
-/// the new-task composer's `null` so opening a draft never overwrites text the
+/// the new thread composer's `null` so opening a draft never overwrites text the
 /// reader was typing there. Never a session id, which is a bare uuid.
 export const draftKey = (id: string) => `draft:${id}`;
 

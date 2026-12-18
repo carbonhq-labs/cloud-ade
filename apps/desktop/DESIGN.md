@@ -221,9 +221,9 @@ Icon for `pr` = same one sidebar row and panel toggle draw, so mark and thing it
 
 Hover delay symmetric (150ms): keep cursor merely passing through from popping row open, and let one overshooting on way out come back without it having closed.
 
-## New task home
+## New Thread home
 
-**Workspace is the main new-task composer.** [WorkspaceBar](src/components/composer/WorkspaceBar.tsx) puts the project, machine, checkout and branch above the prompt. Choosing an existing worktree keeps its branch in place. “Ask Carbon to set up” adds an editable prompt for `carbon.json`. Activity opens the [home cards](src/components/home/HomeCards.tsx) below the composer.
+**Workspace is the main new thread composer.** [WorkspaceBar](src/components/composer/WorkspaceBar.tsx) puts the project, machine, checkout and branch above the prompt. Choosing an existing worktree keeps its branch in place. “Ask Carbon to set up” adds an editable prompt for `carbon.json`. Activity opens the [home cards](src/components/home/HomeCards.tsx) below the composer.
 
 **A monochrome halftone fades from the top of the new-task page.** [WorkspaceBackdrop](src/components/home/WorkspaceBackdrop.tsx) draws dots in the theme foreground. Their sizes change slowly and stay fixed with reduced motion.
 

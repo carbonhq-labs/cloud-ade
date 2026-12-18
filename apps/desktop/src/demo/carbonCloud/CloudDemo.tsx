@@ -156,7 +156,7 @@ export default function CloudDemo() {
                 <span className="min-w-0">Task started{current && ` in ${current.name}`} · {setup && "Cloud · "}{machine}</span>
               </span>
               <Button size="sm" onClick={() => { setSetup(null); setSent(""); setOpen("machine"); }}>
-                <Plus />New task
+                <Plus />New Thread
               </Button>
             </div>
           </section>

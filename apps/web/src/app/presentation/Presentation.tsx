@@ -256,7 +256,7 @@ export function Presentation() {
       const changingTask = coding && preparedCodingFocus.current !== focus &&
         (focus === "agents" || preparedCodingFocus.current === "agents");
       if (changingWorkspace || changingTask) {
-        // Pull back before the app opens a new task or switches workspaces.
+        // Pull back before the app opens a new thread or switches workspaces.
         await move(full, 390);
         if (canceled) return;
       }

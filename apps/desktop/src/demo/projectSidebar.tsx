@@ -137,7 +137,7 @@ export function ProjectSidebarDemo() {
             onSelect={setSelected}
             groups={[]}
             onDropSession={() => {}}
-            onNewSession={() => say("New task")}
+            onNewSession={() => say("New Thread")}
             drafts={DRAFTS}
             draftsShown={draftsShown}
             onToggleDrafts={() => { setSettled(false); setDraftsShown(v => !v); }}

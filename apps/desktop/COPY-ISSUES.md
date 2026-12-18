@@ -14,7 +14,7 @@ landed, which is the whole of what that rule bought.
 
 ## Sidebar
 
-**Nav row, below "New task"**
+**Nav row, below "New Thread"**
 
 > Issues
 
@@ -365,11 +365,11 @@ at", never a specific thing.
 
 ## Composer
 
-**Placeholder, new task, tracker connected**
+**Placeholder, new thread, tracker connected**
 
 > Describe a task. #issues. @files. /skills and commands.
 
-**Placeholder, new task, nothing connected**
+**Placeholder, new thread, nothing connected**
 
 > Describe a task. @files. /skills and commands.
 

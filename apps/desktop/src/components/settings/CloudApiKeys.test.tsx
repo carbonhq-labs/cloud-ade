@@ -159,7 +159,7 @@ it("allows folder replies without a new machine or GitHub and blocks a disconnec
   w.projects = [{ ...w.projects[0], repo: "", name: "Folder", copyVersion: null, branch: undefined, setupVersion: null }];
   await start();
   await click("tasks:reply");
-  expect(button("New task size")).toBeUndefined();
+  expect(button("Machine size for new threads")).toBeUndefined();
   overview.connections = [];
   await render();
   expect(button("Create key")!.disabled).toBe(true);

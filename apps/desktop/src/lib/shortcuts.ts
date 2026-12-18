@@ -33,7 +33,7 @@ export type ShortcutGroup = "General" | "Sessions" | "Panels and views" | "Atoms
 /// whenever that tab is not.
 ///
 /// `tab.reopen` and `worktree.toggle` share ⌘⇧T on the same terms: the tab row
-/// is mounted only with a session up, the toggle only on the new-task composer.
+/// is mounted only with a session up, the toggle only on the new thread composer.
 ///
 /// [`IssuesView`]: ../components/IssuesView.tsx
 export const SHARED_CHORDS: [string, string][] = [
@@ -63,7 +63,7 @@ export function mayShareChord(a: string, b: string): boolean {
 /// different actions can never be on screen together, [`SHARED_CHORDS`] is where
 /// that is written down and the test reads it.
 export const SHORTCUTS = [
-  { id: "session.new", label: "New task", group: "Sessions", chord: k("n") },
+  { id: "session.new", label: "New Thread", group: "Sessions", chord: k("n") },
   { id: "session.prev", label: "Previous session", group: "Sessions", chord: k("ArrowUp", { shift: true }) },
   { id: "session.next", label: "Next session", group: "Sessions", chord: k("ArrowDown", { shift: true }) },
   { id: "group.prev", label: "Previous project", group: "Sessions", chord: k("ArrowUp", { alt: true }) },

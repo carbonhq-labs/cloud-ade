@@ -50,7 +50,7 @@ export default function Sidebar({
   className,
 }: {
   children?: ReactNode;
-  /// Makes New Task a button, with the hover fill the app's strip has.
+  /// Makes New Thread a button, with the hover fill the app's strip has.
   onNewTask?: () => void;
   footer?: ReactNode;
   className?: string;
@@ -68,13 +68,13 @@ export default function Sidebar({
             )}
           >
             <Plus />
-            New Task
+            New Thread
             <Keys caps={["⌘", "N"]} className="ml-auto" />
           </button>
         ) : (
           <div className={STRIP_BUTTON}>
             <Plus />
-            New Task
+            New Thread
             <Keys caps={["⌘", "N"]} className="ml-auto" />
           </div>
         )}

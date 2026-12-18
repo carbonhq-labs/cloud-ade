@@ -61,5 +61,5 @@ export function referencePageInTask(page: LocatedPage<Page>) { useInTask?.(page)
 
 let chatWithPages: ((pages: LocatedPage<Page>[], instruction?: string) => void) | null = null;
 export function setPageChatHandler(next: typeof chatWithPages) { chatWithPages = next; }
-/// Opens a new task whose prompt cites each Page, the way "Use in task" cites one.
+/// Opens a new thread whose prompt cites each Page, the way "Use in task" cites one.
 export function startChatWithPages(pages: LocatedPage<Page>[], instruction?: string) { chatWithPages?.(pages, instruction); }

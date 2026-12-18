@@ -1914,7 +1914,7 @@ fn open_devtools(browser: &Browser) {
 const PAGE_CHORDS: &[char] = &['c', 'v', 'x', 'a', 'z', 'f', 'l'];
 
 /// ⌘-chords the app takes before the page, as Chrome reserves its own: close
-/// tab (⌘W), new tab (⌘T), reopen tab (⌘⇧T), new task (⌘N) and quit (⌘Q). A
+/// tab (⌘W), new tab (⌘T), reopen tab (⌘⇧T), new thread (⌘N) and quit (⌘Q). A
 /// page that swallowed these could trap the reader in it. Every other ⌘-chord
 /// goes to the page first and reaches the app only if the page left it alone.
 const APP_FIRST: &[(char, bool)] = &[('w', false), ('t', false), ('t', true), ('n', false), ('q', false)];

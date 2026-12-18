@@ -320,7 +320,7 @@ async fn send_msg(
     let checkout = match (existing_worktree, use_worktree) {
         (Some(path), false) if is_new_session && worktree_name.is_none() && base_ref.is_none() =>
             session::Checkout::Existing(path),
-        (Some(_), _) => fail!("An existing worktree is only valid for a new task without a base."),
+        (Some(_), _) => fail!("An existing worktree is only valid for a new thread without a base."),
         (None, true) => session::Checkout::New { name: worktree_name, base: base_ref.as_deref() },
         (None, false) if base_ref.is_some() => fail!("A base ref needs a new worktree."),
         (None, false) => session::Checkout::Current,

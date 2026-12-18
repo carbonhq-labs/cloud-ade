@@ -26,7 +26,7 @@ const bridge = vi.fn(({ cmd, args }: Request) => {
   return [];
 });
 
-it("remembers detected setup across checkouts and new tasks for just that project", async ({ onTestFinished }) => {
+it("remembers detected setup across checkouts and new threads for just that project", async ({ onTestFinished }) => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");
   const root = createRoot(host);

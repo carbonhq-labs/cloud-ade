@@ -96,7 +96,7 @@ export default function LocalSetup({ back, finish, skip }: { back: () => void; f
         </>}
         {step === "Default" && <>
           {selected && <AgentIcon key={selected} harness={selected} brand className="onboarding-step mx-auto mb-7 size-20" />}
-          <Heading title="Choose an agent">Choose your default for new tasks. You can switch agents at any time.</Heading>
+          <Heading title="Choose an agent">Choose your default for new threads. You can switch agents at any time.</Heading>
           <div className="flex flex-wrap justify-center gap-2">
             {choices.map(id => <Choice key={id} selected={id === selected} pick={() => setChosen(id)}>
               <AgentIcon harness={id} brand className="size-5" />{AGENT_NAMES[id]}

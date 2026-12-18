@@ -217,13 +217,13 @@ function NewKey({ w, overview, created, cancel }: Props & { created: (result: Cr
             <span className="text-muted-foreground">Connect a model in Models first.</span>}
         </div>
         {create && <div className="flex flex-wrap items-center justify-between gap-2">
-          New task size
-          {sizes.length ? <SelectField label="New task size" className="max-w-full" size="sm" value={sizeId} onChange={setSize}
+          Machine size for new threads
+          {sizes.length ? <SelectField label="Machine size for new threads" className="max-w-full" size="sm" value={sizeId} onChange={setSize}
             options={sizes.map(s => ({ value: s.id, label: `${s.cpu} CPU / ${s.ram} GB · ${s.weight}× minutes` }))} /> :
             <span className="text-muted-foreground">No machine size is available on this plan.</span>}
         </div>}
         <label className="flex flex-wrap items-center justify-between gap-2">
-          <span className="min-w-0 flex-1 basis-40">Daily write limit (UTC) <span className="block text-xs text-muted-foreground">1–100 new tasks and replies combined per key.</span></span>
+          <span className="min-w-0 flex-1 basis-40">Daily write limit (UTC) <span className="block text-xs text-muted-foreground">1–100 new threads and replies combined per key.</span></span>
           <Input type="number" name="dailyLimit" required min={1} max={100} value={limit} onChange={e => setLimit(e.target.value)} className="w-20" />
         </label>
       </>}

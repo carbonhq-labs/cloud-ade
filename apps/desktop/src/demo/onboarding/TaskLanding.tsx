@@ -85,7 +85,7 @@ export default function TaskLanding({ profile, project, changeProject, onRemove,
           <span aria-hidden className="toolbar-divider h-4 w-px shrink-0 bg-hairline"
             style={divider ? { position: "absolute", left: divider } : undefined} />
           <TabStrip alignX={divider ? divider + 9 : 0}>
-            <ItemTab label="New Task" active={home} onPick={newTask}
+            <ItemTab label="New Thread" active={home} onPick={newTask}
               icon={<ChatBubbleOvalLeftIcon className="size-3.5 text-muted-foreground" />} />
             {preview !== "Tasks" && <ItemTab label={preview} active={!home} icon={null}
               onPick={() => show(preview)} onClose={() => { setPreview("Tasks"); newTask(); }} />}

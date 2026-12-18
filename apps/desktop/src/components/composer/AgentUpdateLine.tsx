@@ -12,7 +12,7 @@ import {
 } from "@/hooks/useAgentUpdates";
 import type { Harness } from "@/types/events";
 
-/// The picked agent's CLI being behind, under the new-task composer.
+/// The picked agent's CLI being behind, under the new thread composer.
 ///
 /// Drawn only while there is something to say, the app's own update row's
 /// reading. Same muted metrics as the "Press ⏎ to send" hint above it, since it

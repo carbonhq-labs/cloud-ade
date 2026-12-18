@@ -139,7 +139,7 @@ function ProjectRemotesDemo() {
             </ul>
           </div>
           <section className="flex flex-col gap-2">
-            <strong>New task, ade</strong>
+            <strong>New Thread, ade</strong>
             <div data-composer-toolbar className="flex w-fit items-center rounded-xl border border-border bg-card p-1">
               <ProjectSelector projects={PROJECTS} value={value} onSelect={setValue} onAttached={() => {}} />
             </div>

@@ -437,7 +437,7 @@ pub async fn deliver_hosted_claude(
     let Some(login) = current.get("login") else {
         return Ok(());
     };
-    let missing = "Connect Claude on this Mac before starting a new task.";
+    let missing = "Connect Claude on this Mac before starting a new thread.";
     let entry = saved(&base, &owner).await?.ok_or(missing)?;
     if current["requestId"] != request_id
         || current["action"] != "create"

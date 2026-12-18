@@ -6,7 +6,7 @@ import { channel } from "@/lib/channel";
 import type { Attachment } from "@/types/events";
 
 /// What is pinned to the composer but not yet sent, keyed by the session it was
-/// attached to. `null` is the new task's own key, exactly as in `useDraft` — and
+/// attached to. `null` is the new thread's own key, exactly as in `useDraft` — and
 /// for the same reason: `AppShell` moves the footer when it is centered, so
 /// crossing from the empty state into a session unmounts `ChatInput` and mounts
 /// a fresh one. Anything held in component state would be lost on that switch.
@@ -26,7 +26,7 @@ const { emit, subscribe } = channel<void>();
 // would loop forever.
 const EMPTY: Attachment[] = [];
 
-/// The tray a composer reads: a session's or a draft's own, and on a new task
+/// The tray a composer reads: a session's or a draft's own, and on a new thread
 /// the project's, so switching projects and coming back finds what was pinned
 /// there — a remote project's tiles have already started uploading to it.
 export const attachmentKey = (composerKey: string | null, cwd: string | null): string | null =>

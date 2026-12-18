@@ -19,7 +19,7 @@ import TaskLanding from "./TaskLanding";
 import Tour, { tour, type Stop } from "@/components/onboarding/Tour";
 import Welcome from "@/components/onboarding/Welcome";
 
-const steps = ["Welcome", "Profile", ...tour.map(stop => stop.name), "Setup", "Choose", "Project", "Server", "New Task"] as const;
+const steps = ["Welcome", "Profile", ...tour.map(stop => stop.name), "Setup", "Choose", "Project", "Server", "New Thread"] as const;
 type Step = typeof steps[number];
 const repositories = ["atlas", "studio", "handbook"];
 
@@ -52,11 +52,11 @@ export default function Onboarding() {
 
   const land = useCallback(() => {
     setMorphing(false);
-    setStep("New Task");
+    setStep("New Thread");
   }, []);
 
   useLayoutEffect(() => {
-    if (step === "New Task") focusComposerOnMount();
+    if (step === "New Thread") focusComposerOnMount();
   }, [step]);
 
   function finish(connect: boolean) {
@@ -101,7 +101,7 @@ export default function Onboarding() {
       case "Choose":
         return <>
           <div className="mb-7 flex justify-center" key={agent}><AgentIcon harness={agent} brand className="onboarding-step size-20" /></div>
-          <Heading title="Choose an agent">You can switch agents with each new task.</Heading>
+          <Heading title="Choose an agent">You can switch agents with each new thread.</Heading>
           <div className="flex flex-wrap justify-center gap-2">
             {ready.map(id => <Choice key={id} selected={id === agent} pick={() => setAgent(id)}>
               <AgentIcon harness={id} brand className="size-5" />{AGENT_NAMES[id]}
@@ -133,7 +133,7 @@ export default function Onboarding() {
           <p className="mt-3 text-xs text-muted-foreground">Demo only. No connection will be made.</p>
         </>;
       case "Welcome":
-      case "New Task":
+      case "New Thread":
         return null;
       default:
         return <Tour name={step} jump={setStep} />;
@@ -141,8 +141,8 @@ export default function Onboarding() {
   }
 
   return (
-    <main className={step === "New Task" ? "first-run h-dvh text-foreground" : "first-run grid min-h-dvh place-items-center bg-background px-4 py-16 text-foreground"}>
-      {(step === "New Task" || morphing) && (
+    <main className={step === "New Thread" ? "first-run h-dvh text-foreground" : "first-run grid min-h-dvh place-items-center bg-background px-4 py-16 text-foreground"}>
+      {(step === "New Thread" || morphing) && (
         <div className={morphing ? "task-landing fixed inset-0 opacity-0" : "task-landing h-full"} inert={morphing}>
           <TaskLanding profile={profile} project={project} changeProject={setAttached}
             onProfile={() => { setEditingProfile(true); setStep("Profile"); }} onSettings={() => setPalette(true)}
@@ -164,7 +164,7 @@ export default function Onboarding() {
         </div>
       )}
       {step === "Welcome" ? <Welcome intro={intro} settle={() => setIntro(false)} start={next} />
-        : step !== "New Task" && (
+        : step !== "New Thread" && (
           <form inert={morphing} key={stop ? "tour" : step} aria-label={step} onSubmit={event => { event.preventDefault(); next(); }}
             className="w-full min-w-0 max-w-[700px] text-center">
             <div className="onboarding-step" aria-live="polite">{content()}</div>

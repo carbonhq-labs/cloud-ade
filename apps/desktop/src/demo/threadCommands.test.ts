@@ -7,7 +7,7 @@ const commands = [
   { group: "Threads", label: "Set up Carbon", keywords: "ade worktrees" },
   { group: "Files", label: "README.md", keywords: "Carbon" },
   { group: "Files", label: "carbon.json", keywords: "ade" },
-  { group: "Actions", label: "New thread" },
+  { group: "Actions", label: "New Thread" },
 ] as const;
 
 it("keeps groups in menu order and ranks filenames above matches in the project name", () => {

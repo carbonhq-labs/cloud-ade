@@ -62,7 +62,7 @@ const RECENT_ROWS = 4;
 const PR_ROWS = 3;
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-/// The cards under the new-task composer: what has been going on, and the ways
+/// The cards under the new thread composer: what has been going on, and the ways
 /// back into it. Every figure but tokens is read off what the app already
 /// holds — the session index, the sidebar's PR marks and subscription usage —
 /// so the page costs no read of its own beyond the usage poll, `App`'s read of

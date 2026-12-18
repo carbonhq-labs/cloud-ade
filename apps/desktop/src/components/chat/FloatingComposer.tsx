@@ -34,9 +34,9 @@ type Edges = { readonly left: boolean; readonly top: boolean };
 /// Size, fold and minimise are one reader preference across sessions, so the
 /// card is where it was left whichever task it is showing.
 ///
-/// A new task's full browser has no session yet: the card is the composer
-/// under a "New task" row, with nothing to fold out and no task to act on.
-/// The first send keeps the new task's id, so the reader stays on the page.
+/// A new thread's full browser has no session yet: the card is the composer
+/// under a "New Thread" row, with nothing to fold out and no task to act on.
+/// The first send keeps the new thread's id, so the reader stays on the page.
 export default function FloatingComposer({
   item,
   busy,
@@ -81,7 +81,7 @@ export default function FloatingComposer({
         <MessageCircle className="size-4 shrink-0 text-muted-foreground" />
       )}
       {!item ? (
-        <span className="ml-1 min-w-0 truncate text-ui font-medium">New task</span>
+        <span className="ml-1 min-w-0 truncate text-ui font-medium">New Thread</span>
       ) : renaming ? (
         <RenameField
           title={item.title}
@@ -396,7 +396,7 @@ function useToolbarFloor(ref: React.RefObject<HTMLElement | null>, hidden: boole
       const pad = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
       const natural =
         kids.reduce((sum, kid) => sum + kid.scrollWidth, 0) + gap * Math.max(0, kids.length - 1) + pad;
-      // Whatever sits beside the row in the card — Send on a new task, the
+      // Whatever sits beside the row in the card — Send on a new thread, the
       // card's own padding — is the card's width less the row's.
       setFloor(Math.ceil(natural + card.offsetWidth - row.clientWidth));
     };

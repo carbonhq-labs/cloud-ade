@@ -75,7 +75,7 @@ function Demo() {
       </section>
       <footer className="flex flex-wrap items-center justify-center gap-x-5 gap-y-3 px-4 py-6 text-ui text-muted-foreground">
         <div role="group" aria-label="Task state" className="lab-group">
-          {([["new", "New task"], ["idle", "In session"], ["busy", "Running"]] as const).map(([id, name]) =>
+          {([["new", "New Thread"], ["idle", "In session"], ["busy", "Running"]] as const).map(([id, name]) =>
             <Button key={id} size="sm" variant="ghost" aria-pressed={state === id} onClick={() => setState(id)}>{name}</Button>
           )}
           <DropdownMenu>

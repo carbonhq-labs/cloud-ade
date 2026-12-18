@@ -133,7 +133,7 @@ export function ThreadSearch(props: Props) {
     }
   }
   items.push(
-    { group: "Actions", label: "New thread", icon: <SquarePen />, keywords: "task", run: () => onNew("") },
+    { group: "Actions", label: "New Thread", icon: <SquarePen />, keywords: "task", run: () => onNew("") },
     { group: "Actions", label: "New Atom", icon: <AtomIcon />, run: () => props.onAtom(null) },
     { group: "Actions", label: "Open Board", icon: <MessagesSquare />, run: props.onBoard },
   );
@@ -204,7 +204,7 @@ export function ThreadSearch(props: Props) {
           role="combobox" aria-controls="thread-results" aria-expanded="true" aria-autocomplete="list"
           aria-activedescendant={selectedItem ? "thread-command-" + index : undefined}
           value={query} onChange={e => { setQuery(e.target.value); setActive(0); }} onKeyDown={keyDown} />
-        <button type="button" onClick={() => { onClose(); onNew(query.trim()); }}>New thread <kbd>⇥</kbd></button>
+        <button type="button" onClick={() => { onClose(); onNew(query.trim()); }}>New Thread <kbd>⇥</kbd></button>
       </div>
       <div className="search-tabs" role="group" aria-label="Search categories" ref={tabs}>
         {categories.map(tab => <button key={tab} type="button" aria-pressed={tab === category}

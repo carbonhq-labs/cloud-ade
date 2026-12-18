@@ -41,7 +41,7 @@ type AppShellProps = {
   /// against, so pinning it to the bottom leaves the one usable control as far
   /// from the eye as the window allows. `children` is not rendered in this state.
   centered?: boolean;
-  /// Drawn under the composer in the centered state: the new-task home's
+  /// Drawn under the composer in the centered state: the new thread home's
   /// cards. The pair is centered as one block, and scrolls where it runs past
   /// the window.
   home?: { open: boolean; cards: ReactNode };

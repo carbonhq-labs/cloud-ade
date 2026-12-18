@@ -4,7 +4,7 @@ import { groupFor } from "@/lib/projectMachines";
 import type { ServerId } from "@/lib/transport";
 import type { Project } from "@/types/events";
 
-/// The new-task home's headline: Carbon's mark over a question naming the
+/// The new thread home's headline: Carbon's mark over a question naming the
 /// project the task will run in. The name opens the same picker as the
 /// composer's, so the place a task lands is said, and changed, where the eye
 /// starts.
