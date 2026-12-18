@@ -1066,6 +1066,7 @@ export const canvasEditor = definePrimitive({
       }),
       live: live((s: State) => ({
         "data-panning": s.panning ? "" : undefined,
+        "data-gesture": s.moving || s.resizing ? "" : undefined,
         "data-measuring": s.measuring ? "" : undefined,
         // Point editing draws its own handles, so the selection box and hover step aside.
         "data-vector-editing": s.editing && byId(s.doc).get(s.editing)?.path ? "" : undefined,

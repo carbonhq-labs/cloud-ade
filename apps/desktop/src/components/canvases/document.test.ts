@@ -38,7 +38,10 @@ describe("project canvas documents", () => {
       l.effects[0].fields.color = "@ink";
     });
     token.value = "#abcdef";
-    doc.elements.forEach((l) => expect(layerAppearance(l, doc.tokens).background).toContain("#abcdef"));
+    doc.elements.forEach((l) => {
+      const { background, color } = layerAppearance(l, doc.tokens);
+      expect(l.kind === "Text" ? color : background).toContain("#abcdef");
+    });
     const detached = removeToken(doc, token);
     expect(detached.pages[0].background).toBe("#abcdef");
     expect(detached.elements.map((l) => l.effects[0].fields.color)).toEqual(["#abcdef", "#abcdef"]);
@@ -192,4 +195,85 @@ it("sends the root message and each attributed reply in order", () => {
     replies: [{ author: "session-1", timestamp: "2026-11-29T12:00:00Z", text: "Aligned" }],
   });
   expect(text).toBe("Thread pin (open)\n\nUnknown author\nAlign this\n\nsession-1 · 2026-11-29T12:00:00Z\nAligned");
+});
+
+describe("text paint", () => {
+  const text = (fill: Record<string, string>) => {
+    const layer = newLayer("Text", "page-1", null, 0, 0);
+    Object.assign(layer.effects[0].fields, fill);
+    return layer;
+  };
+  const clipped = { backgroundClip: "text", WebkitBackgroundClip: "text", color: "transparent" };
+
+  it("paints a single solid fill as the text's colour, with nothing clipped", () => {
+    const style = layerAppearance(text({ color: "#123456" }), []);
+    expect(style.color).toBe("#123456");
+    expect(style.background).toBe("");
+    expect(style.backgroundClip).toBeUndefined();
+    expect(style.WebkitBackgroundClip).toBeUndefined();
+  });
+
+  it("resolves a token, and clips the text to its box as the gradient did", () => {
+    const tokens: Token[] = [{ id: "ink", kind: "Color", name: "Ink", value: "#fafafa" }];
+    expect(layerAppearance(text({ color: "@ink" }), tokens)).toMatchObject({ color: "#fafafa", overflow: "clip" });
+    const hidden = text({ color: "#123456" });
+    hidden.style.overflow = "hidden";
+    expect(layerAppearance(hidden, []).overflow).toBe("hidden");
+  });
+
+  it("clips a see-through fill, whose overlapping glyphs the mask merges and a colour would darken", () => {
+    expect(layerAppearance(text({ color: "#123456", opacity: "40%" }), [])).toMatchObject(clipped);
+    for (const color of ["#12345680", "#1238", "rgb(0 0 0 / 50%)", "rgba(0, 0, 0, 0.5)", "transparent", "color-mix(in srgb, red 50%, blue)"])
+      expect(layerAppearance(text({ color }), [])).toMatchObject(clipped);
+    for (const color of ["#123", "#123f", "#123456ff", "rgb(1 2 3)", "rgba(1, 2, 3, 1)", "hsl(10 50% 50% / 100%)", "rebeccapurple"])
+      expect(layerAppearance(text({ color }), []).color).toBe(color);
+  });
+
+  it("clips under a stroke, an inner shadow or a border, which painted over the old fill", () => {
+    for (const kind of ["Text stroke", "Inner shadow", "Border"] as const) {
+      const layer = text({ color: "#123456" });
+      layer.effects.push(newEffect(kind));
+      expect(layerAppearance(layer, [])).toMatchObject(clipped);
+      layer.effects[1].enabled = false;
+      expect(layerAppearance(layer, []).color).toBe("#123456");
+    }
+    const shadowed = text({ color: "#123456" });
+    shadowed.effects.push(newEffect("Shadow"), newEffect("Outline"));
+    expect(layerAppearance(shadowed, []).color).toBe("#123456");
+  });
+
+  it("clips gradients and images to the text", () => {
+    for (const type of ["Linear", "Radial", "Conic"]) {
+      const style = layerAppearance(text({ type }), []);
+      expect(style).toMatchObject(clipped);
+      expect(style.background).toMatch(/gradient\(/);
+    }
+    const image = text({ type: "Image", image: "data:image/png;base64,AAAA" });
+    expect(layerAppearance(image, [])).toMatchObject(clipped);
+  });
+
+  it("clips two stacked fills, and text with no fill paints nothing", () => {
+    const layer = text({});
+    layer.effects.push(newEffect("Fill"));
+    expect(layerAppearance(layer, [])).toMatchObject(clipped);
+    layer.effects = [];
+    expect(layerAppearance(layer, [])).toMatchObject({ ...clipped, background: "" });
+  });
+
+  it("clips when a run paints its own colour, since the fill also paints beneath it", () => {
+    const layer = text({ color: "#123456" });
+    layer.text = "Hello world";
+    layer.runs = [{ start: 0, end: 5, style: { fontWeight: "700" } }];
+    expect(layerAppearance(layer, []).color).toBe("#123456");
+    layer.runs = [{ start: 0, end: 5, style: { color: "#ff0000" } }];
+    expect(layerAppearance(layer, [])).toMatchObject(clipped);
+    layer.runs = [{ start: 0, end: 5, style: { backgroundImage: "linear-gradient(90deg, #f00, #00f)" } }];
+    expect(layerAppearance(layer, [])).toMatchObject(clipped);
+  });
+
+  it("leaves other layer kinds' fills alone", () => {
+    const frame = newLayer("Frame", "page-1", null, 0, 0);
+    expect(layerAppearance(frame, [])).toMatchObject({ background: "linear-gradient(#ffffff, #ffffff)" });
+    expect(layerAppearance(frame, []).color).toBeUndefined();
+  });
 });

@@ -69,6 +69,7 @@ import {
 } from "@/components/canvases/layoutModel";
 import { canvasEditor, guideSlots, handles, hugePage, type CanvasEditorOptions, type Tool } from "./primitive";
 import { captureBoard } from "./captureBoard";
+import { clipIsIdle } from "./frameClip";
 import { intersects, paintBounds, type Area } from "./paintBounds";
 import { nextArea } from "./drawnArea";
 import { VectorTools } from "./VectorTools";
@@ -662,17 +663,19 @@ export const LayerNode = memo(function LayerNode({
   api?: Api;
 }) {
   const flow = inFlow(doc, layer);
+  const idleClip = useMemo(() => clipIsIdle(layer, childMap, doc.tokens, flow), [layer, childMap, doc.tokens, flow]);
   const style = useMemo((): CSSProperties => {
     const base = boardLayerStyle(layer, doc.tokens, flow);
     // Drags write --resize-* and translate; the committed box is only the fallback.
     return {
       ...base,
+      ...(idleClip && { overflow: "visible" }),
       left: flow ? undefined : `var(--resize-x, ${layer.x}px)`,
       top: flow ? undefined : `var(--resize-y, ${layer.y}px)`,
       width: sized(layer, "width") ? `var(--resize-width, ${layer.style.width})` : base.width,
       height: sized(layer, "height") ? `var(--resize-height, ${layer.style.height})` : base.height,
     };
-  }, [layer, doc.tokens, flow]);
+  }, [layer, doc.tokens, flow, idleClip]);
   const children = useMemo(
     () => (
       <>
@@ -692,7 +695,7 @@ export const LayerNode = memo(function LayerNode({
   const sizesItself = !sized(layer, "width") || !sized(layer, "height");
   const attach = useCallback((el: HTMLDivElement | null) => (el ? api?.attach(el, layer.id, sizesItself) : undefined), [api, layer.id, sizesItself]);
   return (
-    <div ref={attach} className="cs-layer" style={style} tabIndex={-1} data-layer={layer.id} data-kind={layer.kind}>
+    <div ref={attach} className="cs-layer" style={style} tabIndex={-1} data-layer={layer.id} data-kind={layer.kind} data-idle-clip={idleClip ? "" : undefined}>
       {children}
     </div>
   );

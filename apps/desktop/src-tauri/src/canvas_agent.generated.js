@@ -2472,6 +2472,50 @@ var CanvasAgent = (function(exports) {
 	function fillPaint(color, opacity) {
 		return opacity === "100%" ? color : `color-mix(in srgb, ${color} ${opacity}, transparent)`;
 	}
+	var paintedFills = /* @__PURE__ */ new Set([
+		"Image",
+		"Linear",
+		"Radial",
+		"Conic"
+	]);
+	/** A text layer's colour when its only fill is solid, else undefined. */
+	function solidTextColor(layer, tokens) {
+		const fills = layer.effects.filter((e) => e.enabled && e.kind === "Fill");
+		if (layer.kind !== "Text" || fills.length !== 1) return;
+		const f = Object.fromEntries(Object.entries(fills[0].fields).map(([k, v]) => [k, resolve(v, tokens)]));
+		if (paintedFills.has(f.type) || !f.color) return;
+		return fillPaint(f.color, percent(f.opacity || "100%"));
+	}
+	/** Whether a colour is certainly opaque; anything this can't read counts as not. */
+	function opaque(color) {
+		const c = color.trim().toLowerCase();
+		const hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(c)?.[1];
+		if (hex) return hex.length === 3 || hex.length === 6 || /^(f|ff)$/.test(hex.slice(hex.length === 4 ? 3 : 6));
+		const fn = /^(rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(([^()]*)\)$/.exec(c);
+		if (fn) {
+			const alpha = fn[2].includes("/") ? fn[2].split("/")[1] : fn[2].split(",")[3];
+			return alpha === void 0 || ["1", "100%"].includes(alpha.trim());
+		}
+		return /^[a-z]+$/.test(c) && c !== "transparent" && c !== "currentcolor";
+	}
+	var paintedOverFill = /* @__PURE__ */ new Set([
+		"Text stroke",
+		"Inner shadow",
+		"Border"
+	]);
+	/**
+	* The colour a text layer can paint its glyphs with directly, else undefined and the fill stays
+	* clipped to the text. That clip costs WebKit an offscreen mask and a transparency layer per text
+	* run, each tile it repaints. Only where both look the same: an opaque fill, since the mask merges
+	* overlapping glyphs that a see-through colour would darken; no run with its own colour or paint,
+	* since the fill also paints beneath that run's antialiased edges.
+	*/
+	function plainTextColor(layer, tokens) {
+		if (layer.runs?.some((run) => run.style.color || run.style.backgroundImage)) return;
+		if (layer.effects.some((e) => e.enabled && paintedOverFill.has(e.kind))) return;
+		const color = solidTextColor(layer, tokens);
+		if (color && opaque(color) && (typeof CSS === "undefined" || CSS.supports("color", color))) return color;
+	}
 	function layerAppearance(layer, tokens) {
 		const css = Object.fromEntries(Object.entries(layer.style).map(([k, v]) => [k === "borderRadius" ? "--ce-layer-radius" : k, resolve(v, tokens)]));
 		if (flowDisplay(css.display) === "grid") {
@@ -2542,9 +2586,16 @@ var CanvasAgent = (function(exports) {
 		}
 		css.background = fills.join(", ");
 		if (layer.kind === "Text") {
-			css.backgroundClip = "text";
-			css.WebkitBackgroundClip = "text";
-			css.color = "transparent";
+			const plain = plainTextColor(layer, tokens);
+			if (plain) {
+				css.background = "";
+				css.color = plain;
+				if (!css.overflow || css.overflow === "visible") css.overflow = "clip";
+			} else {
+				css.backgroundClip = "text";
+				css.WebkitBackgroundClip = "text";
+				css.color = "transparent";
+			}
 			css.whiteSpace = "pre-wrap";
 		}
 		css.boxShadow = shadows.join(", ");
@@ -2631,6 +2682,7 @@ var CanvasAgent = (function(exports) {
 			delete style.backgroundClip;
 			delete style.WebkitBackgroundClip;
 			style.color = solid;
+			if (style.overflow === "clip") style.overflow = resolve(layer.style?.overflow, tokens);
 		} else if (layer.kind === "Text" && !style.background) style.background = "none";
 		else if (solid !== null && layer.kind !== "Vector") style.background = solid;
 		if (style.WebkitBackdropFilter === style.backdropFilter) delete style.WebkitBackdropFilter;
