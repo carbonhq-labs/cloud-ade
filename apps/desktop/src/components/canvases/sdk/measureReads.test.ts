@@ -1,0 +1,377 @@
+// @vitest-environment happy-dom
+import { applyAttrs, attrs, bind } from "@ui-sdk/core/renderer";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { newLayer, type Document, type Layer } from "../document";
+import { canvasEditor, handles } from "./primitive";
+
+// happy-dom lays nothing out, so the board's geometry is modelled here: each layer's box from its
+// inline style and drag drafts, placed on screen by the world's transform. Every read the editor
+// makes of it is counted, and the world's own reads apart.
+
+type Box = { x: number; y: number; w: number; h: number };
+const reads = { count: 0, world: 0 };
+const boxes = new Map<HTMLElement, Box>();
+let worldEl: HTMLElement | undefined;
+
+/** The world's pan and zoom as its style says now. */
+function worldAt(el: HTMLElement) {
+  const m = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)\s*scale\(([-\d.]+)\)/.exec(el.style.transform);
+  return m ? { x: +m[1], y: +m[2], z: +m[3] } : { x: 0, y: 0, z: 1 };
+}
+
+/** The box a layer shows now, in canvas units: its committed box with the drag drafts on top, as the board's CSS does. */
+function shown(el: HTMLElement): Box {
+  const base = boxes.get(el)!;
+  const v = (name: string, fallback: number) => {
+    const raw = el.style.getPropertyValue(name);
+    return raw ? parseFloat(raw) : fallback;
+  };
+  return {
+    x: v("--resize-x", base.x) + v("--move-x", 0),
+    y: v("--resize-y", base.y) + v("--move-y", 0),
+    w: v("--resize-width", base.w),
+    h: v("--resize-height", base.h),
+  };
+}
+
+const domRect = (b: Box) => ({ x: b.x, y: b.y, left: b.x, top: b.y, width: b.w, height: b.h, right: b.x + b.w, bottom: b.y + b.h, toJSON: () => ({}) }) as DOMRect;
+
+/** A layer's box on screen. */
+function onScreen(el: HTMLElement) {
+  const t = worldAt(worldEl!),
+    b = shown(el);
+  return domRect({ x: t.x + b.x * t.z, y: t.y + b.y * t.z, w: b.w * t.z, h: b.h * t.z });
+}
+
+function counted(el: HTMLElement, read: () => DOMRect, size: () => { w: number; h: number }) {
+  el.getBoundingClientRect = () => (reads.count++, read());
+  for (const [prop, pick] of [["offsetWidth", "w"], ["offsetHeight", "h"]] as const)
+    Object.defineProperty(el, prop, { configurable: true, get: () => (reads.count++, size()[pick]) });
+}
+
+// One observer the test fires by hand: happy-dom's never reports.
+let observers: { callback: ResizeObserverCallback; targets: Set<Element> }[] = [];
+class FakeResizeObserver {
+  entry: { callback: ResizeObserverCallback; targets: Set<Element> };
+  constructor(callback: ResizeObserverCallback) {
+    this.entry = { callback, targets: new Set() };
+    observers.push(this.entry);
+  }
+  observe(el: Element) { this.entry.targets.add(el); }
+  unobserve(el: Element) { this.entry.targets.delete(el); }
+  disconnect() { this.entry.targets.clear(); }
+}
+const report = (els: Element[]) => {
+  for (const o of observers) {
+    const hit = els.filter((el) => o.targets.has(el));
+    if (hit.length) o.callback(hit.map((target) => ({ target }) as ResizeObserverEntry), o as unknown as ResizeObserver);
+  }
+};
+
+const frame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
+const pointer = (type: string, x: number, y: number, buttons = 1) =>
+  new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: type === "pointermove" ? -1 : 0, buttons, pointerId: 1, pointerType: "mouse", isPrimary: true });
+const why = { reason: "imperative" } as never;
+
+type Board = ReturnType<typeof draw>;
+let board: Board | undefined;
+
+/**
+ * Draws a page of `count` frames in a row: every frame's name, an outline for each of the first
+ * three, the selection box with its handles, and the hover outline. `sizesItself` keeps the observer
+ * on every frame, as on frames that hug. `worldLast` binds the world after the overlays, so a pan
+ * reaches the overlays before the world takes its transform.
+ */
+function draw(count: number, { sizesItself = false, worldLast = false } = {}) {
+  const layers: Layer[] = Array.from({ length: count }, (_, i) => ({ ...newLayer("Frame", "p", null, i * 400, 100), name: `F${i}` }));
+  const doc: Document = { version: 1, pages: [{ id: "p", name: "Page", background: "#fff" }], tokens: [], elements: layers };
+  const instance = canvasEditor({ id: "board", document: doc });
+  const api = instance.api;
+  const unbinds = new Map<unknown, () => void>();
+  const make = (slot: string, parent: HTMLElement, props: Record<string, unknown> = {}) => {
+    const part = instance.part(slot as never, props as never);
+    const el = document.createElement("div");
+    parent.append(el);
+    applyAttrs(el, attrs(part));
+    return { el, part };
+  };
+  const bindAll = (parts: { el: HTMLElement; part: unknown }[]) => {
+    for (const { el, part } of parts) unbinds.set(el, bind(part as never, el) as () => void);
+  };
+  const root = make("root", document.body);
+  const boardPart = make("board", root.el);
+  const world = make("world", boardPart.el);
+  worldEl = world.el;
+  counted(world.el, () => {
+    reads.world++;
+    const t = worldAt(world.el);
+    return domRect({ x: t.x, y: t.y, w: 0, h: 0 });
+  }, () => ({ w: 0, h: 0 }));
+  const overlays = make("overlays", boardPart.el);
+  bindAll(worldLast ? [root, boardPart, overlays] : [root, boardPart, world, overlays]);
+  const els = new Map<string, HTMLElement>();
+  const attach = (l: Layer) => unbinds.set(l.id, api.attach(els.get(l.id)!, l.id, sizesItself));
+  for (const l of layers) {
+    const el = document.createElement("div");
+    el.setAttribute("data-layer", l.id);
+    boxes.set(el, { x: l.x, y: l.y, w: 375, h: 300 });
+    counted(el, () => onScreen(el), () => shown(el));
+    world.el.append(el);
+    els.set(l.id, el);
+    attach(l);
+  }
+  const names = new Map<string, HTMLElement>();
+  const later: { el: HTMLElement; part: unknown }[] = [];
+  const nameFor = (l: Layer) => {
+    const p = make("frameName", overlays.el, { value: l.id });
+    names.set(l.id, p.el);
+    return p;
+  };
+  for (const l of layers) later.push(nameFor(l));
+  const outlines = new Map<string, HTMLElement>();
+  for (const l of layers.slice(0, 3)) {
+    const p = make("outline", overlays.el, { value: l.id });
+    outlines.set(l.id, p.el);
+    later.push(p);
+  }
+  const selection = make("selection", overlays.el);
+  later.push(selection);
+  for (const h of handles) later.push(make("handle", selection.el, { value: h }));
+  later.push(make("hover", overlays.el));
+  bindAll(later);
+  if (worldLast) bindAll([world]);
+  // The layers' first size reports, as the observer gives them once they are drawn.
+  report([...els.values()]);
+  api.relayout();
+  return {
+    api,
+    instance,
+    layers,
+    doc,
+    els,
+    names,
+    outlines,
+    selection: selection.el,
+    /** Takes a frame and its name off the board, as culling does; `nameOnly` leaves the frame drawn. */
+    cull(l: Layer, nameOnly = false) {
+      if (!nameOnly) unbinds.get(l.id)!();
+      unbinds.get(names.get(l.id))!();
+      names.get(l.id)!.remove();
+      names.delete(l.id);
+    },
+    /** Draws a culled frame again: its layer unless it stayed, then its name. */
+    redraw(l: Layer, nameOnly = false) {
+      if (!nameOnly) attach(l);
+      bindAll([nameFor(l)]);
+    },
+    destroy() {
+      for (const u of [...unbinds.values()].reverse()) u();
+      instance.destroy();
+      document.body.replaceChildren();
+    },
+  };
+}
+
+/** An overlay's box as written, in canvas units. */
+const written = (el: HTMLElement) =>
+  el.style.display === "none" ? undefined : { x: parseFloat(el.style.left), y: parseFloat(el.style.top), w: parseFloat(el.style.width), h: parseFloat(el.style.height) };
+
+/** Every name, outline and the selection sit on the box their layer shows. */
+function expectInPlace(b: Board, step = "") {
+  const { selected } = b.api.view();
+  for (const [key, name] of b.names) expect(written(name), `${step} name ${key}`).toEqual(shown(b.els.get(key)!));
+  for (const [key, outline] of b.outlines)
+    expect(written(outline), `${step} outline ${key}`).toEqual(selected.length > 1 ? shown(b.els.get(key)!) : undefined);
+  if (selected.length === 1) expect(written(b.selection), `${step} selection`).toEqual(shown(b.els.get(selected[0])!));
+}
+
+/** Presses a layer and lets go, which selects it. */
+async function pick(b: Board, key: string) {
+  b.els.get(key)!.dispatchEvent(pointer("pointerdown", 10, 10));
+  document.dispatchEvent(pointer("pointerup", 10, 10, 0));
+  await frame();
+}
+
+/** Drags a layer by `steps` moves of 7px across and 3px down, counting the reads each frame makes and checking every overlay after each. */
+async function drag(b: Board, key: string, steps: number, between?: (step: number) => void) {
+  const start = { x: 10, y: 10 };
+  b.els.get(key)!.dispatchEvent(pointer("pointerdown", start.x, start.y));
+  await frame();
+  const perFrame: number[] = [];
+  for (let i = 1; i <= steps; i++) {
+    between?.(i);
+    reads.count = 0;
+    document.dispatchEvent(pointer("pointermove", start.x + i * 7, start.y + i * 3));
+    await frame();
+    perFrame.push(reads.count);
+    expectInPlace(b, `step ${i}`);
+  }
+  return {
+    perFrame,
+    async drop() {
+      document.dispatchEvent(pointer("pointerup", start.x + steps * 7, start.y + steps * 3, 0));
+      await frame();
+    },
+  };
+}
+
+/** Drags a selected frame's south-east handle by `steps` moves, checking every overlay after each. */
+async function resize(b: Board, steps: number, after?: () => void) {
+  const handle = b.selection.querySelector<HTMLElement>('[data-resize-handle="se"]')!;
+  handle.dispatchEvent(pointer("pointerdown", 1175, 400));
+  await frame();
+  const perFrame: number[] = [];
+  for (let i = 1; i <= steps; i++) {
+    reads.count = 0;
+    document.dispatchEvent(pointer("pointermove", 1175 + i * 6, 400 + i * 4));
+    await frame();
+    after?.();
+    perFrame.push(reads.count);
+    expectInPlace(b, `step ${i}`);
+  }
+  document.dispatchEvent(pointer("pointerup", 1175 + steps * 6, 400 + steps * 4, 0));
+  await frame();
+  return perFrame;
+}
+
+beforeEach(() => {
+  observers = [];
+  reads.count = reads.world = 0;
+  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+});
+
+afterEach(() => {
+  board?.destroy();
+  board = undefined;
+  boxes.clear();
+  vi.unstubAllGlobals();
+});
+
+it("measures only the dragged frame on each step, however many names the page draws", async () => {
+  board = draw(40);
+  const run = await drag(board, board.layers[3].id, 12);
+  const [first, ...rest] = run.perFrame;
+  // The first step also reads every other layer once, as snap targets for the whole drag.
+  expect(first).toBeLessThanOrEqual(board.layers.length + 16);
+  // Then only the dragged frame's box and size, and the world once, shared by its name and the selection.
+  expect(Math.max(...rest)).toBe(4);
+  await run.drop();
+  board.api.relayout();
+  expectInPlace(board, "dropped");
+});
+
+it("keeps every overlay on its layer through a zoom and a pan in the middle of a drag", async () => {
+  board = draw(6);
+  board.api.viewport.setViewport({ x: 30, y: 10, zoom: 2 });
+  expectInPlace(board, "zoomed");
+  const key = board.layers[1].id;
+  const run = await drag(board, key, 6, (step) => {
+    if (step === 4) board!.api.viewport.setViewport({ x: -50, y: 40, zoom: 0.5 });
+  });
+  await run.drop();
+});
+
+it("measures only the resized frame on each step, and again only it when its size is reported", async () => {
+  board = draw(40, { sizesItself: true });
+  const key = board.layers[2].id;
+  await pick(board, key);
+  // The layer took its new size: the observer reports it, as WebKit does once per frame.
+  const [first, ...rest] = await resize(board, 10, () => report([board!.els.get(key)!]));
+  expect(first).toBeLessThanOrEqual(board.layers.length + 24);
+  // The draft's pass, then the observer's report and the pass it asks for: the resized frame each time.
+  expect(Math.max(...rest)).toBeLessThanOrEqual(10);
+});
+
+it("keeps a fixed-size frame's name on it through a resize no size report follows", async () => {
+  board = draw(6);
+  await pick(board, board.layers[2].id);
+  await resize(board, 4);
+});
+
+it("measures only the name a size report lands under", async () => {
+  board = draw(30, { sizesItself: true });
+  const el = board.els.get(board.layers[5].id)!;
+  boxes.set(el, { ...boxes.get(el)!, w: 410, h: 320 });
+  reads.count = 0;
+  report([el]);
+  // The report's own size read, then the world and that frame alone.
+  expect(reads.count).toBeLessThanOrEqual(6);
+  expectInPlace(board);
+});
+
+it("measures every name again after the board draws, and none on a pan", async () => {
+  board = draw(20);
+  reads.count = 0;
+  board.api.viewport.setViewport({ x: 30, y: 10, zoom: 1 });
+  expect(reads.count).toBe(0);
+  board.api.relayout();
+  expect(reads.count).toBeGreaterThanOrEqual(20);
+  expectInPlace(board);
+});
+
+it("measures no name when a pick selects a frame", async () => {
+  board = draw(20);
+  reads.count = 0;
+  board.api.selection.choose(board.layers[4].id, why);
+  // The selection's frame and the world, nothing for the twenty names.
+  expect(reads.count).toBe(4);
+  expectInPlace(board);
+});
+
+it("puts a frame's name back on it after an undo, once the board draws", () => {
+  board = draw(4);
+  const layer = board.layers[2];
+  const el = board.els.get(layer.id)!;
+  const moved = { ...board.doc, elements: board.doc.elements.map((l) => (l.id === layer.id ? { ...l, x: l.x + 55, y: l.y - 20 } : l)) };
+  board.instance.setOptions({ id: "board", document: moved } as never);
+  boxes.set(el, { ...boxes.get(el)!, x: layer.x + 55, y: layer.y - 20 });
+  board.api.relayout();
+  expectInPlace(board, "edited");
+  board.instance.setOptions({ id: "board", document: board.doc } as never);
+  boxes.set(el, { ...boxes.get(el)!, x: layer.x, y: layer.y });
+  board.api.relayout();
+  expectInPlace(board, "undone");
+});
+
+it("reads the world once per lasso step for the overlays, outlines included", () => {
+  board = draw(6);
+  const keys = board.layers.slice(0, 3).map((l) => l.id);
+  board.api.selection.choose(keys[0], why);
+  for (const k of keys.slice(1)) board.api.selection.toggle(k, why);
+  board.api.lassoFrom(pointer("pointerdown", 2000, 900), document.body);
+  reads.world = 0;
+  board.api.followLasso(pointer("pointermove", 2100, 950), false);
+  // One for the lasso's own hit test, one shared by the three outlines.
+  expect(reads.world).toBe(2);
+  expectInPlace(board, "lasso");
+  board.api.cancelLasso();
+  reads.world = 0;
+  board.api.viewport.setViewport({ x: 5, y: 0, zoom: 1 });
+  expect(reads.world).toBe(1);
+  expectInPlace(board, "panned");
+});
+
+it("shows a frame's name at once when the frame is drawn again in the same state", () => {
+  board = draw(4);
+  const layer = board.layers[1];
+  board.api.selection.choose(layer.id, why);
+  board.cull(layer);
+  // A pan the selection measures for while its layer is off the board.
+  board.api.viewport.setViewport({ x: 20, y: 0, zoom: 1 });
+  board.redraw(layer);
+  expect(written(board.names.get(layer.id)!)).toEqual(shown(board.els.get(layer.id)!));
+  // The selection follows at the layer's first size report, which tells the overlays it arrived.
+  report([board.els.get(layer.id)!]);
+  expectInPlace(board, "reported");
+});
+
+it("places a name mounting after a pan the world has not taken yet against the world as it is", () => {
+  board = draw(4, { worldLast: true });
+  const layer = board.layers[3];
+  board.api.selection.choose(board.layers[0].id, why);
+  board.cull(layer, true);
+  // The selection measures before the world takes the new transform; the name mounts after it has.
+  board.api.viewport.setViewport({ x: 40, y: -20, zoom: 2 });
+  board.redraw(layer, true);
+  expectInPlace(board, "mounted");
+});
