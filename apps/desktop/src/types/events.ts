@@ -1969,6 +1969,19 @@ export type RecoveryItem = { id: string, kind: RecoveryKind, sessionId: string, 
 export type RecoveryKind = "session" | "delivery" | "task" | "operation";
 
 /**
+ * What the Settings row draws.
+ */
+export type RefreshRate = { 
+/**
+ * The stored pick.
+ */
+enabled: boolean, 
+/**
+ * Whether this WebKit has the SPI and the key; `false` off the Mac.
+ */
+available: boolean, };
+
+/**
  * An issue another one is tied to, carried whole enough to draw its row in a
  * hover card or menu and to open it: the [`IssueRef`] fields plus what those
  * surfaces show beside the title.

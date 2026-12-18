@@ -16,10 +16,15 @@
 //!
 //! Elsewhere this does nothing: WebView2 and WebKitGTK follow the display.
 
+use serde::Serialize;
+use ts_rs::TS;
+
 /// WebKit's name for the cap. Turning the feature *off* is what lifts it.
+#[cfg(any(target_os = "macos", test))]
 const CAP_KEY: &str = "PreferPageRenderingUpdatesNear60FPSEnabled";
 
 /// Why the cap could not be moved.
+#[cfg(any(target_os = "macos", test))]
 #[derive(Debug, PartialEq, Eq)]
 enum Unsupported {
     /// `WKPreferences` lacks `_features` or `_setEnabled:forFeature:`.
@@ -30,6 +35,7 @@ enum Unsupported {
 
 /// The two calls the SPI is made of, apart from Objective-C so the lookup can
 /// be tested without a webview.
+#[cfg(any(target_os = "macos", test))]
 trait Features {
     /// Every feature key in order, or `None` where the SPI is missing.
     fn keys(&self) -> Option<Vec<Option<String>>>;
@@ -37,56 +43,110 @@ trait Features {
     fn set(&mut self, index: usize, enabled: bool) -> bool;
 }
 
-/// Lifts the cap for `high` and restores it otherwise.
-fn apply(features: &mut impl Features, high: bool) -> Result<(), Unsupported> {
+/// Where the cap sits in WebKit's feature list.
+#[cfg(any(target_os = "macos", test))]
+fn find(features: &impl Features) -> Result<usize, Unsupported> {
     let keys = features.keys().ok_or(Unsupported::Spi)?;
-    let index = keys.iter().position(|k| k.as_deref() == Some(CAP_KEY)).ok_or(Unsupported::Key)?;
+    keys.iter().position(|k| k.as_deref() == Some(CAP_KEY)).ok_or(Unsupported::Key)
+}
+
+/// Lifts the cap for `high` and restores it otherwise.
+#[cfg(any(target_os = "macos", test))]
+fn apply(features: &mut impl Features, high: bool) -> Result<(), Unsupported> {
+    let index = find(features)?;
     // The feature is the cap, so 120 Hz is the feature off.
     if features.set(index, !high) { Ok(()) } else { Err(Unsupported::Spi) }
 }
 
-/// The stored pick, for the Settings switch.
-#[tauri::command]
-pub async fn high_refresh_rate() -> bool {
-    crate::settings::read().await.high_refresh_rate
+/// What the Settings row draws.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, export_to = "events.ts")]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshRate {
+    /// The stored pick.
+    pub enabled: bool,
+    /// Whether this WebKit has the SPI and the key; `false` off the Mac.
+    pub available: bool,
 }
+
+/// The stored pick, and whether the calling window's WebKit could apply it,
+/// asked without changing anything.
+#[tauri::command]
+pub async fn high_refresh_rate(window: tauri::WebviewWindow) -> RefreshRate {
+    RefreshRate { enabled: crate::settings::read().await.high_refresh_rate, available: probe(&window).await }
+}
+
+/// Holds a store and its apply together, so two quick calls cannot leave the
+/// file saying one pick and the webview the other.
+static SETTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Stores the pick and applies it to the calling window, where it takes at the
 /// next load. Answers whether this WebKit can do it: `false` off the Mac and on
-/// a WebKit without the SPI or the key, which stays at 60 Hz.
+/// a WebKit without the SPI or the key, which stays at 60 Hz. An error is the
+/// setting failing to save.
 #[tauri::command]
 pub async fn set_high_refresh_rate(window: tauri::WebviewWindow, enabled: bool) -> Result<bool, String> {
+    let _held = SETTING.lock().await;
     crate::settings::update(|s| s.high_refresh_rate = enabled).await.map_err(|e| e.to_string())?;
-    Ok(set(&window, enabled).await)
+    Ok(set(&window, enabled, false).await)
 }
 
-/// Lifts the cap on the main window at launch where the setting asks, early
-/// enough for the first page load to take it.
+/// Lifts the cap on the main window at launch where the setting asks, and
+/// reloads it so the page on screen is one that read the change.
+///
+/// The first page may already be loading: Tauri builds config windows and wry
+/// calls `loadRequest` before `setup`, while this lands later through a file
+/// read and `with_webview`. Racing that load is what the reload removes. It is
+/// sent in the same main-thread call, after the preference is set; setting a
+/// `WKPreferences` feature pushes it to the page's web process straight away,
+/// and the reload goes after it down the same ordered connection, so the
+/// document it creates reads the cap off however late the first one committed.
+/// Measured: a reload after flipping the feature always ran at 120 fps.
+/// Readers who left the switch off pay for nothing.
 pub fn apply_at_launch(app: &tauri::AppHandle) {
     use tauri::Manager;
     let Some(window) = app.get_webview_window("main") else { return };
     tauri::async_runtime::spawn(async move {
         if crate::settings::read().await.high_refresh_rate {
-            set(&window, true).await;
+            set(&window, true, true).await;
         }
     });
 }
 
+/// Runs `f` on the main thread with the window's WKWebView and waits for it.
 #[cfg(target_os = "macos")]
-async fn set(window: &tauri::WebviewWindow, enabled: bool) -> bool {
+async fn on_webview<R: Send + 'static>(
+    window: &tauri::WebviewWindow,
+    f: impl FnOnce(*mut objc2::runtime::AnyObject) -> R + Send + 'static,
+) -> Option<R> {
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let sent = window.with_webview(move |webview| {
-        // SAFETY: `with_webview` runs this on the main thread with the live
-        // WKWebView, and `WebKit::new` checks every selector before sending it.
-        let result = unsafe { macos::WebKit::new(webview.inner().cast()) }
-            .ok_or(Unsupported::Spi)
-            .and_then(|mut wk| apply(&mut wk, enabled));
-        let _ = tx.send(result);
-    });
-    let result = match sent {
-        Ok(()) => rx.await.unwrap_or(Err(Unsupported::Spi)),
-        Err(_) => Err(Unsupported::Spi),
-    };
+    window.with_webview(move |webview| {
+        let _ = tx.send(f(webview.inner().cast()));
+    }).ok()?;
+    rx.await.ok()
+}
+
+#[cfg(target_os = "macos")]
+async fn probe(window: &tauri::WebviewWindow) -> bool {
+    // SAFETY: `on_webview` hands over the live WKWebView on the main thread,
+    // and `WebKit::new` checks every selector before sending it.
+    on_webview(window, |wk| unsafe { macos::WebKit::new(wk) }.is_some_and(|w| find(&w).is_ok())).await == Some(true)
+}
+
+#[cfg(target_os = "macos")]
+async fn set(window: &tauri::WebviewWindow, enabled: bool, reload: bool) -> bool {
+    let result = on_webview(window, move |wk| {
+        // SAFETY: as in `probe`; `reload` is checked like the rest.
+        unsafe {
+            let result = macos::WebKit::new(wk).ok_or(Unsupported::Spi).and_then(|mut w| apply(&mut w, enabled));
+            if result.is_ok() && reload {
+                macos::reload(wk);
+            }
+            result
+        }
+    })
+    .await
+    .unwrap_or(Err(Unsupported::Spi));
     match result {
         Ok(()) => {
             eprintln!("refresh rate: {} Hz", if enabled { 120 } else { 60 });
@@ -103,7 +163,12 @@ async fn set(window: &tauri::WebviewWindow, enabled: bool) -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-async fn set(_: &tauri::WebviewWindow, _: bool) -> bool {
+async fn probe(_: &tauri::WebviewWindow) -> bool {
+    false
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn set(_: &tauri::WebviewWindow, _: bool, _: bool) -> bool {
     false
 }
 
@@ -119,6 +184,16 @@ mod macos {
     pub struct WebKit {
         prefs: *mut AnyObject,
         features: *mut AnyObject,
+    }
+
+    /// Reloads the page, where the WKWebView answers `reload`.
+    ///
+    /// # Safety
+    /// `webview` must be a live WKWebView, on the main thread.
+    pub unsafe fn reload(webview: *mut AnyObject) {
+        if responds(webview, sel!(reload)) {
+            let _: *mut AnyObject = msg_send![webview, reload];
+        }
     }
 
     unsafe fn responds(object: *const AnyObject, sel: Sel) -> bool {
@@ -242,6 +317,15 @@ mod tests {
         let mut wk = Fake::new(Some(&["WebGPUEnabled", "PreferPageRenderingUpdatesNear60FPS"]));
         wk.keys.as_mut().unwrap().push(None);
         assert_eq!(apply(&mut wk, true), Err(Unsupported::Key));
+        assert!(wk.set.is_empty());
+    }
+
+    #[test]
+    fn the_dry_run_finds_the_cap_and_sets_nothing() {
+        let wk = Fake::new(Some(&["WebGPUEnabled", CAP_KEY]));
+        assert_eq!(find(&wk), Ok(1));
+        assert_eq!(find(&Fake::new(Some(&["WebGPUEnabled"]))), Err(Unsupported::Key));
+        assert_eq!(find(&Fake::new(None)), Err(Unsupported::Spi));
         assert!(wk.set.is_empty());
     }
 

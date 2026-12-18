@@ -46,7 +46,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { useIntegrations } from "@/hooks/useIntegrations";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { SOUNDS_KEY } from "@/lib/soundPref";
-import { canSetRefreshRate, highRefreshRate, setHighRefreshRate } from "@/lib/refreshRate";
+import { canSetRefreshRate, readRefreshRate, setHighRefreshRate } from "@/lib/refreshRate";
 import { chordFor, useShortcutOverrides } from "@/hooks/useShortcuts";
 import { type ManualCheck, updateFailure } from "@/hooks/useUpdater";
 import { downloadChromium, removeChromium, useChromium } from "@/lib/browser";
@@ -84,6 +84,7 @@ import { cn } from "@/lib/utils";
 import type {
   ExternalApp,
   Project,
+  RefreshRate,
   UpdateChannel,
   UpdateStatus,
 } from "@/types/events";
@@ -618,29 +619,43 @@ function SoundsRow() {
 /// loads, so a change takes at the next launch.
 function RefreshRateRow() {
   const id = useId();
-  const [on, setOn] = useState(false);
-  const [refused, setRefused] = useState(false);
-  const available = canSetRefreshRate();
+  const [state, setState] = useState<RefreshRate | null>(null);
+  const [failed, setFailed] = useState(false);
+  // Only the newest click's answer may land, or a slow first reply would undo a second click.
+  const latest = useRef(0);
+  const mac = canSetRefreshRate();
   useEffect(() => {
     let live = true;
-    void highRefreshRate().then((v) => live && setOn(v));
+    void readRefreshRate().then((s) => live && setState(s));
     return () => { live = false; };
   }, []);
-  const change = (next: boolean) => {
-    setOn(next);
-    void setHighRefreshRate(next).then((took) => setRefused(next && !took));
+  const change = (enabled: boolean) => {
+    const call = ++latest.current;
+    setFailed(false);
+    setState((s) => s && { ...s, enabled });
+    setHighRefreshRate(enabled).then(
+      (available) => call === latest.current && setState((s) => s && { ...s, available }),
+      // The write failed, so show what is stored rather than what was clicked.
+      () => readRefreshRate().then((s) => {
+        if (call !== latest.current) return;
+        setState(s);
+        setFailed(true);
+      }),
+    );
   };
+  const available = mac && !!state?.available;
   return (
     <SettingRow
       id={id}
       label="120 Hz rendering"
       description={
-        !available ? "Only on the Mac app."
-          : refused ? "This version of macOS doesn’t allow it, so Carbon stays at 60 Hz."
-          : "Smoother canvas and scrolling on a ProMotion display, for more battery. Applies the next time Carbon opens."
+        !mac ? "Only on the Mac app."
+          : failed ? <span className="text-destructive">Couldn’t save the setting. Try again.</span>
+          : state && !state.available ? "This version of macOS doesn’t allow it, so Carbon stays at 60 Hz."
+          : "Smoother canvas and scrolling on a ProMotion display, but uses more battery. Applies the next time Carbon opens."
       }
     >
-      <Switch id={id} checked={available && on} disabled={!available} onCheckedChange={change} />
+      <Switch id={id} checked={available && state.enabled} disabled={!available} onCheckedChange={change} />
     </SettingRow>
   );
 }
