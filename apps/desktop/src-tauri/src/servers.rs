@@ -38,29 +38,47 @@ const STEADY: Duration = Duration::from_secs(30);
 /// The first wait, and the one after a connection that held.
 const FIRST_BACKOFF: Duration = Duration::from_secs(1);
 
-/// How a connect attempt ended, for `next_backoff`.
+/// How a connect attempt ended, for `Backoff::after`.
 #[derive(Debug, Clone, Copy)]
 enum Ended {
     /// Never admitted: unreachable, refused, or no login.
     Failed,
     /// Admitted, then dropped after this long.
     Lived(Duration),
-    /// Admitted, then dropped after this app asked it to restart.
-    Restarted,
+    /// Admitted, then dropped this long after this app asked it to restart.
+    Restarted(Duration),
 }
 
-/// The wait before the next connect and the backoff after it — the one place
-/// `run` sets either. A connection dropped soon after its admit keeps backing
-/// off, or a server that admits and hangs up reconnects every second for as
-/// long as the app is open. One that held, or a restart this app asked for,
-/// starts over at a second.
-fn next_backoff(backoff: Duration, ended: Ended) -> (Duration, Duration) {
-    let wait = match ended {
-        Ended::Lived(lived) if lived >= STEADY => FIRST_BACKOFF,
-        Ended::Restarted => FIRST_BACKOFF,
-        _ => backoff,
-    };
-    (wait, (wait * 2).min(MAX_BACKOFF))
+/// `run`'s reconnect waits, and the one place they are decided.
+struct Backoff {
+    next: Duration,
+    /// A restart already met with a short wait since the last connection
+    /// that held.
+    restart_spent: bool,
+}
+
+impl Backoff {
+    fn new() -> Self {
+        Self { next: FIRST_BACKOFF, restart_spent: false }
+    }
+
+    /// The wait before the next connect. A connection dropped soon after its
+    /// admit keeps backing off, or a server that admits and hangs up
+    /// reconnects every second for as long as the app is open. One that held
+    /// starts over at a second, and so does a restart this app asked for —
+    /// once: a stale server whose restart has not landed is asked again on
+    /// every admit, and each of those drops would otherwise read as the
+    /// restart and keep the wait at a second.
+    fn after(&mut self, ended: Ended) -> Duration {
+        let held = matches!(ended, Ended::Lived(d) | Ended::Restarted(d) if d >= STEADY);
+        if held {
+            self.restart_spent = false;
+        }
+        let restart = matches!(ended, Ended::Restarted(_)) && !std::mem::replace(&mut self.restart_spent, true);
+        let wait = if held || restart { FIRST_BACKOFF } else { self.next };
+        self.next = (wait * 2).min(MAX_BACKOFF);
+        wait
+    }
 }
 
 /// Commands after which the server's drop is expected and soon over.
@@ -514,7 +532,7 @@ fn set(id: &str, status: ServerStatus, stage: Option<ssh::Stage>, error: Option<
 /// token, so a cut pipe is this same loop plus one `ssh`. A failure retrying
 /// cannot fix — a refused key, an unknown host — parks the row instead.
 async fn run(id: String) {
-    let mut backoff = FIRST_BACKOFF;
+    let mut backoff = Backoff::new();
     loop {
         let Some(saved) = conns().iter().find(|c| c.saved.id == id).map(|c| c.saved.clone()) else {
             return;
@@ -587,9 +605,7 @@ async fn run(id: String) {
                         if failure.permanent {
                             return;
                         }
-                        let (wait, next) = next_backoff(backoff, Ended::Failed);
-                        tokio::time::sleep(wait).await;
-                        backoff = next;
+                        tokio::time::sleep(backoff.after(Ended::Failed)).await;
                         continue;
                     }
                 }
@@ -638,7 +654,7 @@ async fn run(id: String) {
                     .iter_mut()
                     .find(|c| c.saved.id == id)
                     .is_some_and(|c| std::mem::take(&mut c.restart_asked));
-                ended = if asked { Ended::Restarted } else { Ended::Lived(up.elapsed()) };
+                ended = if asked { Ended::Restarted(up.elapsed()) } else { Ended::Lived(up.elapsed()) };
                 set_status(&id, ServerStatus::Disconnected, Some("connection lost".into()));
             }
             Err(_) if tunnel.is_none() && saved.ssh.is_none() && tunnel_gone(&url).await => {
@@ -656,9 +672,7 @@ async fn run(id: String) {
         }
         drop(cloud);
         drop(tunnel);
-        let (wait, next) = next_backoff(backoff, ended);
-        tokio::time::sleep(wait).await;
-        backoff = next;
+        tokio::time::sleep(backoff.after(ended)).await;
     }
 }
 
@@ -1785,24 +1799,85 @@ mod tests {
     /// that held, or a restart this app asked for, starts over at a second.
     #[test]
     fn an_admit_that_drops_at_once_keeps_backing_off() {
-        let mut backoff = FIRST_BACKOFF;
-        let mut waits = Vec::new();
-        for _ in 0..6 {
-            let (wait, next) = next_backoff(backoff, Ended::Lived(Duration::from_millis(50)));
-            waits.push(wait.as_secs());
-            backoff = next;
+        let short = Duration::from_millis(50);
+        let waits = |ends: &[Ended]| {
+            let mut backoff = Backoff::new();
+            ends.iter().map(|&end| backoff.after(end).as_secs()).collect::<Vec<_>>()
+        };
+        assert_eq!(waits(&[Ended::Lived(short); 6]), [1, 2, 4, 8, 10, 10]);
+        assert_eq!(waits(&[Ended::Failed; 6]), [1, 2, 4, 8, 10, 10]);
+        assert_eq!(waits(&[Ended::Failed, Ended::Failed, Ended::Lived(STEADY - Duration::from_secs(1))]), [1, 2, 4]);
+        assert_eq!(waits(&[Ended::Failed, Ended::Failed, Ended::Lived(STEADY), Ended::Failed]), [1, 2, 1, 2]);
+    }
+
+    /// A stale server is asked to restart on every admit; while that restart
+    /// has not landed, its drops back off like any other (Board #850).
+    #[test]
+    fn a_restart_resets_the_wait_once() {
+        let short = Duration::from_millis(50);
+        let waits = |ends: &[Ended]| {
+            let mut backoff = Backoff::new();
+            ends.iter().map(|&end| backoff.after(end).as_secs()).collect::<Vec<_>>()
+        };
+        assert_eq!(waits(&[Ended::Restarted(short); 6]), [1, 2, 4, 8, 10, 10]);
+        // Asked again after a connection that held, it counts again.
+        assert_eq!(waits(&[Ended::Failed, Ended::Failed, Ended::Failed, Ended::Restarted(short)]), [1, 2, 4, 1]);
+        assert_eq!(waits(&[Ended::Restarted(short), Ended::Lived(STEADY), Ended::Failed, Ended::Failed, Ended::Restarted(short)]), [1, 1, 2, 4, 1]);
+        assert_eq!(waits(&[Ended::Restarted(short), Ended::Failed, Ended::Failed, Ended::Restarted(STEADY)]), [1, 2, 4, 1]);
+    }
+
+    /// Serves `run` a server at a fresh address, one connect per entry:
+    /// `None` hangs up before the admit, `Some(stale)` admits saying whether
+    /// it is stale and then hangs up. Answers the gaps between connects.
+    async fn accept_gaps(id: &str, script: &[Option<bool>]) -> Vec<Duration> {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        conns().push(Conn::new(Saved { id: id.into(), name: id.into(), url, ssh: None, off: true, beta: false, ignored: None, wake: None, unknown: Default::default() }));
+        let task = tokio::spawn(run(id.to_string()));
+        let mut accepts = Vec::new();
+        for &admit in script {
+            let (tcp, _) = tokio::time::timeout(Duration::from_secs(10), listener.accept()).await.expect("a reconnect").unwrap();
+            accepts.push(tokio::time::Instant::now());
+            let Some(stale) = admit else { continue };
+            let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            ws.next().await;
+            ws.send(Message::text(json!({ "v": PROTOCOL, "stale": stale }).to_string())).await.unwrap();
+            if stale {
+                ws.next().await; // the `restart_when_idle` it is sent
+            }
         }
-        assert_eq!(waits, [1, 2, 4, 8, 10, 10]);
-        assert_eq!(next_backoff(backoff, Ended::Failed).0, MAX_BACKOFF);
-        assert_eq!(next_backoff(backoff, Ended::Lived(STEADY - Duration::from_secs(1))).0, MAX_BACKOFF);
-        assert_eq!(next_backoff(backoff, Ended::Lived(STEADY)), (FIRST_BACKOFF, FIRST_BACKOFF * 2));
+        task.abort();
+        conns().retain(|c| c.saved.id != id);
+        accepts.windows(2).map(|pair| pair[1] - pair[0]).collect()
+    }
+
+    /// `run` itself, against a server that admits and hangs up at once. The
+    /// wait between connects grows, which catches a reset written into the
+    /// loop. A stale one's first drop is the restart it was asked for and
+    /// comes back in a second even after a failure; its next drop backs off.
+    #[tokio::test]
+    async fn run_backs_off_from_a_server_that_hangs_up() {
+        // Held fresh, so the admit's release read stays off the network.
+        *RELEASES.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), Releases::from_tags(std::iter::empty())));
+        let close = |a: Duration, b: Duration| a.abs_diff(b) < Duration::from_millis(400);
+        let (plain, stale) = tokio::join!(
+            accept_gaps("hangs-up", &[Some(false); 3]),
+            accept_gaps("hangs-up-stale", &[None, Some(true), Some(true), Some(true)]),
+        );
+        assert!(plain[1] >= plain[0] + Duration::from_millis(600), "{plain:?}");
+        assert!(close(stale[1], stale[0]), "the restart reconnects at once: {stale:?}");
+        assert!(stale[2] >= stale[1] + Duration::from_millis(600), "only once: {stale:?}");
     }
 
     /// After `restart_when_idle`, `update_server` or `restart_now`, the drop
     /// is the restart: back in a second, not after the backoff built up.
     #[tokio::test]
     async fn a_restart_this_app_asked_for_reconnects_at_once() {
-        assert_eq!(next_backoff(MAX_BACKOFF, Ended::Restarted), (FIRST_BACKOFF, FIRST_BACKOFF * 2));
+        let mut backoff = Backoff::new();
+        for _ in 0..4 {
+            backoff.after(Ended::Failed);
+        }
+        assert_eq!(backoff.after(Ended::Restarted(Duration::from_millis(50))), FIRST_BACKOFF);
         let saved = Saved { id: "asked-restart".into(), name: "box".into(), url: String::new(), ssh: None, off: true, beta: false, ignored: None, wake: None, unknown: Default::default() };
         let mut conn = Conn::new(saved);
         let (outgoing, _frames) = mpsc::unbounded_channel();
