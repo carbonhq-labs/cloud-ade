@@ -6,7 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import DemoThemeBar from "@/demo/ThemeBar";
 import { CanvasEditor } from "@/components/canvases/sdk/CanvasEditor";
 import type { CanvasSdkApi } from "@/components/canvases/sdk/parts";
-import { openCanvasDocument, useCanvasDocument } from "@/components/canvases/useCanvasDocument";
+import { openCanvasDocument, useCanvasDocument, useCanvasSaving } from "@/components/canvases/useCanvasDocument";
 import { useAnnotations } from "@/hooks/useAnnotations";
 import DraftAnnotationPill from "@/components/composer/DraftAnnotationPill";
 import { CanvasCommentTarget, CanvasComposerSlot } from "@/lib/canvasChat";
@@ -183,7 +183,8 @@ const disk: Disk = {
 const moveNote = (d: Document): Document => ({ ...d, elements: d.elements.map((l) => (l.name === "Note" ? { ...l, x: l.x + 60 } : l)) });
 
 function Status() {
-  const { doc: live, saving, conflict } = useCanvasDocument(file);
+  const { doc: live, conflict, session } = useCanvasDocument(file);
+  const saving = useCanvasSaving(session);
   return (
     <span data-testid="log" className="ml-auto truncate text-muted-foreground">
       {live ? `${live.elements.length} layers · ${conflict ? "conflict" : saving ? "saving…" : `saved ${stored.saves}×`}` : "opening…"}
