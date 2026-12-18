@@ -253,8 +253,9 @@ function FilePathSpan({
   title,
   children,
   "data-line": dataLine,
+  "data-alone": dataAlone,
   ...props
-}: React.ComponentProps<"span"> & { "data-line"?: string }) {
+}: React.ComponentProps<"span"> & { "data-line"?: string; "data-alone"?: string }) {
   // The path rides `title`, since a converted markdown link's text is its own
   // label rather than the path. Re-checked here rather than trusted: the class
   // is a plain attribute, and raw HTML in agent output can carry one.
@@ -294,7 +295,7 @@ function FilePathSpan({
       </FileLink>
     );
     if (sessionId && written && !line && /\.(zip|pdf|txt|md|csv|tsv|json|log|png|jpe?g|webp|gif)$/i.test(path)) {
-      return <ChatFile path={path} sessionId={sessionId}>{link}</ChatFile>;
+      return <ChatFile path={path} sessionId={sessionId} alone={dataAlone !== undefined}>{link}</ChatFile>;
     }
     const native = displayPath(path);
     const normalized = isWindowsPath(native) ? native.replaceAll("\\", "/") : native;
