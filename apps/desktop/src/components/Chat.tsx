@@ -154,6 +154,14 @@ const RAIL_MIN = 2;
 /// cannot appear while the transcript is still following its own bottom.
 const AT_BOTTOM_PX = 40;
 
+/// Older turns mount only while less than this much drawn transcript sits
+/// above the view: two screens, and never under `BACKFILL_MIN_PX`, so a split
+/// pane's short screen still leaves a flick some runway. Mounting the whole
+/// history on every open cost an Atom's 587-turn chat seconds of blocked frames
+/// per switch (#80).
+const BACKFILL_SCREENS = 2;
+const BACKFILL_MIN_PX = 2000;
+
 /// The cards to draw: the live set, but one beat behind when it empties.
 function useLingeringCards(pending: PendingAsk[]): PendingAsk[] {
   const [shown, setShown] = useState(pending);
@@ -393,6 +401,25 @@ function ChatImpl({
     if (el) setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < AT_BOTTOM_PX);
   };
 
+  // Whether the reader is close enough to the oldest drawn turn to want older
+  // ones. A hidden pane measures zero and reads false, so it mounts nothing.
+  // Keyed on the session like `mount`: this Chat outlives a switch, and a
+  // reading carried over from the last session would start a step for the next.
+  const [near, setNear] = useState<{ sessionId: string | null; value: boolean }>({ sessionId: null, value: false });
+  const nearTop = near.sessionId === (session?.sessionId ?? null) && near.value;
+  const syncNearTop = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const value = el.clientHeight > 0 && el.scrollTop < Math.max(el.clientHeight * BACKFILL_SCREENS, BACKFILL_MIN_PX);
+    const sessionId = session?.sessionId ?? null;
+    setNear((prev) => (prev.sessionId === sessionId && prev.value === value ? prev : { sessionId, value }));
+  };
+  // A rail jump's smooth scroll in flight. A step's `scrollTop` write would
+  // cancel the glide and the target was measured before the step, so steps
+  // wait for it to land.
+  const [gliding, setGliding] = useState(false);
+  const glideTimer = useRef(0);
+
   const { events, turns, subagentById, commandTaskIds, resultByCallId, editsByCallId, pendingAsks, needsEarlierTasks } = useMemo(
     () => buildTranscript(session?.events ?? [], busy, liveTaskIds),
     [session?.events, busy, liveTaskIds],
@@ -497,6 +524,7 @@ function ChatImpl({
     const el = scrollRef.current;
     if (el && followRef.current) pin(el);
     syncAtBottom();
+    syncNearTop();
     syncActive();
   }, [session?.sessionId, events.length, streamingKind]);
 
@@ -563,7 +591,8 @@ function ChatImpl({
   // The turn at the top of the view, and where it was. A turn off screen is drawn at a guessed
   // height until it is first shown (`content-visibility` in App.css), and WebKit has no scroll
   // anchoring, so scrolling up into one pushed the text being read down by the difference.
-  // Chromium anchors on its own, which leaves this nothing to correct there.
+  // The scroller turns Chromium's own anchoring off (`overflow-anchor`), so this and a
+  // backfill step's compensation are the only correction in every engine, never a second one.
   const topTurn = useRef<{ node: HTMLElement; top: number } | null>(null);
   const holdTopTurn = (scroller: HTMLElement) => {
     const nodes = contentRef.current?.querySelectorAll<HTMLElement>("[data-turn]");
@@ -588,38 +617,48 @@ function ChatImpl({
   // A rail jump aimed at a turn not mounted yet, honoured once it is.
   const pendingJump = useRef<string | null>(null);
 
-  // One step per macrotask, after the previous one has painted. A single
-  // deferred pass would still hold the thread for the whole parse; steps keep
-  // the pane responsive while the rest of the transcript fills in.
+  // One step per macrotask, after the previous one has painted, and only while
+  // the reader is near the top of what is drawn: a step's turns land above the
+  // view and push it down, so steps stop once enough sits above it. A single
+  // deferred pass would still hold the thread for the whole parse.
   //
-  // With every held turn mounted, the rest of the log is read a page at a time
-  // above it, and each page lands as more to backfill.
+  // The rest of the log is read a page at a time under the same condition, or
+  // once the reader reaches for the rail, whose ticks are the one thing listing
+  // turns nobody has scrolled to. Not on every open: each page re-renders all
+  // of `App`, and 37 of them for an Atom's chat put a second of blocked frames
+  // back into the switch. A page lands unmounted, above the window's key.
   const olderBefore = session?.olderBefore;
+  const [railReached, setRailReached] = useState<string | null>(null);
+  const reachRail = () => {
+    if (olderBefore != null && sessionId) setRailReached(sessionId);
+  };
   useEffect(() => {
-    if (active && needsEarlierTasks && sessionId && olderBefore != null) loadOlder(sessionId);
-  }, [active, needsEarlierTasks, sessionId, olderBefore]);
+    if (!active || !sessionId || olderBefore == null) return;
+    if (needsEarlierTasks || (tail == null && (nearTop || railReached === sessionId))) loadOlder(sessionId);
+  }, [active, needsEarlierTasks, sessionId, olderBefore, tail, nearTop, railReached]);
   useEffect(() => {
-    if (!session) return;
-    if (!backfilling) {
-      if (tail == null && olderBefore != null) loadOlder(session.sessionId);
-      return;
-    }
+    if (!session || !nearTop || gliding || !backfilling) return;
     const sessionId = session.sessionId;
     const timer = setTimeout(() => {
       const oldest = contentRef.current?.querySelector<HTMLElement>("[data-turn]");
       anchorBeforeStep.current =
         oldest?.dataset.turn && !followRef.current
-          ? { key: oldest.dataset.turn, top: oldest.getBoundingClientRect().top }
+          ? { key: oldest.dataset.turn, top: offsetInContent(oldest) }
           : null;
       setMount({ sessionId, key: turns[grow(mounted)].key });
     }, 0);
     return () => clearTimeout(timer);
-  }, [backfilling, mounted, session?.sessionId, olderBefore]);
+  }, [backfilling, mounted, session?.sessionId, nearTop, gliding]);
+
+  // Where a node sits in the content rather than the view, so a reader's own
+  // scroll between a step's capture and its commit is not taken back.
+  const offsetInContent = (node: HTMLElement) =>
+    node.getBoundingClientRect().top - (contentRef.current?.getBoundingClientRect().top ?? 0);
 
   // A step mounts turns *above* everything on screen, so left alone it would
   // shove what the reader is looking at down by their height. Pinned, the
   // bottom is re-taken; unpinned, the view is moved by exactly what the anchor
-  // moved, so the turn the reader was in stays where it was.
+  // moved within the content, so the turn the reader was in stays where it was.
   useLayoutEffect(() => {
     const anchor = anchorBeforeStep.current;
     anchorBeforeStep.current = null;
@@ -632,14 +671,15 @@ function ChatImpl({
       const node = contentRef.current?.querySelector<HTMLElement>(
         `[data-turn="${anchor.key}"]`,
       );
-      if (node) el.scrollTop += node.getBoundingClientRect().top - anchor.top;
+      if (node) el.scrollTop += offsetInContent(node) - anchor.top;
     }
 
     const key = pendingJump.current;
     if (key && contentRef.current?.querySelector(`[data-turn="${key}"]`)) {
       pendingJump.current = null;
-      jumpToTurn(key);
+      jumpToTurn(key, true);
     }
+    syncNearTop();
   }, [mounted]);
 
   // Which turn the rail marks. Measured from the DOM rather than tracked as
@@ -685,11 +725,14 @@ function ChatImpl({
   // through the transcript must not be yanked forward by the next delta. The
   // scroll's own `onScroll` re-decides the pin from where it lands, so a jump to
   // the newest turn re-arms it.
-  const jumpToTurn = (key: string) => {
+  //
+  // `instant` is for a turn that just mounted: its glide would cross every turn
+  // mounted with it, whose heights settle as it passes and cancel the scroll.
+  const jumpToTurn = (key: string, instant = false) => {
     const scroller = scrollRef.current;
     const node = contentRef.current?.querySelector<HTMLElement>(`[data-turn="${key}"]`);
     if (!scroller) return;
-    // The rail lists every turn, mounted or not. A tick above the window
+    // The rail lists every loaded turn, mounted or not. A tick above the window
     // mounts everything and jumps once the node exists.
     if (!node) {
       if (session && backfilling) {
@@ -707,10 +750,28 @@ function ChatImpl({
 
     followRef.current = false;
     setActiveTurn(key);
+    if (instant) {
+      scroller.scrollTop = Math.max(top, 0);
+      return;
+    }
+    setGliding(true);
+    // `scrollend` is the landing; the timer covers a target already in view,
+    // which scrolls nowhere and fires no event.
+    const land = () => {
+      window.clearTimeout(glideTimer.current);
+      scroller.removeEventListener("scrollend", land);
+      setGliding(false);
+    };
+    window.clearTimeout(glideTimer.current);
+    glideTimer.current = window.setTimeout(land, 1500);
+    scroller.addEventListener("scrollend", land);
     scroller.scrollTo({ top: Math.max(top, 0), behavior: "smooth" });
   };
 
-  useEffect(() => () => cancelAnimationFrame(spyFrame.current), []);
+  useEffect(() => () => {
+    cancelAnimationFrame(spyFrame.current);
+    window.clearTimeout(glideTimer.current);
+  }, []);
 
   // The rail overlays the scroller as a sibling rather than sitting inside it,
   // so a wheel over it reaches nothing on its own and the gutter becomes a dead
@@ -746,6 +807,7 @@ function ChatImpl({
       if (followRef.current) pin(scroller);
       else keepTopTurn(scroller);
       syncAtBottom();
+      syncNearTop();
       // A turn that grew or collapsed moves every turn under it, with no scroll
       // event to notice it by.
       syncActive();
@@ -793,6 +855,7 @@ function ChatImpl({
       followRef.current = false;
     }
     setAtBottom(atEnd);
+    syncNearTop();
     syncActive();
     if (!followRef.current) holdTopTurn(el);
   };
@@ -872,7 +935,7 @@ function ChatImpl({
           onScroll={onScroll}
           onWheel={onWheel}
           onDoubleClick={selectInlineCode}
-          className="chat-scroll h-full overflow-y-auto"
+          className="chat-scroll h-full overflow-y-auto [overflow-anchor:none]"
         >
           <div
             ref={contentRef}
@@ -1014,6 +1077,7 @@ function ChatImpl({
             activeKey={activeTurn}
             onSelect={jumpToTurn}
             onWheel={onRailWheel}
+            onReach={reachRail}
             dimmed={crowded}
             // Centred vertically and outside the scroller, so it holds still while
             // the transcript moves under it.
