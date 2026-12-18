@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 
 import ProfileAvatar from "@/components/profile/ProfileAvatar";
-import type { BoardOwner } from "@/lib/board/types";
+import type { BoardOwner, BoardOverview } from "@/lib/board/types";
 
 /// The overview's `owner`, provided once at the app's root so every Board
 /// surface draws the user from the same, live profile.
@@ -14,4 +14,11 @@ export function useBoardOwner(): BoardOwner | undefined {
 /** The owner's photo, or their initials on a fill derived from their name. */
 export function BoardOwnerAvatar({ owner, size, label }: { owner: BoardOwner; size: number; label?: string }) {
   return <ProfileAvatar name={owner.name} avatar={owner.avatar} size={size} label={label} />;
+}
+
+
+export const OrganizationBoardContext = createContext<BoardOverview | undefined>(undefined);
+
+export function useOrganizationBoard() {
+  return useContext(OrganizationBoardContext);
 }

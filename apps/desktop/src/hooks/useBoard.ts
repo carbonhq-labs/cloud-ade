@@ -9,6 +9,7 @@ import type {
   BoardThread,
   BoardThreadCard,
 } from "@/lib/board/types";
+import { boardSession, useBoardSession } from "@/lib/board/session";
 import { applyChannelMove, ChannelMoveRefused, type ChannelMove } from "@/lib/board/channelOrder";
 import { invoke, listen, LOCAL } from "@/lib/transport";
 
@@ -19,9 +20,10 @@ type BoardQuery<T> = {
 };
 
 function useBoardQuery<T>(command: string, key?: string, value?: string | boolean, enabled = true) {
+  const session = useBoardSession();
   const request = useCallback(
     () => invoke<T>(command, key && value !== undefined ? { [key]: value } : undefined, LOCAL),
-    [command, key, value],
+    [command, key, value, session],
   );
   const [result, setResult] = useState<BoardQuery<T> & { request: typeof request }>();
   const run = useRef<() => void>(() => {});
@@ -55,7 +57,7 @@ function useBoardQuery<T>(command: string, key?: string, value?: string | boolea
         if (active && current === revision.current) {
           setResult(previous => ({
             request,
-            data: previous?.data,
+            data: session.scope || previous?.request !== request ? undefined : previous.data,
             error: error instanceof Error ? error.message : String(error),
             loading: false,
           }));
@@ -175,8 +177,10 @@ export function useBoardOverview() {
     const release = hold();
     redraw();
     const settle = () => { pending.current = pending.current.filter((e) => e !== entry); };
+    const session = boardSession();
     const write = async () => {
       try {
+        if (session !== boardSession()) throw new Error("The active Board changed.");
         const overview = await boardChannelMove(next);
         settle();
         confirmed.current = overview;

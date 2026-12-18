@@ -18,7 +18,7 @@ import { applyMention, mentionSpan } from "@/lib/mention";
 import { invoke, LOCAL } from "@/lib/transport";
 import { cn } from "@/lib/utils";
 import { BoardFiles, ReferenceIcon, type PendingFile } from "./BoardFiles";
-import { BoardOwnerAvatar, useBoardOwner } from "./BoardOwner";
+import { BoardOwnerAvatar, useBoardOwner, useOrganizationBoard } from "./BoardOwner";
 import "./board.css";
 
 export type BoardMention = {
@@ -71,7 +71,9 @@ export function BoardComposer({ placeholder, mentions = [], onSend, disabled, al
   const form = useRef<HTMLFormElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const listId = useId();
-  const key = draftKey ?? `board-composer:${listId}`;
+  const shared = useOrganizationBoard();
+  const draft = draftKey ?? `board-composer:${listId}`;
+  const key = shared?.organization ? `${shared.organization.scope}:${draft}` : draft;
   const [text, setText] = useDraft(key);
   const files = usePinned(key);
   const [pending, setPending] = useState<PendingFile[]>([]);
@@ -144,6 +146,7 @@ export function BoardComposer({ placeholder, mentions = [], onSend, disabled, al
   /// A copied file or screenshot, read off the system pasteboard: the webview
   /// hands files over as bytes with no path, and the board copies from a path.
   function paste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    if (shared) return;
     if (![...event.clipboardData.types].includes("Files")) return;
     event.preventDefault();
     void invoke<string[]>("paste_attachments").then(attach, (reason) => setNotice(String(reason)));
@@ -153,7 +156,7 @@ export function BoardComposer({ placeholder, mentions = [], onSend, disabled, al
   // `File`s. Two composers can be on screen, a channel's and a thread's, so a
   // drop belongs to the one whose surface it lands on.
   useEffect(() => {
-    if (disabled) return;
+    if (disabled || shared) return;
     let webview;
     try {
       webview = getCurrentWebview();
@@ -181,7 +184,7 @@ export function BoardComposer({ placeholder, mentions = [], onSend, disabled, al
       live = false;
       unlisten?.();
     };
-  }, [disabled]);
+  }, [disabled, shared]);
 
   const wake = useEffectEvent(() => {
     setMentionOnlyFollowers(true);
@@ -195,7 +198,7 @@ export function BoardComposer({ placeholder, mentions = [], onSend, disabled, al
 
   const span = focused && !dismissed ? mentionSpan(text, caret, "@#") : null;
   const query = span?.query.toLowerCase() ?? "";
-  const searching = !!span && !mentionOnlyFollowers;
+  const searching = !shared && !!span && !mentionOnlyFollowers;
   // One search per pause in typing; what arrives is ranked again against the
   // text typed since, so the list never shows a match the query has left.
   useEffect(() => {
@@ -216,11 +219,16 @@ export function BoardComposer({ placeholder, mentions = [], onSend, disabled, al
   const followers = matches.filter((atom) => atom.wakes);
   const others = mentionOnlyFollowers ? [] : matches.filter((atom) => !atom.wakes);
   const owner = useBoardOwner();
-  const people: Option[] = span?.trigger === "@" && !mentionOnlyFollowers && owner
-    && `${owner.name} @${owner.handle}`.toLowerCase().includes(query)
-    ? [{ id: `owner-${owner.handle}`, type: "owner", owner }] : [];
+  const people: Option[] = span?.trigger === "@" && !mentionOnlyFollowers
+    ? (shared?.people ?? (owner ? [owner] : [])).filter(person =>
+      `${person.name} @${person.handle}`.toLowerCase().includes(query)
+    ).map(owner => ({ id: `owner-${owner.handle}`, type: "owner", owner })) : [];
   const refGroups = searching ? groupReferences(rankReferences(query, found).slice(0, PICKER_REFERENCES)) : [];
-  const atomOption = (atom: BoardMention): Option => ({ id: `atom-${atom.id}`, type: "atom", atom });
+  const atomOption = (atom: BoardMention): Option => {
+    const handle = shared?.owner && !atom.handle.includes("/")
+      ? `@${shared.owner.handle}/${atom.handle.replace(/^@/, "")}` : atom.handle;
+    return { id: `atom-${atom.id}`, type: "atom", atom: { ...atom, handle } };
+  };
   const refOption = (ref: BoardReference): Option => ({ id: `ref-${ref.kind}-${ref.id}`, type: "ref", ref });
   const options: Option[] = [
     ...followers.map(atomOption),
@@ -372,19 +380,19 @@ export function BoardComposer({ placeholder, mentions = [], onSend, disabled, al
       <div className="board-composer-actions">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Attach or insert" disabled={disabled || busy}>
+            <Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={shared ? "Insert link" : "Attach or insert"} disabled={disabled || busy}>
               <Plus className="size-4" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" side="top">
-            <DropdownMenuItem onSelect={() => void pick()}><Paperclip />Attach files…</DropdownMenuItem>
+            {!shared && <DropdownMenuItem onSelect={() => void pick()}><Paperclip />Attach files…</DropdownMenuItem>}
             <DropdownMenuItem onSelect={() => insert("[label](https://)")}><Link2 />Insert a link</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
         {allowLabels && <Button type="button" size="sm" variant="ghost" className="text-muted-foreground"
           onClick={() => setLabelInput((value) => value === null ? "" : null)}><Tag />Labels</Button>}
         <Button type="button" size="sm" variant="ghost" className={cn("text-muted-foreground")}
-          onClick={() => { setMentionOnlyFollowers(false); insert(mentions.length ? "@" : "#"); }}><AtSign />Mention</Button>
+          onClick={() => { setMentionOnlyFollowers(false); insert(shared || mentions.length ? "@" : "#"); }}><AtSign />Mention</Button>
         <Button type="submit" size="icon-sm" className="board-send ml-auto rounded-full" aria-label="Send" disabled={!canSend}>
           <ArrowUp className="size-4" />
         </Button>

@@ -18,7 +18,7 @@ export type BoardTask = {
   text: string;
   state: BoardTaskState;
   labels: Record<string, string>;
-  claim?: { actor: string; name: string; leaseEndsAt: string }; // RFC3339
+  claim?: { actor: string; mine?: boolean; name: string; leaseEndsAt: string }; // RFC3339
   heldReason?: string;        // a Stop in Carbon holds a task as blocked
   blocks: string[];           // task ids this one blocks
   blockedBy: string[];
@@ -75,6 +75,8 @@ export type BoardChannel = {
 export type BoardOwner = { handle: string; name: string; avatar: string | null };
 
 export type BoardOverview = {
+  organization?: { scope: string; name: string; admin: boolean };
+  people?: BoardOwner[];
   state: "on" | "off" | "error";
   detail?: string;
   owner?: BoardOwner;         // absent from a server older than the owner profile

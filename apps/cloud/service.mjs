@@ -1,3 +1,4 @@
+import { organizationBoard, person as boardPerson } from "./board.mjs";
 import { appearance, uploadLimit } from "./appearance.mjs";
 import { reviews } from "./reviews.mjs";
 import { auditRows, recordActivity, projectSettings, setGitDefaults, setInstructions, setOrganization, setWorkflow, usageRows } from "./settings.mjs";
@@ -149,7 +150,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
       if (catalog.lifecycle) await fleet.annotate(workspaces, uid);
       if (activityEnabled) await activity.annotate(workspaces, uid);
       return {
-        ...catalog, user: { id: uid, name: user.name, email: user.email }, connections: Object.keys(versions), versions,
+        ...catalog, boardHandle: boardPerson(user).handle, organizationBoard: true, user: { id: uid, name: user.name, email: user.email }, connections: Object.keys(versions), versions,
         workspaces,
       };
     }
@@ -177,6 +178,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
     if (action === "workspace") return store.create(field(data.name, "workspace name"), uid);
     if (action === "join") return store.join(field(data.code, "invitation"), uid, user.email);
     const id = field(data.workspace, "workspace");
+    if (action === "board") return organizationBoard(store, user, data);
     const w = await store.access(id, uid, ["checkout", "portal", "sync", "role", "rename", "sharingDefault", "deleteWorkspace", "issueSource", "workflow"].includes(action));
     w.admin = w.owner === uid || await store.admin(id, uid);
     if (["apiKeyList","apiKeyCreate","apiKeyRevoke"].includes(action)) return api.manage(action, id, uid, data);

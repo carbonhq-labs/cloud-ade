@@ -11,7 +11,8 @@ import type { BoardFollowMode } from "./types";
 
 /// New Atom's second step: the Board channels the Atom follows besides its
 /// own, and one mode for all of them. Never blocks Create.
-export default function NewAtomBoardStep({ step, picked, mode, onPick, onMode }: {
+export default function NewAtomBoardStep({ step, picked, mode, onPick, onMode, organization }: {
+  organization?: string;
   step: BoardStep;
   picked: string[];
   mode: BoardFollowMode;
@@ -48,7 +49,8 @@ export default function NewAtomBoardStep({ step, picked, mode, onPick, onMode }:
             <p role="note" className="flex gap-1.5 text-ui text-muted-foreground">
               <UsersRound aria-hidden className="mt-0.5 size-3.5 shrink-0" />
               <span>
-                Others can read {shared.join(", ")}. It can follow {shared.length > 1 ? "them" : "it"}, but won't post there until you allow posting in that channel.
+                {organization ? `Everyone in ${organization} can read this Atom’s posts in ${shared.join(", ")}.`
+                  : <>Others can read {shared.join(", ")}. It can follow {shared.length > 1 ? "them" : "it"}, but won't post there until you allow posting in that channel.</>}
               </span>
             </p>
           )}

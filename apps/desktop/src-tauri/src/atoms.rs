@@ -740,6 +740,12 @@ async fn create_atom(service: &Service, name: String, look: String, harness: Har
         board,
         reactions: BTreeMap::new(),
     };
+    let mut shared = BTreeMap::new();
+    for channel in &atom.board.follows {
+        if let Some(point) = board::shared_follow_point(channel).await? {
+            shared.insert(channel.clone(), point);
+        }
+    }
     service.update(|s| {
         for channel in &atom.board.follows {
             crate::board::archive::refuse_archived(channel)?;
@@ -747,7 +753,7 @@ async fn create_atom(service: &Service, name: String, look: String, harness: Har
         atom.name = unique_name(&s.atoms, name);
         let from = board::follow_point();
         for channel in atom.board.follows.clone() {
-            atom.board.start_follow(&channel, from.clone());
+            atom.board.start_follow(&channel, shared.remove(&channel).or_else(|| from.clone()));
         }
         s.atoms.push(atom.clone());
         Ok(())
@@ -1776,6 +1782,7 @@ pub(crate) async fn board_follow(id: String, channel: String, follow: bool) -> R
 
 async fn follow_in(service: &Service, refuse: Refuse<'_>, id: String, channel: String, follow: bool) -> Result<(), Fail> {
     let channel = board::normalize_channel(&channel)?;
+    let shared = if follow { board::shared_follow_point(&channel).await? } else { None };
     service
         .update(|s| {
             if follow {
@@ -1785,7 +1792,7 @@ async fn follow_in(service: &Service, refuse: Refuse<'_>, id: String, channel: S
             let new = follow && atom.follow_mode(&channel).is_none();
             atom.set_follow(channel.clone(), follow)?;
             if new {
-                atom.start_follow(&channel, board::follow_point());
+                atom.start_follow(&channel, shared.or_else(board::follow_point));
             }
             Ok(())
         })

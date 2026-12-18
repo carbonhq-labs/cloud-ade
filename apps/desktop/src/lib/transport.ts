@@ -1,3 +1,4 @@
+import { boardSession } from "@/lib/board/session";
 // The one door to the Rust core. Inside the desktop app it is Tauri's own
 // `invoke` and `listen` for the local core, and `server_invoke`/`server_event`
 // for each remote `carbon-serve` Rust holds a connection to. Pointed at a
@@ -267,6 +268,9 @@ export async function invoke<T>(cmd: string, args?: Rec, server?: ServerId): Pro
   const unwrapped = cmd.startsWith("terminal_") ? { args: args ?? {}, server: null } : unwrapArgs(args ?? {});
   const sessionId = typeof unwrapped.args.sessionId === "string" ? unwrapped.args.sessionId : null;
   const target = server ?? unwrapped.server ?? (onThisMac(cmd) ? LOCAL : serverOfSession(sessionId));
+  if (cmd === "board_session" && (browser || target !== LOCAL)) {
+    throw new Error("Only the local app can connect Board.");
+  }
   if (cmd === "save_cloud_artifact" && (browser || target !== LOCAL)) {
     throw new Error("Cloud files can only be saved on this device.");
   }
@@ -276,6 +280,12 @@ export async function invoke<T>(cmd: string, args?: Rec, server?: ServerId): Pro
   if (target === LOCAL) {
     if (browser) return remoteInvoke<T>(browser, cmd, unwrapped.args);
     if (APP_COMMANDS.has(cmd)) return tauriInvoke<T>(cmd, unwrapped.args);
+    if (cmd.startsWith("board_") && cmd !== "board_session") {
+      const session = boardSession();
+      await session.ready;
+      if (session !== boardSession()) throw new Error("The active Board changed.");
+      unwrapped.args.boardScope = session.scope;
+    }
   }
   const answer = await tauriInvoke<unknown>("server_invoke", { server: target, cmd, args: unwrapped.args });
   return (QUALIFIED.has(cmd) ? qualifyRecord(answer, target) : answer) as T;

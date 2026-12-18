@@ -12,10 +12,10 @@ import {
 } from "./TaskParts";
 import { OPENS_TAB } from "@/lib/newTabIntent";
 import { findBareUrls } from "@/lib/highlight";
-import { BoardOwnerAvatar, useBoardOwner } from "../BoardOwner";
+import { BoardOwnerAvatar, useBoardOwner, useOrganizationBoard } from "../BoardOwner";
 import { BoardMarkdown, type BoardLink } from "../BoardPostRow";
 
-export type TaskAction = "release" | "retry" | "unblock";
+export type TaskAction = "release" | "retry" | "unblock" | "claim" | "finish" | "reopen";
 
 export type TaskHistory = { task: BoardTask; history: BoardPost[] };
 
@@ -96,6 +96,7 @@ export default function TaskDetail({
     const canRetry = stopped && !!runId && heldReason?.startsWith(`Stopped in Carbon (run ${runId})`);
     const sessionId = task.sessionId;
     const owner = useBoardOwner();
+    const organization = useOrganizationBoard()?.organization;
     const by = task.createdBy;
 
     const act = async (action: TaskAction) => {
@@ -127,7 +128,16 @@ export default function TaskDetail({
             </div>
             <h2 ref={heading} tabIndex={-1} className="outline-none">{task.title}</h2>
             <div className="board-task-actions">
-                {claim && (
+                {organization && task.state === "ready" && (
+                    <Button type="button" size="sm" disabled={!!pending} onClick={() => void act("claim")}>Claim task</Button>
+                )}
+                {organization && (claim?.mine || task.state === "ready") && (
+                    <Button type="button" size="sm" variant="outline" disabled={!!pending} onClick={() => void act("finish")}>Mark done</Button>
+                )}
+                {organization && task.state === "done" && (
+                    <Button type="button" size="sm" variant="outline" disabled={!!pending} onClick={() => void act("reopen")}>Reopen</Button>
+                )}
+                {claim && (!organization || claim.mine || organization.admin) && (
                     <Button type="button" size="sm" variant="outline" disabled={pending !== null} onClick={() => void act("release")}>
                         <Undo2 />Release
                     </Button>
@@ -168,7 +178,7 @@ export default function TaskDetail({
                         <Property label="Claimed by">
                             <span className="board-task-inline">
                                 <TaskPersonIcon name={claim.name} look={looks.get(claim.actor) ?? looks.get(claim.name)}
-                                    owner={isOwnerActor(claim.actor, owner)} />
+                                    owner={claim.mine ?? isOwnerActor(claim.actor, owner)} />
                                 {claim.name}
                             </span>
                         </Property>

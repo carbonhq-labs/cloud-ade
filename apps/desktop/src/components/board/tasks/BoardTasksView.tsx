@@ -33,6 +33,13 @@ export default function BoardTasksView({ looks, onOpenRun, onOpenSession, onOpen
     const visibleId = tasks.some(task => task.id === selectedId) ? selectedId : null;
 
     useEffect(() => {
+        const expires = Math.min(...tasks.flatMap(({ claim }) => claim?.mine !== undefined ? [Date.parse(claim.leaseEndsAt)] : []));
+        if (!Number.isFinite(expires)) return;
+        const timer = window.setTimeout(refresh, Math.max(1000, expires - Date.now() + 100));
+        return () => window.clearTimeout(timer);
+    }, [tasks, refresh]);
+
+    useEffect(() => {
         if (!visibleId) return;
         let active = true;
         void invoke<TaskHistory>("board_task", { id: visibleId }, LOCAL).then(
@@ -51,8 +58,9 @@ export default function BoardTasksView({ looks, onOpenRun, onOpenSession, onOpen
         setSelectedId(id);
     };
     const act = async (action: TaskAction, task: BoardTask) => {
-        if (action === "release") {
-            await invoke("board_release_task", { id: task.id }, LOCAL);
+        if (action === "claim" || action === "release" || action === "finish" || action === "reopen") {
+            const command = action === "claim" ? "board_claim" : `board_${action}_task`;
+            await invoke(command, { id: task.id }, LOCAL);
         } else {
             const id = action === "unblock" ? task.id : task.runId;
             if (!id) throw new Error("The stopped run is unavailable.");

@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import Spinner from "@/components/ui/spinner";
 import { serverName, useServers } from "@/lib/servers";
+import { useBoardSession } from "@/lib/board/session";
 import type { BoardChannel, BoardChannelImpact, BoardOverview } from "@/lib/board/types";
 import { invoke, listen, LOCAL } from "@/lib/transport";
 
@@ -21,13 +22,19 @@ function describe(status: Status, where: string) {
   return `On (${where}) · ${channels}${load}. Private to you: nobody else reads a channel unless you grant it.`;
 }
 
-/// Carbon Board, kept by each Carbon server: always on, nothing to sign in to.
-/// Clients such as Board's own `vb` reach it with a token issued here.
-export default function BoardRow({ onOpenChannel }: { onOpenChannel?: (path: string) => void }) {
+type Props = { onOpenChannel?: (path: string) => void };
+
+export default function BoardRow(props: Props) {
+  const { scope } = useBoardSession();
+  return <BoardSettings key={scope} {...props} />;
+}
+
+function BoardSettings({ onOpenChannel }: Props) {
   const id = useId();
   const remotes = useServers();
   const [server, setServer] = useState(LOCAL);
   const [status, setStatus] = useState<Status>();
+  const [organization, setOrganization] = useState<BoardOverview["organization"]>();
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
   const [issued, setIssued] = useState<Issued>();
@@ -35,9 +42,11 @@ export default function BoardRow({ onOpenChannel }: { onOpenChannel?: (path: str
 
   const refresh = useCallback(async () => {
     try {
-      setStatus(await invoke<Status>("board_status", {}, server));
+      const status = await invoke<Status>("board_status", {}, server);
       setError("");
       const overview = await invoke<BoardOverview>("board_overview", {}, server);
+      setOrganization(overview.organization);
+      setStatus(status);
       setArchived(overview.channels.filter((channel) => channel.archived));
     } catch (e) {
       setError(String(e));
@@ -45,6 +54,7 @@ export default function BoardRow({ onOpenChannel }: { onOpenChannel?: (path: str
   }, [server]);
   useEffect(() => {
     setStatus(undefined);
+    setOrganization(undefined);
     setArchived([]);
     setIssued(undefined);
     setAdding(false);
@@ -68,12 +78,14 @@ export default function BoardRow({ onOpenChannel }: { onOpenChannel?: (path: str
     />
   );
 
-  const description = status ? describe(status, serverName(server)) : error ? "Not running on this server." : "Checking…";
+  const description = organization
+    ? `Everyone in ${organization.name} shares this Board. Atom chats and approvals stay private.`
+    : status ? describe(status, serverName(server)) : error ? "Not running on this server." : "Checking…";
 
   return (
     <div className="flex flex-col gap-3">
       <SettingRow id={id} label="Carbon Board" description={description} trailing={machine}>
-        {!status && !error ? (
+        {organization ? null : !status && !error ? (
           <Spinner className="size-4 text-muted-foreground" />
         ) : (
           <Button id={id} variant="outline" size="sm" disabled={!status} onClick={() => setAdding((v) => !v)}>
@@ -92,8 +104,8 @@ export default function BoardRow({ onOpenChannel }: { onOpenChannel?: (path: str
         />
       )}
       {issued && <IssuedToken issued={issued} onDone={() => (setIssued(undefined), setAdding(false))} />}
-      {status && status.tokens.length > 0 && <Tokens server={server} tokens={status.tokens} onChanged={refresh} />}
-      {status && archived.length > 0 && <Archived server={server} channels={archived} onChanged={refresh}
+      {!organization && status && status.tokens.length > 0 && <Tokens server={server} tokens={status.tokens} onChanged={refresh} />}
+      {(!organization || organization.admin) && status && archived.length > 0 && <Archived server={server} channels={archived} onChanged={refresh}
         onOpen={server === LOCAL ? onOpenChannel : undefined} />}
       {error && <p className="text-ui text-destructive">{error}</p>}
     </div>

@@ -1,6 +1,4 @@
-//! What Carbon asks of a board, behind one trait. Today the only backend is
-//! Carbon Board in this process ([`Native`]); a Vercel Board backend would be
-//! a second implementation, and nothing above this file would change.
+//! The local Board and the active organization's Board share one client interface.
 use super::engine::{BoardError, Caller, Engine, Filters as EngineFilters};
 use anyhow::Result;
 use async_trait::async_trait;
@@ -54,6 +52,10 @@ pub(crate) struct Block {
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Message {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board_revision: Option<String>,
     pub id: String,
     #[serde(default)]
     pub channel: String,
@@ -194,6 +196,7 @@ pub(crate) struct Filters {
 /// [`Board::as_profile`] names another, the way each Atom writes as its own.
 #[async_trait]
 pub(crate) trait Board: Send + Sync {
+    fn scope(&self) -> Option<String> { None }
     /// The principal Carbon writes for, what its own posts are told apart by.
     fn principal(&self) -> String;
     /// That principal's handle, as `@<handle>/<profile>` mentions spell it.
@@ -581,3 +584,6 @@ impl Board for Native {
         Ok(())
     }
 }
+
+#[path = "organization.rs"]
+pub(crate) mod organization;

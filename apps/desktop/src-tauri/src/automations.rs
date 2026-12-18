@@ -180,6 +180,8 @@ pub(crate) struct Queued {
 pub(crate) struct BoardState {
     #[serde(default)]
     cursor: Option<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    organization_cursors: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     handled: std::collections::VecDeque<String>,
     #[serde(default)]
@@ -231,6 +233,8 @@ enum Status {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RunBoard {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
     pub channel: String,
     pub message_id: String,
     pub thread: String,
@@ -393,7 +397,9 @@ impl State {
         }
         if resuming && a.spec.board.is_some() {
             // A pause means what was posted meanwhile is not this automation's.
-            a.board.get_or_insert_default().cursor = None;
+            let board = a.board.get_or_insert_default();
+            board.cursor = None;
+            board.organization_cursors.clear();
             return Ok(());
         }
         if resuming {
@@ -491,6 +497,7 @@ impl State {
             status: Status::Running,
             detail: None,
             board: Some(RunBoard {
+                organization: message.organization.clone(),
                 channel: message.channel.clone(),
                 message_id: message.id.clone(),
                 thread: message.root().to_owned(),
@@ -518,7 +525,7 @@ impl State {
         let trigger = a.spec.board.clone().context("This automation no longer runs on Board messages.")?;
         let enabled = a.enabled;
         let state = a.board.get_or_insert_default();
-        state.cursor = Some(event.cursor.clone());
+        state.advance(event.message.as_ref().and_then(|m| m.organization.as_deref()), &event.cursor);
         let Some(message) = event.message.as_ref().filter(|_| event.kind == "message.posted") else {
             return Ok((Delivery::Ignored, None));
         };
@@ -547,6 +554,7 @@ impl State {
             status: Status::Skipped,
             detail: Some(format!("The queue was full ({QUEUE_CAP} messages waiting).")),
             board: Some(RunBoard {
+                organization: message.organization.clone(),
                 channel: message.channel.clone(),
                 message_id: message.id.clone(),
                 thread: message.root().to_owned(),
@@ -578,7 +586,10 @@ impl State {
         let Some(state) = a.board.as_mut().filter(|s| !s.queue.is_empty()) else {
             return Ok(None);
         };
-        let next = state.queue.remove(0);
+        let Some(index) = state.queue.iter().position(|q| crate::board::backend::organization::current_message(&q.message)) else {
+            return Ok(None);
+        };
+        let next = state.queue.remove(index);
         self.launch_board(id, &next.message, &next.link, None, now).map(Some)
     }
 
@@ -1189,7 +1200,6 @@ fn loaded() -> Result<&'static Service> {
 pub(crate) struct Subscription {
     pub id: String,
     pub trigger: BoardTrigger,
-    pub cursor: Option<String>,
 }
 
 /// Every enabled automation with a Board trigger.
@@ -1204,27 +1214,64 @@ pub(crate) async fn subscriptions() -> Vec<Subscription> {
             Some(Subscription {
                 id: a.id.clone(),
                 trigger: a.spec.board.clone()?,
-                cursor: a.board.as_ref().and_then(|b| b.cursor.clone()),
             })
         })
         .collect()
 }
 
+/// Resume queued messages only once their original Board is active again.
+pub(crate) async fn resume_board_queue() {
+    let Some(service) = SERVICE.get() else { return };
+    let ids = service.state.lock().await.automations.iter().filter(|a| a.enabled && a.board.as_ref()
+        .is_some_and(|b| !b.queue.is_empty())).map(|a| a.id.clone()).collect::<Vec<_>>();
+    for id in ids {
+        service.launch_queued(&id).await;
+    }
+}
+
 /// Hands one followed event to its automation, launching a run when it starts one.
 pub(crate) async fn deliver(id: &str, event: &Event, me: &str, link: &str) -> Result<Delivery> {
     let service = service()?;
-    let (delivery, job) = service.update(|s| s.deliver(id, event, me, link, Utc::now())).await?;
+    let (delivery, job) = service.update(|s| {
+        if event.message.as_ref().is_some_and(|m| !crate::board::backend::organization::current_message(m)) {
+            anyhow::bail!("The active Board changed.");
+        }
+        s.deliver(id, event, me, link, Utc::now())
+    }).await?;
     if let Some(job) = job {
         launch(job, service.sink.clone());
     }
     Ok(delivery)
 }
 
-/// Moves a trigger's cursor past events that started nothing, written lazily by the listener.
-pub(crate) async fn advance(id: &str, cursor: &str) -> Result<()> {
+impl BoardState {
+    fn advance(&mut self, scope: Option<&str>, cursor: &str) {
+        if let Some(scope) = scope {
+            self.organization_cursors.insert(scope.into(), cursor.into());
+        } else {
+            self.cursor = Some(cursor.into());
+        }
+    }
+
+    fn position(&self, scope: Option<&str>) -> Option<String> {
+        match scope {
+            Some(scope) => self.organization_cursors.get(scope).cloned(),
+            None => self.cursor.clone(),
+        }
+    }
+}
+
+/// A switch of organization must leave the previous Board's unread messages intact.
+pub(crate) async fn board_cursor(id: &str, scope: Option<&str>) -> Option<String> {
+    let state = SERVICE.get()?.state.lock().await;
+    state.automations.iter().find(|a| a.id == id)?.board.as_ref()?.position(scope)
+}
+
+/// Records the head at which a new subscription begins.
+pub(crate) async fn advance(id: &str, scope: Option<&str>, cursor: &str) -> Result<()> {
     service()?
         .update(|s| {
-            s.automation(id)?.board.get_or_insert_default().cursor = Some(cursor.to_owned());
+            s.automation(id)?.board.get_or_insert_default().advance(scope, cursor);
             Ok(())
         })
         .await
@@ -1240,7 +1287,10 @@ pub(crate) async fn is_busy(id: &str) -> bool {
 /// Starts a run for a claimed task, or answers false where the worker should give it back.
 pub(crate) async fn start_task(id: &str, claimed: &Claimed, link: &str) -> Result<Option<String>> {
     let service = service()?;
-    let job = service.update(|s| s.claim_task(id, claimed, link, Utc::now())).await?;
+    let job = service.update(|s| {
+        if !crate::board::backend::organization::current_message(&claimed.task) { return Ok(None) }
+        s.claim_task(id, claimed, link, Utc::now())
+    }).await?;
     Ok(job.map(|job| {
         let session = job.1.clone();
         launch(job, service.sink.clone());
@@ -1326,10 +1376,10 @@ pub(crate) async fn settled(run_id: &str, reply_id: Option<String>, note: Option
 }
 
 /// The task a stopped run holds, if it still holds one.
-pub(crate) async fn held_task(run_id: &str) -> Result<String> {
+pub(crate) async fn held_task(run_id: &str) -> Result<(String, Option<String>)> {
     let state = service()?.state.lock().await;
     let board = state.runs.iter().find(|r| r.id == run_id).and_then(|r| r.board.as_ref()).filter(|b| b.held);
-    board.map(|b| b.message_id.clone()).context("That run holds no task.")
+    board.map(|b| (b.message_id.clone(), b.organization.clone())).context("That run holds no task.")
 }
 
 /// Marks a stopped run's task no longer held, once Board shows the hold gone.
@@ -1346,10 +1396,10 @@ pub(crate) async fn unheld(run_id: &str, note: &str) -> Result<()> {
 }
 
 /// Every run still holding a task, as (run, task), for reconciling against Board.
-pub(crate) async fn held_runs() -> Vec<(String, String)> {
+pub(crate) async fn held_runs() -> Vec<(String, String, Option<String>)> {
     let Some(service) = SERVICE.get() else { return vec![] };
     let state = service.state.lock().await;
-    state.runs.iter().filter_map(|r| r.board.as_ref().filter(|b| b.held).map(|b| (r.id.clone(), b.message_id.clone()))).collect()
+    state.runs.iter().filter_map(|r| r.board.as_ref().filter(|b| b.held).map(|b| (r.id.clone(), b.message_id.clone(), b.organization.clone()))).collect()
 }
 
 /// Records that someone asked the run in `session` to stop. A no-op for a session no
@@ -2234,6 +2284,7 @@ mod tests {
         let mut s = State::default();
         let id = s.save(None, spec(schedule(Frequency::Daily)), now).unwrap();
         let board = |held, settled| RunBoard {
+            organization: None,
             channel: "t/x".into(), message_id: "1".into(), thread: "1".into(), author: "ada".into(), link: "link".into(),
             task: true, settled, reply_id: None, note: None, lease: None, held, lease_lost: false,
         };
@@ -2363,6 +2414,19 @@ mod tests {
         b.board.reply(&taken(&s)[0], "done", "carbon-run-x").await.unwrap();
         let event = next_event(&mut follow).await;
         assert_eq!(s.deliver(&id, &event, &me, "link", now).unwrap().0, Delivery::Ignored);
+    }
+
+    #[test]
+    fn board_positions_survive_round_trips_between_organizations_and_local() {
+        let mut board = BoardState::default();
+        board.advance(None, "19");
+        board.advance(Some("one:ada"), "6");
+        board.advance(Some("two:ada"), "2");
+        let saved: BoardState = serde_json::from_slice(&serde_json::to_vec(&board).unwrap()).unwrap();
+        assert_eq!(saved.position(None).as_deref(), Some("19"));
+        assert_eq!(saved.position(Some("one:ada")).as_deref(), Some("6"));
+        assert_eq!(saved.position(Some("two:ada")).as_deref(), Some("2"));
+        assert_eq!(saved.position(Some("one:bea")), None);
     }
 
     #[tokio::test]
