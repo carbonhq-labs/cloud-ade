@@ -80,7 +80,7 @@ fn executable(_: &fs::Metadata) -> bool {
 struct Folder {
     files: Vec<File>,
     bytes: usize,
-    excluded: bool,
+    excluded: Vec<PathBuf>,
 }
 
 impl Folder {
@@ -93,7 +93,7 @@ impl Folder {
                 .map_err(|_| anyhow!("Invalid file name"))?;
             let meta = entry.path().symlink_metadata()?;
             if !allowed(&name) || is_link(&meta) || !(meta.is_dir() || meta.is_file()) {
-                self.excluded = true;
+                self.excluded.push(Path::new(prefix).join(&name));
                 continue;
             }
             let path = format!("{prefix}{name}");
@@ -134,7 +134,7 @@ fn digest(bytes: &[u8]) -> String {
 struct Snapshot {
     version: String,
     bytes: Vec<u8>,
-    excluded: bool,
+    excluded: Vec<PathBuf>,
 }
 
 fn snapshot(path: &Path) -> Result<Option<Snapshot>> {
@@ -150,7 +150,7 @@ fn snapshot(path: &Path) -> Result<Option<Snapshot>> {
         return Ok(Some(Snapshot {
             version: "link".into(),
             bytes: vec![],
-            excluded: false,
+            excluded: Vec::new(),
         }));
     }
     ensure!(meta.is_dir(), "Occupied skill path");
@@ -229,6 +229,7 @@ fn apply(path: &Path, previous: Option<&str>, value: Option<Bundle>) -> Result<(
     fs::create_dir(&scratch)?;
     let staged = scratch.join("new");
     let backup = scratch.join("old");
+    let mut moved = Vec::new();
     let result = (|| -> Result<()> {
         if let Some(bundle) = &value {
             if bundle.version != "link" {
@@ -255,10 +256,25 @@ fn apply(path: &Path, previous: Option<&str>, value: Option<Bundle>) -> Result<(
                     );
                     make_link(path, &target)
                 }),
-            Some(_) => rename_exclusive(&staged, path).map_err(Into::into),
+            Some(_) => (|| -> Result<()> {
+                if let Some(old) = &current {
+                    for rel in &old.excluded {
+                        let dest = staged.join(rel);
+                        fs::create_dir_all(dest.parent().unwrap())?;
+                        rename_exclusive(&backup.join(rel), &dest)?;
+                        moved.push(rel.clone());
+                    }
+                }
+                Ok(rename_exclusive(&staged, path)?)
+            })(),
             None => Ok(()),
         };
         if let Err(error) = install {
+            while let Some(rel) = moved.last() {
+                rename_exclusive(&staged.join(rel), &backup.join(rel))
+                    .with_context(|| format!("Local files saved at {}", scratch.display()))?;
+                moved.pop();
+            }
             if current.is_some() {
                 rename_exclusive(&backup, path)
                     .with_context(|| format!("Original saved at {}", backup.display()))?;
@@ -268,7 +284,7 @@ fn apply(path: &Path, previous: Option<&str>, value: Option<Bundle>) -> Result<(
         if let Some(old) = current {
             if old.version == "link" {
                 remove_link(&backup)?;
-            } else if old.excluded {
+            } else if !old.excluded.is_empty() && moved.is_empty() {
                 rename_exclusive(
                     &backup,
                     &root.join(format!(".backup-{}", uuid::Uuid::now_v7())),
@@ -279,7 +295,9 @@ fn apply(path: &Path, previous: Option<&str>, value: Option<Bundle>) -> Result<(
         }
         Ok(())
     })();
-    let _ = fs::remove_dir_all(staged);
+    if moved.is_empty() {
+        let _ = fs::remove_dir_all(staged);
+    }
     let _ = fs::remove_dir(scratch);
     result
 }

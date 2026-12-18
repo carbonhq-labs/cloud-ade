@@ -8,6 +8,7 @@ import { deliveryGithub } from "./fixture-delivery-github.mjs";
 import { hostedFixture } from "./fixture-hosted.mjs";
 import { checkHostedRestore } from "./fixture-hosted-restore.mjs";
 import { deployment } from "./splitDeployment.mjs";
+import { skillLibrary } from "./skillLibrary.mjs";
 import { now, secret } from "./store.mjs";
 
 const options = { skip: !process.env.CARBON_TEST_PG_SOCKET };
@@ -426,6 +427,31 @@ test("hosted v7 scopes live preview, transcript and replies to one revocable han
   assert.equal((await call("previewList"))[0].id, link.id);
   await call("taskStop");
   assert(!await store.one('SELECT 1 FROM usage WHERE "end">?', now()));
+});
+
+test("sharing stays available but personal skills never sync again after a handoff", options, async t => {
+  const { f, post, id, call, teammate, workspace, store } = await deliveryTask(t);
+  const { creator } = await store.one("SELECT creator FROM machines WHERE id=?", id);
+  const library = skillLibrary(store, f.workerConfig.encryptionSecret, workspace, creator);
+  await store.atomic(() => library.desktop({ op: "apply", changes: [] }));
+  let lists = 0;
+  f.transport.api.rpc = async (_, cmd) => {
+    if (cmd === "skill_sync") {
+      lists++;
+      return { versions: {}, blocked: [] };
+    }
+  };
+  const consent = { size: "small", weight: 1, confirm: true, accessRevision: 0 };
+  await call("taskStop");
+  await call("taskResume", consent);
+  assert.equal(lists, 1);
+  const email = "teammate@example.test";
+  await teammate(email);
+  const { grant } = await call("teamGrant", { email, ...consent });
+  await post("team/revoke", { id, workspace, grant });
+  await call("taskStop");
+  await call("taskResume", consent);
+  assert.equal(lists, 1);
 });
 
 test("hosted backup restores v7 access, queues, billing and monitoring without replaying work", options, async t => {

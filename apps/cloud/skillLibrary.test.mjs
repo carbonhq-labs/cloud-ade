@@ -68,6 +68,8 @@ test("two servers mirror edits, links, scripts, conflicts and deletions without 
   await writeFile(join(b.home, ".claude/skills/example/SKILL.md"), "remote");
   await sync();
   assert.equal(await readFile(join(from,"SKILL.md"),"utf8"), "remote");
+  assert.equal(await readFile(join(from,".env"),"utf8"), "private");
+  assert((await stat(join(from,"external"))).isFile());
   await skill(a.home, "wins");
   await skill(b.home, "loses");
   await sync();
@@ -82,6 +84,31 @@ test("two servers mirror edits, links, scripts, conflicts and deletions without 
   await sync();
   await assert.rejects(stat(from));
   assert.deepEqual(base, {});
+});
+
+test("the Mac wins when adding an agent link conflicts with deleting its target", async t => {
+  const mac = await server(t), peer = await server(t);
+  const local = await skill(mac.home, "shared");
+  const remote = join(peer.home, ".agents/skills/example");
+  let base = {};
+  const sync = () => syncPair(mac.peer, peer.peer, base, versions => base = versions, () => true);
+  await sync();
+  const link = async (server, target) => {
+    const dir = join(server.home, ".claude/skills");
+    await mkdir(dir, { recursive: true });
+    await symlink(target, join(dir, "example"));
+  };
+  await link(peer, remote);
+  await rm(local, { recursive: true });
+  assert.deepEqual((await sync()).errors, []);
+  assert.deepEqual((await peer.peer.list()).versions, {});
+  assert.deepEqual(base, {});
+  await skill(mac.home, "restored");
+  await sync();
+  await link(mac, local);
+  await rm(remote, { recursive: true });
+  assert.deepEqual((await sync()).errors, []);
+  assert.equal(await readFile(join(peer.home, ".claude/skills/example/SKILL.md"), "utf8"), "restored");
 });
 
 test("a linked root cannot erase its peer and independent skills keep syncing", async t => {

@@ -141,11 +141,17 @@ async function runWorker(config, connect) {
     async function syncSkills(m, rpc) {
       if (!hosted || !m.project || m.audience !== "private" || !["task", "atom"].includes(m.kind)) return;
       try {
-        if (config.delivery && await app.team.shared(m.id)) return;
+        // Revoking access cannot undo files a teammate left on the machine.
+        const privateMachine = async () => !config.delivery || !!await store.one(
+          "SELECT 1 FROM machines WHERE id=? AND handoff_revision=0", m.id);
+        if (!await privateMachine()) return;
         const library = skillLibrary(store, authSecret, m.workspace, m.creator);
         await library.machine(m.id, async request => {
           await owner.guard();
-          return rpc(request);
+          if (request.op !== "list" && !await privateMachine()) throw Error("Task shared");
+          const result = await rpc(request);
+          if (request.op !== "applyMany" && !await privateMachine()) throw Error("Task shared");
+          return result;
         });
         lastSync.set(m.id, now());
       } catch {
