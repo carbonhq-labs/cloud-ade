@@ -13,8 +13,6 @@ export type Votes = { count: number; roadmap: string };
 export type Item = { title: string | null; body: string; media: Media[]; votes: Votes | null };
 export type SectionKind = "new" | "improved" | "fixed";
 export type Section = { kind: SectionKind; items: Item[] };
-/// `github` is the login for a name written `@login`, and null for a plain name.
-export type Contributor = { name: string; github: string | null };
 export type Release = {
   version: string;
   date: string | null;
@@ -23,7 +21,6 @@ export type Release = {
   /// The app shows these on its beta channel; the site includes dated betas.
   beta: boolean;
   sections: Section[];
-  contributors: Contributor[];
 };
 
 /// Media lives in this site's `public/changelog/`. Absolute, since the app
@@ -35,13 +32,11 @@ const SECTIONS: Record<string, SectionKind> = {
   Improved: "improved",
   Fixed: "fixed",
 };
-const CONTRIBUTORS = "Contributors";
 const MEDIA_LINE = /^\s*!\[([^\]]*)\]\(([^)\s]+)\)\s*$/;
 // A label with no number is a card named before `pnpm credits` counted it.
 const VOTES_LINE = /^\s*\[(?:(\d+) )?voters?\]\((?:https:\/\/carbonhq\.sh)?\/roadmap#([\w-]+)\)\s*$/;
 const VIDEO = /\.(mp4|m4v|mov|webm)$/i;
 const TITLE = /^\*\*(.+?)[.!?]\*\*\s*/s;
-const LOGIN = /^@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)$/;
 
 function toItem(lines: string[], media: Media[], votes: Votes | null): Item {
   const text = lines
@@ -56,25 +51,10 @@ function toItem(lines: string[], media: Media[], votes: Votes | null): Item {
     : { title: null, body: text, media, votes };
 }
 
-/// One line of the Contributors section: names split on commas, a list
-/// marker allowed, so `- @a, @b` and `@a, Jane Doe` both read.
-function toContributors(line: string): Contributor[] {
-  return line
-    .replace(/^\s*-\s+/, "")
-    .split(",")
-    .map((name) => name.trim())
-    .filter(Boolean)
-    .map((name) => {
-      const login = LOGIN.exec(name)?.[1] ?? null;
-      return { name: login ?? name, github: login };
-    });
-}
-
 /// Pure, so it is testable without the file.
 export function parseChangelog(md: string, mediaBase = MEDIA_BASE): Release[] {
   const releases: Release[] = [];
   let section: Section | null = null;
-  let crediting = false;
   let lines: string[] | null = null;
   let media: Media[] = [];
   let votes: Votes | null = null;
@@ -90,7 +70,6 @@ export function parseChangelog(md: string, mediaBase = MEDIA_BASE): Release[] {
     if (line.startsWith("## ")) {
       flush();
       section = null;
-      crediting = false;
       const [version, ...rest] = line.slice(3).split("·").map((s) => s.trim());
       releases.push({
         version,
@@ -98,22 +77,14 @@ export function parseChangelog(md: string, mediaBase = MEDIA_BASE): Release[] {
         notify: rest.includes("notify"),
         beta: version.includes("-") || rest.includes("beta"),
         sections: [],
-        contributors: [],
       });
     } else if (line.startsWith("### ")) {
       flush();
       const heading = line.slice(4).trim();
       const kind = SECTIONS[heading];
       const release = releases.at(-1);
-      crediting = heading === CONTRIBUTORS && release !== undefined;
       section = kind && release ? { kind, items: [] } : null;
       if (section) release!.sections.push(section);
-    } else if (crediting) {
-      const release = releases.at(-1)!;
-      for (const person of toContributors(line)) {
-        const seen = release.contributors.some((c) => c.name.toLowerCase() === person.name.toLowerCase());
-        if (!seen) release.contributors.push(person);
-      }
     } else if (!section) {
       continue;
     } else if (line.startsWith("- ")) {
@@ -135,14 +106,4 @@ export function parseChangelog(md: string, mediaBase = MEDIA_BASE): Release[] {
   }
   flush();
   return releases.filter((release) => release.version !== "Unreleased");
-}
-
-/// Installed apps filter the shared feed by the beta flag alone. Everything below
-/// 0.1.0 is the 0.30–0.33 beta line from before the renumbering (#91), so stable
-/// readers never see it.
-export function appChangelog(releases: Release[]): Release[] {
-  const start = releases.findIndex((release) => release.version === "0.1.0");
-  return releases.map((release, i) =>
-    start >= 0 && i > start ? { ...release, beta: true } : release,
-  );
 }

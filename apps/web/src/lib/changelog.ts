@@ -8,7 +8,6 @@ import { parseChangelog, type Release } from "./changelog-parse";
 /// result from `/changelog.json`, so [changelog-parse.ts](./changelog-parse.ts)
 /// is the one parser — the app holds only the types.
 export type {
-  Contributor,
   Item,
   Media,
   Release,

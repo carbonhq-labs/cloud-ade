@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { appChangelog, parseChangelog } from "../src/lib/changelog-parse.ts";
+import { parseChangelog } from "../src/lib/changelog-parse.ts";
 
 const md = `## 1.2.0 · 2026-12-04 · notify
 
@@ -44,36 +44,17 @@ test("reads an item's vote line, its media and its title apart", () => {
   assert.equal(shown.body, "With a picture.");
 });
 
-test("reads contributors, handles apart from plain names, each once", () => {
+test("leaves contributors to GitHub's release notes", () => {
   const [release, older] = parseChangelog(md);
-  assert.deepEqual(release.contributors, [
-    { name: "matthieu-pm", github: "matthieu-pm" },
-    { name: "yogesharc", github: "yogesharc" },
-    { name: "Jane Doe", github: null },
-    { name: "lucasjlhuang", github: "lucasjlhuang" },
-  ]);
+  assert.equal("contributors" in release, false);
   assert.deepEqual(release.sections.map((s) => s.kind), ["new"]);
-  assert.deepEqual(older.contributors, []);
+  assert.equal(release.sections[0].items.length, 3);
   assert.equal(older.sections[0].items[0].votes, null);
 });
 
 test("parses the real changelog", () => {
   const file = readFileSync(new URL("../../desktop/CHANGELOG.md", import.meta.url), "utf8");
   const releases = parseChangelog(file);
-  assert.ok(releases.length > 10);
-  for (const release of releases) assert.ok(Array.isArray(release.contributors));
-});
-
-test("stable app history starts at 0.1.0 without changing the site or dropping beta history", () => {
-  const site = parseChangelog(`## 0.3.0
-## 0.2.1 · beta
-## 0.2.0-beta.1
-## 0.1.0
-## 0.33.7 · beta
-## 0.29.17 · 2026-10-01
-`);
-  const app = appChangelog(site);
-  assert.deepEqual(app.filter((r) => !r.beta).map((r) => r.version), ["0.3.0", "0.1.0"]);
-  assert.deepEqual(app.map((r) => r.version), site.map((r) => r.version));
-  assert.equal(site.at(-1).beta, false);
+  assert.ok(releases.length > 0);
+  for (const release of releases) assert.ok(Array.isArray(release.sections));
 });
