@@ -1,0 +1,36 @@
+diff --git a/apps/desktop/src-tauri/src/lib.rs b/apps/desktop/src-tauri/src/lib.rs
+index 387e49b..73a12cd 100644
+--- a/apps/desktop/src-tauri/src/lib.rs
++++ b/apps/desktop/src-tauri/src/lib.rs
+@@ -1037,6 +1037,31 @@ pub fn run() {
+             cef::init(app.handle());
+             #[cfg(any(target_os = "macos", windows))]
+             trackpad::watch(app.handle());
++            // Canvas benchmark only (#839): lifts WebKit's default 60 fps cap on rendering updates.
++            #[cfg(target_os = "macos")]
++            if std::env::var_os("CANVAS_BENCH_UNCAP").is_some() {
++                if let Some(window) = app.get_webview_window("main") {
++                    let _ = window.with_webview(|webview| unsafe {
++                        use objc2::msg_send;
++                        use objc2::runtime::{AnyClass, AnyObject, Bool};
++                        let wk: *mut AnyObject = webview.inner().cast();
++                        let config: *mut AnyObject = msg_send![wk, configuration];
++                        let prefs: *mut AnyObject = msg_send![config, preferences];
++                        let Some(class) = AnyClass::get(c"WKPreferences") else { return };
++                        let features: *mut AnyObject = msg_send![class, _features];
++                        let count: usize = msg_send![features, count];
++                        for i in 0..count {
++                            let feature: *mut AnyObject = msg_send![features, objectAtIndex: i];
++                            let key: *mut AnyObject = msg_send![feature, key];
++                            let utf8: *const std::ffi::c_char = msg_send![key, UTF8String];
++                            if std::ffi::CStr::from_ptr(utf8).to_bytes() == b"PreferPageRenderingUpdatesNear60FPSEnabled" {
++                                let _: () = msg_send![prefs, _setEnabled: Bool::NO, forFeature: feature];
++                                eprintln!("canvas-bench: 60 fps preference turned off");
++                            }
++                        }
++                    });
++                }
++            }
+             #[cfg(unix)]
+             cli::install();
+             #[cfg(any(target_os = "macos", target_os = "linux"))]
