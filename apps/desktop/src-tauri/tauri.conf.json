@@ -59,6 +59,12 @@
       "icons/icon.ico"
     ],
     "macOS": {
+      "dmg": {
+        "background": "icons/installer.tiff",
+        "windowSize": { "width": 460, "height": 600 },
+        "appPosition": { "x": 230, "y": 152 },
+        "applicationFolderPosition": { "x": 230, "y": 400 }
+      },
       "signingIdentity": "-",
       "entitlements": "Entitlements.plist",
       "minimumSystemVersion": "11.0"
