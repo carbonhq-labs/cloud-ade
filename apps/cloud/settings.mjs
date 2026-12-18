@@ -295,10 +295,10 @@ export async function auditRows(store, w, member) {
 }
 
 export async function usageRows(store, w, uid) {
-  const rows = await store.all(`SELECT u.started,u."end" AS until,u.weight,m.size,m.creator,m.kind
+  const rows = await store.all(`SELECT u.started,u."end" AS until,u.weight,m.size,m.creator,m.kind,u.machine
     FROM usage u JOIN machines m ON m.id=u.machine WHERE u.workspace=? AND u.period=? ORDER BY u.started DESC`, w.id, w.period);
   const at = now();
-  return rows.filter(r => w.owner === uid || w.admin || r.creator === uid).map(({ until, ...row }) => ({
-    ...row, seconds: Math.max(0, Math.min(at, until) - row.started),
+  return rows.filter(r => w.owner === uid || w.admin || r.creator === uid).map(({ until, machine, ...row }) => ({
+    ...row, ...row.creator === uid && { machine }, seconds: Math.max(0, Math.min(at, until) - row.started),
   }));
 }

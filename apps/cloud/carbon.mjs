@@ -282,9 +282,10 @@ export function chatSpend(value) {
     if (!turn || typeof turn !== "object" || Array.isArray(turn)) continue;
     const perModel = Array.isArray(turn.perModel)
       ? turn.perModel.slice(0, 8).filter(row => modelId(row?.model)).map(usageRow) : [];
-    turns.push({ ...usageRow(turn), perModel });
+    const dated = count(turn.at) > 0 && count(turn.seq) !== null;
+    turns.push({ ...usageRow(turn), perModel, ...dated && { at: turn.at, seq: turn.seq } });
   }
-  return { model, ...tokens !== null && { tokens }, turns };
+  return { model, ...tokens !== null && { tokens }, turns, ...value.partial === true && { partial: true } };
 }
 
 async function transcript(conn, machine, target, sessions, crewTurn) {
@@ -297,9 +298,9 @@ async function transcript(conn, machine, target, sessions, crewTurn) {
   const outcomes = {};
   const turns = [];
   let run;
-  for (const { payload, subagent } of events) {
+  for (const { payload, subagent, ts, seq } of events) {
     if (subagent) continue;
-    if (payload.type === "turn_completed" && payload.usage) turns.push(payload.usage);
+    if (payload.type === "turn_completed" && payload.usage) turns.push({ ...payload.usage, at: Date.parse(ts), seq });
     if (payload.type === "user_message") run = payload.text.match(/\[Automation run ([a-f0-9-]{36})\]$/)?.[1];
     if (run && payload.type === "turn_completed") {
       outcomes[run] = turnKind(payload) === "completed" ? "success" : "error";
@@ -319,7 +320,7 @@ async function transcript(conn, machine, target, sessions, crewTurn) {
     if (outcome) crew[crewTurn] = outcome;
     cursor = page.olderBefore;
   }
-  const spend = target.sessionId === machine.session && chatSpend({ model: target.model, tokens: target.tokens, turns });
+  const spend = target.sessionId === machine.session && chatSpend({ model: target.model, tokens: target.tokens, turns, partial: olderBefore !== null || turns.length > 30 });
   return { session: target.sessionId, tasks, messages, outcomes, crew, ...spend && { spend }, lastTurn: last?.authFailed ? "error" : last?.status,
     working, queued, asks };
 }

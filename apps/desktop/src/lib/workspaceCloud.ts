@@ -60,7 +60,7 @@ export type Catalog = {
   preview?: boolean; compute?: boolean; publishing?: boolean; lifecycle?: boolean; jobs?: boolean;
   projectSetup?: boolean; setupBuilds?: boolean; checkoutReviews?: boolean; automationEvents?: boolean;
   agents: Record<string, Provider[]>;
-  plans: { id: string; name: string; minutes: number; dollars: number; concurrentSandboxes?: number }[];
+  plans: { id: string; name: string; minutes: number; dollars: number; concurrentSandboxes?: number; startsPerMinute?: number }[];
   sizes: { id: string; ram: number; cpu: number; weight: number; plan?: string; available?: boolean }[];
   providers: string[]; local: boolean; demo: boolean;
 };
@@ -83,6 +83,7 @@ export type Workspace = {
   /// Off means nothing in the workspace can be shared with named people only.
   privateWork?: boolean;
   invites: { email?: string; id: string; expires: number }[];
+  period?: number; capacity?: { running: number; starts: number };
   expires: number | null; used: number; reserved: number; members: (Person & { role?: string; joined?: number; email: string; owner: boolean })[]; projects: Project[]; machines: Machine[];
 };
 export type Overview = Catalog & { versions: Partial<Record<ModelProvider, string>>; mac?: Provider[]; connections: Provider[]; user: Person; workspaces: Workspace[] };

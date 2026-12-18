@@ -44,7 +44,7 @@ export const SETTINGS_TABS = [
   { id: "workspaceDocks", label: "Docks", Icon: Container, group: "Organization", rows: ["Docks"] },
   { id: "workspaceMembers", label: "Members", Icon: Users, group: "Organization", rows: ["Invitations"] },
   { id: "workspaceBilling", label: "Billing", Icon: CreditCard, group: "Organization", rows: ["Plan"] },
-  { id: "workspaceUsage", label: "Usage", Icon: ChartColumn, group: "Organization", rows: ["Machine minutes", "Usage breakdown"] },
+  { id: "workspaceUsage", label: "Usage", Icon: ChartColumn, group: "Organization", rows: ["Usage breakdown", "Spend and tokens", "Your subscriptions", "Threads"] },
   { id: "workspaceActivity", label: "Activity", Icon: Activity, group: "Organization", rows: [] },
   { id: "workspaceAudit", label: "Audit log", Icon: History, group: "Organization", rows: ["Search by person or subject", "Filter and order"] },
   { id: "agents", label: "Agents", Icon: Cpu, group: "Carbon", rows: ["Filter agents", "Add agent"] },
@@ -76,6 +76,7 @@ function useSettingsCatalog() {
         case "workspaceIssues": return split ? !w?.workflow : !w?.plan;
         case "workspaceAudit": return !w?.plan || !(w.owner || w.admin);
         case "workspaceActivity": return !w?.plan || (!split && !w.admin);
+        case "workspaceUsage": return false;
         case "workspaceBilling": return !overview;
         case "security": return !overview;
         default: return page.group === "Organization" && !w?.plan;
@@ -121,6 +122,7 @@ function Results({ query, onPick }: { query: string; onPick: PickResult }) {
       if (w && overview.apiAccess && !overview.preview) rows.push("API keys");
     }
     if (page.id === "workspaceActivity" && (overview?.hosted || overview?.sandbox)) rows.splice(0, rows.length, "Cloud activity");
+    if (page.id === "workspaceUsage" && w?.plan) rows.push("Machine minutes", "Plan allowance");
     if (page.id === "workspaceBilling" && w?.plan) rows.push("Machine minutes", "Balance details", "Workspace", "Payment", "Billing activity");
     if (page.id === "workspaceMembers" && !(w?.admin || w?.owner)) rows.length = 0;
     if (page.id === "servers" && servers.length) {

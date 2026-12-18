@@ -202,7 +202,7 @@ export function taskApi(store, fleet, models, catalog, authSecret, split) {
       const { w, key } = await desktop(workspace, member, { session, project }, false, true);
       if (action === "read") {
         const m = await target({ w, member, key }, id);
-        return split.chats.read(m);
+        return split.chats.read(m, body.usageOnly === true);
       }
       requireThat(action === "receipt" && typeof data.requestId === "string" && uuid.test(data.requestId), "Unknown request.", 404);
       const result = await split.queue.lookup({ workspace, member, keyId: key.id, requestId: data.requestId });
