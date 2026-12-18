@@ -26,6 +26,18 @@ describe("reconcileServers", () => {
     expect(next[1].status).toBe("connecting");
   });
 
+  // Comparing status alone would keep these rows and show a stale fingerprint
+  // or release.
+  it("replaces a row whose status held but whose detail moved", () => {
+    const fix = (fingerprint: string) =>
+      ({ kind: "trust_host", host: "a.example", keyType: "ssh-ed25519", fingerprint }) as const;
+    const prev = [row("a", { fix: fix("SHA256:old") }), row("b")];
+    const next = reconcileServers(prev, [row("a", { fix: fix("SHA256:new") }), row("b", { latest: "0.4.0" })]);
+    expect(next).not.toBe(prev);
+    expect(next[0].fix).toEqual(fix("SHA256:new"));
+    expect(next[1].latest).toBe("0.4.0");
+  });
+
   it("sees a row added, removed or reordered", () => {
     const prev = [row("a"), row("b")];
     expect(reconcileServers(prev, [row("a")])).toEqual([row("a")]);
