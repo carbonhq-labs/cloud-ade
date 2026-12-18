@@ -309,6 +309,15 @@ it("measures every name again after the board draws, and none on a pan", async (
   expectInPlace(board);
 });
 
+it("measures no name when a pick selects a frame", async () => {
+  board = draw(20);
+  reads.count = 0;
+  board.api.selection.choose(board.layers[4].id, why);
+  // The selection's frame and the world, nothing for the twenty names.
+  expect(reads.count).toBe(4);
+  expectInPlace(board);
+});
+
 it("puts a frame's name back on it after an undo, once the board draws", () => {
   board = draw(4);
   const layer = board.layers[2];

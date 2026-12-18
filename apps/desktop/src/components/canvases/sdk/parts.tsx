@@ -68,6 +68,7 @@ import {
   type Sizing,
 } from "@/components/canvases/layoutModel";
 import { canvasEditor, guideSlots, handles, hugePage, type CanvasEditorOptions, type Tool } from "./primitive";
+import { useRelayout } from "./useRelayout";
 import { captureBoard } from "./captureBoard";
 import { intersects, paintBounds, type Area } from "./paintBounds";
 import { nextArea } from "./drawnArea";
@@ -449,9 +450,7 @@ function Board({ file }: { file: CanvasFile }) {
       rect: { x: box.left - origin.left, y: box.top - origin.top, width: box.width, height: box.height } };
   }
   const controlledVideo = tool === "select" && soleLayer(doc, selected)?.kind === "Video" ? selected[0] : null;
-  // Once React has drawn new layers the overlays measure again. Only then: every name measures on
-  // a relayout, and a render for a pick or a tool moves no layer.
-  useLayoutEffect(() => api.relayout(), [api, drawn, doc, editing, controlledVideo]);
+  useRelayout(api, drawn, doc, editing, controlledVideo);
   return usePart(
     canvasEditor,
     "board",
