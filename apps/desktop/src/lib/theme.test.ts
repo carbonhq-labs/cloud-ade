@@ -35,6 +35,7 @@ describe("coerceTheme", () => {
 
   it("falls back on an unknown value or an empty store", () => {
     expect(coerceTheme(null)).toBe(DEFAULT_THEME);
+    expect(coerceTheme("capy")).toBe(DEFAULT_THEME);
     expect(coerceTheme("slate")).toBe(DEFAULT_THEME);
   });
 });
@@ -139,7 +140,7 @@ describe("chosen mode", () => {
 });
 
 // Palettes written here rather than ported, so nothing upstream to credit.
-const OURS: ThemeName[] = ["default", "capy", "absolutely", "oled", "codex", "evernight", "everforest", "firecrawl", "github", "hub", "linear", "notion", "one"];
+const OURS: ThemeName[] = ["default", "absolutely", "oled", "codex", "evernight", "everforest", "firecrawl", "github", "hub", "linear", "notion", "one"];
 
 describe("THEMES", () => {
   it("leads with the default", () => {

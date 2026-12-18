@@ -329,9 +329,9 @@ html[data-mode="dark"] .thread-actions { background: #1b1b1c; border-color: #363
   height: 29px;
   min-width: 0;
   padding: 0 10px;
-  border: 1px solid light-dark(#0002, #ffffff14);
+  border: 1px solid var(--border);
   border-radius: 9px;
-  background: light-dark(#fafafa, #1a1a1b);
+  background: var(--surface-card);
   box-shadow: 0 1px 3px #0002;
   color: var(--muted-foreground);
   font-size: 12px;
@@ -340,7 +340,7 @@ html[data-mode="dark"] .thread-actions { background: #1b1b1c; border-color: #363
   cursor: pointer;
 }
 .thread-chip:is(:hover, :focus-visible, [data-state="open"]) {
-  background: light-dark(#f1f1f2, #252526);
+  background: color-mix(in srgb, var(--surface-card), var(--foreground) 5%);
   color: var(--foreground);
 }
 .thread-chip.thread-ask { flex-shrink: 2; overflow: hidden; color: light-dark(#2848c9, #80a7ff); }

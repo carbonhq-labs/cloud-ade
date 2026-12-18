@@ -20,7 +20,7 @@ import { PullDiff } from "./workspace/PullDiff";
 import { PullSub } from "./workspace/PullDisplayTools";
 import { WorkspaceData } from "./workspace/data";
 import { PreviewNavigation } from "./WorkspacePreview";
-import { openCloudSettings } from "@/lib/workspaceCloud";
+import { openCloudSettings, useCloudAccount } from "@/lib/workspaceCloud";
 import LogoOrb from "./LogoOrb";
 import "./workspace/thread-pull-panel.css";
 import { PullOverview, PullActivity, PullReview, PullHeading, checkLabel } from "./workspace/PullDetails";
@@ -284,7 +284,10 @@ function PrRow({ cwd, prs, refresh, select, newThread, dictation, act, acting }:
   const thread = workspace?.items.find(t => t.sessionId === workspace.pullOwner);
   const open = useContext(PreviewNavigation);
   const [displays] = useState(() => new Map<string, Display>());
+  const paid = !!useCloudAccount(true).w?.plan;
+  const tabs: View[] = paid ? ["Overview", "Guide", "Diff"] : ["Overview", "Diff"];
   const [view, setView] = useState<View>("Overview");
+  if (!tabs.includes(view)) setView("Overview");
   const [filter, setFilter] = useState("All");
   const [copied, copy, failed] = useCopied();
   const [confirm, setConfirm] = useState<MergeMethod | "close" | null>(null);
@@ -330,7 +333,7 @@ function PrRow({ cwd, prs, refresh, select, newThread, dictation, act, acting }:
   const heading = <PullHeading pr={pr} info={info}/>;
   const toolbar = (tools: ReactNode) => <>
     <div className="pull-toolbar">
-      {(["Overview", "Guide", "Diff"] as const).map(tab =>
+      {tabs.map(tab =>
         <button key={tab} className="pull-control" aria-pressed={tab === view} onClick={() => switchTo(tab)}>{tab}</button>)}
       <span className="flex-1"/>
       {tools}
@@ -362,7 +365,7 @@ function PrRow({ cwd, prs, refresh, select, newThread, dictation, act, acting }:
         <DropdownMenuContent align="end" className="pull-menu min-w-52 max-w-80">
           <DropdownMenuItem onSelect={() => void openUrl(pr.url)}><ExternalLink/>Open in GitHub</DropdownMenuItem>
           <PullSub label="Copy" icon={<Copy/>}>
-            <DropdownMenuItem disabled><Link/>Copy link to guide · Unavailable</DropdownMenuItem>
+            {paid && <DropdownMenuItem disabled><Link/>Copy link to guide · Unavailable</DropdownMenuItem>}
             <DropdownMenuItem onSelect={() => void copy(pr.url)}><Link/>Copy GitHub link</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void copy(pr.headRefName)}><GitBranch/>Copy branch name</DropdownMenuItem>
           </PullSub>
@@ -418,14 +421,14 @@ function PrRow({ cwd, prs, refresh, select, newThread, dictation, act, acting }:
           checks.current.open = true;
           checks.current.scrollIntoView({block: "center"});
         }}>
-        <PullFields {...controls} options={options}/>
+        {paid && <PullFields {...controls} options={options}/>}
       </PullOverview>
       {pr.state !== "OPEN" && pr.headRefExists && !pr.isCrossRepository && <BranchCleanup pr={pr} acting={busy} act={act}/>}
       {!!pr.checks.length && <details open className="pull-section" ref={checks}>
         <summary>Checks <ChevronDown/><span className="ml-auto">{checkLabel(pr)}</span></summary>
         {pr.checks.map((check,i) => <CheckRow key={check.name + i} check={check}/>)}
       </details>}
-      <div ref={review}><PullReview pr={pr}/></div>
+      {paid && <div ref={review}><PullReview pr={pr}/></div>}
       <PullActivity pr={pr} info={info} filter={filter} setFilter={setFilter} render={comment => <CommentCard comment={comment}/>}/>
       <PullComment {...controls} dictation={dictation} sent={() => {
         if (filter === "Agents & bots") setFilter("Comments");
