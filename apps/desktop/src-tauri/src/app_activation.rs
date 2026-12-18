@@ -26,10 +26,10 @@ pub fn watch(app: &tauri::AppHandle) {
             let _ = app.emit("app_active_changed", active);
         });
         // SAFETY: the block captures only an `AppHandle`, which is `Send`, and
-        // runs on the main queue.
-        let observer = unsafe { center.addObserverForName_object_queue_usingBlock(Some(name), None, Some(&queue), &block) };
-        // Observed for the app's whole life; the centre holds no strong reference.
-        std::mem::forget(observer);
+        // runs on the main queue. The returned token is only for removing the
+        // observer; the centre keeps it, and the block, until then, so
+        // dropping the token here observes for the app's whole life.
+        let _ = unsafe { center.addObserverForName_object_queue_usingBlock(Some(name), None, Some(&queue), &block) };
     }
 }
 
@@ -53,5 +53,32 @@ pub async fn app_active(app: tauri::AppHandle) -> Option<bool> {
     {
         let _ = app;
         None
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use block2::RcBlock;
+    use objc2_foundation::{NSNotification, NSNotificationCenter, NSString};
+    use std::{ptr::NonNull, sync::{atomic::{AtomicUsize, Ordering}, Arc}};
+
+    /// What `watch` rests on: the centre keeps a block observer alive after
+    /// its token is dropped.
+    #[test]
+    fn an_observer_outlives_its_dropped_token() {
+        let center = NSNotificationCenter::defaultCenter();
+        let name = NSString::from_str("CarbonAppActivationTest");
+        let seen = Arc::new(AtomicUsize::new(0));
+        let counted = seen.clone();
+        let block = RcBlock::new(move |_: NonNull<NSNotification>| {
+            counted.fetch_add(1, Ordering::Relaxed);
+        });
+        // SAFETY: no queue, so the block runs synchronously on this thread.
+        let token = unsafe { center.addObserverForName_object_queue_usingBlock(Some(&name), None, None, &block) };
+        drop(block);
+        drop(token);
+        // SAFETY: a plain post of our own name with no object.
+        unsafe { center.postNotificationName_object(&name, None) };
+        assert_eq!(seen.load(Ordering::Relaxed), 1);
     }
 }
