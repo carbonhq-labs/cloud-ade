@@ -90,6 +90,7 @@ Object.assign(window, {
         case "search_files": return files.filter(path => matches(path, args.query)).map(path => ({
           path, name: path.split("/").pop(), dir: path.slice(0, path.lastIndexOf("/") + 1),
         }));
+        case "has_worktree_setup": return args.cwd === "/demo/studio";
         case "list_worktrees": return branches.slice(1).map(branch => ({ path: `${args.cwd}/.claude/worktrees/${branch}`, branch }));
         case "list_pages": return args.trashed ? [] : pages.filter(p => matches(p.title, args.query));
         case "read_page": return pages.find(p => p.id === args.id);

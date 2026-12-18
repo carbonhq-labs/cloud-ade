@@ -1639,6 +1639,7 @@ async fn dispatch_core(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<
         set_session_flags(session_id: String, archived: Option<bool>, pinned: Option<bool>, hidden: Option<bool>, aside: Option<bool>) =>
             crate::set_session_flags(&session_id, archived, pinned, hidden, aside).await;
         rename_session(session_id: String, title: String) => crate::rename_session(session_id, title, sink).await;
+        has_worktree_setup(cwd: String) => crate::worktree_setup::has_setup(&cwd).await.map_err(crate::Fail::from);
         rerun_worktree_setup(session_id: String) => crate::rerun_worktree_setup(&session_id).await;
         delete_session(session_id: String) => crate::delete_session(&session_id).await;
         machine_usage() => ok(crate::machine_usage::sample().await);
