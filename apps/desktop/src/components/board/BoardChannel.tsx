@@ -1,3 +1,4 @@
+import { useOrganizationBoard } from "./BoardOwner";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 
@@ -28,6 +29,8 @@ export function BoardChannel({ channel, atoms, threadId, onThread, onLink, onRef
   onTask: () => void;
 }) {
   const { path } = channel;
+  const shared = useOrganizationBoard();
+  const admin = shared?.organization?.admin ?? true;
   const [mentionRequest, setMentionRequest] = useState<{ postId: string }>();
   const [reading, setReading] = useState<ReadonlyMap<string, string>>(new Map());
   const [older, setOlder] = useState<BoardFeed>();
@@ -208,8 +211,8 @@ export function BoardChannel({ channel, atoms, threadId, onThread, onLink, onRef
     </div>}
     <BoardChannelView channel={channel} posts={posts} mentions={mentions} firstUnread={unread?.first}
       disabled={Boolean(archived)} notes={notes || undefined}
-      onDelete={channel.atomId || archived ? undefined : () => setDeleting("archive")}
-      footer={archived && <ArchivedBar purgeAt={archived.purgeAt} reconcile={reconcile} onRestore={() => lifecycle("board_restore_channel")}
+      onDelete={!admin || channel.atomId || archived ? undefined : () => setDeleting("archive")}
+      footer={archived && admin && <ArchivedBar purgeAt={archived.purgeAt} reconcile={reconcile} onRestore={() => lifecycle("board_restore_channel")}
         onDeleteNow={() => setDeleting("now")} />}
       thread={threadPane} threadId={threadId} wakes={wakes} onOpenThread={(id) => { setMentionRequest(undefined); onThread(id); }}
       onWake={(id) => { setMentionRequest({ postId: id }); onThread(id); }} onLoadOlder={loadOlder}

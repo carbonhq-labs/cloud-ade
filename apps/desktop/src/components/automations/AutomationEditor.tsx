@@ -306,7 +306,7 @@ export default function AutomationEditor({
     setSaving(true);
     setError("");
     try {
-      if (board && allow && readers.value && !readers.value.private)
+      if (board && allow && readers.value && !readers.value.private && !readers.value.organization)
         await invoke("board_allow_channel", { channel: board.channel, allowed: true }, server);
       onSaved(await invoke<string>("save_automation", { id: automation?.id, spec }, server));
     } catch (e) {

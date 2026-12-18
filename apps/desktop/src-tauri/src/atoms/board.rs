@@ -315,6 +315,7 @@ pub(crate) fn mentions(text: &str, me: &Me, profile: &str) -> bool {
 /// Written by Carbon itself: as `carbon`, or as any Atom. Atoms never wake on
 /// those, so a mirrored handoff or another Atom's reply starts no loop.
 fn by_carbon(message: &Message, me: &Me, profiles: &HashSet<String>) -> bool {
+    if message.organization.is_some() { return message.by.profile.is_some(); }
     message.by.principal == me.principal
         && message.by.profile.as_deref().is_some_and(|p| {
             let p = p.to_lowercase();
@@ -348,7 +349,7 @@ fn recipients<'a>(subjects: &'a [Subject], on: &str, me: &Me, channel: &str, mes
         .filter(|s| s.board.enabled)
         .filter_map(|s| {
             let own = channel_on(s, on) == Some(channel);
-            if !own && s.board.predates_follow(channel, &message.id, generation) {
+            if !own && s.board.predates_follow(channel, message.board_revision.as_deref().unwrap_or(&message.id), generation) {
                 return None;
             }
             let mode = s.board.follow_mode(channel);
@@ -496,7 +497,7 @@ impl Cursors {
 
     async fn forget(&self, keys: &HashSet<String>) {
         let mut state = self.state.lock().await;
-        state.follows.retain(|k, _| keys.contains(k));
+        state.follows.retain(|k, _| keys.contains(k) || k.strip_prefix("org:").and_then(|k| k.split_once('/')).is_some_and(|(_, key)| keys.contains(key)));
     }
 }
 
@@ -560,7 +561,6 @@ async fn supervise(service: &'static Service) {
         set_all(&subjects, "off", None);
         return;
     };
-    let me = me(backend.as_ref());
     let on = ON.to_owned();
     let mut made: HashMap<String, String> = HashMap::new();
 
@@ -579,7 +579,8 @@ async fn supervise(service: &'static Service) {
 
     let mut wanted: HashMap<String, (Follow, String)> = HashMap::new();
     let mut add = |follow: Follow| {
-        let print = serde_json::to_string(&(&follow, &on)).unwrap_or_default();
+        let scope = crate::board::backend::organization::for_channel(follow.channel()).map(|b| b.connection());
+        let print = serde_json::to_string(&(&follow, &on, scope)).unwrap_or_default();
         wanted.insert(follow.key(), (follow, print));
     };
     for s in subjects.iter().filter(|s| s.board.enabled) {
@@ -613,7 +614,9 @@ async fn supervise(service: &'static Service) {
         if rt.follows.contains_key(&key) {
             continue;
         }
-        let task = tokio::spawn(listen(service, backend.clone(), me.clone(), on.clone(), follow));
+        let Ok(source) = crate::board::for_channel(follow.channel()) else { continue };
+        let identity = me(source.as_ref());
+        let task = tokio::spawn(listen(service, source, identity, on.clone(), follow));
         rt.follows.insert(key, (print, task));
     }
     let live: HashMap<String, Live> = subjects
@@ -716,8 +719,13 @@ async fn prospective_channel(backend: &dyn Board, subjects: &[Subject], name: &s
     Ok(None)
 }
 
-/// Where a follow saved now begins on Carbon Board's log, or `None` while it is
-/// down: such a follow has no start and takes everything, as older ones do.
+/// Capture the shared log position before saving a follow, so the first post cannot race the listener.
+pub(super) async fn shared_follow_point(channel: &str) -> Result<Option<super::FollowFrom>> {
+    let Some(board) = crate::board::backend::organization::for_channel(channel) else { return Ok(None) };
+    ensure!(board.channel_exists(channel).await?, "This channel is unavailable.");
+    Ok(Some(super::FollowFrom { generation: board.generation().await?, after: board.head().await?.parse()? }))
+}
+
 pub(super) fn follow_point() -> Option<super::FollowFrom> {
     let engine = crate::board::engine()?;
     Some(super::FollowFrom { generation: engine.generation(), after: engine.head() })
@@ -758,15 +766,22 @@ async fn listen(service: &'static Service, backend: Arc<dyn Board>, me: Me, on: 
     }
 }
 
+fn cursor_key(board: &dyn Board, follow: &Follow) -> String {
+    match board.scope() {
+        Some(scope) => format!("org:{scope}/{}", follow.key()),
+        None => follow.key(),
+    }
+}
+
 async fn follow_once(service: &'static Service, backend: &dyn Board, me: &Me, on: &str, follow: &Follow) -> Result<()> {
     let cursors = cursors()?;
-    let key = follow.key();
+    let key = cursor_key(backend, follow);
     let generation = backend.generation().await?;
     let floor = registered_floor(&super::subjects(service).await, follow, generation.as_deref());
     let cursor = start_cursor(cursors, backend, on, &key, floor).await?;
     let mut follow_ = backend.follow(follow.channel(), &follow.filters(), &cursor).await?;
     let events = &mut follow_.events;
-    runtime().errors.remove(&key);
+    runtime().errors.remove(&follow.key());
     while let Some(event) = events.recv().await {
         let event = event?;
         let handled = handle(service, backend, me, on, follow, &event).await?;
@@ -801,7 +816,8 @@ fn registered_floor(subjects: &[Subject], follow: &Follow, generation: Option<&s
         .iter()
         .filter(|s| s.board.enabled)
         .filter_map(|s| s.board.follow_from.get(channel))
-        .filter(|f| f.after == 0 || f.generation.as_deref() == generation)
+        .filter(|f| f.generation.as_deref() == generation || (f.after == 0 && !generation.is_some_and(|g| g.starts_with("org:"))
+            && !f.generation.as_deref().is_some_and(|g| g.starts_with("org:"))))
         .map(|f| f.after)
         .min()
 }
@@ -880,13 +896,14 @@ async fn handle(service: &'static Service, backend: &dyn Board, me: &Me, on: &st
     let Some(message) = event.message.as_ref().filter(|_| event.kind == "message.posted") else {
         return Ok(None);
     };
-    if cursors()?.position(on, &follow.key()).await.handled.contains(&message.id) {
+    ensure!(crate::board::backend::organization::current_message(message), "The active Board changed.");
+    if cursors()?.position(on, &cursor_key(backend, follow)).await.handled.contains(&message.id) {
         return Ok(None);
     }
     // A reply in an ask's thread is an answer to the card, never a prompt (#367).
     let answers_a_card = match message.re.as_deref() {
-        Some(root) => super::asks::is_ask_thread(backend, root).await,
-        None => false,
+        Some(root) if message.organization.is_none() => super::asks::is_ask_thread(backend, root).await,
+        _ => false,
     };
     if answers_a_card {
         super::asks::reply(backend, me, message, &super::asks::Sessions).await?;
@@ -1479,6 +1496,20 @@ pub(crate) async fn request(request: carbon_proto::BoardRequest) -> Result<Value
         return Ok(serde_json::to_value(FileScope::of(service, atom, session).await)?);
     }
     let writer = writer(service, request.session_id.as_deref(), ON).await;
+    use carbon_proto::BoardAction as A;
+    use crate::board::backend::organization;
+    let shared = match &request.action {
+        A::Post { channel, .. } | A::TaskCreate { channel, .. } | A::ArchiveChannel { channel } |
+        A::RestoreChannel { channel } | A::DeleteChannel { channel } => organization::for_channel(channel),
+        A::Read { target, .. } if target.parse::<u64>().is_err() => organization::for_channel(target),
+        A::Read { target: id, .. } | A::Reply { id, .. } | A::TaskClaim { id } | A::TaskRenew { id } |
+        A::TaskComplete { id, .. } | A::TaskRelease { id } => organization::active()
+            .filter(|_| organization::shared_id(id.split('@').next().unwrap_or_default())),
+        _ => organization::active(),
+    };
+    if let Some(board) = shared {
+        return act(&board, &writer, request.action).await;
+    }
     act(backend.as_ref(), &writer, request.action).await
 }
 
@@ -1552,7 +1583,7 @@ async fn act_on(b: &dyn Board, writer: &Writer, action: carbon_proto::BoardActio
             settle(&key, atom.release(&key.task, &lease).await, true)?;
             json!({ "task": { "id": key.task }, "outcome": "released" })
         }
-        A::Whoami => json!({ "profile": (!writer.session_without_atom).then_some(p), "board": ON }),
+        A::Whoami => json!({ "profile": (!writer.session_without_atom).then_some(p), "board": b.scope().unwrap_or_else(|| ON.into()) }),
         A::Stage { stage: token, name, offset, data, complete } => stage(writer, token.as_deref(), &name, offset, &data, complete)?,
         A::Scope => bail!("Ask this server for the scope through its request handler."),
         A::Unstage { stages } => {

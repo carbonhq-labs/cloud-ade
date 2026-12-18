@@ -3,6 +3,7 @@ import { Lock, ShieldAlert, TriangleAlert } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { Switch } from "@/components/ui/switch";
+import { useBoardSession } from "@/lib/board/session";
 import { invoke } from "@/lib/transport";
 import { BOARD_MESSAGE_OPTIONS, type BoardTrigger } from "./types";
 
@@ -13,12 +14,14 @@ export type ChannelReaders = {
   private: boolean;
   others: string[];
   allowed: boolean;
+  organization?: string;
 };
 
 
 /// Who reads `channel`, asked once typing settles. `error` is the board's own word.
 export function useBoardChannel(channel: string, server: string) {
-  const [state, setState] = useState<{ channel: string; value?: ChannelReaders; error?: string }>({ channel: "" });
+  const { scope } = useBoardSession();
+  const [state, setState] = useState<{ scope?: string; channel: string; value?: ChannelReaders; error?: string }>({ channel: "" });
   const [connected, setConnected] = useState<boolean>();
   useEffect(() => {
     void invoke<{ on: boolean }>("board_status", {}, server).then(
@@ -32,16 +35,16 @@ export function useBoardChannel(channel: string, server: string) {
     let current = true;
     const timeout = window.setTimeout(() => {
       void invoke<ChannelReaders>("board_channel", { channel: name }, server).then(
-        (value) => current && setState({ channel: name, value }),
-        (e) => current && setState({ channel: name, error: String(e) }),
+        (value) => current && setState({ scope, channel: name, value }),
+        (e) => current && setState({ scope, channel: name, error: String(e) }),
       );
     }, 400);
     return () => {
       current = false;
       window.clearTimeout(timeout);
     };
-  }, [name, connected, server]);
-  const settled = state.channel === name;
+  }, [name, connected, server, scope]);
+  const settled = state.channel === name && state.scope === scope;
   return { connected, value: settled ? state.value : undefined, error: settled ? state.error : undefined };
 }
 
@@ -155,6 +158,8 @@ export default function BoardFields({
             <p className="text-destructive">{readers.error}</p>
           ) : !channel ? (
             <p className="text-muted-foreground">Checking who can read this channel…</p>
+          ) : channel.organization ? (
+            <p className="text-muted-foreground">Everyone in {channel.organization} can read this channel and any replies from this automation.</p>
           ) : channel.private ? (
             <p className="flex items-start gap-2 text-muted-foreground">
               <Lock className="mt-0.5 size-4 shrink-0" />

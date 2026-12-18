@@ -1349,6 +1349,15 @@ async fn connection(
                 continue;
             }
         };
+        if call.cmd == "board_session" && host().as_ref().is_some_and(|h| h.connection == connection) {
+            let result = crate::board::backend::organization::select(call.args);
+            let response = match result {
+                Ok(()) => json!({"id": call.id, "ok": null}),
+                Err(error) => json!({"id": call.id, "err": error.to_string()}),
+            };
+            replies.reply(call.id, response);
+            continue;
+        }
         #[cfg(all(feature = "desktop", windows))]
         if hosts && call.cmd == "stop_for_update" {
             if !crate::session::manager().close_if_idle().await {
@@ -1477,6 +1486,9 @@ type CanvasWatch = Arc<std::sync::Mutex<Option<notify::RecommendedWatcher>>>;
 async fn dispatch(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<CanvasWatch>, figma_credentials: bool) -> Result<Value, Value> {
     if cmd != "orchestrate" && cmd != "list_automations" && !cmd.ends_with("_automation") && !cmd.starts_with("atom_") && !cmd.starts_with("board_") {
         return Box::pin(dispatch_core(cmd, args, sink, canvas_watch, figma_credentials)).await;
+    }
+    if let Some(answer) = crate::board::backend::organization::route(cmd, &args).await {
+        return answer.map_err(|e| json!(e.to_string()));
     }
     table! { cmd, args;
         // `carbon --machine` from an agent on the Mac that added this machine.

@@ -114,7 +114,7 @@ Read the original conversation for context with \`carbon session read ${source.s
         }}>
           {onBoardStep ? (
             <fieldset disabled={busy} className="grid min-w-0 gap-4">
-              <NewAtomBoardStep step={step} picked={picked} mode={mode} onPick={setChannels} onMode={setMode} />
+              <NewAtomBoardStep organization={overview.data?.organization?.name} step={step} picked={picked} mode={mode} onPick={setChannels} onMode={setMode} />
             </fieldset>
           ) : (
             <fieldset disabled={busy} className="grid min-w-0 gap-4">

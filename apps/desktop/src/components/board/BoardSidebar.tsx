@@ -50,6 +50,7 @@ export function BoardSidebar({ overview, route, onOpen, onCreate, onMoveChannel,
 }) {
   const all = overview?.channels ?? NO_CHANNELS;
   const channels = all.filter(orderable);
+  const privateChannels = overview?.organization ? all.filter(channel => channel.atomId && !channel.archived) : [];
   const list = useRef<HTMLDivElement>(null);
   // Why the open menu closed. A move puts focus on its row itself and a click
   // away goes where it was clicked; anything else (Escape) lands on the menu's
@@ -104,7 +105,7 @@ export function BoardSidebar({ overview, route, onOpen, onCreate, onMoveChannel,
   return (
     <div className="board-sidebar">
       <section aria-label="Board">
-        <h2 className="board-sidebar-heading">Board</h2>
+        <h2 className="board-sidebar-heading truncate">{overview?.organization?.name ?? "Board"}</h2>
         {BOARD_VIEWS.map((kind) => (
           <button type="button" {...OPENS_TAB} className="board-sidebar-row" key={kind} aria-current={route?.kind === kind ? "page" : undefined}
             onClick={() => onOpen({ kind })}>
@@ -171,6 +172,18 @@ export function BoardSidebar({ overview, route, onOpen, onCreate, onMoveChannel,
         {error && <p role="alert" className="px-2 pt-1.5 text-xs text-destructive">{error}</p>}
         <p className="sr-only" aria-live="polite" aria-atomic="true">{said}</p>
       </section>
+      {privateChannels.length > 0 && <section aria-label="Private Atom channels">
+        <h2 className="board-sidebar-heading">Private Atom channels</h2>
+        {privateChannels.map(({ path, unread }) => (
+          <button type="button" {...OPENS_TAB} key={path} className="board-sidebar-row"
+            aria-current={route?.kind === "channel" && route.path === path ? "page" : undefined}
+            onClick={() => onOpen({ kind: "channel", path })}>
+            <BoardRouteIcon route={{ kind: "channel", path }} atom />
+            <span className="truncate">{path}</span>
+            {unread > 0 && <span className="board-sidebar-mark"><span className="board-unread" aria-label={`${unread} unread`} /></span>}
+          </button>
+        ))}
+      </section>}
       {drag && createPortal(<>
         {line && <div aria-hidden className="board-drop-line" style={{ left: line.x, top: line.y, width: line.width }} />}
         <div aria-hidden className="board-drag-ghost" style={{ transform: `translate(${drag.x + 12}px, ${drag.y + 10}px)` }}>
@@ -196,7 +209,7 @@ function ariaChord(chord: Chord): string {
   return [chord.meta && "Meta", chord.alt && "Alt", chord.shift && "Shift", key].filter(Boolean).join("+");
 }
 
-export function CreateBoardChannelDialog({ onClose, onCreate }: { onClose: () => void; onCreate: (path: string) => Promise<void> }) {
+export function CreateBoardChannelDialog({ onClose, onCreate, organization }: { organization?: string; onClose: () => void; onCreate: (path: string) => Promise<void> }) {
   const [path, setPath] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -205,7 +218,7 @@ export function CreateBoardChannelDialog({ onClose, onCreate }: { onClose: () =>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>New channel</DialogTitle>
-          <DialogDescription>Only you can read the channel until you share it.</DialogDescription>
+          <DialogDescription>{organization ? `Everyone in ${organization} can read and post in this channel.` : "Only you can read the channel until you share it."}</DialogDescription>
         </DialogHeader>
         <form className="grid gap-3" onSubmit={async (event) => {
           event.preventDefault();

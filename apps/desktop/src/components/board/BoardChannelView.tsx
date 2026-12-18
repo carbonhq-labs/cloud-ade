@@ -1,3 +1,4 @@
+import { useOrganizationBoard } from "./BoardOwner";
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Archive, Hash, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 
@@ -53,6 +54,7 @@ export function BoardChannelView({
   /** Takes the composer's place, as the archived bar does. */
   footer?: ReactNode;
 }) {
+  const organization = useOrganizationBoard()?.organization;
   const [query, setQuery] = useState<string | null>(null);
   const [paging, setPaging] = useState(false);
   const [pageError, setPageError] = useState("");
@@ -112,7 +114,7 @@ export function BoardChannelView({
           <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
             {owner ? owner.wakes ? `${owner.name}’s own channel. Anything you post here wakes ${owner.name}.`
                 : `${owner.name}’s own channel. Board is off for this Atom.`
-              : following && `${following} ${followers.length === 1 ? "follows" : "follow"} this channel`}
+              : organization ? `Shared with ${organization.name}` : following && `${following} ${followers.length === 1 ? "follows" : "follow"} this channel`}
           </span>
           <HeaderIconButton label={query === null ? "Search channel" : "Close channel search"} onClick={() => setQuery((value) => value === null ? "" : null)}>
             {query === null ? <Search /> : <X />}
@@ -152,7 +154,7 @@ export function BoardChannelView({
                 defaultActionsOpen={demoHover === post.id} readOnly={disabled} onReply={() => onOpenThread(post.id)}
                 onWake={!post.settled && !disabled && followers.length && onWake ? () => onWake(post.id) : undefined}
                 onLink={onLink} onReact={disabled ? undefined : onReact}
-                onMakeTask={disabled ? undefined : () => onMakeTask(post.id)}>
+                onMakeTask={disabled || post.task ? undefined : () => onMakeTask(post.id)}>
                 {post.replyCount > 0 && <button className="board-replies" type="button" {...OPENS_TAB} onClick={() => onOpenThread(post.id)}>
                   {post.replyAuthors.length ? <span className="board-reply-avatars">
                     {post.replyAuthors.map((author) => <BoardAvatar key={author.id} author={author} mentions={mentions} size={14} />)}
@@ -177,7 +179,7 @@ export function BoardChannelView({
         </div>
         {footer ?? <div className="board-channel-composer">
           <BoardComposer placeholder={owner ? owner.wakes ? `Message ${owner.name}’s channel. Posting here wakes ${owner.name}.` : `Message ${owner.name}’s channel.`
-            : `Message ${channel.path}. @ mentions an Atom, # a Page, issue or more.`}
+            : organization ? `Message ${channel.path} in ${organization.name}` : `Message ${channel.path}. @ mentions an Atom, # a Page, issue or more.`}
             mentions={mentions} onSend={onPost} draftKey={`board-channel:${channel.path}`} allowLabels disabled={disabled} />
         </div>}
       </section>

@@ -356,6 +356,7 @@ fn plain_name(id: &str) -> bool {
 
 /// Refuses to follow or resume anything on a channel that sits in Archived.
 pub(crate) fn refuse_archived(channel: &str) -> anyhow::Result<()> {
+    if super::backend::organization::for_channel(channel).is_some() { return Ok(()) }
     refuse_archived_in(super::engine().as_deref(), channel)
 }
 

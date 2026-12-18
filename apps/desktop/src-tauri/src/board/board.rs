@@ -33,7 +33,7 @@ mod writes;
 
 use crate::{automations, sink::Sink, store, Fail};
 use anyhow::{anyhow, bail, Context, Result};
-use backend::{Board, Filters, Native, Outcome};
+use backend::{organization, Board, Filters, Native, Outcome};
 use engine::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -107,6 +107,11 @@ pub(crate) fn run_changed(channel: &str) {
 /// The board as Carbon's own features use it: automations now, Atoms next.
 pub(crate) fn board() -> Result<Arc<Native>> {
     Ok(service()?.board.clone())
+}
+
+pub(crate) fn for_channel(path: &str) -> Result<Arc<dyn Board>> {
+    if let Some(shared) = organization::for_channel(path) { return Ok(Arc::new(shared)); }
+    Ok(board()?)
 }
 
 fn path(home: &Path) -> PathBuf {
@@ -192,10 +197,12 @@ fn set_live(id: &str, state: &str, detail: Option<String>) {
 }
 
 async fn supervise() {
-    let Ok(board) = board() else { return };
     let subs = automations::subscriptions().await;
     let mut rt = runtime();
-    let wanted: HashMap<String, String> = subs.iter().map(|s| (s.id.clone(), serde_json::to_string(&s.trigger).unwrap_or_default())).collect();
+    let wanted: HashMap<String, String> = subs.iter().map(|s| {
+        let connection = organization::for_channel(&s.trigger.channel).map(|b| b.connection());
+        (s.id.clone(), serde_json::to_string(&(&s.trigger, connection)).unwrap_or_default())
+    }).collect();
     rt.tasks.retain(|id, (key, handle)| {
         let keep = wanted.get(id) == Some(key) && !handle.is_finished();
         if !keep {
@@ -210,6 +217,7 @@ async fn supervise() {
         }
         let key = wanted[&sub.id].clone();
         let id = sub.id.clone();
+        let Ok(board) = for_channel(&sub.trigger.channel) else { continue };
         let handle = match sub.trigger.mode {
             Mode::Events => tokio::spawn(listen(sub.id.clone(), sub.trigger, board.clone())),
             Mode::Worker => tokio::spawn(work(sub.id.clone(), sub.trigger, board.clone())),
@@ -239,7 +247,7 @@ async fn backoff(id: &str, attempt: &mut u32, error: &anyhow::Error) {
 }
 
 /// Follows one automation's channel from its saved cursor, for as long as it is wanted.
-async fn listen(id: String, trigger: Trigger, board: Arc<Native>) {
+async fn listen(id: String, trigger: Trigger, board: Arc<dyn Board>) {
     let mut attempt = 0;
     loop {
         if let Err(error) = follow(board.as_ref(), &id, &trigger).await {
@@ -250,12 +258,12 @@ async fn listen(id: String, trigger: Trigger, board: Arc<Native>) {
 
 /// One follow, until the stream ends. A new trigger starts at the board's head.
 async fn follow(board: &dyn Board, id: &str, trigger: &Trigger) -> Result<()> {
-    let saved = automations::subscriptions().await.into_iter().find(|s| s.id == id).and_then(|s| s.cursor);
-    let cursor = match saved {
+    let scope = board.scope();
+    let cursor = match automations::board_cursor(id, scope.as_deref()).await {
         Some(cursor) => cursor,
         None => {
             let head = board.head().await?;
-            automations::advance(id, &head).await?;
+            automations::advance(id, scope.as_deref(), &head).await?;
             head
         }
     };
@@ -271,7 +279,7 @@ async fn follow(board: &dyn Board, id: &str, trigger: &Trigger) -> Result<()> {
 }
 
 /// Claims ready tasks one at a time while the automation is free.
-async fn work(id: String, trigger: Trigger, board: Arc<Native>) {
+async fn work(id: String, trigger: Trigger, board: Arc<dyn Board>) {
     let mut attempt = 0;
     loop {
         if automations::is_busy(&id).await {
@@ -309,7 +317,7 @@ async fn work(id: String, trigger: Trigger, board: Arc<Native>) {
 /// Keeps a run's own claim while the run goes on, renewing at a third of the lease.
 /// A claim the board ended stops the run: a run with no claim is working on what is
 /// now someone else's task. The loss is recorded first, so settlement posts nothing.
-async fn renew(board: Arc<Native>, task: String, lease: backend::Lease, session: String) {
+async fn renew(board: Arc<dyn Board>, task: String, lease: backend::Lease, session: String) {
     let every = Duration::from_secs(backend::LEASE_SECS / 3);
     if heartbeat(board.as_ref(), &task, &lease, every, || automations::running(&session)).await {
         eprintln!("[board renew] task {task}: the claim ended, stopping the run");
@@ -436,10 +444,17 @@ async fn lift_hold(board: &dyn Board, task: &str, run_id: &str) -> Result<&'stat
 /// say now rather than when Carbon made it, or the user let Carbon post there
 /// after being told who does.
 pub(crate) async fn may_post(board: &dyn Board, channel: &str) -> Result<bool> {
+    if board.scope().is_some() { return Ok(true); }
     if service()?.saved.lock().await.allowed.iter().any(|c| c == channel) {
         return Ok(true);
     }
     Ok(board.readers(channel).await?.is_empty())
+}
+
+fn settlement_board(scope: Option<&str>) -> Result<Arc<dyn Board>> {
+    let Some(scope) = scope else { return Ok(board()?) };
+    let active = organization::active().filter(|b| b.scope() == scope).context("Waiting for the original organization.")?;
+    Ok(Arc::new(active))
 }
 
 async fn settle_all() {
@@ -449,8 +464,8 @@ async fn settle_all() {
         }
     }
     // A hold lifted on Board, or by a Retry whose own record never landed, frees its run.
-    let Ok(board) = board() else { return };
-    for (run_id, task) in automations::held_runs().await {
+    for (run_id, task, scope) in automations::held_runs().await {
+        let Ok(board) = settlement_board(scope.as_deref()) else { continue };
         match held_by(board.as_ref(), &task, &run_id).await {
             Ok(false) => {
                 if let Err(error) = automations::unheld(&run_id, "The hold was lifted on Board.").await {
@@ -469,8 +484,8 @@ async fn settle_all() {
 /// the board ended posts nothing. Refusals are recorded and the run settled; a write
 /// Board could not make is retried on the next pass.
 async fn settle(run: &automations::Unsettled) -> Result<()> {
-    let board = board()?;
     let b = &run.board;
+    let board = settlement_board(b.organization.as_deref())?;
     let rest_at = match &run.session_id {
         Some(id) => format!("Carbon session “{}” ({id})", run.title),
         None => "Carbon".into(),
@@ -543,8 +558,8 @@ pub(crate) async fn board_retry_task(id: String) -> Result<(), Fail> {
         return Ok(());
     }
     let run_id = id;
-    let task = automations::held_task(&run_id).await?;
-    let note = lift_hold(board()?.as_ref(), &task, &run_id).await?;
+    let (task, scope) = automations::held_task(&run_id).await?;
+    let note = lift_hold(settlement_board(scope.as_deref())?.as_ref(), &task, &run_id).await?;
     automations::unheld(&run_id, note).await?;
     SETTLE.notify_one();
     Ok(())
@@ -555,6 +570,12 @@ pub(crate) async fn board_retry_task(id: String) -> Result<(), Fail> {
 /// shared is still listened to: posting there is decided by [`may_post`].
 pub(crate) async fn prepare(trigger: &Trigger) -> Result<()> {
     let trigger = trigger.clone().normalized()?;
+    if let Some(shared) = organization::for_channel(&trigger.channel) {
+        if !shared.channel_exists(&trigger.channel).await? {
+            shared.desktop("board_create_channel", json!({"path":trigger.channel})).await?;
+        }
+        return Ok(());
+    }
     let board = board()?;
     if !board.channel_exists(&trigger.channel).await? {
         if let Err(e) = board.create_private_channel(&trigger.channel).await {

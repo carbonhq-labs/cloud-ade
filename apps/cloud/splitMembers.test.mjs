@@ -57,6 +57,12 @@ test("hosted invitations are verified, single use and scoped to the current memb
     await admin.action("join", { code }, 404);
     await admin.action("invite", { emails: member.email }, 403);
     await admin.post("activity", { workspace }, 403);
+    const board = (actor, command, args = {}, status) => actor.post("board", { workspace, command, ...args }, status);
+    assert.equal((await admin.post("overview")).organizationBoard, true);
+    await board(owner, "board_overview");
+    await board(admin, "board_post", { channel: "general", text: "Welcome" });
+    assert.equal((await board(owner, "board_feed", { channel: "general" })).posts[0].text, "Welcome");
+    await board(member, "board_overview", {}, 403);
     await owner.action("role", { member: admin.id, role: "owner" }, 400);
     await owner.action("role", { member: admin.id, role: "admin" });
     const audit = await admin.post("activity", { workspace });
@@ -87,12 +93,14 @@ test("hosted invitations are verified, single use and scoped to the current memb
     await owner.action("role", { member: member.id, role: "member" });
     await run("INSERT INTO hosted_handoffs VALUES('task','grant',?,'model','github')", member.id);
     assert.equal((await member.post("overview")).workspaces[0].machines[0].id, "task");
+    await board(member, "board_overview");
     await run("INSERT INTO local_activity VALUES(?, ?, 'device', 1, '{}')", workspace, member.id);
     await run("INSERT INTO workspace_domains VALUES(?, 'example.test', 'test', 1, 1, 1, NULL)", workspace);
     await admin.action("remove", { member: member.id });
     assert.equal(await f.owner.store.one("SELECT 1 FROM local_activity WHERE member=?", member.id), undefined);
     assert((await owner.post("activity", { workspace })).some(event =>
       event.actor === admin.id && event.action === "Removed a member"));
+    await board(member, "board_overview", {}, 403);
     assert.deepEqual((await member.post("overview")).workspaces, []);
     await member.post("desktop/read", { workspace, project: "project", id: "task" }, 403);
     await owner.action("remove", { member: admin.id });

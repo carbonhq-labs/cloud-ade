@@ -158,7 +158,8 @@ import { BoardChannel } from "@/components/board/BoardChannel";
 import type { BoardLink } from "@/components/board/BoardPostRow";
 import { BOARD_LABELS, BoardRouteIcon, BoardSidebar, CreateBoardChannelDialog, type BoardRoute } from "@/components/board/BoardSidebar";
 import { BoardTools, BOARD_TOOL_ROW } from "@/components/board/BoardTools";
-import { BoardOwnerContext } from "@/components/board/BoardOwner";
+import { boardSession, useBoardSession } from "@/lib/board/session";
+import { BoardOwnerContext, OrganizationBoardContext } from "@/components/board/BoardOwner";
 import { BoardView } from "@/components/board/BoardView";
 import { BoardState } from "@/components/board/BoardState";
 import { useBoardOverview } from "@/hooks/useBoard";
@@ -706,7 +707,17 @@ function App() {
   const [boardTerminalRequest, setBoardTerminalRequest] = useState<string>();
   const [creatingBoardChannel, setCreatingBoardChannel] = useState(false);
   const [createdBoardChannel, setCreatedBoardChannel] = useState<BoardChannelData>();
+  const boardSessionAtRender = useBoardSession();
+  const boardScope = boardSessionAtRender.scope;
   const boardOverview = useBoardOverview();
+  const organization = boardOverview.data?.organization;
+  const previousBoard = useRef(boardScope);
+  useEffect(() => {
+    if (previousBoard.current !== boardScope && boardRoute) goAtoms(ATOMS_INBOX);
+    previousBoard.current = boardScope;
+    setCreatingBoardChannel(false);
+    setCreatedBoardChannel(undefined);
+  }, [boardScope]);
   const localBoardServer = useLocalServer();
   const boardOffline = localBoardServer?.status === "disconnected"
     || /could not reach carbon-serve|connection to carbon-serve closed/.test(boardOverview.error ?? "");
@@ -4181,7 +4192,11 @@ function App() {
     const { thread: _shown, ...at } = route;
     goAtoms({ kind: "board", route: thread ? { ...at, thread } : at });
   };
-  const boardBody = activeBoardRoute && !settingsOpen ? <BoardView route={activeBoardRoute}
+  const sharedBoard = organization && !boardChannelOwnerId ? boardOverview.data : undefined;
+  const boardBody = activeBoardRoute && !settingsOpen && boardScope && !organization
+    ? boardOverview.error ? <BoardState kind="error" detail={boardOverview.error} onRetry={refreshBoard} /> : <BoardState kind="loading" title="Board" />
+    : activeBoardRoute && !settingsOpen ? <OrganizationBoardContext key={boardScope} value={sharedBoard}>
+    <BoardView route={activeBoardRoute}
     onThread={(thread) => openBoardThread(activeBoardRoute, thread)}
     atoms={atoms.inventory?.atoms ?? []}
     overview={boardOverview.data} error={boardOverview.error} loading={boardOverview.loading} offline={boardOffline}
@@ -4195,7 +4210,7 @@ function App() {
         threadId={thread} onThread={(id) => openBoardThread(activeBoardRoute, id)}
         onLink={openBoardLink} onRefreshOverview={boardOverview.refresh} onTask={() => {}}
         onGone={() => pickBoard({ kind: "inbox" })} />;
-    }} /> : null;
+    }} /></OrganizationBoardContext> : null;
   // What the New tab's cards and URL do: move its tab on to the Atom it was
   // opened for, with the tool open there, so Back returns to the New tab.
   // With no Atom only a page opens, in the Board's Browser on the Inbox.
@@ -4273,8 +4288,8 @@ function App() {
       ? boardChannels.find((channel) => channel.path === activeBoardRoute.path)?.atomId
       : undefined,
     onSelect: pickAtom,
-    boardSections: <BoardSidebar followedByAtoms={!previewUI} overview={boardOverview.data} route={boardShown ? boardRoute : undefined}
-      onOpen={pickBoard} onCreate={() => setCreatingBoardChannel(true)} onMoveChannel={boardOverview.move} />,
+    boardSections: <BoardSidebar key={boardScope} followedByAtoms={!previewUI} overview={boardOverview.data} route={boardShown ? boardRoute : undefined}
+      onOpen={pickBoard} onCreate={() => setCreatingBoardChannel(true)} onMoveChannel={organization && !organization.admin ? undefined : boardOverview.move} />,
     tasks: atomTasks,
     status: atomStatus,
     thinking: (id: string) => atoms.activity.get(id)?.thinking ?? false,
@@ -4457,9 +4472,10 @@ function App() {
         setAtomSource(undefined);
         setCreatedAtom(atomId);
       }} />}
-    {atomsOpen && !settingsOpen && creatingBoardChannel && <CreateBoardChannelDialog onClose={() => setCreatingBoardChannel(false)}
+    {atomsOpen && !settingsOpen && creatingBoardChannel && <CreateBoardChannelDialog key={boardScope} organization={organization?.name} onClose={() => setCreatingBoardChannel(false)}
       onCreate={async (path) => {
         const channel = await invoke<BoardChannelData>("board_create_channel", { path }, LOCAL);
+        if (boardSession() !== boardSessionAtRender) return;
         setCreatingBoardChannel(false);
         setCreatedBoardChannel(channel);
         boardOverview.refresh();

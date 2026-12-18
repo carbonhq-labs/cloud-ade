@@ -105,7 +105,7 @@ impl Trigger {
     /// cannot say.
     pub fn matches(&self, message: &Message, me: &str) -> bool {
         // Carbon's own replies would otherwise start runs that reply again.
-        if message.by.principal == me && message.by.profile.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(PROFILE)) {
+        if (message.organization.is_some() || message.by.principal == me) && message.by.profile.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(PROFILE)) {
             return false;
         }
         let kind = match self.messages {

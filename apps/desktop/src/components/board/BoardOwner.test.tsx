@@ -11,7 +11,8 @@ import { profileColor } from "@/lib/profileAvatar";
 import { invoke, listen } from "@/lib/transport";
 
 import { BoardComposer } from "./BoardComposer";
-import { BoardOwnerContext } from "./BoardOwner";
+import { readDraft, writeDraft } from "@/hooks/useDraft";
+import { BoardOwnerContext, OrganizationBoardContext } from "./BoardOwner";
 import { BoardAvatar, BoardPostRow } from "./BoardPostRow";
 import TaskDetail from "./tasks/TaskDetail";
 import { BoardListRow } from "./views/BoardViewParts";
@@ -221,4 +222,56 @@ it("updates the rail live when another client changes the profile", async () => 
   await act(async () => handlers.get("board_changed")!({ server: "local", payload: { channels: [] } }));
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   expect(host.querySelector<HTMLImageElement>(".rail img")?.src).toBe(PHOTO);
+});
+
+const organizationBoard = {
+  state: "on" as const, owner: OWNER, channels: [], counts: { inbox: 0, threads: 0, mentions: 0, tasks: 0 },
+  organization: { scope: "team:ada", admin: false, name: "Team" }, people: [OWNER, { ...BARE, name: "Bea", handle: "bea" }],
+};
+
+it("keeps local drafts out of a shared channel and offers organization members", async () => {
+  const draft = "board:general";
+  writeDraft(draft, "Private draft");
+  await render(<OrganizationBoardContext value={organizationBoard}>
+    <BoardComposer draftKey={draft} placeholder="Message" onSend={async () => {}} />
+  </OrganizationBoardContext>);
+  const box = host.querySelector("textarea")!;
+  expect(box.value).toBe("");
+  await act(async () => {
+    box.focus();
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "@be");
+    box.setSelectionRange(3, 3);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const choice = host.querySelector<HTMLElement>("[role=option]")!;
+  expect(choice.textContent).toContain("@bea");
+  await act(async () => choice.click());
+  expect(readDraft(draft)).toBe("Private draft");
+  expect(readDraft("team:ada:" + draft)).toBe("@bea ");
+  expect(invoke).not.toHaveBeenCalledWith("board_references", expect.anything(), expect.anything());
+  await act(async () => {
+    writeDraft(draft, "");
+    writeDraft("team:ada:" + draft, "");
+  });
+});
+
+it("lets members claim tasks and finish their own claims", async () => {
+  const task: BoardTask = {
+    id: "1000000000001", channel: "general", state: "ready", labels: {}, blocks: [], blockedBy: [], title: "Ship", text: "Ship",
+    createdBy: ownerAuthor, createdAt: "2026-12-09T17:00:00Z",
+  };
+  const action = vi.fn(async () => {});
+  const show = (task: BoardTask) => render(<OrganizationBoardContext value={organizationBoard}>
+    <TaskDetail task={task} tasks={new Map()} looks={new Map()} now={Date.parse("2026-12-09T18:00:00Z")}
+      history={[]} onClose={() => {}} onSelectTask={() => {}} onAction={action} />
+  </OrganizationBoardContext>);
+  await show(task);
+  const buttons = () => [...host.querySelectorAll<HTMLButtonElement>(".board-task-actions button")];
+  await act(async () => buttons().find(b => b.textContent === "Claim task")!.click());
+  expect(action).toHaveBeenCalledWith("claim", task);
+  const claim = { actor: "cloud:user:bea", name: "Bea", mine: false, leaseEndsAt: "2026-12-09T18:05:00Z" };
+  await show({ ...task, state: "claimed", claim });
+  expect(buttons()).toHaveLength(0);
+  await show({ ...task, state: "claimed", claim: { ...claim, mine: true, actor: "cloud:user:ada", name: "Ada" } });
+  expect(buttons().map(b => b.textContent)).toEqual(["Mark done", "Release"]);
 });

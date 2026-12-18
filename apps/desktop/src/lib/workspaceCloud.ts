@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { invoke, LOCAL } from "@/lib/transport";
+import { selectBoard } from "@/lib/board/session";
+import { invoke, listen, LOCAL } from "@/lib/transport";
 import { IS_MAC } from "@/lib/platform";
 import { readLocalStorage, writeLocalStorage } from "@/hooks/useLocalStorage";
 import { channel } from "@/lib/channel";
@@ -58,6 +59,8 @@ export type Catalog = {
   apiAccess?: boolean;
   taskActivity?: boolean;
   activityReport?: boolean;
+  organizationBoard?: boolean;
+  boardHandle?: string;
   artifacts?: boolean; artifactCapture?: boolean;
   inspection?: boolean; portPreviews?: boolean; handoff?: boolean; delegation?: boolean;
   preview?: boolean; compute?: boolean; publishing?: boolean; lifecycle?: boolean; jobs?: boolean;
@@ -147,6 +150,7 @@ function publish(overview?: Overview, selected = "", signup = account.signup) {
     if (signup && (!account.overview || signup !== account.signup)) writeLocalStorage(key, signup);
   }
   account = { overview, selected, hasSession: signedIn(), signup };
+  syncBoard();
   changed.emit();
   clearTimeout(expiry);
   if (!overview) return;
@@ -180,6 +184,7 @@ export function selectWorkspace(id: string) {
   const overview = account.overview;
   if (overview && id) writeLocalStorage(preference(overview.user.id), id);
   account = { ...account, selected: id };
+  syncBoard();
   changed.emit();
 }
 
@@ -243,6 +248,18 @@ export function useCloudPlan() {
   return !overview?.sandbox && !overview?.hosted && !!overview?.workspaces.some(w => w.plan);
 }
 
+function syncBoard(force = false) {
+  if (!managedCloud || !("__TAURI_INTERNALS__" in window)) return;
+  const { overview } = account;
+  if (!overview && account.hasSession) return;
+  const w = currentWorkspace(account, true);
+  const member = overview?.user.id;
+  const workspace = overview?.organizationBoard && w?.plan ? w.id : null;
+  const scope = workspace ? workspace + ":" + member : "";
+  const args = workspace ? { workspace, member, token, handle: overview?.boardHandle } : { workspace: null };
+  selectBoard(scope, () => invoke<void>("board_session", args, LOCAL), force);
+}
+
 export function useCloudSync() {
   useEffect(() => {
     if (!managedCloud) return;
@@ -250,9 +267,16 @@ export function useCloudSync() {
       if (signedIn()) void loadOverview().catch(() => {});
     }
     refresh();
+    const connected = "__TAURI_INTERNALS__" in window && listen("live_state", ({ server }) => {
+      if (server === LOCAL) syncBoard(true);
+    });
     const timer = setInterval(refresh, 30000);
     window.addEventListener("focus", refresh);
-    return () => { clearInterval(timer); window.removeEventListener("focus", refresh); };
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      if (connected) void connected.then(off => off(), () => {});
+    };
   }, []);
 }
 
