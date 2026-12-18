@@ -136,7 +136,8 @@ test("only API and setup receive native bearer and origin; the sign-in token is 
     headers: { "set-auth-token": "signed", "set-cookie": "browser=secret", "access-control-allow-origin": desktop,
       "access-control-expose-headers": "set-auth-token", "access-control-allow-methods": "POST, OPTIONS",
       "access-control-allow-headers": "Content-Type, Authorization", "cache-control": "public", "x-debug": "secret" } }));
-  for (const path of [login, "/provision"]) {
+  const paths = [login, "/provision", "/skills"];
+  for (const path of paths) {
     for (const method of ["POST", "OPTIONS"]) {
       const response = await send(path, { method, headers: { ...poison, ...json }, body: method === "POST" ? "{}" : undefined });
       const { service, request } = calls.at(-1);
@@ -155,7 +156,7 @@ test("only API and setup receive native bearer and origin; the sign-in token is 
       assert.equal((await send(path, { method: "OPTIONS", headers: { origin } })).status, 403);
     }
   }
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, paths.length * 2);
 });
 
 test("GET events preserves its cursor and streams without waiting for completion", async () => {
@@ -272,7 +273,7 @@ test("preview refuses cross-origin writes, workers, reserved paths, upgrades and
 test("limits apply before dispatch, including streamed uploads with missing or false lengths", async () => {
   const { send, calls } = fixture();
   for (const [path, max, host = api] of [["/onboarding/start", 16383], ["/desktop/reply", 100 * 1024 - 1],
-    ["/provision", 128 * 1024 - 1], ["/polar", 512 * 1024 - 1], ["/upload", 1024 * 1024, preview]]) {
+    ["/provision", 128 * 1024 - 1], ["/skills", (16 << 20) - 1], ["/polar", 512 * 1024 - 1], ["/upload", 1024 * 1024, preview]]) {
     const headers = { ...json, origin: host, "webhook-id": "msg", "webhook-timestamp": "123", "webhook-signature": "v1,fixture" };
     const opts = { host, method: "POST", headers };
     const body = new ReadableStream({ start(controller) {

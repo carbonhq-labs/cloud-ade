@@ -30,6 +30,9 @@ import {
   Quiet,
   tildePath,
 } from "@/components/settings/agentConfig";
+import { useSkillSyncStatus, syncRequested } from "@/hooks/useSkillSync";
+import SettingRow from "./SettingRow";
+import { Switch } from "@/components/ui/switch";
 import SettingsHeaderAction from "@/components/settings/headerAction";
 import { CancelOrConfirm } from "@/components/settings/InRowConfirm";
 import { Button } from "@/components/ui/button";
@@ -81,6 +84,7 @@ export default function SkillsSettings({ focus, onFocused }: {
   onFocused?: (n: number) => void;
 } = {}) {
   const { listing, busy, error, refresh, create, save, remove, importFolder, share } = useSkills();
+  const sync = useSkillSyncStatus();
   const [mode, setMode] = useState<Mode | null>(null);
   const focused = useRef(0);
   // A Board chip opens its skill once. A list without it may be a cached one a refresh is
@@ -131,7 +135,7 @@ export default function SkillsSettings({ focus, onFocused }: {
             </Button>
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="ghost" size="icon-sm" aria-label="Refresh" disabled={busy} onClick={() => void refresh()}>
+                <Button variant="ghost" size="icon-sm" aria-label="Refresh" disabled={busy} onClick={() => { syncRequested.emit(); void refresh(); }}>
                   {busy ? <Spinner className="size-3.5" /> : <RefreshClockwiseOutline12 className="size-3.5" />}
                 </Button>
               </TooltipTrigger>
@@ -141,6 +145,14 @@ export default function SkillsSettings({ focus, onFocused }: {
         )}
       </SettingsHeaderAction>
 
+      {!mode && <section className="settings-card p-4">
+        <SettingRow id="skill-sync" label="Sync personal skills"
+          description="Sync skills and scripts both ways with connected servers and private Carbon Cloud machines. Edits and deletions carry over. Project skills stay in Git.">
+          {sync.busy && <Spinner className="size-3.5" />}
+          <Switch id="skill-sync" checked={sync.enabled} onCheckedChange={sync.setEnabled} />
+        </SettingRow>
+        {sync.error && <p role="status" className="mt-2 wrap-anywhere text-ui text-destructive">{sync.error}</p>}
+      </section>}
       {error && <p className="text-ui text-destructive">{error}</p>}
 
       {mode?.kind === "import" ? (

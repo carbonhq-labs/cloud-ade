@@ -8,6 +8,7 @@ import { MachineSetupLaunch } from "@/components/cloud/MachineSetupLaunch";
 import { PrivateLaunch } from "@/components/cloud/WorkerComposer";
 import { useComposerTask } from "@/hooks/useComposerTask";
 import { hasTaskAccess, isCloudConversation, openCloudSettings, openCloudTask, useCloudAccount, type ProjectSetup } from "@/lib/workspaceCloud";
+import { useSkillSync } from "@/hooks/useSkillSync";
 import { usePrFeedbackSync } from "@/lib/prFeedback";
 import { CloudTaskChat, CloudTaskRows, cloudThreads } from "@/components/cloud/CloudTaskChat";
 import { useConversationMove } from "@/components/composer/useConversationMove";
@@ -868,6 +869,7 @@ function App() {
   // with the first.
   const { pagesEnabled } = useFeatureFlags();
   usePrFeedbackSync();
+  useSkillSync();
   const integrations = useIntegrations(true);
   // Either one is enough to draw the page and open the picker: the two are
   // alternatives rather than halves of one connection, and a reader with only

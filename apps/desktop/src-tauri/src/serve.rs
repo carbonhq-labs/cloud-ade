@@ -1710,6 +1710,7 @@ async fn dispatch_core(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<
             crate::mcp_servers::save_mcp_server(target, original, server).await;
         remove_mcp_server(target: crate::mcp_servers::McpTarget, name: String) =>
             crate::mcp_servers::remove_mcp_server(target, name).await;
+        skill_sync(request: crate::skills::sync::Request) => crate::skills::sync::run(request).await;
         list_skills(discover_pi: Option<bool>) => crate::skills::list_skills(discover_pi).await;
         read_skill(path: String) => crate::skills::read_skill(path).await;
         create_skill(root: String, skill: crate::skills::SkillDocument, shared: Option<bool>) => crate::skills::create_skill(root, skill, shared).await;

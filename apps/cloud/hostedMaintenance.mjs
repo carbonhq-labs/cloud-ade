@@ -46,14 +46,25 @@ export async function lockHostedTables(store) {
 }
 
 export async function verifyDeletionPaths(store) {
-  // Older hosted databases predate both review tables. A partial upgrade must still fail closed.
-  const { reviews } = await store.one(`SELECT count(*)=2 AS reviews FROM pg_tables
-    WHERE schemaname='public' AND tablename IN ('review_people','review_statuses')`);
-  if (reviews) await store.run("LOCK TABLE public.review_people, public.review_statuses IN ACCESS EXCLUSIVE MODE NOWAIT");
-  const allowed = reviews ? [...tables, "review_people", "review_statuses"] : tables;
-  const expected = reviews ? [...edges, {
-    table: "review_statuses", definition: "FOREIGN KEY (round) REFERENCES review_rounds(id) ON DELETE CASCADE",
-  }] : edges;
+  // Older databases can lack either pair. Partial upgrades must still fail closed.
+  const { reviews, appearance } = await store.one(`SELECT
+    count(*) FILTER (WHERE tablename IN ('review_people','review_statuses'))=2 AS reviews,
+    count(*) FILTER (WHERE tablename IN ('appearance','wallpapers'))=2 AS appearance
+    FROM pg_tables WHERE schemaname='public'`);
+  const allowed = [...tables], expected = [...edges];
+  if (reviews) {
+    await store.run("LOCK TABLE public.review_people, public.review_statuses IN ACCESS EXCLUSIVE MODE NOWAIT");
+    allowed.push("review_people", "review_statuses");
+    expected.push({ table: "review_statuses", definition: "FOREIGN KEY (round) REFERENCES review_rounds(id) ON DELETE CASCADE" });
+  }
+  if (appearance) {
+    await store.run("LOCK TABLE public.appearance, public.wallpapers IN ACCESS EXCLUSIVE MODE NOWAIT");
+    allowed.push("appearance", "wallpapers");
+    expected.push(
+      { table: "appearance", definition: 'FOREIGN KEY (owner) REFERENCES "user"(id) ON DELETE CASCADE' },
+      { table: "wallpapers", definition: "FOREIGN KEY (owner) REFERENCES appearance(owner) ON DELETE CASCADE" },
+    );
+  }
   requireThat(!await store.one(`SELECT 1 FROM pg_tables WHERE schemaname='public' AND NOT (tablename=ANY(?::text[]))
     UNION ALL SELECT 1 FROM pg_rules WHERE schemaname='public'
     UNION ALL SELECT 1 FROM pg_trigger WHERE (NOT tgisinternal OR tgenabled<>'O') AND tgrelid IN

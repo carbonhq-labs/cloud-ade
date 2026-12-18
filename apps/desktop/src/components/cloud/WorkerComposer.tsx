@@ -1,3 +1,4 @@
+import { pendingCloudSkills } from "@/hooks/useSkillSync";
 import { useCloudMoves } from "@/lib/threadMoves";
 import { transferScope } from "@/lib/workspaceCloud";
 import { ManageLogins } from "./HostedLogins";
@@ -270,6 +271,10 @@ function OwnerComposer({ overview, workspace, continuation, machine, disabled, w
         setError("Reconnect Claude on this Mac in Models before starting a task.");
         return false;
       }
+    }
+    if (!machine && overview.skillSync) {
+      setStatus("Checking skills…");
+      await pendingCloudSkills(workspace);
     }
     setStatus("Submitting…");
     try {
