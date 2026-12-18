@@ -154,6 +154,12 @@ const RAIL_MIN = 2;
 /// cannot appear while the transcript is still following its own bottom.
 const AT_BOTTOM_PX = 40;
 
+/// Older turns mount, and older pages load, only while fewer than this many
+/// screens of drawn transcript sit above the view. Mounting the whole history
+/// on every open cost an Atom's 587-turn chat seconds of blocked frames per
+/// switch (#80); two screens keeps a scroll up from reaching unmounted space.
+const BACKFILL_SCREENS = 2;
+
 /// The cards to draw: the live set, but one beat behind when it empties.
 function useLingeringCards(pending: PendingAsk[]): PendingAsk[] {
   const [shown, setShown] = useState(pending);
@@ -393,6 +399,14 @@ function ChatImpl({
     if (el) setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < AT_BOTTOM_PX);
   };
 
+  // Whether the reader is close enough to the oldest drawn turn to want older
+  // ones. A hidden pane measures zero and reads false, so it mounts nothing.
+  const [nearTop, setNearTop] = useState(false);
+  const syncNearTop = () => {
+    const el = scrollRef.current;
+    if (el) setNearTop(el.clientHeight > 0 && el.scrollTop < el.clientHeight * BACKFILL_SCREENS);
+  };
+
   const { events, turns, subagentById, commandTaskIds, resultByCallId, editsByCallId, pendingAsks, needsEarlierTasks } = useMemo(
     () => buildTranscript(session?.events ?? [], busy, liveTaskIds),
     [session?.events, busy, liveTaskIds],
@@ -497,6 +511,7 @@ function ChatImpl({
     const el = scrollRef.current;
     if (el && followRef.current) pin(el);
     syncAtBottom();
+    syncNearTop();
     syncActive();
   }, [session?.sessionId, events.length, streamingKind]);
 
@@ -588,18 +603,19 @@ function ChatImpl({
   // A rail jump aimed at a turn not mounted yet, honoured once it is.
   const pendingJump = useRef<string | null>(null);
 
-  // One step per macrotask, after the previous one has painted. A single
-  // deferred pass would still hold the thread for the whole parse; steps keep
-  // the pane responsive while the rest of the transcript fills in.
+  // One step per macrotask, after the previous one has painted, and only while
+  // the reader is near the top of what is drawn: a step's turns land above the
+  // view and push it down, so steps stop once enough sits above it. A single
+  // deferred pass would still hold the thread for the whole parse.
   //
   // With every held turn mounted, the rest of the log is read a page at a time
-  // above it, and each page lands as more to backfill.
+  // above it, under the same condition, and each page lands as more to backfill.
   const olderBefore = session?.olderBefore;
   useEffect(() => {
     if (active && needsEarlierTasks && sessionId && olderBefore != null) loadOlder(sessionId);
   }, [active, needsEarlierTasks, sessionId, olderBefore]);
   useEffect(() => {
-    if (!session) return;
+    if (!session || !nearTop) return;
     if (!backfilling) {
       if (tail == null && olderBefore != null) loadOlder(session.sessionId);
       return;
@@ -614,7 +630,7 @@ function ChatImpl({
       setMount({ sessionId, key: turns[grow(mounted)].key });
     }, 0);
     return () => clearTimeout(timer);
-  }, [backfilling, mounted, session?.sessionId, olderBefore]);
+  }, [backfilling, mounted, session?.sessionId, olderBefore, nearTop]);
 
   // A step mounts turns *above* everything on screen, so left alone it would
   // shove what the reader is looking at down by their height. Pinned, the
@@ -640,6 +656,7 @@ function ChatImpl({
       pendingJump.current = null;
       jumpToTurn(key);
     }
+    syncNearTop();
   }, [mounted]);
 
   // Which turn the rail marks. Measured from the DOM rather than tracked as
@@ -746,6 +763,7 @@ function ChatImpl({
       if (followRef.current) pin(scroller);
       else keepTopTurn(scroller);
       syncAtBottom();
+      syncNearTop();
       // A turn that grew or collapsed moves every turn under it, with no scroll
       // event to notice it by.
       syncActive();
@@ -793,6 +811,7 @@ function ChatImpl({
       followRef.current = false;
     }
     setAtBottom(atEnd);
+    syncNearTop();
     syncActive();
     if (!followRef.current) holdTopTurn(el);
   };
