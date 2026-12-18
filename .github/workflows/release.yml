@@ -123,6 +123,8 @@ jobs:
       - id: bundle
         uses: tauri-apps/tauri-action@v0
         env:
+          # Tauri otherwise skips the Finder layout and background on CI.
+          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Signs the updater bundle. Separate from Apple's signature and not
           # optional: without it the client refuses the download.
