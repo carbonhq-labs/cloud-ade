@@ -100,18 +100,15 @@ describe("wheelFrame", () => {
     expect(f.size).toBe(0);
   });
 
-  it("flushes at once on request and drops what it held on cancel", () => {
+  it("drops what it held on cancel", () => {
     const f = frameQueue();
     const writes: number[][] = [];
     const w = wheelFrame((events) => writes.push(events.map((e) => e.deltaY)), f.frame, f.cancel);
     w.push(wheel(0, 1));
-    w.flush();
-    expect(writes).toEqual([[1]]);
-    expect(f.size).toBe(0);
-    w.push(wheel(0, 2));
     w.cancel();
     f.run();
-    expect(writes).toEqual([[1]]);
+    expect(writes).toEqual([]);
+    expect(f.size).toBe(0);
   });
 
   /**

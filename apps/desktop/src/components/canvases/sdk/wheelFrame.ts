@@ -49,11 +49,6 @@ export function wheelFrame(
       held.push(event);
       pending ||= frame(flush);
     },
-    /** Writes whatever is held now, as a view change that must not wait for the frame needs. */
-    flush() {
-      if (pending) cancelFrame(pending);
-      flush();
-    },
     cancel() {
       if (pending) cancelFrame(pending);
       pending = 0;
