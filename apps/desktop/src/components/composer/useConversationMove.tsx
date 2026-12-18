@@ -6,7 +6,7 @@ import { useServers } from "@/lib/servers";
 import { LOCAL, serverOfPath } from "@/lib/transport";
 import { useMoveOptions } from "@/lib/threadMoves";
 import { HostedMove } from "@/components/cloud/HostedMove";
-import { managedCloud, useCloudAccount, transferScope } from "@/lib/workspaceCloud";
+import { localOnlyBuild, managedCloud, useCloudAccount, transferScope } from "@/lib/workspaceCloud";
 import type { Harness, Project } from "@/types/events";
 import { describeMachine } from "@/components/projects/Machine";
 import AttachProjectDialog from "./AttachProjectDialog";
@@ -48,7 +48,7 @@ export function useConversationMove({ source, harness, projects, busy, blockedLo
       select: name => void continueSession(checkout.path, undefined, name),
     };
   }) : [];
-  if (project && server === LOCAL && !managedCloud && remoteOf(project)?.startsWith("github.com/")) {
+  if (project && server === LOCAL && !localOnlyBuild && !managedCloud && remoteOf(project)?.startsWith("github.com/")) {
     choices.push({ name: "Cloud", detail: "Fresh machine · Uses credits", select: () => cloud.start(path) });
   }
   const { w, overview } = useCloudAccount(true);

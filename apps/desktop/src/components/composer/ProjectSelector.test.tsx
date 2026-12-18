@@ -3,12 +3,18 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { managedCloud } from "@/lib/workspaceCloud";
 import { groupProjects } from "@/lib/projectMachines";
 import { invoke, qualify } from "@/lib/transport";
 import type { Project } from "@/types/events";
 import NewTaskHeading from "@/components/home/NewTaskHeading";
 import { registerComposer } from "@/lib/composerFocus";
 import ProjectSelector from "./ProjectSelector";
+
+vi.hoisted(() => {
+  vi.stubEnv("VITE_CARBON_LOCAL_ONLY", "1");
+  vi.stubEnv("VITE_CARBON_CLOUD_URL", "https://cloud.example.test");
+});
 
 vi.mock("@/lib/transport", async (original) => ({ ...await original<typeof import("@/lib/transport")>(), invoke: vi.fn() }));
 vi.mock("@/lib/servers", () => ({
@@ -37,7 +43,8 @@ it("chooses a qualified checkout and wakes a sleeping machine without changing t
   const projects = groupProjects([mac, { ...mac, path }, { ...mac, path: qualify("/code", "studio") }]);
   const pick = vi.fn();
   await act(async () => root.render(<TooltipProvider>
-    <ProjectSelector projects={projects} value={mac.path} onSelect={pick} onAttached={vi.fn()} />
+    <ProjectSelector projects={projects} value={mac.path} onSelect={pick} onAttached={vi.fn()}
+      cloud={{ state: null, start: vi.fn(), cancel: vi.fn() }} />
   </TooltipProvider>));
   const click = async (label: string) => {
     const button = [...document.querySelectorAll("button")].find((b) =>
@@ -46,6 +53,8 @@ it("chooses a qualified checkout and wakes a sleeping machine without changing t
     await act(async () => button!.click());
   };
   await click("Run on, This computer");
+  expect(managedCloud).toBe(false);
+  expect(document.body.textContent).not.toContain("Uses credits");
   await click("Wake Studio");
   expect(invoke).toHaveBeenCalledWith("wake_server", { server: "studio" }, "local");
   expect(pick).not.toHaveBeenCalled();

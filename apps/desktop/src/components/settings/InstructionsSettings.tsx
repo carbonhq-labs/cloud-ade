@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { readWorkflow } from "@/components/cloud/PrivateWorkflow";
 import { agentKey, cloudScope, readAgentPreferences, type AgentPreferences } from "@/lib/agentPreferences";
 import { LOCAL, serverOfPath } from "@/lib/transport";
-import { hasPrivateWorkflows, linkedProject, loadOverview, request, useCloudAccount, type Overview, type Workspace } from "@/lib/workspaceCloud";
+import { localOnlyBuild, hasPrivateWorkflows, linkedProject, loadOverview, request, useCloudAccount, type Overview, type Workspace } from "@/lib/workspaceCloud";
 import type { Project } from "@/types/events";
 import SettingRow from "./SettingRow";
 
@@ -139,7 +139,7 @@ export default function InstructionsSettings({ projects }: { projects: Project[]
           <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
         </button>)}
       </div>
-      {!workspace && <p className="px-(--settings-inset) text-muted-foreground">Sign in to Carbon Cloud to share instructions with your workspace.</p>}
+      {!localOnlyBuild && !workspace && <p className="px-(--settings-inset) text-muted-foreground">Sign in to Carbon Cloud to share instructions with your workspace.</p>}
     </section>
     {privateCloud && <section className="settings-section">
       <div className="settings-card settings-rows">

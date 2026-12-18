@@ -2,13 +2,13 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { invoke, listen, LOCAL } from "@/lib/transport";
-import { advanceSignup, loadOverview, managedCloud, request, selectWorkspace, signOut, useCloudAccount } from "@/lib/workspaceCloud";
+import { localOnlyBuild, advanceSignup, loadOverview, managedCloud, request, selectWorkspace, signOut, useCloudAccount } from "@/lib/workspaceCloud";
 import SignIn from "./SignIn";
 
 export function useOpenedInvite() {
   const [code, setCode] = useState("");
   useEffect(() => {
-    if (!("__TAURI_INTERNALS__" in window)) return;
+    if (localOnlyBuild || !("__TAURI_INTERNALS__" in window)) return;
     let live = true;
     const take = async () => {
       if (!live) return;
