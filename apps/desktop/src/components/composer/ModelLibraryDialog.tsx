@@ -147,7 +147,7 @@ export default function ModelLibraryDialog({
                       aria-hidden
                       className={cn(
                         "ml-auto flex h-4 w-7 shrink-0 items-center rounded-full p-px transition-colors",
-                        isStarred ? "bg-primary" : "bg-muted-foreground/30",
+                        isStarred ? "bg-switch-on" : "bg-muted-foreground/30",
                       )}
                     >
                       <span
