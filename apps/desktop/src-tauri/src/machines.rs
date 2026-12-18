@@ -167,39 +167,73 @@ pub struct Welcome {
 /// How a server saying no to us starts, apart from one that never answered.
 const REFUSED: &str = "the server refused: ";
 
-/// How many times this process has read the system's trust store.
-static ROOT_LOADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// How long the system's roots are trusted before they are read again, so a
+/// root removed or distrusted reaches a long-running app or server within it.
+const ROOTS_FRESH: Duration = Duration::from_secs(60 * 60);
 
-/// TLS for every `wss://` connect, built once per process. `connect_async`
-/// builds its own each time, and that reads the whole system trust store:
-/// a reconnecting app spent 1.27s of 46 there (Board #850). A store that read
-/// empty is not kept, so a later connect tries again.
-fn tls() -> Connector {
-    static CONFIG: Mutex<Option<Arc<rustls::ClientConfig>>> = Mutex::new(None);
-    let mut config = CONFIG.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(config) = config.as_ref() {
-        return Connector::Rustls(config.clone());
+/// The `wss://` client config and when its roots were read.
+#[derive(Default)]
+struct RootCache {
+    held: Option<(Arc<rustls::ClientConfig>, std::time::Instant)>,
+}
+
+impl RootCache {
+    /// The cached config while it is fresh, else one built from `load`. A
+    /// store that reads empty is refused rather than kept, with the error
+    /// `tokio-tungstenite` gave, so the next connect tries again.
+    fn get(
+        &mut self,
+        now: std::time::Instant,
+        load: impl FnOnce() -> Vec<rustls::pki_types::CertificateDer<'static>>,
+    ) -> Result<Arc<rustls::ClientConfig>, String> {
+        if let Some((config, read)) = &self.held {
+            if now.saturating_duration_since(*read) < ROOTS_FRESH {
+                return Ok(config.clone());
+            }
+        }
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add_parsable_certificates(load());
+        if roots.is_empty() {
+            self.held = None;
+            return Err("no native root CA certificates found".into());
+        }
+        let config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .expect("ring supports the default protocol versions")
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        let config = Arc::new(config);
+        self.held = Some((config.clone(), now));
+        Ok(config)
     }
-    ROOT_LOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let mut roots = rustls::RootCertStore::empty();
-    roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
-    let built = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-        .with_safe_default_protocol_versions()
-        .expect("ring supports the default protocol versions")
-        .with_root_certificates(roots.clone())
-        .with_no_client_auth();
-    let built = Arc::new(built);
-    if !roots.is_empty() {
-        *config = Some(built.clone());
-    }
-    Connector::Rustls(built)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// `tls()` calls on this thread, which is the test's own.
+    static TLS_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// TLS for a `wss://` connect, its roots read at most once an hour.
+/// `connect_async` builds its own each time, and that reads the whole system
+/// trust store: a reconnecting app spent 1.27s of 46 there (Board #850).
+fn tls() -> Result<Connector, String> {
+    #[cfg(test)]
+    TLS_CALLS.with(|calls| calls.set(calls.get() + 1));
+    static CACHE: Mutex<RootCache> = Mutex::new(RootCache { held: None });
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let config = cache.get(std::time::Instant::now(), || rustls_native_certs::load_native_certs().certs)?;
+    Ok(Connector::Rustls(config))
 }
 
 /// Connects and says `hello`. Answers the admitted socket, or why not.
 pub async fn admit_with(url: &str, hello: Value) -> Result<(Socket, Welcome), String> {
     let attempt = async {
-        // A `ws://` address never touches the connector.
-        let (mut ws, _) = tokio_tungstenite::connect_async_tls_with_config(url, None, false, Some(tls()))
+        // Only `wss://` reads the roots: This Mac's own server is `ws://`
+        // loopback, on the path every screen waits on at launch.
+        let secure = url.get(..4).is_some_and(|scheme| scheme.eq_ignore_ascii_case("wss:"));
+        let connector = if secure { Some(tls().map_err(|e| format!("could not reach {url}: {e}"))?) } else { None };
+        let (mut ws, _) = tokio_tungstenite::connect_async_tls_with_config(url, None, false, connector)
             .await
             .map_err(|e| format!("could not reach {url}: {e}"))?;
         ws.send(Message::text(hello.to_string()))
@@ -694,27 +728,55 @@ mod tests {
         assert_eq!(answer(&saved).await, Answer::Down);
     }
 
-    /// Every `wss://` connect shares one root store: a server reconnecting
-    /// over and over reads the system's trust store once, not per attempt.
+    /// Only `wss://` builds TLS: This Mac's `ws://` server, on the path
+    /// every screen waits on at launch, never reads the trust store.
     #[tokio::test]
-    async fn reads_the_trust_store_once_per_process() {
+    async fn builds_tls_for_wss_alone() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("wss://{}", listener.local_addr().unwrap());
-        // Hangs up on every handshake, the way a dead tunnel does.
+        let addr = listener.local_addr().unwrap();
+        // Hangs up on every connect, the way a dead tunnel does.
         tokio::spawn(async move {
             while let Ok((tcp, _)) = listener.accept().await {
                 drop(tcp);
             }
         });
-        let attempts = (0..6).map(|_| admit_with(&url, json!({})));
-        for failed in futures_util::future::join_all(attempts).await {
-            assert!(failed.is_err());
-        }
-        assert!(admit_with(&url, json!({})).await.is_err());
-        assert_eq!(ROOT_LOADS.load(std::sync::atomic::Ordering::Relaxed), 1);
-        let (Connector::Rustls(a), Connector::Rustls(b)) = (tls(), tls()) else { panic!("rustls") };
-        assert!(Arc::ptr_eq(&a, &b));
-        assert_eq!(ROOT_LOADS.load(std::sync::atomic::Ordering::Relaxed), 1);
+        let calls = || TLS_CALLS.with(std::cell::Cell::get);
+        let before = calls();
+        assert!(admit_with(&format!("ws://{addr}"), json!({})).await.is_err());
+        assert_eq!(calls(), before, "ws:// reads no roots");
+        assert!(admit_with(&format!("wss://{addr}"), json!({})).await.is_err());
+        assert_eq!(calls(), before + 1);
+    }
+
+    /// Repeated connects share one read of the roots for an hour, then read
+    /// them again; an empty store is an error and is not kept.
+    #[test]
+    fn reads_the_roots_once_an_hour() {
+        // One real root, so the store parses; read here once, not per call.
+        let root = rustls_native_certs::load_native_certs().certs.into_iter().next().expect("a system root");
+        let loads = std::cell::Cell::new(0);
+        let load = || {
+            loads.set(loads.get() + 1);
+            vec![root.clone()]
+        };
+        let mut cache = RootCache::default();
+        let start = std::time::Instant::now();
+        let first = cache.get(start, load).unwrap();
+        let again = cache.get(start + ROOTS_FRESH - Duration::from_secs(1), load).unwrap();
+        assert!(Arc::ptr_eq(&first, &again));
+        assert_eq!(loads.get(), 1);
+        let fresh = cache.get(start + ROOTS_FRESH, load).unwrap();
+        assert!(!Arc::ptr_eq(&first, &fresh));
+        assert_eq!(loads.get(), 2);
+
+        let mut empty = RootCache::default();
+        let none = || {
+            loads.set(loads.get() + 1);
+            Vec::new()
+        };
+        assert_eq!(empty.get(start, none).unwrap_err(), "no native root CA certificates found");
+        assert!(empty.get(start, none).is_err());
+        assert_eq!(loads.get(), 4, "an empty store is read again on the next connect");
     }
 
     #[test]
