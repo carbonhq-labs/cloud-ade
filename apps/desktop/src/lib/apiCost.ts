@@ -55,7 +55,7 @@ type Spend = { tokens: number; usd: number };
 type Counts = Pick<Usage, "inputTokens" | "outputTokens" | "cachedInputTokens" | "cacheWriteTokens" | "costUsd">;
 type ModelCounts = Counts & Pick<ModelUsage, "model">;
 export type TurnUsage = Counts & { model: string | null; perModel: ModelCounts[] };
-type SpendTurn = { harness: string; usage: TurnUsage | null; inherited?: boolean };
+type SpendTurn = { at?: number; harness: string; usage: TurnUsage | null; inherited?: boolean };
 
 function price(usage: Counts, model: string, includesCache: boolean): Spend | null {
   const rate = ratesFor(model);
@@ -88,12 +88,14 @@ export function sessionSpend(events: AgentEvent[], session: SessionSnapshot | nu
   return usageSpend(session.model || "", turns());
 }
 
-export function usageSpend(model: string, turns: Iterable<SpendTurn>) {
+type UsagePart = { at: number; model: string; input: number; output: number; cached: number; writes: number; usd: number | null };
+
+export function usageSpend(model: string, turns: Iterable<SpendTurn>, onPart?: (part: UsagePart) => void) {
   const total = { tokens: 0, usd: 0 };
   const previous = new Map<string, ModelCounts>();
   const rows = new Map<string, { model: string; tokens: number; usd: number | null }>();
   let input = 0, output = 0, cached = 0, writes = 0;
-  function record(usage: Counts, id: string, includesCache: boolean, estimate: boolean) {
+  function record(at: number | undefined, usage: Counts, id: string, includesCache: boolean, estimate: boolean) {
     const part = price(usage, id, includesCache);
     const reads = usage.cachedInputTokens ?? 0;
     const fresh = Math.max(0, (usage.inputTokens ?? 0) - (includesCache ? reads : 0));
@@ -105,6 +107,7 @@ export function usageSpend(model: string, turns: Iterable<SpendTurn>) {
     writes += written;
     const row = rows.get(id) ?? { model: id || "Unknown model", tokens: 0, usd: 0 };
     const cost = usage.costUsd ?? part?.usd;
+    if (at != null) onPart?.({ at, model: row.model, input: fresh, output: generated, cached: reads, writes: written, usd: cost ?? null });
     row.tokens += fresh + reads + written + generated;
     row.usd = cost == null || row.usd == null ? null : row.usd + cost;
     rows.set(id, row);
@@ -116,7 +119,7 @@ export function usageSpend(model: string, turns: Iterable<SpendTurn>) {
   let agent: string | undefined;
   let lastCost: number | undefined;
   let reported: number | undefined;
-  for (const { harness, usage, inherited } of turns) {
+  for (const { at, harness, usage, inherited } of turns) {
     if (agent !== harness) {
       previous.clear();
       lastCost = undefined;
@@ -133,7 +136,7 @@ export function usageSpend(model: string, turns: Iterable<SpendTurn>) {
         const before = previous.get(row.model);
         previous.set(row.model, row);
         if (inherited) continue;
-        record({
+        record(at, {
           ...row,
           costUsd: delta(row.costUsd, before?.costUsd),
           inputTokens: delta(row.inputTokens, before?.inputTokens),
@@ -143,7 +146,7 @@ export function usageSpend(model: string, turns: Iterable<SpendTurn>) {
         }, row.model === "codex" ? usage.model ?? model : row.model, false, billed == null);
       }
     } else if (!inherited) {
-      record({ ...usage, costUsd: billed }, usage.model ?? model, harness === "grok", billed == null);
+      record(at, { ...usage, costUsd: billed }, usage.model ?? model, harness === "grok", billed == null);
     }
   }
   const hit = cached ? Math.round(100 * cached / (input + cached + writes)) : 0;

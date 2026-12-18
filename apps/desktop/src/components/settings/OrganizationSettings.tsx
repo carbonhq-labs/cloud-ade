@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Check, Copy, RefreshCw, SquarePen, X } from "lucide-react";
 import { ManageLogins } from "@/components/cloud/HostedLogins";
-import MachineMinutes from "@/components/cloud/MachineMinutes";
+import UsageSettings from "./usage/UsageSettings";
 import WorkspaceSetup from "@/components/cloud/WorkspaceSetup";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,7 +21,7 @@ import { initials, rasterLogo } from "./organizationLogo";
 import SettingRow from "./SettingRow";
 
 type Section = "workspace" | "workspaceIdentity" | "workspaceIssues" | "workspaceMembers" | "workspaceBilling"
-  | "workspaceUsage" | "workspaceActivity" | "workspaceAudit" | "workspaceDocks";
+  | "workspaceUsage" | "workspaceActivity" | "workspaceDocks";
 type Props = { overview: Overview; w: Workspace };
 type Run = (action: () => Promise<void>) => void;
 const date = (seconds: number) => new Date(seconds * 1000).toLocaleDateString();
@@ -37,6 +37,7 @@ function Group({ title, note, children }: { title: string; note?: string; childr
 
 export default function OrganizationSettings({ section }: { section: Section }) {
   const { w, overview } = useCloudAccount(true);
+  if (section === "workspaceUsage") return <UsageSettings w={w} overview={overview} />;
   if (!overview?.hosted && !overview?.sandbox) return null;
   if (!w) return <WorkspaceSetup key={overview.user.id} />;
   return <Page key={JSON.stringify([overview.user.id, w.id, w.plan, section])} w={w} overview={overview} section={section} />;
@@ -81,18 +82,7 @@ function Page({ section, w, overview }: Props & { section: Section }) {
     {section === "workspaceMembers" && <Members w={w} overview={overview} />}
     {section === "workspaceIssues" && <Issues w={w} />}
     {section === "workspaceBilling" && <InactiveBilling w={w} overview={overview} />}
-    {section === "workspaceUsage" && <>
-      <Group title="Machine minutes">
-        {plan ? <>
-          <MachineMinutes w={w} minutes={plan.minutes} />
-          <p className={muted}>Larger machines use more minutes. Stopping a machine releases unused reservations.
-            {w.expires && " Current period ends " + date(w.expires) + "."}</p>
-        </> : <p className={muted}>{shared ? "The owner covers machine time for shared tasks." : "No active machine allowance."}</p>}
-      </Group>
-      {plan && <OrganizationTasks w={w} overview={overview} usage />}
-    </>}
     {section === "workspaceActivity" && <OrganizationTasks w={w} overview={overview} />}
-    {section === "workspaceAudit" && <Audit w={w} />}
     {section === "workspaceDocks" && <Group title="Docks">
       <div className={row}>
         <div className="flex-1 basis-60"><p>Private hosts</p><p className={muted}>This beta runs Cloud tasks on managed machines. You can’t attach your own host to this workspace.</p></div>
@@ -297,15 +287,5 @@ function InactiveBilling({ w, overview }: Props) {
       <h3>No verified plan</h3>
       <p className={muted}>{w.owner ? "Billing is unavailable for this workspace." : "The workspace owner manages billing."}</p>
     </div>
-  </Group>;
-}
-
-function Audit({ w }: { w: Workspace }) {
-  const joins = w.members.filter(m => m.joined).sort((a, b) => b.joined! - a.joined!);
-  return <Group title="Audit log" note="The hosted beta doesn’t provide a full audit log. Only join dates for current members are available here.">
-    {joins.map(m => <div className={row} key={m.id}>
-      <span>{m.name || m.email} joined</span><time className={muted}>{date(m.joined!)}</time>
-    </div>)}
-    {!joins.length && <p className={muted}>No join dates available.</p>}
   </Group>;
 }

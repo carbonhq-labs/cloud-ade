@@ -781,6 +781,14 @@ test("profile sessions, invitation restrictions, member roles, activity and conf
   assert.deepEqual(issue.labels, ["Bug"]);
   await owner.call("workflow", { ...flow, labels: [] }, 409);
   await a.call("sharedWrite", { workspace, kind: "issue", title: "test", state: "Open" }, 400);
+  const { id: project } = await owner.call("project", { workspace, name: "Restricted project" });
+  const visible = async user => (await user.call("activity", { workspace })).some(e => e.subject === "Restricted project");
+  assert(await visible(owner));
+  assert(!await visible(a));
+  await owner.call("share", { workspace, id: project, audience: "specific", users: [a.id] });
+  assert(await visible(a));
+  await owner.call("share", { workspace, id: project, audience: "private", users: [] });
+  assert(!await visible(a));
   const events = await a.call("activity", { workspace });
   assert(events.some(e => e.actor === owner.id && e.action.includes("issue")));
   assert(!JSON.stringify(events).includes("sensitive title"));

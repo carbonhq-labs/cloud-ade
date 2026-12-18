@@ -17,7 +17,7 @@
 
 set -eu
 
-REPO="carbonhq-labs/ade"
+REPO="carbonhq-labs/cloud-ade"
 INSTALL_DIR="${CARBON_INSTALL_DIR:-$HOME/.local/bin}"
 CHANNEL="${CARBON_CHANNEL:-stable}"
 
@@ -229,7 +229,7 @@ fi
 
 # Explicit pins from before the repository move still live at their original URLs.
 case "$VERSION" in
-  cli-v0.*) REPO="matthieu-pm/carbonhq" ;;
+  cli-v0.13.*|cli-v0.14.*) REPO="matthieu-pm/carbonhq" ;;
 esac
 URL="https://github.com/$REPO/releases/download/$VERSION/carbon-$TARGET.tar.gz"
 

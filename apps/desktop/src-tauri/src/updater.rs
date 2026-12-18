@@ -16,8 +16,8 @@ use ts_rs::TS;
 
 use crate::analytics;
 
-const STABLE_MANIFEST: &str = "https://carbonhq-labs.github.io/ade/stable.json";
-const BETA_MANIFEST: &str = "https://carbonhq-labs.github.io/ade/beta.json";
+const STABLE_MANIFEST: &str = "https://carbonhq-labs.github.io/cloud-ade/stable.json";
+const BETA_MANIFEST: &str = "https://carbonhq-labs.github.io/cloud-ade/beta.json";
 
 /// The app menu's "Check for Updates…" item.
 pub const CHECK_UPDATE_ID: &str = "check_update";

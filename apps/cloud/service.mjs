@@ -1,5 +1,5 @@
 import { reviews } from "./reviews.mjs";
-import { recordActivity, projectSettings, setGitDefaults, setInstructions, setOrganization, setWorkflow, usageRows } from "./settings.mjs";
+import { auditRows, recordActivity, projectSettings, setGitDefaults, setInstructions, setOrganization, setWorkflow, usageRows } from "./settings.mjs";
 import { projectConfig } from "./projectConfig.mjs";
 import { transcript } from "./tasks.mjs";
 import { connections, agents, providers } from "./connections.mjs";
@@ -218,7 +218,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
     if (driver.disabled && ["create", "resume", "stop", "delete", "read", "send", "canvasAgent", "scheduleRun", "scheduleEnable", "scheduleCreate"].includes(action)) {
       throw new Refusal(503, "Cloud machines are disabled in this preview.");
     }
-    if (action === "activity") return store.all("SELECT id,actor,action,created FROM workspace_log WHERE workspace=? ORDER BY created DESC LIMIT 300", id);
+    if (action === "activity") return auditRows(store, w, uid);
     if (action === "usage") return usageRows(store, w, uid);
     if (action === "workflow") return setWorkflow(store, w, data);
     if (action === "gitDefaults") return setGitDefaults(store, w, data);

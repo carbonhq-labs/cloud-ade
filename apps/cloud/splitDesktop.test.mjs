@@ -81,6 +81,10 @@ test("desktop registration and checkout require a signed event, and cancellation
     assert.equal((await fetch(checkout, { method: "POST" })).status, 200);
     const paid = await current();
     assert.equal(paid.plan, "plus");
+    assert(paid.period < paid.expires);
+    assert.deepEqual(paid.capacity, { running: 0, starts: 0 });
+    assert.deepEqual(await call("usage", { workspace }), []);
+    await call("usage", { workspace }, 401, "");
     assert(paid.verifiedUntil > Date.now() / 1000 && paid.verifiedUntil < paid.expires);
     const member = (await overview()).user.id, project = randomUUID();
     await f.store.run("INSERT INTO projects VALUES(?,?,?,'','private')", project, workspace, member);

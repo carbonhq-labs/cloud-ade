@@ -67,7 +67,7 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDY2MTU4MDg0NzJBOTQyRDMKUldUVFFxbHloSUFWWm5xdFpXZmJmUUIvaWFRTStGMXRSWUxrNFhPZXdZT3djUWhsNTJZbkJPMUwK",
-      "endpoints": ["https://carbonhq-labs.github.io/ade/stable.json"]
+      "endpoints": ["https://carbonhq-labs.github.io/cloud-ade/stable.json"]
     }
   }
 }

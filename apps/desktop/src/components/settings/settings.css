@@ -560,3 +560,37 @@
     &:hover { color: var(--foreground); }
   }
 }
+
+@supports (animation-timeline: scroll(self)) {
+  .settings-scroll:has(.audit-log) {
+    mask-size: 100% calc(100% + 24px);
+    animation: project-list-edges linear;
+    animation-timeline: scroll(self);
+  }
+}
+
+.settings-page[data-page="workspaceAudit"] {
+  width: min(100% - 64px, 976px);
+  padding-block: 64px 40px;
+  & .settings-heading { padding-inline: 0; margin-bottom: 36px; }
+  & .settings-heading h1 { font-size: 22px; font-weight: 500; }
+  & [data-slot="button"] { border-radius: 6px; }
+}
+
+.audit-log {
+  font-size: max(13px, var(--text-ui));
+  & th, & td { padding-inline: 10px 6px; }
+  & th { color: var(--muted-foreground); font-size: 12px; font-weight: 400; }
+  & th:first-child { padding-right: 0; }
+  & td { height: 40.5px; border-top: 1px solid var(--hairline); user-select: text; }
+  & time { color: var(--muted-foreground); opacity: .75; font-size: 12px; white-space: nowrap; }
+}
+
+[data-theme="default"][data-mode="dark"] {
+  &:not([data-vibrancy][data-transparency]) .settings-scroll:has(.audit-log) { background: #121213; }
+  & .audit-log input { background: #1b1b1c; border-color: #363637; }
+}
+
+@container settings (max-width: 600px) {
+  .settings-page[data-page="workspaceAudit"] { width: calc(100% - 32px); padding-top: 24px; }
+}

@@ -835,6 +835,10 @@ test("hosted owners save workspace and project instructions through the worker, 
   await run("instructions", { text: "x".repeat(8001) }, 400);
   await run("instructions", { project: "missing", text: "" }, 403);
   const [w] = (await post("overview", {})).workspaces;
+  const changes = (await post("activity", { workspace: w.id })).filter(e => e.action === "Changed instructions");
+  assert.equal(changes.length, 2);
+  assert(changes.some(e => e.kind === "project" && e.subject === "studio/demo"));
+  assert(!JSON.stringify(changes).includes("Use pnpm."));
   assert.equal(w.instructions, "Write tests.");
   assert.equal(w.projects.find(p => p.id === project).instructions, "Use pnpm.");
   assert.equal((await store.one("SELECT branch FROM project_details WHERE project=?", project)).branch, "main");
@@ -881,10 +885,10 @@ test("hosted owners save organization settings and Git defaults through the work
   }
 });
 
-test("an offline v7 migration adds workspace instructions, Git defaults, the profile and domains, with their grants", options, async t => {
+test("an offline v7 migration adds workspace settings, audit subjects and domains with their grants", options, async t => {
   const f = await hostedFixture({ mail() {}, delivery: true, deferWorker: true });
   t.after(f.close);
-  await f.owner.store.exec("DROP TABLE workspace_instructions; DROP TABLE git_defaults; DROP TABLE workspace_profile; DROP TABLE workspace_domains; DROP TABLE domain_joins");
+  await f.owner.store.exec("DROP TABLE workspace_instructions, git_defaults, workspace_profile, workspace_log_subjects, workspace_domains, domain_joins");
   await f.stop();
   const { workerSecret, dispatchSecret } = f.workerConfig;
   const migration = { ...f.setupConfig, role: "migrate", databaseUrl: f.db(), workerSecret, dispatchSecret, identitySecret: f.apiConfig.identitySecret };
