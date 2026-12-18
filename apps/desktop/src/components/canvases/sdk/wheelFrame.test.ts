@@ -58,7 +58,7 @@ describe("foldWheel", () => {
 });
 
 describe("wheelFrame", () => {
-  function frames() {
+  function frameQueue() {
     const queued = new Map<number, () => void>();
     let next = 1;
     return {
@@ -76,7 +76,7 @@ describe("wheelFrame", () => {
   }
 
   it("writes once a frame with every event that frame held", () => {
-    const f = frames();
+    const f = frameQueue();
     const writes: number[][] = [];
     const w = wheelFrame((events) => writes.push(events.map((e) => e.deltaY)), f.frame, f.cancel);
     w.push(wheel(0, 1));
@@ -92,7 +92,7 @@ describe("wheelFrame", () => {
   });
 
   it("asks for no frame while nothing is held", () => {
-    const f = frames();
+    const f = frameQueue();
     const w = wheelFrame(() => {}, f.frame, f.cancel);
     expect(f.size).toBe(0);
     w.push(wheel(0, 1));
@@ -101,7 +101,7 @@ describe("wheelFrame", () => {
   });
 
   it("flushes at once on request and drops what it held on cancel", () => {
-    const f = frames();
+    const f = frameQueue();
     const writes: number[][] = [];
     const w = wheelFrame((events) => writes.push(events.map((e) => e.deltaY)), f.frame, f.cancel);
     w.push(wheel(0, 1));
@@ -114,19 +114,47 @@ describe("wheelFrame", () => {
     expect(writes).toEqual([[1]]);
   });
 
-  it("folded per frame, a pinch lands where per-event writes land", () => {
-    const f = frames();
-    const start = { x: -100, y: 60, zoom: 1 };
+  /**
+   * Plays events through the frame queue and the SDK side by side, and checks at every frame that
+   * the view drawn is the one per-event writes would have left: no lag, no jump, at any frame.
+   */
+  function sameEveryFrame(start: Viewport, frames: WheelEvent[][]) {
+    const f = frameQueue();
     let view = start;
     const w = wheelFrame((events) => (view = foldWheel(view, events.map(stepOf), 0.05, 16)), f.frame, f.cancel);
     const sdk = sdkViewport(start);
-    for (let i = 0; i < 40; i++) {
-      const e = wheel(0, i < 20 ? -1.5 : 1.5, true, 400 + i, 300 - i);
-      sdk.wheel(e);
-      w.push(e);
-      if (i % 3 === 2) f.run();
+    for (const events of frames) {
+      for (const e of events) {
+        sdk.wheel(e);
+        w.push(e);
+      }
+      f.run();
+      close(view, sdk.get());
     }
-    f.run();
-    close(view, sdk.get());
+  }
+
+  it("draws a momentum pan where per-event writes draw it, frame by frame", () => {
+    // A flick: a burst of large deltas, several per frame, decaying to a trail of one or none per frame.
+    const frames: WheelEvent[][] = [];
+    let speed = 60;
+    for (let i = 0; i < 90; i++) {
+      const perFrame = i < 10 ? 3 : i < 40 ? 2 : i % 3 ? 1 : 0;
+      frames.push(Array.from({ length: perFrame }, () => wheel(speed * 0.3, speed, false, 500, 400)));
+      speed *= 0.95;
+    }
+    sameEveryFrame({ x: 40, y: -200, zoom: 0.5 }, frames);
+  });
+
+  it("draws a pinch where per-event writes draw it, frame by frame, pointer moving", () => {
+    const frames: WheelEvent[][] = [];
+    for (let i = 0; i < 60; i++) {
+      const perFrame = 1 + (i % 3);
+      frames.push(Array.from({ length: perFrame }, (_, k) => wheel(0, i < 30 ? -4 : 3, true, 400 + i + k, 300 - i)));
+    }
+    sameEveryFrame({ x: -100, y: 60, zoom: 1 }, frames);
+  });
+
+  it("keeps a pinch and a pan in one frame in the order they came", () => {
+    sameEveryFrame({ x: 0, y: 0, zoom: 1 }, [[wheel(0, -10, true, 300, 200), wheel(20, 5), wheel(0, 8, true, 310, 210)]]);
   });
 });
