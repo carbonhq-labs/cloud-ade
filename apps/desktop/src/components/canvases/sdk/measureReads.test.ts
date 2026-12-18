@@ -324,6 +324,24 @@ it("puts a frame's name back on it after an undo, once the board draws", () => {
   expectInPlace(board, "undone");
 });
 
+it("reads the world once per lasso step for the overlays, outlines included", () => {
+  board = draw(6);
+  const keys = board.layers.slice(0, 3).map((l) => l.id);
+  board.api.selection.choose(keys[0], why);
+  for (const k of keys.slice(1)) board.api.selection.toggle(k, why);
+  board.api.lassoFrom(pointer("pointerdown", 2000, 900), document.body);
+  reads.world = 0;
+  board.api.followLasso(pointer("pointermove", 2100, 950), false);
+  // One for the lasso's own hit test, one shared by the three outlines.
+  expect(reads.world).toBe(2);
+  expectInPlace(board, "lasso");
+  board.api.cancelLasso();
+  reads.world = 0;
+  board.api.viewport.setViewport({ x: 5, y: 0, zoom: 1 });
+  expect(reads.world).toBe(1);
+  expectInPlace(board, "panned");
+});
+
 it("shows a frame's name at once when the frame is drawn again in the same state", () => {
   board = draw(4);
   const layer = board.layers[1];

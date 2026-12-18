@@ -415,7 +415,8 @@ export const canvasEditor = definePrimitive({
     const wanted = (s: State) => {
       const keys = new Set<string>();
       for (const key of names) if (!nameFresh(s, key)) keys.add(key);
-      if (!s.lasso) for (const key of s.selected) keys.add(key);
+      // Outlines draw every selected layer through a lasso too, though the selection box hides.
+      for (const key of s.selected) keys.add(key);
       if (s.hovered && (s.measuring || (!s.moving && !s.resizing && !s.lasso))) keys.add(s.hovered);
       if (s.agentTarget) keys.add(s.agentTarget);
       return keys;
@@ -561,9 +562,9 @@ export const canvasEditor = definePrimitive({
       multiple: () => true,
     });
     /** A layer's box on the page: as drawn when it is, else from the document, for culled ones. */
-    const pageBox = (l: Layer) => {
-      const r = rect(l.id);
-      if (r) return r;
+    const pageBox = (l: Layer, at: Origin) => {
+      const el = element(l.id);
+      if (el) return rectIn(el, at);
       const b = boxOf(l, measured.get(l.id));
       return { left: b.x, top: b.y, right: b.x + b.width, bottom: b.y + b.height };
     };
@@ -582,11 +583,13 @@ export const canvasEditor = definePrimitive({
       const moved = d.moved || Math.hypot(x - d.start.x, y - d.start.y) > 3;
       const a = viewport.toCanvas(r.left + area.left, r.top + area.top),
         b = viewport.toCanvas(r.left + area.right, r.top + area.bottom);
+      // The world read once for the whole page, not once per layer.
+      const at = moved ? origin() : undefined;
       const keys = moved
         ? onPage()
             .filter((l) => {
               if (l.parent || locked(l.id)) return false;
-              const box = pageBox(l);
+              const box = pageBox(l, at);
               return box.left <= b.x && box.top <= b.y && box.right >= a.x && box.bottom >= a.y;
             })
             .map((l) => l.id)
