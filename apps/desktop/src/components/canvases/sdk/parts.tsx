@@ -68,6 +68,7 @@ import {
   type Sizing,
 } from "@/components/canvases/layoutModel";
 import { canvasEditor, guideSlots, handles, hugePage, type CanvasEditorOptions, type Tool } from "./primitive";
+import { useRelayout } from "./useRelayout";
 import { captureBoard } from "./captureBoard";
 import { clipIsIdle } from "./frameClip";
 import { intersects, paintBounds, type Area } from "./paintBounds";
@@ -449,8 +450,8 @@ function Board({ file }: { file: CanvasFile }) {
     return { target: { kind: "element" as const, selector: layer.id, tag: layer.kind, text: layer.name },
       rect: { x: box.left - origin.left, y: box.top - origin.top, width: box.width, height: box.height } };
   }
-  // After every render the layers are where React drew them, so overlays measure again.
-  useLayoutEffect(() => api.relayout());
+  const controlledVideo = tool === "select" && soleLayer(doc, selected)?.kind === "Video" ? selected[0] : null;
+  useRelayout(api, drawn, doc, editing, controlledVideo);
   return usePart(
     canvasEditor,
     "board",
@@ -462,7 +463,7 @@ function Board({ file }: { file: CanvasFile }) {
       children: (
         <>
           <World>
-            <ControlledVideo.Provider value={tool === "select" && soleLayer(doc, selected)?.kind === "Video" ? selected[0] : null}>
+            <ControlledVideo.Provider value={controlledVideo}>
               {/* A layer of their own, so a change to the overlays above never repaints every layer. */}
               <div ref={layers} className="cs-layers">
               {drawn.map((layer) => (
@@ -788,7 +789,8 @@ function TextBody({ layer, editing, api }: { layer: Layer; editing: boolean; api
     el.addEventListener("input", input);
     el.addEventListener("compositionstart", start);
     el.addEventListener("compositionend", end);
-    el.focus();
+    // Scrolled into view, the text would move its clipped frame's children under the overlays.
+    el.focus({ preventScroll: true });
     getSelection()?.selectAllChildren(el);
     return () => {
       el.removeEventListener("beforeinput", remember);

@@ -25,6 +25,13 @@
   animation-iteration-count: infinite;
 }
 
+/* Held while Carbon is unfocused or hidden (lib/appActive.ts). `!important`
+   beats the inline play state the component sets for its own `paused`. */
+:root[data-app-inactive] .thread-matrix .dot-strip,
+:root[data-app-inactive] .thread-matrix .dot-trail g {
+  animation-play-state: paused !important;
+}
+
 @keyframes dot-fade {
   0%, 75%, 100% { opacity: 0 }
   88% { opacity: 1 }

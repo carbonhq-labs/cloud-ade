@@ -9,7 +9,11 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import type { WorkspaceNotice } from "../workspace/noticeSymbols";
 import { Button } from "../ui/button";
 
-export default function ChatFile({ path, sessionId, children }: { path: string; sessionId: string; children: ReactNode }) {
+/// A file the agent linked, with a download button: a compact chip inside a
+/// sentence, a full card when the link is its paragraph's only content.
+export default function ChatFile({ path, sessionId, alone, children }: {
+  path: string; sessionId: string; alone: boolean; children: ReactNode;
+}) {
   const [saving, setSaving] = useState(false);
   const name = basename(path);
   const Icon = /\.zip$/i.test(name) ? FolderArchive : FileText;
@@ -38,11 +42,20 @@ export default function ChatFile({ path, sessionId, children }: { path: string; 
     }
     pushNotice(notice);
   }
+  const button = <Button type="button" size="icon-xs" variant="ghost" disabled={saving} aria-label={`Download ${name}`}
+    onClick={download} className={alone ? undefined : "size-5 rounded-sm"}>
+    {saving ? <LoaderCircle className="animate-spin"/> : <Download/>}
+  </Button>;
+  if (!alone) {
+    return <span className="inline-flex max-w-full items-center gap-1 rounded-md border bg-card py-px pr-px pl-1.5 align-bottom leading-snug">
+      <Icon size={13} className="shrink-0 text-muted-foreground"/>
+      <span className="min-w-0 truncate">{children}</span>
+      {button}
+    </span>;
+  }
   return <span className="my-1 inline-flex max-w-full items-center gap-2 rounded-xl border bg-card p-1.5 align-middle shadow-sm">
     <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted"><Icon size={16}/></span>
     <span className="min-w-0 truncate">{children}</span>
-    <Button type="button" size="icon-xs" variant="ghost" disabled={saving} aria-label={`Download ${name}`} onClick={download}>
-      {saving ? <LoaderCircle className="animate-spin"/> : <Download/>}
-    </Button>
+    {button}
   </span>;
 }

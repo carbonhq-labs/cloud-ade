@@ -154,6 +154,24 @@ describe("rehypeFilePaths", () => {
     expect(marked(tree)[0].properties?.title).toBe("src/a.ts");
   });
 
+  /// A file link alone in its paragraph draws as a full card; one inside a
+  /// sentence draws as a chip the height of the line.
+  it("flags a file link only when it is its paragraph's whole content", () => {
+    const link = (): Hast => ({
+      type: "element",
+      tagName: "a",
+      properties: { href: "/Users/me/app/CHANGELOG.md" },
+      children: [{ type: "text", value: "CHANGELOG.md" }],
+    });
+    const alone = paragraph([{ type: "text", value: " " }, link(), { type: "text", value: "\n" }]);
+    const inline = paragraph([{ type: "text", value: "Entries are gone from " }, link(), { type: "text", value: "." }]);
+    walk(alone);
+    walk(inline);
+
+    expect(marked(alone)[0].properties).toHaveProperty("dataAlone", "");
+    expect(marked(inline)[0].properties).not.toHaveProperty("dataAlone");
+  });
+
   /// The shape an agent writes most readily. Left as an anchor it raised the
   /// external-link confirmation for something that is not a URL, and then had
   /// nowhere to go.

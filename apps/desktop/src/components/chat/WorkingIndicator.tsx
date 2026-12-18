@@ -1,4 +1,4 @@
-import { useContext, useState, type ComponentProps, type ReactNode } from "react";
+import { useContext, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
 import AtomAvatar, { ATOM_PRESENCE_LABEL } from "@/components/atoms/AtomAvatar";
 import { AtomConversation } from "@/components/atoms/AtomConversation";
@@ -50,12 +50,13 @@ export default function WorkingIndicator({
 /// The turn's running time. Its own component so the once-a-second tick
 /// re-renders this span alone, not the indicator or the transcript around it.
 export function TurnClock({ startedAt }: { startedAt: string }) {
-  const now = useNow(true);
+  const span = useRef<HTMLSpanElement>(null);
+  const now = useNow(true, span);
   const start = Date.parse(startedAt);
   if (Number.isNaN(start)) return null;
   // Off, inside the row's polite region, or a screen reader reads it every second.
   return (
-    <span role="timer" aria-live="off" className="text-chat text-muted-foreground/60 tabular-nums">
+    <span ref={span} role="timer" aria-live="off" className="text-chat text-muted-foreground/60 tabular-nums">
       {elapsedWords(now - start)}
     </span>
   );

@@ -1,5 +1,4 @@
 import { loadChangelog } from "@/lib/changelog";
-import { appChangelog } from "@/lib/changelog-parse";
 
 export const dynamic = "force-static";
 
@@ -7,7 +6,7 @@ export const dynamic = "force-static";
 /// included, since the app shows them to its beta channel. Open to any origin:
 /// the app's webview is `tauri://localhost`.
 export function GET() {
-  return Response.json(appChangelog(loadChangelog()), {
+  return Response.json(loadChangelog(), {
     headers: { "Access-Control-Allow-Origin": "*" },
   });
 }

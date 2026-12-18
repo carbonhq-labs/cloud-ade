@@ -1460,9 +1460,14 @@ body.session-drag * {
 .app-shell[data-sidebar-motion="true"] header [role="tablist"] { transition: margin-left 180ms cubic-bezier(0.32, 0.72, 0, 1); }
 .sidebar-docked[data-open="true"] { width: var(--sidebar-width); visibility: visible; pointer-events: auto; --sidebar-hide-delay: 0s; }
 .sidebar-docked[data-open="true"] > .sidebar-slide-body { transform: none; }
+/* Closed, it stays mounted after the first peek, and invisible is not idle:
+   its running marks kept animating and repainting for nobody (Board #850).
+   `content-visibility` skips its rendering and keeps its state for the next peek. */
 .sidebar-floating {
   opacity: 0; visibility: hidden; pointer-events: none;
 }
+.sidebar-floating:not([data-open="true"]) { content-visibility: hidden; }
+.sidebar-floating:not([data-open="true"]) * { animation-play-state: paused !important; }
 .sidebar-floating[data-open="true"] {
   opacity: 1; visibility: visible; pointer-events: auto;
 }
@@ -1474,6 +1479,13 @@ body.session-drag * {
   .app-shell[data-sidebar-motion="true"] .sidebar-docked[data-ready="true"],
   .app-shell[data-sidebar-motion="true"] .sidebar-docked[data-ready="true"] > .sidebar-slide-body,
   .app-shell[data-sidebar-motion="true"] header [role="tablist"] { transition: none; }
+}
+
+/* Held while Carbon is unfocused or hidden (lib/appActive.ts, Board #850), the
+   way the activity dots are: spinners, shimmers and the recording blink resume
+   where they stopped. */
+:root[data-app-inactive] :is(.animate-shimmer, .shimmer-text, .animate-spin, .animate-rec-blink) {
+  animation-play-state: paused !important;
 }
 
 /* The summary lies over the canvas and reserves nothing: opening it must not move the chat. */
@@ -1500,14 +1512,15 @@ body.session-drag * {
    padded on the left keeps the centred column where it was, which the rail's own threshold
    (768px plus its width on each side) always leaves room for. */
 .conversation-column:has(~ .conversation-rail[data-state="open"]) .chat-scroll { margin-right: 320px; padding-left: 320px; }
+/* Chat's own keeper holds the text being read still; Chromium's anchoring would correct the
+   same move a second time. */
+.chat-scroll { overflow-anchor: none; }
 .chat-scroll::-webkit-scrollbar,
 #pinned-summary::-webkit-scrollbar { width: 5px; }
-/* A turn off screen skips layout and paint (#400). A long transcript is thousands of rows, and
-   every pin, avatar and rail reading forced a layout of all of them: a 7,000-event session spent
-   65s of its 70s backfill relaying out turns nobody could see. `auto` remembers each turn's last
-   drawn height, so the scrollbar and the rail stay true once a turn has been seen. The newest
-   turn is left out: it is the one streaming and the one the pin measures. */
-.chat-turn:not(:last-child) { content-visibility: auto; contain-intrinsic-size: auto 480px; }
+/* No `content-visibility` on turns (#81). It once spared layout for thousands of mounted rows
+   (#400), but a transcript now mounts at most `MOUNT_CAP` turns, and its guessed height shoved the
+   text being read by up to 560px whenever a turn scrolled into view, since WebKit has no scroll
+   anchoring to absorb it. */
 .summary-popover {
   width: min(320px, calc(100vw - 24px)); max-height: min(var(--radix-popover-content-available-height), calc(100dvh - 72px));
   transform-origin: var(--radix-popover-content-transform-origin);

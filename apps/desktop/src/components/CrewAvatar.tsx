@@ -1,9 +1,37 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { BotAvatar } from "bot-avatars";
+import { BotAvatar, botAvatarMorphSeconds, holdBotAvatarFrames } from "bot-avatars";
 
 import { useTheme } from "@/hooks/useTheme";
+import { isAppActive, onAppActiveChange } from "@/lib/appActive";
 import { crewAvatar, type CrewAvatarState } from "@/lib/crewAvatars";
 import { cn } from "@/lib/utils";
+
+// Every character shares the library's one frame loop, held while Carbon is
+// unfocused or hidden. Its `paused` prop is not the way: that also switches the
+// renderer to its still mode, which draws differently. Held, each canvas keeps
+// its last frame, and the first frame after release steps by zero.
+//
+// A state change only sets the character's target, so a held loop would keep
+// drawing the old state. One is let run for `MORPH_MS`, then held again: the
+// library's longest blend, read from its own table so a bump can't leave it
+// short, plus a few frames for the zero step a release starts with.
+export const MORPH_MS = botAvatarMorphSeconds() * 1000 + 50;
+let morphs = 0;
+const syncHold = () => holdBotAvatarFrames(!isAppActive() && morphs === 0);
+
+function playMorph() {
+  morphs++;
+  syncHold();
+  setTimeout(() => {
+    morphs--;
+    syncHold();
+  }, MORPH_MS);
+}
+
+if (typeof document !== "undefined") {
+  syncHold();
+  onAppActiveChange(syncHold);
+}
 
 const waiting = new Map<Element, () => void>();
 let watcher: IntersectionObserver | null = null;
@@ -39,6 +67,12 @@ export default memo(function CrewAvatar({ sessionId, state = "default", size = 2
     if (shown || !spot.current) return;
     return whenSeen(spot.current, () => setShown(true));
   }, [shown]);
+  const drawn = useRef(state);
+  useEffect(() => {
+    if (drawn.current === state) return;
+    drawn.current = state;
+    if (!isAppActive()) playMorph();
+  }, [state]);
   const { shape, color, seed } = crewAvatar(sessionId);
   // The library's `auto` reads `data-theme`, which here names the palette, and
   // finds no `light` class in light mode, so it would follow the OS instead.
