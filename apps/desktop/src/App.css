@@ -1460,9 +1460,14 @@ body.session-drag * {
 .app-shell[data-sidebar-motion="true"] header [role="tablist"] { transition: margin-left 180ms cubic-bezier(0.32, 0.72, 0, 1); }
 .sidebar-docked[data-open="true"] { width: var(--sidebar-width); visibility: visible; pointer-events: auto; --sidebar-hide-delay: 0s; }
 .sidebar-docked[data-open="true"] > .sidebar-slide-body { transform: none; }
+/* Closed, it stays mounted after the first peek, and invisible is not idle:
+   its running marks kept animating and repainting for nobody (Board #850).
+   `content-visibility` skips its rendering and keeps its state for the next peek. */
 .sidebar-floating {
   opacity: 0; visibility: hidden; pointer-events: none;
 }
+.sidebar-floating:not([data-open="true"]) { content-visibility: hidden; }
+.sidebar-floating:not([data-open="true"]) * { animation-play-state: paused !important; }
 .sidebar-floating[data-open="true"] {
   opacity: 1; visibility: visible; pointer-events: auto;
 }

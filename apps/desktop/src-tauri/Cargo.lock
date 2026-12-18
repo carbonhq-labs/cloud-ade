@@ -722,6 +722,7 @@ dependencies = [
  "rubato",
  "rustix",
  "rustls",
+ "rustls-native-certs",
  "security-framework",
  "semver",
  "serde",

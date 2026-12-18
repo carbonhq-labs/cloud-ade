@@ -276,12 +276,29 @@ export const SIDEBAR_TOKENS = cn(
 const floatingSidebarClass = cn("absolute bottom-2.5 z-40 flex overflow-hidden rounded-[8px] border border-edge-surface bg-background shadow-(--shadow-surface)", SIDEBAR_TOKENS);
 const floatingSidebarPosition = { left: RAIL_W + 2, top: "calc(var(--titlebar-h) + 0.125rem)" };
 
+/// Scrolls the selected `row` into view, or marks it for the floating sidebar's
+/// next open: a closed card's `content-visibility: hidden` skips the scroll
+/// outright. Answers the effect cleanup that drops a mark no longer wanted.
+export function revealRow(row: HTMLElement): (() => void) | undefined {
+  if (!row.closest('.sidebar-floating:not([data-open="true"])')) {
+    row.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  row.dataset.revealOnOpen = "";
+  return () => delete row.dataset.revealOnOpen;
+}
+
 /// Portalling outside the page keeps its navigation available above either window shell.
 export function FloatingSidebar({ children, open = true, onHover }: { children: ReactNode; open?: boolean; onHover: (over: boolean) => void }) {
   const card = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!open) return;
     const node = card.current!;
+    // Only a row selected while closed; a list the reader scrolled stays put.
+    for (const row of node.querySelectorAll<HTMLElement>("[data-reveal-on-open]")) {
+      delete row.dataset.revealOnOpen;
+      row.scrollIntoView({ block: "nearest" });
+    }
     const measure = () => setBrowserSidebarRect(node.getBoundingClientRect());
     measure();
     const observer = new ResizeObserver(measure);
