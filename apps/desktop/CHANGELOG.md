@@ -37,14 +37,39 @@ reads:
 
 ### New
 
-- **Search Settings.** Find a setting by name and jump to its page. Each integration now has its own page.
-- **Customize Appearance.** Edit a preset or choose a wallpaper for your Mac.
+- **Search the new workspace.** Find threads, Atoms, pull requests, files and settings in one search. You can also pin, rename or automate a thread from the results.
+- **Manage an Atom’s threads.** Filter by project, read and reply without leaving the Atom. You can also stop work, archive a thread or open it on its own.
+- **Switch agents or machines.** Switch agents in an idle thread and keep the recent conversation. Choose a linked checkout on another machine to bring your conversation and uncommitted changes with you.
+- **Check usage by thread.** Open the cost estimate in the composer to see tokens and estimated API costs by model. Compare local threads over time in Settings → Usage.
+- **Sync personal skills.** Edits and deletions to personal skills and scripts sync both ways with connected servers by default. Turn this off in Settings → Skills. Project skills stay in Git.
+- **Save a conversation to Pages.** In Settings → Import, preview a Claude Code or Codex transcript and choose which messages to keep on your Mac.
+- **Download files from chat.** Save linked files from the checkout to your Mac, including PDFs, images, CSVs and ZIP archives.
+- **Choose what wakes a thread.** For pull requests your agent watches, choose whether it responds to human feedback, specific review bots, CI results or merge conflicts.
+- **Customize Appearance.** Edit a theme preset, use your own wallpaper, adjust chat and code text sizes, or switch diffs to blue and orange.
 
 ### Improved
 
-- **Keep browsing while agents work.** When an agent opens a page, Carbon reuses a matching idle tab or opens a background tab.
-- **Move a conversation between checkouts.** Continue a thread on another connected machine from the composer.
-- Carbon runs without a Carbon account. This Mac release leaves Cloud, shared workspaces and billing off.
+- **Follow work from the sidebar.** Hover over a thread to see its machine, model, subagents and pull requests. In Settings → Threads, choose when idle threads move to the bottom of their group.
+- **Open Atom details from the top bar.** Create and manage Atoms from Home. Press ⌘⇧O to open Board.
+- **Track work from the conversation.** See running agents, pending questions, permission requests and GitHub checks above the composer. Threads and Atoms now share the same composer controls.
+- **Review pull requests in Carbon.** Check status and linked issues, filter activity by people or bots and post comments to GitHub. Switch between split and unified diffs, preview Markdown and mark files as reviewed.
+- **Find and create automations.** Search by name or instructions, filter by trigger, project or status, or start with the weekly dependency update template.
+- **Search Settings.** Jump to a setting by name. Each integration now has its own page. Edit your name and picture in Profile, manage connections and defaults in Models, and find paired machines in Devices.
+- **Manage projects in Settings.** Projects & setup lists the same projects as the composer. Search by repository, edit a project or restore one you removed.
+- **Set instructions and Git defaults.** Write personal instructions for every project or just one. Choose commit authorship, signing, branch prefixes and whether pull requests start as drafts.
+- **Choose how to send a message.** Set Enter, ⌘Enter and ⌥Enter to steer the current turn, queue a message or start a new line.
+- **Control alerts.** Choose which local and remote tasks can notify you, when to play a sound and whether banners show task titles.
+- **Customize Carbon on your Mac.** Choose which sidebar pages appear, start Carbon at login and show running threads or requests for input in the menu bar. Carbon Island has been removed.
+- **Keep browsing while agents work.** Agents reuse an idle tab or open a background tab without taking focus. In General, choose your search engine and where previews, external links and pull requests open.
+- **Check a connected machine.** Open the machine menu in the composer to see live CPU, memory and disk usage.
+- **Check for updates in Settings → Experiments.** The Beta updates switch moved there too.
+- **The app and standalone CLI ship on Mac only for this release.** The installer has a new halftone background. Carbon runs without an account, with Cloud, shared workspaces and billing turned off.
+
+### Fixed
+
+- Agents leave tabs used for recordings and linked pop-ups alone when opening a page. Discarded tabs reopen at the requested address.
+- Updating Carbon closes any Carbon Island helper still running from an earlier version so it releases its keyboard shortcuts.
+- Submenus now open two pixels from their parent menu.
 
 ### Contributors
 
