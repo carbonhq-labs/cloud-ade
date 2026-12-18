@@ -60,6 +60,26 @@ if (typeof document !== "undefined") {
   onAppActiveChange((active) => (active ? clock.resume(timeline()) : clock.pause(timeline())));
 }
 
+/// The time of a mark already mounted running the same animation — same
+/// keyframes, duration and delay — for a new one to join exactly. `dotClock`
+/// alone drifts from older marks by up to a frame per pause, since CSS holds
+/// them a style pass after the clock stops. A mark its own `paused` holds is
+/// no reference.
+function siblingTime(animation: Animation, strip: Element): number | null {
+  const name = (animation as CSSAnimation).animationName;
+  const timing = animation.effect?.getTiming();
+  for (const other of document.getAnimations?.() ?? []) {
+    const target = (other.effect as KeyframeEffect | null)?.target;
+    if (!target || strip.contains(target) || !target.closest(".thread-matrix")) continue;
+    if ((other as CSSAnimation).animationName !== name || other.currentTime === null) continue;
+    if ((target.closest("svg") as SVGElement | null)?.style.animationPlayState === "paused") continue;
+    const theirs = other.effect?.getTiming();
+    if (theirs?.duration !== timing?.duration || theirs?.delay !== timing?.delay) continue;
+    return Number(other.currentTime);
+  }
+  return null;
+}
+
 export const ActivityDots = memo(function ActivityDots({ state, motion, size = 11, paused, speed = 1, label }: {
   state: DotState; motion: Motion; size?: number; paused?: boolean; speed?: number; label?: string;
 }) {
@@ -72,9 +92,11 @@ export const ActivityDots = memo(function ActivityDots({ state, motion, size = 1
     if (paused) return;
     // `currentTime`, not `startTime`: setting the start time plays an animation
     // CSS holds paused (measured in WebKit), seeking keeps it held.
+    const host = strip.current;
+    if (!host) return;
     const at = clock.at(timeline());
-    for (const animation of strip.current?.getAnimations({ subtree: true }) ?? []) {
-      animation.currentTime = at;
+    for (const animation of host.getAnimations({ subtree: true })) {
+      animation.currentTime = siblingTime(animation, host) ?? at;
     }
   }, [motion, paused, speed]);
 

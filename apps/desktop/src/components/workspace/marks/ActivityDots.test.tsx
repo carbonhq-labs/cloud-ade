@@ -25,9 +25,15 @@ let time = 0;
 Object.defineProperty(document, "timeline", { configurable: true, value: { get currentTime() { return time; } } });
 // happy-dom runs no animations: each mark gets one stand-in whose seeks are recorded.
 const seeks: number[] = [];
+const timing = { duration: 1000, delay: 0 };
 (Element.prototype as unknown as { getAnimations: () => unknown[] }).getAnimations = () => [{
+  animationName: "dot-frames",
+  effect: { getTiming: () => timing },
   set currentTime(at: number) { seeks.push(at); },
 }];
+// Marks already on screen, as `document.getAnimations()` lists them.
+let mounted: unknown[] = [];
+(document as unknown as { getAnimations: () => unknown[] }).getAnimations = () => mounted;
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const { ActivityDots, dotClock } = await import("./ActivityDots");
@@ -55,7 +61,7 @@ describe("dotClock", () => {
 });
 
 describe("ActivityDots", () => {
-  afterEach(() => setActive(true));
+  afterEach(() => { setActive(true); mounted = []; });
 
   // The CSS half of the pause: the attribute on <html> holds both kinds of
   // mark, over the inline play state the component writes.
@@ -63,6 +69,34 @@ describe("ActivityDots", () => {
     const rule = css.match(/([^{}]*)\{\s*animation-play-state:\s*paused\s*!important;?\s*\}/);
     expect(rule?.[1]).toContain(":root[data-app-inactive] .thread-matrix .dot-strip");
     expect(rule?.[1]).toContain(":root[data-app-inactive] .thread-matrix .dot-trail g");
+  });
+
+  // A pause holds older marks a style pass after the clock stops, so the
+  // clock alone drifts from them by up to a frame each time. A live sibling
+  // running the same animation is the exact reference.
+  it("joins a live sibling running the same animation, over the clock", async () => {
+    const other = document.createElement("span");
+    other.className = "thread-matrix";
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    other.append(svg);
+    document.body.append(other);
+    const sibling = (name: string, at: number, delay = 0) => ({
+      animationName: name, currentTime: at, effect: { target: svg, getTiming: () => ({ duration: 1000, delay }) },
+    });
+    mounted = [sibling("dot-fade", 111), sibling("dot-frames", 222, -500), sibling("dot-frames", 4321)];
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    time = 50_000;
+    seeks.length = 0;
+    await act(async () => root.render(<ActivityDots state="working" motion={motions.working[0]} />));
+    expect(new Set(seeks)).toEqual(new Set([4321]));
+    // Held by its own `paused`, a sibling says nothing about the shared phase.
+    svg.style.animationPlayState = "paused";
+    seeks.length = 0;
+    await act(async () => root.render(<ActivityDots state="working" motion={motions.working[0]} speed={2} />));
+    expect(seeks.every((at) => at !== 4321)).toBe(true);
+    await act(async () => root.unmount());
+    other.remove();
   });
 
   it("seeks a mark mounted while paused to the paused instant, and later ones past it", async () => {
