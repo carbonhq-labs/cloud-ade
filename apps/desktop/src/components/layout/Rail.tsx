@@ -10,6 +10,8 @@ import { FilesGlyph18, House3Glyph18, MsgSmileGlyph18, PenNib2Glyph18, QuickTime
 import ShortcutKeys from "@/components/ShortcutKeys";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { orderable } from "@/lib/board/channelOrder";
+import type { BoardOverview } from "@/lib/board/types";
 import type { ShortcutId } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 
@@ -47,6 +49,7 @@ export default function Rail({
   spaces,
   onHome,
   onAtoms,
+  board,
   atomsNeedYou,
   atomsPresence = "idle",
   onDesign,
@@ -62,6 +65,7 @@ export default function Rail({
   spaces: boolean;
   onHome: () => void;
   onAtoms?: () => void;
+  board?: BoardOverview;
   /// An Atom, or a session one started, is waiting on the reader.
   atomsNeedYou?: boolean;
   atomsPresence?: AtomPresence;
@@ -74,6 +78,8 @@ export default function Rail({
   footer: ReactNode;
 }) {
   const preview = useWorkspacePreview();
+  const boardUnread = place !== "atoms" && board?.state === "on"
+    && board.channels.some(channel => orderable(channel) && channel.unread > 0);
   const { hiddenPages } = useTaskPreferences();
   const hover = (place: RailPlace) => onHover && ((over: boolean) => onHover(place, over));
   return (
@@ -92,7 +98,7 @@ export default function Rail({
         <House3Glyph18 />
       </RailButton>
       {onAtoms && !hiddenPages.includes("Atoms") && (
-        <RailButton label={preview ? "Board" : "Atoms"} shortcut="atoms.open" current={place === "atoms"} onClick={onAtoms} dot={atomsNeedYou}>
+        <RailButton label={preview ? "Board" : "Atoms"} shortcut="atoms.open" current={place === "atoms"} onClick={onAtoms} dot={preview ? boardUnread : atomsNeedYou}>
           {preview ? <MsgSmileGlyph18 /> : <AtomAvatar look="carbon-blue" presence={atomsPresence} size={24} railIcon />}
         </RailButton>
       )}
