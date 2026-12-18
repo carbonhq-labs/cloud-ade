@@ -77,13 +77,32 @@ describe("CrewAvatar", () => {
     hold.mockClear();
     await act(async () => root.render(createElement(CrewAvatar, { sessionId: "s1", state: "done" })));
     expect(hold.mock.calls).toEqual([[false]]);
-    await act(async () => { vi.advanceTimersByTime(499); });
+    const { MORPH_MS } = await import("./CrewAvatar");
+    await act(async () => { vi.advanceTimersByTime(MORPH_MS - 1); });
     expect(hold.mock.calls).toEqual([[false]]);
     await act(async () => { vi.advanceTimersByTime(1); });
     expect(hold.mock.calls).toEqual([[false], [true]]);
     await act(async () => root.unmount());
     host.remove();
     vi.useRealTimers();
+  });
+
+  // On the library's own sim: every blend lands inside the window a morph is
+  // let run, at 60 fps with the release's first frame stepping by zero. 500ms
+  // stopped working -> sleeping about a third of the way.
+  it("lets every state change finish its blend before holding again", async () => {
+    const { BotAvatarSim } = await import("bot-avatars");
+    const { MORPH_MS } = await import("./CrewAvatar");
+    const states = ["default", "working", "sleeping"] as const;
+    for (const from of states) {
+      for (const to of states) {
+        if (from === to) continue;
+        const sim = new BotAvatarSim(0.5, from);
+        sim.setState(to);
+        for (let frame = 1; frame < Math.floor(MORPH_MS / 16); frame++) sim.update(0.016);
+        expect([from, to, sim.pose.w]).toEqual([from, to, states.map((s) => (s === to ? 1 : 0))]);
+      }
+    }
   });
 
   // The patch itself, on the real library: a held loop requests no frame at

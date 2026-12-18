@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { BotAvatar, holdBotAvatarFrames } from "bot-avatars";
+import { BotAvatar, botAvatarMorphSeconds, holdBotAvatarFrames } from "bot-avatars";
 
 import { useTheme } from "@/hooks/useTheme";
 import { isAppActive, onAppActiveChange } from "@/lib/appActive";
@@ -12,9 +12,10 @@ import { cn } from "@/lib/utils";
 // its last frame, and the first frame after release steps by zero.
 //
 // A state change only sets the character's target, so a held loop would keep
-// drawing the old state. One is let run for `MORPH_MS`, long enough for the
-// morph to land, then held again.
-const MORPH_MS = 500;
+// drawing the old state. One is let run for `MORPH_MS`, then held again: the
+// library's longest blend, read from its own table so a bump can't leave it
+// short, plus a few frames for the zero step a release starts with.
+export const MORPH_MS = botAvatarMorphSeconds() * 1000 + 50;
 let morphs = 0;
 const syncHold = () => holdBotAvatarFrames(!isAppActive() && morphs === 0);
 
