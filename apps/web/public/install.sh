@@ -85,10 +85,15 @@ fi
 # `per_page=100` caps how far back this looks. If the app ever ships 100
 # releases between two `cli-v*` ones the resolver finds nothing, and the refusal
 # below is the escape hatch.
+# Mac-only releases have a separate prefix so existing installers on other platforms skip them.
 cli_tags() {
+  mac_prefix=''
+  case "$TARGET" in
+    *-apple-darwin) mac_prefix='s/"mac-cli-v0\.1\.2"/"cli-v0.1.2"/' ;;
+  esac
   fetch_stdout "https://api.github.com/repos/$REPO/releases?per_page=100" \
     | tr ',' '\n' \
-    | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\(cli-v[^"]*\)".*/\1/p'
+    | sed -n -e "$mac_prefix" -e 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\(cli-v[^"]*\)".*/\1/p'
 }
 
 # Whether tag $1 is newer than tag $2. A beta sorts below the release of its
@@ -230,6 +235,9 @@ fi
 # Explicit pins from before the repository move still live at their original URLs.
 case "$VERSION" in
   cli-v0.13.*|cli-v0.14.*) REPO="matthieu-pm/carbonhq" ;;
+esac
+case "$TARGET:$VERSION" in
+  *-apple-darwin:cli-v0.1.2) VERSION=mac-cli-v0.1.2 ;;
 esac
 URL="https://github.com/$REPO/releases/download/$VERSION/carbon-$TARGET.tar.gz"
 

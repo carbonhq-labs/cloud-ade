@@ -11,7 +11,7 @@ import { useChromium } from "@/lib/browser";
 import { DIGIT_CHORDS } from "@/lib/digitChords";
 import { FONT_SLOTS } from "@/lib/fontSize";
 import { BUILTIN_HANDOFF } from "@/lib/handoff";
-import { hasPrivateWorkflows, managedCloud, useCloudAccount } from "@/lib/workspaceCloud";
+import { hasPrivateWorkflows, localOnlyBuild, managedCloud, useCloudAccount } from "@/lib/workspaceCloud";
 import { useServers } from "@/lib/servers";
 import { SHORTCUTS, SHORTCUT_GROUPS } from "@/lib/shortcuts";
 
@@ -107,6 +107,11 @@ export function useVisibleSettingsTabs() {
   return useSettingsCatalog().filter(page => !page.disabled);
 }
 
+const HOSTED_ROWS = new Set([
+  "Organization connections", "Members", "When included usage runs out", "Cloud checkpoints",
+  "Organization instructions", "Project instructions", "Use your instructions in Cloud", "Sync personal skills",
+]);
+
 type PickResult = (tab: SettingsTab, row?: string) => void;
 
 function Results({ query, onPick }: { query: string; onPick: PickResult }) {
@@ -118,7 +123,7 @@ function Results({ query, onPick }: { query: string; onPick: PickResult }) {
   const matches = (text: string) => terms.every(term => text.toLowerCase().includes(term));
   const { w, overview } = useCloudAccount(true);
   const results = useVisibleSettingsTabs().flatMap(page => {
-    const rows: string[] = page.rows.filter(row => row !== "Browser" || chromium);
+    const rows: string[] = page.rows.filter(row => (!localOnlyBuild || !HOSTED_ROWS.has(row)) && (row !== "Browser" || chromium));
     if (page.id === "personalProfile" && managedCloud) {
       rows.push("My account");
       if (overview) rows.push("Display name", "Email", "User ID", "Log out");

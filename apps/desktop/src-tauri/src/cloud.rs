@@ -249,6 +249,9 @@ pub async fn prepare_cloud(
     cwd: String,
     base: Option<String>,
 ) -> Result<Value, String> {
+    if option_env!("VITE_CARBON_LOCAL_ONLY") == Some("1") {
+        return Err("Cloud is unavailable in this build.".into());
+    }
     let key = Uuid::parse_str(&request_id).map_err(|_| "Invalid Cloud request.")?;
     let server = format!("cloud-{key}");
     if servers::list_servers().iter().any(|s| s.id == server) {

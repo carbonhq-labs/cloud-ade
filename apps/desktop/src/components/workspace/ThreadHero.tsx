@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useContext, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Check, Ellipsis, Plus, Search, Settings, SquarePen, Upload } from "lucide-react";
-import { useCloudAccount, selectWorkspace } from "@/lib/workspaceCloud";
+import { localOnlyBuild, useCloudAccount, selectWorkspace } from "@/lib/workspaceCloud";
 import { WorkspaceData } from "./data";
 import { ThreadActivity } from "./ThreadActivity";
 import AgentIcon from "@/components/AgentIcon";
@@ -227,7 +227,7 @@ export function ThreadHero({ atoms, onNew, onSettings, onSearch, onCreate, onMan
   const [collapsed, setCollapsed] = useState(false);
   return <div className="thread-hero flex max-h-[45%] shrink-0 flex-col px-2">
     <div className="flex h-11 shrink-0 items-center gap-1 pr-0 pl-2">
-      <DropdownMenu>
+      {localOnlyBuild ? <span className="mr-auto"><Logo avatar={current.avatar} size={20} /></span> : <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button className="mr-auto rounded-md text-foreground" aria-label={current.name + " workspace"}><Logo avatar={current.avatar} size={20} /></button>
         </DropdownMenuTrigger>
@@ -239,7 +239,7 @@ export function ThreadHero({ atoms, onNew, onSettings, onSearch, onCreate, onMan
           <DropdownMenuItem onSelect={onSettings}><Settings />Workspace settings</DropdownMenuItem>
           <DropdownMenuItem disabled={!canCreate} onSelect={() => setCreating(true)}><Plus />New workspace{!canCreate && " · Unavailable"}</DropdownMenuItem>
         </DropdownMenuContent>
-      </DropdownMenu>
+      </DropdownMenu>}
       <Action label="Search" icon={<Search className="size-3.5" />} onClick={onSearch} />
       <Action label="New Task" icon={<SquarePen className="size-3.5" />} onClick={onNew} />
     </div>

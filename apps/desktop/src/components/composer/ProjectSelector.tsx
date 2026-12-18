@@ -11,7 +11,7 @@ import ProjectMenu from "@/components/projects/ProjectMenu";
 import { Button } from "@/components/ui/button";
 import type { CloudPicker } from "@/hooks/useCloud";
 import { useComposerAccount } from "@/hooks/useComposerAccount";
-import { cloudDialog, managedCloud, openCloudSettings } from "@/lib/workspaceCloud";
+import { localOnlyBuild, cloudDialog, managedCloud, openCloudSettings } from "@/lib/workspaceCloud";
 import { projectAppearance } from "@/lib/projectAppearance";
 import { remoteOf, byMachineName, canLinkTo, lastSelected, machinesOf, preferredPath, type MachineProject } from "@/lib/projectMachines";
 import { serverName, useServers } from "@/lib/servers";
@@ -165,7 +165,7 @@ export default function ProjectSelector({
                 cloudDialog.emit({ kind: "task", repo: remote?.startsWith("github.com/") ? remote.slice(11) : undefined });
               }}>
                 <Cloud />Cloud<span className="ml-auto text-muted-foreground">{branch || "Workspace"}</span>{managed?.active && <Check />}
-              </button> : cloud && <button type="button" className={row} disabled={!current || !local} aria-pressed={!!cloud.state}
+              </button> : !localOnlyBuild && cloud && <button type="button" className={row} disabled={!current || !local} aria-pressed={!!cloud.state}
                 onClick={() => {
                   setOpen(null);
                   if (value && (!cloud.state || cloud.state.error)) cloud.start(value);

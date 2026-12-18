@@ -11,7 +11,8 @@ export const openCloudSettings = channel<"models" | "workspaceReviews" | "worksp
 export const openCloudTask = channel<string>();
 export type Launch = { onboarding?: boolean; projects?: boolean; localPath?: string; machine?: string; kind?: "task" | "atom"; name?: string; repo?: string };
 export const cloudDialog = channel<Launch>();
-const endpoint = import.meta.env.VITE_CARBON_CLOUD_URL?.replace(/\/$/, "");
+export const localOnlyBuild = import.meta.env.VITE_CARBON_LOCAL_ONLY === "1";
+const endpoint = localOnlyBuild ? undefined : import.meta.env.VITE_CARBON_CLOUD_URL?.replace(/\/$/, "");
 export const managedCloud = !!endpoint;
 export type Person = { email?: string; id: string; name: string };
 export type TaskLabels = { folders: string[]; tags: string[] };

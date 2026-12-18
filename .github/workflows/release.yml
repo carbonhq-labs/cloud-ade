@@ -28,6 +28,9 @@ jobs:
 
   build:
     needs: notary-check
+    env:
+      VITE_CARBON_LOCAL_ONLY: "1"
+      VITE_CARBON_CLOUD_URL: ""
     runs-on: macos-latest
     permissions:
       contents: write
@@ -211,6 +214,32 @@ jobs:
           codesign -d --verbose=2 "$CLI" 2>&1 | grep -q 'flags=.*runtime'
           lipo "$CLI" -verify_arch arm64 x86_64
           "$CLI" --version
+
+      - name: Check first launch from the installed DMG
+        env:
+          CARBON_NO_ANALYTICS: "1"
+        run: |
+          set -euo pipefail
+          DMG=(apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg)
+          mount="$(mktemp -d)"
+          hdiutil attach "${DMG[0]}" -readonly -nobrowse -mountpoint "$mount"
+          trap 'hdiutil detach "$mount"' EXIT
+          test ! -e /Applications/Carbon.app
+          test ! -e "$HOME/.carbon/serve-port"
+          ditto "$mount/Carbon.app" /Applications/Carbon.app
+          /Applications/Carbon.app/Contents/MacOS/carbon &
+          app=$!
+          trap 'kill "$app" 2>/dev/null || true; hdiutil detach "$mount"' EXIT
+          for attempt in {1..60}; do
+            kill -0 "$app"
+            if [[ -s "$HOME/.carbon/serve-port" && -x "$HOME/.local/bin/carbon" ]] &&
+              "$HOME/.local/bin/carbon" session ls --json >/dev/null 2>&1; then
+              "$HOME/.local/bin/carbon" --version
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
 
       # If configured, R2 takes the download traffic off GitHub's asset CDN.
       # A partially configured mirror fails before any release is published.
