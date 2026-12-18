@@ -75,7 +75,7 @@ pub struct AppSettings {
     /// reader's choice merged with their workspace's defaults.
     #[serde(default)]
     pub pr_feedback: PrFeedback,
-    /// Whether the Mac app lifts WebKit's 60 fps cap (#839). Here because WebKit
+    /// Whether the Mac app lifts WebKit's 60 fps cap (Board #850). Here because WebKit
     /// reads the cap when a page loads, so it must be set before the frontend is.
     #[serde(default)]
     pub high_refresh_rate: bool,

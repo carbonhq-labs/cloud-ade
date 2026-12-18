@@ -1,4 +1,4 @@
-//! 120 Hz rendering in the Mac's WKWebView (#839).
+//! 120 Hz rendering in the Mac's WKWebView (Board #850).
 //!
 //! WebKit holds a WKWebView's rendering updates near 60 fps on a ProMotion
 //! display through the `PreferPageRenderingUpdatesNear60FPSEnabled` feature, on
@@ -18,10 +18,6 @@
 
 /// WebKit's name for the cap. Turning the feature *off* is what lifts it.
 const CAP_KEY: &str = "PreferPageRenderingUpdatesNear60FPSEnabled";
-
-/// Forces 120 Hz on at launch whatever the stored setting says, for measuring
-/// without touching the reader's settings.
-const ENV: &str = "CARBON_HIGH_REFRESH_RATE";
 
 /// Why the cap could not be moved.
 #[derive(Debug, PartialEq, Eq)]
@@ -64,14 +60,13 @@ pub async fn set_high_refresh_rate(window: tauri::WebviewWindow, enabled: bool) 
     Ok(set(&window, enabled).await)
 }
 
-/// Lifts the cap on the main window at launch where the setting or [`ENV`]
-/// asks, early enough for the first page load to take it.
+/// Lifts the cap on the main window at launch where the setting asks, early
+/// enough for the first page load to take it.
 pub fn apply_at_launch(app: &tauri::AppHandle) {
     use tauri::Manager;
     let Some(window) = app.get_webview_window("main") else { return };
-    let forced = std::env::var(ENV).as_deref() == Ok("1");
     tauri::async_runtime::spawn(async move {
-        if forced || crate::settings::read().await.high_refresh_rate {
+        if crate::settings::read().await.high_refresh_rate {
             set(&window, true).await;
         }
     });

@@ -51,6 +51,8 @@ mod trackpad;
 #[cfg(feature = "desktop")]
 mod refresh_rate;
 #[cfg(feature = "desktop")]
+mod app_activation;
+#[cfg(feature = "desktop")]
 #[cfg_attr(windows, path = "windows_cli.rs")]
 mod cli;
 // `carbon browser` on a server: a headless Chromium under the same verbs the
@@ -1046,6 +1048,8 @@ pub fn run() {
             #[cfg(any(target_os = "macos", windows))]
             trackpad::watch(app.handle());
             refresh_rate::apply_at_launch(app.handle());
+            #[cfg(target_os = "macos")]
+            app_activation::watch(app.handle());
             #[cfg(unix)]
             cli::install();
             #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -1120,6 +1124,7 @@ pub fn run() {
             // lists these names again to tell the two apart, and a test holds
             // the two lists together.
             servers::list_servers,
+            app_activation::app_active,
             analytics::track_event,
             refresh_rate::high_refresh_rate,
             refresh_rate::set_high_refresh_rate,

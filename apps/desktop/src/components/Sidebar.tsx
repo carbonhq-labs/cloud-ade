@@ -63,6 +63,7 @@ import {
 } from "@/components/ui/context-menu";
 import ShortcutKeys from "@/components/ShortcutKeys";
 import { SidebarSearch, sidebarRow } from "@/components/layout/SidebarSearch";
+import { revealRow } from "@/components/layout/AppShell";
 import { Kbd } from "@/components/ui/kbd";
 import {
   Tooltip,
@@ -1198,7 +1199,7 @@ function DraftRow({
   const menuClass = useContext(DropdownMenuClass);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (active) ref.current?.scrollIntoView({ block: "nearest" });
+    if (active && ref.current) return revealRow(ref.current);
   }, [active]);
 
   return (
@@ -1367,7 +1368,7 @@ function SessionRowImpl({
   // means a row selected by click — already in view — doesn't scroll at all.
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (active) ref.current?.scrollIntoView({ block: "nearest" });
+    if (active && ref.current) return revealRow(ref.current);
   }, [active]);
 
   const hover = useRef<ReturnType<typeof setTimeout>>(undefined);

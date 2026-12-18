@@ -1,7 +1,7 @@
 import { IS_MAC } from "@/lib/platform";
 import { invoke } from "@/lib/transport";
 
-/// Settings → Experiments' 120 Hz switch (#839). Off by default: WebKit holds
+/// Settings → Experiments' 120 Hz switch (Board #850). Off by default: WebKit holds
 /// the Mac's webview near 60 fps to save power, and lifting that goes through
 /// private WebKit API. Stored in `settings.json`, since WebKit reads it when a
 /// page loads and Rust has to set it before the first one.

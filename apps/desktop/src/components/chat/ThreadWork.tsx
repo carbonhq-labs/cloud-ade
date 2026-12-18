@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
 import { useChatSession } from "@/hooks/useChatSession";
 import { useNow } from "@/hooks/useNow";
 import { elapsedWords } from "@/lib/format";
@@ -8,8 +8,9 @@ import { ThreadActivity } from "../workspace/ThreadActivity";
 const tailSize = 7;
 
 function Clock({ start }: { start: number }) {
-  const now = useNow(true);
-  return <span role="timer" aria-live="off">{elapsedWords(now - start).replace(/m 0s$/, "m")}</span>;
+  const span = useRef<HTMLSpanElement>(null);
+  const now = useNow(true, span);
+  return <span ref={span} role="timer" aria-live="off">{elapsedWords(now - start).replace(/m 0s$/, "m")}</span>;
 }
 
 export function ThreadWork({ items, start, end, live, summary = "Worked", render, preview, media }: {

@@ -17,6 +17,9 @@ type CheckpointRailProps = {
   /// Fires on the rail's own scroll container, so the handler can tell whether
   /// the rail has room to absorb the gesture before forwarding it.
   onWheel?: React.WheelEventHandler<HTMLDivElement>;
+  /// The reader reached for the rail, by pointer or keyboard, so the ticks of
+  /// turns not loaded yet are worth reading in.
+  onReach?: () => void;
   /// Fades the rail back. Set when the pane is crowded enough that the ticks sit
   /// close to the text — hovering brings it back, so nothing is lost.
   dimmed?: boolean;
@@ -35,6 +38,7 @@ export default function CheckpointRail({
   activeKey,
   onSelect,
   onWheel,
+  onReach,
   dimmed = false,
   className,
 }: CheckpointRailProps) {
@@ -53,6 +57,8 @@ export default function CheckpointRail({
     <div
       ref={railRef}
       onWheel={onWheel}
+      onPointerEnter={onReach}
+      onFocus={onReach}
       // Hit areas stack with no gap: the rail reads as one scrubber rather than
       // a column of small targets, so there is nowhere between two ticks that
       // answers to neither.

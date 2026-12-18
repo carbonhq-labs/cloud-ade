@@ -614,7 +614,7 @@ function SoundsRow() {
   );
 }
 
-/// 120 Hz rendering on a ProMotion Mac (#839). WebKit reads it when a page
+/// 120 Hz rendering on a ProMotion Mac (Board #850). WebKit reads it when a page
 /// loads, so a change takes at the next launch.
 function RefreshRateRow() {
   const id = useId();

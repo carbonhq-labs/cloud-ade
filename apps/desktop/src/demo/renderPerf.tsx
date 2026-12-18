@@ -509,6 +509,65 @@ async function longChat() {
   return result;
 }
 
+/// The longest session scrolled up `steps` steps from its end and back, timing
+/// each frame and checking the text being read moves by exactly the scroll
+/// (#81). Read after the frame's resize observers ran, which is what paints:
+/// read straight after a commit, a correction still due that frame counts as a
+/// jump. Old turns mounting with a guessed height shoved the text up to 600px.
+async function scrollCheck(steps = 400, stepPx = 120) {
+  await showAll();
+  const item = byLength.find((i) => row(i.sessionId))!;
+  await openShown(item.sessionId);
+  await sleep(1500);
+  const scroller = [...document.querySelectorAll<HTMLElement>(".chat-scroll")]
+    .find((el) => el.querySelector("[data-turn]") && el.clientHeight > 0);
+  if (!scroller) throw new Error("no transcript on screen");
+  const painted = () => new Promise<void>((r) => requestAnimationFrame(() => {
+    const ro = new ResizeObserver(() => { ro.disconnect(); r(); });
+    ro.observe(document.body);
+  }));
+  const atTop = () => {
+    const edge = scroller.getBoundingClientRect().top + 5;
+    return [...scroller.querySelectorAll<HTMLElement>("[data-turn]")].find((n) => n.getBoundingClientRect().bottom > edge) ?? null;
+  };
+  const run = async (dir: 1 | -1) => {
+    const gaps: number[] = [];
+    let jumps = 0, worstJump = 0, prev = performance.now();
+    for (let i = 0; i < steps; i++) {
+      const node = atTop();
+      const before = node?.getBoundingClientRect().top ?? 0;
+      const from = scroller.scrollTop;
+      scroller.scrollTop -= dir * stepPx;
+      await new Promise((r) => requestAnimationFrame(r));
+      await sleep(0);
+      await painted();
+      const now = performance.now();
+      gaps.push(now - prev);
+      prev = now;
+      const clamped = from - dir * stepPx <= 0 || from - dir * stepPx >= scroller.scrollHeight - scroller.clientHeight;
+      if (node?.isConnected && !clamped) {
+        const off = Math.abs(node.getBoundingClientRect().top - before - dir * stepPx);
+        if (off > 2) {
+          jumps++;
+          worstJump = Math.max(worstJump, Math.round(off));
+        }
+      }
+    }
+    const sorted = gaps.sort((a, b) => a - b);
+    return {
+      jumps, worstJump,
+      p50Ms: Math.round(sorted[Math.floor(sorted.length / 2)]),
+      p95Ms: Math.round(sorted[Math.floor(sorted.length * 0.95)]),
+      mounted: scroller.querySelectorAll("[data-turn]").length,
+    };
+  };
+  scroller.scrollTop = scroller.scrollHeight;
+  await painted();
+  const result = { name: `scroll check ${logs.get(item.sessionId)!.length} events`, up: await run(1), down: await run(-1) };
+  report(result);
+  return result;
+}
+
 /// `count` loaded sessions streaming while the reader looks at another, idle
 /// one: what agents working in the background cost the screen in front of you.
 /// Ideally nothing — none of it is drawn.
@@ -625,6 +684,7 @@ function draw() {
     ["Open while busy", () => openWhileBusy(6)],
     ["Working check", () => workingCheck()],
     ["Long chat", () => longChat()],
+    ["Scroll check", () => scrollCheck()],
     ["Baseline", () => baseline()],
     ["Backlog check", () => backlogCheck()],
   ] as const) {
@@ -645,7 +705,7 @@ function report(result: unknown) {
   draw();
 }
 
-Object.assign(window, { perf: { measure, profile, open, openLong, openWhileBusy, workingCheck, longChat, stream, background, press, baseline, backlogCheck, results, unknown, index, logs } });
+Object.assign(window, { perf: { measure, profile, open, openLong, openWhileBusy, workingCheck, longChat, scrollCheck, stream, background, press, baseline, backlogCheck, results, unknown, index, logs } });
 
 // After the mock: the app's modules reach for Tauri as they load.
 const { default: App } = await import("@/App");

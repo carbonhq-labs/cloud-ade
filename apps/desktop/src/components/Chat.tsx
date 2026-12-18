@@ -39,7 +39,7 @@ import { useAskClaimed } from "@/lib/askClaims";
 import type { ChildAsk } from "@/lib/atomAsks";
 import { splitIssueProposal, useIssueReview } from "@/lib/issueDraft";
 import { loadOlder } from "@/lib/olderPages";
-import { firstMount, grow, mountedTurns } from "@/lib/turnWindow";
+import { around, holdSpan, newest, resolveSpan, stepNewer, stepOlder, type HeldSpan, type Span } from "@/lib/turnWindow";
 import type { SessionSnapshot } from "@/types/events";
 import { OPENS_TAB } from "@/lib/newTabIntent";
 
@@ -153,6 +153,32 @@ const RAIL_MIN = 2;
 /// whether to keep pinning, and whether to offer the jump button — so the button
 /// cannot appear while the transcript is still following its own bottom.
 const AT_BOTTOM_PX = 40;
+
+/// How close, in screen heights, the reader gets to either edge of the mounted
+/// turns before more mount there. Two keeps a fling ahead of the mounting, and
+/// never under `REACH_MIN_PX`, so a split pane's short screen still leaves a
+/// flick some runway (#80).
+const REACH_SCREENS = 2;
+const REACH_MIN_PX = 2000;
+
+/// How far, in screen heights, a turn must be from the view before a step may
+/// unmount it. Twice the reach, so a reader turning back never meets a turn
+/// just unmounted.
+const KEEP_SCREENS = 4;
+
+/// The longest a glide holds steps back when no `scrollend` arrives — a target
+/// already in view scrolls nowhere and fires none.
+const GLIDE_MS = 1500;
+
+/// Whether two turns' stamps would draw the same.
+function sameStamps(a: ReadonlyMap<string, { ts: string; label: string }>, b: ReadonlyMap<string, { ts: string; label: string }>) {
+  if (a.size !== b.size) return false;
+  for (const [key, stamp] of a) {
+    const other = b.get(key);
+    if (!other || other.ts !== stamp.ts || other.label !== stamp.label) return false;
+  }
+  return true;
+}
 
 /// The cards to draw: the live set, but one beat behind when it empties.
 function useLingeringCards(pending: PendingAsk[]): PendingAsk[] {
@@ -378,6 +404,8 @@ function ChatImpl({
     content.style.setProperty("--snap", `${extra}px`);
   };
   const pin = (el: HTMLElement) => {
+    // A pinned view keeps no reading; the next scroll away takes a fresh one.
+    topTurn.current = null;
     snapToPixel();
     el.scrollTop = el.scrollHeight;
     pinnedTop.current = el.scrollTop;
@@ -387,10 +415,17 @@ function ChatImpl({
   // Written from a scroll, a resize and a session switch alike: the transcript
   // growing under a reader who sat still fires no scroll event, and that is
   // exactly when there is newly something below to go to.
+  // A window cut off from the live end is never at the bottom, whatever its
+  // scroller says: there is more below it to go to. A ref, since the resize
+  // observer's callback outlives the render that made it.
   const [atBottom, setAtBottom] = useState(true);
+  const attachedRef = useRef(true);
+  // `reveal` is declared above the window, so it reaches it through these.
+  const turnCountRef = useRef(0);
+  const setSpanRef = useRef<(span: Span) => void>(() => {});
   const syncAtBottom = () => {
     const el = scrollRef.current;
-    if (el) setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < AT_BOTTOM_PX);
+    if (el) setAtBottom(attachedRef.current && el.scrollHeight - el.scrollTop - el.clientHeight < AT_BOTTOM_PX);
   };
 
   const { events, turns, subagentById, commandTaskIds, resultByCallId, editsByCallId, pendingAsks, needsEarlierTasks } = useMemo(
@@ -416,6 +451,12 @@ function ChatImpl({
     setExpanded(key);
     const request = requests.find(r => r.key === key);
     if (active && preview && !preview.demo && request?.ask.type === "questions_asked") return;
+    // The decision rows draw at the live end alone, so a window cut off from it
+    // moves back there first; its commit pins to the bottom, where they sit.
+    if (!attachedRef.current) {
+      followRef.current = true;
+      setSpanRef.current(newest(turnCountRef.current));
+    }
     requestAnimationFrame(() => decision.current?.scrollIntoView({ block: "nearest" }));
   };
   const reviewState = useIssueReview(session?.sessionId ?? null, active);
@@ -500,47 +541,64 @@ function ChatImpl({
     syncActive();
   }, [session?.sessionId, events.length, streamingKind]);
 
-  // How many of the newest turns are drawn. Opening a long session mounts only
-  // what fits on screen and backfills the rest above it in deferred steps, so
-  // the open costs what a short session costs — see `FIRST_MOUNT` for the
-  // measurement. Keyed on the session inside the state rather than reset by an
-  // effect, so a switch draws the new session's window on its very first
-  // commit instead of one full render later.
+  // Which turns are mounted. Opening a long session mounts only what fits on
+  // screen, and more mount as the reader scrolls toward either edge — see
+  // `FIRST_MOUNT` and `MOUNT_CAP` for the measurements. Keyed on the session
+  // inside the state rather than reset by an effect, so a switch draws the new
+  // session's window on its very first commit instead of one full render later.
   //
-  // Held as the key of the oldest mounted turn, so a turn the live session
-  // appends is inside the window without moving it — see `firstMount` — and a
-  // page of older turns landing above it stays unmounted until backfill steps
-  // up to it, where an index would have shifted onto the page and mounted it
-  // whole.
-  const [mount, setMount] = useState<{ sessionId: string | null; key: string | null }>({
+  // Held as turn keys, so a turn the live session appends joins a window held
+  // at the live end (`end: null`) without moving it, and a page of older turns
+  // landing above stays unmounted until the reader scrolls up to it, where an
+  // index would have shifted onto the page and mounted it whole.
+  const [mount, setMount] = useState<HeldSpan & { sessionId: string | null }>({
     sessionId: null,
-    key: null,
+    start: null,
+    end: null,
   });
-  //
   // `tail` replaces the whole arrangement rather than seeding it: a capped
-  // transcript draws its newest `tail` turns and mounts nothing above them, so
-  // the window is a plain count from the end with no state to key and no step
-  // to schedule.
-  const mounted =
-    tail != null
-      ? Math.max(0, turns.length - tail)
-      : mount.sessionId === session?.sessionId
-        ? Math.max(0, turns.findIndex((turn) => turn.key === mount.key))
-        : firstMount(turns.length);
+  // transcript draws its newest `tail` turns and mounts nothing else, so the
+  // window is a plain count from the end with no state to key and no step to
+  // schedule.
+  const span = useMemo<Span>(() => {
+    if (tail != null) return { start: Math.max(0, turns.length - tail), end: turns.length };
+    if (mount.sessionId !== session?.sessionId) return newest(turns.length);
+    return resolveSpan(mount, turns);
+  }, [tail, turns, mount, session?.sessionId]);
+  const attached = span.end >= turns.length;
+  attachedRef.current = attached;
+  turnCountRef.current = turns.length;
+  const setSpan = (next: Span) => {
+    const held = session && holdSpan(next, turns);
+    if (held) setMount({ sessionId: session.sessionId, ...held });
+  };
+  setSpanRef.current = setSpan;
+  // The opening window is a count from the end until something holds it, so
+  // held as keys at once: otherwise, with no step ever needed, each turn the
+  // session appended unmounted the oldest one drawn and lost what it had open.
+  useLayoutEffect(() => {
+    if (tail == null && session && mount.sessionId !== session.sessionId && turns.length) setSpan(span);
+  }, [session?.sessionId, turns.length]);
   // A turn that only ran tools, under no prompt or one the user did not type,
   // draws nothing here, and an empty wrapper would still take a gap and a date.
-  const shownTurns = mountedTurns(turns, mounted).filter((turn) =>
-    !messagesOnly || turn === streamingTurn || turn === waitingTurn || messageView(turn, resultByCallId).length > 0);
-  const backfilling = tail == null && mounted > 0;
+  // Memoized with the stamps below, so a render the turns did not cause — the
+  // rail's marker moving, the jump button — leaves every `TurnBlock`'s memo
+  // holding.
+  const shownTurns = useMemo(
+    () => turns.slice(span.start, span.end).filter((turn) =>
+      !messagesOnly || turn === streamingTurn || turn === waitingTurn || messageView(turn, resultByCallId).length > 0),
+    [turns, span.start, span.end, messagesOnly, streamingTurn, waitingTurn, resultByCallId],
+  );
   // Placed over the rows actually drawn, so whatever the messages view hides
   // neither opens a gap nor breaks one. The oldest mounted row always gets one,
-  // and loses it once backfill mounts an older row close enough above it.
+  // and loses it once an older row mounts close enough above it.
   // A reply still streaming is placed too, timed from when it opened.
   // Re-renders at midnight or on a zone change, when every label may move.
-  useToday();
+  const today = useToday();
   const streamingSince = useStreamingSince(session?.sessionId ?? null);
+  // The newest answer only exists in a window held at the live end.
   let lastAnswerIndex = -1;
-  if (preview && !preview.demo && !messagesOnly) {
+  if (preview && !preview.demo && !messagesOnly && attached) {
     for (let i = shownTurns.length - 1; i >= 0; i--) {
       if (shownTurns[i].completed && shownTurns[i].finalText) {
         lastAnswerIndex = i;
@@ -548,26 +606,73 @@ function ChatImpl({
       }
     }
   }
-  const stampsByTurn = transcriptStamps(view, shownTurns, resultByCallId, new Date(), {
-    preview: messagesOnly && streamingTurn && streamingSince ? { turn: streamingTurn.key, ts: streamingSince } : undefined,
-  });
+  const stampedPreview = messagesOnly && streamingTurn && streamingSince ? streamingTurn.key : null;
+  // A turn whose stamps read the same keeps the very map it had, or every step
+  // and every event re-rendered each mounted turn of the messages view.
+  const heldStamps = useRef<ReturnType<typeof transcriptStamps>>(null);
+  const stampsByTurn = useMemo(() => {
+    const next = transcriptStamps(view, shownTurns, resultByCallId, new Date(), {
+      preview: stampedPreview && streamingSince ? { turn: stampedPreview, ts: streamingSince } : undefined,
+    });
+    const held = heldStamps.current;
+    if (next && held) {
+      for (const [key, stamps] of next) {
+        const old = held.get(key);
+        if (old && sameStamps(old, stamps)) next.set(key, old);
+      }
+    }
+    heldStamps.current = next;
+    return next;
+    // `today` is the clock's key: labels read relative to it.
+  }, [view, shownTurns, resultByCallId, stampedPreview, streamingSince, today]);
   const previewStamp = streamingTurn && stampsByTurn?.get(streamingTurn.key)?.get(previewKey(streamingTurn.key));
 
-  // Where the oldest mounted turn sat before a step lands, for the
-  // compensation below. A node, not the scroller's height: anything else
-  // growing between capture and commit — a delta, a highlight landing — sits
-  // *below* this node and cannot move it, where it would have counted as
-  // backfill in a height diff.
-  const anchorBeforeStep = useRef<{ key: string; top: number } | null>(null);
+  // Set from a step's request to its commit, so a burst of scroll events asks
+  // for one step rather than one each.
+  const stepping = useRef(false);
+  // A smooth scroll the app started, a timer until it lands. No step runs
+  // meanwhile: its correction writes `scrollTop`, which cuts a glide short.
+  const gliding = useRef(0);
+  const landing = useRef<(() => void) | null>(null);
+  const stopGlide = () => {
+    clearTimeout(gliding.current);
+    gliding.current = 0;
+    landing.current?.();
+    landing.current = null;
+  };
+  const glide = (scroller: HTMLElement, top: number) => {
+    stopGlide();
+    const land = () => {
+      stopGlide();
+      reachRef.current();
+    };
+    gliding.current = window.setTimeout(land, GLIDE_MS);
+    scroller.addEventListener("scrollend", land);
+    landing.current = () => scroller.removeEventListener("scrollend", land);
+    scroller.scrollTo({ top, behavior: "smooth" });
+  };
+  // Step state belongs to the session that asked for it. A step asked for just
+  // before a switch whose new window has the same numbers never commits a change,
+  // so nothing else would clear it and this pane would never step again.
+  useLayoutEffect(() => {
+    stepping.current = false;
+    pendingJump.current = null;
+    stopGlide();
+  }, [session?.sessionId]);
 
-  // The turn at the top of the view, and where it was. A turn off screen is drawn at a guessed
-  // height until it is first shown (`content-visibility` in App.css), and WebKit has no scroll
-  // anchoring, so scrolling up into one pushed the text being read down by the difference.
-  // Chromium anchors on its own, which leaves this nothing to correct there.
-  const topTurn = useRef<{ node: HTMLElement; top: number } | null>(null);
-  const holdTopTurn = (scroller: HTMLElement) => {
+  // The turn at the top of the view and where it sits in the content, so
+  // anything that moves it — a step mounting turns above, a turn above growing
+  // as a highlight or an image lands — is taken back out of the scroll
+  // position and the text being read stays put. Content coordinates, not the
+  // pane's: the reader's own scroll moves the pane, and reading it as a move
+  // undid the scroll. WebKit has no scroll anchoring to do this, and
+  // Chromium's is off on `.chat-scroll`, so the two never both correct one move.
+  const topTurn = useRef<{ node: HTMLElement; offset: number } | null>(null);
+  const offsetOf = (node: HTMLElement) =>
+    node.getBoundingClientRect().top - (contentRef.current?.getBoundingClientRect().top ?? 0);
+  const turnAtTop = (scroller: HTMLElement) => {
     const nodes = contentRef.current?.querySelectorAll<HTMLElement>("[data-turn]");
-    if (!nodes?.length) return;
+    if (!nodes?.length) return null;
     const edge = scroller.getBoundingClientRect().top;
     // The first turn whose bottom is below the edge; turns are in order, so halve.
     let lo = 0,
@@ -577,70 +682,128 @@ function ChatImpl({
       if (nodes[mid].getBoundingClientRect().bottom > edge) hi = mid;
       else lo = mid + 1;
     }
-    topTurn.current = { node: nodes[lo], top: nodes[lo].getBoundingClientRect().top };
+    return nodes[lo];
   };
   const keepTopTurn = (scroller: HTMLElement) => {
     const held = topTurn.current;
     if (!held?.node.isConnected) return;
-    const moved = held.node.getBoundingClientRect().top - held.top;
-    if (Math.abs(moved) >= 0.5) scroller.scrollTop += moved;
+    const offset = offsetOf(held.node);
+    if (Math.abs(offset - held.offset) >= 0.5) scroller.scrollTop += offset - held.offset;
+    held.offset = offset;
+  };
+  // Settles any move still owed before taking the new reading, or a turn that
+  // grew in the same frame as a scroll was folded into the baseline and never
+  // corrected.
+  const holdTopTurn = (scroller: HTMLElement) => {
+    keepTopTurn(scroller);
+    const node = turnAtTop(scroller);
+    topTurn.current = node && { node, offset: offsetOf(node) };
   };
   // A rail jump aimed at a turn not mounted yet, honoured once it is.
   const pendingJump = useRef<string | null>(null);
 
-  // One step per macrotask, after the previous one has painted. A single
-  // deferred pass would still hold the thread for the whole parse; steps keep
-  // the pane responsive while the rest of the transcript fills in.
+  // Mounts a step of turns at whichever edge the reader is near, and once the
+  // oldest held turn is mounted, reads the next page of the log above it. Run
+  // from every scroll and again after each step commits, so a reader parked at
+  // an edge keeps filling it one macrotask at a time.
   //
-  // With every held turn mounted, the rest of the log is read a page at a time
-  // above it, and each page lands as more to backfill.
+  // Pages are also read once the reader points at or focuses the rail, whose
+  // ticks are the one thing listing turns nobody has scrolled to — otherwise it
+  // lists only the loaded turns and cannot reach the first prompt. Not on every
+  // open: each page moves `olderBefore`, which re-renders all of `App`, and
+  // paging an Atom's 587 turns that way put 1.4s of blocked frames back into a
+  // switch (#80).
   const olderBefore = session?.olderBefore;
+  const [railReached, setRailReached] = useState<string | null>(null);
+  const reachRail = () => {
+    if (olderBefore != null && sessionId) setRailReached(sessionId);
+  };
   useEffect(() => {
-    if (active && needsEarlierTasks && sessionId && olderBefore != null) loadOlder(sessionId);
-  }, [active, needsEarlierTasks, sessionId, olderBefore]);
-  useEffect(() => {
-    if (!session) return;
-    if (!backfilling) {
-      if (tail == null && olderBefore != null) loadOlder(session.sessionId);
-      return;
+    if (!active || !sessionId || olderBefore == null) return;
+    if (needsEarlierTasks || (tail == null && railReached === sessionId)) loadOlder(sessionId);
+  }, [active, needsEarlierTasks, sessionId, olderBefore, tail, railReached]);
+  const reach = () => {
+    const el = scrollRef.current;
+    if (!el || !session || tail != null || stepping.current || gliding.current) return;
+    // A hidden pane measures zero and asks for nothing.
+    if (el.clientHeight === 0) return;
+    const margin = Math.max(el.clientHeight * REACH_SCREENS, REACH_MIN_PX);
+    const above = el.scrollTop;
+    const below = el.scrollHeight - el.scrollTop - el.clientHeight;
+    let next: Span | null = null;
+    if (above < margin) {
+      if (span.start > 0) next = stepOlder(span, followRef.current);
+      else if (olderBefore != null) loadOlder(session.sessionId);
     }
-    const sessionId = session.sessionId;
-    const timer = setTimeout(() => {
-      const oldest = contentRef.current?.querySelector<HTMLElement>("[data-turn]");
-      anchorBeforeStep.current =
-        oldest?.dataset.turn && !followRef.current
-          ? { key: oldest.dataset.turn, top: oldest.getBoundingClientRect().top }
-          : null;
-      setMount({ sessionId, key: turns[grow(mounted)].key });
-    }, 0);
+    if (!next && below < margin && !attached) next = stepNewer(span, turns.length);
+    if (!next) return;
+    // Past the cap, a step unmounts turns at the far end — but only turns
+    // several screens away. The messages view hides most turns and an Atom's
+    // are a line or two, so forty of them can be barely more than the screen,
+    // and trimming by count alone re-mounted them on every change of direction.
+    const far = Math.max(el.clientHeight * KEEP_SCREENS, REACH_MIN_PX * 2);
+    //
+    // So the cut moves out to the first drawn turn that far away, and a cut
+    // with none keeps everything. Judged on drawn turns, since the messages
+    // view draws no node for most: a hidden turn costs nothing mounted, and
+    // trimming one let a short window trade turns between its edges forever.
+    if (next.end < span.end || next.start > span.start) {
+      const nodes = new Map<string, HTMLElement>();
+      contentRef.current?.querySelectorAll<HTMLElement>("[data-turn]").forEach((n) => nodes.set(n.dataset.turn!, n));
+      const view = el.getBoundingClientRect();
+      let end = span.end;
+      for (let i = next.end; i < span.end; i++) {
+        const n = nodes.get(turns[i].key);
+        if (n && n.getBoundingClientRect().top - view.bottom >= far) {
+          end = i;
+          break;
+        }
+      }
+      let start = span.start;
+      for (let i = next.start - 1; i >= span.start; i--) {
+        const n = nodes.get(turns[i].key);
+        if (n && view.top - n.getBoundingClientRect().bottom >= far) {
+          start = i + 1;
+          break;
+        }
+      }
+      next = { start: Math.min(next.start, start), end: Math.max(next.end, end) };
+    }
+    if (next.start === span.start && next.end === span.end) return;
+    stepping.current = true;
+    if (!followRef.current) holdTopTurn(el);
+    setSpan(next);
+  };
+  const reachRef = useRef(reach);
+  reachRef.current = reach;
+  // A session opening, a page landing above and a turn appended all change
+  // what the edges hold with no scroll to notice it by.
+  useEffect(() => {
+    const timer = setTimeout(() => reachRef.current(), 0);
     return () => clearTimeout(timer);
-  }, [backfilling, mounted, session?.sessionId, olderBefore]);
+  }, [session?.sessionId, turns.length]);
 
-  // A step mounts turns *above* everything on screen, so left alone it would
-  // shove what the reader is looking at down by their height. Pinned, the
-  // bottom is re-taken; unpinned, the view is moved by exactly what the anchor
-  // moved, so the turn the reader was in stays where it was.
+  // A step mounts or unmounts turns around what the reader is looking at, so
+  // left alone it would shove the view by their height. Pinned, the bottom is
+  // re-taken; unpinned, the keeper moves the view by exactly what the turn
+  // being read moved.
   useLayoutEffect(() => {
-    const anchor = anchorBeforeStep.current;
-    anchorBeforeStep.current = null;
+    stepping.current = false;
     const el = scrollRef.current;
     if (!el) return;
     snapToPixel();
-    if (followRef.current) {
-      pin(el);
-    } else if (anchor) {
-      const node = contentRef.current?.querySelector<HTMLElement>(
-        `[data-turn="${anchor.key}"]`,
-      );
-      if (node) el.scrollTop += node.getBoundingClientRect().top - anchor.top;
-    }
+    if (followRef.current) pin(el);
+    else keepTopTurn(el);
+    syncAtBottom();
 
     const key = pendingJump.current;
     if (key && contentRef.current?.querySelector(`[data-turn="${key}"]`)) {
       pendingJump.current = null;
-      jumpToTurn(key);
+      jumpToTurn(key, "instant");
     }
-  }, [mounted]);
+    const timer = setTimeout(() => reachRef.current(), 0);
+    return () => clearTimeout(timer);
+  }, [span.start, span.end]);
 
   // Which turn the rail marks. Measured from the DOM rather than tracked as
   // state per turn: heights move constantly here — Shiki lands async, a turn
@@ -685,16 +848,19 @@ function ChatImpl({
   // through the transcript must not be yanked forward by the next delta. The
   // scroll's own `onScroll` re-decides the pin from where it lands, so a jump to
   // the newest turn re-arms it.
-  const jumpToTurn = (key: string) => {
+  const jumpToTurn = (key: string, behavior: ScrollBehavior = "smooth") => {
     const scroller = scrollRef.current;
     const node = contentRef.current?.querySelector<HTMLElement>(`[data-turn="${key}"]`);
     if (!scroller) return;
-    // The rail lists every turn, mounted or not. A tick above the window
-    // mounts everything and jumps once the node exists.
+    // The rail lists every turn, mounted or not. A tick outside the window
+    // moves the window onto it and jumps once the node exists — instantly,
+    // since what a glide would pass through is no longer there.
     if (!node) {
-      if (session && backfilling) {
+      const index = turns.findIndex((turn) => turn.key === key);
+      if (index >= 0 && tail == null) {
         pendingJump.current = key;
-        setMount({ sessionId: session.sessionId, key: turns[0].key });
+        followRef.current = false;
+        setSpan(around(index, turns.length));
       }
       return;
     }
@@ -707,10 +873,14 @@ function ChatImpl({
 
     followRef.current = false;
     setActiveTurn(key);
-    scroller.scrollTo({ top: Math.max(top, 0), behavior: "smooth" });
+    if (behavior === "smooth") glide(scroller, Math.max(top, 0));
+    else scroller.scrollTo({ top: Math.max(top, 0), behavior });
   };
 
-  useEffect(() => () => cancelAnimationFrame(spyFrame.current), []);
+  useEffect(() => () => {
+    cancelAnimationFrame(spyFrame.current);
+    stopGlide();
+  }, []);
 
   // The rail overlays the scroller as a sibling rather than sitting inside it,
   // so a wheel over it reaches nothing on its own and the gutter becomes a dead
@@ -749,6 +919,7 @@ function ChatImpl({
       // A turn that grew or collapsed moves every turn under it, with no scroll
       // event to notice it by.
       syncActive();
+      reachRef.current();
     });
     ro.observe(scroller);
     ro.observe(content);
@@ -783,7 +954,9 @@ function ChatImpl({
     // is what a height-based reading of the same fact could not manage, since
     // a streaming turn grows on nearly every frame.
     const moved = el.scrollTop !== pinnedTop.current;
-    if (atEnd) {
+    // The end of a window cut off from the live end is not the end: the pin
+    // would hold the reader at an old turn while new ones land out of sight.
+    if (atEnd && attached) {
       // Re-arming records the position too, or the next event is judged
       // against where an earlier pin left the scroller rather than where the
       // reader just put it.
@@ -792,9 +965,10 @@ function ChatImpl({
     } else if (moved) {
       followRef.current = false;
     }
-    setAtBottom(atEnd);
+    setAtBottom(atEnd && attached);
     syncActive();
     if (!followRef.current) holdTopTurn(el);
+    reach();
   };
 
   // Re-arms the pin as well as scrolling: pressing this is the reader saying they
@@ -809,7 +983,14 @@ function ChatImpl({
     const el = scrollRef.current;
     if (!el) return;
     followRef.current = true;
-    el.scrollTo({ top: el.scrollHeight, behavior: busy ? "auto" : "smooth" });
+    // Cut off from the live end, the newest turns are not mounted to glide to:
+    // the window moves back onto them and the step's commit pins.
+    if (!attached) {
+      setSpan(newest(turns.length));
+      return;
+    }
+    if (busy) el.scrollTo({ top: el.scrollHeight, behavior: "auto" });
+    else glide(el, el.scrollHeight);
   };
 
   // Bound whether or not the button is drawn: the button is the affordance for
@@ -879,8 +1060,8 @@ function ChatImpl({
             className="chat-messages mx-auto flex max-w-3xl flex-col gap-4 px-6 pt-[calc(1.5rem+var(--snap,0px))] pb-6"
           >
             {shownTurns.map((turn, i) => (
-              // The wrapper is what the rail measures and scrolls to. It stands in
-              // for the block as the flex item; `chat-turn` lets one off screen skip layout.
+              // The wrapper is what the rail measures and scrolls to, and stands in
+              // for the block as the flex item.
               <div
                 key={turn.key}
                 data-turn={turn.key}
@@ -922,6 +1103,10 @@ function ChatImpl({
               </div>
             ))}
 
+            {/* What follows belongs at the live end. A window cut off from it would
+                draw these under an old turn, as if the conversation ended there;
+                the jump button and `ConversationActions` stand in meanwhile. */}
+            {attached && <>
             {reviewState.value && (reviewState.value.draft.title || reviewState.value.created) && !shownTurns.some((turn) => turn.key === proposal?.turnKey) && (
               <div className="mt-4"><IssueReview sessionId={session.sessionId} proposal={proposal?.proposal ?? reviewState.value.draft}
                 review={reviewState.value} error={reviewState.error} saving={reviewState.saving} busy={busy} /></div>
@@ -967,6 +1152,7 @@ function ChatImpl({
                 reason={apiRetry.reason}
               />
             )}
+            </>}
           </div>
         </div>
 
@@ -1014,6 +1200,7 @@ function ChatImpl({
             activeKey={activeTurn}
             onSelect={jumpToTurn}
             onWheel={onRailWheel}
+            onReach={reachRail}
             dimmed={crowded}
             // Centred vertically and outside the scroller, so it holds still while
             // the transcript moves under it.

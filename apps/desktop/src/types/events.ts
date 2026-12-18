@@ -527,7 +527,7 @@ readAgentRecords: boolean | null, pagesEnabled: boolean,
  */
 prFeedback: PrFeedback, 
 /**
- * Whether the Mac app lifts WebKit's 60 fps cap (#839). Here because WebKit
+ * Whether the Mac app lifts WebKit's 60 fps cap (Board #850). Here because WebKit
  * reads the cap when a page loads, so it must be set before the frontend is.
  */
 highRefreshRate: boolean, };
