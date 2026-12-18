@@ -59,7 +59,7 @@ function SearchMenu({ trigger, label, children, footer, load }: {
     else setQuery("");
   }}>
     {trigger}
-    <DropdownMenuSubContent align="start" alignOffset={-5} sideOffset={6} collisionPadding={8}
+    <DropdownMenuSubContent align="start" alignOffset={-5} collisionPadding={8}
       className="flex max-h-[min(320px,var(--radix-dropdown-menu-content-available-height))] w-60 flex-col overflow-hidden pt-0">
       <input ref={input} aria-label={label} placeholder={label} value={query} onChange={event => setQuery(event.target.value)}
         className="-mx-1 mb-1 h-9 shrink-0 border-b border-hairline bg-transparent px-3 text-ui outline-none placeholder:text-muted-foreground/60"

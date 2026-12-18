@@ -4,6 +4,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator,
   DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { submenuGap } from "@/components/ui/submenu";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { serverName, useLocalServer, useServers } from "@/lib/servers";
@@ -91,7 +92,7 @@ export default function ConversationMachine({ server, menu }: { server: string; 
     function measure() {
       const x = trigger.current?.getBoundingClientRect().left ?? 0;
       const left = Math.max(padding, Math.min(x, window.innerWidth - menuWidth - padding));
-      setInline(Math.max(left, window.innerWidth - left - menuWidth) < deviceWidth + padding);
+      setInline(Math.max(left, window.innerWidth - left - menuWidth) < deviceWidth + submenuGap + padding);
     }
     measure();
     window.addEventListener("resize", measure);
@@ -132,7 +133,7 @@ export default function ConversationMachine({ server, menu }: { server: string; 
               <DropdownMenuSubTrigger className={row} trailingIcon={<ChevronRight className="ml-auto size-3! opacity-60" />}>
                 <MonitorSmartphone />{action}
               </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent align="end" alignOffset={-4} sideOffset={1} collisionPadding={padding}
+              <DropdownMenuSubContent align="end" alignOffset={-4} collisionPadding={padding}
                 style={{ width: deviceWidth }} aria-label={action}>
                 {destinations}
               </DropdownMenuSubContent>

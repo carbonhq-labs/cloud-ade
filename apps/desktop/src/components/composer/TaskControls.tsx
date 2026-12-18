@@ -19,7 +19,7 @@ function Sub({ icon, title, value, children }: { icon: ReactNode; title: string;
     <DropdownMenuSubTrigger trailingIcon={<ChevronRight className="size-3! text-muted-foreground" />}>
       {icon}{title}<span className="ml-auto max-w-36 truncate text-muted-foreground">{value}</span>
     </DropdownMenuSubTrigger>
-    <DropdownMenuSubContent className={menu} collisionPadding={8} sideOffset={1}>{children}</DropdownMenuSubContent>
+    <DropdownMenuSubContent className={menu} collisionPadding={8}>{children}</DropdownMenuSubContent>
   </DropdownMenuSub>;
 }
 
