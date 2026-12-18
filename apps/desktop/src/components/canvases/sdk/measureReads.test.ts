@@ -27,9 +27,11 @@ function shown(el: HTMLElement): Box {
     const raw = el.style.getPropertyValue(name);
     return raw ? parseFloat(raw) : fallback;
   };
+  // A drag or a resize's new corner rides on `translate`, over the committed `left`/`top`.
+  const [dx = 0, dy = 0] = el.style.getPropertyValue("translate").split(/\s+/).filter(Boolean).map(parseFloat);
   return {
-    x: v("--resize-x", base.x) + v("--move-x", 0),
-    y: v("--resize-y", base.y) + v("--move-y", 0),
+    x: base.x + dx,
+    y: base.y + dy,
     w: v("--resize-width", base.w),
     h: v("--resize-height", base.h),
   };
