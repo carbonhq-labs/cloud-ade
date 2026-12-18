@@ -58,7 +58,7 @@ export default function WorktreeMenu({
               New worktree
               <span
                 aria-hidden
-                className="ml-auto flex h-4 w-7 items-center rounded-full bg-muted-foreground/30 p-px motion-safe:transition-colors in-aria-checked:bg-foreground"
+                className="ml-auto flex h-4 w-7 items-center rounded-full bg-muted-foreground/30 p-px motion-safe:transition-colors in-aria-checked:bg-switch-on"
               >
                 <span className="size-3.5 rounded-full bg-background motion-safe:transition-transform in-aria-checked:translate-x-3" />
               </span>
