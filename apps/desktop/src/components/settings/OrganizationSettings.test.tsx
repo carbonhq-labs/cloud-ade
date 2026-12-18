@@ -235,6 +235,90 @@ it("keeps revocation available for suspended grants only on servers with deliver
   expect(request.mock.calls).toEqual([["team/revoke", { workspace: "org", id: "suspended", grant: "saved-grant" }]]);
 });
 
+it("sorts and filters members and limits invitation retries to failed addresses", async () => {
+  const { render, request, refresh, overview } = fixture();
+  overview.hosted!.membership = true;
+  await render("workspaceMembers");
+  const rows = () => [...document.querySelectorAll(".member-row")].map(r => r.children[1].textContent);
+  expect(rows()).toEqual(["alex@example.test", "lin@example.test"]);
+  await click("Status");
+  expect(rows()).toEqual(["lin@example.test", "alex@example.test"]);
+  async function fill(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  await fill(document.querySelector("input[type=search]")!, "LIN@");
+  expect(rows()).toEqual(["lin@example.test"]);
+  await click("Invite");
+  const input = document.querySelector("textarea")!;
+  const submit = () => act(async () => input.form!.requestSubmit());
+  await fill(input, "bad");
+  await submit();
+  expect(request).not.toHaveBeenCalled();
+  await fill(input, "a@example.test, A@example.test\nb@example.test");
+  request.mockResolvedValueOnce({ failed: ["b@example.test"] }).mockResolvedValueOnce({ failed: [] });
+  await submit();
+  expect(input.value).toBe("b@example.test");
+  await submit();
+  expect(request.mock.calls).toEqual([
+    ["members/invite", { workspace: "org", emails: "a@example.test,b@example.test" }],
+    ["members/invite", { workspace: "org", emails: "b@example.test" }],
+  ]);
+  expect(refresh).toHaveBeenCalledTimes(2);
+});
+
+it("keeps all management actions off the directory for regular members", async () => {
+  const { render, overview, w } = fixture();
+  overview.hosted!.membership = true;
+  w.owner = w.admin = false;
+  w.invites = [{ email: "private@example.test", id: "pending", expires: 2000000000 }];
+  await render("workspaceMembers");
+  expect(button("Invite")).toBeUndefined();
+  expect(button("Actions for Lin")).toBeUndefined();
+  expect(text()).not.toContain("private@example.test");
+  expect(text()).toContain("lin@example.test");
+});
+
+async function openMemberMenu(name: string) {
+  await act(async () => {
+    button("Actions for " + name)!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }));
+  });
+}
+const menuItem = (label: string) => [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find(item => item.textContent === label)!;
+
+it("protects the owner and lets the owner set a teammate’s role", async () => {
+  const { render, request, overview } = fixture();
+  overview.hosted!.membership = true;
+  await render("workspaceMembers");
+  await openMemberMenu("Alex");
+  expect(menuItem("Remove from organization").hasAttribute("data-disabled")).toBe(true);
+  await act(async () => menuItem("Set role").click());
+  expect(menuItem("Owner").getAttribute("aria-checked")).toBe("true");
+  for (const role of ["Admin", "Member"]) expect(menuItem(role).hasAttribute("data-disabled")).toBe(true);
+  await act(async () => menuItem("Owner").click());
+  await openMemberMenu("Lin");
+  await act(async () => menuItem("Set role").click());
+  expect(menuItem("Owner").hasAttribute("data-disabled")).toBe(true);
+  await act(async () => menuItem("Member").click());
+  expect(request).toHaveBeenCalledExactlyOnceWith("members/role", { workspace: "org", member: "other", role: "member" });
+});
+
+it("requires confirmation before an admin removes a regular member", async () => {
+  const { render, request, overview, w } = fixture();
+  overview.hosted!.membership = true;
+  w.owner = false;
+  w.members.push({ id: "third", name: "Pat", email: "pat@example.test", owner: false, role: "member" });
+  await render("workspaceMembers");
+  await openMemberMenu("Pat");
+  await act(async () => menuItem("Remove from organization").click());
+  expect(text()).toContain("Pat (pat@example.test) will lose access to Studio");
+  expect(request).not.toHaveBeenCalled();
+  await click("Remove");
+  expect(request).toHaveBeenCalledExactlyOnceWith("members/remove", { workspace: "org", member: "third" });
+});
+
 it("separates used and reserved minutes and opens this workspace’s members", async () => {
   const { render, w, overview, request } = fixture();
   const open = vi.spyOn(cloud.openCloudSettings, "emit");

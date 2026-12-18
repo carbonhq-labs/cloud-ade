@@ -1222,6 +1222,7 @@ pub fn run() {
             chromium::chromium_remove,
             notifications::notify_session,
             deep_link::take_opened_session,
+            deep_link::take_opened_invite,
             updater::check_update,
             updater::install_update,
             quit::confirm_quit,

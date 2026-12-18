@@ -1,3 +1,4 @@
+import Members from "./Members";
 import Activity from "./activity/Activity";
 import BillingSettings from "./BillingSettings";
 import UsageSettings from "./usage/UsageSettings";
@@ -28,6 +29,7 @@ export default function WorkspaceSettings({ section, projectSetup }: { section: 
     return <div data-setting="Plan"><WorkspaceSetup key={w?.id ?? overview.user.id} /></div>;
   }
   if (!w || !overview) return null;
+  if (section === "Members" && plan) return <Members key={JSON.stringify([overview.user.id, w.id])} w={w} overview={overview} />;
   if (section === "Activity" && plan) return <Activity key={JSON.stringify([overview.user.id, w.id])} w={w} overview={overview} />;
   if (section === "Billing" && plan) {
     return <BillingSettings key={JSON.stringify([overview.user.id, w.id, w.plan])} w={w} overview={overview} plan={plan} />;

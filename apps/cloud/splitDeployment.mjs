@@ -187,9 +187,10 @@ export async function deployment(config) {
       return { report: inventory => fleetReport(store, config.deployment, inventory, config.delivery), close: store.close };
     }
     const installed = await verifyManifest(store, config, fingerprint, version);
-    const addLogins = store.initializeSchema && hosted && installed === version &&
+    const updateHosted = store.initializeSchema && hosted && installed === version &&
       !(await store.one(`SELECT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND
         tablename='provider_connections' AND cmd='DELETE') AND
+        EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='members' AND cmd='DELETE') AND
         to_regclass('public.hosted_machine_logins') IS NOT NULL AND
         to_regclass('public.hosted_login_requests') IS NOT NULL AND
         to_regclass('public.workspace_models') IS NOT NULL AND to_regclass('public.workspace_threads') IS NOT NULL AS ready`)).ready;
@@ -199,7 +200,7 @@ export async function deployment(config) {
       ? `SELECT ${settingsTables.map(name => `to_regclass('public.${name}') IS NOT NULL`).join(" AND ")} AS ready`
       : `SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table'
           AND name IN (${settingsTables.map(name => `'${name}'`).join(",")}))=${settingsTables.length} AS ready`)).ready;
-    if (store.initializeSchema && (installed !== version || addLogins || addSettings)) {
+    if (store.initializeSchema && (installed !== version || updateHosted || addSettings)) {
       requireThat((await store.one("SELECT expires FROM split_runtime WHERE id=1")).expires === 0, "Stop the worker before migration.", 409);
       if (!installed) {
         await migrateCore(store, signInConfig(store, config));

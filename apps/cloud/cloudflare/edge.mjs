@@ -4,7 +4,9 @@ const loginPaths = new Set([signIn, signOut, "/plans", "/overview", "/onboarding
   "/onboarding/finish", "/onboarding/workspace"]);
 const auth = new Set([signIn, "/api/auth/sign-out", "/onboarding/start", "/onboarding/finish",
   "/onboarding/workspace", "/onboarding/setup"]);
-const actions = new Set(["/overview", "/usage", "/activity", "/activityReport", "/checkout", "/portal", "/team/revoke", "/apiKeyCreate", "/apiKeyList", "/apiKeyRevoke"]);
+const actions = new Set(["/overview", "/usage", "/activity", "/activityReport", "/checkout", "/portal", "/team/revoke",
+  "/members/invite", "/members/inspect", "/members/join", "/members/revoke", "/members/role", "/members/remove",
+  "/apiKeyCreate", "/apiKeyList", "/apiKeyRevoke"]);
 const tasks = new Set(["/desktop/create", "/desktop/reply", "/desktop/receipt", "/desktop/read",
   "/workflows/submit", "/workflows/receipt", "/api/v1/tasks"]);
 const reads = new Set(["/plans", "/health", "/return", "/api/v1/usage"]);

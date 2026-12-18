@@ -85,11 +85,16 @@ test("offline v7 revocation rejects downstream state and invalidates only one ac
         SELECT 'queued',id,owner,'test','request','create','digest',1,0,1 FROM workspaces LIMIT 1`, "DELETE FROM dispatch_jobs"],
       ["INSERT INTO split_billing_receipts VALUES('fixture',0)", "DELETE FROM split_billing_receipts"],
       ["CREATE TABLE unreviewed(id int)", "DROP TABLE unreviewed"],
+      ["DROP TABLE review_statuses",
+        "CREATE TABLE review_statuses(round TEXT PRIMARY KEY REFERENCES review_rounds ON DELETE CASCADE)"],
+      ["ALTER TABLE review_statuses DROP CONSTRAINT review_statuses_round_fkey",
+        "ALTER TABLE review_statuses ADD FOREIGN KEY (round) REFERENCES review_rounds ON DELETE CASCADE"],
     ]) {
       await owner(db => db.run(set));
       await assert.rejects(revokeBeta(apply, "apply"));
       await owner(db => db.run(undo));
     }
+    const log = await owner(db => db.all("SELECT * FROM workspace_log ORDER BY id"));
     const counts = { split_setup_tickets: 1, split_checkout_tickets: 1, api_keys: 1, session: 1, split_onboarding_codes: 1 };
     for (const action of ["check", "apply"]) {
       const result = command(action === "check" ? env : apply, action);
@@ -100,7 +105,8 @@ test("offline v7 revocation rejects downstream state and invalidates only one ac
         for (const table of Object.keys(counts)) {
           assert.equal((await db.all(`SELECT 1 FROM ${table}`)).length, action === "check" ? 2 : 1);
         }
-        for (const table of ["user", "account", "workspaces", "workspace_log", "members"]) {
+        assert.deepEqual(await db.all("SELECT * FROM workspace_log ORDER BY id"), log);
+        for (const table of ["user", "account", "workspaces", "members"]) {
           assert.equal((await db.all(`SELECT 1 FROM "${table}"`)).length, 2);
         }
       });
@@ -108,4 +114,6 @@ test("offline v7 revocation rejects downstream state and invalidates only one ac
     const after = await revokeBeta(env, "check");
     assert(Object.keys(counts).every(table => after[table] === 0));
     assert.deepEqual(await revokeBeta({ ...env, CARBON_BETA_REVOKE_ACCOUNT: other.id }, "check"), { action: "check", ...counts });
+    await owner(db => db.run("DROP TABLE review_people, review_statuses"));
+    assert.deepEqual(await revokeBeta(env, "check"), after);
   });

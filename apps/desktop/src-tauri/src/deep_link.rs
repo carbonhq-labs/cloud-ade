@@ -7,8 +7,9 @@
 
 use std::sync::Mutex;
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 
+static INVITE: Mutex<Option<String>> = Mutex::new(None);
 static OPENED: Mutex<Option<String>> = Mutex::new(None);
 
 /// The session a link names, or `None` for any other link. Ids are UUIDs, and
@@ -20,11 +21,33 @@ pub fn linked_session(url: &str) -> Option<String> {
     valid.then(|| id.to_owned())
 }
 
-/// Raises the window and selects the session the newest link names.
+fn linked_invite(url: &str) -> Option<&str> {
+    let code = url.strip_prefix("carbon://invite/")?;
+    (code.len() == 43 && code.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')))
+        .then_some(code)
+}
+
+/// Raise the window for the newest recognized link, keeping invitation secrets out of events.
 pub fn open(app: &AppHandle, urls: &[String]) {
-    let Some(id) = urls.iter().rev().find_map(|u| linked_session(u)) else { return };
-    *OPENED.lock().unwrap_or_else(|e| e.into_inner()) = Some(id.clone());
-    crate::notifications::activate(app, &id);
+    for url in urls.iter().rev() {
+        if let Some(code) = linked_invite(url) {
+            *INVITE.lock().unwrap_or_else(|e| e.into_inner()) = Some(code.to_owned());
+            crate::notifications::raise_window(app);
+            let _ = app.emit("invitation_opened", ());
+            return;
+        }
+        if let Some(id) = linked_session(url) {
+            *OPENED.lock().unwrap_or_else(|e| e.into_inner()) = Some(id.clone());
+            crate::notifications::activate(app, &id);
+            return;
+        }
+    }
+}
+
+/// Keep a cold-start invitation until the webview is listening.
+#[tauri::command]
+pub fn take_opened_invite() -> Option<String> {
+    INVITE.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
 /// The session a link opened before the frontend was listening, once.
@@ -35,7 +58,17 @@ pub fn take_opened_session() -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::linked_session;
+    use super::{linked_invite, linked_session};
+
+    #[test]
+    fn only_a_single_invite_token_passes() {
+        let token = format!("{}-_", "a".repeat(41));
+        let link = format!("carbon://invite/{token}");
+        assert_eq!(linked_invite(&link), Some(token.as_str()));
+        assert_eq!(linked_invite(&format!("{link}?redirect=elsewhere")), None);
+        assert_eq!(linked_invite("carbon://invite/short"), None);
+        assert_eq!(linked_invite(&format!("carbon://session/{token}")), None);
+    }
 
     #[test]
     fn a_session_link_names_its_id_and_nothing_else_passes() {
