@@ -41,7 +41,8 @@ export function measureExport(doc: Document, selected: Layer | Layer[], board: H
   const nodes = new Map<string, HTMLElement>();
   function append(layer: Layer, parent: HTMLElement, inFlow: boolean) {
     const node = document.createElement("div");
-    const style = boardLayerStyle(layer, doc.tokens, inFlow);
+    // The old text paint: `layer styles` reports these nodes' computed styles as it always has.
+    const style = boardLayerStyle(layer, doc.tokens, inFlow, true);
     node.style.borderRadius = "var(--ce-layer-radius, 0px)";
     node.style.setProperty("--ce-layer-radius", String(Reflect.get(style, "--ce-layer-radius") ?? "0px"));
     Object.assign(node.style, style, intrinsicStyle?.(layer), {

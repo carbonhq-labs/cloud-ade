@@ -681,8 +681,10 @@ export const LayerNode = memo(function LayerNode({
 }) {
   const flow = inFlow(doc, layer);
   const idleClip = useMemo(() => clipIsIdle(layer, childMap, doc.tokens, flow), [layer, childMap, doc.tokens, flow]);
+  // Edited text keeps the old paint, so its selection and caret look as they always have.
+  const editingText = editing === layer.id && layer.kind === "Text";
   const style = useMemo((): CSSProperties => {
-    const base = boardLayerStyle(layer, doc.tokens, flow);
+    const base = boardLayerStyle(layer, doc.tokens, flow, editingText);
     // Drags write --resize-* and translate; the committed box is only the fallback.
     return {
       ...base,
@@ -692,7 +694,7 @@ export const LayerNode = memo(function LayerNode({
       width: sized(layer, "width") ? `var(--resize-width, ${layer.style.width})` : base.width,
       height: sized(layer, "height") ? `var(--resize-height, ${layer.style.height})` : base.height,
     };
-  }, [layer, doc.tokens, flow, idleClip]);
+  }, [layer, doc.tokens, flow, idleClip, editingText]);
   const children = useMemo(
     () => (
       <>

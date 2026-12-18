@@ -108,7 +108,7 @@ const fixtures: Fixture[] = [
     const dropped = text(f, 24, 220, "Drop-shadow filter", { fontSize: "30px", fontWeight: "700" }, "#34c759");
     dropped.effects.push(effect("Filter", { type: "drop-shadow", amount: "0px 3px 4px #000a" }));
   }),
-  fixture("Still clipped", "Gradient text, two stacked fills and a run with its own colour keep the clip on both sides. A run changing weight or decoration, and a struck-through layer, are painted plain.", () => {
+  fixture("Still clipped", "Gradient text, two stacked fills, a run with its own colour and a stroked run keep the clip on both sides. A run changing weight or decoration, and a struck-through layer, are painted plain.", () => {
     const f = card(620, 220, "#ffffff");
     const grad = text(f, 24, 16, "Gradient text", { fontSize: "40px", fontWeight: "800" }, "#ff3b30");
     grad.effects[0].fields = { ...grad.effects[0].fields, type: "Linear", color: "#ff3b30", end: "#2f6bff", angle: "90deg" };
@@ -118,6 +118,7 @@ const fixtures: Fixture[] = [
     text(f, 24, 164, "A bold word inside", { fontSize: "20px" }, "#1c1b19", { runs: [{ start: 2, end: 6, style: { fontWeight: "800" } }] });
     text(f, 320, 124, "An underlined word", { fontSize: "20px" }, "#1c1b19", { runs: [{ start: 3, end: 13, style: { textDecoration: "underline" } }] });
     text(f, 320, 164, "Struck through", { fontSize: "20px", textDecoration: "line-through" }, "#2f6bff");
+    text(f, 320, 16, "A stroked word", { fontSize: "28px", fontWeight: "800" }, "#ffd60a", { runs: [{ start: 2, end: 9, style: { WebkitTextStroke: "1px #1c1b19" } }] });
   }),
   fixture("Frames with radii", "Rounded clipped frames over boxes: inside the arc, nested, with a shadow, with a border, a pill. The last row keeps its clip: flush, overflowing, holding text.", () => {
     const f = layer("Frame", null, 0, 0, { width: "620px", height: "420px", borderRadius: "0px", overflow: "visible" }, "#eceae6");

@@ -39,6 +39,21 @@ describe("clipIsIdle", () => {
     expect(idle(square, box(square, 1, 1, 198, 98))).toBe(true);
   });
 
+  it("reads each corner's own radius, as Figma import writes them", () => {
+    // A card rounded on top only: the shorthand says 0, the top corners say 24.
+    const card = frame("0px");
+    Object.assign(card.style, { borderTopLeftRadius: "24px", borderTopRightRadius: "24px", borderBottomRightRadius: "0px", borderBottomLeftRadius: "0px" });
+    expect(idle(card, box(card, 2, 2, 50, 50))).toBe(false);
+    expect(idle(card, box(card, 8, 8, 50, 50))).toBe(true);
+    card.style.borderTopLeftRadius = "24px 12px";
+    expect(idle(card, box(card, 8, 8, 50, 50))).toBe(false);
+    // A child's own corners only round it inward.
+    const child = box(card, 30, 30, 40, 40);
+    child.style.borderTopLeftRadius = "8px";
+    card.style.borderTopLeftRadius = "24px";
+    expect(idle(card, child)).toBe(true);
+  });
+
   it("counts what a box paints past itself", () => {
     const f = frame();
     const shadowed = box(f, 20, 20, 160, 60);

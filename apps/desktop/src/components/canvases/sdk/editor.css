@@ -289,6 +289,9 @@ button.cs-fold:hover { color: var(--foreground); }
 /* A frame whose clip has nothing to cut is drawn unclipped (`clipIsIdle`), but that was read off
    the committed document: a drag or resize can carry a child past the edge before it commits. */
 .cs-board[data-gesture] .cs-layer[data-idle-clip] { overflow: hidden !important; }
+/* A lassoed or building layer draws a ring one screen pixel wide, which zoomed out passes the
+   page-pixel margin `clipIsIdle` keeps from the edge. */
+.cs-layer[data-idle-clip]:has(.cs-layer[data-lassoed], .cs-layer[data-building]) { overflow: hidden !important; }
 /* `--px` is set on the layer itself while it is ringed; see `ringed` in primitive.ts. */
 .cs-layer[data-lassoed] { box-shadow: 0 0 0 var(--px) var(--ring); }
 .cs-text { display: block; outline: none; min-width: 1ch; }

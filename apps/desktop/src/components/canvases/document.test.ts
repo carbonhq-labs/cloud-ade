@@ -223,7 +223,8 @@ describe("text paint", () => {
 
   it("clips a see-through fill, whose overlapping glyphs the mask merges and a colour would darken", () => {
     expect(layerAppearance(text({ color: "#123456", opacity: "40%" }), [])).toMatchObject(clipped);
-    for (const color of ["#12345680", "#1238", "rgb(0 0 0 / 50%)", "rgba(0, 0, 0, 0.5)", "transparent", "color-mix(in srgb, red 50%, blue)"])
+    const unsure = ["inherit", "initial", "unset", "revert", "currentColor", "rgb(from #0008 r g b)", "hsl(from red h s l)"];
+    for (const color of ["#12345680", "#1238", "rgb(0 0 0 / 50%)", "rgba(0, 0, 0, 0.5)", "transparent", "color-mix(in srgb, red 50%, blue)", ...unsure])
       expect(layerAppearance(text({ color }), [])).toMatchObject(clipped);
     for (const color of ["#123", "#123f", "#123456ff", "rgb(1 2 3)", "rgba(1, 2, 3, 1)", "hsl(10 50% 50% / 100%)", "rebeccapurple"])
       expect(layerAppearance(text({ color }), []).color).toBe(color);
@@ -269,6 +270,13 @@ describe("text paint", () => {
     expect(layerAppearance(layer, [])).toMatchObject(clipped);
     layer.runs = [{ start: 0, end: 5, style: { backgroundImage: "linear-gradient(90deg, #f00, #00f)" } }];
     expect(layerAppearance(layer, [])).toMatchObject(clipped);
+    layer.runs = [{ start: 0, end: 5, style: { WebkitTextStroke: "1px #000000" } }];
+    expect(layerAppearance(layer, [])).toMatchObject(clipped);
+  });
+
+  it("keeps the old paint on request, for a text being edited or measured", () => {
+    const layer = text({ color: "#123456" });
+    expect(layerAppearance(layer, [], true)).toMatchObject({ ...clipped, background: "linear-gradient(#123456, #123456)", overflow: "visible" });
   });
 
   it("leaves other layer kinds' fills alone", () => {

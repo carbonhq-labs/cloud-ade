@@ -2493,11 +2493,20 @@ var CanvasAgent = (function(exports) {
 		if (hex) return hex.length === 3 || hex.length === 6 || /^(f|ff)$/.test(hex.slice(hex.length === 4 ? 3 : 6));
 		const fn = /^(rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(([^()]*)\)$/.exec(c);
 		if (fn) {
+			if (/\bfrom\b/.test(fn[2])) return false;
 			const alpha = fn[2].includes("/") ? fn[2].split("/")[1] : fn[2].split(",")[3];
 			return alpha === void 0 || ["1", "100%"].includes(alpha.trim());
 		}
-		return /^[a-z]+$/.test(c) && c !== "transparent" && c !== "currentcolor";
+		return /^[a-z]+$/.test(c) && !notOpaque.has(c);
 	}
+	var notOpaque = /* @__PURE__ */ new Set([
+		"transparent",
+		"currentcolor",
+		"inherit",
+		"initial",
+		"unset",
+		"revert"
+	]);
 	var paintedOverFill = /* @__PURE__ */ new Set([
 		"Text stroke",
 		"Inner shadow",
@@ -2507,16 +2516,21 @@ var CanvasAgent = (function(exports) {
 	* The colour a text layer can paint its glyphs with directly, else undefined and the fill stays
 	* clipped to the text. That clip costs WebKit an offscreen mask and a transparency layer per text
 	* run, each tile it repaints. Only where both look the same: an opaque fill, since the mask merges
-	* overlapping glyphs that a see-through colour would darken; no run with its own colour or paint,
-	* since the fill also paints beneath that run's antialiased edges.
+	* overlapping glyphs that a see-through colour would darken; no run with its own colour, paint or
+	* stroke, since the fill also paints beneath that run's antialiased edges or over its stroke.
 	*/
 	function plainTextColor(layer, tokens) {
-		if (layer.runs?.some((run) => run.style.color || run.style.backgroundImage)) return;
+		if (layer.runs?.some((run) => run.style.color || run.style.backgroundImage || run.style.WebkitTextStroke)) return;
 		if (layer.effects.some((e) => e.enabled && paintedOverFill.has(e.kind))) return;
 		const color = solidTextColor(layer, tokens);
 		if (color && opaque(color) && (typeof CSS === "undefined" || CSS.supports("color", color))) return color;
 	}
-	function layerAppearance(layer, tokens) {
+	/**
+	* A layer's paint as CSS. `clipText` keeps every text fill clipped to the text, the paint from
+	* before `plainTextColor`: for a text being edited, whose selection highlight and caret sit
+	* differently under glyphs painted as `color`, and for renders nobody sees whose styles are read.
+	*/
+	function layerAppearance(layer, tokens, clipText = false) {
 		const css = Object.fromEntries(Object.entries(layer.style).map(([k, v]) => [k === "borderRadius" ? "--ce-layer-radius" : k, resolve(v, tokens)]));
 		if (flowDisplay(css.display) === "grid") {
 			css.gridTemplateColumns ??= "repeat(3, minmax(0, 1fr))";
@@ -2586,7 +2600,7 @@ var CanvasAgent = (function(exports) {
 		}
 		css.background = fills.join(", ");
 		if (layer.kind === "Text") {
-			const plain = plainTextColor(layer, tokens);
+			const plain = !clipText && plainTextColor(layer, tokens);
 			if (plain) {
 				css.background = "";
 				css.color = plain;
@@ -2611,9 +2625,9 @@ var CanvasAgent = (function(exports) {
 			"color"
 		].map((k) => resolve(fields[k], tokens)).join(" ") + ")").join(" ");
 	}
-	function boardLayerStyle(layer, tokens, inFlow) {
+	function boardLayerStyle(layer, tokens, inFlow, clipText = false) {
 		return {
-			...layerAppearance(layer, tokens),
+			...layerAppearance(layer, tokens, clipText),
 			position: inFlow ? "relative" : "absolute",
 			left: inFlow ? void 0 : layer.x,
 			top: inFlow ? void 0 : layer.y,
@@ -30672,7 +30686,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		const nodes = /* @__PURE__ */ new Map();
 		function append(layer, parent, inFlow) {
 			const node = document.createElement("div");
-			const style = boardLayerStyle(layer, doc.tokens, inFlow);
+			const style = boardLayerStyle(layer, doc.tokens, inFlow, true);
 			node.style.borderRadius = "var(--ce-layer-radius, 0px)";
 			node.style.setProperty("--ce-layer-radius", String(Reflect.get(style, "--ce-layer-radius") ?? "0px"));
 			Object.assign(node.style, style, intrinsicStyle?.(layer), {

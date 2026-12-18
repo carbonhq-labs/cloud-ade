@@ -107,11 +107,15 @@ function opaque(color: string) {
   if (hex) return hex.length === 3 || hex.length === 6 || /^(f|ff)$/.test(hex.slice(hex.length === 4 ? 3 : 6));
   const fn = /^(rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(([^()]*)\)$/.exec(c);
   if (fn) {
+    // Relative colour syntax (`rgb(from #0008 r g b)`) keeps its origin's alpha unless it names one.
+    if (/\bfrom\b/.test(fn[2])) return false;
     const alpha = fn[2].includes("/") ? fn[2].split("/")[1] : fn[2].split(",")[3];
     return alpha === undefined || ["1", "100%"].includes(alpha.trim());
   }
-  return /^[a-z]+$/.test(c) && c !== "transparent" && c !== "currentcolor";
+  return /^[a-z]+$/.test(c) && !notOpaque.has(c);
 }
+// CSS-wide keywords take whatever the parent has, which may well be transparent.
+const notOpaque = new Set(["transparent", "currentcolor", "inherit", "initial", "unset", "revert"]);
 
 // These paint between the old clipped fill and the glyphs, so painting the glyphs themselves
 // would move them from over the fill to under it.
@@ -121,18 +125,23 @@ const paintedOverFill = new Set(["Text stroke", "Inner shadow", "Border"]);
  * The colour a text layer can paint its glyphs with directly, else undefined and the fill stays
  * clipped to the text. That clip costs WebKit an offscreen mask and a transparency layer per text
  * run, each tile it repaints. Only where both look the same: an opaque fill, since the mask merges
- * overlapping glyphs that a see-through colour would darken; no run with its own colour or paint,
- * since the fill also paints beneath that run's antialiased edges.
+ * overlapping glyphs that a see-through colour would darken; no run with its own colour, paint or
+ * stroke, since the fill also paints beneath that run's antialiased edges or over its stroke.
  */
 export function plainTextColor(layer: Layer, tokens: Token[]) {
-  if (layer.runs?.some((run) => run.style.color || run.style.backgroundImage)) return;
+  if (layer.runs?.some((run) => run.style.color || run.style.backgroundImage || run.style.WebkitTextStroke)) return;
   if (layer.effects.some((e) => e.enabled && paintedOverFill.has(e.kind))) return;
   const color = solidTextColor(layer, tokens);
   // An invalid colour drops the gradient and hides the text; dropped as `color`, it would inherit.
   if (color && opaque(color) && (typeof CSS === "undefined" || CSS.supports("color", color))) return color;
 }
 
-export function layerAppearance(layer: Layer, tokens: Token[]): CSSProperties {
+/**
+ * A layer's paint as CSS. `clipText` keeps every text fill clipped to the text, the paint from
+ * before `plainTextColor`: for a text being edited, whose selection highlight and caret sit
+ * differently under glyphs painted as `color`, and for renders nobody sees whose styles are read.
+ */
+export function layerAppearance(layer: Layer, tokens: Token[], clipText = false): CSSProperties {
   const css = Object.fromEntries(
     Object.entries(layer.style).map(([k, v]) => [
       k === "borderRadius" ? "--ce-layer-radius" : k,
@@ -209,7 +218,7 @@ export function layerAppearance(layer: Layer, tokens: Token[]): CSSProperties {
   }
   css.background = fills.join(", ");
   if (layer.kind === "Text") {
-    const plain = plainTextColor(layer, tokens);
+    const plain = !clipText && plainTextColor(layer, tokens);
     if (plain) {
       css.background = "";
       css.color = plain;
@@ -234,9 +243,9 @@ export function vectorShadowFilter(layer: Layer, tokens: Token[]) {
   ).join(" ");
 }
 
-export function boardLayerStyle(layer: Layer, tokens: Token[], inFlow: boolean): CSSProperties {
+export function boardLayerStyle(layer: Layer, tokens: Token[], inFlow: boolean, clipText = false): CSSProperties {
   return {
-    ...layerAppearance(layer, tokens),
+    ...layerAppearance(layer, tokens, clipText),
     position: inFlow ? "relative" : "absolute",
     left: inFlow ? undefined : layer.x,
     top: inFlow ? undefined : layer.y,

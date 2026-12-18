@@ -19,12 +19,13 @@ function sides(value: string | undefined) {
 // One page pixel covers every zoom at or above 1 ÷ device pixel ratio.
 const MARGIN = 1;
 
+const corners = ["borderRadius", "borderTopLeftRadius", "borderTopRightRadius", "borderBottomRightRadius", "borderBottomLeftRadius"];
 // What a box child may carry and still be placed by its `x`, `y`, `width` and `height` alone.
 const placed = new Set([
   "width", "height", "rotate", "opacity", "borderRadius", "mixBlendMode", "overflow", "display",
   "flexDirection", "alignItems", "justifyContent", "flexWrap", "gap", "padding", "alignContent",
   "gridTemplateColumns", "justifyItems", "fontFamily", "fontSize", "fontWeight", "fontStyle",
-  "lineHeight", "letterSpacing", "textAlign",
+  "lineHeight", "letterSpacing", "textAlign", ...corners.slice(1),
 ]);
 const flatFilters = new Set(["brightness", "contrast", "grayscale", "hue-rotate", "invert", "opacity", "saturate", "sepia"]);
 
@@ -87,10 +88,12 @@ export function clipIsIdle(frame: Layer, children: Map<string | null, Layer[]>, 
   const style = (layer: Layer, key: string) => resolve(layer.style[key], tokens);
   if (frame.kind !== "Frame" || inFlow || style(frame, "overflow") !== "hidden" || flowDisplay(style(frame, "display"))) return false;
   const width = length(style(frame, "width")), height = length(style(frame, "height"));
-  // A single radius; a larger circle than the real (inner, maybe elliptical) one only clips more.
-  const radius = length(style(frame, "borderRadius") || "0");
+  // The largest corner as one circle, which only clips more than the real (inner, maybe elliptical)
+  // corners. Figma import writes the shorthand and each corner's own key.
+  const radii = corners.map((k) => length(style(frame, k) || "0"));
   const own = reach(frame.effects, tokens);
-  if (width === null || height === null || radius === null || !own) return false;
+  if (width === null || height === null || radii.some((r) => r === null) || !own) return false;
+  const radius = Math.max(...(radii as number[]));
   // Absolute children are placed from the padding box, which is also what the clip keeps.
   const right = width - 2 * own.border, bottom = height - 2 * own.border;
   const inside = (l: number, t: number, rr: number, b: number) => {
