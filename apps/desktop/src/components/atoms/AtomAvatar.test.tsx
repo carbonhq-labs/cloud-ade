@@ -16,7 +16,7 @@ const setActive = (next: boolean) => {
   app.listeners.forEach((listener) => listener(next));
 };
 // An idle molecule never settles: its painter always says it is still moving.
-const paint = vi.hoisted(() => vi.fn((_ctx: unknown, _presence: string, _dt: number) => true));
+const paint = vi.hoisted(() => vi.fn((_ctx: unknown, _presence: string, _dt: number, _still: boolean, _snap?: boolean) => true));
 vi.mock("./molecule", () => ({ molecule: () => paint }));
 
 let frames = new Map<number, FrameRequestCallback>();
@@ -49,12 +49,13 @@ afterEach(() => {
 
 const { default: AtomAvatar } = await import("./AtomAvatar");
 
-async function mount(presence: "idle" | "working" = "idle") {
+type Presence = "idle" | "working" | "blocked";
+async function mount(presence: Presence = "idle") {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   await act(async () => root.render(<AtomAvatar look="carbon" presence={presence} size={24} railIcon />));
-  return { root, rerender: (next: "idle" | "working") => act(async () => root.render(<AtomAvatar look="carbon" presence={next} size={24} railIcon />)) };
+  return { root, rerender: (next: Presence) => act(async () => root.render(<AtomAvatar look="carbon" presence={next} size={24} railIcon />)) };
 }
 
 describe("AtomAvatar", () => {
@@ -90,15 +91,19 @@ describe("AtomAvatar", () => {
     await act(async () => root.unmount());
   });
 
-  it("still paints a mount and a presence change while inactive, frozen", async () => {
+  it("paints a presence change while inactive, snapped, and schedules nothing", async () => {
     setActive(false);
     const { root, rerender } = await mount();
-    expect(paint).toHaveBeenCalledTimes(1);
-    expect(paint.mock.calls[0][2]).toBe(0);
-    await rerender("working");
+    // The observer's first report wakes one more frame; spend it, so the only
+    // thing left to paint the change is the presence wake itself.
+    await act(async () => {});
     flush();
-    expect(paint).toHaveBeenCalledTimes(2);
-    expect(paint.mock.calls[1].slice(1, 3)).toEqual(["working", 0]);
+    expect(frames.size).toBe(0);
+    paint.mockClear();
+    await rerender("blocked");
+    expect(frames.size).toBe(1);
+    flush();
+    expect(paint.mock.calls.map((call) => call.slice(1))).toEqual([["blocked", 0, false, true]]);
     expect(frames.size).toBe(0);
     await act(async () => root.unmount());
   });

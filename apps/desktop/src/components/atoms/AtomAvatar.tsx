@@ -44,22 +44,24 @@ export default memo(function AtomAvatar({ look, presence, size, railIcon = false
     const draw = (now: number) => {
       frame = 0;
       if (!visible || document.hidden) { last = 0; return; }
-      // Unfocused, it still paints a mount or a presence change, frozen, and
-      // schedules nothing after; the first frame back steps by zero.
-      const held = !isAppActive();
       // The first frame is stamped with `performance.now()` and the rest with
       // rAF's frame time, which can be earlier: a negative step ran the
       // thinking lamp's index below zero and the painter threw.
-      const dt = last && !held ? Math.max(0, Math.min((now - last) / 1000, 0.05)) : 0;
-      last = held ? 0 : now;
+      const dt = last ? Math.max(0, Math.min((now - last) / 1000, 0.05)) : 0;
       const pixels = Math.round(size * devicePixelRatio);
       if (host.width !== pixels || host.height !== pixels) {
         host.width = host.height = pixels;
       }
       ctx.clearRect(0, 0, pixels, pixels);
-      const moving = paint(ctx, target.current, dt, motion.matches);
-      if (moving && !held) frame = requestAnimationFrame(draw);
-      else last = 0;
+      // Unfocused, a mount or a presence change still paints, snapped to the
+      // new presence, and nothing is scheduled after; the first frame back
+      // steps by zero, since `last` is cleared whenever the loop stops.
+      const active = isAppActive();
+      const moving = paint(ctx, target.current, dt, motion.matches, !active);
+      if (moving && active) {
+        last = now;
+        frame = requestAnimationFrame(draw);
+      } else last = 0;
     };
     function wake() {
       if (!frame) frame = requestAnimationFrame(draw);
