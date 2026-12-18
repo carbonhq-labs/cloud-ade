@@ -506,3 +506,43 @@ it("measures again after the window resizes, which can move a layer sized in vw 
   off();
   expect(relayouts).toBe(1);
 });
+
+it("measures again when a new document comes in, with no relayout", () => {
+  board = draw(6);
+  const layer = board.layers[2];
+  const el = board.els.get(layer.id)!;
+  board.api.selection.choose(layer.id, why);
+  hoverOver(board, board.layers[4].id);
+  const moved = { ...board.doc, elements: board.doc.elements.map((l) => (l.id === layer.id ? { ...l, x: l.x + 30 } : l)) };
+  boxes.set(el, { ...boxes.get(el)!, x: layer.x + 30 });
+  board.instance.setOptions({ id: "board", document: moved } as never);
+  board.api.viewport.setViewport({ x: 12, y: 0, zoom: 1 });
+  expectInPlace(board, "new document");
+});
+
+it("reads a layer no overlay expected when asked for it, against the world as it is", () => {
+  board = draw(8, { sizesItself: true });
+  // A size report starts a new pass with only that frame's name in it.
+  report([board.els.get(board.layers[0].id)!]);
+  board.api.viewport.setViewport({ x: -60, y: 25, zoom: 1.75 });
+  reads.count = reads.world = 0;
+  const el = board.els.get(board.layers[5].id)!;
+  const f = board.api.frameAt(board.instance.get(), board.layers[5].id);
+  expect(f && { x: f.left, y: f.top, w: f.width, h: f.height }).toEqual(shown(el));
+  // The world, then that layer's box and size.
+  expect(reads.world).toBe(1);
+  expect(reads.count).toBe(4);
+});
+
+it("reads every layer the overlays want behind one read of the world, before any of them writes", () => {
+  board = draw(10);
+  const keys = board.layers.slice(0, 3).map((l) => l.id);
+  board.api.selection.choose(keys[0], why);
+  for (const k of keys.slice(1)) board.api.selection.toggle(k, why);
+  hoverOver(board, board.layers[6].id);
+  reads.world = 0;
+  board.api.relayout();
+  // Ten names, three outlines and the hover: one look at the world for all of them.
+  expect(reads.world).toBe(1);
+  expectInPlace(board, "relayout");
+});

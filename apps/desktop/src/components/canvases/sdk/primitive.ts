@@ -432,44 +432,36 @@ export const canvasEditor = definePrimitive({
       return keys;
     };
     /**
-     * What can move a layer on the page. Never the camera: the world and the overlays both take it
-     * as a transform, so a box in canvas units holds through any pan or zoom. `layout` moves on every
-     * relayout and size report; `editing` and `building` change how a layer draws.
+     * What can move a layer on the page; never the camera, which the world and the overlays both
+     * take as a transform. `layout` covers relayouts and size reports, which is how an edited text,
+     * a playing video or a window resize lands. No `page`: a page switch derives a new `rev`.
      */
-    const placedAt = (s: State): unknown[] => [s.rev, s.page, s.layout, s.moving, s.resizing, s.reordering, s.editing, s.building];
+    const placedAt = (s: State): unknown[] => [s.rev, s.layout, s.moving, s.resizing];
     /**
-     * One look at the board per placement, shared by every overlay. Overlays bind one after another
-     * and each writes its box, so reading per overlay put a fresh layout between every write and the
-     * next read; the first overlay to ask reads all the others will want, before any of them writes.
-     * Kept across states while nothing in `placedAt` moves, so a pan or zoom step reads nothing: each
-     * read there forced a layout and a compositing walk, as the world's transform had just changed.
-     * `camera` is set when a look was taken before the world had a transform, which goes through the
-     * viewport and so holds only for that camera.
+     * One look at the board per placement, shared by every overlay: reading per overlay put a layout
+     * between each overlay's write and the next one's read. Kept while `placedAt` holds, so a pan or
+     * zoom step reads nothing, where each read forced a layout right after the world's transform.
      */
-    let pass: { placed: unknown[]; camera?: Viewport; looks: Map<string, Look | undefined> } | undefined;
-    // The state the overlays last asked for, what its names depend on, and whether its keys are read.
-    let asked: { s: State; placed: unknown[]; ats: Map<string, unknown[]>; read: boolean } | undefined;
-    const lookInto = (p: NonNullable<typeof pass>, s: State, keys: Iterable<string>) => {
+    let pass: { placed: unknown[]; looks: Map<string, Look | undefined>; batched?: State } | undefined;
+    // The state the overlays last asked for, and what its names depend on.
+    let asked: { s: State; placed: unknown[]; ats: Map<string, unknown[]> } | undefined;
+    /** Reads the keys the pass lacks, after one fresh read of the world, since a binding may have moved it. */
+    const lookInto = (p: NonNullable<typeof pass>, keys: Iterable<string>) => {
       let at: Origin | null = null;
       for (const k of keys) {
         if (p.looks.has(k)) continue;
-        // Each batch reads the world afresh: a binding since the last may have moved it.
         if (at === null) at = origin();
-        if (!at) p.camera = s.viewport;
         p.looks.set(k, look(k, at));
       }
     };
     const seen = (s: State, key: string) => {
-      if (asked?.s !== s) asked = { s, placed: placedAt(s), ats: new Map(), read: false };
-      if (!pass || pass.placed.some((v, i) => v !== asked!.placed[i]) || (pass.camera && pass.camera !== s.viewport)) {
-        pass = { placed: asked.placed, looks: new Map() };
-        asked.read = false;
+      if (asked?.s !== s) asked = { s, placed: placedAt(s), ats: new Map() };
+      if (!pass || pass.placed.some((v, i) => v !== asked!.placed[i])) pass = { placed: asked.placed, looks: new Map() };
+      if (pass.batched !== s) {
+        pass.batched = s;
+        lookInto(pass, wanted(s, asked.ats));
       }
-      if (!asked.read) {
-        asked.read = true;
-        lookInto(pass, s, wanted(s, asked.ats));
-      }
-      lookInto(pass, s, [key]);
+      lookInto(pass, [key]);
       return pass.looks.get(key);
     };
     const frameAt = (s: State, key: string) => {
