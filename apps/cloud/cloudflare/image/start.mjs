@@ -3,7 +3,8 @@ import { boatWindow } from "../../boatWindow.mjs";
 
 const ports = { "boat-api": "4719", "boat-billing": "4720", "boat-setup": "4721", "boat-worker": "4722" };
 
-export function settings(image, { ROLE, ROLE_ENV, INSTANCE, BOAT_CREDENTIAL, MAIL_TOKEN, BETA_MODE, BETA_EMAILS, BOAT_WINDOW }) {
+export function settings(image, { ROLE, ROLE_ENV, INSTANCE, BOAT_CREDENTIAL, MAIL_TOKEN, BETA_MODE, BETA_EMAILS, BOAT_WINDOW,
+  REVIEW_GATEWAY_KEY }) {
   const env = JSON.parse(ROLE_ENV);
   const worker = ROLE === "boat-worker";
   if (!Object.hasOwn(ports, ROLE) || image !== (worker ? "worker" : "service") ||
@@ -16,10 +17,12 @@ export function settings(image, { ROLE, ROLE_ENV, INSTANCE, BOAT_CREDENTIAL, MAI
         !["login", "billing", "full"].includes(BETA_MODE) || typeof BETA_EMAILS !== "string" || !BETA_EMAILS.trim())) ||
       env[worker ? "CARBON_BOAT_PREVIEW_PORT" : "CARBON_BOAT_LISTEN_PORT"] !== ports[ROLE] ||
       (worker ? !/^[!-~]{20,}$/.test(BOAT_CREDENTIAL) : BOAT_CREDENTIAL !== undefined) ||
+      (REVIEW_GATEWAY_KEY !== undefined && (!worker || !/^[!-~]{20,}$/.test(REVIEW_GATEWAY_KEY))) ||
+      env.CARBON_REVIEW_GATEWAY_KEY !== undefined ||
       (ROLE === "boat-api" ? !/^re_[\w-]{20,}$/.test(MAIL_TOKEN) : MAIL_TOKEN !== undefined)) {
     throw new Error("Invalid container role settings.");
   }
-  return { ROLE, ...env };
+  return { ROLE, ...env, ...REVIEW_GATEWAY_KEY && { CARBON_REVIEW_GATEWAY_KEY: REVIEW_GATEWAY_KEY } };
 }
 
 export function sendmail(token, send = fetch) {

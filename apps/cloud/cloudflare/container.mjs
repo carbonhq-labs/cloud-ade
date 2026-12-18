@@ -15,12 +15,13 @@ const exact = (values, keys) => Object.keys(values).length === keys.length && ke
 });
 
 export async function environment({ ROLE, SHARED, BUILD, ROLE_ENV, MAIL_TOKEN, BOAT_CREDENTIAL, CLAUDE_SUBSCRIPTIONS,
-  INVITE_ONLY, DATABASE_TARGET, BETA_MODE, BETA_EMAILS, BOAT_WINDOW }) {
+  INVITE_ONLY, DATABASE_TARGET, BETA_MODE, BETA_EMAILS, BOAT_WINDOW, REVIEW_GATEWAY_KEY }) {
   if (!Object.hasOwn(ports, ROLE) || !/^[a-f0-9]{64}$/.test(BUILD) || !SHARED ||
       !exact(SHARED, common) || SHARED.CARBON_SPLIT_PROFILE !== "boat" ||
       SHARED.CARBON_BOAT_DELIVERY !== "1" || !ROLE_ENV) return null;
   const worker = ROLE === "boat-worker";
   if (BOAT_WINDOW !== undefined && (!worker || INVITE_ONLY !== true)) return null;
+  if (REVIEW_GATEWAY_KEY !== undefined && (!worker || !/^[!-~]{20,}$/.test(REVIEW_GATEWAY_KEY))) return null;
   const gate = worker ? "BOAT_APPROVE" : "BOAT_HOSTED_APPROVE";
   const settings = JSON.parse(ROLE_ENV);
   const name = SHARED.CARBON_SPLIT_NAME;
@@ -58,6 +59,7 @@ export async function environment({ ROLE, SHARED, BUILD, ROLE_ENV, MAIL_TOKEN, B
     }
   }
   if (worker) env.BOAT_CREDENTIAL = BOAT_CREDENTIAL;
+  if (REVIEW_GATEWAY_KEY) env.REVIEW_GATEWAY_KEY = REVIEW_GATEWAY_KEY;
   if (ROLE === "boat-api") env.MAIL_TOKEN = MAIL_TOKEN;
   const bytes = new TextEncoder();
   if (Object.entries(env).some(([k, v]) => bytes.encode(k + v).length > 16000)) return null;

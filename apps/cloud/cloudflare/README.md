@@ -73,7 +73,7 @@ Each private Worker takes a `ROLE_ENV` secret containing a JSON object of **stri
 | `boat-api` | `CARBON_IDENTITY_SECRET`, `CARBON_DISPATCH_SECRET` | `MAIL_TOKEN` for Resend (sending only, verified sender `verify@carbonhq.sh`), `BETA_EMAILS`, `BETA_MODE` |
 | `boat-setup` | `CARBON_ENCRYPTION_SECRET` | None |
 | `boat-billing` | `CARBON_BOAT_POLAR_TOKEN`, `CARBON_BOAT_POLAR_WEBHOOK`, `CARBON_BOAT_PROOF_PRIVATE_KEY` | None |
-| `boat-worker` | `CARBON_DISPATCH_SECRET`, `CARBON_WORKER_SECRET`, `CARBON_ENCRYPTION_SECRET` | `BOAT_CREDENTIAL` restricted to this organization and `BOAT_WINDOW` |
+| `boat-worker` | `CARBON_DISPATCH_SECRET`, `CARBON_WORKER_SECRET`, `CARBON_ENCRYPTION_SECRET` | `BOAT_CREDENTIAL` restricted to this organization, `BOAT_WINDOW`, and optionally `REVIEW_GATEWAY_KEY`, Carbon's Vercel AI Gateway key for pull request reviews |
 
 For approved activation only, add `CARBON_BOAT_HOSTED_APPROVE` equal to the deployment name inside the API, setup and billing objects. The worker instead requires `CARBON_BOAT_APPROVE` equal to the deployment name. A scheduled worker can start even if the edge is closed. Leave all GitHub App and publishing settings absent. A catalog-management token is not a runtime billing token.
 
