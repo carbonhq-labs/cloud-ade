@@ -681,11 +681,11 @@ export const LayerNode = memo(function LayerNode({
   const flow = inFlow(doc, layer);
   const style = useMemo((): CSSProperties => {
     const base = boardLayerStyle(layer, doc.tokens, flow);
-    // Drags write translate and --resize-width/-height; the committed size is only the fallback.
+    // Drags write --resize-* and translate; the committed box is only the fallback.
     return {
       ...base,
-      left: flow ? undefined : `${layer.x}px`,
-      top: flow ? undefined : `${layer.y}px`,
+      left: flow ? undefined : `var(--resize-x, ${layer.x}px)`,
+      top: flow ? undefined : `var(--resize-y, ${layer.y}px)`,
       width: sized(layer, "width") ? `var(--resize-width, ${layer.style.width})` : base.width,
       height: sized(layer, "height") ? `var(--resize-height, ${layer.style.height})` : base.height,
     };

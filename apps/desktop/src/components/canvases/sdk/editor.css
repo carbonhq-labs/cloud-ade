@@ -281,6 +281,8 @@ button.cs-fold:hover { color: var(--foreground); }
 .cs-layer {
   outline: none;
   border-radius: var(--ce-layer-radius, 0px);
+  --resize-x: initial;
+  --resize-y: initial;
   --resize-width: initial;
   --resize-height: initial;
 }
