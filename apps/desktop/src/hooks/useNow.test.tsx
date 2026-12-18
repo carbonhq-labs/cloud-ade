@@ -55,6 +55,14 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+/// Runs `step` outside `act`, which would flush any render it scheduled and hide
+/// whether the clock was read synchronously.
+function bare(step: () => void) {
+  const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  env.IS_REACT_ACT_ENVIRONMENT = false;
+  try { step(); } finally { env.IS_REACT_ACT_ENVIRONMENT = true; }
+}
+
 const tick = (ms: number) => act(async () => { vi.advanceTimersByTime(ms); });
 const last = () => renders[renders.length - 1];
 
@@ -75,9 +83,11 @@ describe("useNow", () => {
     await tick(60_000);
     expect(renders.length).toBe(count);
     expect(vi.getTimerCount()).toBe(0);
-    // Synchronous on return, not on the next tick.
-    act(() => setActive(true));
-    expect(last()).toBe(61_000);
+    // Synchronous on return, not on the next tick or the next render.
+    bare(() => {
+      setActive(true);
+      expect(last()).toBe(61_000);
+    });
     await tick(1000);
     expect(last()).toBe(62_000);
   });
@@ -89,8 +99,10 @@ describe("useNow", () => {
     await tick(10_000);
     expect(renders.length).toBe(count);
     expect(vi.getTimerCount()).toBe(0);
-    act(() => resize(40));
-    expect(last()).toBe(10_000);
+    bare(() => {
+      resize(40);
+      expect(last()).toBe(10_000);
+    });
     await tick(1000);
     expect(last()).toBe(11_000);
   });
