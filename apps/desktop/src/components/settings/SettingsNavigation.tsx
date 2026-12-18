@@ -63,11 +63,16 @@ export const SETTINGS_TABS = [
 
 export type SettingsTab = (typeof SETTINGS_TABS)[number]["id"];
 
+// Pages that only mean something inside a paid workspace, so a free user never sees them.
+const PAID_ONLY = new Set<string>(["referrals", "security", "reviewRepositories", "reviewAgent", "workspace", "workspaceIdentity",
+  "workspaceIssues", "workspaceDocks", "workspaceMembers", "workspaceActivity", "workspaceAudit"]);
+const FREE_CARBON = ["workspaceUsage", "workspaceBilling"];
+
 function useSettingsCatalog() {
   const preview = useWorkspacePreview();
   const { w, overview } = useCloudAccount(true);
   const split = !!(overview?.sandbox || overview?.hosted);
-  return SETTINGS_TABS.filter(page => {
+  const catalog = SETTINGS_TABS.filter(page => {
     if (page.id === "workspaceMachines" || page.id === "workspaceReviews") return !split && !!w?.plan;
     return true;
   }).map(page => {
@@ -87,8 +92,15 @@ function useSettingsCatalog() {
         default: return page.group === "Organization" && !w?.plan;
       }
     };
-    return { ...page, disabled: unavailable() };
+    return { ...page, group: page.group as string, disabled: unavailable() };
   });
+  if (w?.plan) return catalog;
+  // A free user has no organization to manage, so the pages it could use join Carbon's and the rest go.
+  const kept = catalog.filter(page => !page.disabled && !PAID_ONLY.has(page.id));
+  const moved = FREE_CARBON.flatMap(id => kept.filter(page => page.id === id).map(page => ({ ...page, group: "Carbon" })));
+  const rest = kept.filter(page => !FREE_CARBON.includes(page.id));
+  const at = rest.findIndex(page => page.id === "changelog");
+  return [...rest.slice(0, at), ...moved, ...rest.slice(at)];
 }
 
 export function useVisibleSettingsTabs() {

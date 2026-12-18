@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ArrowUp, ExternalLink, LoaderCircle, Tag, UserRound, Plus } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { invoke } from "@/lib/transport";
+import { useCloudAccount } from "@/lib/workspaceCloud";
 import type { PullRequest } from "@/types/events";
 import { readDraft, useDraft } from "@/hooks/useDraft";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
@@ -60,6 +61,8 @@ export function PullFields(props: PullProps & { options: ReturnType<typeof usePu
   const { pr, options: { data, error, reload } } = props;
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState("");
+  // Reviewers and labels are a paid feature; a free user's panel leaves both rows out.
+  if (!useCloudAccount(true).w?.plan) return null;
   if (error) return <div className="col-span-2 text-muted-foreground">
     Reviewer and label editing unavailable.
     <Button size="sm" variant="ghost" onClick={reload}>Retry</Button>

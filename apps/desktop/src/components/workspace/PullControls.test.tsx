@@ -10,6 +10,11 @@ import { PullComment, usePullOptions, PullFields } from "./PullControls";
 
 vi.mock("@/lib/transport", () => ({ invoke: vi.fn() }));
 vi.mock("@/hooks/useHighlighter", () => ({ useHighlighter: () => false }));
+const account = vi.hoisted(() => ({ plan: "plus" as string | null }));
+vi.mock("@/lib/workspaceCloud", async original => ({
+  ...await original<typeof import("@/lib/workspaceCloud")>(),
+  useCloudAccount: () => ({ w: account.plan ? { id: "studio", plan: account.plan } : undefined }),
+}));
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 const mock = vi.mocked(invoke);
 const url = "https://github.com/example/carbon/pull/42";
@@ -20,6 +25,23 @@ let root: ReturnType<typeof createRoot>;
 afterEach(() => {
   act(() => root.unmount());
   vi.resetAllMocks();
+  account.plan = "plus";
+});
+
+it("leaves reviewers and labels out for a free user", async () => {
+  account.plan = null;
+  root = createRoot(container);
+  mock.mockResolvedValueOnce({ pullRequest: { url, viewerCanUpdate: true, reviewRequests: { nodes: [] }, labels: { nodes: [] } },
+    assignableUsers: { nodes: [] }, labels: { nodes: [] } });
+  function Fields() {
+    return <PullFields {...props} options={usePullOptions(props)}/>;
+  }
+  await act(async () => root.render(<TooltipProvider><Fields/></TooltipProvider>));
+  expect(container.textContent).toBe("");
+  account.plan = "plus";
+  await act(async () => root.render(<TooltipProvider><Fields/></TooltipProvider>));
+  expect(container.textContent).toContain("Add reviewers");
+  expect(container.textContent).toContain("Add labels");
 });
 
 it("keeps failed GitHub comments and posts the draft only on explicit submission", async () => {
