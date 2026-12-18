@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { REPO } from "@/lib/links";
 import { count, money, pct } from "./format";
 import { Molecule } from "./Molecule";
 import {
@@ -889,7 +890,7 @@ export const SLIDES: Slide[] = [
               ["X", "x.com/matthieu_pm", "https://x.com/matthieu_pm"],
               ["GitHub", "github.com/matthieu-pm", "https://github.com/matthieu-pm"],
               ["Carbon", "carbonhq.sh", "https://carbonhq.sh"],
-              ["Source", "github.com/carbonhq-labs/cloud-ade", "https://github.com/carbonhq-labs/cloud-ade"],
+              ["Source", REPO.replace("https://", ""), REPO],
             ].map(([label, value, href]) => (
               <div key={label}>
                 <dt>{label}</dt>

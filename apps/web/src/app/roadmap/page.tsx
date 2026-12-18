@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { MarketingFooter } from "@/components/home/MarketingFooter";
 import { Title } from "@/components/home/Section";
 import { MarketingNav } from "@/components/home/MarketingNav";
-import { REPO } from "@/lib/links";
+import { CLOUD_ADE_REPO } from "@/lib/links";
 import r from "./art.module.css";
 import { Art } from "./art";
 import { THEMES, VOTABLE, type Item, type Status } from "./items";
@@ -148,7 +148,7 @@ export default function Roadmap() {
               </p>
             </div>
             <a
-              href={`${REPO}/issues/new`}
+              href={`${CLOUD_ADE_REPO}/issues/new`}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex min-h-10 shrink-0 items-center justify-center self-start rounded-[8px] bg-white px-4 text-[14px] font-medium text-[#0A0A0A] shadow-[inset_0_-1px_0_rgb(0_0_0/24%),0_2px_4px_rgb(0_0_0/16%)] transition-transform active:scale-[0.96] sm:self-auto light:bg-[#0A0A0A] light:text-white"

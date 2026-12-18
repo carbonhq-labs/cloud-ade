@@ -56,7 +56,7 @@
 - [Server and CLI installer](https://carbonhq.sh/install.sh): Shell installer for the standalone CLI and Linux server.
 - [Changelog](https://carbonhq.sh/changelog): Published changes by release.
 - [Roadmap](https://carbonhq.sh/roadmap): Shipped and planned work by area.
-- [Source repository](https://github.com/carbonhq-labs/cloud-ade): Project source, build instructions, and contribution history.
+- [Source repository](https://github.com/matthieu-pm/carbonhq): Project source, build instructions, and contribution history.
 - [GitHub releases](https://github.com/carbonhq-labs/cloud-ade/releases): App and CLI releases and artifacts.
 - [GitHub issues](https://github.com/carbonhq-labs/cloud-ade/issues): Project bug reports and feature requests.
 - [Apache License 2.0](https://github.com/carbonhq-labs/cloud-ade/blob/main/LICENSE): Carbon's software license.
