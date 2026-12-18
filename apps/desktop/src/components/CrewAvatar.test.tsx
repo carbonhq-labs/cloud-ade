@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -102,5 +104,15 @@ describe("CrewAvatar", () => {
     expect(frames.size).toBe(1);
     await act(async () => root.unmount());
     host.remove();
+  });
+
+  // The published index.d.ts is CRLF; a hunk in LF no longer matches it byte
+  // for byte, and the repo's text=auto would strip the CRs on commit.
+  it("keeps the patch's index.d.ts hunk in CRLF", () => {
+    const patch = readFileSync(resolve(__dirname, "../../../../patches/bot-avatars@0.2.2.patch"), "latin1");
+    const hunk = patch.slice(patch.indexOf("diff --git a/dist/index.d.ts"), patch.indexOf("diff --git a/dist/index.es.js"));
+    const body = hunk.split("\n").filter((line) => /^[+ -](?![+-]{2} )/.test(line));
+    expect(body.length).toBeGreaterThan(3);
+    expect(body.filter((line) => !line.endsWith("\r"))).toEqual([]);
   });
 });

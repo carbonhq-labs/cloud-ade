@@ -3,6 +3,10 @@
 
 apps/cli/skill/SKILL.md text eol=lf
 
+# A dependency patch keeps the line endings of the file it patches, CRLF in
+# bot-avatars' index.d.ts; normalizing them breaks the hunk.
+patches/*.patch -text
+
 # ts-rs emits trailing spaces in generated type declarations.
 apps/desktop/src/types/events.ts whitespace=-blank-at-eol
 
