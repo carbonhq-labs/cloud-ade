@@ -1,3 +1,4 @@
+import { appearanceSchema } from "./appearance.mjs";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { open, hash, now } from "./store.mjs";
 import { requireThat } from "./plans.mjs";
@@ -193,7 +194,7 @@ export async function deployment(config) {
         to_regclass('public.workspace_models') IS NOT NULL AND to_regclass('public.workspace_threads') IS NOT NULL AS ready`)).ready;
     // Workspace instructions, Git defaults and the workspace profile arrived within a version, so a deployment already
     // on it creates the tables and their grants here.
-    const settingsTables = ["workspace_instructions", "git_defaults", "workspace_profile"];
+    const settingsTables = ["workspace_instructions", "git_defaults", "workspace_profile", "appearance", "wallpapers"];
     const addInstructions = store.initializeSchema && installed === version && !(await store.one(store.postgres
       ? `SELECT ${settingsTables.map(name => `to_regclass('public.${name}') IS NOT NULL`).join(" AND ")} AS ready`
       : `SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table'
@@ -204,7 +205,7 @@ export async function deployment(config) {
         await migrateCore(store, signInConfig(store, config));
         await connections(store, config.encryptionSecret);
       }
-      await store.exec([splitBillingSchema, dispatchSchema, onboardingSchema, instructionSchema, gitDefaultsSchema, profileSchema].join("\n"));
+      await store.exec([splitBillingSchema, dispatchSchema, onboardingSchema, instructionSchema, gitDefaultsSchema, profileSchema, appearanceSchema].join("\n"));
       if (isolated) {
         await store.exec(checkoutSchema);
         await store.exec(chatSchema);

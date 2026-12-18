@@ -1,4 +1,6 @@
-import { useMemo } from "react";
+import { useDiffView, useDiffColors, useDiffMarkdown } from "@/lib/viewPreferences";
+import { Markdown } from "./Markdown";
+import { useMemo, useState } from "react";
 import { getFiletypeFromFileName, parseDiffFromFile } from "@pierre/diffs";
 import { FileDiff } from "@pierre/diffs/react";
 
@@ -14,22 +16,13 @@ import { cn } from "@/lib/utils";
 export default function DiffView({
   sides,
   className,
-  diffStyle = "unified",
-  overflow = "wrap",
+  diffStyle: explicitStyle,
+  overflow: explicitOverflow,
   fill = false,
   unsafeCSS,
 }: {
   sides: EditSides;
   className?: string;
-  /// Side by side, or one column. Only the repo view's own pane asks for
-  /// `split`, and it must pass `overflow: "scroll"` with it — the library only
-  /// wires the two columns' scrolling together when lines can overflow, so a
-  /// wrapping split view scrolls its halves independently.
-  ///
-  /// A prop rather than a second component: the highlighter gate below is the
-  /// part that is easy to get wrong, and it should exist once. Changing it
-  /// repaints the same instance and never re-tokenizes — the layout is the
-  /// client's, while the worker pool's cache is keyed on the text.
   diffStyle?: "unified" | "split";
   overflow?: "wrap" | "scroll";
   /// Let the **loading stand-in** grow to its container instead of capping at
@@ -48,6 +41,10 @@ export default function DiffView({
   // would have to cross every row component to reach one leaf.
   const { pair, resolvedMode } = useCodeThemeWithMode();
 
+  const [layout] = useDiffView();
+  const [colors] = useDiffColors();
+  const diffStyle = explicitStyle ?? layout;
+  const overflow = explicitOverflow ?? (diffStyle === "split" ? "scroll" : "wrap");
   const name = basename(sides.path);
   const ready = useHighlighter(getFiletypeFromFileName(name), pair);
 
@@ -60,9 +57,7 @@ export default function DiffView({
     () => ({
       theme: pair,
       themeType: resolvedMode,
-      // Unified by default: the transcript column is far too narrow for two
-      // gutters plus two code columns, and a side-by-side view there wraps into
-      // noise. A dedicated pane has the width and asks for `split`.
+      diffIndicators: "classic" as const,
       diffStyle,
       // The row above already names the file, so a second header would repeat
       // it directly under itself.
@@ -75,7 +70,7 @@ export default function DiffView({
     [pair, resolvedMode, diffStyle, overflow, unsafeCSS],
   );
 
-  const frame = cn("overflow-hidden rounded-md border border-border/60 text-code", className);
+  const frame = cn("overflow-hidden rounded-md border border-border/60 text-code", colors === "accessible" && "accessible-diff", className);
 
   // An unhighlighted stand-in rather than an empty box: a grammar fetch runs
   // from ~10ms to several hundred, and a blank frame that long reads as a
@@ -105,5 +100,19 @@ export default function DiffView({
     );
   }
 
-  return <FileDiff fileDiff={fileDiff} options={options} className={frame} />;
+  const diff = <FileDiff fileDiff={fileDiff} options={options} className={frame} />;
+  return !fill && /\.(?:mdx?|markdown)$/i.test(name) && sides.newText
+    ? <MarkdownDiff text={sides.newText}>{diff}</MarkdownDiff>
+    : diff;
+}
+
+export function MarkdownDiff({ text, children }: { text: string; children: React.ReactNode }) {
+  const [preferred] = useDiffMarkdown();
+  const [override, setOverride] = useState<boolean>();
+  const preview = override ?? preferred === "preview";
+  return <div>
+    <button className="mb-1 text-xs text-muted-foreground hover:text-foreground"
+      onClick={() => setOverride(!preview)}>{preview ? "Source diff" : "Rendered preview"}</button>
+    {preview ? <div className="rounded-md border p-3"><Markdown>{text}</Markdown></div> : children}
+  </div>;
 }

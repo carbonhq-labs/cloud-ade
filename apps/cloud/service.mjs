@@ -1,3 +1,4 @@
+import { appearance, uploadLimit } from "./appearance.mjs";
 import { reviews } from "./reviews.mjs";
 import { recordActivity, projectSettings, setGitDefaults, setInstructions, setOrganization, setWorkflow, usageRows } from "./settings.mjs";
 import { projectConfig } from "./projectConfig.mjs";
@@ -138,6 +139,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
   } : undefined), authSecret);
   async function dispatch(action, user, data, session) {
     const uid = user.id;
+    if (action === "appearance" || action === "wallpaper") return appearance(store, uid, data, action === "wallpaper");
     if (action === "overview") {
       const versions = await store.hasPlan(uid) ? await models.versions(uid) : {};
       const workspaces = await store.overview(uid, driver.requiresModel ? async (owner, provider) => !await models.read(owner, provider) : undefined);
@@ -383,7 +385,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
         await delivery.webhook(await read(req, 5 * 1024 * 1024), req.headers);
         return json({});
       }
-      const body = (await read(req, path === "/handoffRestore" ? 3 * 1024 * 1024 :
+      const body = (await read(req, path === "/wallpaper" ? uploadLimit : path === "/handoffRestore" ? 3 * 1024 * 1024 :
         ["/artifactCreate", "/artifactReplace"].includes(path) ? 12 * 1024 * 1024 :
         ["/projectFiles", "/canvasSave", "/sharedWrite", "/transcriptSync"].includes(path) ? 24 * 1024 * 1024 : undefined)).toString("utf8");
       if (path === "/polar") {

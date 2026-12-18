@@ -1,16 +1,19 @@
-/// Appearance state lives on `<html>` as attributes, mirrored to localStorage and
-/// stamped before first paint by the script in index.html: `data-theme` (palette) ×
-/// `data-mode` (light/dark), plus `data-transparency` and `data-vibrancy`, which
-/// [useGlass](../hooks/useGlass.ts) owns from mount on and derives from the theme —
-/// neither is a preference and neither is stored.
-///
-/// A theme carries its own background, so there is no second axis for it. That was
-/// tried: a backdrop the reader picked apart from the palette could not reach
-/// `--composer`, which has to stay an opaque fill, and a grey composer on a tinted
-/// page is what a second axis buys.
+import { paintPalette, palette, type Copies } from "./palettes";
 
 export type ThemeName =
   | "default"
+  | "capy"
+  | "absolutely"
+  | "oled"
+  | "codex"
+  | "evernight"
+  | "everforest"
+  | "firecrawl"
+  | "github"
+  | "hub"
+  | "linear"
+  | "notion"
+  | "one"
   | "catppuccin"
   | "gruvbox"
   | "one-dark-pro"
@@ -53,30 +56,31 @@ export type Theme = {
 };
 
 export const THEMES: Theme[] = [
-  // Labelled for the app, still `default` on the wire. The id is what `coerceTheme`
-  // falls back to, what the pre-paint script in index.html stamps, and what every
-  // retired name (`neutral`, `shadcn`) lands on — renaming it would strand every
-  // stored pick on a palette that no longer answers to what is written down.
   { id: "default", label: "Carbon", flatInFullscreen: true },
+  { id: "capy", label: "Capy", flatInFullscreen: true },
+  { id: "absolutely", label: "Absolutely", flatInFullscreen: true },
+  { id: "oled", label: "OLED", flatInFullscreen: true },
   {
     id: "catppuccin",
     label: "Catppuccin",
     flatInFullscreen: true,
     credit: { name: "Catppuccin", url: "https://github.com/catppuccin/catppuccin" },
   },
-  // Ported from `cobalt2-vscode` rather than `wesbos/cobalt2`, and the distinction
-  // is the licence rather than the colours: the original Sublime repo carries no
-  // licence file at all, so it grants nothing. The VS Code port is MIT.
+  { id: "codex", label: "Codex", flatInFullscreen: true },
+  { id: "evernight", label: "Evernight", flatInFullscreen: true },
+  { id: "everforest", label: "Everforest", flatInFullscreen: true },
+  { id: "firecrawl", label: "Firecrawl", flatInFullscreen: true },
+  { id: "github", label: "GitHub", flatInFullscreen: true },
   {
-    id: "cobalt2",
-    label: "Cobalt2",
+    id: "gruvbox",
+    label: "Gruvbox",
     flatInFullscreen: true,
-    darkOnly: true,
-    credit: { name: "Cobalt2", url: "https://github.com/wesbos/cobalt2-vscode" },
+    credit: { name: "gruvbox", url: "https://github.com/morhetz/gruvbox" },
   },
-  // Dark only because the upstream theme is. Atom's One Light is the obvious light
-  // side and is deliberately not reached for here: it is a different project under a
-  // different copyright, so pairing them would credit one palette and ship two.
+  { id: "hub", label: "Hub", flatInFullscreen: true },
+  { id: "linear", label: "Linear", flatInFullscreen: true },
+  { id: "notion", label: "Notion", flatInFullscreen: true },
+  { id: "one", label: "One", flatInFullscreen: true },
   {
     id: "one-dark-pro",
     label: "One Dark Pro",
@@ -85,10 +89,11 @@ export const THEMES: Theme[] = [
     credit: { name: "One Dark Pro", url: "https://github.com/Binaryify/OneDark-Pro" },
   },
   {
-    id: "gruvbox",
-    label: "Gruvbox",
+    id: "cobalt2",
+    label: "Cobalt2",
     flatInFullscreen: true,
-    credit: { name: "gruvbox", url: "https://github.com/morhetz/gruvbox" },
+    darkOnly: true,
+    credit: { name: "Cobalt2", url: "https://github.com/wesbos/cobalt2-vscode" },
   },
 ];
 
@@ -179,10 +184,11 @@ export function coerceTheme(raw: string | null): ThemeName {
 /// dark-only theme drawn dark leaves a light reader light for the next theme. The `.dark` class is set alongside
 /// `data-mode` because shadcn primitives and Streamdown both style through `dark:`
 /// variants — dropping it would leave them light against a dark palette.
-export function applyTheme(name: ThemeName, mode: ThemeMode): ResolvedMode {
+export function applyTheme(name: ThemeName, mode: ThemeMode, copies?: Copies): ResolvedMode {
   const resolved = resolvedModeFor(name, mode);
   const el = document.documentElement;
 
+  paintPalette(el, palette(name, resolved, copies));
   el.dataset.theme = name;
   el.dataset.mode = resolved;
   el.classList.toggle("dark", resolved === "dark");
@@ -202,10 +208,7 @@ export function applyTheme(name: ThemeName, mode: ThemeMode): ResolvedMode {
 export function readStoredTheme(): { name: ThemeName; mode: ThemeMode } {
   try {
     const stored = localStorage.getItem(MODE_KEY);
-    // Nothing stored in a dev build means Catppuccin, matching index.html.
-    const name = coerceTheme(
-      localStorage.getItem(THEME_KEY) ?? (import.meta.env.DEV ? "catppuccin" : null),
-    );
+    const name = coerceTheme(localStorage.getItem(THEME_KEY));
     const mode =
       stored === "light" || stored === "dark" || stored === "system"
         ? stored

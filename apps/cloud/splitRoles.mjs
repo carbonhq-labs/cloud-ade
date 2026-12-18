@@ -11,11 +11,11 @@ const common = {
 const tasks = "split_runtime members projects project_details project_copies grants machines usage task_events dispatch_lock dispatch_jobs split_chats";
 const policies = {
   api: {
-    select: `${common.select} ${tasks} user session account api_keys member_details task_labels issue_sources
+    select: `${common.select} ${tasks} appearance wallpapers user session account api_keys member_details task_labels issue_sources
       sharing_defaults invites invite_targets workflow git_defaults workspace_instructions workspace_profile transcripts task_notices task_follows split_onboarding_codes split_checkout_tickets`,
-    insert: `${common.insert} user session account api_keys members member_details dispatch_audit split_onboarding_codes split_checkout_tickets`,
-    update: "session",
-    delete: "session api_keys split_onboarding_codes split_checkout_tickets",
+    insert: `${common.insert} appearance wallpapers user session account api_keys members member_details dispatch_audit split_onboarding_codes split_checkout_tickets`,
+    update: "session appearance",
+    delete: "wallpapers session api_keys split_onboarding_codes split_checkout_tickets",
     columns: {
       select: { provider_connections: "owner provider nonce", project_recipes: "project version" },
       insert: { workspaces: "id name owner", dispatch_jobs: "id workspace member issuer request action digest position created deadline payload" },

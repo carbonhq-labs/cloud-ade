@@ -1,3 +1,4 @@
+import { appearance, uploadLimit } from "./appearance.mjs";
 import { createServer } from "node:http";
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
@@ -144,12 +145,16 @@ export async function hostedApi(config) {
       const workflow = workflows && /^workflows\/(submit|receipt)$/.exec(action);
       const handoff = app.checkout && ["checkout","portal"].includes(action);
       requireThat(task || workflow || handoff || (hosted && action === "onboarding/setup") || (app.team && action === "team/revoke") ||
-        ["overview","apiKeyCreate","apiKeyList","apiKeyRevoke","onboarding/workspace"].includes(action), "Unknown route.", 404);
+        ["appearance","wallpaper","overview","apiKeyCreate","apiKeyList","apiKeyRevoke","onboarding/workspace"].includes(action), "Unknown route.", 404);
       const session = await auth.api.getSession({ headers: new Headers({ authorization: req.headers.authorization ?? "" }) });
       requireThat(session?.user, "Sign in again.", 401);
       const { id, name, email } = session.user;
       requireThat(!invites || invites.includes(email?.toLowerCase()), "Sign in again.", 401);
       await verified(id);
+      if (action === "appearance" || action === "wallpaper") {
+        const upload = action === "wallpaper";
+        return json(await appearance(store, id, await data(upload ? uploadLimit : 65536), upload));
+      }
       if (action === "onboarding/workspace") return json(await enroll("workspace", await data(), id));
       if (action === "overview") {
         if (limitedBeta) {

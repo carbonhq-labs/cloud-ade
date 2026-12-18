@@ -1,3 +1,4 @@
+import { appearanceSchema } from "./appearance.mjs";
 import { reviewSchema } from "./reviews.mjs";
 import { artifactSchema, revokeArtifacts } from "./artifacts.mjs";
 import { taskActivitySchema, revokeTaskAccess } from "./taskActivity.mjs";
@@ -68,6 +69,7 @@ export function open(file, databaseUrl) {
     CREATE INDEX IF NOT EXISTS allowance ON usage(workspace, period);
     CREATE INDEX IF NOT EXISTS machine_workspace ON machines(workspace);
     ${settingsSchema}
+    ${appearanceSchema}
     ${artifactSchema}
     ${taskActivitySchema(postgres)}
     ${apiKeySchema}
