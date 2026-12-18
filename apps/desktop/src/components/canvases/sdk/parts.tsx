@@ -448,8 +448,10 @@ function Board({ file }: { file: CanvasFile }) {
     return { target: { kind: "element" as const, selector: layer.id, tag: layer.kind, text: layer.name },
       rect: { x: box.left - origin.left, y: box.top - origin.top, width: box.width, height: box.height } };
   }
-  // After every render the layers are where React drew them, so overlays measure again.
-  useLayoutEffect(() => api.relayout());
+  const controlledVideo = tool === "select" && soleLayer(doc, selected)?.kind === "Video" ? selected[0] : null;
+  // Once React has drawn new layers the overlays measure again. Only then: every name measures on
+  // a relayout, and a render for a pick or a tool moves no layer.
+  useLayoutEffect(() => api.relayout(), [api, drawn, doc, editing, controlledVideo]);
   return usePart(
     canvasEditor,
     "board",
@@ -461,7 +463,7 @@ function Board({ file }: { file: CanvasFile }) {
       children: (
         <>
           <World>
-            <ControlledVideo.Provider value={tool === "select" && soleLayer(doc, selected)?.kind === "Video" ? selected[0] : null}>
+            <ControlledVideo.Provider value={controlledVideo}>
               {/* A layer of their own, so a change to the overlays above never repaints every layer. */}
               <div ref={layers} className="cs-layers">
               {drawn.map((layer) => (
