@@ -77,3 +77,23 @@ export function around(index: number, total: number): Span {
   const start = Math.max(0, index - 2);
   return { start, end: Math.min(total, start + MOUNT_CAP) };
 }
+
+/// A window held as turn keys, so it stays on the same turns when a page of
+/// older ones lands above or the live session appends one. `end: null` is the
+/// live end.
+export type HeldSpan = { start: string | null; end: string | null };
+
+/// Where a held window sits in `turns` now. A start no longer there falls
+/// back to the newest `FIRST_MOUNT`, an end no longer there to the live end.
+export function resolveSpan(held: HeldSpan, turns: readonly { key: string }[]): Span {
+  const start = held.start == null ? -1 : turns.findIndex((turn) => turn.key === held.start);
+  const last = held.end == null ? -1 : turns.findIndex((turn) => turn.key === held.end);
+  const end = last < 0 ? turns.length : last + 1;
+  return { start: Math.min(start < 0 ? firstMount(turns.length) : start, end), end };
+}
+
+/// `span` as the keys to hold it by, or null when it holds no turn.
+export function holdSpan(span: Span, turns: readonly { key: string }[]): HeldSpan | null {
+  if (span.start >= turns.length) return null;
+  return { start: turns[span.start].key, end: span.end >= turns.length ? null : turns[span.end - 1].key };
+}

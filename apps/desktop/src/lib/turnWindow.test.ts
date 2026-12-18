@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { FIRST_MOUNT, MOUNT_CAP, MOUNT_STEP, around, firstMount, newest, stepNewer, stepOlder } from "./turnWindow";
+import { FIRST_MOUNT, MOUNT_CAP, MOUNT_STEP, around, firstMount, holdSpan, newest, resolveSpan, stepNewer, stepOlder } from "./turnWindow";
 
 describe("firstMount", () => {
   it("starts FIRST_MOUNT turns from the end", () => {
@@ -54,5 +54,37 @@ describe("around", () => {
     expect(around(100, 583)).toEqual({ start: 98, end: 98 + MOUNT_CAP });
     expect(around(1, 583)).toEqual({ start: 0, end: MOUNT_CAP });
     expect(around(580, 583)).toEqual({ start: 578, end: 583 });
+  });
+});
+
+describe("holdSpan and resolveSpan", () => {
+  const keys = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => ({ key: `t${from + i}` }));
+
+  it("keeps a window on the same turns when an older page lands above", () => {
+    const turns = keys(50, 100);
+    const held = holdSpan({ start: 10, end: 30 }, turns)!;
+    const grown = [...keys(0, 50), ...turns];
+    expect(resolveSpan(held, grown)).toEqual({ start: 60, end: 80 });
+  });
+
+  it("follows the live end as turns are appended", () => {
+    const turns = keys(0, 20);
+    const held = holdSpan(newest(turns.length), turns)!;
+    expect(held.end).toBeNull();
+    expect(resolveSpan(held, keys(0, 23))).toEqual({ start: 20 - FIRST_MOUNT, end: 23 });
+  });
+
+  it("stays put when cut off from the live end", () => {
+    const turns = keys(0, 100);
+    const held = holdSpan({ start: 40, end: 60 }, turns)!;
+    expect(resolveSpan(held, keys(0, 105))).toEqual({ start: 40, end: 60 });
+  });
+
+  it("falls back to the newest turns when its start is gone", () => {
+    expect(resolveSpan({ start: "gone", end: null }, keys(0, 30))).toEqual(newest(30));
+  });
+
+  it("holds nothing past the last turn", () => {
+    expect(holdSpan({ start: 5, end: 5 }, keys(0, 5))).toBeNull();
   });
 });

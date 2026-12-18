@@ -39,7 +39,7 @@ import { useAskClaimed } from "@/lib/askClaims";
 import type { ChildAsk } from "@/lib/atomAsks";
 import { splitIssueProposal, useIssueReview } from "@/lib/issueDraft";
 import { loadOlder } from "@/lib/olderPages";
-import { around, firstMount, newest, stepNewer, stepOlder, type Span } from "@/lib/turnWindow";
+import { around, holdSpan, newest, resolveSpan, stepNewer, stepOlder, type HeldSpan, type Span } from "@/lib/turnWindow";
 import type { SessionSnapshot } from "@/types/events";
 import { OPENS_TAB } from "@/lib/newTabIntent";
 
@@ -420,6 +420,9 @@ function ChatImpl({
   // observer's callback outlives the render that made it.
   const [atBottom, setAtBottom] = useState(true);
   const attachedRef = useRef(true);
+  // `reveal` is declared above the window, so it reaches it through these.
+  const turnCountRef = useRef(0);
+  const setSpanRef = useRef<(span: Span) => void>(() => {});
   const syncAtBottom = () => {
     const el = scrollRef.current;
     if (el) setAtBottom(attachedRef.current && el.scrollHeight - el.scrollTop - el.clientHeight < AT_BOTTOM_PX);
@@ -448,6 +451,12 @@ function ChatImpl({
     setExpanded(key);
     const request = requests.find(r => r.key === key);
     if (active && preview && !preview.demo && request?.ask.type === "questions_asked") return;
+    // The decision rows draw at the live end alone, so a window cut off from it
+    // moves back there first; its commit pins to the bottom, where they sit.
+    if (!attachedRef.current) {
+      followRef.current = true;
+      setSpanRef.current(newest(turnCountRef.current));
+    }
     requestAnimationFrame(() => decision.current?.scrollIntoView({ block: "nearest" }));
   };
   const reviewState = useIssueReview(session?.sessionId ?? null, active);
@@ -542,7 +551,7 @@ function ChatImpl({
   // at the live end (`end: null`) without moving it, and a page of older turns
   // landing above stays unmounted until the reader scrolls up to it, where an
   // index would have shifted onto the page and mounted it whole.
-  const [mount, setMount] = useState<{ sessionId: string | null; start: string | null; end: string | null }>({
+  const [mount, setMount] = useState<HeldSpan & { sessionId: string | null }>({
     sessionId: null,
     start: null,
     end: null,
@@ -554,21 +563,22 @@ function ChatImpl({
   const span = useMemo<Span>(() => {
     if (tail != null) return { start: Math.max(0, turns.length - tail), end: turns.length };
     if (mount.sessionId !== session?.sessionId) return newest(turns.length);
-    const start = mount.start == null ? -1 : turns.findIndex((turn) => turn.key === mount.start);
-    const last = mount.end == null ? -1 : turns.findIndex((turn) => turn.key === mount.end);
-    const end = last < 0 ? turns.length : last + 1;
-    return { start: Math.min(start < 0 ? firstMount(turns.length) : start, end), end };
+    return resolveSpan(mount, turns);
   }, [tail, turns, mount, session?.sessionId]);
   const attached = span.end >= turns.length;
   attachedRef.current = attached;
+  turnCountRef.current = turns.length;
   const setSpan = (next: Span) => {
-    if (!session || next.start >= turns.length) return;
-    setMount({
-      sessionId: session.sessionId,
-      start: turns[next.start].key,
-      end: next.end >= turns.length ? null : turns[next.end - 1].key,
-    });
+    const held = session && holdSpan(next, turns);
+    if (held) setMount({ sessionId: session.sessionId, ...held });
   };
+  setSpanRef.current = setSpan;
+  // The opening window is a count from the end until something holds it, so
+  // held as keys at once: otherwise, with no step ever needed, each turn the
+  // session appended unmounted the oldest one drawn and lost what it had open.
+  useLayoutEffect(() => {
+    if (tail == null && session && mount.sessionId !== session.sessionId && turns.length) setSpan(span);
+  }, [session?.sessionId, turns.length]);
   // A turn that only ran tools, under no prompt or one the user did not type,
   // draws nothing here, and an empty wrapper would still take a gap and a date.
   // Memoized with the stamps below, so a render the turns did not cause — the
@@ -623,18 +633,32 @@ function ChatImpl({
   // A smooth scroll the app started, a timer until it lands. No step runs
   // meanwhile: its correction writes `scrollTop`, which cuts a glide short.
   const gliding = useRef(0);
+  const landing = useRef<(() => void) | null>(null);
+  const stopGlide = () => {
+    clearTimeout(gliding.current);
+    gliding.current = 0;
+    landing.current?.();
+    landing.current = null;
+  };
   const glide = (scroller: HTMLElement, top: number) => {
+    stopGlide();
     const land = () => {
-      clearTimeout(gliding.current);
-      gliding.current = 0;
-      scroller.removeEventListener("scrollend", land);
+      stopGlide();
       reachRef.current();
     };
-    clearTimeout(gliding.current);
     gliding.current = window.setTimeout(land, GLIDE_MS);
     scroller.addEventListener("scrollend", land);
+    landing.current = () => scroller.removeEventListener("scrollend", land);
     scroller.scrollTo({ top, behavior: "smooth" });
   };
+  // Step state belongs to the session that asked for it. A step asked for just
+  // before a switch whose new window has the same numbers never commits a change,
+  // so nothing else would clear it and this pane would never step again.
+  useLayoutEffect(() => {
+    stepping.current = false;
+    pendingJump.current = null;
+    stopGlide();
+  }, [session?.sessionId]);
 
   // The turn at the top of the view and where it sits in the content, so
   // anything that moves it — a step mounting turns above, a turn above growing
@@ -718,16 +742,34 @@ function ChatImpl({
     // are a line or two, so forty of them can be barely more than the screen,
     // and trimming by count alone re-mounted them on every change of direction.
     const far = Math.max(el.clientHeight * KEEP_SCREENS, REACH_MIN_PX * 2);
-    const node = (index: number) =>
-      contentRef.current?.querySelector<HTMLElement>(`[data-turn="${turns[index]?.key}"]`);
-    if (next.end < span.end) {
-      const first = node(next.end);
-      if (first && first.getBoundingClientRect().top - el.getBoundingClientRect().bottom < far) next = { ...next, end: span.end };
+    //
+    // So the cut moves out to the first drawn turn that far away, and a cut
+    // with none keeps everything. Judged on drawn turns, since the messages
+    // view draws no node for most: a hidden turn costs nothing mounted, and
+    // trimming one let a short window trade turns between its edges forever.
+    if (next.end < span.end || next.start > span.start) {
+      const nodes = new Map<string, HTMLElement>();
+      contentRef.current?.querySelectorAll<HTMLElement>("[data-turn]").forEach((n) => nodes.set(n.dataset.turn!, n));
+      const view = el.getBoundingClientRect();
+      let end = span.end;
+      for (let i = next.end; i < span.end; i++) {
+        const n = nodes.get(turns[i].key);
+        if (n && n.getBoundingClientRect().top - view.bottom >= far) {
+          end = i;
+          break;
+        }
+      }
+      let start = span.start;
+      for (let i = next.start - 1; i >= span.start; i--) {
+        const n = nodes.get(turns[i].key);
+        if (n && view.top - n.getBoundingClientRect().bottom >= far) {
+          start = i + 1;
+          break;
+        }
+      }
+      next = { start: Math.min(next.start, start), end: Math.max(next.end, end) };
     }
-    if (next.start > span.start) {
-      const last = node(next.start - 1);
-      if (last && el.getBoundingClientRect().top - last.getBoundingClientRect().bottom < far) next = { ...next, start: span.start };
-    }
+    if (next.start === span.start && next.end === span.end) return;
     stepping.current = true;
     if (!followRef.current) holdTopTurn(el);
     setSpan(next);
@@ -837,7 +879,7 @@ function ChatImpl({
 
   useEffect(() => () => {
     cancelAnimationFrame(spyFrame.current);
-    clearTimeout(gliding.current);
+    stopGlide();
   }, []);
 
   // The rail overlays the scroller as a sibling rather than sitting inside it,
@@ -1018,8 +1060,8 @@ function ChatImpl({
             className="chat-messages mx-auto flex max-w-3xl flex-col gap-4 px-6 pt-[calc(1.5rem+var(--snap,0px))] pb-6"
           >
             {shownTurns.map((turn, i) => (
-              // The wrapper is what the rail measures and scrolls to. It stands in
-              // for the block as the flex item; `chat-turn` lets one off screen skip layout.
+              // The wrapper is what the rail measures and scrolls to, and stands in
+              // for the block as the flex item.
               <div
                 key={turn.key}
                 data-turn={turn.key}
@@ -1061,7 +1103,11 @@ function ChatImpl({
               </div>
             ))}
 
-            {attached && reviewState.value && (reviewState.value.draft.title || reviewState.value.created) && !shownTurns.some((turn) => turn.key === proposal?.turnKey) && (
+            {/* What follows belongs at the live end. A window cut off from it would
+                draw these under an old turn, as if the conversation ended there;
+                the jump button and `ConversationActions` stand in meanwhile. */}
+            {attached && <>
+            {reviewState.value && (reviewState.value.draft.title || reviewState.value.created) && !shownTurns.some((turn) => turn.key === proposal?.turnKey) && (
               <div className="mt-4"><IssueReview sessionId={session.sessionId} proposal={proposal?.proposal ?? reviewState.value.draft}
                 review={reviewState.value} error={reviewState.error} saving={reviewState.saving} busy={busy} /></div>
             )}
@@ -1106,6 +1152,7 @@ function ChatImpl({
                 reason={apiRetry.reason}
               />
             )}
+            </>}
           </div>
         </div>
 
