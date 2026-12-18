@@ -647,6 +647,44 @@ describe("lifting drafted layers", () => {
     document.dispatchEvent(pointer("pointerup", 1187, 408, 0));
   });
 
+  it("rounds a lifted move again for a zoom taken mid-drag, with no pointer move", async () => {
+    board = draw(4);
+    board.api.viewport.setViewport({ x: 0, y: 0, zoom: 0.1 });
+    const key = board.layers[1].id;
+    board.els.get(key)!.dispatchEvent(pointer("pointerdown", 10, 10));
+    document.dispatchEvent(pointer("pointermove", 10.7, 13.4));
+    document.dispatchEvent(pointer("pointermove", 16.6, 13.4));
+    await frame();
+    board.api.viewport.setViewport({ x: 0, y: 0, zoom: 4 });
+    const { dx, dy } = board.instance.get().moving!;
+    const [tx, ty] = translateOf(key).split(" ").map(parseFloat);
+    // Rounded at 10% it sat up to 5 canvas units off, 20 device pixels at 400%.
+    expect(Math.abs(tx - dx) * 4).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(ty - dy) * 4).toBeLessThanOrEqual(0.5);
+    document.dispatchEvent(pointer("pointerup", 16, 13, 0));
+  });
+
+  it("places a lifted resize's corner exactly, unrounded, so the anchored edge holds still", async () => {
+    vi.stubGlobal("devicePixelRatio", 2);
+    board = draw(4);
+    board.api.viewport.setViewport({ x: 0, y: 0, zoom: 1.37 });
+    const layer = board.layers[2];
+    await pick(board, layer.id);
+    const handle = board.selection.querySelector<HTMLElement>('[data-resize-handle="nw"]')!;
+    handle.dispatchEvent(pointer("pointerdown", 400, 400));
+    for (const [x, y] of [[412.3, 419.9], [425.1, 431.7], [431.3, 447.9]]) {
+      document.dispatchEvent(pointer("pointermove", x, y));
+      await frame();
+      const { box } = board.instance.get().resizing!;
+      expect(isLifted(layer.id)).toBe(true);
+      expect(translateOf(layer.id)).toBe(`${box.x - layer.x}px ${box.y - layer.y}px`);
+    }
+    // The corner sat between device pixels at least once, so rounding it would have shown.
+    const { box } = board.instance.get().resizing!;
+    expect(Math.abs((box.x - layer.x) * 1.37 * 2 - Math.round((box.x - layer.x) * 1.37 * 2))).toBeGreaterThan(0.01);
+    document.dispatchEvent(pointer("pointerup", 431, 447, 0));
+  });
+
   it("moves a lifted layer by whole device pixels, at a fractional zoom on a 2x display", async () => {
     vi.stubGlobal("devicePixelRatio", 2);
     board = draw(4);

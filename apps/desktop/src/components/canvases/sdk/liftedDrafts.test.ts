@@ -44,6 +44,9 @@ describe("keepsStacking", () => {
     expect(keepsStacking(page({ ...frame, style: { ...frame.style, mixBlendMode: "multiply" } }, child({ mixBlendMode: "normal", zIndex: "auto" })), frame.id)).toBe(true);
     expect(keepsStacking(page(withEffect(frame, "Backdrop filter")), frame.id)).toBe(false);
     expect(keepsStacking(page(frame, withEffect(child({}), "Backdrop filter", false)), frame.id)).toBe(true);
+    expect(keepsStacking(page(frame, child({ backdropFilter: "blur(4px)" })), frame.id)).toBe(false);
+    expect(keepsStacking(page(frame, child({ WebkitBackdropFilter: "blur(4px)" })), frame.id)).toBe(false);
+    expect(keepsStacking(page(frame, child({ backdropFilter: "none", WebkitBackdropFilter: "" })), frame.id)).toBe(true);
   });
 
   it("answers for the document asked about, not one asked before", () => {

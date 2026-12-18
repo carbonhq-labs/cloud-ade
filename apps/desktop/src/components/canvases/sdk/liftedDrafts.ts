@@ -32,11 +32,14 @@ export function keepsStacking(doc: Document, key: string): boolean {
     const inside = subtree(doc, [key]);
     keeps = !doc.elements.some((l) => {
       if (!inside.has(l.id)) return false;
+      const style = l.style as Record<string, string | undefined>;
+      const set = (v: string | undefined, none: string) => !!v && v !== none;
       if (l.effects.some((e) => e.enabled && e.kind === "Backdrop filter")) return true;
+      if (set(style.backdropFilter, "none") || set(style.WebkitBackdropFilter, "none")) return true;
       if (l.id === key) return false;
-      const blend = l.style.mixBlendMode,
-        z = (l.style as Record<string, string | undefined>).zIndex;
-      return (!!blend && blend !== "normal") || (!!z && z !== "auto");
+      const blend = style.mixBlendMode,
+        z = style.zIndex;
+      return set(blend, "normal") || set(z, "auto");
     });
     known.set(key, keeps);
   }

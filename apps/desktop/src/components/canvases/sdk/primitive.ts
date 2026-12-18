@@ -850,14 +850,19 @@ export const canvasEditor = definePrimitive({
       count <= MAX_LIFTED && (!!s.moving?.keys.includes(key) || keepsStacking(s.doc, key));
     /**
      * A drafted layer's live style. A lifted layer moves by `translate` alone, a resize's new corner
-     * included, so a step only moves its compositing layer, and by whole device pixels so its bitmap
-     * is never resampled. An unlifted resize places its corner with `left`/`top`, as it always did.
+     * included, so a step only moves its compositing layer; a lifted move goes by whole device pixels
+     * at the current zoom, so its bitmap is never resampled. An unlifted resize places its corner
+     * with `left`/`top`, as it always did.
      */
     const draftStyle = (s: State, key: string, up: boolean) => {
       const out: [string, string][] = [];
       let dx = 0,
         dy = 0;
-      if (s.moving?.keys.includes(key)) [dx, dy] = [s.moving.dx, s.moving.dy];
+      // Only a move is rounded: a resize redraws the layer at its new size anyway, and rounding its
+      // corner but not its size would shake the anchored edge by half a device pixel.
+      if (s.moving?.keys.includes(key)) [dx, dy] = up
+        ? [onDevicePixels(s.moving.dx, s.viewport.zoom, devicePixelRatio), onDevicePixels(s.moving.dy, s.viewport.zoom, devicePixelRatio)]
+        : [s.moving.dx, s.moving.dy];
       if (s.resizing?.key === key) {
         const { box } = s.resizing,
           l = layers().get(key);
@@ -869,7 +874,6 @@ export const canvasEditor = definePrimitive({
           else out.push(["--resize-x", box.x + "px"], ["--resize-y", box.y + "px"]);
         }
       }
-      if (up) [dx, dy] = [onDevicePixels(dx, s.viewport.zoom, devicePixelRatio), onDevicePixels(dy, s.viewport.zoom, devicePixelRatio)];
       if (dx || dy) out.push(["translate", `${dx}px ${dy}px`]);
       return out;
     };
@@ -879,6 +883,7 @@ export const canvasEditor = definePrimitive({
     const lifted = new Set<string>(),
       lowering = new Map<string, number>();
     let liftedAt = 0,
+      styledAt = 0,
       lowered = false,
       reliftFrame = 0,
       relifting: ReturnType<typeof setTimeout> | undefined;
@@ -952,7 +957,10 @@ export const canvasEditor = definePrimitive({
         }, 150);
       }
       // `rev`: the document changed under a resize, which places its corner against the committed box.
-      if (!changed.some((k) => k === "moving" || k === "resizing" || k === "lasso" || (k === "rev" && drafted.size))) return;
+      // A zoom: a lifted move is rounded to the device pixels of the zoom it was written at.
+      const rezoomed = changed.includes("viewport") && drafted.size > 0 && s.viewport.zoom !== styledAt;
+      if (!rezoomed && !changed.some((k) => k === "moving" || k === "resizing" || k === "lasso" || (k === "rev" && drafted.size))) return;
+      styledAt = s.viewport.zoom;
       const keys = new Set([...(s.moving?.keys ?? []), ...(s.resizing ? [s.resizing.key] : [])]);
       for (const [key, props] of drafted) {
         if (keys.has(key)) continue;
