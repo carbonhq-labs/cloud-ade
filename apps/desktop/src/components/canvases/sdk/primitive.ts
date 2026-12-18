@@ -728,8 +728,9 @@ export const canvasEditor = definePrimitive({
       return out;
     };
     // Drafted layers are lifted onto compositing layers of their own (`data-lifted`): on the shared
-    // `.cs-layers` bitmap every drag step repainted it, text glyphs and all (#839). The lift
-    // outlives the drop by two frames, so the commit's frame never pays for the repaint as well.
+    // `.cs-layers` bitmap every drag step repainted it, text glyphs and all (Board task
+    // carbonlabs/cloud-ade #850 (Design canvas 120 fps)). The lift outlives the drop by two
+    // frames, so the commit's frame never pays for the repaint as well.
     const lifted = new Set<string>();
     let liftedAt = 0,
       frame = 0,
