@@ -16,7 +16,7 @@ import { billing } from "./billing.mjs";
 import { automations } from "./automations.mjs";
 import { crews, crewSchema } from "./crew.mjs";
 import { artifacts } from "./artifacts.mjs";
-import { taskActivity } from "./taskActivity.mjs";
+import { syncActivity, activityReport, taskActivity } from "./taskActivity.mjs";
 import { taskApi } from "./taskApi.mjs";
 import { shared } from "./shared.mjs";
 import { machines } from "./machines.mjs";
@@ -118,7 +118,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
     ? previewGateway({ url, store, fleet, driver, environment }) : null;
   const collaborate = await shared(store, fleet);
   const catalog = { preview: !!previewCode, compute: !driver.disabled, publishing, lifecycle: !driver.disabled, jobs: fleet.jobEnabled,
-    artifacts: true, artifactCapture: setupEnabled && !!driver.captureArtifact, taskActivity: activityEnabled, apiAccess: activityEnabled,
+    artifacts: true, artifactCapture: setupEnabled && !!driver.captureArtifact, activityReport: true, taskActivity: activityEnabled, apiAccess: activityEnabled,
     checkoutReviews: setupEnabled && !!driver.reviewCheckout, automationEvents: setupEnabled && !!driver.requiresModel, delegation,
     inspection: setupEnabled && !!driver.inspect, handoff: setupEnabled && !!driver.capture && !!driver.restore, portPreviews: !!ports,
     projectSetup: true, setupBuilds: setupEnabled && driver.savedSnapshots !== false,
@@ -217,6 +217,8 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
       throw new Refusal(503, "Cloud machines are disabled in this preview.");
     }
     if (action === "activity") return auditRows(store, w, uid);
+    if (action === "syncActivity") return syncActivity(store, id, uid, data);
+    if (action === "activityReport") return activityReport(store, id, uid);
     if (action === "usage") return usageRows(store, w, uid);
     if (action === "workflow") return setWorkflow(store, w, data);
     if (action === "gitDefaults") return setGitDefaults(store, w, data);
@@ -383,7 +385,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
         await delivery.webhook(await read(req, 5 * 1024 * 1024), req.headers);
         return json({});
       }
-      const body = (await read(req, path === "/handoffRestore" ? 3 * 1024 * 1024 :
+      const body = (await read(req, path === "/syncActivity" ? 2 * 1024 * 1024 : path === "/handoffRestore" ? 3 * 1024 * 1024 :
         ["/artifactCreate", "/artifactReplace"].includes(path) ? 12 * 1024 * 1024 :
         ["/projectFiles", "/canvasSave", "/sharedWrite", "/transcriptSync"].includes(path) ? 24 * 1024 * 1024 : undefined)).toString("utf8");
       if (path === "/polar") {

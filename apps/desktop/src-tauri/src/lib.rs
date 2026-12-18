@@ -142,6 +142,7 @@ pub mod skills;
 pub mod store;
 mod profile_usage;
 mod session_usage;
+mod organization_activity;
 mod token_ledger;
 mod terminal;
 #[cfg(feature = "desktop")]
