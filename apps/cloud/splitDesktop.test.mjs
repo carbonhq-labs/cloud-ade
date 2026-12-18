@@ -88,6 +88,10 @@ test("desktop registration and checkout require a signed event, and cancellation
     assert(paid.verifiedUntil > Date.now() / 1000 && paid.verifiedUntil < paid.expires);
     const member = (await overview()).user.id, project = randomUUID();
     await f.store.run("INSERT INTO projects VALUES(?,?,?,'','private')", project, workspace, member);
+    const device = randomUUID();
+    const groups = [{ project, hours: [[Math.floor(Date.now()/3600000), 1, 1500, 0, 0, 0]], pulls: [] }];
+    await call("syncActivity", { workspace, device, groups });
+    assert.deepEqual((await call("activityReport", { workspace })).local, [{ device, member, groups }]);
     const model = await (await connections(f.store, f.encryptionSecret)).save(member, "anthropic", "sk-ant-api-" + secret());
     const { token } = await call("apiKeyCreate", { workspace, project, name: "Desktop fixture", days: 1, dailyLimit: 2,
       scopes: ["tasks:create","usage:read"], size: "small", harness: "claude_code", modelProvider: "anthropic",
@@ -99,6 +103,8 @@ test("desktop registration and checkout require a signed event, and cancellation
     assert.equal((await fetch(portal, { method: "POST" })).status, 200);
     assert.equal((await current()).plan, null);
     await call("api/v1/tasks", task(), 402, token);
+    await call("activityReport", { workspace }, 402);
+    await call("syncActivity", { workspace, device, groups }, 402);
     let started = 0;
     worker = await privateWorker({ ...f.workerConfig, manual: true }, {
       simulated: true, requiresModel: true, async start() { started++; },

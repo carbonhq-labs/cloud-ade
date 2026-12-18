@@ -353,3 +353,33 @@ test("a fast local agent reply creates one notification without opening the chat
   const result = await f.owner("taskFeed");
   assert.deepEqual(result.items.map(row => [row.machine, row.kind]), [[machine, "completed"]]);
 });
+
+test("organization activity exposes durations for visible tasks and protects private PR events", async t => {
+  const f = await fixture(t);
+  const machine = await f.launch();
+  const at = now();
+  f.signals = [{ id: randomUUID(), kind: "completed", created: at, duration: 7400 }];
+  await f.tick();
+  await f.store().run("INSERT INTO task_events(machine,source,kind,created,private) VALUES(?, 'pr','feedback_ci',?,1)", machine, at);
+  const turn = { machine, kind: "turn", at: at * 1000, duration: 7400 };
+  assert.deepEqual((await f.owner("activityReport")).tasks, [turn, { machine, kind: "feedback_ci", at: at * 1000 }]);
+  assert.deepEqual((await f.member("activityReport")).tasks, [turn]);
+  await f.store().run("UPDATE machines SET audience='private' WHERE id=?", machine);
+  assert.deepEqual((await f.member("activityReport")).tasks, []);
+  await f.member("activityReport", { workspace: randomUUID() }, 403);
+});
+
+test("Mac snapshots replace retries, isolate members and follow revoked project access", async t => {
+  const { owner, member, project, store } = await fixture(t);
+  const device = randomUUID();
+  const hours = [[Math.floor(now() / 3600), 2, 30000, 1, 0, 0]];
+  const group = { project, hours, pulls: [[12, now() * 1000]] };
+  await member("syncActivity", { device, groups: [{ project: null, hours, pulls: [] }] });
+  await member("syncActivity", { device, groups: [{ ...group, text: "private" }] });
+  assert.deepEqual((await owner("activityReport")).local, [{ member: member.id, groups: [group] }]);
+  assert.equal((await member("activityReport")).local[0].device, device);
+  await owner("syncActivity", { device, groups: [{ ...group, hours: [["secret"]] }] }, 400);
+  await store().run("UPDATE projects SET audience='private' WHERE id=?", project);
+  assert.deepEqual((await owner("activityReport")).local, []);
+  await member("syncActivity", { device, groups: [group] }, 400);
+});

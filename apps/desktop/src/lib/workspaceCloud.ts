@@ -55,6 +55,7 @@ export type Catalog = {
   delivery?: boolean;
   apiAccess?: boolean;
   taskActivity?: boolean;
+  activityReport?: boolean;
   artifacts?: boolean; artifactCapture?: boolean;
   inspection?: boolean; portPreviews?: boolean; handoff?: boolean; delegation?: boolean;
   preview?: boolean; compute?: boolean; publishing?: boolean; lifecycle?: boolean; jobs?: boolean;

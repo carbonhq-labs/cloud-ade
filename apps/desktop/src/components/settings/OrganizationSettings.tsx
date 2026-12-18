@@ -15,8 +15,8 @@ import {
 } from "@/lib/workspaceCloud";
 import { CancelOrConfirm } from "./InRowConfirm";
 import BillingSettings from "./BillingSettings";
+import Activity from "./activity/Activity";
 import IdentitySettings from "./IdentitySettings";
-import { OrganizationTasks } from "./OrganizationTasks";
 import { initials, rasterLogo } from "./organizationLogo";
 import SettingRow from "./SettingRow";
 
@@ -58,6 +58,7 @@ function Page({ section, w, overview }: Props & { section: Section }) {
   if (section === "workspaceBilling" && plan) {
     return <BillingSettings w={w} overview={overview} plan={plan} />;
   }
+  if (section === "workspaceActivity") return w.plan ? <Activity w={w} overview={overview} /> : null;
   const role = w.owner ? "Owner" : w.admin ? "Admin" : shared ? "Shared tasks only" : "Member";
   const identity = section === "workspaceIdentity";
   return <fieldset disabled={busy} className="settings-stack min-w-0 text-ui wrap-anywhere">
@@ -82,7 +83,6 @@ function Page({ section, w, overview }: Props & { section: Section }) {
     {section === "workspaceMembers" && <Members w={w} overview={overview} />}
     {section === "workspaceIssues" && <Issues w={w} />}
     {section === "workspaceBilling" && <InactiveBilling w={w} overview={overview} />}
-    {section === "workspaceActivity" && <OrganizationTasks w={w} overview={overview} />}
     {section === "workspaceDocks" && <Group title="Docks">
       <div className={row}>
         <div className="flex-1 basis-60"><p>Private hosts</p><p className={muted}>This beta runs Cloud tasks on managed machines. You can’t attach your own host to this workspace.</p></div>

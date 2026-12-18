@@ -57,7 +57,7 @@ test("carbon-serve reports a fast first turn without a chat reader, then outstan
       }
       const [event] = poll.events;
       assert.ok(event.id && event.created >= start && event.created <= Math.floor(Date.now() / 1000));
-      assert.deepEqual(poll.events, [{ kind, id: id ?? event.id, created: event.created }]);
+      assert.deepEqual(poll.events, [{ kind, id: id ?? event.id, created: event.created, ...(["completed", "interrupted"].includes(kind) && { duration: 1 }) }]);
       return poll;
     }
     assert.fail(`Missing ${kind} signal`);
