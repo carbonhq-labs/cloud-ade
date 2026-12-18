@@ -911,6 +911,28 @@ test("hosted owners save organization settings and Git defaults through the work
   }
 });
 
+for (const delivery of [false, true]) {
+  test(`an offline v${delivery ? 7 : 6} migration restores private review preferences for the worker alone`, options, async t => {
+    const f = await hostedFixture({ mail() {}, workflows: true, delivery, deferWorker: true });
+    t.after(f.close);
+    if (delivery) await f.owner.store.exec("DROP TABLE review_people, review_statuses");
+    else await f.owner.store.exec(`REVOKE ALL ON review_people FROM carbon_${f.workerConfig.deployment}_worker;
+      INSERT INTO review_people(member,own) VALUES('sam',1)`);
+    await f.stop();
+    const { workerSecret, dispatchSecret } = f.workerConfig;
+    const migration = { ...f.setupConfig, role: "migrate", databaseUrl: f.db(), workerSecret, dispatchSecret, identitySecret: f.apiConfig.identitySecret };
+    for (const config of [migration, migration, f.setupConfig, f.apiConfig, f.workerConfig]) await (await deployment(config)).close();
+    const worker = new pg.Client({ connectionString: f.db("worker") });
+    await worker.connect();
+    try {
+      if (!delivery) assert.equal((await worker.query("SELECT own FROM review_people WHERE member='sam'")).rows[0].own, 1);
+      await worker.query("INSERT INTO review_people(member,own) VALUES('sam',0) ON CONFLICT(member) DO UPDATE SET own=0");
+      await assert.rejects(worker.query("UPDATE review_people SET member='other'"), { code: "42501" });
+      await assert.rejects(worker.query("DELETE FROM review_people"), { code: "42501" });
+    } finally { await worker.end(); }
+  });
+}
+
 test("an offline v7 migration adds workspace settings, audit subjects and domains with their grants", options, async t => {
   const f = await hostedFixture({ mail() {}, delivery: true, deferWorker: true });
   t.after(f.close);

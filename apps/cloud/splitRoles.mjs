@@ -111,6 +111,8 @@ function runtimePolicies(hosted, workflows, delivery) {
     });
     api.columns.update.schedules = "split_guard";
     api.sequences += " schedule_runs_rowid_seq";
+    for (const op of ["select","insert"]) worker[op] += " review_people";
+    worker.columns.update.review_people = "own login connection";
     const runs = " schedules schedule_runs schedule_events schedule_approvals schedule_policies review_settings review_rounds review_findings";
     worker.select += runs + " schedule_projects workflow_results";
     worker.insert += runs + " schedule_projects workflow_results";

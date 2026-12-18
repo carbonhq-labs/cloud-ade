@@ -11,7 +11,8 @@ import { setupBuilds } from "./setupBuilds.mjs";
 import { splitBillingSchema, splitBilling } from "./splitBilling.mjs";
 import { dispatchSchema, dispatchQueue } from "./dispatchQueue.mjs";
 import { loginSchema } from "./hostedLogins.mjs";
-import { installRoles, verifyRole } from "./splitRoles.mjs";
+import { reviewAccountSchema } from "./reviews.mjs";
+import { installRoles, login, verifyRole } from "./splitRoles.mjs";
 import { onboardingSchema, setupTicketSchema } from "./splitOnboarding.mjs";
 import { checkoutSchema, splitCheckout } from "./splitCheckout.mjs";
 import { chatSchema, splitChats } from "./splitChats.mjs";
@@ -201,7 +202,10 @@ export async function deployment(config) {
       ? `SELECT ${settingsTables.map(name => `to_regclass('public.${name}') IS NOT NULL`).join(" AND ")} AS ready`
       : `SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table'
           AND name IN (${settingsTables.map(name => `'${name}'`).join(",")}))=${settingsTables.length} AS ready`)).ready;
-    if (store.initializeSchema && (installed !== version || updateHosted || addSettings)) {
+    const addReviewAccounts = store.initializeSchema && config.workflows && installed === version &&
+      !(await store.one(`SELECT has_table_privilege(?, to_regclass('public.review_people'), 'SELECT') AS ready`,
+        login(config.deployment, "worker"))).ready;
+    if (store.initializeSchema && (installed !== version || updateHosted || addSettings || addReviewAccounts)) {
       requireThat((await store.one("SELECT expires FROM split_runtime WHERE id=1")).expires === 0, "Stop the worker before migration.", 409);
       if (!installed) {
         await migrateCore(store, signInConfig(store, config));
@@ -220,6 +224,7 @@ export async function deployment(config) {
           await store.exec("ALTER TABLE split_runtime ADD COLUMN IF NOT EXISTS available_sizes TEXT[]");
         }
         if (config.workflows) {
+          await store.exec(reviewAccountSchema);
           await automations(store, null, { automationEvents: true }, { authSecret: config.dispatchSecret });
           await store.exec(`ALTER TABLE dispatch_jobs DROP CONSTRAINT IF EXISTS dispatch_jobs_action_check;
             ALTER TABLE dispatch_jobs ADD CONSTRAINT dispatch_jobs_action_check

@@ -3,6 +3,12 @@ import { now, field, requireThat, Refusal, canRun } from "./plans.mjs";
 import { eligible, findingSchema, reviewFindings, severity } from "./reviewFindings.mjs";
 import { excludedCoverage, planReview, readFindings, reviewBody } from "./reviewPasses.mjs";
 
+export const reviewAccountSchema = `
+  CREATE TABLE IF NOT EXISTS review_people(
+    member TEXT PRIMARY KEY, own INTEGER NOT NULL, login TEXT, connection TEXT
+  );
+  CREATE TABLE IF NOT EXISTS review_statuses(round TEXT PRIMARY KEY REFERENCES review_rounds ON DELETE CASCADE);`;
+
 export const reviewSchema = `
   CREATE TABLE IF NOT EXISTS review_settings(
     project TEXT PRIMARY KEY REFERENCES projects ON DELETE CASCADE, config TEXT NOT NULL, version TEXT NOT NULL,
@@ -23,10 +29,7 @@ export const reviewSchema = `
     FROM reviews WHERE project IS NOT NULL ON CONFLICT(id) DO NOTHING;
   CREATE INDEX IF NOT EXISTS round_history ON review_rounds(project,started);
   CREATE INDEX IF NOT EXISTS round_heads ON review_rounds(project,pr,sha);
-  CREATE TABLE IF NOT EXISTS review_people(
-    member TEXT PRIMARY KEY, own INTEGER NOT NULL, login TEXT, connection TEXT
-  );
-  CREATE TABLE IF NOT EXISTS review_statuses(round TEXT PRIMARY KEY REFERENCES review_rounds ON DELETE CASCADE);
+  ${reviewAccountSchema}
   ${findingSchema}`;
 
 const modes = ["off", "manual", "once", "always"];
