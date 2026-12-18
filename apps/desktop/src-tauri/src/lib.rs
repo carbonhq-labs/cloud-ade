@@ -49,6 +49,8 @@ pub mod chromium;
 #[cfg(all(feature = "desktop", any(target_os = "macos", windows)))]
 mod trackpad;
 #[cfg(feature = "desktop")]
+mod window_fill;
+#[cfg(feature = "desktop")]
 #[cfg_attr(windows, path = "windows_cli.rs")]
 mod cli;
 // `carbon browser` on a server: a headless Chromium under the same verbs the
@@ -1118,6 +1120,7 @@ pub fn run() {
             // the two lists together.
             servers::list_servers,
             analytics::track_event,
+            window_fill::set_window_fill,
             session_import::session_import_access,
             session_import::session_sources,
             session_import::read_source_session,

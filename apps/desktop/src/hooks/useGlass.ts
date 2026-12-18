@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Effect, EffectState, getCurrentWindow } from "@tauri-apps/api/window";
 
 import { useTheme } from "@/hooks/useTheme";
+import { invoke } from "@/lib/transport";
 import { flatWhenWindowed, keepsGlassInFullscreen, modeFor } from "@/lib/theme";
 
 /// Whether the document opened as glass at all — read once, at import, because
@@ -12,27 +13,43 @@ const VIBRANT = document.documentElement.dataset.vibrancy !== undefined;
 /// tauri.conf.json's `windowEffects`, which puts the material in at launch.
 const MATERIAL = { effects: [Effect.Sidebar], state: EffectState.FollowsWindowActiveState };
 
-/// Whether the native material is behind the webview now. True at launch.
-let material = true;
+/// Whether the window is glass now: the material behind a see-through webview. True at launch.
+let glass = true;
 
-/// Puts the native material behind the webview or takes it away.
+/// Glass on: the native material behind a webview that draws nothing. Off: no
+/// material, and the webview draws the page's own colour.
 ///
-/// Under an opaque body the material is invisible, but WindowServer still blurs
-/// whatever sits behind the window on every frame the window draws (#87).
-function setMaterial(on: boolean): Promise<void> {
-  if (on === material) return Promise.resolve();
-  material = on;
+/// Under an opaque page the glass is invisible, but WindowServer still blurs
+/// whatever sits behind the window on every frame the window draws (#87). The
+/// window itself stays non-opaque: an opaque one draws its rim and corners
+/// differently. Off is sent again on every call, since the colour moves with the theme.
+function setGlass(on: boolean): Promise<unknown> {
+  if (on && glass) return Promise.resolve();
+  const was = glass;
+  glass = on;
   try {
     const win = getCurrentWindow();
-    return (on ? win.setEffects(MATERIAL) : win.clearEffects()).catch(noop);
+    const effects = on ? win.setEffects(MATERIAL) : was ? win.clearEffects() : null;
+    return Promise.all([invoke("set_window_fill", { fill: on ? null : pageFill() }), effects]).catch(noop);
   } catch {
     // Throws outside a Tauri webview: no native window to dress.
     return Promise.resolve();
   }
 }
 
+/// The page's colour as sRGB bytes, through a canvas, since the computed value
+/// may be `oklch(…)`. Seen only where the page has not painted, as in a resize.
+function pageFill(): [number, number, number] {
+  const ctx = document.createElement("canvas").getContext("2d");
+  if (!ctx) return [0, 0, 0];
+  ctx.fillStyle = getComputedStyle(document.body).backgroundColor;
+  ctx.fillRect(0, 0, 1, 1);
+  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+  return [r, g, b];
+}
+
 /// Owns both translucency attributes for the length of a fullscreen session, and
-/// the native material behind them: present only while `data-vibrancy` is.
+/// the window's glass behind them: present only while `data-vibrancy` is.
 ///
 /// Windowed, the app is always translucent — there is a desktop behind it, and a
 /// window that layers over the thing it is sitting on is the whole look. So there
@@ -69,18 +86,18 @@ export function useGlass(fullscreen: boolean) {
     }
 
     if (!VIBRANT) return;
-    // Material and attribute move in an order that never shows a translucent
-    // body over no material: the material goes in before the body clears, and
-    // comes out only once the opaque body has painted.
+    // Glass and attribute move in an order that never shows a translucent body
+    // over no glass: the glass goes in before the body clears, and comes out
+    // only once the opaque body has painted.
     let live = true;
     let frame = 0;
     if (fullscreen || flat) {
       delete el.dataset.vibrancy;
       frame = requestAnimationFrame(() => {
-        frame = requestAnimationFrame(() => void setMaterial(false));
+        frame = requestAnimationFrame(() => void setGlass(false));
       });
     } else {
-      void setMaterial(true).then(() => {
+      void setGlass(true).then(() => {
         if (live) el.dataset.vibrancy = "";
       });
     }

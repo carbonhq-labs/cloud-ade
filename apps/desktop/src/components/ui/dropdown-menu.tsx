@@ -27,8 +27,8 @@ function DropdownMenuTrigger({
 /// `backdrop-blur-xl` is what makes `--popover`'s glass readable, and every
 /// floating frame here carries it — menu, submenu, dialog, tooltip. The token
 /// lets a lot through on purpose (see `--veil-float`), so without the blur the
-/// transcript under a menu shows between its own words. It costs nothing where
-/// the surface is opaque: there is no backdrop left to sample.
+/// transcript under a menu shows between its own words. Where the surface is
+/// opaque the blur is invisible but still costs a pass, so App.css drops it.
 function DropdownMenuContent({
   className,
   align = "start",

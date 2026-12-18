@@ -1346,6 +1346,31 @@
   }
 }
 
+/* Without transparency these surfaces are `--surface-card`, opaque in every
+   palette, so their blur samples a backdrop nobody can see and still costs a
+   pass per frame (#87). Unlayered to beat Tailwind's `backdrop-blur-*`.
+   Translucent fills (`bg-black/55`, a masked fade) keep theirs. Dropping the
+   filter also stops each being a containing block for fixed descendants;
+   menus already portal out for that reason. */
+html:not([data-transparency])
+  :is(
+    .bg-popover,
+    .bg-composer,
+    .bg-picker,
+    .review-bulk,
+    .review-sheet,
+    .identity-toast,
+    .atom-conversation .atom-identity,
+    .board-mention-picker,
+    .spaces-document-outline,
+    .spaces-rich-editor .spaces-rich-floating,
+    .spaces-rich-editor .spaces-rich-slash,
+    .spaces-rich-editor .spaces-rich-toolbar[data-contextual="true"]
+  ) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 @layer utilities {
   /* The full shimmer: the travelling gradient plus the clip and transparent
      fill that confine it to the glyphs. `--animate-shimmer` alone animates a
