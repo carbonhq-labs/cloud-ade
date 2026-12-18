@@ -71,8 +71,9 @@ import { canvasEditor, guideSlots, handles, hugePage, type CanvasEditorOptions, 
 import { useRelayout } from "./useRelayout";
 import { captureBoard } from "./captureBoard";
 import { clipIsIdle } from "./frameClip";
-import { intersects, paintBounds, type Area } from "./paintBounds";
-import { nextArea } from "./drawnArea";
+import { intersects, paintBounds } from "./paintBounds";
+import { nextArea, type DrawnArea } from "./drawnArea";
+import { drawsAlike } from "./layerMemo";
 import { VectorTools } from "./VectorTools";
 import { changeShapeCount } from "../shapeTools";
 import { ancestorsOf, byId, childrenOf, inFlow, sized, soleLayer, update, type ShownRow } from "./doc";
@@ -413,8 +414,9 @@ function Board({ file }: { file: CanvasFile }) {
   })), [children, doc.tokens]);
   const board = useRef<HTMLDivElement>(null);
   const area = useDrawnArea(api, board);
+  const raster = useRef<HTMLDivElement>(null);
   const layers = useRef<HTMLDivElement>(null);
-  useCrispLayers(api, layers);
+  useCrispLayers(api, raster, layers);
   // Only the top-level layers near the screen are drawn, as Paper draws its canvas; a layer
   // being worked on stays, so its overlays and drags always have an element to measure.
   // The walk over the page runs when the view moves or the document changes; a selection only
@@ -464,11 +466,14 @@ function Board({ file }: { file: CanvasFile }) {
         <>
           <World>
             <ControlledVideo.Provider value={controlledVideo}>
-              {/* A layer of their own, so a change to the overlays above never repaints every layer. */}
-              <div ref={layers} className="cs-layers">
-              {drawn.map((layer) => (
-                <LayerNode key={layer.id} layer={layer} doc={doc} childMap={children} editing={editing} api={api} />
-              ))}
+              {/* A layer of their own, so a change to the overlays above never repaints every layer.
+                  `cs-raster` takes that layer over after a zoom; see useCrispLayers. */}
+              <div ref={raster} className="cs-raster">
+                <div ref={layers} className="cs-layers">
+                {drawn.map((layer) => (
+                  <LayerNode key={layer.id} layer={layer} doc={doc} childMap={children} editing={editing} api={api} />
+                ))}
+                </div>
               </div>
             </ControlledVideo.Provider>
           </World>
@@ -494,49 +499,56 @@ function Board({ file }: { file: CanvasFile }) {
 }
 
 /**
- * Redraws the layers at the zoom the camera settled on. Their own compositing layer (`will-change:
+ * Redraws the layers at the zoom the camera settled on. Their compositing layer (`will-change:
  * transform`) keeps the bitmap it was first drawn at, so a zoom stretched it and vectors went soft;
- * dropping the hint for a frame makes the browser draw a fresh one at the current scale.
+ * a new compositing layer is drawn at the current scale. The hint moves between `.cs-layers` and
+ * the `.cs-raster` round it in one style change, so the new layer is drawn once. Dropping the hint
+ * for a frame and putting it back drew the page twice: once into the world's layer, once into its own.
  */
-function useCrispLayers(api: Api, layers: RefObject<HTMLDivElement | null>) {
+function useCrispLayers(api: Api, raster: RefObject<HTMLDivElement | null>, layers: RefObject<HTMLDivElement | null>) {
   useEffect(() => {
     let drawnAt = api.camera.get().zoom,
-      timer: ReturnType<typeof setTimeout> | undefined,
-      frame = 0;
+      outer = false,
+      timer: ReturnType<typeof setTimeout> | undefined;
     const off = api.camera.subscribe(() => {
       clearTimeout(timer);
       timer = setTimeout(() => {
         const zoom = api.camera.get().zoom;
-        const el = layers.current;
+        const wrap = raster.current,
+          inner = layers.current;
         // A bitmap drawn larger stays sharp shrunk, so zooming out costs no redraw until it is
-        // so far out that the oversized bitmap is the waste. Each redraw paints the page twice.
-        if (!el || (zoom <= drawnAt && zoom >= drawnAt / 4)) return;
+        // so far out that the oversized bitmap is the waste.
+        if (!wrap || !inner || (zoom <= drawnAt && zoom >= drawnAt / 4)) return;
         drawnAt = zoom;
-        el.style.willChange = "auto";
-        // Two frames: the first paints without the layer, the second brings it back at this scale.
-        frame = requestAnimationFrame(() => (frame = requestAnimationFrame(() => (el.style.willChange = ""))));
+        outer = !outer;
+        wrap.style.willChange = outer ? "transform" : "";
+        inner.style.willChange = outer ? "auto" : "";
       }, 150);
     });
     return () => {
       off();
       clearTimeout(timer);
-      cancelAnimationFrame(frame);
+      if (raster.current) raster.current.style.willChange = "";
       if (layers.current) layers.current.style.willChange = "";
     };
-  }, [api, layers]);
+  }, [api, raster, layers]);
 }
 
 /**
  * The part of the page worth drawing: the screen and half a screen past each edge. It moves only when
- * the screen leaves it, so a pan re-renders the board once in a while rather than every frame.
+ * the screen leaves it, so a pan re-renders the board once in a while rather than every frame, and
+ * mid-gesture it only grows: what went off screen is unmounted once the camera is still.
  */
 function useDrawnArea(api: Api, board: RefObject<HTMLDivElement | null>) {
-  const [area, setArea] = useState<Area | null>(null);
+  const [area, setArea] = useState<DrawnArea | null>(null);
   useEffect(() => {
     let queued = false,
       zoom = api.viewport.get().zoom,
-      still: ReturnType<typeof setTimeout> | undefined;
-    const check = (settled = false) => {
+      still: ReturnType<typeof setTimeout> | undefined,
+      current: DrawnArea | null = null;
+    // Worked out here rather than in a state updater, so a camera step that keeps the area
+    // schedules no render at all.
+    const check = (settled: boolean, transition = true) => {
       queued = false;
       const v = api.viewport.visible();
       const w = v.right - v.left,
@@ -544,21 +556,25 @@ function useDrawnArea(api: Api, board: RefObject<HTMLDivElement | null>) {
       if (!(w > 0 && h > 0)) return;
       const zoomed = api.viewport.get().zoom !== zoom;
       zoom = api.viewport.get().zoom;
-      setArea((a) => nextArea(a, v, { zoomed, settled }));
+      const next = nextArea(current, v, { zoomed, settled });
+      if (next === current) return;
+      current = next;
+      if (transition) startTransition(() => setArea(next));
+      else setArea(next);
     };
     // A microtask rather than a frame: a hidden pane runs no frames, and checks pan in one. A
     // transition, so React draws a zoom-out's thousands of new layers over several frames rather
     // than holding one for all of them; the board shows what it had meanwhile.
     const later = () => {
-      if (!queued) queueMicrotask(() => startTransition(() => check()));
+      if (!queued) queueMicrotask(() => check(false));
       queued = true;
       clearTimeout(still);
-      still = setTimeout(() => startTransition(() => check(true)), 200);
+      still = setTimeout(() => check(true), 200);
     };
     const off = api.camera.subscribe(later);
     const resize = new ResizeObserver(later);
     if (board.current) resize.observe(board.current);
-    check(true);
+    check(true, false);
     return () => {
       off();
       resize.disconnect();
@@ -687,7 +703,7 @@ export const LayerNode = memo(function LayerNode({
           ? <VideoBody key={layer.video} layer={layer} />
           : layer.poster && <img className="cs-video" src={layer.poster} alt="" />)}
         {(childMap.get(layer.id) ?? []).map((child) => (
-          <LayerNode key={child.id} layer={child} doc={doc} childMap={childMap} editing={editing} api={api} />
+          <MemoLayerNode key={child.id} layer={child} doc={doc} childMap={childMap} editing={editing} api={api} />
         ))}
       </>
     ),
@@ -700,7 +716,10 @@ export const LayerNode = memo(function LayerNode({
       {children}
     </div>
   );
-});
+}, drawsAlike);
+// Nested layers go through the memo by this name: inside the function above, `LayerNode` names the
+// function itself, so every nested layer drew again whenever its root did.
+const MemoLayerNode = LayerNode;
 
 /** A video layer: its poster until played, and its controls while it is the one selected. */
 function VideoBody({ layer }: { layer: Layer }) {

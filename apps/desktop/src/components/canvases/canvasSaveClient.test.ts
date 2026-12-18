@@ -445,3 +445,15 @@ it("lets the oldest parked canvas go past the cap", async () => {
   expect(openCanvasDocument({ ...file, name: "cap-a" })).not.toBe(sessions[0]);
   expect(openCanvasDocument({ ...file, name: "cap-d" })).toBe(sessions[3]);
 });
+
+it("publishes an edit and the end of its save, and nothing for the save starting in between", async () => {
+  const session = new CanvasSession({ ...file, name: "quiet-save" });
+  await session.load();
+  const seen: { doc: Document | null; saving: boolean }[] = [];
+  const close = session.subscribe(() => seen.push({ doc: session.get().doc, saving: session.get().saving }));
+  session.change(background("red"));
+  await session.flush();
+  close();
+  expect(seen.map((s) => s.saving)).toEqual([true, false]);
+  expect(seen[0].doc).toBe(seen[1].doc);
+});

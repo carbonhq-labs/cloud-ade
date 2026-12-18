@@ -267,17 +267,21 @@ async function run(report: (line: string) => void, api: CanvasSdkApi) {
   check(net(crossing.id).regions.length === 3, "Paint fills the face again");
   await key("Escape");
 
-  // A zoom that settles redraws the layers at the new scale: their compositing hint drops for a
-  // frame, which is all a screenshot cannot show, since a capture always draws afresh.
-  // Watched rather than timed: a throttled pane runs timers late and frames not at all.
-  const layers = document.querySelector<HTMLElement>(".cs-layers")!;
-  const seen: string[] = [];
-  const watch = new MutationObserver(() => seen.push(layers.style.willChange));
-  watch.observe(layers, { attributes: true, attributeFilter: ["style"] });
+  // A zoom that settles redraws the layers at the new scale: the compositing hint moves between
+  // .cs-raster and .cs-layers, so the element that takes it is drawn afresh. A screenshot cannot
+  // show this, since a capture always draws afresh. Polled rather than timed: a throttled pane
+  // runs timers late.
+  const raster = document.querySelector<HTMLElement>(".cs-raster")!,
+    layers = document.querySelector<HTMLElement>(".cs-layers")!;
+  const hint = () => `${raster.style.willChange}|${layers.style.willChange}`;
+  const hinted = hint();
   api.viewport.setViewport({ x: 0, y: 0, zoom: 6 });
-  for (let i = 0; i < 100 && !(seen.includes("auto") && seen.at(-1) === ""); i++) await tick();
-  watch.disconnect();
-  check(seen.includes("auto") && layers.style.willChange === "", "A settled zoom redraws the layers at the new scale");
+  for (let i = 0; i < 100 && hint() === hinted; i++) await tick();
+  const settled = hint();
+  check(
+    settled !== hinted && (settled === "transform|auto" || settled === "|"),
+    "A settled zoom redraws the layers at the new scale",
+  );
   api.viewport.setViewport({ x: 0, y: 0, zoom: 1 });
 }
 function Demo() {
