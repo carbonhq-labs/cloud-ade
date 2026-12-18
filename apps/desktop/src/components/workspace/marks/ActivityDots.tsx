@@ -64,11 +64,12 @@ if (typeof document !== "undefined") {
 /// keyframes, duration and delay — for a new one to join exactly. `dotClock`
 /// alone drifts from older marks by up to a frame per pause, since CSS holds
 /// them a style pass after the clock stops. A mark its own `paused` holds is
-/// no reference.
-function siblingTime(animation: Animation, strip: Element): number | null {
+/// no reference. `page` is `document.getAnimations()`, read once per mount:
+/// it walks every animation on the page.
+function siblingTime(animation: Animation, page: Animation[], strip: Element): number | null {
   const name = (animation as CSSAnimation).animationName;
   const timing = animation.effect?.getTiming();
-  for (const other of document.getAnimations?.() ?? []) {
+  for (const other of page) {
     const target = (other.effect as KeyframeEffect | null)?.target;
     if (!target || strip.contains(target) || !target.closest(".thread-matrix")) continue;
     if ((other as CSSAnimation).animationName !== name || other.currentTime === null) continue;
@@ -95,8 +96,9 @@ export const ActivityDots = memo(function ActivityDots({ state, motion, size = 1
     const host = strip.current;
     if (!host) return;
     const at = clock.at(timeline());
+    const page = document.getAnimations?.() ?? [];
     for (const animation of host.getAnimations({ subtree: true })) {
-      animation.currentTime = siblingTime(animation, host) ?? at;
+      animation.currentTime = siblingTime(animation, page, host) ?? at;
     }
   }, [motion, paused, speed]);
 

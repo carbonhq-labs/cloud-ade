@@ -71,6 +71,26 @@ describe("ActivityDots", () => {
     expect(rule?.[1]).toContain(":root[data-app-inactive] .thread-matrix .dot-trail g");
   });
 
+  // `document.getAnimations()` walks the whole page; a mark with several
+  // animated parts reads it once, before its first seek.
+  it("reads the page's animations once per mount, before seeking", async () => {
+    const order: string[] = [];
+    const part = () => ({ animationName: "dot-frames", effect: { getTiming: () => timing }, set currentTime(_: number) { order.push("seek"); } });
+    const own = Element.prototype.getAnimations;
+    (Element.prototype as unknown as { getAnimations: () => unknown[] }).getAnimations = () => [part(), part(), part()];
+    const page = document.getAnimations;
+    (document as unknown as { getAnimations: () => unknown[] }).getAnimations = () => { order.push("read"); return mounted; };
+    const root = createRoot(document.createElement("div"));
+    try {
+      await act(async () => root.render(<ActivityDots state="working" motion={motions.working[0]} />));
+      expect(order).toEqual(["read", "seek", "seek", "seek"]);
+    } finally {
+      await act(async () => root.unmount());
+      Element.prototype.getAnimations = own;
+      document.getAnimations = page;
+    }
+  });
+
   // A pause holds older marks a style pass after the clock stops, so the
   // clock alone drifts from them by up to a frame each time. A live sibling
   // running the same animation is the exact reference.
