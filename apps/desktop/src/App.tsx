@@ -3590,6 +3590,7 @@ function App() {
       onIssues={openIssues}
       onAutomations={openAutomations}
       onAtoms={openBoard}
+      board={boardOverview.data}
       atomsNeedYou={!atomsOpen && atomStates.some(atom => atom.needsYou)}
       atomsPresence={rosterPresence(atomStates.map(atom => atom.presence))}
       onHover={collapsed ? hoverPeek : undefined}
