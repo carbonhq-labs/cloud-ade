@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { plans, requireThat } from "./plans.mjs";
 
 const cascades = {
+  "(event) REFERENCES workspace_log(id)": "workspace_log_subjects",
   '("userId") REFERENCES "user"(id)': "account session",
   '(owner) REFERENCES "user"(id)': "provider_connections",
   '(recipient) REFERENCES "user"(id)': "hosted_handoffs",
