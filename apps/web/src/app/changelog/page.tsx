@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 import { MarketingFooter } from "@/components/home/MarketingFooter";
 import { MarketingNav } from "@/components/home/MarketingNav";
-import { loadChangelog, type Contributor, type Item } from "@/lib/changelog";
+import { loadChangelog, type Item } from "@/lib/changelog";
 
 const title = "Changelog - Carbon";
 const description = "What changed in each Carbon release.";
@@ -119,33 +119,6 @@ function ChangelogItem({ item }: { item: Item }) {
   );
 }
 
-const CHIP = "inline-flex h-7 items-center gap-2 rounded-full border border-white/15 pr-3 text-[13px] leading-none light:border-black/10";
-
-function Person({ person }: { person: Contributor }) {
-  if (!person.github)
-    return <li className={`${CHIP} pl-3 text-[#A1A1A1] light:text-[#5C5C5C]`}>{person.name}</li>;
-  return (
-    <li>
-      <a
-        href={`https://github.com/${person.github}`}
-        className={`${CHIP} pl-0.5 text-[#A1A1A1] transition-colors hover:border-white/30 hover:text-white light:text-[#5C5C5C] light:hover:border-black/25 light:hover:text-[#0A0A0A]`}
-      >
-        {/* GitHub sizes its own avatars; next/image would want config for the host. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={`https://github.com/${person.github}.png?size=48`}
-          alt=""
-          width={24}
-          height={24}
-          loading="lazy"
-          className="size-6 rounded-full bg-white/10 light:bg-black/[0.06]"
-        />
-        @{person.github}
-      </a>
-    </li>
-  );
-}
-
 export default function Changelog() {
   // A dated beta has been published; undated beta notes are still in progress.
   const releases = loadChangelog().filter((r) => (!r.beta || r.date) && r.sections.length > 0);
@@ -197,16 +170,6 @@ export default function Changelog() {
                         </ul>
                       </section>
                     ))}
-                    {r.contributors.length > 0 && (
-                      <section>
-                        <h3 className={`${LABEL} mb-4 text-white light:text-[#0A0A0A]`}>Contributors</h3>
-                        <ul className="flex flex-wrap gap-2">
-                          {r.contributors.map((person) => (
-                            <Person key={person.name} person={person} />
-                          ))}
-                        </ul>
-                      </section>
-                    )}
                   </div>
                 </article>
               ))}

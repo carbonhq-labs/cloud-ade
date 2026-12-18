@@ -19,7 +19,7 @@ Today: [more-panel.html](../demo/more-panel.html) for the More tab's checklist b
 
 [update-rail.html](../demo/update-rail.html) mounts the real rail with the blue update button above usage, and the sidebar's update row beside it, in every update state: none, downloading with and without a size, ready, blocked by a running turn, and a failed install.
 
-[changelog-credits.html](../demo/changelog-credits.html) mounts Settings → Changelog over a faked feed (CBN-336): roadmap vote counts under items, a Contributors row of GitHub handles and a plain name, and a release shaped like a feed from before credits.
+[changelog-credits.html](../demo/changelog-credits.html) mounts Settings → Changelog over a faked feed (CBN-336): roadmap vote counts under items, and a release shaped like a feed from before them. Contributors are no longer drawn (#75).
 
 [surface-card.html](../demo/surface-card.html) plays a turn through the real `TurnBlock` whose browser and canvas steps draw as cards (CBN-337): Play, a scrubber for the live state, and a switch to steps with no description, the way Codex sends them. Frames are drawn in the page and the canvas file is faked, growing a shape per command; a click logs what the card would open.
 

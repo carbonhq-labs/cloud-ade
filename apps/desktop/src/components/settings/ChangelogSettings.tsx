@@ -10,7 +10,6 @@ import {
   forChannel,
   lastChangelog,
   type ChangelogItem,
-  type Contributor,
   type Release,
 } from "@/lib/changelog";
 import { cn } from "@/lib/utils";
@@ -105,31 +104,6 @@ function Item({ item }: { item: ChangelogItem }) {
 
 const ROADMAP = "https://carbonhq.sh/roadmap";
 
-/// A handle shows its GitHub avatar and opens the profile; a plain name,
-/// someone credited by hand with no account, is text.
-function Person({ person }: { person: Contributor }) {
-  const chip = "flex h-6 items-center gap-1.5 rounded-full border border-border pr-2.5 text-ui";
-  if (!person.github) return <li className={cn(chip, "pl-2.5")}>{person.name}</li>;
-  const login = person.github;
-  return (
-    <li>
-      <button
-        type="button"
-        onClick={() => void openUrl(`https://github.com/${login}`)}
-        className={cn(chip, "cursor-pointer pl-0.5 hover:text-foreground")}
-      >
-        <img
-          src={`https://github.com/${login}.png?size=40`}
-          alt=""
-          loading="lazy"
-          className="size-5 rounded-full bg-muted"
-        />
-        @{login}
-      </button>
-    </li>
-  );
-}
-
 function formatDate(date: string): string {
   return new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined, {
     month: "short",
@@ -194,16 +168,6 @@ export default function ChangelogSettings({ channel }: { channel: UpdateChannel 
                 </section>
               );
             })}
-            {r.contributors && r.contributors.length > 0 && (
-              <section className="flex flex-col gap-2">
-                <h3 className="text-ui font-medium text-foreground">Contributors</h3>
-                <ul className="flex flex-wrap gap-1.5 text-muted-foreground">
-                  {r.contributors.map((person) => (
-                    <Person key={person.name} person={person} />
-                  ))}
-                </ul>
-              </section>
-            )}
             </div>
           </article>
         ))}
