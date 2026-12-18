@@ -142,6 +142,8 @@ async function runApp() {
   );
   // A fresh home opens on first-run onboarding, which keeps the app (and its canvas commands) unmounted.
   writeFileSync(join(home, "onboarding-complete"), "2");
+  // cloud-ade gates first run on this one too; without it `carbon canvas view open` finds no canvas window.
+  writeFileSync(join(home, "cloud-onboarding-complete"), "2");
   const webContentBefore = new Set(pids("com.apple.WebKit.WebContent"));
   const gpuBefore = new Set(pids("com.apple.WebKit.GPU"));
   // CARBON_ENDPOINT outranks CARBON_HOME, and a Carbon session sets it: left in, `carbon` would reach the user's real app.
