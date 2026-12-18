@@ -271,8 +271,9 @@ export const canvasEditor = definePrimitive({
     const measured = new Map<string, { width: number; height: number }>();
     const observed = new WeakMap<Element, string>();
     const reportOnce = new WeakSet<Element>();
-    // Size reports counted per top-level layer, so a frame's name measures again when something
-    // inside it changed size, not when any layer on the page did.
+    // Frame names mounted, and size reports counted per named top-level layer, so a frame's name
+    // measures again when something inside it changed size, not when any layer on the page did.
+    const names = new Set<string>();
     const resized = new Map<string, number>();
     const rootOf = (doc: Document, key: string) => ancestorsOf(doc, key).at(-1) ?? key;
     const sizes = new ResizeObserver((entries) => {
@@ -282,7 +283,7 @@ export const canvasEditor = definePrimitive({
         if (key) {
           measured.set(key, { width: el.offsetWidth, height: el.offsetHeight });
           const root = rootOf(get().doc, key);
-          resized.set(root, (resized.get(root) ?? 0) + 1);
+          if (names.has(root)) resized.set(root, (resized.get(root) ?? 0) + 1);
         }
         if (reportOnce.delete(el)) sizes.unobserve(el);
       }
@@ -376,6 +377,7 @@ export const canvasEditor = definePrimitive({
       height,
       rotate: degrees(layers().get(key)?.style.rotate),
     });
+    /** A layer's own box read off the board now, for callers outside the overlays' shared measurement. */
     const frameOf = (key: string): Frame | undefined => {
       const el = element(key),
         r = rect(key);
@@ -387,8 +389,7 @@ export const canvasEditor = definePrimitive({
       const el = element(key);
       return el && { rect: rectIn(el, at), width: el.offsetWidth, height: el.offsetHeight };
     };
-    // Frame names, mounted, and the box each last measured with what it was measured under.
-    const names = new Set<string>();
+    // The box each mounted name last measured, with what it was measured under.
     const nameBoxes = new Map<string, { at: unknown[]; frame: Frame | undefined }>();
     // Bumped by `relayout`: React has drawn, so any layer may sit somewhere new.
     let drawnAt = 0;
@@ -398,7 +399,7 @@ export const canvasEditor = definePrimitive({
      * else; a resize or a size report reaches no further than the top-level layer it lands under.
      * `rev` rather than `doc`, so an entry holds no document alive.
      */
-    const nameAt = (s: State, key: string) => [
+    const nameAt = (s: State, key: string): unknown[] => [
       s.rev,
       s.page,
       drawnAt,
@@ -412,9 +413,13 @@ export const canvasEditor = definePrimitive({
       return !!last && last.at.every((v, i) => v === at[i]);
     };
     /** The layers this state's overlays will read: stale names, the selection, hover and the agent's target. */
-    const wanted = (s: State) => {
+    const wanted = (s: State, ats: Map<string, unknown[]>) => {
       const keys = new Set<string>();
-      for (const key of names) if (!nameFresh(s, key)) keys.add(key);
+      for (const key of names) {
+        const at = nameAt(s, key);
+        ats.set(key, at);
+        if (!nameFresh(s, key, at)) keys.add(key);
+      }
       // Outlines draw every selected layer through a lasso too, though the selection box hides.
       for (const key of s.selected) keys.add(key);
       if (s.hovered && (s.measuring || (!s.moving && !s.resizing && !s.lasso))) keys.add(s.hovered);
@@ -426,12 +431,12 @@ export const canvasEditor = definePrimitive({
      * each writes its box, so reading per overlay put a fresh layout between every write and the
      * next read; the first overlay to ask reads all the others will want, before any of them writes.
      */
-    let pass: { s: State; looks: Map<string, Look | undefined> } | undefined;
+    let pass: { s: State; looks: Map<string, Look | undefined>; ats: Map<string, unknown[]> } | undefined;
     const seen = (s: State, key: string) => {
       if (pass?.s !== s) {
         const at = origin();
-        pass = { s, looks: new Map() };
-        for (const k of wanted(s)) pass.looks.set(k, look(k, at));
+        pass = { s, looks: new Map(), ats: new Map() };
+        for (const k of wanted(s, pass.ats)) pass.looks.set(k, look(k, at));
       }
       // A layer nobody expected reads the world again: a binding since may have moved it.
       if (!pass.looks.has(key)) pass.looks.set(key, look(key, origin()));
@@ -893,7 +898,7 @@ export const canvasEditor = definePrimitive({
        * zoom or hover reuses the last, and a page of frames measures nothing per pan step.
        */
       nameBox(s: State, key: string) {
-        const at = nameAt(s, key);
+        const at = (pass?.s === s && pass.ats.get(key)) || nameAt(s, key);
         if (nameFresh(s, key, at)) return nameBoxes.get(key)!.frame;
         const frame = frameAt(s, key);
         nameBoxes.set(key, { at, frame });
