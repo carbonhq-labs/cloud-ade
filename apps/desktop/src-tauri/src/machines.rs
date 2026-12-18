@@ -748,6 +748,13 @@ mod tests {
         assert_eq!(calls(), before + 1);
     }
 
+    /// `tls()` itself keeps the config it built: a second connect reuses it.
+    #[test]
+    fn tls_reuses_its_config() {
+        let (Ok(Connector::Rustls(a)), Ok(Connector::Rustls(b))) = (tls(), tls()) else { panic!("rustls from the system roots") };
+        assert!(Arc::ptr_eq(&a, &b));
+    }
+
     /// Repeated connects share one read of the roots for an hour, then read
     /// them again; an empty store is an error and is not kept.
     #[test]
