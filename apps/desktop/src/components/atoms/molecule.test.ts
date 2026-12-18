@@ -37,6 +37,22 @@ describe("molecule", () => {
     expect(frame()).toBe(snapped);
   });
 
+  // Idle -> working moves the pose alone: no fold, no signal. Only the
+  // pose's blend can show it in a frame with no time passing.
+  it("snaps a pose-only change, idle to working, in one held frame", () => {
+    const { ctx, frame } = recorder();
+    const paint = molecule("carbon", 7, "idle", 24);
+    for (let i = 0; i < 30; i++) paint(ctx, "idle", 1 / 60, false);
+    frame();
+    paint(ctx, "idle", 1 / 60, false, true);
+    const idle = frame();
+    paint(ctx, "working", 1 / 60, false, true);
+    const working = frame();
+    expect(working).not.toBe(idle);
+    paint(ctx, "working", 1 / 60, false, true);
+    expect(frame()).toBe(working);
+  });
+
   it("advances nothing in a snapped frame, however long the step", () => {
     const { ctx, frame } = recorder();
     const paint = molecule("carbon", 7, "idle", 24);
