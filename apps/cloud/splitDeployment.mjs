@@ -18,7 +18,7 @@ import { fleetReport } from "./splitMonitor.mjs";
 import { automations } from "./automations.mjs";
 import { teamAccess, teamSchema } from "./splitTeam.mjs";
 import { checkPreviewDomain, previewGrantSchema } from "./splitPreviews.mjs";
-import { gitDefaultsSchema, instructionSchema, profileSchema } from "./settings.mjs";
+import { gitDefaultsSchema, instructionSchema, profileSchema, subjectSchema } from "./settings.mjs";
 
 const schema = `
   CREATE TABLE IF NOT EXISTS split_manifest(
@@ -191,20 +191,19 @@ export async function deployment(config) {
         to_regclass('public.hosted_machine_logins') IS NOT NULL AND
         to_regclass('public.hosted_login_requests') IS NOT NULL AND
         to_regclass('public.workspace_models') IS NOT NULL AND to_regclass('public.workspace_threads') IS NOT NULL AS ready`)).ready;
-    // Workspace instructions, Git defaults and the workspace profile arrived within a version, so a deployment already
-    // on it creates the tables and their grants here.
-    const settingsTables = ["workspace_instructions", "git_defaults", "workspace_profile"];
-    const addInstructions = store.initializeSchema && installed === version && !(await store.one(store.postgres
+    // Settings tables can arrive within a version. Existing deployments also need their grants.
+    const settingsTables = ["workspace_instructions", "git_defaults", "workspace_profile", "workspace_log_subjects"];
+    const addSettings = store.initializeSchema && installed === version && !(await store.one(store.postgres
       ? `SELECT ${settingsTables.map(name => `to_regclass('public.${name}') IS NOT NULL`).join(" AND ")} AS ready`
       : `SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table'
           AND name IN (${settingsTables.map(name => `'${name}'`).join(",")}))=${settingsTables.length} AS ready`)).ready;
-    if (store.initializeSchema && (installed !== version || addLogins || addInstructions)) {
+    if (store.initializeSchema && (installed !== version || addLogins || addSettings)) {
       requireThat((await store.one("SELECT expires FROM split_runtime WHERE id=1")).expires === 0, "Stop the worker before migration.", 409);
       if (!installed) {
         await migrateCore(store, signInConfig(store, config));
         await connections(store, config.encryptionSecret);
       }
-      await store.exec([splitBillingSchema, dispatchSchema, onboardingSchema, instructionSchema, gitDefaultsSchema, profileSchema].join("\n"));
+      await store.exec([splitBillingSchema, dispatchSchema, onboardingSchema, instructionSchema, gitDefaultsSchema, profileSchema, subjectSchema].join("\n"));
       if (isolated) {
         await store.exec(checkoutSchema);
         await store.exec(chatSchema);
