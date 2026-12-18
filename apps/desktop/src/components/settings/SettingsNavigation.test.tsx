@@ -8,7 +8,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { UserProfile } from "@/lib/userProfile";
 import { useIntegrations } from "@/hooks/useIntegrations";
 
-const backend = vi.hoisted(() => ({ status: null as Promise<unknown> | null, signedIn: false, request: vi.fn() }));
+const backend = vi.hoisted(() => ({ status: null as Promise<unknown> | null, signedIn: false, plan: null as string | null, workspace: true, request: vi.fn() }));
 
 vi.mock("@/lib/workspaceCloud", async original => {
   const cloud = await original<typeof import("@/lib/workspaceCloud")>();
@@ -18,7 +18,7 @@ vi.mock("@/lib/workspaceCloud", async original => {
     get managedCloud() { return backend.signedIn; },
     useCloudAccount: () => backend.signedIn ? {
       overview: { user: { name: "Sam Lee", email: "sam@example.test", id: "sam-id" }, hosted: {}, workspaces: [], apiAccess: true },
-      w: { id: "studio", name: "Studio", projects: [] },
+      w: backend.workspace ? { id: "studio", name: "Studio", projects: [], plan: backend.plan } : undefined,
     } : {},
   };
 });
@@ -64,6 +64,8 @@ afterEach(() => {
   host.remove();
   backend.status = null;
   backend.signedIn = false;
+  backend.plan = null;
+  backend.workspace = true;
   vi.unstubAllGlobals();
 });
 
@@ -174,21 +176,51 @@ it.each([true, false])("waits for microphone settings while focus stays on the p
   });
 });
 
-it("shows unavailable settings and skips them in keyboard navigation and search", async () => {
-  const tabs = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-  expect(tabs.slice(0, 6).map(t => t.textContent)).toEqual(["General", "Appearance", "Profile", "Security", "Referrals", "Experiments"]);
-  expect(tabs.some(t => t.textContent === "Profiles")).toBe(false);
-  const names = tabs.map(t => t.textContent);
-  expect(names).not.toContain("Accounts");
+const tabNames = () => Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]'), t => t.textContent);
+const headings = () => Array.from(host.querySelectorAll(".settings-nav-heading"), h => h.textContent);
+
+it("hides paid pages from a free user and files Usage and Billing under Carbon", async () => {
+  backend.signedIn = true;
+  await act(async () => root.render(<Page />));
+  const names = tabNames();
+  expect(names.slice(0, 4)).toEqual(["General", "Appearance", "Profile", "Experiments"]);
+  for (const hidden of ["Security", "Referrals", "Repositories", "Agent config", "Identity & access", "Issue states", "Docks",
+    "Members", "Activity", "Audit log", "Profiles", "Accounts"]) expect(names).not.toContain(hidden);
+  expect(names.filter(name => name === "General")).toHaveLength(1);
+  expect(headings()).not.toContain("Organization");
+  expect(headings()).not.toContain("Review");
+  expect(names.slice(names.indexOf("Transcription"))).toEqual(["Transcription", "Usage", "Billing", "Changelog", "About"]);
+  expect(host.querySelectorAll('[role="tab"]:disabled')).toHaveLength(0);
   expect(names[names.indexOf("Shortcuts") + 1]).toBe("Composer");
-  expect(tabs.find(t => t.textContent === "Referrals")?.disabled).toBe(true);
-  expect(tabs.find(t => t.textContent === "Docks")?.disabled).toBe(true);
   await press("ArrowDown");
   expect(title()).toBe("Profile");
   await press("ArrowDown");
   expect(title()).toBe("Experiments");
   await type("Referrals");
   expect(host.querySelector("nav button")).toBeNull();
+});
+
+it("gives a user with no workspace the free list, and hides Billing until they sign in", async () => {
+  backend.signedIn = true;
+  backend.workspace = false;
+  await act(async () => root.render(<Page />));
+  expect(tabNames().slice(tabNames().indexOf("Transcription"))).toEqual(["Transcription", "Usage", "Billing", "Changelog", "About"]);
+  expect(tabNames()).not.toContain("Security");
+  backend.signedIn = false;
+  await act(async () => root.render(<Page />));
+  expect(tabNames().slice(tabNames().indexOf("Transcription"))).toEqual(["Transcription", "Usage", "Changelog", "About"]);
+  expect(headings()).not.toContain("Organization");
+});
+
+it("keeps a paid user's Organization section, greying what they cannot open", async () => {
+  backend.signedIn = true;
+  backend.plan = "plus";
+  await act(async () => root.render(<Page />));
+  const names = tabNames();
+  expect(names.slice(0, 5)).toEqual(["General", "Appearance", "Profile", "Security", "Referrals"]);
+  expect(headings()).toContain("Organization");
+  expect(names.indexOf("Usage")).toBeLessThan(names.indexOf("Agents"));
+  expect(Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(t => t.textContent === "Docks")?.disabled).toBe(true);
 });
 
 it("opens settings across groups and highlights individual controls", async () => {
@@ -272,6 +304,7 @@ it("renders local project, agent, thread and notification controls from the cata
 
 it("revokes existing hosted keys in Security without restoring API setup", async () => {
   backend.signedIn = true;
+  backend.plan = "plus";
   backend.request.mockResolvedValueOnce({ keys: [
     { id: "old", name: "Report", created: 1, expires: 10, lastUsed: null, scopes: ["usage:read"] },
   ] });
