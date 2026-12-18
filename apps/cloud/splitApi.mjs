@@ -183,7 +183,7 @@ export async function hostedApi(config) {
         const versions = await models.versions(id);
         const privateTasks = !loginOnly && !!app.chats;
         return json({ ...await capabilities(), sizes: await availableSizes(), privateTasks,
-          ...hosted && privateTasks ? { privateModels: true, privateCheckouts: true } : {},
+          ...hosted && privateTasks ? { privateModels: true, privateCheckouts: true, skillSync: true } : {},
           user: { id, name, email }, workspaces, versions, connections: Object.keys(versions), providers: [] });
       }
       const body = await data(action === "syncActivity" ? 2 * 1024 * 1024 : task || workflow ? 100 * 1024 : undefined);

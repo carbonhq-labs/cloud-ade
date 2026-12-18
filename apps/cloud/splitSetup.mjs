@@ -1,3 +1,4 @@
+import { skillLibrary } from "./skillLibrary.mjs";
 import { transfer } from "./threadTransfer.mjs";
 import { modelSettings } from "./modelSettings.mjs";
 import { codexFile } from "./hostedLogins.mjs";
@@ -110,6 +111,11 @@ export async function setupService(config, send = fetch) {
     grant.modelAccess = modelAccess;
     const w = await eligible(app, grant);
     if (modelAccess) {
+      if (data.models.op === "skills") {
+        requireThat(data.models.owner === grant.member && data.models.workspace === grant.workspace, "Check the Cloud account.", 403);
+        const library = skillLibrary(store, config.encryptionSecret, grant.workspace, grant.member);
+        return commit(grant, digest, () => library.desktop(data.models.request));
+      }
       if (data.models.op === "threads") return transfer(store, config.encryptionSecret, w, grant.member, data.models);
       const operate = current => modelSettings(store, config.encryptionSecret, current, grant.member, data.models);
       if (data.models.op === "check") return operate(w);
@@ -180,12 +186,15 @@ export async function setupService(config, send = fetch) {
         res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
         res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
       }
-      requireThat(req.url === "/provision", "Unknown route.", 404);
+      const skills = req.url === "/skills";
+      requireThat(skills || req.url === "/provision", "Unknown route.", 404);
       if (req.method === "OPTIONS") return res.writeHead(204).end();
       requireThat(req.method === "POST" && /^application\/json(?:;|$)/i.test(req.headers["content-type"] ?? ""), "Send JSON.");
       const match = /^Bearer ([\w-]{43})$/.exec(req.headers.authorization ?? "");
       requireThat(match, "Request a setup ticket.", 401);
-      const result = await provision(match[1], JSON.parse((await read(req, 3 * 1024 * 1024)).toString("utf8")));
+      const data = JSON.parse((await read(req, (skills ? 16 : 3) << 20)).toString("utf8"));
+      requireThat(skills === (data?.models?.op === "skills"), "Unknown route.", 404);
+      const result = await provision(match[1], data);
       res.end(JSON.stringify(result));
     } catch (error) {
       const known = error instanceof Refusal;

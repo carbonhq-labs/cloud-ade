@@ -1,3 +1,4 @@
+import { skillLibrary } from "./skillLibrary.mjs";
 import { returnWhenIdle } from "./threadTransfer.mjs";
 import { modelGateway } from "./modelSettings.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -29,7 +30,7 @@ export async function privateBoatWorker(config, transport) {
     requireThat(config.delivery === true && !config.publisher, "Supervised compute cannot publish.", 503);
     config = { ...config, boatWindow: boatWindow(config.boatWindow, config.deployment) };
   }
-  return runWorker(config, guard => privateTaskDriver(guard, transport, config));
+  return runWorker(config, (guard, syncSkills) => privateTaskDriver(guard, transport, { ...config, syncSkills }));
 }
 
 export async function cleanupBoatMachine(config, { teamId, workspace, machine, provider, verified, confirm }, boat) {
@@ -136,7 +137,22 @@ async function runWorker(config, connect) {
     owner = await acquireWorker(store, hosted, {
       supervised: !!config.boatWindow, delivery: config.delivery, limits: () => driver.fleetLimits,
     });
-    driver = await connect(owner.guard);
+    const lastSync = new Map();
+    async function syncSkills(m, rpc) {
+      if (!hosted || !m.project || m.audience !== "private" || !["task", "atom"].includes(m.kind)) return;
+      try {
+        if (config.delivery && await app.team.shared(m.id)) return;
+        const library = skillLibrary(store, authSecret, m.workspace, m.creator);
+        await library.machine(m.id, async request => {
+          await owner.guard();
+          return rpc(request);
+        });
+        lastSync.set(m.id, now());
+      } catch {
+        console.error("Could not sync personal skills");
+      }
+    }
+    driver = await connect(owner.guard, syncSkills);
     await owner.guard();
     const dispatch = new AsyncLocalStorage();
     const guarded = {
@@ -189,6 +205,9 @@ async function runWorker(config, connect) {
         const chat = await driver.chat(m);
         await owner.guard();
         await app.chats.save(m, chat);
+        if (driver.skillRpc && now() - (lastSync.get(m.id) ?? 0) >= 30) {
+          await syncSkills(m, request => driver.skillRpc(m, request));
+        }
         if (hosted && !driver.simulated && m.kind === "task") {
           await returnWhenIdle(guarded, authSecret, m, chat, driver.capture)
             .catch(() => console.error("Could not capture the returning thread"));

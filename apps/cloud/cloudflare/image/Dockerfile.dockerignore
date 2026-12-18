@@ -59,6 +59,8 @@
 !apps/cloud/settings.mjs
 !apps/cloud/setupBuilds.mjs
 !apps/cloud/shared.mjs
+!apps/cloud/skillLibrary.mjs
+!apps/cloud/skillPlan.mjs
 !apps/cloud/split.mjs
 !apps/cloud/splitApi.mjs
 !apps/cloud/splitBilling.mjs

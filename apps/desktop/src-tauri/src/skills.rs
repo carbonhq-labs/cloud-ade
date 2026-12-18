@@ -23,6 +23,9 @@ use ts_rs::TS;
 use crate::harness::Harness;
 use crate::Fail;
 
+#[path = "skill_sync.rs"]
+pub(crate) mod sync;
+
 use Harness::{ClaudeCode as Claude, Codex, Fx, Grok, Pi, Vibe};
 
 /// Folders under the home directory, the agents reading each, and whether a

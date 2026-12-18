@@ -587,6 +587,26 @@ pub async fn lock_across_processes(name: &str) -> Option<std::fs::File> {
     .flatten()
 }
 
+/// Publish a staged directory without replacing a concurrent edit.
+pub(crate) fn rename_exclusive(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        use rustix::fs::{renameat_with, RenameFlags, CWD};
+        renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE).map_err(Into::into)
+    }
+    #[cfg(windows)]
+    { crate::store::windows_files::rename_exclusive(from, to) }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+    {
+        match to.symlink_metadata() {
+            Ok(_) => return Err(std::io::ErrorKind::AlreadyExists.into()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            Err(error) => return Err(error),
+        }
+        std::fs::rename(from, to)
+    }
+}
+
 /// Reparse points include junctions, which must not pass a no-link directory check.
 pub(crate) fn is_link(meta: &std::fs::Metadata) -> bool {
     #[cfg(windows)]
