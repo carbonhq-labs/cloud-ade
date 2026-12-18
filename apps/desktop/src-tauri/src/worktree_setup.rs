@@ -90,6 +90,11 @@ pub async fn config(project_root: &str) -> Result<Option<WorktreeConfig>> {
     Ok(file.worktree)
 }
 
+/// Copying files alone counts as setup, even without a shell command.
+pub async fn has_setup(project_root: &str) -> Result<bool> {
+    Ok(config(project_root).await?.is_some_and(|c| c.has_setup()))
+}
+
 static SINK: OnceLock<Sink> = OnceLock::new();
 
 /// Where setup rows are emitted. Set by the process that owns sessions; until
@@ -609,7 +614,7 @@ pub async fn rerun(session_id: &str) -> Result<()> {
     if is_running(session_id) {
         bail!("Setup is already running in this session.");
     }
-    if config(&item.project_path).await?.is_none_or(|c| !c.has_setup()) {
+    if !has_setup(&item.project_path).await? {
         bail!("{PROJECT_FILE} in {} has no worktree setup.", item.project_path);
     }
     let prepared = prepare(session_id, &item.project_path)
@@ -800,6 +805,23 @@ mod tests {
         assert_eq!(config.cleanup(), None);
         assert!(config.has_setup());
         assert!(!WorktreeConfig::default().has_setup());
+    }
+
+    #[tokio::test]
+    async fn detects_setup_from_the_project_root() {
+        let root = std::env::temp_dir().join(format!("carbon-config-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir(&root).unwrap();
+        let cwd = root.to_str().unwrap();
+        assert!(!has_setup(cwd).await.unwrap());
+        for (contents, expected) in [
+            (r#"{"worktree":{"setup":"  ","cleanup":"clean"}}"#, false),
+            (r#"{"worktree":{"setup":"pnpm install"}}"#, true),
+            (r#"{"worktree":{"copy":[".env"]}}"#, true),
+        ] {
+            std::fs::write(root.join(PROJECT_FILE), contents).unwrap();
+            assert_eq!(has_setup(cwd).await.unwrap(), expected);
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

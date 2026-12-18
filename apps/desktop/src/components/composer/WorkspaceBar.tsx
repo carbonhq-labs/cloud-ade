@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { Check, ChevronRight, Database, Folder, FolderPlus, GitBranch } from "lucide-react";
 import { appendToDraft } from "@/hooks/useDraft";
 import type { ExistingWorktree } from "@/hooks/useDrafts";
+import { readLocalStorage, writeLocalStorage } from "@/hooks/useLocalStorage";
 import { focusComposerEnd } from "@/lib/composerFocus";
+import { groupFor } from "@/lib/projectMachines";
 import { invoke, readablePath } from "@/lib/transport";
 import { pathBasename } from "@/lib/paths";
 import BranchSelector from "./BranchSelector";
@@ -75,6 +77,45 @@ function CheckoutChoices({ project, selected, useWorktree, onChoose, onExisting 
   );
 }
 
+function SetupSuggestion({ project, projectKey, draftKey, currentBranch }: {
+  project: string;
+  projectKey: string;
+  draftKey: string | null;
+  currentBranch?: string | null;
+}) {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const key = `carbon.worktreeSetupSeen:${projectKey}`;
+    let done = readLocalStorage(key, false);
+    if (done) {
+      setVisible(false);
+      return;
+    }
+    const check = () => {
+      if (done) return;
+      invoke<boolean>("has_worktree_setup", { cwd: project }).then(configured => {
+        if (done) return;
+        if (configured) {
+          done = true;
+          writeLocalStorage(key, true);
+        }
+        setVisible(!configured);
+      }, () => {});
+    };
+    check();
+    window.addEventListener("focus", check);
+    return () => {
+      done = true;
+      window.removeEventListener("focus", check);
+    };
+  }, [project, projectKey, currentBranch]);
+
+  return visible && <button type="button" className="project-setup" onClick={() => {
+    appendToDraft(draftKey, "Configure worktree setup in carbon.json at the project root. Inspect the project’s scripts and package manager, preserve existing settings, and set worktree.setup to the command a fresh worktree needs. Test it and explain what runs.");
+    focusComposerEnd();
+  }}><Database />Ask Carbon to set up</button>;
+}
+
 export default function WorkspaceBar({
   projects, projectPath, onSelectProject, onAttachProject, cloud, managed, branches, branch, useWorktree,
   pendingBranch, onConfirmBranchSwitch, onCancelBranchSwitch, onOpenBranches, onSelectBranch,
@@ -102,10 +143,10 @@ export default function WorkspaceBar({
       {managed?.repositories ? <CloudRepositories {...managed.repositories} /> :
         ready && PreviewRepositories ? <PreviewRepositories key={ready.server} server={ready.server} branch={ready.branch} /> :
         (projectPath || managed?.repo) && <>
-        {!managed?.active && !cloud?.state && <button type="button" className="project-setup" onClick={() => {
-          appendToDraft(draftKey, "Configure worktree setup in carbon.json at the project root. Inspect the project’s scripts and package manager, preserve existing settings, and set worktree.setup to the command a fresh worktree needs. Test it and explain what runs.");
-          focusComposerEnd();
-        }}><Database />Ask Carbon to set up</button>}
+        {projectPath && !managed?.active && !cloud?.state && (
+          <SetupSuggestion key={projectPath} project={projectPath} draftKey={draftKey} currentBranch={branches?.current}
+            projectKey={groupFor(projects, projectPath)?.path ?? projectPath} />
+        )}
         <div className="workspace-branch">
           {fixed ? <span className="flex min-w-0 items-center gap-1"><GitBranch /><span className="truncate">{fixed}</span></span>
             : managed?.repo && !branches ? <label className="flex min-w-0 items-center gap-1.5">

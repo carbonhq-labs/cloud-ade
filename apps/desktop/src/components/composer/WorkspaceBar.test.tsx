@@ -14,14 +14,51 @@ vi.mock("@tauri-apps/api/core", async (original) => ({
 }));
 
 type Request = { cmd: string; args: Record<string, unknown> };
-const project = { path: "/app", name: "App", space: null, lastSelected: "", folders: [], pinned: false, icon: null, color: null };
+const project = { path: "/app", name: "App", remote: null, space: null, lastSelected: "", folders: [], pinned: false, icon: null, color: null };
 const tree = { path: "/trees/review", branch: "topic" };
-const bridge = vi.fn(({ cmd }: Request) => {
+const hasSetup = vi.fn(async (_cwd: string) => false);
+const bridge = vi.fn(({ cmd, args }: Request) => {
   if (cmd === "list_projects") return [project];
+  if (cmd === "has_worktree_setup") return hasSetup(String(args.cwd));
   if (cmd.endsWith("_branches")) return { branches: ["main"], current: "main", dirty: 0 };
   if (cmd === "list_worktrees") return [tree];
   if (cmd === "send_msg") return { issues: [], snapshot: null };
   return [];
+});
+
+it("remembers detected setup across checkouts and new tasks for just that project", async ({ onTestFinished }) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  onTestFinished(async () => {
+    await act(() => root.unmount());
+    hasSetup.mockReset();
+    localStorage.clear();
+    vi.unstubAllGlobals();
+  });
+  const other = { ...project, path: "/other", name: "Other" };
+  const render = (path: string, existingWorktree: typeof tree | null = null) => act(async () => {
+    root.render(<TooltipProvider>
+      <WorkspaceBar projects={[project, other]} projectPath={path} draftKey={null}
+        onSelectProject={vi.fn()} onAttachProject={vi.fn()} branches={null}
+        branch={null} onSelectBranch={vi.fn()} onOpenBranches={vi.fn()}
+        pendingBranch={null} onConfirmBranchSwitch={vi.fn()} onCancelBranchSwitch={vi.fn()}
+        existingWorktree={existingWorktree} selectExistingWorktree={vi.fn()}
+        useWorktree={!existingWorktree} setUseWorktree={vi.fn()} />
+    </TooltipProvider>);
+  });
+  const suggestion = () => host.querySelector(".project-setup");
+  await render(project.path, tree);
+  expect(hasSetup).toHaveBeenCalledWith(project.path);
+  expect(suggestion()).not.toBeNull();
+  hasSetup.mockResolvedValueOnce(true);
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  expect(suggestion()).toBeNull();
+  await render(other.path);
+  expect(suggestion()).not.toBeNull();
+  await render(project.path);
+  expect(suggestion()).toBeNull();
+  expect(hasSetup).toHaveBeenLastCalledWith(other.path);
 });
 
 it("keeps setup editable and sends a restored draft in the selected checkout without switching branches", async ({ onTestFinished }) => {
