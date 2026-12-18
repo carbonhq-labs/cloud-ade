@@ -108,6 +108,11 @@ function Shell({ sessionId, id, outlet }: { sessionId: string; id: string; outle
     let writing = false;
     const updateTheme = () => {
       const style = getComputedStyle(el);
+      const size = (parseFloat(style.getPropertyValue("--fs-code")) || 14) - 2;
+      if (term.options.fontSize !== size) {
+        term.options.fontSize = size;
+        resize();
+      }
       term.options.theme = {
         background: style.backgroundColor,
         foreground: style.color,

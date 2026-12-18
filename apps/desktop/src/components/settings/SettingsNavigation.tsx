@@ -24,7 +24,7 @@ export const SETTINGS_TABS = [
     "Workspace", "Auto-hide side tabs outside Chat", "Issue details position", "Sounds", "Browser",
   ] },
   { id: "appearance", label: "Appearance", Icon: Paintbrush, group: "",
-    rows: ["Appearance", "Theme", "Mode", "Typography", "Main font", ...FONT_SLOTS.map(s => s.label), "Zoom", "Dashboard background", "Background effect", "Diff view", "Markdown view"] },
+    rows: ["Appearance", "Theme", "Mode", "Appearance sync", "Colors", "Accent", "Background", "Foreground", "Advanced colors", "Account wallpapers", "Chat text size", "Diff colors", "Hidden in pull requests", "Markdown pages", "Typography", "Main font", ...FONT_SLOTS.map(s => s.label), "Zoom", "Dashboard background", "Background effect", "Diff view", "Markdown view"] },
   { id: "personalProfile", label: "Profile", Icon: CircleUser, group: "", rows: ["Profile picture", "Name"] },
   { id: "security", label: "Security", Icon: Shield, group: "", rows: ["Sign-in methods", "Sessions", "Password"] },
   { id: "referrals", label: "Referrals", Icon: Gift, group: "", rows: ["Referral link", "Invite by email", "History"] },

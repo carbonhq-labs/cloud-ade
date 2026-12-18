@@ -1,5 +1,6 @@
 export function changeDisplay() {
   return {
+    defaults: { split: false, blue: false, source: false },
     split: false, blue: false, wrap: false, summaryOpen: true, commit: "all",
     collapsed: new Set<string>(), reviewed: new Set<string>(), sections: new Set<string>(), source: new Set<string>(),
   };

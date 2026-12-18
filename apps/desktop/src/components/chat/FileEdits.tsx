@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { ChevronRight } from "lucide-react";
 
 import { shortenPath } from "@/lib/tools";
 import { cn } from "@/lib/utils";
 import type { FileEdit } from "@/types/events";
+
+const Patch = lazy(() => import("./ThreadPatch"));
 
 /// Colors a unified diff by line prefix. Hunk headers first — `---`/`+++` would
 /// otherwise read as a deletion and an addition.
@@ -45,19 +47,16 @@ function FileEditRow({ edit, named }: { edit: FileEdit; named: boolean }) {
 
   const lines = edit.unifiedDiff?.split("\n") ?? [];
 
-  // The only edit in a patch: the row above is its header, so this is the diff
-  // and nothing else.
-  if (!named) {
-    return lines.length ? (
-      <pre className="overflow-x-auto rounded-md bg-surface-raised px-2.5 py-2 font-mono text-tool">
-        {lines.map((line, i) => (
-          <div key={i} className={diffLineClass(line)}>
-            {line || " "}
-          </div>
-        ))}
-      </pre>
-    ) : null;
-  }
+  const patch = open && edit.unifiedDiff && (
+    <Suspense fallback={null}>
+      <Patch path={edit.path} raw={edit.unifiedDiff}>
+        <pre className="overflow-x-auto rounded-md bg-surface-raised px-2.5 py-2 font-mono text-tool">
+          {lines.map((line, i) => <div key={i} className={diffLineClass(line)}>{line || " "}</div>)}
+        </pre>
+      </Patch>
+    </Suspense>
+  );
+  if (!named) return patch;
 
   return (
     <div className="group/edit flex flex-col gap-1.5">
@@ -84,15 +83,7 @@ function FileEditRow({ edit, named }: { edit: FileEdit; named: boolean }) {
 
       </button>
 
-      {open && lines.length > 0 && (
-        <pre className="overflow-x-auto rounded-md bg-surface-raised px-2.5 py-2 font-mono text-tool">
-          {lines.map((line, i) => (
-            <div key={i} className={diffLineClass(line)}>
-              {line || " "}
-            </div>
-          ))}
-        </pre>
-      )}
+      {patch}
     </div>
   );
 }

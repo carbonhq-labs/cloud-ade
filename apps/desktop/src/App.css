@@ -940,14 +940,9 @@
   /* Semantic sizes. Components use `text-chat`/`text-code`/… and never a raw
      `text-sm`, so each class of text is sized in one place.
 
-     Two reader settings move them (src/lib/fontSize.ts): `--fs-ui` is every
-     size that is not code, `--fs-code` every size that is. Tool output stays
-     one px under code, as it sits by default.
-
-     Everything in the transcript is one size — headings, prose, tool rows, list
-     items alike. Weight and color carry hierarchy instead, so a heading is bold
-     rather than bigger. Only code and tool output scale separately. */
-  --text-chat: var(--fs-ui, 0.8125rem);
+     Chat and prompt follow UI size plus the conversation offset. Code and
+     tool output pick up that offset only inside a conversation. */
+  --text-chat: calc(var(--fs-ui, 0.8125rem) + var(--chat-offset, 0px));
   --text-chat--line-height: 1.65;
   --text-code: var(--fs-code, 0.875rem);
   --text-code--line-height: 1.6;
@@ -969,7 +964,7 @@
      The default matches `--text-chat`: what the reader types and what comes
      back are one conversation, so a composer a step down read as small rather
      than as chrome. */
-  --text-prompt: var(--fs-ui, 0.8125rem);
+  --text-prompt: calc(var(--fs-ui, 0.8125rem) + var(--chat-offset, 0px));
   --text-prompt--line-height: 1.5;
   /* The stray raw sizes, mostly in the shadcn primitives (menus, buttons,
      tooltips), scale with the UI setting rather than staying put beside it.
@@ -1728,4 +1723,27 @@ body.session-drag * {
   &::after {
     background: none;
   }
+}
+
+:root {
+  --chat-code: calc(var(--fs-code, 14px) + var(--chat-offset, 0px));
+}
+
+.chat-messages {
+  --fs-code: var(--chat-code);
+  --text-code: var(--chat-code);
+  --text-tool: calc(var(--text-code) - 1px);
+  --diffs-font-size: var(--text-tool);
+  --diffs-line-height: calc(var(--text-tool) * 1.54);
+}
+
+.accessible-diff {
+  --accent-add: light-dark(#216ab5, #68afff);
+  --destructive: light-dark(#a95808, #f5a953);
+  --diffs-addition-color-override: var(--accent-add);
+  --diffs-deletion-color-override: var(--destructive);
+  --diffs-bg-addition-override: color-mix(in srgb, var(--accent-add) 12%, var(--card));
+  --diffs-bg-deletion-override: color-mix(in srgb, var(--destructive) 12%, var(--card));
+  --diffs-bg-addition-emphasis-override: color-mix(in srgb, var(--accent-add) 30%, var(--card));
+  --diffs-bg-deletion-emphasis-override: color-mix(in srgb, var(--destructive) 30%, var(--card));
 }

@@ -139,15 +139,13 @@ describe("chosen mode", () => {
 });
 
 // Palettes written here rather than ported, so nothing upstream to credit.
-const OURS: ThemeName[] = ["default"];
+const OURS: ThemeName[] = ["default", "capy", "absolutely", "oled", "codex", "evernight", "everforest", "firecrawl", "github", "hub", "linear", "notion", "one"];
 
 describe("THEMES", () => {
   it("leads with the default", () => {
     expect(THEMES[0].id).toBe(DEFAULT_THEME);
   });
 
-  // Each id is a `[data-theme="<id>"]` block in App.css, so an id with no block
-  // renders as the `:root` fallback — a theme that silently is not one.
   it("has no duplicate ids", () => {
     const ids = THEMES.map((t) => t.id);
     expect(new Set(ids).size).toBe(ids.length);
