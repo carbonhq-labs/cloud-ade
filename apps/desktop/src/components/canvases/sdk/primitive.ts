@@ -393,6 +393,11 @@ export const canvasEditor = definePrimitive({
     const nameBoxes = new Map<string, { at: unknown[]; frame: Frame | undefined }>();
     // Bumped by `relayout`: React has drawn, so any layer may sit somewhere new.
     let drawnAt = 0;
+    /** Has the overlays measure the board again; see `State.layout`. */
+    const relayout = () => {
+      drawnAt++;
+      context.store.set({ layout: get().layout + 1 });
+    };
     const resizingRoot = perState((s: State) => (s.resizing ? rootOf(s.doc, s.resizing.key) : null));
     /**
      * What a name's box depends on. A drag moves only its own layers, and a translate moves nothing
@@ -813,6 +818,16 @@ export const canvasEditor = definePrimitive({
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("blur", onBlur);
+    // A layer sized in vw or vh moves when the window or the webview zoom does (`applyZoom` sends
+    // a resize too), and no observer or edit says so; the overlays measure again once a frame.
+    let resizeFrame = 0;
+    const onResize = () => {
+      resizeFrame ||= requestAnimationFrame(() => {
+        resizeFrame = 0;
+        relayout();
+      });
+    };
+    window.addEventListener("resize", onResize);
     // A drag or a lasso touches a few layers. One subscriber writes their styles, rather than a
     // live binding on every layer, which ran on every pan step for every layer on the page.
     const drafted = new Map<string, string[]>();
@@ -878,6 +893,8 @@ export const canvasEditor = definePrimitive({
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("resize", onResize);
+      cancelAnimationFrame(resizeFrame);
       sizes.disconnect();
     });
 
@@ -980,11 +997,7 @@ export const canvasEditor = definePrimitive({
       },
       followLasso: (event: PointerEvent, done: boolean) => lassoTo(event, done),
       cancelLasso: () => context.store.set({ lasso: null }),
-      /** Has the overlays measure the board again; see `State.layout`. */
-      relayout() {
-        drawnAt++;
-        context.store.set({ layout: get().layout + 1 });
-      },
+      relayout,
       /** The rendered box of a layer inside its parent, for fields whose CSS says hug or fill. */
       size: (key: string) => local(key),
       /** The selection's box: the layer's own for one, the bounding box of all for several. */

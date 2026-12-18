@@ -486,3 +486,23 @@ it("keeps the dragged frame's overlays on it through a pan between drag steps", 
   board.api.relayout();
   expectInPlace(board, "dropped");
 });
+
+it("measures again after the window resizes, which can move a layer sized in vw or vh", async () => {
+  board = draw(6);
+  const el = board.els.get(board.layers[2].id)!;
+  board.api.selection.choose(board.layers[2].id, why);
+  hoverOver(board, board.layers[4].id);
+  // The window narrows and the layer's vw padding moves it; nothing observes it and nothing reports.
+  boxes.set(el, { ...boxes.get(el)!, x: boxes.get(el)!.x + 24 });
+  window.dispatchEvent(new Event("resize"));
+  board.api.viewport.setViewport({ x: -40, y: 10, zoom: 1.5 });
+  await frame();
+  expectInPlace(board, "resized");
+  // A burst of resizes in one frame measures once.
+  let relayouts = 0;
+  const off = board.instance.subscribe(() => relayouts++);
+  for (let i = 0; i < 5; i++) window.dispatchEvent(new Event("resize"));
+  await frame();
+  off();
+  expect(relayouts).toBe(1);
+});
