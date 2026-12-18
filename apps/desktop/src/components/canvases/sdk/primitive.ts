@@ -393,6 +393,11 @@ export const canvasEditor = definePrimitive({
     const nameBoxes = new Map<string, { at: unknown[]; frame: Frame | undefined }>();
     // Bumped by `relayout`: React has drawn, so any layer may sit somewhere new.
     let drawnAt = 0;
+    /** Has the overlays measure the board again; see `State.layout`. */
+    const relayout = () => {
+      drawnAt++;
+      context.store.set({ layout: get().layout + 1 });
+    };
     const resizingRoot = perState((s: State) => (s.resizing ? rootOf(s.doc, s.resizing.key) : null));
     /**
      * What a name's box depends on. A drag moves only its own layers, and a translate moves nothing
@@ -427,19 +432,36 @@ export const canvasEditor = definePrimitive({
       return keys;
     };
     /**
-     * One look at the board per state, shared by every overlay. Overlays bind one after another and
-     * each writes its box, so reading per overlay put a fresh layout between every write and the
-     * next read; the first overlay to ask reads all the others will want, before any of them writes.
+     * What can move a layer on the page; never the camera, which the world and the overlays both
+     * take as a transform. `layout` covers relayouts and size reports, which is how an edited text,
+     * a playing video or a window resize lands. No `page`: a page switch derives a new `rev`.
      */
-    let pass: { s: State; looks: Map<string, Look | undefined>; ats: Map<string, unknown[]> } | undefined;
-    const seen = (s: State, key: string) => {
-      if (pass?.s !== s) {
-        const at = origin();
-        pass = { s, looks: new Map(), ats: new Map() };
-        for (const k of wanted(s, pass.ats)) pass.looks.set(k, look(k, at));
+    const placedAt = (s: State): unknown[] => [s.rev, s.layout, s.moving, s.resizing];
+    /**
+     * One look at the board per placement, shared by every overlay: reading per overlay put a layout
+     * between each overlay's write and the next one's read. Kept while `placedAt` holds, so a pan or
+     * zoom step reads nothing, where each read forced a layout right after the world's transform.
+     */
+    let pass: { placed: unknown[]; looks: Map<string, Look | undefined>; batched?: State } | undefined;
+    // The state the overlays last asked for, and what its names depend on.
+    let asked: { s: State; placed: unknown[]; ats: Map<string, unknown[]> } | undefined;
+    /** Reads the keys the pass lacks, after one fresh read of the world, since a binding may have moved it. */
+    const lookInto = (p: NonNullable<typeof pass>, keys: Iterable<string>) => {
+      let at: Origin | null = null;
+      for (const k of keys) {
+        if (p.looks.has(k)) continue;
+        if (at === null) at = origin();
+        p.looks.set(k, look(k, at));
       }
-      // A layer nobody expected reads the world again: a binding since may have moved it.
-      if (!pass.looks.has(key)) pass.looks.set(key, look(key, origin()));
+    };
+    const seen = (s: State, key: string) => {
+      if (asked?.s !== s) asked = { s, placed: placedAt(s), ats: new Map() };
+      if (!pass || pass.placed.some((v, i) => v !== asked!.placed[i])) pass = { placed: asked.placed, looks: new Map() };
+      if (pass.batched !== s) {
+        pass.batched = s;
+        lookInto(pass, wanted(s, asked.ats));
+      }
+      lookInto(pass, [key]);
       return pass.looks.get(key);
     };
     const frameAt = (s: State, key: string) => {
@@ -788,6 +810,17 @@ export const canvasEditor = definePrimitive({
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("blur", onBlur);
+    // Layers can move with no observer or edit saying so: one sized in vw or vh when the window or
+    // the webview zoom changes (`applyZoom` sends a resize too), and every child of a frame that
+    // scrolls, by caret or scrollbar. The overlays measure again, once a frame.
+    let relayoutFrame = 0;
+    const relayoutSoon = () => {
+      relayoutFrame ||= requestAnimationFrame(() => {
+        relayoutFrame = 0;
+        relayout();
+      });
+    };
+    window.addEventListener("resize", relayoutSoon);
     // A drag or a lasso touches a few layers. One subscriber writes their styles, rather than a
     // live binding on every layer, which ran on every pan step for every layer on the page.
     const drafted = new Map<string, string[]>();
@@ -853,6 +886,8 @@ export const canvasEditor = definePrimitive({
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("resize", relayoutSoon);
+      cancelAnimationFrame(relayoutFrame);
       sizes.disconnect();
     });
 
@@ -898,7 +933,7 @@ export const canvasEditor = definePrimitive({
        * zoom or hover reuses the last, and a page of frames measures nothing per pan step.
        */
       nameBox(s: State, key: string) {
-        const at = (pass?.s === s && pass.ats.get(key)) || nameAt(s, key);
+        const at = (asked?.s === s && asked.ats.get(key)) || nameAt(s, key);
         if (nameFresh(s, key, at)) return nameBoxes.get(key)!.frame;
         const frame = frameAt(s, key);
         nameBoxes.set(key, { at, frame });
@@ -955,10 +990,11 @@ export const canvasEditor = definePrimitive({
       },
       followLasso: (event: PointerEvent, done: boolean) => lassoTo(event, done),
       cancelLasso: () => context.store.set({ lasso: null }),
-      /** Has the overlays measure the board again; see `State.layout`. */
-      relayout() {
-        drawnAt++;
-        context.store.set({ layout: get().layout + 1 });
+      relayout,
+      /** Has the overlays measure again when anything in the world scrolls; scroll does not bubble, so it is caught on the way down. */
+      followScroll(world: Element) {
+        world.addEventListener("scroll", relayoutSoon, { capture: true, passive: true });
+        return () => world.removeEventListener("scroll", relayoutSoon, { capture: true });
       },
       /** The rendered box of a layer inside its parent, for fields whose CSS says hug or fill. */
       size: (key: string) => local(key),
@@ -1246,6 +1282,7 @@ export const canvasEditor = definePrimitive({
     // inherited custom property, so every zoom step restyled every layer on the page (CBN-352).
     world: slot({
       attrs: () => ({ style: css({ position: "absolute", left: "0", top: "0" }) }),
+      bind: (el, { api }) => api.followScroll(el),
       live: live((s: State) => ({ style: `transform:translate(${s.viewport.x}px,${s.viewport.y}px) scale(${s.viewport.zoom});transform-origin:0 0` })),
     }),
     // What draws at a constant screen size reads the zoom here, beside the layers rather than above
