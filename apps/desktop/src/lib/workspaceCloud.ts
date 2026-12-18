@@ -50,6 +50,7 @@ export type Catalog = {
   hosted?: { enrollment: boolean; checkout: boolean; setup: boolean; membership?: boolean };
   privateTasks?: boolean;
   privateModels?: boolean;
+  skillSync?: boolean;
   privateCheckouts?: boolean;
   workflows?: boolean;
   delivery?: boolean;

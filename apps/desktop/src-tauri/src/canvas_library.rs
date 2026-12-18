@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
+use crate::store::rename_exclusive;
+
 const EXT: &str = ".canvas.json";
 const ARCHIVE: &str = ".archive";
 static WRITES: Mutex<()> = Mutex::const_new(());
@@ -206,25 +208,6 @@ fn inventory(project: &Path) -> Result<Library> {
     }
     library.folders.sort();
     Ok(library)
-}
-
-fn rename_exclusive(from: &Path, to: &Path) -> std::io::Result<()> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    {
-        use rustix::fs::{renameat_with, RenameFlags, CWD};
-        renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE).map_err(Into::into)
-    }
-    #[cfg(windows)]
-    { crate::store::windows_files::rename_exclusive(from, to) }
-    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-    {
-        match to.symlink_metadata() {
-            Ok(_) => return Err(ErrorKind::AlreadyExists.into()),
-            Err(error) if error.kind() == ErrorKind::NotFound => (),
-            Err(error) => return Err(error),
-        }
-        fs::rename(from, to)
-    }
 }
 
 /// A conflicting file from a pull or another window must survive a move.

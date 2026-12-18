@@ -162,9 +162,9 @@ export async function privateTaskDriver(guard, { boat = runBoat, forward = fetch
     requireThat(["activeSandboxes", "creationRatePerMinute", "creationRequestsPerHour", "creationRequestsPerDay"]
       .every(key => Number.isSafeInteger(fleetLimits?.[key]) && fleetLimits[key] > 0), "Check Boat fleet limits.", 503);
   }
-  const { start, stop, reconnect, connected, providerInfo, renew, forget, pulse, taskSignals, chat, close, changes, testTask, previewPort } =
-    boatDriver(fenced(forward), command, fenced(openTunnel), api, allocation);
-  return { start, stop, reconnect, connected, providerInfo, renew, forget, pulse, taskSignals, chat, close,
+  const { start, stop, reconnect, connected, providerInfo, renew, forget, pulse, taskSignals, chat, close, skillRpc, changes, testTask, previewPort } =
+    boatDriver(fenced(forward), command, fenced(openTunnel), api, allocation, config.syncSkills);
+  return { start, stop, reconnect, connected, providerInfo, renew, forget, pulse, taskSignals, chat, close, skillRpc,
     ...config.delivery && { changes, testTask, previewPort },
     github: fenced(async (url, init) => {
       requireThat(new URL(url).origin === "https://api.github.com" && init.method === "GET" && init.redirect === "error",
@@ -174,7 +174,7 @@ export async function privateTaskDriver(guard, { boat = runBoat, forward = fetch
     sizes, fleetLimits, operatingUntil: window?.end, requiresModel: true, requiresVerifiedLease: true, setup: true, reviewCheckout: true, savedSnapshots: false };
 }
 
-export function boatDriver(forward, boat = runBoat, openTunnel = tunnel, api = carbon, allocation) {
+export function boatDriver(forward, boat = runBoat, openTunnel = tunnel, api = carbon, allocation, syncSkills) {
   const connections = new Map();
   const ports = portRelay(openTunnel, availablePort);
   function taskVM(m) {
@@ -231,6 +231,7 @@ export function boatDriver(forward, boat = runBoat, openTunnel = tunnel, api = c
         await boat("exec", vm, "--detach", "--", ...launch);
       }
       await attach(m, vm, conn);
+      await syncSkills?.(m, request => api.rpc(conn, "skill_sync", { request }));
       if (m.session && !m.config?.previousServers) return m.session;
       return await api.initialize(conn, m, path);
     } catch (error) {
@@ -365,6 +366,7 @@ print(json.dumps([int(p) for p in sys.argv[1:] if missing(p)]))`;
     }
   }
   return {
+    skillRpc: (m, request) => api.rpc(connections.get(m.id), "skill_sync", { request }),
     start, stop, reconnect, connected, providerInfo, requiresModel: true, meteredStarts: true, verify: verifyProvider, setup: true, reviewCheckout: true,
     reader: (m, data) => crewReader(boat, machineId(m), { ...data, provider: m.modelProvider },
       (...args) => upload(boat, machineId(m), ...args)),

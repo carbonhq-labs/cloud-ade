@@ -8,6 +8,7 @@ import { deliveryGithub } from "./fixture-delivery-github.mjs";
 import { hostedFixture } from "./fixture-hosted.mjs";
 import { checkHostedRestore } from "./fixture-hosted-restore.mjs";
 import { deployment } from "./splitDeployment.mjs";
+import { skillLibrary } from "./skillLibrary.mjs";
 import { now, secret } from "./store.mjs";
 
 const options = { skip: !process.env.CARBON_TEST_PG_SOCKET };
@@ -426,6 +427,31 @@ test("hosted v7 scopes live preview, transcript and replies to one revocable han
   assert.equal((await call("previewList"))[0].id, link.id);
   await call("taskStop");
   assert(!await store.one('SELECT 1 FROM usage WHERE "end">?', now()));
+});
+
+test("sharing stays available but personal skills never sync again after a handoff", options, async t => {
+  const { f, post, id, call, teammate, workspace, store } = await deliveryTask(t);
+  const { creator } = await store.one("SELECT creator FROM machines WHERE id=?", id);
+  const library = skillLibrary(store, f.workerConfig.encryptionSecret, workspace, creator);
+  await store.atomic(() => library.desktop({ op: "apply", changes: [] }));
+  let lists = 0;
+  f.transport.api.rpc = async (_, cmd) => {
+    if (cmd === "skill_sync") {
+      lists++;
+      return { versions: {}, blocked: [] };
+    }
+  };
+  const consent = { size: "small", weight: 1, confirm: true, accessRevision: 0 };
+  await call("taskStop");
+  await call("taskResume", consent);
+  assert.equal(lists, 1);
+  const email = "teammate@example.test";
+  await teammate(email);
+  const { grant } = await call("teamGrant", { email, ...consent });
+  await post("team/revoke", { id, workspace, grant });
+  await call("taskStop");
+  await call("taskResume", consent);
+  assert.equal(lists, 1);
 });
 
 test("hosted backup restores v7 access, queues, billing and monitoring without replaying work", options, async t => {
@@ -884,6 +910,28 @@ test("hosted owners save organization settings and Git defaults through the work
     } finally { await client.end(); }
   }
 });
+
+for (const delivery of [false, true]) {
+  test(`an offline v${delivery ? 7 : 6} migration restores private review preferences for the worker alone`, options, async t => {
+    const f = await hostedFixture({ mail() {}, workflows: true, delivery, deferWorker: true });
+    t.after(f.close);
+    if (delivery) await f.owner.store.exec("DROP TABLE review_people, review_statuses");
+    else await f.owner.store.exec(`REVOKE ALL ON review_people FROM carbon_${f.workerConfig.deployment}_worker;
+      INSERT INTO review_people(member,own) VALUES('sam',1)`);
+    await f.stop();
+    const { workerSecret, dispatchSecret } = f.workerConfig;
+    const migration = { ...f.setupConfig, role: "migrate", databaseUrl: f.db(), workerSecret, dispatchSecret, identitySecret: f.apiConfig.identitySecret };
+    for (const config of [migration, migration, f.setupConfig, f.apiConfig, f.workerConfig]) await (await deployment(config)).close();
+    const worker = new pg.Client({ connectionString: f.db("worker") });
+    await worker.connect();
+    try {
+      if (!delivery) assert.equal((await worker.query("SELECT own FROM review_people WHERE member='sam'")).rows[0].own, 1);
+      await worker.query("INSERT INTO review_people(member,own) VALUES('sam',0) ON CONFLICT(member) DO UPDATE SET own=0");
+      await assert.rejects(worker.query("UPDATE review_people SET member='other'"), { code: "42501" });
+      await assert.rejects(worker.query("DELETE FROM review_people"), { code: "42501" });
+    } finally { await worker.end(); }
+  });
+}
 
 test("an offline v7 migration adds workspace settings, audit subjects and domains with their grants", options, async t => {
   const f = await hostedFixture({ mail() {}, delivery: true, deferWorker: true });

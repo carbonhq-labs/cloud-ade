@@ -125,7 +125,6 @@ test("a managed install can be confirmed after losing its reply without replayin
 
 test("an imported thread can be checkpointed and continued on a private machine", async t => {
   const root = await mkdtemp(join(await realpath(tmpdir()), "import-handoff-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
   const source = join(root, "local", "project");
   const target = join(root, "machine", "project");
   await mkdir(source, { recursive: true });
@@ -136,6 +135,7 @@ test("an imported thread can be checkpointed and continued on a private machine"
   git("clone", "-q", source, target);
   const local = await serve(t, join(root, "local"));
   const cloud = await serve(t, join(root, "machine"));
+  t.after(() => rm(root, { recursive: true, force: true }));
   const input = {
     project: source, source: randomUUID(), harness: "claude_code", title: "Check the change",
     messages: [{ role: "user", text: "Describe this patch" }, { role: "assistant", text: "It adds a file" }],

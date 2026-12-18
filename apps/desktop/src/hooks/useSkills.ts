@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { skillsChanged, syncRequested } from "./useSkillSync";
 import { invoke, LOCAL } from "@/lib/transport";
 import type { SkillDocument, SkillsListing } from "@/types/events";
 
@@ -48,7 +49,8 @@ export function useSkills() {
 
   useEffect(() => {
     void refresh();
-    return () => { ++generation; };
+    const off = skillsChanged.subscribe(() => void refresh());
+    return () => { off(); ++generation; };
   }, [refresh]);
 
   /// Each write re-reads afterwards and answers the skill's folder, which a
@@ -57,6 +59,7 @@ export function useSkills() {
   const create = useCallback(
     async (root: string, skill: SkillDocument, shared = false) => {
       const path = await invoke<string>("create_skill", { root, skill, shared }, LOCAL);
+      syncRequested.emit();
       await refresh();
       return path;
     },
@@ -66,6 +69,7 @@ export function useSkills() {
   const save = useCallback(
     async (path: string, skill: SkillDocument) => {
       const next = await invoke<string>("save_skill", { path, skill }, LOCAL);
+      syncRequested.emit();
       await refresh();
       return next;
     },
@@ -75,6 +79,7 @@ export function useSkills() {
   const remove = useCallback(
     async (path: string) => {
       await invoke("remove_skill", { path }, LOCAL);
+      syncRequested.emit();
       await refresh();
     },
     [refresh],
@@ -83,6 +88,7 @@ export function useSkills() {
   const importFolder = useCallback(
     async (root: string, source: string, shared = false) => {
       const path = await invoke<string>("import_skill", { root, source, shared }, LOCAL);
+      syncRequested.emit();
       await refresh();
       return path;
     },
@@ -93,6 +99,7 @@ export function useSkills() {
   const share = useCallback(
     async (path: string) => {
       await invoke("share_skill", { path }, LOCAL);
+      syncRequested.emit();
       await refresh();
     },
     [refresh],
