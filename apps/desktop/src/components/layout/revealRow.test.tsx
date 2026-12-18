@@ -50,3 +50,32 @@ it("scrolls a row selected while the floating sidebar was closed once it opens",
     host.remove();
   }
 });
+
+// Picked a, then b, while closed: a's mark goes with its selection, so the
+// open scrolls to b alone.
+it("scrolls only the last row picked while closed", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const scrolled: (string | undefined)[] = [];
+  vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+    scrolled.push((this as HTMLElement).dataset.id);
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const render = (open: boolean, active: string) => act(() => root.render(
+    <FloatingSidebar open={open} onHover={() => {}}>
+      <Row id="a" active={active === "a"} />
+      <Row id="b" active={active === "b"} />
+    </FloatingSidebar>,
+  ));
+  try {
+    render(false, "");
+    render(false, "a");
+    render(false, "b");
+    render(true, "b");
+    expect(scrolled).toEqual(["b"]);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
