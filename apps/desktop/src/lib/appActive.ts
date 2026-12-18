@@ -46,14 +46,16 @@ if (hasDocument) {
 }
 
 // Listen first, so a change landing during the read is not lost under it, and
-// once one has landed the read's older answer is not wanted.
+// once one has landed the read's older answer is not wanted. Inside a chain,
+// so a transport that cannot listen leaves window focus in charge.
 let heard = false;
-void listen<boolean>("app_active_changed", ({ payload, server }) => {
-  if (server !== LOCAL) return;
-  heard = true;
-  appActive = payload;
-  update();
-})
+void Promise.resolve()
+  .then(() => listen<boolean>("app_active_changed", ({ payload, server }) => {
+    if (server !== LOCAL) return;
+    heard = true;
+    appActive = payload;
+    update();
+  }))
   .then(() => invoke<boolean | null>("app_active", {}, LOCAL))
   .then((now) => {
     if (heard || typeof now !== "boolean") return;
