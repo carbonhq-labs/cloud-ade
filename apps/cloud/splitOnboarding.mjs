@@ -18,7 +18,7 @@ const cooldown = 60;
 const invalid = "Invalid or expired verification code.";
 const allowed = { start: ["email"], finish: ["email", "code", "name", "password"], workspace: ["name"] };
 
-function address(value) {
+export function address(value) {
   const email = field(value, "email", 254).toLowerCase();
   requireThat(/^(?:[a-z0-9_+'-]+\.)*[a-z0-9_+'-]*[a-z0-9_+-]@(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/.test(email),
     "Check email.");

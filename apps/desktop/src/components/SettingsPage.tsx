@@ -1,7 +1,8 @@
+import AppearanceSettings from "./settings/AppearanceSettings";
 import { useImportProgress } from "@/lib/sessionImports";
 import { useCloudAccount } from "@/lib/workspaceCloud";
 import type { UserProfile } from "@/lib/userProfile";
-import { PersonalProfile, DisplaySettings, Unavailable } from "./settings/PersonalSettings";
+import { PersonalProfile, Unavailable } from "./settings/PersonalSettings";
 import AuditLog from "./settings/AuditLog";
 import OrganizationSettings from "./settings/OrganizationSettings";
 import ModelsSettings from "./settings/ModelsSettings";
@@ -10,7 +11,8 @@ import AgentPreferences from "./settings/AgentPreferences";
 import ImportSettings from "./settings/ImportSettings";
 import ThreadsSettings from "./settings/ThreadsSettings";
 import { IntegrationHeading, IntegrationPage, IntegrationsList, type IntegrationId } from "./settings/IntegrationsSettings";
-import { InputSettings, NotificationSettings, SidebarSettings } from "@/components/settings/TaskPreferences";
+import { InterfaceSettings, DesktopSettings } from "./settings/GeneralSettings";
+import { InputSettings, NotificationSettings } from "@/components/settings/TaskPreferences";
 import type { SettingsFocus } from "@/lib/board/context";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -24,7 +26,7 @@ import type { ProjectSetup } from "@/lib/workspaceCloud";
 import WorkspaceSettings from "@/components/settings/WorkspaceSettings";
 import SettingsNavigation, { SETTINGS_TABS, type SettingsTab } from "@/components/settings/SettingsNavigation";
 import "@/components/composer/workspace.css";
-import ThemeSwatches, { useRovingGroup } from "@/components/ThemeSwatches";
+import { useRovingGroup } from "@/components/ThemeSwatches";
 import ChangelogSettings from "@/components/settings/ChangelogSettings";
 import { CancelOrConfirm } from "@/components/settings/InRowConfirm";
 import { Button } from "@/components/ui/button";
@@ -44,7 +46,6 @@ import type { useIntegrations } from "@/hooks/useIntegrations";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { SOUNDS_KEY } from "@/lib/soundPref";
 import { chordFor, useShortcutOverrides } from "@/hooks/useShortcuts";
-import { useTheme } from "@/hooks/useTheme";
 import { type ManualCheck, updateFailure } from "@/hooks/useUpdater";
 import { downloadChromium, removeChromium, useChromium } from "@/lib/browser";
 import { chromiumBusy, chromiumPercent, describeChromium } from "@/lib/chromium";
@@ -74,10 +75,9 @@ import MainFontRow from "@/components/settings/MainFontRow";
 import FontSizeRow from "@/components/settings/FontSizeRow";
 import { FONT_SLOTS } from "@/lib/fontSize";
 import ShortcutsSettings from "@/components/settings/ShortcutsSettings";
-import TranscriptionSettings from "@/components/settings/TranscriptionSettings";
+import TranscriptionSettings, { MicrophoneRow } from "@/components/settings/TranscriptionSettings";
 import { useTranscriptionSettings } from "@/hooks/useTranscription";
 import { IS_MAC, FILE_MANAGER, LOCAL_MACHINE } from "@/lib/platform";
-import { hasLightMode, modeFor, type ThemeMode } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import type {
   ExternalApp,
@@ -192,6 +192,15 @@ export default function SettingsPage({
     <SettingsTabs tab={tab} onTabChange={onTabChange} onClose={onClose} subpage={subpage} rail={rail} collapsed={collapsed} navigation={navigation} fullscreen={fullscreen}>
       {(goTo, target) => ({
         general: <>
+            <InterfaceSettings />
+            <DesktopSettings><OpenFilesRow /></DesktopSettings>
+            <InputSettings>
+              {transcription.unavailable
+                ? <SettingRow asGroup id="no-microphone" label="Microphone" description="Couldn’t read audio devices on this computer.">
+                    <Button size="sm" variant="outline" onClick={transcription.refresh}>Retry</Button>
+                  </SettingRow>
+                : <MicrophoneRow status={transcription.status} onSelectDevice={transcription.selectDevice} />}
+            </InputSettings>
             <Section title="Workspace">
               <AutoHideRow
                 label="Auto-hide side tabs outside Chat"
@@ -200,14 +209,8 @@ export default function SettingsPage({
               />
               <PanelSideRow value={panelSide} onChange={onPanelSideChange} />
               <SoundsRow />
-            </Section>
-            <SidebarSettings />
-            <Section title="Applications">
-              <OpenFilesRow />
               <BrowserRow />
             </Section>
-            <InputSettings />
-            <Unavailable title="Startup" items={["Start at login", "Show in menu bar"]} />
         </>,
         personalProfile: <>
           {ownerProfile && saveOwnerProfile && <PersonalProfile profile={ownerProfile} onSave={saveOwnerProfile} />}
@@ -252,18 +255,14 @@ export default function SettingsPage({
         workspaceAudit: overview && w && <AuditLog key={JSON.stringify([overview.user.id, w.id])} w={w} overview={overview} />,
         appearance: (
           <>
-            <Section title="Appearance">
-              <ThemeRow />
-              <ModeRow />
-            </Section>
+            <AppearanceSettings />
             <Section title="Typography">
               <MainFontRow />
-              {FONT_SLOTS.map((slot) => (
+              {FONT_SLOTS.filter(slot => slot.id === "ui").map((slot) => (
                 <FontSizeRow key={slot.id} slot={slot} />
               ))}
               <ZoomRow />
             </Section>
-            <DisplaySettings />
           </>
         ),
         composer: <><InputSettings /><HandoffSettings /></>,
@@ -345,37 +344,6 @@ function ZoomRow() {
   );
 }
 
-/// The palette, picked by looking at it — the swatches are [ThemeSwatches].
-///
-/// **The one row here with no description**, deliberately: the control is the
-/// explanation. A sentence saying "the palette everything uses" next to two visible,
-/// named palettes is words spent on something the reader has already seen.
-///
-/// [ThemeSwatches]: ./ThemeSwatches.tsx
-function ThemeRow() {
-  const id = useId();
-  useShortcutOverrides();
-
-  return (
-    <SettingRow
-      id={id}
-      asGroup
-      stacked
-      label="Theme"
-      // Gone with the chord: "Cycle" and no keys is a word pointing at nothing.
-      trailing={
-        chordFor("theme.next") && (
-          <span className="flex items-center gap-1.5 text-ui text-muted-foreground">
-            Cycle <ShortcutKeys ids={["theme.next"]} />
-          </span>
-        )
-      }
-    >
-      <ThemeSwatches labelledBy={id} />
-    </SettingRow>
-  );
-}
-
 /// Which app a filename in the transcript opens in.
 ///
 /// Finder is the default and the fallback, and it *reveals* rather than opens —
@@ -417,10 +385,10 @@ function OpenFilesRow() {
   return (
     <SettingRow
       id={id}
-      label="Open files with"
+      label="Open files in"
       description={
         unavailable ??
-        `Where a filename in the chat opens. Markdown opens in the panel instead, and ${FILE_MANAGER} selects a file rather than opening it.`
+        "Editor for local files. Markdown opens in the panel."
       }
     >
       {/* Opening the menu re-reads the list — see `refresh`. */}
@@ -480,58 +448,6 @@ function OpenFilesRow() {
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-    </SettingRow>
-  );
-}
-
-/// Set *and* order, so a mode added later is one entry. System leads because it is
-/// the answer for anyone who has already told their OS once.
-const MODES: { id: ThemeMode; label: string }[] = [
-  { id: "system", label: "System" },
-  { id: "light", label: "Light" },
-  { id: "dark", label: "Dark" },
-];
-
-/// Three segments rather than a switch, because there are three answers.
-///
-/// A switch can only ask light-or-dark, which leaves `system` — the one most people
-/// want, and the only one that keeps following the OS after it is set — reachable
-/// from nowhere. Driven off `mode` as *chosen*, never `resolvedMode`: the whole point
-/// of System is that it reads Dark today and Light tonight, and a control drawn from
-/// what is on screen would show Dark and lose the distinction.
-///
-/// The group disables whole on a dark-only theme rather than dropping its light
-/// segments. Two segments where there were three reads as the control being broken,
-/// and it would still be lying — `system` is not offerable either, since the OS can
-/// resolve it to light. The selected segment reads `modeFor`, so it is honest about
-/// what is rendering.
-function ModeRow() {
-  const id = useId();
-  useShortcutOverrides();
-  const { theme, mode: chosen, setMode } = useTheme();
-  const available = hasLightMode(theme);
-  // What is drawn: a dark-only theme shows Dark selected, while the reader's own
-  // mode waits in the store for the next theme that can use it.
-  const mode = modeFor(theme, chosen);
-
-  return (
-    <SettingRow
-      id={id}
-      asGroup
-      label="Mode"
-      // Hidden where the chord does nothing: a dark-only theme has no light to flip to.
-      trailing={
-        available &&
-        chordFor("mode.toggle") && <ShortcutKeys ids={["mode.toggle"]} />
-      }
-      // On a dark-only theme the control gives way to the one fact, rather than
-      // three disabled segments under a sentence explaining them. The row stays,
-      // so the reader still learns why there is no light here.
-      description={!available && "This theme is dark only."}
-    >
-      {available && (
-        <SegmentedRadio options={MODES} value={mode} onPick={setMode} labelledBy={id} />
-      )}
     </SettingRow>
   );
 }
@@ -707,8 +623,7 @@ function AutoHideRow({
   return (
     <SettingRow
       id={id}
-      // "Auto" carries what the sentence under it used to: the pane comes back
-      // on its own on the way out.
+      description="Restore side tabs when you return to Chat"
       label={label}
     >
       <Switch id={id} checked={checked} onCheckedChange={onChange} />

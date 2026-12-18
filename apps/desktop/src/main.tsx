@@ -1,3 +1,4 @@
+import { applyChatSize } from "@/lib/viewPreferences";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import "streamdown/styles.css";
@@ -32,6 +33,7 @@ startAgentUpdateChecks();
 applyZoom();
 applyStoredFont();
 applyStoredFontSizes();
+applyChatSize();
 void refreshFonts();
 // An Escape nothing handled is passed on to the window, which macOS reads as
 // "leave fullscreen". On `window` in bubble phase, so every handler on the

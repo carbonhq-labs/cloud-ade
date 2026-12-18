@@ -1,3 +1,5 @@
+import { cleanCopies, type Copies } from "@/lib/palettes";
+import { readLocalStorage, writeLocalStorage } from "./useLocalStorage";
 import { useCallback, useSyncExternalStore } from "react";
 
 import { channel } from "@/lib/channel";
@@ -20,7 +22,7 @@ import {
 /// knew about and the window would keep the old one's fullscreen behaviour. Several
 /// components hold this at once — every mounted diff reads `resolvedMode` — so the
 /// same argument [useCodeTheme](./useCodeTheme.ts) makes applies here too.
-type ThemeState = { name: ThemeName; mode: ThemeMode; resolvedMode: ResolvedMode };
+type ThemeState = { copies: Copies; custom: boolean; name: ThemeName; mode: ThemeMode; resolvedMode: ResolvedMode };
 
 const changed = channel<void>();
 
@@ -43,7 +45,9 @@ function store(): ThemeState {
     // the attributes from here on, and to cover a stored value that script wrote
     // through untouched but `coerceTheme` rejects — a theme id we no longer ship,
     // which is the whole of the rename path.
-    current = { name, mode, resolvedMode: applyTheme(name, mode) };
+    const copies = cleanCopies(readLocalStorage("carbon.themeCopies", {}));
+    const custom = !!copies[name] && readLocalStorage<boolean>("carbon.customTheme", false) === true;
+    current = { name, mode, copies, custom, resolvedMode: applyTheme(name, mode, custom ? copies : undefined) };
     rewatch();
   }
   return current;
@@ -61,38 +65,42 @@ function rewatch() {
   const state = current;
   if (!state || state.mode !== "system") return;
   unwatch = watchSystemMode(() => {
-    const resolvedMode = applyTheme(state.name, state.mode);
+    const resolvedMode = applyTheme(state.name, state.mode, state.custom ? state.copies : undefined);
     if (resolvedMode === current?.resolvedMode) return;
     current = { ...state, resolvedMode };
     changed.emit();
   });
 }
 
-function set(next: Partial<Pick<ThemeState, "name" | "mode">>) {
+export function setPalette(next: Partial<Omit<ThemeState, "resolvedMode">>) {
   const state = store();
   const name = next.name ?? state.name;
   // The mode as chosen, never forced: `applyTheme` draws a dark-only theme dark
   // on its own, and storing that would lose a light reader's mode for good.
   const mode = next.mode ?? state.mode;
-  if (name === state.name && mode === state.mode) return;
-  current = { name, mode, resolvedMode: applyTheme(name, mode) };
+  const copies = next.copies ?? state.copies;
+  const custom = !!copies[name] && (next.custom ?? (!next.name && state.custom));
+  if (name === state.name && mode === state.mode && custom === state.custom && copies === state.copies) return;
+  writeLocalStorage("carbon.themeCopies", copies);
+  writeLocalStorage("carbon.customTheme", custom);
+  current = { name, mode, copies, custom, resolvedMode: applyTheme(name, mode, custom ? copies : undefined) };
   rewatch();
   changed.emit();
 }
 
 /// Exported so a surface can set these without holding the hook.
 export function setTheme(name: ThemeName) {
-  set({ name });
+  setPalette({ name });
 }
 
 export function setMode(mode: ThemeMode) {
-  set({ mode });
+  setPalette({ mode });
 }
 
 /// Steps to the next palette in `THEMES` order, wrapping. What ⌘⌥T does.
 export function cycleTheme() {
   const i = THEMES.findIndex((t) => t.id === store().name);
-  set({ name: THEMES[(i + 1) % THEMES.length].id });
+  setPalette({ name: THEMES[(i + 1) % THEMES.length].id });
 }
 
 /// Flips to the opposite of what is on screen, so System resolves first. A
@@ -101,7 +109,7 @@ export function cycleTheme() {
 export function toggleMode() {
   const { name, resolvedMode } = store();
   if (!hasLightMode(name)) return;
-  set({ mode: resolvedMode === "dark" ? "light" : "dark" });
+  setPalette({ mode: resolvedMode === "dark" ? "light" : "dark" });
 }
 
 /// The palette, the mode as chosen, and the mode as rendered.
@@ -113,9 +121,13 @@ export function useTheme() {
 
   return {
     theme: state.name,
+    copies: state.copies,
+    custom: state.custom,
     mode: state.mode,
     resolvedMode: state.resolvedMode,
     setTheme: useCallback(setTheme, []),
     setMode: useCallback(setMode, []),
   };
 }
+
+export const themeStore = { get: store, subscribe: changed.subscribe };

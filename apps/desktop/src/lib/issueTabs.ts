@@ -8,6 +8,7 @@ import { useSyncExternalStore } from "react";
 
 import { channel } from "@/lib/channel";
 import { readLocalStorage, writeLocalStorage } from "@/hooks/useLocalStorage";
+import { taskPreferences } from "./taskPreferences";
 import { readIssueTracker } from "@/lib/issueTracker";
 import type { IssueFilters, IssueQuery, IssueRef, IssueTracker } from "@/types/events";
 
@@ -64,9 +65,10 @@ export function addListTab(state: IssueTabsState, id: string, tracker: IssueTrac
 
 /// Opens an issue in its own tab, or moves to the tab it already has. A new
 /// tab lands beside the one it was opened from, as a browser's link does.
-export function openIssueTab(state: IssueTabsState, ref: IssueRef): IssueTabsState {
-  const id = issueTabId(ref);
-  if (state.tabs.some((t) => t.id === id)) return { ...state, active: id };
+export function openIssueTab(state: IssueTabsState, ref: IssueRef, reuse = taskPreferences().reuseTabs !== "never"): IssueTabsState {
+  const existing = state.tabs.find(t => t.kind === "issue" && issueTabId(t.ref) === issueTabId(ref));
+  if (reuse && existing) return { ...state, active: existing.id };
+  const id = existing ? `${issueTabId(ref)}:${crypto.randomUUID()}` : issueTabId(ref);
   const at = state.tabs.findIndex((t) => t.id === state.active);
   const tabs = [...state.tabs];
   tabs.splice(at + 1, 0, { kind: "issue", id, ref });

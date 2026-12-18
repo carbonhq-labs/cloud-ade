@@ -1,7 +1,7 @@
 html[data-mode="dark"] .content-backdrop:has(.chat-scroll),
 html[data-mode="dark"] .managed-composer,
 html[data-mode="dark"] .chat-scroll {
-  background: #121214;
+  background: var(--surface-raised);
 }
 
 [role="tablist"]:has(> .tab-strip > .tab-close) {
@@ -125,7 +125,7 @@ html[data-mode="dark"] .chat-scroll {
 .machine-move svg { display: inline; margin-right: 8px; vertical-align: -2px }
 
 .thread-turn .user-bubble { border-radius: 8px; box-shadow: none }
-html[data-mode="dark"] .thread-turn .user-bubble { background: #252526 }
+html[data-mode="dark"] .thread-turn .user-bubble { background: var(--muted) }
 .thread-turn :is(.assistant-message, .user-message) { position: relative }
 .thread-turn .user-message:has(> .user-bubble):has(> .sent-actions) {
   display: grid;
@@ -143,7 +143,7 @@ html[data-mode="dark"] .thread-turn .user-bubble { background: #252526 }
   }
   & .message-time { white-space: nowrap; }
 }
-.thread-turn .assistant-prose, .thread-turn .user-bubble .text-chat { font-size: 13px; line-height: 1.5 }
+.thread-turn .assistant-prose, .thread-turn .user-bubble .text-chat { font-size: var(--text-chat); line-height: 1.5 }
 .thread-turn .assistant-prose code:not(pre code) { padding: 1px 4px; border-radius: 4px; background: #8883 }
 
 .thread-pull {
@@ -208,7 +208,7 @@ button.activity-line:hover, .work-toggle:enabled:hover { color: var(--foreground
 
 nav[aria-label="Board"] .board-sidebar { padding-top: 12px }
 nav[aria-label="Board"] [aria-label="Board"] > h2 { color: var(--foreground); font-size: 14px }
-.thread-turn .assistant-prose a:not(.thread-reference) { color: #80a7ff }
+.thread-turn .assistant-prose a:not(.thread-reference) { color: var(--accent-mention) }
 .activity-line > span:first-of-type { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 
 .cloud-shot {
@@ -305,7 +305,7 @@ html[data-mode="dark"] {
   opacity: 1;
   pointer-events: auto;
 }
-html[data-mode="dark"] .thread-reference { color: #80a7ff; }
+html[data-mode="dark"] .thread-reference { color: var(--accent-mention); }
 html[data-mode="dark"] .thread-actions { background: #1b1b1c; border-color: #363637; }
 
 .thread-action-bar {

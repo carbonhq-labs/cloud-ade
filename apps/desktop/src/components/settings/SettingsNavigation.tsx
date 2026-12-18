@@ -16,9 +16,15 @@ import { useServers } from "@/lib/servers";
 import { SHORTCUTS, SHORTCUT_GROUPS } from "@/lib/shortcuts";
 
 export const SETTINGS_TABS = [
-  { id: "general", label: "General", Icon: PanelsTopLeft, group: "", rows: ["Sidebar pages", "Workspace", "Auto-hide side tabs outside Chat", "Issue details position", "Sounds", "During a turn", "Enter", "Alt / Option + Enter", "Open files with", "Browser", "Start at login"] },
+  { id: "general", label: "General", Icon: PanelsTopLeft, group: "", rows: [
+    "Interface", "Sidebar pages", "Open PR links in",
+    "Desktop app", "Switch to existing tab", "Open preview links in", "Open external links in", "Open files in",
+    "Search engine", "Start at login", "Show in menu bar", "Menu bar organization", "Menu bar item",
+    "Input", "Enter behavior", "⌘/Ctrl+Enter behavior", "⌥/Alt+Enter behavior", "Microphone",
+    "Workspace", "Auto-hide side tabs outside Chat", "Issue details position", "Sounds", "Browser",
+  ] },
   { id: "appearance", label: "Appearance", Icon: Paintbrush, group: "",
-    rows: ["Appearance", "Theme", "Mode", "Typography", "Main font", ...FONT_SLOTS.map(s => s.label), "Zoom", "Dashboard background", "Background effect", "Diff view", "Markdown view"] },
+    rows: ["Appearance", "Theme", "Mode", "Appearance sync", "Colors", "Accent", "Background", "Foreground", "Advanced colors", "Account wallpapers", "Chat text size", "Diff colors", "Hidden in pull requests", "Markdown pages", "Typography", "Main font", ...FONT_SLOTS.map(s => s.label), "Zoom", "Dashboard background", "Background effect", "Diff view", "Markdown view"] },
   { id: "personalProfile", label: "Profile", Icon: CircleUser, group: "", rows: ["Profile picture", "Name"] },
   { id: "security", label: "Security", Icon: Shield, group: "", rows: ["Sign-in methods", "Sessions", "Password"] },
   { id: "referrals", label: "Referrals", Icon: Gift, group: "", rows: ["Referral link", "Invite by email", "History"] },

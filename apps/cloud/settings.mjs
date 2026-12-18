@@ -227,6 +227,7 @@ export async function sharedInstructions(store, workspace, project) {
   return [org?.text, details?.instructions].map(text => text?.trim()).filter(Boolean).join("\n\n");
 }
 
+export const invitationActivity = "Created an invitation";
 const actions = {
   organizationCreated: "Created organization", modelConnection: "Updated model connection",
   previewCreate: "Created a private preview", previewShare: "Changed preview access", previewRevoke: "Revoked a preview",
@@ -235,7 +236,7 @@ const actions = {
   jobStart: "Requested a supervised job", jobCancel: "Requested job cancellation", keepAwake: "Changed machine keep-awake",
   deliveryPublish: "Published task changes", deliveryMerge: "Merged a task pull request",
   deliveryReply: "Replied to a task review", deliveryHold: "Changed task publishing hold",
-  reviewSettings: "Updated automatic reviews", reviewRules: "Changed review rules", invite: "Created an invitation", revoke: "Revoked an invitation", join: "Joined the workspace", leave: "Left the workspace",
+  reviewSettings: "Updated automatic reviews", reviewRules: "Changed review rules", invite: invitationActivity, revoke: "Revoked an invitation", join: "Joined the workspace", leave: "Left the workspace",
   remove: "Removed a member", role: "Changed a member role", rename: "Renamed the workspace", sharingDefault: "Changed the sharing default",
   organization: "Changed organization settings",
   issueSource: "Changed issue sources", workflow: "Updated issue settings", gitDefaults: "Updated Git defaults", project: "Created a project",

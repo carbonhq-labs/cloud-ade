@@ -258,3 +258,5 @@
 .pull-guide .guide-chapter .change-section { margin-top: 36px; }
 .pull-guide h4 { font-size: 15px; font-weight: 520; line-height: 22px; }
 .pull-guide .guide-source, .pull-guide .guide-count { color: var(--pr-muted); }
+
+.change-section[data-hidden=true]:not(:hover, :focus-within) { opacity: .55; }

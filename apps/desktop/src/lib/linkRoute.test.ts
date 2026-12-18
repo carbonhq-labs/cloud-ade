@@ -67,3 +67,26 @@ describe("boardLinkRoute", () => {
     expect(boardLinkRoute("file:///etc/passwd", true)).toEqual({ to: "none" });
   });
 });
+
+describe("General link preferences", () => {
+  it("keeps local previews, PRs and ordinary websites independent", async () => {
+    const { defaults, setTaskPreferences } = await import("./taskPreferences");
+    const opener = vi.fn();
+    setLinkOpener(opener);
+    try {
+      setTaskPreferences({ previewLinks: "pane", prLinks: "pane", externalLinks: "system" });
+      openLink("https://github.com/acme/app/pull/42/files");
+      openLink("https://github.com/acme/app/issues/42");
+      openLink("http://localhost:3000");
+      openLink("http://localhost:3000", { metaKey: false, ctrlKey: false, altKey: true });
+      setTaskPreferences({ prLinks: "system", previewLinks: "system", externalLinks: "pane" });
+      openLink("https://github.com/acme/app/pull/42#discussion");
+      openLink("https://github.com.example.com/acme/app/pull/42");
+      openLink("http://127.0.0.1:8080");
+      expect(opener.mock.calls.map(([, options]) => options.external)).toEqual([false, true, false, true, true, false, true]);
+    } finally {
+      setTaskPreferences(defaults);
+      setLinkOpener(null);
+    }
+  });
+});

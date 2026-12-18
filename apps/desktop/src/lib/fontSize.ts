@@ -93,3 +93,5 @@ function commit(next: FontSizes) {
 export function useFontSizes(): FontSizes {
   return useSyncExternalStore(changed.subscribe, store, store);
 }
+
+export const sizeStore = { get: store, subscribe: changed.subscribe };

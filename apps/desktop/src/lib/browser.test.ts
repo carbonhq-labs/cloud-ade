@@ -114,3 +114,38 @@ describe("reachableUrl", () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 });
+
+it("uses the chosen search engine only for queries", async () => {
+  const { defaults, setTaskPreferences } = await import("./taskPreferences");
+  try {
+    setTaskPreferences({ engine: "DuckDuckGo" });
+    expect(normalizeUrl(" a + b ")).toBe("https://duckduckgo.com/?q=a%20%2B%20b");
+    expect(normalizeUrl("localhost:9000")).toBe("http://localhost:9000");
+    expect(normalizeUrl("example.com")).toBe("https://example.com");
+  } finally { setTaskPreferences(defaults); }
+});
+
+it("reuses browser tabs only in the same session and when enabled", async () => {
+  const { openBrowserLink } = await import("./browser");
+  const { defaults, setTaskPreferences } = await import("./taskPreferences");
+  const url = "https://example.com/";
+  vi.stubGlobal("document", { body: {} });
+  vi.stubGlobal("MutationObserver", class { observe() {} });
+  try {
+    useBrowserTabs(null);
+    listeners.get("browser_tabs")!({ payload: { sessionId: "a", tabs: [{ id: 2, active: false, url }] } });
+    await openBrowserLink("a", url);
+    expect(invoke).toHaveBeenLastCalledWith("browser_open", { sessionId: "a", url, newTab: true });
+    setTaskPreferences({ reuseTabs: "always" });
+    await openBrowserLink("a", url);
+    expect(invoke).toHaveBeenLastCalledWith("browser_activate", { sessionId: "a", id: 2 });
+    await openBrowserLink("b", url);
+    expect(invoke).toHaveBeenLastCalledWith("browser_open", { sessionId: "b", url, newTab: true });
+    setTaskPreferences({ reuseTabs: "never" });
+    await openBrowserLink("a", url);
+    expect(invoke).toHaveBeenLastCalledWith("browser_open", { sessionId: "a", url, newTab: true });
+  } finally {
+    setTaskPreferences(defaults);
+    vi.unstubAllGlobals();
+  }
+});

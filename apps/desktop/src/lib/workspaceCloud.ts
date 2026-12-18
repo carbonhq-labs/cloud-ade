@@ -47,7 +47,7 @@ export type Catalog = {
   macLogins?: boolean;
   claudeSubscriptions?: boolean;
   sandbox?: { enrollment: boolean; checkout: boolean };
-  hosted?: { enrollment: boolean; checkout: boolean; setup: boolean };
+  hosted?: { enrollment: boolean; checkout: boolean; setup: boolean; membership?: boolean };
   privateTasks?: boolean;
   privateModels?: boolean;
   privateCheckouts?: boolean;

@@ -943,6 +943,31 @@ test("the dev review runs to completion on the local agent without an external p
   assert.equal((await owner.call("overview")).workspaces[0].machines[0].state, "stopped");
 });
 
+test("appearance sync isolates accounts, rejects stale writes and removes saved wallpapers", async t => {
+  const { owner, account, post } = await setup(t);
+  const other = await account("other");
+  const call = (op, data = {}, status = 200) => owner.call(op === "save" ? "wallpaper" : "appearance",
+    { owner: owner.id, op, ...data }, status);
+  assert.equal((await post("appearance", {}, "bad")).status, 401);
+  assert.deepEqual(await call("read"), { preferences: null, active: null, revision: 0 });
+  const image = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
+  await call("save", { image: "data:image/png;base64,AAAA" }, 400);
+  const { id } = await call("save", { image });
+  assert.deepEqual(await call("save", { image }), { id });
+  assert.deepEqual(await call("list"), [{ id }]);
+  assert.deepEqual(await call("get", { id }), { image });
+  const edit = { preferences: { theme: "github" }, active: id, revision: 0 };
+  assert.deepEqual(await call("write", edit), { revision: 1 });
+  await call("write", edit, 409);
+  assert.deepEqual(await call("read"), { ...edit, revision: 1 });
+  await other.call("appearance", { owner: owner.id, op: "read" }, 403);
+  await other.call("appearance", { owner: other.id, op: "get", id }, 404);
+  await other.call("appearance", { owner: other.id, op: "write", ...edit }, 400);
+  await call("remove", { id });
+  assert.deepEqual(await call("list"), []);
+  assert.deepEqual(await call("read"), { ...edit, active: null, revision: 2 });
+});
+
 test("a verified domain lets people with a Carbon-verified email join once, never re-adds anyone removed, and lapses after a week without its record", async t => {
   const published = new Map();
   const resolveTxt = async host => {

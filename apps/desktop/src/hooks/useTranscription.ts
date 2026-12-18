@@ -17,12 +17,16 @@ export type Downloads = Record<string, { received: number; total: number; error?
 /// syscall not worth making until somebody is looking.
 export function useTranscriptionSettings(active: boolean) {
   const [status, setStatus] = useState<TranscriptionStatus | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   const [downloads, setDownloads] = useState<Downloads>({});
 
   const refresh = useCallback(async () => {
     try {
-      setStatus(await invoke<TranscriptionStatus>("transcription_status"));
+      const next = await invoke<TranscriptionStatus>("transcription_status");
+      setStatus(next);
+      setUnavailable(!next);
     } catch (e) {
+      setUnavailable(true);
       console.error("could not read transcription settings", e);
     }
   }, []);
@@ -138,6 +142,7 @@ export function useTranscriptionSettings(active: boolean) {
 
   return {
     status,
+    unavailable,
     downloads,
     refresh,
     download,
