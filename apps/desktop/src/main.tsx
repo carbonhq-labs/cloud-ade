@@ -6,6 +6,8 @@ import App from "./App";
 import FirstLaunch from "@/components/onboarding/FirstLaunch";
 import CrashScreen from "@/components/CrashScreen";
 import { trackActiveDay } from "@/lib/analytics";
+import { isWebClient } from "@/lib/transport";
+import { sendFromWebClient } from "@/lib/webAnalytics";
 import { onFocusChange } from "@/lib/focus";
 import { startSurveys } from "@/lib/surveys";
 import { startAgentUpdateChecks } from "@/hooks/useAgentUpdates";
@@ -28,6 +30,11 @@ onFocusChange((focused) => {
 // lives for the process, and a mount that runs twice would initialise it twice.
 // It refuses itself under CARBON_NO_ANALYTICS, so this is unconditional.
 void startSurveys();
+// The app reports its launch from Rust's `setup`; a browser has no setup of ours.
+if (isWebClient()) {
+  sendFromWebClient("app_started");
+  trackActiveDay();
+}
 startAgentUpdateChecks();
 // The webview opens at 100% whatever the reader left it at.
 applyZoom();

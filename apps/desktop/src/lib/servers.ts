@@ -34,7 +34,8 @@ function start() {
     if (server !== LOCAL) return;
     heard = true;
     const was = servers;
-    servers = payload;
+    servers = reconcileServers(was, payload);
+    if (servers === was) return;
     changed.emit();
     // A server that restarted lost every watch it held, and nothing on screen
     // changed to arm them again.
@@ -45,13 +46,30 @@ function start() {
     invoke<ServerInfo[]>("list_servers", {}, LOCAL)
       .then((list) => {
         if (heard) return;
-        servers = list;
-        changed.emit();
+        const was = servers;
+        servers = reconcileServers(was, list);
+        if (servers !== was) changed.emit();
       })
       // A build with no remote support — a plain browser on a carbon-serve —
       // answers `unknown command`, which is a list of none.
       .catch(() => {}),
   );
+}
+
+/// `next` with every row equal to one in `prev` swapped for that old row, and
+/// `prev` itself when nothing changed. Rust announces the whole list on each
+/// status step of each server, so a server retrying in the background would
+/// otherwise re-render every reader of the list, `App` included, per attempt.
+export function reconcileServers(prev: ServerInfo[], next: ServerInfo[]): ServerInfo[] {
+  const old = new Map(prev.map((s) => [s.id, s]));
+  let same = prev.length === next.length;
+  const merged = next.map((s, i) => {
+    const was = old.get(s.id);
+    const kept = was && JSON.stringify(was) === JSON.stringify(s) ? was : s;
+    if (kept !== prev[i]) same = false;
+    return kept;
+  });
+  return same ? prev : merged;
 }
 
 export function subscribeServers(listener: () => void): () => void {
@@ -63,6 +81,12 @@ export const remoteServers = (): ServerInfo[] => servers;
 
 export function useServers(): ServerInfo[] {
   return useSyncExternalStore(subscribeServers, remoteServers, remoteServers);
+}
+
+/// One server's row, re-rendering only when that row changes.
+export function useServer(id: ServerId): ServerInfo | undefined {
+  const row = () => servers.find((s) => s.id === id);
+  return useSyncExternalStore(subscribeServers, row, row);
 }
 
 const localServer = (): ServerInfo | null => local;

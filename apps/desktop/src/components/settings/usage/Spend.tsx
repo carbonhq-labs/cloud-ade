@@ -3,6 +3,20 @@ import { date, format, labels, Segments } from "./controls";
 import type { Group, Metric, Report } from "./report";
 
 const colors = ["#00a397", "#df6368", "#248dd4", "#c78500", "#796cdb", "#c3579d", "#73a342", "#5981af"];
+const orange = ["#ea7a2e", "#f5a15f", "#c55d1a", "#ffc08f", "#a04a14"];
+const cyan = ["#1bb6d4", "#6dd6ea", "#0b8ca6", "#a5e8f4", "#08697d"];
+// Orange and cyan are reserved for model families, so the others never borrow them.
+const others = ["#df6368", "#796cdb", "#c3579d", "#73a342", "#5981af"];
+
+/** Claude models take a shade of orange and ChatGPT models a shade of cyan, so a family reads the same in every chart. */
+function modelColors(keys: string[]) {
+  const seen = { claude: 0, gpt: 0, other: 0 };
+  return keys.map(key => {
+    if (/^claude|opus|sonnet|haiku|fable/i.test(key)) return orange[seen.claude++ % orange.length];
+    if (/^(gpt|codex|o\d|chatgpt)/i.test(key)) return cyan[seen.gpt++ % cyan.length];
+    return others[seen.other++ % others.length];
+  });
+}
 const label = { Total: "Total", Models: "Model", Members: "Member", "Private work": "Visibility", "Token type": "Token type", Machines: "Machine size", Type: "Type" };
 
 function modelName(key: string) {
@@ -13,7 +27,7 @@ function modelName(key: string) {
   return key;
 }
 
-function Chart({ data, metric, names }: { data: Report; metric: Metric; names: string[] }) {
+function Chart({ data, metric, names, palette }: { data: Report; metric: Metric; names: string[]; palette: string[] }) {
   const [active, setActive] = useState<number>();
   const { days, series } = data;
   const max = days.reduce((peak, [, bar]) => Math.max(peak, [...bar.values()].reduce((a, b) => a + b, 0)), 0);
@@ -28,7 +42,7 @@ function Chart({ data, metric, names }: { data: Report; metric: Metric; names: s
     {days.map(([time, bar], i) => {
       const parts = series.flatMap(([key], j) => {
         const n = bar.get(key);
-        return n ? [{ name: names[j], n, color: colors[j % colors.length] }] : [];
+        return n ? [{ name: names[j], n, color: palette[j] }] : [];
       });
       const sum = parts.reduce((s, part) => s + part.n, 0);
       return <div key={time} className="usage-day" role="img" tabIndex={0}
@@ -61,6 +75,7 @@ export function Spend({ data, metric, metrics, select, group, groups, setGroup, 
     tokens: total.tokens ? Math.round(total.cached / total.tokens * 100) + "% read from cache" : "Includes cache reads",
   };
   const names = series.map(([key]) => group === "Models" ? modelName(key) : name(key));
+  const palette = group === "Models" ? modelColors(series.map(([key]) => key)) : series.map((_, i) => colors[i % colors.length]);
   const columns = metrics.filter(m => group === "Token type" ? m === "tokens" :
     group === "Machines" || group === "Type" ? m === "minutes" : group !== "Models" || m !== "minutes");
   function values(row: typeof total) {
@@ -81,14 +96,14 @@ export function Spend({ data, metric, metrics, select, group, groups, setGroup, 
         <p>{labels[metric]} per day{group !== "Total" && ", by " + label[group].toLowerCase()}</p>
         <Segments label="Group by" values={groups} value={group} change={setGroup} />
       </div>
-      <Chart data={data} metric={metric} names={names} />
+      <Chart data={data} metric={metric} names={names} palette={palette} />
     </div>
     <div className="usage-table"><table aria-label="Usage breakdown">
       <thead><tr><th>{label[group]}</th>{columns.map(m => <th data-active={m === metric} key={m}>{labels[m]}</th>)}<th>Share</th></tr></thead>
       <tbody>
         <tr className="usage-summary"><th>All</th>{values(total)}</tr>
         {group !== "Total" && series.map(([key, row], i) => <tr key={key}>
-          <th><i style={{ background: row[metric] ? colors[i % colors.length] : "var(--muted-foreground)" }} />{names[i]}</th>{values(row)}
+          <th><i style={{ background: row[metric] ? palette[i] : "var(--muted-foreground)" }} />{names[i]}</th>{values(row)}
         </tr>)}
       </tbody>
     </table></div>

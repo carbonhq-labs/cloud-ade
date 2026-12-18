@@ -179,6 +179,8 @@ import Rail, { RAIL_W, useSidebarPeek } from "@/components/layout/Rail";
 import IssueTabs, { HeaderIconButton } from "@/components/layout/IssueTabs";
 import IssuesSidebar from "@/components/IssuesSidebar";
 import { applyIssueView, type SavedIssueView } from "@/lib/issueViews";
+import { trackView } from "@/lib/analytics";
+import { viewName } from "@/lib/viewName";
 import { beginIssueConversation, cancelPendingIssueConversation, usePendingIssueConversation } from "@/lib/issueDraft";
 import { setIssueTracker } from "@/lib/issueTracker";
 import SpaceTabs from "@/components/layout/SpaceTabs";
@@ -258,7 +260,7 @@ import { useAgentAvailability, useMissingAgent } from "@/hooks/useAgentAvailabil
 import AgentMissingNotice from "@/components/composer/AgentMissingNotice";
 import ServerOfflineNotice from "@/components/composer/ServerOfflineNotice";
 import TranscriptSkeleton from "@/components/chat/TranscriptSkeleton";
-import { serverName, useLocalServer, useServers } from "@/lib/servers";
+import { serverName, useLocalServer, useServer } from "@/lib/servers";
 import AgentUpdateLine from "@/components/composer/AgentUpdateLine";
 import { useAgentUpdates } from "@/hooks/useAgentUpdates";
 import LoginExpiredNotice from "@/components/composer/LoginExpiredNotice";
@@ -595,7 +597,7 @@ function App() {
   const missingAgent = useMissingAgent(harness, activeServer);
   // The open session's server, while it cannot be reached. Shown in place of
   // the error a read or send would raise, and cleared by the reconnect itself.
-  const currentServer = useServers().find((server) => server.id === activeServer);
+  const currentServer = useServer(activeServer);
   const offlineServer = selectedSessionId && currentServer?.status !== "connected" ? currentServer : undefined;
   // Held on a new thread for every agent, so the session starts on the new
   // version. A live session only for pi and fx, whose update overwrites files
@@ -2568,6 +2570,12 @@ function App() {
   // `place` is rebuilt every render; its key is the whole of what it says.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hereKey]);
+  const shownView = viewName(place, viewTab, !!selectedSessionId);
+  useEffect(() => trackView(shownView), [shownView]);
+  const sidePanel = sessionToolsVisible && selectedSessionId ? dock.active : null;
+  useEffect(() => {
+    if (sidePanel) trackView(`panel:${sidePanel}`);
+  }, [sidePanel]);
   const placeUsable = (p: Place) => {
     if (p.page === "spaces" || p.page === "design-spaces") return pagesEnabled;
     if (p.page === "canvas") {

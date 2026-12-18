@@ -1,9 +1,9 @@
 //! Anonymous usage analytics over PostHog.
 //!
-//! Five events — a launch, a day the app was used, a session starting, a
-//! feature being reached for the first time in a run, and something breaking —
-//! carrying no content and no identity beyond a random id minted on this
-//! machine. What they answer is how many people run Carbon, on which version,
+//! Five events of its own — a launch, a day the app was used, a session
+//! starting, a feature being reached for, and something breaking — plus what
+//! the frontend reports through [`track_event`], all carrying no content and no
+//! identity beyond a random id minted on this machine. What they answer is how many people run Carbon, on which version,
 //! whether they come back, which of the things built here anybody actually
 //! uses, and whether the build is failing under them in a way nothing else
 //! would ever tell us.
@@ -17,7 +17,7 @@
 //!
 //! **No transport plugin.** `reqwest` is already here for Linear, and PostHog's
 //! capture API is one POST, so an event is a request rather than a queue with a
-//! flush interval. At this volume — single figures per session — batching would
+//! flush interval. Batching would
 //! buy nothing and cost a background task and a drain on the quit path.
 //!
 //! **Nothing is stamped for us.** Aptabase's plugin put `appVersion`, `osName`
@@ -253,6 +253,75 @@ pub fn track_active_day() {
 /// that errored says nothing about adoption.
 pub fn feature_used(feature: &'static str) {
     track("feature_used", json!({ "feature": feature }));
+}
+
+/// The events the frontend may report through [`track_event`]. Closed, so the
+/// webview can never mint an event name.
+#[derive(Debug, Clone, Copy, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppEvent {
+    FeatureUsed,
+    MessageSent,
+    ViewOpened,
+    ShortcutUsed,
+    SettingChanged,
+}
+
+impl AppEvent {
+    fn name(self) -> &'static str {
+        match self {
+            Self::FeatureUsed => "feature_used",
+            Self::MessageSent => "message_sent",
+            Self::ViewOpened => "view_opened",
+            Self::ShortcutUsed => "shortcut_used",
+            Self::SettingChanged => "setting_changed",
+        }
+    }
+}
+
+/// Reports an event the frontend saw: a view, a shortcut, a setting, a prompt
+/// sent, or an action command that succeeded.
+///
+/// The webview chooses the properties, so this is where the privacy rule is
+/// enforced rather than trusted: [`closed_properties`] keeps only booleans,
+/// numbers and short identifier strings, which no prompt, path or title can
+/// pass for.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub fn track_event(event: AppEvent, properties: Option<Map<String, Value>>) {
+    track(event.name(), Value::Object(closed_properties(properties.unwrap_or_default())))
+}
+
+/// What every event already carries, which a frontend property must not
+/// overwrite.
+const RESERVED: [&str; 5] = ["app_version", "os", "arch", "is_debug", "source"];
+
+/// Keeps a property only where it is a fixed name, a number or a yes/no.
+///
+/// A string must be 64 characters or fewer of `[A-Za-z0-9_.:-]`: a space, a
+/// slash or an `@` drops it, which is what rules out prompt text, paths,
+/// titles and email addresses. Keys are lowercase identifiers, never `$`
+/// PostHog keys. Capped at 16 so a bug cannot send a map whole.
+fn closed_properties(properties: Map<String, Value>) -> Map<String, Value> {
+    let closed_key = |k: &str| {
+        (1..=40).contains(&k.len())
+            && k.starts_with(|c: char| c.is_ascii_lowercase())
+            && k.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+            && !RESERVED.contains(&k)
+    };
+    let closed_value = |v: &Value| match v {
+        Value::Bool(_) => true,
+        Value::Number(n) => n.as_f64().is_some_and(f64::is_finite),
+        Value::String(s) => {
+            (1..=64).contains(&s.len())
+                && s.chars().all(|c| c.is_ascii_alphanumeric() || "_.:-".contains(c))
+        }
+        _ => false,
+    };
+    properties
+        .into_iter()
+        .filter(|(k, v)| closed_key(k) && closed_value(v))
+        .take(16)
+        .collect()
 }
 
 tokio::task_local! {
@@ -532,6 +601,43 @@ mod tests {
         assert_eq!(tag(Some("my-hostname")), json!("other"));
         assert_eq!(tag(None), json!("unknown"));
         assert_eq!(session_properties(&item(), Some(None))["location"], json!("remote"));
+    }
+
+    /// The webview picks these properties, so free text must never survive.
+    #[test]
+    fn frontend_properties_keep_only_closed_values() {
+        let props = json!({
+            "feature": "fork_session",
+            "images": 2,
+            "steer": true,
+            "model": "claude-opus-5-5",
+            "prompt": "fix the bug in main.rs",
+            "path": "/Users/me/project",
+            "email": "me@example.com",
+            "nested": { "a": 1 },
+            "list": ["a"],
+            "empty": "",
+            "long": "a".repeat(65),
+            "source": "web",
+            "$set": "x",
+            "Upper": "x",
+        });
+        let Value::Object(map) = props else { unreachable!() };
+
+        let kept = closed_properties(map);
+
+        assert_eq!(
+            Value::Object(kept),
+            json!({ "feature": "fork_session", "images": 2, "steer": true, "model": "claude-opus-5-5" }),
+        );
+    }
+
+    /// The event name is a closed set on the wire too.
+    #[test]
+    fn frontend_event_names_are_closed() {
+        assert!(serde_json::from_value::<AppEvent>(json!("view_opened")).is_ok());
+        assert!(serde_json::from_value::<AppEvent>(json!("anything_else")).is_err());
+        assert_eq!(AppEvent::MessageSent.name(), "message_sent");
     }
 
     /// The kind is what the breakdown is read by, so a call site's own

@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 
 import { channel } from "@/lib/channel";
 
@@ -33,10 +33,17 @@ export type StreamingBlock = {
 /// published once per animation frame, since a delta nobody could have seen
 /// painted is a render spent for nothing; opening and retiring a block are
 /// published at once, because those change what the transcript draws around it.
+///
+/// Growth is only scheduled for a session some mounted row draws the text of
+/// (`watching`). Background agents stream nearly all the time, and a pending
+/// frame alone makes WebKit run a full rendering update, so an idle window
+/// kept committing frames for text nobody had on screen (Board #850).
 let live: Record<string, StreamingBlock> = {};
 let shown = live;
 let frame = 0;
 const changed = channel<void>();
+/// sessionId → how many mounted rows read its growing text.
+const watching = new Map<string, number>();
 
 function publish() {
   if (frame) cancelAnimationFrame(frame);
@@ -60,7 +67,40 @@ export function appendStreamingText(sessionId: string, index: number, text: stri
   // here is what used to make streamed thinking render as assistant prose
   // until it committed.
   live = { ...live, [sessionId]: { ...cur, type: cur.type ?? "text", text: cur.text + text } };
-  if (!frame) frame = requestAnimationFrame(publish);
+  // The first text changes what `useStreamingKind` answers, so it is always
+  // published; later growth only where a row draws it.
+  const opened = !cur.text && text.length > 0;
+  if (!frame && (opened || watching.has(sessionId))) frame = requestAnimationFrame(publish);
+}
+
+/// Whether a frame is scheduled to publish growth. For tests.
+export function streamingFramePending(): boolean {
+  return frame !== 0;
+}
+
+/// Subscribes a row that draws `sessionId`'s text. Growth nobody watched was
+/// never published, so the session is caught up first: the row then reads
+/// what it rendered from, and React sees no change to re-render for.
+export function watchStreamingText(sessionId: string, listener: () => void): () => void {
+  watching.set(sessionId, (watching.get(sessionId) ?? 0) + 1);
+  if (shown[sessionId] !== live[sessionId]) {
+    const { [sessionId]: _, ...rest } = shown;
+    shown = sessionId in live ? { ...rest, [sessionId]: live[sessionId] } : rest;
+  }
+  const off = changed.subscribe(listener);
+  return () => {
+    off();
+    const left = (watching.get(sessionId) ?? 1) - 1;
+    if (left > 0) watching.set(sessionId, left);
+    else watching.delete(sessionId);
+  };
+}
+
+/// The text a row would render for `sessionId`: published growth once it
+/// watches, the latest otherwise — which is what it renders before it has
+/// subscribed, and what `watchStreamingText` catches the session up to.
+export function streamingTextSnapshot(sessionId: string): StreamingBlock | null {
+  return (watching.has(sessionId) ? shown[sessionId] : live[sessionId]) ?? null;
 }
 
 /// The session's open block, read at call time rather than subscribed to.
@@ -83,9 +123,11 @@ export function retireStreamingBlock(
 /// The session's preview block, re-rendering at most once a frame while it
 /// grows. For the row that draws it and nothing else.
 export function useStreamingBlock(sessionId: string | null): StreamingBlock | null {
-  return useSyncExternalStore(changed.subscribe, () =>
-    sessionId ? (shown[sessionId] ?? null) : null,
+  const subscribe = useCallback(
+    (listener: () => void) => (sessionId ? watchStreamingText(sessionId, listener) : changed.subscribe(listener)),
+    [sessionId],
   );
+  return useSyncExternalStore(subscribe, () => (sessionId ? streamingTextSnapshot(sessionId) : null));
 }
 
 /// Which kind of preview the session is drawing, or null when none is — the

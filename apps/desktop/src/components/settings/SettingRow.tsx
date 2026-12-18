@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useMemo, useRef, type FocusEvent, type ReactNode } from "react";
+import { SettingReport, settingReporter } from "@/lib/settingReport";
 
 /// Label and reason grouped on the left, control on the right and centred on the
 /// pair — the two lines of text are one thing, and the control answers both.
@@ -41,6 +42,22 @@ export default function SettingRow({
   trailing?: ReactNode;
   children: ReactNode;
 }) {
+  const report = useMemo(() => settingReporter(label), [label]);
+  // A text field reports once on leaving it changed, never per keystroke, and
+  // never with what was typed.
+  const typedFrom = useRef<string | null>(null);
+  const isTyped = (el: EventTarget) =>
+    (el instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit"].includes(el.type)) ||
+    el instanceof HTMLTextAreaElement;
+  const onFocus = (e: FocusEvent) => {
+    if (isTyped(e.target)) typedFrom.current = (e.target as HTMLInputElement).value;
+  };
+  const onBlur = (e: FocusEvent) => {
+    if (isTyped(e.target) && typedFrom.current !== null && typedFrom.current !== (e.target as HTMLInputElement).value) report();
+    typedFrom.current = null;
+  };
+  // No wrapping element: settings.css styles `.setting-control > …` directly.
+  const control = <SettingReport.Provider value={report}>{children}</SettingReport.Provider>;
   const labelEl = (
     <label
       id={asGroup ? id : undefined}
@@ -56,7 +73,7 @@ export default function SettingRow({
 
   if (stacked) {
     return (
-      <div data-setting={searchLabel} className="flex flex-col gap-3">
+      <div data-setting={searchLabel} className="flex flex-col gap-3" onFocus={onFocus} onBlur={onBlur}>
         <div className="flex flex-col gap-0.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             {labelEl}
@@ -64,7 +81,7 @@ export default function SettingRow({
           </div>
           {descriptionEl}
         </div>
-        {children}
+        {control}
       </div>
     );
   }
@@ -75,9 +92,9 @@ export default function SettingRow({
         {labelEl}
         {descriptionEl}
       </div>
-      <div className="setting-control flex shrink-0 items-center gap-3">
+      <div className="setting-control flex shrink-0 items-center gap-3" onFocus={onFocus} onBlur={onBlur}>
         {trailing}
-        {children}
+        {control}
       </div>
     </div>
   );

@@ -281,6 +281,18 @@ export function walk(node: HastNode) {
   }
 
   if (next) node.children = next;
+  if (node.tagName === "p") markAlone(node.children ?? []);
+}
+
+/// Flags a written file link that is its paragraph's only content, so it can
+/// draw as a full card while one inside a sentence stays a compact chip.
+function markAlone(children: HastNode[]) {
+  const content = children.filter((child) => child.type !== "text" || child.value?.trim());
+  const [only] = content;
+  const classes = only?.properties?.className;
+  if (content.length === 1 && Array.isArray(classes) && classes.includes(FILE_LINK_CLASS)) {
+    only.properties = { ...only.properties, dataAlone: "" };
+  }
 }
 
 /// The same pipeline with paths marked, for the one surface where a path names

@@ -160,7 +160,9 @@ const onThisMac = (cmd: string): boolean =>
 /// `generate_handler!` is the same list, and a test holds the two together —
 /// a name missing here is sent to a server that answers `unknown command`.
 export const APP_COMMANDS = new Set([
+  "app_active",
   "list_font_families",
+  "track_event",
   "list_servers",
   "session_import_access",
   "session_sources",
@@ -264,6 +266,58 @@ export const APP_COMMANDS = new Set([
 /// `invoke`, routed: to `server` where given, else to the server a qualified
 /// argument names, else to the session's, else local.
 export async function invoke<T>(cmd: string, args?: Rec, server?: ServerId): Promise<T> {
+  const answer = await route<T>(cmd, args, server);
+  if (ACTIONS.has(cmd)) countAction(cmd);
+  return answer;
+}
+
+/// Reported lazily so `transport.ts` never imports the analytics module at
+/// load, which imports it back.
+function countAction(cmd: string) {
+  void import("@/lib/analytics").then(({ trackFeature }) => trackFeature(cmd)).catch(() => {});
+}
+
+/// Commands that are something the reader did, counted as `feature_used` under
+/// their own name once they succeed — one table, so every button that reaches
+/// one is covered without a line at the button.
+///
+/// Left out on purpose: reads, polls, autosaves and syncs (`set_pr_feedback`,
+/// `set_menu_bar`, `forward_port`, `wake_server`, `cloud_onboarding_complete`'s
+/// launch check…), which fire with nobody
+/// pressing anything; `send_msg`, which is `message_sent`; and what Rust
+/// already counts (`fork_session`, `merge_pr`, `connect_linear`,
+/// `set_session_flags`, `share_port`, `add_server`, `add_ssh_server`,
+/// `set_remote_access`, dictation, `browser_open`), or each would count twice.
+export const ACTIONS: ReadonlySet<string> = new Set([
+  "add_agent_account", "add_project", "answer_questions", "answer_secret_request", "atom_import_favorites",
+  "atom_move", "attach_project_folders", "board_allow_channel", "board_attach", "board_channel_move",
+  "board_create_channel", "board_delete_channel", "board_issue_token", "board_make_task", "board_owner_profile_set",
+  "board_post", "board_react", "board_reply", "board_retry_task", "board_revoke_token", "board_set_thread_settled",
+  "browser_annotate", "browser_cancel_download", "browser_devtools", "browser_download_action",
+  "canvas_generate_image", "capture_continuation", "change_canvas_library", "checkout_branch", "chromium_download",
+  "chromium_remove", "clone_github_repo", "confirm_quit", "connect_cloud_claude",
+  "create_conversation_issue", "create_machine_project", "create_page", "create_skill", "create_slide_deck",
+  "delete_branch", "delete_session", "delete_space_video", "delete_transcription_model", "deny_secret_request",
+  "detach_session", "disconnect_linear", "discard_cloud", "dismiss_quit", "dismiss_work_recovery",
+  "download_transcription_model", "draft_automation", "edit_pr", "edit_sent_message", "export_space_video",
+  "forget_cloud_claude", "github_device_login", "ignore_server_update", "import_linear_document", "import_skill",
+  "import_thread", "install_on_server", "install_update", "interrupt_session", "logout_mcp_server", "move_project",
+  "open_in_app", "open_login_terminal", "paste_attachments", "recheck_gh", "recover_work", "remove_canvas_folder",
+  "remove_custom_acp_agent", "remove_mcp_server", "remove_project", "remove_server", "remove_skill", "rename_server",
+  "rename_session", "reopen_issue_review", "rerun_worktree_setup", "reset_agent_options", "respond_permission",
+  "restart_server_now", "restore_page_version", "run_agent_login", "run_gh_login", "run_server_login",
+  "save_automation", "save_cloud_artifact", "save_custom_acp_agent", "save_hosted_login", "save_issue_review",
+  "save_markdown_files", "save_mcp_server", "save_powerpoint_file", "save_recording_video", "save_skill",
+  "save_space_video", "save_svg_file", "select_transcription_device", "select_transcription_model",
+  "set_acp_agent_enabled", "set_acp_agent_executable", "set_auto_continue", "set_cloud_login_enabled",
+  "set_fx_provider", "set_page_trashed", "set_project_pinned", "set_server_address", "set_server_beta",
+  "set_server_on", "set_server_wake", "setup_video_editor", "share_skill", "sign_out_agent",
+  "start_hosted_codex_login", "start_mcp_login", "steer_queued", "cancel_queued", "stop_share", "stop_task",
+  "switch_session_agent", "trust_host_key", "unlink_issue", "unlink_linear_page", "update_agent",
+  "update_agent_in_terminal", "update_issue", "update_server",
+]);
+
+async function route<T>(cmd: string, args?: Rec, server?: ServerId): Promise<T> {
   // Terminal input may contain a literal carbon:// URL. Only the session determines its server.
   const unwrapped = cmd.startsWith("terminal_") ? { args: args ?? {}, server: null } : unwrapArgs(args ?? {});
   const sessionId = typeof unwrapped.args.sessionId === "string" ? unwrapped.args.sessionId : null;
@@ -366,6 +420,9 @@ function browserServer(): Remote | null {
 }
 
 const browser = browserServer();
+
+/** Whether this frontend is a plain browser pointed at a `carbon-serve`, not the app. */
+export const isWebClient = (): boolean => browser !== null;
 
 type Pending = { resolve: (value: unknown) => void; reject: (reason: unknown) => void };
 
