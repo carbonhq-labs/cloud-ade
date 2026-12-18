@@ -75,6 +75,10 @@ pub struct AppSettings {
     /// reader's choice merged with their workspace's defaults.
     #[serde(default)]
     pub pr_feedback: PrFeedback,
+    /// Whether the Mac app lifts WebKit's 60 fps cap (#839). Here because WebKit
+    /// reads the cap when a page loads, so it must be set before the frontend is.
+    #[serde(default)]
+    pub high_refresh_rate: bool,
 }
 
 /// Which pull request news wakes a watching thread. `true` is React.
@@ -177,6 +181,7 @@ impl Default for AppSettings {
             read_agent_records: None,
             pages_enabled: true,
             pr_feedback: PrFeedback::default(),
+            high_refresh_rate: false,
         }
     }
 }
@@ -346,6 +351,7 @@ mod tests {
             remote_access: true,
             read_agent_records: Some(true),
             pr_feedback: PrFeedback { bots: true, bot_list: vec!["coderabbitai".into()], ..PrFeedback::default() },
+            high_refresh_rate: true,
         };
 
         write_to(&dir, &off).await.unwrap();

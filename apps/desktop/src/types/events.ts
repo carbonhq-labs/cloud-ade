@@ -525,7 +525,12 @@ readAgentRecords: boolean | null, pagesEnabled: boolean,
  * server's sweep reads it, a headless one included. The app writes the
  * reader's choice merged with their workspace's defaults.
  */
-prFeedback: PrFeedback, };
+prFeedback: PrFeedback, 
+/**
+ * Whether the Mac app lifts WebKit's 60 fps cap (#839). Here because WebKit
+ * reads the cap when a page loads, so it must be set before the frontend is.
+ */
+highRefreshRate: boolean, };
 
 /**
  * Permission stance a session *runs under*, in roughly increasing order of

@@ -163,6 +163,8 @@ export const APP_COMMANDS = new Set([
   "list_font_families",
   "track_event",
   "list_servers",
+  "high_refresh_rate",
+  "set_high_refresh_rate",
   "session_import_access",
   "session_sources",
   "read_source_session",

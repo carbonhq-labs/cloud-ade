@@ -28,7 +28,7 @@ export const SETTINGS_TABS = [
   { id: "personalProfile", label: "Profile", Icon: CircleUser, group: "", rows: ["Profile picture", "Name"] },
   { id: "security", label: "Security", Icon: Shield, group: "", rows: ["Sign-in methods", "Sessions", "Password"] },
   { id: "referrals", label: "Referrals", Icon: Gift, group: "", rows: ["Referral link", "Invite by email", "History"] },
-  { id: "experiments", label: "Experiments", Icon: FlaskConical, group: "", rows: ["Updates", "Check for updates", "Beta updates"] },
+  { id: "experiments", label: "Experiments", Icon: FlaskConical, group: "", rows: ["Updates", "Check for updates", "Beta updates", "120 Hz rendering"] },
   { id: "notifications", label: "Notifications", Icon: Bell, group: "", rows: ["This device", "Slack", "Email", "Desktop notifications", "Task titles", "In-app alerts", "Task sound", "Custom sound", "Task finished", "Needs input", "Local tasks", "Remote tasks"] },
   { id: "shortcuts", label: "Shortcuts", Icon: Keyboard, group: "", rows: ["Search shortcuts"] },
   { id: "composer", label: "Composer", Icon: MessageSquareText, group: "", rows: ["During a turn", "Enter", "Alt / Option + Enter", "Quick actions", ...BUILTIN_HANDOFF.map(b => b.label), "Add button"] },

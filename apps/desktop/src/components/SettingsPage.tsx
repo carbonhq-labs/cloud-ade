@@ -46,6 +46,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { useIntegrations } from "@/hooks/useIntegrations";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { SOUNDS_KEY } from "@/lib/soundPref";
+import { canSetRefreshRate, highRefreshRate, setHighRefreshRate } from "@/lib/refreshRate";
 import { chordFor, useShortcutOverrides } from "@/hooks/useShortcuts";
 import { type ManualCheck, updateFailure } from "@/hooks/useUpdater";
 import { downloadChromium, removeChromium, useChromium } from "@/lib/browser";
@@ -242,6 +243,7 @@ export default function SettingsPage({
                   onCheckedChange={onBetaUpdatesChange}
                 />
               </SettingRow>
+              <RefreshRateRow />
           </Section>
         </>,
         models: <ModelsSettings cwd={cwd} />,
@@ -608,6 +610,37 @@ function SoundsRow() {
       description="Notifications, dictation tones and the sidebar swipe in this window."
     >
       <Switch id={id} checked={on} onCheckedChange={setOn} />
+    </SettingRow>
+  );
+}
+
+/// 120 Hz rendering on a ProMotion Mac (#839). WebKit reads it when a page
+/// loads, so a change takes at the next launch.
+function RefreshRateRow() {
+  const id = useId();
+  const [on, setOn] = useState(false);
+  const [refused, setRefused] = useState(false);
+  const available = canSetRefreshRate();
+  useEffect(() => {
+    let live = true;
+    void highRefreshRate().then((v) => live && setOn(v));
+    return () => { live = false; };
+  }, []);
+  const change = (next: boolean) => {
+    setOn(next);
+    void setHighRefreshRate(next).then((took) => setRefused(next && !took));
+  };
+  return (
+    <SettingRow
+      id={id}
+      label="120 Hz rendering"
+      description={
+        !available ? "Only on the Mac app."
+          : refused ? "This version of macOS doesn’t allow it, so Carbon stays at 60 Hz."
+          : "Smoother canvas and scrolling on a ProMotion display, for more battery. Applies the next time Carbon opens."
+      }
+    >
+      <Switch id={id} checked={available && on} disabled={!available} onCheckedChange={change} />
     </SettingRow>
   );
 }
