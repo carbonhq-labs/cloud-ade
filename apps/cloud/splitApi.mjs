@@ -15,6 +15,7 @@ import { betaInvites, onboarding } from "./splitOnboarding.mjs";
 import { modelCatalog } from "./modelSettings.mjs";
 import { setupTicket } from "./splitSetup.mjs";
 import { workflowApi } from "./splitWorkflows.mjs";
+import { joinByDomain } from "./domains.mjs";
 
 const signInPaths = new Set(["/plans", "/onboarding/start", "/onboarding/finish", "/onboarding/workspace",
   "/api/auth/sign-in/email", "/api/auth/sign-out", "/overview"]);
@@ -160,6 +161,7 @@ export async function hostedApi(config) {
             used: 0, reserved: 0, invites: [], members: [], sources: [], projects: [], machines: [] }));
           return json({ ...catalog, privateTasks: false, user: { id, name, email }, workspaces, versions: {}, connections: [] });
         }
+        await joinByDomain(store, session.user);
         const workspaces = await store.overview(id);
         for (const [index, w] of workspaces.entries()) {
           if (!w.plan) continue;

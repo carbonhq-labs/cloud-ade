@@ -64,7 +64,9 @@ it("uses the hosted scope and keeps unsupported actions disabled", async () => {
   expect(text()).toContain("Admin");
   expect(button("Invite members")?.disabled).toBe(true);
   await render("workspaceIdentity");
-  expect(button("Set up SSO")?.disabled).toBe(true);
+  expect(button("Set up")?.getAttribute("aria-disabled")).toBe("true");
+  expect(document.querySelector<HTMLButtonElement>('[aria-label="Require two-step verification"]')?.disabled).toBe(true);
+  expect(text()).toContain("No domains yet");
   await render("workspaceIssues");
   expect(text()).toContain("Backlog");
   expect(text()).toContain("Bug");

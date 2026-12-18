@@ -27,6 +27,7 @@ import { recipeSchema, recipes } from "./recipes.mjs";
 import { buildSchema, setupBuilds } from "./setupBuilds.mjs";
 import { environmentSchema, environments } from "./environments.mjs";
 import { toolsSchema } from "./machineTools.mjs";
+import { domains, joinByDomain, recheckDomains } from "./domains.mjs";
 
 export async function read(req, limit = 512 * 1024) {
   const chunks = [];
@@ -63,7 +64,7 @@ export function deleteWorkspaceData(store, builds, id) {
 }
 
 export async function service({ url, origins, file, databaseUrl, authSecret, polar, driver, social = {}, previewCode, stateless = false,
-  publisher, webhookSecret, previewGateway }) {
+  publisher, webhookSecret, previewGateway, resolveTxt }) {
   if (stateless && (!databaseUrl || !driver.disabled)) throw new Error("Workers require Postgres and disabled compute.");
   const store = open(file, databaseUrl);
   const config = {
@@ -139,6 +140,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
   async function dispatch(action, user, data, session) {
     const uid = user.id;
     if (action === "overview") {
+      await joinByDomain(store, user);
       const versions = await store.hasPlan(uid) ? await models.versions(uid) : {};
       const workspaces = await store.overview(uid, driver.requiresModel ? async (owner, provider) => !await models.read(owner, provider) : undefined);
       await delivery?.annotate(workspaces, uid);
@@ -241,6 +243,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
       if (data.branch !== undefined || data.archived) await scheduler.resourceChanged(id, field(data.id, "project"));
     });
     if (action.startsWith("transcript")) return transcript(store, w, uid, action, data);
+    if (["domainAdd", "domainVerify", "domainRemove"].includes(action)) return domains(store, w, uid, action, data, resolveTxt);
     if (action === "reviewSettings") return reviewer.dispatch(w, uid, data);
     if (action === "projectFiles") return configApi.files(w, uid, data);
     if (action === "projectSetup") {
@@ -439,6 +442,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
   let scheduleCompletion;
   let setupWork;
   let nextSetup = 0;
+  let domainWork, nextDomains = 0;
   const cleanups = new Set();
   const timer = setInterval(() => {
     if (activityEnabled && !collecting && now() >= nextCollection) {
@@ -448,6 +452,10 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
     if (setupEnabled && !setupWork && now() >= nextSetup) {
       nextSetup = now() + 60;
       setupWork = builds.tick(fleet).catch(() => console.error("Could not check project setups")).finally(() => { setupWork = null; });
+    }
+    if (!domainWork && now() >= nextDomains) {
+      nextDomains = now() + 60;
+      domainWork = recheckDomains(store, resolveTxt).catch(() => console.error("Couldn’t recheck domains")).finally(() => { domainWork = null; });
     }
     if (delivery) deliveryWork ??= delivery.tick().catch(() => console.error("Couldn’t sync task pull requests")).finally(() => { deliveryWork = null; });
     reviewCompletion ??= reviewer.complete().catch(() => console.error("Couldn’t finish reviews")).finally(() => { reviewCompletion = null; });
@@ -466,7 +474,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
     await api.close();
     if (ports?.server.listening) await new Promise(resolve => ports.server.close(resolve));
     await new Promise(resolve => server.close(resolve));
-    await Promise.all([...cleanups, collecting, crewWork, crewCompletion, reviewWork, reviewCompletion, deliveryWork, scheduleWork, scheduleCompletion, setupWork, builds.close()]);
+    await Promise.all([...cleanups, collecting, crewWork, crewCompletion, reviewWork, reviewCompletion, deliveryWork, scheduleWork, scheduleCompletion, setupWork, domainWork, builds.close()]);
     await fleet.sweep(true);
     await driver.close?.();
     await store.close();

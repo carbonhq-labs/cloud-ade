@@ -19,7 +19,7 @@ import { secret } from "./store.mjs";
 export const currentLimits = { activeSandboxes: 100, creationRatePerMinute: 12, creationRequestsPerHour: 60, creationRequestsPerDay: 200 };
 
 export async function hostedFixture({ mail, manual = true, workflows = false, upgrade = false, delivery, createGuest = local,
-  betaEmails, wrapServer, deferWorker = false, claudeSubscriptions = false }) {
+  betaEmails, wrapServer, deferWorker = false, claudeSubscriptions = false, resolveTxt }) {
   const socket = process.env.CARBON_TEST_PG_SOCKET;
   if (!socket?.startsWith("/") || process.env.BOAT_API_KEY) throw new Error("Use a disposable local cluster without live credentials.");
   const name = "host" + randomUUID().replaceAll("-", "");
@@ -108,7 +108,7 @@ export async function hostedFixture({ mail, manual = true, workflows = false, up
     }
     const launches = [];
     const workerConfig = { ...common, role: "worker", databaseUrl: db("worker"), dispatchSecret,
-      workerSecret, encryptionSecret, manual, approveBoat: name, publisher: delivery?.publisher, approvePublishing: name };
+      workerSecret, encryptionSecret, manual, approveBoat: name, publisher: delivery?.publisher, approvePublishing: name, resolveTxt };
     const transport = {
       async github(url, { method }) {
         github.push(method);

@@ -4,6 +4,7 @@ import { installActivity, taskActivitySchema, revokeTaskAccess } from "./taskAct
 import { apiKeySchema, revokeProjectKeys } from "./apiKeys.mjs";
 import { gitDefaults, profile, recordActivity, settingsSchema, workflow } from "./settings.mjs";
 import { database } from "./database.mjs";
+import { domainList, domainSchema } from "./domains.mjs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { now, plans, requireThat } from "./plans.mjs";
 
@@ -68,6 +69,7 @@ export function open(file, databaseUrl) {
     CREATE INDEX IF NOT EXISTS allowance ON usage(workspace, period);
     CREATE INDEX IF NOT EXISTS machine_workspace ON machines(workspace);
     ${settingsSchema}
+    ${domainSchema}
     ${artifactSchema}
     ${taskActivitySchema(postgres)}
     ${apiKeySchema}
@@ -144,6 +146,8 @@ export function open(file, databaseUrl) {
   async function removeMember(id, member) {
     await atomic(async () => {
       await run(`DELETE FROM members WHERE workspace=? AND "user"=?`, id, member);
+      // Someone removed, or who left, is never added back by a verified domain.
+      await run("INSERT INTO domain_joins VALUES(?,?,?) ON CONFLICT DO NOTHING", id, member, now());
       await run("DELETE FROM member_details WHERE workspace=? AND member=?", id, member);
       await run("DELETE FROM sharing_defaults WHERE workspace=? AND member=?", id, member);
       await run("UPDATE schedules SET state='Paused' WHERE workspace=? AND (creator=? OR runner=?) AND state!='Deleted'", id, member, member);
@@ -222,6 +226,7 @@ export function open(file, databaseUrl) {
         admin: manager, workflow: plan ? await workflow(connection, w.id) : undefined, git: plan ? await gitDefaults(connection, w.id) : undefined,
         instructions: plan ? (await one("SELECT text FROM workspace_instructions WHERE workspace=?", w.id))?.text ?? "" : "",
         ...await profile(connection, w.id),
+        ...manager && plan && { domains: await domainList(connection, w.id) },
         invites: manager && plan ? await all("SELECT i.token AS id,i.expires,t.email FROM invites i LEFT JOIN invite_targets t ON i.token=t.token WHERE i.workspace=? AND i.expires>? ORDER BY i.expires", w.id, now()) : [],
         id: w.id, name: w.name, owner, plan: plan?.id ?? null, expires: w.expires,
         ...plan && { period: w.period, capacity: await capacity(w, now()) },
