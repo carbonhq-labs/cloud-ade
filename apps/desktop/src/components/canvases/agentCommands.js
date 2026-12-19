@@ -189,7 +189,8 @@ function apply(raw, command, input, board, parsed) {
         const values = Object.fromEntries(Array.from(css, name => [name, css.getPropertyValue(name)]));
         // Chromium enumerates longhands even when an authored shorthand has a computed value.
         const layer = layers.get(key);
-        const authored = boardLayerStyle(layer, doc.tokens, usesFlow(layers.get(layer.parent)));
+        // The old text paint, as measureExport draws these nodes, so the keys listed stay the same.
+        const authored = boardLayerStyle(layer, doc.tokens, usesFlow(layers.get(layer.parent)), true);
         for (const property of Object.keys(authored)) {
           const name = property.replace(/[A-Z]/g, c => "-" + c.toLowerCase());
           const value = css.getPropertyValue(name);

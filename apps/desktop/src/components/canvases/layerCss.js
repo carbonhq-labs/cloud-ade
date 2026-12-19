@@ -54,6 +54,8 @@ export function codeStyle(layer, tokens, boardStyle) {
     delete style.backgroundClip;
     delete style.WebkitBackgroundClip;
     style.color = solid;
+    // The board clips plain text to its box only to match its old gradient paint; code never did.
+    if (style.overflow === "clip") style.overflow = resolve(layer.style?.overflow, tokens);
   } else if (layer.kind === "Text" && !style.background) {
     style.background = "none";
   } else if (solid !== null && layer.kind !== "Vector") style.background = solid;

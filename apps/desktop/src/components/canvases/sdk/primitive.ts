@@ -966,6 +966,7 @@ export const canvasEditor = definePrimitive({
         if (keys.has(key)) continue;
         const el = element(key);
         for (const prop of props) el?.style.removeProperty(prop);
+        el?.removeAttribute("data-drafted");
         drafted.delete(key);
         lowerSoon(key);
       }
@@ -977,6 +978,8 @@ export const canvasEditor = definePrimitive({
         const pairs = draftStyle(s, key, up);
         for (const [prop, value] of pairs) el.style.setProperty(prop, value);
         for (const prop of drafted.get(key) ?? []) if (!pairs.some(([p]) => p === prop)) el.style.removeProperty(prop);
+        // Every drafted layer, lifted or not: an unclipped frame over it takes its clip back.
+        if (!drafted.has(key)) el.setAttribute("data-drafted", "");
         drafted.set(key, pairs.map(([p]) => p));
         if (up && !lowered) raise(key);
         else if (!up && lifted.has(key)) {

@@ -1,7 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import type { CSSProperties, ReactNode } from "react";
-import { boardLayerStyle, solidTextColor, usesFlow, type Document, type Layer } from "./document";
+import { boardLayerStyle, resolve, solidTextColor, usesFlow, type Document, type Layer } from "./document";
 import { sizingOf } from "./layoutModel";
 import { compileReact } from "./reactCompile";
 import { ReactFrame } from "./ReactFrame";
@@ -128,7 +128,9 @@ export async function prepare(doc: Document, board: HTMLElement, group: string, 
   // box over the glyphs, so a PDF paints a solid text fill as the text's own colour.
   function printedText(layer: Layer): CSSProperties | undefined {
     const color = !png && solidTextColor(layer, doc.tokens);
-    return color ? { color, background: "none", backgroundClip: "border-box", WebkitBackgroundClip: "border-box" } : undefined;
+    // The board clips plain text to its box to match its old gradient paint; PDFs never clipped it.
+    const overflow = resolve(layer.style.overflow, doc.tokens) || "visible";
+    return color ? { color, background: "none", backgroundClip: "border-box", WebkitBackgroundClip: "border-box", overflow } : undefined;
   }
   const unit = png ? 1 : pxPerPt;
   let width = 0, height = 0, pixels = 0;

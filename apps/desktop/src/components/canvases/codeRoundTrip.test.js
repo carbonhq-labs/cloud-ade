@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { isJsx, jsxToHtml } from "./jsxMarkup.js";
 import { codeStyle, readEffects, splitTop, tokenVariables } from "./layerCss.js";
-import { newEffect } from "./model.js";
+import { newEffect, newLayer } from "./model.js";
+import { boardLayerStyle } from "./document";
 
 describe("jsxToHtml", () => {
   it("reads what export-jsx writes", () => {
@@ -136,6 +137,15 @@ describe("codeStyle", () => {
     expect(codeStyle({ kind: "Text", effects: [fill({ color: "#f00" })] }, [], board)).toEqual({ color: "#f00" });
     expect(codeStyle({ kind: "Frame", effects: [fill({ color: "#f00", opacity: "50%" })] }, [], { background: "x" }))
       .toEqual({ background: "color-mix(in srgb, #f00 50%, transparent)" });
+  });
+
+  it("exports plain board text as the same colour, without the board's clip to its box", () => {
+    const layer = newLayer("Text", "page-1", null, 0, 0);
+    layer.effects[0].fields.color = "#123456";
+    const style = codeStyle(layer, [], boardLayerStyle(layer, [], false));
+    expect(style.color).toBe("#123456");
+    expect(style.overflow).toBeUndefined();
+    expect(style.background).toBeUndefined();
   });
 
   it("joins four equal sides into one border", () => {
