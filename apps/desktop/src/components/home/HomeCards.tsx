@@ -255,7 +255,7 @@ function Row({
 function StatusMark({ status, asking }: { status: SessionStatus; asking: boolean }) {
   if (asking)
     return <span className="size-1.5 rounded-full bg-accent-command" aria-label="Needs an answer" />;
-  if (status === "in_progress") return <Orb state="working" label="Working" />;
+  if (status === "in_progress") return <Orb state="working" label="Working" size={16} />;
   if (status === "completed")
     return <span className="size-1.5 rounded-full bg-accent-add" aria-label="Done, unread" />;
   return <span className="size-1.5 rounded-full bg-foreground/20" aria-hidden />;
