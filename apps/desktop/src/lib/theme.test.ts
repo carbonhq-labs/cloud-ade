@@ -123,6 +123,16 @@ describe("chosen mode", () => {
     expect(ids).toEqual(THEMES.filter((t) => !hasLightMode(t.id)).map((t) => t.id).sort());
   });
 
+  // Without this, a stored id we no longer ship painted unstyled before the app
+  // mounted, and dodged `flatWhenWindowed` under Carbon dark's own palette.
+  it("pre-paint script knows exactly the themes on offer", () => {
+    const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+    const listed = /var themes = \[([^\]]*)\]/.exec(html)?.[1];
+    expect(listed, "index.html lost its theme list").toBeDefined();
+    const ids = [...listed!.matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
+    expect(ids).toEqual(THEMES.map((t) => t.id).sort());
+  });
+
   // The read feeds `applyTheme`, which writes it back — forced here, a light
   // reader launching into Cobalt2 would be stored dark for good.
   it("reads a dark-only theme's mode back as chosen", () => {
@@ -192,14 +202,25 @@ describe("pre-paint glass", () => {
     for (const t of THEMES) {
       for (const mode of ["light", "dark"] as const) {
         const flat = flatWhenWindowed(t.id, resolvedModeFor(t.id, mode));
-        expect(prePaint({ "ade.theme": t.id, "ade.mode": mode }), `${t.id} ${mode}`).toEqual({ transparency: !flat, vibrancy: !flat });
+        const stamped = prePaint({ "ade.theme": t.id, "ade.mode": mode });
+        expect(stamped, `${t.id} ${mode}`).toEqual({ transparency: !flat, vibrancy: !flat });
       }
+    }
+  });
+
+  // `coerceTheme` lands a retired or unknown id on the default, so the script
+  // must too, or Carbon dark under an old id stamps glass it then takes away.
+  it("treats an unknown stored theme as the default", () => {
+    for (const raw of ["neutral", "capy"]) {
+      expect(coerceTheme(raw)).toBe("default");
+      expect(prePaint({ "ade.theme": raw, "ade.mode": "dark" }), raw).toEqual({ transparency: false, vibrancy: false });
     }
   });
 
   // The window took its material out before the reload; `useGlass` puts it
   // back and only then adds the attribute.
   it("leaves vibrancy to useGlass when a reload finds the material out", () => {
-    expect(prePaint({ "ade.theme": "default", "ade.mode": "light" }, { "carbon.glass": "off" })).toEqual({ transparency: true, vibrancy: false });
+    const stamped = prePaint({ "ade.theme": "default", "ade.mode": "light" }, { "carbon.glass": "off" });
+    expect(stamped).toEqual({ transparency: true, vibrancy: false });
   });
 });
