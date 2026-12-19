@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const win = { setEffects: vi.fn(async () => {}), clearEffects: vi.fn(async () => {}) };
@@ -36,4 +38,11 @@ it("puts the material back after a reload that found it out", async () => {
   const reloaded = await import("./useGlass");
   await reloaded.setGlass(true);
   expect(win.setEffects).toHaveBeenCalledTimes(1);
+});
+
+it("matches the material tauri.conf.json opens the window with", async () => {
+  const { MATERIAL } = await import("./useGlass");
+  const conf = JSON.parse(readFileSync(new URL("../../src-tauri/tauri.conf.json", import.meta.url), "utf8"));
+  const effects = conf.app.windows[0].windowEffects;
+  expect({ effects: [...MATERIAL.effects], state: MATERIAL.state }).toEqual(effects);
 });

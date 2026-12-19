@@ -11,7 +11,7 @@ import { flatWhenWindowed, keepsGlassInFullscreen, modeFor } from "@/lib/theme";
 const VIBRANT = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 
 /// tauri.conf.json's `windowEffects`, which puts the material in at launch.
-const MATERIAL = { effects: [Effect.Sidebar], state: EffectState.FollowsWindowActiveState };
+export const MATERIAL = { effects: [Effect.Sidebar], state: EffectState.FollowsWindowActiveState };
 
 /// Where the glass state outlives a reload. The native window keeps it through
 /// one, and a relaunch starts glass again, which is sessionStorage's own life.
@@ -104,9 +104,9 @@ export function useGlass(fullscreen: boolean) {
     }
 
     if (!VIBRANT) return;
-    // Glass and attribute move in an order that never shows a translucent body
-    // over no glass: the glass goes in before the body clears, and comes out
-    // only once the opaque body has painted.
+    // Glass and attribute move in an order meant never to show a translucent
+    // body over no glass: the glass is queued before the body clears, and comes
+    // out only once the opaque body has painted.
     let live = true;
     let frame = 0;
     if (fullscreen || flat) {
