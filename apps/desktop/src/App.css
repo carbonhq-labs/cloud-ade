@@ -1287,7 +1287,7 @@
      through the app.
 
      The gate can never fail today, because `useGlass` only ever adds vibrancy
-     while windowed and transparency is unconditional there. It is written down
+     while windowed under a theme that keeps transparency. It is written down
      anyway: the pair it rules out — opaque cards over a translucent body — is a
      flat slab laid on a live material, and a rule that holds because of a hook
      is one edit away from not holding.
@@ -1344,6 +1344,31 @@
   ::-webkit-scrollbar-thumb:hover {
     @apply bg-muted-foreground/40;
   }
+}
+
+/* Without transparency these surfaces are `--surface-card`, opaque in every
+   palette, so their blur samples a backdrop nobody can see and still costs a
+   pass per frame (#87). Unlayered to beat Tailwind's `backdrop-blur-*`.
+   Translucent fills (`bg-black/55`, a masked fade) keep theirs. Dropping the
+   filter also stops each being a containing block for fixed descendants;
+   menus already portal out for that reason. */
+html:not([data-transparency])
+  :is(
+    .bg-popover,
+    .bg-composer,
+    .bg-picker,
+    .review-bulk,
+    .review-sheet,
+    .identity-toast,
+    .atom-conversation .atom-identity,
+    .board-mention-picker,
+    .spaces-document-outline,
+    .spaces-rich-editor .spaces-rich-floating,
+    .spaces-rich-editor .spaces-rich-slash,
+    .spaces-rich-editor .spaces-rich-toolbar[data-contextual="true"]
+  ) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 @layer utilities {

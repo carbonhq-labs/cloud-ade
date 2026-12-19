@@ -1,20 +1,83 @@
 import { useEffect } from "react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { Effect, EffectState, getCurrentWindow } from "@tauri-apps/api/window";
 
 import { useTheme } from "@/hooks/useTheme";
-import { flatWhenWindowed, keepsGlassInFullscreen, modeFor } from "@/lib/theme";
+import { invoke } from "@/lib/transport";
+import { flatWhenWindowed, keepsGlassInFullscreen, modeFor, type ResolvedMode, type ThemeName } from "@/lib/theme";
 
-/// Whether the document opened as glass at all — read once, at import, because
-/// index.html stamps it before first paint and nothing else ever adds it. A
-/// non-macOS window has no material behind the webview, so it must stay opaque.
-const VIBRANT = document.documentElement.dataset.vibrancy !== undefined;
+/// Whether this window has a material to show at all. A non-macOS window has
+/// nothing behind the webview, so it must stay opaque. Read off the platform,
+/// as index.html does, since the pre-paint stamp also follows the theme.
+const VIBRANT = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
+
+/// tauri.conf.json's `windowEffects`, which puts the material in at launch.
+export const MATERIAL = { effects: [Effect.Sidebar], state: EffectState.FollowsWindowActiveState };
+
+/// Where the glass state outlives a reload. The native window keeps it through
+/// one, and a relaunch starts glass again, which is sessionStorage's own life.
+/// index.html reads the same key.
+const GLASS_KEY = "carbon.glass";
+
+/// Whether the window is glass now: the material behind a see-through webview.
+let glass = readGlass();
+
+/// The last native change sent, so a caller finding the glass already on still
+/// waits for it to land rather than stamping vibrancy over no material.
+let pending: Promise<unknown> = Promise.resolve();
+
+function readGlass(): boolean {
+  try {
+    return sessionStorage.getItem(GLASS_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+/// Glass on: the native material behind a webview that draws nothing. Off: no
+/// material, and the webview draws the page's own colour.
+///
+/// Under an opaque page the glass is invisible, but WindowServer still blurs
+/// whatever sits behind the window on every frame the window draws (#87). The
+/// window itself stays non-opaque: an opaque one draws its rim and corners
+/// differently. Off is sent again on every call, since the colour moves with the theme.
+export function setGlass(on: boolean): Promise<unknown> {
+  if (on && glass) return pending;
+  const was = glass;
+  glass = on;
+  try {
+    sessionStorage.setItem(GLASS_KEY, on ? "on" : "off");
+  } catch {
+    // No storage: a reload then assumes glass, as a launch does.
+  }
+  try {
+    const win = getCurrentWindow();
+    const effects = on ? win.setEffects(MATERIAL) : was ? win.clearEffects() : null;
+    pending = Promise.all([invoke("set_window_fill", { fill: on ? null : pageFill() }), effects]).catch(noop);
+  } catch {
+    // Throws outside a Tauri webview: no native window to dress.
+    pending = Promise.resolve();
+  }
+  return pending;
+}
+
+/// The page's colour as sRGB bytes, through a canvas, since the computed value
+/// may be `oklch(…)`. Seen only where the page has not painted, as in a resize.
+function pageFill(): [number, number, number] {
+  const ctx = document.createElement("canvas").getContext("2d");
+  if (!ctx) return [0, 0, 0];
+  ctx.fillStyle = getComputedStyle(document.body).backgroundColor;
+  ctx.fillRect(0, 0, 1, 1);
+  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+  return [r, g, b];
+}
 
 /// Owns both translucency attributes for the length of a fullscreen session, and
-/// the appearance of the native material behind them.
+/// the window's glass behind them: present only while `data-vibrancy` is.
 ///
-/// Windowed, the app is always translucent — there is a desktop behind it, and a
-/// window that layers over the thing it is sitting on is the whole look. So there
-/// is nothing to ask about, and the toggle does not reach this case.
+/// Windowed, the app is translucent — there is a desktop behind it, and a window
+/// that layers over the thing it is sitting on is the whole look — except under a
+/// theme `flatWhenWindowed` names, whose near-black page reads the desktop as a
+/// grey wash. The palette decides; the reader is not asked.
 ///
 /// Fullscreen is where the question is real. Nothing is behind a fullscreen window
 /// but the space's own black, so `data-vibrancy` comes off unconditionally — the
@@ -30,26 +93,14 @@ const VIBRANT = document.documentElement.dataset.vibrancy !== undefined;
 /// Takes `fullscreen` rather than calling [useFullscreen](./useFullscreen.ts) itself
 /// so the app keeps one resize listener.
 export function useGlass(fullscreen: boolean) {
-  const { theme, mode, resolvedMode } = useTheme();
+  const { theme, mode, resolvedMode, copies, custom } = useTheme();
 
-  useEffect(() => {
-    const el = document.documentElement;
-
-    // Stamped pre-paint and true for every windowed launch, so this only ever
-    // takes it away — in fullscreen, for light mode or a flat-in-fullscreen
-    // theme. One frame of glass is the cost of not being able to ask the OS
-    // about fullscreen before the first paint.
-    const flat = !fullscreen && flatWhenWindowed(theme, resolvedMode);
-    if (!flat && (!fullscreen || keepsGlassInFullscreen(theme, resolvedMode))) {
-      el.dataset.transparency = "";
-    } else {
-      delete el.dataset.transparency;
-    }
-
-    if (!VIBRANT) return;
-    if (fullscreen || flat) delete el.dataset.vibrancy;
-    else el.dataset.vibrancy = "";
-  }, [fullscreen, theme, resolvedMode]);
+  // A custom palette moves the page's colour, which a flat theme's webview fill copies.
+  const palette = custom ? copies : null;
+  useEffect(
+    () => syncGlass(document.documentElement, fullscreen, theme, resolvedMode),
+    [fullscreen, theme, resolvedMode, palette],
+  );
 
   // An NSVisualEffectView blurs in the appearance it is *given* and inherits the
   // system's otherwise, so a light palette on a Mac set to Dark composited over a
@@ -75,6 +126,48 @@ export function useGlass(fullscreen: boolean) {
       // `pnpm dev` in a plain browser — no native window to dress.
     }
   }, [theme, mode, resolvedMode]);
+}
+
+/// Puts the translucency attributes and the native glass where `useGlass` wants
+/// them, and answers the effect's cleanup.
+///
+/// The attributes are stamped pre-paint for every windowed launch but a flat
+/// theme's, so this takes them away in fullscreen or for a flat theme, and puts
+/// them back on a live switch. One frame of glass is the cost of not being able
+/// to ask the OS about fullscreen before the first paint.
+export function syncGlass(
+  el: HTMLElement,
+  fullscreen: boolean,
+  theme: ThemeName,
+  resolvedMode: ResolvedMode,
+): () => void {
+  const flat = !fullscreen && flatWhenWindowed(theme, resolvedMode);
+  if (!flat && (!fullscreen || keepsGlassInFullscreen(theme, resolvedMode))) {
+    el.dataset.transparency = "";
+  } else {
+    delete el.dataset.transparency;
+  }
+
+  if (!VIBRANT) return noop;
+  // Glass and attribute move in an order meant never to show a translucent body
+  // over no glass: the attribute comes back only once the glass has landed, and
+  // the glass comes out only once the opaque body has painted.
+  let live = true;
+  let frame = 0;
+  if (fullscreen || flat) {
+    delete el.dataset.vibrancy;
+    frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => void setGlass(false));
+    });
+  } else {
+    void setGlass(true).then(() => {
+      if (live) el.dataset.vibrancy = "";
+    });
+  }
+  return () => {
+    live = false;
+    cancelAnimationFrame(frame);
+  };
 }
 
 function noop() {}

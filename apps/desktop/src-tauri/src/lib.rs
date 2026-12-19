@@ -49,6 +49,8 @@ pub mod chromium;
 #[cfg(all(feature = "desktop", any(target_os = "macos", windows)))]
 mod trackpad;
 #[cfg(feature = "desktop")]
+mod window_fill;
+#[cfg(feature = "desktop")]
 mod refresh_rate;
 #[cfg(feature = "desktop")]
 mod app_activation;
@@ -1126,6 +1128,7 @@ pub fn run() {
             servers::list_servers,
             app_activation::app_active,
             analytics::track_event,
+            window_fill::set_window_fill,
             refresh_rate::high_refresh_rate,
             refresh_rate::set_high_refresh_rate,
             session_import::session_import_access,

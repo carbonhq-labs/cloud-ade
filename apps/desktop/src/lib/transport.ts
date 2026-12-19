@@ -162,6 +162,7 @@ const onThisMac = (cmd: string): boolean =>
 export const APP_COMMANDS = new Set([
   "app_active",
   "list_font_families",
+  "set_window_fill",
   "track_event",
   "list_servers",
   "high_refresh_rate",
