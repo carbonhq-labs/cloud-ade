@@ -209,7 +209,12 @@ export default function UserMessage({
         }))}
       />
 
-      {reply?.quote && <blockquote aria-label="Quoted message" className="atom-quoted-message">{reply.quote}</blockquote>}
+      {/* Keep the untruncated quote from sizing the grid columns for the reply and its actions. */}
+      {reply?.quote && (
+        <div className="flex w-full justify-end [contain:inline-size]">
+          <blockquote aria-label="Quoted message" className="atom-quoted-message">{reply.quote}</blockquote>
+        </div>
+      )}
       {body && (
         // `none` in dark, where the bubble already reads as raised by being
         // lighter than the transcript behind it. In light every surface sits
