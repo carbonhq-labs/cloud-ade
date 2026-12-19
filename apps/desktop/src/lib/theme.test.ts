@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -6,6 +7,7 @@ import {
   DEFAULT_THEME,
   THEMES,
   coerceTheme,
+  flatWhenWindowed,
   hasLightMode,
   keepsGlassInFullscreen,
   modeFor,
@@ -159,5 +161,45 @@ describe("THEMES", () => {
       expect(t.credit?.name).toBeTruthy();
       expect(t.credit?.url).toMatch(/^https:\/\//);
     }
+  });
+});
+
+/// Runs index.html's pre-paint script against a Mac and the given stores, and
+/// answers the attributes it leaves on `<html>`.
+function prePaint(local: Record<string, string>, session: Record<string, string> = {}) {
+  const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+  const script = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1];
+  if (!script) throw new Error("index.html lost its pre-paint script");
+  // The markup itself carries `data-transparency`.
+  const dataset: Record<string, string> = { transparency: "" };
+  const storage = (items: Record<string, string>) => ({ getItem: (k: string) => items[k] ?? null });
+  runInNewContext(script, {
+    localStorage: storage(local),
+    sessionStorage: storage(session),
+    matchMedia: () => ({ matches: false }),
+    navigator: { platform: "MacIntel" },
+    document: { documentElement: { dataset, classList: { toggle() {} }, style: {} } },
+  });
+  return { transparency: "transparency" in dataset, vibrancy: "vibrancy" in dataset };
+}
+
+describe("pre-paint glass", () => {
+  // `useGlass` takes both attributes away under a flat theme, and a reload keeps
+  // the native window without its material, so stamping glass there showed the
+  // desktop unblurred until the app mounted. Run, not matched, so the script's
+  // own rule is what is compared.
+  it("stamps glass exactly where flatWhenWindowed does not hold", () => {
+    for (const t of THEMES) {
+      for (const mode of ["light", "dark"] as const) {
+        const flat = flatWhenWindowed(t.id, resolvedModeFor(t.id, mode));
+        expect(prePaint({ "ade.theme": t.id, "ade.mode": mode }), `${t.id} ${mode}`).toEqual({ transparency: !flat, vibrancy: !flat });
+      }
+    }
+  });
+
+  // The window took its material out before the reload; `useGlass` puts it
+  // back and only then adds the attribute.
+  it("leaves vibrancy to useGlass when a reload finds the material out", () => {
+    expect(prePaint({ "ade.theme": "default", "ade.mode": "light" }, { "carbon.glass": "off" })).toEqual({ transparency: true, vibrancy: false });
   });
 });

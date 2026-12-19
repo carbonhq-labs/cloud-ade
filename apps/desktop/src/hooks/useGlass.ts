@@ -5,16 +5,29 @@ import { useTheme } from "@/hooks/useTheme";
 import { invoke } from "@/lib/transport";
 import { flatWhenWindowed, keepsGlassInFullscreen, modeFor } from "@/lib/theme";
 
-/// Whether the document opened as glass at all — read once, at import, because
-/// index.html stamps it before first paint and nothing else ever adds it. A
-/// non-macOS window has no material behind the webview, so it must stay opaque.
-const VIBRANT = document.documentElement.dataset.vibrancy !== undefined;
+/// Whether this window has a material to show at all. A non-macOS window has
+/// nothing behind the webview, so it must stay opaque. Read off the platform,
+/// as index.html does, since the pre-paint stamp also follows the theme.
+const VIBRANT = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 
 /// tauri.conf.json's `windowEffects`, which puts the material in at launch.
 const MATERIAL = { effects: [Effect.Sidebar], state: EffectState.FollowsWindowActiveState };
 
-/// Whether the window is glass now: the material behind a see-through webview. True at launch.
-let glass = true;
+/// Where the glass state outlives a reload. The native window keeps it through
+/// one, and a relaunch starts glass again, which is sessionStorage's own life.
+/// index.html reads the same key.
+const GLASS_KEY = "carbon.glass";
+
+/// Whether the window is glass now: the material behind a see-through webview.
+let glass = readGlass();
+
+function readGlass(): boolean {
+  try {
+    return sessionStorage.getItem(GLASS_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
 
 /// Glass on: the native material behind a webview that draws nothing. Off: no
 /// material, and the webview draws the page's own colour.
@@ -23,10 +36,15 @@ let glass = true;
 /// whatever sits behind the window on every frame the window draws (#87). The
 /// window itself stays non-opaque: an opaque one draws its rim and corners
 /// differently. Off is sent again on every call, since the colour moves with the theme.
-function setGlass(on: boolean): Promise<unknown> {
+export function setGlass(on: boolean): Promise<unknown> {
   if (on && glass) return Promise.resolve();
   const was = glass;
   glass = on;
+  try {
+    sessionStorage.setItem(GLASS_KEY, on ? "on" : "off");
+  } catch {
+    // No storage: a reload then assumes glass, as a launch does.
+  }
   try {
     const win = getCurrentWindow();
     const effects = on ? win.setEffects(MATERIAL) : was ? win.clearEffects() : null;
@@ -74,9 +92,9 @@ export function useGlass(fullscreen: boolean) {
   useEffect(() => {
     const el = document.documentElement;
 
-    // Stamped pre-paint and true for every windowed launch, so this only ever
-    // takes it away — in fullscreen, for light mode or a flat-in-fullscreen
-    // theme. One frame of glass is the cost of not being able to ask the OS
+    // Stamped pre-paint for every windowed launch but a flat theme's, so this
+    // only ever takes it away — in fullscreen, for light mode or a
+    // flat-in-fullscreen theme — or puts it back on a live switch. One frame of glass is the cost of not being able to ask the OS
     // about fullscreen before the first paint.
     const flat = !fullscreen && flatWhenWindowed(theme, resolvedMode);
     if (!flat && (!fullscreen || keepsGlassInFullscreen(theme, resolvedMode))) {

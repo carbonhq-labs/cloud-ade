@@ -23,18 +23,21 @@
         el.dataset.mode = dark ? "dark" : "light";
         el.classList.toggle("dark", dark);
         el.style.colorScheme = dark ? "dark" : "light";
-        // Unconditional, and it reads no preference to decide it: a window is
-        // translucent, full stop. The stored setting only ever applies in
-        // fullscreen, and nothing can know it is fullscreen before first paint,
-        // so `useGlass` owns that case and this owns the ordinary one.
-        el.dataset.transparency = "";
+        // A window is translucent, as the markup says, except under a theme flat
+        // even windowed. Mirrors `flatWhenWindowed` in theme.ts, and
+        // theme.test.ts runs this script to hold the two together. Nothing can
+        // know it is fullscreen before first paint, so `useGlass` owns that case.
+        var flat = t === "default" && dark;
+        if (flat) delete el.dataset.transparency;
         // The window's material is macOS-only, so the translucency that reveals
         // it is too — anywhere else it would punch a hole through to nothing.
         // It is the macOS flavour of the transparency above, not a second one:
-        // the CSS only applies it where both attributes are present. `useGlass`
-        // clears it while fullscreen, which leaves the surfaces translucent
-        // against the theme's own backdrop instead of going flat.
-        if (/Mac/.test(navigator.platform)) el.dataset.vibrancy = "";
+        // the CSS only applies it where both attributes are present. A reload
+        // keeps the native window as it was, so where `useGlass` took the
+        // material out (`carbon.glass`) it must put it back before this goes on.
+        if (/Mac/.test(navigator.platform) && !flat && sessionStorage.getItem("carbon.glass") !== "off") {
+          el.dataset.vibrancy = "";
+        }
       } catch (e) {}
     </script>
   </head>
