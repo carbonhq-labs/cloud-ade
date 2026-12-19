@@ -1,7 +1,7 @@
 import { CLOUD_ADE_REPO } from "@/lib/links";
 
 const STABLE_MANIFEST = "https://carbonhq-labs.github.io/cloud-ade/stable.json";
-const MACOS_FALLBACK = `${CLOUD_ADE_REPO}/releases/download/v0.1.3/Carbon_0.1.3_universal.dmg`;
+const MACOS_FALLBACK = `${CLOUD_ADE_REPO}/releases/download/v0.1.4/Carbon_0.1.4_universal.dmg`;
 
 /// Keep a known stable installer available if Pages or GitHub is unreachable.
 export async function macosDownload(): Promise<string> {

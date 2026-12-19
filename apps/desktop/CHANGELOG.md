@@ -33,6 +33,34 @@ reads:
   roadmap's vote store from `apps/web/.env.local` (`vercel env pull`) and
   freezes the counts here.
 
+## 0.1.4 · 2026-12-19
+
+### New
+
+- **120 Hz rendering.** On a Mac with a ProMotion display, turn it on in Settings → Experiments and reopen Carbon for smoother scrolling and canvas movement. It uses more battery.
+
+### Improved
+
+- Long chats open and scroll more smoothly. Carbon loads older turns as you scroll back.
+- On large canvases, panning, zooming, dragging and resizing take less work per frame.
+- Carbon pauses decorative animations when you switch to another app and skips window blur on opaque themes.
+- File links fit inside a sentence as compact chips.
+- The usage chart shows Claude models in orange and ChatGPT models in cyan.
+- Connecting to a local server skips a redundant certificate lookup. Secure connections reuse the system trust store for up to an hour.
+- The Mac app and companion CLI still work without a Carbon account.
+
+### Fixed
+
+- Long quotes leave room for replies in threads and Atom conversations.
+- The floating sidebar scrolls to the selected thread when you reopen it.
+- Canvas selection outlines stay aligned when you pan, zoom, scroll or resize the window.
+- Window transparency follows your theme through palette changes and reloads.
+- Carbon reconnects promptly after a requested server restart.
+
+### Contributors
+
+Matthieu
+
 ## 0.1.3 · 2026-12-18
 
 ### Improved

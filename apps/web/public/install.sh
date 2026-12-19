@@ -89,7 +89,7 @@ fi
 cli_tags() {
   mac_prefix=''
   case "$TARGET" in
-    *-apple-darwin) mac_prefix='s/"mac-cli-v\(0\.1\.[23]\)"/"cli-v\1"/' ;;
+    *-apple-darwin) mac_prefix='s/"mac-cli-v\(0\.1\.[234]\)"/"cli-v\1"/' ;;
   esac
   fetch_stdout "https://api.github.com/repos/$REPO/releases?per_page=100" \
     | tr ',' '\n' \
@@ -237,7 +237,7 @@ case "$VERSION" in
   cli-v0.13.*|cli-v0.14.*) REPO="matthieu-pm/carbonhq" ;;
 esac
 case "$TARGET:$VERSION" in
-  *-apple-darwin:cli-v0.1.[23]) VERSION=mac-$VERSION ;;
+  *-apple-darwin:cli-v0.1.[234]) VERSION=mac-$VERSION ;;
 esac
 URL="https://github.com/$REPO/releases/download/$VERSION/carbon-$TARGET.tar.gz"
 
