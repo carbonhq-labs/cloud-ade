@@ -88,29 +88,52 @@ static SETTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 pub async fn set_high_refresh_rate(window: tauri::WebviewWindow, enabled: bool) -> Result<bool, String> {
     let _held = SETTING.lock().await;
     crate::settings::update(|s| s.high_refresh_rate = enabled).await.map_err(|e| e.to_string())?;
-    Ok(set(&window, enabled, false).await)
+    Ok(set(&window, enabled).await)
 }
 
 /// Lifts the cap on the main window at launch where the setting asks, and
 /// reloads it so the page on screen is one that read the change.
 ///
-/// The first page may already be loading: Tauri builds config windows and wry
-/// calls `loadRequest` before `setup`, while this lands later through a file
-/// read and `with_webview`. Racing that load is what the reload removes. It is
-/// sent in the same main-thread call, after the preference is set; setting a
-/// `WKPreferences` feature pushes it to the page's web process straight away,
-/// and the reload goes after it down the same ordered connection, so the
-/// document it creates reads the cap off however late the first one committed.
-/// Measured: a reload after flipping the feature always ran at 120 fps.
-/// Readers who left the switch off pay for nothing.
+/// The first page is already loading here: Tauri builds config windows and wry
+/// calls `loadRequest` before `setup`. The reload is what makes the page on
+/// screen one that read the cap off: setting a `WKPreferences` feature pushes
+/// it to the page's web process straight away, and the reload goes after it
+/// down the same ordered connection. Measured: a reload after flipping the
+/// feature always ran at 120 fps.
+///
+/// It all happens before `setup` returns, which is what keeps the first page
+/// from acting before it is thrown away: it can take a one-shot deep link or
+/// invite and lose it to the reload. `setup` runs on the main thread, where
+/// tauri-runtime-wry runs `with_webview` inline rather than posting it, and the
+/// page's IPC is answered on that same thread, so no `invoke` from the first
+/// page is handled before the reload is sent. Hence a blocking read, done on a
+/// scoped thread by [`block_outside_runtime`], rather than a spawned task.
+/// Readers who left the switch off pay one small file read.
 pub fn apply_at_launch(app: &tauri::AppHandle) {
-    use tauri::Manager;
-    let Some(window) = app.get_webview_window("main") else { return };
-    tauri::async_runtime::spawn(async move {
-        if crate::settings::read().await.high_refresh_rate {
-            set(&window, true, true).await;
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        let Some(window) = app.get_webview_window("main") else { return };
+        if !block_outside_runtime(crate::settings::read()).high_refresh_rate {
+            return;
         }
-    });
+        // SAFETY: inline on the main thread with the live WKWebView, as above.
+        let _ = window.with_webview(|webview| unsafe {
+            apply_now(webview.inner().cast(), true, true);
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
+/// Waits for `future` from synchronous code that may sit inside a Tokio
+/// runtime. `setup` does: `main.rs` calls `run()` from `#[tokio::main]`, and a
+/// `block_on` there panics with "Cannot start a runtime from within a runtime".
+/// A scoped thread has no runtime context, so it can block for the caller.
+#[cfg(any(target_os = "macos", test))]
+fn block_outside_runtime<T: Send>(future: impl std::future::Future<Output = T> + Send) -> T {
+    std::thread::scope(|s| s.spawn(|| tauri::async_runtime::block_on(future)).join())
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
 /// Runs `f` on the main thread with the window's WKWebView and waits for it.
@@ -134,21 +157,24 @@ async fn probe(window: &tauri::WebviewWindow) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-async fn set(window: &tauri::WebviewWindow, enabled: bool, reload: bool) -> bool {
-    let result = on_webview(window, move |wk| {
-        // SAFETY: as in `probe`; `reload` is checked like the rest.
-        unsafe {
-            let result = macos::WebKit::new(wk).ok_or(Unsupported::Spi).and_then(|mut w| apply(&mut w, enabled));
-            if result.is_ok() && reload {
-                macos::reload(wk);
-            }
-            result
-        }
-    })
-    .await
-    .unwrap_or(Err(Unsupported::Spi));
+async fn set(window: &tauri::WebviewWindow, enabled: bool) -> bool {
+    // SAFETY: as in `probe`.
+    on_webview(window, move |wk| unsafe { apply_now(wk, enabled, false) }).await == Some(true)
+}
+
+/// Sets the cap on `webview`, reloads it after where asked, and logs either
+/// way. Answers whether it took.
+///
+/// # Safety
+/// `webview` must be a live WKWebView, on the main thread.
+#[cfg(target_os = "macos")]
+unsafe fn apply_now(webview: *mut objc2::runtime::AnyObject, enabled: bool, reload: bool) -> bool {
+    let result = macos::WebKit::new(webview).ok_or(Unsupported::Spi).and_then(|mut w| apply(&mut w, enabled));
     match result {
         Ok(()) => {
+            if reload {
+                macos::reload(webview);
+            }
             eprintln!("refresh rate: {} Hz", if enabled { 120 } else { 60 });
             true
         }
@@ -168,7 +194,7 @@ async fn probe(_: &tauri::WebviewWindow) -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-async fn set(_: &tauri::WebviewWindow, _: bool, _: bool) -> bool {
+async fn set(_: &tauri::WebviewWindow, _: bool) -> bool {
     false
 }
 
@@ -327,6 +353,20 @@ mod tests {
         assert_eq!(find(&Fake::new(Some(&["WebGPUEnabled"]))), Err(Unsupported::Key));
         assert_eq!(find(&Fake::new(None)), Err(Unsupported::Spi));
         assert!(wk.set.is_empty());
+    }
+
+    /// `setup` runs inside `main.rs`'s `#[tokio::main]`, which is what this
+    /// test's runtime stands in for.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_launch_read_blocks_from_inside_a_runtime() {
+        assert_eq!(block_outside_runtime(async { 120 }), 120);
+    }
+
+    /// The panic `block_outside_runtime` exists to avoid.
+    #[tokio::test(flavor = "multi_thread")]
+    #[should_panic(expected = "runtime")]
+    async fn a_plain_block_on_there_panics() {
+        tauri::async_runtime::block_on(async {});
     }
 
     #[test]
