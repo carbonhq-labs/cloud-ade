@@ -49,6 +49,8 @@ pub mod chromium;
 #[cfg(all(feature = "desktop", any(target_os = "macos", windows)))]
 mod trackpad;
 #[cfg(feature = "desktop")]
+mod refresh_rate;
+#[cfg(feature = "desktop")]
 mod app_activation;
 #[cfg(feature = "desktop")]
 #[cfg_attr(windows, path = "windows_cli.rs")]
@@ -1045,6 +1047,7 @@ pub fn run() {
             cef::init(app.handle());
             #[cfg(any(target_os = "macos", windows))]
             trackpad::watch(app.handle());
+            refresh_rate::apply_at_launch(app.handle());
             #[cfg(target_os = "macos")]
             app_activation::watch(app.handle());
             #[cfg(unix)]
@@ -1123,6 +1126,8 @@ pub fn run() {
             servers::list_servers,
             app_activation::app_active,
             analytics::track_event,
+            refresh_rate::high_refresh_rate,
+            refresh_rate::set_high_refresh_rate,
             session_import::session_import_access,
             session_import::session_sources,
             session_import::read_source_session,
