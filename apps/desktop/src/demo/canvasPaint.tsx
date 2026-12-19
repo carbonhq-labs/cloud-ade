@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { newEffect, newLayer, plainTextColor, type Document, type Effect, type Layer, type Token } from "@/components/canvases/document";
+import { clipNeed } from "@/components/canvases/sdk/frameClip";
 import { LayerNode } from "@/components/canvases/sdk/parts";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import DemoThemeBar from "@/demo/ThemeBar";
@@ -37,11 +38,47 @@ function card(width: number, height: number, background: string, radius = "16px"
   return layer("Frame", null, 0, 0, { width: width + "px", height: height + "px", borderRadius: radius }, background);
 }
 
-type Fixture = { name: string; note: string; layers: Layer[] };
-function fixture(name: string, note: string, build: () => void): Fixture {
+type Fixture = { name: string; note: string; layers: Layer[]; zoom: number };
+/** A fixture drawn at `zoom` sits a fraction of a pixel off the grid, as a panned board does. */
+function fixture(name: string, note: string, build: () => void, zoom = 1): Fixture {
   page = [];
   build();
-  return { name, note, layers: page };
+  return { name, note, layers: page, zoom };
+}
+
+const photo = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" fill="#2f6bff"/><circle cx="28" cy="10" r="7" fill="#ffd60a"/><path d="M0 30 L14 12 L26 30Z" fill="#1c1b19"/></svg>');
+
+/** Rounded frames whose own border, outline, inner shadow or image fill the clip touched, so they keep it. */
+function ownPaint() {
+  const f = layer("Frame", null, 0, 0, { width: "760px", height: "150px", borderRadius: "0px", overflow: "visible" }, "#ffffff");
+  const at = (x: number, fill: string) => {
+    const frame = layer("Frame", f, x, 10, { width: "110px", height: "110px", borderRadius: "24px" }, fill);
+    layer("Rectangle", frame, 30, 30, { width: "50px", height: "50px", borderRadius: "0px" }, "#ff7a45");
+    return frame;
+  };
+  at(10, "#eceae6");
+  at(135, "#ffffff").effects.push(effect("Border", { color: "#112233", width: "1px", style: "solid", sides: "All" }));
+  at(260, "#ffffff").effects.push(effect("Outline", { color: "#112233", width: "1px", style: "solid", offset: "-1px" }));
+  at(385, "#ffffff").effects.push(effect("Inner shadow", { x: "0px", y: "0px", blur: "0px", spread: "2px", color: "#112233" }));
+  const image = at(510, "#ffffff");
+  image.effects[0].fields = { ...image.effects[0].fields, type: "Image", image: photo, fit: "cover" };
+  // A bottom-only border puts nothing on the left, so the grandchild really is 2px past the frame.
+  const outer = layer("Frame", f, 635, 10, { width: "110px", height: "110px", borderRadius: "24px" }, "#eceae6");
+  const inner = layer("Frame", outer, 1, 40, { width: "80px", height: "40px", borderRadius: "0px", overflow: "visible" }, "#bbceff");
+  inner.effects.push(effect("Border", { color: "#112233", width: "4px", style: "solid", sides: "Bottom" }));
+  layer("Rectangle", inner, -3, 8, { width: "30px", height: "20px", borderRadius: "0px" }, "#ff3b30");
+}
+
+/** Children 0.5 to 12 page px from a rounded frame's edge, straight and at the arc. */
+function nearEdges() {
+  const f = layer("Frame", null, 0, 0, { width: "820px", height: "150px", borderRadius: "0px", overflow: "visible" }, "#eceae6");
+  [0.5, 1, 2, 3, 6, 12].forEach((gap, i) => {
+    const frame = layer("Frame", f, 10 + i * 135, 10, { width: "120px", height: "120px", borderRadius: "30px" }, "#1c1b19");
+    layer("Rectangle", frame, gap, 40, { width: "40px", height: "40px", borderRadius: "0px" }, "#ffffff");
+    // The corner a 30px radius cuts reaches 30 - 30/√2 ≈ 8.8px in; the square sits gap past that.
+    const corner = 30 - 30 / Math.SQRT2 + gap;
+    layer("Rectangle", frame, 120 - corner - 20, corner, { width: "20px", height: "20px", borderRadius: "0px" }, "#ffd60a");
+  });
 }
 
 const pangram = "Sphinx of black quartz, judge my vow";
@@ -150,6 +187,16 @@ const fixtures: Fixture[] = [
     const corner = at(460, 280, {}, "#ff7a45");
     layer("Rectangle", corner, 2, 2, { width: "50px", height: "50px", borderRadius: "0px" }, "#ffffff");
   }),
+  fixture("Colour glyphs", "Emoji, flags, keycaps and emoji-style symbols keep the clip, which drew them as silhouettes in the fill colour. The last line has none and is painted plain.", () => {
+    const f = card(620, 230, "#ffffff");
+    ["Hi 😀🎉", "Love ❤️ and ©️", "Flag 🇫🇷 key 1️⃣", "⚠️ careful · © 2026"].forEach((words, i) =>
+      text(f, 24, 16 + i * 44, words, { fontSize: "28px", fontWeight: "600" }, i % 2 ? "#2f6bff" : "#1c1b19"));
+    text(f, 24, 192, "Plain words — 12 → 13 · café", { fontSize: "20px" }, "#1c1b19");
+  }),
+  fixture("Frames with their own paint at 1x", "A rounded frame's clip also cuts its own border, outline, inner shadow and image fill, so those frames keep it. So does the last one, whose grandchild sits past the edge under a bottom-only border. The first is the control and is drawn unclipped.", ownPaint),
+  fixture("Frames with their own paint at 37%", "The same frames zoomed out and off the pixel grid, where the clip changes the edge's antialiasing.", ownPaint, 0.37),
+  ...[0.37, 0.21, 0.1].map((zoom) =>
+    fixture(`Children near the edge at ${Math.round(zoom * 100)}%`, "Children 0.5, 1, 2, 3, 6 and 12 px inside a rounded frame's straight edge and its arc. A child closer than a device pixel shares the edge pixel, so the board puts the clip back for it at this zoom.", nearEdges, zoom)),
 ];
 
 /** The layer tree and the counts showing each fix engaged. */
@@ -177,8 +224,16 @@ function restoreOld(host: HTMLElement, plain: Layer[]) {
 }
 
 /** Draws a drawn fixture into a bitmap through an SVG image: the same WebKit paint code, off screen. */
-async function rasterize(host: HTMLElement, width: number, height: number, scale: number) {
+async function rasterize(host: HTMLElement, width: number, height: number, scale: number, zoom: number) {
+  // The board asks for the clip back by the device pixels it draws at, which here is the raster's scale.
+  const zoomed = host.querySelector<HTMLElement>(".paint-zoom")!;
+  const shown = zoomed.dataset.clipNeed;
+  const need = clipNeed(zoom * scale);
+  if (need) zoomed.dataset.clipNeed = need;
+  else delete zoomed.dataset.clipNeed;
   const body = new XMLSerializer().serializeToString(host);
+  if (shown) zoomed.dataset.clipNeed = shown;
+  else delete zoomed.dataset.clipNeed;
   // What the page lends the board by inheritance, so the off-screen copy draws glyphs the same way.
   const lent = getComputedStyle(host);
   const inherit = ["-webkit-font-smoothing", "text-rendering", "font-kerning", "font-synthesis"].map((k) => `${k}:${lent.getPropertyValue(k)}`).join(";");
@@ -221,28 +276,33 @@ function Panel({ fixture }: { fixture: Fixture }) {
   const newHost = useRef<HTMLDivElement>(null);
   const [diffs, setDiffs] = useState<Diff[] | string>("Diffing…");
   const [unclipped, setUnclipped] = useState(0);
-  const width = parseFloat(root.style.width), height = parseFloat(root.style.height);
+  const { zoom } = fixture;
+  const width = Math.ceil(parseFloat(root.style.width) * zoom) + 1, height = Math.ceil(parseFloat(root.style.height) * zoom) + 1;
   useLayoutEffect(() => {
     restoreOld(oldHost.current!, plain);
-    setUnclipped(newHost.current!.querySelectorAll("[data-idle-clip]").length);
+    const frames = newHost.current!.querySelectorAll<HTMLElement>("[data-idle-clip]");
+    setUnclipped([...frames].filter((el) => getComputedStyle(el).overflow === "visible").length);
     let live = true;
     (async () => {
       await document.fonts.ready;
       const out: Diff[] = [];
       for (const scale of [1, 2]) {
-        const [a, b] = await Promise.all([rasterize(oldHost.current!, width, height, scale), rasterize(newHost.current!, width, height, scale)]);
+        const [a, b] = await Promise.all([rasterize(oldHost.current!, width, height, scale, zoom), rasterize(newHost.current!, width, height, scale, zoom)]);
         out.push(compare(a, b, scale));
       }
       if (live) setDiffs(out);
     })().catch((e) => live && setDiffs("Can't read pixels here: " + (e?.message ?? e)));
     return () => { live = false; };
-  }, [plain, width, height]);
+  }, [plain, width, height, zoom]);
   const verdict = typeof diffs === "string" ? diffs : diffs.map((d) => `${d.scale}x: ${d.changed ? `${d.changed} of ${d.total} px differ, by at most ${d.max} of 255` : "identical"}`).join(" · ");
   const draw = (ref: React.RefObject<HTMLDivElement | null>, label: string) => (
-    <figure className="m-0 flex flex-col gap-1.5">
+    // A whole-pixel width, or a caption wider than a zoomed-out fixture puts the next one off the pixel grid.
+    <figure className="m-0 flex flex-col gap-1.5" style={{ width: Math.max(width, 300) }}>
       <figcaption className="text-xs text-muted-foreground">{label}</figcaption>
       <div ref={ref} className="paint-host" style={{ width, height }}>
-        <LayerNode layer={root} doc={doc} childMap={childMap} editing={null} />
+        <div className="paint-zoom" data-clip-need={clipNeed(zoom * devicePixelRatio)} style={zoom === 1 ? undefined : { transform: `translate(0.3px, 0.6px) scale(${zoom})` }}>
+          <LayerNode layer={root} doc={doc} childMap={childMap} editing={null} />
+        </div>
       </div>
     </figure>
   );
@@ -278,7 +338,8 @@ function Demo() {
     <TooltipProvider>
       <style>{`
         .paint-host { position: relative; will-change: transform; }
-        .paint-host > .cs-layer { left: 0 !important; top: 0 !important; }
+        .paint-zoom { transform-origin: 0 0; }
+        .paint-zoom > .cs-layer { left: 0 !important; top: 0 !important; }
         .paint-diff { image-rendering: pixelated; border: 1px solid var(--border); }
       `}</style>
       <main className="mx-auto flex max-w-[1320px] flex-col gap-6 p-8 pb-40">

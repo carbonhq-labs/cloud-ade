@@ -286,12 +286,24 @@ button.cs-fold:hover { color: var(--foreground); }
   --resize-width: initial;
   --resize-height: initial;
 }
-/* A frame whose clip has nothing to cut is drawn unclipped (`clipIsIdle`), but that was read off
-   the committed document: a drag or resize can carry a child past the edge before it commits. */
-.cs-board[data-gesture] .cs-layer[data-idle-clip] { overflow: hidden !important; }
-/* A lassoed or building layer draws a ring one screen pixel wide, which zoomed out passes the
-   page-pixel margin `clipIsIdle` keeps from the edge. */
-.cs-layer[data-idle-clip]:has(.cs-layer[data-lassoed], .cs-layer[data-building]) { overflow: hidden !important; }
+/* A frame whose clip has nothing to cut is drawn unclipped (`idleClipSlack`); its `data-idle-clip`
+   lists the room, in page pixels, it leaves round everything under it. It keeps its clip:
+   - where the layers are painted so small that a device pixel is wider than that room, since a
+     child would then share an antialiased edge pixel with the clip (`clipNeed`);
+   - while it or a layer under it is dragged or resized, which the document doesn't show yet;
+   - while it or a layer under it is being built, which draws a wider radius and a ring one
+     screen pixel wide. A lassoed layer's ring is the same, though a lasso only picks page-level
+     layers today. */
+[data-clip-need="2"] .cs-layer[data-idle-clip]:not([data-idle-clip~="2"]),
+[data-clip-need="4"] .cs-layer[data-idle-clip]:not([data-idle-clip~="4"]),
+[data-clip-need="8"] .cs-layer[data-idle-clip]:not([data-idle-clip~="8"]),
+[data-clip-need="16"] .cs-layer[data-idle-clip]:not([data-idle-clip~="16"]),
+[data-clip-need="32"] .cs-layer[data-idle-clip]:not([data-idle-clip~="32"]),
+[data-clip-need="64"] .cs-layer[data-idle-clip]:not([data-idle-clip~="64"]),
+[data-clip-need="all"] .cs-layer[data-idle-clip],
+.cs-layer[data-idle-clip]:is([data-drafted], [data-building], :has(.cs-layer[data-drafted], .cs-layer[data-building], .cs-layer[data-lassoed])) {
+  overflow: hidden !important;
+}
 /* A layer being dragged or resized; see `lifted` in primitive.ts. */
 .cs-layer[data-lifted] { will-change: transform; }
 /* `--px` is set on the layer itself while it is ringed; see `ringed` in primitive.ts. */

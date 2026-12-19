@@ -274,6 +274,16 @@ describe("text paint", () => {
     expect(layerAppearance(layer, [])).toMatchObject(clipped);
   });
 
+  it("clips text with colour glyphs, which the clip drew as silhouettes in the fill colour", () => {
+    const layer = text({ color: "#123456" });
+    for (const words of ["Hi 😀🎉", "Love ❤️", "©️ emoji", "Flag 🇫🇷", "Key 1️⃣", "⚠️ careful"]) {
+      layer.text = words;
+      expect(layerAppearance(layer, [])).toMatchObject(clipped);
+    }
+    layer.text = "Plain words — 12 → 13 · café";
+    expect(layerAppearance(layer, []).color).toBe("#123456");
+  });
+
   it("keeps the old paint on request, for a text being edited or measured", () => {
     const layer = text({ color: "#123456" });
     expect(layerAppearance(layer, [], true)).toMatchObject({ ...clipped, background: "linear-gradient(#123456, #123456)", overflow: "visible" });

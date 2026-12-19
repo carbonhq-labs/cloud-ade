@@ -117,6 +117,10 @@ function opaque(color: string) {
 // CSS-wide keywords take whatever the parent has, which may well be transparent.
 const notOpaque = new Set(["transparent", "currentcolor", "inherit", "initial", "unset", "revert"]);
 
+// Emoji and emoji-style symbols draw in their own colours as text, but the clip only takes their
+// shape, so under the old paint they were silhouettes in the fill colour. Runs are slices of `text`.
+const colourGlyphs = /[\p{Extended_Pictographic}\p{Regional_Indicator}\u{FE0F}\u{20E3}]/u;
+
 // These paint between the old clipped fill and the glyphs, so painting the glyphs themselves
 // would move them from over the fill to under it.
 const paintedOverFill = new Set(["Text stroke", "Inner shadow", "Border"]);
@@ -126,10 +130,12 @@ const paintedOverFill = new Set(["Text stroke", "Inner shadow", "Border"]);
  * clipped to the text. That clip costs WebKit an offscreen mask and a transparency layer per text
  * run, each tile it repaints. Only where both look the same: an opaque fill, since the mask merges
  * overlapping glyphs that a see-through colour would darken; no run with its own colour, paint or
- * stroke, since the fill also paints beneath that run's antialiased edges or over its stroke.
+ * stroke, since the fill also paints beneath that run's antialiased edges or over its stroke; and
+ * no colour glyph, which the clip drew as a silhouette.
  */
 export function plainTextColor(layer: Layer, tokens: Token[]) {
   if (layer.runs?.some((run) => run.style.color || run.style.backgroundImage || run.style.WebkitTextStroke)) return;
+  if (colourGlyphs.test(layer.text)) return;
   if (layer.effects.some((e) => e.enabled && paintedOverFill.has(e.kind))) return;
   const color = solidTextColor(layer, tokens);
   // An invalid colour drops the gradient and hides the text; dropped as `color`, it would inherit.

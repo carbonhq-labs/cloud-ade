@@ -70,7 +70,7 @@ import {
 import { canvasEditor, guideSlots, handles, hugePage, type CanvasEditorOptions, type Tool } from "./primitive";
 import { useRelayout } from "./useRelayout";
 import { captureBoard } from "./captureBoard";
-import { clipIsIdle } from "./frameClip";
+import { clipNeed, idleClipSlack, slackAttribute } from "./frameClip";
 import { intersects, paintBounds } from "./paintBounds";
 import { nextArea, type DrawnArea } from "./drawnArea";
 import { drawsAlike } from "./layerMemo";
@@ -508,8 +508,18 @@ function Board({ file }: { file: CanvasFile }) {
 function useCrispLayers(api: Api, raster: RefObject<HTMLDivElement | null>, layers: RefObject<HTMLDivElement | null>) {
   useEffect(() => {
     let drawnAt = api.camera.get().zoom,
+      drawnDpr = devicePixelRatio,
       outer = false,
       timer: ReturnType<typeof setTimeout> | undefined;
+    // The layers are painted at the zoom they were last drawn at, so that, not the zoom on screen,
+    // is how small a device pixel is for the frames drawn unclipped (see `clipNeed`). It changes
+    // in the same style change that redraws the layers, so it costs no redraw of its own.
+    const need = (el: HTMLElement) => {
+      const value = clipNeed(drawnAt * drawnDpr);
+      if (value) el.dataset.clipNeed = value;
+      else delete el.dataset.clipNeed;
+    };
+    if (layers.current) need(layers.current);
     const off = api.camera.subscribe(() => {
       clearTimeout(timer);
       timer = setTimeout(() => {
@@ -517,12 +527,19 @@ function useCrispLayers(api: Api, raster: RefObject<HTMLDivElement | null>, laye
         const wrap = raster.current,
           inner = layers.current;
         // A bitmap drawn larger stays sharp shrunk, so zooming out costs no redraw until it is
-        // so far out that the oversized bitmap is the waste.
-        if (!wrap || !inner || (zoom <= drawnAt && zoom >= drawnAt / 4)) return;
+        // so far out that the oversized bitmap is the waste. A move to a display of another
+        // density redraws it anyway.
+        if (!wrap || !inner) return;
+        if (devicePixelRatio !== drawnDpr) {
+          drawnDpr = devicePixelRatio;
+          need(inner);
+        }
+        if (zoom <= drawnAt && zoom >= drawnAt / 4) return;
         drawnAt = zoom;
         outer = !outer;
         wrap.style.willChange = outer ? "transform" : "";
         inner.style.willChange = outer ? "auto" : "";
+        need(inner);
       }, 150);
     });
     return () => {
@@ -680,7 +697,8 @@ export const LayerNode = memo(function LayerNode({
   api?: Api;
 }) {
   const flow = inFlow(doc, layer);
-  const idleClip = useMemo(() => clipIsIdle(layer, childMap, doc.tokens, flow), [layer, childMap, doc.tokens, flow]);
+  const slack = useMemo(() => idleClipSlack(layer, childMap, doc.tokens, flow), [layer, childMap, doc.tokens, flow]);
+  const idleClip = slack > 0;
   // Edited text keeps the old paint, so its selection and caret look as they always have.
   const editingText = editing === layer.id && layer.kind === "Text";
   const style = useMemo((): CSSProperties => {
@@ -714,7 +732,7 @@ export const LayerNode = memo(function LayerNode({
   const sizesItself = !sized(layer, "width") || !sized(layer, "height");
   const attach = useCallback((el: HTMLDivElement | null) => (el ? api?.attach(el, layer.id, sizesItself) : undefined), [api, layer.id, sizesItself]);
   return (
-    <div ref={attach} className="cs-layer" style={style} tabIndex={-1} data-layer={layer.id} data-kind={layer.kind} data-idle-clip={idleClip ? "" : undefined}>
+    <div ref={attach} className="cs-layer" style={style} tabIndex={-1} data-layer={layer.id} data-kind={layer.kind} data-idle-clip={slackAttribute(slack)}>
       {children}
     </div>
   );

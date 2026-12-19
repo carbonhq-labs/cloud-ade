@@ -586,6 +586,19 @@ describe("lifting drafted layers", () => {
     expect(isLifted(key)).toBe(false);
   });
 
+  it("marks every dragged layer drafted, past the lift cap too, and clears the mark on the drop", async () => {
+    board = draw(30);
+    const keys = board.layers.slice(0, MAX_LIFTED + 5).map((l) => l.id);
+    const drafted = (key: string) => board!.els.get(key)!.hasAttribute("data-drafted");
+    board.api.select(keys);
+    const run = await drag(board, keys[0], 2);
+    expect(keys.filter(isLifted)).toEqual([]);
+    expect(keys.every(drafted)).toBe(true);
+    expect(board.layers.slice(MAX_LIFTED + 5).some((l) => drafted(l.id))).toBe(false);
+    await run.drop();
+    expect(keys.some(drafted)).toBe(false);
+  });
+
   it("lifts none of a drag of more layers than the cap, which still move", async () => {
     board = draw(30);
     const keys = board.layers.slice(0, MAX_LIFTED + 5).map((l) => l.id);

@@ -2507,6 +2507,7 @@ var CanvasAgent = (function(exports) {
 		"unset",
 		"revert"
 	]);
+	var colourGlyphs = /[\p{Extended_Pictographic}\p{Regional_Indicator}\u{FE0F}\u{20E3}]/u;
 	var paintedOverFill = /* @__PURE__ */ new Set([
 		"Text stroke",
 		"Inner shadow",
@@ -2517,10 +2518,12 @@ var CanvasAgent = (function(exports) {
 	* clipped to the text. That clip costs WebKit an offscreen mask and a transparency layer per text
 	* run, each tile it repaints. Only where both look the same: an opaque fill, since the mask merges
 	* overlapping glyphs that a see-through colour would darken; no run with its own colour, paint or
-	* stroke, since the fill also paints beneath that run's antialiased edges or over its stroke.
+	* stroke, since the fill also paints beneath that run's antialiased edges or over its stroke; and
+	* no colour glyph, which the clip drew as a silhouette.
 	*/
 	function plainTextColor(layer, tokens) {
 		if (layer.runs?.some((run) => run.style.color || run.style.backgroundImage || run.style.WebkitTextStroke)) return;
+		if (colourGlyphs.test(layer.text)) return;
 		if (layer.effects.some((e) => e.enabled && paintedOverFill.has(e.kind))) return;
 		const color = solidTextColor(layer, tokens);
 		if (color && opaque(color) && (typeof CSS === "undefined" || CSS.supports("color", color))) return color;
@@ -31318,7 +31321,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 					const css = getComputedStyle(node);
 					const values = Object.fromEntries(Array.from(css, (name) => [name, css.getPropertyValue(name)]));
 					const layer = layers.get(key);
-					const authored = boardLayerStyle(layer, doc.tokens, usesFlow(layers.get(layer.parent)));
+					const authored = boardLayerStyle(layer, doc.tokens, usesFlow(layers.get(layer.parent)), true);
 					for (const property of Object.keys(authored)) {
 						const name = property.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
 						const value = css.getPropertyValue(name);
