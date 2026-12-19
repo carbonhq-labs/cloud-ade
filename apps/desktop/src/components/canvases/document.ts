@@ -96,11 +96,58 @@ export function solidTextColor(layer: Layer, tokens: Token[]) {
   const fills = layer.effects.filter((e) => e.enabled && e.kind === "Fill");
   if (layer.kind !== "Text" || fills.length !== 1) return;
   const f = Object.fromEntries(Object.entries(fills[0].fields).map(([k, v]) => [k, resolve(v, tokens)]));
-  if (paintedFills.has(f.type)) return;
+  if (paintedFills.has(f.type) || !f.color) return;
   return fillPaint(f.color, percent(f.opacity || "100%"));
 }
 
-export function layerAppearance(layer: Layer, tokens: Token[]): CSSProperties {
+/** Whether a colour is certainly opaque; anything this can't read counts as not. */
+function opaque(color: string) {
+  const c = color.trim().toLowerCase();
+  const hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(c)?.[1];
+  if (hex) return hex.length === 3 || hex.length === 6 || /^(f|ff)$/.test(hex.slice(hex.length === 4 ? 3 : 6));
+  const fn = /^(rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(([^()]*)\)$/.exec(c);
+  if (fn) {
+    // Relative colour syntax (`rgb(from #0008 r g b)`) keeps its origin's alpha unless it names one.
+    if (/\bfrom\b/.test(fn[2])) return false;
+    const alpha = fn[2].includes("/") ? fn[2].split("/")[1] : fn[2].split(",")[3];
+    return alpha === undefined || ["1", "100%"].includes(alpha.trim());
+  }
+  return /^[a-z]+$/.test(c) && !notOpaque.has(c);
+}
+// CSS-wide keywords take whatever the parent has, which may well be transparent.
+const notOpaque = new Set(["transparent", "currentcolor", "inherit", "initial", "unset", "revert"]);
+
+// Emoji and emoji-style symbols draw in their own colours as text, but the clip only takes their
+// shape, so under the old paint they were silhouettes in the fill colour. Runs are slices of `text`.
+const colourGlyphs = /[\p{Extended_Pictographic}\p{Regional_Indicator}\u{FE0F}\u{20E3}]/u;
+
+// These paint between the old clipped fill and the glyphs, so painting the glyphs themselves
+// would move them from over the fill to under it.
+const paintedOverFill = new Set(["Text stroke", "Inner shadow", "Border"]);
+
+/**
+ * The colour a text layer can paint its glyphs with directly, else undefined and the fill stays
+ * clipped to the text. That clip costs WebKit an offscreen mask and a transparency layer per text
+ * run, each tile it repaints. Only where both look the same: an opaque fill, since the mask merges
+ * overlapping glyphs that a see-through colour would darken; no run with its own colour, paint or
+ * stroke, since the fill also paints beneath that run's antialiased edges or over its stroke; and
+ * no colour glyph, which the clip drew as a silhouette.
+ */
+export function plainTextColor(layer: Layer, tokens: Token[]) {
+  if (layer.runs?.some((run) => run.style.color || run.style.backgroundImage || run.style.WebkitTextStroke)) return;
+  if (colourGlyphs.test(layer.text)) return;
+  if (layer.effects.some((e) => e.enabled && paintedOverFill.has(e.kind))) return;
+  const color = solidTextColor(layer, tokens);
+  // An invalid colour drops the gradient and hides the text; dropped as `color`, it would inherit.
+  if (color && opaque(color) && (typeof CSS === "undefined" || CSS.supports("color", color))) return color;
+}
+
+/**
+ * A layer's paint as CSS. `clipText` keeps every text fill clipped to the text, the paint from
+ * before `plainTextColor`: for a text being edited, whose selection highlight and caret sit
+ * differently under glyphs painted as `color`, and for renders nobody sees whose styles are read.
+ */
+export function layerAppearance(layer: Layer, tokens: Token[], clipText = false): CSSProperties {
   const css = Object.fromEntries(
     Object.entries(layer.style).map(([k, v]) => [
       k === "borderRadius" ? "--ce-layer-radius" : k,
@@ -177,9 +224,17 @@ export function layerAppearance(layer: Layer, tokens: Token[]): CSSProperties {
   }
   css.background = fills.join(", ");
   if (layer.kind === "Text") {
-    css.backgroundClip = "text";
-    css.WebkitBackgroundClip = "text";
-    css.color = "transparent";
+    const plain = !clipText && plainTextColor(layer, tokens);
+    if (plain) {
+      css.background = "";
+      css.color = plain;
+      // The old clip also cut glyph ink at the border box: an italic's overhang, a line past a fixed height.
+      if (!css.overflow || css.overflow === "visible") css.overflow = "clip";
+    } else {
+      css.backgroundClip = "text";
+      css.WebkitBackgroundClip = "text";
+      css.color = "transparent";
+    }
     css.whiteSpace = "pre-wrap";
   }
   css.boxShadow = shadows.join(", ");
@@ -194,9 +249,9 @@ export function vectorShadowFilter(layer: Layer, tokens: Token[]) {
   ).join(" ");
 }
 
-export function boardLayerStyle(layer: Layer, tokens: Token[], inFlow: boolean): CSSProperties {
+export function boardLayerStyle(layer: Layer, tokens: Token[], inFlow: boolean, clipText = false): CSSProperties {
   return {
-    ...layerAppearance(layer, tokens),
+    ...layerAppearance(layer, tokens, clipText),
     position: inFlow ? "relative" : "absolute",
     left: inFlow ? undefined : layer.x,
     top: inFlow ? undefined : layer.y,

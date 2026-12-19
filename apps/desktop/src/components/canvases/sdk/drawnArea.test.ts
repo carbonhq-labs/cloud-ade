@@ -30,8 +30,28 @@ it("lets a too-large area go at once on a pan", () => {
   expect(nextArea(box(-1000, -1000, 1000, 1000), box(0, 0, 100, 100), pan)).toEqual(box(-50, -50, 150, 150));
 });
 
-it("replaces the area on a pan that leaves it", () => {
-  expect(nextArea(box(-50, -50, 150, 150), box(100, 0, 200, 100), pan)).toEqual(box(50, -50, 250, 150));
+it("grows rather than replaces on a pan that leaves it, so nothing drawn is unmounted mid-pan", () => {
+  expect(nextArea(box(-50, -50, 150, 150), box(100, 0, 200, 100), pan)).toEqual({ ...box(-50, -50, 250, 150), grown: true });
+});
+
+it("lets go of what a pan grew once the camera is still", () => {
+  const grown = nextArea(box(-50, -50, 150, 150), box(100, 0, 200, 100), pan);
+  expect(nextArea(grown, box(100, 0, 200, 100), pan)).toBe(grown);
+  expect(nextArea(grown, box(100, 0, 200, 100), { zoomed: false, settled: true })).toEqual(box(50, -50, 250, 150));
+});
+
+it("panning back over a grown area mounts nothing", () => {
+  const grown = nextArea(box(-50, -50, 150, 150), box(100, 0, 200, 100), pan);
+  expect(nextArea(grown, box(0, 0, 100, 100), pan)).toBe(grown);
+});
+
+it("replaces the area on a long pan once growing would pass three screens", () => {
+  const grown = nextArea(box(-50, -50, 150, 150), box(100, 0, 200, 100), pan);
+  expect(nextArea(grown, box(260, 0, 360, 100), pan)).toEqual(box(210, -50, 410, 150));
+});
+
+it("replaces the area on a pan that leaves it while still", () => {
+  expect(nextArea(box(-50, -50, 150, 150), box(100, 0, 200, 100), { zoomed: false, settled: true })).toEqual(box(50, -50, 250, 150));
 });
 
 it("replaces rather than spans the area on a jump elsewhere at another zoom", () => {

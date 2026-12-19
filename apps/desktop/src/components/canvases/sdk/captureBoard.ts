@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { drawMarkup, type Snapshot } from "../CanvasMarkup";
 import type { Layer } from "../document";
+import { clipNeed } from "./frameClip";
 
 /** What a video shows now: its current frame once one is decoded, its poster before. */
 function still(video: HTMLVideoElement | undefined) {
@@ -63,6 +64,10 @@ export async function captureBoard(
     world.append(copy);
   }
   world.style.transform = `translate(${view.x - rect.x}px, ${view.y - rect.y}px) scale(${view.zoom})`;
+  // Drawn at one pixel per screen pixel, so unclipped frames take their clips back as the board would there.
+  const need = clipNeed(view.zoom);
+  if (need) world.dataset.clipNeed = need;
+  else delete world.dataset.clipNeed;
   const width = Math.max(1, Math.ceil(rect.width)), height = Math.max(1, Math.ceil(rect.height));
   const style = getComputedStyle(board);
   const surface = document.createElement("div");

@@ -160,10 +160,13 @@ const onThisMac = (cmd: string): boolean =>
 /// `generate_handler!` is the same list, and a test holds the two together —
 /// a name missing here is sent to a server that answers `unknown command`.
 export const APP_COMMANDS = new Set([
+  "app_active",
   "list_font_families",
   "set_window_fill",
   "track_event",
   "list_servers",
+  "high_refresh_rate",
+  "set_high_refresh_rate",
   "session_import_access",
   "session_sources",
   "read_source_session",

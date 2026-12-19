@@ -6,6 +6,7 @@ import { percent, resolve, type Document } from "../document";
 import { readFirstPage } from "./firstPage";
 import { boxOf, childrenOf } from "./doc";
 import { LayerNode } from "./parts";
+import { clipNeed } from "./frameClip";
 import { isHugePage } from "./primitive";
 
 const reads = new Map<string, Promise<Document>>();
@@ -100,7 +101,7 @@ export default function CanvasThumbnail({ file, archived, modified }: { file: Ca
   return (
     <div ref={frame} inert className="pointer-events-none absolute inset-0 grid place-items-center overflow-hidden" style={{ background }}>
       {roots.length ? (
-        <div ref={world} className="cs-layers" style={{
+        <div ref={world} className="cs-layers" data-clip-need={clipNeed((fit?.zoom ?? 1) * devicePixelRatio)} style={{
           transformOrigin: "0 0",
           transform: fit ? `translate(${fit.x}px, ${fit.y}px) scale(${fit.zoom})` : undefined,
           visibility: fit ? undefined : "hidden",

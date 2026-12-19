@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { watchDocs } from "@/lib/servers";
 import { canvasKey, canvasPath, type CanvasFile } from "@/lib/canvasFile";
@@ -123,6 +123,9 @@ export class CanvasSession {
     this.writer = null;
   }
   private update(change: Partial<Snapshot>) {
+    // A save starting while the edit already said "saving" changes nothing, and publishing it
+    // anyway re-rendered the whole editor once per save.
+    if ((Object.keys(change) as (keyof Snapshot)[]).every((key) => this.snapshot[key] === change[key])) return;
     this.snapshot = { ...this.snapshot, ...change };
     this.listeners.forEach((fn) => fn());
   }
@@ -416,9 +419,19 @@ export function openCanvasDocument(file: CanvasFile) {
   return current;
 }
 
+/**
+ * The open canvas and its session. `saving` is left out and read with `useCanvasSaving`: it flips
+ * twice per save, and in this snapshot each flip re-rendered everything that holds the document.
+ */
 export function useCanvasDocument(file: CanvasFile) {
   const [session] = useState(() => openCanvasDocument(file));
-  const snapshot = useSyncExternalStore(session.subscribe, session.get);
+  const steady = useRef<Snapshot | null>(null);
+  const { saving: _saving, ...snapshot } = useSyncExternalStore(session.subscribe, () => {
+    const now = session.get(),
+      last = steady.current;
+    if (last && (Object.keys(now) as (keyof Snapshot)[]).every((key) => key === "saving" || now[key] === last[key])) return last;
+    return (steady.current = now);
+  });
   useEffect(() => {
     let live = true;
     const watch = session.watchFile();
@@ -461,4 +474,9 @@ export function useCanvasDocument(file: CanvasFile) {
     };
   }, [session]);
   return { ...snapshot, session };
+}
+
+/** Whether the session is saving, for the few places that say so. */
+export function useCanvasSaving(session: CanvasSession) {
+  return useSyncExternalStore(session.subscribe, () => session.get().saving);
 }

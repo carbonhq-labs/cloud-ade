@@ -382,7 +382,7 @@ async function rulesOnLargest() {
   report({ name: "ms per world move", ...Object.fromEntries([...sums].map(([k, v]) => [k, +median(v).toFixed(2)])) });
 
   // The same move made by an animation on the layers rather than by the world's style.
-  const layers = document.querySelector<HTMLElement>(".cs-world > .cs-layers")!;
+  const layers = document.querySelector<HTMLElement>(".cs-world .cs-layers")!;
 
   let anim: Animation | null = null;
   const probes: [string, () => void, (i: number) => void][] = [

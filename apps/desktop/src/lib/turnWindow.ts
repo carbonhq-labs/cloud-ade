@@ -1,6 +1,6 @@
 /// How many of the newest turns a transcript draws on its first commit. The
 /// transcript opens pinned to the bottom, so these are the turns on screen;
-/// everything older mounts behind them in steps of `MOUNT_STEP`.
+/// older ones mount in steps of `MOUNT_STEP` as the reader scrolls toward them.
 ///
 /// Why not all of them: each collapsed turn renders its answer through
 /// Streamdown, and that parse is the whole cost of opening a long session —
@@ -9,15 +9,14 @@
 /// came from. Eight covers a full pane at any height this app runs at.
 export const FIRST_MOUNT = 8;
 
-/// Turns mounted per deferred step. Small enough that a step never holds the
-/// main thread for more than a few frames, large enough that a 60-turn session
-/// finishes in under ten.
+/// Turns mounted per step. Small enough that a step never holds the main thread
+/// for more than a few frames.
 export const MOUNT_STEP = 8;
 
 /// How many turns a crew strip draws, and it never mounts anything above them.
 ///
 /// A different question from `FIRST_MOUNT`, which is a *cost* window — it holds
-/// the open cheap and then quietly fills the rest in, because the reader asked
+/// the open cheap and fills the rest in as the reader scrolls, because the reader asked
 /// for the whole conversation. A crew strip is a look in on work happening
 /// elsewhere, in a 320px column beside the one the reader is actually in, so the
 /// whole conversation is not what they asked for: scrolling somebody else's
@@ -35,23 +34,66 @@ export const MOUNT_STEP = 8;
 /// there for.
 export const CREW_TAIL = 2;
 
-/// The window is the index of the oldest mounted turn, not a count from the
-/// end. A count would re-anchor on every turn the live session appends —
-/// evicting the oldest mounted turn until the next step put it back, losing
-/// its expansion state and shifting an unpinned reader's view. An index only
-/// ever moves down, and a turn appended at the end is inside the window by
-/// construction.
+/// The most turns a transcript keeps mounted. Past it, turns at the far end
+/// from the reader unmount as new ones mount near them, so a scroll costs what
+/// the screen holds rather than what the conversation holds: measured in WebKit
+/// on a 583-turn Atom with every turn mounted, CPU per scroll frame was ~41ms,
+/// against ~10ms at 50 turns.
+export const MOUNT_CAP = 40;
+
+/// The mounted turns, `[start, end)` into the transcript's turns.
+export type Span = { start: number; end: number };
+
+/// The first `FIRST_MOUNT` turns from the end. Held by the caller as turn keys,
+/// not these indices: an index would move with every turn the live session
+/// appends, or every older page landing above, and remount what is on screen.
 export function firstMount(total: number): number {
   return Math.max(0, total - FIRST_MOUNT);
 }
 
-/// Every turn from `start` on, in transcript order.
-export function mountedTurns<T>(turns: readonly T[], start: number): T[] {
-  return start <= 0 ? [...turns] : turns.slice(start);
+/// What a transcript opens on: its newest turns, joined to the live end.
+export function newest(total: number): Span {
+  return { start: firstMount(total), end: total };
 }
 
-/// Where the next step begins. Stops at 0, so a finished backfill schedules
-/// nothing.
-export function grow(start: number): number {
-  return Math.max(0, start - MOUNT_STEP);
+/// One step older, for a reader nearing the top. The newest turns past
+/// `MOUNT_CAP` unmount, except while the transcript follows its live end, which
+/// must stay mounted for the pin to hold.
+export function stepOlder(span: Span, keepEnd: boolean): Span {
+  const start = Math.max(0, span.start - MOUNT_STEP);
+  return { start, end: keepEnd ? span.end : Math.min(span.end, start + MOUNT_CAP) };
+}
+
+/// One step newer, for a reader nearing the bottom of a window cut off from
+/// the live end. The oldest turns past `MOUNT_CAP` unmount.
+export function stepNewer(span: Span, total: number): Span {
+  const end = Math.min(total, span.end + MOUNT_STEP);
+  return { start: Math.max(span.start, end - MOUNT_CAP), end };
+}
+
+/// A window holding `index` near its top, for a rail jump to a turn that is not
+/// mounted. Two turns above it, so the reader lands with context to scroll into.
+export function around(index: number, total: number): Span {
+  const start = Math.max(0, index - 2);
+  return { start, end: Math.min(total, start + MOUNT_CAP) };
+}
+
+/// A window held as turn keys, so it stays on the same turns when a page of
+/// older ones lands above or the live session appends one. `end: null` is the
+/// live end.
+export type HeldSpan = { start: string | null; end: string | null };
+
+/// Where a held window sits in `turns` now. A start no longer there falls
+/// back to the newest `FIRST_MOUNT`, an end no longer there to the live end.
+export function resolveSpan(held: HeldSpan, turns: readonly { key: string }[]): Span {
+  const start = held.start == null ? -1 : turns.findIndex((turn) => turn.key === held.start);
+  const last = held.end == null ? -1 : turns.findIndex((turn) => turn.key === held.end);
+  const end = last < 0 ? turns.length : last + 1;
+  return { start: Math.min(start < 0 ? firstMount(turns.length) : start, end), end };
+}
+
+/// `span` as the keys to hold it by, or null when it holds no turn.
+export function holdSpan(span: Span, turns: readonly { key: string }[]): HeldSpan | null {
+  if (span.start >= turns.length) return null;
+  return { start: turns[span.start].key, end: span.end >= turns.length ? null : turns[span.end - 1].key };
 }
