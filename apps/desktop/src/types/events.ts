@@ -525,7 +525,12 @@ readAgentRecords: boolean | null, pagesEnabled: boolean,
  * server's sweep reads it, a headless one included. The app writes the
  * reader's choice merged with their workspace's defaults.
  */
-prFeedback: PrFeedback, };
+prFeedback: PrFeedback, 
+/**
+ * Whether the Mac app lifts WebKit's 60 fps cap (Board #850). Here because WebKit
+ * reads the cap when a page loads, so it must be set before the frontend is.
+ */
+highRefreshRate: boolean, };
 
 /**
  * Permission stance a session *runs under*, in roughly increasing order of
@@ -1962,6 +1967,19 @@ export type RecoveryAction = "resume" | "retry" | "inspect";
 export type RecoveryItem = { id: string, kind: RecoveryKind, sessionId: string, sessionExists: boolean, title: string, reason: string, action: RecoveryAction, details: JsonValue, };
 
 export type RecoveryKind = "session" | "delivery" | "task" | "operation";
+
+/**
+ * What the Settings row draws.
+ */
+export type RefreshRate = { 
+/**
+ * The stored pick.
+ */
+enabled: boolean, 
+/**
+ * Whether this WebKit has the SPI and the key; `false` off the Mac.
+ */
+available: boolean, };
 
 /**
  * An issue another one is tied to, carried whole enough to draw its row in a
