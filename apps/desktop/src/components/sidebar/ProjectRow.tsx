@@ -119,7 +119,7 @@ export default function ProjectRow({
       {!open && mark && (
         <span className="flex shrink-0 items-center pr-1 transition-opacity duration-150 row-reached:opacity-0">
           {mark === "working" ? (
-            <Orb state="working" label="Working" />
+            <Orb state="working" label="Working" size={16} />
           ) : (
             <span
               role="img"

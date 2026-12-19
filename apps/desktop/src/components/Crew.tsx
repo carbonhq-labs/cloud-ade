@@ -283,7 +283,7 @@ function CrewHeader({
                 aria-label="Checks running"
               />
             ) : row.busy ? (
-              <Orb state="working" label="Working" />
+              <Orb state="working" label="Working" size={16} />
             ) : (
               pr && <PrStateIcon pr={pr} strokeWidth={1.5} />
             )}
