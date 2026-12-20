@@ -4,8 +4,8 @@ import { canvasKey, type CanvasFile } from "@/lib/canvasFile";
 import { listenForCanvasActivity } from "@/lib/canvasActivity";
 import { flushCanvasDocument, relocateCanvasDocument } from "@/components/canvases/useCanvasDocument";
 import { moveCanvasChat } from "@/lib/canvasChat";
-import { projectLabel } from "@/lib/servers";
-import { invoke, listen, qualify } from "@/lib/transport";
+import { projectLabel, serverConnected, useServers } from "@/lib/servers";
+import { invoke, listen, qualify, serverOfPath } from "@/lib/transport";
 import type { Project } from "@/types/events";
 
 export { canvasKey, type CanvasFile } from "@/lib/canvasFile";
@@ -23,6 +23,7 @@ export type CanvasAction =
   | { kind: "rename"; folder: string; name: string; to: string };
 
 export function useCanvasLibrary(projects: Project[], visible: boolean) {
+  const connectedIds = useServers().filter((s) => s.status === "connected").map((s) => s.id).join(",");
   const [location, setLocation] = useState(canvasRoot);
   const scope = !location.project || projects.some((p) => p.path === location.project) ? location : canvasRoot;
   const [libraries, setLibraries] = useState<Record<string, Inventory>>({});
@@ -103,13 +104,14 @@ export function useCanvasLibrary(projects: Project[], visible: boolean) {
     if (!visible) return;
     let current = true;
     setLoading(true);
+    const online = projects.filter((p) => serverConnected(serverOfPath(p.path)));
     const read = (p: Project) => invoke<Inventory>("canvas_library", { projectPath: p.path });
-    Promise.allSettled(projects.map(read)).then((results) => {
+    Promise.allSettled(online.map(read)).then((results) => {
       if (!current) return;
       const next: Record<string, Inventory> = {};
       const failures: string[] = [];
       results.forEach((result, i) => {
-        const project = projects[i];
+        const project = online[i];
         if (result.status === "fulfilled") next[project.path] = result.value;
         else failures.push(`${projectLabel(project)}: ${String(result.reason)}`);
       });
@@ -131,7 +133,7 @@ export function useCanvasLibrary(projects: Project[], visible: boolean) {
       current = false;
       window.removeEventListener("focus", refresh);
     };
-  }, [projects, visible, serial, refresh]);
+  }, [projects, connectedIds, visible, serial, refresh]);
 
   const open = (file: CanvasFile) => {
     setRenameError("");
