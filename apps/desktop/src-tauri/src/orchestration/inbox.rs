@@ -9,11 +9,11 @@ use anyhow::{bail, Context, Result};
 use carbon_proto::{DeliveryRef, DeliveryState, DeliverySummary, OperationReceipt, Response};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::{HashMap, HashSet},
+    ffi::OsString,
     path::{Path, PathBuf},
     sync::Arc,
 };
-
-static RETRY_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Record {
@@ -141,10 +141,7 @@ impl Dispatch {
     /// Only a known pre-publication failure can re-enter the worker queue.
     pub(crate) async fn retry(&mut self) -> Result<DeliverySummary> {
         match self.record.summary.state {
-            DeliveryState::Failed => {
-                self.transition(DeliveryState::Accepted, None).await?;
-                RETRY_REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            }
+            DeliveryState::Failed => self.transition(DeliveryState::Accepted, None).await?,
             DeliveryState::Accepted => {},
             _ => bail!("this delivery may already have been submitted; inspect it before continuing"),
         }
@@ -308,61 +305,100 @@ pub(crate) async fn target_deleted(session_id: &str) -> Result<bool> {
     Ok(tokio::fs::try_exists(deleted_path(&root().await?, session_id)?).await?)
 }
 
-/// Skip unreadable records during scans without replacing their durable retry fences.
-async fn scan_record(path: &Path) -> Option<Record> {
-    let result: Result<Record> = async {
-        let record: Record = serde_json::from_slice(&tokio::fs::read(path).await?)?;
-        if record.version != 1 { bail!("unsupported inbox version; update Carbon"); }
-        Ok(record)
-    }.await;
-    match result {
-        Ok(record) => Some(record),
-        Err(error) => { eprintln!("[inbox record {}] {error:#}", path.display()); None }
+/// Every message's current state, kept in memory while the inbox folder holds still.
+///
+/// **A cache of the folder, never the truth in its place**, as `cached_index` is
+/// of the index: every read still asks the folder for its stamp, so a message
+/// another process wrote is seen. Records land by rename, which moves it.
+#[derive(Default)]
+struct Inbox {
+    stamp: Option<store::FileStamp>,
+    known: HashMap<OsString, DeliverySummary>,
+    all: Arc<Vec<DeliverySummary>>,
+    pending: Arc<Vec<DeliverySummary>>,
+}
+
+impl Inbox {
+    async fn refresh(&mut self, root: &Path) -> Result<()> {
+        // Stamped before the listing, so a message landing between the two costs
+        // another listing rather than going unseen.
+        let stamp = store::FileStamp::of(root).await;
+        if stamp.is_some() && stamp == self.stamp {
+            return Ok(());
+        }
+        let (root, mut known) = (root.to_owned(), std::mem::take(&mut self.known));
+        self.stamp = None;
+        let (found, whole) = tokio::task::spawn_blocking(move || list(&root, &mut known)).await??;
+        let mut all = found.values().cloned().collect::<Vec<_>>();
+        all.sort_by(|a, b| {
+            a.accepted_at
+                .cmp(&b.accepted_at)
+                .then(a.message_id.cmp(&b.message_id))
+        });
+        self.pending = Arc::new(all.iter().filter(|d| is_pending(d.state)).cloned().collect());
+        self.all = Arc::new(all);
+        self.known = found;
+        self.stamp = stamp.filter(|stamp| whole && stamp.settled());
+        Ok(())
     }
 }
 
-async fn records(root: &Path) -> Result<Vec<DeliverySummary>> {
-    scan(root, &mut std::collections::HashSet::new()).await
+fn is_pending(state: DeliveryState) -> bool {
+    matches!(state, DeliveryState::Accepted | DeliveryState::Submitting | DeliveryState::Uncertain)
 }
 
-/// A submitted record can never become pending again, so do not reread its payload every tick.
-async fn scan(
+/// The folder's records, rereading only those `known` cannot vouch for: a
+/// submitted or canceled message never changes state again. False beside them
+/// when a file could not be read, which a later pass may find readable.
+fn list(
     root: &Path,
-    finished: &mut std::collections::HashSet<PathBuf>,
-) -> Result<Vec<DeliverySummary>> {
-    let mut found = Vec::new();
-    let mut entries = match tokio::fs::read_dir(root).await {
+    known: &mut HashMap<OsString, DeliverySummary>,
+) -> Result<(HashMap<OsString, DeliverySummary>, bool)> {
+    let (mut found, mut whole) = (HashMap::new(), true);
+    let entries = match std::fs::read_dir(root) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(found),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok((found, whole)),
         Err(error) => return Err(error.into()),
     };
-    while let Some(entry) = entries.next_entry().await? {
-        if finished.contains(&entry.path()) {
+    for entry in entries {
+        let name = entry?.file_name();
+        let path = root.join(&name);
+        if path.extension().is_none_or(|extension| extension != "json") {
             continue;
         }
-        if entry
-            .path()
-            .extension()
-            .is_some_and(|extension| extension == "json")
+        if let Some(done) = known
+            .remove(&name)
+            .filter(|d| matches!(d.state, DeliveryState::Submitted | DeliveryState::Canceled))
         {
-            let Some(record) = scan_record(&entry.path()).await else { continue; };
-            if record.summary.state != DeliveryState::Accepted {
-                finished.insert(entry.path());
+            found.insert(name, done);
+            continue;
+        }
+        // An unreadable record is skipped without replacing its durable retry fence.
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                eprintln!("[inbox record {}] {error:#}", path.display());
+                whole = false;
+                continue;
             }
-            found.push(record.summary);
+        };
+        match serde_json::from_slice::<Record>(&bytes) {
+            Ok(record) if record.version == 1 => { found.insert(name, record.summary); }
+            Ok(_) => eprintln!("[inbox record {}] unsupported inbox version; update Carbon", path.display()),
+            Err(error) => eprintln!("[inbox record {}] {error:#}", path.display()),
         }
     }
-    found.sort_by(|a, b| {
-        a.accepted_at
-            .cmp(&b.accepted_at)
-            .then(a.message_id.cmp(&b.message_id))
-    });
-    Ok(found)
+    Ok((found, whole))
 }
+
+/// This server's own inbox. The lock also makes concurrent readers share one listing.
+static INBOX: std::sync::LazyLock<tokio::sync::Mutex<Inbox>> = std::sync::LazyLock::new(Default::default);
 
 /// Unfinished transport calls are reconciled once, before a worker may dispatch accepted work.
 async fn recover(root: &Path) -> Result<()> {
-    for summary in records(root).await? {
+    let mut inbox = Inbox::default();
+    inbox.refresh(root).await?;
+    for summary in inbox.pending.iter() {
         if summary.state != DeliveryState::Submitting {
             continue;
         }
@@ -463,27 +499,10 @@ fn native_evidence(paths: &[PathBuf], marker: &str) -> bool {
 }
 
 /// Accepted follow-ups belong to the current task until the session consumes them.
-pub(super) async fn pending_deliveries() -> Result<Vec<DeliverySummary>> {
-    static FINISHED: std::sync::LazyLock<tokio::sync::Mutex<(u64, std::collections::HashSet<PathBuf>)>> = std::sync::LazyLock::new(Default::default);
-    let mut cached = FINISHED.lock().await;
-    let (revision, finished) = &mut *cached;
-    let latest = RETRY_REVISION.load(std::sync::atomic::Ordering::Relaxed);
-    if *revision != latest { finished.clear(); *revision = latest; }
-    let root = root().await?;
-    let mut pending = Vec::new();
-    let mut entries = match tokio::fs::read_dir(root).await {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(pending),
-        Err(error) => return Err(error.into()),
-    };
-    while let Some(entry) = entries.next_entry().await? {
-        if finished.contains(&entry.path()) || entry.path().extension().is_none_or(|e| e != "json") { continue; }
-        let Some(record) = scan_record(&entry.path()).await else { continue; };
-        if matches!(record.summary.state, DeliveryState::Accepted | DeliveryState::Submitting | DeliveryState::Uncertain) {
-            pending.push(record.summary);
-        } else { finished.insert(entry.path()); }
-    }
-    Ok(pending)
+pub(super) async fn pending_deliveries() -> Result<Arc<Vec<DeliverySummary>>> {
+    let mut inbox = INBOX.lock().await;
+    inbox.refresh(&root().await?).await?;
+    Ok(inbox.pending.clone())
 }
 
 /// Reconcile ambiguous submissions before task replay or either worker can dispatch.
@@ -497,14 +516,16 @@ pub(crate) async fn retry_failed(session_id: &str, message_id: &str) -> Result<D
 }
 
 /// Diagnostic reads include terminal failures without changing worker ownership.
-pub(crate) async fn recovery_deliveries() -> Result<Vec<DeliverySummary>> {
-    records(&root().await?).await
+pub(crate) async fn recovery_deliveries() -> Result<Arc<Vec<DeliverySummary>>> {
+    let mut inbox = INBOX.lock().await;
+    inbox.refresh(&root().await?).await?;
+    Ok(inbox.all.clone())
 }
 
 /// Cancel the pending work covered by a task's durable cancellation fence.
 pub(super) async fn cancel_pending(session: &str, all: bool, operation: &str) -> Result<()> {
     let root = root().await?;
-    for summary in scan(&root, &mut std::collections::HashSet::new()).await? {
+    for summary in pending_deliveries().await?.iter() {
         if summary.session_id == session && (all || summary.message_id == operation) && summary.state == DeliveryState::Accepted {
             if let Some(mut dispatch) = load(&root, &summary.message_id).await? {
                 if dispatch.record.summary.state == DeliveryState::Accepted { dispatch.cancel("The delegated task was canceled.").await?; }
@@ -530,8 +551,7 @@ pub(crate) async fn withdraw(message_id: &str, reason: &str) -> Result<bool> {
 
 /// Cancels every accepted message whose request ID starts with `prefix`.
 pub(super) async fn withdraw_all(prefix: &str, reason: &str) -> Result<()> {
-    let root = root().await?;
-    for summary in records(&root).await? {
+    for summary in pending_deliveries().await?.iter() {
         if summary.state == DeliveryState::Accepted && summary.request_id.starts_with(prefix) {
             // One unreadable record must not leave every later one deliverable.
             if let Err(error) = withdraw(&summary.message_id, reason).await {
@@ -546,35 +566,43 @@ pub(super) async fn withdraw_all(prefix: &str, reason: &str) -> Result<()> {
 pub(super) async fn start(app: Sink) -> Result<()> {
     let root = root().await?;
     tokio::spawn(async move {
-        let mut finished = std::collections::HashSet::new();
-        let mut retry_revision = RETRY_REVISION.load(std::sync::atomic::Ordering::Relaxed);
-        let mut workers = std::collections::HashMap::<String, tokio::task::JoinHandle<()>>::new();
+        let mut workers = HashMap::<String, tokio::task::JoinHandle<()>>::new();
         let mut tick = tokio::time::interval(std::time::Duration::from_millis(250));
         loop {
             tick.tick().await;
-            let latest = RETRY_REVISION.load(std::sync::atomic::Ordering::Relaxed);
-            if latest != retry_revision { finished.clear(); retry_revision = latest; }
             workers.retain(|_, worker| !worker.is_finished());
-            let summaries = match scan(&root, &mut finished).await {
-                Ok(summaries) => summaries,
+            let pending = match pending_deliveries().await {
+                Ok(pending) => pending,
                 Err(error) => {
                     eprintln!("[agent inbox err] {error:#}");
                     continue;
                 }
             };
-            for summary in summaries {
+            if !pending.iter().any(|d| d.state == DeliveryState::Accepted) {
+                continue;
+            }
+            // Mail to an archived session waits for it to be unarchived, which
+            // moves the index; a worker each tick until then has nothing to do.
+            let index = store::cached_index().await.unwrap_or_default();
+            let archived = index
+                .iter()
+                .filter(|item| item.archived)
+                .map(|item| item.session_id.as_str())
+                .collect::<HashSet<_>>();
+            for summary in pending.iter() {
                 if summary.state != DeliveryState::Accepted
                     || workers.contains_key(&summary.session_id)
+                    || archived.contains(summary.session_id.as_str())
                 {
                     continue;
                 }
                 let (root, app) = (root.clone(), app.clone());
-                let session = summary.session_id.clone();
+                let (session, message) = (summary.session_id.clone(), summary.message_id.clone());
                 workers.insert(
                     session,
                     tokio::spawn(async move {
                         let result = async {
-                            let Some(mut dispatch) = load(&root, &summary.message_id).await? else {
+                            let Some(mut dispatch) = load(&root, &message).await? else {
                                 return Ok(());
                             };
                             if dispatch.record.summary.state != DeliveryState::Accepted {
@@ -620,6 +648,12 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    async fn listed(root: &Path) -> Arc<Vec<DeliverySummary>> {
+        let mut inbox = Inbox::default();
+        inbox.refresh(root).await.unwrap();
+        inbox.all
     }
 
     fn make_receipt() -> OperationReceipt {
@@ -721,7 +755,7 @@ mod tests {
         );
         assert_eq!(reopened.record.summary.request_id, receipt.request_id);
         drop(reopened);
-        assert_eq!(records(&home.0).await.unwrap().len(), 1);
+        assert_eq!(listed(&home.0).await.len(), 1);
         assert!(
             accept_at(&home.0, &receipt, "another payload", Some(sender))
                 .await
@@ -834,9 +868,8 @@ mod tests {
         accept_at(&home.0, &second, "second", None).await.unwrap();
         recover(&home.0).await.unwrap();
         assert_eq!(
-            records(&home.0)
+            listed(&home.0)
                 .await
-                .unwrap()
                 .iter()
                 .map(|s| s.message_id.clone())
                 .collect::<Vec<_>>(),
@@ -846,5 +879,57 @@ mod tests {
         assert!(accept_at(&home.0, &make_receipt(), "late", None)
             .await
             .is_err());
+    }
+
+    /// Ages the folder past the window in which a stamp is not trusted.
+    #[cfg(unix)]
+    fn settle(root: &Path) {
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        std::fs::File::open(root).unwrap().set_modified(old).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_held_listing_still_sees_what_another_writer_changed() {
+        let home = Home::new();
+        let first = make_receipt();
+        accept_at(&home.0, &first, "first", None).await.unwrap();
+        let mut inbox = Inbox::default();
+        inbox.refresh(&home.0).await.unwrap();
+        assert!(inbox.stamp.is_none(), "a folder this fresh may be changing within one clock tick");
+
+        settle(&home.0);
+        inbox.refresh(&home.0).await.unwrap();
+        let held = inbox.pending.clone();
+        assert!(inbox.stamp.is_some());
+        inbox.refresh(&home.0).await.unwrap();
+        assert!(Arc::ptr_eq(&held, &inbox.pending), "nothing moved, so nothing is listed again");
+
+        // Neither write goes through this `Inbox`, as another process's would not.
+        accept_at(&home.0, &make_receipt(), "second", None).await.unwrap();
+        inbox.refresh(&home.0).await.unwrap();
+        assert_eq!(inbox.pending.len(), 2);
+        settle(&home.0);
+        inbox.refresh(&home.0).await.unwrap();
+        load(&home.0, &first.operation_id).await.unwrap().unwrap().submitted().await.unwrap();
+        inbox.refresh(&home.0).await.unwrap();
+        assert_eq!((inbox.pending.len(), inbox.all.len()), (1, 2));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_retried_failure_is_pending_again() {
+        let home = Home::new();
+        let receipt = make_receipt();
+        accept_at(&home.0, &receipt, "work", None).await.unwrap();
+        let mut dispatch = load(&home.0, &receipt.operation_id).await.unwrap().unwrap();
+        dispatch.transition(DeliveryState::Failed, None).await.unwrap();
+        settle(&home.0);
+        let mut inbox = Inbox::default();
+        inbox.refresh(&home.0).await.unwrap();
+        assert!(inbox.pending.is_empty());
+        dispatch.retry().await.unwrap();
+        inbox.refresh(&home.0).await.unwrap();
+        assert_eq!(inbox.pending.len(), 1);
     }
 }

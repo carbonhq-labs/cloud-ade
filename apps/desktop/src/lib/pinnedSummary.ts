@@ -1,5 +1,6 @@
 import { basename } from "@/lib/format";
 import { highlightSegments, withLineBreaks } from "@/lib/highlight";
+import { oncePer } from "@/lib/oncePer";
 import { fileTarget, mcpCall, toolSummary } from "@/lib/tools";
 import type { AgentEvent, AgentEventPayload, ImageRef } from "@/types/events";
 
@@ -97,6 +98,36 @@ function webUrl(value: string): URL | null {
   }
 }
 
+type FoundLink = { href: string; label?: string };
+
+/// The links a message's text names.
+const linksIn = oncePer((payload: { text: string }): FoundLink[] => {
+  const message = withLineBreaks(payload.text);
+  const found: FoundLink[] = [];
+  for (const { kind, href, inner } of highlightSegments(message)) {
+    if (href) found.push({ href, label: kind === "link" ? inner : undefined });
+  }
+  for (const [, href] of message.matchAll(/<(https?:\/\/[^\s<>]+)>/gi)) found.push({ href });
+  return found;
+});
+
+/// The pages a web search's result lists.
+const hitsIn = oncePer((searched: { text: string }): FoundLink[] => {
+  const text = searched.text ?? "";
+  const found: FoundLink[] = [];
+  // Codex flattens each hit to a title followed by its URL on a separate line.
+  for (const [, label, href] of text.matchAll(/^([^\n]+)\n(https?:\/\/\S+)[ \t]*$/gim)) {
+    if (!webUrl(label)) found.push({ href, label: label.trim() });
+  }
+  for (const segment of highlightSegments(text)) {
+    if (segment.href && (segment.kind === "link" || /^https?:\/\//i.test(segment.text))) {
+      found.push({ href: segment.href, label: segment.inner });
+    }
+  }
+  for (const [, href] of text.matchAll(/["<](https?:\/\/[^\s"<>]+)[">]/gi)) found.push({ href });
+  return found;
+});
+
 /// Conversation history is the source of truth, including tools called by subagents.
 export function summarySources(events: readonly AgentEvent[]): SummarySource[] {
   const sources = new Map<string, SummarySource>();
@@ -128,8 +159,8 @@ export function summarySources(events: readonly AgentEvent[]): SummarySource[] {
 
   for (const { sessionId, subagent, harness, payload } of events) {
     if (payload.type === "user_message" || payload.type === "assistant_text") {
-      const message = withLineBreaks(payload.text);
       if (payload.type === "user_message") {
+        const message = withLineBreaks(payload.text);
         addImages(payload.images ?? [], "Attached image");
         // File attachments are saved in the prompt as a line of absolute mentions or as prose.
         const attachments = harness === "claude_code"
@@ -142,15 +173,12 @@ export function summarySources(events: readonly AgentEvent[]): SummarySource[] {
           if (issue.url) addLink(issue.url, "link", issue.title || issue.identifier);
         }
       }
-      for (const segment of highlightSegments(message)) {
-        if (segment.href) addLink(segment.href, "link", segment.kind === "link" ? segment.inner : undefined);
-      }
-      for (const [, href] of message.matchAll(/<(https?:\/\/[^\s<>]+)>/gi)) addLink(href, "link");
+      for (const { href, label } of linksIn(payload)) addLink(href, "link", label);
       continue;
     }
 
     if (payload.type !== "tool_call_started" && payload.type !== "tool_call_completed") continue;
-    const key = JSON.stringify([sessionId, subagent?.id, payload.callId]);
+    const key = `${sessionId}\n${subagent?.id ?? ""}\n${payload.callId}`;
     if (payload.type === "tool_call_started") {
       calls.set(key, payload);
       continue;
@@ -187,17 +215,7 @@ export function summarySources(events: readonly AgentEvent[]): SummarySource[] {
       if (typeof url === "string") addLink(url, "web");
     }
     if (isSearch || queries.some((query) => typeof query === "string")) {
-      const result = payload.result.text ?? "";
-      // Codex flattens each hit to a title followed by its URL on a separate line.
-      for (const [, label, href] of result.matchAll(/^([^\n]+)\n(https?:\/\/\S+)[ \t]*$/gim)) {
-        if (!webUrl(label)) addLink(href, "web", label.trim());
-      }
-      for (const segment of highlightSegments(result)) {
-        if (segment.href && (segment.kind === "link" || /^https?:\/\//i.test(segment.text))) {
-          addLink(segment.href, "web", segment.inner);
-        }
-      }
-      for (const [, href] of result.matchAll(/["<](https?:\/\/[^\s"<>]+)[">]/gi)) addLink(href, "web");
+      for (const { href, label } of hitsIn(payload.result)) addLink(href, "web", label);
     }
   }
   return [...sources.values()];
