@@ -33,7 +33,7 @@ reads:
   roadmap's vote store from `apps/web/.env.local` (`vercel env pull`) and
   freezes the counts here.
 
-## 0.1.5 · 2026-12-21
+## 0.1.5 · 2026-12-22
 
 ### New
 
