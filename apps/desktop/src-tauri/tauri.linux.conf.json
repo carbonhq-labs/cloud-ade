@@ -23,14 +23,14 @@
       "deb": {
         "depends": [
           "libwebkit2gtk-4.1-0", "libgtk-3-0", "libnss3", "libasound2", "libgbm1", "libxss1",
-          "libnotify-bin",
+          "libnotify-bin", "libayatana-appindicator3-1",
           "fontconfig", "xdg-utils", "xclip", "wl-clipboard", "pulseaudio-utils", "ffmpeg", "poppler-utils"
         ]
       },
       "rpm": {
         "depends": [
           "webkit2gtk4.1", "gtk3", "nss", "alsa-lib", "mesa-libgbm", "libXScrnSaver",
-          "libnotify",
+          "libnotify", "libayatana-appindicator-gtk3",
           "fontconfig", "xdg-utils", "xclip", "wl-clipboard", "pulseaudio-utils", "ffmpeg-free", "poppler-utils"
         ]
       }

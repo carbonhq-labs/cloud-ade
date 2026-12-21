@@ -27,6 +27,8 @@ pub mod analytics;
 pub mod apps;
 #[cfg(all(feature = "desktop", windows))]
 mod windows_window;
+#[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+mod tray;
 pub mod attachments;
 pub mod auto_continue;
 #[cfg(any(feature = "serve", feature = "desktop"))]
@@ -1051,6 +1053,10 @@ pub fn run() {
                     eprintln!("[menu] could not remove the menu bar: {e}");
                 }
             }
+            #[cfg(target_os = "linux")]
+            if let Err(e) = tray::install(app.handle()) {
+                eprintln!("[tray] {e:#}");
+            }
             // Chromium first: it patches NSApp and starts its pump, and every
             // window already exists here for it to parent a view into.
             #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux", windows)))]
@@ -1256,6 +1262,10 @@ pub fn run() {
             desktop_service::login_item,
             #[cfg(target_os = "macos")]
             desktop_service::set_menu_bar,
+            #[cfg(any(windows, target_os = "linux"))]
+            tray::set_menu_bar,
+            #[cfg(any(windows, target_os = "linux"))]
+            tray::has_tray,
             apps::open_in_app,
             apps::open_login_terminal,
             accounts::run_agent_login,
