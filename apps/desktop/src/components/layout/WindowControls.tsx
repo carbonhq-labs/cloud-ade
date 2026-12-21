@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { getCurrentWindow, type Window } from "@tauri-apps/api/window";
 
+import { useFullscreen } from "@/hooks/useFullscreen";
 import { IS_MAC, IS_WINDOWS } from "@/lib/platform";
 import { invoke } from "@/lib/transport";
 import { cn } from "@/lib/utils";
@@ -15,6 +16,17 @@ function appWindow(): Window | null {
   }
 }
 
+// F11, the Windows and Linux way into fullscreen; the Mac's lives in its View
+// menu. Bound once here, since several shells can be mounted at a time.
+const fullscreenWindow = appWindow();
+if (fullscreenWindow) {
+  window.addEventListener("keydown", (e) => {
+    if (e.key !== "F11" || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    void fullscreenWindow.isFullscreen().then((on) => fullscreenWindow.setFullscreen(!on));
+  });
+}
+
 /// Windows 11 opens snap layouts after this long on a native maximize button.
 const SNAP_HOVER_MS = 500;
 
@@ -24,6 +36,7 @@ export function WindowControls({ className }: { className?: string }) {
   const [win] = useState(appWindow);
   const [maximized, setMaximized] = useState(false);
   const snapTimer = useRef<number | undefined>(undefined);
+  const fullscreen = useFullscreen();
 
   useEffect(() => {
     if (!win) return;
@@ -38,7 +51,8 @@ export function WindowControls({ className }: { className?: string }) {
     };
   }, [win]);
 
-  if (!win) return null;
+  // Fullscreen takes the window's buttons away, as it does the traffic lights.
+  if (!win || fullscreen) return null;
 
   const hoverMaximize = (over: boolean) => {
     window.clearTimeout(snapTimer.current);

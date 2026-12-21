@@ -63,9 +63,12 @@ pub async fn notify_session(
         #[cfg(target_os = "macos")]
         notification.sound_name(sound_for(&kind));
 
+        // Freedesktop sound-theme names. A desktop with no sound server stays
+        // silent, which is no worse than the category alone.
         #[cfg(target_os = "linux")]
         notification
             .appname("Carbon")
+            .sound_name(if kind == "asking" { "message-new-instant" } else { "complete" })
             .action("default", "Open session")
             .hint(notify_rust::Hint::Category(
                 if kind == "asking" {

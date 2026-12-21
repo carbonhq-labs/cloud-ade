@@ -1043,6 +1043,14 @@ pub fn run() {
         .setup(move |app| {
             #[cfg(windows)]
             windows_window::install(app.handle(), activation)?;
+            // GTK draws the menu as a row inside the window, above the toolbar
+            // that is now the window's top edge. QuitDialog binds Ctrl+Q instead.
+            #[cfg(target_os = "linux")]
+            if let Some(window) = app.get_webview_window("main") {
+                if let Err(e) = window.remove_menu() {
+                    eprintln!("[menu] could not remove the menu bar: {e}");
+                }
+            }
             // Chromium first: it patches NSApp and starts its pump, and every
             // window already exists here for it to parent a view into.
             #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux", windows)))]

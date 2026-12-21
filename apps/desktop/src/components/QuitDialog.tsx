@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { IS_WINDOWS_DESKTOP } from "@/lib/platform";
+import { IS_WINDOWS_DESKTOP, NON_MAC_DESKTOP } from "@/lib/platform";
 import { invoke, listen } from "@/lib/transport";
 
 import {
@@ -37,11 +37,12 @@ export default function QuitDialog() {
     return () => void unlisten.then((f) => f());
   }, []);
 
-  // Windows hides the native menu bar, and its Ctrl+Q accelerator never fires
-  // from the webview after that. Opening here rather than asking the backend
-  // keeps a second press from tripping its quit-without-asking escape hatch.
+  // Windows hides the native menu bar and Linux drops it, so its Ctrl+Q
+  // accelerator never fires from the webview. Opening here rather than asking
+  // the backend keeps a second press from tripping its quit-without-asking
+  // escape hatch.
   useEffect(() => {
-    if (!IS_WINDOWS_DESKTOP) return;
+    if (!NON_MAC_DESKTOP) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (!e.ctrlKey || e.altKey || e.shiftKey || e.metaKey || e.key.toLowerCase() !== "q") return;
       e.preventDefault();
