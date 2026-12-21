@@ -1239,6 +1239,8 @@ pub fn run() {
             deep_link::take_opened_invite,
             updater::check_update,
             updater::install_update,
+            #[cfg(windows)]
+            windows_window::show_snap_layouts,
             quit::confirm_quit,
             quit::dismiss_quit,
             apps::list_open_apps,

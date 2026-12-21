@@ -161,6 +161,7 @@ const onThisMac = (cmd: string): boolean =>
 /// a name missing here is sent to a server that answers `unknown command`.
 export const APP_COMMANDS = new Set([
   "app_active",
+  "show_snap_layouts",
   "list_font_families",
   "set_window_fill",
   "track_event",

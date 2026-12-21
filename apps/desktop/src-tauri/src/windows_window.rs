@@ -8,6 +8,10 @@ use tauri::{
 use windows_sys::Win32::{
     Foundation::{GetLastError, ERROR_ALREADY_EXISTS, WAIT_OBJECT_0},
     System::Threading::{CreateEventW, SetEvent, WaitForSingleObject, INFINITE},
+    UI::{
+        Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_LWIN},
+        WindowsAndMessaging::GetForegroundWindow,
+    },
 };
 
 /// A second Start menu launch restores the first window.
@@ -50,6 +54,31 @@ pub fn hide_menu_bar(window: &WebviewWindow) {
     if let Err(e) = window.hide_menu() {
         eprintln!("[menu] could not hide the menu bar on {}: {e}", window.label());
     }
+}
+
+/// Opens Windows 11's snap layouts, as hovering a native maximize button would.
+/// The window draws its own buttons, so the hover asks through Win+Z instead.
+#[tauri::command]
+pub fn show_snap_layouts(window: WebviewWindow) -> Result<(), String> {
+    const VK_Z: u16 = 0x5A;
+    let hwnd = window.hwnd().map_err(|e| e.to_string())?;
+    // Win+Z acts on whichever window is in front, so a hover over Carbon in the
+    // background must send nothing.
+    if unsafe { GetForegroundWindow() } != hwnd.0.cast() {
+        return Ok(());
+    }
+    let key = |vk: u16, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { 0 }, time: 0, dwExtraInfo: 0 },
+        },
+    };
+    let inputs = [key(VK_LWIN, false), key(VK_Z, false), key(VK_Z, true), key(VK_LWIN, true)];
+    let sent = unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32) };
+    if sent as usize != inputs.len() {
+        return Err("Windows did not take the snap layouts shortcut".into());
+    }
+    Ok(())
 }
 
 /// Keep a way back to Carbon when the main window is hidden.

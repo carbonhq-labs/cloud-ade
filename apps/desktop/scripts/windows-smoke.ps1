@@ -76,6 +76,28 @@ function Install-TestEncoder {
     $env:PATH = "$tools;$env:PATH"
 }
 
+# The window draws its own title row, so Windows' caption must be gone. The
+# screenshot is kept as an artifact for a look at the real chrome.
+function Test-FramelessWindow([IntPtr] $Handle) {
+    Add-Type -Namespace Carbon -Name Win32 -MemberDefinition @'
+[DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+'@
+    $caption = 0x00C00000
+    if (([Carbon.Win32]::GetWindowLong($Handle, -16) -band $caption) -eq $caption) { throw 'Carbon kept the native title bar' }
+    $null = [Carbon.Win32]::SetForegroundWindow($Handle)
+    Start-Sleep -Seconds 8
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $image = New-Object Drawing.Bitmap $bounds.Width, $bounds.Height
+    $graphics = [Drawing.Graphics]::FromImage($image)
+    try {
+        $graphics.CopyFromScreen($bounds.Location, [Drawing.Point]::Empty, $bounds.Size)
+        $image.Save((Join-Path $env:RUNNER_TEMP 'carbon-window.png'), [Drawing.Imaging.ImageFormat]::Png)
+    } finally { $graphics.Dispose(); $image.Dispose() }
+    Write-Host 'Verified a frameless window'
+}
+
 function Test-Browser([string] $sessionId, [string] $mode) {
     $site = New-Item -ItemType Directory -Path (Join-Path $root 'site') -Force
     $marker = [guid]::NewGuid().ToString()
@@ -221,6 +243,7 @@ process.exit(result.status ?? 1);
             Start-Sleep -Seconds 1
         }
         if ($window.MainWindowHandle -eq 0 -or !$window.Responding) { throw 'Carbon did not show a responsive window' }
+        Test-FramelessWindow $window.MainWindowHandle
         # A wildcard also sees the .part directory while Chromium is unpacking.
         $version = Select-String -Path src-tauri/src/chromium.rs -Pattern '^pub const VERSION: &str = "([^"]+)"'
         $runtime = Join-Path $env:USERPROFILE ".carbon/cef/$($version.Matches[0].Groups[1].Value)/runtime"

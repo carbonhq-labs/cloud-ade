@@ -225,6 +225,13 @@ jobs:
           CARBON_TEST_RUNNER: ${{ runner.environment }}
         run: ./scripts/windows-smoke.ps1
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && !inputs.release }}
+        with:
+          name: carbon-windows-screenshot
+          path: ${{ runner.temp }}/carbon-window.png
+          if-no-files-found: warn
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
         if: ${{ !inputs.release }}
         with:
           name: carbon-windows-x64-unsigned
