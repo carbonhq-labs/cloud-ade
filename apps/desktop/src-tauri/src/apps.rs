@@ -1324,7 +1324,7 @@ mod linux_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "desktop"))]
 mod linux_icon_tests {
     use super::*;
 
