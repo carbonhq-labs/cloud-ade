@@ -80,11 +80,13 @@ function Install-TestEncoder {
 # screenshot is kept as an artifact for a look at the real chrome.
 function Test-FramelessWindow([IntPtr] $Handle) {
     Add-Type -Namespace Carbon -Name Win32 -MemberDefinition @'
-[DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+[StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+[StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+[DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT rect);
+[DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hWnd, ref POINT point);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
 '@
-    $caption = 0x00C00000
-    if (([Carbon.Win32]::GetWindowLong($Handle, -16) -band $caption) -eq $caption) { throw 'Carbon kept the native title bar' }
     $null = [Carbon.Win32]::SetForegroundWindow($Handle)
     Start-Sleep -Seconds 8
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -95,6 +97,17 @@ function Test-FramelessWindow([IntPtr] $Handle) {
         $graphics.CopyFromScreen($bounds.Location, [Drawing.Point]::Empty, $bounds.Size)
         $image.Save((Join-Path $env:RUNNER_TEMP 'carbon-window.png'), [Drawing.Imaging.ImageFormat]::Png)
     } finally { $graphics.Dispose(); $image.Dispose() }
+    # tao keeps WS_CAPTION on a frameless window for its shadow and snapping, and
+    # hides the frame through WM_NCCALCSIZE, so the client area is what tells.
+    $window = New-Object Carbon.Win32+RECT
+    $client = New-Object Carbon.Win32+RECT
+    $origin = New-Object Carbon.Win32+POINT
+    $null = [Carbon.Win32]::GetWindowRect($Handle, [ref] $window)
+    $null = [Carbon.Win32]::GetClientRect($Handle, [ref] $client)
+    $null = [Carbon.Win32]::ClientToScreen($Handle, [ref] $origin)
+    $top = $origin.Y - $window.Top
+    $width = ($window.Right - $window.Left) - $client.Right
+    if ($top -gt 1 -or $width -gt 2) { throw "Carbon kept a native frame: client starts $top px down and is $width px narrower" }
     Write-Host 'Verified a frameless window'
 }
 

@@ -1023,10 +1023,16 @@ pub fn run() {
         return;
     }
 
-    let state = tauri_plugin_window_state::Builder::new();
+    // Decorations are never restored: a window saved by an older, decorated
+    // build would otherwise bring the native title bar back.
+    let state = tauri_plugin_window_state::Builder::new()
+        .with_state_flags(tauri_plugin_window_state::StateFlags::all() - tauri_plugin_window_state::StateFlags::DECORATIONS);
     #[cfg(windows)]
-    let state = state
-        .with_state_flags(tauri_plugin_window_state::StateFlags::all() - tauri_plugin_window_state::StateFlags::VISIBLE);
+    let state = state.with_state_flags(
+        tauri_plugin_window_state::StateFlags::all()
+            - tauri_plugin_window_state::StateFlags::VISIBLE
+            - tauri_plugin_window_state::StateFlags::DECORATIONS,
+    );
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(tauri_plugin_macos_permissions::init());
