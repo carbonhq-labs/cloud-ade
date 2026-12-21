@@ -18,6 +18,20 @@ mod store {
         Ok(())
     }
 
+    /// Never stamps a folder, so receipts are reread every time, as on Windows.
+    #[derive(PartialEq)]
+    pub struct FileStamp;
+
+    impl FileStamp {
+        pub fn of_blocking(_: &Path) -> Option<Self> {
+            None
+        }
+
+        pub fn settled(&self) -> bool {
+            false
+        }
+    }
+
     pub async fn get_home_app_dir() -> anyhow::Result<PathBuf> {
         anyhow::bail!("receipt tests must provide an isolated home")
     }
