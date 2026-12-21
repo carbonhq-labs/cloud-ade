@@ -83,7 +83,6 @@ function Test-FramelessWindow([IntPtr] $Handle) {
 [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
-[DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT rect);
 [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hWnd, ref POINT point);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
 '@
@@ -100,14 +99,13 @@ function Test-FramelessWindow([IntPtr] $Handle) {
     # tao keeps WS_CAPTION on a frameless window for its shadow and snapping, and
     # hides the frame through WM_NCCALCSIZE, so the client area is what tells.
     $window = New-Object Carbon.Win32+RECT
-    $client = New-Object Carbon.Win32+RECT
     $origin = New-Object Carbon.Win32+POINT
     $null = [Carbon.Win32]::GetWindowRect($Handle, [ref] $window)
-    $null = [Carbon.Win32]::GetClientRect($Handle, [ref] $client)
     $null = [Carbon.Win32]::ClientToScreen($Handle, [ref] $origin)
+    # The sides keep tao's invisible resize borders, so only the top tells:
+    # a title bar starts the client area about 30px down.
     $top = $origin.Y - $window.Top
-    $width = ($window.Right - $window.Left) - $client.Right
-    if ($top -gt 1 -or $width -gt 2) { throw "Carbon kept a native frame: client starts $top px down and is $width px narrower" }
+    if ($top -gt 1) { throw "Carbon kept the native title bar: client starts $top px down" }
     Write-Host 'Verified a frameless window'
 }
 
