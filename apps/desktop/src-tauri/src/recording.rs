@@ -171,7 +171,11 @@ fn convert(mov: &Path, mp4: &Path) -> Result<(), String> {
 /// one some players refuse and the webview cannot start until it is whole.
 #[cfg(not(target_os = "macos"))]
 fn convert(mov: &Path, mp4: &Path) -> Result<(), String> {
-    let ffmpeg = ffmpeg().ok_or("ffmpeg is gone; run `carbon setup` and pick it")?;
+    let ffmpeg = ffmpeg().ok_or(if cfg!(windows) {
+        "Recording needs FFmpeg. Install it with `winget install Gyan.FFmpeg`, then record again."
+    } else {
+        "Recording needs FFmpeg. Install it with your package manager or `carbon setup`, then record again."
+    })?;
     let mut command = std::process::Command::new(ffmpeg);
     command
         .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])

@@ -1097,10 +1097,109 @@ const LINUX_APPS: &[(&str, &str, ExternalAppKind)] = &[
     ("xdg-open", "Files", ExternalAppKind::Files),
 ];
 
+/// Where desktop entries and icon themes live: the user's data dir first, then
+/// the system's, then Flatpak's and Snap's exports.
+#[cfg(target_os = "linux")]
+fn linux_data_dirs() -> Vec<PathBuf> {
+    let home = std::env::home_dir().unwrap_or_default();
+    let user = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .unwrap_or_else(|| home.join(".local/share"));
+    let system = std::env::var("XDG_DATA_DIRS")
+        .ok()
+        .filter(|dirs| !dirs.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    std::iter::once(user)
+        .chain(std::env::split_paths(&system).filter(|dir| dir.is_absolute()))
+        .chain([
+            home.join(".local/share/flatpak/exports/share"),
+            "/var/lib/flatpak/exports/share".into(),
+            "/var/lib/snapd/desktop".into(),
+        ])
+        .collect()
+}
+
+/// Each program's `Icon=` from the desktop entries, keyed by the program its
+/// `Exec=` runs. The first entry naming a program wins, as the user's own come first.
+#[cfg(any(target_os = "linux", test))]
+fn linux_icon_names(dirs: &[PathBuf]) -> HashMap<String, String> {
+    let mut names = HashMap::new();
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(dir.join("applications")) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|ext| ext != "desktop") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let (mut exec, mut icon) = (None, None);
+            let mut main = false;
+            for line in text.lines() {
+                if line.starts_with('[') {
+                    main = line == "[Desktop Entry]";
+                } else if main {
+                    if let Some(value) = line.strip_prefix("Exec=") {
+                        exec = value.split_whitespace().next().map(|word| word.trim_matches('"').to_owned());
+                    } else if let Some(value) = line.strip_prefix("Icon=") {
+                        icon = Some(value.trim().to_owned());
+                    }
+                }
+            }
+            if let (Some(exec), Some(icon)) = (exec, icon) {
+                let program = Path::new(&exec).file_name().map(|name| name.to_string_lossy().into_owned());
+                if let Some(program) = program {
+                    names.entry(program).or_insert(icon);
+                }
+            }
+        }
+    }
+    names
+}
+
+/// An icon name as a `data:` URL, largest PNG first, then the scalable SVG.
+#[cfg(any(target_os = "linux", test))]
+fn linux_icon(dirs: &[PathBuf], name: &str) -> Option<String> {
+    let candidates: Vec<PathBuf> = if Path::new(name).is_absolute() {
+        vec![name.into()]
+    } else {
+        dirs.iter()
+            .flat_map(|dir| {
+                let theme = dir.join("icons/hicolor");
+                ["256x256", "512x512", "128x128", "96x96", "64x64", "48x48"]
+                    .iter()
+                    .map(move |size| theme.join(size).join("apps").join(format!("{name}.png")))
+                    .chain([
+                        dir.join("icons/hicolor/scalable/apps").join(format!("{name}.svg")),
+                        dir.join("pixmaps").join(format!("{name}.png")),
+                        dir.join("pixmaps").join(format!("{name}.svg")),
+                    ])
+            })
+            .collect()
+    };
+    let path = candidates.into_iter().find(|path| path.is_file())?;
+    let mut cache = ICONS.lock().unwrap_or_else(|e| e.into_inner());
+    cache
+        .entry(path.clone())
+        .or_insert_with(|| {
+            let mime = match path.extension()?.to_str()? {
+                "png" => "image/png",
+                "svg" => "image/svg+xml",
+                _ => return None,
+            };
+            let bytes = std::fs::read(&path).ok().filter(|bytes| bytes.len() <= 1 << 20)?;
+            use base64::Engine as _;
+            Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+        })
+        .clone()
+}
+
 #[cfg(target_os = "linux")]
 fn linux_apps() -> Vec<ExternalApp> {
     use std::os::unix::fs::PermissionsExt;
     let paths = std::env::var_os("PATH").unwrap_or_default();
+    let dirs = linux_data_dirs();
+    let icons = linux_icon_names(&dirs);
     LINUX_APPS
         .iter()
         .filter_map(|(binary, name, kind)| {
@@ -1115,7 +1214,7 @@ fn linux_apps() -> Vec<ExternalApp> {
                 path: path.to_string_lossy().into_owned(),
                 name: (*name).into(),
                 kind: *kind,
-                icon: None,
+                icon: icons.get(*binary).and_then(|icon| linux_icon(&dirs, icon)),
             })
         })
         .collect()
@@ -1222,5 +1321,32 @@ mod linux_tests {
         assert_eq!(linux_terminal_args("kitty", cwd), vec!["--directory", cwd]);
         assert_eq!(linux_terminal_args("ghostty", cwd), vec![format!("--working-directory={cwd}")]);
         assert!(linux_terminal_args("xterm", cwd).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod linux_icon_tests {
+    use super::*;
+
+    #[test]
+    fn finds_an_apps_icon_through_its_desktop_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().to_path_buf();
+        std::fs::create_dir_all(data.join("applications")).unwrap();
+        std::fs::write(
+            data.join("applications/code.desktop"),
+            "[Desktop Entry]\nExec=/usr/share/code/code --unity-launch %F\nIcon=vscode\n[Desktop Action new]\nExec=other\nIcon=wrong\n",
+        )
+        .unwrap();
+        std::fs::write(data.join("applications/zed.desktop"), "[Desktop Entry]\nExec=\"zed\" %U\nIcon=zed\n").unwrap();
+        let theme = data.join("icons/hicolor/scalable/apps");
+        std::fs::create_dir_all(&theme).unwrap();
+        std::fs::write(theme.join("vscode.svg"), "<svg/>").unwrap();
+
+        let names = linux_icon_names(std::slice::from_ref(&data));
+        assert_eq!(names.get("code").map(String::as_str), Some("vscode"));
+        assert_eq!(names.get("zed").map(String::as_str), Some("zed"));
+        assert_eq!(linux_icon(std::slice::from_ref(&data), "vscode").as_deref(), Some("data:image/svg+xml;base64,PHN2Zy8+"));
+        assert_eq!(linux_icon(std::slice::from_ref(&data), "zed"), None);
     }
 }
