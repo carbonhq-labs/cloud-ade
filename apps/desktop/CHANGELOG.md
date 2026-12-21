@@ -38,7 +38,16 @@ reads:
 ### New
 
 - **Carbon for Windows and Linux, caught up with the Mac.** Windows and Linux now ship from the same release as macOS, with the same free, local-only setup. Linux comes as signed `.deb`, `.rpm` and AppImage packages for x86_64 and ARM64. Windows comes as an x64 installer that Windows will warn about until it is code-signed. Both update in the app from now on. If you installed a 0.33 beta, download this release once from carbonhq.sh/download.
+- **The Mac's window on Windows and Linux.** The window is frameless with the same toolbar as the Mac, and its minimize, maximize and close buttons sit on the right in each system's own style. On Windows 11, hovering maximize opens snap layouts.
+- **Tray icon with thread counts.** Settings → General → Show in system tray keeps Carbon in the tray with the running or waiting count, as the Mac's menu bar does. Linux can now hide Carbon to the tray too.
+- **Start at sign-in** works on Windows and Linux.
+- **`carbon://` links open Carbon** on Windows and Linux, and opening Carbon a second time on Linux brings back the window you have.
+- **Open in shows each app's own icon** on Linux.
 - The `carbon` CLI installs on Windows again, from the same release as the Mac and Linux CLI.
+
+### Improved
+
+- On Windows and Linux, the GitHub CLI hint names the right install command, the microphone notice says where to grant access, Ctrl+Q asks before quitting, and notifications play a sound on Linux.
 
 ### Fixed
 
