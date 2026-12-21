@@ -27,6 +27,10 @@ pub mod analytics;
 pub mod apps;
 #[cfg(all(feature = "desktop", windows))]
 mod windows_window;
+#[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+mod tray;
+#[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+mod app_instance;
 pub mod attachments;
 pub mod auto_continue;
 #[cfg(any(feature = "serve", feature = "desktop"))]
@@ -1003,6 +1007,15 @@ pub fn run() {
     let Some(activation) = windows_window::claim().expect("could not identify this Carbon window") else {
         return;
     };
+    #[cfg(target_os = "linux")]
+    let activation = match app_instance::claim() {
+        Ok(Some(listener)) => Some(listener),
+        Ok(None) => return,
+        Err(e) => {
+            eprintln!("[instance] running without single instance: {e}");
+            None
+        }
+    };
     let context = tauri::generate_context!();
     #[cfg(target_os = "macos")]
     if let Err(error) = desktop_service::check_install_location() {
@@ -1010,10 +1023,16 @@ pub fn run() {
         return;
     }
 
-    let state = tauri_plugin_window_state::Builder::new();
+    // Decorations are never restored: a window saved by an older, decorated
+    // build would otherwise bring the native title bar back.
+    let state = tauri_plugin_window_state::Builder::new()
+        .with_state_flags(tauri_plugin_window_state::StateFlags::all() - tauri_plugin_window_state::StateFlags::DECORATIONS);
     #[cfg(windows)]
-    let state = state
-        .with_state_flags(tauri_plugin_window_state::StateFlags::all() - tauri_plugin_window_state::StateFlags::VISIBLE);
+    let state = state.with_state_flags(
+        tauri_plugin_window_state::StateFlags::all()
+            - tauri_plugin_window_state::StateFlags::VISIBLE
+            - tauri_plugin_window_state::StateFlags::DECORATIONS,
+    );
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(tauri_plugin_macos_permissions::init());
@@ -1043,6 +1062,33 @@ pub fn run() {
         .setup(move |app| {
             #[cfg(windows)]
             windows_window::install(app.handle(), activation)?;
+            // GTK draws the menu as a row inside the window, above the toolbar
+            // that is now the window's top edge. QuitDialog binds Ctrl+Q instead.
+            #[cfg(target_os = "linux")]
+            if let Some(window) = app.get_webview_window("main") {
+                if let Err(e) = window.remove_menu() {
+                    eprintln!("[menu] could not remove the menu bar: {e}");
+                }
+            }
+            #[cfg(target_os = "linux")]
+            if let Err(e) = tray::install(app.handle()) {
+                eprintln!("[tray] {e:#}");
+            }
+            #[cfg(target_os = "linux")]
+            if let Some(listener) = activation {
+                app_instance::listen(app.handle(), listener);
+            }
+            #[cfg(target_os = "linux")]
+            if !is_dev() && std::env::var_os("APPIMAGE").is_some() {
+                std::thread::spawn(desktop_service::register_url_handler);
+            }
+            #[cfg(any(windows, target_os = "linux"))]
+            {
+                let links = app_instance::launch_links();
+                if !links.is_empty() {
+                    deep_link::open(app.handle(), &links);
+                }
+            }
             // Chromium first: it patches NSApp and starts its pump, and every
             // window already exists here for it to parent a view into.
             #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux", windows)))]
@@ -1239,14 +1285,19 @@ pub fn run() {
             deep_link::take_opened_invite,
             updater::check_update,
             updater::install_update,
+            #[cfg(windows)]
+            windows_window::show_snap_layouts,
             quit::confirm_quit,
             quit::dismiss_quit,
             apps::list_open_apps,
             fonts::list_font_families,
-            #[cfg(target_os = "macos")]
             desktop_service::login_item,
             #[cfg(target_os = "macos")]
             desktop_service::set_menu_bar,
+            #[cfg(any(windows, target_os = "linux"))]
+            tray::set_menu_bar,
+            #[cfg(any(windows, target_os = "linux"))]
+            tray::has_tray,
             apps::open_in_app,
             apps::open_login_terminal,
             accounts::run_agent_login,

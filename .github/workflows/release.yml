@@ -272,10 +272,20 @@ jobs:
           put "$(ls "$BUNDLE"/macos/*.app.tar.gz)" "${GITHUB_REF_NAME}/Carbon_universal.app.tar.gz"
           echo "dmg=$(basename "$DMG")" >> "$GITHUB_OUTPUT"
 
-  # Enable only after installed-package and updater validation on both arches.
+  # Every release ships all three platforms. A failed platform holds the
+  # manifest back; re-running that job alone lets the release finish.
   linux:
-    if: vars.LINUX_DESKTOP_RELEASE_ENABLED == 'true'
     uses: ./.github/workflows/linux-desktop.yml
+    with:
+      release: true
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+  # Not Authenticode-signed yet, so SmartScreen warns on first run. The
+  # updater's own signature still covers in-app updates.
+  windows:
+    uses: ./.github/workflows/windows.yml
     with:
       release: true
     secrets:
@@ -285,27 +295,34 @@ jobs:
   # Keep both channels on the updates branch. Pages deploys their artifact
   # explicitly because pushes made with GITHUB_TOKEN don't trigger Pages.
   manifest:
-    needs: [build, linux]
-    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.linux.result == 'success' || needs.linux.result == 'skipped') }}
+    needs: [build, linux, windows]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.linux.result == 'success' && needs.windows.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Save manifest merge tool
-        run: cp .github/scripts/merge-linux-manifest.py "$RUNNER_TEMP/merge-linux-manifest.py"
+      # The updates checkout below replaces this one.
+      - name: Save manifest merge tool and updater key
+        run: |
+          cp .github/scripts/merge-linux-manifest.py "$RUNNER_TEMP/merge-linux-manifest.py"
+          jq -r .plugins.updater.pubkey apps/desktop/src-tauri/tauri.conf.json | base64 -d > "$RUNNER_TEMP/updater.pub"
+          sudo apt-get update
+          sudo apt-get install -y minisign
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        if: needs.linux.result == 'success'
         with:
           pattern: linux-desktop-*
           path: ${{ runner.temp }}/linux-desktop
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: windows-desktop-x86_64
+          path: ${{ runner.temp }}/windows-desktop
       - uses: actions/checkout@v4
         with:
           ref: updates
           fetch-depth: 1
 
       - env:
-          LINUX_READY: ${{ needs.linux.result == 'success' }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_ID: ${{ needs.build.outputs.release_id }}
           DOWNLOADS_URL: ${{ vars.DOWNLOADS_URL }}
@@ -341,15 +358,31 @@ jobs:
               '[.platforms | to_entries[] | select(.key | startswith("darwin-")) | .value.url] | length > 0 and all(startswith($base))' manifest.json >/dev/null
           fi
 
-          if [ "$LINUX_READY" = true ]; then
-            python3 "$RUNNER_TEMP/merge-linux-manifest.py" manifest.json "$RUNNER_TEMP/linux-desktop" "$GITHUB_REPOSITORY"
-            for arch in x86_64 aarch64; do
-              dir="$RUNNER_TEMP/linux-desktop/linux-desktop-$arch"
-              (cd "$dir" && sha256sum -c SHA256SUMS)
-              gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
-                "$dir"/*.AppImage "$dir"/*.sig "$dir"/*.deb "$dir"/*.rpm
-            done
-          fi
+          python3 "$RUNNER_TEMP/merge-linux-manifest.py" manifest.json "$RUNNER_TEMP/linux-desktop" "$GITHUB_REPOSITORY"
+          for arch in x86_64 aarch64; do
+            dir="$RUNNER_TEMP/linux-desktop/linux-desktop-$arch"
+            (cd "$dir" && sha256sum -c SHA256SUMS)
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
+              "$dir"/*.AppImage "$dir"/*.sig "$dir"/*.deb "$dir"/*.rpm
+          done
+
+          # One installer, checked against the key every client holds before
+          # the manifest offers it. The plugin asks for `windows-x86_64-nsis`
+          # first and falls back to the bare platform, so both name it.
+          dir="$RUNNER_TEMP/windows-desktop"
+          setup="Carbon_${GITHUB_REF_NAME#v}_x64-setup.exe"
+          test "$(ls "$dir")" = "$(printf '%s\n' "$setup" "$setup.sig")"
+          base64 -d "$dir/$setup.sig" > "$RUNNER_TEMP/setup.minisig"
+          minisign -Vm "$dir/$setup" -p "$RUNNER_TEMP/updater.pub" -x "$RUNNER_TEMP/setup.minisig"
+          (cd "$dir" && sha256sum "$setup" > "$setup.sha256")
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
+            "$dir/$setup" "$dir/$setup.sig" "$dir/$setup.sha256"
+          jq --arg url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${setup}" \
+             --arg sig "$(cat "$dir/$setup.sig")" \
+             '.platforms["windows-x86_64-nsis"] = {url: $url, signature: $sig}
+              | .platforms["windows-x86_64"] = {url: $url, signature: $sig}' \
+             manifest.json > windows.json
+          mv windows.json manifest.json
 
           # Writes the release over a channel manifest unless that would move
           # the channel *backwards*. A stable release still serves both

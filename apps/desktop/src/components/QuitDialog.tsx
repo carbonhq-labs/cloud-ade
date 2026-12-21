@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { IS_WINDOWS_DESKTOP } from "@/lib/platform";
+import { NON_MAC_DESKTOP } from "@/lib/platform";
 import { invoke, listen } from "@/lib/transport";
 
 import {
@@ -30,18 +30,24 @@ export default function QuitDialog() {
   const [open, setOpen] = useState(false);
   const [stopError, setStopError] = useState("");
   const [stopping, setStopping] = useState(false);
+  const [tray, setTray] = useState(false);
   const quitRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (NON_MAC_DESKTOP) void invoke<boolean>("has_tray").then(setTray, () => {});
+  }, []);
 
   useEffect(() => {
     const unlisten = listen("quit_requested", () => setOpen(true));
     return () => void unlisten.then((f) => f());
   }, []);
 
-  // Windows hides the native menu bar, and its Ctrl+Q accelerator never fires
-  // from the webview after that. Opening here rather than asking the backend
-  // keeps a second press from tripping its quit-without-asking escape hatch.
+  // Windows hides the native menu bar and Linux drops it, so its Ctrl+Q
+  // accelerator never fires from the webview. Opening here rather than asking
+  // the backend keeps a second press from tripping its quit-without-asking
+  // escape hatch.
   useEffect(() => {
-    if (!IS_WINDOWS_DESKTOP) return;
+    if (!NON_MAC_DESKTOP) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (!e.ctrlKey || e.altKey || e.shiftKey || e.metaKey || e.key.toLowerCase() !== "q") return;
       e.preventDefault();
@@ -75,7 +81,7 @@ export default function QuitDialog() {
         <AlertDialogHeader>
           <AlertDialogTitle>Quit Carbon?</AlertDialogTitle>
           <AlertDialogDescription>
-            {IS_WINDOWS_DESKTOP
+            {tray
               ? "Hide to tray keeps Carbon running in the background. Quit leaves sessions and terminals running. Quit completely stops them."
               : "Sessions and terminals keep running in the background. Quit completely stops local sessions and your terminal tabs."}
           </AlertDialogDescription>
@@ -101,7 +107,7 @@ export default function QuitDialog() {
           </AlertDialogAction>
           <div className="flex gap-2">
             <AlertDialogCancel disabled={stopping}>Cancel</AlertDialogCancel>
-            {IS_WINDOWS_DESKTOP && (
+            {tray && (
               <AlertDialogAction disabled={stopping} variant="ghost" onClick={() => void getCurrentWindow().hide()}>
                 Hide to tray
               </AlertDialogAction>

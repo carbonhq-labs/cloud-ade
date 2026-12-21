@@ -1,3 +1,4 @@
+import { GH_INSTALL } from "@/lib/platform";
 import { useContext, useRef, useState, type ReactNode } from "react";
 
 import { invoke, LOCAL, serverOfPath } from "@/lib/transport";
@@ -89,10 +90,8 @@ const UNAVAILABLE: Record<PrUnavailable["kind"], string> = {
   other: "",
 };
 
-/// Homebrew, because this app is macOS only and that is how `gh` arrives here.
-/// A reader without it has the command to search for, which is the same place
-/// GitHub's own install page would have sent them.
-const INSTALL_COMMAND = "brew install gh";
+/// This machine's own way to install `gh`: Homebrew, winget, or GitHub's page on Linux.
+const INSTALL_COMMAND = GH_INSTALL;
 /// On a server, `carbon setup`'s pick-list, which installs `gh` from its release
 /// tarball whatever the distribution.
 const SERVER_INSTALL_COMMAND = "carbon setup";

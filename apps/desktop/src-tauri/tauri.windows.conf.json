@@ -9,9 +9,13 @@
         "height": 800,
         "minWidth": 720,
         "minHeight": 480,
+        "decorations": false,
         "dragDropEnabled": true
       }
     ]
+  },
+  "plugins": {
+    "deep-link": { "desktop": { "schemes": ["carbon"] } }
   },
   "bundle": {
     "targets": ["nsis"],

@@ -1,3 +1,4 @@
+import { GH_INSTALL } from "@/lib/platform";
 import { SharedItems } from "@/components/cloud/SharedItems";
 import {
   useEffect,
@@ -99,12 +100,11 @@ const LINEAR_MCP_URL = "https://linear.app/docs/mcp";
 /// change.
 const GH_AUTH_URL = "https://cli.github.com/manual/gh_auth_login";
 
-/// Said in the CLI's own words, and Homebrew because this app is macOS only and
-/// that is how `gh` arrives here. Spelled exactly as the PR panel's setup pane
+/// Said in the CLI's own words, and spelled exactly as the PR panel's setup pane
 /// spells it — the two are one machine's answer to one question, and a reader
 /// meeting both should not find two vocabularies for it.
 const LOGIN_COMMAND = "gh auth login";
-const INSTALL_COMMAND = "brew install gh";
+const INSTALL_COMMAND = GH_INSTALL;
 
 /// The two questions worth one press, and the second one differs by tracker.
 ///
