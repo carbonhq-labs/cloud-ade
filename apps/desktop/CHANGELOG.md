@@ -33,6 +33,22 @@ reads:
   roadmap's vote store from `apps/web/.env.local` (`vercel env pull`) and
   freezes the counts here.
 
+## 0.1.5 · 2026-12-21
+
+### New
+
+- **Carbon for Windows and Linux, caught up with the Mac.** Windows and Linux now ship from the same release as macOS, with the same free, local-only setup. Linux comes as signed `.deb`, `.rpm` and AppImage packages for x86_64 and ARM64. Windows comes as an x64 installer that Windows will warn about until it is code-signed. Both update in the app from now on. If you installed a 0.33 beta, download this release once from carbonhq.sh/download.
+- The `carbon` CLI installs on Windows again, from the same release as the Mac and Linux CLI.
+
+### Fixed
+
+- The working spinner is the same size in the crew column, project rows and Home cards.
+- The Design dashboard no longer warns about servers that are offline.
+
+### Contributors
+
+Matthieu
+
 ## 0.1.4 · 2026-12-19
 
 ### New

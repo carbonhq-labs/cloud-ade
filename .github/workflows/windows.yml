@@ -2,6 +2,16 @@ name: Windows desktop
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY:
+        required: true
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
+        required: false
   push:
     branches: ["**"]
     paths:
@@ -45,12 +55,14 @@ on:
 permissions:
   contents: read
 
+# A release must never be cancelled by a push to the same ref.
 concurrency:
-  group: windows-${{ github.ref }}
-  cancel-in-progress: true
+  group: windows-${{ github.ref }}-${{ inputs.release && 'release' || 'check' }}
+  cancel-in-progress: ${{ !inputs.release }}
 
 jobs:
   cli:
+    if: ${{ !inputs.release }}
     runs-on: windows-2022
     timeout-minutes: 15
     steps:
@@ -66,6 +78,7 @@ jobs:
         run: cargo test --locked --message-format short --no-fail-fast
 
   check:
+    if: ${{ !inputs.release }}
     runs-on: windows-2022
     timeout-minutes: 60
     env:
@@ -117,8 +130,11 @@ jobs:
         run: |
           key=$(git ls-files -s -- . ':!apps/desktop/scripts/windows-smoke.ps1' | git hash-object --stdin)
           echo "key=windows-nsis-x64-$key" >> "$GITHUB_OUTPUT"
+      # A release builds from scratch: the cache key does not cover the
+      # release-only build environment below.
       - uses: actions/cache/restore@v4
         id: setup
+        if: ${{ !inputs.release }}
         with:
           path: apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
           key: ${{ steps.inputs.outputs.key }}
@@ -138,6 +154,14 @@ jobs:
           cache-on-failure: true
       - run: pnpm install --frozen-lockfile --filter carbon
         if: steps.setup.outputs.cache-hit != 'true'
+      # The Mac release's free, local-only build. Both are read at compile time
+      # by Vite and by `option_env!`, so they must be set before either build.
+      - name: Use the local-only release configuration
+        if: inputs.release
+        shell: bash
+        run: |
+          echo "VITE_CARBON_LOCAL_ONLY=1" >> "$GITHUB_ENV"
+          echo "VITE_CARBON_CLOUD_URL=" >> "$GITHUB_ENV"
       - name: Build CLI
         if: steps.setup.outputs.cache-hit != 'true'
         working-directory: apps/cli
@@ -164,8 +188,34 @@ jobs:
             Get-Item -LiteralPath (Join-Path 'src-tauri' $file) -ErrorAction Stop
           }
           pnpm tauri bundle --features cef --bundles nsis --config src-tauri/windows/bundle.json --ci
-      - uses: actions/cache/save@v4
+      # The updater signs the installer itself. Pull requests prove the path
+      # with a throwaway key; only a release holds the real one.
+      - name: Sign the installer for in-app updates
         if: steps.setup.outputs.cache-hit != 'true'
+        working-directory: apps/desktop
+        env:
+          RELEASE_KEY: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          RELEASE_KEY_PASSWORD: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+          RELEASE: ${{ inputs.release }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RELEASE" = true ]; then
+            test -n "$RELEASE_KEY"
+            export TAURI_SIGNING_PRIVATE_KEY="$RELEASE_KEY" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$RELEASE_KEY_PASSWORD"
+          else
+            key="$RUNNER_TEMP/carbon-test.key"
+            pnpm tauri signer generate --ci -p test -w "$key" >/dev/null
+            export TAURI_SIGNING_PRIVATE_KEY_PATH="$key" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=test
+          fi
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          setup=(src-tauri/target/release/bundle/nsis/*-setup.exe)
+          test "${#setup[@]}" = 1
+          case "$(basename "${setup[0]}")" in *"_${version}_x64-setup.exe") ;; *) echo "unexpected installer ${setup[0]}" >&2; exit 1 ;; esac
+          pnpm tauri signer sign --app-version "$version" "${setup[0]}" >/dev/null
+          test -s "${setup[0]}.sig"
+      - uses: actions/cache/save@v4
+        if: ${{ !inputs.release && steps.setup.outputs.cache-hit != 'true' }}
         with:
           path: apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
           key: ${{ steps.inputs.outputs.key }}
@@ -175,8 +225,19 @@ jobs:
           CARBON_TEST_RUNNER: ${{ runner.environment }}
         run: ./scripts/windows-smoke.ps1
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.release }}
         with:
           name: carbon-windows-x64-unsigned
           path: apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
           retention-days: 7
+      # The release's manifest job publishes these with the Mac and Linux builds.
+      - uses: actions/upload-artifact@v4
+        if: inputs.release
+        with:
+          name: windows-desktop-x86_64
+          compression-level: 0
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+            apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe.sig
+          if-no-files-found: error

@@ -23,15 +23,11 @@ updater example runs against a loopback manifest and an isolated placeholder
 AppImage. It rejects invalid data before installing the signed package.
 Package manager signatures are separate.
 
-Keep `LINUX_DESKTOP_RELEASE_ENABLED` unset until both architectures pass installed
-launch, CLI discovery, server coexistence, and signed update tests on supported
-X11/Wayland systems. Record that evidence before enabling it. An enabled tag
-release waits for both Linux jobs and merges only matching-version candidates.
-Missing, duplicate, or mismatched architectures fail before promotion. Linux
-assets stay on GitHub; the existing R2 mirror only mirrors macOS assets.
+Every `v*` release builds both architectures and merges only matching-version
+candidates. Missing, duplicate, or mismatched architectures fail before promotion.
+Linux assets stay on GitHub; the existing R2 mirror only mirrors macOS assets.
 Stable/beta promotion retains the existing no-downgrade rules and never carries
-an older Linux URL into a newer manifest. Before enabling releases, ensure the
-repository supports `ubuntu-22.04-arm` and the AppImage tooling for that runner.
+an older Linux URL into a newer manifest.
 
 To test unsigned local builds from apps/desktop, stage the debug CEF files
 with `python3 scripts/linux-packaging/stage-cef.py debug`, bundle all three
