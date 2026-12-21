@@ -21,6 +21,10 @@ pub fn restore(app: &AppHandle) {
 /// Builds the icon with Open and Quit. Linux loads AppIndicator at runtime and
 /// panics when the library is missing, so a desktop without it runs trayless.
 pub fn install(app: &AppHandle) -> anyhow::Result<()> {
+    #[cfg(target_os = "linux")]
+    if !appindicator_present() {
+        anyhow::bail!("no AppIndicator library, so no system tray");
+    }
     let open = MenuItem::with_id(app, "tray-open", "Open Carbon", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "tray-quit", "Quit Carbon…", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &quit])?;
@@ -57,6 +61,15 @@ pub fn install(app: &AppHandle) -> anyhow::Result<()> {
         Ok(tray) => tray.map(|_| ()).map_err(Into::into),
         Err(_) => anyhow::bail!("no system tray on this desktop"),
     }
+}
+
+/// The names libappindicator-sys tries, asked first so a missing one is not a reported panic.
+#[cfg(target_os = "linux")]
+fn appindicator_present() -> bool {
+    [c"libayatana-appindicator3.so.1", c"libappindicator3.so.1"].iter().any(|name| {
+        let handle = unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_LAZY) };
+        !handle.is_null() && unsafe { libc::dlclose(handle) } == 0
+    })
 }
 
 /// Settings' "Show in menu bar" off the Mac: hides the icon or carries the

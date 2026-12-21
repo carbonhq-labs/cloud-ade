@@ -14,6 +14,9 @@
       }
     ]
   },
+  "plugins": {
+    "deep-link": { "desktop": { "schemes": ["carbon"] } }
+  },
   "bundle": {
     "targets": ["nsis"],
     "windows": {

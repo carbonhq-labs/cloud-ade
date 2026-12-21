@@ -302,6 +302,11 @@ pub async fn login_item(enabled: Option<bool>) -> Result<bool, String> {
 
 /// A Desktop Entry whose `Exec` survives spaces and the characters the spec reserves.
 fn autostart_entry(exe: &Path) -> String {
+    format!("[Desktop Entry]\nType=Application\nName=Carbon\nExec={}\nX-GNOME-Autostart-enabled=true\n", exec_quoted(exe))
+}
+
+/// `exe` as the program in a Desktop Entry `Exec` line.
+fn exec_quoted(exe: &Path) -> String {
     let mut quoted = String::new();
     // Escaped once for the quoted argument and again for the string value, so a
     // backslash is written four times and the others carry two before them.
@@ -315,5 +320,31 @@ fn autostart_entry(exe: &Path) -> String {
             _ => quoted.push(c),
         }
     }
-    format!("[Desktop Entry]\nType=Application\nName=Carbon\nExec=\"{quoted}\"\nX-GNOME-Autostart-enabled=true\n")
+    format!("\"{quoted}\"")
+}
+
+/// Make this AppImage the `carbon://` handler. deb and rpm installs get theirs
+/// from the bundler; an AppImage installs nothing, and moves when it updates.
+pub fn register_url_handler() {
+    let (Some(image), Some(home)) = (std::env::var_os("APPIMAGE"), std::env::home_dir()) else { return };
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .unwrap_or_else(|| home.join(".local/share"));
+    let entry = format!(
+        "[Desktop Entry]\nType=Application\nName=Carbon\nExec={} %u\nNoDisplay=true\nMimeType=x-scheme-handler/carbon;\n",
+        exec_quoted(Path::new(&image)),
+    );
+    let path = data.join("applications/carbon-links.desktop");
+    if std::fs::read_to_string(&path).is_ok_and(|current| current == entry) {
+        return;
+    }
+    let written = std::fs::create_dir_all(data.join("applications")).and_then(|()| std::fs::write(&path, entry));
+    if let Err(e) = written {
+        eprintln!("[links] could not register carbon:// links: {e}");
+        return;
+    }
+    let _ = std::process::Command::new("xdg-mime")
+        .args(["default", "carbon-links.desktop", "x-scheme-handler/carbon"])
+        .status();
 }

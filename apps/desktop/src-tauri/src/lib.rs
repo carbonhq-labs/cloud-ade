@@ -29,6 +29,8 @@ pub mod apps;
 mod windows_window;
 #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
 mod tray;
+#[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+mod app_instance;
 pub mod attachments;
 pub mod auto_continue;
 #[cfg(any(feature = "serve", feature = "desktop"))]
@@ -1005,6 +1007,15 @@ pub fn run() {
     let Some(activation) = windows_window::claim().expect("could not identify this Carbon window") else {
         return;
     };
+    #[cfg(target_os = "linux")]
+    let activation = match app_instance::claim() {
+        Ok(Some(listener)) => Some(listener),
+        Ok(None) => return,
+        Err(e) => {
+            eprintln!("[instance] running without single instance: {e}");
+            None
+        }
+    };
     let context = tauri::generate_context!();
     #[cfg(target_os = "macos")]
     if let Err(error) = desktop_service::check_install_location() {
@@ -1056,6 +1067,21 @@ pub fn run() {
             #[cfg(target_os = "linux")]
             if let Err(e) = tray::install(app.handle()) {
                 eprintln!("[tray] {e:#}");
+            }
+            #[cfg(target_os = "linux")]
+            if let Some(listener) = activation {
+                app_instance::listen(app.handle(), listener);
+            }
+            #[cfg(target_os = "linux")]
+            if !is_dev() && std::env::var_os("APPIMAGE").is_some() {
+                std::thread::spawn(desktop_service::register_url_handler);
+            }
+            #[cfg(any(windows, target_os = "linux"))]
+            {
+                let links = app_instance::launch_links();
+                if !links.is_empty() {
+                    deep_link::open(app.handle(), &links);
+                }
             }
             // Chromium first: it patches NSApp and starts its pump, and every
             // window already exists here for it to parent a view into.

@@ -11,7 +11,7 @@ use windows_sys::Win32::{
     },
 };
 
-/// A second Start menu launch restores the first window.
+/// A second launch restores the first window and passes it any `carbon://` link.
 pub fn claim() -> io::Result<Option<OwnedHandle>> {
     let path =
         crate::orchestration::socket_path().ok_or_else(|| io::Error::other("No Carbon home"))?;
@@ -31,6 +31,7 @@ pub fn claim() -> io::Result<Option<OwnedHandle>> {
     if !existing {
         return Ok(Some(event));
     }
+    crate::app_instance::hand_over()?;
     if unsafe { SetEvent(raw) } == 0 {
         return Err(io::Error::last_os_error());
     }
@@ -81,7 +82,7 @@ pub fn install(app: &AppHandle, event: OwnedHandle) -> anyhow::Result<()> {
         .name("carbon-activate".into())
         .spawn(move || {
             while unsafe { WaitForSingleObject(event.as_raw_handle(), INFINITE) } == WAIT_OBJECT_0 {
-                restore(&handle);
+                crate::app_instance::woken(&handle);
             }
         })?;
     Ok(())
