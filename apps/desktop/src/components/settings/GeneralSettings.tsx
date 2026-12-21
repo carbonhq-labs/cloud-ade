@@ -9,7 +9,7 @@ import { useFeatureFlags } from "@/hooks/useFeatureFlags";
 import { engines, setTaskPreferences, useTaskPreferences } from "@/lib/taskPreferences";
 import { invoke } from "@/lib/transport";
 import { useCloudAccount } from "@/lib/workspaceCloud";
-import { macDesktop, useMenuError } from "@/hooks/useMenuBar";
+import { macDesktop, nativeDesktop, useMenuError } from "@/hooks/useMenuBar";
 import SettingRow from "./SettingRow";
 
 function Choice<T extends string>({ label, description, value, options, onChange, disabled }: {
@@ -66,10 +66,10 @@ function LoginItem() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
-    if (macDesktop) void invoke<boolean>("login_item").then(setEnabled, e => setError(String(e)));
+    if (nativeDesktop) void invoke<boolean>("login_item").then(setEnabled, e => setError(String(e)));
   }, []);
   return <SettingRow id="login-item" label="Start at login"
-    description={error || (macDesktop ? "Start Carbon when you sign in" : "Available in Carbon for Mac")}>
+    description={error || (nativeDesktop ? "Start Carbon when you sign in" : "Available in the Carbon app")}>
     <Switch id="login-item" disabled={enabled === undefined || pending} checked={enabled ?? false} onCheckedChange={async next => {
       setPending(true);
       try {

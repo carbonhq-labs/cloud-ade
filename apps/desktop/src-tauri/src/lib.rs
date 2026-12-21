@@ -1253,7 +1253,6 @@ pub fn run() {
             quit::dismiss_quit,
             apps::list_open_apps,
             fonts::list_font_families,
-            #[cfg(target_os = "macos")]
             desktop_service::login_item,
             #[cfg(target_os = "macos")]
             desktop_service::set_menu_bar,

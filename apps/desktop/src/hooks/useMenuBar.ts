@@ -6,6 +6,8 @@ import { invoke } from "@/lib/transport";
 import { hasTaskAccess, isCloudConversation, type Overview, type Workspace } from "@/lib/workspaceCloud";
 
 export const macDesktop = IS_MAC && typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+/// The installed app on any platform, as opposed to a browser reaching a server.
+export const nativeDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 const changed = channel<void>();
 let error = "";
 export const useMenuError = () => useSyncExternalStore(changed.subscribe, () => error);

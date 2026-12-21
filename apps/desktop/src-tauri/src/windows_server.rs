@@ -234,3 +234,45 @@ pub async fn stop_server(updating: bool) -> Result<bool> {
 pub async fn stop() -> Result<()> {
     stop_server(false).await.map(|_| ())
 }
+
+const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+/// Beside the installer's `Carbon` value, which starts the server alone.
+const WINDOW_AT_LOGIN: &str = "CarbonWindow";
+
+/// Opens the window at sign-in, the way the Mac's login item does.
+#[tauri::command]
+pub async fn login_item(enabled: Option<bool>) -> Result<bool, String> {
+    if crate::is_dev() {
+        return Err("Start at login is available in the installed app.".into());
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let registered = || async { reg(&["query", RUN_KEY, "/v", WINDOW_AT_LOGIN]).await.map(|out| out.status.success()) };
+    match enabled {
+        Some(true) => {
+            let command = format!("\"{}\"", exe.display());
+            checked(reg(&["add", RUN_KEY, "/v", WINDOW_AT_LOGIN, "/t", "REG_SZ", "/d", &command, "/f"]).await?)?;
+        }
+        Some(false) if registered().await? => {
+            checked(reg(&["delete", RUN_KEY, "/v", WINDOW_AT_LOGIN, "/f"]).await?)?;
+        }
+        _ => {}
+    }
+    registered().await
+}
+
+async fn reg(args: &[&str]) -> Result<std::process::Output, String> {
+    tokio::process::Command::new("reg")
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .await
+        .map_err(|e| format!("Could not run reg: {e}"))
+}
+
+fn checked(out: std::process::Output) -> Result<(), String> {
+    if out.status.success() {
+        return Ok(());
+    }
+    let error = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    Err(if error.is_empty() { "Windows refused the sign-in setting.".into() } else { error })
+}
