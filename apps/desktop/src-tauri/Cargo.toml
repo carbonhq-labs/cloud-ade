@@ -1,6 +1,6 @@
 [package]
 name = "carbon"
-version = "0.1.4"
+version = "0.1.5"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
@@ -136,7 +136,7 @@ portable-pty = "0.9.0"
 
 png = "0.18"
 
-[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+[target.'cfg(any(windows, target_os = "macos", target_os = "linux"))'.dependencies]
 tauri = { version = "2", features = ["tray-icon"], optional = true }
 [target.'cfg(windows)'.dependencies]
 bzip2 = { version = "0.6", optional = true }

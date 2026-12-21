@@ -2,7 +2,7 @@
 & {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
-    $repo = 'matthieu-pm/carbonhq'
+    $repo = 'carbonhq-labs/cloud-ade'
     $asset = 'carbon-x86_64-pc-windows-msvc.zip'
     $channel = if ($env:CARBON_CHANNEL) { $env:CARBON_CHANNEL } else { 'stable' }
     $pinned = $env:CARBON_VERSION -and $env:CARBON_VERSION -ne 'latest'

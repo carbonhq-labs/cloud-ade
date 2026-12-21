@@ -8,7 +8,6 @@ type Platform = "macos" | "linux" | "windows";
 
 const ARCH_LABEL = { x86_64: "Intel / AMD · x86_64", aarch64: "ARM64 · aarch64" } as const;
 const FORMAT_LABEL = { appimage: "AppImage", deb: ".deb", rpm: ".rpm" } as const;
-const WINDOWS_BETA = `https://github.com/matthieu-pm/carbonhq/releases/download/windows-v0.33.7-beta.1`;
 
 const primary =
   "inline-flex h-10 items-center justify-center gap-2 self-start rounded-[6px] bg-white px-4 text-[14px] leading-5 font-medium text-[#0B0B0F] shadow-[inset_0_-1px_0_#4D4C4C,0_1px_2px_#00000040] transition-opacity hover:opacity-90 light:bg-[#0A0A0A] light:text-white light:shadow-[inset_0_-1px_0_#000,0_1px_2px_#00000040] [&>svg]:-mt-0.5";
@@ -17,7 +16,11 @@ const secondary =
 
 /// Three platforms side by side, the reader's own marked. Architecture stays an explicit
 /// choice: browser user agents often hide ARM hardware.
-export function PlatformDownloads({ macos, linux }: { macos: string; linux: LinuxDownloads }) {
+export function PlatformDownloads({ macos, linux, windows }: {
+  macos: string;
+  linux: LinuxDownloads;
+  windows: { installer: string; checksum: string };
+}) {
   const linuxBeta = Object.keys(linux).length === 0;
   const packages = linuxBeta ? LINUX_BETA : linux;
   const [platform, setPlatform] = useState<Platform | null>(null);
@@ -69,10 +72,10 @@ export function PlatformDownloads({ macos, linux }: { macos: string; linux: Linu
 
         <Column name="Windows" beta mine={platform === "windows"} note="Windows 11 x64 · Unsigned installer">
           <div className="flex flex-col items-start gap-3">
-            <a href={`${WINDOWS_BETA}/SHA256SUMS`} className="text-[13px] leading-5 text-white/70 underline underline-offset-4 light:text-black/60">
+            <a href={windows.checksum} className="text-[13px] leading-5 text-white/70 underline underline-offset-4 light:text-black/60">
               SHA-256 checksum
             </a>
-            <a href={`${WINDOWS_BETA}/Carbon_0.33.7_x64-setup.exe`} className={primary}>
+            <a href={windows.installer} className={primary}>
               <svg className="size-4" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
                 <path d="M0 0h7.5v7.5H0zM8.5 0H16v7.5H8.5zM0 8.5h7.5V16H0zM8.5 8.5H16V16H8.5z" />
               </svg>

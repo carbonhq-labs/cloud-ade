@@ -5,7 +5,10 @@ import { useTaskPreferences } from "@/lib/taskPreferences";
 import { invoke } from "@/lib/transport";
 import { hasTaskAccess, isCloudConversation, type Overview, type Workspace } from "@/lib/workspaceCloud";
 
-export const macDesktop = IS_MAC && typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+/// The installed app on any platform, as opposed to a browser reaching a server.
+export const nativeDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+/// Where the icon and counts live: the menu bar on a Mac, the tray elsewhere.
+export const TRAY_NAME = IS_MAC ? "menu bar" : "system tray";
 const changed = channel<void>();
 let error = "";
 export const useMenuError = () => useSyncExternalStore(changed.subscribe, () => error);
@@ -18,7 +21,7 @@ export function useMenuBar(overview: Overview | undefined, current: Workspace | 
       (menuItem === "waiting" ? m.lease?.waiting : m.lease?.working && !m.lease.waiting)).length
     : local[menuItem];
   useEffect(() => {
-    if (!macDesktop) return;
+    if (!nativeDesktop) return;
     let active = true;
     const finish = (message: string) => {
       if (active && error !== message) {

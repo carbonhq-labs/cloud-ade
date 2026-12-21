@@ -9,7 +9,7 @@ import { useFeatureFlags } from "@/hooks/useFeatureFlags";
 import { engines, setTaskPreferences, useTaskPreferences } from "@/lib/taskPreferences";
 import { invoke } from "@/lib/transport";
 import { useCloudAccount } from "@/lib/workspaceCloud";
-import { macDesktop, useMenuError } from "@/hooks/useMenuBar";
+import { nativeDesktop, TRAY_NAME, useMenuError } from "@/hooks/useMenuBar";
 import SettingRow from "./SettingRow";
 
 function Choice<T extends string>({ label, description, value, options, onChange, disabled }: {
@@ -66,10 +66,10 @@ function LoginItem() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
-    if (macDesktop) void invoke<boolean>("login_item").then(setEnabled, e => setError(String(e)));
+    if (nativeDesktop) void invoke<boolean>("login_item").then(setEnabled, e => setError(String(e)));
   }, []);
   return <SettingRow id="login-item" label="Start at login"
-    description={error || (macDesktop ? "Start Carbon when you sign in" : "Available in Carbon for Mac")}>
+    description={error || (nativeDesktop ? "Start Carbon when you sign in" : "Available in the Carbon app")}>
     <Switch id="login-item" disabled={enabled === undefined || pending} checked={enabled ?? false} onCheckedChange={async next => {
       setPending(true);
       try {
@@ -101,18 +101,19 @@ export function DesktopSettings({ children }: { children: ReactNode }) {
         value={prefs.engine} options={(Object.keys(engines) as (keyof typeof engines)[]).map(value => ({ value, label: value }))}
         onChange={engine => setTaskPreferences({ engine })} />
       <LoginItem />
-      <SettingRow id="menu-bar" label="Show in menu bar"
-        description={error || (macDesktop ? "Keep the Carbon icon and thread counts in the menu bar" : "Available in Carbon for Mac")}>
-        <Switch id="menu-bar" checked={macDesktop && prefs.menuBar} disabled={!macDesktop}
+      <SettingRow id="menu-bar" label={`Show in ${TRAY_NAME}`}
+        description={error || (nativeDesktop ? `Keep the Carbon icon and thread counts in the ${TRAY_NAME}` : "Available in the Carbon app")}>
+        <Switch id="menu-bar" checked={nativeDesktop && prefs.menuBar} disabled={!nativeDesktop}
           onCheckedChange={menuBar => setTaskPreferences({ menuBar })} />
       </SettingRow>
-      <Choice label="Menu bar organization" description={organizations.length ? "Which organization’s threads the menu bar follows" : "The menu bar follows threads on this device"}
-        disabled={!macDesktop || !prefs.menuBar || !organizations.length}
+      <Choice label={`${TRAY_NAME[0].toUpperCase()}${TRAY_NAME.slice(1)} organization`}
+        description={organizations.length ? `Which organization’s threads the ${TRAY_NAME} follows` : `The ${TRAY_NAME} follows threads on this device`}
+        disabled={!nativeDesktop || !prefs.menuBar || !organizations.length}
         value={organizations.some(o => o.value === prefs.menuWorkspace) ? prefs.menuWorkspace : ""}
         options={[{ value: "", label: "Last used" }, ...organizations]}
         onChange={menuWorkspace => setTaskPreferences({ menuWorkspace })} />
-      <Choice label="Menu bar item" description="Show the icon alone or include a thread count"
-        disabled={!macDesktop || !prefs.menuBar} value={prefs.menuItem}
+      <Choice label={`${TRAY_NAME[0].toUpperCase()}${TRAY_NAME.slice(1)} item`} description="Show the icon alone or include a thread count"
+        disabled={!nativeDesktop || !prefs.menuBar} value={prefs.menuItem}
         options={[{ value: "icon", label: "Icon only" }, { value: "running", label: "Running threads" }, { value: "waiting", label: "Needs input" }] as const}
         onChange={menuItem => setTaskPreferences({ menuItem })} />
     </div>

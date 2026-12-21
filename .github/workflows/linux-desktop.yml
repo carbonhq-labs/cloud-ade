@@ -86,6 +86,13 @@ jobs:
         run: |
           python3 scripts/linux-packaging/beta.py prepare "$GITHUB_REF_NAME"
           echo "LINUX_BETA_TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+      # The Mac release's free, local-only build. Both are read at compile time
+      # by Vite and by `option_env!`, so they must be set before either build.
+      - name: Use the local-only release configuration
+        if: inputs.release
+        run: |
+          echo "VITE_CARBON_LOCAL_ONLY=1" >> "$GITHUB_ENV"
+          echo "VITE_CARBON_CLOUD_URL=" >> "$GITHUB_ENV"
       - name: Build desktop and Chromium helper
         working-directory: apps/desktop
         run: |

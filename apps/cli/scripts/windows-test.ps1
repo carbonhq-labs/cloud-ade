@@ -26,7 +26,7 @@ if ($manifest -cnotmatch ('^[a-f0-9]{64}  ' + [regex]::Escape($assetName) + '\n\
 }
 
 function Invoke-RestMethod([string] $Uri, [switch] $UseBasicParsing) {
-    if ($Uri -ne 'https://api.github.com/repos/matthieu-pm/carbonhq/releases?per_page=100') { throw $Uri }
+    if ($Uri -ne 'https://api.github.com/repos/carbonhq-labs/cloud-ade/releases?per_page=100') { throw $Uri }
     $files = @(@{ name = $assetName }, @{ name = "$assetName.sha256" })
     foreach ($releaseTag in 'v40.0.0','cli-v1.2.0-beta.2','cli-v1.1.3','cli-v1.1.3-beta.1','cli-v1.2.0-beta.11','cli-v1.0.0') {
         @{ tag_name = $releaseTag; assets = $files }
@@ -36,7 +36,7 @@ function Invoke-RestMethod([string] $Uri, [switch] $UseBasicParsing) {
 }
 
 function Invoke-WebRequest([string] $Uri, [string] $OutFile, [switch] $UseBasicParsing) {
-    $base = "https://github.com/matthieu-pm/carbonhq/releases/download/$($remote.Wanted)/$assetName"
+    $base = "https://github.com/carbonhq-labs/cloud-ade/releases/download/$($remote.Wanted)/$assetName"
     if ($Uri -notin $base,"$base.sha256") { throw "Unexpected download $Uri" }
     $remote.Downloads++
     [IO.File]::Copy((Join-Path $package ([IO.Path]::GetFileName($Uri))), $OutFile)

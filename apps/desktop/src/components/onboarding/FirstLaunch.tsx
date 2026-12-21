@@ -9,6 +9,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { useCloud } from "@/components/cloud/useCloud";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { WindowControls } from "@/components/layout/WindowControls";
 import { readLocalStorage, useLocalStorage, writeLocalStorage } from "@/hooks/useLocalStorage";
 import { invoke, LOCAL } from "@/lib/transport";
 import { advanceSignup, managedCloud, restoreCloudSession, useCloudAccount } from "@/lib/workspaceCloud";
@@ -76,7 +77,7 @@ export default function FirstLaunch({ children }: { children: ReactNode }) {
 
 function Screen({ children, landing = false }: { children: ReactNode; landing?: boolean }) {
   return <TooltipProvider><main inert={landing} className="first-run grid h-dvh overflow-y-auto bg-background px-5 pt-20 pb-12 text-foreground text-ui">
-    <div data-tauri-drag-region="deep" className="fixed inset-x-0 top-0 z-10 h-10" />
+    <div data-tauri-drag-region="deep" className="fixed inset-x-0 top-0 z-10 flex h-10 justify-end"><WindowControls /></div>
     <div className="m-auto w-full max-w-[800px] min-w-0">{children}</div>
   </main></TooltipProvider>;
 }

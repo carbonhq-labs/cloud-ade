@@ -79,7 +79,7 @@ import { FONT_SLOTS } from "@/lib/fontSize";
 import ShortcutsSettings from "@/components/settings/ShortcutsSettings";
 import TranscriptionSettings, { MicrophoneRow } from "@/components/settings/TranscriptionSettings";
 import { useTranscriptionSettings } from "@/hooks/useTranscription";
-import { IS_MAC, FILE_MANAGER, LOCAL_MACHINE } from "@/lib/platform";
+import { IS_LINUX, FILE_MANAGER, LOCAL_MACHINE } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import type {
   ExternalApp,
@@ -753,7 +753,7 @@ function BrowserRow() {
         )
       }
     >
-      {!IS_MAC ? (
+      {IS_LINUX ? (
         <span className="text-ui text-muted-foreground">Included with Carbon</span>
       ) : chromiumBusy(status) ? (
         status.state === "downloading" ? (

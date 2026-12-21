@@ -5,8 +5,19 @@ export const IS_MAC =
 export const IS_WINDOWS =
   typeof navigator !== "undefined" && /^Win/.test(navigator.platform);
 
+export const IS_LINUX =
+  typeof navigator !== "undefined" && /Linux/.test(navigator.platform) && !/Android/.test(navigator.userAgent);
+
+/// How this machine installs the GitHub CLI. Debian and Ubuntu are most Linux
+/// desktops, and a Fedora reader knows `dnf` from `apt`.
+export const GH_INSTALL = IS_WINDOWS ? "winget install --id GitHub.cli" : IS_LINUX ? "sudo apt install gh" : "brew install gh";
+
 /// A Windows browser can be viewing a Mac or Linux server, where fx still runs.
 export const IS_WINDOWS_DESKTOP = IS_WINDOWS &&
+  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+/// The Windows or Linux app: frameless, with no native menu row to carry shortcuts.
+export const NON_MAC_DESKTOP = !IS_MAC &&
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 export const LOCAL_MACHINE = IS_MAC ? "This Mac" : IS_WINDOWS ? "This PC" : "This computer";

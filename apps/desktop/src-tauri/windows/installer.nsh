@@ -25,5 +25,6 @@
   !insertmacro CarbonStopIfIdle
   ExecWait '"$INSTDIR\CarbonDesktop.exe" --uninstall-cli' $0
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Carbon"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "CarbonWindow"
   SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=3000
 !macroend

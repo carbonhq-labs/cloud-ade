@@ -7,6 +7,7 @@ import { DROP_ATTR } from "@/lib/dragSession";
 import { cn } from "@/lib/utils";
 import { EMPTY_VIEW } from "@/lib/groups";
 import { RAIL_W } from "@/components/layout/Rail";
+import { WindowControls } from "@/components/layout/WindowControls";
 
 type AppShellProps = {
   /// The always-on navigation column at the window's left edge.
@@ -150,7 +151,10 @@ export default function AppShell({
     // browser's tab strip sits over its pages.
     <div className="app-shell relative flex h-full w-full flex-col overflow-hidden" data-sidebar-motion={sidebarMotion && motionReady}>
       {/* The sheet can start behind the header or below it. */}
-      <div className="absolute inset-x-0 top-0 z-30">{header}</div>
+      <div className="absolute inset-x-0 top-0 z-30 flex">
+        <div className="min-w-0 flex-1">{header}</div>
+        <WindowControls />
+      </div>
       {/* Not `overflow-hidden`: the sheet's ring and shadow sit just outside it,
           and the top edge would be cut away. The window clips already. */}
       <div className="flex min-h-0 flex-1">
