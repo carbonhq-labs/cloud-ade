@@ -140,6 +140,16 @@ under a retained flock. An operation's reservation precedes child submission;
 receipt replay recovers the task even if the original reply was lost. A task is
 not the session's unread status or the harness's checklist.
 
+**Neither worker reads a file that has not moved.** Both run every 250ms, and
+finished tasks and delivered messages are kept for good, so rereading them cost a
+third of a core on a long used home. The registry and the inbox are held in memory
+beside a `FileStamp` of the file and of the folder, and every read checks it first,
+so a write by another process is still seen. A folder changed in the last two
+seconds is listed again each time, since two changes in one clock tick share an
+mtime. Mail for an archived session starts no worker until it is unarchived. A
+task's byte cursors and running text are saved only with the next change its log
+could not give back: a restart replays from the older cursor to the same place.
+
 The worker tails normalized JSONL from durable byte cursors, skips subagent
 frames and freezes the closing result. Inbox prompt event IDs are recorded before
 append under the task lock, so replay binds the exact opening prompt and each

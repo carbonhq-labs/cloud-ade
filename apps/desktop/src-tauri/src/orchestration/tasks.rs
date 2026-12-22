@@ -56,7 +56,7 @@ struct Record {
     push_refused: bool,
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct Registry {
     version: u32,
     tasks: BTreeMap<String, Record>,
@@ -64,40 +64,77 @@ struct Registry {
     opaque: BTreeMap<String, serde_json::Value>,
 }
 
+/// The registry as last read or written here, beside the stamp of the file it came from.
+type Cached = Option<(PathBuf, store::FileStamp, Arc<Registry>)>;
+static REGISTRY: Mutex<Cached> = Mutex::new(None);
+
+async fn registry_root() -> Result<PathBuf> {
+    Ok(store::get_home_app_dir().await?.join("delegated-tasks"))
+}
+
+/// The registry at `path`, from memory while the file has not moved.
+///
+/// Finished tasks stay in it for good, so it reaches megabytes, and the workers
+/// ask for it several times a second. Every read still stamps the file, so another
+/// process's write is seen.
+async fn read_registry(path: &Path) -> Result<Arc<Registry>> {
+    // Stamped before the read, so a file replaced between the two costs a
+    // re-read, never a stale answer.
+    let stamp = store::FileStamp::of(path).await;
+    if let (Some(stamp), Some((from, cached, registry))) = (stamp, &*REGISTRY.lock().unwrap()) {
+        if *cached == stamp && from == path {
+            return Ok(registry.clone());
+        }
+    }
+    let bytes = match tokio::fs::read(path).await {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Arc::new(Registry { version: 1, ..Default::default() }));
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let raw: serde_json::Value = serde_json::from_slice(&bytes)?;
+    if raw["version"] != 1 { bail!("unsupported task registry version; update Carbon"); }
+    let entries = raw["tasks"].as_object().context("task registry has no task map")?;
+    let mut registry = Registry { version: 1, ..Default::default() };
+    for (id, value) in entries {
+        match serde_json::from_value(value.clone()) {
+            Ok(record) => { registry.tasks.insert(id.clone(), record); }
+            Err(error) => {
+                eprintln!("[task record {id}] {error:#}");
+                registry.opaque.insert(id.clone(), value.clone());
+            }
+        }
+    }
+    let registry = Arc::new(registry);
+    if let Some(stamp) = stamp {
+        *REGISTRY.lock().unwrap() = Some((path.to_owned(), stamp, registry.clone()));
+    }
+    Ok(registry)
+}
+
+/// The registry as it stands, for a caller that writes nothing. It takes no lock:
+/// a write lands by rename, so this is always one whole version of it.
+async fn snapshot() -> Result<Arc<Registry>> {
+    let key = receipts::hash(b"registry");
+    read_registry(&registry_root().await?.join(format!("{key}.json"))).await
+}
+
 struct Locked {
     path: PathBuf,
     lock: Arc<std::fs::File>,
-    registry: Registry,
+    registry: Arc<Registry>,
 }
 
 impl Locked {
     /// Serialize dependency edits and publication through the same durable registry lock.
     async fn load() -> Result<Self> {
-        let root = store::get_home_app_dir().await?.join("delegated-tasks");
-        let (path, lock) = receipts::locked_path(&root, "registry").await?;
-        let registry = match tokio::fs::read(&path).await {
-            Ok(bytes) => {
-                let raw: serde_json::Value = serde_json::from_slice(&bytes)?;
-                if raw["version"] != 1 { bail!("unsupported task registry version; update Carbon"); }
-                let entries = raw["tasks"].as_object().context("task registry has no task map")?;
-                let mut registry = Registry { version: 1, ..Default::default() };
-                for (id, value) in entries {
-                    match serde_json::from_value(value.clone()) {
-                        Ok(record) => { registry.tasks.insert(id.clone(), record); }
-                        Err(error) => {
-                            eprintln!("[task record {id}] {error:#}");
-                            registry.opaque.insert(id.clone(), value.clone());
-                        }
-                    }
-                }
-                registry
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Registry {
-                version: 1,
-                ..Default::default()
-            },
-            Err(error) => return Err(error.into()),
-        };
+        Self::load_at(&registry_root().await?).await
+    }
+
+    async fn load_at(root: &Path) -> Result<Self> {
+        let (path, lock) = receipts::locked_path(root, "registry").await?;
+        let registry = read_registry(&path).await?;
         Ok(Self {
             path,
             lock,
@@ -105,25 +142,69 @@ impl Locked {
         })
     }
 
+    /// The tasks to edit, copied off the shared registry on the first edit alone.
+    fn tasks_mut(&mut self) -> &mut BTreeMap<String, Record> {
+        &mut Arc::make_mut(&mut self.registry).tasks
+    }
+
+    /// Puts back a record worked on apart, writing the file only where something
+    /// moved that its session's log could not say again.
+    async fn put(&mut self, record: Record) -> Result<()> {
+        let id = record.summary.task_id.clone();
+        let old = self.registry.tasks.get(&id).context("no task with that ID")?;
+        if serde_json::to_vec(old)? == serde_json::to_vec(&record)? {
+            return Ok(());
+        }
+        let durable = serde_json::to_vec(&old.without_progress())? != serde_json::to_vec(&record.without_progress())?;
+        self.tasks_mut().insert(id, record);
+        if durable {
+            return self.save().await;
+        }
+        // Kept beside the stamp it was read under: a write by anyone else drops
+        // it, and the replay runs again from the offset on disk.
+        if let Some((path, _, registry)) = &mut *REGISTRY.lock().unwrap() {
+            if *path == self.path { *registry = self.registry.clone(); }
+        }
+        Ok(())
+    }
+
     /// The fsync retains ownership even when its awaiting task is canceled.
     async fn save(&self) -> Result<()> {
-        let mut value = serde_json::to_value(&self.registry)?;
-        let tasks = value["tasks"].as_object_mut().context("task registry has no task map")?;
-        for (id, raw) in &self.registry.opaque { tasks.insert(id.clone(), raw.clone()); }
-        let (path, lock, bytes) = (
-            self.path.clone(),
-            self.lock.clone(),
-            serde_json::to_vec(&value)?,
-        );
+        let bytes = if self.registry.opaque.is_empty() {
+            serde_json::to_vec(&*self.registry)?
+        } else {
+            let mut value = serde_json::to_value(&*self.registry)?;
+            let tasks = value["tasks"].as_object_mut().context("task registry has no task map")?;
+            for (id, raw) in &self.registry.opaque { tasks.insert(id.clone(), raw.clone()); }
+            serde_json::to_vec(&value)?
+        };
+        let (path, lock, registry) = (self.path.clone(), self.lock.clone(), self.registry.clone());
         tokio::task::spawn_blocking(move || -> Result<()> {
             let _lock = lock;
             store::write_private_atomic(&path, &bytes)?;
+            // Still under the lock every writer takes, so this is the file just written.
+            *REGISTRY.lock().unwrap() = store::FileStamp::of_blocking(&path).map(|stamp| (path.clone(), stamp, registry));
             #[cfg(unix)]
             std::fs::File::open(path.parent().context("task registry has no directory")?)?
                 .sync_all()?;
             Ok(())
         })
         .await?
+    }
+}
+
+impl Record {
+    /// This record without how far its logs were read, which reading them again
+    /// from an older offset arrives back at.
+    fn without_progress(&self) -> Self {
+        Self {
+            offset: 0,
+            ack_offset: 0,
+            text: String::new(),
+            message_id: None,
+            text_blocks: BTreeMap::new(),
+            ..self.clone()
+        }
     }
 }
 
@@ -249,11 +330,7 @@ pub(super) async fn register(
         request_id: Some(receipt.request_id.clone()),
     };
     if options.awaited {
-        let parent = locked
-            .registry
-            .tasks
-            .get_mut(active_parent.as_ref().unwrap())
-            .unwrap();
+        let parent = locked.tasks_mut().get_mut(active_parent.as_ref().unwrap()).unwrap();
         parent.summary.awaited_task_ids.push(task_id.clone());
     }
     let source = store::get_session_index_item(&receipt.session_id).await?;
@@ -267,11 +344,11 @@ pub(super) async fn register(
     let offset = complete_offset(&receipt.session_id).await?;
     let prior_deliveries = inbox::pending_deliveries()
         .await?
-        .into_iter()
+        .iter()
         .filter(|d| d.session_id == receipt.session_id)
-        .map(|d| d.message_id)
+        .map(|d| d.message_id.clone())
         .collect();
-    locked.registry.tasks.insert(
+    locked.tasks_mut().insert(
         task_id.clone(),
         Record {
             summary: summary.clone(),
@@ -306,9 +383,8 @@ pub(super) async fn register(
 /// The session that delegated `child`'s unfinished task, which need not be
 /// the session that created `child`: a task can be sent to any session.
 pub(super) async fn delegator(child: &str) -> Result<Option<String>> {
-    Ok(Locked::load()
+    Ok(snapshot()
         .await?
-        .registry
         .tasks
         .values()
         .find(|r| r.summary.child_session_id == child && r.summary.result.is_none())
@@ -317,11 +393,8 @@ pub(super) async fn delegator(child: &str) -> Result<Option<String>> {
 
 /// Recover a missing creation reply from its durable task and the acknowledged session index.
 pub(super) async fn by_operation(operation: &str) -> Result<Option<TaskSummary>> {
-    let found = {
-        let locked = Locked::load().await?;
-        locked.registry.tasks.values().find(|r| r.summary.operation_id == operation)
-            .map(|r| (r.summary.clone(), r.create))
-    };
+    let found = snapshot().await?.tasks.values().find(|r| r.summary.operation_id == operation)
+        .map(|r| (r.summary.clone(), r.create));
     let Some((mut summary, create)) = found else { return Ok(None); };
     if create && summary.configuration.is_none() {
         if let Ok(Some(item)) = store::get_session_index_item(&summary.child_session_id).await {
@@ -331,9 +404,22 @@ pub(super) async fn by_operation(operation: &str) -> Result<Option<TaskSummary>>
     Ok(Some(summary))
 }
 
-/// Recovery reads immutable results without opening another task state machine.
-pub(crate) async fn recovery_summaries() -> Result<Vec<TaskSummary>> {
-    Ok(Locked::load().await?.registry.tasks.values().map(|record| record.summary.clone()).collect())
+/// Interrupted tasks run by `session`, or by any session: immutable results,
+/// read without opening another task state machine.
+pub(crate) async fn interrupted_tasks(session: Option<&str>) -> Result<Vec<TaskSummary>> {
+    Ok(snapshot()
+        .await?
+        .tasks
+        .values()
+        .map(|r| &r.summary)
+        .filter(|s| s.state == TaskState::Interrupted && session.is_none_or(|id| id == s.child_session_id))
+        .cloned()
+        .collect())
+}
+
+/// Whether `operation` opened a delegated task.
+pub(crate) async fn is_tracked(operation: &str) -> Result<bool> {
+    Ok(snapshot().await?.tasks.values().any(|r| r.summary.operation_id == operation))
 }
 
 pub(crate) struct SubmissionGuard {
@@ -375,18 +461,16 @@ pub(crate) async fn prompt(
     if canceled(&locked.registry, session, Some(operation)) {
         return Ok(None);
     }
-    let mut changed = false;
-    for record in locked.registry.tasks.values_mut() {
-        if record.summary.operation_id == operation && record.summary.result.is_none() {
-            record.opening_event = Some(event_id.into());
-            changed = true;
+    let opens = |r: &Record| r.summary.operation_id == operation && r.summary.result.is_none();
+    if locked.registry.tasks.values().any(|r| opens(r) || r.wake_operation == operation) {
+        for record in locked.tasks_mut().values_mut() {
+            if opens(record) {
+                record.opening_event = Some(event_id.into());
+            }
+            if record.wake_operation == operation {
+                record.completion_event = Some(event_id.into());
+            }
         }
-        if record.wake_operation == operation {
-            record.completion_event = Some(event_id.into());
-            changed = true;
-        }
-    }
-    if changed {
         locked.save().await?;
     }
     Ok(Some(SubmissionGuard { _locked: locked }))
@@ -399,7 +483,7 @@ pub(crate) async fn prompt(
 pub(crate) async fn reparent(old: &str, new: &str) -> Result<usize> {
     let mut locked = Locked::load().await?;
     let mut moved = 0;
-    for record in locked.registry.tasks.values_mut() {
+    for record in locked.tasks_mut().values_mut() {
         let summary = &mut record.summary;
         if summary.parent_session_id == old
             && summary.completion_delivery.is_none()
@@ -418,9 +502,8 @@ pub(crate) async fn reparent(old: &str, new: &str) -> Result<usize> {
 
 /// Only tracked creation needs a slot before its process has been inserted.
 pub(crate) async fn tracked_create(session: &str) -> Result<bool> {
-    Ok(Locked::load()
+    Ok(snapshot()
         .await?
-        .registry
         .tasks
         .values()
         .any(|r| r.create && r.summary.child_session_id == session))
@@ -428,9 +511,8 @@ pub(crate) async fn tracked_create(session: &str) -> Result<bool> {
 
 /// Follow-up sends may resume after cleanup; only new creates keep their permanent reservation fence.
 pub(crate) async fn cleanup_pending(session: &str) -> Result<bool> {
-    Ok(Locked::load()
+    Ok(snapshot()
         .await?
-        .registry
         .tasks
         .values()
         .any(|r| r.summary.child_session_id == session && (r.stop_pending || r.clear_pending)))
@@ -439,7 +521,7 @@ pub(crate) async fn cleanup_pending(session: &str) -> Result<bool> {
 /// A cheap fence check also protects a create canceled before it acquired its session slot.
 pub(crate) async fn dispatch_canceled(session: &str, operation: Option<&str>) -> Result<bool> {
     Ok(canceled(
-        &Locked::load().await?.registry,
+        &*snapshot().await?,
         session,
         operation,
     ))
@@ -470,8 +552,7 @@ fn finish(record: &mut Record, outcome: TaskState, text: &str) {
 pub(super) async fn failed(operation: &str, error: &str) -> Result<()> {
     let mut locked = Locked::load().await?;
     if let Some(record) = locked
-        .registry
-        .tasks
+        .tasks_mut()
         .values_mut()
         .find(|r| r.summary.operation_id == operation)
     {
@@ -613,16 +694,21 @@ fn references(text: &str) -> Vec<String> {
 }
 
 /// Advance only over whole records so a partial append can be retried after restart.
-async fn read_events(
-    record: &mut Record,
-    completion_events: &HashMap<String, String>,
-) -> Result<bool> {
+async fn read_events(record: &mut Record, registry: &Registry) -> Result<bool> {
     let path = store::get_session_path(&record.summary.child_session_id).await?;
     let file = match tokio::fs::File::open(path).await {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(error.into()),
     };
+    if file.metadata().await?.len() <= record.offset {
+        return Ok(false);
+    }
+    let completion_events = registry
+        .tasks
+        .iter()
+        .filter_map(|(id, r)| r.completion_event.clone().map(|e| (id.clone(), e)))
+        .collect();
     let mut reader = tokio::io::BufReader::new(file);
     reader.seek(std::io::SeekFrom::Start(record.offset)).await?;
     let mut changed = false;
@@ -635,7 +721,7 @@ async fn read_events(
         }
         let event: AgentEvent =
             serde_json::from_str(&line).context("could not replay delegated task events")?;
-        apply(record, &event, completion_events);
+        apply(record, &event, &completion_events);
         record.offset += bytes as u64;
         changed = true;
     }
@@ -644,7 +730,7 @@ async fn read_events(
 
 /// Parent consumption needs log evidence beyond the inbox provider-submission acknowledgment.
 async fn acknowledge(record: &mut Record) -> Result<()> {
-    if record.summary.completion_acknowledged || record.completion_event.is_none() {
+    if !unacknowledged(record) {
         return Ok(());
     }
     if !inbox::find(&record.wake_operation)
@@ -697,9 +783,8 @@ pub(super) async fn request(request: TaskRequest) -> Result<Response> {
     };
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(timeout);
     loop {
-        let mut summary = Locked::load()
+        let mut summary = snapshot()
             .await?
-            .registry
             .tasks
             .get(request.id())
             .context(
@@ -751,7 +836,7 @@ async fn cancel(id: &str) -> Result<()> {
         }
     }
     for task in selected {
-        let record = locked.registry.tasks.get_mut(&task).unwrap();
+        let record = locked.tasks_mut().get_mut(&task).unwrap();
         record.suppress_delivery = task != id;
         if record.summary.result.is_none() {
             if let Some(item) =
@@ -792,99 +877,73 @@ pub(super) async fn recover_startup(app: &Sink) -> Result<()> {
     tick(app, true).await
 }
 
+/// The questions and state `record` should show, where they are not what it shows.
+fn question_state(record: &Record, recovering: bool) -> Option<(Vec<serde_json::Value>, TaskState)> {
+    let questions = if recovering { vec![] } else { live_questions(&record.summary.child_session_id) };
+    let state = match record.summary.state {
+        _ if !questions.is_empty() => TaskState::Blocked,
+        TaskState::Blocked if record.started => TaskState::Running,
+        TaskState::Blocked => TaskState::Queued,
+        state => state,
+    };
+    (questions != record.summary.questions || state != record.summary.state).then_some((questions, state))
+}
+
+/// A result handed to its parent whose reading of it the parent's log has not shown yet.
+fn unacknowledged(record: &Record) -> bool {
+    !record.summary.completion_acknowledged && record.completion_event.is_some()
+}
+
 /// The session slot precedes the registry lock, fencing finalization against queued follow-ups.
 async fn tick(app: &Sink, recovering: bool) -> Result<()> {
-    {
+    let asking = |r: &Record| r.summary.result.is_none() && question_state(r, recovering).is_some();
+    if snapshot().await?.tasks.values().any(asking) {
         let mut locked = Locked::load().await?;
-        let before = serde_json::to_vec(&locked.registry)?;
-        for record in locked
-            .registry
-            .tasks
-            .values_mut()
-            .filter(|r| r.summary.result.is_none())
-        {
-            record.summary.questions = if recovering {
-                vec![]
-            } else {
-                live_questions(&record.summary.child_session_id)
-            };
-            if !record.summary.questions.is_empty() {
-                record.summary.state = TaskState::Blocked;
-            } else if record.summary.state == TaskState::Blocked {
-                record.summary.state = if record.started {
-                    TaskState::Running
-                } else {
-                    TaskState::Queued
-                };
+        for record in locked.tasks_mut().values_mut().filter(|r| r.summary.result.is_none()) {
+            if let Some((questions, state)) = question_state(record, recovering) {
+                record.summary.questions = questions;
+                record.summary.state = state;
             }
         }
-        if before != serde_json::to_vec(&locked.registry)? {
-            locked.save().await?;
-        }
+        locked.save().await?;
     }
-    let records = Locked::load()
-        .await?
-        .registry
-        .tasks
-        .values()
-        .cloned()
-        .collect::<Vec<_>>();
-    for snapshot in records.iter().filter(|r| r.summary.result.is_none()) {
+    let registry = snapshot().await?;
+    for id in registry.tasks.iter().filter(|(_, r)| r.summary.result.is_none()).map(|(id, _)| id) {
         let Some(activity) = manager()
-            .task_activity(&snapshot.summary.child_session_id)
+            .task_activity(&registry.tasks[id].summary.child_session_id)
             .await
         else {
             continue;
         };
         let mut locked = Locked::load().await?;
-        let completion_events = locked
-            .registry
-            .tasks
-            .iter()
-            .filter_map(|(id, r)| r.completion_event.clone().map(|e| (id.clone(), e)))
-            .collect();
-        let done: HashSet<_> = locked
-            .registry
-            .tasks
-            .iter()
-            .filter(|(_, r)| r.summary.result.is_some())
-            .map(|(id, _)| id.clone())
-            .collect();
-        let record = locked
-            .registry
-            .tasks
-            .get_mut(&snapshot.summary.task_id)
-            .unwrap();
+        // Worked on apart from the registry, which is copied only once this moved.
+        let mut record = locked.registry.tasks[id].clone();
         if record.summary.result.is_some() {
             continue;
         }
-        let before = serde_json::to_vec(record)?;
-        if let Err(error) = read_events(record, &completion_events).await {
+        if let Err(error) = read_events(&mut record, &locked.registry).await {
             finish(
-                record,
+                &mut record,
                 TaskState::Interrupted,
                 &format!("Task replay could not read its transcript: {error:#}"),
             );
-            locked.save().await?;
+            locked.put(record).await?;
             continue;
         }
         record.summary.questions = if recovering {
             vec![]
         } else {
-            QUESTIONS
-                .get_or_init(Default::default)
-                .lock()
-                .unwrap()
-                .get(&record.summary.child_session_id)
-                .map(|q| q.values().cloned().collect())
-                .unwrap_or_default()
+            live_questions(&record.summary.child_session_id)
         };
         let pending = inbox::pending_deliveries().await?;
         let dependencies_done = record
             .summary
             .awaited_task_ids
             .iter()
-            .all(|id| done.contains(id) && record.received.contains(id));
+            .all(|id| {
+                locked.registry.tasks.get(id).is_some_and(|r| r.summary.result.is_some())
+                    && record.received.contains(id)
+            });
         let in_flight = activity.busy
             || pending.iter().any(|d| {
                 d.session_id == record.summary.child_session_id
@@ -909,10 +968,10 @@ async fn tick(app: &Sink, recovering: bool) -> Result<()> {
         }
         if !record.started && !record.create {
             match inbox::find(&record.summary.operation_id).await?.map(|d| d.state) {
-                Some(carbon_proto::DeliveryState::Failed) => finish(record, TaskState::Failed, "The task's opening message failed before submission."),
-                Some(carbon_proto::DeliveryState::Canceled) => finish(record, TaskState::Canceled, "The task's opening message was canceled before submission."),
-                Some(carbon_proto::DeliveryState::Uncertain) => finish(record, TaskState::Interrupted, "The task's opening message has uncertain delivery. Inspect the session before starting new work."),
-                None if recovering => finish(record, TaskState::Interrupted, "The server stopped before accepting the task's opening message. No work was retried."),
+                Some(carbon_proto::DeliveryState::Failed) => finish(&mut record, TaskState::Failed, "The task's opening message failed before submission."),
+                Some(carbon_proto::DeliveryState::Canceled) => finish(&mut record, TaskState::Canceled, "The task's opening message was canceled before submission."),
+                Some(carbon_proto::DeliveryState::Uncertain) => finish(&mut record, TaskState::Interrupted, "The task's opening message has uncertain delivery. Inspect the session before starting new work."),
+                None if recovering => finish(&mut record, TaskState::Interrupted, "The server stopped before accepting the task's opening message. No work was retried."),
                 _ => {}
             }
         }
@@ -921,7 +980,7 @@ async fn tick(app: &Sink, recovering: bool) -> Result<()> {
             && (record.started || record.create)
             && record.candidate.is_none()
         {
-            finish(record, TaskState::Interrupted, if recovering {
+            finish(&mut record, TaskState::Interrupted, if recovering {
                 "The server restarted before the delegated task published a result. Previous permission and question callbacks have expired. Inspect the session before starting a new task."
             } else {
                 "The child process ended before the delegated task published a result. Inspect the session before starting a new task."
@@ -936,39 +995,35 @@ async fn tick(app: &Sink, recovering: bool) -> Result<()> {
                 result.commit = git_head(&item.cwd).await;
             }
         }
-        if before != serde_json::to_vec(record)? {
-            locked.save().await?;
-        }
+        locked.put(record).await?;
     }
-    {
+    if snapshot().await?.tasks.values().any(unacknowledged) {
         let mut locked = Locked::load().await?;
-        let before = serde_json::to_vec(&locked.registry)?;
-        for record in locked.registry.tasks.values_mut() {
-            if let Err(error) = acknowledge(record).await {
+        let waiting = locked.registry.tasks.values().filter(|r| unacknowledged(r)).cloned().collect::<Vec<_>>();
+        for mut record in waiting {
+            if let Err(error) = acknowledge(&mut record).await {
                 record.summary.delivery_error = Some(format!(
                     "Could not acknowledge the parent transcript: {error:#}"
                 ));
             }
-        }
-        if before != serde_json::to_vec(&locked.registry)? {
-            locked.save().await?;
+            locked.put(record).await?;
         }
     }
-    schedule_cancellations(records, app);
+    schedule_cancellations(&registry, app);
     deliver_results().await
 }
 
 /// A stalled child must not prevent other tasks from publishing or recovering.
-fn schedule_cancellations(records: Vec<Record>, app: &Sink) {
+fn schedule_cancellations(registry: &Registry, app: &Sink) {
     static WORKERS: std::sync::LazyLock<Mutex<HashMap<String, tokio::task::JoinHandle<()>>>> =
         std::sync::LazyLock::new(Default::default);
     let mut workers = WORKERS.lock().unwrap();
     workers.retain(|_, worker| !worker.is_finished());
-    for record in records.into_iter().filter(|r| r.clear_pending) {
+    for record in registry.tasks.values().filter(|r| r.clear_pending) {
         if workers.contains_key(&record.summary.task_id) {
             continue;
         }
-        let app = app.clone();
+        let (record, app) = (record.clone(), app.clone());
         workers.insert(
             record.summary.task_id.clone(),
             tokio::spawn(async move {
@@ -1005,8 +1060,7 @@ async fn cancel_one(record: Record, app: Sink) -> Result<()> {
     }
     let mut locked = Locked::load().await?;
     let task = locked
-        .registry
-        .tasks
+        .tasks_mut()
         .get_mut(&record.summary.task_id)
         .unwrap();
     task.stop_pending = false;
@@ -1054,15 +1108,13 @@ fn owed(registry: &Registry, record: &Record) -> bool {
 async fn deliver_results() -> Result<()> {
     static WORKERS: std::sync::LazyLock<Mutex<HashMap<String, tokio::task::JoinHandle<()>>>> =
         std::sync::LazyLock::new(Default::default);
-    let locked = Locked::load().await?;
-    let records = locked
-        .registry
+    let registry = snapshot().await?;
+    let records = registry
         .tasks
         .values()
-        .filter(|r| owed(&locked.registry, r) && !r.push_refused)
+        .filter(|r| owed(&registry, r) && !r.push_refused)
         .cloned()
         .collect::<Vec<_>>();
-    drop(locked);
     let now = tokio::time::Instant::now();
     let held = {
         let mut held = PUSH_HELD.lock().unwrap();
@@ -1142,8 +1194,7 @@ async fn deliver_one(record: Record) -> Result<()> {
     };
     let mut locked = Locked::load().await?;
     let task = locked
-        .registry
-        .tasks
+        .tasks_mut()
         .get_mut(&record.summary.task_id)
         .unwrap();
     let before = serde_json::to_vec(task)?;
@@ -1242,8 +1293,7 @@ fn pushed(response: Response) -> Pushed {
 #[cfg(any(feature = "serve", feature = "desktop"))]
 pub(crate) async fn completions(asked: Vec<String>) -> Result<serde_json::Value> {
     let (owed_here, open) = {
-        let locked = Locked::load().await?;
-        let registry = &locked.registry;
+        let registry = &*snapshot().await?;
         let owed_here = registry
             .tasks
             .values()
@@ -1287,8 +1337,7 @@ pub(crate) async fn collected(
 ) -> Result<()> {
     let mut locked = Locked::load().await?;
     let record = locked
-        .registry
-        .tasks
+        .tasks_mut()
         .get_mut(task_id)
         .context("no task with that ID on this server")?;
     if record.summary.result.is_none() {
@@ -1505,5 +1554,50 @@ mod tests {
         tokio::fs::write(&path, b"whole\n").await.unwrap();
         assert_eq!(complete_offset_at(&path).await.unwrap(), 6);
         tokio::fs::remove_file(path).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn progress_stays_in_memory_until_something_durable_moves() {
+        let root = std::env::temp_dir().join(format!("carbon-registry-{}", uuid::Uuid::now_v7()));
+        let mut locked = Locked::load_at(&root).await.unwrap();
+        locked.tasks_mut().insert("task".into(), record());
+        locked.save().await.unwrap();
+        let path = locked.path.clone();
+        let written = std::fs::read(&path).unwrap();
+
+        let mut read_on = record();
+        (read_on.offset, read_on.text) = (100, "so far".into());
+        locked.put(read_on.clone()).await.unwrap();
+        drop(locked);
+        assert_eq!(std::fs::read(&path).unwrap(), written, "a log offset alone rewrites nothing");
+        let mut locked = Locked::load_at(&root).await.unwrap();
+        assert_eq!(locked.registry.tasks["task"].offset, 100);
+
+        read_on.summary.state = TaskState::Waiting;
+        locked.put(read_on).await.unwrap();
+        drop(locked);
+        let saved: Registry = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!((saved.tasks["task"].offset, saved.tasks["task"].summary.state), (100, TaskState::Waiting));
+
+        // Another process's write replaces what is held here.
+        store::write_private_atomic(&path, &written).unwrap();
+        let registry = read_registry(&path).await.unwrap();
+        assert_eq!((registry.tasks["task"].offset, registry.tasks["task"].summary.state), (0, TaskState::Running));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_task_from_a_newer_build_survives_a_save() {
+        let root = std::env::temp_dir().join(format!("carbon-registry-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join(format!("{}.json", receipts::hash(b"registry")));
+        std::fs::write(&path, r#"{"version":1,"tasks":{"new":{"shape":"unknown"}}}"#).unwrap();
+        let mut locked = Locked::load_at(&root).await.unwrap();
+        locked.tasks_mut().insert("task".into(), record());
+        locked.save().await.unwrap();
+        let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["tasks"]["new"]["shape"], "unknown");
+        assert_eq!(saved["tasks"]["task"]["summary"]["taskId"], "task");
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

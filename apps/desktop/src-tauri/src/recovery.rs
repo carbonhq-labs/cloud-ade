@@ -1,5 +1,5 @@
 use anyhow::{bail, Result};
-use carbon_proto::{DeliveryState, TaskState};
+use carbon_proto::DeliveryState;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -50,12 +50,16 @@ pub struct RecoveryItem {
 pub async fn list_work_recovery(
     session_id: Option<String>,
 ) -> Result<Vec<RecoveryItem>, crate::Fail> {
-    let sessions = store::read_index().await?;
+    // Narrowed to the session first: this runs each time one is opened, and what
+    // follows costs a file read per item.
+    let wanted = |id: &str| session_id.as_ref().is_none_or(|wanted| wanted == id);
+    let sessions = store::cached_index().await?;
     let deliveries = inbox::recovery_deliveries().await.unwrap_or_else(|error| {
         eprintln!("[recovery inbox] {error:#}");
-        vec![]
+        Default::default()
     });
-    let tasks = tasks::recovery_summaries().await.unwrap_or_else(|error| {
+    let deliveries = deliveries.iter().filter(|d| wanted(&d.session_id)).collect::<Vec<_>>();
+    let tasks = tasks::interrupted_tasks(session_id.as_deref()).await.unwrap_or_else(|error| {
         eprintln!("[recovery tasks] {error:#}");
         vec![]
     });
@@ -72,13 +76,13 @@ pub async fn list_work_recovery(
     };
     let exists = |id: &str| sessions.iter().any(|s| s.session_id == id);
     let mut acknowledged = std::collections::HashSet::new();
-    for delivery in &deliveries {
+    for delivery in deliveries.iter().filter(|d| d.state == DeliveryState::Uncertain) {
         if is_acknowledged(&delivery.session_id, &delivery.message_id).await {
             acknowledged.insert(delivery.message_id.clone());
         }
     }
     let mut items = vec![];
-    for session in &sessions {
+    for session in sessions.iter().filter(|s| wanted(&s.session_id)) {
         let Some(interruption) = session
             .interruption
             .as_ref()
@@ -113,7 +117,7 @@ pub async fn list_work_recovery(
         .iter()
         .filter(|d| matches!(d.state, DeliveryState::Uncertain | DeliveryState::Failed))
     {
-        let tracked = tasks.iter().any(|t| t.operation_id == delivery.message_id);
+        let tracked = tasks::is_tracked(&delivery.message_id).await.unwrap_or(false);
         items.push(RecoveryItem {
             id: delivery.message_id.clone(),
             kind: RecoveryKind::Delivery,
@@ -135,7 +139,7 @@ pub async fn list_work_recovery(
             details: serde_json::to_value(delivery).map_err(anyhow::Error::from)?,
         });
     }
-    for task in tasks.iter().filter(|t| t.state == TaskState::Interrupted) {
+    for task in &tasks {
         items.push(RecoveryItem {
             id: task.task_id.clone(),
             kind: RecoveryKind::Task,
@@ -151,7 +155,7 @@ pub async fn list_work_recovery(
             details: serde_json::to_value(task).map_err(anyhow::Error::from)?,
         });
     }
-    for (receipt, reason) in operations {
+    for (receipt, reason) in operations.into_iter().filter(|(receipt, _)| wanted(&receipt.session_id)) {
         items.push(RecoveryItem {
             id: receipt.operation_id.clone(),
             kind: RecoveryKind::Operation,
@@ -165,9 +169,7 @@ pub async fn list_work_recovery(
     }
     let mut visible = vec![];
     for item in items {
-        if session_id.as_ref().is_none_or(|id| id == &item.session_id)
-            && !is_acknowledged(&item.session_id, &item.id).await
-        {
+        if !is_acknowledged(&item.session_id, &item.id).await {
             visible.push(item);
         }
     }
@@ -185,11 +187,7 @@ pub async fn recover_work(
     let delivery = match action {
         RecoveryAction::Resume => manager().accept_interruption(&session_id, &id).await?,
         RecoveryAction::Retry => {
-            if tasks::recovery_summaries()
-                .await?
-                .iter()
-                .any(|task| task.operation_id == id)
-            {
+            if tasks::is_tracked(&id).await? {
                 return Err(anyhow::anyhow!("This delivery belongs to a delegated task. Inspect its immutable result before starting another task.").into());
             }
             inbox::retry_failed(&session_id, &id).await?

@@ -481,28 +481,35 @@ pub async fn read_index() -> Result<Vec<SessionIndexItem>> {
     Ok(cached_index().await?.as_ref().clone())
 }
 
-/// One version of `index.json`. Every write lands by rename, so each is a new
-/// inode; mtime and length also catch the file edited in place.
+/// One version of a file or directory. Every write of a file kept this way lands
+/// by rename, so each is a new inode; mtime and length also catch one edited in
+/// place. A directory's moves whenever a name in it is added, replaced or removed.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct IndexStamp {
+pub(crate) struct FileStamp {
     dev: u64,
     ino: u64,
     mtime: std::time::SystemTime,
     len: u64,
 }
 
-impl IndexStamp {
-    /// Read identity and metadata from the same open object on Windows.
-    async fn of(path: &Path) -> Option<Self> {
+impl FileStamp {
+    pub(crate) async fn of(path: &Path) -> Option<Self> {
+        let path = path.to_owned();
+        tokio::task::spawn_blocking(move || Self::of_blocking(&path)).await.ok()?
+    }
+
+    /// Reads identity and metadata from the same open object on Windows, where a
+    /// directory cannot be opened this way and so never has a stamp.
+    pub(crate) fn of_blocking(path: &Path) -> Option<Self> {
         #[cfg(unix)]
         let (meta, (dev, ino)) = {
-            let meta = fs::metadata(path).await.ok()?;
+            let meta = std::fs::metadata(path).ok()?;
             let identity = metadata_identity(&meta);
             (meta, identity)
         };
         #[cfg(windows)]
         let (meta, (dev, ino)) = {
-            let file = fs::File::open(path).await.ok()?.into_std().await;
+            let file = std::fs::File::open(path).ok()?;
             let identity = file_identity(&file).ok()?;
             (file.metadata().ok()?, identity)
         };
@@ -513,10 +520,17 @@ impl IndexStamp {
             len: meta.len(),
         })
     }
+
+    /// Whether a directory's stamp can be trusted to move on the next change. Two
+    /// changes inside one tick of the filesystem's clock share an mtime, so a
+    /// listing taken that soon after one may already be missing the other.
+    pub(crate) fn settled(&self) -> bool {
+        self.mtime.elapsed().is_ok_and(|age| age > std::time::Duration::from_secs(2))
+    }
 }
 
 /// The index as last read or written, beside the stamp of the file it came from.
-static INDEX_CACHE: std::sync::Mutex<Option<(IndexStamp, Arc<Vec<SessionIndexItem>>)>> =
+static INDEX_CACHE: std::sync::Mutex<Option<(FileStamp, Arc<Vec<SessionIndexItem>>)>> =
     std::sync::Mutex::new(None);
 
 /// The parsed index, from memory while the file has not moved.
@@ -534,7 +548,7 @@ pub(crate) async fn cached_index() -> Result<Arc<Vec<SessionIndexItem>>> {
 async fn cached_index_at(path: &Path) -> Result<Arc<Vec<SessionIndexItem>>> {
     // Stamped before the read, so a file replaced between the two is cached
     // under the older stamp — which costs a re-read, never a stale answer.
-    let stamp = IndexStamp::of(path).await;
+    let stamp = FileStamp::of(path).await;
     if let Some(stamp) = stamp {
         if let Some((cached, items)) = &*INDEX_CACHE.lock().unwrap() {
             if *cached == stamp {
@@ -1185,13 +1199,13 @@ pub async fn write_atomic(path: &Path, contents: impl AsRef<[u8]>) -> Result<()>
 /// [`write_atomic`], answering with the stamp of the file it put in place. Read
 /// off the temp file before the rename, which keeps inode and mtime: stamping
 /// the path afterwards could stamp another build's write that landed between.
-async fn write_atomic_stamped(path: &Path, contents: impl AsRef<[u8]>) -> Result<Option<IndexStamp>> {
+async fn write_atomic_stamped(path: &Path, contents: impl AsRef<[u8]>) -> Result<Option<FileStamp>> {
     let tmp = path.with_extension("json.tmp");
 
     fs::write(&tmp, contents)
         .await
         .with_context(|| format!("could not write {}", tmp.display()))?;
-    let stamp = IndexStamp::of(&tmp).await;
+    let stamp = FileStamp::of(&tmp).await;
 
     if let Err(e) = fs::rename(&tmp, path).await {
         // Or the next write inherits a stale temp file it never wrote.

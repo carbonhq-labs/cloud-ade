@@ -3,7 +3,8 @@ import { checklistHistory, type Todo } from "@/lib/todos";
 import { toolSummary } from "@/lib/tools";
 import { stampTime } from "@/lib/format";
 import { activeMessageEvents } from "@/lib/messageEdit";
-import type { AgentEvent, FileEdit, ImageRef, ToolResult, Usage } from "@/types/events";
+import { oncePer } from "@/lib/oncePer";
+import type { AgentEvent, AgentEventPayload, FileEdit, ImageRef, ToolResult, Usage } from "@/types/events";
 import type { JsonValue } from "@/types/serde_json/JsonValue";
 
 export type SubagentRun = {
@@ -245,11 +246,15 @@ const RECORD_STOP = /(?:^|[;&|(\n]|\s-\w*c\s+['"])\s*carbon\s+browser\s+record\s
 /// mentions a path — a test fixture read back — draws a player for a video
 /// that was never made. Every string in the input is tried, since each harness
 /// shapes a shell command its own way.
-function recordStopId({ payload }: AgentEvent): string | null {
+const stopIdOf = oncePer((payload: AgentEventPayload): string | null => {
   if (payload.type !== "tool_call_started") return null;
   const values = Object.values((payload.input ?? {}) as Record<string, unknown>).flat();
   return values.some((v) => typeof v === "string" && RECORD_STOP.test(v)) ? payload.callId : null;
-}
+});
+const recordStopId = ({ payload }: AgentEvent): string | null => stopIdOf(payload);
+
+/// The recordings a message or a tool's result names.
+const recordingsIn = oncePer((said: { text: string }) => [...said.text.matchAll(RECORDING_IN_TEXT)].map(([path]) => path));
 
 /// A picture or a recording, in the order the work produced them.
 export type Media = { image: ImageRef } | { video: string };
@@ -316,8 +321,8 @@ export function sessionMedia(events: AgentEvent[]): SessionMedia[] {
     seen.add(key);
     media.push(m);
   };
-  const scan = (text: string) => {
-    for (const [path] of text.matchAll(RECORDING_IN_TEXT)) add(path, { video: path, byYou: false });
+  const scan = (said: { text: string }) => {
+    for (const path of recordingsIn(said)) add(path, { video: path, byYou: false });
   };
   const images = (list: ImageRef[], byYou: boolean) => {
     for (const image of list) {
@@ -333,8 +338,8 @@ export function sessionMedia(events: AgentEvent[]): SessionMedia[] {
     if (payload.type === "user_message") images(payload.images, payload.from === null);
     else if (payload.type === "tool_call_completed") {
       images(payload.result.images, false);
-      if (stops.has(payload.callId)) scan(payload.result.text);
-    } else if (payload.type === "assistant_text") scan(payload.text);
+      if (stops.has(payload.callId)) scan(payload.result);
+    } else if (payload.type === "assistant_text") scan(payload);
   }
   return media.reverse();
 }

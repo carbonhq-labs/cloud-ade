@@ -2,7 +2,13 @@ use anyhow::{bail, Context, Result};
 use carbon_proto::{OperationReceipt, Response};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{future::Future, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    ffi::OsString,
+    future::Future,
+    path::{Path, PathBuf},
+    sync::{LazyLock, Mutex},
+};
 
 #[derive(Debug)]
 pub(super) struct SubmissionStarted;
@@ -307,23 +313,83 @@ pub(super) async fn recover_startup() -> Result<()> {
     Ok(())
 }
 
+/// One scope folder's receipts: those answered for good, by name, and those whose
+/// operation ended without an outcome.
+#[derive(Default)]
+struct Scope {
+    stamp: Option<crate::store::FileStamp>,
+    answered: HashSet<OsString>,
+    interrupted: Vec<(OperationReceipt, String)>,
+}
+
+impl Scope {
+    /// Rereads a folder that moved, skipping every receipt already answered: an
+    /// outcome is written once.
+    fn refresh(&mut self, dir: &Path) -> Result<()> {
+        let stamp = crate::store::FileStamp::of_blocking(dir);
+        if stamp.is_some() && stamp == self.stamp {
+            return Ok(());
+        }
+        let mut whole = true;
+        self.stamp = None;
+        self.interrupted.clear();
+        for file in std::fs::read_dir(dir)? {
+            let name = file?.file_name();
+            let path = dir.join(&name);
+            if path.extension().is_none_or(|ext| ext != "json") || self.answered.contains(&name) { continue; }
+            let bytes = match std::fs::read(&path) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    eprintln!("[receipt record {}] {error:#}", path.display());
+                    whole = false;
+                    continue;
+                }
+            };
+            match serde_json::from_slice::<Record>(&bytes) {
+                Ok(record) if record.version != 1 => {
+                    eprintln!("[receipt record {}] unsupported request receipt version; update Carbon", path.display());
+                }
+                Ok(record) if record.response.is_some() => { self.answered.insert(name); }
+                Ok(record) => self.interrupted.extend(record.error.map(|reason| (record.receipt, reason))),
+                Err(error) => eprintln!("[receipt record {}] {error:#}", path.display()),
+            }
+        }
+        self.stamp = stamp.filter(|stamp| whole && stamp.settled());
+        Ok(())
+    }
+}
+
 /// Atomic receipt reads remain available while an unrelated request holds its execution lock.
 pub(crate) async fn interruptions() -> Result<Vec<(OperationReceipt, String)>> {
     let root = crate::store::get_home_app_dir().await?.join("orchestration-requests");
-    Ok(unfinished(&root).await?.into_iter().filter_map(|(_, record)| {
-        record.error.map(|reason| (record.receipt, reason))
-    }).collect())
+    tokio::task::spawn_blocking(move || interruptions_at(&root)).await?
+}
+
+fn interruptions_at(root: &Path) -> Result<Vec<(OperationReceipt, String)>> {
+    static SCOPES: LazyLock<Mutex<HashMap<PathBuf, Scope>>> = LazyLock::new(Default::default);
+    let mut found = vec![];
+    let entries = match std::fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(found),
+        Err(error) => return Err(error.into()),
+    };
+    let mut scopes = SCOPES.lock().unwrap_or_else(|e| e.into_inner());
+    for entry in entries {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() { continue; }
+        let scope = scopes.entry(entry.path()).or_default();
+        scope.refresh(&entry.path())?;
+        found.extend(scope.interrupted.iter().cloned());
+    }
+    Ok(found)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{
-        path::PathBuf,
-        sync::{
-            atomic::{AtomicUsize, Ordering},
-            Arc,
-        },
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
     };
 
     struct Home(PathBuf);
@@ -655,5 +721,23 @@ mod tests {
         let (first, second) = tokio::join!(origin(&home.0), origin(&home.0));
         assert_eq!(first.as_ref().unwrap(), second.as_ref().unwrap());
         assert_eq!(first.unwrap(), origin(&home.0).await.unwrap());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_operation_cut_short_is_found_in_a_folder_already_listed() {
+        let home = Home::new();
+        let scope = home.0.join("scope");
+        let sent = || async { Ok(Response::Sent { queued: false }) };
+        execute(&scope, "answered", "payload".into(), None, |_| sent()).await.unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        std::fs::File::open(&scope).unwrap().set_modified(old).unwrap();
+        assert!(interruptions_at(&home.0).unwrap().is_empty());
+        assert!(interruptions_at(&home.0).unwrap().is_empty());
+
+        execute(&scope, "cut", "payload".into(), None, |_| async { Err(anyhow::anyhow!("cut off").context(SubmissionStarted)) }).await.unwrap();
+        let found = interruptions_at(&home.0).unwrap();
+        assert_eq!(found.iter().map(|(r, _)| r.request_id.as_str()).collect::<Vec<_>>(), ["cut"]);
+        assert_eq!(interruptions_at(&home.0).unwrap().len(), 1);
     }
 }
