@@ -1,12 +1,12 @@
-# Cloudflare failover
+# Cloudflare hosting
 
-carbonhq.sh runs on Vercel. When Vercel cannot deploy (its free plan stops at 100 deploys a day), the same site and docs deploy to Cloudflare Workers, and the domain switches over. CBN-330.
+carbonhq.sh runs on Cloudflare Workers: the site and the docs each deploy as a worker, and the domain's DNS lives there too. Vercel keeps a copy of both projects as the fallback the domain can switch back to. CBN-330.
 
-| | Vercel | Cloudflare |
+| | Cloudflare | Vercel (fallback) |
 |---|---|---|
-| Site | `carbon-web` project | `carbon-web` worker, through [OpenNext](https://opennext.js.org/cloudflare) |
-| Docs | `carbon-docs` project | `carbon-docs` worker, `apps/docs/cloudflare-worker.js` |
-| DNS | — | carbonhq.sh's zone lives here |
+| Site | `carbon-web` worker, through [OpenNext](https://opennext.js.org/cloudflare) | `carbon-web` project |
+| Docs | `carbon-docs` worker, `apps/docs/cloudflare-worker.js` | `carbon-docs` project |
+| DNS | carbonhq.sh's zone lives here | — |
 
 ## Deploy
 
@@ -16,9 +16,11 @@ pnpm deploy:cloudflare
 
 Builds the docs and deploys them, then builds the site pointed at the docs worker and deploys it. Needs `wrangler login` once. It refuses uncommitted changes unless you pass `--allow-dirty`; `--site-only` skips the docs and takes their address from `DOCS_ORIGIN`.
 
-A deploy does not move the domain. It updates `carbon-web.forge-matthieu-pm.workers.dev`, and carbonhq.sh only if the domain already points at Cloudflare.
+A deploy does not move the domain. It updates `carbon-web.forge-matthieu-pm.workers.dev`, and carbonhq.sh while the domain points at Cloudflare, which is the normal state. A merge to `main` changes nothing live: the install scripts and the download page stay as they were until the next deploy, so deploy after every release.
 
 ## Switch the domain
+
+`pnpm domain vercel` moves carbonhq.sh to the fallback; `pnpm domain cloudflare` brings it back.
 
 ```bash
 pnpm domain status
@@ -76,11 +78,11 @@ The public address is the bucket's `r2.dev` one, which Cloudflare rate-limits. G
 
 Without the store the page shows its seed project and no Add button; without the rest, submissions are taken and approval says what is missing.
 
-Plain settings sit in `wrangler.jsonc`'s `vars`. A new environment variable on Vercel needs its twin here, or the Cloudflare copy runs without it.
+Plain settings sit in `wrangler.jsonc`'s `vars`. A new environment variable goes there, and on Vercel too, or the fallback runs without it.
 
-## What differs on Cloudflare
+## What differs from Vercel
 
-- **Pages are served as built.** The cache is OpenNext's static-assets one, which needs no R2 bucket. Pages Vercel refreshes on a timer (the download link every minute, the nav's GitHub figures every hour) hold their build-time values until the next deploy.
+- **Pages are served as built.** The cache is OpenNext's static-assets one, which needs no R2 bucket. The download link and the nav's GitHub figures, which Vercel refreshed on a timer, hold their build-time values until the next deploy.
 - **Nothing may read a file at request time.** Workers have no filesystem. A static page may, since Next renders it during the build, but a route rendered per request must import what it reads: `import text from "./file.md?raw"`, which `next.config.ts`'s Turbopack rule turns into a string.
 - **A rewrite onto a file in `public/` goes in `beforeFiles` and in `wrangler.jsonc`'s `run_worker_first`.** Cloudflare serves a file before the worker runs, so a rewritten path only finds its file when the worker is told to look.
 - **The site cannot fetch its own hostname.** A worker fetching carbonhq.sh does not reach itself; `fetchSelf` in `src/lib/self-fetch.ts` goes through the `WORKER_SELF_REFERENCE` binding instead, and is a plain `fetch` on Vercel.

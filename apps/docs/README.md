@@ -48,6 +48,7 @@ Blume's redirect back to `/docs`.
 Without it, no analytics adapter loads. The configured `/ingest` endpoint is
 the marketing site's proxy; a standalone dev server does not provide it.
 
-This app has its own Vercel project. A local build verifies output; publication
+This app deploys as its own Cloudflare worker, with a Vercel project kept as
+the fallback. A local build verifies output; publication
 and the marketing site's `DOCS_ORIGIN` are separate deployment steps. Keep
 deployment changes outside a documentation-only edit unless requested.
