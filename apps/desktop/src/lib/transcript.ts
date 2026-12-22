@@ -94,13 +94,21 @@ const SURFACE_COMMAND = /(?:^|[;&|(\n]\s*|\s-[A-Za-z]*c\s+['"])(?:[^\s;&|('"]*\/
 /// Which surface a shell call drives, read off every string in its input
 /// since each harness shapes a command its own way.
 export function surfaceKind({ payload }: AgentEvent): SurfaceKind | null {
-  if (payload.type !== "tool_call_started" || payload.toolType !== "shell") return null;
+  return payload.type === "tool_call_started" && payload.toolType === "shell" ? surfaceIn(payload) : null;
+}
+
+/// `SURFACE_COMMAND` backtracks at every separator, 100ms over a session of long
+/// scripts, so only text naming a surface at all is matched against it.
+const NAMES_SURFACE = /carbon\s+(?:browser|canvas)/;
+
+const surfaceIn = oncePer((payload: { input: JsonValue }): SurfaceKind | null => {
   for (const value of Object.values((payload.input ?? {}) as Record<string, unknown>).flat()) {
-    const match = typeof value === "string" ? SURFACE_COMMAND.exec(value.trimStart()) : null;
+    if (typeof value !== "string" || !NAMES_SURFACE.test(value)) continue;
+    const match = SURFACE_COMMAND.exec(value.trimStart());
     if (match) return match[1] as SurfaceKind;
   }
   return null;
-}
+});
 
 const CANVAS_NAMED = /carbon\s+canvas\s[^;&|\n]*?(?:--canvas[\s=]+|\bcreate\s+)(?:"([^"]+)"|'([^']+)'|((?!-)[^\s"';&|]+))/;
 

@@ -64,9 +64,10 @@ struct Registry {
     opaque: BTreeMap<String, serde_json::Value>,
 }
 
-/// The registry as last read or written here, beside the stamp of the file it came from.
-type Cached = Option<(PathBuf, store::FileStamp, Arc<Registry>)>;
-static REGISTRY: Mutex<Cached> = Mutex::new(None);
+/// The registry as last read or written here, beside the stamp of the file it came
+/// from. By path, though a process has one: tests running together each have their own.
+type Cached = BTreeMap<PathBuf, (store::FileStamp, Arc<Registry>)>;
+static REGISTRY: Mutex<Cached> = Mutex::new(BTreeMap::new());
 
 async fn registry_root() -> Result<PathBuf> {
     Ok(store::get_home_app_dir().await?.join("delegated-tasks"))
@@ -81,8 +82,8 @@ async fn read_registry(path: &Path) -> Result<Arc<Registry>> {
     // Stamped before the read, so a file replaced between the two costs a
     // re-read, never a stale answer.
     let stamp = store::FileStamp::of(path).await;
-    if let (Some(stamp), Some((from, cached, registry))) = (stamp, &*REGISTRY.lock().unwrap()) {
-        if *cached == stamp && from == path {
+    if let (Some(stamp), Some((cached, registry))) = (stamp, REGISTRY.lock().unwrap().get(path)) {
+        if *cached == stamp {
             return Ok(registry.clone());
         }
     }
@@ -108,7 +109,7 @@ async fn read_registry(path: &Path) -> Result<Arc<Registry>> {
     }
     let registry = Arc::new(registry);
     if let Some(stamp) = stamp {
-        *REGISTRY.lock().unwrap() = Some((path.to_owned(), stamp, registry.clone()));
+        REGISTRY.lock().unwrap().insert(path.to_owned(), (stamp, registry.clone()));
     }
     Ok(registry)
 }
@@ -162,8 +163,8 @@ impl Locked {
         }
         // Kept beside the stamp it was read under: a write by anyone else drops
         // it, and the replay runs again from the offset on disk.
-        if let Some((path, _, registry)) = &mut *REGISTRY.lock().unwrap() {
-            if *path == self.path { *registry = self.registry.clone(); }
+        if let Some((_, registry)) = REGISTRY.lock().unwrap().get_mut(&self.path) {
+            *registry = self.registry.clone();
         }
         Ok(())
     }
@@ -183,7 +184,13 @@ impl Locked {
             let _lock = lock;
             store::write_private_atomic(&path, &bytes)?;
             // Still under the lock every writer takes, so this is the file just written.
-            *REGISTRY.lock().unwrap() = store::FileStamp::of_blocking(&path).map(|stamp| (path.clone(), stamp, registry));
+            let stamp = store::FileStamp::of_blocking(&path);
+            let mut kept = REGISTRY.lock().unwrap();
+            match stamp {
+                Some(stamp) => kept.insert(path.clone(), (stamp, registry)),
+                None => kept.remove(&path),
+            };
+            drop(kept);
             #[cfg(unix)]
             std::fs::File::open(path.parent().context("task registry has no directory")?)?
                 .sync_all()?;

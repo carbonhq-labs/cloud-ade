@@ -35,7 +35,7 @@ use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::{events::usage::for_each_completed_turn, harness::Harness, settings, store, Fail};
+use crate::{events::usage::turns_since, harness::Harness, session_log, settings, store, Fail};
 
 /// Raised when what a tally means changes, so every file is read again.
 const VERSION: u32 = 1;
@@ -222,20 +222,18 @@ fn carbon_logs(
         if !with_claude_and_codex && matches!(item.harness, Harness::ClaudeCode | Harness::Codex) {
             continue;
         }
-        let log = match std::fs::read_to_string(sessions.join(format!("{}.jsonl", item.session_id))) {
-            Ok(log) => log,
-            Err(e) if e.kind() == ErrorKind::NotFound => continue,
-            Err(e) => return Err(e).context("could not read recorded token usage"),
-        };
         let hours = by_cwd.entry(item.cwd.clone()).or_default();
-        for_each_completed_turn(&log, &item.created, |turn| {
-            let tokens = turn.fresh + turn.cache_read;
-            match turn.at {
-                Some(at) if tokens > 0 => *hours.entry(at.timestamp().div_euclid(3600)).or_default() += tokens,
-                None => undated += tokens,
-                _ => {}
+        session_log::with(&sessions.join(format!("{}.jsonl", item.session_id)), |log| {
+            for turn in turns_since(log.turns(), &item.created) {
+                let tokens = turn.fresh + turn.cache_read;
+                match turn.at {
+                    Some(at) if tokens > 0 => *hours.entry(at.timestamp().div_euclid(3600)).or_default() += tokens,
+                    None => undated += tokens,
+                    _ => {}
+                }
             }
-        });
+        })
+        .context("could not read recorded token usage")?;
     }
     Ok(undated)
 }

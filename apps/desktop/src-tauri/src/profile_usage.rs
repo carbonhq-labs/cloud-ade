@@ -1,10 +1,10 @@
-use std::{collections::BTreeMap, io::ErrorKind, path::Path};
+use std::{collections::BTreeMap, path::Path};
 
 use anyhow::Context;
 use serde::Serialize;
 use ts_rs::TS;
 
-use crate::{events::usage::for_each_completed_turn, store, token_ledger, Fail};
+use crate::{events::usage::turns_since, session_log, store, token_ledger, Fail};
 
 #[derive(Default, Serialize, TS)]
 #[ts(export, export_to = "ProfileUsage.ts")]
@@ -34,11 +34,11 @@ pub(crate) async fn profile_usage() -> Result<ProfileUsage, Fail> {
     let longest_turn_ms = tokio::task::spawn_blocking(move || -> anyhow::Result<Option<u64>> {
         let mut longest = None;
         for item in items.iter() {
-            match std::fs::read_to_string(dir.join(format!("{}.jsonl", item.session_id))) {
-                Ok(log) => for_each_completed_turn(&log, &item.created, |turn| longest = longest.max(turn.duration_ms)),
-                Err(error) if error.kind() == ErrorKind::NotFound => {}
-                Err(error) => return Err(error).context("could not read recorded turns"),
-            }
+            let turn = session_log::with(&dir.join(format!("{}.jsonl", item.session_id)), |log| {
+                turns_since(log.turns(), &item.created).filter_map(|turn| turn.duration_ms).max()
+            })
+            .context("could not read recorded turns")?;
+            longest = longest.max(turn.flatten());
         }
         Ok(longest)
     })
