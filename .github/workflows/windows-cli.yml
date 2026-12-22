@@ -2,24 +2,6 @@ name: Windows standalone CLI
 
 on:
   workflow_dispatch:
-  push:
-    branches: ["**"]
-    paths:
-      - ".github/workflows/windows-cli.yml"
-      - "apps/web/public/install.ps1"
-      - "apps/desktop/src-tauri/src/ssh/connect-windows.ps1"
-      - "apps/cli/scripts/windows-*.ps1"
-      - "apps/cli/src/**"
-      - "apps/cli/skill/SKILL.md"
-      - "crates/carbon-proto/**"
-  pull_request:
-    paths:
-      - ".github/workflows/windows-cli.yml"
-      - "apps/web/public/install.ps1"
-      - "apps/desktop/src-tauri/src/ssh/connect-windows.ps1"
-      - "apps/cli/**"
-      - "crates/carbon-proto/**"
-      - "apps/desktop/src-tauri/src/bin/carbon_serve.rs"
 
 permissions:
   contents: read
@@ -63,6 +45,13 @@ jobs:
             apps/cli -> ../target/cli
             apps/desktop/src-tauri
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Optimizing Carbon's own code is most of a build and proves nothing here:
+      # 256s against 26s for carbon-serve. Releases still do it.
+      - name: Skip optimizing Carbon in a check
+        if: steps.package.outputs.cache-hit != 'true'
+        shell: bash
+        run: printf '\n[profile.release.package.carbon]\nopt-level = 0\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
       - name: Build Windows CLI
         if: steps.package.outputs.cache-hit != 'true'
         working-directory: apps/cli

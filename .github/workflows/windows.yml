@@ -12,50 +12,11 @@ on:
         required: true
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
         required: false
-  push:
-    branches: ["**"]
-    paths:
-      - ".github/workflows/windows.yml"
-      - "apps/desktop/src-tauri/tauri.windows.conf.json"
-      - "apps/desktop/src-tauri/.cargo/config.toml"
-      - "apps/desktop/src-tauri/windows/**"
-      - "apps/desktop/src-tauri/src/ssh.rs"
-      - "apps/desktop/src-tauri/src/windows_server.rs"
-      - "apps/desktop/src-tauri/src/local_servers.rs"
-      - "apps/desktop/src-tauri/src/local_servers/**"
-      - "apps/desktop/src-tauri/src/terminal/**"
-      - "apps/desktop/src-tauri/src/ssh/*.ps1"
-      - "apps/desktop/scripts/windows-smoke.ps1"
-      - "apps/cli/scripts/windows-ssh-test.ps1"
-      - "apps/cli/build.rs"
-      - "apps/cli/Cargo.*"
-      - "apps/cli/src/**"
-      - "apps/cli/skill/SKILL.md"
-      - "crates/carbon-proto/**"
-      - "apps/cli/tests/**"
-      - "apps/desktop/src-tauri/src/orchestration/receipts.rs"
-      - "apps/desktop/src-tauri/src/store.rs"
-      - "apps/desktop/src-tauri/src/session.rs"
-      - "apps/desktop/src-tauri/src/mcp/native_codex.rs"
-      - "apps/desktop/src-tauri/src/board/pdf_windows.rs"
-      - "apps/desktop/src-tauri/src/spaces_images.rs"
-      - "apps/desktop/src-tauri/src/files.rs"
-      - "apps/desktop/src/lib/paths.ts"
-      - "apps/desktop/src-tauri/src/accounts.rs"
-      - "apps/desktop/src-tauri/src/apps.rs"
-      - "apps/desktop/src-tauri/src/agent_updates.rs"
-  pull_request:
-    paths:
-      - ".github/workflows/windows.yml"
-      - "apps/desktop/**"
-      - "apps/cli/**"
-      - "crates/carbon-proto/**"
-      - "pnpm-lock.yaml"
 
 permissions:
   contents: read
 
-# A release must never be cancelled by a push to the same ref.
+# A release must never be cancelled by a check on the same ref.
 concurrency:
   group: windows-${{ github.ref }}-${{ inputs.release && 'release' || 'check' }}
   cancel-in-progress: ${{ !inputs.release }}
@@ -97,6 +58,7 @@ jobs:
         with:
           workspaces: apps/desktop/src-tauri
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check background server
         if: ${{ !cancelled() }}
         working-directory: apps/desktop/src-tauri
@@ -152,6 +114,7 @@ jobs:
             apps/cli -> ../target/cli
             apps/desktop/src-tauri
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: pnpm install --frozen-lockfile --filter carbon
         if: steps.setup.outputs.cache-hit != 'true'
       # The Mac release's free, local-only build. Both are read at compile time
@@ -162,6 +125,12 @@ jobs:
         run: |
           echo "VITE_CARBON_LOCAL_ONLY=1" >> "$GITHUB_ENV"
           echo "VITE_CARBON_CLOUD_URL=" >> "$GITHUB_ENV"
+      # Optimizing Carbon's own code is most of a build and proves nothing here:
+      # 256s against 26s for carbon-serve. Releases still do it.
+      - name: Skip optimizing Carbon in a check
+        if: ${{ !inputs.release && steps.setup.outputs.cache-hit != 'true' }}
+        shell: bash
+        run: printf '\n[profile.release.package.carbon]\nopt-level = 0\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
       - name: Build CLI
         if: steps.setup.outputs.cache-hit != 'true'
         working-directory: apps/cli
@@ -170,14 +139,13 @@ jobs:
         if: steps.setup.outputs.cache-hit != 'true'
         working-directory: apps/desktop/src-tauri
         run: cargo build --locked --release --no-default-features --features serve --bin carbon-serve
-      - name: Build desktop with Chromium
+      # Compiles carbon-helper.exe too: `tauri build` builds every [[bin]] its
+      # features allow. A cargo build of the helper alone has other features on
+      # and recompiles the whole app for it.
+      - name: Build desktop with Chromium and its helper
         if: steps.setup.outputs.cache-hit != 'true'
         working-directory: apps/desktop
         run: pnpm tauri build --features cef --no-bundle --ci
-      - name: Build Chromium helper
-        if: steps.setup.outputs.cache-hit != 'true'
-        working-directory: apps/desktop/src-tauri
-        run: cargo build --release --locked --features cef --bin carbon-helper
       - name: Package per-user installer
         if: steps.setup.outputs.cache-hit != 'true'
         working-directory: apps/desktop
