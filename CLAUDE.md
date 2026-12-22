@@ -61,8 +61,8 @@ pnpm workspace, four apps (desktop, web, docs, cloud), no shared package yet —
 
 ```
 apps/desktop/   the Tauri app — everything below this section describe it
-apps/web/       marketing site: Next.js App Router, Tailwind 4, deploy Vercel
-apps/docs/      docs: Blume (Astro), own Vercel project, served at carbonhq.sh/docs
+apps/web/       marketing site: Next.js App Router, Tailwind 4, deploy Cloudflare Workers
+apps/docs/      docs: Blume (Astro), own Cloudflare worker, served at carbonhq.sh/docs
 apps/cloud/     Carbon Cloud service: Node 24, Postgres or SQLite, Worker preview — read apps/cloud/README.md
 apps/cli/       `carbon` CLI: standalone Cargo crate sharing crates/carbon-proto, own cli-v* release
 apps/ios/       SwiftUI client of carbon-serve, XcodeGen project — read apps/ios/PLAN.md
@@ -72,7 +72,7 @@ apps/ios/       SwiftUI client of carbon-serve, XcodeGen project — read apps/i
 
 **Docs live at `carbonhq.sh/docs` through a rewrite in `apps/web/next.config.ts`** to `DOCS_ORIGIN`, the docs project's own URL. Blume builds with `base: "/docs"`, which puts `/docs` on every link but writes the files at the output root, so the rewrite strips it: `/docs/x` here is `/x` there. `blume dev` serves under the base, so the dev fallback origin carries `/docs`. Content folder is `content/`, not `docs/`, or every page lands at `/docs/docs/…`. Blume wants Node 22.19+. Copy describes what shipped, checked against the code — a docs page promising a feature is a bug report waiting to happen.
 
-**The site and docs also deploy to Cloudflare Workers, as the failover for when Vercel cannot deploy** (CBN-330). `pnpm deploy:cloudflare` deploys, `pnpm domain` moves carbonhq.sh, whose DNS lives on Cloudflare. Read [apps/web/CLOUDFLARE.md](apps/web/CLOUDFLARE.md) before changing the site: a route rendered per request may never read a file from disk, and a fetch of the site's own hostname goes through `fetchSelf`, or the Cloudflare copy breaks while Vercel looks fine.
+**The site and docs run on Cloudflare Workers, with Vercel kept as the fallback** (CBN-330). `pnpm deploy:cloudflare` deploys, and a merge to `main` changes nothing live until it does; `pnpm domain` moves carbonhq.sh, whose DNS lives on Cloudflare. Read [apps/web/CLOUDFLARE.md](apps/web/CLOUDFLARE.md) before changing the site: a route rendered per request may never read a file from disk, and a fetch of the site's own hostname goes through `fetchSelf`, or the live site breaks while `next dev` looks fine.
 
 Root `package.json` carry **no dependencies** — name, `packageManager`, `pnpm --filter` aliases only. Keep it that way: dep at root install into root `node_modules`, which both apps resolve through, so version drift there show up as one app mysteriously working.
 
