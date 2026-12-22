@@ -530,10 +530,6 @@ impl FileStamp {
         self.len
     }
 
-    pub(crate) fn modified(&self) -> std::time::SystemTime {
-        self.mtime
-    }
-
     /// Whether a directory's stamp can be trusted to move on the next change. Two
     /// changes inside one tick of the filesystem's clock share an mtime, so a
     /// listing taken that soon after one may already be missing the other.

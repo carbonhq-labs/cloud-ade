@@ -568,10 +568,8 @@ fn parse_branches(raw: &str) -> Vec<String> {
 /// The blobs `add` writes are unreachable and a routine `git gc` collects them;
 /// a session's worth is a few dozen small loose objects.
 pub async fn snapshot_tree(cwd: &str) -> Option<String> {
-    let index = std::env::temp_dir().join(format!("carbon-index-{}", Uuid::now_v7()));
-    let tree = write_snapshot(cwd, &index).await;
-    let _ = fs::remove_file(&index).await;
-    tree
+    let index = IndexCopy::unwritten().await.ok()?;
+    write_snapshot(cwd, &index.0).await
 }
 
 async fn write_snapshot(cwd: &str, index: &Path) -> Option<String> {
@@ -605,8 +603,50 @@ async fn copy_index(from: &Path, to: &Path) -> std::io::Result<()> {
     .map_err(std::io::Error::other)?
 }
 
-/// An index file of Carbon's own, deleted once nobody is reading it.
+/// An index file of Carbon's own, deleted once nobody is reading it. Whatever is
+/// still kept when the process ends goes at the next one's [`index_dir`].
 struct IndexCopy(PathBuf);
+
+impl IndexCopy {
+    /// A path to write one to.
+    async fn unwritten() -> std::io::Result<Self> {
+        Ok(Self(index_dir().await?.join(Uuid::now_v7().to_string())))
+    }
+}
+
+/// This process's folder of index copies. The kept ones sit in a static, and the
+/// server leaves through `_exit`, so no destructor ever clears them: the first
+/// call removes the folders of processes that have ended.
+async fn index_dir() -> std::io::Result<PathBuf> {
+    static DIR: LazyLock<PathBuf> = LazyLock::new(|| {
+        let temp = std::env::temp_dir();
+        remove_dead_index_dirs(&temp);
+        temp.join(format!("{INDEX_DIR}{}-{}", std::process::id(), Uuid::now_v7()))
+    });
+    tokio::task::spawn_blocking(|| {
+        let mut dir = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut dir, 0o700);
+        // Every time, since the system may have emptied its temp directory.
+        dir.recursive(true).create(&*DIR)?;
+        Ok(DIR.clone())
+    })
+    .await
+    .map_err(std::io::Error::other)?
+}
+
+const INDEX_DIR: &str = "carbon-indexes-";
+
+fn remove_dead_index_dirs(temp: &Path) {
+    for entry in std::fs::read_dir(temp).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let pid = name.to_str().and_then(|name| name.strip_prefix(INDEX_DIR)?.split_once('-')?.0.parse().ok());
+        // Our own pid was somebody else's: this process has made no folder yet.
+        if pid.is_some_and(|pid: u32| pid == std::process::id() || !pid_is_alive(pid)) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
 
 impl Drop for IndexCopy {
     fn drop(&mut self) {
@@ -658,12 +698,15 @@ async fn verified_index(cwd: &str) -> Option<Arc<IndexCopy>> {
         }
     }
 
-    let copy = IndexCopy(std::env::temp_dir().join(format!("carbon-index-{}", Uuid::now_v7())));
+    let copy = IndexCopy::unwritten().await.ok()?;
     let refreshed = async {
         copy_index(&real, &copy.0).await?;
         // Forced, since git leaves an index alone where the check found no edits.
         // No hooks: a read must not run the repository's `post-index-change`.
-        let args = ["-c", "core.hooksPath=/dev/null", "update-index", "-q", "--refresh", "--force-write-index"];
+        // `--unmerged`, or git refuses for as long as a conflict stands, and it
+        // has to come before the `--refresh` it changes.
+        let args =
+            ["-c", "core.hooksPath=/dev/null", "update-index", "-q", "--unmerged", "--refresh", "--force-write-index"];
         exec(cwd, &[("GIT_INDEX_FILE", copy.0.to_str().context("temp path is not UTF-8")?)], &args).await
     }
     .await;
@@ -2791,6 +2834,49 @@ mod tests {
         );
 
         fs::remove_dir_all(&dir).await.ok();
+    }
+
+    #[tokio::test]
+    async fn a_conflict_still_reads_through_a_copy() {
+        let dir = scratch_repo().await;
+        let at = dir.to_str().unwrap();
+        let commit = |text: &'static str| {
+            std::fs::write(dir.join("clash.txt"), text).unwrap();
+            async move {
+                run(at, &["add", "-A"]).await.unwrap();
+                run(at, &["commit", "-qm", "clash"]).await.unwrap();
+            }
+        };
+        commit("base\n").await;
+        run(at, &["checkout", "-qb", "side"]).await.unwrap();
+        commit("side\n").await;
+        run(at, &["checkout", "-q", "-"]).await.unwrap();
+        commit("main\n").await;
+        assert!(run(at, &["merge", "side"]).await.is_err());
+
+        assert!(verified_index(at).await.is_some());
+        assert_eq!(porcelain(at).await.unwrap(), "UU clash.txt\n");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn index_copies_left_by_an_ended_process_are_removed() {
+        let temp = std::env::temp_dir().join(format!("carbon-sweep-{}", Uuid::now_v7()));
+        let mut ended = std::process::Command::new("git").arg("--version").stdout(std::process::Stdio::null()).spawn().unwrap();
+        let dead = temp.join(format!("{INDEX_DIR}{}-a", ended.id()));
+        ended.wait().unwrap();
+        let mut running = std::process::Command::new("git").args(["hash-object", "--stdin"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).spawn().unwrap();
+        let live = temp.join(format!("{INDEX_DIR}{}-a", running.id()));
+        let other = temp.join("carbon-paste");
+        for dir in [&dead, &live, &other] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join("index"), "x").unwrap();
+        }
+        remove_dead_index_dirs(&temp);
+        assert_eq!([&dead, &live, &other].map(|dir| dir.exists()), [false, true, true]);
+        drop(running.stdin.take());
+        running.wait().unwrap();
+        std::fs::remove_dir_all(&temp).unwrap();
     }
 
     /// The verified copy answers as the real index would, through every way the

@@ -678,19 +678,17 @@ mod elsewhere {
     /// The machine holding session `id`, where one does. Every machine is
     /// asked at once, each given [`machines::SWEEP`], and the rest are given
     /// [`SETTLE`] once one has it: a machine that is off never answers.
+    ///
+    /// Each ask is a task of its own, so one still signing in over SSH when
+    /// another machine answers finishes, and the next request finds its tunnel.
     pub async fn locate(id: &str) -> Option<String> {
-        let list: Vec<_> = machines::load()
-            .await
-            .into_iter()
-            .filter(|m| !m.off)
-            .collect();
-        let asks = list.iter().map(|m| async move {
-            let row = tokio::time::timeout(
-                crate::machines::SWEEP,
-                machines::call(m, "session_index_item", json!({ "sessionId": id })),
-            )
-            .await;
-            matches!(row, Ok(Ok(ref row)) if !row.is_null()).then(|| m.id.clone())
+        let asks = machines::load().await.into_iter().filter(|m| !m.off).map(|m| {
+            let args = json!({ "sessionId": id });
+            let ask = tokio::spawn(async move {
+                let row = tokio::time::timeout(machines::SWEEP, machines::call(&m, "session_index_item", args)).await;
+                matches!(row, Ok(Ok(ref row)) if !row.is_null()).then_some(m.id)
+            });
+            async { ask.await.ok().flatten() }
         });
         first_listed(asks, SETTLE).await
     }

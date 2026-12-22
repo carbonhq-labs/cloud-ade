@@ -53,10 +53,12 @@ pub(crate) async fn session_usage(since: i64) -> Result<Vec<SessionUsage>, Fail>
             let created = DateTime::parse_from_rfc3339(&item.created)
                 .map_or(since, |date| date.timestamp_millis());
             let start = since.max(created);
-            let turns = session_log::with(&path, |log| {
-                let old = log.modified().is_some_and(|at| DateTime::<Utc>::from(at).timestamp_millis() < since);
-                if old { Vec::new() } else { readings(log.turns(), start) }
-            })?;
+            // Asked of the file first, so a log untouched since the window opened is never read.
+            let modified = std::fs::metadata(&path).and_then(|meta| meta.modified());
+            if modified.is_ok_and(|at| DateTime::<Utc>::from(at).timestamp_millis() < since) {
+                continue;
+            }
+            let turns = session_log::with(&path, |log| readings(log.turns(), start))?;
             let mut turns = turns.unwrap_or_default();
             if turns.is_empty() {
                 continue;

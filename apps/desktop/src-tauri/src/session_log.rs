@@ -73,10 +73,6 @@ impl SessionLog {
         self.state.max_seq
     }
 
-    pub(crate) fn modified(&self) -> Option<std::time::SystemTime> {
-        self.stamp.map(|stamp| stamp.modified())
-    }
-
     fn refresh(&mut self, path: &Path) -> std::io::Result<()> {
         // Stamped before the read, so a line landing between the two costs
         // another look, never a missed line.
