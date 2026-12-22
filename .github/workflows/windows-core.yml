@@ -2,38 +2,6 @@ name: Windows core tests
 
 on:
   workflow_dispatch:
-  push:
-    branches: ["**"]
-    paths:
-      - ".github/workflows/windows-core.yml"
-      - "apps/desktop/src-tauri/src/atoms/**"
-      - "apps/desktop/src-tauri/src/atoms.rs"
-      - "apps/desktop/src-tauri/src/board/**"
-      - "apps/desktop/src-tauri/src/fixtures/board-preview.pdf"
-      - "apps/desktop/src-tauri/src/store.rs"
-      - "apps/desktop/src-tauri/src/skills.rs"
-      - "apps/desktop/src-tauri/src/spaces_images.rs"
-      - "apps/desktop/src-tauri/src/canvas_library.rs"
-      - "apps/desktop/src-tauri/src/git.rs"
-      - "apps/desktop/src-tauri/src/files.rs"
-      - "apps/desktop/src-tauri/src/accounts.rs"
-      - "apps/desktop/src-tauri/src/apps.rs"
-      - "apps/desktop/src-tauri/src/agent_updates.rs"
-      - "apps/desktop/src-tauri/src/binpath.rs"
-      - "apps/desktop/src-tauri/src/github.rs"
-      - "apps/desktop/src-tauri/src/local_servers.rs"
-      - "apps/desktop/src-tauri/src/local_servers/**"
-      - "apps/desktop/src-tauri/src/terminal.rs"
-      - "apps/desktop/src-tauri/src/terminal/**"
-      - "apps/desktop/src-tauri/src/mcp/**"
-      - "apps/desktop/src-tauri/src/mcp_servers.rs"
-      - "apps/desktop/src-tauri/src/session.rs"
-      - "apps/desktop/src-tauri/src/ssh.rs"
-      - "apps/desktop/src-tauri/src/ssh/*.ps1"
-  pull_request:
-    paths:
-      - ".github/workflows/windows-core.yml"
-      - "apps/desktop/src-tauri/**"
 
 permissions:
   contents: read
@@ -63,6 +31,7 @@ jobs:
         with:
           workspaces: apps/desktop/src-tauri
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test Atoms sync, Board attachments, private files, processes and local agents
         working-directory: apps/desktop/src-tauri
         run: |

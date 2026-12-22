@@ -30,6 +30,8 @@ A bare `@name` notifies that GitHub user: write one only to ping a real login on
 
 **A session working an issue links it**: `carbon issue link carbonhq-labs/cloud-ade#N --title "<title>" --url "<issue-url>"` — full `owner/repo#N`, never bare `#N`.
 
+**CI run only when the user ask.** No workflow start on a push or a PR; only a release tag (`v*`, `cli-v*`, `linux-v*-beta.*`) start one by itself. Never start a run unprompted, and never wait on checks: a PR with none is normal. Asked → `gh workflow run <file> -R carbonhq-labs/cloud-ade --ref <branch>`, with `windows.yml`, `windows-core.yml`, `windows-cli.yml` or `linux-desktop.yml`. `warm-cache.yml` run on `main` alone, worth offering before a release that moved Rust dependencies. Cargo caches save from `main` alone, since GitHub keep 10 GB for the whole repo and branch copies evicted the Mac's. A check build Carbon's own crate unoptimized, so never judge speed on its installer.
+
 `gh` unavailable or not signed in → say so, then carry on with the work. Tell the reader at the end which issue still needs creating.
 
 **Don't commit unprompted.** Stage + describe change, then wait — even when finished and passing. Asked = approval for that commit only, not ones after. Same for `git push`, branches, anything rewriting history.
