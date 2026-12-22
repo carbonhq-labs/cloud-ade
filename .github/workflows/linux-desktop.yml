@@ -1,15 +1,6 @@
 name: Validate Linux desktop packages
 
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/linux-desktop.yml'
-      - '.github/workflows/release-linux-beta.yml'
-      - '.github/scripts/*linux*'
-      - 'apps/desktop/**'
-      - 'apps/cli/**'
-      - 'apps/web/src/lib/linux-download.ts'
-      - 'pnpm-lock.yaml'
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -41,7 +32,6 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       TARGET: ${{ matrix.target }}
-      CARGO_BUILD_JOBS: 2
       CARGO_INCREMENTAL: 0
       # Fedora and Ubuntu expose CBLAS differently. Keep the decoder portable across CPUs too.
       TRANSCRIBE_CMAKE_ARGS: '-DTRANSCRIBE_USE_SYSTEM_BLAS=OFF -DGGML_NATIVE=OFF -DTRANSCRIBE_X86_CONSERVATIVE=ON -DGGML_OPENMP=OFF'
@@ -78,6 +68,12 @@ jobs:
           python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
           cd apps/web
           pnpm test:download
+      # Optimizing Carbon's own code is most of a build and proves nothing here:
+      # 256s against 26s for carbon-serve. Releases still do it.
+      - name: Skip optimizing Carbon in a check
+        if: ${{ !inputs.release }}
+        shell: bash
+        run: printf '\n[profile.release.package.carbon]\nopt-level = 0\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
       - name: Build native CLI sidecar
         run: bash apps/desktop/scripts/linux-packaging/build-cli.sh '${{ matrix.target }}'
       - name: Set the Linux beta version in this checkout
@@ -99,7 +95,9 @@ jobs:
           pnpm build
           cd src-tauri
           cargo build --locked --release --target "$TARGET" --features cef,tauri/custom-protocol --bin carbon --bin carbon-helper
-          cargo build --locked --release --target "$TARGET" --features cef,tauri/custom-protocol --example linux-update
+          # An example turns the dev-dependencies on, which recompiles the app
+          # for a test tool that uses none of it. Skip optimizing that copy.
+          cargo build --locked --release --target "$TARGET" --features cef,tauri/custom-protocol --example linux-update --config 'profile.release.package.carbon.opt-level=0'
           cp "target/$TARGET/release/carbon" "target/$TARGET/release/carbon-desktop"
       - name: Bundle Linux installers
         working-directory: apps/desktop

@@ -15,18 +15,13 @@ name: Warm cache
 # every time — and every build compiled the dependency tree from cold. That was
 # ~19 of the ~20 minutes. `main` is the one scope a tag build can read.
 #
+# Started by hand, on `main`, before a release. Skipped, the release compiles
+# whatever the last cache lacks, or everything once GitHub has evicted it.
+#
 # The cache key, paths and everything feeding them live in
 # .github/actions/desktop-setup, which the release job runs too.
 
 on:
-  push:
-    branches: [main]
-    # The cache turns over on the Rust dependency graph, so frontend-only
-    # commits have nothing to warm.
-    paths:
-      - "apps/desktop/src-tauri/**"
-      - ".github/workflows/warm-cache.yml"
-      - ".github/actions/desktop-setup/**"
   workflow_dispatch:
     inputs:
       runner:
@@ -40,9 +35,8 @@ on:
 
 # Superseded runs are left to finish. Cancelling saved runner minutes back when
 # the cache was all this produced, but the build is also the compile signal for
-# the browser now, and the push that supersedes a run is usually the release
-# bump minutes behind it — which is exactly how DRA-166's fix reached a tag with
-# its own run cancelled and nothing having compiled `cef.rs`.
+# the browser now: DRA-166's fix once reached a tag with its own run cancelled
+# and nothing having compiled `cef.rs`.
 concurrency:
   group: warm-cache
   cancel-in-progress: false

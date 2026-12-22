@@ -25,9 +25,6 @@ Set-Location ../desktop/src-tauri
 cargo build --locked --release --no-default-features --features serve --bin carbon-serve
 Set-Location ..
 pnpm tauri build --features cef --no-bundle --ci
-Set-Location src-tauri
-cargo build --locked --release --features cef --bin carbon-helper
-Set-Location ..
 pnpm tauri bundle --features cef --bundles nsis --config src-tauri/windows/bundle.json --ci
 ```
 
