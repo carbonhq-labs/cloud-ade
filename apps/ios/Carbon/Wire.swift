@@ -104,14 +104,19 @@ struct EventFrame<T: Decodable>: Decodable {
 
 // MARK: Sessions
 
-/// One index entry. Fields the phone does not read are left undecoded, so a
-/// newer server adding some costs nothing.
-func parseDate(_ s: String) -> Date? {
+/// Kept, since building one costs far more than a parse and the sidebar parses
+/// a date per row on every redraw. Documented as safe across threads.
+private nonisolated(unsafe) let withFraction = isoFormatter([.withInternetDateTime, .withFractionalSeconds])
+private nonisolated(unsafe) let wholeSeconds = isoFormatter([.withInternetDateTime])
+
+private func isoFormatter(_ options: ISO8601DateFormatter.Options) -> ISO8601DateFormatter {
     let f = ISO8601DateFormatter()
-    f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    if let d = f.date(from: s) { return d }
-    f.formatOptions = [.withInternetDateTime]
-    return f.date(from: s)
+    f.formatOptions = options
+    return f
+}
+
+func parseDate(_ s: String) -> Date? {
+    withFraction.date(from: s) ?? wholeSeconds.date(from: s)
 }
 
 /// The server's first frame, for the one field the phone reads off it.
@@ -164,6 +169,8 @@ struct AgentOption: Decodable, Hashable, Identifiable {
 
 struct RecoveryChanged: Decodable { let sessionId: String }
 
+/// One index entry. Fields the phone does not read are left undecoded, so a
+/// newer server adding some costs nothing.
 struct SessionItem: Decodable, Hashable {
     let sessionId: String
     let harness: String

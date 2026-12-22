@@ -96,15 +96,24 @@ pub struct ContextWindow {
 /// first shape, under one fixed key — see its mapper.
 ///
 /// Lenient like every reader of the log: a line that will not parse is skipped.
-pub fn spent_tokens(log: &str, since: &str) -> u64 {
-    let mut total = 0u64;
-    for_each_completed_turn(log, since, |turn| total += turn.fresh);
-    total
+pub(crate) fn spent_tokens(turns: &[CompletedTurn], since: &str) -> u64 {
+    turns_since(turns, since).map(|turn| turn.fresh).sum()
+}
+
+/// The turns a session ran itself, `since` being its own `created`: a fork's
+/// log opens with its parent's. A turn with no readable time is kept.
+pub(crate) fn turns_since<'a>(turns: &'a [CompletedTurn], since: &str) -> impl Iterator<Item = &'a CompletedTurn> {
+    let since = chrono::DateTime::parse_from_rfc3339(since).ok();
+    turns.iter().filter(move |turn| !matches!((since, turn.at), (Some(since), Some(at)) if at < since))
 }
 
 /// One `turn_completed` as the activity readers see it.
 pub(crate) struct CompletedTurn {
     pub at: Option<chrono::DateTime<chrono::Utc>>,
+    pub harness: Harness,
+    /// Whether the main conversation completed it, not a subagent.
+    pub main: bool,
+    pub usage: Option<Usage>,
     /// What [`spent_tokens`] counts: new input, cache writes and output.
     pub fresh: u64,
     /// Input read back from cache, which the activity card and profile count
@@ -113,61 +122,61 @@ pub(crate) struct CompletedTurn {
     pub duration_ms: Option<u64>,
 }
 
-/// Shares the spend calculation with the activity readers, keeping each turn's time and duration.
-pub(crate) fn for_each_completed_turn(log: &str, since: &str, mut record: impl FnMut(CompletedTurn)) {
-    #[derive(Deserialize)]
-    struct Line {
-        harness: Harness,
-        ts: String,
-        payload: Payload,
-    }
-    #[derive(Deserialize)]
-    struct Payload {
-        #[serde(rename = "type")]
-        kind: String,
-        usage: Option<Usage>,
-        #[serde(rename = "durationMs")]
-        duration_ms: Option<u64>,
-    }
+/// Reads completed turns off a log's lines, in order, carrying the readings
+/// each one is counted against.
+#[derive(Default, Clone)]
+pub(crate) struct TurnReader {
+    last: Readings,
+}
 
-    let since = chrono::DateTime::parse_from_rfc3339(since).ok();
-    let mut last = Readings::default();
+impl TurnReader {
+    pub(crate) fn read(&mut self, line: &str) -> Option<CompletedTurn> {
+        #[derive(Deserialize)]
+        struct Line {
+            harness: Harness,
+            ts: String,
+            subagent: Option<serde::de::IgnoredAny>,
+            payload: Payload,
+        }
+        #[derive(Deserialize)]
+        struct Payload {
+            #[serde(rename = "type")]
+            kind: String,
+            usage: Option<Usage>,
+            #[serde(rename = "durationMs")]
+            duration_ms: Option<u64>,
+        }
 
-    // Most of a log is tool output; the substring spares parsing it.
-    for line in log.lines().filter(|l| l.contains("\"turn_completed\"")) {
-        let Ok(Line { harness, ts, payload }) = serde_json::from_str::<Line>(line) else {
-            continue;
-        };
+        // Most of a log is tool output; the substring spares parsing it.
+        if !line.contains("\"turn_completed\"") {
+            return None;
+        }
+        let Line { harness, ts, subagent, payload } = serde_json::from_str(line).ok()?;
         if payload.kind != "turn_completed" {
-            continue;
+            return None;
         }
-
-        let (fresh, cache_read) = match payload.usage {
-            Some(usage) => turn_spend(harness, usage, &mut last),
-            None => (0, 0),
-        };
-        let at = chrono::DateTime::parse_from_rfc3339(&ts).ok();
-        if matches!((since, at), (Some(since), Some(at)) if at < since) {
-            continue;
-        }
-        record(CompletedTurn {
-            at: at.map(|at| at.to_utc()),
+        let (fresh, cache_read) = payload.usage.as_ref().map_or((0, 0), |usage| turn_spend(harness, usage, &mut self.last));
+        Some(CompletedTurn {
+            at: chrono::DateTime::parse_from_rfc3339(&ts).ok().map(|at| at.to_utc()),
+            harness,
+            main: subagent.is_none(),
+            usage: payload.usage,
             fresh,
             cache_read,
             duration_ms: payload.duration_ms,
-        });
+        })
     }
 }
 
 /// The last cumulative reading per model, fresh and cache-read apart, since
 /// each one counts up from zero again after a respawn on its own.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Readings {
     fresh: HashMap<String, u64>,
     cache_read: HashMap<String, u64>,
 }
 
-fn turn_spend(harness: Harness, usage: Usage, last: &mut Readings) -> (u64, u64) {
+fn turn_spend(harness: Harness, usage: &Usage, last: &mut Readings) -> (u64, u64) {
     if usage.per_model.is_empty() {
         let input = usage.input_tokens.unwrap_or(0);
         let cached = usage.cached_input_tokens.unwrap_or(0);
@@ -202,6 +211,15 @@ fn fresh(input: Option<u64>, cache_write: Option<u64>, output: Option<u64>) -> u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn spent_tokens(log: &str, since: &str) -> u64 {
+        super::spent_tokens(&turns(log), since)
+    }
+
+    fn turns(log: &str) -> Vec<CompletedTurn> {
+        let mut reader = TurnReader::default();
+        log.lines().filter_map(|line| reader.read(line)).collect()
+    }
 
     fn turn(harness: &str, ts: &str, usage: serde_json::Value) -> String {
         serde_json::json!({
@@ -273,10 +291,10 @@ mod tests {
             r#"{"harness":"claude_code","ts":"2026-11-02T12:00:00Z","payload":{"type":"turn_completed","durationMs":4200}}"#.to_string(),
         ].join("\n");
 
-        let mut activity = Vec::new();
-        for_each_completed_turn(&log, START, |turn| {
-            activity.push((turn.at.map(|at| at.date_naive().to_string()), turn.fresh, turn.duration_ms));
-        });
+        let turns = turns(&log);
+        let activity: Vec<_> = turns_since(&turns, START)
+            .map(|turn| (turn.at.map(|at| at.date_naive().to_string()), turn.fresh, turn.duration_ms))
+            .collect();
         assert_eq!(activity, [
             (Some("2026-11-01".to_string()), 12, None),
             (Some("2026-11-02".to_string()), 0, Some(4200)),
@@ -291,8 +309,8 @@ mod tests {
             turn("grok", "2026-11-01T03:00:00Z", serde_json::json!({ "inputTokens": 1000, "cachedInputTokens": 900, "outputTokens": 10 })),
         ]
         .join("\n");
-        let mut reads = Vec::new();
-        for_each_completed_turn(&log, START, |turn| reads.push((turn.fresh, turn.cache_read)));
+        let turns = turns(&log);
+        let reads: Vec<_> = turns_since(&turns, START).map(|turn| (turn.fresh, turn.cache_read)).collect();
         assert_eq!(reads, [(160, 9000), (240, 41000), (110, 900)]);
     }
 

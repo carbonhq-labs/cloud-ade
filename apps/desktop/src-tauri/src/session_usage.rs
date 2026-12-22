@@ -1,13 +1,12 @@
-use std::{
-    fs::File,
-    io::{BufRead, BufReader, ErrorKind},
-};
-
 use anyhow::Context;
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-use crate::{events::Usage, harness::Harness, store, Fail};
+use crate::{
+    events::{usage::CompletedTurn, Usage},
+    harness::Harness,
+    session_log, store, Fail,
+};
 
 #[derive(Serialize)]
 pub(crate) struct SessionUsage {
@@ -25,54 +24,22 @@ struct Reading {
 }
 
 /// Keep one baseline before the window so cumulative counters exclude inherited and older turns.
-fn readings(mut log: impl BufRead, since: i64) -> std::io::Result<Vec<Reading>> {
-    #[derive(Deserialize)]
-    struct Line {
-        ts: DateTime<Utc>,
-        harness: Harness,
-        subagent: Option<serde::de::IgnoredAny>,
-        payload: Payload,
-    }
-    #[derive(Deserialize)]
-    struct Payload {
-        #[serde(rename = "type")]
-        kind: String,
-        usage: Option<Usage>,
-    }
-
+fn readings(completed: &[CompletedTurn], since: i64) -> Vec<Reading> {
     let mut turns = Vec::new();
-    let mut line = String::new();
-    loop {
-        line.clear();
-        if log.read_line(&mut line)? == 0 {
-            break;
-        }
-        if !line.contains("\"turn_completed\"") {
-            continue;
-        }
-        let Ok(event) = serde_json::from_str::<Line>(&line) else {
+    for turn in completed.iter().filter(|turn| turn.main) {
+        let (Some(at), Some(usage)) = (turn.at, &turn.usage) else {
             continue;
         };
-        if event.subagent.is_some() || event.payload.kind != "turn_completed" {
-            continue;
-        }
-        let Some(usage) = event.payload.usage else {
-            continue;
-        };
-        let at = event.ts.timestamp_millis();
+        let at = at.timestamp_millis();
         if at < since {
             turns.clear();
         }
-        turns.push(Reading {
-            at,
-            harness: event.harness,
-            usage,
-        });
+        turns.push((at, turn.harness, usage));
     }
-    if turns.last().is_some_and(|turn| turn.at < since) {
+    if turns.last().is_some_and(|(at, ..)| *at < since) {
         turns.clear();
     }
-    Ok(turns)
+    turns.into_iter().map(|(at, harness, usage)| Reading { at, harness, usage: usage.clone() }).collect()
 }
 
 /// Read active and archived Carbon sessions without sending transcripts to the renderer.
@@ -83,22 +50,14 @@ pub(crate) async fn session_usage(since: i64) -> Result<Vec<SessionUsage>, Fail>
         let mut rows = Vec::new();
         for item in items.iter() {
             let path = dir.join(format!("{}.jsonl", item.session_id));
-            let file = match File::open(path) {
-                Ok(file) => file,
-                Err(e) if e.kind() == ErrorKind::NotFound => continue,
-                Err(e) => return Err(e.into()),
-            };
-            if file
-                .metadata()?
-                .modified()
-                .is_ok_and(|mtime| DateTime::<Utc>::from(mtime).timestamp_millis() < since)
-            {
-                continue;
-            }
             let created = DateTime::parse_from_rfc3339(&item.created)
                 .map_or(since, |date| date.timestamp_millis());
             let start = since.max(created);
-            let mut turns = readings(BufReader::new(file), start)?;
+            let turns = session_log::with(&path, |log| {
+                let old = log.modified().is_some_and(|at| DateTime::<Utc>::from(at).timestamp_millis() < since);
+                if old { Vec::new() } else { readings(log.turns(), start) }
+            })?;
+            let mut turns = turns.unwrap_or_default();
             if turns.is_empty() {
                 continue;
             }
@@ -134,13 +93,15 @@ mod tests {
                 .to_string()
             })
             .join("\n");
-        let rows = readings(log.as_bytes(), 1767398400000).unwrap();
+        let mut reader = crate::events::usage::TurnReader::default();
+        let turns: Vec<_> = log.lines().filter_map(|line| reader.read(line)).collect();
+        let rows = readings(&turns, 1767398400000);
         assert_eq!(
             rows.iter()
                 .map(|r| r.usage.input_tokens)
                 .collect::<Vec<_>>(),
             [Some(2), Some(3)]
         );
-        assert!(readings(log.as_bytes(), i64::MAX).unwrap().is_empty());
+        assert!(readings(&turns, i64::MAX).is_empty());
     }
 }

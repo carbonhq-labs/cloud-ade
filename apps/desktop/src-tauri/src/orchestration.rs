@@ -676,7 +676,8 @@ mod elsewhere {
     use serde_json::json;
 
     /// The machine holding session `id`, where one does. Every machine is
-    /// asked at once, each given [`machines::SWEEP`].
+    /// asked at once, each given [`machines::SWEEP`], and the rest are given
+    /// [`SETTLE`] once one has it: a machine that is off never answers.
     pub async fn locate(id: &str) -> Option<String> {
         let list: Vec<_> = machines::load()
             .await
@@ -691,11 +692,71 @@ mod elsewhere {
             .await;
             matches!(row, Ok(Ok(ref row)) if !row.is_null()).then(|| m.id.clone())
         });
-        futures_util::future::join_all(asks)
-            .await
-            .into_iter()
-            .flatten()
-            .next()
+        first_listed(asks, SETTLE).await
+    }
+
+    /// How long a machine earlier in the list has to claim a session another
+    /// has already answered for.
+    const SETTLE: std::time::Duration = std::time::Duration::from_millis(250);
+
+    /// The earliest `Some` in list order among the answers in by `settle` after
+    /// the first one, or as soon as everything listed before it has said no.
+    async fn first_listed<T>(asks: impl Iterator<Item = impl std::future::Future<Output = Option<T>>>, settle: std::time::Duration) -> Option<T> {
+        use futures_util::{stream::FuturesUnordered, StreamExt};
+        let mut waiting: std::collections::BTreeSet<usize> = Default::default();
+        let mut asks: FuturesUnordered<_> = asks
+            .enumerate()
+            .map(|(i, ask)| {
+                waiting.insert(i);
+                async move { (i, ask.await) }
+            })
+            .collect();
+        let mut best: Option<(usize, T)> = None;
+        let mut until = None;
+        loop {
+            if best.as_ref().is_some_and(|(at, _)| waiting.first().is_none_or(|first| first > at)) {
+                break;
+            }
+            let next = match until {
+                Some(until) => tokio::time::timeout_at(until, asks.next()).await.unwrap_or(None),
+                None => asks.next().await,
+            };
+            let Some((i, answer)) = next else { break };
+            waiting.remove(&i);
+            if let Some(answer) = answer {
+                until.get_or_insert_with(|| tokio::time::Instant::now() + settle);
+                if best.as_ref().is_none_or(|(at, _)| i < *at) {
+                    best = Some((i, answer));
+                }
+            }
+        }
+        best.map(|(_, answer)| answer)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::first_listed;
+        use std::time::Duration;
+
+        async fn asked(answers: &[(u64, Option<&'static str>)]) -> (Option<&'static str>, u128) {
+            let started = tokio::time::Instant::now();
+            let asks = answers.iter().map(|&(after, answer)| async move {
+                tokio::time::sleep(Duration::from_millis(after)).await;
+                answer
+            });
+            let found = first_listed(asks, Duration::from_millis(250)).await;
+            (found, started.elapsed().as_millis())
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn a_machine_that_is_off_does_not_hold_up_the_one_that_answered() {
+            assert_eq!(asked(&[(15_000, None), (30, Some("b"))]).await, (Some("b"), 280));
+            assert_eq!(asked(&[(30, Some("a")), (15_000, None)]).await, (Some("a"), 30));
+            // Both hold it: the list's order decides, whoever was quicker.
+            assert_eq!(asked(&[(100, Some("a")), (30, Some("b"))]).await, (Some("a"), 100));
+            assert_eq!(asked(&[(100, None), (30, None)]).await, (None, 100));
+            assert_eq!(asked(&[]).await, (None, 0));
+        }
     }
 
     /// Runs a prepared request on `machine`, a name or an id, and marks every

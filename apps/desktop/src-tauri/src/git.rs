@@ -2,6 +2,7 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     process::Stdio,
+    sync::{Arc, LazyLock},
     time::SystemTime,
 };
 
@@ -11,7 +12,7 @@ use tokio::{fs, io::AsyncWriteExt, process::Command};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::Fail;
+use crate::{store::FileStamp, Fail};
 
 /// Background Git work must not create a console window beside the desktop app.
 pub(crate) fn command() -> Command {
@@ -154,7 +155,19 @@ async fn git_count(cwd: &str, args: &[&str]) -> Option<u32> {
 
 /// Uncommitted paths, and zero where git cannot say.
 async fn dirty_count(cwd: &str) -> u32 {
-    git(cwd, &["status", "--porcelain"]).await.map_or(0, |s| count_changes(&s))
+    porcelain(cwd).await.map_or(0, |s| count_changes(&s))
+}
+
+/// `git status --porcelain`, against [`verified_index`] where there is one.
+async fn porcelain(cwd: &str) -> Option<String> {
+    const STATUS: &[&str] = &["status", "--porcelain"];
+    if let Some(index) = verified_index(cwd).await {
+        let envs = [("GIT_OPTIONAL_LOCKS", "0"), ("GIT_INDEX_FILE", index.0.to_str()?)];
+        if let Ok(status) = exec(cwd, &envs, STATUS).await {
+            return Some(status);
+        }
+    }
+    git(cwd, STATUS).await
 }
 
 /// The branches the picker offers, the current one, and whether the tree is dirty.
@@ -183,15 +196,9 @@ pub async fn list_branches(cwd: &str) -> Result<BranchList, Fail> {
         return Ok(BranchList::default());
     };
 
-    let current = head_branch(cwd).await;
+    let (current, default_base, dirty) = tokio::join!(head_branch(cwd), default_base(cwd), dirty_count(cwd));
     let (branches, worktree_bases) = offered_branches(&raw, current.as_deref());
-    Ok(BranchList {
-        branches,
-        worktree_bases,
-        current,
-        default_base: default_base(cwd).await,
-        dirty: dirty_count(cwd).await,
-    })
+    Ok(BranchList { branches, worktree_bases, current, default_base, dirty })
 }
 
 /// When each repo last fetched, so a picker opened and closed in a row costs
@@ -552,7 +559,8 @@ fn parse_branches(raw: &str) -> Vec<String> {
 /// index under `GIT_INDEX_FILE`, so the real index, the working tree, and the
 /// stash are all untouched. Copying rather than starting from an empty index is
 /// also what makes it cheap — the copy carries git's stat cache, so unchanged
-/// files are not re-hashed (~18ms on this repo).
+/// files are not re-hashed (~18ms on this repo). [`verified_index`] is what
+/// makes that true of a worktree nobody has run `git status` in yet.
 ///
 /// `None` for a directory that isn't a repo, which is how the panel stays
 /// hidden there rather than reporting an error the user can't act on.
@@ -569,8 +577,10 @@ pub async fn snapshot_tree(cwd: &str) -> Option<String> {
 async fn write_snapshot(cwd: &str, index: &Path) -> Option<String> {
     // A repo that has never been staged has no index file yet; `add` builds one
     // from nothing, so a failed copy is not fatal.
-    if let Some(real) = real_index_path(cwd).await {
-        let _ = fs::copy(&real, index).await;
+    if let Some(verified) = verified_index(cwd).await {
+        let _ = copy_index(&verified.0, index).await;
+    } else if let Some(real) = real_index_path(cwd).await {
+        let _ = copy_index(&real, index).await;
     }
 
     let index = index.to_str()?;
@@ -579,6 +589,91 @@ async fn write_snapshot(cwd: &str, index: &Path) -> Option<String> {
 
     let tree = tree.trim().to_string();
     (!tree.is_empty()).then_some(tree)
+}
+
+/// Copies an index with its mtime, which git reads: an entry as new as its index
+/// may have been edited since unnoticed, so git compares that file's contents.
+/// A copy stamped now would pass every such entry off as checked.
+async fn copy_index(from: &Path, to: &Path) -> std::io::Result<()> {
+    let (from, to) = (from.to_owned(), to.to_owned());
+    tokio::task::spawn_blocking(move || {
+        let modified = std::fs::metadata(&from)?.modified()?;
+        std::fs::copy(&from, &to)?;
+        std::fs::File::options().write(true).open(&to)?.set_modified(modified)
+    })
+    .await
+    .map_err(std::io::Error::other)?
+}
+
+/// An index file of Carbon's own, deleted once nobody is reading it.
+struct IndexCopy(PathBuf);
+
+impl Drop for IndexCopy {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// The copy whose entries git has checked against the tree, beside the version
+/// of the real index it was taken from: a new one there means a new copy.
+type VerifiedIndex = Option<(FileStamp, Arc<IndexCopy>)>;
+
+type VerifiedIndexes = HashMap<PathBuf, Arc<tokio::sync::Mutex<VerifiedIndex>>>;
+static VERIFIED: LazyLock<std::sync::Mutex<VerifiedIndexes>> = LazyLock::new(Default::default);
+
+/// Worktrees remembered at once. A copy is about half a megabyte here.
+const MAX_VERIFIED: usize = 64;
+
+/// A copy of `cwd`'s index that git can read without opening the tree's files.
+///
+/// A checkout writes its files in the same second as its index, and git cannot
+/// tell such a file from one edited just after, so it compares contents: every
+/// file, 1.3s and up here, on every read until something rewrites the index.
+/// Carbon's reads never do, being barred from the index lock an agent may want.
+/// So the comparison is made once, on a copy, and the copy answers from then on.
+///
+/// `None` where there is no index, or git cannot refresh one, and the caller
+/// reads the real one. Nothing is staged in it, so it stands for the real index.
+async fn verified_index(cwd: &str) -> Option<Arc<IndexCopy>> {
+    let real = real_index_path(cwd).await?;
+    let slot = {
+        let mut verified = VERIFIED.lock().unwrap_or_else(|e| e.into_inner());
+        if verified.len() >= MAX_VERIFIED && !verified.contains_key(&real) {
+            verified.retain(|index, _| index.exists());
+            if verified.len() >= MAX_VERIFIED {
+                verified.clear();
+            }
+        }
+        verified.entry(real.clone()).or_default().clone()
+    };
+
+    // Held across the refresh, so readers arriving together share one.
+    let mut slot = slot.lock().await;
+    // Stamped before the copy, so an index replaced between the two is copied again.
+    let stamp = FileStamp::of(&real).await?;
+    if let Some((of, copy)) = &*slot {
+        // The system empties its temp directory on its own schedule.
+        if *of == stamp && fs::try_exists(&copy.0).await.unwrap_or(false) {
+            return Some(copy.clone());
+        }
+    }
+
+    let copy = IndexCopy(std::env::temp_dir().join(format!("carbon-index-{}", Uuid::now_v7())));
+    let refreshed = async {
+        copy_index(&real, &copy.0).await?;
+        // Forced, since git leaves an index alone where the check found no edits.
+        // No hooks: a read must not run the repository's `post-index-change`.
+        let args = ["-c", "core.hooksPath=/dev/null", "update-index", "-q", "--refresh", "--force-write-index"];
+        exec(cwd, &[("GIT_INDEX_FILE", copy.0.to_str().context("temp path is not UTF-8")?)], &args).await
+    }
+    .await;
+    if let Err(e) = refreshed {
+        eprintln!("[index refresh err] {e:#}");
+        return None;
+    }
+    let copy = Arc::new(copy);
+    *slot = Some((stamp, copy.clone()));
+    Some(copy)
 }
 
 /// Where this repo keeps its index. Not hardcoded to `.git/index`: a `-w`
@@ -836,12 +931,11 @@ async fn diff_trees(cwd: &str, base: &str, head: &str) -> Result<Vec<ChangedFile
     // working-tree file whose name happens to be a hex sha (build caches do
     // this) makes the whole command die with "ambiguous argument". Verified
     // reproducible; one token closes it.
-    let status = git(cwd, &["diff", "-M", "-z", "--name-status", base, head, "--"])
-        .await
-        .context("git diff --name-status failed")?;
-    let numstat = git(cwd, &["diff", "-M", "-z", "--numstat", base, head, "--"])
-        .await
-        .context("git diff --numstat failed")?;
+    let status = ["diff", "-M", "-z", "--name-status", base, head, "--"];
+    let numstat = ["diff", "-M", "-z", "--numstat", base, head, "--"];
+    let (status, numstat) = tokio::join!(git(cwd, &status), git(cwd, &numstat));
+    let status = status.context("git diff --name-status failed")?;
+    let numstat = numstat.context("git diff --numstat failed")?;
 
     Ok(merge_changes(
         parse_name_status(&status),
@@ -2697,6 +2791,57 @@ mod tests {
         );
 
         fs::remove_dir_all(&dir).await.ok();
+    }
+
+    /// The verified copy answers as the real index would, through every way the
+    /// two could come apart, and the real one is never written.
+    #[tokio::test]
+    async fn status_and_snapshots_read_a_copy_and_leave_the_index_alone() {
+        let dir = scratch_repo().await;
+        let at = dir.to_str().unwrap();
+        for n in 0..20 {
+            std::fs::write(dir.join(format!("f{n}.txt")), "aaaa\n").unwrap();
+        }
+        run(at, &["add", "-A"]).await.unwrap();
+        run(at, &["commit", "-qm", "files"]).await.unwrap();
+        let real = real_index_path(at).await.unwrap();
+        let before = (std::fs::read(&real).unwrap(), FileStamp::of(&real).await);
+        let agrees = || async {
+            let ours = porcelain(at).await.unwrap();
+            assert_eq!(ours, git(at, &["status", "--porcelain"]).await.unwrap());
+            ours
+        };
+
+        assert_eq!(agrees().await, "");
+        // The same length, in the second the index was written.
+        std::fs::write(dir.join("f1.txt"), "bbbb\n").unwrap();
+        assert_eq!(agrees().await, " M f1.txt\n");
+        let edited = snapshot_tree(at).await.unwrap();
+        assert_eq!(changes_since(at, &head_tree(at).await.unwrap(), Some(&edited)).await.unwrap().files.len(), 1);
+        assert_eq!(before, (std::fs::read(&real).unwrap(), FileStamp::of(&real).await));
+
+        // Copies are shared until the real index moves, then replaced.
+        let copy = verified_index(at).await.unwrap();
+        assert!(Arc::ptr_eq(&copy, &verified_index(at).await.unwrap()));
+        run(at, &["add", "f1.txt"]).await.unwrap();
+        assert_eq!(agrees().await, "M  f1.txt\n");
+        let path = copy.0.clone();
+        assert!(path.exists(), "still being read");
+        drop(copy);
+        assert!(!path.exists(), "deleted with its last reader");
+
+        // A file snapshotted while untracked is gone from the next once ignored.
+        std::fs::write(dir.join("build.log"), "x").unwrap();
+        let with_log = snapshot_tree(at).await.unwrap();
+        std::fs::write(dir.join(".gitignore"), "*.log\n").unwrap();
+        let without = snapshot_tree(at).await.unwrap();
+        let names = |tree: String| async move { git(at, &["ls-tree", "--name-only", &tree]).await.unwrap() };
+        assert!(names(with_log).await.contains("build.log"));
+        assert!(!names(without).await.contains("build.log"));
+
+        run(at, &["add", "-A"]).await.unwrap();
+        run(at, &["commit", "-qm", "more"]).await.unwrap();
+        assert_eq!(agrees().await, "");
     }
 
     #[tokio::test]

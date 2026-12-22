@@ -521,6 +521,19 @@ impl FileStamp {
         })
     }
 
+    /// Whether both name one file, whatever has been written to it since.
+    pub(crate) fn same_file(&self, other: &Self) -> bool {
+        (self.dev, self.ino) == (other.dev, other.ino)
+    }
+
+    pub(crate) fn len(&self) -> u64 {
+        self.len
+    }
+
+    pub(crate) fn modified(&self) -> std::time::SystemTime {
+        self.mtime
+    }
+
     /// Whether a directory's stamp can be trusted to move on the next change. Two
     /// changes inside one tick of the filesystem's clock share an mtime, so a
     /// listing taken that soon after one may already be missing the other.
@@ -2390,11 +2403,11 @@ pub async fn record_process_interruption(session_id: &str, why: &str) -> Result<
 /// the thread's whole, and is taken whole.
 async fn count_tokens(item: &SessionIndexItem) -> Option<u64> {
     let path = get_session_path(&item.session_id).await.ok()?;
-    let counted = match fs::read_to_string(path).await {
-        Ok(log) => spent_tokens(&log, &item.created),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
-        Err(_) => return None,
-    };
+    let created = item.created.clone();
+    let counted = crate::session_log::ask(path, move |log| spent_tokens(log.turns(), &created))
+        .await
+        .ok()?
+        .unwrap_or(0);
     if counted > 0 || item.harness != Harness::Codex {
         return Some(counted);
     }
@@ -3210,6 +3223,9 @@ pub async fn append_session_event(session_id: &str, event: AgentEvent) -> Result
     let line = format!("{}\n", serde_json::to_string(&event)?);
 
     file.write_all(line.as_bytes()).await?;
+    // A dropped tokio file finishes its write later, and the token count that
+    // follows a turn's last line reads the log straight away.
+    file.flush().await?;
 
     Ok(())
 }
@@ -3276,37 +3292,11 @@ pub async fn record_parse_failure(
 /// Reads the log's highest `seq` to continue its counter on resume.
 pub async fn next_seq_by_session_id(session_id: &str) -> Result<u64> {
     let path = get_session_path(session_id).await?;
-
-    let buf = match fs::read_to_string(&path).await {
-        Ok(buf) => buf,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
-        Err(e) => return Err(e).context("could not read session file"),
-    };
-
-    Ok(max_seq(&buf).map_or(0, |seq| seq + 1))
-}
-
-/// The highest `seq`, never the last line's: a Claude Code subagent's events
-/// carry their *own* sequence restarting at 0 and are persisted into this same
-/// log, so a log settling on one restarted the whole session at 0 and every
-/// later event sorted above the entire history.
-///
-/// Every line counts, subagent or not. Codex numbers all of its through the
-/// main counter, so filtering those out would hand a live `seq` out twice —
-/// where over-counting only ever leaves a gap, and nothing reads `seq` but
-/// comparison. The max also heals a log already written the broken way. A line
-/// that will not parse is skipped, since refusing to resume over one is worse
-/// than the gap.
-fn max_seq(buf: &str) -> Option<u64> {
-    #[derive(Deserialize)]
-    struct SeqLine {
-        seq: u64,
-    }
-
-    buf.lines()
-        .filter_map(|line| serde_json::from_str::<SeqLine>(line).ok())
-        .map(|line| line.seq)
-        .max()
+    let highest = crate::session_log::ask(path, |log| log.max_seq())
+        .await
+        .context("could not read session file")?
+        .flatten();
+    Ok(highest.map_or(0, |seq| seq + 1))
 }
 
 /// Path to a session's `.jsonl` log under the sessions dir.
@@ -4597,39 +4587,6 @@ mod tests {
             json.get("indexItem").is_none(),
             "must stay flat for the generated TS type"
         );
-    }
-
-    /// The two harnesses number subagents differently and one rule has to serve
-    /// both. Claude Code restarts a subagent at 0 in this same log, so reading
-    /// the last line reset a resumed session to 0 and every event after sorted
-    /// above the whole history — the transcript looked like the reply had never
-    /// arrived. Codex numbers its subagent lines through the main counter, so
-    /// skipping them would hand the same `seq` out twice.
-    #[test]
-    fn resumes_past_a_subagent_that_settled_last() {
-        let claude = concat!(
-            r#"{"seq":41,"subagent":null,"payload":{"type":"turn_completed"}}"#,
-            "\n",
-            r#"{"seq":0,"subagent":{"id":"toolu_1","label":null},"payload":{"type":"subagent_completed"}}"#,
-            "\n",
-        );
-
-        assert_eq!(max_seq(claude), Some(41));
-
-        let codex = concat!(
-            r#"{"seq":41,"subagent":null,"payload":{"type":"turn_completed"}}"#,
-            "\n",
-            r#"{"seq":42,"subagent":{"id":"t_1","label":null},"payload":{"type":"subagent_completed"}}"#,
-            "\n",
-        );
-
-        assert_eq!(
-            max_seq(codex),
-            Some(42),
-            "Codex numbers a subagent line through the main counter"
-        );
-
-        assert_eq!(max_seq(""), None);
     }
 }
 
