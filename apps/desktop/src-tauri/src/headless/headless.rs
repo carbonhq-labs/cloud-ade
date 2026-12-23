@@ -615,6 +615,8 @@ fn spawn_chromium(exe: &Path, profile: &Path, sandboxed: bool) -> Result<(Child,
     if !sandboxed {
         command.arg("--no-sandbox");
     }
+    // First, or it would take back the pair handed over below.
+    crate::local_servers::own_files_only(&mut command);
     // fd 3 is what Chromium reads, fd 4 what it writes. Copied clear of 3 and
     // 4 first, since either end may already sit on one of them; the copies
     // are close-on-exec and the dup2'd pair is not.

@@ -331,7 +331,9 @@ fn spawn_dev(exe: &std::path::Path, log: &std::path::Path) -> Result<()> {
     let out = std::fs::OpenOptions::new().create(true).append(true).open(log)?;
     // Its own process group, so Ctrl-C on `pnpm tauri dev` leaves it running
     // the way quitting the release app does.
-    Command::new(exe)
+    let mut command = Command::new(exe);
+    crate::local_servers::own_files_only(&mut command);
+    command
         .arg("--serve")
         .stdin(std::process::Stdio::null())
         .stdout(out.try_clone()?)

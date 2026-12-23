@@ -396,8 +396,9 @@ pub(crate) async fn forward(machine: &str) -> Result<Forward, String> {
         .await
         .and_then(|s| s.local_addr())
         .map_err(|_| CONNECT)?;
-    let mut child = cli()
-        .await?
+    let mut command = cli().await?;
+    crate::local_servers::own_files_only(&mut command);
+    let mut child = command
         .args([
             "forward",
             machine,
