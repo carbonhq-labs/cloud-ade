@@ -95,7 +95,8 @@ pub async fn list_worktrees(cwd: &str) -> Result<Vec<ExistingWorktree>, Fail> {
         let mut fields = record.split('\0');
         let Some(path) = fields.next().and_then(|line| line.strip_prefix("worktree ")) else { continue };
         if fields.clone().any(|f| f == "bare" || f.starts_with("prunable"))
-            || !Path::new(path).join(".git").is_file() || same_path(Path::new(path), Path::new(cwd)) {
+            || !Path::new(path).join(".git").is_file() || same_path(Path::new(path), Path::new(cwd))
+            || crate::worktree_removal::is_removing(path) {
             continue;
         }
         let branch = fields.find_map(|f| f.strip_prefix("branch refs/heads/")).map(str::to_owned);
@@ -1847,10 +1848,7 @@ pub async fn worktree_disposition(worktree_path: &str, project_path: &str) -> Wo
         None => 0,
     };
 
-    let locked_by = git(project_path, &["worktree", "list", "--porcelain"])
-        .await
-        .and_then(|raw| parse_lock_reason(&raw, Path::new(worktree_path)))
-        .filter(|reason| lock_owner_pid(reason).is_some_and(pid_is_alive));
+    let locked_by = live_lock(worktree_path, project_path).await;
 
     WorktreeDisposition {
         exists: true,
@@ -1858,6 +1856,14 @@ pub async fn worktree_disposition(worktree_path: &str, project_path: &str) -> Wo
         unpushed_commits,
         locked_by,
     }
+}
+
+/// The lock on a worktree, where the process that took it is still alive.
+async fn live_lock(worktree_path: &str, project_path: &str) -> Option<String> {
+    git(project_path, &["worktree", "list", "--porcelain"])
+        .await
+        .and_then(|raw| parse_lock_reason(&raw, Path::new(worktree_path)))
+        .filter(|reason| lock_owner_pid(reason).is_some_and(pid_is_alive))
 }
 
 /// The branch `cwd` has checked out, or `None` for a detached HEAD, a
@@ -2041,8 +2047,12 @@ pub async fn remove_worktree(project_path: &str, worktree_path: &str, branch: Op
         bail!("{worktree_path} is not a worktree Carbon created, so it will not be removed");
     }
 
-    if let Some(reason) = worktree_disposition(worktree_path, project_path).await.locked_by {
-        bail!("that worktree is in use by another session ({reason})");
+    // The lock alone, not the whole disposition: that runs a `git status` over
+    // the tree, a second or more on a large one.
+    if tree.is_dir() {
+        if let Some(reason) = live_lock(worktree_path, project_path).await {
+            bail!("that worktree is in use by another session ({reason})");
+        }
     }
 
     // Failure is the ordinary case — most trees are not locked at all — so the
@@ -2078,6 +2088,17 @@ pub async fn remove_worktree(project_path: &str, worktree_path: &str, branch: Op
     )
     .await
     .is_ok())
+}
+
+/// Deletes what an interrupted `git worktree remove` left of a tree. Git
+/// refuses one whose `.git` file went before the rest, and [`remove_worktree`]
+/// reads that refusal as already gone. A tree that still has its `.git` is not
+/// a leftover and is left alone.
+pub(crate) async fn remove_worktree_leftovers(project_path: &str, tree: &Path) -> Result<()> {
+    if !is_managed_worktree(Path::new(project_path), tree) || !tree.is_dir() || tree.join(".git").exists() {
+        return Ok(());
+    }
+    tokio::fs::remove_dir_all(tree).await.context("could not remove what was left of the worktree")
 }
 
 /// Git's ways of saying "that isn't a worktree I know about", which is success
@@ -2749,6 +2770,25 @@ mod tests {
             !list.contains("worktrees/three"),
             "stale registration: {list}"
         );
+
+        fs::remove_dir_all(&dir).await.ok();
+    }
+
+    #[tokio::test]
+    async fn leftovers_go_and_a_whole_worktree_stays() {
+        let dir = scratch_repo().await;
+        let at = dir.to_str().unwrap();
+        let path = scratch_worktree(&dir, "cut", None).await;
+
+        remove_worktree_leftovers(at, &path).await.unwrap();
+        assert!(path.exists(), "a tree git still knows was deleted");
+
+        fs::remove_file(path.join(".git")).await.unwrap();
+        remove_worktree_leftovers(at, &path).await.unwrap();
+        assert!(!path.exists());
+
+        remove_worktree_leftovers(at, &dir).await.unwrap();
+        assert!(dir.exists(), "a folder outside the worktrees was deleted");
 
         fs::remove_dir_all(&dir).await.ok();
     }

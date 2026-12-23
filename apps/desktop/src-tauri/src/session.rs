@@ -459,7 +459,7 @@ pub(crate) async fn shared_worktree(item: &SessionIndexItem) -> Result<bool> {
 /// so its `Ok` means "the tree is gone" and not "a tree was deleted". The
 /// difference is the whole of it for anything counting the action — tidying up
 /// after a tree somebody already removed by hand is not somebody deleting one.
-async fn remove_session_worktree(item: &SessionIndexItem) -> Result<bool> {
+pub(crate) async fn remove_session_worktree(item: &SessionIndexItem) -> Result<bool> {
     let Some(name) = item.worktree_name.as_deref() else {
         return Ok(false);
     };
@@ -2609,8 +2609,8 @@ impl SessionManager {
         stopped
     }
 
-    /// [`Self::settle`] without the cleanup, for a delete that runs it itself
-    /// and must finish it before the tree goes.
+    /// [`Self::settle`] without the cleanup, for a delete, whose
+    /// [`Removal`](crate::worktree_removal::Removal) runs it before the tree goes.
     async fn stop_everything(&self, session_id: &str) -> Result<()> {
         #[cfg(not(windows))]
         let running = self.take(session_id).await;
@@ -2673,30 +2673,15 @@ impl SessionManager {
 
         self.stop_everything(session_id).await?;
 
-        // Best-effort for the same reason the attachments below are, and with
-        // one cost worth naming: a removal that fails here orphans the tree
-        // with no UI left to retry from, since the row it hung off is about to
-        // go. `git worktree remove` by hand is the recovery. Failing the
-        // delete instead would be worse — the session the user asked to be rid
-        // of would still be there.
-        //
-        // Deliberately *not* covered by the card the frontend raises when
-        // [`remove_worktree`] above is refused. That card corrects a "Deleted"
-        // the reader was shown and sends them back to the session to try again;
-        // here they were shown nothing to correct, and the session it would be
-        // keyed to is the one being deleted — so it would be a card about a row
-        // that is gone, whose button leads nowhere. Saying this properly means
-        // naming the orphaned path with no session behind it, which is a
-        // channel of its own and not this one.
-        if let Some(item) = get_session_index_item(session_id).await? {
-            if !shared_worktree(&item).await? {
-                // Silent: the log it would be filed in is about to go.
-                crate::worktree_setup::cleanup(&item, false).await;
-                if let Err(e) = remove_session_worktree(&item).await {
-                    eprintln!("could not remove worktree for {session_id}: {e}");
-                }
-            }
-        }
+        // Only recorded here and run once the row is gone, since it can take
+        // minutes. Best-effort: a removal that fails then orphans the tree with
+        // no row left to retry from, and `git worktree remove` by hand is the
+        // recovery. Failing the delete instead would be worse, and a card about
+        // it would be keyed to a session that no longer exists.
+        let removal = match get_session_index_item(session_id).await? {
+            Some(item) => crate::worktree_removal::Removal::plan(item).await?,
+            None => None,
+        };
 
         // Best-effort: the images are a convenience for the transcript that is
         // about to stop existing, so failing to remove them must not fail the
@@ -2721,10 +2706,25 @@ impl SessionManager {
             eprintln!("could not delete pi's session file for {session_id}: {e}");
         }
 
-        let removed = delete_session(session_id).await?;
-        crate::worktree_setup::forget(session_id).await;
+        let removed = match delete_session(session_id).await {
+            Ok(removed) => removed,
+            Err(e) => {
+                if let Some(removal) = removal {
+                    removal.delete_failed().await;
+                }
+                return Err(e);
+            }
+        };
         let deleted = session_id.to_owned();
-        crate::terminal::close(move |tab| tab.session == deleted).await?;
+        let closed = crate::terminal::close(move |tab| tab.session == deleted).await;
+        // After the terminals, which may sit in the tree. The removal drops the
+        // setup's files itself, since its cleanup still writes there.
+        match removal {
+            Some(removal) => removal.start(),
+            None if crate::worktree_removal::is_pending(session_id).await => {}
+            None => crate::worktree_setup::forget(session_id).await,
+        }
+        closed?;
         Ok(removed)
     }
 
