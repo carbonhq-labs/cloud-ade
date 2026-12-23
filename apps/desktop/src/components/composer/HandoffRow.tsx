@@ -2,8 +2,9 @@ import { Button } from "@/components/ui/button";
 import { handoffIcon } from "@/components/composer/handoffIcons";
 import { trackFeature } from "@/lib/analytics";
 import type { HandoffAction } from "@/lib/handoff";
-import { gitInstructions, readAgentPreferences, readOrgDefaults } from "@/lib/agentPreferences";
-import { accountId, useCloudAccount } from "@/lib/workspaceCloud";
+import { gitInstructions, promptScope, readAgentPreferences, readOrgDefaults } from "@/lib/agentPreferences";
+import { serverOfSession } from "@/lib/transport";
+import { useCloudAccount } from "@/lib/workspaceCloud";
 
 /// The row of canned prompts, parked behind the composer. Mostly they hand work
 /// back — "I'm done, take it from here" — and one, Run server, starts work
@@ -78,7 +79,7 @@ export default function HandoffRow({
   // Near-dead now Run server is unconditional — only the new thread composer,
   // with no session to send into, reaches it. Kept because the reserve has to
   // go with the row: a sliver standing over nothing would open onto nothing.
-  const owner = accountId(useCloudAccount());
+  const owner = useCloudAccount().overview?.user.id;
   if (actions.length === 0) return null;
 
   return (
@@ -145,8 +146,10 @@ export default function HandoffRow({
                 // failing, and the transcript is where that is visible.
                 onClick={() => {
                   trackFeature(action.builtin ? `handoff_${action.builtin}` : "handoff_custom");
-                  const git = (action.builtin === "commit" || action.builtin === "pr") &&
-                    gitInstructions(readAgentPreferences(owner), {
+                  const prefs = readAgentPreferences(owner);
+                  const cloud = promptScope(serverOfSession(sessionId)).startsWith("cloud:");
+                  const git = (action.builtin === "commit" || action.builtin === "pr") && (!cloud || prefs.cloud) &&
+                    gitInstructions(prefs, {
                       org: readOrgDefaults(owner), commitOnly: action.builtin === "commit", sessionId: sessionId ?? undefined,
                     });
                   onSend(git ? action.prompt + "\n\n" + git : action.prompt);

@@ -1693,7 +1693,7 @@ pub(crate) fn random_three_word_name() -> String {
 /// Char-based so a multi-byte prompt can't panic on a byte-index slice.
 fn title_from_prompt(prompt: &str) -> String {
     const MAX: usize = 60;
-    let title = prompt.trim().replace('\n', " ");
+    let title = crate::title::typed(prompt).trim().replace('\n', " ");
 
     if title.chars().count() <= MAX {
         return title;

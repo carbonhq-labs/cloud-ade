@@ -1,4 +1,5 @@
 import { readLocalStorage } from "@/hooks/useLocalStorage";
+import { LOCAL, type ServerId } from "@/lib/transport";
 import { sharedInstructions } from "@/lib/workspaceCloud";
 
 /// Who authors commits. Carbon's identity is fixed so GitHub groups its commits under one name.
@@ -43,6 +44,9 @@ export const agentKey = (user?: string) =>
 export const orgKey = (user?: string) =>
   "carbon.gitDefaults." + JSON.stringify([import.meta.env.VITE_CARBON_CLOUD_URL, user]);
 export const cloudScope = (workspace: string, project: string) => "cloud:" + JSON.stringify([workspace, project]);
+/// Which instructions a thread on `server` starts with; see `personalInstructions`. A Cloud machine's id is minted `cloud-…`.
+export const promptScope = (server: ServerId, cwd = "") =>
+  (server === LOCAL ? "local:" : server.startsWith("cloud-") ? "cloud:" : "server:") + cwd;
 export const validPrefix = (value: string) => !value || /^[a-z0-9]+(-[a-z0-9]+)*$/.test(value);
 export const validEmail = (value: string) => !value || /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(value);
 export const validBot = (value: string) => /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/.test(value);
@@ -103,9 +107,10 @@ export function effectivePr(prefs: AgentPreferences, org: PrDefaults | null): Pr
 /// Whether any setting can wake a watching thread.
 export const reacts = (pr: PrDefaults) => pr.human || pr.ci || pr.conflict || (pr.bots && pr.botList.length > 0);
 
-/// Whether a Cloud thread's pull request starts as a draft: it does until the reader or their workspace chose.
+/// Whether a Cloud thread's pull request starts as a draft: it does until the reader or their workspace picked
+/// ready. Saving some other Git setting picks nothing here.
 export const startsDraft = (prefs: AgentPreferences, org: PrDefaults | null) =>
-  (!prefs.git && !org) || effectivePr(prefs, org).pull === "draft";
+  (prefs.pr.pull ?? org?.pull ?? "draft") === "draft";
 
 /// The link a pull request body carries back to its thread. GitHub strips
 /// custom schemes from links, so it goes through carbonhq.sh, which hands off to `carbon://`.
@@ -151,5 +156,6 @@ export function firstPrompt(message: string, user: string | undefined, scope: st
   const shared = scope.startsWith("local:") ? sharedInstructions(user, remote) : [];
   const own = personalInstructions(readAgentPreferences(user), scope, sessionId, readOrgDefaults(user));
   const instructions = [...shared.map(text => text.trim()), own].filter(Boolean).join("\n\n");
+  // Rust cuts a title at this heading (`title::typed`), so the two must match.
   return instructions ? message + "\n\n---\nMy Carbon instructions\n" + instructions : message;
 }

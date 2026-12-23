@@ -7,7 +7,7 @@ import { Input, inputClassName } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { readAgentPreferences, startsDraft } from "@/lib/agentPreferences";
 import { orgDefaults } from "@/lib/prFeedback";
-import { accountId, external, request, useCloudAccount, type Overview } from "@/lib/workspaceCloud";
+import { external, request, useCloudAccount, type Overview } from "@/lib/workspaceCloud";
 import { useTaskWorkflow } from "./PrivateWorkflow";
 
 type Delivery = {
@@ -163,7 +163,7 @@ function Publish({ pr, change, run, workspace, hosted, weight }: {
   const [title, setTitle] = useState("");
   const account = useCloudAccount();
   const [draft, setDraft] = useState(() => creating
-    ? startsDraft(readAgentPreferences(accountId(account)), orgDefaults(account.overview?.workspaces.find(w => w.id === workspace)))
+    ? startsDraft(readAgentPreferences(account.overview?.user.id), orgDefaults(account.overview?.workspaces.find(w => w.id === workspace)))
     : !!pr.draft);
   const [auto, setAuto] = useState(false);
   const [command, setCommand] = useState("");

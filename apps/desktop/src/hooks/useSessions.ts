@@ -3,8 +3,8 @@ import { messageProperties } from "@/lib/messageEvent";
 import { moveConversation, continuationProject, otherCheckouts } from "@/lib/continueSession";
 import { readDraft, writeDraft } from "@/hooks/useDraft";
 import { taskPreferences } from "@/lib/taskPreferences";
-import { firstPrompt } from "@/lib/agentPreferences";
-import { accountId, useCloudAccount } from "@/lib/workspaceCloud";
+import { firstPrompt, promptScope } from "@/lib/agentPreferences";
+import { useCloudAccount } from "@/lib/workspaceCloud";
 import { discardCloud, useCloud } from "@/hooks/useCloud";
 import { supportsAgent } from "@/lib/agentPlatform";
 import { groupProjects, groupFor, lastSelected, preferredPath, rootsAfterSave } from "@/lib/projectMachines";
@@ -253,7 +253,7 @@ type UnsentPick = Partial<Pick<SessionIndexItem, "model" | "effort" | "permissio
 };
 
 export function useSessions() {
-    const preferenceOwner = accountId(useCloudAccount());
+    const preferenceOwner = useCloudAccount().overview?.user.id;
 
     // The sticky defaults. Live state below seeds from these and writes back on
     // every user-initiated change; restoring a session writes live state only.
@@ -907,10 +907,9 @@ const handleSendMsg = async (
     setError("Attach a project first.");
     return false;
   }
+  const typed = message;
   if (isNewSession) {
-    const server = serverOfPath(cwd);
-    const scope = server === LOCAL ? "local:" : server.startsWith("cloud-") ? "cloud:" : "server:";
-    message = firstPrompt(message, preferenceOwner, scope + cwd, projects.find((p) => p.path === cwd)?.remote, sessionId ?? newTaskId);
+    message = firstPrompt(message, preferenceOwner, promptScope(serverOfPath(cwd), cwd), projects.find((p) => p.path === cwd)?.remote, sessionId ?? newTaskId);
   }
   if (!sessionId) {
     // The browser already uses this id, so its tabs follow the first prompt.
@@ -972,7 +971,7 @@ const handleSendMsg = async (
       // Provisional. The backend truncates its own way and `session_title`
       // overwrites it again once generation lands, so this only has to be
       // better than an empty header for the seconds in between.
-      title: message.trim().replace(/\n/g, " ").slice(0, 60),
+      title: typed.trim().replace(/\n/g, " ").slice(0, 60),
       titleLocked: false,
       model: modelId,
       effort,

@@ -7,6 +7,8 @@ import { useComposerTask } from "@/hooks/useComposerTask";
 import * as cloud from "@/lib/workspaceCloud";
 import * as flow from "@/components/cloud/PrivateWorkflow";
 import { agentKey, cloudScope, firstPrompt, gitInstructions, orgKey, readAgentPreferences, startsDraft, PR_DEFAULTS } from "@/lib/agentPreferences";
+import { noteSession, qualify } from "@/lib/transport";
+import { useSessionShapes } from "@/lib/sessionStore";
 import HandoffRow from "@/components/composer/HandoffRow";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import AgentPreferences from "./AgentPreferences";
@@ -205,6 +207,46 @@ it("gives another server's thread the Git settings alone, and a Cloud one nothin
   expect(firstPrompt("Hi", "sam", "cloud:/home/user/app")).toBe("Hi");
 });
 
+it("sends each machine's first message with only the instructions it may have", async () => {
+  vi.spyOn(cloud, "sharedInstructions").mockReturnValue(["Write tests."]);
+  const prefs = { git: true, prefix: "team", personal: "Be concise.", cloud: false };
+  const save = (patch = {}) => localStorage.setItem(agentKey("sam"), JSON.stringify({ ...prefs, ...patch }));
+  save();
+  let app!: ReturnType<typeof useSessions>;
+  let shapes!: ReturnType<typeof useSessionShapes>;
+  function Composer() { app = useSessions(); shapes = useSessionShapes(); return null; }
+  await act(() => root.render(<Composer />));
+  const first = async (id: string, server: string) => {
+    const pick = { harness: "claude_code", modelId: null, effort: null, fast: false, permissionMode: "auto",
+      projectPath: qualify("/app", server), branch: null, useWorktree: false } as never;
+    await act(async () => { await app.handleSendMsg("Draw", [], null, { id, isNew: true, pick }); });
+    return sends.at(-1)!.prompt as string;
+  };
+  const remote = await first("remote-1", "box");
+  expect(remote).toContain("team/");
+  expect(remote).not.toMatch(/Be concise|Write tests/);
+  expect(shapes.find(s => s.sessionId === "remote-1")!.title).toBe("Draw");
+  expect(await first("cloud-1", "cloud-a")).toBe("Draw");
+  save({ cloud: true });
+  const allowed = await first("cloud-2", "cloud-a");
+  expect(allowed).toMatch(/Be concise[^]*team\//);
+  expect(allowed).not.toContain("Write tests");
+});
+
+it("keeps Git settings out of a Cloud machine's Commit button without the opt-in", async () => {
+  localStorage.setItem(agentKey("sam"), JSON.stringify({ git: true, sign: true, email: "sam@work.com" }));
+  noteSession("on-cloud", "cloud-a");
+  const onSend = vi.fn();
+  const row = (id: string) => act(() => root.render(<HandoffRow sessionId={id} onSend={onSend} actions={[
+    { id: "commit", label: "Commit", builtin: "commit", prompt: "commit your changes" }]} />));
+  await row("on-cloud");
+  await click("Commit");
+  expect(onSend).toHaveBeenLastCalledWith("commit your changes");
+  await row("here");
+  await click("Commit");
+  expect(onSend.mock.lastCall![0]).toContain("sam@work.com");
+});
+
 it("sends the Git settings with a canvas's first message and not its second", async () => {
   localStorage.setItem(agentKey("sam"), JSON.stringify({ git: true, prefix: "team" }));
   let app!: ReturnType<typeof useSessions>;
@@ -218,13 +260,15 @@ it("sends the Git settings with a canvas's first message and not its second", as
   expect(sends[1].prompt).toBe("More");
 });
 
-it("starts a Cloud pull request as a draft until the reader or their workspace chose", () => {
+it("starts a Cloud pull request as a draft until the reader or their workspace picked ready", () => {
   const own = (saved: object) => {
     localStorage.setItem(agentKey("sam"), JSON.stringify(saved));
     return readAgentPreferences("sam");
   };
   expect(startsDraft(own({}), null)).toBe(true);
-  expect(startsDraft(own({ git: true }), null)).toBe(false);
+  expect(startsDraft(own({ git: true, prefix: "team", pr: { ci: false } }), null)).toBe(true);
+  expect(startsDraft(own({ author: "me", pull: "default" }), null)).toBe(true);
+  expect(startsDraft(own({ git: true, pr: { pull: "ready" } }), null)).toBe(false);
   expect(startsDraft(own({}), PR_DEFAULTS)).toBe(false);
   expect(startsDraft(own({}), { ...PR_DEFAULTS, pull: "draft" })).toBe(true);
   expect(startsDraft(own({ git: true, pr: { pull: "ready" } }), { ...PR_DEFAULTS, pull: "draft" })).toBe(false);

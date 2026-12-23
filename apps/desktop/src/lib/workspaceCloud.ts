@@ -140,13 +140,10 @@ let revision = 0;
 let active = "";
 let expiry: ReturnType<typeof setTimeout> | undefined;
 const preference = (user: string) => "carbon.workspace." + endpoint + "." + user;
-/// The account last read, so its settings on this device still apply while signed in with no network.
-const accountKey = "carbon.account." + endpoint;
 const signupKey = (user: string) => "carbon.signup." + endpoint + "." + user;
 
 function publish(overview?: Overview, selected = "", signup = account.signup) {
   if (overview) {
-    writeLocalStorage(accountKey, overview.user.id);
     const key = signupKey(overview.user.id);
     if (!account.overview && !signup) signup = readLocalStorage<SignupStep>(key, null);
     if (!overview.sandbox && !overview.hosted && signup === "plans" && overview.workspaces.some(w => w.plan)) signup = "setup";
@@ -246,11 +243,6 @@ export function useCloudAccount(scope: boolean | "tasks" = false) {
   return { overview, w, hasSession: snapshot.hasSession, signup: overview ? snapshot.signup : null, plan, ready };
 }
 
-/// Whose settings on this device apply: the account's, or the one last read while signed in and offline.
-export function accountId({ overview, hasSession }: { overview?: Overview; hasSession: boolean }) {
-  return overview?.user.id ?? (hasSession ? readLocalStorage<string | null>(accountKey, null) ?? undefined : undefined);
-}
-
 export function useCloudPlan() {
   const { overview } = useCloudAccount();
   return !overview?.sandbox && !overview?.hosted && !!overview?.workspaces.some(w => w.plan);
@@ -290,8 +282,6 @@ export function useCloudSync() {
 
 async function setSession(value: string, source: "login" | "restore" | "signup" = "login") {
   token = value;
-  // A new login may be another account's.
-  if (source !== "restore") writeLocalStorage(accountKey, null);
   revision++;
   active = "";
   publish(undefined, "", value && source === "signup" ? "plans" : null);

@@ -2,9 +2,9 @@ import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
 import InstructionsSettings from "./InstructionsSettings";
-import { agentKey, readAgentPreferences, readOrgDefaults, validEmail, validPrefix, type AgentPreferences as Preferences, type PrDefaults } from "@/lib/agentPreferences";
+import { agentKey, readAgentPreferences, validEmail, validPrefix, type AgentPreferences as Preferences, type PrDefaults } from "@/lib/agentPreferences";
 import { orgDefaults, prFeedbackChanged } from "@/lib/prFeedback";
-import { accountId, hasPrivateWorkflows, managedCloud, openCloudSettings, selectWorkspace, useCloudAccount, type Overview, type Workspace } from "@/lib/workspaceCloud";
+import { hasPrivateWorkflows, managedCloud, openCloudSettings, selectWorkspace, useCloudAccount, type Overview, type Workspace } from "@/lib/workspaceCloud";
 import type { Project } from "@/types/events";
 import { GitOrg, GitYou, ScopeTabs } from "./GitSettings";
 import { ReviewForm } from "./Reviews";
@@ -82,8 +82,8 @@ function ReviewProjects({ w, overview }: { w: Workspace; overview: Overview }) {
 }
 
 export default function AgentPreferences({ section, projects = [] }: { section: Section; projects?: Project[] }) {
-  const { w, overview, hasSession } = useCloudAccount(true);
-  const user = accountId({ overview, hasSession });
+  const { w, overview } = useCloudAccount(true);
+  const user = overview?.user.id;
   if (section === "reviewRepositories" || section === "reviewAgent") {
     if (!w?.plan || !overview || overview.sandbox || (overview.hosted && (!w.owner || !hasPrivateWorkflows(overview)))) {
       return <div className="settings-card settings-rows text-ui"><div className="flex flex-wrap items-center justify-between gap-2">
@@ -96,7 +96,7 @@ export default function AgentPreferences({ section, projects = [] }: { section: 
     return <ReviewProjects key={JSON.stringify([user, w.id, section])} w={w} overview={overview} />;
   }
   if (section === "instructions") return <InstructionsSettings key={user ?? ""} projects={projects} />;
-  const form = <PreferencesForm key={user ?? ""} user={user} org={overview ? orgDefaults(w) : readOrgDefaults(user)} />;
+  const form = <PreferencesForm key={user ?? ""} user={user} org={orgDefaults(w)} />;
   // Org defaults are a paid workspace's, like its other settings: Cloud answers `git` only for one.
   if (!w?.git) return form;
   return <GitScopes w={w} overview={overview} you={form} />;
