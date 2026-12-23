@@ -1,5 +1,5 @@
 import Members from "./Members";
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Check, Copy, RefreshCw, SquarePen, X } from "lucide-react";
 import { ManageLogins } from "@/components/cloud/HostedLogins";
 import UsageSettings from "./usage/UsageSettings";
@@ -20,6 +20,7 @@ import Activity from "./activity/Activity";
 import IdentitySettings from "./IdentitySettings";
 import { initials, rasterLogo } from "./organizationLogo";
 import SettingRow from "./SettingRow";
+import { FilePicker, useFilePicker } from "@/components/ui/file-picker";
 
 type Section = "workspace" | "workspaceIdentity" | "workspaceIssues" | "workspaceMembers" | "workspaceBilling"
   | "workspaceUsage" | "workspaceActivity" | "workspaceDocks";
@@ -104,7 +105,7 @@ async function saveOrganization(overview: Overview, w: Workspace, data: object) 
 function General({ w, overview, run }: Props & { run: Run }) {
   const [copied, setCopied] = useState(false);
   const [confirm, setConfirm] = useState<string>();
-  const logoInput = useRef<HTMLInputElement>(null);
+  const logo = useFilePicker();
   const writable = !overview.hosted || hasPrivateWorkflows(overview);
   const owner = w.owner && writable;
   const locked = !writable ? "This Cloud service can’t save organization settings yet." : "Only the owner can change this.";
@@ -120,13 +121,9 @@ function General({ w, overview, run }: Props & { run: Run }) {
           {w.logo ? <img src={w.logo} alt="" className="size-full object-cover" /> : initials(w.name)}
         </span>
         {owner && <>
-          <input ref={logoInput} id="organization-logo" type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
-            onChange={event => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) run(async () => saveOrganization(overview, w, { logo: await rasterLogo(file) }));
-            }} />
-          <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label="Change logo" onClick={() => logoInput.current?.click()} />}><SquarePen /></TooltipTrigger><TooltipContent>Change logo</TooltipContent></Tooltip>
+          <FilePicker picker={logo} accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+            onPick={([file]) => run(async () => saveOrganization(overview, w, { logo: await rasterLogo(file) }))} />
+          <Tooltip><TooltipTrigger render={<Button id="organization-logo" variant="ghost" size="icon-xs" aria-label="Change logo" onClick={() => logo.open()} />}><SquarePen /></TooltipTrigger><TooltipContent>Change logo</TooltipContent></Tooltip>
           {w.logo && <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label="Remove logo" onClick={() => save({ logo: null })} />}><X /></TooltipTrigger><TooltipContent>Remove logo</TooltipContent></Tooltip>}
         </>}
       </SettingRow>

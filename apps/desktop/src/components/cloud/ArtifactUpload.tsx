@@ -7,6 +7,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { formatBytes } from "@/lib/format";
 import { looksSecret } from "@/lib/wake";
 import { request, type Machine, type Workspace } from "@/lib/workspaceCloud";
+import { FilePicker, useFilePicker } from "@/components/ui/file-picker";
 
 export type Artifact = {
   nameUnavailable?: boolean;
@@ -63,7 +64,7 @@ export function ArtifactUpload(props: UploadProps) {
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
-  const picker = useRef<HTMLInputElement>(null);
+  const picker = useFilePicker();
   const active = useRef(false);
   useLayoutEffect(() => {
     active.current = true;
@@ -122,11 +123,7 @@ export function ArtifactUpload(props: UploadProps) {
         ]} onChange={value => { setProject(value); setRequestId(crypto.randomUUID()); }} />
       </>}
     </div>
-    <input ref={picker} hidden type="file" aria-label="Local file" onChange={e => {
-      const local = e.target.files?.[0];
-      e.target.value = "";
-      if (local) void choose(local);
-    }} />
+    <FilePicker picker={picker} onPick={([local]) => void choose(local)} />
     <div className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-card p-3">
       <div className="flex items-center gap-3">
         {source ? <>
@@ -136,7 +133,7 @@ export function ArtifactUpload(props: UploadProps) {
             <span className="text-xs text-muted-foreground">{formatBytes(source.size)}</span>
           </div>
         </> : <span className="mr-auto text-muted-foreground">From this device · up to 8 MiB</span>}
-        <Button size="sm" variant="outline" onClick={() => picker.current?.click()}><FolderOpen />{source ? "Change file" : "Choose file"}</Button>
+        <Button size="sm" variant="outline" onClick={() => picker.open()}><FolderOpen />{source ? "Change file" : "Choose file"}</Button>
       </div>
       {props.capture && !source && <div className="grid gap-1.5 border-t border-border pt-3">
         <span>Or read a file from this machine</span>

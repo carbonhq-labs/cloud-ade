@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Link2 } from "lucide-react";
+import { ColorButton } from "@/components/ui/color-button";
 import { InputBase } from "@/components/ui/input";
 import { ButtonBase } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
@@ -103,14 +104,13 @@ export function Field({
     <div className="ce-field">
       <span>{label}</span>
       {color && (
-        <label className="ce-swatch" style={{ backgroundColor: actual }}>
-          <input
-            type="color"
-            aria-label={label + " picker"}
-            value={/^#[\da-f]{6}$/i.test(actual) ? actual : "#000000"}
-            onChange={(e) => onChange(e.target.value)}
-          />
-        </label>
+        <ColorButton
+          className="ce-swatch"
+          style={{ backgroundColor: actual }}
+          label={label + " picker"}
+          value={/^#[\da-f]{6}$/i.test(actual) ? actual : "#000000"}
+          onChange={onChange}
+        />
       )}
       <InputBase
         aria-label={label}

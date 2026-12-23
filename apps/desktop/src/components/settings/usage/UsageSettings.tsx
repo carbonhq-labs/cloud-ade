@@ -14,6 +14,7 @@ import { date, Filter, format, Meter, number, Segments } from "./controls";
 import { day, machineEntries, report, sessionEntries, shift, type Group, type Interval, type Metric, type Report } from "./report";
 import { Spend } from "./Spend";
 import { useUsage, visibleMachines } from "./useUsage";
+import { Fold } from "@/components/ui/fold";
 import "./usage.css";
 
 type Props = { w?: Workspace; overview?: Overview };
@@ -66,19 +67,18 @@ function Subscriptions() {
         const primary = row.windows.find(window => window.label === "Weekly") ?? row.windows[0];
         const percent = (window: typeof primary) => error ? null : subscriptionRemaining({ ...row, windows: [window] }, now);
         const remaining = percent(primary);
-        return <details key={row.harness}>
-          <summary className="usage-account">
+        return <Fold key={row.harness} plain summaryClassName="usage-account" summary={<>
             <span className="flex items-center gap-3"><span className="grid size-8 place-items-center rounded-md bg-foreground/8"><AgentIcon harness={row.harness} /></span>
               <span>{row.label}<small>{row.plan?.replaceAll("_", " ") || "Account"} <ChevronDown className="inline size-3" /></small></span>
             </span>
             <span>{remaining !== null && <Meter label={row.label} percent={remaining} />}
               <small>{remaining === null ? "Current limit unavailable" : resetLabel(primary.resetsAt, now, "Next reset")}</small></span>
             <span className="text-right">{remaining === null ? "—" : Math.floor(remaining) + "% left"}<small>{primary.label} limit</small></span>
-          </summary>
+          </>}>
           {row.windows.map(window => <div key={window.label} className={line + " pt-3"}>
             <span>{window.label}</span><span>{percent(window) === null ? "Unavailable" : Math.floor(percent(window)!) + "% left · " + resetLabel(window.resetsAt, now)}</span>
           </div>)}
-        </details>;
+        </Fold>;
       })}
       {(error || !rows.length) && <div className={line}>{error ? "Subscription usage unavailable." : loading ? "Checking subscriptions…" : "No subscription limits reported."}
         {error && <Button variant="ghost" size="sm" onClick={() => refresh(true)}>Retry</Button>}</div>}

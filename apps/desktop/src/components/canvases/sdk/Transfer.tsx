@@ -10,6 +10,7 @@ import { useCanvasTransfer } from "../useCanvasTransfer";
 import { IconAction, Shortcut, useEditorState } from "./parts";
 import { soleLayer } from "./doc";
 import { typing } from "./primitive";
+import { FilePicker } from "@/components/ui/file-picker";
 
 type Transfer = ReturnType<typeof useCanvasTransfer>;
 const TransferState = createContext<(Transfer & { layer: boolean; locked: boolean }) | null>(null);
@@ -75,17 +76,12 @@ export function EditorTransfer({ root, session, children }: { root: RefObject<HT
   return (
     <TransferState.Provider value={{ ...transfer, layer: !!layer, locked }}>
       {children}
-      <input
-        hidden
-        type="file"
+      <FilePicker
         accept={mediaAccept}
         multiple
-        ref={transfer.input}
+        picker={transfer.picker}
         data-testid="canvas-import-input"
-        onChange={(e) => {
-          transfer.files(Array.from(e.target.files ?? []));
-          e.target.value = "";
-        }}
+        onPick={transfer.files}
       />
     </TransferState.Provider>
   );

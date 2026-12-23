@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Input, InputBase } from "@/components/ui/input";
+import { DateField, TimeField } from "@/components/ui/date-field";
+import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import TimezoneField from "./TimezoneField";
 import { Pick } from "./Controls";
@@ -92,23 +93,23 @@ export function ScheduleRow({ value, update }: { value: Schedule; update: (s: Sc
         </Pick>
       )}
       {frequency === "once" && (
-        <input type="date" required aria-label="Date" value={date ?? ""} onChange={(e) => set({ date: e.target.value })} />
+        <DateField className="auto-when" required label="Date" value={date} onChange={(date) => set({ date })} />
       )}
       {frequency === "interval" && (
         <>
           every <IntervalField compact minutes={every ?? 60} onChange={(every) => set({ every })} /> starting
         </>
       )}
-      <label className="inline-flex items-center gap-1.5">
+      <div className="inline-flex items-center gap-1.5">
         <span className="text-muted-foreground">at</span>
-        <InputBase
-          type="time"
+        <TimeField
+          className="auto-when auto-time"
           required
-          aria-label="Time"
+          label="Time"
           value={time.slice(0, 5)}
-          onChange={(e) => set({ time: e.target.value && e.target.value + ":00" })}
+          onChange={(time) => set({ time: time && time + ":00" })}
         />
-      </label>
+      </div>
       <div className="auto-value">
         <span>in</span>
         <TimezoneField value={timezone} onChange={(timezone) => set({ timezone })} />

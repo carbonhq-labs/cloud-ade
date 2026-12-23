@@ -1206,7 +1206,8 @@ export async function runChecks({
     const blob = await new Promise<Blob>(resolve => tile.toBlob(b => resolve(b!)));
     const upload = new DataTransfer();
     upload.items.add(new File([blob], "tile.png", { type: "image/png" }));
-    const picker = labeled<HTMLInputElement>("Fill image");
+    const picker = [...document.querySelectorAll<HTMLInputElement>('input[type="file"][accept^="image/"]')]
+      .find(input => !input.closest("[data-testid=canvas-import-input]"))!;
     picker.files = upload.files;
     picker.dispatchEvent(new Event("change", { bubbles: true }));
     ok("an image fill draws the selected file", await until(() => background().includes("data:image/png")));
@@ -1427,7 +1428,7 @@ export async function runChecks({
     await until(() => !!copied, 1500);
     delete (clipboard as { writeText?: unknown }).writeText;
     ok("⌘⇧C copies the layer as SVG", copied.trimStart().startsWith("<svg"), copied.slice(0, 40) || "nothing copied");
-    const input = document.querySelector<HTMLInputElement>("[data-testid=canvas-import-input]");
+    const input = document.querySelector<HTMLInputElement>("[data-testid=canvas-import-input] input");
     let picking = false;
     input?.addEventListener("click", (e) => { picking = true; e.preventDefault(); }, { once: true });
     key(board, "k", { metaKey: true, shiftKey: true, code: "KeyK" });

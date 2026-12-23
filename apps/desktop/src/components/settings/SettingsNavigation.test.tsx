@@ -293,7 +293,7 @@ it("updates the account display name and its copy action only after saving Edit 
 });
 
 it("persists backdrop opacity across settings visits", async () => {
-  const range = () => host.querySelector<HTMLInputElement>("#background-intensity")!;
+  const range = () => host.querySelector<HTMLInputElement>('input[type="range"][aria-label="Opacity"]')!;
   await type("21", range());
   expect(localStorage.getItem("carbon.home.intensity")).toBe("21");
   await type("sidebar pages");

@@ -9,6 +9,7 @@ import { readAgentPreferences, startsDraft } from "@/lib/agentPreferences";
 import { orgDefaults } from "@/lib/prFeedback";
 import { external, request, useCloudAccount, type Overview } from "@/lib/workspaceCloud";
 import { useTaskWorkflow } from "./PrivateWorkflow";
+import { Fold } from "@/components/ui/fold";
 
 type Delivery = {
   repo: string; base: string; baseSha: string; branch: string; author: string; login: string; head: string;
@@ -129,10 +130,9 @@ export function TaskDelivery({ workspace, id, repo, running, hosted, weight }: {
             </div>
           </>}
           {pr.number && <PullRequest key={`${pr.head}-${pr.hold}-${pr.state}`} pr={pr} run={run} />}
-          {!!pr.activity.length && <details>
-            <summary className="cursor-pointer font-medium">Activity</summary>
+          {!!pr.activity.length && <Fold summaryClassName="cursor-pointer font-medium" summary="Activity">
             <ul className="mt-2 grid gap-1 text-muted-foreground">{pr.activity.map((entry, i) => <li key={i}>{entry}</li>)}</ul>
-          </details>}
+          </Fold>}
         </>}
       </fieldset>}
     </DialogContent>
@@ -141,11 +141,10 @@ export function TaskDelivery({ workspace, id, repo, running, hosted, weight }: {
 
 const Patch = memo(function Patch({ change, head }: { change: NonNullable<Delivery["change"]>; head: string }) {
   return <section className="grid min-w-0 gap-2">
-    <details>
-      <summary className="cursor-pointer font-medium">{change.files.length} {change.files.length === 1 ? "file" : "files"} {change.openOnly ? "already pushed" : "to push"}
-        {head && <> {change.openOnly ? "in" : "on"} <code>{head.slice(0, 8)}</code></>}</summary>
+    <Fold summaryClassName="cursor-pointer font-medium" summary={<>{change.files.length} {change.files.length === 1 ? "file" : "files"} {change.openOnly ? "already pushed" : "to push"}
+        {head && <> {change.openOnly ? "in" : "on"} <code>{head.slice(0, 8)}</code></>}</>}>
       <ul className="mt-1 max-h-28 overflow-auto font-mono text-xs">{change.files.map(file => <li key={file}>{file}</li>)}</ul>
-    </details>
+    </Fold>
     <pre aria-label="Changes to publish" tabIndex={0} className="max-h-[36dvh] overflow-auto rounded-lg border border-border bg-background py-2 font-mono text-ui leading-5">
       {change.diff.split("\n").map((line, i) => <span key={i} className={"block min-h-[1lh] w-max min-w-full px-3 " +
         (line.startsWith("+") ? "bg-accent-add/10 text-accent-add" : line.startsWith("-") ? "bg-destructive/10 text-destructive" :

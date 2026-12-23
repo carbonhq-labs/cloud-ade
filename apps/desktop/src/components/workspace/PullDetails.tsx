@@ -17,6 +17,7 @@ import { PreviewNavigation, useWorkspacePreview } from "../WorkspacePreview";
 import { WorkspaceData } from "./data";
 import { ButtonBase } from "@/components/ui/button";
 import type { PullInfo } from "./PullControls";
+import { Fold } from "@/components/ui/fold";
 
 export function PullHeading({ pr, info }: { pr: PullRequest; info?: PullInfo }) {
   const repo = pr.url.split("/pull/")[0].split("/").at(-1);
@@ -149,15 +150,14 @@ export function useReviewGuide(pr: PullRequest, active: boolean) {
 
 export function PullReview({ pr }: { pr: PullRequest }) {
   const { w, overview, project } = useReviewProject(pr);
-  return <details className="pull-section" open>
-    <summary>Carbon Review <ChevronDown/></summary>
+  return <Fold className="pull-section" defaultOpen plain summary={<>Carbon Review <ChevronDown/></>}>
     {project && w && overview && pr.state === "OPEN"
       ? <ReviewForm key={w.id + "/" + project.id} w={w} overview={overview} project={project} pull={pr.number}/>
       : <div className="pull-review">
         <span>Carbon review unavailable for this {pr.state === "OPEN" ? "repository" : "pull request"}.</span>
         <ButtonBase className="pull-blue" onClick={() => openCloudSettings.emit("workspaceReviews")}><Settings/>Review settings</ButtonBase>
       </div>}
-  </details>;
+  </Fold>;
 }
 
 export function PullActivity({ pr, info, filter, setFilter, render }: {

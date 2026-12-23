@@ -25,6 +25,7 @@ import PagePreview, { resolvePageImage } from "./PagePreview";
 import { uploadSpaceAsset, usePageAssets } from "@/hooks/usePageAssets";
 import LinearSyncPanel from "./LinearSyncPanel";
 import DocumentOutline from "./DocumentOutline";
+import { FilePicker, useFilePicker } from "@/components/ui/file-picker";
 
 /// Spaces preloads it soon after it opens, so the first Page opened doesn't wait on it (#400).
 export const RichPageEditor = preloadable(() => import("./RichPageEditor"));
@@ -38,7 +39,7 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
 }) {
   const draft = usePageDocument(page, active);
   const { assets, error: assetError, refresh: refreshAssets } = usePageAssets(page, active);
-  const fileInput = useRef<HTMLInputElement>(null);
+  const picker = useFilePicker();
   const [uploading, setUploading] = useState<number | null>(null);
   const [linkPickerOpen, setLinkPickerOpen] = useState(false);
   const reason = richMarkdownReason(draft.markdown);
@@ -133,18 +134,18 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
       source.current?.focus();
     }
   };
-  const upload = async (files: FileList | null) => {
-    if (!files?.length || uploading !== null) return;
+  const upload = async (files: File[]) => {
+    if (!files.length || uploading !== null) return;
     setUploading(0); setActionError(null);
     try {
-      for (const file of Array.from(files)) {
+      for (const file of files) {
         const asset = await uploadSpaceAsset(page, file, setUploading);
         await refreshAssets();
         const label = asset.name.replace(/[\\[\]]/g, "\\$&");
         insert(`${asset.mimeType.startsWith("image/") ? "!" : ""}[${label}](${asset.url})\n\n`);
       }
     } catch (reason) { setActionError(String(reason)); }
-    finally { setUploading(null); if (fileInput.current) fileInput.current.value = ""; }
+    finally { setUploading(null); }
   };
   const referenceInTask = async (makeDeck = false) => {
     await save();
@@ -202,7 +203,7 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
         <DropdownMenuItem onSelect={() => void copyLink()}><Link2 />Copy document link</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => { flush(); setOutlineOpen(false); setHistoryOpen((v) => !v); }}><History />Version history</DropdownMenuItem>
         <DropdownMenuItem disabled={draft.base.trashed} onSelect={() => setLinkPickerOpen(true)}><Link2 />Link another Page</DropdownMenuItem>
-        <DropdownMenuItem disabled={draft.base.trashed || uploading !== null} onSelect={() => fileInput.current?.click()}><Paperclip />Attach files…</DropdownMenuItem>
+        <DropdownMenuItem disabled={draft.base.trashed || uploading !== null} onSelect={() => picker.open()}><Paperclip />Attach files…</DropdownMenuItem>
         <DropdownMenuItem disabled={draft.base.trashed} onSelect={() => void referenceInTask()}><MessageSquarePlus />Use in task</DropdownMenuItem>
         <DropdownMenuItem disabled={draft.base.trashed} onSelect={() => void referenceInTask(true)}><Presentation />Create slides with agent</DropdownMenuItem>
         <DropdownMenuSeparator />
@@ -230,7 +231,7 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
       </div>
     </div>
     {(draft.error || actionError || assetError) && <div className="spaces-error" role="alert">{actionError || draft.error || assetError}<ButtonBase onClick={() => draft.conflict ? void compare() : void save()}>{draft.conflict ? "Review changes" : "Retry"}</ButtonBase></div>}
-    <input ref={fileInput} type="file" multiple className="hidden" aria-label="Attach files to Page" onChange={(event) => void upload(event.target.files)} />
+    <FilePicker picker={picker} multiple onPick={(files) => void upload(files)} />
     {uploading !== null && <div className="px-[5.5%] py-2 text-xs text-muted-foreground" role="status">Uploading attachment… {Math.round(uploading * 100)}%</div>}
     <div className="spaces-document-body">
       <div ref={scroll} className="spaces-document-scroll"><article className="spaces-document-content">
@@ -239,7 +240,7 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
         {mode === "source" && reason && <p className="mb-5 text-xs text-muted-foreground">{reason}</p>}
         {mode === "preview" || draft.base.trashed ? <PagePreview markdown={draft.markdown || "*This Page is empty.*"} server={page.server} assets={assets} onOpenPage={openPage} /> : mode === "source" ?
           <TextareaBase ref={source} className="spaces-source" value={draft.markdown} onChange={(e) => editPageDraft(page, { markdown: e.target.value })} aria-label="Page Markdown" placeholder="Start writing in Markdown…" spellCheck={false} /> :
-          <Suspense fallback={<div className="flex items-center gap-2 py-4 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Opening editor…</div>}><RichPageEditor key={editorGeneration} ref={editor} showToolbar={formatting} markdown={draft.markdown} resolveImage={(src) => resolvePageImage(src, page.server, assets)} onAttach={() => fileInput.current?.click()} onOpenPage={(target) => openPage({ ...target, server: target.relative ? page.server : target.server })} onEdit={() => { richEdited.current = true; markPageDraftPending(page); setEditorPending(true); }} onChange={(markdown) => { editPageDraft(page, { markdown }); persistPageDraft(page); richEdited.current = false; setEditorPending(false); }} /></Suspense>}
+          <Suspense fallback={<div className="flex items-center gap-2 py-4 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Opening editor…</div>}><RichPageEditor key={editorGeneration} ref={editor} showToolbar={formatting} markdown={draft.markdown} resolveImage={(src) => resolvePageImage(src, page.server, assets)} onAttach={() => picker.open()} onOpenPage={(target) => openPage({ ...target, server: target.relative ? page.server : target.server })} onEdit={() => { richEdited.current = true; markPageDraftPending(page); setEditorPending(true); }} onChange={(markdown) => { editPageDraft(page, { markdown }); persistPageDraft(page); richEdited.current = false; setEditorPending(false); }} /></Suspense>}
         <LinearSyncPanel page={draft.base} dirty={isDirty} active={active} onPageUpdated={() => { void refreshPageDraft(page); }} />
         <PageBacklinks page={page} active={active} visibleProjects={visibleProjects} />
         <div className="mt-12 flex items-center gap-1 text-xs text-muted-foreground"><Check className="size-3" />Markdown document<span className="mx-2">·</span>Revision {draft.base.revision}</div>

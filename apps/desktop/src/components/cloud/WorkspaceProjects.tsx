@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { Checkbox } from "@/components/ui/checkbox";
+import { useState } from "react";
 import { Folder, FolderGit2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, TextareaBase } from "@/components/ui/input";
@@ -8,6 +9,7 @@ import { sizeAllowed } from "@/lib/taskOptions";
 import { writeLocalStorage } from "@/hooks/useLocalStorage";
 import { panels, type Panel } from "./ProjectEnvironment";
 import type { Run } from "./WorkspaceDialog";
+import { FilePicker, useFilePicker } from "@/components/ui/file-picker";
 
 type Props = {
   w: Workspace; overview: Overview; refresh: () => Promise<void>; run: Run; launch: Launch;
@@ -52,7 +54,7 @@ export function WorkspaceProjects({ w, overview, refresh, run, launch, share, co
       {audience === "specific" && <div className="grid gap-1">
         {w.members.length < 2 && <p>Invite a teammate first.</p>}
         {w.members.filter(m => m.id !== user).map(m => <label key={m.id} className="flex items-center gap-2">
-          <input type="checkbox" checked={members.includes(m.id)} onChange={e => setMembers(e.target.checked ? [...members, m.id] : members.filter(id => id !== m.id))} />{m.name} · {m.email}
+          <Checkbox checked={members.includes(m.id)} onCheckedChange={on => setMembers(on ? [...members, m.id] : members.filter(id => id !== m.id))} />{m.name} · {m.email}
         </label>)}
       </div>}
       <p className="text-xs text-muted-foreground">{slug ? "Each machine gets its own GitHub checkout. Local changes stay on this device." :
@@ -114,7 +116,7 @@ function MachineDefault({ w, overview, p }: { w: Workspace; overview: Overview; 
 }
 
 function FolderUpload({ p, w, run, refresh }: { p: Project; w: Workspace; run: Run; refresh: () => Promise<void> }) {
-  const picker = useRef<HTMLInputElement>(null);
+  const picker = useFilePicker();
   const [files, setFiles] = useState<File[]>([]);
   const [skipped, setSkipped] = useState(0);
   const [remove, setRemove] = useState(false);
@@ -135,21 +137,19 @@ function FolderUpload({ p, w, run, refresh }: { p: Project; w: Workspace; run: R
   return <div className="grid gap-2 rounded-xl bg-muted/40 p-3">
     <h3>Folder copy</h3>
     <p className="text-xs text-muted-foreground">New Cloud tasks use this copy. {p.audience === "workspace" ? "Everyone in " + w.name + " can read it." : p.audience === "specific" ? "You and the selected project members can read it." : "Only you have project access."} Existing machines keep their files. Snapshots are disabled for uploaded copies.</p>
-    <input type="file" multiple hidden ref={node => { picker.current = node; node?.setAttribute("webkitdirectory", ""); }} onChange={e => {
-      const list = Array.from(e.target.files ?? []);
+    <FilePicker picker={picker} directory onPick={list => {
       const safe = list.filter(f => !/(^|\/)(\.|(?:node_modules|target|dist|build|credentials|id_rsa|id_ed25519)(\/|$))|\.(pem|key|p12|pfx|env)$/i.test(path(f)));
       setSkipped(list.length - safe.length);
       setFiles(safe);
       setRemove(false);
-      e.target.value = "";
     }} />
-    <div className="flex gap-2"><Button variant="outline" size="sm" onClick={() => picker.current?.click()}><Upload />Choose folder</Button>
+    <div className="flex gap-2"><Button variant="outline" size="sm" onClick={() => picker.open()}><Upload />Choose folder</Button>
       {!!p.fileCount && <Button variant="ghost" size="sm" onClick={() => { setFiles([]); setRemove(true); }}>Remove copy</Button>}</div>
     {!!skipped && <p>{skipped} hidden, build or sensitive files excluded.</p>}
     {!!files.length && <>
       <p>{files.length} files · {(bytes / 1048576).toFixed(2)} MB. Check for secrets before uploading. Limit 2,000 files and 12 MB.</p>
       <div className="max-h-48 overflow-auto">{files.slice(0, 2000).map(f => <label key={path(f)} className="flex gap-2 text-xs">
-        <input type="checkbox" checked onChange={() => setFiles(files.filter(other => other !== f))} />{path(f)}</label>)}</div>
+        <Checkbox checked onCheckedChange={() => setFiles(files.filter(other => other !== f))} />{path(f)}</label>)}</div>
     </>}
     {(!!files.length || remove) && <div className="flex flex-wrap justify-end gap-2">
       <Button variant="ghost" size="sm" onClick={() => { setFiles([]); setRemove(false); setSkipped(0); }}>Cancel</Button>

@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Settings as SettingsIcon } from "lucide-react";
 import LogoOrb from "../LogoOrb";
@@ -10,6 +11,7 @@ import SettingRow from "./SettingRow";
 import { readWorkflow, usePrivateWorkflow } from "@/components/cloud/PrivateWorkflow";
 import { sizeAllowed } from "@/lib/taskOptions";
 import { hasPrivateWorkflows, openCloudSettings, external, request, type Project, type Workspace, type Overview } from "@/lib/workspaceCloud";
+import { Fold } from "@/components/ui/fold";
 
 export const modes = [
   { value: "off", label: "Off", description: "No automatic reviews" },
@@ -248,7 +250,7 @@ export function ReviewForm({ w, project, overview, pull, agentOnly, picker, head
           <p>{hosted ? "Check the GitHub connection in Models." : "Connect GitHub to review pull requests."}</p>
           {!hosted && <Button variant="outline" size="sm" type="button" onClick={() => openCloudSettings.emit("models")}>Connect GitHub</Button>}
         </div> : modelReady && <label className="flex items-start gap-2">
-          <input type="checkbox" className="mt-1" name={hosted ? undefined : "publish"} required checked={consent} onChange={e => setAccepted(e.target.checked ? permission : "")} />
+          <Checkbox className="mt-1" name={hosted ? undefined : "publish"} required checked={consent} onCheckedChange={on => setAccepted(on ? permission : "")} />
           {hosted ? "Use workspace minutes to review pull requests privately. GitHub access is read-only." :
             simulated ? "Allow simulated reviews on a sample PR." : "Use workspace minutes to review PRs and publish comments with my GitHub account."}
         </label>}
@@ -327,10 +329,9 @@ function ReviewResults({ settings, busy, simulated, hosted, publicReviews, save,
           <p className="text-xs text-muted-foreground">{new Date(r.started * 1000).toLocaleString()} · <code>{r.sha.slice(0, 7)}</code>{c?.mergeBase && <> · Merge base <code>{c.mergeBase.slice(0, 7)}</code></>}</p>
           {c && <>
             <p className="tabular-nums">{c.reviewed}/{c.total} files reviewed · {c.completed}/{c.passes} passes{(c.incomplete || (!active(r) && c.completed < c.passes)) && " · Incomplete coverage"}</p>
-            {!!c.skipped.length && <details>
-              <summary className="cursor-pointer text-muted-foreground">Skipped files ({c.skipped.length})</summary>
+            {!!c.skipped.length && <Fold summaryClassName="cursor-pointer text-muted-foreground" summary={<>Skipped files ({c.skipped.length})</>}>
               <ul className="mt-1 grid gap-1 text-xs">{c.skipped.map(({ path, reason }, index) => <li key={index}><code>{path}</code> · {reason}</li>)}</ul>
-            </details>}
+            </Fold>}
           </>}
         </div>;
       })}

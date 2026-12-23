@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useContext, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Check, Ellipsis, Plus, Search, Settings, SquarePen, Upload } from "lucide-react";
 import { localOnlyBuild, useCloudAccount, selectWorkspace } from "@/lib/workspaceCloud";
 import { WorkspaceData } from "./data";
@@ -20,6 +20,7 @@ import { channel } from "@/lib/channel";
 import { relativeTime } from "@/lib/format";
 import { useCloud } from "../cloud/useCloud";
 import { readLocalStorage, writeLocalStorage } from "@/hooks/useLocalStorage";
+import { FilePicker, useFilePicker } from "@/components/ui/file-picker";
 
 type Workspace = { id: string; name: string; avatar: string };
 const initial: Workspace[] = [{ id: "carbon", name: "Carbon", avatar: "carbon" }];
@@ -90,7 +91,7 @@ export function WorkspaceForm({ workspace, done, create }: {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
-  const file = useRef<HTMLInputElement>(null);
+  const picker = useFilePicker();
   return <form className="grid gap-5 text-ui" onSubmit={async e => {
     e.preventDefault();
     if (busy || !name.trim() || !avatar) return;
@@ -120,10 +121,7 @@ export function WorkspaceForm({ workspace, done, create }: {
         <div className="mr-2 grid size-14 place-items-center rounded-xl border bg-background">
           {avatar ? <Logo avatar={avatar} size={48} /> : <Upload className="size-4 text-muted-foreground" />}
         </div>
-        <input hidden type="file" aria-label="Workspace image" ref={file} accept="image/png,image/jpeg,image/webp" onChange={async e => {
-          const image = e.target.files?.[0];
-          e.target.value = "";
-          if (!image) return;
+        <FilePicker picker={picker} accept="image/png,image/jpeg,image/webp" onPick={async ([image]) => {
           setBusy(true);
           setSaved(false);
           setError("");
@@ -131,7 +129,7 @@ export function WorkspaceForm({ workspace, done, create }: {
           catch { setError("Choose a PNG, JPEG or WebP image."); }
           finally { setBusy(false); }
         }} />
-        <Button variant="outline" type="button" size="sm" disabled={busy} onClick={() => file.current?.click()}>
+        <Button variant="outline" type="button" size="sm" disabled={busy} onClick={() => picker.open()}>
           {avatar ? "Change image" : "Upload image"}
         </Button>
         {avatar !== "carbon" && <Button variant="ghost" type="button" size="sm" disabled={busy}

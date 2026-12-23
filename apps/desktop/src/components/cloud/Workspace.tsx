@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import Members from "@/components/settings/Members";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThreadActivity } from "@/components/workspace/ThreadActivity";
@@ -25,6 +26,7 @@ import { WorkerComposer } from "./WorkerComposer";
 import { machineProviders as providers } from "./Connections";
 import { cloudProviders, type CloudProvider } from "@/lib/cloudAccounts";
 import type { Run } from "./WorkspaceDialog";
+import { Fold } from "@/components/ui/fold";
 
 type Props = {
   section?: View;
@@ -242,7 +244,7 @@ export function Access({ w, item, close, save }: { w: Team; item: Resource; clos
     {audience === "specific" && <div className="grid gap-2">
       {w.members.length === 1 && <p>Invite a teammate in Members first.</p>}
       {w.members.filter(p => p.id !== item.creator).map(p => <label key={p.id} className="flex items-center gap-2">
-        <input type="checkbox" checked={users.includes(p.id)} onChange={e => setUsers(e.target.checked ? [...users, p.id] : users.filter(id => id !== p.id))} />
+        <Checkbox checked={users.includes(p.id)} onCheckedChange={on => setUsers(on ? [...users, p.id] : users.filter(id => id !== p.id))} />
         {p.name} <span className="text-muted-foreground">{p.email}</span>
       </label>)}
     </div>}
@@ -340,10 +342,9 @@ export function Conversation({ m, workspace, overview, close, access, full }: {
     <div role="log" ref={log} className={"chat-scroll flex flex-col gap-4 overflow-y-auto select-text " + (full ? "min-h-0 flex-1 py-4" : "h-[36dvh] rounded-xl bg-muted/50 p-3")}>
       {error || !chat ? <p>{error || "Loading…"}</p> : !chat.messages.length ?
         <p className="text-muted-foreground">{atom ? "Send a message to start working in this Atom." : isolated && m.state !== "running" ? "No saved messages." : "Waiting for a reply…"}</p> : chat.messages.map((msg, i) =>
-        msg.role === "tool" || msg.role === "output" ? <details key={i} className="rounded-xl border border-border px-3 py-2 text-xs">
-          <summary className="cursor-pointer truncate text-muted-foreground">{msg.role === "tool" ? msg.text.split(" ")[0] : "Tool output"}</summary>
+        msg.role === "tool" || msg.role === "output" ? <Fold key={i} className="rounded-xl border border-border px-3 py-2 text-xs" summaryClassName="cursor-pointer truncate text-muted-foreground" summary={<>{msg.role === "tool" ? msg.text.split(" ")[0] : "Tool output"}</>}>
           <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap wrap-anywhere">{msg.text}</pre>
-        </details> : isolated && msg.role === "user" ? <UserMessage key={i} text={msg.text} /> :
+        </Fold> : isolated && msg.role === "user" ? <UserMessage key={i} text={msg.text} /> :
           isolated && msg.role === "assistant" ? <div key={i} className="assistant-message group/message flex min-w-0 flex-col gap-1.5">
             <Markdown className="assistant-prose" components={workerMarkdown}>{msg.text}</Markdown>
             <MessageActions text={msg.text} copyLabel="Copy response" tooltipAlign="start" />

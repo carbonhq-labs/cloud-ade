@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Check, ChevronDown, FolderGit2 } from "lucide-react";
+import { DateField } from "@/components/ui/date-field";
 import { InputBase } from "@/components/ui/input";
 import { CheckboxBase } from "@/components/ui/checkbox";
 import { ButtonBase } from "@/components/ui/button";
@@ -73,6 +74,7 @@ function Picker({ member = false, options, value, pick }: {
 const ranges: Range[] = ["24h","7d","30d","90d"];
 function Dates({ filters, now, apply }: { filters: Filters; now: number; apply: (patch: Partial<Filters>) => void }) {
   const [open, setOpen] = useState(false);
+  const [backwards, setBackwards] = useState(false);
   return <div className="activity-dates" role="group" aria-label="Period">
     {ranges.map(range => <ButtonBase key={range} aria-pressed={range === filters.range} onClick={() => apply({ range })}>{range}</ButtonBase>)}
     <Popover open={open} onOpenChange={setOpen}>
@@ -82,18 +84,15 @@ function Dates({ filters, now, apply }: { filters: Filters; now: number; apply: 
           event.preventDefault();
           const form = new FormData(event.currentTarget);
           const from = String(form.get("from")), to = String(form.get("to"));
-          if (from > to) {
-            const field = event.currentTarget.querySelector<HTMLInputElement>("[name=to]")!;
-            field.setCustomValidity("Choose an end date on or after the start.");
-            field.reportValidity();
-            return;
-          }
+          if (from > to) return setBackwards(true);
           apply({ from, to, range: "Custom" });
           setOpen(false);
-        }} onInput={e => e.currentTarget.querySelector<HTMLInputElement>("[name=to]")!.setCustomValidity("")}>
-          {(["from","to"] as const).map(key => <label key={key}>{key === "from" ? "From" : "To"}
-            <input name={key} type="date" defaultValue={filters[key]} min={day(shift(now,-364))} max={day(now)} required />
-          </label>)}
+        }}>
+          {([["from","From"],["to","To"]] as const).map(([key,label]) => <div key={key} className="activity-date">{label}
+            <DateField label={label} name={key} defaultValue={filters[key]} min={day(shift(now,-364))} max={day(now)} required
+              onChange={() => setBackwards(false)} className="activity-date-field" />
+          </div>)}
+          {backwards && <p role="alert">Choose an end date on or after the start.</p>}
           <ButtonBase type="submit">Apply</ButtonBase>
         </form>
       </PopoverContent>

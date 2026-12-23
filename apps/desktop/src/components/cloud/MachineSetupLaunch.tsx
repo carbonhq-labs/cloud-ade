@@ -1,9 +1,11 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { createRef, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { Workspace } from "@/lib/workspaceCloud";
 import type { useSetupReview } from "./SetupReview";
+import { Fold } from "@/components/ui/fold";
 
 export type LaunchSetup = () => { expectedSetup: number; repositories?: string[]; variables?: Record<string, string> } | null;
 
@@ -14,7 +16,7 @@ export function MachineSetupLaunch({ ref, w, setup, weight, atom, simulated }: {
   const [selected, setSelected] = useState<string[]>([]);
   const [variables, setVariables] = useState<{ id: number; name: string; input: React.RefObject<HTMLInputElement | null> }[]>([]);
   const next = useRef(0);
-  const details = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const subject = atom ? "Atom" : "task";
   const count = selected.length + variables.length;
@@ -23,7 +25,7 @@ export function MachineSetupLaunch({ ref, w, setup, weight, atom, simulated }: {
     const names = variables.map(v => v.name.trim());
     if (variables.some((v, i) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(names[i]) || !v.input.current?.value) ||
         new Set(names).size !== names.length) {
-      details.current!.open = true;
+      setOpen(true);
       setError("Give each variable a unique name and a value, or remove the row.");
       return null;
     }
@@ -39,14 +41,13 @@ export function MachineSetupLaunch({ ref, w, setup, weight, atom, simulated }: {
 
   return <div className="grid min-w-0 gap-1.5 text-ui wrap-anywhere">
     {review}
-    <details ref={details}>
-      <summary className="cursor-pointer font-medium">
+    <Fold open={open} onOpenChange={setOpen} summaryClassName="cursor-pointer font-medium" summary={<>
         Repositories and {subject} variables
         {count > 0 && <span className="font-normal text-muted-foreground"> · {count} added</span>}
-      </summary>
+      </>}>
       <div className="mt-2 grid max-h-[36dvh] min-w-0 gap-2 overflow-y-auto rounded-xl bg-muted/50 p-3">
         {repos?.filter(r => r.lazy).map(({ repo, branch }) => <label key={repo} className="flex items-center gap-2">
-          <input type="checkbox" checked={selected.includes(repo)} onChange={e => setSelected(e.target.checked ? [...selected, repo] : selected.filter(r => r !== repo))} />
+          <Checkbox checked={selected.includes(repo)} onCheckedChange={on => setSelected(on ? [...selected, repo] : selected.filter(r => r !== repo))} />
           <span>Clone {repo}{branch && <span className="text-muted-foreground"> · {branch}</span>}</span>
         </label>)}
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -65,7 +66,7 @@ export function MachineSetupLaunch({ ref, w, setup, weight, atom, simulated }: {
         </div>)}
         {error && <p role="alert" className="text-destructive">{error}</p>}
       </div>
-    </details>
+    </Fold>
     <p className="text-xs text-muted-foreground">{simulated ? "Test mode. No provider charges." : weight
       ? `${w.name} covers machine time at ${weight}×. Model usage goes to your connection.`
       : "Choose an available machine size."}</p>

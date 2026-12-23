@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { useEffect, useState } from "react";
 import { providers } from "@/components/cloud/Connections";
 import { Button } from "@/components/ui/button";
@@ -6,6 +7,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { cloudProviders, type CloudProvider } from "@/lib/cloudAccounts";
 import { sizeAllowed } from "@/lib/taskOptions";
 import { request, type Overview, type Provider, type Workspace } from "@/lib/workspaceCloud";
+import { Fold } from "@/components/ui/fold";
 
 type Props = { w: Workspace; overview: Overview };
 type Key = {
@@ -61,12 +63,11 @@ function CopyOnce({ created, close }: { created: Created; close: () => void }) {
       <Button size="sm" autoFocus onClick={copy}>Copy key</Button>
     </div>
     {status && <p role="status">{status}</p>}
-    <details>
-      <summary className="cursor-pointer">Use this key</summary>
+    <Fold summaryClassName="cursor-pointer" summary="Use this key">
       <p className="my-2 text-muted-foreground">Send it as a Bearer token in the Authorization header on your Carbon Cloud server.</p>
       {permissions.map(([scope, , , path]) => created.key.scopes.includes(scope) &&
         <code key={scope} className="block select-text text-xs">{path}</code>)}
-    </details>
+    </Fold>
   </div>;
 }
 
@@ -198,8 +199,8 @@ function NewKey({ w, overview, created, cancel }: Props & { created: (result: Cr
       <fieldset className="grid min-w-0 gap-2">
         <legend className="mb-1">Permissions</legend>
         {permissions.map(([scope, label, detail]) => <label key={scope} className="flex items-start gap-2">
-          <input type="checkbox" name={scope} className="mt-1 shrink-0" checked={scopes.includes(scope)}
-            onChange={e => setScopes(e.target.checked ? [...scopes, scope] : scopes.filter(s => s !== scope))} />
+          <Checkbox name={scope} className="mt-1 shrink-0" checked={scopes.includes(scope)}
+            onCheckedChange={on => setScopes(on ? [...scopes, scope] : scopes.filter(s => s !== scope))} />
           <span>{label} <span className="block text-xs text-muted-foreground">{detail}</span></span>
         </label>)}
       </fieldset>
@@ -233,8 +234,8 @@ function NewKey({ w, overview, created, cancel }: Props & { created: (result: Cr
           "Runs use workspace minutes and your model provider may bill separately."} Agents can run code and access project variables{overview.versions.github ? " and your GitHub connection" : ""}.</p>}
         {write && project && <p className="text-xs text-muted-foreground">{project.repo || project.name} · {project.branch || "Default branch"} · Setup v{project.setupVersion ?? 0}</p>}
         <label className="flex items-start gap-2">
-          <input type="checkbox" name="confirm" className="mt-1 shrink-0" required disabled={!valid} checked={confirmed}
-            onChange={e => setAccepted(e.target.checked ? permission : "")} />
+          <Checkbox name="confirm" className="mt-1 shrink-0" required disabled={!valid} checked={confirmed}
+            onCheckedChange={on => setAccepted(on ? permission : "")} />
           I authorize these permissions{write ? " and the use of my connections" : ""}.
         </label>
       </div>

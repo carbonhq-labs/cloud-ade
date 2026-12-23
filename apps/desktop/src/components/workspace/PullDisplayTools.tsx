@@ -1,3 +1,4 @@
+import { CheckboxBase } from "@/components/ui/checkbox";
 import type { ReactNode } from "react";
 import { Check, ChevronsDownUp, ChevronsUpDown, CornerDownLeft, PanelsTopLeft, SlidersVertical, SwatchBook } from "lucide-react";
 import { ButtonBase } from "@/components/ui/button";
@@ -62,8 +63,8 @@ export function Reviewed({ display, refresh, path, section = false }: {
 }) {
   const checked = (section ? display.sections : display.reviewed).has(path);
   return <label className="change-reviewed">
-    <input type="checkbox" aria-label={"Reviewed " + (section ? "section " : "") + path} checked={checked}
-      onChange={() => { toggleReview(display, path, section); refresh(); }} />
+    <CheckboxBase className="change-check" aria-label={"Reviewed " + (section ? "section " : "") + path} checked={checked}
+      onCheckedChange={() => { toggleReview(display, path, section); refresh(); }} />
     <span>Reviewed</span>
   </label>;
 }

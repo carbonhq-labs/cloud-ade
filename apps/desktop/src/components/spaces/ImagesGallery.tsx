@@ -8,6 +8,7 @@ import type { PageTarget } from "@/lib/pages";
 import { useServers } from "@/lib/servers";
 import { fileSrc, invoke, listen, LOCAL, noteSession, qualify, type ServerId } from "@/lib/transport";
 import type { AgentEvent, ImageListing, SpaceImage } from "@/types/events";
+import { FilePicker, useFilePicker } from "@/components/ui/file-picker";
 
 type LocatedImage = SpaceImage & { server: ServerId };
 
@@ -26,7 +27,7 @@ export default function ImagesGallery({ active, query, visibleProjects, onPage, 
   const [uploadError, setUploadError] = useState("");
   const [uploading, setUploading] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
-  const picker = useRef<HTMLInputElement>(null);
+  const picker = useFilePicker();
   const generation = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -89,12 +90,8 @@ export default function ImagesGallery({ active, query, visibleProjects, onPage, 
   return <>
     <header className="spaces-header">
       <h2 className="text-xl font-semibold tracking-tight">Images</h2>
-      <input ref={picker} hidden type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" onChange={(event) => {
-        const files = Array.from(event.target.files ?? []);
-        event.target.value = "";
-        void upload(files);
-      }} />
-      <Button size="sm" className="ml-auto" disabled={uploading} onClick={() => picker.current?.click()}>
+      <FilePicker picker={picker} multiple accept="image/png,image/jpeg,image/gif,image/webp" onPick={(files) => void upload(files)} />
+      <Button size="sm" className="ml-auto" disabled={uploading} onClick={() => picker.open()}>
         {uploading ? <Loader2 className="animate-spin" /> : <Upload />}{uploading ? "Uploading…" : "Upload images"}
       </Button>
     </header>

@@ -188,7 +188,7 @@ export const typing = (event: Event) => {
   return t instanceof HTMLElement && (
     t.isContentEditable ||
     ["INPUT", "TEXTAREA", "SELECT", "VIDEO"].includes(t.tagName) ||
-    !!t.closest('[role="combobox"], [role="listbox"]')
+    !!t.closest('[role="combobox"], [role="listbox"], [role="slider"]')
   );
 };
 

@@ -1,7 +1,9 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { request, type Project, type Workspace } from "@/lib/workspaceCloud";
 import type { Setup } from "./ProjectSetupTypes";
+import { Fold } from "@/components/ui/fold";
 
 export function uniqueProject(projects: Project[], repo?: string) {
   const matches = projects.filter(p => !p.archived && repo && p.repo.toLowerCase() === repo.toLowerCase());
@@ -47,19 +49,18 @@ export function useSetupReview(w?: Workspace, project?: Project, user?: string, 
           ].filter(s => s.command);
           return <div key={r.repo} className="min-w-0">
             <span>{r.repo || "Project folder"}{r.branch && ` · ${r.branch}`} · {r.lazy ? "Optional" : "Included"}</span>
-            {scripts.length > 0 && <details>
-              <summary className="cursor-pointer font-medium">View scripts for {r.repo || "project folder"}</summary>
+            {scripts.length > 0 && <Fold summaryClassName="cursor-pointer font-medium" summary={<>View scripts for {r.repo || "project folder"}</>}>
               {scripts.map(({ name, command }, i) => <div key={i} className="my-1">
                 <p className="text-muted-foreground">{name}</p>
                 <pre className="select-text whitespace-pre-wrap rounded-md bg-muted p-2">{command}</pre>
               </div>)}
-            </details>}
+            </Fold>}
           </div>;
         })}
       </div>
       {consent && <label className="flex items-start gap-2">
-        <input type="checkbox" className="mt-0.5" checked={accepted === recipe}
-          onChange={e => setAccepted(e.target.checked ? recipe : undefined)} />
+        <Checkbox className="mt-0.5" checked={accepted === recipe}
+          onCheckedChange={on => setAccepted(on ? recipe : undefined)} />
         I trust these repositories and allow setup v{recipe.version} to run scripts with access to the runner’s environment and secrets.
       </label>}
     </div>;

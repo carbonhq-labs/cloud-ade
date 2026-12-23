@@ -77,7 +77,7 @@ function fixture() {
 }
 
 async function customize() {
-  const summary = document.querySelector("summary")!;
+  const summary = document.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!;
   await act(async () => summary.click());
   expect(document.body.textContent).toContain("Studio covers machine time at 2×");
   const checkboxes = document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');

@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { useProfileUsage } from "@/hooks/useProfileUsage";
 import { PROJECT_IMAGE_TYPES, readSquareImage } from "@/lib/projectAppearance";
 import { MAX_PROFILE_NAME_LENGTH, type UserProfile } from "@/lib/userProfile";
+import { FilePicker, useFilePicker } from "@/components/ui/file-picker";
 
 export default function ProfilePage({ profile, onSave, onClose, rail, navigation, activity, fullscreen, onAgentRecordsSettings, onProfileSettings }: {
   profile: UserProfile;
@@ -95,7 +96,7 @@ export function ProfileEditor({ profile, onSave, onCancel }: {
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const picker = useRef<HTMLInputElement>(null);
+  const picker = useFilePicker();
   const name = draft.name.trim();
 
   const setPhoto = async (file: File) => {
@@ -133,12 +134,8 @@ export function ProfileEditor({ profile, onSave, onCancel }: {
       </label>
       <div className="flex flex-wrap items-center gap-3">
         <UserAvatar profile={draft} className="size-14 text-xl" />
-        <input ref={picker} type="file" accept={PROJECT_IMAGE_TYPES} hidden onChange={event => {
-          const file = event.currentTarget.files?.[0];
-          event.currentTarget.value = "";
-          if (file) void setPhoto(file);
-        }} />
-        <Button type="button" variant="outline" size="sm" disabled={reading || saving} onClick={() => picker.current?.click()}>
+        <FilePicker picker={picker} accept={PROJECT_IMAGE_TYPES} onPick={([file]) => void setPhoto(file)} />
+        <Button type="button" variant="outline" size="sm" disabled={reading || saving} onClick={() => picker.open()}>
           {reading ? "Opening photo…" : draft.avatar ? "Change photo" : "Choose photo"}
         </Button>
         {draft.avatar && <Button type="button" variant="ghost" size="sm" disabled={reading || saving}

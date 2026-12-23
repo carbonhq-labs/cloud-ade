@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { invoke, listen, type ServerId } from "@/lib/transport";
 import type { RecoveryItem } from "@/types/events";
+import { Fold } from "@/components/ui/fold";
 
 export default function RecoveryNotice({ sessionId, server, busy }: {
   sessionId: string;
@@ -78,10 +79,9 @@ export default function RecoveryNotice({ sessionId, server, busy }: {
           size="sm" variant="secondary" disabled={busy || sending !== null}
           onClick={() => void recover(item)}
         >{sending === item.id ? "Sending…" : item.action === "resume" ? "Resume" : "Retry"}</Button>}
-        <details className="min-w-0 flex-1">
-          <summary className="cursor-pointer py-1.5 text-muted-foreground">Inspect</summary>
+        <Fold className="min-w-0 flex-1" summaryClassName="cursor-pointer py-1.5 text-muted-foreground" summary="Inspect">
           <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted/40 p-3 font-mono text-xs">{JSON.stringify(item.details, null, 2)}</pre>
-        </details>
+        </Fold>
         <Button size="sm" variant="ghost" disabled={sending !== null} onClick={() => void dismiss(item)}>Dismiss</Button>
       </div>
     </div>)}

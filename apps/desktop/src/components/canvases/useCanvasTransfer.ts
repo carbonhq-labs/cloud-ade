@@ -11,6 +11,7 @@ import { canvasBoardMetrics, measureExport } from "./measureExport";
 import { prepareCanvasSave } from "./canvasSave";
 import { exportSvg } from "./svgExport.js";
 import { checkMediaBytes, fitMedia, importMedia, mediaExtensions, mediaType } from "./mediaImport";
+import { useFilePicker } from "@/components/ui/file-picker";
 
 type DropPoint = { x: number; y: number; board: Element };
 
@@ -50,7 +51,7 @@ export function useCanvasTransfer({
 }) {
   const [notice, setNotice] = useState("");
   const [exporting, setExporting] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
+  const picker = useFilePicker();
   const context = useMemo(() => ({ session, page, selectedId: selected?.id, tool }), [session, page, selected?.id, tool]);
   const active = useRef<typeof context | null>(null);
   useLayoutEffect(() => {
@@ -109,7 +110,7 @@ export function useCanvasTransfer({
   async function pick() {
     if (surface.locked) return;
     if (!isNative()) {
-      input.current?.click();
+      picker.open();
       return;
     }
     const paths = await open({
@@ -189,7 +190,7 @@ export function useCanvasTransfer({
   }, [root, surface.board]);
   return {
     notice,
-    input,
+    picker,
     files: (list: File[]) => void insert(list).catch(fail),
     pick: () => void pick().catch(fail),
     copy: () => void copy().catch(fail),

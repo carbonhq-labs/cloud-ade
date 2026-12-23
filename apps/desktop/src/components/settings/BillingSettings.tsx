@@ -10,6 +10,7 @@ import { SelectField } from "@/components/ui/select-field";
 import {
   loadOverview, openCloudSettings, request, selectWorkspace, type Overview, type Workspace,
 } from "@/lib/workspaceCloud";
+import { Fold } from "@/components/ui/fold";
 
 type Props = { overview: Overview; w: Workspace; plan: Overview["plans"][number] };
 const row = "flex flex-wrap items-center justify-between gap-3";
@@ -61,10 +62,9 @@ function Period({ w, overview, plan, canManage, test }: Props & { canManage: boo
           : `${number(used)} used · ${number(reserved)} reserved`}</p>
       </div>
     </div>
-    <details className="group" data-setting="Balance details">
-      <summary className="mx-4 flex w-fit cursor-pointer list-none items-center gap-2 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
-        Balance details<ChevronRight className="size-3 group-open:rotate-90" aria-hidden />
-      </summary>
+    <Fold className="group" data-setting="Balance details" plain summaryClassName="mx-4 flex w-fit cursor-pointer items-center gap-2 text-muted-foreground hover:text-foreground" summary={<>
+        Balance details<ChevronRight className="size-3 group-data-open:rotate-90" aria-hidden />
+      </>}>
       <h3 className="mx-4 my-3">Machine minutes</h3>
       <div className="settings-card overflow-x-auto! p-2">
         <table className="w-full border-separate border-spacing-0 text-right whitespace-nowrap tabular-nums [&_th]:p-2 [&_th]:font-normal [&_td]:p-2">
@@ -81,7 +81,7 @@ function Period({ w, overview, plan, canManage, test }: Props & { canManage: boo
           </tr></tbody>
         </table>
       </div>
-    </details>
+    </Fold>
   </section>;
 }
 

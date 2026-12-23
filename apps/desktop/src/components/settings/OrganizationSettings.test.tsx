@@ -329,10 +329,10 @@ it("separates used and reserved minutes and opens this workspace’s members", a
   const meter = () => document.querySelector('[role="meter"]')!;
   expect(meter().getAttribute("aria-valuenow")).toBe("97");
   expect(text()).toContain("About 1 hour on 1 CPU / 4 GB");
-  const details = document.querySelector("details")!;
-  expect(details.open).toBe(false);
-  details.querySelector("summary")!.click();
-  expect(details.open).toBe(true);
+  const details = document.querySelector('[data-slot="collapsible"]')!;
+  expect(details.hasAttribute("data-open")).toBe(false);
+  await act(async () => details.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!.click());
+  expect(details.hasAttribute("data-open")).toBe(true);
   expect([...details.querySelectorAll("td")].map(cell => cell.textContent)).toEqual(["2", "1", "97"]);
   w.reserved = 6000;
   await render("workspaceBilling");

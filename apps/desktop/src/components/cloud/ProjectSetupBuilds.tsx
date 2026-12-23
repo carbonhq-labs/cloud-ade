@@ -6,6 +6,7 @@ import { cloudProviders, type CloudProvider } from "@/lib/cloudAccounts";
 import { sizeAllowed } from "@/lib/taskOptions";
 import type { Overview, Project, Workspace } from "@/lib/workspaceCloud";
 import type { Build, Setup } from "./ProjectSetupTypes";
+import { Fold } from "@/components/ui/fold";
 
 export type BuildTarget = { mode: "test" | "activate"; size: string; harness: string };
 const agent = (id: string) => cloudProviders[id as CloudProvider]?.name ?? id;
@@ -73,16 +74,15 @@ export function ProjectSetupBuilds({ overview, w, project, owner, setup, change,
         const retry = b.state === "failed" && b.version === setup.version && (b.mode === "test" || b.mode === "activate");
         const available = sizes.some(s => s.id === b.size) && agents.includes(b.harness);
         return <div className="flex items-start gap-2 border-t py-2" key={b.id}>
-          <details className="min-w-0 flex-1">
-            <summary className="cursor-pointer wrap-anywhere">
+          <Fold className="min-w-0 flex-1" summaryClassName="cursor-pointer wrap-anywhere" summary={<>
               <span className={b.state === "failed" ? "text-destructive" : "font-medium"}>{status[b.state]}</span>
               <span className="text-muted-foreground"> · {b.mode === "test" ? "Test" : "Activation"} · v{b.version} · {b.size} · {agent(b.harness)}</span>
               <span className="mt-0.5 block text-xs text-muted-foreground">{new Date(b.at * 1000).toLocaleString()} · Build log</span>
-            </summary>
+            </>}>
             <pre className="mt-2 max-h-52 overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap select-text">
               {b.logs.join("\n") || "No log output yet."}
             </pre>
-          </details>
+          </Fold>
           {retry && available && <Button size="xs" variant="outline" disabled={!!reason || (b.mode === "activate" && !enabled)}
             onClick={() => build({ mode: b.mode === "test" ? "test" : "activate", size: b.size, harness: b.harness })}>Retry {b.mode === "test" ? "test" : "activation"}</Button>}
         </div>;

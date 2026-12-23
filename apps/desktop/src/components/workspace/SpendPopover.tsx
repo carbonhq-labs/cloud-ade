@@ -3,6 +3,7 @@ import { ChevronDown } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 import { amount, tokens } from "./amount";
+import { Fold } from "@/components/ui/fold";
 
 type Spend = {
   total: number; api: string; credits?: number; input: number; output: number; cached: number; writes: number; hit: number;
@@ -33,16 +34,15 @@ function Breakdown({ spend }: { spend: Spend }) {
         </tr>)}</tbody>
       </table>
     </div>
-    <details className="group">
-      <summary className="flex cursor-pointer list-none focus-visible:outline-offset-[-3px] items-center gap-2 px-3 py-2.5 hover:bg-foreground/5">
+    <Fold className="group" plain summaryClassName="flex cursor-pointer focus-visible:outline-offset-[-3px] items-center gap-2 px-3 py-2.5 hover:bg-foreground/5" summary={<>
         Token types<span className="ml-auto">{hit}% cache hit</span>
-        <ChevronDown className="size-3 group-open:rotate-180" />
-      </summary>
+        <ChevronDown className="size-3 group-data-open:rotate-180" />
+      </>}>
       <dl className="grid grid-cols-[1fr_auto] gap-y-2 px-3 pb-2.5 leading-5">
         {Object.entries({ Cached: cached, "Cache write": writes, Input: input, Output: output }).map(([label, count]) =>
           <div className="contents" key={label}><dt className="text-foreground">{label}</dt><dd className="text-right">{tokens(count)}</dd></div>)}
       </dl>
-    </details>
+    </Fold>
   </>;
 }
 

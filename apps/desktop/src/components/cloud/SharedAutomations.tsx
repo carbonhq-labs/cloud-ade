@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { sizeAllowed } from "@/lib/taskOptions";
 import { useEffect, useRef, useState } from "react";
 import { cloudProviders, type CloudProvider } from "@/lib/cloudAccounts";
@@ -11,6 +12,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input, TextareaBase } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { isCloudConversation, usesSubscription, request, type ModelProvider, useCloudAccount, type Overview, type Project, type Provider, type Workspace } from "@/lib/workspaceCloud";
+import { Fold } from "@/components/ui/fold";
 
 type Copy = { name: string; prompt: string; initialTrigger?: Trigger };
 type Target = { atom: string | null; size: string; harness: string; provider: ModelProvider };
@@ -161,10 +163,9 @@ export function Schedules({ w, overview, copy }: { w: Workspace; overview: Overv
                 <Button variant="destructive" size="sm" onClick={() => action("Delete")}>Confirm deletion</Button>
               </> : <Button variant="ghost" size="sm" onClick={() => setDeleting(job.id)}>Delete</Button>)}
             </div>
-            {runner && job.endpoint && job.trigger && job.state === "Active" && <details>
-              <summary className="mb-1 cursor-pointer">Endpoint and setup</summary>
+            {runner && job.endpoint && job.trigger && job.state === "Active" && <Fold summaryClassName="mb-1 cursor-pointer" summary="Endpoint and setup">
               <Endpoint key={job.endpoint} trigger={job.trigger} endpoint={job.endpoint} />
-            </details>}
+            </Fold>}
             <History runs={job.history} />
           </section>;
         })}
@@ -178,8 +179,7 @@ export function Schedules({ w, overview, copy }: { w: Workspace; overview: Overv
 }
 
 function History({ runs }: { runs: Run[] }) {
-  return <details>
-    <summary className="cursor-pointer">Run history <span className="text-muted-foreground">({runs.length})</span></summary>
+  return <Fold summaryClassName="cursor-pointer" summary={<>Run history <span className="text-muted-foreground">({runs.length})</span></>}>
     {!runs.length && <p className="text-muted-foreground">No runs yet.</p>}
     <ol className="mt-1 max-h-48 divide-y divide-border overflow-auto text-xs">
       {runs.map((run, i) => <li key={run.id ?? i} className="grid gap-0.5 py-2">
@@ -190,7 +190,7 @@ function History({ runs }: { runs: Run[] }) {
         {run.reason && <p className="select-text text-muted-foreground">{run.reason}</p>}
       </li>)}
     </ol>
-  </details>;
+  </Fold>;
 }
 
 function useApproval(w: Workspace, overview: Overview, target: Target, trigger: Trigger | undefined, scope: object) {
@@ -211,8 +211,8 @@ function useApproval(w: Workspace, overview: Overview, target: Target, trigger: 
     : <div className="grid gap-2">
       {trigger?.type === "slack" && <SlackSecret />}
       <label className="flex items-start gap-2 rounded-lg bg-muted p-2.5">
-        <input className="mt-0.5 shrink-0" type="checkbox" checked={accepted === permission} required
-          onChange={e => setAccepted(e.target.checked ? permission : "")} />
+        <Checkbox className="mt-0.5 shrink-0" checked={accepted === permission} required
+          onCheckedChange={on => setAccepted(on ? permission : "")} />
         <span>Allow runs on {atom ? `${atom.name} (${size.id})` : `a ${size.id} machine`} with my {connections[provider]?.label ?? provider}
           {github && " and GitHub"} {github ? "connections" : "connection"}.
           {!simulated(overview) && ` Runs use ${w.name}’s minutes at ${size.weight}×.`}

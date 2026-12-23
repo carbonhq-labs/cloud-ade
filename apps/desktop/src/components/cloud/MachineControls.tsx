@@ -10,6 +10,7 @@ import { MachineSetup, type NamedCommand } from "./MachineSetup";
 import { MachineInspect } from "./MachineInspect";
 import { ManagedHandoff } from "./ManagedHandoff";
 import { MachinePreviews, PreviousChats } from "./MachinePreviews";
+import { Fold } from "@/components/ui/fold";
 
 export function clock(seconds: number) {
   return new Date(seconds * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -216,10 +217,9 @@ function Jobs({ workspace, id, running, commands }: { workspace: string; id: str
         {running && activeJob(job) && <Button variant="destructive" size="xs" className="ml-auto" onClick={() => change({ job: job.id })}>Cancel job</Button>}
       </div>
       <code className="whitespace-pre-wrap">{job.command}</code>
-      {job.output && <details className="min-w-0 text-xs">
-        <summary className="cursor-pointer text-muted-foreground">Output</summary>
+      {job.output && <Fold className="min-w-0 text-xs" summaryClassName="cursor-pointer text-muted-foreground" summary="Output">
         <pre className="mt-2 max-h-48 overflow-auto rounded-lg bg-muted/50 p-3 whitespace-pre-wrap">{job.output}</pre>
-      </details>}
+      </Fold>}
     </div>)}
   </fieldset>;
 }

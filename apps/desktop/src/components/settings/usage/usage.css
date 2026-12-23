@@ -207,8 +207,6 @@
   align-items: center;
   gap: 12px;
   cursor: pointer;
-  list-style: none;
-  &::-webkit-details-marker { display: none; }
   & small { display: block; font-size: 12px; color: var(--dim); margin-top: 2px; }
   & .usage-meter { margin-bottom: 6px; }
 }

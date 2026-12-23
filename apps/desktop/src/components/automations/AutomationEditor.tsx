@@ -3,7 +3,8 @@ import { ChevronRight, Clock3, LoaderCircle, Plus, Sparkles, SquarePen, X } from
 import AgentIcon, { ModelIcon } from "@/components/AgentIcon";
 import { Button, ButtonBase } from "@/components/ui/button";
 import type { Template } from "./templates";
-import { Input, InputBase, TextareaBase } from "@/components/ui/input";
+import { DateField, TimeField } from "@/components/ui/date-field";
+import { InputBase, TextareaBase } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { AGENT_NAMES } from "@/components/settings/agentConfig";
 import { useAgentAvailability } from "@/hooks/useAgentAvailability";
@@ -73,20 +74,20 @@ export function ScheduleFields({ schedule, onChange: scheduleChange }: {
           </Field>
         )}
         <Field label={schedule.frequency === "interval" ? "Starting at" : "Time"}>
-          <Input
-            type="time"
+          <TimeField
+            label="Time"
             required
             value={schedule.time.slice(0, 5)}
-            onChange={(e) => scheduleChange({ time: e.target.value && e.target.value + ":00" })}
+            onChange={(time) => scheduleChange({ time: time && time + ":00" })}
           />
         </Field>
         {schedule.frequency === "once" && (
           <Field label="Date">
-            <Input
-              type="date"
+            <DateField
+              label="Date"
               required
-              value={schedule.date ?? ""}
-              onChange={(e) => scheduleChange({ date: e.target.value || null })}
+              value={schedule.date}
+              onChange={(date) => scheduleChange({ date: date || null })}
             />
           </Field>
         )}

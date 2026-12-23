@@ -1,16 +1,19 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { useState } from "react";
 import { FileUp } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { maxTranscriptBytes, messageMarkdown, parseTranscript } from "@/lib/importTranscript";
 import { openPage } from "@/lib/pages";
 import { invoke, LOCAL } from "@/lib/transport";
+import { FilePicker, useFilePicker } from "@/components/ui/file-picker";
 
 export default function TranscriptImport() {
   const [preview, setPreview] = useState<ReturnType<typeof parseTranscript>>();
   const [title, setTitle] = useState("");
   const [excluded, setExcluded] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
+  const picker = useFilePicker();
   const [error, setError] = useState("");
 
   async function read(file: File) {
@@ -57,16 +60,14 @@ export default function TranscriptImport() {
         <p data-setting="Codex">Codex <code className="ml-2 text-muted-foreground">~/.codex/sessions</code></p>
       </div>
       <div>
-        <label className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="flex items-center gap-2"><FileUp className="size-4" />Choose a transcript</span>
-          <input type="file" aria-label="Choose a transcript" accept=".jsonl" disabled={busy}
-            className="min-w-0 max-w-64 file:mr-2 file:cursor-pointer file:rounded-full file:border file:border-border file:px-3 file:py-1"
-            onChange={event => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) void read(file);
-            }} />
-        </label>
+          <FilePicker picker={picker} accept=".jsonl" disabled={busy} onPick={([file]) => void read(file)} />
+          <ButtonBase type="button" aria-label="Choose a transcript" disabled={busy} onClick={() => picker.open()}
+            className="flex w-64 min-w-0 cursor-pointer items-center gap-2 text-left">
+            <span className="rounded-full border border-border px-3 py-1">Choose File</span>No file chosen
+          </ButtonBase>
+        </div>
         <p className="mt-2 text-muted-foreground">Up to 16 MB and 500 messages. Tool activity and likely credentials are skipped. Check the preview for private information before saving.</p>
       </div>
     </div>
@@ -79,8 +80,8 @@ export default function TranscriptImport() {
           {preview.omitted > 0 && " Some entries were skipped."}</p>
         <div className="mt-3 max-h-80 divide-y divide-border overflow-y-auto">
           {preview.messages.map(({ role, text }, i) => <label key={i} className="flex items-start gap-3 py-3">
-            <input type="checkbox" className="mt-1" aria-label={"Include message " + (i + 1)} checked={!excluded.includes(i)}
-              onChange={event => setExcluded(event.target.checked ? excluded.filter(n => n !== i) : [...excluded, i])} />
+            <Checkbox className="mt-1" aria-label={"Include message " + (i + 1)} checked={!excluded.includes(i)}
+              onCheckedChange={on => setExcluded(on ? excluded.filter(n => n !== i) : [...excluded, i])} />
             <span className="min-w-0">
               <strong className="font-medium">{role === "user" ? "You" : preview.provider}</strong>
               <span className="block select-text whitespace-pre-wrap wrap-anywhere">{text}</span>

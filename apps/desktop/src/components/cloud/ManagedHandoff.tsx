@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
@@ -6,6 +7,7 @@ import { isRemotePath } from "@/lib/paths";
 import { invoke, LOCAL } from "@/lib/transport";
 import { loadOverview, request, type Chat } from "@/lib/workspaceCloud";
 import type { AgentEvent, Project, SessionIndexItem, SessionSnapshot } from "@/types/events";
+import { Fold } from "@/components/ui/fold";
 
 type Props = { workspace: string; id: string; repo: string; harness: string };
 type Change = { path: string; original: string | null; content: string | null };
@@ -36,25 +38,23 @@ function Review({ checkpoint: { title, history, head }, files }: Preview) {
   return <div className="grid min-w-0 gap-2 text-xs">
     <p className="font-medium">{title} · <code title={head}>{head.slice(0, 12)}</code> · {files.length} {files.length === 1 ? "file" : "files"}</p>
     <div className="max-h-60 divide-y divide-border overflow-auto rounded-lg border border-border">
-      <details className="p-2">
-        <summary className="cursor-pointer font-medium">Conversation · {history.length} {history.length === 1 ? "message" : "messages"}</summary>
+      <Fold className="p-2" summaryClassName="cursor-pointer font-medium" summary={<>Conversation · {history.length} {history.length === 1 ? "message" : "messages"}</>}>
         {history.map(({ payload }, i) => <div key={i} className="mt-2 whitespace-pre-wrap wrap-anywhere">
           {payload.type === "user_message" || payload.type === "assistant_text" ? <>
             <p className="font-medium text-muted-foreground">{payload.type === "user_message" ? "You" : "Assistant"}</p>
             {payload.text}
           </> : JSON.stringify(payload)}
         </div>)}
-      </details>
+      </Fold>
       {!files.length && <p className="p-2 text-muted-foreground">No file changes</p>}
-      {files.map(({ path, original, content }) => <details key={path} className="p-2">
-        <summary className="cursor-pointer wrap-anywhere">
+      {files.map(({ path, original, content }) => <Fold key={path} className="p-2" summaryClassName="cursor-pointer wrap-anywhere" summary={<>
           <code>{path}</code> <span className="text-muted-foreground">{original === null ? "Added" : content === null ? "Deleted" : "Modified"}</span>
-        </summary>
+        </>}>
         {original !== null && <><p className="mt-2 text-muted-foreground">Before</p>
           <pre className="whitespace-pre-wrap wrap-anywhere">{original || "(empty file)"}</pre></>}
         {content !== null && <><p className="mt-2 text-muted-foreground">After</p>
           <pre className="whitespace-pre-wrap wrap-anywhere">{content || "(empty file)"}</pre></>}
-      </details>)}
+      </Fold>)}
     </div>
     <p>Carbon copies the conversation and all changed files, including originals. Ignored files, attachments and running processes stay behind. The source stays unchanged.</p>
   </div>;
@@ -171,8 +171,8 @@ function Handoff({ workspace, id, repo, harness }: Props) {
         <Review {...preview} />
         {toCloud && <p className="text-xs">The previous Cloud conversation stays read-only. This pauses automatic publishing and revokes preview links.</p>}
         <label className="flex items-start gap-2">
-          <input type="checkbox" className="mt-0.5" checked={preview.reviewed}
-            onChange={e => setPreview({ ...preview, reviewed: e.target.checked })} />
+          <Checkbox className="mt-0.5" checked={preview.reviewed}
+            onCheckedChange={on => setPreview({ ...preview, reviewed: on })} />
           I checked the conversation and files for secrets.
         </label>
       </> : <>

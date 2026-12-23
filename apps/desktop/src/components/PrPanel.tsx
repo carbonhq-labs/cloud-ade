@@ -1,5 +1,6 @@
 import { GH_INSTALL } from "@/lib/platform";
 import { useContext, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 
 import { invoke, LOCAL, serverOfPath } from "@/lib/transport";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -56,6 +57,7 @@ import type {
   PrUnavailable,
   PullRequest,
 } from "@/types/events";
+import { Fold } from "@/components/ui/fold";
 
 /// Everything the panel needs, owned by `App` — see [usePullRequest]. The panel
 /// draws it and nothing more, because the tab row above it reads the same data
@@ -293,7 +295,8 @@ function PrRow({ cwd, prs, refresh, select, newThread, dictation, act, acting }:
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState("");
   const scroll = useRef<HTMLDivElement>(null);
-  const checks = useRef<HTMLDetailsElement>(null);
+  const checks = useRef<HTMLDivElement>(null);
+  const [checksOpen, setChecksOpen] = useState(true);
   const review = useRef<HTMLDivElement>(null);
   const busy = acting || saving;
   const readiness = mergeReadiness(pr);
@@ -417,16 +420,15 @@ function PrRow({ cwd, prs, refresh, select, newThread, dictation, act, acting }:
       <PullOverview pr={pr} info={info} copy={copy} onDiff={() => switchTo("Diff")} status={status}
         onChecks={() => {
           if (!checks.current) return;
-          checks.current.open = true;
+          flushSync(() => setChecksOpen(true));
           checks.current.scrollIntoView({block: "center"});
         }}>
         {paid && <PullFields {...controls} options={options}/>}
       </PullOverview>
       {pr.state !== "OPEN" && pr.headRefExists && !pr.isCrossRepository && <BranchCleanup pr={pr} acting={busy} act={act}/>}
-      {!!pr.checks.length && <details open className="pull-section" ref={checks}>
-        <summary>Checks <ChevronDown/><span className="ml-auto">{checkLabel(pr)}</span></summary>
+      {!!pr.checks.length && <Fold open={checksOpen} onOpenChange={setChecksOpen} className="pull-section" ref={checks} plain summary={<>Checks <ChevronDown/><span className="ml-auto">{checkLabel(pr)}</span></>}>
         {pr.checks.map((check,i) => <CheckRow key={check.name + i} check={check}/>)}
-      </details>}
+      </Fold>}
       {paid && <div ref={review}><PullReview pr={pr}/></div>}
       <PullActivity pr={pr} info={info} filter={filter} setFilter={setFilter} render={comment => <CommentCard comment={comment}/>}/>
       <PullComment {...controls} dictation={dictation} sent={() => {
@@ -551,16 +553,11 @@ const CHECK_ICON: Record<PrCheck["state"], { Icon: typeof Check; tone: string }>
 function CheckRow({ check }: { check: PrCheck }) {
   const { Icon, tone } = CHECK_ICON[check.state];
 
-  return <details className="pull-check">
-    <summary><Icon className={tone}/><span className="min-w-0 truncate">{check.name}</span>
-      {check.url && <ButtonBase className="ml-auto" aria-label={"Open log for " + check.name} onClick={e => {
-        e.preventDefault();
-        void openUrl(check.url!);
-      }}><ArrowUpRight/></ButtonBase>}
-    </summary>
-    <span className="inline-flex items-center gap-1.5"><Avatar src={check.avatar} name={check.name}/>
+  return <Fold className="pull-check" plain summaryClassName="min-w-0" summary={<><Icon className={tone}/><span className="min-w-0 truncate">{check.name}</span></>}
+    aside={check.url && <ButtonBase className="ml-[9px]" aria-label={"Open log for " + check.name} onClick={() => void openUrl(check.url!)}><ArrowUpRight/></ButtonBase>}>
+    <span className="ml-[21px] inline-flex items-center gap-1.5"><Avatar src={check.avatar} name={check.name}/>
       {check.workflow && check.workflow + " · "}{check.state}</span>
-  </details>;
+  </Fold>;
 }
 
 /// What a review's verdict is called, in the words GitHub uses. A plain comment

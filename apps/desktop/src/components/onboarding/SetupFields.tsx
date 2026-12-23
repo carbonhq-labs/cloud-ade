@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import ProfileAvatar from "@/components/profile/ProfileAvatar";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PROJECT_IMAGE_TYPES, readSquareImage } from "@/lib/projectAppearance";
 import { MAX_PROFILE_NAME_LENGTH, type UserProfile } from "@/lib/userProfile";
+import { FilePicker, useFilePicker } from "@/components/ui/file-picker";
 
 export function Heading({ title, children }: { title: string; children: ReactNode }) {
   return <header className="mb-9">
@@ -24,6 +25,7 @@ export function Choice({ selected, pick, children }: { selected: boolean; pick: 
 export function Profile({ profile, change, loading, setLoading }: {
   profile: UserProfile; change: (next: UserProfile) => void; loading: boolean; setLoading: (loading: boolean) => void;
 }) {
+  const picker = useFilePicker();
   const [error, setError] = useState("");
   async function photo(file: File) {
     setLoading(true);
@@ -40,14 +42,11 @@ export function Profile({ profile, change, loading, setLoading }: {
     <Heading title="Set up your profile">This is how you’ll appear on Board.</Heading>
     <ProfileAvatar {...profile} size={100} className="mx-auto ring-1 ring-border ring-offset-8 ring-offset-background" />
     <div className="mt-5 mb-6 flex items-center justify-center gap-2">
-      <label className="cursor-pointer rounded-full px-3 py-1 text-[13px] hover:bg-muted focus-within:ring-2">
+      <ButtonBase type="button" disabled={loading} onClick={() => picker.open()}
+        className="cursor-pointer rounded-full px-3 py-1 text-[13px] outline-none hover:bg-muted focus-visible:ring-2">
         {loading ? "Opening photo…" : profile.avatar ? "Change photo" : "Choose photo"}
-        <input type="file" className="sr-only" accept={PROJECT_IMAGE_TYPES} disabled={loading} onChange={event => {
-          const file = event.target.files?.[0];
-          if (file) void photo(file);
-          event.target.value = "";
-        }} />
-      </label>
+      </ButtonBase>
+      <FilePicker picker={picker} accept={PROJECT_IMAGE_TYPES} onPick={([file]) => void photo(file)} />
       {profile.avatar && <Button type="button" variant="ghost" size="sm" disabled={loading}
         onClick={() => { change({ ...profile, avatar: null }); setError(""); }}>Remove</Button>}
     </div>

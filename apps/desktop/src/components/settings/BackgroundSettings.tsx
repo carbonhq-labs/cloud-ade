@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { CloudUpload, Image, SquarePen, X } from "lucide-react";
 import { useSyncStatus } from "@/hooks/useAppearanceSync";
 import { useBackdrop, useIntensity } from "@/lib/viewPreferences";
@@ -7,6 +7,8 @@ import { request } from "@/lib/workspaceCloud";
 import { SelectField } from "../ui/select-field";
 import { ButtonBase } from "@/components/ui/button";
 import SettingRow from "./SettingRow";
+import { FilePicker, useFilePicker } from "@/components/ui/file-picker";
+import { Slider } from "@/components/ui/slider";
 
 export default function BackgroundSettings() {
   const { owner } = useSyncStatus();
@@ -17,7 +19,7 @@ function Background({ owner }: { owner: string }) {
   const [effect, setEffect] = useBackdrop();
   const [intensity, setIntensity] = useIntensity();
   const current = useWallpaper();
-  const input = useRef<HTMLInputElement>(null);
+  const picker = useFilePicker();
   const [items, setItems] = useState<{ id: string; image: string }[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -65,15 +67,12 @@ function Background({ owner }: { owner: string }) {
     <h2>Background</h2>
     <div className="settings-card settings-rows">
       <SettingRow asGroup id="dashboard-background" label="Dashboard background" description="Custom image or GIF for the home dashboard">
-        <input hidden ref={input} type="file" accept="image/png,image/jpeg,image/gif,image/webp" onChange={event => {
-          const file = event.currentTarget.files?.[0];
-          event.currentTarget.value = "";
-          if (file) void run(async () => changeWallpaper(owner, await readImage(file)));
-        }}/>
-        <ButtonBase className="appearance-image" aria-label="Choose dashboard background" disabled={busy} onClick={() => input.current?.click()}>
+        <FilePicker picker={picker} accept="image/png,image/jpeg,image/gif,image/webp"
+          onPick={([file]) => void run(async () => changeWallpaper(owner, await readImage(file)))}/>
+        <ButtonBase className="appearance-image" aria-label="Choose dashboard background" disabled={busy} onClick={() => picker.open()}>
           {current ? <img src={current.image} alt=""/> : <Image/>}
         </ButtonBase>
-        <ButtonBase className="appearance-action" disabled={busy} aria-label="Edit dashboard background" onClick={() => input.current?.click()}><SquarePen/></ButtonBase>
+        <ButtonBase className="appearance-action" disabled={busy} aria-label="Edit dashboard background" onClick={() => picker.open()}><SquarePen/></ButtonBase>
         {current && <ButtonBase className="appearance-action" disabled={busy} aria-label="Clear dashboard background" onClick={() => run(() => changeWallpaper(owner, null))}><X/></ButtonBase>}
       </SettingRow>
       <SettingRow asGroup id="background-effect" label="Background effect">
@@ -81,9 +80,8 @@ function Background({ owner }: { owner: string }) {
           options={[{ value: "dither", label: "Dither" }, { value: "blur", label: "Blur", disabled: !current },
             { value: "motion", label: "Animated dots" }, { value: "still", label: "Still dots" }, { value: "off", label: "None" }]} />
       </SettingRow>
-      {(current || effect !== "off" && effect !== "blur") && <SettingRow id="background-intensity" label="Opacity">
-        <input type="range" min="1" max="50" id="background-intensity" value={intensity}
-          onChange={event => setIntensity(event.target.valueAsNumber)} />
+      {(current || effect !== "off" && effect !== "blur") && <SettingRow asGroup id="background-intensity" label="Opacity">
+        <Slider label="Opacity" min={1} max={50} value={intensity} onChange={setIntensity} />
         <output className="w-10 text-right tabular-nums">{intensity}%</output>
       </SettingRow>}
       <SettingRow asGroup id="account-wallpapers" label="Account wallpapers"

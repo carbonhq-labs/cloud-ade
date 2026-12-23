@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
+import { Fold } from "@/components/ui/fold";
 
 const sources = {
   interval: "Schedule", manual: "Manual", github: "GitHub", slack: "Slack", webhook: "Webhook",
@@ -65,8 +66,7 @@ export function TriggerFields({ external, webhookOnly, trigger, change }: {
       {field("team", "Team ID", "T01234567", "T[A-Z0-9]+")}
       {field("channel", "Channel ID", "C01234567", "[CGD][A-Z0-9]+")}
     </>}
-    {(slack || github || type === "webhook") && <details key={type} className="col-span-full">
-      <summary className="cursor-pointer text-muted-foreground">Optional filters</summary>
+    {(slack || github || type === "webhook") && <Fold key={type} className="col-span-full" summaryClassName="cursor-pointer text-muted-foreground" summary="Optional filters">
       <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
         {github && <>
           {trigger.event !== "push" && field("action", "Action", trigger.event?.endsWith("_run") ? "completed" : "opened")}
@@ -80,7 +80,7 @@ export function TriggerFields({ external, webhookOnly, trigger, change }: {
       <p className="mt-1 text-xs text-muted-foreground">One literal value per filter.
         {github && " Author matches the sender."}
         {github && trigger.event?.startsWith("pull_request") && " Branch matches the PR base."}</p>
-    </details>}
+    </Fold>}
   </>;
 }
 

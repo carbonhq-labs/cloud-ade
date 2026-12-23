@@ -5,6 +5,7 @@ import type { ServerId } from "@/lib/transport";
 import { cn } from "@/lib/utils";
 import { ButtonBase } from "@/components/ui/button";
 import { openVideo, saveRecording, saveVideo, type VideoTarget } from "@/lib/videos";
+import { Slider } from "@/components/ui/slider";
 
 /// A video that can be kept in Spaces: its path on the server that holds it,
 /// and the session it came from. `recording` is a `carbon browser record`
@@ -86,17 +87,18 @@ export default function VideoPlayer({ src, className, save, onFail }: {
         <ButtonBase type="button" aria-label={playing ? "Pause" : "Play"} onClick={toggle}>
           {playing ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}
         </ButtonBase>
-        <input
-          type="range"
-          aria-label="Seek"
+        <Slider
+          label="Seek"
           min={0}
-          max={duration || 0}
+          max={duration || 1}
           step={0.01}
           value={time}
-          onChange={(e) => {
-            if (video.current) video.current.currentTime = Number(e.target.value);
+          onChange={(at) => {
+            if (video.current) video.current.currentTime = at;
           }}
-          className="h-1 min-w-0 flex-1 cursor-pointer accent-white"
+          fill="bg-white"
+          track="bg-white/30"
+          className="w-auto min-w-0 flex-1"
         />
         <span className="text-xs tabular-nums">
           {clock(time)} / {clock(duration)}

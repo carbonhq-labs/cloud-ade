@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { Bell, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -8,6 +8,7 @@ import { defaults, useTaskPreferences, setTaskPreferences, type TaskPreferences 
 import { useChord } from "@/hooks/useShortcuts";
 import { defaultChord, formatChord, sameChord } from "@/lib/shortcuts";
 import SettingRow from "./SettingRow";
+import { FilePicker, useFilePicker } from "@/components/ui/file-picker";
 
 const actions = [
   { value: "steer", label: "Steer", description: "Send during the current turn" },
@@ -54,7 +55,7 @@ function Toggle({ name, label, description }: { name: Flag; label: string; descr
 }
 
 function NotificationClip() {
-  const input = useRef<HTMLInputElement>(null);
+  const picker = useFilePicker();
   const [name, setName] = useState<string>();
   const [error, setError] = useState("");
   useEffect(() => { void import("@/lib/sound").then(mod => setName(mod.toneName())).catch(() => setError("Audio is unavailable.")); }, []);
@@ -68,13 +69,9 @@ function NotificationClip() {
   };
   return <div data-setting="Custom sound" className="flex flex-wrap items-center gap-2">
     <span className="mr-auto max-w-52 truncate">{name ?? "Default chime"}</span>
-    <input type="file" accept="audio/*" hidden ref={input} onChange={event => {
-      const file = event.target.files?.[0];
-      if (file) void change(file);
-      event.target.value = "";
-    }} />
+    <FilePicker picker={picker} accept="audio/*" onPick={([file]) => void change(file)} />
     <Button size="sm" variant="ghost" onClick={() => import("@/lib/sound").then(mod => mod.playNotification())}>Preview</Button>
-    <Button size="sm" variant="outline" onClick={() => input.current?.click()}>{name ? "Replace sound" : "Upload custom sound"}</Button>
+    <Button size="sm" variant="outline" onClick={() => picker.open()}>{name ? "Replace sound" : "Upload custom sound"}</Button>
     {name && <Button size="sm" variant="ghost" onClick={() => change()}>Reset</Button>}
     {error && <span role="alert" className="text-destructive">{error}</span>}
   </div>;

@@ -12,6 +12,7 @@ import { categories, useChatSize, useDiffColors, useDiffMarkdown, useDiffView, u
 import { DEFAULT_FONT_SIZES, FONT_MAX, FONT_MIN, setFontSize, useFontSizes } from "@/lib/fontSize";
 import SettingRow from "./SettingRow";
 import BackgroundSettings from "./BackgroundSettings";
+import { ColorButton } from "@/components/ui/color-button";
 import { InputBase } from "@/components/ui/input";
 import { ButtonBase } from "@/components/ui/button";
 import "./appearance.css";
@@ -98,11 +99,9 @@ function ColorRow({ field, value, edit }: { field: ColorField; value: string; ed
     setDraft(undefined);
   }
   return <SettingRow id={id} label={label}>
-    <label className="appearance-swatch">
+    <ColorButton className="appearance-swatch" label={"Pick " + label.toLowerCase()} value={value} onChange={edit}>
       <span style={{ background: value }}/>
-      <input type="color" aria-label={"Pick " + label.toLowerCase()} value={value}
-        onChange={event => edit(event.target.value)} />
-    </label>
+    </ColorButton>
     <InputBase id={id} className="appearance-hex" value={draft ?? value} spellCheck={false}
       aria-invalid={draft !== undefined && !hex.test(draft)}
       onChange={event => setDraft(event.target.value.trim())} onBlur={commit}

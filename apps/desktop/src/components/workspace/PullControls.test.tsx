@@ -116,17 +116,17 @@ it("keeps review progress for the current revision across Guide and Diff", async
       <PullDiff {...props} pr={{...props.pr, updatedAt}} guide={guide} displays={displays} heading={null} toolbar={tools => tools} copy={vi.fn()}/>
     </TooltipProvider>
   ));
-  const reviewed = () => container.querySelector<HTMLInputElement>('[aria-label="Reviewed file.ts"]')!;
+  const reviewed = () => container.querySelector<HTMLButtonElement>('[aria-label="Reviewed file.ts"]')!;
   await show(true, "first");
   expect(container.querySelector(".change-lines")?.textContent).toBe("-old+new");
   act(() => reviewed().click());
   expect(container.querySelector(".change-section pre")).toBeNull();
   await show(false, "first");
-  expect(reviewed().checked).toBe(true);
+  expect(reviewed().getAttribute("aria-checked")).toBe("true");
   act(() => container.querySelector<HTMLButtonElement>('[aria-label="Expand all"]')!.click());
   expect(container.querySelector(".change-section pre")?.textContent).toContain("+new");
   await show(false, "next");
-  expect(reviewed().checked).toBe(false);
+  expect(reviewed().getAttribute("aria-checked")).toBe("false");
 });
 
 it("greys out hidden files and excludes their lines from the guide", async () => {

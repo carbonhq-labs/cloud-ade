@@ -49,7 +49,7 @@
 .ce-heading > :first-child{
   flex: 1;
 }
-.ce-group summary {
+.ce-group [data-slot="collapsible-trigger"] {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -98,22 +98,18 @@
   background: var(--surface-thumb);
   color: var(--foreground);
 }
-.ce-group summary,
-.ce-section summary {
+.ce-group [data-slot="collapsible-trigger"] {
   cursor: pointer;
   color: var(--muted-foreground);
 }
-.ce-group summary {
+.ce-group [data-slot="collapsible-trigger"] {
   padding: 6px 10px;
 }
-.ce-group:not([open]) summary svg {
+.ce-group[data-closed] [data-slot="collapsible-trigger"] svg {
   transform: rotate(-90deg);
 }
 .ce-group {
   border-top: 1px solid var(--hairline);
-}
-.ce-group summary::-webkit-details-marker {
-  display: none;
 }
 .ce-empty {
   flex: 1;
@@ -223,7 +219,7 @@
 .ce-field > span {
   flex-shrink: 0;
 }
-.ce-field input:not([type="color"]) {
+.ce-field input {
   min-width: 0;
   width: 100%;
   flex: 1;
@@ -252,13 +248,7 @@
   place-items: center;
   overflow: hidden;
 }
-.ce-swatch input,
-.ce-file input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
+.ce-file {
   cursor: pointer;
 }
 .ce-section textarea,

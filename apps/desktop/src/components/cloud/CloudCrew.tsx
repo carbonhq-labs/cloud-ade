@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Users } from "lucide-react";
 import { DialogTrigger } from "@ui-sdk/react/dialog";
@@ -8,6 +9,7 @@ import { looksSecret } from "@/lib/wake";
 import { loadOverview, openCloudTask, request, type Machine, type Overview, type Project, type Workspace } from "@/lib/workspaceCloud";
 import { machineProviders as providers } from "./Connections";
 import { area, CrewDrafts, type Draft, type Execute } from "./CrewDrafts";
+import { Fold } from "@/components/ui/fold";
 
 type Props = { workspace: string; m: Machine; overview: Overview; working?: boolean };
 type Item = Draft & {
@@ -233,17 +235,15 @@ function Task({ task, owner, enabled, execute, weight, inspect, destination }: {
       </span>
     </div>
     {owner && <>
-      {task.prompt && <details>
-        <summary className="cursor-pointer text-xs text-muted-foreground">Instructions</summary>
+      {task.prompt && <Fold summaryClassName="cursor-pointer text-xs text-muted-foreground" summary="Instructions">
         <p className="mt-1 whitespace-pre-wrap">{safe(task.prompt)}</p>
         {task.paths?.map((path, i) => <p key={i} className="font-mono text-xs">{safe(path)}</p>)}
-      </details>}
+      </Fold>}
       {task.error && <p className="text-destructive">{safe(task.error)}</p>}
-      {task.report && <details>
-        <summary className="cursor-pointer font-medium">Report</summary>
+      {task.report && <Fold summaryClassName="cursor-pointer font-medium" summary="Report">
         <p className="mt-1 whitespace-pre-wrap">{safe(task.report)}</p>
         {destination && !looksSecret(task.report) && !looksSecret(task.title) && <SaveReport task={task} destination={destination} />}
-      </details>}
+      </Fold>}
       {task.question && <p className="whitespace-pre-wrap">{safe(task.question)}</p>}
       {task.answer && <p className="whitespace-pre-wrap text-muted-foreground">Your answer: {safe(task.answer)}</p>}
       {decision && <TextareaBase className={area} rows={2} aria-label={`Answer task ${task.position}`} maxLength={2000}
@@ -265,7 +265,7 @@ function ShareReports({ enabled, send }: { enabled: boolean; send: () => void })
   const [confirmed, setConfirmed] = useState(false);
   return <div className="grid gap-2">
     <label className="flex items-start gap-2">
-      <input type="checkbox" className="mt-0.5" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
+      <Checkbox className="mt-0.5" checked={confirmed} onCheckedChange={on => setConfirmed(on)} />
       Share private reports with the parent agent. Everyone who can read the parent conversation now or in the future will see them.
     </label>
     <Button size="sm" className="justify-self-end" disabled={!enabled || !confirmed} onClick={send}>Send reports to parent</Button>

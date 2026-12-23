@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { loadOverview, request } from "@/lib/workspaceCloud";
+import { Fold } from "@/components/ui/fold";
 
 export type NamedCommand = { repo: string; name: string; timeout: number };
 type Setup = { version: number; logs: string[]; commands: NamedCommand[]; variables: string[]; repositories: string[] };
@@ -57,10 +58,9 @@ export function MachineSetup({ workspace, id, atom, running, children }: {
       {!setup && !error && <p role="status">Loading setup…</p>}
       {setup && <>
         <p className="text-xs text-muted-foreground">{setup.repositories.filter(Boolean).join(", ") || "No cloned repositories"}</p>
-        <details>
-          <summary className="cursor-pointer">Setup log</summary>
+        <Fold summaryClassName="cursor-pointer" summary="Setup log">
           <pre className="mt-2 max-h-48 overflow-auto rounded-lg bg-muted/50 p-3 text-xs whitespace-pre-wrap">{setup.logs.join("\n") || "No setup logs yet."}</pre>
-        </details>
+        </Fold>
       </>}
     </section>
     {setup && <section className="grid min-w-0 gap-2 border-t border-border pt-3">

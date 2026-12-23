@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { useEffect, useState } from "react";
 import { ChevronRight, CloudUpload, Eye, Folder } from "lucide-react";
 import AgentIcon from "@/components/AgentIcon";
@@ -11,6 +12,8 @@ import { invoke, LOCAL } from "@/lib/transport";
 import { transferScope, useCloudAccount, type Workspace } from "@/lib/workspaceCloud";
 import type { Project } from "@/types/events";
 import TranscriptImport from "./TranscriptImport";
+import { Fold } from "@/components/ui/fold";
+import { Progress } from "@/components/ui/progress";
 
 const agents = { claude_code: "Claude Code", codex: "Codex" };
 const count = (n: number) => n + (n === 1 ? " session" : " sessions");
@@ -73,7 +76,7 @@ function Access({ scope, settings }: { scope: string; settings: Workspace["model
         {progress.done ? "Imported " + count(progress.imported) : "Importing threads…"} {progress.error && "· View details"}
       </ButtonBase>}
     </section>
-    <details><summary className="cursor-pointer px-4 text-muted-foreground">Save a transcript as a local page</summary><TranscriptImport /></details>
+    <Fold summaryClassName="cursor-pointer px-4 text-muted-foreground" summary="Save a transcript as a local page"><TranscriptImport /></Fold>
     {dialog && <Dialog open onOpenChange={v => { if (!v) close(); }}>
       <DialogContent className={panel}>
         {dialog !== "progress" ? <Picker agent={dialog} scope={scope} close={close} settings={settings} started={() => open("progress")} />
@@ -81,7 +84,7 @@ function Access({ scope, settings }: { scope: string; settings: Workspace["model
             <DialogTitle className="text-sm">{progress.done ? "Import finished" : "Importing sessions"}</DialogTitle>
             <DialogDescription className="text-ui">{progress.done ? "Imported threads are in their projects." : "You can close this dialog while your sessions import in the background"}</DialogDescription>
             <div role="status" className="text-xs text-muted-foreground">{progress.imported} of {count(progress.total)} imported
-              <progress max={progress.total} value={progress.imported} className="mt-2 block h-1 w-full accent-primary" /></div>
+              <Progress label="Imported" max={progress.total} value={progress.imported} className="mt-2" fill="bg-[#4567f5]" /></div>
             {progress.error && <p role="alert">{progress.failed > 0 && progress.failed + " failed. "}{progress.error}</p>}
             <Button className="self-end" variant="ghost" size="sm" onClick={close}>Close</Button>
           </>}
@@ -186,8 +189,7 @@ function Group({ group, selected, toggle }: { group: Batch; selected: Set<string
   const n = group.rows.filter(r => selected.has(r.id)).length;
   return <>
     <div className="flex items-center gap-2 rounded-md px-2 hover:bg-foreground/5">
-      <input type="checkbox" className="size-4 shrink-0" aria-label={group.name} checked={n === group.rows.length}
-        ref={el => { if (el) el.indeterminate = n > 0 && n < group.rows.length; }} onChange={e => toggle(group.rows,e.target.checked)} />
+      <Checkbox className="size-4 shrink-0" aria-label={group.name} checked={n > 0 && n < group.rows.length ? "indeterminate" : n === group.rows.length} onCheckedChange={on => toggle(group.rows,on)} />
       <ButtonBase className="flex h-[29px] min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={open} onClick={() => expand(!open)}>
         <Mark group={group} /><span className="truncate">{group.name}</span>
         {!group.repo && <span className="min-w-0 truncate text-muted-foreground">{group.path}{group.rows[0].deleted && " (deleted)"}</span>}
@@ -196,7 +198,7 @@ function Group({ group, selected, toggle }: { group: Batch; selected: Set<string
       </ButtonBase>
     </div>
     {open && group.rows.map(r => <label key={r.id} className="flex items-center gap-2 py-1 pl-8 text-xs">
-      <input type="checkbox" className="size-4 shrink-0" checked={selected.has(r.id)} onChange={e => toggle([r],e.target.checked)} />
+      <Checkbox className="size-4 shrink-0" checked={selected.has(r.id)} onCheckedChange={on => toggle([r],on)} />
       {date(r.date)} · {new Date(r.date).toLocaleTimeString()}<span className="truncate text-muted-foreground">{r.cwd}</span>
     </label>)}
   </>;

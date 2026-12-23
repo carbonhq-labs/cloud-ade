@@ -25,6 +25,7 @@ import {
   type Layer,
   type Token,
 } from "./document";
+import { FilePicker, useFilePicker } from "@/components/ui/file-picker";
 
 type Update = (fn: (layer: Layer) => Layer) => void;
 type Apply = (values: Record<string, string>) => void;
@@ -139,6 +140,7 @@ function opacityPercent(value: string | undefined, tokens: Token[]) {
 }
 
 function FillDetails({ e, tokens, apply, modify }: { e: Effect; tokens: Token[]; apply: Apply; modify: Modify }) {
+  const picker = useFilePicker();
   const [error, setError] = useState("");
   const f = e.fields;
   const type = f.type || "Solid";
@@ -170,28 +172,25 @@ function FillDetails({ e, tokens, apply, modify }: { e: Effect; tokens: Token[];
       />
       {f.type === "Image" ? (
         <>
-          <label className="ce-file">
+          <ButtonBase className="ce-file" onClick={() => picker.open()}>
             {f.image ? "Replace image" : "Choose image"}
-            <input
-              aria-label="Fill image"
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
-              onChange={(ev) => {
-                const file = ev.target.files?.[0];
-                if (!file) return;
-                const reader = new FileReader();
-                reader.onload = () => {
-                  const image = String(reader.result);
-                  if (/^data:image\/(png|jpeg|webp|gif);base64,/.test(image)) {
-                    apply({ image });
-                    setError("");
-                  } else setError("Choose a PNG, JPEG, WebP, or GIF.");
-                };
-                reader.onerror = () => setError("Could not read this image.");
-                reader.readAsDataURL(file);
-              }}
-            />
-          </label>
+          </ButtonBase>
+          <FilePicker
+            picker={picker}
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            onPick={([file]) => {
+              const reader = new FileReader();
+              reader.onload = () => {
+                const image = String(reader.result);
+                if (/^data:image\/(png|jpeg|webp|gif);base64,/.test(image)) {
+                  apply({ image });
+                  setError("");
+                } else setError("Choose a PNG, JPEG, WebP, or GIF.");
+              };
+              reader.onerror = () => setError("Could not read this image.");
+              reader.readAsDataURL(file);
+            }}
+          />
           {error && <p role="alert">{error}</p>}
           <Choice
             label="Image size"

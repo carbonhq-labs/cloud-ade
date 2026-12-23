@@ -18,6 +18,7 @@ import type { FileBody, FileMatch, Project } from "@/types/events";
 import { removeToken, tokenDefaults, uid, type Document, type Token, type TokenKind } from "./document";
 import { importTokens, normalizeToken, tokenProperty } from "./importTokens";
 import { Field, ToolButton } from "./EditorControls";
+import { Fold } from "@/components/ui/fold";
 
 export type Change = (apply: (doc: Document) => Document) => void;
 const kinds = Object.keys(tokenDefaults) as TokenKind[];
@@ -256,11 +257,10 @@ export function CanvasTheme({
             );
             return (
               list.length > 0 && (
-                <details key={kind} open className="ce-group">
-                  <summary>
+                <Fold key={kind} defaultOpen className="ce-group" plain summary={<>
                     <ChevronDown size={13} />
                     {kind}
-                  </summary>
+                  </>}>
                   {list.map((t) => (
                     <Popover
                       key={t.id}
@@ -323,7 +323,7 @@ export function CanvasTheme({
                         </PopoverContent>
                     </Popover>
                   ))}
-                </details>
+                </Fold>
               )
             );
           })}
