@@ -151,6 +151,19 @@ it("requires a reviewed snapshot and explicit consent for automatic tests and pu
   expect(calls.at(-1)).toEqual(["deliveryPublish", { ...scope, digest: "snapshot", head, title: "Cover the edge case", draft: false, auto: false }]);
 });
 
+it("starts a new pull request as its own workspace's default says", async () => {
+  const { render, view } = fixture();
+  Object.assign(view, { state: "unpublished", head: "", number: undefined, url: undefined });
+  const overview = { user: { id: "me" }, workspaces: [
+    { id: "other", git: { saved: true, pull: "draft" } }, { id: scope.workspace, git: { saved: true, pull: "ready" } },
+  ] } as unknown as Overview;
+  vi.spyOn(cloud, "useCloudAccount").mockReturnValue({ w: overview.workspaces[0], overview, plan: undefined, ready: true, hasSession: true, signup: null });
+  await render();
+  await click("Pull request");
+  await click("Review changes");
+  expect(button("Push and open ready PR")).toBeDefined();
+});
+
 it("asks to open a PR on the recovered commit without promising another push", async () => {
   const { render, view, calls } = fixture(true);
   Object.assign(view, { state: "unpublished", number: undefined, url: undefined });

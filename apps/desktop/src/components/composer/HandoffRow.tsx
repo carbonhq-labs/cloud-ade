@@ -2,7 +2,8 @@ import { Button } from "@/components/ui/button";
 import { handoffIcon } from "@/components/composer/handoffIcons";
 import { trackFeature } from "@/lib/analytics";
 import type { HandoffAction } from "@/lib/handoff";
-import { gitInstructions, readAgentPreferences, readOrgDefaults } from "@/lib/agentPreferences";
+import { gitInstructions, promptScope, readAgentPreferences, readOrgDefaults } from "@/lib/agentPreferences";
+import { serverOfSession } from "@/lib/transport";
 import { useCloudAccount } from "@/lib/workspaceCloud";
 
 /// The row of canned prompts, parked behind the composer. Mostly they hand work
@@ -145,8 +146,10 @@ export default function HandoffRow({
                 // failing, and the transcript is where that is visible.
                 onClick={() => {
                   trackFeature(action.builtin ? `handoff_${action.builtin}` : "handoff_custom");
-                  const git = (action.builtin === "commit" || action.builtin === "pr") &&
-                    gitInstructions(readAgentPreferences(owner), {
+                  const prefs = readAgentPreferences(owner);
+                  const cloud = promptScope(serverOfSession(sessionId)).startsWith("cloud:");
+                  const git = (action.builtin === "commit" || action.builtin === "pr") && (!cloud || prefs.cloud) &&
+                    gitInstructions(prefs, {
                       org: readOrgDefaults(owner), commitOnly: action.builtin === "commit", sessionId: sessionId ?? undefined,
                     });
                   onSend(git ? action.prompt + "\n\n" + git : action.prompt);

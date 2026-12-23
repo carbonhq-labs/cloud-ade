@@ -50,6 +50,14 @@ pub struct SessionTitleEvent {
     pub title_locked: bool,
 }
 
+/// What `firstPrompt` (agentPreferences.ts) puts before the instructions it appends.
+const INSTRUCTIONS: &str = "\n\n---\nMy Carbon instructions\n";
+
+/// The words the reader typed, so a title never names their instructions.
+pub(crate) fn typed(prompt: &str) -> &str {
+    prompt.rfind(INSTRUCTIONS).map_or(prompt, |at| &prompt[..at])
+}
+
 /// Matches the truncation in `store::title_from_prompt`, so a generated title
 /// and a fallen-back one can't render at different widths.
 const MAX_CHARS: usize = 60;
@@ -325,7 +333,7 @@ async fn oneshot_command(harness: Harness, prompt: &str, system: &str, cwd: &str
 /// planted in its cwd, and Codex by not being run in the project at all — see
 /// [`SCRATCH_DIR`], which is where its `cwd` argument stops applying.
 pub async fn generate_title(harness: Harness, prompt: &str, cwd: &str) -> Result<String> {
-    let prompt = prompt.trim();
+    let prompt = typed(prompt).trim();
     if prompt.is_empty() {
         bail!("empty prompt");
     }
@@ -606,6 +614,13 @@ fn clean_title(raw: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_title_reads_only_what_the_reader_typed() {
+        let prompt = "Draw a login page\n\n---\nMy Carbon instructions\nWhen asked to work with Git, sign commits.";
+        assert_eq!(typed(prompt), "Draw a login page");
+        assert_eq!(typed("a\n\n---\nb"), "a\n\n---\nb");
+    }
 
     #[test]
     fn strips_the_wrapping_a_model_adds() {
