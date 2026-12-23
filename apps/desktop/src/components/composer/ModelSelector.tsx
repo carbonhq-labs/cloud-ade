@@ -25,7 +25,6 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import ShortcutKeys from "@/components/ShortcutKeys";
 import { Switch } from "@/components/ui/switch";
 import {
   Tooltip,
@@ -77,12 +76,10 @@ export function nextEffort(model: Model | undefined, current: Effort | null): Ef
 ///
 /// fx's list is its *active provider's*, and the provider is a global fx
 /// setting (`fx provider …`, written to `~/.fx/settings.json`). It shares the
-/// agent control's track rather than sitting in a well of its own, taking the
-/// slot ⌘⇧A's keycap holds for every other harness: fx is the one agent with a
-/// second thing to pick, and a second well under the first read as two rows of
-/// chrome above a list of three models. The chord is lost from sight there and
-/// nowhere else, which is the trade — marks, not words, is what makes the two
-/// controls fit one track. The active one is read off the rows fx answered
+/// agent control's track rather than sitting in a well of its own: fx is the one
+/// agent with a second thing to pick, and a second well under the first read as
+/// two rows of chrome above a list of three models. Marks, not words, is what
+/// makes the two controls fit one track. The active one is read off the rows fx answered
 /// with.
 ///
 /// Unlike the agent beside it, this is *not* creation-time. fx takes a provider
@@ -425,13 +422,8 @@ export default function ModelSelector({
             setOpen(false);
           }}
         >
-          {/* Truncated, not wrapped, and the menu is not widened to fit: a
-              gateway id is its provider plus its model (`anthropic/claude-
-              opus-5`) and the longest of them would set the width of a menu
-              whose other rows are half that. `min-w-0` is what lets it shrink
-              at all — a flex item's floor is its content otherwise — and the
-              effort beside it keeps its width, being the shorter word and the
-              one a reader is comparing down the column. */}
+          {/* The menu grows to the longest name, so this truncates only where
+              the window runs out. `min-w-0` is what lets it shrink at all. */}
           {modelLabel(model)}
           {rowEffort(model) && (
             <span className="shrink-0 text-muted-foreground/60">
@@ -440,18 +432,9 @@ export default function ModelSelector({
           )}
         </DropdownMenuSubTrigger>
         <DropdownMenuSubContent>
-          {/* The chord lives here, on the control it drives, rather than on the
-              model trigger — that tooltip was carrying a shortcut for a thing
-              one level down. No word beside it and no rule under it: the levels
-              below say what it cycles, and a separator would draw a box round
-              a hint. */}
-          <div className="flex px-1.5 py-1">
-            {effortLocked ? (
-              <span className="text-ui text-muted-foreground">Can't change mid-turn</span>
-            ) : (
-              <ShortcutKeys ids={["effort.next"]} />
-            )}
-          </div>
+          {effortLocked && (
+            <div className="px-1.5 py-1 text-ui text-muted-foreground">Can't change mid-turn</div>
+          )}
           {model.efforts.map((level) => (
             <DropdownMenuItem
               key={level}
@@ -515,38 +498,18 @@ export default function ModelSelector({
                 <span className="text-muted-foreground/60">Fast</span>
               )}
             </TooltipTrigger>
-        {/* One thing only. Effort has its own control inside the menu and names
-            its own chord there, so listing both here made a tooltip that read
-            as a menu of shortcuts — hence `max-w-none`, which the default
-            `max-w-xs` would wrap. */}
         <TooltipContent side="top" className="max-w-none whitespace-nowrap">
-          {modelLocked ? (
-            "Model can't be changed mid-turn"
-          ) : (
-            <>
-              Switch model
-              <ShortcutKeys ids={["model.next"]} />
-            </>
-          )}
+          {modelLocked ? "Model can't be changed mid-turn" : "Switch model"}
         </TooltipContent>
       </Tooltip>
 
       <DropdownMenuContent
         align="start"
-        // Fixed, not `min-w`: the base class sizes the menu to
-        // `--anchor-width`, so the trigger's own label set
-        // the width — and fx's gateway names a model by its vendor too
-        // (`anthropic/claude-opus-5`), which made the menu visibly wider on
-        // that one harness for no reason a reader could see. Rows truncate.
-        //
-        // **The agent track is what sets the number, not the rows.** It is the
-        // one thing here that cannot truncate: five marks at `size-6` are 120px
-        // before the ⌘/Shift/A caps beside them, and at 200px the chord's last
-        // cap was clipped by the menu's edge. 8 (menu `p-1`) + 8 (track `p-1`)
-        // + 120 + 4 (`gap-1`) + 86 (three caps at `gap-1`, "Shift" spelled out)
-        // = 226. A sixth agent costs another 24 and wants this raised again —
-        // or the hint dropped, which is what the fx arm below already does.
-        className="w-[232px]"
+        // As wide as the longest row, never narrower than the agent track wants.
+        // `w-max` also replaces the base class's `--anchor-width`, or the
+        // trigger's own label would set the width. A sentence in here takes
+        // `w-0 min-w-full`, so it wraps to the rows instead of widening them.
+        className="w-max min-w-[min(232px,var(--available-width))]"
       >
         {/* Not menu items: a segmented control says "one of these two" where
             two stacked rows would read as two more models. Plain buttons, so
@@ -615,13 +578,10 @@ export default function ModelSelector({
                 })}
               </div>
             )}
-            {/* fx's providers take the slot the chord's keycap holds for every
-                other harness, on the same track: fx is the one agent with a
-                second thing to pick, and a well of its own under this one read
-                as two rows of chrome above a list of three models. The hint is
-                lost from sight here and nowhere else — ⌘⇧A still cycles. Not
-                creation-time — see [ProviderRow]. */}
-            {harness === "fx" && !switchingTo ? (
+            {/* fx's providers share the agents' track: a well of their own
+                under this one read as two rows of chrome above a list of three
+                models. Not creation-time — see [ProviderRow]. */}
+            {harness === "fx" && !switchingTo && (
               <ProviderRow
                 providers={FX_PROVIDERS}
                 active={activeProvider}
@@ -633,10 +593,6 @@ export default function ModelSelector({
                 // two unrelated controls sharing a track.
                 className="-ml-0.5"
               />
-            ) : (
-              /* Inside the track, in the width the marks leave: a hint you have
-                 to hover to find is one nobody finds. */
-              isNewSession && <ShortcutKeys ids={["harness.next"]} className="ml-auto pr-0.5" />
             )}
           </div>
         )}
@@ -664,7 +620,7 @@ export default function ModelSelector({
             this replaces. Not a `DropdownMenuItem` — there is nothing to
             select, and one would take arrow focus. */}
         {shown.length === 0 && (
-          <p className="px-2 py-1.5 text-ui text-muted-foreground">
+          <p className="w-0 min-w-full px-2 py-1.5 text-ui text-muted-foreground">
             {switchingTo ? "Switching agent…" : loadingModels || blanked
               ? "Loading models…"
               : models.length === 0
@@ -702,7 +658,6 @@ export default function ModelSelector({
               }}
             >
               Fast mode
-              <ShortcutKeys ids={["composer.fast"]} />
               <Switch checked={fast} tabIndex={-1} aria-hidden className="pointer-events-none ml-auto" />
             </DropdownMenuItem>
 
@@ -715,14 +670,14 @@ export default function ModelSelector({
                 nothing to pick, and one would take arrow focus on the way past
                 the row it belongs to. */}
             {fastNote && fast && (
-              <p className="px-2 pb-1.5 text-ui text-muted-foreground">{fastNote}</p>
+              <p className="w-0 min-w-full px-2 pb-1.5 text-ui text-muted-foreground">{fastNote}</p>
             )}
           </>
         )}
         {/* Where the switch went, so a reader used to it on Opus 4.8 is not
             left guessing. Plain text for `fastNote`'s reason: nothing to pick. */}
         {!privateTask && fastRetired(harness, selected) && (
-          <p className="px-2 py-1.5 text-ui text-muted-foreground">
+          <p className="w-0 min-w-full px-2 py-1.5 text-ui text-muted-foreground">
             Fast mode is retired on {selected?.label}. Opus 5.5 has it.
           </p>
         )}
