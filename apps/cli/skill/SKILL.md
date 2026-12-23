@@ -168,14 +168,14 @@ you start plans unless this one bypasses permissions.
 A new session runs in this session's permission mode. Modes run narrowest
 first: `plan`, `manual`, `dontAsk`, `auto`, `bypassPermissions`. Pass
 `--permission-mode` to narrow it, like `plan` for a reviewer that should change
-nothing. You can never widen it. Carbon refuses:
+nothing. You can never widen it. Carbon refuses a session, draft start or
+automation (new, edit, run, resume) that would run in a broader mode than yours.
 
-- a session, draft start or automation (new, edit, run, resume) that would run in a broader mode than yours;
-- a message to a session running in a broader mode than yours, unless it is
-  your own parent, so a narrowed session can still report back.
+A refusal holds for this session. Do not look for a way around it, and do not
+message a session in a broader mode to get the refused work done. Tell the user
+what you wanted to start, and let them do it.
 
-A refusal holds for this session. Do not look for a way around it. Tell the user
-what you wanted to start or send, and let them do it.
+Messages are never refused over permission modes.
 
 Leave `CARBON_SESSION_ID` as Carbon set it: a command claiming another session is refused.
 
@@ -612,9 +612,8 @@ carbon session delivery <session-id> <message-id>
 carbon session cancel-delivery <session-id> <message-id>
 ```
 
-Works in both directions and between any two sessions, unless the recipient
-runs in a broader permission mode than yours and is not your own parent — see
-*Permission mode*:
+Works in both directions and between any two sessions, whatever permission modes
+they run in:
 
 - A session you created can report a summary back to the one that created it.
 - You can hand a session you created extra context after it has started.
@@ -1143,7 +1142,9 @@ so a failure to connect is one of three things, and the line tells you which.
 - **`permission denied reaching Carbon at …`** — something blocked the connection,
   usually a sandbox. If this command is sandboxed, retry this one command with
   escalated permissions; ask on that command alone, never for a sandbox-free
-  shell. A retry refused the same way is the socket path's own permissions, which
+  shell. In a Codex session Carbon approves a plain `carbon session send` itself,
+  so keep it to that one command with the message in quotes: a pipe, `$(…)`,
+  heredoc or second command beside it asks the user. A retry refused the same way is the socket path's own permissions, which
   no escalation fixes — say so and name the path.
 - **`Carbon isn't running. Start the app and try again.`** — the app is closed and
   you cannot fix it from here. Only this sentence means that.

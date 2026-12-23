@@ -1073,7 +1073,7 @@ impl ApprovalPolicy {
     }
 
     /// How much an agent may do with nobody there to approve it, narrowest
-    /// first — the question a spawned or messaged session raises, since nobody
+    /// first — the question a spawned session raises, since nobody
     /// sits beside it. `Manual` asks before everything; `DontAsk` never asks
     /// but stays inside the allowlist or the sandbox (Codex runs sandboxed
     /// commands under it that `Manual` would ask about); `Auto` also approves by

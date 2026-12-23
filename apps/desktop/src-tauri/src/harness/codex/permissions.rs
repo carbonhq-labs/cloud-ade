@@ -44,6 +44,73 @@ impl ApprovalKind {
     }
 }
 
+/// The shells whose quoting [`is_one_carbon_send`] reads. Whole paths, since the
+/// model may name the shell and a binary it wrote itself would run unsandboxed.
+const SHELLS: [&str; 4] = ["/bin/zsh", "/bin/bash", "/usr/bin/zsh", "/usr/bin/bash"];
+
+/// Whether a command approval asks for one plain `carbon session send` and
+/// nothing beside it, which is accepted with no card: a permission mode never
+/// decides whom an agent may talk to, and Codex's sandbox blocks Carbon's socket.
+///
+/// Accepting runs the command **outside the sandbox**, so whatever this cannot
+/// vouch for is left to the user.
+pub fn is_carbon_send(params: &Value) -> bool {
+    let unset = |field: &str| params.get(field).is_none_or(Value::is_null);
+    let unset_or = |field: &str, value: &str| unset(field) || params[field] == value;
+    // The same request can ask for a network host, wider permissions or input
+    // to a running terminal, with this command only named beside it.
+    let asks_for_the_command_alone = unset_or("kind", "command")
+        && unset_or("environmentId", "local")
+        && unset("networkApprovalContext")
+        && unset("additionalPermissions");
+    let can_accept = params["availableDecisions"].as_array().is_some_and(|d| d.iter().any(|d| d == "accept"));
+    if !asks_for_the_command_alone || !can_accept {
+        return false;
+    }
+    let Some(Ok(argv)) = params["command"].as_str().map(shell_words::split) else { return false };
+    let [shell, flag, script] = argv.as_slice() else { return false };
+    SHELLS.contains(&shell.as_str()) && matches!(flag.as_str(), "-lc" | "-c") && is_one_carbon_send(script)
+}
+
+/// Whether zsh and bash both read `script` as a single `carbon session send`
+/// that expands, redirects and chains nothing. Characters are allowed by name
+/// outside quotes, so unknown syntax fails.
+fn is_one_carbon_send(script: &str) -> bool {
+    let mut words = script.split([' ', '\t']).filter(|w| !w.is_empty());
+    if [words.next(), words.next(), words.next()] != [Some("carbon"), Some("session"), Some("send")] {
+        return false;
+    }
+    let mut chars = script.chars();
+    while let Some(c) = chars.next() {
+        let closed = match c {
+            '\'' => chars.any(|c| c == '\''),
+            '"' => closes(&mut chars, '"', &['$', '`']),
+            // `$'…'` takes escapes and expands nothing.
+            '$' => chars.next() == Some('\'') && closes(&mut chars, '\'', &[]),
+            ' ' | '\t' | '-' | '_' | '.' | '/' | ':' | ',' | '=' | '@' => true,
+            c => c.is_ascii_alphanumeric(),
+        };
+        if !closed {
+            return false;
+        }
+    }
+    true
+}
+
+/// Reads to the closing `quote`, past backslash escapes. False where a
+/// `forbidden` character comes first or the quote never closes.
+fn closes(chars: &mut std::str::Chars, quote: char, forbidden: &[char]) -> bool {
+    while let Some(c) = chars.next() {
+        if c == quote {
+            return true;
+        }
+        if forbidden.contains(&c) || (c == '\\' && chars.next().is_none()) {
+            return false;
+        }
+    }
+    false
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct McpApproval {
@@ -338,6 +405,107 @@ mod tests {
         let mut params = captured["params"].clone();
         params.as_object_mut().unwrap().remove("_meta");
         assert!(pending_for_mcp(params, 0.into(), "request-1").is_err());
+    }
+
+    fn captured_sends() -> Vec<Value> {
+        let requests: Vec<Value> = serde_json::from_str(include_str!("fixtures/carbon_send_approvals.json")).unwrap();
+        requests.into_iter().map(|mut r| r["params"].take()).collect()
+    }
+
+    /// A first ask, its retry outside the sandbox, and an escalation.
+    #[test]
+    fn the_captured_sends_need_no_card() {
+        let sends = captured_sends();
+        assert_eq!(sends.len(), 3);
+        assert!(sends.iter().all(is_carbon_send));
+    }
+
+    #[test]
+    fn a_send_that_carries_another_grant_is_the_users_to_answer() {
+        for (field, value) in [
+            ("kind", json!("writeStdin")),
+            ("kind", json!("humanCommand")),
+            ("environmentId", json!("remote-1")),
+            ("networkApprovalContext", json!({"host": "example.com", "protocol": "https"})),
+            ("additionalPermissions", json!({"network": {"enabled": true}})),
+            ("availableDecisions", json!(["decline", "cancel"])),
+            ("availableDecisions", Value::Null),
+            ("command", Value::Null),
+        ] {
+            let mut params = captured_sends().remove(0);
+            params[field] = value.clone();
+            assert!(!is_carbon_send(&params), "accepted {field}: {value}");
+        }
+    }
+
+    #[test]
+    fn only_a_system_shell_is_trusted_to_run_the_send() {
+        let mut params = captured_sends().remove(0);
+        for (command, plain) in [
+            ("/bin/bash -c 'carbon session send id hi'", true),
+            ("/tmp/repo/zsh -lc 'carbon session send id hi'", false),
+            ("zsh -lc 'carbon session send id hi'", false),
+            // fish and sh read some quotes differently.
+            ("/opt/homebrew/bin/fish -lc 'carbon session send id hi'", false),
+            ("/bin/sh -lc 'carbon session send id hi'", false),
+            ("/bin/zsh -ic 'carbon session send id hi'", false),
+            ("/bin/zsh -lc 'carbon session send id hi' extra", false),
+            ("carbon session send id hi", false),
+        ] {
+            params["command"] = json!(command);
+            assert_eq!(is_carbon_send(&params), plain, "{command}");
+        }
+    }
+
+    #[test]
+    fn a_plain_send_is_one_command_that_expands_nothing() {
+        for script in [
+            "carbon session send id hello",
+            "carbon session send --task --request-id=a-1 id 'it; is | done && $(fine) `here`'",
+            r#"carbon session send id "say \"hi\" for \$5; done""#,
+            r"carbon session send id $'it\'s done\n$(literal)'",
+            "carbon session send id 'two\nlines'",
+            "carbon session send id 'it'\"'\"'s done'",
+        ] {
+            assert!(is_one_carbon_send(script), "asked about {script}");
+        }
+        for script in [
+            "carbon session send id hi; rm -rf x",
+            "carbon session send id hi && rm x",
+            "carbon session send id hi | sh",
+            "carbon session send id hi &",
+            "carbon session send id hi\nrm x",
+            "carbon session send id hi > ~/.zshrc",
+            "carbon session send id < secret",
+            "carbon session send id <(rm x)",
+            "carbon session send id $(rm x)",
+            "carbon session send id \"$(rm x)\"",
+            "carbon session send id \"`rm x`\"",
+            "carbon session send id `rm x`",
+            "carbon session send id $HOME",
+            "carbon session send id \"$HOME\"",
+            r#"carbon session send id "a\\$(rm x)""#,
+            r"carbon session send id 'a\'; rm x",
+            r"carbon session send id $'a\\'; rm x",
+            r#"carbon session send id $"$(rm x)""#,
+            "carbon session send id *",
+            "carbon session send id {a,b}",
+            r"carbon session send id a\ b",
+            "carbon session send id 'open",
+            "carbon session send id \"open",
+            "carbon session send id \"open\\",
+            "carbon session send id $",
+            "carbon session send-all id hi",
+            "carbon session new hi",
+            "carbon --machine far session send id hi",
+            "PATH=/tmp/x carbon session send id hi",
+            "env carbon session send id hi",
+            "./carbon session send id hi",
+            "carbon",
+            "",
+        ] {
+            assert!(!is_one_carbon_send(script), "accepted {script}");
+        }
     }
 
     fn request_offering(decisions: Value) -> ApprovalRequest {

@@ -131,7 +131,7 @@ These receipts require the [current CLI and server](/cli#commands). Older builds
 
 Sent from inside a session, the receiving agent is told which session sent it, with its id, so it can reply with `carbon session send`. A message never changes the receiving session's model, effort or permission mode.
 
-A session cannot message one running in a broader permission mode than its own, except its own parent. See [Orchestration](/cli/orchestration#permission-modes).
+Any session can message any other, whatever permission modes they run in. See [Orchestration](/cli/orchestration#permission-modes).
 
 ## Answer a session's questions
 

@@ -23,6 +23,7 @@ driving the same three scenarios and naming the new version here.
 | `model_list_0164.json` | Off **`codex-cli 0.164.0`**, `includeHidden: true`: the first list to carry `gpt-6.1-sol`, marked `isDefault`. What the default and the three-row cycle are pinned against. |
 | `request_user_input.json` | The inbound question request from Codex CLI 0.172.0 in Default mode with experimental API support. Its question ID keys the answer. |
 | `command_approval.jsonl` | The approval round trip — `item/commandExecution/requestApproval`, our `{"decision":"accept"}`, and the `serverRequest/resolved` that retires it. The only capture of `availableDecisions`, which here offers `accept`, `acceptWithExecpolicyAmendment` and `cancel` and **no `decline`**: the server names the options, we do not infer them. |
+| `carbon_send_approvals.json` | Three real requests for `carbon session send`, off **`codex-cli 0.179.0`**, against a scratch server: the first ask and its `sandbox-retry` under `untrusted`, and an escalation under `on-request`. What `is_carbon_send` accepts with no card. |
 
 `tool_kinds.jsonl` is the odd one out: an agent asked to run each of its tools
 once, so it pins the *item vocabulary* rather than a lifecycle. It carries
