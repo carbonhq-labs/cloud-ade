@@ -5,7 +5,7 @@ export type { Page, PageSummary, PageAsset } from "@/types/events";
 
 export type LocatedPage<T = PageSummary> = T & { server: ServerId };
 import type { PageTarget } from "@/lib/pageLinks";
-export { pageUrl, parsePageUrl, pageMention, pagePromptContext, type PageTarget } from "@/lib/pageLinks";
+export { pageUrl, parsePageUrl, pagePromptContext, type PageTarget } from "@/lib/pageLinks";
 
 /// A server is part of document identity, just as it is part of project identity.
 export function pageKey(page: PageTarget): string {

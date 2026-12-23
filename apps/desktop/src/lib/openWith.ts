@@ -181,13 +181,6 @@ export const TERMINAL_OPENER: Opener = {
   hint: (app, path) => `Opens ${path} in ${app.name}`,
 };
 
-export const FILE_OPENER: Opener = {
-  key: OPEN_FILE_KEY,
-  choices: fileOpenerChoices,
-  pick: pickFileOpener,
-  open: openFileWith,
-};
-
 /// Opens `path` the way the reader asked for in Settings.
 ///
 /// Finder is the default and it *reveals* rather than opens: `open -a Finder`

@@ -1126,7 +1126,7 @@ pub async fn save_skill(path: String, skill: SkillDocument) -> Result<String, Fa
     save_shared(&dir, &skill).await.map_err(Into::into)
 }
 
-/// [`save_at`], keeping a shared skill's link pointing at it through a rename.
+/// Saves a skill, keeping a shared one's link pointing at it through a rename.
 ///
 /// A skill opened by its link is saved where it lives: renaming the link alone
 /// would leave one agent family reading a folder under the old name.
@@ -1182,12 +1182,6 @@ struct SavePlan {
     to: PathBuf,
     renamed: bool,
     contents: String,
-}
-
-/// Check the destination before writing, and restore the folder on a failed edit.
-async fn save_at(dir: &Path, skill: &SkillDocument) -> Result<String> {
-    let plan = plan_save(dir, skill).await?;
-    apply_save(dir, plan).await
 }
 
 /// The folder moves only when the declared name changes and the new one also
@@ -1414,6 +1408,11 @@ fn copy_contents(from: &Path, to: &Path, ancestors: &mut Vec<PathBuf>) -> Result
 mod tests {
     use super::*;
     use serde_json::json;
+
+    async fn save_at(dir: &Path, skill: &SkillDocument) -> Result<String> {
+        let plan = plan_save(dir, skill).await?;
+        apply_save(dir, plan).await
+    }
 
     #[test]
     fn reads_every_description_shape() {

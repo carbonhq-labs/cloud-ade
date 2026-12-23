@@ -119,15 +119,6 @@ export function settleNewTab(sessionId: string, view: string | null, heir?: TabK
   for (const listener of rowListeners) listener();
 }
 
-/// A New tab view minted into `sessionId`'s row from outside it: the Atoms
-/// page's + opens a tab whose Board row starts on one.
-export function mintNewTab(sessionId: string): NewTabView {
-  const view: NewTabView = `newtab:${++newTabSerial}`;
-  newTabs.set(sessionId, [...(newTabs.get(sessionId) ?? []), view]);
-  for (const listener of rowListeners) listener();
-  return view;
-}
-
 /// Takes a New tab view out of its row with nothing taking its place.
 export function dropNewTab(sessionId: string, view: NewTabView) {
   newTabs.set(sessionId, (newTabs.get(sessionId) ?? []).filter((v) => v !== view));

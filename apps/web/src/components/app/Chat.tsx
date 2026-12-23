@@ -5,29 +5,6 @@ import { Wordmark } from "@/components/Wordmark";
 
 import { cx } from "./Window";
 
-/// Git branch glyph, drawn to the chrome's own 1.5 stroke rather than pulled
-/// from an icon family with a heavier one.
-export function GitBranchIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-      className={className}
-    >
-      <circle cx="6" cy="5" r="2.25" />
-      <circle cx="6" cy="19" r="2.25" />
-      <circle cx="18" cy="7" r="2.25" />
-      <path d="M6 7.25v9.5" />
-      <path d="M18 9.25a6 6 0 0 1-6 6H6" />
-    </svg>
-  );
-}
-
 /// The transcript's column: the app's own `max-w-3xl` measure and spacing.
 export function Transcript({
   children,

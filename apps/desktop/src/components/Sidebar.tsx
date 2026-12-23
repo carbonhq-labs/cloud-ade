@@ -208,7 +208,7 @@ type SidebarProps = {
   updateManual: ManualCheck;
 };
 
-export { filterSessions, isNested, sessionUnits, sortSessions } from "@/lib/sessionGroups";
+export { filterSessions } from "@/lib/sessionGroups";
 
 /// Sidebar toggle. Lives outside `Sidebar` because a collapsed sidebar renders
 /// nothing at all — the button has to survive its own pane disappearing, so the

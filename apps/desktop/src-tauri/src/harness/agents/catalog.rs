@@ -503,16 +503,6 @@ pub async fn get(id: &str) -> Option<AcpAgent> {
     rows(&registry, &prefs, Some(id)).await.into_iter().next()
 }
 
-/// The harnesses the composer offers beside the native five.
-pub async fn enabled() -> Vec<Harness> {
-    list()
-        .await
-        .into_iter()
-        .filter(|a| a.enabled && a.supported)
-        .map(|a| a.harness)
-        .collect()
-}
-
 /// Resolves a launch without executing its package runner.
 pub async fn launch(id: &str) -> Result<Launch> {
     let prefs = read_prefs().await?;
@@ -550,17 +540,6 @@ pub async fn launch(id: &str) -> Result<Launch> {
         env: BTreeMap::new(),
         package,
     })
-}
-
-/// Where to send a reader whose agent is missing.
-pub async fn website(id: &str) -> Option<String> {
-    registry()
-        .await
-        .agents
-        .iter()
-        .find(|a| a.id == id)?
-        .website
-        .clone()
 }
 
 fn valid_id(id: &str) -> bool {

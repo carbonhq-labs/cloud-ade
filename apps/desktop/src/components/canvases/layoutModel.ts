@@ -21,8 +21,6 @@ export function flowOf(style: Style): Flow {
   return (style.flexDirection ?? "row").startsWith("column") ? "vertical" : "horizontal";
 }
 
-export const inFlow = (flow: Flow | undefined) => !!flow && flow !== "free";
-
 /** Columns written by the Columns field, or undefined for a hand-written track list. */
 export function gridColumns(style: Style): number | undefined {
   const m = /^repeat\(\s*(\d+)\s*,\s*minmax\(\s*0(?:px)?\s*,\s*1fr\s*\)\s*\)$/.exec(style.gridTemplateColumns ?? "");
