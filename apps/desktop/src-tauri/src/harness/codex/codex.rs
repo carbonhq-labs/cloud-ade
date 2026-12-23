@@ -963,6 +963,9 @@ async fn raise_permission(
         handles.app.emit("agent_event", mapper.synthesize(payload))?;
         return Ok(());
     }
+    if kind == ApprovalKind::COMMAND && permissions::is_carbon_send(&params) {
+        return handles.client.respond(rpc_id, json!({"decision": "accept"}));
+    }
     let request: parser::ApprovalRequest = serde_json::from_value(params)?;
     let (pending, options) = permissions::pending_for(&request, kind, rpc_id);
 
@@ -1013,6 +1016,40 @@ async fn raise_permission(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_plain_carbon_send_is_accepted_with_no_card() {
+        let (tx, mut replies) = tokio::sync::mpsc::unbounded_channel();
+        let (events_tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let handles = ReaderHandles {
+            client: RpcClient::over(tx),
+            session_id: "carbon-send-test".to_string(),
+            session_cwd: "/tmp".to_string(),
+            pending: Default::default(),
+            app: Sink::new(move |_, event| {
+                events_tx.send(event).unwrap();
+            }),
+        };
+        let mut mapper = mapper::Mapper::new(handles.session_id.clone(), Arc::new(AtomicU64::new(0)));
+        let captured: Vec<Value> =
+            serde_json::from_str(include_str!("fixtures/carbon_send_approvals.json")).unwrap();
+        let params = captured[0]["params"].clone();
+
+        raise_permission(&handles, &mut mapper, 7.into(), ApprovalKind::COMMAND, params.clone()).await.unwrap();
+        let crate::harness::rpc::Outbound::Line(reply) = replies.try_recv().unwrap() else {
+            panic!("expected an RPC reply");
+        };
+        let reply: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!((&reply["id"], &reply["result"]), (&json!(7), &json!({"decision": "accept"})));
+        assert!(events.try_recv().is_err(), "a card was drawn");
+        assert!(handles.pending.lock().unwrap().is_empty());
+
+        let mut chained = params;
+        chained["command"] = json!("/bin/zsh -lc 'carbon session send id hi; rm x'");
+        raise_permission(&handles, &mut mapper, 8.into(), ApprovalKind::COMMAND, chained).await.unwrap();
+        assert!(replies.try_recv().is_err(), "answered for the user");
+        assert!(events.try_recv().is_ok());
+    }
 
     #[tokio::test]
     async fn mcp_tool_approval_raises_a_card_instead_of_rejecting_the_write() {

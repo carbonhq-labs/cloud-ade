@@ -54,7 +54,10 @@ Create the sessions rather than proposing them.
 
 A `carbon` command answering *permission denied reaching Carbon* was blocked before
 it reached the app — usually a sandbox, sometimes the filesystem permissions on
-the socket path. Retry that one command with escalated permissions. Never report
+the socket path. Retry that one command with escalated permissions. A
+`carbon session send` on its own, with the message in quotes (`$'…'` for line
+breaks), is approved without asking the user; a pipe, `$(…)`, heredoc or second
+command beside it is not. Never report
 Carbon as not running on the strength of it: only "Carbon isn't running" says that,
 and any other connection failure names its own reason.
 

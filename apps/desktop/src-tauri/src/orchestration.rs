@@ -287,14 +287,15 @@ async fn route(request: Request, app: &Sink) -> Result<Response> {
     dispatch(request, app, ceiling).await
 }
 
-/// The broadest permission mode the work a session starts or steers may run
-/// in: its own. Carried with a request forwarded to another machine, which
-/// cannot ask this kernel who is calling.
+/// The broadest permission mode the work a session starts may run in: its own.
+/// Carried with a request forwarded to another machine, which cannot ask this
+/// kernel who is calling.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Ceiling {
     pub mode: ApprovalPolicy,
-    /// The session the caller runs as, whose own parent chain it may still message.
+    /// The session the caller runs as. Unread here, but older servers fail to
+    /// parse a ceiling without it.
     pub session_id: String,
 }
 
@@ -309,12 +310,16 @@ impl Ceiling {
     }
 }
 
-/// The ceiling a socket request is held to, for the requests that start or
-/// steer work: the narrowest mode of the session the kernel puts the caller
-/// under and the session it claims, so clearing `CARBON_SESSION_ID` lifts
-/// nothing and a claim the kernel contradicts is refused. A caller under no
-/// agent and claiming none is a terminal, and holds no ceiling — which a
-/// process detached from its agent's tree also reads as. Bypass holds none.
+/// The ceiling a socket request is held to, for the requests that start work:
+/// the narrowest mode of the session the kernel puts the caller under and the
+/// session it claims, so clearing `CARBON_SESSION_ID` lifts nothing and a claim
+/// the kernel contradicts is refused. A caller under no agent and claiming none
+/// is a terminal, and holds no ceiling — which a process detached from its
+/// agent's tree also reads as. Bypass holds none.
+///
+/// A send holds none either: a mode is the user's choice of what one agent may
+/// do, not of whom it may talk to, and the recipient works under its own. Only
+/// who the sender claims to be is checked.
 async fn ceiling_for(request: &Request) -> Result<Option<Ceiling>> {
     use carbon_proto::AutomationRequest as A;
     let claimed = match request {
@@ -329,12 +334,14 @@ async fn ceiling_for(request: &Request) -> Result<Option<Ceiling>> {
     };
     let kernel = crate::peer::calling_session(claimed).await;
     // A claim the kernel contradicts is refused, not merely narrowed: the claim
-    // also becomes the child's recorded parent, and a parent is the one session
-    // a narrower one may always message.
+    // also becomes the child's recorded parent, or the name a message is signed with.
     if let (Some(kernel), Some(claimed)) = (kernel.as_deref(), claimed) {
         if kernel != claimed {
             bail!("CARBON_SESSION_ID names session {claimed}, but this command runs under session {kernel}. Leave the variable as Carbon set it.");
         }
+    }
+    if matches!(request, Request::SendMessage(_)) {
+        return Ok(None);
     }
     let mut rows = Vec::new();
     for id in [kernel.as_deref(), claimed].into_iter().flatten() {
@@ -345,43 +352,8 @@ async fn ceiling_for(request: &Request) -> Result<Option<Ceiling>> {
     let Some(mode) = rows.iter().map(|r| r.permission_mode).reduce(ApprovalPolicy::narrowest) else {
         return Ok(None);
     };
-    // The kernel's session comes first where it named one, and its lineage is the one that counts.
+    // The kernel's session comes first where it named one.
     Ok((mode != ApprovalPolicy::BypassPermissions).then(|| Ceiling { mode, session_id: rows[0].session_id.clone() }))
-}
-
-/// Refuses steering a session freer than the caller. Its own parent chain is
-/// the exception: the parent chose this child's narrower mode and asked for
-/// its report, which is how a read-only reviewer hands its findings back.
-async fn check_target(ceiling: Option<&Ceiling>, target: &SessionIndexItem) -> Result<()> {
-    let Some(ceiling) = ceiling else { return Ok(()) };
-    // What it runs as, not what it records: pi runs `auto` ungated.
-    let runs = target.harness.controls().effective(target.permission_mode);
-    if runs.rank() <= ceiling.mode.rank() || is_ancestor(&target.session_id, &ceiling.session_id).await? {
-        return Ok(());
-    }
-    bail!(
-        "session {} runs in {}, broader than this session's {}. A session may message one as \
-         free as itself or narrower, and its own parent, never one freer. Ask the user to send it.",
-        target.session_id,
-        runs.as_arg(),
-        ceiling.mode.as_arg(),
-    )
-}
-
-/// Whether `target` sits above `session` in the chain of creates. Bounded,
-/// like [`depth_of`], so an index pointing at itself cannot hang the call.
-async fn is_ancestor(target: &str, session: &str) -> Result<bool> {
-    let mut at = session.to_string();
-    for _ in 0..=MAX_DEPTH {
-        let Some(parent) = store::get_session_index_item(&at).await?.and_then(|row| row.parent_session_id) else {
-            return Ok(false);
-        };
-        if parent == target {
-            return Ok(true);
-        }
-        at = parent;
-    }
-    Ok(false)
 }
 
 /// The session a verb acts on, for [`route`] to look for elsewhere.
@@ -456,13 +428,6 @@ async fn on_machine(machine: &str, request: Request, ceiling: Option<&Ceiling>) 
             let response = elsewhere::forward(machine, &probe).await?;
             if !matches!(response, Response::ReceiptMissing) {
                 return Ok(response);
-            }
-        }
-        // A send is judged here, against the row the far side holds, so a
-        // server from before the ceiling still refuses what this one would.
-        if let (Request::SendMessage(send), Some(_)) = (&request, ceiling) {
-            if let Some(target) = elsewhere::row(machine, &send.session_id).await? {
-                check_target(ceiling, &target).await?;
             }
         }
         elsewhere::forward(machine, &elsewhere::prepare(request, ceiling).await?).await
@@ -606,8 +571,7 @@ pub async fn answer_forward(forward: Forward, app: Sink) -> Response {
                     Request::CreateDraft(create) => create_draft(create, caller, &app, ceiling).await,
                     Request::Automation(request) => automation(request, caller, &app, ceiling).await,
                     Request::StartDraft(start) => start_draft(start, caller, &app, ceiling).await,
-                    // Judged by the sending server, against this one's row.
-                    Request::SendMessage(send) => send_message(send, forward.sender, receipt.as_ref(), &app, None).await,
+                    Request::SendMessage(send) => send_message(send, forward.sender, receipt.as_ref(), &app).await,
                     // Keep the full local dispatcher out of every forwarded session-start frame.
                     other => Box::pin(dispatch_inner(other, None, &app, None)).await,
                 }
@@ -786,15 +750,6 @@ mod elsewhere {
         })
     }
 
-    /// The row `machine` holds for session `id`, or `None` where it holds none.
-    pub async fn row(machine: &str, id: &str) -> Result<Option<SessionIndexItem>> {
-        let saved = machines::on(machine).await.map_err(anyhow::Error::msg)?;
-        let row = machines::call(&saved, "session_index_item", json!({ "sessionId": id }))
-            .await
-            .map_err(anyhow::Error::msg)?;
-        Ok(serde_json::from_value(row)?)
-    }
-
     /// Fills in what only this machine's index knows before a request leaves:
     /// the caller and sender carried whole, a session `--base` turned into the
     /// branch it names, and the project's `origin`.
@@ -873,7 +828,6 @@ mod elsewhere {
     }
 
     /// The forwarded requests whose far side holds them to a carried ceiling.
-    /// A send is judged before it leaves instead.
     fn holds_to_ceiling(request: &Request) -> bool {
         use carbon_proto::AutomationRequest as A;
         matches!(
@@ -1094,7 +1048,7 @@ async fn dispatch_inner(
         Request::LookupReceipt(lookup) => lookup_receipt(&lookup.request, None, None).await,
         Request::CreateSession(create) => create_session(create, None, receipt, app, ceiling).await,
         Request::ListSessions(list) => list_sessions(list).await,
-        Request::SendMessage(send) => send_message(send, None, receipt, app, ceiling).await,
+        Request::SendMessage(send) => send_message(send, None, receipt, app).await,
         Request::LinkIssues(link) => link_issues(link, app).await,
         Request::WriteIssue(write) => write_issue(write, app).await,
         Request::Secret(request) => Ok(Response::Secret {
@@ -2439,7 +2393,6 @@ async fn send_message(
     carried: Option<MessageSender>,
     receipt: Option<&carbon_proto::OperationReceipt>,
     app: &Sink,
-    ceiling: Option<&Ceiling>,
 ) -> Result<Response> {
     if send.prompt.trim().is_empty() {
         bail!("a message needs some text");
@@ -2455,7 +2408,6 @@ async fn send_message(
     if target.session_id == send.from_session_id.clone().unwrap_or_default() {
         bail!("a session cannot send a message to itself");
     }
-    check_target(ceiling, &target).await?;
 
     let from = match carried {
         Some(from) => Some(from),

@@ -1,0 +1,127 @@
+[
+  {
+    "method": "item/commandExecution/requestApproval",
+    "id": 0,
+    "params": {
+      "kind": "command",
+      "threadId": "01a2a2f4-42b1-7a73-9825-ac2f9f1e90bd",
+      "turnId": "01a2a2f4-4360-7d82-b7f0-ed0ae8aa84e1",
+      "itemId": "exec-b28889e1-aba3-46e5-9fb5-495c0704e737",
+      "startedAtMs": 1798030255769,
+      "environmentId": "local",
+      "command": "/bin/zsh -lc 'carbon session send b99293f8-0f91-4e72-a3b1-f80bf0694fa8 $'\"'The review found two issues. Both are fixed.\\\\n\\\\nTests pass.'\"",
+      "cwd": "/tmp/cxs-8kzuit0q/repo",
+      "commandActions": [
+        {
+          "type": "unknown",
+          "command": "carbon session send b99293f8-0f91-4e72-a3b1-f80bf0694fa8 $'The review found two issues. Both are fixed.\\n\\nTests pass.'"
+        }
+      ],
+      "proposedExecpolicyAmendment": [
+        "/bin/zsh",
+        "-lc",
+        "carbon session send b99293f8-0f91-4e72-a3b1-f80bf0694fa8 $'The review found two issues. Both are fixed.\\n\\nTests pass.'"
+      ],
+      "availableDecisions": [
+        "accept",
+        {
+          "acceptWithExecpolicyAmendment": {
+            "execpolicy_amendment": [
+              "/bin/zsh",
+              "-lc",
+              "carbon session send b99293f8-0f91-4e72-a3b1-f80bf0694fa8 $'The review found two issues. Both are fixed.\\n\\nTests pass.'"
+            ]
+          }
+        },
+        "cancel"
+      ]
+    }
+  },
+  {
+    "method": "item/commandExecution/requestApproval",
+    "id": 1,
+    "params": {
+      "kind": "command",
+      "threadId": "01a2a2f4-42b1-7a73-9825-ac2f9f1e90bd",
+      "turnId": "01a2a2f4-4360-7d82-b7f0-ed0ae8aa84e1",
+      "itemId": "exec-b28889e1-aba3-46e5-9fb5-495c0704e737",
+      "startedAtMs": 1798030255796,
+      "approvalId": "sandbox-retry:0d2ac6e7-d729-4dda-a0bd-8344bc613b53",
+      "environmentId": "local",
+      "reason": "command failed; retry without sandbox?",
+      "command": "/bin/zsh -lc 'carbon session send b99293f8-0f91-4e72-a3b1-f80bf0694fa8 $'\"'The review found two issues. Both are fixed.\\\\n\\\\nTests pass.'\"",
+      "cwd": "/tmp/cxs-8kzuit0q/repo",
+      "commandActions": [
+        {
+          "type": "unknown",
+          "command": "carbon session send b99293f8-0f91-4e72-a3b1-f80bf0694fa8 $'The review found two issues. Both are fixed.\\n\\nTests pass.'"
+        }
+      ],
+      "proposedExecpolicyAmendment": [
+        "/bin/zsh",
+        "-lc",
+        "carbon session send b99293f8-0f91-4e72-a3b1-f80bf0694fa8 $'The review found two issues. Both are fixed.\\n\\nTests pass.'"
+      ],
+      "availableDecisions": [
+        "accept",
+        {
+          "acceptWithExecpolicyAmendment": {
+            "execpolicy_amendment": [
+              "/bin/zsh",
+              "-lc",
+              "carbon session send b99293f8-0f91-4e72-a3b1-f80bf0694fa8 $'The review found two issues. Both are fixed.\\n\\nTests pass.'"
+            ]
+          }
+        },
+        "cancel"
+      ]
+    }
+  },
+  {
+    "method": "item/commandExecution/requestApproval",
+    "id": 0,
+    "params": {
+      "kind": "command",
+      "threadId": "01a2a2f4-a9a9-7a62-bd59-b5ea96516302",
+      "turnId": "01a2a2f4-a9c6-7361-88bf-ba0d26204ede",
+      "itemId": "exec-07a46748-d632-4c21-b810-67fda86f9dfe",
+      "startedAtMs": 1798030285485,
+      "environmentId": "local",
+      "reason": "May I send the requested two-paragraph update to Carbon session f647332b-7256-4731-b45c-a40fffafb723?",
+      "command": "/bin/zsh -lc \"carbon session send f647332b-7256-4731-b45c-a40fffafb723 --request-id 8286fdbd-2cb3-4cc1-9dda-ec105244bef0 \\\"The review found two issues. Both are fixed, and the tests pass.\\\\n\\\\nThe fixes are complete and verified.\\\"\"",
+      "cwd": "/tmp/cxs-_w0ge5e4/repo",
+      "commandActions": [
+        {
+          "type": "unknown",
+          "command": "carbon session send f647332b-7256-4731-b45c-a40fffafb723 --request-id 8286fdbd-2cb3-4cc1-9dda-ec105244bef0 \"The review found two issues. Both are fixed, and the tests pass.\\n\\nThe fixes are complete and verified.\""
+        }
+      ],
+      "proposedExecpolicyAmendment": [
+        "carbon",
+        "session",
+        "send",
+        "f647332b-7256-4731-b45c-a40fffafb723",
+        "--request-id",
+        "8286fdbd-2cb3-4cc1-9dda-ec105244bef0",
+        "The review found two issues. Both are fixed, and the tests pass.\\n\\nThe fixes are complete and verified."
+      ],
+      "availableDecisions": [
+        "accept",
+        {
+          "acceptWithExecpolicyAmendment": {
+            "execpolicy_amendment": [
+              "carbon",
+              "session",
+              "send",
+              "f647332b-7256-4731-b45c-a40fffafb723",
+              "--request-id",
+              "8286fdbd-2cb3-4cc1-9dda-ec105244bef0",
+              "The review found two issues. Both are fixed, and the tests pass.\\n\\nThe fixes are complete and verified."
+            ]
+          }
+        },
+        "cancel"
+      ]
+    }
+  }
+]

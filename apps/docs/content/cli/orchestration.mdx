@@ -138,12 +138,13 @@ A spawned session inherits the permission mode of the session that started it. I
 
 Answer those cards in the crew, or open the session. To have children run without stopping, change the permission mode of the parent before it fans out.
 
-**A session can never set work running with more freedom than it has.** Modes run from narrowest to broadest: `plan`, `manual`, `dontAsk`, `auto`, `bypassPermissions`. They rank by what an agent can do with nobody there to approve it. From inside a session, Carbon refuses:
+**A session can never start work with more freedom than it has.** Modes run from narrowest to broadest: `plan`, `manual`, `dontAsk`, `auto`, `bypassPermissions`. They rank by what an agent can do with nobody there to approve it. From inside a session, Carbon refuses:
 
 - `carbon session new --permission-mode` broader than the calling session's. A narrower one is fine, like `plan` for a reviewer.
-- `carbon session send` to a session in a broader mode, unless it is the caller's own parent, so a narrowed child can still report back.
 - `carbon draft start` on a draft saved in a broader mode.
 - `carbon automation new`, `edit`, `run` or `resume` on a broader mode. From a `plan` session, a new automation defaults to `plan`.
+
+Messages are not limited. Any session can use `carbon session send` to reach any other, whatever modes the two run in. The receiving session works under its own mode, so a message to a freer session can lead to work the sender could not do itself.
 
 A session's mode here is the one its agent actually runs. pi has no permission gate, so a pi session runs freely in anything but `plan`, and counts as `bypassPermissions`.
 
@@ -151,7 +152,7 @@ When an agent lacks the mode a child inherits, the child gets the nearest narrow
 
 Carbon tells which session is calling from the process tree, not only from `CARBON_SESSION_ID`. Clearing the variable does not lift the limit, and naming another session is refused. A command run from your own terminal is not limited, and neither is a process an agent has detached from its own process tree, which Carbon cannot tell from a terminal. The limit covers what an agent runs as `carbon` directly, which raises no permission card.
 
-`carbon` itself never raises a permission card in a Claude Code session.
+`carbon` itself never raises a permission card in a Claude Code session. Codex's sandbox blocks `carbon`, so there each command asks you first, except a plain `carbon session send`, which Carbon approves for you. A send with a pipe, `$(…)` or another command beside it still asks. A Codex session in `dontAsk` cannot send unless your own Codex rules allow it, since Codex refuses there without asking.
 
 ## Limits
 

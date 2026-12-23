@@ -122,32 +122,32 @@ try:
     refused(run('plan', 'carbon session new "x" --permission-mode bypassPermissions'), 'broader than plan')
     refused(run('plan', f'env -u CARBON_SESSION_ID carbon session new "x" --permission-mode auto --project {repo}'), 'broader than plan')
     refused(run('plan', f'CARBON_SESSION_ID={ids["target_bypass"]} carbon session new "x" --permission-mode auto'), 'but this command runs under session')
-    # A faked parent would buy the parent exception on the child's sends, so it is refused outright.
+    # A faked claim would become the child's recorded parent, so it is refused outright.
     refused(run('auto', f'CARBON_SESSION_ID={ids["target_bypass"]} carbon session new "x" --permission-mode manual --base main'), 'but this command runs under session')
-    refused(run('plan', f'carbon session send {ids["target_auto"]} hello'), 'runs in auto', "this session's plan")
-    refused(run('plan', f'env -u CARBON_SESSION_ID carbon session send {ids["target_auto"]} hello'), 'runs in auto')
     refused(run('plan', f'carbon draft start {draft["id"]}'), 'runs in bypassPermissions')
     assert any(d['id'] == draft['id'] for d in json.loads((home / 'drafts.json').read_text())), 'a refused start keeps the draft'
     refused(run('plan', 'carbon automation new "x" --schedule "daily 09:00" --permission-mode auto'), 'would run in auto')
 
-    # An auto session narrows a child, and cannot reach a bypass one.
+    # An auto session narrows a child.
     before = set(index())
     allowed(run('auto', 'carbon session new "review" --permission-mode plan --base main --hidden'))
     created = [row for id, row in index().items() if id not in before]
     assert len(created) == 1 and created[0]['permissionMode'] == 'plan', created
     spawned = wait_for(lambda: next((s for s in lines('spawns.jsonl') if s['id'] == created[0]['sessionId']), None))
     assert spawned['args'][spawned['args'].index('--permission-mode') + 1] == 'plan', spawned
-    refused(run('auto', f'carbon session send {ids["target_bypass"]} hello'), 'runs in bypassPermissions')
-    refused(run('auto', f'carbon session send {ids["ungated"]} hello'), 'runs in bypassPermissions', "this session's auto")
 
-    # A narrowed child still reports to its own parent, and to nobody freer.
-    allowed(run('child', f'carbon session send {ids["auto"]} report'))
-    wait_for(lambda: any(r['id'] == ids['auto'] and 'report' in r['text'] for r in lines('received.jsonl')))
-    refused(run('child', f'carbon session send {ids["target_auto"]} hello'), 'runs in auto')
+    # A message reaches any session, parent or peer, whatever mode either runs in.
+    for sender, target in [('child', 'auto'), ('child', 'target_auto'), ('plan', 'target_bypass'), ('auto', 'target_bypass')]:
+        word = uuid.uuid4().hex
+        allowed(run(sender, f'carbon session send {ids[target]} {word}'))
+        wait_for(lambda: any(r['id'] == ids[target] and word in r['text'] for r in lines('received.jsonl')))
+    allowed(run('auto', f'carbon session send {ids["ungated"]} hello'))
+    # Signed with the sender's own name, never one it borrows.
+    refused(run('plan', f'CARBON_SESSION_ID={ids["auto"]} carbon session send {ids["target_bypass"]} hello'), 'but this command runs under session')
 
-    # Across machines: a send is judged here against the far row, a create there against the carried ceiling.
-    refused(run('plan', f'carbon --machine far session send {far_id} hello'), 'runs in auto', "this session's plan")
-    refused(run('plan', f'carbon session send {far_id} hello'), 'runs in auto')
+    # Across machines: a send goes through, a create is held to the carried ceiling.
+    allowed(run('plan', f'carbon --machine far session send {far_id} hello'))
+    allowed(run('plan', f'carbon session send {far_id} hello'))
     refused(run('plan', f'carbon --machine far session new "x" --permission-mode auto --base main --project {repo}'), 'broader than plan')
     refused(run('plan', f'env -u CARBON_SESSION_ID carbon --machine far session new "x" --permission-mode auto --base main --project {repo}'), 'broader than plan')
     allowed(run('auto', f'carbon --machine far session new "far review" --permission-mode plan --base main --project {repo}'))
