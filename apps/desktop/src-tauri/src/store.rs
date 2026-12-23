@@ -200,6 +200,12 @@ pub struct SessionIndexItem {
     /// to the end of its project and fades it. Any send clears it.
     #[serde(default)]
     pub aside: bool,
+    /// When the reader last had this session on screen, or brought it back.
+    /// Idle days count from the later of this and `modified`, which orders the
+    /// sidebar and so cannot move for either.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub seen_at: Option<String>,
     /// When the server sends this session `continue`, RFC3339 — set when a
     /// turn dies on the usage limit, cleared by any send or once it fires. On
     /// the index rather than in memory so a server restart re-arms it
@@ -1391,6 +1397,7 @@ impl SessionIndexItem {
             pinned: false,
             hidden: false,
             aside: false,
+            seen_at: None,
             continue_at: None,
             continue_off: false,
             tokens: None,
@@ -1491,6 +1498,7 @@ impl SessionIndexItem {
             pinned: false,
             hidden: false,
             aside: false,
+            seen_at: None,
             continue_at: None,
             continue_off: false,
             tokens: None,
@@ -1886,6 +1894,27 @@ pub async fn detach_children(parent: &str) -> Result<Vec<String>> {
     Ok(detached)
 }
 
+/// Archives one session for the idle sweep. Apart from [`set_session_flags`],
+/// which counts what the reader pressed.
+pub(crate) async fn archive_idle(session_id: &str) -> Result<()> {
+    update_item(session_id, |item| item.archived = true).await.map(drop)
+}
+
+/// Records that the reader has a session on screen, at most once an hour: idle
+/// time is counted in days, and each write rewrites the whole index.
+pub(crate) async fn mark_seen(session_id: &str) -> Result<()> {
+    edit_item(session_id, |item| {
+        let fresh = item.seen_at.as_deref().and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+            .is_some_and(|at| (chrono::Utc::now() - at.to_utc()).num_minutes() < 60);
+        if !fresh {
+            item.seen_at = Some(now_rfc3339());
+        }
+        ((), !fresh)
+    })
+    .await
+    .map(drop)
+}
+
 /// Moves every hidden descendant of `parent_id` to `archived`, answering their
 /// ids. Written without [`set_session_flags`]' reporting: one press settles a
 /// parent, however many hidden children follow it.
@@ -1935,6 +1964,9 @@ pub async fn set_session_flags(
         if let Some(v) = archived {
             if item.archived != v {
                 actions.push(if v { "settle" } else { "unsettle" });
+                if !v {
+                    item.seen_at = Some(now_rfc3339());
+                }
             }
             item.archived = v;
         }
@@ -1945,6 +1977,9 @@ pub async fn set_session_flags(
             item.pinned = v;
         }
         if let Some(v) = hidden {
+            if item.hidden && !v {
+                item.seen_at = Some(now_rfc3339());
+            }
             item.hidden = v;
         }
         if let Some(v) = aside {
@@ -2076,8 +2111,9 @@ pub async fn set_session_status(
 ) -> Result<Option<SessionIndexItem>> {
     update_item(session_id, |item| {
         item.status = status;
-        if status != SessionStatus::Idle {
-            item.modified = now_rfc3339();
+        match status {
+            SessionStatus::Idle => item.seen_at = Some(now_rfc3339()),
+            _ => item.modified = now_rfc3339(),
         }
         item.clone()
     })
@@ -2822,7 +2858,7 @@ fn encoded_within(value: &(impl Serialize + ?Sized), limit: usize) -> bool {
 }
 
 /// Pages may split a turn at the event/byte budget; one oversized event stays whole.
-async fn read_session_page(session_id: &str, end: Option<u64>, turns: u32) -> Result<SessionPage> {
+pub(crate) async fn read_session_page(session_id: &str, end: Option<u64>, turns: u32) -> Result<SessionPage> {
     let path = get_session_path(session_id).await?;
     let mut file = match fs::File::open(&path).await {
         Ok(file) => file,

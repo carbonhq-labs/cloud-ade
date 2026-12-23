@@ -787,6 +787,11 @@ impl PrUnavailable {
     }
 }
 
+/// Whether a failed read says the repo has no GitHub remote, so no pull request.
+pub(crate) fn off_github(message: &str) -> bool {
+    matches!(PrUnavailable::classify(message.to_owned()), PrUnavailable::NoRemote)
+}
+
 // ── running it ────────────────────────────────────────────────────────────────
 
 /// The one message that is ours rather than `gh`'s, since a binary that does
@@ -1153,6 +1158,23 @@ pub(crate) async fn shared_marks(cwd: &str, fresh: std::time::Duration) -> Resul
         }
     }
     pr_marks_inner(cwd).await
+}
+
+/// How many open pull requests [`QUERY_MARKS`] asks for.
+const MARKS_CAP: usize = 100;
+
+/// Whether `branch` has an open pull request, off a list no older than `fresh`.
+/// A full list may have left out one nobody touched lately, so it is asked for.
+pub(crate) async fn branch_has_open_pr(cwd: &str, branch: &str, fresh: std::time::Duration) -> Result<bool, String> {
+    let marks = shared_marks(cwd, fresh).await?;
+    let open = || marks.iter().filter(|m| m.state == PrMarkState::Open);
+    if open().any(|m| m.head_ref_name == branch) {
+        return Ok(true);
+    }
+    if open().count() < MARKS_CAP {
+        return Ok(false);
+    }
+    Ok(prs_for_branch_inner(cwd, branch).await?.iter().any(|pr| pr.state == "OPEN"))
 }
 
 /// Splits parsing off the spawn, like [`read_prs`].

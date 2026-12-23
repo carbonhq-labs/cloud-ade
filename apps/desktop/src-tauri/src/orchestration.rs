@@ -94,10 +94,10 @@ pub struct IssuesChangedEvent {
     pub issues: Vec<IssueRef>,
 }
 
-/// A spawned session may spawn; its children may not. Walked off
-/// `parent_session_id` rather than stored as a number, so there is no depth
-/// field free to disagree with the chain it describes.
-const MAX_DEPTH: usize = 2;
+/// The deepest crew Settings → Threads can allow, and where every walk up the
+/// chain stops. Walked off `parent_session_id` rather than stored as a number, so
+/// there is no depth field free to disagree with the chain it describes.
+const MAX_DEPTH: usize = 4;
 
 /// The socket this build listens on: `carbon-dev.sock` under `pnpm tauri dev`,
 /// `carbon.sock` otherwise.
@@ -143,6 +143,7 @@ pub async fn serve(app: Sink) -> Result<()> {
     questions::start();
     inbox::start(app.clone()).await?;
     crate::pr_watch::start();
+    crate::idle_archive::start(app.clone());
     #[cfg(any(feature = "serve", feature = "desktop"))]
     collect::start(app.clone());
 
@@ -1503,7 +1504,7 @@ async fn settle_session(settle: carbon_proto::SettleSession, app: &Sink) -> Resu
 
 /// Index entries changed from here, re-read and handed to the sidebar, which
 /// otherwise only learns of a change it made itself.
-async fn announce_change(ids: &[String], app: &Sink) {
+pub(crate) async fn announce_change(ids: &[String], app: &Sink) {
     for id in ids {
         if let Ok(Some(item)) = store::get_session_index_item(id).await {
             app.emit(SESSION_CHANGED, &item).ok();
@@ -1684,7 +1685,8 @@ async fn create_session(
     }
 
     let calling = calling(create.parent_session_id.as_deref(), caller).await?;
-    check_depth(calling.as_ref().map(|c| c.1))?;
+    let limits = crate::settings::threads().await;
+    check_depth(calling.as_ref().map(|c| c.1), &limits)?;
     let parent = calling.map(|c| c.0);
 
     // A hidden session is drawn in its parent's crew and nowhere else, so one
@@ -1722,6 +1724,7 @@ async fn create_session(
 
     let session_id = receipt.map(|r| r.session_id.clone()).unwrap_or_else(|| uuid::Uuid::now_v7().to_string());
     let manager = manager();
+    let _starting = Starting::reserve(parent.as_ref().map(|p| p.session_id.as_str()), &session_id, &limits).await?;
 
     let tracked = if let Some(options) = &create.task {
         let parent = parent.as_ref().context("--task needs a calling session to receive the result")?;
@@ -2082,16 +2085,16 @@ async fn start_draft(start: StartDraft, caller: Option<&Caller>, app: &Sink, cei
             ceiling.mode.as_arg(),
         );
     }
-    check_depth(
-        calling(start.parent_session_id.as_deref(), caller)
-            .await?
-            .map(|c| c.1),
-    )?;
+    let calling = calling(start.parent_session_id.as_deref(), caller).await?;
+    let limits = crate::settings::threads().await;
+    check_depth(calling.as_ref().map(|c| c.1), &limits)?;
+    let session_id = uuid::Uuid::now_v7().to_string();
+    let _starting = Starting::reserve(calling.as_ref().map(|c| c.0.session_id.as_str()), &session_id, &limits).await?;
     let held = drafts::take(&draft.id)
         .await?
         .with_context(|| format!("no draft {}", draft.id))?;
     app.emit(DRAFTS_CHANGED, ()).ok();
-    let started = start_session(&draft, start.parent_session_id.as_deref(), app).await;
+    let started = start_session(&draft, &session_id, start.parent_session_id.as_deref(), app).await;
     let Err(error) = started else { return started };
     // The prompt rides the error where the draft cannot go back, so the task
     // survives in the caller's output even with the file unwritable.
@@ -2105,17 +2108,16 @@ async fn start_draft(start: StartDraft, caller: Option<&Caller>, app: &Sink, cei
     Err(error)
 }
 
-async fn start_session(draft: &StoredDraft, parent: Option<&str>, app: &Sink) -> Result<Response> {
+async fn start_session(draft: &StoredDraft, session_id: &str, parent: Option<&str>, app: &Sink) -> Result<Response> {
     // Read again at the start rather than trusted from the save: the branch a
     // session id names, or the ref itself, may have moved or gone since.
     let base_ref = match draft.base.as_deref() {
         Some(base) => Some(resolve_base(base, &draft.project_path).await?),
         None => None,
     };
-    let session_id = uuid::Uuid::now_v7().to_string();
     let outcome = manager()
         .send_msg(
-            &session_id,
+            session_id,
             &draft.prompt,
             None,
             &[],
@@ -2243,19 +2245,6 @@ async fn list_sessions(list: ListSessions) -> Result<Response> {
 /// The walk stops at the cap rather than counting on: anything past it is
 /// refused whatever the number, and stopping is what keeps an index that
 /// somehow points at itself from hanging the caller's turn.
-/// Refuses a create from a caller already [`MAX_DEPTH`] deep.
-fn check_depth(depth: Option<usize>) -> Result<()> {
-    let Some(depth) = depth else { return Ok(()) };
-    if depth >= MAX_DEPTH {
-        bail!(
-            "this session is {depth} levels deep already — a spawned session may create \
-             sessions, but those may not create more. Ask the user to start the next \
-             batch from a top-level session."
-        );
-    }
-    Ok(())
-}
-
 async fn depth_of(item: &SessionIndexItem) -> Result<usize> {
     let mut depth = 0;
     let mut cursor = item.parent_session_id.clone();
@@ -2271,6 +2260,76 @@ async fn depth_of(item: &SessionIndexItem) -> Result<usize> {
     }
 
     Ok(depth)
+}
+
+/// Refuses a create from a caller as deep as Settings → Threads allows.
+fn check_depth(depth: Option<usize>, limits: &crate::settings::ThreadSettings) -> Result<()> {
+    let Some(depth) = depth else { return Ok(()) };
+    let allowed = (limits.crew_depth as usize).clamp(1, MAX_DEPTH);
+    if depth >= allowed {
+        let levels = if allowed == 1 { "1 level".to_owned() } else { format!("{allowed} levels") };
+        bail!(
+            "this session is a crew member itself, and the user allows {levels} of crew, so it \
+             may not start sessions. Do the work here, or ask the user to start the next batch \
+             from a top-level session."
+        );
+    }
+    Ok(())
+}
+
+/// Crew members being started, by id, with the session starting each. One shows
+/// as working only once its first prompt is sent, seconds after the check, so an
+/// agent starting several at once would pass them all without this.
+static STARTING: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// One crew member's place under the limit while it starts.
+struct Starting(String);
+
+impl Starting {
+    /// Refuses where `parent` already has as many crew members working as
+    /// Settings → Threads allows. `None` where there is nothing to count.
+    // ponytail: counts this server's crew only; a parent fanning out over several
+    // machines gets the limit on each. Carry the count on `Caller` if that matters.
+    async fn reserve(
+        parent: Option<&str>,
+        child: &str,
+        limits: &crate::settings::ThreadSettings,
+    ) -> Result<Option<Self>> {
+        let (Some(parent), limit @ 1..) = (parent, limits.crew_limit as usize) else { return Ok(None) };
+        let index = store::cached_index().await?;
+        let mut starting = STARTING.lock().unwrap_or_else(|e| e.into_inner());
+        let working = crew_working(&index, &starting, parent);
+        if working >= limit {
+            let members = if working == 1 { "crew member" } else { "crew members" };
+            bail!(
+                "this session has {working} {members} working, and the user allows {limit} at once. Wait \
+                 for one to finish with `carbon session wait <id>`, then start this one."
+            );
+        }
+        starting.push((child.to_owned(), parent.to_owned()));
+        Ok(Some(Self(child.to_owned())))
+    }
+}
+
+impl Drop for Starting {
+    fn drop(&mut self) {
+        STARTING.lock().unwrap_or_else(|e| e.into_inner()).retain(|(child, _)| *child != self.0);
+    }
+}
+
+/// How many of `parent`'s direct crew are mid-turn or starting, each once.
+fn crew_working(index: &[SessionIndexItem], starting: &[(String, String)], parent: &str) -> usize {
+    let started = |id: &str| starting.iter().any(|(child, _)| child == id);
+    starting.iter().filter(|(_, p)| p == parent).count()
+        + index
+            .iter()
+            .filter(|s| {
+                s.parent_session_id.as_deref() == Some(parent)
+                    && !s.archived
+                    && s.status == crate::store::SessionStatus::InProgress
+                    && !started(&s.session_id)
+            })
+            .count()
 }
 
 /// The caller's alias if it gave one, else the parent's recorded model, else
@@ -2669,6 +2728,40 @@ fn summarize(item: SessionIndexItem) -> SessionSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_depth_setting_decides_who_may_start_crew() {
+        let limits = |crew_depth| crate::settings::ThreadSettings { crew_depth, ..Default::default() };
+        // A terminal has no depth, and a thread the reader started always may.
+        assert!(check_depth(None, &limits(1)).is_ok() && check_depth(Some(0), &limits(1)).is_ok());
+        assert!(check_depth(Some(1), &limits(1)).is_err());
+        assert!(check_depth(Some(1), &limits(2)).is_ok() && check_depth(Some(2), &limits(2)).is_err());
+        assert!(check_depth(Some(2), &limits(3)).is_ok());
+        // Out of range on disk still bounds the walk, and never refuses every create.
+        assert!(check_depth(Some(MAX_DEPTH), &limits(99)).is_err() && check_depth(Some(0), &limits(0)).is_ok());
+    }
+
+    #[test]
+    fn working_crew_counts_running_and_starting_members_once() {
+        let member = |id: &str, parent: &str, status: &str, archived: bool| -> SessionIndexItem {
+            serde_json::from_value(serde_json::json!({
+                "sessionId": id, "harness": "claude_code", "cwd": "/p", "projectPath": "/p", "branch": null,
+                "worktreeName": null, "title": id, "model": "opus", "created": "c", "modified": "m",
+                "archived": archived, "pinned": false, "status": status, "parentSessionId": parent,
+            }))
+            .unwrap()
+        };
+        let index = [
+            member("running", "top", "in_progress", false),
+            member("done", "top", "completed", false),
+            member("gone", "top", "in_progress", true),
+            member("grandchild", "running", "in_progress", false),
+        ];
+        let starting = |id: &str, parent: &str| (id.to_string(), parent.to_string());
+        assert_eq!(crew_working(&index, &[], "top"), 1);
+        assert_eq!(crew_working(&index, &[starting("new", "top"), starting("else", "other")], "top"), 2);
+        assert_eq!(crew_working(&index, &[starting("running", "top")], "top"), 1);
+    }
     use crate::models::Effort;
 
     /// Board shows a handoff only once the recipient's inbox took it, under the identity a retry repeats.

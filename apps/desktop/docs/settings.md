@@ -81,6 +81,18 @@ The cost, stated: a `.command` handed to `open` is run by **Terminal.app alone**
 
 [The agent settings demo](../demo/agent-settings.html) mounts both real tabs with a stateful fake bridge. It covers the shared MCP list, project scope, masked values, disabled servers and sign-in pending/completion (`?slowAuth` keeps it pending longer). Production MCP tests live under `mcp/`; Skills has filesystem regressions in `skills.rs`.
 
+## Threads
+
+**Titles, archiving and crew limits are one record, `settings.json`'s `threads`, held by each server** (#112), since each server titles, archives and starts crew by itself. This Mac's copy is the reader's choice; [threadSettings.ts](../src/lib/threadSettings.ts) sends it to every other connected server, on a save and on a connect. `chosen` holds when each field was picked and a server takes a field only from a newer pick, so two Macs sharing one server never erase each other's, and a default nobody chose changes nothing. `retitle` is a string and not an enum: an unknown variant fails the whole settings file on an older build.
+
+**Set aside idle threads is not in that record.** It only moves rows in this app's sidebar, so it stays in local storage.
+
+**Archiving runs in the server** ([idle_archive.rs](../src-tauri/src/idle_archive.rs)), hourly, and takes the sidebar's own settle path without the worktree step. What keeps a thread is listed at the top of that file. `seen_at` on the index restarts the days, stamped by `mark_session_seen` while a thread is on screen and when one is unsettled or unhidden. Days count from no earlier than `idle_archive_since`, when archiving was turned on, since older threads carry no `seen_at`. A pull request list that cannot be read keeps the thread. The last look at a thread and its archiving happen under `SendsHeld`, with every send waiting, so a prompt still being prepared cannot land in between. `CARBON_IDLE_SWEEP_MS` shortens the wait for a test.
+
+**A retitle is given the current title and told to keep it while it fits** ([title.rs](../src-tauri/src/title.rs)), or every turn would shuffle the sidebar. It reads the whole log rather than a page, which one long turn overflows, losing its own prompt. Requests are numbered per session so a slow older answer never lands over a newer one, a kept title included, and a title the reader wrote is never replaced. grok and ACP agents title their own sessions and pi has no cheap model to ask, so neither setting reaches them.
+
+[The threads settings demo](../demo/threads-settings.html) mounts the real page.
+
 ## Closing with ⌘W
 
 **The macOS Window menu ships no Close Window item, and that absence is the whole feature** ([quit.rs](../src-tauri/src/quit.rs)). The predefined one carries ⌘W built in, and a menu key equivalent is matched before the responder chain — so the key never reached the webview and closed the app's only window instead, which arrives as `CloseRequested` and raises the quit dialog. There is one window and quitting is already confirmed, so the item buys nothing the red traffic light does not; dropping it hands ⌘W to the app. `RESERVED` in [shortcuts.ts](../src/lib/shortcuts.ts) no longer holds it, and a test refuses any default that list would make unrebindable.

@@ -1,52 +1,135 @@
+import { useEffect, useState } from "react";
 import { idleIntervals, setIdleDays, useIdleDays } from "@/hooks/useThreadView";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { inputClassName } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
+import { loadThreadSettings, saveThreadSettings, THREAD_DEFAULTS, TITLE_INSTRUCTIONS_LIMIT, useThreadSettings } from "@/lib/threadSettings";
+import { cn } from "@/lib/utils";
+import type { ThreadSettings } from "@/types/events";
 import HandoffSettings from "./HandoffSettings";
 import SettingRow from "./SettingRow";
 import { InputSettings } from "./TaskPreferences";
 
+const retitles = [
+  { value: "never", label: "Never" },
+  { value: "first_reply", label: "First reply ends" },
+  { value: "every_turn", label: "Every turn ends" },
+];
+const days = (n: number) => ({ value: n, label: n === 0 ? "Never" : n === 1 ? "After 1 day" : `After ${n} days` });
+const archiveDays = [0, 1, 3, 7, 14, 30, 90];
+const crewLimits = [0, 1, 2, 3, 4, 6, 8, 12].map(n => ({ value: n, label: n === 0 ? "No limit" : String(n) }));
+const crewDepths = [
+  { value: 1, label: "1 level", description: "Crew members can’t start their own crew" },
+  { value: 2, label: "2 levels", description: "Crew members can start crew, once" },
+  { value: 3, label: "3 levels" },
+  { value: 4, label: "4 levels" },
+];
+
+/// `options` with the saved value in it, which a hand-edited file or a later build
+/// can hold and a picker would otherwise draw as nothing chosen.
+function withSaved(options: { value: number; label: string }[], value: number, label: (n: number) => string) {
+  return options.some(o => o.value === value) ? options : [...options, { value, label: label(value) }].sort((a, b) => a.value - b.value);
+}
+
+function TitleInstructions({ saved, onClose }: { saved: string; onClose: () => void }) {
+  const [text, setText] = useState(saved);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function save() {
+    setBusy(true);
+    try {
+      await saveThreadSettings({ titleInstructions: text.trim() });
+      onClose();
+    } catch {
+      setError("Couldn’t save. Your text is still here.");
+      setBusy(false);
+    }
+  }
+  return <DialogContent className="max-w-120" dismissible={!busy}>
+    <DialogHeader>
+      <DialogTitle>Title instructions</DialogTitle>
+      <DialogDescription>Added to Carbon’s own rules, which keep a title to one short line.</DialogDescription>
+    </DialogHeader>
+    <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); void save(); }}>
+      <textarea aria-label="Title instructions" autoFocus rows={5} maxLength={TITLE_INSTRUCTIONS_LIMIT} value={text}
+        placeholder="Write titles in French. Start with the part of the app, like “Composer: fix paste”."
+        onChange={event => setText(event.target.value)}
+        className={cn(inputClassName, "h-auto resize-none py-1.5 text-ui md:text-ui")} />
+      {error && <p role="alert" className="text-ui text-destructive">{error}</p>}
+      <div className="flex justify-end gap-2">
+        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
+        <Button type="submit" size="sm" disabled={busy || text.trim() === saved}>Save</Button>
+      </div>
+    </form>
+  </DialogContent>;
+}
+
 export default function ThreadsSettings() {
-  const days = useIdleDays();
+  const idle = useIdleDays();
+  const { settings: held, error, failed } = useThreadSettings();
+  const [editing, setEditing] = useState(false);
+  // Read again on each visit: another app may have changed them on this server.
+  useEffect(() => void loadThreadSettings(), []);
+  const settings = held ?? THREAD_DEFAULTS;
+  const off = !held;
+  // The row goes back by itself, and says why in place of its description.
+  const save = (patch: Parameters<typeof saveThreadSettings>[0]) => void saveThreadSettings(patch).catch(() => {});
+  const about = (key: keyof ThreadSettings, text: string) =>
+    failed === key ? <span role="alert" className="text-destructive">Couldn’t save. {error}</span> : text;
   return <div className="settings-stack text-ui">
+    {error && !failed && <p role="alert" className="flex items-center gap-2 text-ui text-destructive">
+      {error}
+      <Button size="sm" variant="ghost" onClick={() => void loadThreadSettings()}>Try again</Button>
+    </p>}
     <section className="settings-section" data-setting="Thread titles">
       <h2>Thread titles</h2>
       <div className="settings-card settings-rows">
         <SettingRow label="Title instructions" id="thread-title-instructions"
-          description="Carbon uses your first message to name a thread. Custom instructions are unavailable.">
-          <Button id="thread-title-instructions" size="sm" variant="outline" disabled>Edit</Button>
+          description="Your rules for the titles Carbon writes, such as a language or a prefix. Used for Claude Code, Codex and fx threads.">
+          <Button id="thread-title-instructions" size="sm" variant="outline" disabled={off} onClick={() => setEditing(true)}>
+            {settings.titleInstructions ? "Edit" : "Add"}
+          </Button>
         </SettingRow>
         <SettingRow label="Regenerate the title when" asGroup id="thread-title-trigger"
-          description="Automatic title updates are unavailable. You can rename threads in the sidebar.">
-          <SelectField disabled size="sm" label="Regenerate the title when" value="never"
-            options={[{ value: "never", label: "Never" }]} onChange={() => {}} />
+          description={about("retitle", "Rewrites a title that no longer fits, with a small model call each time. A thread you renamed keeps its name.")}>
+          <SelectField disabled={off} size="sm" label="Regenerate the title when" options={retitles}
+            value={retitles.some(r => r.value === settings.retitle) ? settings.retitle : "never"}
+            onChange={retitle => save({ retitle })} />
         </SettingRow>
       </div>
     </section>
+    <Dialog open={editing} onOpenChange={setEditing}>
+      {editing && <TitleInstructions saved={settings.titleInstructions} onClose={() => setEditing(false)} />}
+    </Dialog>
     <section className="settings-section" data-setting="Archiving">
       <h2>Archiving</h2>
       <div className="settings-card settings-rows">
         <SettingRow label="Set aside idle threads" asGroup id="thread-idle-aside"
           description="Move inactive local threads to the bottom of their sidebar group. They stay available.">
-          <SelectField size="sm" label="Set aside idle threads" value={days} onChange={setIdleDays}
-            options={idleIntervals.map(value => ({ value, label: value === 0 ? "Never" : value === 1 ? "After 1 day" : `After ${value} days` }))} />
+          <SelectField size="sm" label="Set aside idle threads" value={idle} onChange={setIdleDays}
+            options={idleIntervals.map(days)} />
         </SettingRow>
         <SettingRow label="Archive idle threads" asGroup id="thread-idle-archive"
-          description="Automatic archiving is unavailable. Archive threads manually from the sidebar.">
-          <SelectField disabled size="sm" label="Archive idle threads" value="never"
-            options={[{ value: "never", label: "Never" }]} onChange={() => {}} />
+          description={about("archiveDays", "Stops the agent and its dev servers, runs the project’s cleanup command, and keeps the worktree. Pinned, unread and working threads stay, and so do threads with an open pull request.")}>
+          <SelectField disabled={off} size="sm" label="Archive idle threads" value={settings.archiveDays}
+            options={withSaved(archiveDays.map(days), settings.archiveDays, n => days(n).label)}
+            onChange={archiveDays => save({ archiveDays })} />
         </SettingRow>
       </div>
     </section>
-    <section className="settings-section" data-setting="Subagents">
-      <h2>Subagents</h2>
+    <section className="settings-section" data-setting="Crew">
+      <h2>Crew</h2>
       <div className="settings-card settings-rows">
-        <SettingRow label="Concurrent subagents" asGroup id="thread-subagent-limit"
-          description="Your agent controls how many subagents can run at once.">
-          <SelectField disabled size="sm" label="Concurrent subagents" value={null} placeholder="Agent default" options={[]} onChange={() => {}} />
+        <SettingRow label="Concurrent crew members" asGroup id="thread-crew-limit"
+          description={about("crewLimit", "How many crew members a thread can have working before its agent has to wait to start another.")}>
+          <SelectField disabled={off} size="sm" label="Concurrent crew members" value={settings.crewLimit}
+            options={withSaved(crewLimits, settings.crewLimit, String)} onChange={crewLimit => save({ crewLimit })} />
         </SettingRow>
-        <SettingRow label="Nested subagent depth" asGroup id="thread-subagent-depth"
-          description="Your agent decides whether subagents can start their own subagents.">
-          <SelectField disabled size="sm" label="Nested subagent depth" value={null} placeholder="Agent default" options={[]} onChange={() => {}} />
+        <SettingRow label="Nested crew depth" asGroup id="thread-crew-depth"
+          description={about("crewDepth", "How many levels of crew can sit below a thread you start.")}>
+          <SelectField disabled={off} size="sm" label="Nested crew depth" options={crewDepths}
+            value={Math.min(Math.max(settings.crewDepth, 1), 4)} onChange={crewDepth => save({ crewDepth })} />
         </SettingRow>
       </div>
     </section>

@@ -530,7 +530,12 @@ prFeedback: PrFeedback,
  * Whether the Mac app lifts WebKit's 60 fps cap (Board #850). Here because WebKit
  * reads the cap when a page loads, so it must be set before the frontend is.
  */
-highRefreshRate: boolean, };
+highRefreshRate: boolean, 
+/**
+ * Settings → Threads. Here because the server titles, archives and starts
+ * crew members, a headless one included.
+ */
+threads: ThreadSettings, };
 
 /**
  * Permission stance a session *runs under*, in roughly increasing order of
@@ -2626,6 +2631,39 @@ distinctId: string,
 personProperties: Record<string, string | number | boolean>, };
 
 export type TailBaseline = { promptId: string, baseline: string | null, };
+
+/**
+ * What Settings → Threads has the server do. Every field reads as before the
+ * page existed when absent.
+ */
+export type ThreadSettings = { 
+/**
+ * The reader's own rules for titles, added to Carbon's.
+ */
+titleInstructions: string, 
+/**
+ * `first_reply` or `every_turn`; anything else is never. A string and not an
+ * enum: a word an older build cannot spell would fail the whole file there.
+ */
+retitle: string, 
+/**
+ * Days without activity before a thread is archived, 0 being never.
+ */
+archiveDays: number, 
+/**
+ * How many crew members one thread may have working at once, 0 being no limit.
+ */
+crewLimit: number, 
+/**
+ * How many levels of crew may sit below a thread the reader started.
+ */
+crewDepth: number, 
+/**
+ * When the reader picked each field, by its name here. A field with no time
+ * is a default nobody chose. Two devices write to one server, so the newer
+ * pick of each field stands and neither device erases the other's.
+ */
+chosen: { [key in string]: string }, };
 
 /**
  * A tool `carbon setup --install` takes, as a server has it.

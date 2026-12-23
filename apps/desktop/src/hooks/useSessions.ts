@@ -185,6 +185,8 @@ function waitingFresh(prev: Record<string, Working | null>, sessionId: string): 
 
 /// How long an off-screen session's events wait to be merged. See `flushBacklog`.
 const BACKLOG_MS = 250;
+/// How often a session on screen says so to its server, which counts idle days.
+const SEEN_EVERY_MS = 30 * 60_000;
 // One shared empty queue, so a pane's props stay equal and its memo holds.
 const NO_QUEUE: QueuedPrompt[] = [];
 
@@ -1564,6 +1566,8 @@ const handleSelectSessionIndexItem = async (sessionId: string): Promise<boolean>
   // does not show; see `ANSWERED_BY_OPENING`.
   dismissNotice(sessionId, ANSWERED_BY_OPENING);
 
+  markSeen(sessionId);
+
   // Opening a finished session is reading it — a mark the reader set by hand
   // included, since selecting the row is them coming back to it. Released on
   // every selection rather than only its own: the mark survives being looked
@@ -2864,6 +2868,7 @@ const onScreenRef = useRef<Set<string>>(new Set());
 /// entering or leaving is stamped, so a peer's idle clock starts when it
 /// leaves the screen rather than reading as never viewed.
 const setOnScreen = (ids: string[]) => {
+  ids.forEach(markSeen);
   const next = new Set(ids);
   const prev = onScreenRef.current;
   const now = Date.now();
@@ -3193,6 +3198,24 @@ const markSessionRead = (sessionId: string) => {
   // costs one stale unread dot after a restart, so a failure isn't surfaced.
   void invoke("mark_session_read", { sessionId, read: true }).catch(() => {});
 };
+
+/// Tells a session's server it is on screen, so archiving idle threads never takes
+/// one the reader has open. The server writes it once an hour at most.
+const seenAtRef = useRef(new Map<string, number>());
+const markSeen = (sessionId: string) => {
+  if (Date.now() - (seenAtRef.current.get(sessionId) ?? 0) < SEEN_EVERY_MS / 2) return;
+  seenAtRef.current.set(sessionId, Date.now());
+  // A server from before the command archives nothing by itself.
+  void invoke("mark_session_seen", { sessionId }).catch(() => seenAtRef.current.delete(sessionId));
+};
+useEffect(() => {
+  const markShown = () => {
+    for (const id of new Set([selectedSessionIdRef.current, ...onScreenRef.current])) if (id) markSeen(id);
+  };
+  const timer = setInterval(markShown, SEEN_EVERY_MS);
+  const stop = onFocusChange((focused) => { if (focused) markShown(); });
+  return () => { clearInterval(timer); stop(); };
+}, []);
 
 /// The reader asked for the unread mark back, from the row's own menu. The
 /// reverse of `markSessionRead`, and it has to hold against the path that would

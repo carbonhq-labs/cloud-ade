@@ -727,7 +727,7 @@ impl Sending {
     pub(crate) async fn enter() -> Self {
         loop {
             SENDS.fetch_add(1, SeqCst);
-            if !CLOSING.load(SeqCst) {
+            if !CLOSING.load(SeqCst) && !SENDS_HELD.load(SeqCst) {
                 return Sending;
             }
             SENDS.fetch_sub(1, SeqCst);
@@ -739,6 +739,36 @@ impl Sending {
 impl Drop for Sending {
     fn drop(&mut self) {
         SENDS.fetch_sub(1, SeqCst);
+    }
+}
+
+/// Set while the idle sweep archives a thread. Apart from [`CLOSING`], which a
+/// restart sets and clears on its own terms.
+static SENDS_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Every send waiting, so what was just read about a thread stays true while it
+/// is archived. One holder at a time: the idle sweep is the only caller.
+pub(crate) struct SendsHeld;
+
+impl SendsHeld {
+    /// `None` where some send is still under way after two seconds.
+    pub(crate) async fn once_quiet() -> Option<Self> {
+        for _ in 0..20 {
+            SENDS_HELD.store(true, SeqCst);
+            let held = Self;
+            if SENDS.load(SeqCst) == 0 {
+                return Some(held);
+            }
+            drop(held);
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        None
+    }
+}
+
+impl Drop for SendsHeld {
+    fn drop(&mut self) {
+        SENDS_HELD.store(false, SeqCst);
     }
 }
 
@@ -4446,6 +4476,7 @@ async fn ingest_event(ctx: &Ingest<'_>, mut agent_event: AgentEvent, app: &Sink,
     }
 
     let turn_ended = matches!(agent_event.payload, AgentEventPayload::TurnCompleted { .. });
+    let retitle = crate::title::finished(&agent_event);
 
     if let Err(err) = append_session_event(ctx.session_id, agent_event).await {
         eprintln!("[write err] {err}");
@@ -4460,6 +4491,10 @@ async fn ingest_event(ctx: &Ingest<'_>, mut agent_event: AgentEvent, app: &Sink,
             Ok(None) => {}
             Err(e) => eprintln!("[token count err] {e:#}"),
         }
+    }
+    // After the append too, since it reads the turn back off the log.
+    if retitle {
+        crate::title::spawn_retitle(ctx.session_id, ctx.harness, app);
     }
 
     // After the boundary event is logged, so the prompt that follows it

@@ -271,6 +271,16 @@ pub async fn worktree_branch_names(cwd: &str) -> Vec<String> {
     }
 }
 
+/// Whether any remote holds `branch`, as this repo last saw it. No fetch, for
+/// [`worktree_branch_names`]' reason: a push writes the ref here.
+pub async fn on_a_remote(cwd: &str, branch: &str) -> bool {
+    git(cwd, &["for-each-ref", "--format=%(refname)", "refs/remotes/"]).await.is_some_and(|raw| {
+        raw.lines()
+            .filter_map(|line| line.trim().strip_prefix("refs/remotes/")?.split_once('/'))
+            .any(|(_, name)| name == branch)
+    })
+}
+
 /// Only a branch named exactly `worktree-<name>` claims — `fix/worktree-x` is
 /// no PR key for `x` and must not drain the pool. The remote is stripped by
 /// its first segment, so any remote counts, not only `origin`. A remote whose

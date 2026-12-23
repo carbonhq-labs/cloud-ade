@@ -155,7 +155,8 @@ Carbon tells which session is calling from the process tree, not only from `CARB
 
 ## Limits
 
-- **Two levels deep.** A spawned session may start sessions; those may not. Start the next batch from a top-level session.
+- **Two levels deep, unless you change it.** A spawned session may start sessions; those may not. Start the next batch from a top-level session, or set **Nested crew depth** in Settings → Threads, from 1 to 4 levels.
+- **As many at once as you allow.** There is no limit until you set **Concurrent crew members** in Settings → Threads. Once that many of a session's crew are working, starting another is refused, and the agent is told to wait for one to finish. A message to a crew member that already exists is never refused. Each server counts its own crew.
 - **Main thread only.** `carbon session read` shows a session's messages and tool activity, not its subagents' own work.
 - **No shared checkout.** Every spawned session gets its own worktree. Two sessions cannot run in one directory.
 - **No wider permission.** A child's permission mode can be narrower than its parent's, never broader.
