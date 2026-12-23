@@ -1839,9 +1839,9 @@ impl SessionManager {
         })
     }
 
-    /// Replace the idle child without opening a turn or changing the conversation's identity.
+    /// Hold the same slot through startup and any continuation so another switch cannot redirect it.
     pub(crate) async fn switch_agent(
-        &self, id: &str, pick: AgentPick, app: &Sink,
+        &self, id: &str, pick: AgentPick, continuation: Option<crate::recovery::Handoff>, app: &Sink,
     ) -> Result<SessionIndexItem> {
         let _counted = Sending::enter().await;
         let AgentPick { from, harness, model, effort, permission_mode, fast, options } = pick;
@@ -1852,7 +1852,7 @@ impl SessionManager {
         let slot = self.slot(id).await;
         let mut guard = slot.lock().await;
         let old = get_session_index_item(id).await?.context("Conversation no longer exists.")?;
-        if old.harness == harness {
+        if old.harness == harness && continuation.is_none() {
             return Ok(old);
         }
         anyhow::ensure!(old.harness == from, "The agent changed on another device. Reopen the conversation.");
@@ -1861,6 +1861,14 @@ impl SessionManager {
         if let Some(child) = guard.as_ref() {
             anyhow::ensure!(!child.status.lock().await.has_outstanding_work(), "Wait for the agent to finish before switching.");
             anyhow::ensure!(child.queued.lock().await.is_empty(), "Wait for queued messages before switching.");
+        }
+        if let Some(request) = &continuation {
+            anyhow::ensure!(from != harness, "Choose a different agent.");
+            request.check_access(old.permission_mode, harness, permission_mode)?;
+            request.check(&old, from).await?;
+        }
+        if crate::orchestration::inbox::awaiting_submission(id).await? {
+            bail!("Wait for pending messages before switching agents.");
         }
         let mut next = old.clone();
         next.change_agent(harness, model, effort, permission_mode, fast);
@@ -1894,6 +1902,11 @@ impl SessionManager {
         }
         let updated = get_session_index_item(id).await?.context("Conversation no longer exists.")?;
         app.emit(crate::orchestration::SESSION_CHANGED, &updated).ok();
+        if let Some(request) = continuation {
+            let result = request.accept(&updated, from).await;
+            app.emit("recovery_changed", &json!({"sessionId": id})).ok();
+            result.map_err(|error| anyhow::anyhow!("Agent switched. {error}"))?;
+        }
         Ok(updated)
     }
 
@@ -1920,14 +1933,9 @@ impl SessionManager {
             return Ok(delivery);
         }
         let item = get_session_index_item(session_id).await?.context("the session no longer exists")?;
-        crate::recovery::check_interruption(&item, id)?;
-        if !crate::recovery::list_work_recovery(Some(session_id.into())).await?.iter().any(|item| item.kind == crate::recovery::RecoveryKind::Session && item.id == id && item.action == crate::recovery::RecoveryAction::Resume) {
-            bail!("This session has pending or uncertain work. Inspect its recovery details before continuing.");
-        }
-        let _fence = crate::orchestration::tasks::acceptance(session_id, &operation_id).await?;
-        crate::orchestration::inbox::accept(&carbon_proto::OperationReceipt {
-            request_id: operation_id.clone(), operation_id, session_id: session_id.into(), worktree_name: None,
-        }, crate::recovery::CONTINUATION, None).await
+        let visible = crate::recovery::list_work_recovery(Some(session_id.into())).await?;
+        crate::recovery::check_resume(&item, id, &visible)?;
+        crate::recovery::accept_continuation(session_id, operation_id, crate::recovery::CONTINUATION).await
     }
 
     /// Retrying mail shares the slot and task cancellation fence with ordinary acceptance.

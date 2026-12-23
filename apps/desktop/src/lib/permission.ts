@@ -47,6 +47,12 @@ const FALLBACKS: Record<string, Partial<Record<ApprovalPolicy, ApprovalPolicy>>>
   Object.entries(controls).map(([harness, policy]) => [harness, parseModeFallbacks(policy.fallbacks)]),
 );
 
+/// Some agents enforce inherited restrictions that their picker does not offer.
+export function inheritedMode(harness: Harness, mode: ApprovalPolicy): boolean {
+  const policy = controls[harness as keyof typeof controls];
+  return policy?.inheritedModes.some(value => value === mode) ?? false;
+}
+
 /// Whether this harness honours this stance.
 export function honoursMode(harness: Harness, mode: ApprovalPolicy): boolean {
   // An ACP agent's stances are its own modes, drawn by `AgentModeSelector`,

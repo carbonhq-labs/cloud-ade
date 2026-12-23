@@ -4,8 +4,9 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::{
+    events::{AgentEventPayload, ApprovalPolicy},
     orchestration::{inbox, receipts, tasks},
-    session::manager,
+    session::{manager, Harness},
     sink::Sink,
     store,
 };
@@ -43,6 +44,101 @@ pub struct RecoveryItem {
     pub reason: String,
     pub action: RecoveryAction,
     pub details: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum HandoffKind {
+    Login,
+    Interruption,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Handoff {
+    kind: HandoffKind,
+    id: String,
+    mode: ApprovalPolicy,
+    allow_access: bool,
+}
+
+impl Handoff {
+    fn operation(&self) -> String {
+        match self.kind {
+            HandoffKind::Login => format!("login-{}", self.id),
+            HandoffKind::Interruption => format!("resume-{}", self.id),
+        }
+    }
+
+    /// Check the mode the destination actually enforces before starting its process.
+    pub(crate) fn check_access(&self, source: ApprovalPolicy, harness: Harness, mode: ApprovalPolicy) -> Result<()> {
+        let effective = harness.controls().effective(mode);
+        let limit = source.narrowest(self.mode);
+        let external = matches!(harness, Harness::Acp(_));
+        if limit == ApprovalPolicy::Plan && (external || effective != ApprovalPolicy::Plan) {
+            bail!("The destination cannot continue in Plan mode.");
+        }
+        if !self.allow_access && (external || effective.rank() > limit.rank()) {
+            bail!("Confirm the destination agent’s permissions before continuing.");
+        }
+        Ok(())
+    }
+
+    /// Startup may wait for a trust decision. Recheck the original failure before accepting mail.
+    pub(crate) async fn check(&self, item: &store::SessionIndexItem, from: Harness) -> Result<()> {
+        let session = &item.session_id;
+        if item.archived || item.status == store::SessionStatus::InProgress {
+            bail!("The conversation is no longer available for handoff.");
+        }
+        if inbox::find(&self.operation()).await?.is_some() {
+            bail!("This continuation was already submitted. Check work recovery.");
+        }
+        let visible = list_work_recovery(Some(session.clone())).await?;
+        match self.kind {
+            HandoffKind::Login => {
+                if !visible.is_empty() || inbox::awaiting_submission(session).await? {
+                    bail!("Recovery has changed. Inspect the work recovery card before continuing.");
+                }
+                let page = store::read_session_page(session, None, 1).await?;
+                let last = page.events.iter().rev().find(|event|
+                    event.subagent.is_none() && matches!(event.payload, AgentEventPayload::TurnCompleted { .. }));
+                if !last.is_some_and(|event| event.harness == from && event.id == self.id &&
+                    matches!(event.payload, AgentEventPayload::TurnCompleted { auth_failed: true, .. })) {
+                    bail!("The login failure has changed. Reopen the conversation.");
+                }
+            }
+            HandoffKind::Interruption => check_resume(item, &self.id, &visible)?,
+        }
+        Ok(())
+    }
+
+    /// The caller holds the session lock from the source check through durable acceptance.
+    pub(crate) async fn accept(&self, item: &store::SessionIndexItem, from: Harness) -> Result<()> {
+        self.check(item, from).await?;
+        let prompt = match self.kind {
+            HandoffKind::Login => "Continue the interrupted work. Check the current files and any completed actions before repeating them.",
+            HandoffKind::Interruption => CONTINUATION,
+        };
+        accept_continuation(&item.session_id, self.operation(), prompt).await?;
+        Ok(())
+    }
+}
+
+/// An interruption cannot be resumed while another delivery needs inspection.
+pub(crate) fn check_resume(item: &store::SessionIndexItem, id: &str, visible: &[RecoveryItem]) -> Result<()> {
+    check_interruption(item, id)?;
+    if !visible.iter().any(|row| row.kind == RecoveryKind::Session && row.id == id && row.action == RecoveryAction::Resume) {
+        bail!("This session has pending or uncertain work. Inspect its recovery details before continuing.");
+    }
+    Ok(())
+}
+
+/// Both recovery paths use the same delivery identity and cancellation fence.
+pub(crate) async fn accept_continuation(session_id: &str, operation_id: String, prompt: &str) -> Result<carbon_proto::DeliverySummary> {
+    let _fence = tasks::acceptance(session_id, &operation_id).await?;
+    inbox::accept(&carbon_proto::OperationReceipt {
+        request_id: operation_id.clone(), operation_id, session_id: session_id.into(), worktree_name: None,
+    }, prompt, None).await
 }
 
 /// Read durable outcomes without conflating them with session read/unread status.
