@@ -1,3 +1,5 @@
+/* First, so our own styles win over the few rules UI SDK adds to the page. */
+@layer ui-sdk;
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
@@ -1158,6 +1160,14 @@
     transparent;
 }
 
+/* UI SDK takes a popup away a frame after its close animation ends. Without
+   this, that frame draws it whole again: a flash on every close. */
+[data-closed] { --tw-animation-fill-mode: forwards; }
+
+/* A popup takes focus as a whole when it opens, and drew the browser's ring
+   round itself whenever the reader had just been typing. */
+[data-open][popover]:is([role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"]) { outline: none; }
+
 /* UI SDK keeps a hidden form field beside each select, switch, radio and
    checkbox. Absolute, it counts towards the page's scroll height wherever no
    ancestor is positioned. */
@@ -1556,7 +1566,7 @@ body.session-drag * {
   transform-origin: var(--transform-origin);
 }
 .summary-popover[data-open] { animation: summary-enter 220ms ease-out; }
-.summary-popover[data-closed] { animation: summary-exit 160ms ease-out; pointer-events: none; }
+.summary-popover[data-closed] { animation: summary-exit 160ms ease-out forwards; pointer-events: none; }
 .summary-popover > * { max-height: inherit; }
 @keyframes summary-enter {
   from { opacity: 0; transform: translateX(calc(100% + 12px)); }
@@ -1571,7 +1581,7 @@ body.session-drag * {
   .conversation-summary[data-state="open"] { transition-duration: 80ms, 0s; transition-delay: 0s; }
   .conversation-rail, .conversation-rail[data-state="open"] { transition: none; }
   .summary-popover[data-open] { animation: summary-fade-in 80ms ease-out; }
-  .summary-popover[data-closed] { animation: summary-fade-out 80ms ease-out; }
+  .summary-popover[data-closed] { animation: summary-fade-out 80ms ease-out forwards; }
 }
 @keyframes summary-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes summary-fade-out { from { opacity: 1; } to { opacity: 0; } }

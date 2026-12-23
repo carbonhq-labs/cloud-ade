@@ -49,11 +49,13 @@ Then value: bare `data-tauri-drag-region` = **self only**, drag start only where
 - Color = `ColorButton`, date = `DateField`, time = `TimeField`.
 - File = `useFilePicker` + `FilePicker`. Dialog itself stay the system's.
 
-**Seven things there fail silently:**
+**Nine things there fail silently:**
 
 - **State = `data-open`, `data-checked`, `data-selected`, `data-highlighted`**, no `data-state`. Wrong attribute = style that never apply, no error.
 - **Tailwind `data-selected:` never match UI SDK part.** `shadcn/tailwind.css` make it want `="true"`, UI SDK write it empty. Use `aria-selected:`.
 - **Moving focus back while UI SDK still moving it close popup in WebKit.** `DateField` wait one `setTimeout`, so typing go on with calendar open.
+- **Close animation must hold its last frame.** UI SDK take popup away one frame after animation end, so without `forwards` it flash whole on every close. App.css do it for every `animate-out`; animation written by hand say `forwards` itself.
+- **Popup draw browser's focus ring round itself** when reader was typing just before. App.css drop it for menu, listbox and dialog; Radix did it inline.
 - **In `Command`, `aria-selected` mean lit row, always.** UI SDK write it live over whatever row pass. Row already picked say so with `aria-checked`.
 - **Page listener for Escape ask `popupTakesEscape()` first** ([layer.ts](src/components/ui/layer.ts)). UI SDK close popup from document listener added after page's own, so with focus outside popup page's listener run first — and in composer that stop agent's turn.
 - **Popup opening to side want width of its own**, `w-max` at least. UI SDK pin it beside trigger before it measure, so auto width shrink to room left, look like it fit, and wrap its text rather than flip.
