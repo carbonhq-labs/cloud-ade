@@ -1,4 +1,4 @@
-import { PROFILE_COLORS, PROFILE_ICONS, type ProfileAppearance } from "@/lib/profileAppearance";
+import { DEFAULT_PROFILE_APPEARANCE, PROFILE_COLORS, PROFILE_ICONS, type ProfileAppearance } from "@/lib/profileAppearance";
 import type { Project } from "@/types/events";
 
 export type ProjectMark = Pick<Project, "icon" | "color">;
@@ -6,6 +6,10 @@ export type ProjectMark = Pick<Project, "icon" | "color">;
 export type ProjectAppearance = ProfileAppearance & { image?: string };
 
 const PNG_DATA_URL = "data:image/png;base64,";
+
+/// The plain folder, which is also what a project with no mark of its own draws.
+export const isDefaultAppearance = ({ icon, color, image }: ProjectAppearance) =>
+  !image && icon === DEFAULT_PROFILE_APPEARANCE.icon && color === DEFAULT_PROFILE_APPEARANCE.color;
 
 /// A custom image carries a preset fallback for clients that cannot display it.
 export function projectAppearance(project: ProjectMark): ProjectAppearance {
@@ -21,6 +25,10 @@ export function projectMark(appearance: ProjectAppearance): ProjectMark {
 }
 
 export const PROJECT_IMAGE_TYPES = "image/png,image/jpeg,image/webp";
+
+/// Small enough to travel in the project list with every client. Servers refuse
+/// anything larger.
+export const readProjectImage = (file: File) => readSquareImage(file, 64);
 
 export async function readSquareImage(file: File, maxSize: number): Promise<string> {
   if (!PROJECT_IMAGE_TYPES.split(",").includes(file.type)) {

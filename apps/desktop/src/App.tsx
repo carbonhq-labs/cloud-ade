@@ -374,6 +374,7 @@ function App() {
     handleSelectProject,
     handleRemoveProject,
     updateProject,
+    updateProjectMark,
     setProjectPinned,
     moveProject,
     handleSelectBranch,
@@ -5079,7 +5080,7 @@ function App() {
       navigation={<>{navigation}<SidebarToggle onToggle={toggleSidebar} /></>}
       fullscreen={fullscreen}
       projects={projects}
-      projectActions={{ projects: machineProjects, onAttached: mergeProjects, onUpdate: updateProject,
+      projectActions={{ projects: machineProjects, onAttached: mergeProjects, onUpdate: updateProject, onMark: updateProjectMark,
         deleted: deletedProjects.deleted, onRestore: deletedProjects.restore, onRemove: handleRemoveProject }}
       autoHidePanel={autoHidePanel}
       onAutoHidePanelChange={setAutoHidePanel}

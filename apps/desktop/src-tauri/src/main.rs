@@ -7,10 +7,9 @@ fn main() {
         // CEF embeds an X11 child; GTK must choose Xwayland before any threads start.
         std::env::set_var("GDK_BACKEND", "x11");
     }
-    run();
+    ade_lib::runtime::build().block_on(run());
 }
 
-#[tokio::main]
 async fn run() {
     #[cfg(windows)]
     if let Some(result) = ade_lib::desktop_service::handle_command().await {

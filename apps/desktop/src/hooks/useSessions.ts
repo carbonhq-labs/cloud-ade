@@ -7,8 +7,9 @@ import { firstPrompt, promptScope } from "@/lib/agentPreferences";
 import { useCloudAccount } from "@/lib/workspaceCloud";
 import { discardCloud, useCloud } from "@/hooks/useCloud";
 import { supportsAgent } from "@/lib/agentPlatform";
-import { groupProjects, groupFor, lastSelected, preferredPath, rootsAfterSave } from "@/lib/projectMachines";
-import { saveProjectMachines } from "@/lib/saveProjectMachines";
+import type { ProjectMark } from "@/lib/projectAppearance";
+import { groupProjects, groupFor, lastSelected, machinesOf, preferredPath, rootsAfterSave } from "@/lib/projectMachines";
+import { saveProjectMachines, saveProjectMark } from "@/lib/saveProjectMachines";
 import { canvasPath, type CanvasFile } from "@/lib/canvasFile";
 import { displayPath, forgetSessionServer, invoke, listen, LOCAL, noteSession, qualify, serverOfPath, serverOfSession, type ServerId } from "@/lib/transport";
 import { mergeFrom, remoteServers, serverConnected, serverName, useServers } from "@/lib/servers";
@@ -620,6 +621,18 @@ const updateProject = async (
   setRecentMachines((paths) => paths.map(moved));
   setFolderRoots((roots) => rootsAfterSave(roots, saved));
   if (projectPath && moved(projectPath) !== projectPath) handleSelectProject(moved(projectPath));
+};
+
+// Changes a project's icon and color alone. Throws, so the picker can say why.
+const updateProjectMark = async (path: string, mark: ProjectMark) => {
+  const project = machineProjects.find((p) => p.path === path);
+  if (!project) throw Error("This project is no longer attached.");
+  const paths = new Set(machinesOf(project).map((p) => p.path));
+  await saveProjectMark(project, mark).catch((error) => {
+    for (const member of paths) readServer(serverOfPath(member));
+    throw error;
+  });
+  setProjects((prev) => prev.map((p) => paths.has(p.path) ? { ...p, icon: mark.icon, color: mark.color } : p));
 };
 
 // Pins a project to the top of the sidebar, or unpins it.
@@ -3662,6 +3675,6 @@ const fastNote = useSessionDerived(selectedSessionId, fastNotice);
 
 const contextUsage = useSessionDerived(selectedSessionId, contextUsageOf, similar);
 
-return {cloud, continueSession, moving, mergeProjects, existingWorktree, selectExistingWorktree, harness, setHarness, switchAgent, switchingAgents, sessions, selectedSessionId, selectedSession, newTaskId, sessionIndexItems, statusBySession, askingSessions, asksBySession, archivedShown, archivedRequested: showArchived, setShowArchived, models, refreshModels, reloadModels, seedFxModels, loadingModels, modelId, effort, fast, setFast, fastNote, permissionMode, projects: orderedProjects, machineProjects, deletedProjects, projectPath, branches, branch, worktreeBase, setWorktreeBase, useWorktree, busy, backgroundTasks, liveTaskIds, tasksBySession, contextUsage, error, setError, handleModelChange, loadModelsFor, setPermissionMode, handleAttachProject, handleSelectProject, handleRemoveProject, updateProject, setProjectPinned, moveProject, handleSelectBranch, refreshBranches, pendingBranch, setPendingBranch, runCheckout, setUseWorktree, handleSendMsg, sendCanvasMessage, canvasModelFor, handleInterrupt, handleStopTask, queuedMessages, handleCancelQueued, handleSteerQueued, handleRespondPermission, handleAnswerQuestions, handleSelectSessionIndexItem, handleNewSession, restoreDraftControls, markSessionRead, markSessionUnread, setSessionFlags, forkSession, unlinkIssue, detachSession, deleteSession, removeWorktree, ensureLoaded, setNeighbours, dropNeighbours, setOnScreen, setCrewSeen, setQuietSessions, paneState, indexSide, navGen, activeServer};
+return {cloud, continueSession, moving, mergeProjects, existingWorktree, selectExistingWorktree, harness, setHarness, switchAgent, switchingAgents, sessions, selectedSessionId, selectedSession, newTaskId, sessionIndexItems, statusBySession, askingSessions, asksBySession, archivedShown, archivedRequested: showArchived, setShowArchived, models, refreshModels, reloadModels, seedFxModels, loadingModels, modelId, effort, fast, setFast, fastNote, permissionMode, projects: orderedProjects, machineProjects, deletedProjects, projectPath, branches, branch, worktreeBase, setWorktreeBase, useWorktree, busy, backgroundTasks, liveTaskIds, tasksBySession, contextUsage, error, setError, handleModelChange, loadModelsFor, setPermissionMode, handleAttachProject, handleSelectProject, handleRemoveProject, updateProject, updateProjectMark, setProjectPinned, moveProject, handleSelectBranch, refreshBranches, pendingBranch, setPendingBranch, runCheckout, setUseWorktree, handleSendMsg, sendCanvasMessage, canvasModelFor, handleInterrupt, handleStopTask, queuedMessages, handleCancelQueued, handleSteerQueued, handleRespondPermission, handleAnswerQuestions, handleSelectSessionIndexItem, handleNewSession, restoreDraftControls, markSessionRead, markSessionUnread, setSessionFlags, forkSession, unlinkIssue, detachSession, deleteSession, removeWorktree, ensureLoaded, setNeighbours, dropNeighbours, setOnScreen, setCrewSeen, setQuietSessions, paneState, indexSide, navGen, activeServer};
 
 }

@@ -1,4 +1,5 @@
 import type { ProjectEdit } from "@/components/sidebar/EditProjectDialog";
+import type { ProjectMark } from "./projectAppearance";
 import { projectFolders } from "./projectFolders";
 import { editName, lastSelected, machinesOf, remoteOf, sameProject, sharedProject, projectFoldersOn, type MachineProject } from "./projectMachines";
 import { serverConnected, serverName } from "./servers";
@@ -52,6 +53,31 @@ export async function saveProjectMachines(project: MachineProject, edit: Project
     }
   }
   return saved;
+}
+
+/// Saves a mark on every machine holding the project, leaving each one's own
+/// name and folders alone. A refusal puts back the machines already saved.
+export async function saveProjectMark(project: MachineProject, mark: ProjectMark) {
+  const members = machinesOf(project);
+  const save = (member: Project, { icon, color }: ProjectMark) =>
+    invoke("set_project_appearance", { path: member.path, icon, color }, serverOfPath(member.path));
+  for (const { path } of members) {
+    const server = serverOfPath(path);
+    if (!serverConnected(server)) throw Error(`Connect ${serverName(server)} before changing this icon.`);
+  }
+  for (const [i, member] of members.entries()) {
+    try {
+      await save(member, mark);
+    } catch (e) {
+      const name = serverName(serverOfPath(member.path));
+      const failed: string[] = [];
+      for (const previous of members.slice(0, i)) {
+        await save(previous, previous).catch(() => failed.push(serverName(serverOfPath(previous.path))));
+      }
+      const warning = failed.length ? ` Could not restore ${failed.join(", ")}.` : "";
+      throw Error((String(e).includes("unknown command") ? `Update ${name} to change this icon.` : `${name}: ${String(e)}`) + warning);
+    }
+  }
 }
 
 export async function linkProjectMachine(

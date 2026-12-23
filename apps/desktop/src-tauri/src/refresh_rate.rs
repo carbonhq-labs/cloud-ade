@@ -127,7 +127,7 @@ pub fn apply_at_launch(app: &tauri::AppHandle) {
 }
 
 /// Waits for `future` from synchronous code that may sit inside a Tokio
-/// runtime. `setup` does: `main.rs` calls `run()` from `#[tokio::main]`, and a
+/// runtime. `setup` does: `main.rs` calls `run()` inside `block_on`, and a
 /// `block_on` there panics with "Cannot start a runtime from within a runtime".
 /// A scoped thread has no runtime context, so it can block for the caller.
 #[cfg(any(target_os = "macos", test))]
@@ -355,7 +355,7 @@ mod tests {
         assert!(wk.set.is_empty());
     }
 
-    /// `setup` runs inside `main.rs`'s `#[tokio::main]`, which is what this
+    /// `setup` runs inside `main.rs`'s `block_on`, which is what this
     /// test's runtime stands in for.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_launch_read_blocks_from_inside_a_runtime() {

@@ -702,7 +702,7 @@ fn suspend(app: &AppHandle) {
     // Counted before the lock, so a start between its open and its store
     // either sees the count or leaves its recording here to be taken.
     SLEEPS.fetch_add(1, SeqCst);
-    // `main` is `#[tokio::main]`, so the event loop runs inside `block_on` and a
+    // `main` blocks on the runtime, so the event loop runs inside `block_on` and a
     // bare `blocking_lock` here panics, quitting the app on every sleep (#624).
     tokio::task::block_in_place(|| {
         let state = app.state::<TranscriptionState>();

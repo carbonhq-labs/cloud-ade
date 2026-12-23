@@ -3,8 +3,11 @@
 
 const DEFAULT_PORT: u16 = carbon_proto::SERVE_PORT;
 
-#[tokio::main]
-async fn main() {
+fn main() {
+    ade_lib::runtime::build().block_on(run());
+}
+
+async fn run() {
     if std::env::args().nth(1).as_deref() == Some("--mcp-bridge") {
         let result = match std::env::args().nth(2) {
             Some(url) => ade_lib::mcp::bridge::run(&url).await,
