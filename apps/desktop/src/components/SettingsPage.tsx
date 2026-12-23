@@ -815,12 +815,11 @@ function ContactBlock() {
   );
 }
 
-/// Gives users a way to support the open source project.
 function SupportBlock() {
   return (
     <div className="flex flex-col gap-2.5">
       <p className="text-ui text-muted-foreground">
-        Carbon is free and open source. Star the repository to support the project.
+        Star the repository to support Carbon.
       </p>
       <div className="flex items-center gap-1.5">
         <Button variant="secondary" size="sm" onClick={() => void openUrl(REPO_URL)}>

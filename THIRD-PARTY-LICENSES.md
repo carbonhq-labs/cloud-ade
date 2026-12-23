@@ -1,8 +1,8 @@
 # Third-party licences
 
 Other people's work that Carbon ships. Most is MIT, which asks that the notice
-travel with the work, so each licence is reproduced in full. Board is
-Apache-2.0, whose full text sits at the end of its entry. Ported palettes
+travel with the work, so each licence is reproduced in full. Dray and Board use
+the [Apache License 2.0](#apache-license-20), reproduced below. Ported palettes
 live in `apps/desktop/src/App.css`.
 
 ---
@@ -13,7 +13,7 @@ live in `apps/desktop/src/App.css`.
 
 Copyright 2026 Yogesh Dhakal
 
-Carbon incorporates and modifies Dray under the [Apache License 2.0](LICENSE).
+Carbon incorporates and modifies Dray under the [Apache License 2.0](#apache-license-20).
 
 ---
 
@@ -275,10 +275,14 @@ Board.
 
 Copyright 2026 Vercel Inc.
 
+---
+
+## Apache License 2.0
+
 ```
                                  Apache License
                            Version 2.0, January 2004
-                        <http://www.apache.org/licenses/>
+                        http://www.apache.org/licenses/
 
    TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 
@@ -464,7 +468,7 @@ Copyright 2026 Vercel Inc.
       same "printed page" as the copyright notice for easier
       identification within third-party archives.
 
-   Copyright 2026 Vercel Inc.
+   Copyright [yyyy] [name of copyright owner]
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
