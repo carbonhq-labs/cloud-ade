@@ -13,7 +13,7 @@ use axum::{
 };
 use rmcp::transport::auth::{
     AuthError, AuthorizationManager, AuthorizationRequest, AuthorizationSession,
-    CredentialRefreshGuard, CredentialStore, StoredCredentials,
+    CredentialRefreshGuard, CredentialStore, OAuthClientConfig, StoredCredentials,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -30,17 +30,30 @@ struct Manager {
 type ManagerSlot = Arc<Mutex<Option<Manager>>>;
 static MANAGERS: LazyLock<Mutex<HashMap<String, ManagerSlot>>> = LazyLock::new(Default::default);
 static LOGINS: LazyLock<Mutex<HashMap<String, LoginStatus>>> = LazyLock::new(Default::default);
+/// Ends the sign-in holding an app's registered callback port, since only one can.
+static REGISTERED: LazyLock<Mutex<Option<oneshot::Sender<()>>>> = LazyLock::new(Default::default);
 
 #[derive(Default, Serialize, Deserialize)]
 struct TokenFile {
     generation: String,
     credentials: Option<StoredCredentials>,
+    // The SDK restores a client without its secret, and a refresh then fails.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    client_secret: Option<String>,
 }
 
 #[derive(Clone)]
 struct Tokens {
     path: PathBuf,
     generation: String,
+    replaces: Option<Replaced>,
+}
+
+/// What a sign-in still under way will overwrite, and the secret of the client it uses.
+#[derive(Clone)]
+struct Replaced {
+    generation: String,
+    client_secret: Option<String>,
 }
 
 fn store_error(error: impl std::fmt::Display) -> AuthError {
@@ -61,7 +74,20 @@ impl Tokens {
         Ok(Self {
             path,
             generation: file.generation,
+            replaces: None,
         })
+    }
+
+    /// Holds a new sign-in apart from the saved one, which keeps working until this one succeeds.
+    fn replacing(mut self, client_secret: Option<String>) -> Self {
+        self.replaces = Some(Replaced {
+            generation: std::mem::replace(
+                &mut self.generation,
+                uuid::Uuid::new_v4().to_string(),
+            ),
+            client_secret,
+        });
+        self
     }
 
     async fn lock(&self) -> Result<std::fs::File> {
@@ -93,9 +119,22 @@ impl Tokens {
             &serde_json::to_vec(&TokenFile {
                 generation: tokens.generation.clone(),
                 credentials: None,
+                client_secret: None,
             })?,
         )?;
         Ok(tokens)
+    }
+
+    /// Gives a restored client back the secret its token refreshes need.
+    async fn restore_secret(&self, manager: &mut AuthorizationManager) -> Result<()> {
+        let file: TokenFile = crate::store::read_json(&self.path).await?;
+        if let (Some(secret), Some(credentials)) = (file.client_secret, file.credentials) {
+            manager.configure_client(
+                OAuthClientConfig::new(credentials.client_id, "http://127.0.0.1/callback")
+                    .with_client_secret(secret),
+            )?;
+        }
+        Ok(())
     }
 }
 
@@ -114,14 +153,19 @@ impl CredentialStore for Tokens {
         let file: TokenFile = crate::store::read_json(&self.path)
             .await
             .map_err(store_error)?;
-        if file.generation != self.generation {
-            return Err(store_error("this MCP sign-in was cancelled"));
-        }
+        let client_secret = match &self.replaces {
+            _ if file.generation == self.generation => file.client_secret,
+            Some(replaced) if file.generation == replaced.generation => {
+                replaced.client_secret.clone()
+            }
+            _ => return Err(store_error("this MCP sign-in was cancelled")),
+        };
         crate::store::write_private_atomic(
             &self.path,
             &serde_json::to_vec(&TokenFile {
                 generation: self.generation.clone(),
                 credentials: Some(credentials),
+                client_secret,
             })
             .map_err(store_error)?,
         )
@@ -140,6 +184,7 @@ impl CredentialStore for Tokens {
             &serde_json::to_vec(&TokenFile {
                 generation: self.generation.clone(),
                 credentials: None,
+                client_secret: None,
             })
             .map_err(store_error)?,
         )
@@ -177,6 +222,7 @@ pub async fn access_token(url: &str) -> Result<Option<String>> {
         if !next.initialize_from_store().await? {
             return Ok(None);
         }
+        tokens.restore_secret(&mut next).await?;
         *manager = Some(Manager {
             generation: tokens.generation,
             client: next,
@@ -223,11 +269,27 @@ async fn start_login(target: McpTarget, name: String) -> Result<McpLogin> {
     let resource = url.clone();
     let url = super::config::expand(&url).await?;
     crate::http();
-    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
-    let redirect = format!(
-        "http://127.0.0.1:{}/callback",
-        listener.local_addr()?.port()
-    );
+    let app = definition.oauth.as_ref();
+    let field = |camel: &str, snake: &str| {
+        app.and_then(|app| app.get(camel).or_else(|| app.get(snake)))
+    };
+    let text = |camel, snake| {
+        field(camel, snake)
+            .and_then(serde_json::Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+    };
+    let port = field("callbackPort", "callback_port")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|port| u16::try_from(port).ok())
+        .unwrap_or(0);
+    let (listener, superseded) = listen(port).await?;
+    // Providers compare a registered address as text, and take `localhost` where they refuse an IP.
+    let redirect = if port == 0 {
+        format!("http://127.0.0.1:{}/callback", listener.local_addr()?.port())
+    } else {
+        format!("http://localhost:{port}/callback")
+    };
     let mut manager = AuthorizationManager::new(&url).await?;
     let challenge = crate::http().post(&url).header("Accept", "application/json, text/event-stream")
         .json(&serde_json::json!({"jsonrpc":"2.0", "id":1, "method":"initialize", "params":{
@@ -238,27 +300,21 @@ async fn start_login(target: McpTarget, name: String) -> Result<McpLogin> {
         .resolve_metadata_from_challenge(challenge.as_deref())
         .await?;
     manager.set_metadata(metadata.metadata);
-    let tokens = Tokens::reset(&url).await?;
+    let scopes = manager.select_initial_scopes(&[]).await;
+    let (client_id, client_secret) = match text("clientId", "client_id") {
+        Some(id) => (id, text("clientSecret", "client_secret")),
+        None => {
+            let scopes: Vec<&str> = scopes.iter().map(String::as_str).collect();
+            let client = manager
+                .register_client("Carbon", &redirect, &scopes)
+                .await
+                .map_err(|error| registration_error(&url, &error))?;
+            (client.client_id, client.client_secret)
+        }
+    };
+    let tokens = Tokens::open(&url).await?.replacing(client_secret.clone());
     manager.set_credential_store(tokens.clone());
-    let mut request = AuthorizationRequest::new(&redirect)
-        .with_client_name("Carbon")
-        .with_initial_scope_selection();
-    if let Some(config) = definition.oauth {
-        if let Some(id) = config
-            .get("clientId")
-            .or_else(|| config.get("client_id"))
-            .and_then(serde_json::Value::as_str)
-        {
-            request = request.with_preregistered_client(id);
-        }
-        if let Some(secret) = config
-            .get("clientSecret")
-            .or_else(|| config.get("client_secret"))
-            .and_then(serde_json::Value::as_str)
-        {
-            request = request.with_client_secret(secret);
-        }
-    }
+    let request = authorization(&redirect, client_id, client_secret);
     let session = AuthorizationSession::new(manager, request)
         .await
         .map_err(|(_, error)| registration_error(&url, &error))?;
@@ -284,7 +340,16 @@ async fn start_login(target: McpTarget, name: String) -> Result<McpLogin> {
                 })
                 .await
         });
-        let result = tokio::time::timeout(Duration::from_secs(300), done_rx).await;
+        let replaced = async {
+            match superseded {
+                Some(superseded) => _ = superseded.await,
+                None => std::future::pending().await,
+            }
+        };
+        let result = tokio::select! {
+            result = tokio::time::timeout(Duration::from_secs(300), done_rx) => result,
+            () = replaced => Ok(Ok(Err("Another sign-in started before this one finished. Try again.".into()))),
+        };
         let status = match result {
             Ok(Ok(Ok(()))) => {
                 MANAGERS.lock().await.remove(&url);
@@ -313,6 +378,41 @@ async fn start_login(target: McpTarget, name: String) -> Result<McpLogin> {
         id,
         url: authorization_url,
     })
+}
+
+/// Asks for the scopes the server itself names, and none where it names none.
+fn authorization(
+    redirect: &str,
+    client_id: String,
+    client_secret: Option<String>,
+) -> AuthorizationRequest {
+    // Without the initial selection, naming no scope asks for every one the provider has.
+    let request = AuthorizationRequest::new(redirect)
+        .with_initial_scope_selection()
+        .with_preregistered_client(client_id);
+    match client_secret {
+        Some(secret) => request.with_client_secret(secret),
+        None => request,
+    }
+}
+
+/// Binds the callback's port, ending an earlier sign-in still waiting on a registered one.
+async fn listen(port: u16) -> Result<(tokio::net::TcpListener, Option<oneshot::Receiver<()>>)> {
+    let bind = || tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port));
+    if port == 0 {
+        return Ok((bind().await?, None));
+    }
+    let (stop, stopped) = oneshot::channel();
+    let mut registered = REGISTERED.lock().await;
+    drop(registered.take());
+    for _ in 0..30 {
+        if let Ok(listener) = bind().await {
+            *registered = Some(stop);
+            return Ok((listener, Some(stopped)));
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    anyhow::bail!("Another program is using port {port}, which this sign-in needs. Close it and try again.")
 }
 
 /// Codex receives the callback and retains its own shared grant throughout sign-in.
@@ -404,6 +504,20 @@ fn registration_error(resource: &str, error: &AuthError) -> anyhow::Error {
     anyhow!(error.to_string())
 }
 
+/// The provider's own reason, which is what a reader setting up their app needs.
+fn refusal(error: &str, description: Option<&String>) -> String {
+    if error == "access_denied" {
+        return "Sign-in was cancelled. Try again.".into();
+    }
+    let reason: String = description
+        .map_or(error, |text| text.trim())
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(200)
+        .collect();
+    format!("The provider refused the sign-in: {reason}")
+}
+
 async fn callback(
     State(state): State<Arc<Callback>>,
     Query(query): Query<HashMap<String, String>>,
@@ -421,13 +535,13 @@ async fn callback(
             "This sign-in link is invalid. Return to Carbon to try again.",
         );
     }
-    if query.contains_key("error") {
+    if let Some(error) = query.get("error") {
         if let Some(done) = state.done.lock().await.take() {
-            let _ = done.send(Err("Sign-in was cancelled. Try again.".into()));
+            let _ = done.send(Err(refusal(error, query.get("error_description"))));
         }
         return (
             axum::http::StatusCode::OK,
-            "Sign-in was cancelled. You can return to Carbon.",
+            "Sign-in didn't finish. You can return to Carbon.",
         );
     }
     let (Some(code), Some(csrf)) = (query.get("code"), query.get("state")) else {
@@ -516,7 +630,7 @@ pub async fn clear(url: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rmcp::transport::auth::{AuthorizationMetadata, OAuthClientConfig};
+    use rmcp::transport::auth::AuthorizationMetadata;
     use serde_json::json;
 
     async fn tokens() -> Tokens {
@@ -525,12 +639,14 @@ mod tests {
         let tokens = Tokens {
             path: root.join("tokens.json"),
             generation: "original".into(),
+            replaces: None,
         };
         crate::store::write_private_atomic(
             &tokens.path,
             &serde_json::to_vec(&TokenFile {
                 generation: tokens.generation.clone(),
                 credentials: None,
+                client_secret: None,
             })
             .unwrap(),
         )
@@ -584,6 +700,7 @@ mod tests {
             &serde_json::to_vec(&TokenFile {
                 generation: "revoked".into(),
                 credentials: None,
+                client_secret: None,
             })
             .unwrap(),
         )
@@ -659,5 +776,137 @@ mod tests {
         tokio::fs::remove_dir_all(tokens.path.parent().unwrap())
             .await
             .unwrap();
+    }
+
+    /// HubSpot and others refuse a refresh that lacks the secret, and the SDK restores without it.
+    #[tokio::test]
+    async fn a_restored_client_refreshes_with_its_secret() {
+        let mut tokens = tokens().await;
+        tokens.generation = "with-secret".into();
+        crate::store::write_private_atomic(
+            &tokens.path,
+            &serde_json::to_vec(&TokenFile {
+                generation: tokens.generation.clone(),
+                credentials: None,
+                client_secret: Some("shh".into()),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        let seen: Arc<Mutex<Vec<HashMap<String, String>>>> = Default::default();
+        let state = seen.clone();
+        let app = Router::new().route("/token", axum::routing::post(move |body: String| {
+            let seen = state.clone();
+            async move {
+                seen.lock().await.push(form_urlencoded::parse(body.as_bytes()).into_owned().collect());
+                axum::Json(json!({"access_token":"new-access", "refresh_token":"next-refresh", "token_type":"Bearer", "expires_in":3600}))
+            }
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        tokens.save(StoredCredentials::new("reader-app".into(), Some(serde_json::from_value(json!({
+            "access_token":"expired-access", "refresh_token":"old-refresh", "token_type":"Bearer", "expires_in":1
+        })).unwrap()), vec![], Some(1)).with_issuer(Some(base.clone()))).await.unwrap();
+        crate::http();
+        let mut manager = AuthorizationManager::new(&base).await.unwrap();
+        manager.set_metadata(
+            serde_json::from_value(json!({
+                "issuer": base,
+                "authorization_endpoint": format!("{base}/authorize"),
+                "token_endpoint": format!("{base}/token"),
+                "token_endpoint_auth_methods_supported": ["client_secret_post"],
+            }))
+            .unwrap(),
+        );
+        manager.set_credential_store(tokens.clone());
+        assert!(manager.initialize_from_store().await.unwrap());
+        tokens.restore_secret(&mut manager).await.unwrap();
+        assert_eq!(manager.get_access_token().await.unwrap(), "new-access");
+        let sent = seen.lock().await[0].clone();
+        assert_eq!(sent["client_id"], "reader-app");
+        assert_eq!(sent["client_secret"], "shh");
+        let file: TokenFile = crate::store::read_json(&tokens.path).await.unwrap();
+        assert_eq!(file.client_secret.as_deref(), Some("shh"));
+        server.abort();
+        tokio::fs::remove_dir_all(tokens.path.parent().unwrap())
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_sign_in_replaces_the_saved_one_only_once_it_succeeds() {
+        let credentials = |id: &str| StoredCredentials::new(id.into(), None, vec![], None);
+        let saved = tokens().await;
+        saved.save(credentials("old")).await.unwrap();
+        let first = saved.clone().replacing(Some("first".into()));
+        let second = saved.clone().replacing(Some("second".into()));
+        assert!(second.load().await.unwrap().is_none());
+        assert_eq!(saved.load().await.unwrap().unwrap().client_id, "old");
+        second.save(credentials("new")).await.unwrap();
+        second.save(credentials("refreshed")).await.unwrap();
+        let file: TokenFile = crate::store::read_json(&saved.path).await.unwrap();
+        assert_eq!(file.credentials.unwrap().client_id, "refreshed");
+        assert_eq!(file.client_secret.as_deref(), Some("second"));
+        assert!(saved.save(credentials("old")).await.is_err());
+        assert!(first.save(credentials("late")).await.is_err());
+        tokio::fs::remove_dir_all(saved.path.parent().unwrap())
+            .await
+            .unwrap();
+    }
+
+    /// Some providers list hundreds of scopes, admin ones included.
+    #[tokio::test]
+    async fn a_sign_in_never_asks_for_every_scope_a_provider_has() {
+        crate::http();
+        let mut manager = AuthorizationManager::new("https://mcp.example.com/mcp")
+            .await
+            .unwrap();
+        manager.set_metadata(
+            serde_json::from_value(json!({
+                "issuer": "https://example.com",
+                "authorization_endpoint": "https://example.com/authorize",
+                "token_endpoint": "https://example.com/token",
+                "code_challenge_methods_supported": ["S256"],
+                "scopes_supported": ["read", "admin:all", "offline_access"],
+            }))
+            .unwrap(),
+        );
+        let request = authorization("http://127.0.0.1:1/callback", "id".into(), None);
+        let session = AuthorizationSession::new(manager, request)
+            .await
+            .map_err(|(_, error)| error)
+            .unwrap();
+        let url = reqwest::Url::parse(session.get_authorization_url()).unwrap();
+        let scope = url.query_pairs().find(|(key, _)| key == "scope");
+        assert!(scope.is_none_or(|(_, scope)| scope.is_empty()));
+    }
+
+    #[test]
+    fn a_refusal_gives_the_providers_reason() {
+        assert_eq!(refusal("access_denied", None), "Sign-in was cancelled. Try again.");
+        assert_eq!(
+            refusal("invalid_scope", Some(&"No such\nscope".into())),
+            "The provider refused the sign-in: No suchscope"
+        );
+        assert!(refusal("invalid_scope", None).ends_with("invalid_scope"));
+    }
+
+    #[tokio::test]
+    async fn a_new_sign_in_takes_the_registered_port_from_the_last() {
+        let free = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+        let (first, superseded) = listen(port).await.unwrap();
+        let held = tokio::spawn(async move {
+            _ = superseded.unwrap().await;
+            drop(first);
+        });
+        let (second, _) = listen(port).await.unwrap();
+        held.await.unwrap();
+        assert_eq!(second.local_addr().unwrap().port(), port);
+        assert!(listen(0).await.unwrap().1.is_none());
     }
 }

@@ -137,7 +137,7 @@ pub struct KeyValue {
     pub value: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "events.ts")]
 #[serde(rename_all = "camelCase")]
 pub struct McpServerEntry {
@@ -251,9 +251,9 @@ pub async fn list_mcp_servers() -> Result<Vec<McpSource>, Fail> {
 
 /// Writes only Carbon's catalog, including calls from an older settings client.
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn save_mcp_server(mut target: McpTarget, original: Option<String>, server: McpServerEntry) -> Result<(), Fail> {
+pub async fn save_mcp_server(mut target: McpTarget, original: Option<String>, server: McpServerEntry, app: Option<crate::mcp::config::McpApp>) -> Result<(), Fail> {
     target.file = McpFile::Carbon;
-    Ok(crate::mcp::config::save(target, original, server).await?)
+    Ok(crate::mcp::config::save(target, original, server, app).await?)
 }
 
 /// Removes the Carbon definition and keeps its automatic-import tombstone.

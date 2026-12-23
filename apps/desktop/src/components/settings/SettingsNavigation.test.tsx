@@ -25,7 +25,7 @@ vi.mock("@/lib/workspaceCloud", async original => {
 
 vi.mock("@/lib/transport", async original => ({
   ...await original<typeof import("@/lib/transport")>(),
-  invoke: vi.fn(async (cmd: string) => cmd === "list_servers" || cmd === "list_open_apps" ? [] : cmd === "transcription_status" ? backend.status : null),
+  invoke: vi.fn(async (cmd: string) => ["list_servers", "list_open_apps", "list_mcp_servers"].includes(cmd) ? [] : cmd === "transcription_status" ? backend.status : null),
   listen: async () => () => {},
 }));
 
@@ -147,6 +147,18 @@ it("opens an integration's page and leaves it for a search result", async () => 
   await press("Enter");
   expect(title()).toBe("Integrations");
   expect(document.activeElement?.getAttribute("data-setting")).toBe("Linear");
+});
+
+it("comes back from an integration to the same search and row", async () => {
+  await type("integrations slack");
+  await press("Enter");
+  const filter = () => host.querySelector<HTMLInputElement>('[aria-label="Search integrations"]')!;
+  await type("sentry", filter());
+  await act(async () => host.querySelector<HTMLButtonElement>('[data-setting="Sentry"]')!.click());
+  await act(async () => host.querySelector<HTMLButtonElement>(".integration-back")!.click());
+  await act(async () => {});
+  expect(filter().value).toBe("sentry");
+  expect(document.activeElement?.getAttribute("data-setting")).toBe("Sentry");
 });
 
 it("clears a stale shortcut filter before revealing the requested command", async () => {
