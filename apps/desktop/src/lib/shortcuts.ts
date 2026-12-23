@@ -119,10 +119,10 @@ export const SHORTCUTS = [
   { id: "project.next", label: "Next project in picker", group: "Composer", chord: k("p", { alt: true }) },
   { id: "queue.send", label: "Queue the prompt for after the turn", group: "Composer", chord: k("Enter") },
   { id: "composer.draft", label: "Save as draft", group: "Composer", chord: k("s") },
-  { id: "agent.update", label: "Update the agent's CLI", group: "Composer", chord: k("u") },
 
   { id: "notice.take", label: "Open the notification", group: "Notifications", chord: k("g") },
   { id: "notice.delete", label: "Delete worktree from notification", group: "Notifications", chord: k("d", { shift: true }) },
+  { id: "agent.update", label: "Update all agents", group: "Notifications", chord: k("u") },
 
   { id: "settings", label: "Settings", group: "General", chord: k(",") },
   { id: "theme.next", label: "Next theme", group: "General", chord: k("t", { alt: true }) },

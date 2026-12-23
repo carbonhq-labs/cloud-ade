@@ -19,7 +19,7 @@ import { IS_MAC } from "@/lib/platform";
 import { useCanvasDesktop } from "@/hooks/useCanvasDesktop";
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
-import { displayPath, invoke, listen, LOCAL, noteSession, serverOfPath } from "@/lib/transport";
+import { displayPath, invoke, listen, LOCAL, noteSession, serverOfPath, serverOfSession } from "@/lib/transport";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ExternalLink, FileDiff, MessageSquare, Minimize2, Plus } from "lucide-react";
 import { SessionToolBody, SessionToolIcon } from "@/components/layout/SessionToolTab";
@@ -262,8 +262,8 @@ import AgentMissingNotice from "@/components/composer/AgentMissingNotice";
 import ServerOfflineNotice from "@/components/composer/ServerOfflineNotice";
 import TranscriptSkeleton from "@/components/chat/TranscriptSkeleton";
 import { serverName, useLocalServer, useServer } from "@/lib/servers";
-import AgentUpdateLine from "@/components/composer/AgentUpdateLine";
-import { useAgentUpdates } from "@/hooks/useAgentUpdates";
+import AgentUpdatesCard from "@/components/AgentUpdatesCard";
+import { setBusyAgents, useAgentUpdates } from "@/hooks/useAgentUpdates";
 import LoginExpiredNotice from "@/components/composer/LoginExpiredNotice";
 import AutoContinueNotice from "@/components/composer/AutoContinueNotice";
 import RecoveryNotice from "@/components/composer/RecoveryNotice";
@@ -623,11 +623,11 @@ function App() {
         : null);
   // A new CLI version can ship new models, and every list but Claude's table is
   // cached for the life of the process.
-  const updatedHarness = agentUpdates.done;
+  const updatesLanded = agentUpdates.landed;
   useEffect(() => {
-    if (updatedHarness) refreshModels();
+    if (updatesLanded) refreshModels();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fires on a landed update alone
-  }, [updatedHarness]);
+  }, [updatesLanded]);
 
   // The turn that died for want of a login, and whether the reader has already
   // been handed the cure for that one. Held by event id rather than by session:
@@ -911,6 +911,12 @@ function App() {
   const atomItems = indexSide === false ? sessionIndexItems : atoms.active ?? NO_ITEMS;
   const workspaceItems = useMemo(() => indexSide === false ? sessionIndexItems : [...atomItems, ...sessionIndexItems],
     [atomItems, indexSide, sessionIndexItems]);
+  // Joined, so the update queue hears of a change in the answer and not of
+  // every status that moves.
+  const busyAgents = [...new Set(workspaceItems
+    .filter((s) => statusBySession[s.sessionId] === "in_progress" && serverOfSession(s.sessionId) === LOCAL)
+    .map((s) => s.harness))].sort().join("\n");
+  useEffect(() => setBusyAgents(busyAgents.split("\n").filter(Boolean) as Harness[]), [busyAgents]);
   const desktopUI = useDesktopWorkspace(atoms.inventory?.atoms, workspaceItems);
   const previewUI = demoUI ?? desktopUI;
   const atomSessionKey = (atoms.inventory?.atoms ?? []).map((a) => a.sessionId).join("\n");
@@ -3788,22 +3794,6 @@ function App() {
           draftChord && `${formatChords([draftChord])[0].join("")} to save as draft`
         )
       }
-      agentUpdate={
-        !selectedSessionId && (
-          <AgentUpdateLine
-            harness={harness}
-            // pi and fx overwrite files a live child reads; the other three
-            // install beside it, so only these two wait on a running turn.
-            waiting={
-              (harness === "pi" || harness === "fx") &&
-              sessionIndexItems.some(
-                (s) =>
-                  s.harness === harness && statusBySession[s.sessionId] === "in_progress",
-              )
-            }
-          />
-        )
-      }
       toolbar={
         <ComposerToolbar
           server={activeServer}
@@ -5032,6 +5022,7 @@ function App() {
       }}
       onDeleteWorktree={(id) => removeWorktree(id)}
     />
+    <AgentUpdatesCard />
     {whatsNew && (
       <WhatsNewCard
         release={whatsNew.release}

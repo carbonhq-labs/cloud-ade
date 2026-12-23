@@ -112,3 +112,5 @@ Open Search in the [thread demo](../demo/new-task-home.html) with the magnifying
 [file-tree.html](../demo/file-tree.html) mounts the Files tree over a faked folder: arrow keys, opening, and revealing a file without taking focus. `?rows=2000` adds a folder that size, to time opening it.
 
 [folds.html](../demo/folds.html) mounts the real sections that open and close: pull request checks, the canvas Theme list, the spend popover, interrupted work, machine launch, a shared transcript, Usage, Billing and Import. It answers `transcriptRead` itself, so no Cloud is needed.
+
+[agent-update.html](../demo/agent-update.html) mounts the agent updates card, top right (#133). Three agents are behind; `?agents=codex` picks which, and one alone draws no Update all. Its buttons start and finish a pi thread, which holds pi's update, and make installs fail (`?fail` starts that way). An install takes 2.5s. Reloading forgets that the card was closed.

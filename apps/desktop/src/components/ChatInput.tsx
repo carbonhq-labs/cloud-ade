@@ -171,9 +171,6 @@ type ChatInputProps = {
   /// Drawn where `notice` is, but never blocks sending: something already
   /// arranged that a send would cancel, like an auto-continue.
   pending?: ReactNode;
-  /// Drawn under the new thread composer, below the send hint. Informational
-  /// only, unlike `notice`: it never blocks sending.
-  agentUpdate?: ReactNode;
   activity?: { open: boolean; toggle: () => void };
   /// Beside the new thread composer's send hint: how to save the text as a
   /// draft, or that the draft on screen saves itself.
@@ -287,7 +284,6 @@ export default function ChatInput({
   canvasInputRef,
   notice,
   pending,
-  agentUpdate,
   activity,
   draftHint,
   held = null,
@@ -1345,7 +1341,6 @@ export default function ChatInput({
               )}
             </div>
             <div className="ml-auto flex min-w-0 items-center gap-2">
-              {agentUpdate}
               {activity && (
                 <Button
                   type="button"
