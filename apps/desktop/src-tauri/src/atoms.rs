@@ -4,6 +4,7 @@
 //! with the window closed. See docs/atoms.md.
 pub(crate) mod asks;
 pub(crate) mod board;
+pub(crate) mod routines;
 pub(crate) mod shared;
 #[cfg(windows)]
 pub(crate) mod windows_fs;

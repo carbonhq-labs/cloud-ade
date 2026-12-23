@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::{parent_session_id, resolve_project, send, unexpected};
 
-const SCHEDULE_HELP: &str = "`every 6h`, `every 30m from 00:10`, `daily 09:00`, `weekdays 09:00`, \
+pub(crate) const SCHEDULE_HELP: &str = "`every 6h`, `every 30m from 00:10`, `daily 09:00`, `weekdays 09:00`, \
                              `weekly mon 09:00` or `once 2026-12-02 09:00`. Intervals run from 5m to 12h.";
 
 #[derive(Subcommand)]
@@ -135,7 +135,7 @@ pub fn run(command: AutomationCommand) -> Result<(), String> {
         AutomationCommand::Ls(args) => {
             let data = ask(AutomationRequest::List)?;
             if args.json {
-                println!("{}", serde_json::to_string_pretty(&data).unwrap_or_default());
+                print_json(&data);
                 return Ok(());
             }
             let rows = data["automations"].as_array().cloned().unwrap_or_default();
@@ -174,17 +174,21 @@ fn ask(request: AutomationRequest) -> Result<Value, String> {
 fn verb(request: AutomationRequest, json: bool, say: impl Fn(&Value) -> String) -> Result<(), String> {
     let row = ask(request)?;
     match json {
-        true => println!("{}", serde_json::to_string_pretty(&row).unwrap_or_default()),
+        true => print_json(&row),
         false => eprintln!("{}", say(&row)),
     }
     Ok(())
 }
 
-fn str_of<'a>(row: &'a Value, key: &str) -> &'a str {
+pub(crate) fn print_json(value: &Value) {
+    println!("{}", serde_json::to_string_pretty(value).unwrap_or_default());
+}
+
+pub(crate) fn str_of<'a>(row: &'a Value, key: &str) -> &'a str {
     row[key].as_str().unwrap_or("")
 }
 
-fn next(row: &Value) -> String {
+pub(crate) fn next(row: &Value) -> String {
     match (row["enabled"].as_bool(), row["nextRun"].as_str()) {
         (Some(false), _) => "Paused.".into(),
         (_, Some(at)) => format!("Next run {at}."),

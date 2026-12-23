@@ -330,6 +330,7 @@ async fn ceiling_for(request: &Request) -> Result<Option<Ceiling>> {
         Request::SendMessage(send) => send.from_session_id.as_deref(),
         Request::Automation(A::Create { parent_session_id, .. }) => parent_session_id.as_deref(),
         Request::Automation(A::Edit { .. } | A::Run { .. } | A::Resume { .. }) => None,
+        Request::Routine(routine) => routine.session_id.as_deref(),
         _ => return Ok(None),
     };
     let kernel = crate::peer::calling_session(claimed).await;
@@ -383,8 +384,8 @@ fn session_named(request: &Request) -> Option<&str> {
 }
 
 /// Requests about the machine they run on — its server list, its listener,
-/// which of its sessions a task reports to — which no other machine may make
-/// for it.
+/// which of its sessions a task reports to, its Atoms' routines — which no other
+/// machine may make for it.
 fn this_machine_only(request: &Request) -> bool {
     matches!(
         request,
@@ -396,6 +397,7 @@ fn this_machine_only(request: &Request) -> bool {
             | Request::SetServerOn(_)
             | Request::SetServerWake(_)
             | Request::SetRemoteAccess(_)
+            | Request::Routine(_)
             | Request::Task(carbon_proto::TaskRequest::Adopt { .. })
     )
 }
@@ -403,7 +405,7 @@ fn this_machine_only(request: &Request) -> bool {
 #[cfg(any(feature = "serve", feature = "desktop"))]
 async fn on_machine(machine: &str, request: Request, ceiling: Option<&Ceiling>) -> Result<Response> {
     if this_machine_only(&request) {
-        bail!("`carbon machine` and `carbon server` act on this machine alone — drop --machine");
+        bail!("`carbon machine`, `carbon server` and `carbon routine` act on this machine alone — drop --machine");
     }
     if machine == "all" {
         let Request::ListSessions(list) = request else {
@@ -1025,6 +1027,11 @@ async fn dispatch_inner(
     match request {
         Request::Discover(request) => discovery::request(request, app).await,
         Request::Automation(request) => automation(request, None, app, ceiling).await,
+        Request::Routine(request) => {
+            // `ceiling_for` refused a claim the kernel contradicts; this catches a cleared one.
+            let caller = crate::peer::calling_session(request.session_id.as_deref()).await.or_else(|| request.session_id.clone());
+            Ok(Response::Routine { data: crate::atoms::routines::request(request, caller, ceiling.map(|c| c.mode)).await? })
+        }
         Request::Recovery(request) => {
             use carbon_proto::RecoveryRequest;
             let value = match request {

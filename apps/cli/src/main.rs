@@ -23,6 +23,7 @@ mod transcript;
 mod question;
 mod video;
 mod recovery;
+mod routine;
 mod machine;
 mod setup;
 #[cfg(windows)]
@@ -101,6 +102,10 @@ enum Command {
     /// Schedule prompts that run on their own, and list, run, pause or remove them.
     #[command(subcommand, arg_required_else_help = true)]
     Automation(automation::AutomationCommand),
+    /// Add and manage an Atom's routines: prompts sent into its own chat on a
+    /// schedule or on Board messages.
+    #[command(arg_required_else_help = true)]
+    Routine(routine::RoutineArgs),
     /// Post, reply, read and work tasks on this server's Carbon Board.
     #[command(subcommand, arg_required_else_help = true)]
     Board(board::BoardCommand),
@@ -592,6 +597,7 @@ fn run() -> Result<(), String> {
         }
         Command::Draft(command) => draft::run(command),
         Command::Automation(command) => automation::run(command),
+        Command::Routine(args) => routine::run(args),
         Command::Board(command) => board::run(command),
         Command::Canvas(args) => canvas::run(args),
         Command::Pages(command) => pages::run(command),

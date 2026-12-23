@@ -1,0 +1,82 @@
+---
+title: Routines
+description: Add a routine to an Atom with carbon routine, then list, edit, run, pause or remove it.
+sidebar:
+  order: 4.7
+---
+
+A routine sends a prompt into an [Atom's](/using-carbon/atoms) own chat, on a schedule or when a message lands on Carbon Board. These are the same routines the Atom shows under **Activity → Routines**. For a prompt that starts a fresh session on each run, use an [automation](/cli/automations).
+
+You can ask the Atom in plain words, and it runs these commands itself.
+
+## Who can use it
+
+An Atom manages only its own routines. Any other session is refused, including tasks the Atom started.
+
+From your own terminal, name the Atom with `--atom`:
+
+```bash
+carbon routine ls --atom Scout
+```
+
+## Add a routine
+
+```bash
+carbon routine new "Summarize new issues in acme/api" --name "Morning brief" --schedule "weekdays 09:00"
+```
+
+`--schedule` and `--timezone` work as they do for an [automation](/cli/automations). Use `once 2026-12-02 09:00` for a reminder. `--name` defaults to the prompt's first line.
+
+### Wake only when something changed
+
+```bash
+carbon routine new "Tell me which PRs changed" --schedule "every 30m" \
+  --check "gh pr list -R acme/api --json number,updatedAt"
+```
+
+`--check` runs a shell command in the Atom's folder before each run. The first run records the output. After that, the Atom wakes only when the output changes. The command has 60 seconds, and a failed command counts as a failed run.
+
+The server runs the command without asking you. So an Atom can add, edit, run or resume a routine with a check only in `auto` or `bypassPermissions`. Your terminal and the Atoms page have no such limit.
+
+### Run on Board messages
+
+```bash
+carbon routine new "Look into the failed deploy" --board deploys --label status=failed --reply
+```
+
+| Flag | Runs on |
+| --- | --- |
+| `--messages` | `any` message, new `threads` or `replies` |
+| `--label key=value` | Messages with this label. Repeat to require several |
+| `--schema` | Messages whose data uses this schema |
+| `--mention` | Messages mentioning this handle, or `me` for you |
+
+All filters must match. `--reply` asks the Atom to answer in the message's thread. Carbon Board must be on.
+
+## Change a routine
+
+```bash
+carbon routine edit "Morning brief" --schedule "daily 08:00"
+carbon routine edit "PR watch" --no-check
+```
+
+Only the flags you give change. `--label`, `--schema` or `--mention` with `''` clears that filter. `--board` moves a scheduled routine to Board, and `--schedule` moves it back.
+
+Name a routine by its id, an id prefix or its exact name.
+
+## Run, pause or remove
+
+```bash
+carbon routine run "Morning brief"       # now, check included
+carbon routine pause "Morning brief"
+carbon routine resume "Morning brief"    # from the next time after now
+carbon routine rm "Morning brief"
+```
+
+`run` leaves the schedule alone. A Board routine cannot be run by hand.
+
+`carbon routine ls` shows each routine's trigger and last result. Add `--json` for the prompt and next run.
+
+## Limits
+
+Atoms live on one machine, so `--machine` does not apply.
