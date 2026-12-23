@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { CheckCheck, CircleDashed, Plus, Undo2 } from "lucide-react";
-import { HoverCard } from "radix-ui";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import CrewAvatar from "@/components/CrewAvatar";
 import Orb from "@/components/Orb";
 import { crewAvatarState } from "@/lib/crewAvatars";
@@ -92,14 +92,12 @@ export default function ProjectsSidebar({
               const Icon = active ? Undo2 : views[target];
               const label = active ? "Show active" : `Show ${target.toLowerCase()}`;
               return (
-                <Tooltip key={target} delayDuration={700}>
-                  <TooltipTrigger asChild>
-                    <Button variant="ghost" size="icon-xs" aria-label={label}
+                <Tooltip key={target} delay={700}>
+                  <TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label={label}
                       onClick={() => setView(active ? "Projects" : target)}
-                      className="text-muted-foreground hover:text-foreground">
+                      className="text-muted-foreground hover:text-foreground" />}>
                       <Icon />
-                    </Button>
-                  </TooltipTrigger>
+                    </TooltipTrigger>
                   <TooltipContent side="bottom">{label}</TooltipContent>
                 </Tooltip>
               );
@@ -185,14 +183,13 @@ function SessionRow({ row, chat, project, active, onOpen }: {
   const asking = chat.activity === "asking";
   const unread = chat.activity === "completed";
   return (
-    <HoverCard.Root open={card.open} onOpenChange={card.onOpenChange} openDelay={0} closeDelay={100}>
-      <HoverCard.Trigger asChild onFocus={(event) => event.preventDefault()}>
-        <button type="button" aria-current={active}
+    <HoverCard open={card.open} onOpenChange={card.onOpenChange} delay={0} closeDelay={100}>
+      <HoverCardTrigger onFocus={(event) => event.preventDefault()} render={<button type="button" aria-current={active}
           className={cn(
             "relative flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md pr-1.5 text-left text-ui",
             row.depth ? "pl-6" : "pl-8",
             active ? "bg-sidebar-accent text-sidebar-accent-foreground"
-              : "text-sidebar-foreground/80 hover:bg-sidebar-accent/50 data-[state=open]:bg-sidebar-accent/50",
+              : "text-sidebar-foreground/80 hover:bg-sidebar-accent/50 data-open:bg-sidebar-accent/50",
           )}
           onPointerEnter={() => setHovered(true)}
           onPointerLeave={(event) => {
@@ -200,7 +197,7 @@ function SessionRow({ row, chat, project, active, onOpen }: {
             card.onTriggerLeave(event);
           }}
           onPointerDown={() => card.onOpenChange(false)}
-          onClick={() => onOpen(chat)}>
+          onClick={() => onOpen(chat)} />}>
           {(asking || unread) && (
             <span role="img" aria-label={asking ? "Waiting for you" : "Unread"}
               className={cn("absolute left-0 h-1.5 w-0.5 rounded-[1px]", asking ? "bg-accent-command" : "bg-accent-add")} />
@@ -218,15 +215,12 @@ function SessionRow({ row, chat, project, active, onOpen }: {
           <span className="flex w-6 shrink-0 justify-end text-xs text-muted-foreground">
             {busy ? <Orb state="working" label="Working" /> : relativeTime(chat.modified)}
           </span>
-        </button>
-      </HoverCard.Trigger>
-      <HoverCard.Portal>
-        <HoverCard.Content ref={card.cardRef} side="right" align="start" sideOffset={8} collisionPadding={12}
+        </HoverCardTrigger>
+      <HoverCardContent ref={card.cardRef} side="right" align="start" sideOffset={8} collisionPadding={12}
           className="z-50 w-max max-w-96 min-w-64 rounded-xl bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 backdrop-blur-xl data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0">
           <SessionCard item={row.item} project={project} server={machine === "This Mac" ? null : machine} />
-        </HoverCard.Content>
-      </HoverCard.Portal>
-    </HoverCard.Root>
+        </HoverCardContent>
+    </HoverCard>
   );
 }
 

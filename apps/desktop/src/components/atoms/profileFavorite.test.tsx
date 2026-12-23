@@ -10,6 +10,7 @@ import { invoke } from "@/lib/transport";
 import AtomProfile from "./AtomProfile";
 import { applyMove, toggleFavorite, type AtomMove, type MoveResult } from "./atomOrder";
 import type { Atom } from "./types";
+import { pressKey } from "@/lib/testKeys";
 
 vi.mock("@/lib/transport", async (original) => ({
   ...await original<typeof import("@/lib/transport")>(),
@@ -136,8 +137,8 @@ it("switches the Atom agent on selection without requesting a reset", async () =
   ));
   const trigger = container.querySelector<HTMLButtonElement>('[aria-label="Settings for Newbie"]')!;
   const item = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => el.textContent === name)!;
-  await act(async () => { trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
-  await act(async () => { item("Switch agent").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
+  await pressKey(trigger, "Enter");
+  await pressKey(item("Switch agent"), "ArrowRight");
   await act(async () => item("Codex").click());
   expect(onSwitchAgent).toHaveBeenCalledWith("codex");
   expect(action).not.toHaveBeenCalled();

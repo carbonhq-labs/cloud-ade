@@ -486,17 +486,14 @@ export default function IssuesView({
               right panel's, which is the point: the chord means "re-read what I
               am looking at", and never a specific thing. */}
           <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
+            <TooltipTrigger render={<Button
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Refresh"
                 className="text-muted-foreground/60 hover:text-muted-foreground"
-                onClick={refresh}
-              >
+                onClick={refresh} />}>
                 <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
-              </Button>
-            </TooltipTrigger>
+              </TooltipTrigger>
             <TooltipContent side="left">
               Refresh
               <ShortcutKeys ids={["panel.refresh"]} />
@@ -1005,23 +1002,20 @@ function RepoMenu({
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
+      <DropdownMenuTrigger render={<button
           type="button"
           className={cn(
             "flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-ui transition-colors",
             repo
               ? "bg-sidebar-accent text-sidebar-accent-foreground"
               : "text-muted-foreground hover:text-foreground",
-          )}
-        >
+          )} />}>
           <GitHubIcon className="size-3.5" />
           <span className="max-w-40 truncate">
             {repo ? repo.slice(repo.indexOf("/") + 1) : "Choose a repository"}
           </span>
           <ChevronDown className="size-3 opacity-60" />
-        </button>
-      </DropdownMenuTrigger>
+        </DropdownMenuTrigger>
 
       <DropdownMenuContent align="start" className="w-64">
         <DropdownMenuLabel>Repository</DropdownMenuLabel>
@@ -1074,21 +1068,18 @@ function LabelMenu({
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
+      <DropdownMenuTrigger render={<button
           type="button"
           className={cn(
             "flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-ui transition-colors",
             label
               ? "bg-sidebar-accent text-sidebar-accent-foreground"
               : "text-muted-foreground hover:text-foreground",
-          )}
-        >
+          )} />}>
           {picked ? <IssueLabelChip label={picked} dot /> : icon}
           <span className="max-w-40 truncate">{label ?? title}</span>
           <ChevronDown className="size-3 opacity-60" />
-        </button>
-      </DropdownMenuTrigger>
+        </DropdownMenuTrigger>
 
       <DropdownMenuContent align="end" className="max-h-96 w-56 overflow-y-auto">
         <DropdownMenuLabel>{title}</DropdownMenuLabel>
@@ -1152,8 +1143,7 @@ function FilterMenu({
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
+      <DropdownMenuTrigger render={<Button
           variant="ghost"
           size="icon-sm"
           aria-label="Filters"
@@ -1161,11 +1151,9 @@ function FilterMenu({
           // previous visit says so rather than reading as an empty workspace.
           className={cn(
             narrowed ? "text-foreground" : "text-muted-foreground/60 hover:text-muted-foreground",
-          )}
-        >
+          )} />}>
           <SlidersHorizontal className="size-3.5" />
-        </Button>
-      </DropdownMenuTrigger>
+        </DropdownMenuTrigger>
 
       <DropdownMenuContent align="end" className="w-56">
         {teams.length > 0 && (

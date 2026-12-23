@@ -41,19 +41,16 @@ export default function FontSizeRow({ slot }: { slot: (typeof FONT_SLOTS)[number
       <div className="flex items-center gap-1.5">
         {value !== fallback && (
           <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
+            <TooltipTrigger render={<Button
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`Reset to ${fallback}px`}
                 onClick={() => {
                   setFontSize(slot.id, fallback);
                   setDraft(null);
-                }}
-              >
+                }} />}>
                 <ArrowRotateAnticlockwiseOutline18 />
-              </Button>
-            </TooltipTrigger>
+              </TooltipTrigger>
             <TooltipContent>Reset to {fallback}px</TooltipContent>
           </Tooltip>
         )}

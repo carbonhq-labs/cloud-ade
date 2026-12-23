@@ -1217,8 +1217,8 @@ export function AddServer({ onClose }: { onClose: () => void }) {
 
   if (installing) return <ServerSetupDialog {...installing} onClose={onClose} />;
   return (
-    <Dialog open onOpenChange={(next) => !next && close()}>
-      <DialogContent className="grid-cols-[minmax(0,1fr)]" showClose={false} dismissible={!started}>
+    <Dialog dismissible={!started} open onOpenChange={(next) => !next && close()}>
+      <DialogContent className="grid-cols-[minmax(0,1fr)]" showClose={false}>
         <DialogHeader>
           <DialogTitle>Add server</DialogTitle>
           <DialogDescription>
@@ -1380,8 +1380,8 @@ function HostKeyDialog({
   };
 
   return (
-    <Dialog open>
-      <DialogContent className="grid-cols-[minmax(0,1fr)]" showClose={false} dismissible={false}>
+    <Dialog dismissible={false} open>
+      <DialogContent className="grid-cols-[minmax(0,1fr)]" showClose={false}>
         <DialogHeader>
           <DialogTitle>Is this the right server?</DialogTitle>
           <DialogDescription>

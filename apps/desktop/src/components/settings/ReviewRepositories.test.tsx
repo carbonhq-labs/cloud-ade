@@ -5,19 +5,20 @@ import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import * as cloud from "@/lib/workspaceCloud";
 import ReviewRepositories from "./ReviewRepositories";
+import { pressKey } from "@/lib/testKeys";
 
 const byLabel = (label: string) => document.querySelector<HTMLElement>(`[aria-label="${label}"]`)!;
 const text = () => document.body.textContent ?? "";
 const press = (el: HTMLElement) => act(async () => el.click());
 async function choose(label: string, value: string) {
-  await act(async () => { byLabel(label).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+  await pressKey(byLabel(label), "ArrowDown");
   const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')]
     .find(o => o.firstElementChild?.firstElementChild?.textContent === value);
   await act(async () => option!.click());
 }
 async function menu(trigger: string, item: string) {
   const button = [...document.querySelectorAll<HTMLElement>(".review-bulk button")].find(b => b.textContent === trigger)!;
-  await act(async () => { button.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  await pressKey(button, "Enter");
   await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(i => i.textContent === item)!.click());
 }
 

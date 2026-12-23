@@ -79,9 +79,7 @@ function Demo() {
             <Button key={id} size="sm" variant="ghost" aria-pressed={state === id} onClick={() => setState(id)}>{name}</Button>
           )}
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="icon-sm" variant="ghost" aria-label="More task states" aria-pressed={!!extra}><Ellipsis /></Button>
-            </DropdownMenuTrigger>
+            <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label="More task states" aria-pressed={!!extra} />}><Ellipsis /></DropdownMenuTrigger>
             <DropdownMenuContent side="top" align="end" className="w-40">
               {moreStates.map(([id, name]) => (
                 <DropdownMenuItem key={id} onSelect={() => setState(id)}>{name}</DropdownMenuItem>

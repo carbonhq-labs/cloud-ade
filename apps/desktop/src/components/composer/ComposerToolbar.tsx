@@ -204,9 +204,7 @@ export default function ComposerToolbar({
         />
       ))}
 
-      {managed?.privateTask ? <Tooltip><TooltipTrigger asChild>
-        <Button type="button" variant="ghost" size="sm" aria-disabled="true" className="text-muted-foreground">Auto</Button>
-      </TooltipTrigger><TooltipContent>Private Cloud tasks use Auto permissions.</TooltipContent></Tooltip> : offersPermissionModes(harness) && (
+      {managed?.privateTask ? <Tooltip><TooltipTrigger render={<Button type="button" variant="ghost" size="sm" aria-disabled="true" className="text-muted-foreground" />}>Auto</TooltipTrigger><TooltipContent>Private Cloud tasks use Auto permissions.</TooltipContent></Tooltip> : offersPermissionModes(harness) && (
         <PermissionSelector
           harness={harness}
           value={permissionMode}
@@ -272,9 +270,7 @@ export function AddContext({ onAttach, onMentionPage }: { onAttach: () => void; 
   );
   const trigger = (
     <Tooltip>
-      <TooltipTrigger asChild>
-        {onMentionPage ? <DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger> : button}
-      </TooltipTrigger>
+      <TooltipTrigger render={onMentionPage ? <DropdownMenuTrigger render={button} /> : button} />
       <TooltipContent side="top">{label}<ShortcutKeys ids={["attach"]} /></TooltipContent>
     </Tooltip>
   );

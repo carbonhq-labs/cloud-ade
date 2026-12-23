@@ -51,12 +51,10 @@ export function TabActivityBeam({ active, top = false }: { active: boolean; top?
 
 export function TabActivityOrb({ description }: { description: string }) {
   return (
-    <Tooltip delayDuration={700}>
-      <TooltipTrigger asChild>
-        <span className="-m-0.5 flex shrink-0" onPointerMove={(e) => e.stopPropagation()}>
+    <Tooltip delay={700}>
+      <TooltipTrigger render={<span className="-m-0.5 flex shrink-0" onPointerMove={(e) => e.stopPropagation()} />}>
           <Orb state="searching" size={18} label="Agent is using this tab" />
-        </span>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent side="bottom">{description}</TooltipContent>
     </Tooltip>
   );

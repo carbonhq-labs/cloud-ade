@@ -209,17 +209,14 @@ function RunRow({
             loud as the session is busy. */}
         {stoppable && (
           <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
+            <TooltipTrigger render={<Button
                 variant="ghost"
                 size="icon-xs"
                 aria-label="Stop this subagent"
                 className="mr-2 shrink-0 text-muted-foreground hover:text-foreground"
-                onClick={() => onStopTask(run.taskId!)}
-              >
+                onClick={() => onStopTask(run.taskId!)} />}>
                 <Square className="fill-current" />
-              </Button>
-            </TooltipTrigger>
+              </TooltipTrigger>
             <TooltipContent>Stop this subagent</TooltipContent>
           </Tooltip>
         )}

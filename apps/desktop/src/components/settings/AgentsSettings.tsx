@@ -42,11 +42,9 @@ export default function AgentsSettings({ cwd }: { cwd: string }) {
     <div className="flex flex-col gap-4">
       <SettingsHeaderAction>
         <Tooltip>
-          <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="Refresh agents" className="ml-auto" disabled={status.loading} onClick={refresh}>
+          <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Refresh agents" className="ml-auto" disabled={status.loading} onClick={refresh} />}>
               {status.loading ? <Spinner className="size-3.5" /> : <RefreshClockwiseOutline12 className="size-3.5" />}
-            </Button>
-          </TooltipTrigger>
+            </TooltipTrigger>
           <TooltipContent>Refresh agents</TooltipContent>
         </Tooltip>
       </SettingsHeaderAction>
@@ -98,7 +96,7 @@ function AgentRow({ agent, server, onToggle, onRemove }: { agent: AcpAgent; serv
         </div>
         {confirming ? <CancelOrConfirm verb="Remove" autoFocus onCancel={() => setConfirming(false)} onConfirm={() => void run(onRemove)} /> : <div className="flex shrink-0 items-center gap-1">
           <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" aria-label={`${agent.name} options`} disabled={busy}><DotsOutline12 className="size-3.5" /></Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`${agent.name} options`} disabled={busy} />}><DotsOutline12 className="size-3.5" /></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {!agent.custom && <DropdownMenuItem onSelect={() => { setCommand(agent.package ? "" : agent.executable); setEditing(true); }}><PenOutline12 className="size-3" />Choose executable</DropdownMenuItem>}
               {agent.overridden && <DropdownMenuItem onSelect={() => void run(() => saveExecutable(null))}><RefreshClockwiseOutline12 className="size-3" />Use catalog command</DropdownMenuItem>}

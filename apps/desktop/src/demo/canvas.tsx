@@ -155,12 +155,10 @@ function Outline({ box, label, dashed, children }: { box: Box; label?: string; d
 function IconButton({ label, keys, active, disabled, onClick, children }: { label: string; keys?: string; active?: boolean; disabled?: boolean; onClick?: () => void; children: ReactNode }) {
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={label} aria-pressed={active} aria-disabled={disabled} onClick={disabled ? undefined : onClick}
-          className={cn("size-7 text-muted-foreground", active && "bg-muted text-foreground", disabled && "opacity-40")}>
+      <TooltipTrigger render={<Button variant="ghost" size="icon" aria-label={label} aria-pressed={active} aria-disabled={disabled} onClick={disabled ? undefined : onClick}
+          className={cn("size-7 text-muted-foreground", active && "bg-muted text-foreground", disabled && "opacity-40")} />}>
           {children}
-        </Button>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent side="top">{label}{keys && <span className="ml-2 text-muted-foreground">{keys}</span>}</TooltipContent>
     </Tooltip>
   );
@@ -353,13 +351,11 @@ function Demo() {
     <nav aria-label="Navigation" className="flex shrink-0 flex-col items-center gap-1 pt-1 pb-2" style={{ width: RAIL_W }}>
       {([["Home", <House3Glyph18 />], ["Spaces", <FilesGlyph18 />], ["Issues", <CircleDot />], ["Canvas", <Frame />]] as [string, ReactNode][]).map(([label, glyph]) => (
         <Tooltip key={label}>
-          <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" aria-label={label} aria-current={label === "Canvas" ? "page" : undefined}
+          <TooltipTrigger render={<Button variant="ghost" size="icon" aria-label={label} aria-current={label === "Canvas" ? "page" : undefined}
               className={cn("size-9 text-muted-foreground transition-none hover:bg-sidebar-accent/50 hover:text-foreground [&_svg:not([class*='size-'])]:size-4.5",
-                label === "Canvas" && "bg-sidebar-accent text-foreground hover:bg-sidebar-accent")}>
+                label === "Canvas" && "bg-sidebar-accent text-foreground hover:bg-sidebar-accent")} />}>
               {glyph}
-            </Button>
-          </TooltipTrigger>
+            </TooltipTrigger>
           <TooltipContent side="right">{label}</TooltipContent>
         </Tooltip>
       ))}

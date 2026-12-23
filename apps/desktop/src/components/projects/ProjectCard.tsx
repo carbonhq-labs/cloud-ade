@@ -24,14 +24,12 @@ function CardAction({ label, icon: Icon, pressed, onClick }: {
   onClick: () => void;
 }) {
   return (
-    <Tooltip delayDuration={500}>
-      <TooltipTrigger asChild>
-        <Button type="button" size="icon-sm" variant="ghost" aria-label={label}
+    <Tooltip delay={500}>
+      <TooltipTrigger render={<Button type="button" size="icon-sm" variant="ghost" aria-label={label}
           aria-pressed={pressed} onClick={onClick}
-          className="text-muted-foreground transition-colors duration-150 ease-out aria-pressed:text-foreground active:not-aria-[haspopup]:translate-y-0">
+          className="text-muted-foreground transition-colors duration-150 ease-out aria-pressed:text-foreground active:not-aria-[haspopup]:translate-y-0" />}>
           <Icon className="size-4" strokeWidth={1.75} fill={pressed ? "currentColor" : "none"} />
-        </Button>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>
   );
@@ -43,16 +41,14 @@ function CardPath({ path, folder = false }: { path: string; folder?: boolean }) 
   const display = shortFolder(path);
   const split = folder ? display.replace(/\/+$/, "").lastIndexOf("/") + 1 : display.length;
   return (
-    <Tooltip delayDuration={500} open={open} onOpenChange={(next) => {
+    <Tooltip delay={500} open={open} onOpenChange={(next) => {
       const parts = label.current?.children;
       setOpen(next && !!parts && Array.from(parts).some((part) => part.scrollWidth > part.clientWidth));
     }}>
-      <TooltipTrigger asChild>
-        <span ref={label} className="flex min-w-0 flex-1 items-baseline overflow-hidden whitespace-nowrap">
+      <TooltipTrigger render={<span ref={label} className="flex min-w-0 flex-1 items-baseline overflow-hidden whitespace-nowrap" />}>
           <span className="truncate text-xs text-muted-foreground">{display.slice(0, split)}</span>
           {folder && <span className="max-w-full shrink-0 truncate">{display.slice(split)}</span>}
-        </span>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent className="break-all">{path}</TooltipContent>
     </Tooltip>
   );

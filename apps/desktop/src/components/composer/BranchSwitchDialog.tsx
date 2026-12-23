@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Popover as PopoverPrimitive } from "radix-ui";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 
 import { Button } from "@/components/ui/button";
 
@@ -43,32 +43,31 @@ export default function BranchSwitchDialog({
   }, [target]);
 
   return (
-    <PopoverPrimitive.Root
+    <Popover
       open={target !== null}
-      onOpenChange={(open) => !open && onCancel()}
+      onOpenChange={(open, details) => {
+        if (open) return;
+        if (details.reason === "focus-out" || (details.reason === "outside-press" && !armed.current)) details.cancel();
+        else onCancel();
+      }}
     >
       {/* Zero-size and pinned to the wrapper's start edge: the anchor decides
           where the popover sits, and must not take part in the toolbar's flex
           layout or it would shift the controls around it. */}
-      <PopoverPrimitive.Anchor className="absolute inset-y-0 left-0 w-0" />
+      <PopoverAnchor className="absolute inset-y-0 left-0 w-0" />
 
-      <PopoverPrimitive.Portal>
-        <PopoverPrimitive.Content
+      <PopoverContent
           side="top"
           align="start"
           sideOffset={8}
-          // The click that picks a branch also closes the dropdown, and Radix
+          // The click that picks a branch also closes the dropdown, and the menu
           // then restores focus to its trigger — both land in the tick this
           // popover mounts in and would dismiss it instantly. Focus is refused
           // outright (the dropdown's trigger legitimately wants it back), while
           // outside *clicks* are only swallowed for that first tick, so
           // click-away still closes this normally.
-          onOpenAutoFocus={(e) => e.preventDefault()}
-          onCloseAutoFocus={(e) => e.preventDefault()}
-          onFocusOutside={(e) => e.preventDefault()}
-          onInteractOutside={(e) => {
-            if (!armed.current) e.preventDefault();
-          }}
+          initialFocus="none"
+          finalFocus="none"
           className="z-50 flex w-72 flex-col gap-3 rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-lg data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
         >
           <div className="flex flex-col gap-0.5">
@@ -126,8 +125,7 @@ export default function BranchSwitchDialog({
               Cancel
             </Button>
           </div>
-        </PopoverPrimitive.Content>
-      </PopoverPrimitive.Portal>
-    </PopoverPrimitive.Root>
+        </PopoverContent>
+    </Popover>
   );
 }

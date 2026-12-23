@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Check, ChevronDown, FolderGit2 } from "lucide-react";
-import { Popover } from "radix-ui";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { selectWorkspace, type Overview, type Workspace } from "@/lib/workspaceCloud";
 import { SelectField } from "@/components/ui/select-field";
 import { OrganizationTasks } from "../OrganizationTasks";
@@ -48,11 +48,11 @@ function Picker({ member = false, options, value, pick }: {
       {!item && <span className="ml-auto text-muted-foreground">{options.length}</span>}
     </button>;
   }
-  return <Popover.Root onOpenChange={() => search("")}>
-    <Popover.Trigger className="activity-picker"><span>{name}</span>
+  return <Popover onOpenChange={() => search("")}>
+    <PopoverTrigger className="activity-picker"><span>{name}</span>
       <Avatar member={member} item={selected[0] ?? options[0]} /><span className="truncate">{label}</span><ChevronDown size={11} />
-    </Popover.Trigger>
-    <Popover.Portal><Popover.Content className="activity-menu" align="end" sideOffset={4} collisionPadding={10} aria-label={name + "s"}>
+    </PopoverTrigger>
+    <PopoverContent className="activity-menu" align="end" sideOffset={4} collisionPadding={10} aria-label={name + "s"}>
       <input type="search" aria-label={"Filter " + name.toLowerCase() + "s"} placeholder={"Filter " + name.toLowerCase() + "s"}
         value={query} onChange={e => search(e.target.value)}
         onKeyDown={e => {
@@ -63,8 +63,8 @@ function Picker({ member = false, options, value, pick }: {
           }
         }} />
       <div>{option()}<p>{name}s</p>{filtered.map(option)}{!filtered.length && <p>No matches</p>}</div>
-    </Popover.Content></Popover.Portal>
-  </Popover.Root>;
+    </PopoverContent>
+  </Popover>;
 }
 
 const ranges: Range[] = ["24h","7d","30d","90d"];
@@ -72,9 +72,9 @@ function Dates({ filters, now, apply }: { filters: Filters; now: number; apply: 
   const [open, setOpen] = useState(false);
   return <div className="activity-dates" role="group" aria-label="Period">
     {ranges.map(range => <button key={range} aria-pressed={range === filters.range} onClick={() => apply({ range })}>{range}</button>)}
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger aria-pressed={filters.range === "Custom"}>{filters.range === "Custom" ? filters.from + " – " + filters.to : "Custom"}</Popover.Trigger>
-      <Popover.Portal><Popover.Content className="activity-menu" align="start" sideOffset={4} aria-label="Custom dates">
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger aria-pressed={filters.range === "Custom"}>{filters.range === "Custom" ? filters.from + " – " + filters.to : "Custom"}</PopoverTrigger>
+      <PopoverContent className="activity-menu" align="start" sideOffset={4} aria-label="Custom dates">
         <form onSubmit={event => {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
@@ -93,8 +93,8 @@ function Dates({ filters, now, apply }: { filters: Filters; now: number; apply: 
           </label>)}
           <button type="submit">Apply</button>
         </form>
-      </Popover.Content></Popover.Portal>
-    </Popover.Root>
+      </PopoverContent>
+    </Popover>
   </div>;
 }
 

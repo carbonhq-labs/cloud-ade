@@ -133,7 +133,7 @@
     font-size: var(--text-ui);
     &[role="menuitem"] { padding-right: 9px; }
     & > svg { width: 14px; height: 14px; }
-    &:is([data-highlighted], [data-state="open"]) {
+    &:is([data-highlighted], [data-open]) {
       background: color-mix(in oklab, var(--foreground) 7%, transparent);
     }
   }

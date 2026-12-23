@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Check, Plus } from "lucide-react";
-import { Popover } from "radix-ui";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 export function PullOptions({ field, options, selected, toggle, mark, busy, disabled }: {
   field: "reviewers" | "labels";
@@ -27,12 +27,12 @@ export function PullOptions({ field, options, selected, toggle, mark, busy, disa
     row.current?.scrollIntoView({ block: "nearest" });
   }, [active, query]);
 
-  return <Popover.Root open={open} onOpenChange={next => {
+  return <Popover open={open} onOpenChange={next => {
     setOpen(next);
     setQuery("");
     setActive(-1);
   }}>
-    <Popover.Trigger disabled={disabled} className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 hover:bg-muted aria-expanded:bg-muted [&>svg]:size-3" aria-label={selected.length ? "Edit " + field + ", " + selected.join(", ") : add}>
+    <PopoverTrigger disabled={disabled} className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 hover:bg-muted aria-expanded:bg-muted [&>svg]:size-3" aria-label={selected.length ? "Edit " + field + ", " + selected.join(", ") : add}>
       {selected.length ? <>
         <span className="flex h-[18px] shrink-0 items-center -space-x-1 *:not-first:ring-1 *:ring-background">
           {visible.map(name => <span key={name} className="inline-flex rounded-full">{mark(name)}</span>)}
@@ -40,11 +40,10 @@ export function PullOptions({ field, options, selected, toggle, mark, busy, disa
         {visible.length === 1 && <span className="truncate">{selected[0]}</span>}
         {remaining > 0 && <span className="text-muted-foreground">+{remaining}</span>}
       </> : <><Plus />{add}</>}
-    </Popover.Trigger>
-    <Popover.Portal>
-      <Popover.Content align="start" sideOffset={4} collisionPadding={8} aria-label={add}
+    </PopoverTrigger>
+    <PopoverContent align="start" sideOffset={4} collisionPadding={8} aria-label={add}
         style={{ width: people ? 288 : 320 }}
-        className="z-50 flex max-h-(--radix-popover-content-available-height) max-w-(--radix-popover-content-available-width) flex-col overflow-hidden rounded-2xl bg-popover text-ui text-popover-foreground shadow-lg ring-1 ring-foreground/10 backdrop-blur-xl">
+        className="z-50 flex max-h-(--available-height) max-w-(--available-width) flex-col overflow-hidden rounded-2xl bg-popover text-ui text-popover-foreground shadow-lg ring-1 ring-foreground/10 backdrop-blur-xl">
         <input role="combobox" aria-label={search} placeholder={search} aria-expanded aria-autocomplete="list"
           aria-controls={id} aria-activedescendant={matches[active] ? id + active : undefined}
           className="h-[37px] w-full shrink-0 border-b border-hairline px-3.5 outline-none placeholder:text-muted-foreground/70"
@@ -78,7 +77,6 @@ export function PullOptions({ field, options, selected, toggle, mark, busy, disa
             ))}
           </>}
         </div>
-      </Popover.Content>
-    </Popover.Portal>
-  </Popover.Root>;
+      </PopoverContent>
+  </Popover>;
 }

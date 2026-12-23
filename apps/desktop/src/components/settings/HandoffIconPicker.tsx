@@ -1,4 +1,4 @@
-import { Popover } from "radix-ui";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 import { CUSTOM_HANDOFF_ICON, CUSTOM_HANDOFF_ICONS, handoffIcon } from "@/components/composer/handoffIcons";
 import { useRovingGroup } from "@/components/ThemeSwatches";
@@ -31,28 +31,20 @@ export default function HandoffIconPicker({
   const Current = handoffIcon(null, value);
 
   return (
-    <Popover.Root>
+    <Popover>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <Popover.Trigger asChild>
-            <Button variant="outline" size="icon" className="shrink-0" aria-label={`Icon for ${name}`}>
+        <TooltipTrigger render={<PopoverTrigger render={<Button variant="outline" size="icon" className="shrink-0" aria-label={`Icon for ${name}`} />} />}>
               <Current className="size-3.5" strokeWidth={1.5} />
-            </Button>
-          </Popover.Trigger>
-        </TooltipTrigger>
+            </TooltipTrigger>
         <TooltipContent>Change icon</TooltipContent>
       </Tooltip>
-      <Popover.Portal>
-        <Popover.Content
+      <PopoverContent
           align="start"
           sideOffset={6}
           collisionPadding={12}
           aria-label="Button icon"
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            roving.refs.current[index]?.focus();
-          }}
-          className="z-50 max-h-(--radix-popover-content-available-height) w-72 max-w-[calc(100vw-24px)] overflow-y-auto rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-md outline-none backdrop-blur-xl"
+          initialFocus={() => roving.refs.current[index]}
+          className="z-50 max-h-(--available-height) w-72 max-w-[calc(100vw-24px)] overflow-y-auto rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-md outline-none backdrop-blur-xl"
         >
           <div
             role="radiogroup"
@@ -95,8 +87,7 @@ export default function HandoffIconPicker({
               );
             })}
           </div>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+        </PopoverContent>
+    </Popover>
   );
 }

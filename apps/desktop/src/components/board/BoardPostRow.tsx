@@ -75,11 +75,9 @@ function BoardMention({ text }: { text: string }) {
   const owner = useBoardOwner();
   if (!owner || !isOwnerMention(text, owner)) return <strong className="board-link-ink">{text}</strong>;
   return <Tooltip>
-    <TooltipTrigger asChild>
-      <strong tabIndex={0} className="board-link-ink board-owner-mention">
+    <TooltipTrigger render={<strong tabIndex={0} className="board-link-ink board-owner-mention" />}>
         <BoardOwnerAvatar owner={owner} size={14} />{text}<span className="sr-only"> ({owner.name})</span>
-      </strong>
-    </TooltipTrigger>
+      </TooltipTrigger>
     <TooltipContent>{owner.name}</TooltipContent>
   </Tooltip>;
 }
@@ -215,9 +213,7 @@ export function BoardPostRow({ post, mentions = [], onLink, onReply, onWake, onM
         {onWake && <HeaderIconButton label="Wake an Atom" onClick={onWake}><AtSign /></HeaderIconButton>}
         {onMakeTask && !post.task && <HeaderIconButton label="Make a task" onClick={() => void makeTask()} disabled={makingTask}><ClipboardCheckGlyph18 /></HeaderIconButton>}
         <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button type="button" variant="ghost" size="icon-xs" aria-label="More message actions"><MoreHorizontal /></Button>
-          </DropdownMenuTrigger>
+          <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" aria-label="More message actions" />}><MoreHorizontal /></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={() => {
               setError("");

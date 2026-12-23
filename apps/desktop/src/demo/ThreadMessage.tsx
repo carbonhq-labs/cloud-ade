@@ -125,14 +125,14 @@ function Actions({ sessionId, text, ts }: ThreadMessageProps & { sessionId: stri
     <div ref={actions} className="thread-actions" role="group" aria-label="Message actions">
       <time dateTime={ts} className="mr-1 px-1 text-xs">{messageTime(ts)}</time>
       <MessageReactionPicker selected={selected} onSelect={react} />
-      <Button variant="ghost" size="icon-xs" aria-label="Reply" onClick={e => {
+      <Button variant="ghost" size="icon-xs" aria-label="Reply" onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
         setAtomReply(sessionId, plain());
         const pane = e.currentTarget.closest("aside, .conversation-column");
         pane?.querySelector<HTMLElement>(".managed-composer [contenteditable=true], .conversation-footer [contenteditable=true]")?.focus();
       }}><Reply /></Button>
       <Button variant="ghost" size="icon-xs" aria-label={failed ? "Copy failed" : copied ? "Copied" : "Copy response"} onClick={() => copy(plain())}>{copied ? <Check /> : <Copy />}</Button>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs" aria-label="More message actions"><Ellipsis /></Button></DropdownMenuTrigger>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" aria-label="More message actions" />}><Ellipsis /></DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="rounded-2xl">
           <DropdownMenuItem className="rounded-full" onSelect={() => void copy(text)}><FileText />Copy Markdown</DropdownMenuItem>
         </DropdownMenuContent>

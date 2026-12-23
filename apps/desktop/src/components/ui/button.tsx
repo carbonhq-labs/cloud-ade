@@ -1,4 +1,6 @@
 import * as React from "react"
+import { Button as ButtonPrimitive } from "@ui-sdk/react/button"
+import { renderElement } from "@ui-sdk/react/primitive"
 import { cva, type VariantProps } from "class-variance-authority"
 
 import { cn } from "@/lib/utils"
@@ -71,14 +73,33 @@ const buttonVariants = cva(
   }
 )
 
+type ButtonBaseProps = Omit<React.ComponentProps<typeof ButtonPrimitive>, "onClick" | "className" | "style" | "children"> &
+  Pick<React.ComponentProps<"button">, "className" | "style" | "children"> & { onClick?: React.MouseEventHandler<any>; "data-slot"?: string }
+
+/// A button with no look of its own. It keeps two things native: `type` falls
+/// back to `submit`, which forms here rely on, and a handler's promise is not
+/// passed on, since UI SDK ignores presses until one settles.
+function ButtonBase({ type = "submit", onClick, render, "data-slot": slot, ...props }: ButtonBaseProps) {
+  return (
+    <ButtonPrimitive
+      type={type}
+      onClick={onClick && ((event) => void onClick(event))}
+      // The part writes its own slot last, and a trigger's has to win over it:
+      // styles tell a plain button from one that opens something.
+      render={(part, state) => renderElement("button", { ...part, "data-slot": slot }, render, state)}
+      {...props}
+    />
+  )
+}
+
 function Button({
   className,
   variant = "default",
   size = "default",
   ...props
-}: React.ComponentProps<"button"> & VariantProps<typeof buttonVariants>) {
+}: ButtonBaseProps & VariantProps<typeof buttonVariants>) {
   return (
-    <button
+    <ButtonBase
       data-slot="button"
       data-variant={variant}
       data-size={size}
@@ -88,4 +109,4 @@ function Button({
   )
 }
 
-export { Button, buttonVariants }
+export { Button, ButtonBase, buttonVariants }

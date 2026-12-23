@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Braces, Brush, Globe, type LucideIcon, Check, CircleAlert, Cloud, FolderClosed, Laptop, LoaderCircle, Palette, Plus, RotateCcw, SquareTerminal } from "lucide-react";
-import { Popover } from "radix-ui";
+import { Popover, PopoverTrigger } from "@/components/ui/popover";
 import CarbonIcon from "@/components/CarbonIcon";
 import ChatInput from "@/components/ChatInput";
 import PermissionSelector from "@/components/composer/PermissionSelector";
@@ -89,11 +89,9 @@ export default function CloudDemo() {
   const pickers = (
     <>
       <DropdownMenu modal={false} open={open === "machine"} onOpenChange={(show) => toggleMenu("machine", show)}>
-        <DropdownMenuTrigger asChild>
-          <Button type="button" variant="ghost" size="sm" className={trigger} aria-label={`Run on, ${machineName}`}>
+        <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="sm" className={trigger} aria-label={`Run on, ${machineName}`} />}>
             {setup ? <Cloud /> : <Laptop />}{machineName}
-          </Button>
-        </DropdownMenuTrigger>
+          </DropdownMenuTrigger>
         <DropdownMenuContent aria-label="Run on" side="top" sideOffset={0} className="w-[303px] rounded-2xl p-1.5 shadow-lg" collisionPadding={8}>
           <DropdownMenuLabel className="mx-2 mb-1 border-b border-hairline px-px pb-2">Run on</DropdownMenuLabel>
           <DropdownMenuRadioGroup value={setup ? "cloud" : "local"}>
@@ -109,18 +107,16 @@ export default function CloudDemo() {
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      <Popover.Root open={open === "project"} onOpenChange={(show) => toggleMenu("project", show)}>
-        <Popover.Trigger asChild>
-          <Button type="button" variant="ghost" size="sm"
+      <Popover open={open === "project"} onOpenChange={(show) => toggleMenu("project", show)}>
+        <PopoverTrigger render={<Button type="button" variant="ghost" size="sm"
             className={cn(trigger, "min-w-0 max-w-52 shrink", !current && "text-muted-foreground/80")}
-            aria-label={current ? `Project, ${current.name}` : "Choose project"}>
+            aria-label={current ? `Project, ${current.name}` : "Choose project"} />}>
             <ProjectIcon className={current?.color} /><span className="truncate">{current?.name ?? "Choose project"}</span>
-          </Button>
-        </Popover.Trigger>
+          </PopoverTrigger>
         {open === "project" && <ProjectMenu items={items} current={current} onPick={selectProject}
           icon={(item) => <item.icon className={cn("size-3.5 shrink-0 text-muted-foreground", item.color)} strokeWidth={1.75} />}
           onCreate={(name) => { setOpen(null); setCreating(name); }} />}
-      </Popover.Root>
+      </Popover>
     </>
   );
 

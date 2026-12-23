@@ -1,4 +1,4 @@
-import { Popover } from "radix-ui";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import ProfileIcon from "@/components/ProfileIcon";
 import { useRovingGroup } from "@/components/ThemeSwatches";
 import { Button } from "@/components/ui/button";
@@ -20,24 +20,16 @@ export default function ProjectAppearancePicker({ value, label, onChange, open, 
   const colors = useRovingGroup(PROFILE_COLORS.length, colorIndex, (index) => pickColor(PROFILE_COLORS[index].id));
   const icons = useRovingGroup(PROFILE_ICONS.length, iconIndex, (index) => pickIcon(PROFILE_ICONS[index]));
   return (
-    <Popover.Root open={open} onOpenChange={onOpenChange}>
+    <Popover open={open} onOpenChange={onOpenChange}>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <Popover.Trigger asChild>
-            <Button variant="ghost" size="icon-sm" className="size-7 shrink-0" aria-label={label}>
+        <TooltipTrigger render={<PopoverTrigger render={<Button variant="ghost" size="icon-sm" className="size-7 shrink-0" aria-label={label} />} />}>
               <ProfileIcon appearance={value} className="size-4" />
-            </Button>
-          </Popover.Trigger>
-        </TooltipTrigger>
+            </TooltipTrigger>
         <TooltipContent>Change icon and color</TooltipContent>
       </Tooltip>
-      <Popover.Portal>
-        <Popover.Content align="start" sideOffset={6} collisionPadding={12} aria-label="Project icon and color"
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            (value.image ? icons.refs.current[iconIndex] : colors.refs.current[colorIndex])?.focus();
-          }}
-          className="z-50 max-h-(--radix-popover-content-available-height) w-72 max-w-[calc(100vw-24px)] overflow-y-auto rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-md outline-none backdrop-blur-xl">
+      <PopoverContent align="start" sideOffset={6} collisionPadding={12} aria-label="Project icon and color"
+          initialFocus={() => value.image ? icons.refs.current[iconIndex] : colors.refs.current[colorIndex]}
+          className="z-50 max-h-(--available-height) w-72 max-w-[calc(100vw-24px)] overflow-y-auto rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-md outline-none backdrop-blur-xl">
           {!value.image && <><div role="radiogroup" aria-label="Project color" onKeyDown={colors.onKeyDown} className="grid grid-cols-8 gap-1">
             {PROFILE_COLORS.map((color, index) => (
               <button key={color.id} ref={(node) => { colors.refs.current[index] = node; }} type="button" role="radio" aria-label={color.label}
@@ -68,8 +60,7 @@ export default function ProjectAppearancePicker({ value, label, onChange, open, 
               </button>
             ))}
           </div>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+        </PopoverContent>
+    </Popover>
   );
 }

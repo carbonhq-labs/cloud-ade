@@ -237,8 +237,7 @@ export default function ChangesView({
         <div className="flex h-9 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border px-1">
           {scopes.map(({ value, label }) => (
             <Tooltip key={value}>
-              <TooltipTrigger asChild>
-                <button
+              <TooltipTrigger render={<button
                   type="button"
                   onClick={() => setSubTabPick(value)}
                   className={cn(
@@ -246,14 +245,12 @@ export default function ChangesView({
                     subTab === value
                       ? "bg-sidebar-accent text-sidebar-accent-foreground"
                       : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
+                  )} />}>
                   {label}
                   {value === "uncommitted" && workingFiles.length > 0 && (
                     <span className="ml-1 text-muted-foreground">{workingFiles.length}</span>
                   )}
-                </button>
-              </TooltipTrigger>
+                </TooltipTrigger>
               {/* Keycaps alone, like the view row above: the name is already on
                   the button, and one chord steps the row.
 

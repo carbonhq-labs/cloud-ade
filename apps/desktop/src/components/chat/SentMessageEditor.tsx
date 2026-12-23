@@ -152,12 +152,10 @@ export default function SentMessageEditAction({ eventId, own }: { eventId?: stri
       {edited && <span className="text-ui text-muted-foreground">Edited · replayed</span>}
       {own && context.latest === eventId && (
         <Tooltip>
-          <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon-xs" aria-label="Edit message" onClick={() => context.open(eventId)}
-              className="text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/message:opacity-100 focus-visible:opacity-100">
+          <TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label="Edit message" onClick={() => context.open(eventId)}
+              className="text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/message:opacity-100 focus-visible:opacity-100" />}>
               <Pencil className="size-3.5" />
-            </Button>
-          </TooltipTrigger>
+            </TooltipTrigger>
           <TooltipContent>Edit message</TooltipContent>
         </Tooltip>
       )}

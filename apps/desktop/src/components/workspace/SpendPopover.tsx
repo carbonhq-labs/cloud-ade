@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
-import { Popover } from "radix-ui";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 import { amount, tokens } from "./amount";
 
@@ -57,11 +57,11 @@ export function SpendPopover({ spend, value }: { spend: Spend; value: string | n
   }
   const { total, credits, api } = spend;
 
-  return <Popover.Root open={!!mode} onOpenChange={open => {
+  return <Popover open={!!mode} onOpenChange={open => {
     cancel();
     setMode(open ? "pinned" : null);
   }}>
-    <Popover.Trigger type="button"
+    <PopoverTrigger type="button"
       aria-label={`Usage · ${tokens(total)} tokens · ${credits == null ? "Unavailable" : amount(credits)} AI credits spent · ${api} estimated API value`}
       className="flex h-6 shrink-0 items-baseline gap-1 whitespace-nowrap rounded-full px-2 leading-6 tabular-nums hover:bg-foreground/5 aria-expanded:bg-foreground/10"
       onPointerEnter={event => {
@@ -76,15 +76,12 @@ export function SpendPopover({ spend, value }: { spend: Spend; value: string | n
       }} onPointerLeave={leave}>
       <span className="text-foreground">{tokens(total)}</span> tokens
       <span className="ml-0.5 text-foreground/50">{value}</span>
-    </Popover.Trigger>
-    <Popover.Portal>
-      <Popover.Content side="top" align="end" sideOffset={5} collisionPadding={10} aria-label="Conversation usage"
-        onOpenAutoFocus={event => { if (mode === "hover") event.preventDefault(); }}
-        onCloseAutoFocus={event => { if (document.activeElement !== document.body) event.preventDefault(); }}
+    </PopoverTrigger>
+    <PopoverContent side="top" align="end" sideOffset={5} collisionPadding={10} aria-label="Conversation usage"
+        initialFocus={mode === "hover" ? "none" : "auto"}
         onPointerEnter={cancel} onPointerLeave={leave} onPointerDown={() => setMode("pinned")}
-        className="scrollbar-overlay z-50 max-h-(--radix-popover-content-available-height) w-96 max-w-[calc(100vw-20px)] overflow-y-auto rounded-2xl border border-foreground/10 bg-popover dark:bg-[#222223] text-[13px] text-muted-foreground tabular-nums shadow-lg outline-none">
+        className="scrollbar-overlay z-50 max-h-(--available-height) w-96 max-w-[calc(100vw-20px)] overflow-y-auto rounded-2xl border border-foreground/10 bg-popover dark:bg-[#222223] text-[13px] text-muted-foreground tabular-nums shadow-lg outline-none">
         <Breakdown spend={spend} />
-      </Popover.Content>
-    </Popover.Portal>
-  </Popover.Root>;
+      </PopoverContent>
+  </Popover>;
 }

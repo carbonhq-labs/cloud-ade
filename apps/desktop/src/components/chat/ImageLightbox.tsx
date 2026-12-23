@@ -1,5 +1,5 @@
-import { useState, type MouseEvent } from "react";
-import { Dialog } from "radix-ui";
+import { useState, type MouseEvent , type ComponentProps } from "react";
+import { Dialog, DialogBackdrop, DialogClose, DialogContent as DialogPopup, DialogTitle as DialogHeading } from "@ui-sdk/react/dialog";
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Play, X } from "lucide-react";
 
 import VideoPlayer from "@/components/chat/VideoPlayer";
@@ -68,7 +68,7 @@ export function Thumb({ item, className }: { item: LightboxImage; className?: st
 /// The index *is* the state, so opening at a picture and stepping to the next
 /// are the same operation.
 ///
-/// Radix's primitive directly rather than a `ui/dialog` wrapper: this needs an
+/// UI SDK's parts directly rather than a `ui/dialog` wrapper: this needs an
 /// overlay, a title for screen readers, and a close, and none of the header /
 /// description / footer slots a general dialog carries.
 export default function ImageLightbox({
@@ -76,16 +76,16 @@ export default function ImageLightbox({
   index,
   onIndex,
   onClose,
-  onCloseAutoFocus,
+  finalFocus,
 }: {
   images: LightboxImage[];
   /// `null` is closed.
   index: number | null;
   onIndex: (index: number) => void;
   onClose: () => void;
-  onCloseAutoFocus?: (event: Event) => void;
+  finalFocus?: ComponentProps<typeof DialogPopup>["finalFocus"];
 }) {
-  // Held across the close, because Radix keeps `Content` mounted while it fades
+  // Held across the close, because the content stays mounted while it fades
   // out and `index` is already `null` by then — without this the picture swaps
   // to the first one on the way out, which is the frame the eye follows.
   const [lastAt, setLastAt] = useState(0);
@@ -101,7 +101,7 @@ export default function ImageLightbox({
   const step = (delta: number) => onIndex((at + delta + images.length) % images.length);
   const many = images.length > 1;
 
-  // `Content` covers the viewport, so Radix's own outside-press never fires —
+  // `Content` covers the viewport, so the dialog's own outside press never fires —
   // every click is inside it. Closing on the target being the element itself is
   // what tells the dark surround from the things drawn on it: a click that
   // reached the picture, a chevron or the filmstrip is reported against *that*,
@@ -114,15 +114,15 @@ export default function ImageLightbox({
   };
 
   return (
-    <Dialog.Root open={index !== null} onOpenChange={(open) => !open && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/80 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
+    <Dialog open={index !== null} onOpenChange={(open) => !open && onClose()}>
+      <>
+        <DialogBackdrop className="fixed inset-0 z-50 bg-black/80 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
 
-        <Dialog.Content
-          onCloseAutoFocus={onCloseAutoFocus}
+        <DialogPopup
+          finalFocus={finalFocus}
           // Handled here rather than on the window: the dialog holds focus while
           // it is open, so the keys are scoped to it without a listener that has
-          // to be told when to stop caring. Escape is Radix's own.
+          // to be told when to stop caring. Escape is the dialog's own.
           onKeyDown={(e) => {
             // A video's seek slider answers the arrows itself.
             if (!many || e.target instanceof HTMLInputElement) return;
@@ -140,7 +140,7 @@ export default function ImageLightbox({
           {/* The filename, which the frame otherwise doesn't say. Visually
               hidden: it is the label a screen reader needs to announce the
               dialog, and on screen the image is its own title. */}
-          <Dialog.Title className="sr-only">{current.name}</Dialog.Title>
+          <DialogHeading className="sr-only">{current.name}</DialogHeading>
 
           {/* The image is capped against *this* box rather than the viewport, so
               the filmstrip below can never be pushed off the bottom — the column
@@ -267,14 +267,12 @@ export default function ImageLightbox({
           <div className="fixed top-4 right-4 flex items-center gap-2">
             <Kbd>Esc</Kbd>
 
-            <Dialog.Close asChild>
-              <Button type="button" variant="secondary" size="icon-sm" aria-label="Close">
+            <DialogClose render={<Button type="button" variant="secondary" size="icon-sm" aria-label="Close" />}>
                 <X />
-              </Button>
-            </Dialog.Close>
+              </DialogClose>
           </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+        </DialogPopup>
+      </>
+    </Dialog>
   );
 }

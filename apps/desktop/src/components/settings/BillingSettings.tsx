@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ChevronRight, Info, RefreshCw, X } from "lucide-react";
-import { Dialog, Popover } from "radix-ui";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Dialog, DialogBackdrop, DialogClose, DialogContent as DialogPopup, DialogDescription as DialogSummary, DialogTitle as DialogHeading, DialogTrigger } from "@ui-sdk/react/dialog";
 import { PlanGrid, planSizes, PlanUsage } from "@/components/cloud/Plans";
 import { WorkspaceActions } from "@/components/cloud/WorkspaceSetup";
 import { openBilling } from "@/components/cloud/useCloud";
@@ -29,18 +30,14 @@ function Period({ w, overview, plan, canManage, test }: Props & { canManage: boo
   return <section className="settings-section">
     <header className={row}>
       <h2>This period</h2>
-      <Popover.Root>
-        <Popover.Trigger asChild>
-          <Button size="sm" variant="ghost"><Info aria-hidden />How usage counts</Button>
-        </Popover.Trigger>
-        <Popover.Portal>
-          <Popover.Content align="end" sideOffset={4} collisionPadding={12} aria-label="How usage counts"
+      <Popover>
+        <PopoverTrigger render={<Button size="sm" variant="ghost" />}><Info aria-hidden />How usage counts</PopoverTrigger>
+        <PopoverContent align="end" sideOffset={4} collisionPadding={12} aria-label="How usage counts"
             className="z-50 w-80 max-w-[calc(100vw-24px)] rounded-xl border border-border bg-popover p-4 text-ui text-popover-foreground shadow-lg backdrop-blur-xl">
             <PlanUsage plan={plan} sizes={sizes} />
             <p className="mt-2 text-xs text-muted-foreground">Running machines reserve minutes in advance. Stopping a machine releases its unused minutes.</p>
-          </Popover.Content>
-        </Popover.Portal>
-      </Popover.Root>
+          </PopoverContent>
+      </Popover>
     </header>
     <div className="settings-card settings-rows">
       <div className={row} data-setting="Plan">
@@ -51,9 +48,7 @@ function Period({ w, overview, plan, canManage, test }: Props & { canManage: boo
           </p>
           <p className="text-muted-foreground">{w.expires ? "Period ends " + date(w.expires) : "Monthly plan"}</p>
         </div>
-        <Dialog.Trigger asChild>
-          <Button size="sm" variant="ghost" disabled={!canManage}>Change plan</Button>
-        </Dialog.Trigger>
+        <DialogTrigger render={<Button size="sm" variant="ghost" disabled={!canManage} />}>Change plan</DialogTrigger>
       </div>
       <div className="grid gap-2" data-setting="Machine minutes">
         <div className={row}><span>Machine minutes</span><span className="tabular-nums">{balance}</span></div>
@@ -114,7 +109,7 @@ export default function BillingSettings({ w, overview, plan }: Props) {
     if (w.owner && !split) await request("sync", { workspace: w.id });
     await loadOverview();
   });
-  return <Dialog.Root open={choosing && canManage} onOpenChange={open => {
+  return <Dialog open={choosing && canManage} onOpenChange={open => {
     setError("");
     setChoosing(open);
   }}>
@@ -172,23 +167,23 @@ export default function BillingSettings({ w, overview, plan }: Props) {
       {error && !choosing && <p role="alert" className="px-4 text-destructive">{error}</p>}
       {overview.sandbox && <WorkspaceActions w={w} overview={overview} />}
     </fieldset>
-    <Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-50 bg-background" />
-      <Dialog.Content className="billing-chooser fixed inset-0 z-50 overflow-y-auto bg-background text-foreground outline-none">
+    <>
+      <DialogBackdrop className="fixed inset-0 z-50 bg-background" />
+      <DialogPopup className="billing-chooser fixed inset-0 z-50 overflow-y-auto bg-background text-foreground outline-none">
         <div className="flex min-h-full items-center justify-center px-6 py-16">
           <div className="@container w-full max-w-[848px] text-center">
-            <Dialog.Title className="text-[22px] font-medium tracking-tight">Choose a plan</Dialog.Title>
-            <Dialog.Description className="mt-2 text-ui text-muted-foreground">
+            <DialogHeading className="text-[22px] font-medium tracking-tight">Choose a plan</DialogHeading>
+            <DialogSummary className="mt-2 text-ui text-muted-foreground">
               {test ? "Test billing only. No real charges." : "Monthly prices per workspace. Select and confirm your new plan in Polar."}
-            </Dialog.Description>
+            </DialogSummary>
             <PlanGrid catalog={overview} current={plan} choose={portal} busy={busy} />
             {error && <p role="alert" className="mt-4 text-ui text-destructive">{error}</p>}
           </div>
         </div>
         <div className="fixed inset-x-0 top-0 flex h-14 items-center justify-end bg-inherit px-4" data-tauri-drag-region="deep">
-          <Dialog.Close asChild><Button variant="ghost" size="icon-sm" aria-label="Close plan chooser"><X /></Button></Dialog.Close>
+          <DialogClose render={<Button variant="ghost" size="icon-sm" aria-label="Close plan chooser" />}><X /></DialogClose>
         </div>
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
+      </DialogPopup>
+    </>
+  </Dialog>;
 }

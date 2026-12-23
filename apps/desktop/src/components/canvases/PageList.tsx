@@ -93,11 +93,9 @@ export function PageList({
         ) : (
           <div className="ce-row" key={p.id} data-page-entry={p.id} data-edge={edge}>
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button aria-label={`Choose icon for ${p.name}`}>
+              <DropdownMenuTrigger render={<button aria-label={`Choose icon for ${p.name}`} />}>
                   <Glyph width={14} height={14} />
-                </button>
-              </DropdownMenuTrigger>
+                </DropdownMenuTrigger>
               <DropdownMenuContent>
                 <DropdownMenuRadioGroup
                   value={p.icon ?? "none"}

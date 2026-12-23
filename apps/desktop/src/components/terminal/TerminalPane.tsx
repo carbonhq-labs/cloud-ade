@@ -552,29 +552,23 @@ export default function TerminalPane({
                   kind of tab that is lit; on a tool, it asks which. */}
               {lit?.kind === "browser" ? (
                 <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button type="button" aria-label="New browser tab" onClick={newBrowserTab} className={PLUS}>
+                  <TooltipTrigger render={<button type="button" aria-label="New browser tab" onClick={newBrowserTab} className={PLUS} />}>
                       <Plus className="size-3.5" />
-                    </button>
-                  </TooltipTrigger>
+                    </TooltipTrigger>
                   <TooltipContent side="bottom">New browser tab</TooltipContent>
                 </Tooltip>
               ) : lit?.kind === "terminal" ? (
                 <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button type="button" aria-label="New terminal" disabled={busy} onClick={newTerminal} className={PLUS}>
+                  <TooltipTrigger render={<button type="button" aria-label="New terminal" disabled={busy} onClick={newTerminal} className={PLUS} />}>
                       <Plus className="size-3.5" />
-                    </button>
-                  </TooltipTrigger>
+                    </TooltipTrigger>
                   <TooltipContent side="bottom">New terminal</TooltipContent>
                 </Tooltip>
               ) : (
                 <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <button type="button" aria-label="Add a tab" className={PLUS}>
+                  <DropdownMenuTrigger render={<button type="button" aria-label="Add a tab" className={PLUS} />}>
                       <Plus className="size-3.5" />
-                    </button>
-                  </DropdownMenuTrigger>
+                    </DropdownMenuTrigger>
                   <DropdownMenuContent align="start" className="w-auto min-w-40">
                     {threads && <DropdownMenuItem onSelect={() => { threads.list(sessionId); showView("threads"); }}>
                       <SessionToolIcon tab="threads" className={MARK} />Threads

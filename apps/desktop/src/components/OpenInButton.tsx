@@ -106,8 +106,7 @@ function LocalOpenInButton({
           a fresh instance starts closed, which is what "the failure is over"
           should look like. */}
       <Tooltip key={error ? "failed" : "idle"} open={error ? true : undefined}>
-        <TooltipTrigger asChild>
-          <button
+        <TooltipTrigger render={<button
             type="button"
             onClick={() => void handleOpen(pick)}
             // `pl-1` against `pr-1.5`: a 16px icon in a 24px row leaves 4px
@@ -118,8 +117,7 @@ function LocalOpenInButton({
               "flex h-6 cursor-pointer items-center gap-1.5 rounded-l-md pr-1.5 pl-1 text-ui transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50",
               variant === "details" && "h-8 min-w-0 flex-1 gap-2.5 pl-2.5 text-xs",
               error ? "text-destructive" : "text-muted-foreground",
-            )}
-          >
+            )} />}>
             {error ? (
               // The mark changes, the word does not: "Open" is still what the
               // button does, and swapping the label as well would make the
@@ -131,8 +129,7 @@ function LocalOpenInButton({
               <AppIcon app={pick} className="size-4" />
             )}
             <span className="truncate">{variant === "details" ? `Open in ${pick.name}` : opener.label?.(pick) ?? "Open"}</span>
-          </button>
-        </TooltipTrigger>
+          </TooltipTrigger>
         {/* The app's name, which the button itself does not carry — the icon
             says which app to anyone who knows the mark and nothing to anyone
             who doesn't.
@@ -148,20 +145,17 @@ function LocalOpenInButton({
 
       {/* Opening the menu re-reads the list — see `useOpenApps.refresh`. */}
       <DropdownMenu onOpenChange={(isOpen) => isOpen && refresh()}>
-        <DropdownMenuTrigger asChild>
-          <button
+        <DropdownMenuTrigger render={<button
             type="button"
             aria-label="Choose which app to open in"
-            className={cn("flex h-6 cursor-pointer items-center rounded-r-md border-l border-border px-1 text-muted-foreground transition-colors outline-none dark:border-input hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50", variant === "details" && "h-8 w-8 justify-center border-transparent dark:border-transparent")}
-          >
+            className={cn("flex h-6 cursor-pointer items-center rounded-r-md border-l border-border px-1 text-muted-foreground transition-colors outline-none dark:border-input hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50", variant === "details" && "h-8 w-8 justify-center border-transparent dark:border-transparent")} />}>
             <ChevronDown className="size-3" />
-          </button>
-        </DropdownMenuTrigger>
+          </DropdownMenuTrigger>
 
         {/* Aligned to the end because the button sits at the panel's right
             edge, where a start-aligned menu opens off the window — the same
             reason the PR panel's merge menu carries it. */}
-        <DropdownMenuContent align="end" className="min-w-44" onCloseAutoFocus={(e) => e.preventDefault()}>
+        <DropdownMenuContent align="end" className="min-w-44" finalFocus="none">
           {apps.map((app, i) => (
             <Fragment key={app.path}>
               {/* An inset dotted rule between runs of a kind, `PickerMenu`'s

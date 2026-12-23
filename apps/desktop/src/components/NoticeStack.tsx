@@ -118,13 +118,13 @@ export function WithShortcut({
   children,
 }: {
   ids: ShortcutId[];
-  children: React.ReactNode;
+  children: React.ReactElement;
 }) {
   if (ids.length === 0) return children;
 
   return (
     <Tooltip>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipTrigger render={children} />
       {/* One line, so it stays a tooltip rather than a menu of shortcuts. */}
       <TooltipContent side="bottom" className="max-w-none whitespace-nowrap">
         <ShortcutKeys ids={ids} />

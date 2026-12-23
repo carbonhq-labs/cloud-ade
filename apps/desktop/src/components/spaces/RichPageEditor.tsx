@@ -52,7 +52,7 @@ const textStyles = [
 function Tool({ label, Icon, active, disabled, onClick }: {
   label: string; Icon: LucideIcon; active?: boolean; disabled?: boolean; onClick: () => void;
 }) {
-  return <Tooltip><TooltipTrigger asChild><Button type="button" variant="ghost" size="icon-sm" aria-label={label} aria-pressed={active === undefined ? undefined : active} disabled={disabled} onMouseDown={(event) => event.preventDefault()} onClick={onClick}><Icon /></Button></TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>;
+  return <Tooltip><TooltipTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label={label} aria-pressed={active === undefined ? undefined : active} disabled={disabled} onMouseDown={(event) => event.preventDefault()} onClick={onClick} />}><Icon /></TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>;
 }
 
 function FormatTools({ editor }: { editor: Editor }) {
@@ -86,10 +86,9 @@ function Toolbar({ editor, input, attach, expanded }: { editor: Editor; input: (
         if (style === "paragraph") editor.chain().focus().setParagraph().run();
         else editor.chain().focus().toggleHeading({ level: style }).run();
       }}
-      onCloseAutoFocus={(event) => {
+      onClosed={() => {
         if (!applyingStyle.current) return;
         applyingStyle.current = false;
-        event.preventDefault();
         editor.commands.focus();
       }}
     />
@@ -436,7 +435,7 @@ const RichPageEditor = memo(forwardRef<PageEditorHandle, Props>(function RichPag
       {filtered.length ? filtered.map((command, index) => <button type="button" key={command.label} id={`${listId}-${index}`} role="option" aria-selected={index === activeIndex} className={!slash.query && index > 0 && command.group !== filtered[index - 1].group ? "spaces-rich-slash-group" : undefined} onMouseDown={(event) => event.preventDefault()} onMouseMove={() => setSlash((previous) => previous?.index === index ? previous : previous ? { ...previous, index } : null)} onClick={() => runSlash(index)}><command.Icon aria-hidden="true" /><span>{command.label}</span>{command.shortcut && <kbd>{command.shortcut}</kbd>}</button>) : <p>No matching blocks</p>}
     </div>}
     <Dialog open={input !== null} onOpenChange={(open) => { if (!open) { setInput(null); editor?.commands.focus(); } }}>
-      <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); editor?.commands.focus(); }}><div className="spaces-rich-editor"><DialogHeader><DialogTitle>{input ? INPUT_LABELS[input.kind] : "Insert"}</DialogTitle><DialogDescription>{input?.kind === "link" ? "Enter a URL. Leave it empty to remove the link." : input?.kind === "image" ? "Use an image URL, or attach an image from the Page toolbar." : "Write the formula in LaTeX."}</DialogDescription></DialogHeader>
+      <DialogContent finalFocus={() => editor?.view.dom}><div className="spaces-rich-editor"><DialogHeader><DialogTitle>{input ? INPUT_LABELS[input.kind] : "Insert"}</DialogTitle><DialogDescription>{input?.kind === "link" ? "Enter a URL. Leave it empty to remove the link." : input?.kind === "image" ? "Use an image URL, or attach an image from the Page toolbar." : "Write the formula in LaTeX."}</DialogDescription></DialogHeader>
         <form onSubmit={submit} className="spaces-rich-input-form"><label><span className="sr-only">{input ? INPUT_LABELS[input.kind] : "Value"}</span><input autoFocus value={input?.value ?? ""} onChange={(event) => { setInput((previous) => previous ? { ...previous, value: event.target.value } : null); setInputError(null); }} placeholder={input?.kind === "link" || input?.kind === "image" ? "https://…" : "E = mc^2"} /></label>{inputError && <p role="alert">{inputError}</p>}<Button type="submit">{input?.kind === "link" ? "Apply" : "Insert"}</Button></form></div>
       </DialogContent>
     </Dialog>

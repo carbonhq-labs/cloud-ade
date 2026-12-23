@@ -154,11 +154,9 @@ export function CanvasEditor({
               </strong>
             ) : onRename ? (
               <Tooltip>
-                <TooltipTrigger asChild>
-                  <button type="button" className="cs-title-name" onClick={() => setRenaming(true)}>
+                <TooltipTrigger render={<button type="button" className="cs-title-name" onClick={() => setRenaming(true)} />}>
                     <strong>{file.name}</strong>
-                  </button>
-                </TooltipTrigger>
+                  </TooltipTrigger>
                 <TooltipContent>Rename</TooltipContent>
               </Tooltip>
             ) : (

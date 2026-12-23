@@ -240,10 +240,9 @@ export function AtomList({ active = true, ...props }: AtomsPageProps & {
     return (
       <li key={item.id} className={cn("group/atom relative min-w-0", drag?.atom.id === item.id && "atom-dragging", landed === item.id && "atom-landed")}>
         <ContextMenu>
-          <ContextMenuTrigger asChild>
-            <button type="button" {...OPENS_TAB} data-atom-id={item.id} className={pinned ? "atom-tile" : "atom-list-row"}
+          <ContextMenuTrigger render={<button type="button" {...OPENS_TAB} data-atom-id={item.id} className={pinned ? "atom-tile" : "atom-list-row"}
               aria-current={item.id === currentId ? "page" : undefined} aria-keyshortcuts={keyshortcuts || undefined}
-              onPointerDown={(e) => start(e, item)} onClick={() => onSelect(item.id)}>
+              onPointerDown={(e) => start(e, item)} onClick={() => onSelect(item.id)} />}>
               <span className="relative flex shrink-0">
                 <AtomAvatar look={item.look} size={pinned ? 54 : 36} presence={presence} />
               </span>
@@ -251,11 +250,10 @@ export function AtomList({ active = true, ...props }: AtomsPageProps & {
                 <span className="block truncate">{item.name}</span>
                 {!pinned && <span className="block truncate text-xs text-muted-foreground"><AtomPreview sessionId={item.sessionId} preview={props.preview} fallback={item.role || AGENT_NAMES[item.harness]} /></span>}
               </span>
-            </button>
-          </ContextMenuTrigger>
-          {/* Focus is put back by `commit`, on the Atom's new place; Radix's own
+            </ContextMenuTrigger>
+          {/* Focus is put back by `commit`, on the Atom's new place; the menu's own
               return would aim at the button a cross-side move unmounted. */}
-          <ContextMenuContent className="w-max min-w-56 whitespace-nowrap" onCloseAutoFocus={(e) => e.preventDefault()}>
+          <ContextMenuContent className="w-max min-w-56 whitespace-nowrap" finalFocus="none">
             <ContextMenuItem disabled={!up} onSelect={() => up && void commit(up, true)}>
               <ArrowUpOutline18 />Move up<ShortcutKeys ids={["atom.moveUp"]} className="ml-auto pl-4" />
             </ContextMenuItem>
@@ -277,11 +275,9 @@ export function AtomList({ active = true, ...props }: AtomsPageProps & {
         </ContextMenu>
         {!pinned && (
           <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon-xs" type="button" aria-label={`Add ${item.name} to favorites`} aria-disabled={full || undefined}
+            <TooltipTrigger render={<Button variant="ghost" size="icon-xs" type="button" aria-label={`Add ${item.name} to favorites`} aria-disabled={full || undefined}
                 className="absolute right-1 top-1/2 -translate-y-1/2 bg-background text-muted-foreground transition-none active:not-aria-[haspopup]:-translate-y-1/2 opacity-0 group-hover/atom:opacity-100 focus-visible:opacity-100 aria-disabled:text-muted-foreground/50"
-                onClick={() => toggleFavorite(item)}><Star /></Button>
-            </TooltipTrigger>
+                onClick={() => toggleFavorite(item)} />}><Star /></TooltipTrigger>
             <TooltipContent side="right">{full ? FAVORITES_FULL : <>Add to favorites<ShortcutKeys ids={["atom.favorite"]} /></>}</TooltipContent>
           </Tooltip>
         )}

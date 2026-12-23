@@ -21,10 +21,9 @@ export function PanelToggle({ onToggle, label = "Toggle panel", expanded }: {
 }) {
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        {/* Held back at rest — it's chrome, not content — and brought to full
+      {/* Held back at rest — it's chrome, not content — and brought to full
             strength under the cursor. */}
-        <Button
+      <TooltipTrigger render={<Button
           variant="ghost"
           size="icon-sm"
           onClick={onToggle}
@@ -33,11 +32,9 @@ export function PanelToggle({ onToggle, label = "Toggle panel", expanded }: {
           // `shrink-0` because this is the way back out of a pane dragged
           // wide: everything else in that header may give up width or clip,
           // this may not.
-          className="shrink-0 text-muted-foreground transition-colors hover:text-foreground"
-        >
+          className="shrink-0 text-muted-foreground transition-colors hover:text-foreground" />}>
           <PanelRightIcon className="size-4.5" />
-        </Button>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent side="left">
         {label}
         <ShortcutKeys ids={["panel.toggle"]} />
@@ -374,17 +371,14 @@ export default function RightPanel({
 export function PanelRefreshButton({ onRefresh, loading }: NonNullable<RightPanelProps["refresh"]>) {
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
+      <TooltipTrigger render={<Button
           variant="ghost"
           size="icon-sm"
           className="text-muted-foreground/60 hover:text-muted-foreground"
           onClick={onRefresh}
-          aria-label="Refresh"
-        >
+          aria-label="Refresh" />}>
           <RefreshCw className={cn("size-3", loading && "animate-spin")} />
-        </Button>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent side="left">
         Refresh
         <ShortcutKeys ids={["panel.refresh"]} />

@@ -81,12 +81,10 @@ export default function TaskControls({ options, change, overview, w, project, ba
   const memberList = w?.members.filter(m => m.id !== overview?.user.id) ?? [];
   return <>
     <DropdownMenu>
-      <Tooltip><TooltipTrigger asChild><DropdownMenuTrigger asChild>
-        <Button type="button" size="icon-sm" variant="ghost" aria-label="Task options"
-          className="rounded-full text-muted-foreground transition-colors data-[state=open]:bg-accent data-[state=open]:text-foreground">
+      <Tooltip><TooltipTrigger render={<DropdownMenuTrigger render={<Button type="button" size="icon-sm" variant="ghost" aria-label="Task options"
+          className="rounded-full text-muted-foreground transition-colors data-open:bg-accent data-open:text-foreground" />} />}>
           <SlidersVertical />
-        </Button>
-      </DropdownMenuTrigger></TooltipTrigger><TooltipContent>Task options</TooltipContent></Tooltip>
+        </TooltipTrigger><TooltipContent>Task options</TooltipContent></Tooltip>
       <DropdownMenuContent align="start" side="bottom" collisionPadding={8} className={menu}>
         {w && !overview?.privateTasks && <>
           <Sub icon={audience === "private" ? <LockKeyhole /> : <Globe />} title="Access"

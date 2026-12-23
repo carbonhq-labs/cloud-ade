@@ -86,9 +86,7 @@ function RuleTable({ kind, rules, columns, busy, onAdd, onRemove, onEnable, cell
         {onEnable && <th scope="col" className="rule-on">On</th>}
         <th className="rule-action">
           {onAdd && <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon-xs" aria-label={label} disabled={busy} onClick={onAdd}><PlusOutline12 className="size-3" /></Button>
-            </TooltipTrigger>
+            <TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label={label} disabled={busy} onClick={onAdd} />}><PlusOutline12 className="size-3" /></TooltipTrigger>
             <TooltipContent>{label}</TooltipContent>
           </Tooltip>}
         </th>
@@ -102,9 +100,7 @@ function RuleTable({ kind, rules, columns, busy, onAdd, onRemove, onEnable, cell
           </td>}
           <td className="rule-action">
             {rule.editable && <Tooltip>
-              <TooltipTrigger asChild>
-                <Button variant="ghost" size="icon-xs" aria-label="Remove rule" disabled={busy} onClick={() => onRemove(rule)}><TrashOutline12 className="size-3" /></Button>
-              </TooltipTrigger>
+              <TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label="Remove rule" disabled={busy} onClick={() => onRemove(rule)} />}><TrashOutline12 className="size-3" /></TooltipTrigger>
               <TooltipContent>Remove</TooltipContent>
             </Tooltip>}
           </td>

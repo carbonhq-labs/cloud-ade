@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, Bell, Check, CheckCheck, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Copy, Inbox } from "lucide-react";
-import { Dialog as Primitive } from "radix-ui";
+import { DialogTrigger } from "@ui-sdk/react/dialog";
 import Segmented from "@/components/Segmented";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -45,18 +45,16 @@ function ActivityDialog({ w, overview, m, compact }: Props) {
   const title = m ? "Activity" : "Inbox";
   const unread = (m ? m.unread : w.feed?.unread) ?? 0;
   const label = `${compact ? "Cloud " : ""}${title}${unread ? `, ${unread} unread` : ""}`;
-  const trigger = <Primitive.Trigger asChild>
-    <Button type="button" size={compact ? "icon-sm" : "sm"} variant={compact ? "ghost" : "outline"}
-      aria-label={label} className={cn(press, compact && "relative text-muted-foreground")}>
+  const trigger = <DialogTrigger render={<Button type="button" size={compact ? "icon-sm" : "sm"} variant={compact ? "ghost" : "outline"}
+      aria-label={label} className={cn(press, compact && "relative text-muted-foreground")} />}>
       {m ? <Activity /> : <Bell />}
       {!compact && title}
       {unread > 0 && <span aria-hidden className={compact ? "absolute top-0.5 right-0.5 size-2 rounded-full bg-accent-update"
         : "ml-0.5 min-w-4 rounded-md bg-foreground/10 px-1 text-center text-xs tabular-nums"}>{!compact && unread}</span>}
-    </Button>
-  </Primitive.Trigger>;
+    </DialogTrigger>;
   return <Dialog open={open} onOpenChange={setOpen}>
     {compact ? <Tooltip>
-      <TooltipTrigger asChild>{trigger}</TooltipTrigger>
+      <TooltipTrigger render={trigger} />
       <TooltipContent className="motion-reduce:animate-none">{label}</TooltipContent>
     </Tooltip> : trigger}
     <DialogContent className="flex h-[min(34rem,90dvh)] w-[94vw] max-w-lg flex-col gap-3 overflow-y-auto text-ui motion-reduce:animate-none">
@@ -74,12 +72,10 @@ function CopyTaskId({ id }: { id: string }) {
   const [status, setStatus] = useState("");
   const label = status || "Copy task ID";
   return <Tooltip>
-    <TooltipTrigger asChild>
-      <Button type="button" size="icon-xs" variant="ghost" className="self-center" aria-label={label} onClick={async () => {
+    <TooltipTrigger render={<Button type="button" size="icon-xs" variant="ghost" className="self-center" aria-label={label} onClick={async () => {
         try { await navigator.clipboard.writeText(id); setStatus("Copied"); }
         catch { setStatus("Couldn’t copy task ID"); }
-      }}>{status === "Copied" ? <Check /> : <Copy />}</Button>
-    </TooltipTrigger>
+      }} />}>{status === "Copied" ? <Check /> : <Copy />}</TooltipTrigger>
     <TooltipContent>{label}</TooltipContent>
   </Tooltip>;
 }

@@ -83,11 +83,9 @@ function SplitQuit({ quitRef, Action }: Kit) {
         Quit
       </Action>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button size="icon-sm" className="rounded-l-none border-l border-l-black/15" aria-label="More quit options">
+        <DropdownMenuTrigger render={<Button size="icon-sm" className="rounded-l-none border-l border-l-black/15" aria-label="More quit options" />}>
             <ChevronDown />
-          </Button>
-        </DropdownMenuTrigger>
+          </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem className="text-ui whitespace-nowrap">Quit and stop sessions</DropdownMenuItem>
         </DropdownMenuContent>
@@ -225,10 +223,7 @@ function Live({ body, open, onOpenChange }: { body: Body; open: boolean; onOpenC
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent
-        onOpenAutoFocus={(e) => {
-          e.preventDefault();
-          quitRef.current?.focus();
-        }}
+        initialFocus={() => quitRef.current}
       >
         {body({ quitRef, ...LIVE })}
       </AlertDialogContent>

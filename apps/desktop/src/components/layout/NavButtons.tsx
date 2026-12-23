@@ -44,20 +44,17 @@ function NavButton({
 }) {
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        {/* `aria-disabled` rather than `disabled`, so the tooltip still opens
+      {/* `aria-disabled` rather than `disabled`, so the tooltip still opens
             and says which chord this is. */}
-        <Button
+      <TooltipTrigger render={<Button
           variant="ghost"
           size="icon-sm"
           aria-label={label}
           aria-disabled={!enabled || undefined}
           onClick={() => enabled && onClick()}
-          className="shrink-0 text-muted-foreground transition-colors hover:text-foreground active:not-aria-[haspopup]:translate-y-0 aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground dark:aria-disabled:hover:bg-transparent"
-        >
+          className="shrink-0 text-muted-foreground transition-colors hover:text-foreground active:not-aria-[haspopup]:translate-y-0 aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground dark:aria-disabled:hover:bg-transparent" />}>
           {children}
-        </Button>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent side="bottom">
         {label}
         <ShortcutKeys ids={[shortcut]} />

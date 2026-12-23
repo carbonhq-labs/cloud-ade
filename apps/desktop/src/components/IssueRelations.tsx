@@ -73,10 +73,8 @@ export function RelationChip({
     <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
       {/* No hover card while the menu is up: it would sit over the list it
           summarises. */}
-      <Tooltip delayDuration={300} open={menuOpen ? false : undefined}>
-        <TooltipTrigger asChild>
-          <DropdownMenuTrigger asChild>
-            <span
+      <Tooltip delay={300} open={menuOpen ? false : undefined}>
+        <TooltipTrigger render={<DropdownMenuTrigger render={<span
               role="button"
               tabIndex={0}
               aria-label={summary}
@@ -85,13 +83,10 @@ export function RelationChip({
                 ISSUE_CHIP,
                 "inline-flex gap-1 tabular-nums transition-colors hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
                 className,
-              )}
-            >
+              )} />} />}>
               <DirectionIcon direction={direction} />
               {open.length}
-            </span>
-          </DropdownMenuTrigger>
-        </TooltipTrigger>
+            </TooltipTrigger>
         {open.length === 1 ? (
           <TooltipContent side="bottom" align="end" className="block w-max max-w-md p-0">
             <RelatedCard words={words} issue={open[0]} />
@@ -173,13 +168,11 @@ export function SubIssuesChip({ subIssues, className }: { subIssues: SubIssues; 
   const { done, total } = subIssues;
 
   return (
-    <Tooltip delayDuration={300}>
-      <TooltipTrigger asChild>
-        <span className={cn(ISSUE_CHIP, "inline-flex gap-1 tabular-nums", className)}>
+    <Tooltip delay={300}>
+      <TooltipTrigger render={<span className={cn(ISSUE_CHIP, "inline-flex gap-1 tabular-nums", className)} />}>
           <ProgressRing fraction={done / total} />
           {done}/{total}
-        </span>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent side="bottom">
         {done} of {total} sub-issues done
       </TooltipContent>
@@ -194,13 +187,11 @@ export function CycleChip({ cycle, className }: { cycle: IssueCycle; className?:
   const dates = `${monthDay(cycle.startsAt)} – ${monthDay(cycle.endsAt)}`;
 
   return (
-    <Tooltip delayDuration={300}>
-      <TooltipTrigger asChild>
-        <span className={cn(ISSUE_CHIP, "inline-flex gap-1 tabular-nums", className)}>
+    <Tooltip delay={300}>
+      <TooltipTrigger render={<span className={cn(ISSUE_CHIP, "inline-flex gap-1 tabular-nums", className)} />}>
           <CirclePlayOutline12 className="size-3 shrink-0" />
           {cycle.number}
-        </span>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent side="bottom">
         {label} · {phase} · {dates}
       </TooltipContent>

@@ -18,7 +18,7 @@
 /* A sidebar row being reached for — hovered, its menu open, or keyboard focus
    on one of its buttons — which is when its hover controls show. `:has` rather
    than `focus-within`, so a row focused by a click doesn't hold them up. */
-@custom-variant row-reached (&:is(:where(.group):hover *, :where(.group)[data-state=open] *, :where(.group):has(:focus-visible) *));
+@custom-variant row-reached (&:is(:where(.group):hover *, :where(.group)[data-open] *, :where(.group)[data-state=open] *, :where(.group):has(:focus-visible) *));
 
 /* Colour is three layers, and which layer a token belongs to is the whole filing
    system here.
@@ -1158,6 +1158,10 @@
     transparent;
 }
 
+/* UI SDK keeps a hidden form field beside each select and switch. Absolute, it
+   counts towards the page's scroll height wherever no ancestor is positioned. */
+[data-slot$="-form-input"][aria-hidden="true"] { position: fixed !important; }
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -1547,11 +1551,11 @@ body.session-drag * {
    text being read by up to 560px whenever a turn scrolled into view, since WebKit has no scroll
    anchoring to absorb it. */
 .summary-popover {
-  width: min(320px, calc(100vw - 24px)); max-height: min(var(--radix-popover-content-available-height), calc(100dvh - 72px));
-  transform-origin: var(--radix-popover-content-transform-origin);
+  width: min(320px, calc(100vw - 24px)); max-height: min(var(--available-height), calc(100dvh - 72px));
+  transform-origin: var(--transform-origin);
 }
-.summary-popover[data-state="open"] { animation: summary-enter 220ms ease-out; }
-.summary-popover[data-state="closed"] { animation: summary-exit 160ms ease-out; pointer-events: none; }
+.summary-popover[data-open] { animation: summary-enter 220ms ease-out; }
+.summary-popover[data-closed] { animation: summary-exit 160ms ease-out; pointer-events: none; }
 .summary-popover > * { max-height: inherit; }
 @keyframes summary-enter {
   from { opacity: 0; transform: translateX(calc(100% + 12px)); }
@@ -1565,8 +1569,8 @@ body.session-drag * {
   .conversation-summary { transform: none; transition: opacity 80ms ease-out, visibility 0s 80ms; }
   .conversation-summary[data-state="open"] { transition-duration: 80ms, 0s; transition-delay: 0s; }
   .conversation-rail, .conversation-rail[data-state="open"] { transition: none; }
-  .summary-popover[data-state="open"] { animation: summary-fade-in 80ms ease-out; }
-  .summary-popover[data-state="closed"] { animation: summary-fade-out 80ms ease-out; }
+  .summary-popover[data-open] { animation: summary-fade-in 80ms ease-out; }
+  .summary-popover[data-closed] { animation: summary-fade-out 80ms ease-out; }
 }
 @keyframes summary-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes summary-fade-out { from { opacity: 1; } to { opacity: 0; } }

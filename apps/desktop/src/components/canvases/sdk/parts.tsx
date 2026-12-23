@@ -285,11 +285,9 @@ function Tools({ tool, history, locked, api, extra }: { tool: Tool; history: { u
           const { tool: t, label, key, Icon } = slot.items.find((i) => i.tool === (picks[slot.label] ?? tool)) ?? slot.items[0];
           const button = (
             <Tooltip key={slot.label}>
-              <TooltipTrigger asChild>
-                <Toggle value={t} aria-label={label} className="cs-tool" disabled={off(t)}>
+              <TooltipTrigger render={<Toggle value={t} aria-label={label} className="cs-tool" disabled={off(t)} />}>
                   <Icon size={16} />
-                </Toggle>
-              </TooltipTrigger>
+                </TooltipTrigger>
               <TooltipContent>
                 {label} {key && <Shortcut keys={key} />}
               </TooltipContent>
@@ -300,11 +298,9 @@ function Tools({ tool, history, locked, api, extra }: { tool: Tool; history: { u
             <span key={slot.label} className="cs-tool-slot" role="group" aria-label={slot.label}>
               {button}
               <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button type="button" className="cs-tool-more" aria-label={slot.label + " tools"} disabled={locked}>
+                <DropdownMenuTrigger render={<button type="button" className="cs-tool-more" aria-label={slot.label + " tools"} disabled={locked} />}>
                     <ChevronDown size={11} />
-                  </button>
-                </DropdownMenuTrigger>
+                  </DropdownMenuTrigger>
                 <DropdownMenuContent side="bottom" sideOffset={8} collisionPadding={8} className="w-max min-w-0" aria-label={slot.label + " tools"}>
                   <DropdownMenuRadioGroup value={t}>
                     {slot.items.map((item) => (
@@ -374,12 +370,10 @@ function VectorEditBar({ tool, api, locked }: { tool: Tool; api: Api; locked: bo
       >
         {editTools.map(({ tool: t, label, hint, Icon }) => (
           <Tooltip key={t}>
-            <TooltipTrigger asChild>
-              <Toggle value={t} aria-label={label} className="cs-tool cs-tool-labelled" disabled={locked}>
+            <TooltipTrigger render={<Toggle value={t} aria-label={label} className="cs-tool cs-tool-labelled" disabled={locked} />}>
                 <Icon size={15} />
                 <span>{label}</span>
-              </Toggle>
-            </TooltipTrigger>
+              </TooltipTrigger>
             <TooltipContent>
               {label} {hint}
             </TooltipContent>
@@ -388,11 +382,9 @@ function VectorEditBar({ tool, api, locked }: { tool: Tool; api: Api; locked: bo
       </ToggleGroup>
       <ToolbarSeparator className="cs-tool-sep" />
       <Tooltip>
-        <TooltipTrigger asChild>
-          <ToolbarButton className="cs-tool" aria-label="Done" onClick={() => api.edit(null)}>
+        <TooltipTrigger render={<ToolbarButton className="cs-tool" aria-label="Done" onClick={() => api.edit(null)} />}>
             <X size={16} />
-          </ToolbarButton>
-        </TooltipTrigger>
+          </TooltipTrigger>
         <TooltipContent>
           Done <Shortcut keys="⏎" />
         </TooltipContent>
@@ -1066,11 +1058,9 @@ function WrapActions({ api }: { api: Api }) {
 export function IconAction({ label, shortcut, onClick, disabled, children }: { label: string; shortcut?: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        <button type="button" className="cs-icon-action" aria-label={label} disabled={disabled} onClick={onClick}>
+      <TooltipTrigger render={<button type="button" className="cs-icon-action" aria-label={label} disabled={disabled} onClick={onClick} />}>
           {children}
-        </button>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent>
         {label}
         {shortcut && <Shortcut keys={shortcut} />}
@@ -1249,14 +1239,12 @@ function VectorPointSection({ layer, api }: { layer: Layer; api: Api }) {
         >
           {mirrors.map(({ mode, label, glyph }) => (
             <Tooltip key={mode}>
-              <TooltipTrigger asChild>
-                <Toggle value={mode} className="cs-icon" aria-label={label} disabled={!mirrorable.length}>
+              <TooltipTrigger render={<Toggle value={mode} className="cs-icon" aria-label={label} disabled={!mirrorable.length} />}>
                   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round">
                     {glyph}
                     <circle cx={mirrorDot[mode][0]} cy={mirrorDot[mode][1]} r="1.6" fill="currentColor" stroke="none" />
                   </svg>
-                </Toggle>
-              </TooltipTrigger>
+                </TooltipTrigger>
               <TooltipContent>{label}</TooltipContent>
             </Tooltip>
           ))}

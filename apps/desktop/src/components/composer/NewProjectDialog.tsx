@@ -78,7 +78,7 @@ function Sources({ server, choices, onServer, repos, pick, close }: {
           }
         }} />
       {choices.length > 1 && <DropdownMenu>
-        <DropdownMenuTrigger asChild><Button type="button" className="mr-3" size="sm" variant="ghost">{machine(server)}<ChevronDown /></Button></DropdownMenuTrigger>
+        <DropdownMenuTrigger render={<Button type="button" className="mr-3" size="sm" variant="ghost" />}>{machine(server)}<ChevronDown /></DropdownMenuTrigger>
         <DropdownMenuContent align="end"><DropdownMenuRadioGroup value={server} onValueChange={onServer}>
           {choices.map(id => <DropdownMenuRadioItem key={id} value={id}>{machine(id)}</DropdownMenuRadioItem>)}
         </DropdownMenuRadioGroup></DropdownMenuContent>
@@ -245,10 +245,12 @@ function ProjectFlow({ server, choices, onServer, onClose, projects, initialQuer
 
   const action = source === "url" ? "Clone" : title ? "Create " + title : "Create project";
   const dismiss = () => busy ? setHidden(true) : onClose();
-  return <Dialog open={!hidden} onOpenChange={open => { if (!open) dismiss(); }}>
-    <DialogContent aria-describedby={undefined} showClose={false} onEscapeKeyDown={e => {
-      if (step !== "sources" && !busy) { e.preventDefault(); back(); }
-    }} className="top-[min(16vh,120px)] flex max-h-[82vh] max-w-[min(45rem,calc(100vw-2rem))] translate-y-0 flex-col gap-0 overflow-hidden rounded-xl p-0 text-ui">
+  return <Dialog open={!hidden} onOpenChange={(open, details) => {
+    if (open) return;
+    if (details.reason === "escape-key" && step !== "sources" && !busy) { details.cancel(); back(); }
+    else dismiss();
+  }}>
+    <DialogContent aria-describedby={undefined} showClose={false} className="top-[min(16vh,120px)] flex max-h-[82vh] max-w-[min(45rem,calc(100vw-2rem))] translate-y-0 flex-col gap-0 overflow-hidden rounded-xl p-0 text-ui">
       <DialogTitle className="sr-only">New project</DialogTitle>
       {busy ? <>
         <div role="status" className="flex items-center gap-2 px-4 py-3"><Spinner className="size-4 shrink-0" /><span className="truncate">{busy}</span></div>

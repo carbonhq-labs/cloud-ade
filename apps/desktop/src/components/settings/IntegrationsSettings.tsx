@@ -353,11 +353,9 @@ function GithubPage({ projects }: { projects: Project[] }) {
               : login ? <>
                 <StatusChip tone="on">Connected</StatusChip>
                 <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon-sm" aria-label="GitHub account options" disabled={github.busy}>
+                  <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="GitHub account options" disabled={github.busy} />}>
                       <DotsOutline18 className="size-3.5" />
-                    </Button>
-                  </DropdownMenuTrigger>
+                    </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="min-w-40">
                     <DropdownMenuItem onSelect={() => void github.signIn()}>Reauthorize</DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => void github.refresh()}>Check again</DropdownMenuItem>

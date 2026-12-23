@@ -85,18 +85,15 @@ export default function ModelLibraryDialog({
           {/* The list is pi's answer, not a table, so it goes stale the moment
               a provider is logged in. Nothing else on screen can say so. */}
           <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
+            <TooltipTrigger render={<Button
                 type="button"
                 variant="ghost"
                 size="icon"
                 className="size-6 text-muted-foreground"
                 aria-label="Refresh"
-                onClick={onRefresh}
-              >
+                onClick={onRefresh} />}>
                 <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
-              </Button>
-            </TooltipTrigger>
+              </TooltipTrigger>
             <TooltipContent side="top">Refresh</TooltipContent>
           </Tooltip>
         </div>

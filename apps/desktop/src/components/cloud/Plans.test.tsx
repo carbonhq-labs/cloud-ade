@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import Plans from "./Plans";
+import { tabTo } from "@/lib/testKeys";
 
 it("shows each plan’s available machines and weighted hours on focus and selects its catalog id", async ({ onTestFinished }) => {
   const catalog = {
@@ -30,7 +31,7 @@ it("shows each plan’s available machines and weighted hours on focus and selec
   const choose = vi.fn();
   await act(async () => root.render(<Plans catalog={catalog} choose={choose} />));
   for (const plan of catalog.plans) {
-    await act(async () => host.querySelector<HTMLButtonElement>(`[aria-label="${plan.name} machine hours"]`)!.focus());
+    await tabTo(host.querySelector<HTMLButtonElement>(`[aria-label="${plan.name} machine hours"]`)!);
     const tooltip = document.querySelector('[role="tooltip"]')!;
     const rows = [...tooltip.querySelectorAll("tbody tr")].map(row => [...row.querySelectorAll("td")].map(cell => cell.textContent));
     if (plan.id === "plus") expect(rows).toEqual([["4 CPU / 16 GB", "4", "125 h"]]);

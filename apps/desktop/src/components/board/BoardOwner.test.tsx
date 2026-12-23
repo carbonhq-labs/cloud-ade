@@ -16,6 +16,7 @@ import { BoardOwnerContext, OrganizationBoardContext } from "./BoardOwner";
 import { BoardAvatar, BoardPostRow } from "./BoardPostRow";
 import TaskDetail from "./tasks/TaskDetail";
 import { BoardListRow } from "./views/BoardViewParts";
+import { tabTo } from "@/lib/testKeys";
 
 vi.mock("@/components/atoms/AtomAvatar", () => ({ default: () => <span data-atom-avatar /> }));
 vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }) }));
@@ -155,7 +156,7 @@ it("lets the keyboard reach the owner mention's display name", async () => {
   expect(chip.hasAttribute("title")).toBe(false);
   // The avatar is decoration beside the handle; the name is in the chip's own text.
   expect(chip.querySelector("[aria-hidden=true]")).not.toBeNull();
-  await act(async () => { chip.focus(); });
+  await tabTo(chip);
   expect(document.querySelector("[role=tooltip]")?.textContent).toBe("Ada Okafor");
 });
 

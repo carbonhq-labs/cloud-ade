@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Check, ChevronDown, Cloud, FolderClosed, Laptop, Link2, LoaderCircle } from "lucide-react";
-import { Popover } from "radix-ui";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { uniqueProject } from "@/components/cloud/SetupReview";
 import NewProjectDialog from "./NewProjectDialog";
 import AttachProjectDialog from "@/components/composer/AttachProjectDialog";
@@ -100,21 +100,19 @@ export default function ProjectSelector({
   }
 
   const projectPicker = (
-    <Popover.Root open={open === "project"} onOpenChange={toggle("project")}>
-      <Popover.Trigger asChild>
-        <Button type="button" variant="ghost" size="sm"
+    <Popover open={open === "project"} onOpenChange={toggle("project")}>
+      <PopoverTrigger render={<Button type="button" variant="ghost" size="sm"
           className={cn(workspace ? "destination-picker" : trigger, "min-w-0 max-w-52 shrink", !projectName && "text-muted-foreground/80")}
-          aria-label={projectName ? `Project, ${projectName}` : "Choose project"}>
+          aria-label={projectName ? `Project, ${projectName}` : "Choose project"} />}>
           {cloudOnly ? <Cloud /> : current ? mark(current) : <FolderClosed />}<span className="truncate">{projectName ?? "Choose project"}</span>
           {workspace && projectName && <ChevronDown />}
-        </Button>
-      </Popover.Trigger>
+        </PopoverTrigger>
       {open === "project" && <ProjectMenu workspace={!!workspace} items={options} current={current} icon={mark} onPick={pick}
         cloudProjectId={cloudOnly} cloudProjects={plan ? projectsInScope : []}
         onCloud={ready && managed?.pick ? (id => { setOpen(null); cloud?.cancel(); onSelect(null); managed.pick?.(id); }) : undefined}
         onManage={() => { setOpen(null); openCloudSettings.emit("workspaceProjects"); }}
         onCreate={newProject} />}
-    </Popover.Root>
+    </Popover>
   );
 
   return (
@@ -124,19 +122,16 @@ export default function ProjectSelector({
           onPick={onSelect} onAttach={() => newProject("")} onLink={setLink} />
       ) : <>
         {workspace && projectPicker}
-        <Popover.Root open={open === "machine"} onOpenChange={toggle("machine")}>
-          <Popover.Trigger asChild>
-            <Button type="button" variant="ghost" size="sm" className={cn(workspace ? "destination-picker" : trigger, "min-w-0 max-w-44")} aria-label={`Run on, ${destination}`}
-              aria-busy={!!configuring} aria-description={configuring ? "Setting up " + configuring.repo : cloudReady ? "Project ready" : undefined}>
+        <Popover open={open === "machine"} onOpenChange={toggle("machine")}>
+          <PopoverTrigger render={<Button type="button" variant="ghost" size="sm" className={cn(workspace ? "destination-picker" : trigger, "min-w-0 max-w-44")} aria-label={`Run on, ${destination}`}
+              aria-busy={!!configuring} aria-description={configuring ? "Setting up " + configuring.repo : cloudReady ? "Project ready" : undefined} />}>
               <Icon /><span className="truncate">{destination}</span>
               {configuring && <LoaderCircle aria-hidden className="size-3! motion-safe:animate-spin" />}
               {cloudReady && <span role="status" aria-label={managed?.privateTask ? "Cloud project ready" : "Cloud ready"} className="size-1.5 shrink-0 rounded-full bg-accent-add" />}
               {workspace && !inCloud && <ChevronDown />}
-            </Button>
-          </Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Content data-workspace={workspace ? true : undefined} aria-label="Run on" side="top" align="start" sideOffset={workspace ? 4 : 0} collisionPadding={8}
-              className="z-50 max-h-(--radix-popover-content-available-height) w-[303px] max-w-(--radix-popover-content-available-width) overflow-y-auto rounded-2xl bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/10 backdrop-blur-xl">
+            </PopoverTrigger>
+          <PopoverContent data-workspace={workspace ? true : undefined} aria-label="Run on" side="top" align="start" sideOffset={workspace ? 4 : 0} collisionPadding={8}
+              className="z-50 max-h-(--available-height) w-[303px] max-w-(--available-width) overflow-y-auto rounded-2xl bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/10 backdrop-blur-xl">
               <h2 className="mx-2 mb-1 border-b border-hairline px-px py-2 text-xs text-muted-foreground">{workspace ? "Machine" : "Run on"}</h2>
               {!current && <button type="button" className={row} aria-pressed={!inCloud} onClick={() => { managed?.select(false); setOpen(null); }}>
                 <Laptop />{localName}{!inCloud && <Check className="ml-auto" />}
@@ -187,9 +182,8 @@ export default function ProjectSelector({
                 <Link2 />Link another machine
               </button>}
               {current && !inCloud && workspace?.controls(() => setOpen(null))}
-            </Popover.Content>
-          </Popover.Portal>
-        </Popover.Root>
+            </PopoverContent>
+        </Popover>
         {!workspace && projectPicker}
       </>}
       {link && <AttachProjectDialog open linkTo={link} onClose={() => setLink(null)}

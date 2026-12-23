@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Dialog as DialogPrimitive } from "radix-ui";
+import { Dialog, DialogBackdrop, DialogClose, DialogContent as DialogPopup, DialogTitle as DialogHeading } from "@ui-sdk/react/dialog";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Info, Plus, Search, X } from "lucide-react";
 import GitHubIcon from "@/components/GitHubIcon";
 import { readWorkflow } from "@/components/cloud/PrivateWorkflow";
@@ -178,7 +178,7 @@ export default function ReviewRepositories({ w, overview }: { w: Workspace; over
           <span role="columnheader">Repository</span>
           <span role="columnheader" className="review-billing">Billing</span>
           <span role="columnheader" className="flex items-center gap-1">GitHub status
-            <Tooltip><TooltipTrigger asChild><Info aria-label="About GitHub status" tabIndex={0} className="size-3.5" /></TooltipTrigger>
+            <Tooltip><TooltipTrigger render={<Info aria-label="About GitHub status" tabIndex={0} className="size-3.5" />} />
               <TooltipContent className="max-w-64">Posts a Carbon review check on each reviewed commit: pending while it runs, failing when a finding meets the repository’s threshold.</TooltipContent></Tooltip>
           </span>
           <span role="columnheader">Fork PRs</span>
@@ -244,17 +244,17 @@ export default function ReviewRepositories({ w, overview }: { w: Workspace; over
         run: () => bulk(() => ({ options: { forks } }), () => "") }))} />
       <Button type="button" size="icon-sm" variant="ghost" aria-label="Clear selection" onClick={() => setPicked(new Set())}><X /></Button>
     </div>}
-    <DialogPrimitive.Root open={!!open} onOpenChange={value => { if (!value) { setSheet(null); scrolled.current = ""; } }}>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/50 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
-        {open && <DialogPrimitive.Content className="review-sheet" aria-describedby={undefined}>
+    <Dialog open={!!open} onOpenChange={value => { if (!value) { setSheet(null); scrolled.current = ""; } }}>
+      <>
+        <DialogBackdrop className="fixed inset-0 z-50 bg-black/50 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
+        {open && <DialogPopup className="review-sheet" aria-describedby={undefined}>
           <header className="flex items-start gap-3 px-5 pt-5 pb-3">
             <GitHubIcon className="mt-1 size-4.5 shrink-0" />
             <div className="min-w-0 flex-1">
-              <DialogPrimitive.Title className="truncate text-sm font-medium">{open.repo}</DialogPrimitive.Title>
+              <DialogHeading className="truncate text-sm font-medium">{open.repo}</DialogHeading>
               <p className="text-ui text-muted-foreground">Review settings and auto-approve rules</p>
             </div>
-            <DialogPrimitive.Close className="text-muted-foreground hover:text-foreground" aria-label="Close"><X className="size-4" /></DialogPrimitive.Close>
+            <DialogClose className="text-muted-foreground hover:text-foreground" aria-label="Close"><X className="size-4" /></DialogClose>
           </header>
           <div className="review-sheet-body settings-section text-ui">
             {!hosted && <ApproveSection key={open.id} repo={open.repo} focus={!!sheet?.approve} settings={rows[open.id]?.settings}
@@ -272,18 +272,18 @@ export default function ReviewRepositories({ w, overview }: { w: Workspace; over
             <span className="tabular-nums text-muted-foreground">{index + 1} / {visible.length}</span>
             <Button type="button" size="icon-sm" variant="ghost" aria-label="Next repository" disabled={index < 0 || index >= visible.length - 1}
               onClick={() => setSheet({ id: visible[index + 1].id })}><ChevronRight /></Button>
-            <DialogPrimitive.Close asChild><Button type="button" size="sm" variant="outline" className="ms-auto">Done</Button></DialogPrimitive.Close>
+            <DialogClose render={<Button type="button" size="sm" variant="outline" className="ms-auto" />}>Done</DialogClose>
           </footer>
-        </DialogPrimitive.Content>}
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+        </DialogPopup>}
+      </>
+    </Dialog>
   </>;
 }
 
 /** Keeps a disabled control's reason reachable: a disabled button fires no pointer events, so the tooltip hangs off a wrapper. */
 function Unavailable({ reason, children }: { reason?: string; children: ReactNode }) {
   if (!reason) return children;
-  return <Tooltip><TooltipTrigger asChild><span tabIndex={0} className="inline-flex">{children}</span></TooltipTrigger>
+  return <Tooltip><TooltipTrigger render={<span tabIndex={0} className="inline-flex" />}>{children}</TooltipTrigger>
     <TooltipContent>{reason}</TooltipContent></Tooltip>;
 }
 
@@ -291,7 +291,7 @@ function AddRepository({ off, none, add }: { off: Project[]; none: boolean; add:
   const addProject = () => openCloudSettings.emit("workspaceProjects");
   if (none || !off.length) return <Button type="button" size="sm" variant="ghost" onClick={addProject}><Plus />Add repository</Button>;
   return <DropdownMenu>
-    <DropdownMenuTrigger asChild><Button type="button" size="sm" variant="ghost"><Plus />Add repository</Button></DropdownMenuTrigger>
+    <DropdownMenuTrigger render={<Button type="button" size="sm" variant="ghost" />}><Plus />Add repository</DropdownMenuTrigger>
     <DropdownMenuContent align="end" className="max-h-72 min-w-56">
       {off.map(p => <DropdownMenuItem key={p.id} onSelect={() => add(p)}><GitHubIcon className="text-muted-foreground" />{p.repo}</DropdownMenuItem>)}
       <DropdownMenuItem onSelect={addProject}><Plus />Add a GitHub project…</DropdownMenuItem>
@@ -301,7 +301,7 @@ function AddRepository({ off, none, add }: { off: Project[]; none: boolean; add:
 
 function BulkMenu({ label, items }: { label: string; items: { label: string; run: () => void }[] }) {
   return <DropdownMenu>
-    <DropdownMenuTrigger asChild><Button type="button" size="sm" variant="ghost">{label}<ChevronDown className="text-muted-foreground" /></Button></DropdownMenuTrigger>
+    <DropdownMenuTrigger render={<Button type="button" size="sm" variant="ghost" />}>{label}<ChevronDown className="text-muted-foreground" /></DropdownMenuTrigger>
     <DropdownMenuContent side="top" align="center">
       {items.map(item => <DropdownMenuItem key={item.label} onSelect={item.run}>{item.label}</DropdownMenuItem>)}
     </DropdownMenuContent>

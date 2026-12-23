@@ -50,12 +50,10 @@ function Filter({ icon, label, value, children }: {
 }) {
     return (
         <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <Button type="button" size="sm" variant="outline" aria-label={value ? `${label}: ${value}` : label}
-                    className={cn("board-task-filter", value && "board-task-filter-active")}>
+            <DropdownMenuTrigger render={<Button type="button" size="sm" variant="outline" aria-label={value ? `${label}: ${value}` : label}
+                    className={cn("board-task-filter", value && "board-task-filter-active")} />}>
                     {icon}<span className="truncate">{value ?? label}</span><ChevronDown className="size-3" />
-                </Button>
-            </DropdownMenuTrigger>
+                </DropdownMenuTrigger>
             <DropdownMenuContent className="w-max max-w-64">
                 {children}
             </DropdownMenuContent>

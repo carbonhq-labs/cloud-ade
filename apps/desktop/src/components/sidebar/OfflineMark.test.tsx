@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import OfflineMark from "@/components/sidebar/OfflineMark";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Offline } from "@/lib/wake";
+import { tabTo } from "@/lib/testKeys";
 
 const FAILED: Offline = {
   note: "wake failed",
@@ -39,7 +40,7 @@ it("gives a failed wake a tab stop that names its reason", async () => {
 
 it("opens the reason in a tooltip on focus", async () => {
   await draw(FAILED, true);
-  await act(async () => mark().focus());
+  await tabTo(mark());
   expect(document.body.textContent).toContain("exited with code 3");
 });
 

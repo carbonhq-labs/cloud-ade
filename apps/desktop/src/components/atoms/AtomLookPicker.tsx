@@ -23,8 +23,8 @@ export default function AtomLookPicker({ look, onPick, onClose }: {
     }
   }
   return (
-    <Dialog open onOpenChange={open => !open && !saving && onClose()}>
-      <DialogContent className="max-w-sm" aria-describedby={undefined} dismissible={!saving} showClose={!saving}>
+    <Dialog dismissible={!saving} open onOpenChange={open => !open && !saving && onClose()}>
+      <DialogContent className="max-w-sm" aria-describedby={undefined} showClose={!saving}>
         <DialogTitle>Choose look</DialogTitle>
         <fieldset disabled={saving}><AtomAppearance look={draft} onChange={setDraft} /></fieldset>
         {error && <p role="alert" className="text-ui text-destructive">{error}</p>}

@@ -65,20 +65,18 @@ function CanvasPicker({ label, options, value, onChange, filter = false, onAttac
   const selected = options.find((option) => option.value === value)?.label;
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button type="button" variant={filter ? "ghost" : "secondary"} size="sm"
+      <DropdownMenuTrigger render={<Button type="button" variant={filter ? "ghost" : "secondary"} size="sm"
           aria-label={`${label}: ${selected ?? ""}`}
           className={filter
             ? "min-w-0 max-w-full justify-start gap-1 px-1.5 text-ui font-normal text-muted-foreground"
-            : "w-full min-w-0 justify-between text-ui font-normal"}>
+            : "w-full min-w-0 justify-between text-ui font-normal"} />}>
           <span className="truncate">{selected}</span>
           <ChevronDownOutline12 className="size-3 opacity-60" />
-        </Button>
-      </DropdownMenuTrigger>
+        </DropdownMenuTrigger>
       <DropdownMenuContent aria-label={label} className="min-w-52">
         <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
           {options.map((option) => (
-            <DropdownMenuRadioItem key={option.value} value={option.value} textValue={option.label} className="text-ui">
+            <DropdownMenuRadioItem key={option.value} value={option.value} label={option.label} className="text-ui">
               <span className="truncate">{option.label}</span>
             </DropdownMenuRadioItem>
           ))}
@@ -456,18 +454,19 @@ export function CanvasLibrary({
                       <span className="block truncate text-xs text-muted-foreground">{f.projectLabel}</span>
                     </span>
                   </button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
+                  <DropdownMenu onOpenChangeComplete={(open) => {
+                    if (open || !pendingRename.current) return;
+                    setRenaming(pendingRename.current);
+                    pendingRename.current = null;
+                  }}>
+                    <DropdownMenuTrigger render={<Button
                         aria-label={`Actions for folder ${basename(f.folder)}`}
                         variant="ghost"
                         size="icon-xs"
                         disabled={library.busy}
-                        className="absolute top-2 right-2 text-muted-foreground"
-                      >
+                        className="absolute top-2 right-2 text-muted-foreground" />}>
                         <Ellipsis />
-                      </Button>
-                    </DropdownMenuTrigger>
+                      </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="min-w-40">
                       <DropdownMenuItem className="text-ui" onSelect={() => { setError(""); setRemoving(f); }}>
                         <FolderMinus />
@@ -522,25 +521,20 @@ export function CanvasLibrary({
                       {body}
                     </button>
                   )}
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
+                  <DropdownMenu onOpenChangeComplete={(open) => {
+                    if (open || !pendingRename.current) return;
+                    setRenaming(pendingRename.current);
+                    pendingRename.current = null;
+                  }}>
+                    <DropdownMenuTrigger render={<Button
                         aria-label={`Actions for ${file.name}`}
                         variant="ghost"
                         size="icon-xs"
                         disabled={library.busy}
-                        className="absolute top-2 right-2 text-muted-foreground"
-                      >
+                        className="absolute top-2 right-2 text-muted-foreground" />}>
                         <Ellipsis />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="min-w-40"
-                      onCloseAutoFocus={(e) => {
-                        if (!pendingRename.current) return;
-                        e.preventDefault();
-                        setRenaming(pendingRename.current);
-                        pendingRename.current = null;
-                      }}>
+                      </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="min-w-40">
                       {!archived && <ShareCopy file={file} />}
                       {!archived && (
                         <DropdownMenuItem

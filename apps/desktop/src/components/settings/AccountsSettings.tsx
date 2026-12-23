@@ -199,16 +199,13 @@ function AccountRow({
         </Button>
       ) : (
         <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
+          <DropdownMenuTrigger render={<Button
               variant="ghost"
               size="sm"
               disabled={busy}
-              aria-label={`${account.label} options`}
-            >
+              aria-label={`${account.label} options`} />}>
               <DotsOutline18 className="size-3.5" />
-            </Button>
-          </DropdownMenuTrigger>
+            </DropdownMenuTrigger>
           {/* Wide enough for the longest item to stay on one line: the menu's
               own width is its trigger's, and a ⋯ button is 28px, so "Change
               sign-in method" wrapped over two. */}
@@ -675,18 +672,15 @@ export default function AccountsSettings({
           </Button>
         ) : (
           <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
+            <TooltipTrigger render={<Button
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Refresh"
                 className="ml-auto"
                 disabled={busy}
-                onClick={() => void refresh()}
-              >
+                onClick={() => void refresh()} />}>
                 {busy ? <Spinner className="size-3.5" /> : <RefreshClockwiseOutline18 className="size-3.5" />}
-              </Button>
-            </TooltipTrigger>
+              </TooltipTrigger>
             <TooltipContent>Refresh</TooltipContent>
           </Tooltip>
         )}
@@ -741,19 +735,17 @@ export default function AccountsSettings({
                     only way back on. The last one on stays on: a new session
                     needs somewhere to start. */}
                 {!only && <Tooltip>
-                  <TooltipTrigger asChild>
-                    {/* A span carries the tooltip: a disabled switch fires no
+                  {/* A span carries the tooltip: a disabled switch fires no
                         pointer events, and the last one on is exactly the one
                         whose reason needs saying. */}
-                    <span className="ml-auto flex">
+                  <TooltipTrigger render={<span className="ml-auto flex" />}>
                       <Switch
                         aria-label={`Show ${agent.label} in the agent picker`}
                         checked={on}
                         disabled={on && enabledAgents.length === 1}
                         onCheckedChange={(next) => setAgentEnabled(agent.harness, next, server)}
                       />
-                    </span>
-                  </TooltipTrigger>
+                    </TooltipTrigger>
                   <TooltipContent>
                     {on && enabledAgents.length === 1
                       ? "At least one harness has to stay on"

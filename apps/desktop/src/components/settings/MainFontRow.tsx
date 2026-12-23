@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { CheckOutline18, ChevronDownOutline18 } from "@/components/icons/nucleo";
-import { Popover } from "radix-ui";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 import SettingRow from "@/components/settings/SettingRow";
 import { Button } from "@/components/ui/button";
@@ -52,7 +52,7 @@ export default function MainFontRow() {
               : undefined)
       }
     >
-      <Popover.Root
+      <Popover
         open={open}
         onOpenChange={(next) => {
           setOpen(next);
@@ -63,17 +63,14 @@ export default function MainFontRow() {
           }
         }}
       >
-        <Popover.Trigger asChild>
-          <Button id={id} variant="outline" size="sm" className="w-56 justify-between font-normal">
+        <PopoverTrigger render={<Button id={id} variant="outline" size="sm" className="w-56 justify-between font-normal" />}>
             <span className="truncate">{selected && !unavailable && !error ? selected : DEFAULT_FONT_LABEL}</span>
             <ChevronDownOutline18 className="size-3 shrink-0 opacity-60" />
-          </Button>
-        </Popover.Trigger>
-        <Popover.Portal>
-          <Popover.Content
+          </PopoverTrigger>
+        <PopoverContent
             align="start"
             sideOffset={6}
-            className="z-50 flex w-64 max-w-(--radix-popover-content-available-width) max-h-(--radix-popover-content-available-height) flex-col overflow-hidden rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg backdrop-blur-xl"
+            className="z-50 flex w-64 max-w-(--available-width) max-h-(--available-height) flex-col overflow-hidden rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg backdrop-blur-xl"
           >
             <Input
               role="combobox"
@@ -129,9 +126,8 @@ export default function MainFontRow() {
             <p role="status" className="shrink-0 px-2 py-1.5 text-ui text-muted-foreground">
               {error ? "Close and reopen to try again." : families === null ? "Loading installed fonts…" : !choices.length ? "No matching fonts." : `${families.length} installed font families`}
             </p>
-          </Popover.Content>
-        </Popover.Portal>
-      </Popover.Root>
+          </PopoverContent>
+      </Popover>
     </SettingRow>
   );
 }

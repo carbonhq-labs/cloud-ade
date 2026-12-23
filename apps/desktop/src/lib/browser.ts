@@ -189,32 +189,36 @@ function start() {
     const status = await invoke<ChromiumStatus>("chromium_status").catch(() => null);
     if (status && events === seen) setChromium(status);
   })();
-  // Radix puts `pointer-events: none` on body while a modal is open — a
-  // menu as much as a dialog — and the native view would sit over one that
-  // lands on it. `childList` is a submenu portalling in later. The judging
-  // is deferred two frames, since the popper is placed a moment after the
-  // style lands and an unplaced menu measures off-screen.
-  new MutationObserver(() => {
-    const blocked = document.body.style.pointerEvents === "none";
+  // A modal, a menu as much as a dialog, lands over the native view, which
+  // draws above everything. Popups mount on body, so its `childList` tells of
+  // one arriving and `data-open` of one opening or starting to close. The
+  // judging is deferred two frames, since a popup is placed a moment after it
+  // opens and an unplaced menu measures off-screen.
+  const surfaces = new MutationObserver(() => {
+    const blocked = document.querySelector(OPEN_SURFACES) !== null;
     if (blocked !== modalOpen) {
       modalOpen = blocked;
       occluded = null;
       present();
     }
     judgeSoon();
-  }).observe(document.body, { attributes: true, attributeFilter: ["style"], childList: true });
+  });
+  surfaces.observe(document.body, { childList: true });
+  surfaces.observe(document.documentElement, { attributes: true, attributeFilter: ["data-open"], subtree: true });
 }
 
-/// Two frames on, so a popper just portalled in has been placed. Called
+/// Two frames on, so a popup just opened has been placed. Called
 /// from every change that could put the view under something: the body
 /// mutation, and a claim landing or moving while a modal is already up.
 function judgeSoon() {
   if (modalOpen && !occluded) requestAnimationFrame(() => requestAnimationFrame(judgeOcclusion));
 }
 
-/// What a modal puts on screen: menus in their popper wrapper, dialogs by
-/// their full-window overlay. Anything else open is taken to cover the view.
-const OPEN_SURFACES = '[data-radix-popper-content-wrapper], [data-slot$="-overlay"]';
+/// What a modal puts on screen: menus and lists by their own box, dialogs by
+/// their full-window backdrop.
+const OPEN_SURFACES = [
+  "menu-content", "select-content", "dialog-backdrop", "alert-dialog-backdrop",
+].map((slot) => `[data-slot="${slot}"][data-open]`).concat('[aria-modal="true"][data-open]').join(", ");
 
 /// Hides the view only where something open lands on it, so a menu opened
 /// elsewhere leaves the page live and untouched — the swap to a picture is
@@ -780,7 +784,7 @@ let shot = 0;
 /// they each asked `occluded` separately before, which left a shot drawing
 /// a still nothing would hide behind.
 /// The URL bar's suggestion list is open. It drops over the page, and no
-/// Radix modal lock is behind it to judge by — the field has to keep taking
+/// modal is behind it to judge by — the field has to keep taking
 /// keys — so it hides the view outright, behind the same picture a menu gets.
 let suggesting = false;
 

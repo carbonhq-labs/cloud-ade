@@ -1171,8 +1171,7 @@ function ChatImpl({
             turnKey={turns.at(-1)?.key} agents={subagentById} onAgent={openSubagent} onLatest={atBottom ? undefined : scrollToBottom} />
         ) : !atBottom && (
           <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
+            <TooltipTrigger render={<Button
                 // `secondary` for its fill, not its emphasis: this floats over moving
                 // text, so it needs an opaque surface the way a menu does. `outline`'s
                 // is `--input` at 30% — 4.5% white — which the transcript scrolls
@@ -1182,11 +1181,9 @@ function ChatImpl({
                 size="icon-sm"
                 aria-label="Scroll to bottom"
                 onClick={scrollToBottom}
-                className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full border-border shadow-sm"
-              >
+                className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full border-border shadow-sm" />}>
                 <ArrowDown />
-              </Button>
-            </TooltipTrigger>
+              </TooltipTrigger>
             <TooltipContent side="top" className="max-w-none whitespace-nowrap">
               Scroll to bottom
               <ShortcutKeys ids={["chat.bottom"]} />

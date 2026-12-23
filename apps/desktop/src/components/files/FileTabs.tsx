@@ -147,8 +147,7 @@ function Tab({
       <FileIcon path={path} className="size-3.5" />
       <span className="max-w-40 truncate">{label}</span>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <button
+        <TooltipTrigger render={<button
             type="button"
             aria-label={`Close ${label}`}
             onClick={(e) => {
@@ -162,11 +161,9 @@ function Tab({
               // is a row of things to press by accident, and the tab being read
               // is the one whose close is worth reaching for without hunting.
               active ? "opacity-100" : "opacity-0 group-hover:opacity-100",
-            )}
-          >
+            )} />}>
             <X className="size-3" strokeWidth={2} />
-          </button>
-        </TooltipTrigger>
+          </TooltipTrigger>
         {/* The chord closes whichever tab is *active*, so a background tab's
             cross names no key — it would promise one that closes a different
             file. */}

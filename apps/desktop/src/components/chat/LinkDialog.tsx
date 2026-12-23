@@ -38,13 +38,10 @@ export default function LinkDialog() {
           row set the width and run out past the edge. */}
       <AlertDialogContent
         className="max-w-120"
-        // Radix focuses Cancel on open, so Return would dismiss. Focus lands
+        // Cancel takes focus by default, so Return would dismiss. Focus lands
         // on the in-app answer instead — and only focus, so Return on any
         // other button still presses that button.
-        onOpenAutoFocus={(e) => {
-          e.preventDefault();
-          action.current?.focus();
-        }}
+        initialFocus={() => action.current}
       >
         <AlertDialogHeader>
           <AlertDialogTitle>Open this link?</AlertDialogTitle>
@@ -57,17 +54,14 @@ export default function LinkDialog() {
         </div>
         <AlertDialogFooter className="min-w-0 sm:items-center">
           <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
+            <TooltipTrigger render={<Button
                 variant="ghost"
                 size="icon"
                 aria-label="Copy link"
                 className="sm:mr-auto"
-                onClick={() => void copy()}
-              >
+                onClick={() => void copy()} />}>
                 <Copy />
-              </Button>
-            </TooltipTrigger>
+              </TooltipTrigger>
             <TooltipContent side="top">Copy link</TooltipContent>
           </Tooltip>
           <AlertDialogCancel>Cancel</AlertDialogCancel>

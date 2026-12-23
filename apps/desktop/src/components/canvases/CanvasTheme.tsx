@@ -1,7 +1,7 @@
 import { useCanvasWindowPart } from "@/lib/canvasWindow";
 import { useEffect, useRef, useState } from "react";
 import { Blocks, ChevronDown, Copy, FileDown, Plus, Search, Trash2, X } from "lucide-react";
-import { Popover } from "radix-ui";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { SelectField } from "@/components/ui/select-field";
@@ -124,6 +124,8 @@ function ImportTheme({
   );
 }
 
+const nameField = () => document.querySelector<HTMLInputElement>('.ce-popover input[aria-label="Name"]');
+
 export function CanvasTheme({
   readOnly = false,
   doc,
@@ -165,20 +167,19 @@ export function CanvasTheme({
   };
   const menu = (empty: boolean) => (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        {empty ? (
+      <DropdownMenuTrigger render={empty ? (
           <Button size="sm">Create token</Button>
         ) : (
           <button className="ce-icon" aria-label="Add token">
             <Plus />
           </button>
-        )}
-      </DropdownMenuTrigger>
+        )} />
       <DropdownMenuContent
         align="start"
-        onCloseAutoFocus={(event) => {
-          if (focusEditor.current) event.preventDefault();
+        finalFocus={() => {
+          const created = focusEditor.current;
           focusEditor.current = false;
+          return created ? nameField() : null;
         }}
       >
         {kinds.map((k) => (
@@ -260,17 +261,15 @@ export function CanvasTheme({
                     {kind}
                   </summary>
                   {list.map((t) => (
-                    <Popover.Root
+                    <Popover
                       key={t.id}
                       open={open === t.id}
                       onOpenChange={(v) => edit((current) => (v ? t.id : current === t.id ? null : current))}
                     >
-                      <Popover.Trigger asChild>
-                        <button
+                      <PopoverTrigger render={<button
                           className="ce-row"
                           aria-label={"Edit token " + t.name}
-                          aria-pressed={open === t.id}
-                        >
+                          aria-pressed={open === t.id} />}>
                           {kind === "Color" ? (
                             <i className="ce-chip" style={{ background: t.value }} />
                           ) : (
@@ -278,24 +277,15 @@ export function CanvasTheme({
                           )}
                           <span>{t.name}</span>
                           {kind !== "Color" && <small>{t.value}</small>}
-                        </button>
-                      </Popover.Trigger>
-                      <Popover.Portal>
-                        <Popover.Content
+                        </PopoverTrigger>
+                      <PopoverContent
                           side="right"
                           align="start"
                           sideOffset={6}
                           collisionPadding={12}
                           className="ce-popover"
                           aria-label={kind + " token"}
-                          onOpenAutoFocus={(event) => {
-                            event.preventDefault();
-                            requestAnimationFrame(() =>
-                              document
-                                .querySelector<HTMLInputElement>('.ce-popover input[aria-label="Name"]')
-                                ?.select(),
-                            );
-                          }}
+                          initialFocus={nameField}
                         >
                           <div className="ce-heading">
                             <strong>{kind}</strong>
@@ -329,9 +319,8 @@ export function CanvasTheme({
                             valid={(v) => CSS.supports(tokenProperty[kind], normalizeToken(kind, v))}
                             onChange={(v) => update(t.id, { value: normalizeToken(kind, v) })}
                           />
-                        </Popover.Content>
-                      </Popover.Portal>
-                    </Popover.Root>
+                        </PopoverContent>
+                    </Popover>
                   ))}
                 </details>
               )

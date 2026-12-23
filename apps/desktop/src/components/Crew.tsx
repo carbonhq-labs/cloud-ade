@@ -230,10 +230,8 @@ function CrewHeader({
     // The menu opens on a hidden row alone: showing it in the sidebar is the one
     // thing it offers, and a shown row has nothing to put there.
     <ContextMenu>
-    <Tooltip delayDuration={TIP_DELAY}>
-      <TooltipTrigger asChild>
-        <ContextMenuTrigger asChild disabled={!row.item.hidden}>
-        <button
+    <Tooltip delay={TIP_DELAY}>
+      <TooltipTrigger render={<ContextMenuTrigger disabled={!row.item.hidden} render={<button
           type="button"
           onClick={onOpenInMain}
           className={cn(
@@ -246,8 +244,7 @@ function CrewHeader({
             // hover fill under an unfilled selection would make passing the
             // cursor look more selected than selecting.
             focused ? "text-foreground" : "text-muted-foreground hover:text-foreground",
-          )}
-        >
+          )} />} />}>
           <RowAvatar row={row} />
           <span className={cn("truncate", focused && "font-medium", tone)}>
             {row.item.title}
@@ -288,9 +285,7 @@ function CrewHeader({
               pr && <PrStateIcon pr={pr} strokeWidth={1.5} />
             )}
           </span>
-        </button>
-        </ContextMenuTrigger>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent side="left">Open conversation</TooltipContent>
     </Tooltip>
       <ContextMenuContent className="w-40">

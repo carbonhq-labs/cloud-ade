@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Users } from "lucide-react";
-import { Dialog as Primitive } from "radix-ui";
+import { DialogTrigger } from "@ui-sdk/react/dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { looksSecret } from "@/lib/wake";
@@ -122,16 +122,14 @@ function CrewDialog({ w, project, m, overview, working }: Props & { w: Workspace
   const report = owner ? view?.report?.state : undefined;
   const canReport = owner && running && !view?.busy && !view?.report && !!done && tasks.every(t => terminal.includes(t.state));
   const taskIds = tasks.map(t => t.id);
-  return <Dialog open={open} onOpenChange={next => {
+  return <Dialog dismissible={!pending} open={open} onOpenChange={next => {
     setOpen(next);
     setView(undefined);
     setError("");
     setCreating(undefined);
   }}>
-    <Primitive.Trigger asChild>
-      <Button variant="outline" size={running ? "sm" : "xs"}><Users />Crew</Button>
-    </Primitive.Trigger>
-    <DialogContent showClose={!pending} dismissible={!pending}
+    <DialogTrigger render={<Button variant="outline" size={running ? "sm" : "xs"} />}><Users />Crew</DialogTrigger>
+    <DialogContent showClose={!pending}
       className="flex max-h-[90dvh] w-[94vw] max-w-xl flex-col gap-0 overflow-hidden p-0 text-ui wrap-anywhere select-text motion-reduce:animate-none">
       <div className="flex items-center gap-2 border-b py-4 pr-12 pl-5">
         <Users className="size-4 shrink-0" />

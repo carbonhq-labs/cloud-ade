@@ -42,7 +42,7 @@ function MetricCell({ name, note, now, last, values, unit }: Metric) {
   const peak = values && Math.max(...values, 0.001);
   const path = values && curve(values, 100);
   return <div data-setting={name}>
-    <Tooltip><TooltipTrigger asChild><span tabIndex={0}>{name}</span></TooltipTrigger>
+    <Tooltip><TooltipTrigger render={<span tabIndex={0} />}>{name}</TooltipTrigger>
       <TooltipContent className="max-w-64">{note}</TooltipContent></Tooltip>
     <strong>{now === null ? "—" : format(now)}</strong>
     {unit === "%" ? <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden>
@@ -118,9 +118,7 @@ export function Calendar({ annual }: Pick<Report, "annual">) {
       </div>
     </div>
     <footer>
-      <Tooltip><TooltipTrigger asChild>
-        <span tabIndex={0}>{total.toLocaleString()} {total === 1 ? "touch" : "touches"} in the last 365 days</span>
-      </TooltipTrigger><TooltipContent className="max-w-64">
+      <Tooltip><TooltipTrigger render={<span tabIndex={0} />}>{total.toLocaleString()} {total === 1 ? "touch" : "touches"} in the last 365 days</TooltipTrigger><TooltipContent className="max-w-64">
         Each completed turn or review counts as one touch. Each Mac automatically shares hourly totals and linked PR activity with the selected organization.
       </TooltipContent></Tooltip>
       <Legend />

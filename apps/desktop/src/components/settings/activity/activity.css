@@ -55,7 +55,7 @@
   color: var(--muted-foreground);
   font-weight: 500;
   & button, &:is(button) { height: 24px; padding: 0 9px; border-radius: 6px; white-space: nowrap; }
-  & button:is(:hover,[aria-pressed=true]), &:is(button):is(:hover,[data-state=open]) {
+  & button:is(:hover,[aria-pressed=true]), &:is(button):is(:hover,[data-open]) {
     background: var(--activity-empty); color: var(--foreground);
   }
 }
@@ -88,8 +88,8 @@
 
 .activity-menu {
   z-index: 100;
-  width: min(256px, var(--radix-popover-content-available-width));
-  max-height: var(--radix-popover-content-available-height);
+  width: min(256px, var(--available-width));
+  max-height: var(--available-height);
   display: flex;
   flex-direction: column;
   border-radius: 8px;
@@ -250,7 +250,7 @@
 [data-theme="default"][data-mode="dark"] {
   & .settings-scroll:has(.activity) { background: #121214; }
   & .activity { --activity-card: #1b1b1d; --activity-empty: #2c2c2e; --activity-dim: #828284; }
-  & .activity-choice, & .activity-dates button[aria-pressed=true], & .activity-picker[data-state=open] { background: #252527; }
+  & .activity-choice, & .activity-dates button[aria-pressed=true], & .activity-picker[data-open] { background: #252527; }
   & .activity-menu { background: #222224; }
   & [aria-checked=false] .activity-check { background: #1b1b1d; }
 }

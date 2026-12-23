@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Project } from "@/lib/workspaceCloud";
 import { Cloud, Settings2, Check, Plus, Search, X } from "lucide-react";
-import { Popover } from "radix-ui";
+import { PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
 type Item = { name: string; detail?: string; muted?: boolean; path?: string; cloudProject?: Project };
@@ -45,13 +45,8 @@ export default function ProjectMenu<T extends Item>({ items, current, icon, onPi
   }, [active, query]);
 
   return (
-    <Popover.Portal>
-      <Popover.Content side="top" align="start" sideOffset={workspace ? 4 : 0} data-workspace={workspace || undefined} collisionPadding={8} aria-label="Project"
-        onCloseAutoFocus={(event) => {
-          // Switching menus already moved focus to the machine picker.
-          if (document.activeElement !== document.body) event.preventDefault();
-        }}
-        className="z-50 flex max-h-(--radix-popover-content-available-height) w-[303px] max-w-(--radix-popover-content-available-width) flex-col overflow-auto rounded-2xl bg-popover px-1.5 pb-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/10 backdrop-blur-xl">
+    <PopoverContent side="top" align="start" sideOffset={workspace ? 4 : 0} data-workspace={workspace || undefined} collisionPadding={8} aria-label="Project"
+        className="z-50 flex max-h-(--available-height) w-[303px] max-w-(--available-width) flex-col overflow-auto rounded-2xl bg-popover px-1.5 pb-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/10 backdrop-blur-xl">
         <label className="mx-2 mb-1 flex h-[38px] shrink-0 items-center gap-1.5 border-b border-hairline px-px text-xs">
           <Search className="size-3.5 text-muted-foreground" strokeWidth={1.5} />
           <input role="combobox" aria-label="Search projects" aria-autocomplete="list" aria-expanded
@@ -99,7 +94,6 @@ export default function ProjectMenu<T extends Item>({ items, current, icon, onPi
           <X className="size-3.5 text-muted-foreground" />Don't work in a project
           {noProject && <Check className="ml-auto size-3.5" />}
         </button>
-      </Popover.Content>
-    </Popover.Portal>
+      </PopoverContent>
   );
 }

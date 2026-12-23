@@ -312,16 +312,13 @@ function Filter({
       </div>
 
       <Tooltip>
-        <TooltipTrigger asChild>
-          <button
+        <TooltipTrigger render={<button
             type="button"
             aria-label={`Move list to the ${other}`}
             onClick={() => onSide(other)}
-            className="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground"
-          >
+            className="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground" />}>
             <Icon className="size-3.5" strokeWidth={1.5} />
-          </button>
-        </TooltipTrigger>
+          </TooltipTrigger>
         <TooltipContent side="bottom">Move list to the {other}</TooltipContent>
       </Tooltip>
 
@@ -351,17 +348,14 @@ function ShowHide({
 
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        <button
+      <TooltipTrigger render={<button
           type="button"
           aria-label={label}
           aria-expanded={shown}
           onClick={() => onShown(!shown)}
-          className="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground"
-        >
+          className="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground" />}>
           <Icon className="size-3.5" strokeWidth={1.5} />
-        </button>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent side="bottom">{label}</TooltipContent>
     </Tooltip>
   );

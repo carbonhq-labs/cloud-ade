@@ -1,6 +1,6 @@
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import { Cog6ToothIcon } from "@heroicons/react/16/solid";
-import { HoverCard } from "radix-ui";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
@@ -216,10 +216,9 @@ export { filterSessions } from "@/lib/sessionGroups";
 export function SidebarToggle({ onToggle, expanded }: { onToggle: () => void; expanded?: boolean }) {
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        {/* Held back at rest — it's chrome, not content — and brought to full
+      {/* Held back at rest — it's chrome, not content — and brought to full
             strength under the cursor. */}
-        <Button
+      <TooltipTrigger render={<Button
           variant="ghost"
           size="icon-sm"
           onClick={onToggle}
@@ -227,11 +226,9 @@ export function SidebarToggle({ onToggle, expanded }: { onToggle: () => void; ex
           aria-expanded={expanded}
           // The chat tab's mark colour, open or shut: the pane itself says
           // which, and a strength flip read backwards on a sidebar kept open.
-          className="text-muted-foreground transition-colors hover:text-foreground active:not-aria-[haspopup]:translate-y-0"
-        >
+          className="text-muted-foreground transition-colors hover:text-foreground active:not-aria-[haspopup]:translate-y-0" />}>
           <PanelLeftIcon className="size-4" />
-        </Button>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent side="right">
         Toggle Sidebar
         <ShortcutKeys ids={["sidebar.toggle"]} />
@@ -247,8 +244,7 @@ export function SidebarToggle({ onToggle, expanded }: { onToggle: () => void; ex
 export function SettingsButton({ onOpen, current = false, onHover }: { onOpen: () => void; current?: boolean; onHover?: (over: boolean) => void }) {
   return (
     <Tooltip open={onHover ? false : undefined}>
-      <TooltipTrigger asChild>
-        <Button
+      <TooltipTrigger render={<Button
           variant="ghost"
           size="icon"
           onPointerEnter={(e) => e.pointerType !== "touch" && onHover?.(true)}
@@ -259,11 +255,9 @@ export function SettingsButton({ onOpen, current = false, onHover }: { onOpen: (
           className={cn(
             "size-9 text-muted-foreground transition-none hover:bg-sidebar-accent/50 hover:text-foreground active:not-aria-[haspopup]:translate-y-0 dark:hover:bg-sidebar-accent/50",
             current && "bg-sidebar-accent text-foreground hover:bg-sidebar-accent dark:hover:bg-sidebar-accent",
-          )}
-        >
+          )} />}>
           <Cog6ToothIcon className="size-4.5" />
-        </Button>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent side="right">
         Settings
         <ShortcutKeys ids={["settings"]} />
@@ -913,9 +907,8 @@ function RowAction({
   return (
     // Delayed, unlike the app's default: the row is swept past on the way to
     // other rows, and a tooltip on every pass reads as noise.
-    <Tooltip delayDuration={600}>
-      <TooltipTrigger asChild>
-        <Button
+    <Tooltip delay={600}>
+      <TooltipTrigger render={<Button
           variant="ghost"
           size="icon-xs"
           aria-label={label}
@@ -924,11 +917,9 @@ function RowAction({
             e.stopPropagation();
             onClick(e);
           }}
-          className={active ? "text-foreground" : "text-muted-foreground"}
-        >
+          className={active ? "text-foreground" : "text-muted-foreground"} />}>
           {children}
-        </Button>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent side="bottom">{label}</TooltipContent>
     </Tooltip>
   );
@@ -996,7 +987,7 @@ function RowMenu({
   /// Absent where the item would move nothing.
   aside?: boolean;
   onSetAside: (aside: boolean) => void;
-  children: React.ReactNode;
+  children: React.ReactElement;
 }) {
   const [confirming, setConfirming] = useState(false);
   const menuClass = useContext(DropdownMenuClass);
@@ -1013,7 +1004,7 @@ function RowMenu({
 
   return (
     <ContextMenu onOpenChange={(open) => open && setConfirming(false)}>
-      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+      <ContextMenuTrigger render={children} />
 
       {/* Portaled, so a click in here never reaches the row's select handler. */}
       {/* Fixed rather than fitted, so the frame doesn't resize under the cursor
@@ -1204,8 +1195,7 @@ function DraftRow({
 
   return (
     <ContextMenu onOpenChange={(open) => open && setConfirming(false)}>
-      <ContextMenuTrigger asChild>
-      <div
+      <ContextMenuTrigger render={<div
         ref={ref}
         role="button"
         tabIndex={0}
@@ -1219,17 +1209,15 @@ function DraftRow({
         className={cn(
           "relative flex min-h-7 w-full cursor-pointer items-center rounded-md pr-0.5 pl-2 select-none",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
-          "data-[state=open]:bg-sidebar-accent/50",
+          "data-open:bg-sidebar-accent/50",
           active
             ? "bg-sidebar-accent text-sidebar-accent-foreground"
             : "text-sidebar-foreground/80 hover:bg-sidebar-accent/50",
-        )}
-      >
+        )} />}>
         <span className="min-w-0 flex-1 truncate text-ui">{draftTitle(draft)}</span>
         <span className="shrink-0 pl-2 text-ui text-muted-foreground">
           {relativeTime(draft.created)}
         </span>
-      </div>
       </ContextMenuTrigger>
       <ContextMenuContent className={cn(menuClass, "w-40")}>
         {confirming ? (
@@ -1402,7 +1390,7 @@ function SessionRowImpl({
   const projectName = project?.name || basename(readablePath(item.projectPath)) || "Other";
 
   return (
-    <HoverCard.Root open={card.open} onOpenChange={card.onOpenChange} openDelay={0} closeDelay={100}>
+    <HoverCard open={card.open} onOpenChange={card.onOpenChange} delay={0} closeDelay={100}>
     <RowMenu
       item={item}
       onArchive={item.archived || status !== "in_progress" ? () => void onSetFlags(item.sessionId, { archived: !item.archived }) : undefined}
@@ -1455,8 +1443,7 @@ function SessionRowImpl({
           and the pin/settle controls are the only real buttons inside it. */}
       {/* Hover only: Radix also opens on focus, and a click focuses the row,
           which brought the card straight back under the pointerdown closing it. */}
-      <HoverCard.Trigger asChild onFocus={(e) => e.preventDefault()}>
-      <div
+      <HoverCardTrigger onFocus={(e) => e.preventDefault()} render={<div
         ref={ref}
         role="button"
         tabIndex={0}
@@ -1496,7 +1483,7 @@ function SessionRowImpl({
           // used.
           (faded || aside) &&
             !active &&
-            "hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100",
+            "hover:opacity-100 focus-visible:opacity-100 data-open:opacity-100",
           !active && (aside ? "opacity-30" : faded && "opacity-50"),
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
           // `data-state` is the trigger's, set on this element by
@@ -1505,9 +1492,8 @@ function SessionRowImpl({
           // inactive branch only: the selected row's fill is already stronger.
           active
             ? "bg-sidebar-accent text-sidebar-accent-foreground"
-            : "text-sidebar-foreground/80 hover:bg-sidebar-accent/50 data-[state=open]:bg-sidebar-accent/50",
-        )}
-      >
+            : "text-sidebar-foreground/80 hover:bg-sidebar-accent/50 data-open:bg-sidebar-accent/50",
+        )} />}>
         {/* Two things put a mark here, and both are the reader's to clear: the
             session finished and hasn't been read, or it has stopped and is
             waiting on an answer. Working is shown on the right instead, in place
@@ -1688,11 +1674,9 @@ function SessionRowImpl({
             </RowAction>
           )}
         </div>
-      </div>
-      </HoverCard.Trigger>
+      </HoverCardTrigger>
     </RowMenu>
-      <HoverCard.Portal>
-        <HoverCard.Content
+      <HoverCardContent
           ref={card.cardRef}
           side="right"
           align="start"
@@ -1703,8 +1687,7 @@ function SessionRowImpl({
         >
           {previewUI ? <previewUI.SessionPreview sessionId={item.sessionId} jumpSlot={jumpSlot} />
             : <SessionCard item={item} project={project} server={server} />}
-        </HoverCard.Content>
-      </HoverCard.Portal>
-    </HoverCard.Root>
+        </HoverCardContent>
+    </HoverCard>
   );
 }

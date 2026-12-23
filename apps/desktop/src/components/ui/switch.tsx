@@ -1,5 +1,5 @@
 import * as React from "react"
-import { Switch as SwitchPrimitive } from "radix-ui"
+import { Switch as SwitchPrimitive, SwitchThumb } from "@ui-sdk/react/switch"
 
 import { cn } from "@/lib/utils"
 import { useSettingReport } from "@/lib/settingReport"
@@ -13,26 +13,24 @@ function Switch({
   className,
   onCheckedChange,
   ...props
-}: React.ComponentProps<typeof SwitchPrimitive.Root>) {
+}: Omit<React.ComponentProps<typeof SwitchPrimitive>, "className"> & { className?: string }) {
   const report = useSettingReport()
   return (
-    <SwitchPrimitive.Root
-      onCheckedChange={(checked) => {
-        onCheckedChange?.(checked)
+    <SwitchPrimitive
+      onCheckedChange={(checked, details) => {
+        onCheckedChange?.(checked, details)
         report?.(checked)
       }}
-      data-slot="switch"
       className={cn(
-        "peer inline-flex h-4 w-7 shrink-0 cursor-pointer items-center rounded-full p-px transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-switch-on data-[state=unchecked]:bg-muted-foreground/30",
+        "peer inline-flex h-4 w-7 shrink-0 cursor-pointer items-center rounded-full p-px transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 data-checked:bg-switch-on data-unchecked:bg-muted-foreground/30",
         className
       )}
       {...props}
     >
-      <SwitchPrimitive.Thumb
-        data-slot="switch-thumb"
-        className="pointer-events-none block size-3.5 rounded-full bg-background ring-0 transition-transform data-[state=checked]:translate-x-3 data-[state=unchecked]:translate-x-0"
+      <SwitchThumb
+        className="pointer-events-none block size-3.5 rounded-full bg-background ring-0 transition-transform data-checked:translate-x-3 data-unchecked:translate-x-0"
       />
-    </SwitchPrimitive.Root>
+    </SwitchPrimitive>
   )
 }
 

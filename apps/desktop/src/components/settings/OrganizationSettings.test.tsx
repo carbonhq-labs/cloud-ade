@@ -252,7 +252,7 @@ it("sorts and filters members and limits invitation retries to failed addresses"
   await fill(document.querySelector("input[type=search]")!, "LIN@");
   expect(rows()).toEqual(["lin@example.test"]);
   await click("Invite");
-  const input = document.querySelector("textarea")!;
+  const input = document.querySelector<HTMLTextAreaElement>("[role=dialog] textarea")!;
   const submit = () => act(async () => input.form!.requestSubmit());
   await fill(input, "bad");
   await submit();

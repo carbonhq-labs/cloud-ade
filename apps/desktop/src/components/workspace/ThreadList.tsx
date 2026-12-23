@@ -10,10 +10,8 @@ import { ThreadActivity } from "./ThreadActivity";
 import { OwnerAvatar } from "./SessionCard";
 
 export const iconButton = (label: string, icon: ReactNode, onClick: () => void, disabled = false) =>
-  <Tooltip><TooltipTrigger asChild>
-    <Button size="icon-xs" variant="ghost" aria-label={label} disabled={disabled} className="rounded-full text-muted-foreground hover:text-foreground"
-      onClick={onClick}>{icon}</Button>
-  </TooltipTrigger><TooltipContent side="bottom">{label}</TooltipContent></Tooltip>;
+  <Tooltip><TooltipTrigger render={<Button size="icon-xs" variant="ghost" aria-label={label} disabled={disabled} className="rounded-full text-muted-foreground hover:text-foreground"
+      onClick={onClick} />}>{icon}</TooltipTrigger><TooltipContent side="bottom">{label}</TooltipContent></Tooltip>;
 
 export function ThreadList({ detail, threads, projects, busy, stopped, locked, searchText, select, start, startLabel, preview, meta, actions }: {
   detail?: ReactNode;
@@ -48,9 +46,8 @@ export function ThreadList({ detail, threads, projects, busy, stopped, locked, s
     const { sessionId: id, title } = thread;
     return <div key={id} className="managed-row group/managed relative flex items-center rounded-md transition-colors duration-100 hover:bg-foreground/5 focus-within:bg-foreground/5">
       <Tooltip>
-        <TooltipTrigger asChild>
-          <button className={`flex min-w-0 flex-1 flex-col justify-center gap-0.5 rounded-md px-2 text-left ${compact ? "h-8" : "h-11"}`}
-            onClick={() => select(thread)}>
+        <TooltipTrigger render={<button className={`flex min-w-0 flex-1 flex-col justify-center gap-0.5 rounded-md px-2 text-left ${compact ? "h-8" : "h-11"}`}
+            onClick={() => select(thread)} />}>
             <span className="flex h-5 w-full items-center gap-2">
               <OwnerAvatar />
               <span className="managed-title thread-fade min-w-0 flex-1 text-ui leading-5">{title}</span>
@@ -61,8 +58,7 @@ export function ThreadList({ detail, threads, projects, busy, stopped, locked, s
             {!compact && <span className="thread-fade flex h-4 w-full items-center gap-1.5 pl-6 text-xs leading-4">
               {meta(thread)}
             </span>}
-          </button>
-        </TooltipTrigger>
+          </TooltipTrigger>
         <TooltipContent side="left" align="start" sideOffset={8} collisionPadding={6}
           className="max-w-none rounded-2xl border-0 bg-transparent p-0 shadow-none">
           {preview(id)}
@@ -84,8 +80,8 @@ export function ThreadList({ detail, threads, projects, busy, stopped, locked, s
       </div>
       {iconButton("Search threads", <Search />, () => setQuery(query === undefined ? "" : undefined))}
       <DropdownMenu>
-        <DropdownMenuTrigger asChild><Button size="icon-xs" variant="ghost" aria-label="Filter by project"
-          className={project ? "bg-muted" : "text-muted-foreground"}><ListFilter /></Button></DropdownMenuTrigger>
+        <DropdownMenuTrigger render={<Button size="icon-xs" variant="ghost" aria-label="Filter by project"
+          className={project ? "bg-muted" : "text-muted-foreground"} />}><ListFilter /></DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => setProject("")}>All projects{!project && <Check className="ml-auto" />}</DropdownMenuItem>
           {projects.map(p => <DropdownMenuItem key={p.path} onSelect={() => setProject(p.path)}>

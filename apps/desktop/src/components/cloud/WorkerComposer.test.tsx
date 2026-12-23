@@ -40,7 +40,7 @@ it("recovers an interrupted creation without resending, then queues and steers o
     return { requestId, state: "queued" };
   });
   async function send(text: string, label: string) {
-    const input = host.querySelector("textarea, [role=textbox]")!;
+    const input = host.querySelector("[aria-label=Task], [role=textbox]")!;
     await act(async () => {
       if (input instanceof HTMLTextAreaElement) Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, text);
       else input.textContent = text;

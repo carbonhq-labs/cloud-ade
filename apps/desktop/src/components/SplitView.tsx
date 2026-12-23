@@ -285,8 +285,7 @@ function PaneHeader({
         <DigitKeys id="pane.focus" digit={number} className="ml-auto shrink-0" />
       ) : (
         <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
+          <TooltipTrigger render={<Button
               variant="ghost"
               size="icon-xs"
               // Ghost's hover fill is the muted veil, which the focused
@@ -298,11 +297,9 @@ function PaneHeader({
               )}
               aria-label="Close pane"
               onPointerDown={(e) => e.stopPropagation()}
-              onClick={onClose}
-            >
+              onClick={onClose} />}>
               <X />
-            </Button>
-          </TooltipTrigger>
+            </TooltipTrigger>
           <TooltipContent>
             <ShortcutKeys ids={["tab.close"]} />
           </TooltipContent>

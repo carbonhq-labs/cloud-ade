@@ -48,13 +48,9 @@ export default function AgentModeSelector({ server, harness, sessionId, locked =
             <div key={option.id} className="flex min-w-0 flex-col">
             <DropdownMenu open={openId === option.id && !locked} onOpenChange={(open) => setOpenId(open && !locked && !saving ? option.id : null)}>
               <Tooltip>
-                <TooltipTrigger asChild>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="sm" className={`px-1.5 text-ui text-muted-foreground ${locked || saving ? "opacity-50" : ""}`} aria-disabled={locked || saving} disabled={option.options.length < 2 && option.pendingValue == null} aria-label={option.name}>
+                <TooltipTrigger render={<DropdownMenuTrigger render={<Button variant="ghost" size="sm" className={`px-1.5 text-ui text-muted-foreground ${locked || saving ? "opacity-50" : ""}`} aria-disabled={locked || saving} disabled={option.options.length < 2 && option.pendingValue == null} aria-label={option.name} />} />}>
                       {selected?.name ?? selected?.value ?? (value || option.name)}
-                    </Button>
-                  </DropdownMenuTrigger>
-                </TooltipTrigger>
+                    </TooltipTrigger>
                 <TooltipContent>{locked ? "Agent settings cannot change during a turn" : option.pendingValue != null ? `${option.name} · Not applied` : `${option.name}${!sessionId ? " · Last seen; confirmed when the session opens" : ""}`}</TooltipContent>
               </Tooltip>
               <DropdownMenuContent align="start" className="max-w-72">

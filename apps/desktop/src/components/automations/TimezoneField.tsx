@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Popover } from "radix-ui";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 
 const timezones = [...new Set(["UTC", ...(Intl.supportedValuesOf?.("timeZone") ?? [])])];
@@ -28,9 +28,12 @@ export default function TimezoneField({ value, onChange }: { value: string; onCh
   }, [active, expanded]);
 
   return (
-    <Popover.Root open={expanded} onOpenChange={(next) => next ? setOpen(true) : close()}>
-      <Popover.Anchor asChild>
-        <Input
+    <Popover open={expanded} onOpenChange={(next, details) => {
+        if (next) setOpen(true);
+        else if (details.event?.target === inputRef.current && details.reason !== "escape-key") details.cancel();
+        else close();
+      }}>
+      <PopoverAnchor render={<Input
           ref={inputRef}
           role="combobox"
           aria-label="Timezone"
@@ -59,24 +62,15 @@ export default function TimezoneField({ value, onChange }: { value: string; onCh
               pick(activeZone);
             }
           }}
-        />
-      </Popover.Anchor>
-      <Popover.Portal>
-        <Popover.Content
+        />} />
+      <PopoverContent
           sideOffset={4}
           collisionPadding={8}
-          onOpenAutoFocus={(event) => event.preventDefault()}
-          onCloseAutoFocus={(event) => event.preventDefault()}
-          onInteractOutside={(event) => {
-            if (event.target === inputRef.current) event.preventDefault();
-          }}
-          onEscapeKeyDown={(event) => {
-            event.preventDefault();
-            close();
-          }}
-          className="z-50 w-(--radix-popover-trigger-width) max-w-(--radix-popover-content-available-width) overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 backdrop-blur-xl"
+          initialFocus="none"
+          finalFocus="none"
+          className="[--list-height:var(--available-height)] z-50 w-(--anchor-width) max-w-(--available-width) overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 backdrop-blur-xl"
         >
-          <div id={id} role="listbox" aria-label="Timezones" className="max-h-[min(15rem,var(--radix-popover-content-available-height))] overflow-y-auto p-1">
+          <div id={id} role="listbox" aria-label="Timezones" className="max-h-[min(15rem,var(--list-height))] overflow-y-auto p-1">
             {matches.map((zone, index) => (
               <div
                 key={zone}
@@ -93,8 +87,7 @@ export default function TimezoneField({ value, onChange }: { value: string; onCh
               </div>
             ))}
           </div>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+        </PopoverContent>
+    </Popover>
   );
 }

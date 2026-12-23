@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { HoverCard } from "radix-ui";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Archive, Ellipsis, Folder, Pin, PinOff, Settings, SquarePen, X } from "lucide-react";
 import Orb from "@/components/Orb";
 import { useWarmHoverCard } from "@/hooks/useWarmHoverCard";
@@ -146,9 +146,8 @@ export default function ProjectRow({
               if (next) card.onOpenChange(false);
             }}
           />
-          <Tooltip delayDuration={600}>
-            <TooltipTrigger asChild>
-              <Button
+          <Tooltip delay={600}>
+            <TooltipTrigger render={<Button
                 variant="ghost"
                 size="icon-xs"
                 aria-label={`New chat in ${label}`}
@@ -156,11 +155,9 @@ export default function ProjectRow({
                 onClick={(e) => {
                   e.stopPropagation();
                   actions.onNewChat();
-                }}
-              >
+                }} />}>
                 <SquarePen />
-              </Button>
-            </TooltipTrigger>
+              </TooltipTrigger>
             <TooltipContent side="top">New chat</TooltipContent>
           </Tooltip>
         </div>
@@ -171,18 +168,15 @@ export default function ProjectRow({
   if (!project || !actions) return row;
 
   return (
-    <HoverCard.Root
+    <HoverCard
       open={card.open && !menuOpen}
       onOpenChange={card.onOpenChange}
-      openDelay={0}
+      delay={0}
       closeDelay={150}
     >
       {/* Hover only: a click focuses the row, and Radix opens on focus too. */}
-      <HoverCard.Trigger asChild onFocus={(e) => e.preventDefault()} onPointerLeave={card.onTriggerLeave}>
-        {row}
-      </HoverCard.Trigger>
-      <HoverCard.Portal>
-        <HoverCard.Content
+      <HoverCardTrigger onFocus={(e) => e.preventDefault()} onPointerLeave={card.onTriggerLeave} render={row} />
+      <HoverCardContent
           ref={card.cardRef}
           side="right"
           align="start"
@@ -192,9 +186,8 @@ export default function ProjectRow({
         >
           <ProjectCard project={sharedProject(project)} chats={chats} machines={machines}
             onTogglePin={actions.onTogglePin} onEdit={actions.onEdit} />
-        </HoverCard.Content>
-      </HoverCard.Portal>
-    </HoverCard.Root>
+        </HoverCardContent>
+    </HoverCard>
   );
 }
 
@@ -227,33 +220,30 @@ function ProjectMenu({
   };
 
   return (
-    <DropdownMenu open={open} onOpenChange={onOpenChange} modal={false}>
-      <DropdownMenuTrigger asChild>
-        <Button
+    <DropdownMenu open={open} onOpenChange={onOpenChange} modal={false} onOpenChangeComplete={(next) => {
+      if (next) return;
+      const run = pending.current;
+      pending.current = null;
+      run?.();
+    }}>
+      <DropdownMenuTrigger render={<Button
           variant="ghost"
           size="icon-xs"
           aria-label="Project actions"
           className="text-muted-foreground"
           onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => e.stopPropagation()}
-        >
+          onKeyDown={(e) => e.stopPropagation()} />}>
           <Ellipsis />
-        </Button>
-      </DropdownMenuTrigger>
+        </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
         className="w-48"
         onClick={(e) => e.stopPropagation()}
-        onCloseAutoFocus={() => {
-          const run = pending.current;
-          pending.current = null;
-          run?.();
-        }}
         onKeyDown={(e) => {
           if (confirming || e.metaKey || e.ctrlKey || e.altKey) return;
           const run = keys[e.key.toLowerCase()];
           if (!run) return;
-          // Held back from Radix's typeahead, which would only move focus.
+          // Held back from the menu's typeahead, which would only move focus.
           e.preventDefault();
           pending.current = run;
           onOpenChange(false);

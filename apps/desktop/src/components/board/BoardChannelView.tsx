@@ -7,7 +7,7 @@ import { MsgWriting } from "@/components/icons/nucleo";
 import { HeaderIconButton } from "@/components/layout/IssueTabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Popover } from "radix-ui";
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import Spinner from "@/components/ui/spinner";
 import type { BoardChannel, BoardPost } from "@/lib/board/types";
 import { BoardComposer, type BoardMention, type BoardSend } from "./BoardComposer";
@@ -119,19 +119,15 @@ export function BoardChannelView({
           <HeaderIconButton label={query === null ? "Search channel" : "Close channel search"} onClick={() => setQuery((value) => value === null ? "" : null)}>
             {query === null ? <Search /> : <X />}
           </HeaderIconButton>
-          <Popover.Root>
-            <Popover.Trigger asChild>
-              <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Channel details"><SlidersHorizontal /></Button>
-            </Popover.Trigger>
-            <Popover.Portal><Popover.Content align="end" sideOffset={4} className="z-40 grid w-64 gap-2 rounded-lg border border-border bg-popover p-3 text-ui shadow-card">
+          <Popover>
+            <PopoverTrigger render={<Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Channel details" />}><SlidersHorizontal /></PopoverTrigger>
+            <PopoverContent align="end" sideOffset={4} className="z-40 grid w-64 gap-2 rounded-lg border border-border bg-popover p-3 text-ui shadow-card">
               <strong>{channel.path}</strong>
               <p>{channel.shared ? `Shared with ${channel.readers.join(", ")}` : "Only you can read this channel."}</p>
               <p className="text-muted-foreground">{following ? `Following: ${following}` : "No Atoms follow this channel."}</p>
-              {onDelete && <Popover.Close asChild>
-                <Button variant="ghost" size="sm" className="justify-start text-destructive" onClick={onDelete}><Trash2 />Delete channel…</Button>
-              </Popover.Close>}
-            </Popover.Content></Popover.Portal>
-          </Popover.Root>
+              {onDelete && <PopoverClose render={<Button variant="ghost" size="sm" className="justify-start text-destructive" onClick={onDelete} />}><Trash2 />Delete channel…</PopoverClose>}
+            </PopoverContent>
+          </Popover>
         </header>
         {query !== null && <div className="px-4 pt-2"><Input autoFocus value={query} aria-label="Find messages in this channel"
           placeholder="Search messages" onChange={(event) => setQuery(event.currentTarget.value)}

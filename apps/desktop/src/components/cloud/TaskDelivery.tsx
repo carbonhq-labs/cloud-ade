@@ -1,6 +1,6 @@
 import { memo, useRef, useState } from "react";
 import { ArrowUpRight, Check, GitPullRequest, RefreshCw } from "lucide-react";
-import { Dialog as Primitive } from "radix-ui";
+import { DialogTrigger } from "@ui-sdk/react/dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input, inputClassName } from "@/components/ui/input";
@@ -79,16 +79,14 @@ export function TaskDelivery({ workspace, id, repo, running, hosted, weight }: {
   const writable = published || pr?.state === "unpublished";
   const url = pr?.number && Number.isSafeInteger(pr.number) && pr.number > 0 && /^[a-z0-9][a-z0-9-]*\/[a-z0-9_][a-z0-9._-]*$/i.test(repo)
     ? `https://github.com/${repo}/pull/${pr.number}` : undefined;
-  return <Dialog open={open} onOpenChange={next => {
+  return <Dialog dismissible={!pending} open={open} onOpenChange={next => {
     if (pending) return;
     setOpen(next);
     if (next) void status();
     else { setPr(undefined); setReview(false); }
   }}>
-    <Primitive.Trigger asChild>
-      <Button size="sm" variant="outline"><GitPullRequest />Pull request</Button>
-    </Primitive.Trigger>
-    <DialogContent dismissible={!pending} showClose={!pending} className={`flex max-h-[90dvh] w-[94vw] max-w-2xl flex-col gap-4 overflow-y-auto text-ui wrap-anywhere select-text motion-reduce:animate-none ${hosted ? "bg-background" : ""}`}>
+    <DialogTrigger render={<Button size="sm" variant="outline" />}><GitPullRequest />Pull request</DialogTrigger>
+    <DialogContent showClose={!pending} className={`flex max-h-[90dvh] w-[94vw] max-w-2xl flex-col gap-4 overflow-y-auto text-ui wrap-anywhere select-text motion-reduce:animate-none ${hosted ? "bg-background" : ""}`}>
       <header className="grid gap-1 pr-8">
         <DialogTitle className="flex flex-wrap items-center gap-2 text-sm">
           <GitPullRequest className="size-4" /><span>{repo}</span>

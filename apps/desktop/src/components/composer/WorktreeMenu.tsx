@@ -1,5 +1,4 @@
 import { Ellipsis, Split } from "lucide-react";
-import { DropdownMenu as Menu } from "radix-ui";
 
 import ShortcutKeys from "@/components/ShortcutKeys";
 import { Button } from "@/components/ui/button";
@@ -10,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { MenuCheckboxItem } from "@ui-sdk/react/menu";
 import type { BranchList } from "@/types/events";
 import BranchSelector from "./BranchSelector";
 
@@ -27,33 +27,27 @@ export default function WorktreeMenu({
   return (
     <DropdownMenu onOpenChange={(open) => open && onOpenBranches()}>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <DropdownMenuTrigger asChild>
-            <Button
+        <TooltipTrigger render={<DropdownMenuTrigger render={<Button
               type="button"
               variant="ghost"
               size="icon-sm"
               aria-label="Additional settings"
               disabled={disabled}
-              className="rounded-full text-muted-foreground"
-            >
+              className="rounded-full text-muted-foreground" />} />}>
               <Ellipsis />
-            </Button>
-          </DropdownMenuTrigger>
-        </TooltipTrigger>
+            </TooltipTrigger>
         <TooltipContent side="top">Additional settings</TooltipContent>
       </Tooltip>
 
       <DropdownMenuContent side="top" align="end" collisionPadding={8} className="w-64">
         <DropdownMenuLabel className="px-2 text-ui">Additional settings</DropdownMenuLabel>
         <Tooltip>
-          <TooltipTrigger asChild>
-            <Menu.CheckboxItem
+          <TooltipTrigger render={<MenuCheckboxItem
+              value="worktree"
               checked={useWorktree}
               onCheckedChange={onToggleWorktree}
-              onSelect={(event) => event.preventDefault()}
-              className="flex h-7 cursor-pointer items-center gap-2 rounded-md px-2 text-ui outline-hidden select-none focus:bg-accent focus:text-accent-foreground"
-            >
+              closeOnSelect={false}
+              className="flex h-7 cursor-pointer items-center gap-2 rounded-md px-2 text-ui outline-hidden select-none focus:bg-accent focus:text-accent-foreground" />}>
               <Split className="size-4 rotate-90" strokeWidth={1.5} />
               New worktree
               <span
@@ -62,8 +56,7 @@ export default function WorktreeMenu({
               >
                 <span className="size-3.5 rounded-full bg-background motion-safe:transition-transform in-aria-checked:translate-x-3" />
               </span>
-            </Menu.CheckboxItem>
-          </TooltipTrigger>
+            </TooltipTrigger>
           <TooltipContent side="left">Toggle worktree <ShortcutKeys ids={["worktree.toggle"]} /></TooltipContent>
         </Tooltip>
         {branches && (

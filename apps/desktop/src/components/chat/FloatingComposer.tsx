@@ -195,15 +195,13 @@ export function FloatingComposerCard({
     return (
       <div ref={card} className={canvas ? "ce-composer" : "pointer-events-none absolute inset-0 z-30"}>
         <Tooltip>
-          <TooltipTrigger asChild>
-            <button
+          <TooltipTrigger render={<button
               ref={surface as React.RefObject<HTMLButtonElement>}
               type="button"
               aria-label="Show composer"
               onClick={() => setHidden(false)}
               style={canvas ? undefined : { right: GAP, bottom: GAP }}
-              className="group pointer-events-auto absolute flex size-9 cursor-pointer items-center justify-center rounded-full border border-edge-surface bg-composer p-[3px] text-foreground shadow-(--shadow-surface) backdrop-blur-xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
+              className="group pointer-events-auto absolute flex size-9 cursor-pointer items-center justify-center rounded-full border border-edge-surface bg-composer p-[3px] text-foreground shadow-(--shadow-surface) backdrop-blur-xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50" />}>
               {/* The hover fill sits inset from the rim, a disc inside the disc. */}
               <span className="flex size-full items-center justify-center rounded-full transition-colors group-hover:bg-foreground/12">
                 <MessageCircle className="size-4" />
@@ -213,8 +211,7 @@ export function FloatingComposerCard({
                   <Orb state="working" label="Working" size={12} />
                 </span>
               )}
-            </button>
-          </TooltipTrigger>
+            </TooltipTrigger>
           <TooltipContent side="left">Show composer</TooltipContent>
         </Tooltip>
       </div>

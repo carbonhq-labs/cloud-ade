@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Check, ChevronDown, Cloud, Database, Folder, Laptop } from "lucide-react";
-import { Popover } from "radix-ui";
+import { Popover, PopoverTrigger } from "@/components/ui/popover";
 import ProfileIcon from "@/components/ProfileIcon";
 import ProjectMenu from "@/components/projects/ProjectMenu";
 import { projectAppearance } from "@/lib/projectAppearance";
@@ -33,16 +33,16 @@ export function ProjectControls({ projects, path, selectProject, onAttach, cloud
   const machine = cloud ? "Cloud" : LOCAL_MACHINE;
   return (
     <>
-      <Popover.Root open={open} onOpenChange={setOpen}>
-        <Popover.Trigger type="button" className="destination-picker"
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger type="button" className="destination-picker"
           aria-label={name ? `Switch projects, ${name}` : "Choose project"}>
           {current ? mark(current) : <Folder />}<span className="truncate">{name ?? "Choose project"}</span>
           {current && <ChevronDown />}
-        </Popover.Trigger>
+        </PopoverTrigger>
         {open && <ProjectMenu items={projects} current={current} icon={mark}
           onPick={project => { setOpen(false); selectProject(project?.path ?? ""); }}
           onCreate={() => { setOpen(false); setAdding(true); }} />}
-      </Popover.Root>
+      </Popover>
       <AttachProjectDialog open={adding} onClose={() => setAdding(false)} initialServer="local"
         projects={projects} onAttached={(_, list) => onAttach(list)} />
       {name && <>

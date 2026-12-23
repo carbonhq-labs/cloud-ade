@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CloudRepositories from "./CloudRepositories";
+import { pressKey as press } from "@/lib/testKeys";
 
 const items = [
   { repo: "sam/app", branch: "dev", defaultBranch: "main", branches: ["dev", "main", "release"], selected: false },
@@ -27,15 +28,12 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-const press = (node: HTMLElement, key: string) => act(async () => {
-  node.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
-});
-const search = () => document.querySelector<HTMLInputElement>('[data-slot="dropdown-menu-sub-content"] input')!;
+const search = () => document.querySelector<HTMLInputElement>('[role="menu"][data-nested] input')!;
 const type = (query: string) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search(), query);
   search().dispatchEvent(new Event("input", { bubbles: true }));
 });
-const triggers = () => document.querySelectorAll<HTMLElement>('[data-slot="dropdown-menu-sub-trigger"]');
+const triggers = () => document.querySelectorAll<HTMLElement>('[role="menuitem"][aria-haspopup]');
 const click = (node: HTMLElement) => act(async () => node.click());
 const action = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === label)!;
 const open = () => press(host.querySelector("button")!, "Enter");

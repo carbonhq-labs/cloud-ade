@@ -1,50 +1,61 @@
 import * as React from "react"
-import { Tooltip as TooltipPrimitive } from "radix-ui"
+import {
+  Tooltip as TooltipRoot,
+  TooltipContent as TooltipPopup,
+  TooltipTrigger,
+  type TooltipProps,
+} from "@ui-sdk/react/tooltip"
 
 import { cn } from "@/lib/utils"
+import { popupContainer } from "./layer"
 
+const Delay = React.createContext(0)
+const Shown = React.createContext(true)
+
+/// Sets how long the pointer rests before the tooltips inside open.
 function TooltipProvider({
-  delayDuration = 0,
-  ...props
-}: React.ComponentProps<typeof TooltipPrimitive.Provider>) {
-  return (
-    <TooltipPrimitive.Provider
-      data-slot="tooltip-provider"
-      delayDuration={delayDuration}
-      {...props}
-    />
-  )
+  delay = 0,
+  children,
+}: {
+  delay?: number
+  children?: React.ReactNode
+}) {
+  return <Delay.Provider value={delay}>{children}</Delay.Provider>
 }
 
+/// UI SDK keeps a closed tooltip's content in the page. With hundreds of them
+/// that is hundreds of hidden subtrees, so content mounts only while it shows.
 function Tooltip({
+  children,
+  delay,
+  open,
+  defaultOpen,
+  onOpenChange,
+  onOpenChangeComplete,
   ...props
-}: React.ComponentProps<typeof TooltipPrimitive.Root>) {
-  return <TooltipPrimitive.Root data-slot="tooltip" {...props} />
-}
-
-/// Opens on keyboard focus only. A menu that shares this trigger hands focus
-/// back to it on close, and Radix opened the tooltip on that focus and left it
-/// up until the next click. `preventDefault` is what Radix's own handler checks.
-/// WebKit before Safari 15.4 (macOS 11's original) can't parse the selector and
-/// `matches` would throw, so there it keeps opening on every focus.
-const focusVisible =
-  typeof CSS !== "undefined" && CSS.supports("selector(:focus-visible)")
-
-function TooltipTrigger({
-  onFocus,
-  ...props
-}: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
+}: TooltipProps) {
+  const inherited = React.useContext(Delay)
+  const [shown, setShown] = React.useState(!!(open ?? defaultOpen))
+  if (open && !shown) setShown(true)
   return (
-    <TooltipPrimitive.Trigger
-      data-slot="tooltip-trigger"
-      onFocus={(e) => {
-        onFocus?.(e)
-        if (focusVisible && !e.currentTarget.matches(":focus-visible")) {
-          e.preventDefault()
-        }
+    <TooltipRoot
+      container={popupContainer}
+      closeDelay={0}
+      delay={delay ?? inherited}
+      open={open}
+      defaultOpen={defaultOpen}
+      onOpenChange={(next, details) => {
+        onOpenChange?.(next, details)
+        if (next) setShown(true)
+      }}
+      onOpenChangeComplete={(next) => {
+        onOpenChangeComplete?.(next)
+        if (!next) setShown(false)
       }}
       {...props}
-    />
+    >
+      <Shown.Provider value={shown}>{children}</Shown.Provider>
+    </TooltipRoot>
   )
 }
 
@@ -60,24 +71,25 @@ function TooltipTrigger({
 /// was, is what the menus carry, and at a tooltip's size it read as a smudge.
 function TooltipContent({
   className,
+  side = "top",
   sideOffset = 6,
-  children,
+  collisionPadding = 0,
   ...props
-}: React.ComponentProps<typeof TooltipPrimitive.Content>) {
+}: Omit<React.ComponentProps<typeof TooltipPopup>, "className"> & {
+  className?: string
+}) {
+  if (!React.useContext(Shown)) return null
   return (
-    <TooltipPrimitive.Portal>
-      <TooltipPrimitive.Content
-        data-slot="tooltip-content"
-        sideOffset={sideOffset}
-        className={cn(
-          "z-50 inline-flex w-fit max-w-xs origin-(--radix-tooltip-content-transform-origin) items-center gap-1.5 rounded-md border border-border bg-popover backdrop-blur-xl px-3 py-1.5 text-xs text-popover-foreground shadow-xs has-data-[slot=kbd]:pr-1.5 has-[>[data-slot=kbd]:first-child]:pl-1.5 has-[>[data-slot=kbd-group]:first-child]:pl-1.5 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-50 **:data-[slot=kbd]:rounded-sm data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0 data-[state=delayed-open]:zoom-in-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
-          className
-        )}
-        {...props}
-      >
-        {children}
-      </TooltipPrimitive.Content>
-    </TooltipPrimitive.Portal>
+    <TooltipPopup
+      side={side}
+      sideOffset={sideOffset}
+      collisionPadding={collisionPadding}
+      className={cn(
+        "z-50 inline-flex w-fit max-w-xs origin-(--transform-origin) items-center gap-1.5 rounded-md border border-border bg-popover backdrop-blur-xl px-3 py-1.5 text-xs text-popover-foreground shadow-xs has-data-[slot=kbd]:pr-1.5 has-[>[data-slot=kbd]:first-child]:pl-1.5 has-[>[data-slot=kbd-group]:first-child]:pl-1.5 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-50 **:data-[slot=kbd]:rounded-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+        className
+      )}
+      {...props}
+    />
   )
 }
 

@@ -234,7 +234,7 @@ nav[aria-label="Board"] [aria-label="Board"] > h2 { color: var(--foreground); fo
   letter-spacing: .014em;
 }
 .managed-row .managed-number { padding-inline: 2px; gap: 5px; }
-.managed-preview { max-height: min(calc(100vh - 24px), var(--radix-hover-card-content-available-height, 100vh)); }
+.managed-preview { max-height: min(calc(100vh - 24px), var(--available-height, 100vh)); }
 .managed-preview .managed-number { gap: 8px; font-size: 13px; }
 .managed-preview .managed-title { letter-spacing: .014em; }
 .managed-preview .managed-user, .managed-row .managed-user { font-size: 9px !important; }
@@ -270,8 +270,8 @@ html[data-mode="dark"] {
   margin-right: 4px;
 }
 .thread-reference > span { overflow-wrap: anywhere; }
-[data-radix-popper-content-wrapper]:has(> .thread-reference-preview) { pointer-events: none; }
-.thread-reference:is(:hover, :focus-visible, [data-state$="open"]) > span {
+.thread-reference-preview { pointer-events: none; }
+.thread-reference:is(:hover, :focus-visible, [data-open]) > span {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -339,16 +339,16 @@ html[data-mode="dark"] .thread-actions { background: #1b1b1c; border-color: #363
   pointer-events: auto;
   cursor: pointer;
 }
-.thread-chip:is(:hover, :focus-visible, [data-state="open"]) {
+.thread-chip:is(:hover, :focus-visible, [data-open]) {
   background: color-mix(in srgb, var(--surface-card), var(--foreground) 5%);
   color: var(--foreground);
 }
 .thread-chip.thread-ask { flex-shrink: 2; overflow: hidden; color: light-dark(#2848c9, #80a7ff); }
-.thread-chip[data-state="open"] > svg:last-child { transform: rotate(180deg); }
+.thread-chip[data-open] > svg:last-child { transform: rotate(180deg); }
 .thread-decision {
   z-index: 50;
-  width: var(--radix-popover-trigger-width);
-  max-height: min(var(--radix-popover-content-available-height), calc(100vh - 32px));
+  width: var(--anchor-width);
+  max-height: min(var(--available-height), calc(100vh - 32px));
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 1px solid light-dark(#0002, #ffffff18);
@@ -387,7 +387,7 @@ html[data-mode="dark"] .thread-actions { background: #1b1b1c; border-color: #363
 .thread-choice:has(:checked) > span:first-of-type { background: #415ff5; color: white; }
 .thread-choice:has(:focus-visible) { outline: 1px solid var(--ring); }
 @media (prefers-reduced-motion: no-preference) {
-  .thread-decision[data-state="open"] { animation: thread-arrive .16s ease-out; }
+  .thread-decision[data-open] { animation: thread-arrive .16s ease-out; }
   .thread-chip, .thread-choice { transition: background-color .12s, color .12s; }
 }
 

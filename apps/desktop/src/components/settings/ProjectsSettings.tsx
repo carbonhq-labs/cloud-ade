@@ -148,9 +148,7 @@ function Projects({ overview, w, projects: attached = noProjects, projectSetup, 
         </span>
         <span>{age(row.updated, now)}</span>
         <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button size="icon-sm" variant="ghost" aria-label={`Actions for ${name}`}><Ellipsis /></Button>
-          </DropdownMenuTrigger>
+          <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={`Actions for ${name}`} />}><Ellipsis /></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
             {local && actions && <DropdownMenuItem onSelect={edit}><Pencil />Edit project</DropdownMenuItem>}
             {local && <DropdownMenuItem onSelect={() => void run(async () => {

@@ -50,10 +50,7 @@ export function BoardPostingNotice({ channel, readers, onAllow, refusal }: {
       setError("");
       setOpen(next);
     }}>
-      <AlertDialogContent onCloseAutoFocus={(event) => {
-        event.preventDefault();
-        trigger.current?.focus();
-      }}>
+      <AlertDialogContent finalFocus={() => trigger.current}>
         <AlertDialogHeader>
           <AlertDialogTitle>Allow Carbon to post in {channel}?</AlertDialogTitle>
           <AlertDialogDescription>{audience} can read messages posted here. This lets Atoms and automations post future messages in this channel.</AlertDialogDescription>

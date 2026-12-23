@@ -200,7 +200,7 @@
 .board-post:hover .board-post-actions,
 .board-post:focus-within .board-post-actions,
 .board-post[data-actions-open] .board-post-actions,
-.board-post-actions:has([data-state="open"]) { opacity: 1; pointer-events: auto; }
+.board-post-actions:has([data-open]) { opacity: 1; pointer-events: auto; }
 .board-post-actions button { min-height: 24px; }
 .board-post-actions button svg { width: 15px; height: 15px; }
 @media (hover: none) { .board-post-actions { opacity: 1; pointer-events: auto; } }

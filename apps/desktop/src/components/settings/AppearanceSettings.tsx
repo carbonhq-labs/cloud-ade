@@ -40,16 +40,14 @@ function Mode() {
       <div className="appearance-modes" role="radiogroup" aria-labelledby="appearance-mode" onKeyDown={darkOnly ? undefined : onKeyDown}>
         {modes.map((item, i) => {
           const label = item[0].toUpperCase() + item.slice(1);
-          return <Tooltip key={item}><TooltipTrigger asChild>
-            <button type="button" ref={el => { refs.current[i] = el; }} role="radio" aria-label={label}
+          return <Tooltip key={item}><TooltipTrigger render={<button type="button" ref={el => { refs.current[i] = el; }} role="radio" aria-label={label}
               disabled={darkOnly && item !== "dark"} aria-checked={i === index} tabIndex={i === index ? 0 : -1}
-              onClick={() => setMode(item)}>
+              onClick={() => setMode(item)} />}>
               <span className="palette-preview">
                 {item !== "dark" && <Preview colors={palette(theme, "light", custom ? copies : undefined)} />}
                 {item !== "light" && <Preview colors={palette(theme, "dark", custom ? copies : undefined)} />}
               </span>
-            </button>
-          </TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>;
+            </TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>;
         })}
       </div>
     </SettingRow>

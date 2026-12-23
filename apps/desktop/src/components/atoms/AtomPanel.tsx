@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ArrowDownAZ, CircleHelp, Clock3, FolderOpen, Hash, Lock, MessageSquare, Pencil, Play, Plus, Search, Trash2, TriangleAlert, X } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
-import { Tabs } from "radix-ui";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { HeaderIconButton } from "@/components/layout/IssueTabs";
 import AtomProfile, { type AtomProfileProps } from "./AtomProfile";
 import ConversationLibrary, { type LibrarySession } from "./ConversationLibrary";
@@ -71,19 +71,19 @@ export default function AtomPanel({ tasks, onOpenSession, open, session, ...prof
     // minimum: what still cannot fit clips at the panel's edge, never scrolls.
     <section id="atom-details" aria-label="Atom details" className="@container relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
       <AtomProfile {...profile} />
-      <Tabs.Root defaultValue="activity" className="px-4 pb-4 @max-[18rem]:px-2">
-        <Tabs.List aria-label="Atom details" className="mb-4 flex flex-wrap justify-center gap-1">
-          <Tabs.Trigger className="atom-detail-tab max-w-full truncate" value="activity" title="Activity">Activity</Tabs.Trigger>
-          <Tabs.Trigger className="atom-detail-tab max-w-full truncate" value="library" title="Library">Library</Tabs.Trigger>
-        </Tabs.List>
+      <Tabs defaultValue="activity" className="px-4 pb-4 @max-[18rem]:px-2">
+        <TabsList aria-label="Atom details" className="mb-4 flex flex-wrap justify-center gap-1">
+          <TabsTab className="atom-detail-tab max-w-full truncate" value="activity" title="Activity">Activity</TabsTab>
+          <TabsTab className="atom-detail-tab max-w-full truncate" value="library" title="Library">Library</TabsTab>
+        </TabsList>
         {/* `grid-cols-1` is minmax(0, 1fr). The implicit column grew to the
             widest truncated line and pushed the panel's content past its edge. */}
-        <Tabs.Content value="activity" className="grid grid-cols-1 gap-4">
+        <TabsPanel value="activity" className="grid grid-cols-1 gap-4">
           <Routines atom={profile.atom} act={profile.act} />
           {profile.atom.board && <Board atom={profile.atom} board={profile.atom.board} act={profile.act} />}
           <section><h3 className="atom-section-label" title="Tasks">Tasks</h3><Tasks tasks={tasks} onOpenSession={onOpenSession} /></section>
-        </Tabs.Content>
-        <Tabs.Content value="library" className="grid grid-cols-1 gap-4">
+        </TabsPanel>
+        <TabsPanel value="library" className="grid grid-cols-1 gap-4">
           <div className="flex flex-wrap items-center gap-1">
             {/* Wraps the sort button below once the box would drop under 8rem. */}
             <label className="relative min-w-[min(8rem,100%)] flex-1">
@@ -96,8 +96,8 @@ export default function AtomPanel({ tasks, onOpenSession, open, session, ...prof
           </div>
           <Memory atom={profile.atom} filter={filter} alphabetical={alphabetical} visible={open} />
           {open && <ConversationLibrary key={profile.atom.sessionId} atom={profile.atom} session={session} filter={filter} alphabetical={alphabetical} />}
-        </Tabs.Content>
-      </Tabs.Root>
+        </TabsPanel>
+      </Tabs>
     </section>
   );
 }

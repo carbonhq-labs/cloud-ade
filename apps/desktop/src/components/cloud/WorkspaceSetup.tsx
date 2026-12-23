@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowLeft, ArrowRight, CalendarClock, CircleCheck, GitPullRequest, LoaderCircle, RefreshCw, Users } from "lucide-react";
-import { AlertDialog as Alert } from "radix-ui";
+import { AlertDialogTrigger } from "@ui-sdk/react/alert-dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -72,9 +72,7 @@ function SuspendedHandoffs({ w, run, refresh }: { w: Workspace; run: Run; refres
           <p className="text-xs text-muted-foreground">Task <span className="select-all font-mono">{id}</span></p>
         </div>
         <AlertDialog key={grant}>
-          <Alert.Trigger asChild>
-            <Button variant="outline" size="sm" aria-label={`Revoke access for ${email} to task ${id}`}>Revoke</Button>
-          </Alert.Trigger>
+          <AlertDialogTrigger render={<Button variant="outline" size="sm" aria-label={`Revoke access for ${email} to task ${id}`} />}>Revoke</AlertDialogTrigger>
           <AlertDialogContent className="w-[94vw] wrap-anywhere motion-reduce:animate-none">
             <AlertDialogTitle>Revoke task access?</AlertDialogTitle>
             <AlertDialogDescription>

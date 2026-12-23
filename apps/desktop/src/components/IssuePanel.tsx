@@ -269,8 +269,7 @@ function IssueRow({
         <div className="flex shrink-0 items-center gap-0.5">
           {onUnlink && (
             <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
+              <TooltipTrigger render={<Button
                   variant="ghost"
                   size="icon-sm"
                   aria-label={`Remove ${issue.identifier}`}
@@ -281,11 +280,9 @@ function IssueRow({
                   onClick={(e) => {
                     e.stopPropagation();
                     onUnlink();
-                  }}
-                >
+                  }} />}>
                   <Unlink className="size-3.5" />
-                </Button>
-              </TooltipTrigger>
+                </TooltipTrigger>
               <TooltipContent side="top">Remove {issue.identifier} from this session</TooltipContent>
             </Tooltip>
           )}

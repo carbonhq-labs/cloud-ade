@@ -124,15 +124,11 @@ export default function ProfileMenu({ profile, current, onOpen, onProfile, onSet
   return (<>
     <DropdownMenu onOpenChange={open => { if (open) onOpen?.(); }}>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" aria-label="Profile menu"
+        <TooltipTrigger render={<DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="Profile menu"
               className={cn("size-9 transition-none hover:bg-sidebar-accent/50 dark:hover:bg-sidebar-accent/50 data-open:bg-sidebar-accent",
-                current && "bg-sidebar-accent")}>
+                current && "bg-sidebar-accent")} />} />}>
               <UserAvatar profile={profile} className="size-6 text-[10px] [&_svg]:size-3.5" />
-            </Button>
-          </DropdownMenuTrigger>
-        </TooltipTrigger>
+            </TooltipTrigger>
         <TooltipContent side="right">Profile menu</TooltipContent>
       </Tooltip>
       <DropdownMenuContent side="right" align="end" sideOffset={8} collisionPadding={8}
@@ -188,7 +184,7 @@ export default function ProfileMenu({ profile, current, onOpen, onProfile, onSet
               {overview.workspaces.map(item => {
                 const workspacePlan = overview.plans.find(p => p.id === item.plan);
                 return (
-                  <DropdownMenuRadioItem key={item.id} value={item.id} textValue={item.name}>
+                  <DropdownMenuRadioItem key={item.id} value={item.id} label={item.name}>
                     <span aria-hidden className="grid size-4 shrink-0 place-items-center rounded-full bg-foreground/10 text-[9px] font-medium">
                       {profileInitials(item.name)}
                     </span>

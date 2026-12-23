@@ -1,11 +1,36 @@
 import * as React from "react"
-import { Dialog as DialogPrimitive } from "radix-ui"
+import {
+  Dialog as DialogRoot,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent as DialogPopup,
+  DialogDescription as DescriptionPart,
+  DialogTitle as TitlePart,
+  type DialogProps,
+} from "@ui-sdk/react/dialog"
 import { X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { popupContainer } from "./layer"
 
-function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />
+type Classed<T> = Omit<T, "className"> & { className?: string }
+
+const Dismissible = React.createContext<[boolean, (dismissible: boolean) => void]>([true, () => {}])
+
+/// `dismissible` off is for a dialog whose work is still running: Escape and
+/// the backdrop do nothing, and the backdrop stops promising otherwise. The
+/// content takes it too, for a dialog whose parts live in another component.
+function Dialog({ dismissible: own = true, children, ...props }: DialogProps) {
+  const [content, setContent] = React.useState(true)
+  const dismissible = own && content
+  const shared = React.useMemo(() => [dismissible, setContent] as [boolean, typeof setContent], [dismissible])
+  return (
+    <DialogRoot container={popupContainer} dismissible={dismissible} {...props}>
+      <Dismissible.Provider value={shared}>
+        {children}
+      </Dismissible.Provider>
+    </DialogRoot>
+  )
 }
 
 /// Frame, overlay and animation match `alert-dialog`'s exactly: to a reader the
@@ -20,21 +45,23 @@ function DialogContent({
   className,
   children,
   showClose = true,
-  dismissible = true,
-  onEscapeKeyDown,
-  onInteractOutside,
+  dismissible: own = true,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Content> & {
+}: Omit<React.ComponentProps<typeof DialogPopup>, "className" | "children"> & {
+  className?: string
+  children?: React.ReactNode
   /// Off where the header's right end holds a control of its own.
   showClose?: boolean
-  /// Off while something the dialog started is still running: Escape and the
-  /// overlay do nothing, and the overlay stops promising otherwise.
   dismissible?: boolean
 }) {
+  const [dismissible, setDismissible] = React.useContext(Dismissible)
+  React.useLayoutEffect(() => {
+    setDismissible(own)
+    return () => setDismissible(true)
+  }, [own, setDismissible])
   return (
-    <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay
-        data-slot="dialog-overlay"
+    <>
+      <DialogBackdrop
         // Lifts under the pointer because a click there closes the dialog; an
         // alert's overlay, which a click does not close, stays put. Light lifts
         // less, its scrim already reading thinner over a bright page. Durations
@@ -45,34 +72,22 @@ function DialogContent({
           dismissible && "hover:bg-black/48 dark:hover:bg-black/40"
         )}
       />
-      <DialogPrimitive.Content
-        data-slot="dialog-content"
+      <DialogPopup
         className={cn(
           "fixed top-1/2 left-1/2 z-50 grid w-full max-w-100 -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl border border-border bg-popover backdrop-blur-xl p-5 text-popover-foreground shadow-lg data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className
         )}
-        onEscapeKeyDown={(e) => {
-          if (!dismissible) e.preventDefault()
-          onEscapeKeyDown?.(e)
-        }}
-        onInteractOutside={(e) => {
-          if (!dismissible) e.preventDefault()
-          onInteractOutside?.(e)
-        }}
         {...props}
       >
         {children}
         {showClose && (
-          <DialogPrimitive.Close
-            data-slot="dialog-close"
-            className="absolute top-5 right-5 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-          >
+          <DialogClose className="absolute top-5 right-5 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
             <X className="size-4" />
             <span className="sr-only">Close</span>
-          </DialogPrimitive.Close>
+          </DialogClose>
         )}
-      </DialogPrimitive.Content>
-    </DialogPrimitive.Portal>
+      </DialogPopup>
+    </>
   )
 }
 
@@ -89,23 +104,18 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
 function DialogTitle({
   className,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Title>) {
+}: Classed<React.ComponentProps<typeof TitlePart>>) {
   return (
-    <DialogPrimitive.Title
-      data-slot="dialog-title"
-      className={cn("text-ui font-medium", className)}
-      {...props}
-    />
+    <TitlePart className={cn("text-ui font-medium", className)} {...props} />
   )
 }
 
 function DialogDescription({
   className,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Description>) {
+}: Classed<React.ComponentProps<typeof DescriptionPart>>) {
   return (
-    <DialogPrimitive.Description
-      data-slot="dialog-description"
+    <DescriptionPart
       className={cn("text-ui text-muted-foreground", className)}
       {...props}
     />
@@ -114,8 +124,10 @@ function DialogDescription({
 
 export {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
 }
+export { DialogTrigger } from "@ui-sdk/react/dialog"

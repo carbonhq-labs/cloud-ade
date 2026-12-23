@@ -56,8 +56,8 @@ export function CopyDialog() {
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
   }
-  return <Dialog open onOpenChange={open => { if (!open) setCopy(undefined); }}>
-    <DialogContent aria-describedby={undefined} dismissible={!busy} className={styles}>
+  return <Dialog dismissible={!busy} open onOpenChange={open => { if (!open) setCopy(undefined); }}>
+    <DialogContent aria-describedby={undefined} className={styles}>
       <DialogTitle>{done ? "Shared a copy in " + w.name : "Share a copy with " + w.name + "?"}</DialogTitle>
       <p>Everyone in {w.name} can view and edit the copy. The original stays local.{page && " Attachments stay local too."}</p>
       {error && <p role="alert" className="text-destructive">{error}</p>}

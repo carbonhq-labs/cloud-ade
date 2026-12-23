@@ -494,7 +494,7 @@ function WeekActivity({
           const summary = i > todayIndex ? "Upcoming" : `${plural(count, "session")} · ${plural(day.projects, "project")}`;
           return (
             <Tooltip key={WEEKDAYS[i]}>
-              <TooltipTrigger asChild aria-label={date}>{bar}</TooltipTrigger>
+              <TooltipTrigger aria-label={date} render={bar} />
               <TooltipContent className="flex-col gap-0.5">
                 <span className="font-medium">{date}</span>
                 <span className="text-muted-foreground tabular-nums">{summary}</span>

@@ -61,16 +61,14 @@ export function DeleteChannelDialog({ path, impact, error, onClose, onConfirm }:
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {path}?</AlertDialogTitle>
-          <AlertDialogDescription asChild>
-            <div className="grid gap-2">
+          <AlertDialogDescription render={<div className="grid gap-2" />}>
               {impact ? <p>It holds <span className="font-medium text-foreground">{channelContents(impact.contents)}</span>.</p>
                 : <p>{error ?? "Checking what it holds…"}</p>}
               <p>It moves to Settings → Board → Archived channels for 30 days, where it reads only and you can restore it with everything in it. Then it is removed for good.</p>
               {followers.length > 0 && <p data-testid="delete-followers">{LIST.format(followers)} {followers.length === 1 ? "follows" : "follow"} it and will stop.</p>}
               {triggers.length > 0 && <p data-testid="delete-triggers">It triggers {LIST.format(triggers)}. {triggers.length === 1 ? "It pauses" : "They pause"}, with a note saying why.</p>}
               {failed && <p role="alert" className="text-destructive">{failed}</p>}
-            </div>
-          </AlertDialogDescription>
+            </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
@@ -100,15 +98,13 @@ export function DeleteNowDialog({ path, impact, onClose, onConfirm }: {
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {path} now?</AlertDialogTitle>
-          <AlertDialogDescription asChild>
-            <div className="grid gap-2">
+          <AlertDialogDescription render={<div className="grid gap-2" />}>
               <p>
                 {impact ? <><span className="text-destructive">{channelContents(impact.contents)}</span> are removed for good.</>
                   : "Its threads, tasks and files are removed for good."} This can’t be undone.
               </p>
               {failed && <p role="alert" className="text-destructive">{failed}</p>}
-            </div>
-          </AlertDialogDescription>
+            </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>

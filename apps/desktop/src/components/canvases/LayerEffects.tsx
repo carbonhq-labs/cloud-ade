@@ -2,7 +2,7 @@ import { effectKinds, fillTypes, filterUnit, percentValue, reorder, strokeKinds,
 import { validDash, pixels } from "./model.js";
 import { Aperture, Eye, EyeOff, Layers, Minus, MoreHorizontal, Plus, SlidersHorizontal } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { Popover } from "radix-ui";
+import { Popover, PopoverAnchor, PopoverTrigger } from "@/components/ui/popover";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -55,11 +55,9 @@ function AddMenu({
     );
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <IconButton label={label}>
+      <DropdownMenuTrigger render={<IconButton label={label} />}>
           <Plus />
-        </IconButton>
-      </DropdownMenuTrigger>
+        </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-40">
         {items.map((item) => (
           <DropdownMenuItem key={item.kind} disabled={item.disabled} onSelect={() => onAdd(item.kind)}>
@@ -460,11 +458,9 @@ export function FillSection({ layer, update, tokens }: SectionProps) {
       <Heading title="Fill" empty={!list.length}>
         {layer.path && (
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <IconButton label="Fill options">
+            <DropdownMenuTrigger render={<IconButton label="Fill options" />}>
                 <MoreHorizontal />
-              </IconButton>
-            </DropdownMenuTrigger>
+              </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-40">
               <DropdownMenuLabel>Fill rule</DropdownMenuLabel>
               <DropdownMenuRadioGroup
@@ -669,13 +665,11 @@ function EffectItem({
   const named = name.toLowerCase() + number;
   const shadow = e.kind === "Shadow" || e.kind === "Inner shadow";
   return (
-    <Popover.Root>
+    <Popover>
       <div className="cia-row" data-off={!e.enabled || undefined}>
         {grip}
-        <Popover.Anchor asChild>
-          <div className="cia-well">
-            <Popover.Trigger asChild>
-              <button type="button" className="cia-effect-icon" aria-label={"Edit " + named}>
+        <PopoverAnchor render={<div className="cia-well" />}>
+            <PopoverTrigger render={<button type="button" className="cia-effect-icon" aria-label={"Edit " + named} />}>
                 {shadow ? (
                   <span
                     className="cia-shadow"
@@ -687,22 +681,18 @@ function EffectItem({
                 ) : (
                   <Aperture />
                 )}
-              </button>
-            </Popover.Trigger>
-            <Popover.Trigger asChild>
-              <button type="button" className="cia-text" tabIndex={-1}>
+              </PopoverTrigger>
+            <PopoverTrigger render={<button type="button" className="cia-text" tabIndex={-1} />}>
                 {name}
                 {detail && <small>{detail}</small>}
-              </button>
-            </Popover.Trigger>
-          </div>
-        </Popover.Anchor>
+              </PopoverTrigger>
+          </PopoverAnchor>
         <RowButtons e={e} name={named} modify={modify} remove={remove} />
       </div>
       <InspectorPopover title={name}>
         <EffectDetails e={e} vector={vector} tokens={tokens} apply={apply} modify={modify} />
       </InspectorPopover>
-    </Popover.Root>
+    </Popover>
   );
 }
 

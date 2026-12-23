@@ -401,8 +401,7 @@ function OpenFilesRow() {
     >
       {/* Opening the menu re-reads the list — see `refresh`. */}
       <DropdownMenu onOpenChange={(open) => open && refresh()}>
-        <DropdownMenuTrigger asChild>
-          <Button
+        <DropdownMenuTrigger render={<Button
             id={id}
             variant="outline"
             size="sm"
@@ -410,8 +409,7 @@ function OpenFilesRow() {
             // than drawn from a guess, the same bargain the analytics switch
             // makes — either guess is wrong for somebody.
             disabled={apps === null || unavailable !== null}
-            className="justify-between font-normal"
-          >
+            className="justify-between font-normal" />}>
             <span className="flex min-w-0 items-center gap-1.5">
               {pick && <AppIcon app={pick} className="size-4" />}
               {/* "None" rather than "Finder" where nothing was detected: off
@@ -420,8 +418,7 @@ function OpenFilesRow() {
               <span className="truncate">{pick?.name ?? "None"}</span>
             </span>
             <ChevronDownOutline18 className="size-3 shrink-0 opacity-60" />
-          </Button>
-        </DropdownMenuTrigger>
+          </DropdownMenuTrigger>
 
         {/* Aligned to the end because the control sits at the page's right
             edge, where a start-aligned menu opens past it.
@@ -433,7 +430,7 @@ function OpenFilesRow() {
             name, where it made the menu narrower than its own items. */}
         <DropdownMenuContent
           align="end"
-          className="w-auto min-w-(--radix-dropdown-menu-trigger-width)"
+          className="w-auto min-w-(--anchor-width)"
         >
           {choices.map((app, i) => (
             <Fragment key={app.path}>
@@ -593,7 +590,7 @@ function UpdatesRow({
     <SettingRow id={id} label="Updates" description={updateFailure(manual)}>
       {ready && blocked ? (
         <Tooltip>
-          <TooltipTrigger asChild>{button}</TooltipTrigger>
+          <TooltipTrigger render={button} />
           <TooltipContent side="top">
             Waiting for the running turn to finish.
           </TooltipContent>
@@ -984,17 +981,14 @@ function SettingsTabs({
           <div className="ml-auto flex shrink-0 items-center">
             <ImportProgress />
             <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
+              <TooltipTrigger render={<Button
                   variant="ghost"
                   size="icon-sm"
                   aria-label="Close Settings"
                   onClick={onClose}
-                  className="opacity-80 transition-opacity hover:opacity-100 active:not-aria-[haspopup]:translate-y-0"
-                >
+                  className="opacity-80 transition-opacity hover:opacity-100 active:not-aria-[haspopup]:translate-y-0" />}>
                   <XmarkOutline18 className="size-4" />
-                </Button>
-              </TooltipTrigger>
+                </TooltipTrigger>
               <TooltipContent side="bottom">
                 Close Settings
                 <Kbd>Esc</Kbd>

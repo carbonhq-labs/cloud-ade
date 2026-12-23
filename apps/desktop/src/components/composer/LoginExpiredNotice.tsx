@@ -122,13 +122,11 @@ export default function LoginExpiredNotice({
             [OpenInButton] gives a failed launch, for the same reason — `open`'s
             own sentence is the only thing naming the cure. */}
         <Tooltip key={error ? "failed" : "idle"} open={error ? true : undefined}>
-          <TooltipTrigger asChild>
-            <Button
+          <TooltipTrigger render={<Button
               variant="secondary"
               size="sm"
               className={cn(error && "text-destructive")}
-              onClick={() => void logIn()}
-            >
+              onClick={() => void logIn()} />}>
               {error ? (
                 <TriangleAlert className="size-3.5" />
               ) : (
@@ -138,8 +136,7 @@ export default function LoginExpiredNotice({
                 <SquareTerminal className="size-3.5" />
               )}
               Log in
-            </Button>
-          </TooltipTrigger>
+            </TooltipTrigger>
           <TooltipContent side="bottom" className={cn(error && "max-w-xs text-wrap")}>
             {error ?? `Runs ${agent.loginCommand} in Terminal`}
           </TooltipContent>

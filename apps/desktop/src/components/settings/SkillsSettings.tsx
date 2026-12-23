@@ -134,11 +134,9 @@ export default function SkillsSettings({ focus, onFocused }: {
               New skill
             </Button>
             <Tooltip>
-              <TooltipTrigger asChild>
-                <Button variant="ghost" size="icon-sm" aria-label="Refresh" disabled={busy} onClick={() => { syncRequested.emit(); void refresh(); }}>
+              <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Refresh" disabled={busy} onClick={() => { syncRequested.emit(); void refresh(); }} />}>
                   {busy ? <Spinner className="size-3.5" /> : <RefreshClockwiseOutline12 className="size-3.5" />}
-                </Button>
-              </TooltipTrigger>
+                </TooltipTrigger>
               <TooltipContent>Refresh</TooltipContent>
             </Tooltip>
           </>
@@ -295,11 +293,9 @@ function SkillRow({
           </CancelOrConfirm>
         ) : (
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label={`${skill.name} options`}>
+            <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`${skill.name} options`} />}>
                 <DotsOutline12 className="size-3.5" />
-              </Button>
-            </DropdownMenuTrigger>
+              </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-48">
               <DropdownMenuItem onSelect={onOpen}>
                 <PenOutline12 className="size-3" />

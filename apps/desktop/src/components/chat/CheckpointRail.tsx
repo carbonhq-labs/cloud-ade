@@ -75,15 +75,13 @@ export default function CheckpointRail({
 
         return (
           <Tooltip key={checkpoint.key}>
-            <TooltipTrigger asChild>
-              <button
+            <TooltipTrigger render={<button
                 type="button"
                 data-active={active}
                 aria-label={`Jump to message ${i + 1}`}
                 aria-current={active ? "true" : undefined}
                 onClick={() => onSelect(checkpoint.key)}
-                className="group flex h-3 w-5 shrink-0 items-center cursor-pointer"
-              >
+                className="group flex h-3 w-5 shrink-0 items-center cursor-pointer" />}>
                 {/* Active is brightness alone, at the default width. Length is
                     the hover affordance — reaching for a tick and having it grow
                     is the rail answering the pointer, and an active tick that
@@ -96,8 +94,7 @@ export default function CheckpointRail({
                       : "bg-muted-foreground/40 group-hover:bg-muted-foreground",
                   )}
                 />
-              </button>
-            </TooltipTrigger>
+              </TooltipTrigger>
 
             {/* Left-aligned, multi-line and at the transcript's own size, unlike
                 every other tooltip in the app — this one carries a sentence the

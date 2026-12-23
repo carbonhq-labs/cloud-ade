@@ -69,7 +69,7 @@ export default function ListTabBody({ tab, shown, active, projects, visibleProje
       <div className="ml-auto flex items-center gap-3">
         <SharedItems collection="space" />
         <DropdownMenu>
-          <DropdownMenuTrigger asChild><Button size="sm" disabled={creating}><Plus />Create<ChevronDown /></Button></DropdownMenuTrigger>
+          <DropdownMenuTrigger render={<Button size="sm" disabled={creating} />}><Plus />Create<ChevronDown /></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={() => onCreate()}><FileText />New Page</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => onCreate(undefined, true)}><Presentation />New slide deck</DropdownMenuItem>

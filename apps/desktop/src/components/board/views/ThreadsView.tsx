@@ -106,8 +106,7 @@ export function ThreadsView({
         <h1 id={heading}>{settled ? "Settled threads" : "Threads"}</h1>
         {!settled && <p className="truncate text-xs text-muted-foreground">Threads you started, replied to or were mentioned in</p>}
         <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
+          <TooltipTrigger render={<Button
               ref={searchButton}
               type="button"
               size="icon-sm"
@@ -115,20 +114,16 @@ export function ThreadsView({
               aria-label="Search threads"
               aria-expanded={searchOpen}
               className="ml-auto text-muted-foreground"
-              onClick={toggleSearch}
-            >
+              onClick={toggleSearch} />}>
               <MagnifierOutline18 aria-hidden="true" />
-            </Button>
-          </TooltipTrigger>
+            </TooltipTrigger>
           <TooltipContent>Search threads</TooltipContent>
         </Tooltip>
         <Tooltip>
-          <TooltipTrigger asChild>
-            <Button type="button" size="icon-sm" variant="ghost" className="shrink-0 text-muted-foreground"
-              aria-label={settled ? "Show active threads" : "Show settled threads"} onClick={onToggleSettled}>
+          <TooltipTrigger render={<Button type="button" size="icon-sm" variant="ghost" className="shrink-0 text-muted-foreground"
+              aria-label={settled ? "Show active threads" : "Show settled threads"} onClick={onToggleSettled} />}>
               {settled ? <Undo2 aria-hidden="true" /> : <CheckCheck aria-hidden="true" />}
-            </Button>
-          </TooltipTrigger>
+            </TooltipTrigger>
           <TooltipContent>{settled ? "Show active threads" : "Show settled threads"}</TooltipContent>
         </Tooltip>
       </div>

@@ -228,7 +228,7 @@ body.session-drag.atom-drag-refused * { cursor: not-allowed !important; }
 }
 
 .atom-detail-tab { border-radius: 999px; padding: 4px 10px; font-size: var(--text-ui); color: var(--muted-foreground); }
-.atom-detail-tab[data-state="active"] { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); }
+.atom-detail-tab[data-selected] { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); }
 .atom-section-label, .atom-panel-empty { padding: 4px 6px; font-size: var(--text-ui); color: var(--muted-foreground); }
 /* Only on a window too small for the details panel's minimum: a heading's one
    word is wider than the panel, and visible overflow widened it. */

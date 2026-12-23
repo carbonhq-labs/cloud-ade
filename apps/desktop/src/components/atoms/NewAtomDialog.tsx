@@ -86,8 +86,8 @@ Read the original conversation for context with \`carbon session read ${source.s
     setOnBoardStep(true);
   };
   if (created) return (
-    <Dialog open onOpenChange={open => !open && !busy && onClose()}>
-      <DialogContent aria-describedby={undefined} className="max-w-sm" dismissible={!busy} showClose={!busy}>
+    <Dialog dismissible={!busy} open onOpenChange={open => !open && !busy && onClose()}>
+      <DialogContent aria-describedby={undefined} className="max-w-sm" showClose={!busy}>
         <DialogTitle>Save thread context</DialogTitle>
         <p className="text-ui">The Atom was created. Its link to the original thread could not be saved.</p>
         <p role="alert" className="text-ui text-destructive">{error}</p>
@@ -100,8 +100,8 @@ Read the original conversation for context with \`carbon session read ${source.s
   );
 
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent aria-describedby={undefined} className="max-h-[90dvh] max-w-sm overflow-y-auto" dismissible={!busy} showClose={!busy}>
+    <Dialog dismissible={!busy} open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogContent aria-describedby={undefined} className="max-h-[90dvh] max-w-sm overflow-y-auto" showClose={!busy}>
         <DialogTitle>{onBoardStep ? "Board channels" : source ? "Transform into Atom" : "New Atom"}</DialogTitle>
         <form className="grid gap-4" onSubmit={event => {
           event.preventDefault();
@@ -125,16 +125,14 @@ Read the original conversation for context with \`carbon session read ${source.s
               <div className="flex items-center justify-between gap-2">
                 <span className="text-ui font-medium">Agent</span>
                 <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button type="button" variant="outline" aria-label={agent ? "Agent: " + agentName(agent) : "Select agent"}>
+                  <DropdownMenuTrigger render={<Button type="button" variant="outline" aria-label={agent ? "Agent: " + agentName(agent) : "Select agent"} />}>
                       {agent && <AgentIcon harness={agent} brand server={LOCAL} />}
                       {agent ? agentName(agent) : "Select agent"}<ChevronDown />
-                    </Button>
-                  </DropdownMenuTrigger>
+                    </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-max">
                     <DropdownMenuRadioGroup value={agent} aria-label="Agent">
                       {agents.map(h => (
-                        <DropdownMenuRadioItem key={h} value={h} textValue={agentName(h)} disabled={missing(h)} onSelect={() => setPick(h)}>
+                        <DropdownMenuRadioItem key={h} value={h} label={agentName(h)} disabled={missing(h)} onSelect={() => setPick(h)}>
                           <AgentIcon harness={h} brand server={LOCAL} />
                           {agentName(h)}
                           {missing(h) && <span className="text-muted-foreground">Not installed</span>}

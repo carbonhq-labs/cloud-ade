@@ -45,11 +45,9 @@ function BranchStats({ pr, files, onDiff }: { pr: PullRequest; files?: PullInfo[
   const added = hidden.reduce((n, f) => n + f.additions, 0);
   const removed = hidden.reduce((n, f) => n + f.deletions, 0);
   return <Tooltip>
-    <TooltipTrigger asChild>
-      <button className="pull-stats" aria-label={"View diff for " + pr.changedFiles + " files"} onClick={onDiff}>
+    <TooltipTrigger render={<button className="pull-stats" aria-label={"View diff for " + pr.changedFiles + " files"} onClick={onDiff} />}>
         <span>+{pr.additions - added}</span><span>−{pr.deletions - removed}</span>
-      </button>
-    </TooltipTrigger>
+      </TooltipTrigger>
     <TooltipContent side="bottom" className="grid grid-cols-[1fr_auto_auto] gap-x-3 gap-y-1 text-xs">
       {files && files.nodes.length === files.totalCount && files.totalCount === pr.changedFiles ? <>
         <span>Code</span><span className="text-accent-add">+{pr.additions - added}</span><span className="text-destructive">−{pr.deletions - removed}</span>

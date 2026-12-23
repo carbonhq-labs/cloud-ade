@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Tabs } from "radix-ui";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { loadOverview, request, type Overview, type Project, type Workspace } from "@/lib/workspaceCloud";
@@ -110,21 +110,19 @@ export function ProjectSetup({ overview, w, project, owner, close, personal, per
     if (dirty) setDiscard(true);
     else close();
   }
-  return <Dialog open onOpenChange={open => { if (!open) dismiss(); }}>
-    <DialogContent dismissible={!busy} className="flex h-[min(86vh,46rem)] w-[calc(100%-1.5rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0 text-ui">
+  return <Dialog dismissible={!busy} open onOpenChange={open => { if (!open) dismiss(); }}>
+    <DialogContent className="flex h-[min(86vh,46rem)] w-[calc(100%-1.5rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0 text-ui">
       <header className="px-5 pt-4 pr-12">
         <DialogTitle>Setup and snapshots</DialogTitle>
         <DialogDescription className="truncate">{project.name || project.repo} · {setup?.version ? `Version ${setup.version}` : "New Cloud machines"}</DialogDescription>
       </header>
-      <Tabs.Root value={tab} onValueChange={value => { setTab(value); setRollback(undefined); setDiscard(false); }}
+      <Tabs value={tab} onValueChange={value => { if (value) setTab(value); setRollback(undefined); setDiscard(false); }}
         className="flex min-h-0 flex-1 flex-col">
-        <Tabs.List aria-label="Setup settings" className="flex flex-wrap gap-1 border-b px-4 py-3">
-          {tabs.map(name => <Tabs.Trigger asChild key={name} value={name}>
-            <Button size="sm" className="max-[420px]:px-1.5 max-[420px]:text-xs" variant={tab === name ? "secondary" : "ghost"}>{name}</Button>
-          </Tabs.Trigger>)}
-        </Tabs.List>
-        {tabs.map(name => <Tabs.Content forceMount value={name} key={name}
-          className="min-h-0 flex-1 overflow-y-auto px-5 py-4 focus-visible:outline-ring data-[state=inactive]:hidden">
+        <TabsList aria-label="Setup settings" className="flex flex-wrap gap-1 border-b px-4 py-3">
+          {tabs.map(name => <TabsTab key={name} value={name} render={<Button size="sm" className="max-[420px]:px-1.5 max-[420px]:text-xs" variant={tab === name ? "secondary" : "ghost"} />}>{name}</TabsTab>)}
+        </TabsList>
+        {tabs.map(name => <TabsPanel keepMounted value={name} key={name}
+          className="min-h-0 flex-1 overflow-y-auto px-5 py-4 focus-visible:outline-ring">
           {name === "Personal" ? <fieldset disabled={busy} className="grid gap-3">{personal}</fieldset> :
             !current ? !readError && <p role="status">Loading project setup…</p> :
             <fieldset disabled={busy} className="grid min-w-0 gap-4">
@@ -152,8 +150,8 @@ export function ProjectSetup({ overview, w, project, owner, close, personal, per
                 </div>)}
               </>}
             </fieldset>}
-        </Tabs.Content>)}
-      </Tabs.Root>
+        </TabsPanel>)}
+      </Tabs>
       <footer className="grid gap-2 border-t px-5 py-3">
         {tab !== "Personal" && <>
           {(error || readError || stale || problem) && <div className="flex items-center justify-between gap-2">

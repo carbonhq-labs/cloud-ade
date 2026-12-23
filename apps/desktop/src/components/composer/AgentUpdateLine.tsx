@@ -94,7 +94,7 @@ export default function AgentUpdateLine({
       {!busy && <ShortcutKeys ids={["agent.update"]} className={held ? "opacity-50" : undefined} />}
       {waiting && !busy ? (
         <Tooltip>
-          <TooltipTrigger asChild>{button}</TooltipTrigger>
+          <TooltipTrigger render={button} />
           <TooltipContent side="bottom">
             Waiting for the running {update.label} turn to finish.
           </TooltipContent>

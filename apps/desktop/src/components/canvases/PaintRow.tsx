@@ -1,5 +1,5 @@
 import { forwardRef, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
-import { Popover } from "radix-ui";
+import { Popover, PopoverAnchor, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { GripVertical, X } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { localCssValue, resolve, type Token } from "./document";
@@ -13,17 +13,14 @@ export const IconButton = forwardRef<HTMLButtonElement, ComponentProps<"button">
   function IconButton({ label, children, className, ...props }, ref) {
     return (
       <Tooltip>
-        <TooltipTrigger asChild>
-          <button
+        <TooltipTrigger render={<button
             ref={ref}
             type="button"
             aria-label={label}
             className={"ce-icon" + (className ? " " + className : "")}
-            {...props}
-          >
+            {...props} />}>
             {children}
-          </button>
-        </TooltipTrigger>
+          </TooltipTrigger>
         <TooltipContent>{label}</TooltipContent>
       </Tooltip>
     );
@@ -33,8 +30,7 @@ export const IconButton = forwardRef<HTMLButtonElement, ComponentProps<"button">
 /** Popover body shared by every row: title, close and the settings that do not fit on one line. */
 export function InspectorPopover({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <Popover.Portal>
-      <Popover.Content
+    <PopoverContent
         side="left"
         align="start"
         sideOffset={10}
@@ -43,15 +39,12 @@ export function InspectorPopover({ title, children }: { title: string; children:
       >
         <header className="cia-pop-head">
           <strong>{title}</strong>
-          <Popover.Close asChild>
-            <IconButton label="Close">
+          <PopoverClose render={<IconButton label="Close" />}>
               <X />
-            </IconButton>
-          </Popover.Close>
+            </PopoverClose>
         </header>
         <div className="cia-pop-body">{children}</div>
-      </Popover.Content>
-    </Popover.Portal>
+      </PopoverContent>
   );
 }
 
@@ -210,19 +203,16 @@ export function PaintRow({
   // A background layer, never a bare color, so the swatch can draw it over a checkerboard.
   const paint = swatch ?? `linear-gradient(${solid}, ${solid})`;
   return (
-    <Popover.Root open={shown} onOpenChange={setShown}>
+    <Popover open={shown} onOpenChange={setShown}>
       <div className="cia-row" data-off={off || undefined}>
         {grip}
-        <Popover.Anchor asChild>
-          <div className="cia-well">
-            <Popover.Trigger asChild>
-              <button
+        <PopoverAnchor render={<div className="cia-well" />}>
+            <PopoverTrigger render={<button
                 type="button"
                 className="cia-swatch"
                 aria-label={"Edit " + label}
                 style={{ "--paint": paint } as CSSProperties}
-              />
-            </Popover.Trigger>
+              />} />
             {text || !onColor ? (
               <button type="button" className="cia-text" onClick={() => setShown(true)}>
                 {text ?? resolve(color, tokens)}
@@ -231,12 +221,11 @@ export function PaintRow({
               <ColorText showAlpha={showAlpha} label={label} value={color} tokens={tokens} onChange={onColor} />
             )}
             <PercentInput label={label + " opacity"} value={opacity} bound={opacityBound} onChange={onOpacity} />
-          </div>
-        </Popover.Anchor>
+          </PopoverAnchor>
         {trailing}
       </div>
       <InspectorPopover title={title}>{details}</InspectorPopover>
-    </Popover.Root>
+    </Popover>
   );
 }
 
@@ -250,8 +239,7 @@ export function useReorder(count: number, move: (from: number, to: number) => vo
   const handle = (index: number, label: string) =>
     count > 1 && (
       <Tooltip>
-        <TooltipTrigger asChild>
-          <button
+        <TooltipTrigger render={<button
             type="button"
             className="cia-grip"
             aria-label={"Reorder " + label}
@@ -290,11 +278,9 @@ export function useReorder(count: number, move: (from: number, to: number) => vo
               window.addEventListener("pointermove", over);
               window.addEventListener("pointerup", done);
               window.addEventListener("pointercancel", done);
-            }}
-          >
+            }} />}>
             <GripVertical />
-          </button>
-        </TooltipTrigger>
+          </TooltipTrigger>
         <TooltipContent>Drag to reorder</TooltipContent>
       </Tooltip>
     );

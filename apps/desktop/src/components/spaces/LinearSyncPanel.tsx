@@ -140,16 +140,16 @@ export default function LinearSyncPanel({ page, dirty, active, onPageUpdated }: 
       <button className="inline-flex min-w-0 items-center gap-1.5 font-medium hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={(event) => openLink(state.link!.url, event)} aria-label="Open original Linear document">Linear<ExternalLink className="size-3" /></button>
       <span className="text-muted-foreground" aria-hidden="true">·</span>
       <span role="status" className="inline-flex items-center gap-1.5 text-muted-foreground">{busy ? <Loader2 className="size-3 animate-spin" /> : state.status === "synced" && !dirty ? <Check className="size-3" /> : problem || state.conflict ? <AlertCircle className="size-3" /> : null}{status}</span>
-      {state.link.lastSyncedAt && <Tooltip><TooltipTrigger asChild><span tabIndex={0} className="text-muted-foreground">{relativeTime(state.link.lastSyncedAt)}</span></TooltipTrigger><TooltipContent>Last synced {new Date(state.link.lastSyncedAt).toLocaleString()}</TooltipContent></Tooltip>}
+      {state.link.lastSyncedAt && <Tooltip><TooltipTrigger render={<span tabIndex={0} className="text-muted-foreground" />}>{relativeTime(state.link.lastSyncedAt)}</TooltipTrigger><TooltipContent>Last synced {new Date(state.link.lastSyncedAt).toLocaleString()}</TooltipContent></Tooltip>}
       <div className="ml-auto flex items-center gap-1">
         {state.conflict ? <Button size="sm" variant="outline" disabled={syncBlocked} onClick={() => void openComparison(state)}>Review changes</Button> : <Button size="sm" variant="ghost" disabled={syncBlocked} onClick={() => void perform("sync")}><RefreshCw />{state.status === "error" ? "Refresh sync" : "Sync"}</Button>}
-        <Tooltip><TooltipTrigger asChild><Button size="icon-sm" variant="ghost" aria-label="Unlink Linear document" disabled={blocked} onClick={() => setUnlinkOpen(true)}><Unlink /></Button></TooltipTrigger><TooltipContent>Unlink Linear document</TooltipContent></Tooltip>
+        <Tooltip><TooltipTrigger render={<Button size="icon-sm" variant="ghost" aria-label="Unlink Linear document" disabled={blocked} onClick={() => setUnlinkOpen(true)} />}><Unlink /></TooltipTrigger><TooltipContent>Unlink Linear document</TooltipContent></Tooltip>
       </div>
     </div>
     {problem && <p role="alert" className="text-xs text-destructive">{problem}</p>}
     {/carbon-(?:page|asset):/.test(page.markdown) && <p className="text-xs text-muted-foreground">Page links and attachments stay in Carbon.</p>}
-    <Dialog open={!!comparison} onOpenChange={(open) => { if (!open && !busy) { comparisonGeneration.current++; setComparison(null); } }}>
-      <DialogContent className="max-w-4xl" dismissible={!busy}>
+    <Dialog dismissible={!busy} open={!!comparison} onOpenChange={(open) => { if (!open && !busy) { comparisonGeneration.current++; setComparison(null); } }}>
+      <DialogContent className="max-w-4xl">
         <DialogHeader><DialogTitle>This document changed in both apps</DialogTitle><DialogDescription>Review both versions before choosing one. The Page’s previous versions remain in Carbon’s history.</DialogDescription></DialogHeader>
         {comparison && conflict && <>
           <div className="grid min-h-0 gap-4 sm:grid-cols-2">
@@ -164,6 +164,6 @@ export default function LinearSyncPanel({ page, dirty, active, onPageUpdated }: 
         </>}
       </DialogContent>
     </Dialog>
-    <Dialog open={unlinkOpen} onOpenChange={(open) => { if (!busy) setUnlinkOpen(open); }}><DialogContent dismissible={!busy}><DialogHeader><DialogTitle>Unlink this Linear document?</DialogTitle><DialogDescription>Your Page and its history stay in Carbon. The original document stays in Linear. Future changes will no longer sync.</DialogDescription></DialogHeader><div className="flex justify-end gap-2"><Button size="sm" variant="ghost" disabled={busy} onClick={() => setUnlinkOpen(false)}>Cancel</Button><Button size="sm" disabled={blocked} onClick={() => void perform("unlink")}>Unlink document</Button></div></DialogContent></Dialog>
+    <Dialog dismissible={!busy} open={unlinkOpen} onOpenChange={(open) => { if (!busy) setUnlinkOpen(open); }}><DialogContent><DialogHeader><DialogTitle>Unlink this Linear document?</DialogTitle><DialogDescription>Your Page and its history stay in Carbon. The original document stays in Linear. Future changes will no longer sync.</DialogDescription></DialogHeader><div className="flex justify-end gap-2"><Button size="sm" variant="ghost" disabled={busy} onClick={() => setUnlinkOpen(false)}>Cancel</Button><Button size="sm" disabled={blocked} onClick={() => void perform("unlink")}>Unlink document</Button></div></DialogContent></Dialog>
   </div>;
 }

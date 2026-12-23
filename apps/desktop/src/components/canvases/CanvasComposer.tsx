@@ -184,17 +184,14 @@ export function CanvasComposer({
       <MessageSquare className="pointer-events-none relative size-4 shrink-0 text-muted-foreground" />
       <span className="pointer-events-none relative ml-1 min-w-0 truncate text-ui font-medium">{title}</span>
       <DropdownMenu open={picking} onOpenChange={setPicking}>
-        <DropdownMenuTrigger asChild>
-          <Button
+        <DropdownMenuTrigger render={<Button
             type="button"
             variant="ghost"
             size="icon-xs"
             aria-label={`Conversation: ${title}`}
-            className="relative shrink-0 text-muted-foreground"
-          >
+            className="relative shrink-0 text-muted-foreground" />}>
             <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
-          </Button>
-        </DropdownMenuTrigger>
+          </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="max-h-80 w-72 overflow-y-auto">
           <DropdownMenuLabel>Conversations on this canvas</DropdownMenuLabel>
           {dock.tabs.map((tab) => (
@@ -271,8 +268,8 @@ export function CanvasComposer({
     }
   }
 
-  return <><Dialog open={generating} onOpenChange={open => { if (!submittingImage) setGenerating(open); }}>
-    <DialogContent dismissible={!submittingImage} showClose={!submittingImage}>
+  return <><Dialog dismissible={!submittingImage} open={generating} onOpenChange={open => { if (!submittingImage) setGenerating(open); }}>
+    <DialogContent showClose={!submittingImage}>
       <DialogHeader><DialogTitle>Generate an image</DialogTitle>
         <DialogDescription>{GENERATION_DISCLOSURE}</DialogDescription>
       </DialogHeader>

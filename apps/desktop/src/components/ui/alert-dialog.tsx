@@ -1,34 +1,39 @@
 import * as React from "react"
-import { AlertDialog as AlertDialogPrimitive } from "radix-ui"
+import {
+  AlertDialog as AlertDialogRoot,
+  AlertDialogBackdrop,
+  AlertDialogClose,
+  AlertDialogContent as AlertDialogPopup,
+  AlertDialogDescription as DescriptionPart,
+  AlertDialogTitle as TitlePart,
+  type AlertDialogProps,
+} from "@ui-sdk/react/alert-dialog"
 
 import { buttonVariants } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import { popupContainer } from "./layer"
 
-function AlertDialog({
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Root>) {
-  return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />
+type Classed<T> = Omit<T, "className"> & { className?: string }
+
+function AlertDialog(props: AlertDialogProps) {
+  return <AlertDialogRoot container={popupContainer} {...props} />
 }
 
 function AlertDialogContent({
   className,
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Content>) {
+}: Classed<React.ComponentProps<typeof AlertDialogPopup>>) {
   return (
-    <AlertDialogPrimitive.Portal>
-      <AlertDialogPrimitive.Overlay
-        data-slot="alert-dialog-overlay"
-        className="fixed inset-0 z-50 bg-black/50 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0"
-      />
-      <AlertDialogPrimitive.Content
-        data-slot="alert-dialog-content"
+    <>
+      <AlertDialogBackdrop className="fixed inset-0 z-50 bg-black/50 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
+      <AlertDialogPopup
         className={cn(
           "fixed top-1/2 left-1/2 z-50 grid w-full max-w-100 -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl border border-border bg-popover backdrop-blur-xl p-5 text-popover-foreground shadow-lg data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className
         )}
         {...props}
       />
-    </AlertDialogPrimitive.Portal>
+    </>
   )
 }
 
@@ -54,7 +59,10 @@ function AlertDialogFooter({
   return (
     <div
       data-slot="alert-dialog-footer"
-      className={cn("flex flex-col-reverse gap-2 sm:flex-row sm:justify-end", className)}
+      className={cn(
+        "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
+        className
+      )}
       {...props}
     />
   )
@@ -63,23 +71,18 @@ function AlertDialogFooter({
 function AlertDialogTitle({
   className,
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Title>) {
+}: Classed<React.ComponentProps<typeof TitlePart>>) {
   return (
-    <AlertDialogPrimitive.Title
-      data-slot="alert-dialog-title"
-      className={cn("text-ui font-medium", className)}
-      {...props}
-    />
+    <TitlePart className={cn("text-ui font-medium", className)} {...props} />
   )
 }
 
 function AlertDialogDescription({
   className,
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Description>) {
+}: Classed<React.ComponentProps<typeof DescriptionPart>>) {
   return (
-    <AlertDialogPrimitive.Description
-      data-slot="alert-dialog-description"
+    <DescriptionPart
       className={cn("text-ui text-muted-foreground", className)}
       {...props}
     />
@@ -102,12 +105,12 @@ function AlertDialogAction({
   destructive = false,
   variant,
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Action> & {
+}: Classed<React.ComponentProps<typeof AlertDialogClose>> & {
   destructive?: boolean
   variant?: "default" | "ghost"
 }) {
   return (
-    <AlertDialogPrimitive.Action
+    <AlertDialogClose
       className={cn(
         buttonVariants({ variant, size: "sm" }),
         "text-ui",
@@ -123,9 +126,9 @@ function AlertDialogAction({
 function AlertDialogCancel({
   className,
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Cancel>) {
+}: Classed<React.ComponentProps<typeof AlertDialogClose>>) {
   return (
-    <AlertDialogPrimitive.Cancel
+    <AlertDialogClose
       className={cn(
         buttonVariants({ variant: "outline", size: "sm" }),
         "text-ui",
@@ -146,3 +149,4 @@ export {
   AlertDialogHeader,
   AlertDialogTitle,
 }
+export { AlertDialogTrigger } from "@ui-sdk/react/alert-dialog"

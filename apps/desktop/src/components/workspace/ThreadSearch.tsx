@@ -197,7 +197,7 @@ export function ThreadSearch(props: Props) {
 
   return <Dialog open onOpenChange={open => !open && onClose()}>
     <DialogContent showClose={false} className="thread-search" aria-describedby={undefined}
-      onOpenAutoFocus={e => { e.preventDefault(); input.current?.focus(); }}>
+      initialFocus={() => input.current}>
       <DialogTitle className="sr-only">Search workspace</DialogTitle>
       <div className="search-field">
         <input ref={input} placeholder="Search threads, actions, settings..." aria-label="Search workspace"

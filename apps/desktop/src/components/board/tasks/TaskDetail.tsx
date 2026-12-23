@@ -118,11 +118,9 @@ export default function TaskDetail({
                 <TaskChannel channel={task.channel} looks={looks} />
                 <span className="shrink-0">Task {taskNumber(task.id)}</span>
                 <Tooltip>
-                    <TooltipTrigger asChild>
-                        <Button type="button" size="icon-xs" variant="ghost" aria-label="Close task detail" className="ml-auto" onClick={onClose}>
+                    <TooltipTrigger render={<Button type="button" size="icon-xs" variant="ghost" aria-label="Close task detail" className="ml-auto" onClick={onClose} />}>
                             <X />
-                        </Button>
-                    </TooltipTrigger>
+                        </TooltipTrigger>
                     <TooltipContent>Close task detail</TooltipContent>
                 </Tooltip>
             </div>

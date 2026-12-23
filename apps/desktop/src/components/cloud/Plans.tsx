@@ -124,7 +124,7 @@ export default function Plans({ catalog, choose, account }: { catalog: Catalog; 
 }
 
 export function PlanGrid({ catalog, ...props }: Pick<CardProps, "choose" | "current" | "busy"> & { catalog: Catalog }) {
-  return <TooltipProvider delayDuration={180}>
+  return <TooltipProvider delay={180}>
     <div className="mt-6 grid grid-cols-[minmax(0,22rem)] justify-center gap-3 @min-[666px]:grid-cols-3">
       {catalog.plans.map(plan => <PlanCard key={plan.id} plan={plan} hosted={!!catalog.hosted}
         sizes={planSizes(catalog, plan)} {...props} />)}

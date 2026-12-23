@@ -195,7 +195,7 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
     <div className="spaces-document-tools">
       <div className="spaces-document-crumb"><FileText aria-hidden="true" /><span>{draft.title || "Untitled"}</span></div>
       <DocumentTool label={draft.favorite ? "Remove from favorites" : "Add to favorites"} Icon={Star} selected={draft.favorite} disabled={draft.base.trashed} onClick={() => editPageDraft(page, { favorite: !draft.favorite })} />
-      <DropdownMenu><DropdownMenuTrigger asChild><Button size="icon-sm" variant="ghost" aria-label="Document options"><MoreHorizontal /></Button></DropdownMenuTrigger><DropdownMenuContent className="w-56">
+      <DropdownMenu><DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label="Document options" />}><MoreHorizontal /></DropdownMenuTrigger><DropdownMenuContent className="w-56">
         <DropdownMenuLabel>Document</DropdownMenuLabel>
         {!draft.base.trashed && <ShareCopy page={() => ({ title: draft.title || "Untitled", body: editor.current?.getMarkdown() ?? draft.markdown })} />}
         <DropdownMenuItem onSelect={() => void copyLink()}><Link2 />Copy document link</DropdownMenuItem>
@@ -214,7 +214,7 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
       <div className="spaces-document-meta">
         <span role="status" className="spaces-document-status">{status}</span>
         {isDirty && <Button size="sm" variant="ghost" onClick={() => void save()} disabled={draft.saving || draft.conflict}>Save</Button>}
-        <DropdownMenu><DropdownMenuTrigger asChild><Button size="sm" variant="ghost" aria-label="Document display options and metadata"><SlidersHorizontal /><span className="spaces-document-edited">Edited {new Date(draft.base.modified).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-60">
+        <DropdownMenu><DropdownMenuTrigger render={<Button size="sm" variant="ghost" aria-label="Document display options and metadata" />}><SlidersHorizontal /><span className="spaces-document-edited">Edited {new Date(draft.base.modified).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-60">
           <DropdownMenuLabel>Display options</DropdownMenuLabel>
           <DropdownMenuCheckboxItem checked={wide} onCheckedChange={setWide}>Full width</DropdownMenuCheckboxItem>
           <DropdownMenuCheckboxItem checked={formatting} disabled={mode !== "rich" || draft.base.trashed} onCheckedChange={setFormatting}><PanelTop />Formatting toolbar</DropdownMenuCheckboxItem>
@@ -255,5 +255,5 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
 }
 
 function DocumentTool({ label, Icon, selected, disabled, onClick }: { label: string; Icon: LucideIcon; selected?: boolean; disabled?: boolean; onClick: () => void }) {
-  return <Tooltip><TooltipTrigger asChild><Button size="icon-sm" variant="ghost" aria-label={label} aria-pressed={selected} disabled={disabled} onClick={onClick}><Icon className={cn(selected && "text-primary")} /></Button></TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>;
+  return <Tooltip><TooltipTrigger render={<Button size="icon-sm" variant="ghost" aria-label={label} aria-pressed={selected} disabled={disabled} onClick={onClick} />}><Icon className={cn(selected && "text-primary")} /></TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>;
 }

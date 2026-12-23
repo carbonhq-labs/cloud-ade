@@ -67,10 +67,7 @@ export default function ProfilePage({ profile, onSave, onClose, rail, navigation
       </main>
       <Dialog open={editing} onOpenChange={setEditing}>
         <DialogContent className="max-w-[min(25rem,calc(100vw-2rem))]"
-          onCloseAutoFocus={event => {
-            event.preventDefault();
-            editButton.current?.focus();
-          }}>
+          finalFocus={() => editButton.current}>
           <DialogHeader>
             <DialogTitle>Edit profile</DialogTitle>
             <DialogDescription>Shown on Board and in every Carbon app using this server.</DialogDescription>

@@ -145,18 +145,14 @@ export function BoardSidebar({ overview, route, onOpen, onCreate, onMoveChannel,
             const up = stepChannelMove(channels, channel.path, -1);
             const down = stepChannelMove(channels, channel.path, 1);
             return (
-              <ContextMenu key={channel.path}>
-                <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
-                {/* After a move, focus is put back by `commit`: Radix's own return would race the reorder. */}
+              <ContextMenu key={channel.path} onOpenChange={(open, details) => {
+                if (open) closing.current = null;
+                else if (details.reason === "outside-press") closing.current ??= "outside";
+              }}>
+                <ContextMenuTrigger render={row} />
+                {/* After a move, focus is put back by `commit`: the menu's own return would race the reorder. */}
                 <ContextMenuContent className="w-max min-w-48 whitespace-nowrap"
-                  onInteractOutside={() => { closing.current ??= "outside"; }}
-                  onCloseAutoFocus={(e) => {
-                    const why = closing.current;
-                    closing.current = null;
-                    if (why === "outside") return;
-                    e.preventDefault();
-                    if (!why) rowOf(list.current, channel.path)?.focus();
-                  }}>
+                  finalFocus={() => closing.current === "moved" ? null : rowOf(list.current, channel.path)}>
                   <ContextMenuItem disabled={!up} onSelect={() => { if (up) { closing.current = "moved"; void commit(up, true); } }}>
                     <ArrowUpOutline18 />Move up<ShortcutKeys ids={["atom.moveUp"]} className="ml-auto pl-4" />
                   </ContextMenuItem>

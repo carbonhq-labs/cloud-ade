@@ -18,7 +18,7 @@ export function Tool({ label, selected, onClick, children }: {
   label: string; selected?: boolean; onClick: () => void; children: ReactNode;
 }) {
   return <Tooltip>
-    <TooltipTrigger asChild><button className="pull-icon" aria-label={label} aria-pressed={selected} onClick={onClick}>{children}</button></TooltipTrigger>
+    <TooltipTrigger render={<button className="pull-icon" aria-label={label} aria-pressed={selected} onClick={onClick} />}>{children}</TooltipTrigger>
     <TooltipContent>{label}</TooltipContent>
   </Tooltip>;
 }

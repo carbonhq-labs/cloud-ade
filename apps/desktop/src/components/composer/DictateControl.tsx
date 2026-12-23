@@ -88,18 +88,15 @@ export default function DictateControl({
         <AudioVisualizer level={level} className="px-1 text-foreground" />
 
         <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
+          <TooltipTrigger render={<Button
               type="button"
               variant="ghost"
               size="icon-sm"
               onClick={onCancel}
               aria-label="Discard recording"
-              className="rounded-full text-muted-foreground"
-            >
+              className="rounded-full text-muted-foreground" />}>
               <X strokeWidth={2} />
-            </Button>
-          </TooltipTrigger>
+            </TooltipTrigger>
           <TooltipContent side="top">
             Discard
             <KbdGroup>
@@ -109,19 +106,16 @@ export default function DictateControl({
         </Tooltip>
 
         <Tooltip>
-          <TooltipTrigger asChild>
-            {/* Filled, where cancel is a ghost: of the two, this is the one the
+          {/* Filled, where cancel is a ghost: of the two, this is the one the
                 press was for, and the tick says the words are kept. */}
-            <Button
+          <TooltipTrigger render={<Button
               type="button"
               size="icon-sm"
               onClick={onStop}
               aria-label="Stop and transcribe"
-              className="rounded-full"
-            >
+              className="rounded-full" />}>
               <Check strokeWidth={2.5} />
-            </Button>
-          </TooltipTrigger>
+            </TooltipTrigger>
           <TooltipContent side="top">
             Stop and transcribe
             <ShortcutKeys ids={["dictate"]} />
@@ -133,18 +127,15 @@ export default function DictateControl({
 
   const mic = (
     <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
+      <TooltipTrigger render={<Button
           type="button"
           variant="ghost"
           size="icon-sm"
           onClick={onStart}
           aria-label="Dictate"
-          className="rounded-full text-muted-foreground"
-        >
+          className="rounded-full text-muted-foreground" />}>
           <Mic />
-        </Button>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent side="top">
         Dictate
         <ShortcutKeys ids={["dictate"]} />
@@ -164,35 +155,29 @@ export default function DictateControl({
   return (
     <div className={cn("flex items-center gap-1", ROW_H)}>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
+        <TooltipTrigger render={<Button
             type="button"
             variant="ghost"
             size="icon-sm"
             onClick={onReveal}
             aria-label="Show the recording"
-            className="rounded-full text-muted-foreground"
-          >
+            className="rounded-full text-muted-foreground" />}>
             <FolderOpen strokeWidth={2} />
-          </Button>
-        </TooltipTrigger>
+          </TooltipTrigger>
         <TooltipContent side="top">Show the recording</TooltipContent>
       </Tooltip>
 
       <Tooltip>
-        <TooltipTrigger asChild>
-          {/* Filled, like the stop it stands in for: of the controls on this
+        {/* Filled, like the stop it stands in for: of the controls on this
               row it is the one carrying the press the reader already made. */}
-          <Button
+        <TooltipTrigger render={<Button
             type="button"
             size="icon-sm"
             onClick={onRetry}
             aria-label="Transcribe the recording again"
-            className="rounded-full"
-          >
+            className="rounded-full" />}>
             <RotateCcw strokeWidth={2.5} />
-          </Button>
-        </TooltipTrigger>
+          </TooltipTrigger>
         <TooltipContent side="top">Transcribe again</TooltipContent>
       </Tooltip>
 

@@ -84,26 +84,21 @@ export default function ThreadHeader({ view, drafts, settled, onNew, onSearch, o
       {active && view.filter !== "All" &&
         <button className="truncate text-xs text-muted-foreground hover:text-foreground" onClick={onAll}>{view.filter} ×</button>}
       <Tooltip>
-        <TooltipTrigger asChild>
-          <Button variant="ghost" size="icon-xs" aria-label={active ? "New Thread" : "Show threads"}
-            onClick={active ? onNew : onAll} className="text-muted-foreground">
+        <TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label={active ? "New Thread" : "Show threads"}
+            onClick={active ? onNew : onAll} className="text-muted-foreground" />}>
             {active ? <Plus className="size-4" /> : <Undo2 className="size-3.5" />}
-          </Button>
-        </TooltipTrigger>
+          </TooltipTrigger>
         <TooltipContent>{active ? <>New Thread <ShortcutKeys ids={["session.new"]} /></> : "Show threads"}</TooltipContent>
       </Tooltip>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-xs" aria-label="Thread options" className="text-muted-foreground">
+      <DropdownMenu onOpenChangeComplete={open => {
+        if (open || !searchAfterClose.current) return;
+        searchAfterClose.current = false;
+        onSearch();
+      }}>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" aria-label="Thread options" className="text-muted-foreground" />}>
             <Ellipsis className="size-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className={menu + " w-60"} onCloseAutoFocus={event => {
-          if (!searchAfterClose.current) return;
-          event.preventDefault();
-          searchAfterClose.current = false;
-          onSearch();
-        }}>
+          </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className={menu + " w-60"}>
           {active && <>
             <Item onSelect={() => setCreating(true)}><FolderPlus />New folder</Item>
             <Item disabled={!onRead} onSelect={onRead}><MailCheck />Mark all as read</Item>

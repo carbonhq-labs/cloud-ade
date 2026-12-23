@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type ReactElement } from "react";
 import {
   Archive,
   ArchiveRestore,
@@ -50,7 +50,7 @@ export default function SessionMenu({
   /// a task and would undo an Atom (its name, its one chat, its folder).
   actions?: SessionActions;
   /// The trigger.
-  children: ReactNode;
+  children: ReactElement;
 }) {
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -76,17 +76,17 @@ export default function SessionMenu({
         if (next) setConfirming(false);
       }}
     >
-      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+      <DropdownMenuTrigger render={children} />
       <DropdownMenuContent
         align="start"
         className="w-52"
         // Rename moves focus into the title field; handing it back to the
         // trigger would blur that field the moment it opened.
-        onCloseAutoFocus={(e) => e.preventDefault()}
+        finalFocus="none"
         onKeyDown={(e) => {
           const run = !confirming && !e.metaKey && !e.ctrlKey && !e.altKey && byKey(e.key.toLowerCase());
           if (!run) return;
-          // Held back from Radix's typeahead, which would read it as a search.
+          // Held back from the menu's typeahead, which would read it as a search.
           e.preventDefault();
           act(run);
         }}

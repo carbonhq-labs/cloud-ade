@@ -123,7 +123,7 @@ export function Editor({ page, initial, editing, projects, error, onClose, onSav
         <section className="grid grid-cols-1 min-w-0 gap-2">
           <h2>Triggers
             <DropdownMenu>
-              <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="xs" className="rounded-full"><Plus />Add trigger</Button></DropdownMenuTrigger>
+              <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="xs" className="rounded-full" />}><Plus />Add trigger</DropdownMenuTrigger>
               <DropdownMenuContent className="workspace-menu w-44" align="end">
                 {sources.map(source => <DropdownMenuItem key={source} onSelect={() => set({ triggers: [...triggers, trigger(source)] })}>
                   <Mark source={source} />{source}

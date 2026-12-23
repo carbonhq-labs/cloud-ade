@@ -72,9 +72,7 @@ function ConnectionRow({ connection, editable, personal, first, last, edit, run 
           : <>
           <Switch aria-label={`Use ${name}`} checked={enabled} onCheckedChange={() => run({ op: "toggle", id })} />
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label={`Manage ${name}`}><Ellipsis /></Button>
-            </DropdownMenuTrigger>
+            <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`Manage ${name}`} />}><Ellipsis /></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onSelect={edit}><Pencil />Edit connection</DropdownMenuItem>
               <DropdownMenuItem disabled={first} onSelect={() => run({ op: "move", id, direction: -1 })}><ArrowUp />Move up</DropdownMenuItem>

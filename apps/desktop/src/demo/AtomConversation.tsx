@@ -1,5 +1,5 @@
 import { Fragment, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Popover } from "radix-ui";
+import { Popover, PopoverAnchor, PopoverTrigger } from "@/components/ui/popover";
 import { Archive, Check, ChevronRight, ChevronUp, Cloud, Copy, FileText, GitPullRequest, Inbox, MessageSquare, MonitorSmartphone, Reply, RotateCcw } from "lucide-react";
 import { PreviewNavigation, type PreviewTurnProps } from "@/components/WorkspacePreview";
 import AtomAvatar from "@/components/atoms/AtomAvatar";
@@ -63,12 +63,10 @@ export function atomConversation(team: Team, example: Example | null, pull: PrMa
     const busy = team.busy(thread);
     const Icon = report ? FileText : thread.archived ? Archive : MessageSquare;
     return <Tooltip>
-      <TooltipTrigger asChild>
-        <button className="atom-thread-link" onClick={() => open(thread.sessionId)}>
+      <TooltipTrigger render={<button className="atom-thread-link" onClick={() => open(thread.sessionId)} />}>
           {busy ? <ThreadActivity size={10} sessionId={thread.sessionId} /> :
             <Icon className={report ? "text-accent-add" : "text-muted-foreground"} size={11} />}{label}
-        </button>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent side="bottom" align="start" className="managed-preview grid w-96 max-w-[90vw] gap-1 rounded-lg px-4 py-3 text-xs shadow-lg">
         <span className="flex items-center gap-1.5"><ProfileAvatar name={user?.name ?? ""} avatar={user?.avatar ?? null}
           label={user?.name || "You"} size={16} className="managed-user rounded-[5px] font-normal" />{team.code(thread)}</span>
@@ -106,7 +104,7 @@ export function atomConversation(team: Team, example: Example | null, pull: PrMa
       <div className="atom-bubble">{children}</div>
       <div className="atom-actions">
         <MessageReactionPicker selected={selected} onSelect={react} align={mine ? "end" : "start"} />
-        <Button variant="ghost" size="icon-xs" aria-label="Reply" onClick={e => {
+        <Button variant="ghost" size="icon-xs" aria-label="Reply" onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
           setAtomReply(sessionId, plainMessage(text));
           e.currentTarget.closest(".conversation-column")?.querySelector<HTMLElement>(".conversation-footer [contenteditable=true]")?.focus();
         }}><Reply /></Button>
@@ -240,9 +238,8 @@ export function atomConversation(team: Team, example: Example | null, pull: PrMa
     const sample = example?.id === sessionId ? example : null;
     const { root, card, pending } = useDecisionCard(pulls, sessionId, sample ? approvalData(sample) : undefined, sample?.approval.id);
     if (!pending && !active.length) return null;
-    return <Popover.Root {...root}>
-      <Popover.Anchor asChild>
-        <div className="atom-status">
+    return <Popover {...root}>
+      <PopoverAnchor render={<div className="atom-status" />}>
           {!!active.length && <DropdownMenu>
             <DropdownMenuTrigger className="atom-running"><ThreadActivity state="background" />{active.length} running <ChevronUp size={12} /></DropdownMenuTrigger>
             <DropdownMenuContent side="top" align="center" className="max-h-64 max-w-sm overflow-auto">
@@ -251,11 +248,10 @@ export function atomConversation(team: Team, example: Example | null, pull: PrMa
               </DropdownMenuItem>)}
             </DropdownMenuContent>
           </DropdownMenu>}
-          {pending && <Popover.Trigger className="atom-approval"><span>1</span>Merge {pullName}</Popover.Trigger>}
-        </div>
-      </Popover.Anchor>
+          {pending && <PopoverTrigger className="atom-approval"><span>1</span>Merge {pullName}</PopoverTrigger>}
+        </PopoverAnchor>
       {card}
-    </Popover.Root>;
+    </Popover>;
   }
   return { Turn, AtomStatus };
 }

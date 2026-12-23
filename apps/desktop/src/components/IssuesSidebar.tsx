@@ -43,9 +43,7 @@ export default function IssuesSidebar({ floating, query, label, onNewIssue, onSe
       </div>
       <div className="mt-6 flex items-center px-3.5 pb-1 text-ui text-muted-foreground">
         <span className="flex-1">Saved views</span>
-        <Tooltip><TooltipTrigger asChild>
-          <Button variant="ghost" size="icon-xs" aria-label="Save current view" disabled={!query} onClick={save}><Plus /></Button>
-        </TooltipTrigger><TooltipContent>Save current view</TooltipContent></Tooltip>
+        <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label="Save current view" disabled={!query} onClick={save} />}><Plus /></TooltipTrigger><TooltipContent>Save current view</TooltipContent></Tooltip>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2">
         {!views.length && <p className="px-1.5 py-2 text-ui leading-relaxed text-muted-foreground">Save the current filters to return to them here.</p>}
@@ -55,9 +53,7 @@ export default function IssuesSidebar({ floating, query, label, onNewIssue, onSe
               onClick={() => onApply(view)}>
               <Bookmark className="shrink-0" /><span className="truncate" title={view.name}>{view.name}</span>
             </Button>
-            <DropdownMenu><DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-xs" aria-label={`Options for ${view.name}`} className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100"><MoreHorizontal /></Button>
-            </DropdownMenuTrigger><DropdownMenuContent align="start">
+            <DropdownMenu><DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" aria-label={`Options for ${view.name}`} className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-open:opacity-100" />}><MoreHorizontal /></DropdownMenuTrigger><DropdownMenuContent align="start">
               <DropdownMenuItem onSelect={() => setEditing({ ...view })}>Rename</DropdownMenuItem>
               <DropdownMenuItem variant="destructive" onSelect={() => editIssueViews((all) => all.filter((v) => v.id !== view.id))}>Delete view</DropdownMenuItem>
             </DropdownMenuContent></DropdownMenu>

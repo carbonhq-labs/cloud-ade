@@ -78,17 +78,14 @@ export default function IssueTabs({ state, alignX = 0, visible = true }: { state
           gliding={!!drag.drag && drag.drag.from !== i}
         />
       ))}
-      <Tooltip delayDuration={700}>
-        <TooltipTrigger asChild>
-          <button
+      <Tooltip delay={700}>
+        <TooltipTrigger render={<button
             type="button"
             aria-label="New list"
             onClick={newList}
-            className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
-          >
+            className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground" />}>
             <Plus className="size-3.5" />
-          </button>
-        </TooltipTrigger>
+          </TooltipTrigger>
         <TooltipContent side="bottom">New list</TooltipContent>
       </Tooltip>
     </TabStrip>
@@ -121,8 +118,7 @@ export function HeaderIconButton({
 }) {
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
+      <TooltipTrigger render={<Button
           type="button"
           variant="ghost"
           size={size}
@@ -130,11 +126,9 @@ export function HeaderIconButton({
           disabled={disabled}
           aria-expanded={expanded}
           onClick={onClick}
-          className="shrink-0 text-muted-foreground transition-colors hover:text-foreground active:not-aria-[haspopup]:translate-y-0"
-        >
+          className="shrink-0 text-muted-foreground transition-colors hover:text-foreground active:not-aria-[haspopup]:translate-y-0" />}>
           {children}
-        </Button>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent side="bottom">
         {label}
         {shortcut && <ShortcutKeys ids={[shortcut]} />}

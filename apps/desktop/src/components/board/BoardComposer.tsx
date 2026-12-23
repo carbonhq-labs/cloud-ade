@@ -379,11 +379,9 @@ export function BoardComposer({ placeholder, mentions = [], onSend, disabled, al
       )}
       <div className="board-composer-actions">
         <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={shared ? "Insert link" : "Attach or insert"} disabled={disabled || busy}>
+          <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={shared ? "Insert link" : "Attach or insert"} disabled={disabled || busy} />}>
               <Plus className="size-4" />
-            </Button>
-          </DropdownMenuTrigger>
+            </DropdownMenuTrigger>
           <DropdownMenuContent align="start" side="top">
             {!shared && <DropdownMenuItem onSelect={() => void pick()}><Paperclip />Attach files…</DropdownMenuItem>}
             <DropdownMenuItem onSelect={() => insert("[label](https://)")}><Link2 />Insert a link</DropdownMenuItem>

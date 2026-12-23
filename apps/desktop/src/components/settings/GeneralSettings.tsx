@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Dialog as Primitive } from "radix-ui";
+import { DialogTrigger } from "@ui-sdk/react/dialog";
 import { Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -38,11 +38,9 @@ export function InterfaceSettings() {
     <div className="settings-card settings-rows">
       <SettingRow id="edit-pages" label="Sidebar pages" description="Choose which pages show in the sidebar">
         <Dialog>
-          <Primitive.Trigger asChild>
-            <Button id="edit-pages" size="icon-sm" variant="ghost" aria-label="Edit sidebar pages">
+          <DialogTrigger render={<Button id="edit-pages" size="icon-sm" variant="ghost" aria-label="Edit sidebar pages" />}>
               <Pencil className="size-3.5 text-muted-foreground" />
-            </Button>
-          </Primitive.Trigger>
+            </DialogTrigger>
           <DialogContent className="max-w-sm">
             <DialogTitle>Sidebar pages</DialogTitle>
             <DialogDescription>Hidden pages still open with keyboard shortcuts.</DialogDescription>

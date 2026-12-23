@@ -10,6 +10,7 @@ import ConversationMachine from "./ConversationMachine";
 import { FloatingComposerCard, DEFAULT_FLOATING_SIZE } from "@/components/chat/FloatingComposer";
 import ChatInput from "@/components/ChatInput";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { pressKey } from "@/lib/testKeys";
 
 vi.mock("@/lib/transport", async (original) => ({ ...await original<typeof import("@/lib/transport")>(), invoke: vi.fn() }));
 vi.mock("@/lib/servers", () => ({
@@ -141,13 +142,13 @@ it("keeps the machine menu available during a turn and only offers destinations 
   ));
   await render("Wait for this turn to finish before moving.");
   const button = container.querySelector("button")!;
-  await act(() => { button.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  await pressKey(button, "Enter");
   expect(document.body.textContent).toContain("Wait for this turn");
   expect(document.body.querySelector('[role="menuitem"]')).toBeNull();
   await render();
   const trigger = document.body.querySelector<HTMLElement>('[role="menuitem"]')!;
-  await act(() => { trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
-  const device = document.body.querySelector<HTMLElement>('[data-slot="dropdown-menu-item"]')!;
+  await pressKey(trigger, "ArrowRight");
+  const device = document.body.querySelector<HTMLElement>('[data-slot="menu-item"]')!;
   expect(device.textContent).toBe("Cloud");
   expect(select).not.toHaveBeenCalled();
   await act(() => device.click());
@@ -159,7 +160,7 @@ it("offers installed agents from the conversation model picker only while idle",
   const options = { branch: "main" };
   await renderToolbar("chat", { used: 1, max: 100 }, options, true, change);
   const button = container.querySelector<HTMLButtonElement>("[data-composer-model]")!;
-  await act(() => { button.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  await pressKey(button, "Enter");
   const agent = (label: string) => document.body.querySelector<HTMLButtonElement>(`[role=radio][aria-label^="${label}"]`)!;
   expect(agent("Codex").disabled).toBe(true);
   await renderToolbar("chat", { used: 1, max: 100 }, options, false, change);

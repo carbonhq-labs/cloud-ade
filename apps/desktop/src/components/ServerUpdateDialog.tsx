@@ -68,11 +68,8 @@ export function useInstallWithServers(install: () => Promise<unknown>, channel: 
     <AlertDialog open={behind !== null} onOpenChange={(open) => !open && !updating && setBehind(null)}>
       <AlertDialogContent
         // The reader pressed Restart to update, so Enter goes on to the
-        // default rather than to whichever button Radix would pick.
-        onOpenAutoFocus={(e) => {
-          e.preventDefault();
-          primary.current?.focus();
-        }}
+        // default rather than to whichever button comes first.
+        initialFocus={() => primary.current}
       >
         <AlertDialogHeader>
           <AlertDialogTitle>

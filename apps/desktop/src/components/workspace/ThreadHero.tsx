@@ -7,7 +7,7 @@ import AgentIcon from "@/components/AgentIcon";
 import AtomAvatar from "@/components/atoms/AtomAvatar";
 import { atomPreview, type Atom } from "@/components/atoms/types";
 import LogoOrb from "@/components/LogoOrb";
-import { HoverCard } from "radix-ui";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { useWarmHoverCard } from "@/hooks/useWarmHoverCard";
 import { useWorkspacePreview, type PreviewHeroProps } from "@/components/WorkspacePreview";
 import { Button } from "@/components/ui/button";
@@ -173,9 +173,7 @@ export function WorkspaceIdentity() {
 }
 
 function Action({ label, icon, onClick }: { label: string; icon: ReactNode; onClick: () => void }) {
-  return <Tooltip><TooltipTrigger asChild>
-    <Button variant="ghost" size="icon-xs" aria-label={label} className="text-muted-foreground" onClick={onClick}>{icon}</Button>
-  </TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>;
+  return <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label={label} className="text-muted-foreground" onClick={onClick} />}>{icon}</TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>;
 }
 
 function AtomRow({ atom, selected, onSelect }: Pick<PreviewHeroProps, "selected" | "onSelect"> & { atom: Atom }) {
@@ -193,11 +191,10 @@ function AtomRow({ atom, selected, onSelect }: Pick<PreviewHeroProps, "selected"
   }, [atom.sessionId, listed]);
   const card = useWarmHoverCard();
   const ui = useWorkspacePreview();
-  return <HoverCard.Root open={card.open} onOpenChange={card.onOpenChange} openDelay={0} closeDelay={100}>
-    <HoverCard.Trigger asChild onFocus={e => e.preventDefault()} onPointerLeave={card.onTriggerLeave}
-      onPointerDown={() => card.onOpenChange(false)}>
-      <button aria-current={selected === atom.sessionId} className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-sidebar-accent/50 aria-current:bg-sidebar-accent"
-        onClick={() => onSelect(atom.sessionId)}>
+  return <HoverCard open={card.open} onOpenChange={card.onOpenChange} delay={0} closeDelay={100}>
+    <HoverCardTrigger onFocus={e => e.preventDefault()} onPointerLeave={card.onTriggerLeave}
+      onPointerDown={() => card.onOpenChange(false)} render={<button aria-current={selected === atom.sessionId} className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-sidebar-accent/50 aria-current:bg-sidebar-accent"
+        onClick={() => onSelect(atom.sessionId)} />}>
         <span className="relative grid size-8 shrink-0 place-items-center overflow-hidden rounded-[5px]">
           <AtomAvatar look={atom.look} size={32} presence={active ? "working" : "idle"} />
           <span className="absolute right-0 bottom-0 rounded-tl bg-background p-px"><AgentIcon harness={atom.harness} className="size-2.5" /></span>
@@ -209,15 +206,12 @@ function AtomRow({ atom, selected, onSelect }: Pick<PreviewHeroProps, "selected"
           </span>
           <span className="thread-fade text-xs leading-4 text-muted-foreground">{(preview || atom.role || "Start a conversation").replace(/\[([^\]]+)\]\((?:thread|report):[^)]+\)/g, "$1")}</span>
         </span>
-      </button>
-    </HoverCard.Trigger>
-    <HoverCard.Portal>
-      <HoverCard.Content ref={card.cardRef} side="right" align="start" sideOffset={8} collisionPadding={12}
+      </HoverCardTrigger>
+    <HoverCardContent ref={card.cardRef} side="right" align="start" sideOffset={8} collisionPadding={12}
         className="z-50 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0">
         {ui && <ui.SessionPreview sessionId={atom.sessionId} />}
-      </HoverCard.Content>
-    </HoverCard.Portal>
-  </HoverCard.Root>;
+      </HoverCardContent>
+  </HoverCard>;
 }
 
 export function ThreadHero({ atoms, onNew, onSettings, onSearch, onCreate, onManage, ...row }: PreviewHeroProps) {
@@ -228,9 +222,7 @@ export function ThreadHero({ atoms, onNew, onSettings, onSearch, onCreate, onMan
   return <div className="thread-hero flex max-h-[45%] shrink-0 flex-col px-2">
     <div className="flex h-11 shrink-0 items-center gap-1 pr-0 pl-2">
       {localOnlyBuild ? <span className="mr-auto"><Logo avatar={current.avatar} size={20} /></span> : <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button className="mr-auto rounded-md text-foreground" aria-label={current.name + " workspace"}><Logo avatar={current.avatar} size={20} /></button>
-        </DropdownMenuTrigger>
+        <DropdownMenuTrigger render={<button className="mr-auto rounded-md text-foreground" aria-label={current.name + " workspace"} />}><Logo avatar={current.avatar} size={20} /></DropdownMenuTrigger>
         <DropdownMenuContent align="start" sideOffset={8} className="w-52">
           {list.map(w => <DropdownMenuItem key={w.id} onSelect={() => select(w)}>
             <Logo avatar={w.avatar} size={14} /><span className="truncate">{w.name}</span>{w === current && <Check className="ml-auto" />}
@@ -247,7 +239,7 @@ export function ThreadHero({ atoms, onNew, onSettings, onSearch, onCreate, onMan
       <h2 className="mr-auto truncate"><button className="text-ui" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>Atoms</button></h2>
       <Action label="New Atom" icon={<Plus className="size-4" />} onClick={onCreate} />
       <DropdownMenu>
-        <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs" aria-label="Atom options" className="text-muted-foreground"><Ellipsis className="size-4" /></Button></DropdownMenuTrigger>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" aria-label="Atom options" className="text-muted-foreground" />}><Ellipsis className="size-4" /></DropdownMenuTrigger>
         <DropdownMenuContent align="start">
           <DropdownMenuItem onSelect={onCreate}><Plus />New Atom</DropdownMenuItem>
           {onManage && <DropdownMenuItem onSelect={onManage}>Manage Atoms</DropdownMenuItem>}

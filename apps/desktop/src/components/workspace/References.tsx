@@ -24,16 +24,14 @@ type LinkProps = {
 };
 
 export function Reference({ href, children, icon, name, title, detail, onOpen, image }: LinkProps) {
-  return <Tooltip delayDuration={200} disableHoverableContent>
-    <TooltipTrigger asChild>
-      <a href={href} className="thread-reference" onClick={event => {
+  return <Tooltip delay={200}>
+    <TooltipTrigger render={<a href={href} className="thread-reference" onClick={event => {
         event.preventDefault();
         if ((event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) && /^https?:/.test(href)) openLink(href, event);
         else onOpen();
-      }}>
+      }} />}>
         {icon}<span>{children}</span>
-      </a>
-    </TooltipTrigger>
+      </TooltipTrigger>
     <TooltipContent side={image ? "top" : "right"} align="start" sideOffset={image ? 6 : 12} collisionPadding={12}
       className="managed-preview thread-reference-preview flex w-96 max-w-[calc(100vw-24px)] flex-col items-stretch gap-0 overflow-hidden rounded-lg p-0 text-[13px]">
       <span className="flex h-[42px] items-center gap-2 px-3.5 whitespace-nowrap">

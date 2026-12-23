@@ -86,18 +86,14 @@ export function ThreadFile({ kind, sessionId }: { kind: keyof typeof files; sess
       </span>
     </button>
     <div className="absolute right-1 flex opacity-0 group-hover/file:opacity-100 group-focus-within/file:opacity-100 [@media(hover:none)]:opacity-100">
-      <Tooltip><TooltipTrigger asChild>
-        <button type="button" aria-label={"Download " + file.name} disabled={saving} onClick={save}
-          className="grid size-6 place-items-center rounded-full text-muted-foreground hover:bg-foreground/10 hover:text-foreground">
+      <Tooltip><TooltipTrigger render={<button type="button" aria-label={"Download " + file.name} disabled={saving} onClick={save}
+          className="grid size-6 place-items-center rounded-full text-muted-foreground hover:bg-foreground/10 hover:text-foreground" />}>
           {saving ? <LoaderCircle size={13} className="animate-spin" /> : <Download size={13} />}
-        </button>
-      </TooltipTrigger><TooltipContent>Download {file.name}</TooltipContent></Tooltip>
-      <Tooltip><TooltipTrigger asChild>
-        <button type="button" aria-label={"Open " + file.name} onClick={() => setOpen(true)}
-          className="grid size-6 place-items-center rounded-full text-muted-foreground hover:bg-foreground/10 hover:text-foreground">
+        </TooltipTrigger><TooltipContent>Download {file.name}</TooltipContent></Tooltip>
+      <Tooltip><TooltipTrigger render={<button type="button" aria-label={"Open " + file.name} onClick={() => setOpen(true)}
+          className="grid size-6 place-items-center rounded-full text-muted-foreground hover:bg-foreground/10 hover:text-foreground" />}>
           <ExternalLink size={13} />
-        </button>
-      </TooltipTrigger><TooltipContent>Open {file.name}</TooltipContent></Tooltip>
+        </TooltipTrigger><TooltipContent>Open {file.name}</TooltipContent></Tooltip>
     </div>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent aria-describedby={undefined} className="rounded-2xl">

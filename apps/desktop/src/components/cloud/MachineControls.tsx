@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Monitor, Terminal } from "lucide-react";
-import { Dialog as Primitive, Tabs } from "radix-ui";
+import { DialogTrigger } from "@ui-sdk/react/dialog";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -57,25 +58,27 @@ export function MachineControls({ workspace, m, overview }: Props) {
       <PreviousChats workspace={workspace} id={m.id} />
     </> }] : []),
   ];
-  return <Dialog open={open} onOpenChange={setOpen}>
-    <Primitive.Trigger asChild>
-      <Button variant="outline" size={running ? "sm" : "xs"}>
+  return <Dialog open={open} onOpenChange={(next, details) => {
+    // A terminal in the dialog owns its own Escape.
+    if (details.reason === "escape-key" && details.event?.target instanceof Element && details.event.target.closest(".xterm")) details.cancel();
+    else setOpen(next);
+  }}>
+    <DialogTrigger render={<Button variant="outline" size={running ? "sm" : "xs"} />}>
         {!owner ? <><Monitor />Previews</> : running || setup ? <><Monitor />Machine</> : <><Terminal />Jobs</>}
-      </Button>
-    </Primitive.Trigger>
-    <DialogContent onEscapeKeyDown={e => { if (e.target instanceof Element && e.target.closest(".xterm")) e.preventDefault(); }}
+      </DialogTrigger>
+    <DialogContent
       className={`max-h-[90dvh] w-[94vw] ${panels.length > 1 ? "max-w-3xl" : "max-w-lg"} grid-cols-1 overflow-y-auto text-ui wrap-anywhere select-text motion-reduce:animate-none`}>
       <header className="grid gap-1 pr-7">
         <DialogTitle>{!owner ? "Shared previews" : running || setup ? jobs ? "Machine and jobs" : "Machine" : "Job history"}</DialogTitle>
         <DialogDescription>{m.name}</DialogDescription>
       </header>
-      {panels.length === 1 ? panels[0].content : <Tabs.Root key={`${m.id}:${m.state}:${m.audience}:${owner}`} defaultValue="Overview" className="grid min-w-0 grid-cols-1 gap-4">
-        <Tabs.List aria-label="Machine tools" className="flex gap-4 overflow-x-auto border-b border-border">
-          {panels.map(({ label }) => <Tabs.Trigger key={label} value={label}
-            className="border-b-2 border-transparent pb-2 font-medium text-muted-foreground hover:text-foreground focus-visible:outline-offset-[-2px] data-[state=active]:border-foreground data-[state=active]:text-foreground">{label}</Tabs.Trigger>)}
-        </Tabs.List>
-        {panels.map(({ label, content }) => <Tabs.Content key={label} value={label} className="grid min-w-0 grid-cols-1 gap-4 data-[state=inactive]:hidden">{content}</Tabs.Content>)}
-      </Tabs.Root>}
+      {panels.length === 1 ? panels[0].content : <Tabs key={`${m.id}:${m.state}:${m.audience}:${owner}`} defaultValue="Overview" className="grid min-w-0 grid-cols-1 gap-4">
+        <TabsList aria-label="Machine tools" className="flex gap-4 overflow-x-auto border-b border-border">
+          {panels.map(({ label }) => <TabsTab key={label} value={label}
+            className="border-b-2 border-transparent pb-2 font-medium text-muted-foreground hover:text-foreground focus-visible:outline-offset-[-2px] aria-selected:border-foreground aria-selected:text-foreground">{label}</TabsTab>)}
+        </TabsList>
+        {panels.map(({ label, content }) => <TabsPanel key={label} value={label} className="grid min-w-0 grid-cols-1 gap-4 ">{content}</TabsPanel>)}
+      </Tabs>}
     </DialogContent>
   </Dialog>;
 }

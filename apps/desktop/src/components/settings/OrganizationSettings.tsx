@@ -126,12 +126,8 @@ function General({ w, overview, run }: Props & { run: Run }) {
               event.target.value = "";
               if (file) run(async () => saveOrganization(overview, w, { logo: await rasterLogo(file) }));
             }} />
-          <Tooltip><TooltipTrigger asChild>
-            <Button variant="ghost" size="icon-xs" aria-label="Change logo" onClick={() => logoInput.current?.click()}><SquarePen /></Button>
-          </TooltipTrigger><TooltipContent>Change logo</TooltipContent></Tooltip>
-          {w.logo && <Tooltip><TooltipTrigger asChild>
-            <Button variant="ghost" size="icon-xs" aria-label="Remove logo" onClick={() => save({ logo: null })}><X /></Button>
-          </TooltipTrigger><TooltipContent>Remove logo</TooltipContent></Tooltip>}
+          <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label="Change logo" onClick={() => logoInput.current?.click()} />}><SquarePen /></TooltipTrigger><TooltipContent>Change logo</TooltipContent></Tooltip>
+          {w.logo && <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label="Remove logo" onClick={() => save({ logo: null })} />}><X /></TooltipTrigger><TooltipContent>Remove logo</TooltipContent></Tooltip>}
         </>}
       </SettingRow>
       <SettingRow id="organization-name" label="Name" description={owner ? "Shown on threads, invitations, and integrations" : locked}>
@@ -146,14 +142,12 @@ function General({ w, overview, run }: Props & { run: Run }) {
       <SettingRow id="organization-id" label="Organization ID" description="For support and API requests">
         <div className="relative w-70">
           <Input id="organization-id" readOnly value={w.id} className="truncate pr-8" onFocus={event => event.currentTarget.select()} />
-          <Tooltip><TooltipTrigger asChild>
-            <Button variant="ghost" size="icon-xs" className="absolute top-1/2 right-1 -translate-y-1/2"
+          <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-xs" className="absolute top-1/2 right-1 -translate-y-1/2"
               aria-label={copied ? "Copied" : "Copy organization ID"} onClick={async () => {
                 await navigator.clipboard.writeText(w.id);
                 setCopied(true);
                 setTimeout(() => setCopied(false), 1800);
-              }}>{copied ? <Check /> : <Copy />}</Button>
-          </TooltipTrigger><TooltipContent>{copied ? "Copied" : "Copy organization ID"}</TooltipContent></Tooltip>
+              }} />}>{copied ? <Check /> : <Copy />}</TooltipTrigger><TooltipContent>{copied ? "Copied" : "Copy organization ID"}</TooltipContent></Tooltip>
         </div>
       </SettingRow>
       {w.workflow && <SettingRow id="issue-prefix" label="Issue prefix"

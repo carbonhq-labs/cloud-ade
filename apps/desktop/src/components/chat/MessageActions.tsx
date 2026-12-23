@@ -58,16 +58,14 @@ export default function MessageActions({
           only on the next pointer move, so the label vanished under a still
           cursor. The pointer and the answer both hold it open instead. */}
       {text && <Tooltip open={open || pointerOver || settled} onOpenChange={setOpen}>
-        <TooltipTrigger asChild>
-          <Button
+        <TooltipTrigger render={<Button
             variant="ghost"
             size="icon-xs"
             aria-label={label}
             className="text-muted-foreground"
             onPointerEnter={() => setPointerOver(true)}
             onPointerLeave={() => setPointerOver(false)}
-            onClick={() => void copy(plain(), true)}
-          >
+            onClick={() => void copy(plain(), true)} />}>
             {failed ? (
               <X className="text-destructive" />
             ) : copied ? (
@@ -75,32 +73,27 @@ export default function MessageActions({
             ) : (
               <Copy />
             )}
-          </Button>
-        </TooltipTrigger>
+          </TooltipTrigger>
         {/* Pinned to one edge: centred, the label's width
             change between "Copy message" and "Copied" slid it sideways. */}
         <TooltipContent align={tooltipAlign}>{label}</TooltipContent>
       </Tooltip>}
       {replyTo && text && (
         <Tooltip>
-          <TooltipTrigger asChild>
-            <Button type="button" variant="ghost" size="icon-xs" aria-label="Reply" className="text-muted-foreground"
+          <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-xs" aria-label="Reply" className="text-muted-foreground"
               onClick={() => {
                 setAtomReply(replyTo, plain());
                 if (atom) atom.editor.current?.focus();
                 else focusComposer();
-              }}>
+              }} />}>
               <Reply />
-            </Button>
-          </TooltipTrigger>
+            </TooltipTrigger>
           <TooltipContent>Reply</TooltipContent>
         </Tooltip>
       )}
       {reactionPicker}
       {thread && <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-xs" aria-label="More message actions"><Ellipsis /></Button>
-        </DropdownMenuTrigger>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" aria-label="More message actions" />}><Ellipsis /></DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => void copy(text, true)}><FileText />Copy Markdown</DropdownMenuItem>
           {!reactionPicker && <DropdownMenuItem disabled>Reactions unavailable</DropdownMenuItem>}

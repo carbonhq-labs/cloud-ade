@@ -90,8 +90,8 @@ export default function LinearImportDialog({ open, onOpenChange, server, project
     }
   };
 
-  return <Dialog open={open} onOpenChange={(next) => { if (!importing) onOpenChange(next); }}>
-    <DialogContent className="max-w-xl" dismissible={!importing}>
+  return <Dialog dismissible={!importing} open={open} onOpenChange={(next) => { if (!importing) onOpenChange(next); }}>
+    <DialogContent className="max-w-xl">
       <DialogHeader>
         <DialogTitle>Link a Linear document</DialogTitle>
         <DialogDescription>Keep a Markdown Page in sync with Linear. Edits in either app update the linked document.</DialogDescription>

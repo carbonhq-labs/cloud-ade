@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Building2, Cpu, Inbox, Search, SlidersVertical } from "lucide-react";
-import { Popover } from "radix-ui";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import Avatar from "@/components/Avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -79,20 +79,15 @@ export default function AuditLog({ w, overview }: { w: Workspace; overview: Over
         <Input type="search" data-setting="Search by person or subject" aria-label="Search by person or subject" placeholder="Search by person or subject"
           className="rounded-md pl-8 placeholder:text-muted-foreground/55" value={query} onChange={e => setQuery(e.target.value)} />
       </div>
-      <Popover.Root>
+      <Popover>
         <Tooltip>
-          <TooltipTrigger asChild>
-            <Popover.Trigger asChild>
-              <Button variant="ghost" size="icon" data-setting="Filter and order" aria-label="Filter and order" className={filtered ? "bg-muted" : "text-muted-foreground"}>
+          <TooltipTrigger render={<PopoverTrigger render={<Button variant="ghost" size="icon" data-setting="Filter and order" aria-label="Filter and order" className={filtered ? "bg-muted" : "text-muted-foreground"} />} />}>
                 <SlidersVertical className="size-3.5" />
-              </Button>
-            </Popover.Trigger>
-          </TooltipTrigger>
+              </TooltipTrigger>
           <TooltipContent>Filter and order</TooltipContent>
         </Tooltip>
-        <Popover.Portal>
-          <Popover.Content align="end" sideOffset={4} collisionPadding={12} aria-label="Audit log filters"
-            className="z-50 grid max-h-(--radix-popover-content-available-height) w-72 max-w-[calc(100vw-24px)] grid-cols-[auto_minmax(0,1fr)] items-center gap-2 overflow-y-auto rounded-xl border border-border bg-popover p-3 text-ui text-popover-foreground shadow-lg backdrop-blur-xl">
+        <PopoverContent align="end" sideOffset={4} collisionPadding={12} aria-label="Audit log filters"
+            className="z-50 grid max-h-(--available-height) w-72 max-w-[calc(100vw-24px)] grid-cols-[auto_minmax(0,1fr)] items-center gap-2 overflow-y-auto rounded-xl border border-border bg-popover p-3 text-ui text-popover-foreground shadow-lg backdrop-blur-xl">
             Actor<SelectField label="Actor" size="sm" value={filters.actor} onChange={actor => setFilters({ ...filters, actor })}
               options={[{ value: "", label: "All actors" }, ...actors]} />
             Action<SelectField label="Action" size="sm" value={filters.action} onChange={action => setFilters({ ...filters, action })}
@@ -103,9 +98,8 @@ export default function AuditLog({ w, overview }: { w: Workspace; overview: Over
               onChange={order => setFilters({ ...filters, order })} />
             <Button className="col-span-2 justify-self-end" variant="ghost" size="sm" disabled={!filtered}
               onClick={() => setFilters(defaults)}>Reset</Button>
-          </Popover.Content>
-        </Popover.Portal>
-      </Popover.Root>
+          </PopoverContent>
+      </Popover>
     </div>
     <div className="overflow-x-auto">
       <table className="w-full min-w-[480px] table-fixed text-left" aria-label="Audit log">

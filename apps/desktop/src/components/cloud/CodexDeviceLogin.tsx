@@ -108,8 +108,8 @@ export default function CodexDeviceLogin({ owner, workspace, replacing, close, s
     void openUrl(url).catch(() => setNotice("Couldn’t open your browser. Try again."));
   }
 
-  return <Dialog open onOpenChange={value => { if (!value && !saving) close(); }}>
-    <DialogContent dismissible={!saving} showClose={!saving}
+  return <Dialog dismissible={!saving} open onOpenChange={value => { if (!value && !saving) close(); }}>
+    <DialogContent showClose={!saving}
       className={`${drawer} grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0`}>
       <DialogHeader className="gap-2 px-5 pt-5">
         <div className="flex items-center gap-2.5 pr-6">

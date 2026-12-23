@@ -10,6 +10,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import ModelsSettings from "./ModelsSettings";
 import ProjectsSettings from "./ProjectsSettings";
 import ThreadsSettings from "./ThreadsSettings";
+import { pressKey } from "@/lib/testKeys";
 
 vi.mock("@/lib/transport", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/transport")>(), invoke: vi.fn(), listen: async () => () => {},
@@ -100,7 +101,7 @@ it("shows saved subscriptions and API keys and updates new composer defaults imm
   const picker = document.querySelector<HTMLElement>("[data-composer-model]")!;
   expect(picker.textContent).toContain("Claude OpusHigh");
   expect(picker.querySelector("svg")).not.toBeNull();
-  await act(() => { picker.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+  await pressKey(picker, "ArrowDown");
   const codex = document.querySelector<HTMLElement>('[role="radio"][aria-label="Codex"]')!;
   await act(() => codex.click());
   expect(document.querySelector("output")?.textContent).toBe("codex");
@@ -108,7 +109,7 @@ it("shows saved subscriptions and API keys and updates new composer defaults imm
   expect(document.querySelectorAll('[aria-label="Show Codex in the agent picker"]')).toHaveLength(1);
   const item = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
     .find(el => el.textContent?.startsWith(name))!;
-  await act(() => { item("Astra").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
+  await pressKey(item("Astra"), "ArrowRight");
   await act(() => item("Medium").click());
   expect(picker.textContent).toContain("AstraMedium");
 });
@@ -127,7 +128,7 @@ it("keeps server-held thread rows disabled until read, while the others still wo
   expect(document.body.textContent).toContain("Quick actions");
   expect(document.querySelector("output")?.textContent).toBe("3");
   const picker = document.querySelector<HTMLElement>('[aria-label="Set aside idle threads"]')!;
-  await act(() => { picker.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+  await pressKey(picker, "ArrowDown");
   const week = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(el => el.textContent === "After 7 days")!;
   await act(() => week.click());
   expect(document.querySelector("output")?.textContent).toBe("7");

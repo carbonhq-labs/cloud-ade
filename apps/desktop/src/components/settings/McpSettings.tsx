@@ -215,21 +215,18 @@ export default function McpSettings({ projects, focus, onFocused }: {
               Add server
             </Button>
             <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
+              <TooltipTrigger render={<Button
                   variant="ghost"
                   size="icon-sm"
                   aria-label="Refresh"
                   disabled={busy || checking}
-                  onClick={refresh}
-                >
+                  onClick={refresh} />}>
                   {busy || checking ? (
                     <Spinner className="size-3.5" />
                   ) : (
                     <RefreshClockwiseOutline12 className="size-3.5" />
                   )}
-                </Button>
-              </TooltipTrigger>
+                </TooltipTrigger>
               <TooltipContent>{checking ? "Checking connections…" : "Refresh"}</TooltipContent>
             </Tooltip>
           </>
@@ -272,11 +269,9 @@ export default function McpSettings({ projects, focus, onFocused }: {
                   trailing={
                     readOnly && (
                       <Tooltip>
-                        <TooltipTrigger asChild>
-                          <span className="text-muted-foreground" aria-label="Read-only">
+                        <TooltipTrigger render={<span className="text-muted-foreground" aria-label="Read-only" />}>
                             <LockOutline12 className="size-3" />
-                          </span>
-                        </TooltipTrigger>
+                          </TooltipTrigger>
                         <TooltipContent>
                           {AGENT_NAMES[source.owner]} reports these; change them where they come from.
                         </TooltipContent>
@@ -396,12 +391,10 @@ function ServerRow({
               <span role="status" className="flex items-center gap-1.5 text-muted-foreground"><Spinner className="size-3" />Waiting for sign-in…</span>
             ) : shown ? (
               <Tooltip>
-                <TooltipTrigger asChild>
-                  <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
+                <TooltipTrigger render={<span className="flex shrink-0 items-center gap-1.5 text-muted-foreground" />}>
                     <span aria-hidden className={cn("size-1.5 rounded-full", shown.dot)} />
                     {shown.label}
-                  </span>
-                </TooltipTrigger>
+                  </TooltipTrigger>
                 {shown.hint && <TooltipContent className="max-w-64">{shown.hint}</TooltipContent>}
               </Tooltip>
             ) : (
@@ -424,11 +417,9 @@ function ServerRow({
         ) : (
           !readOnly && (
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon-sm" aria-label={`${server.name} options`}>
+              <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`${server.name} options`} />}>
                   <DotsOutline12 className="size-3.5" />
-                </Button>
-              </DropdownMenuTrigger>
+                </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-36">
                 {server.transport !== "stdio" && <>
                   <DropdownMenuItem onSelect={onSignIn} disabled={signingIn}>Sign in</DropdownMenuItem>
@@ -743,16 +734,13 @@ function SecretInput({ value, onChange, label }: { value: string; onChange: (val
         spellCheck={false}
       />
       <Tooltip>
-        <TooltipTrigger asChild>
-          <button
+        <TooltipTrigger render={<button
             type="button"
             aria-label={shown ? "Hide value" : "Show value"}
             onClick={() => setShown(!shown)}
-            className="absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-muted-foreground hover:text-foreground"
-          >
+            className="absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-muted-foreground hover:text-foreground" />}>
             {shown ? <EyeSlashOutline18 className="size-3.5" /> : <EyeOutline18 className="size-3.5" />}
-          </button>
-        </TooltipTrigger>
+          </TooltipTrigger>
         <TooltipContent>{shown ? "Hide" : "Show"}</TooltipContent>
       </Tooltip>
     </div>

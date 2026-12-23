@@ -160,11 +160,9 @@ function ServerCard({ server: s }: { server: ServerInfo }) {
             ) : (
               <div className="flex items-center gap-1.5">
                 <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon-sm" aria-label={`${s.name} options`}>
+                  <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`${s.name} options`} />}>
                       <DotsOutline18 className="size-3.5" />
-                    </Button>
-                  </DropdownMenuTrigger>
+                    </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="min-w-40">
                     <DropdownMenuItem onSelect={() => setRenaming(true)}>Rename</DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setWakeOpen(true)}>{s.wake ? "Edit wake command" : "Add wake command"}</DropdownMenuItem>

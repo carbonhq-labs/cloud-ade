@@ -248,13 +248,9 @@ function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlu
       <div className="spaces-document-meta">
         <span role="status" className="spaces-document-status">{status}</span>
         {snapshot && <Button size="sm" variant="ghost" onClick={onOpenCurrent}>Open current deck</Button>}
-        <Tooltip><TooltipTrigger asChild>
-          <Button size="icon-sm" variant="ghost" aria-label="Inspector" aria-expanded={inspectorOpen}
-            disabled={!ready} onClick={() => setInspectorOpen((open) => !open)}><PanelRight /></Button>
-        </TooltipTrigger><TooltipContent>{inspectorOpen ? "Hide inspector" : "Show inspector"}</TooltipContent></Tooltip>
-        <Tooltip><TooltipTrigger asChild>
-          <Button size="sm" variant="ghost" disabled={!ready || exporting} onClick={() => void download()}>{exporting ? <Loader2 className="animate-spin" /> : <Download />}{exporting ? "Exporting…" : "Export"}</Button>
-        </TooltipTrigger><TooltipContent>Download as an editable PowerPoint file</TooltipContent></Tooltip>
+        <Tooltip><TooltipTrigger render={<Button size="icon-sm" variant="ghost" aria-label="Inspector" aria-expanded={inspectorOpen}
+            disabled={!ready} onClick={() => setInspectorOpen((open) => !open)} />}><PanelRight /></TooltipTrigger><TooltipContent>{inspectorOpen ? "Hide inspector" : "Show inspector"}</TooltipContent></Tooltip>
+        <Tooltip><TooltipTrigger render={<Button size="sm" variant="ghost" disabled={!ready || exporting} onClick={() => void download()} />}>{exporting ? <Loader2 className="animate-spin" /> : <Download />}{exporting ? "Exporting…" : "Export"}</TooltipTrigger><TooltipContent>Download as an editable PowerPoint file</TooltipContent></Tooltip>
         <Button size="sm" className="ml-1" disabled={!ready} onClick={() => handle.current?.present()}><Play />Present</Button>
       </div>
     </div>

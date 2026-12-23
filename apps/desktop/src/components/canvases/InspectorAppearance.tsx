@@ -90,15 +90,12 @@ export function AppearanceSection({ layer, doc, change }: { layer: Layer; doc: D
       <div className="ce-heading cia-heading">
         <h3>Appearance</h3>
         <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <IconButton
+          <DropdownMenuTrigger render={<IconButton
               label={"Blend mode: " + title(blend)}
               aria-pressed={blend !== "normal"}
-              className="cia-blend"
-            >
+              className="cia-blend" />}>
               <Droplet />
-            </IconButton>
-          </DropdownMenuTrigger>
+            </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-44">
             <DropdownMenuRadioGroup value={blend} onValueChange={(v) => style("mixBlendMode", v)}>
               {groups.map((group, i) => (

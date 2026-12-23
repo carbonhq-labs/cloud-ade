@@ -39,10 +39,9 @@ export default function UpdateRailButton({
 
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        {/* `aria-disabled` rather than `disabled`: a disabled button fires no
+      {/* `aria-disabled` rather than `disabled`: a disabled button fires no
             pointer events, so the tooltip saying why could never open. */}
-        <Button
+      <TooltipTrigger render={<Button
           variant="ghost"
           size="icon"
           aria-label={label}
@@ -51,8 +50,7 @@ export default function UpdateRailButton({
           className={cn(
             "relative size-9 transition-none hover:bg-sidebar-accent/50 active:not-aria-[haspopup]:translate-y-0 aria-disabled:cursor-default dark:hover:bg-sidebar-accent/50",
             blocked && !downloading && "opacity-60",
-          )}
-        >
+          )} />}>
           <span aria-hidden className="flex size-6.5 shrink-0 items-center justify-center rounded-full bg-accent-update text-accent-update-foreground">
             <Download className={cn("size-4", downloading && percent === null && "animate-pulse motion-reduce:animate-none")} />
           </span>
@@ -61,8 +59,7 @@ export default function UpdateRailButton({
               <span className="block h-full rounded-full bg-accent-update transition-[width] duration-200 ease-out" style={{ width: `${percent}%` }} />
             </span>
           )}
-        </Button>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent side="right">{label}</TooltipContent>
     </Tooltip>
   );

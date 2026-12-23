@@ -565,12 +565,10 @@ export default function ViewTabs({
       ))}
       {/* Last, after every tab, where a browser keeps it. Past the items, so
           the drag hook leaves it alone. */}
-      <Tooltip delayDuration={TIP_DELAY}>
-        <TooltipTrigger asChild>
-          <button type="button" aria-label="New tab" onClick={newTab} className={plusClass}>
+      <Tooltip delay={TIP_DELAY}>
+        <TooltipTrigger render={<button type="button" aria-label="New tab" onClick={newTab} className={plusClass} />}>
             <PlusOutline18 className="size-3.5" />
-          </button>
-        </TooltipTrigger>
+          </TooltipTrigger>
         <TooltipContent side="bottom">
           New tab
           <ShortcutKeys ids={["browser.newTab"]} />
@@ -638,8 +636,7 @@ export function ItemTab({
   const lit = strip && active;
   // A div rather than a button, since the close control sits inside it.
   const tab = (
-    <ContextMenuTrigger asChild disabled={!onDuplicate}>
-    <div
+    <ContextMenuTrigger disabled={!onDuplicate} render={<div
       role="tab"
       aria-selected={active}
       aria-label={label}
@@ -700,8 +697,7 @@ export function ItemTab({
           : "text-muted-foreground hover:text-foreground",
         held && "z-10",
         gliding && "transition-[color,background-color,min-width,transform]",
-      )}
-    >
+      )} />}>
       {overlay}
       {icon}
       {renaming && rename ? (
@@ -740,14 +736,13 @@ export function ItemTab({
           <X className="size-3" strokeWidth={2} />
         </button>
       )}
-    </div>
     </ContextMenuTrigger>
   );
   return (
     <TabMenu onDuplicate={onDuplicate}>
       {hint ? (
-        <Tooltip delayDuration={TIP_DELAY}>
-          <TooltipTrigger asChild>{tab}</TooltipTrigger>
+        <Tooltip delay={TIP_DELAY}>
+          <TooltipTrigger render={tab} />
           <TooltipContent side="bottom">{hint}</TooltipContent>
         </Tooltip>
       ) : (

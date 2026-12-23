@@ -163,7 +163,7 @@ function ProviderRow({
   // one more thing to read on the way past it.
   return (
     <Tooltip>
-      <TooltipTrigger asChild>{row}</TooltipTrigger>
+      <TooltipTrigger render={row} />
       {/* `max-w-none whitespace-nowrap` for the trigger tooltip's reason — the
           menu is 200px and the default `max-w-xs` wraps a sentence this long
           onto two rows. */}
@@ -483,11 +483,9 @@ export default function ModelSelector({
   return (
     <DropdownMenu open={open} onOpenChange={(next) => setOpen(next && !modelLocked)}>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <DropdownMenuTrigger asChild>
-            {/* `text-ui` over the button's own `text-sm`: the toolbar has to track
+        {/* `text-ui` over the button's own `text-sm`: the toolbar has to track
                 the runtime font-size setting like the rest of the chrome. */}
-            <Button
+        <TooltipTrigger render={<DropdownMenuTrigger render={<Button
               type="button"
               variant="ghost"
               size="sm"
@@ -495,8 +493,7 @@ export default function ModelSelector({
               // tooltip, and the tooltip is where the reason lives.
               data-composer-model
               aria-disabled={modelLocked}
-              className="gap-1 px-1.5 text-ui text-muted-foreground aria-disabled:opacity-50"
-            >
+              className="gap-1 px-1.5 text-ui text-muted-foreground aria-disabled:opacity-50" />} />}>
               <AgentIcon harness={harness} server={server} brand className="size-3.5" />
               {/* Effort is a qualifier on the model, not part of its name, so it's
                   held back a step rather than reading as one long label. */}
@@ -517,9 +514,7 @@ export default function ModelSelector({
               {!privateTask && fast && offersFast(harness, selected) && (
                 <span className="text-muted-foreground/60">Fast</span>
               )}
-            </Button>
-          </DropdownMenuTrigger>
-        </TooltipTrigger>
+            </TooltipTrigger>
         {/* One thing only. Effort has its own control inside the menu and names
             its own chord there, so listing both here made a tooltip that read
             as a menu of shortcuts — hence `max-w-none`, which the default
@@ -539,7 +534,7 @@ export default function ModelSelector({
       <DropdownMenuContent
         align="start"
         // Fixed, not `min-w`: the base class sizes the menu to
-        // `--radix-dropdown-menu-trigger-width`, so the trigger's own label set
+        // `--anchor-width`, so the trigger's own label set
         // the width — and fx's gateway names a model by its vendor too
         // (`anthropic/claude-opus-5`), which made the menu visibly wider on
         // that one harness for no reason a reader could see. Rows truncate.

@@ -91,9 +91,7 @@ export default function IdentitySettings({ w, overview, children }: { w: Workspa
           <span role="cell" className="text-muted-foreground">{d.verified ? "Not connected" : "Verify first"}</span>
           <span role="cell" className="flex justify-end">
             {!lock && <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="icon-sm" variant="ghost" aria-label={`Actions for ${d.domain}`}><Ellipsis /></Button>
-              </DropdownMenuTrigger>
+              <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={`Actions for ${d.domain}`} />}><Ellipsis /></DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => setOpen(d.domain)}>{d.verified ? "View DNS record" : "Verify"}</DropdownMenuItem>
                 <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(d.domain)}>Remove domain</DropdownMenuItem>
@@ -114,9 +112,7 @@ export default function IdentitySettings({ w, overview, children }: { w: Workspa
             <span className="identity-sub">{verified ? PROVIDERS : "Verify a domain with DNS to set up single sign-on"}</span>
           </span>
           <Tooltip>
-            <TooltipTrigger asChild>
-              <Button size="sm" variant="outline" aria-disabled onClick={e => e.preventDefault()} className="aria-disabled:opacity-50">Set up</Button>
-            </TooltipTrigger>
+            <TooltipTrigger render={<Button size="sm" variant="outline" aria-disabled onClick={e => e.preventDefault()} className="aria-disabled:opacity-50" />}>Set up</TooltipTrigger>
             <TooltipContent>{verified ? "Single sign-on isn’t available yet" : "Verify a domain first"}</TooltipContent>
           </Tooltip>
         </div>
@@ -170,16 +166,14 @@ function Status({ domain }: { domain: Domain }) {
     const idle = domain.missing != null || Date.now() / 1000 - domain.created > GRACE_DAYS * 86400;
     if (!idle) return <span className="identity-pill"><Clock />Waiting for DNS</span>;
     return <Tooltip>
-      <TooltipTrigger asChild>
-        <span className="identity-pill" data-tone="warning" tabIndex={0}><TriangleAlert />{domain.missing != null ? "Lapsed" : "Not verified"}</span>
-      </TooltipTrigger>
+      <TooltipTrigger render={<span className="identity-pill" data-tone="warning" tabIndex={0} />}><TriangleAlert />{domain.missing != null ? "Lapsed" : "Not verified"}</TooltipTrigger>
       <TooltipContent>Publish the TXT record, then choose Verify</TooltipContent>
     </Tooltip>;
   }
   if (domain.missing) {
     const ends = new Date((domain.missing + GRACE_DAYS * 86400) * 1000).toLocaleDateString();
     return <Tooltip>
-      <TooltipTrigger asChild><span className="identity-pill" data-tone="warning" tabIndex={0}><TriangleAlert />Record missing</span></TooltipTrigger>
+      <TooltipTrigger render={<span className="identity-pill" data-tone="warning" tabIndex={0} />}><TriangleAlert />Record missing</TooltipTrigger>
       <TooltipContent>Verification ends {ends} unless the TXT record returns</TooltipContent>
     </Tooltip>;
   }
@@ -193,8 +187,8 @@ function AddDomain({ open, onClose, add }: { open: boolean; onClose: () => void;
   useEffect(() => { if (open) { setValue(""); setError(""); } }, [open]);
   const domain = domainName(value);
   const valid = shape.test(domain);
-  return <Dialog open={open} onOpenChange={next => { if (!next && !busy) onClose(); }}>
-    <DialogContent className="identity-dialog max-w-[28rem]" dismissible={!busy}>
+  return <Dialog dismissible={!busy} open={open} onOpenChange={next => { if (!next && !busy) onClose(); }}>
+    <DialogContent className="identity-dialog max-w-[28rem]">
       <form className="grid gap-4" onSubmit={async e => {
         e.preventDefault();
         if (!valid) return setError("Enter a domain such as example.com.");
@@ -231,8 +225,8 @@ function DnsRecord({ domain, locked, onClose, verify }: {
   const [error, setError] = useState("");
   const name = domain?.domain;
   useEffect(() => { setError(""); setBusy(false); }, [name]);
-  return <Dialog open={!!domain} onOpenChange={next => { if (!next && !busy) onClose(); }}>
-    <DialogContent className="identity-dialog max-w-[32rem]" dismissible={!busy}>
+  return <Dialog dismissible={!busy} open={!!domain} onOpenChange={next => { if (!next && !busy) onClose(); }}>
+    <DialogContent className="identity-dialog max-w-[32rem]">
       {domain && <>
         <div className="grid gap-1.5 pr-6">
           <DialogTitle>{domain.domain}</DialogTitle>
@@ -281,15 +275,13 @@ function Field({ label, value }: { label: string; value: string }) {
     <div className="identity-value">
       <code className="select-all truncate">{value}</code>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <Button size="icon-xs" variant="ghost" aria-label={`Copy ${label.toLowerCase()}`} onClick={() => {
+        <TooltipTrigger render={<Button size="icon-xs" variant="ghost" aria-label={`Copy ${label.toLowerCase()}`} onClick={() => {
             void navigator.clipboard.writeText(value).then(() => {
               setCopied(true);
               clearTimeout(timer.current);
               timer.current = setTimeout(() => setCopied(false), 1600);
             }).catch(() => {});
-          }}>{copied ? <Check /> : <Copy />}</Button>
-        </TooltipTrigger>
+          }} />}>{copied ? <Check /> : <Copy />}</TooltipTrigger>
         <TooltipContent>{copied ? "Copied" : `Copy ${label.toLowerCase()}`}</TooltipContent>
       </Tooltip>
     </div>

@@ -6,6 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { selectWorkspace, useCloudAccount } from "@/lib/workspaceCloud";
 import { setMode } from "@/hooks/useTheme";
 import ProfileMenu from "./ProfileMenu";
+import { pressKey as press } from "@/lib/testKeys";
 
 vi.mock("@/lib/workspaceCloud", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/workspaceCloud")>(),
@@ -38,9 +39,6 @@ afterEach(async () => {
 
 const items = () => [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
 const item = (text: string) => items().find(row => row.textContent.trim() === text)!;
-const press = (node: HTMLElement, key: string) => act(async () => {
-  node.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
-});
 
 async function open(account: "hosted" | "shared" | "free" | "signedOut" | "local", setup = true) {
   managedCloud = account !== "local";

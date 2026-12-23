@@ -70,7 +70,7 @@ export default function DocumentOutline({ containerRef, contentKey, open, onOpen
   return <aside className="spaces-document-outline" aria-labelledby={titleId} onKeyDown={(event) => {
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onOpenChange(false); }
   }}>
-    <header><ListTree aria-hidden="true" /><h2 id={titleId}>Outline</h2><Tooltip><TooltipTrigger asChild><Button type="button" variant="ghost" size="icon-xs" aria-label="Close outline" onClick={() => onOpenChange(false)}><X /></Button></TooltipTrigger><TooltipContent>Close outline</TooltipContent></Tooltip></header>
+    <header><ListTree aria-hidden="true" /><h2 id={titleId}>Outline</h2><Tooltip><TooltipTrigger render={<Button type="button" variant="ghost" size="icon-xs" aria-label="Close outline" onClick={() => onOpenChange(false)} />}><X /></TooltipTrigger><TooltipContent>Close outline</TooltipContent></Tooltip></header>
     {headings.length ? <nav aria-label="Document headings"><ol>{headings.map((heading, index) => <li key={index} style={{ "--outline-depth": Math.min(heading.level - firstLevel, 3) } as CSSProperties}>
       <button type="button" aria-current={active === heading.element ? "location" : undefined} onClick={() => {
         const container = containerRef.current;

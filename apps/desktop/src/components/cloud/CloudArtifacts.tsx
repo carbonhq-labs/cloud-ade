@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, Download, Files, History, LockKeyhole, RefreshCw, RotateCcw, Search, Trash2, Upload, Users } from "lucide-react";
-import { AlertDialog as Alert, Dialog as Primitive } from "radix-ui";
+import { DialogTrigger } from "@ui-sdk/react/dialog";
+import { AlertDialogTrigger } from "@ui-sdk/react/alert-dialog";
 import FileIcon from "@/components/FileIcon";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -23,9 +24,7 @@ export function CloudArtifacts({ w, overview, m }: Props) {
   if (m && !w.machines.some(item => item.id === m.id)) return null;
   if (m?.project && !w.projects.some(p => p.id === m.project)) return null;
   return <Dialog key={JSON.stringify([overview.user.id, w.id, m?.id, m?.creator, m?.project])}>
-    <Primitive.Trigger asChild>
-      <Button type="button" variant="outline" size="sm"><Files />Artifacts</Button>
-    </Primitive.Trigger>
+    <DialogTrigger render={<Button type="button" variant="outline" size="sm" />}><Files />Artifacts</DialogTrigger>
     <DialogContent className="flex max-h-[90dvh] w-[94vw] max-w-2xl flex-col gap-3 overflow-y-auto text-ui motion-reduce:animate-none">
       <div className="flex items-center gap-2 pr-7">
         <DialogTitle>Artifacts</DialogTitle>
@@ -186,9 +185,7 @@ function FreeSpace({ workspace, orphaned, done }: { workspace: string; orphaned:
     finally { setPending(false); }
   }
   return <AlertDialog>
-    <Alert.Trigger asChild>
-      <Button size="xs" variant="outline" className="ml-auto" disabled={pending}>{pending ? "Deleting…" : "Free space"}</Button>
-    </Alert.Trigger>
+    <AlertDialogTrigger render={<Button size="xs" variant="outline" className="ml-auto" disabled={pending} />}>{pending ? "Deleting…" : "Free space"}</AlertDialogTrigger>
     <AlertDialogContent className="w-[94vw] motion-reduce:animate-none">
       <AlertDialogTitle>Free workspace storage?</AlertDialogTitle>
       <AlertDialogDescription>

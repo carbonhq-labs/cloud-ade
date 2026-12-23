@@ -89,8 +89,7 @@ function GlyphMenu({
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger asChild>
-        <span
+      <DropdownMenuTrigger render={<span
           role="button"
           tabIndex={0}
           // `aria-label` and no `title`: the menu names the current row on
@@ -101,11 +100,9 @@ function GlyphMenu({
           onClick={(e) => e.stopPropagation()}
           // Padding pulled back out as margin, so a hit area and a hover fill
           // around the glyph do not move the row it sits in.
-          className="-m-1 flex shrink-0 items-center rounded-md p-1 transition-colors hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
-        >
+          className="-m-1 flex shrink-0 items-center rounded-md p-1 transition-colors hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring" />}>
           {children}
-        </span>
-      </DropdownMenuTrigger>
+        </DropdownMenuTrigger>
 
       {/* Wider than the trigger, which is one glyph — the content's default
           width tracks the trigger's. */}

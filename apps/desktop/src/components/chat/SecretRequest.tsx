@@ -325,8 +325,7 @@ function MaskedField({
           />
         )}
         <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
+          <TooltipTrigger render={<Button
               type="button"
               size="icon-xs"
               variant="ghost"
@@ -334,11 +333,9 @@ function MaskedField({
               aria-label={revealed ? `Hide ${field.label}` : `Show ${field.label}`}
               aria-pressed={revealed}
               className="absolute top-1 right-1 text-muted-foreground"
-              onClick={() => setRevealed((r) => !r)}
-            >
+              onClick={() => setRevealed((r) => !r)} />}>
               {revealed ? <EyeOff /> : <Eye />}
-            </Button>
-          </TooltipTrigger>
+            </TooltipTrigger>
           <TooltipContent>{revealed ? "Hide" : "Show"}</TooltipContent>
         </Tooltip>
       </div>

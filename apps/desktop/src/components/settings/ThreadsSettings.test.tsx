@@ -63,14 +63,14 @@ it("saves each row whole, on top of the ones before it", async () => {
 it("saves title instructions from the dialog, trimmed", async () => {
   await act(async () => root.render(<ThreadsSettings />));
   await act(() => button("Add").click());
-  const box = document.querySelector<HTMLTextAreaElement>("textarea")!;
+  const box = document.querySelector<HTMLTextAreaElement>("[role=dialog] textarea")!;
   await act(() => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "  Write in French.  ");
     box.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(async () => button("Save").click());
   expect(backend.held.local).toEqual({ ...saved, chosen: expect.anything(), titleInstructions: "Write in French." });
-  expect(document.querySelector("textarea")).toBeNull();
+  expect(document.querySelector("[role=dialog] textarea")).toBeNull();
   expect(button("Edit")).toBeTruthy();
 });
 

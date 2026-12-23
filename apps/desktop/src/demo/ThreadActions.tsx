@@ -1,6 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent } from "react";
 import { ArrowDown, Check, ChevronUp, CornerDownLeft, GitPullRequest, Square, X } from "lucide-react";
-import { Popover } from "radix-ui";
+import { Popover, PopoverAnchor, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { PreviewNavigation, type PreviewThreadActionsProps } from "@/components/WorkspacePreview";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { channel } from "@/lib/channel";
@@ -88,22 +88,15 @@ function Decision({ sessionId, data, name, selection, setSelection, answer, onPu
     event.preventDefault();
     event.stopPropagation();
   }
-  return <Popover.Content aria-label="Needs you" side="top" align="center" sideOffset={-29}
+  return <PopoverContent aria-label="Needs you" side="top" align="center" sideOffset={-29}
     collisionPadding={10} className="thread-decision scrollbar-overlay" tabIndex={-1}
-    onInteractOutside={event => {
-      if (event.target instanceof Element && event.target.closest("form")?.id === formId) event.preventDefault();
-    }}
-    onCloseAutoFocus={event => { if (restoreFocus()) event.preventDefault(); }}
-    onOpenAutoFocus={event => {
-      event.preventDefault();
-      (event.target as HTMLElement).focus();
-    }}
+    initialFocus="content" finalFocus={() => restoreFocus() ? document.activeElement as HTMLElement : null}
     onKeyDown={keyDown}>
     <div className="flex items-center justify-between text-xs text-muted-foreground">
       Needs you
-      <Popover.Close aria-label="Minimize question" className="-m-1 grid size-6 place-items-center rounded-full hover:bg-foreground/10">
+      <PopoverClose aria-label="Minimize question" className="-m-1 grid size-6 place-items-center rounded-full hover:bg-foreground/10">
         <X size={12} />
-      </Popover.Close>
+      </PopoverClose>
     </div>
     <div className="mt-2.5 text-sm font-medium">Decide when to merge{" "}
       <button className="thread-reference" onClick={onPull}><GitPullRequest size={12} className="text-accent-command" /><span>{name}</span></button>
@@ -131,7 +124,7 @@ function Decision({ sessionId, data, name, selection, setSelection, answer, onPu
         Send answer <kbd className="grid h-4 w-5 place-items-center rounded-sm bg-white/15"><CornerDownLeft size={11} /></kbd>
       </button>
     </div>
-  </Popover.Content>;
+  </PopoverContent>;
 }
 
 export function useDecisionCard(pulls: PullPreview, sessionId: string, data?: Details, turnKey?: string) {
@@ -181,9 +174,7 @@ export function useDecisionCard(pulls: PullPreview, sessionId: string, data?: De
     setSelection(undefined);
     return true;
   }
-  const card = pending && data && name && <Popover.Portal>
-    <Decision {...{ sessionId, data, name, selection, setSelection, answer, restoreFocus }} onPull={showPull} />
-  </Popover.Portal>;
+  const card = pending && data && name && <Decision {...{ sessionId, data, name, selection, setSelection, answer, restoreFocus }} onPull={showPull} />;
   return { root: { open: expanded && pending, onOpenChange: setExpanded }, card, name, pending, showPull };
 }
 
@@ -194,14 +185,13 @@ export function threadActions(team: Team, pulls: PullPreview) {
     const active = [...agents.values()].filter(agent => !agent.done);
     const count = active.length + Number(busy);
     if (!data && !count && !onLatest) return null;
-    return <Popover.Root {...root}>
-      <Popover.Anchor asChild>
-        <div className="thread-action-bar">
+    return <Popover {...root}>
+      <PopoverAnchor render={<div className="thread-action-bar" />}>
           {onLatest && <button className="thread-chip shrink-0" onClick={onLatest}><ArrowDown size={13} /> Scroll to end</button>}
-          {pending && <Popover.Trigger className="thread-chip thread-ask">
+          {pending && <PopoverTrigger className="thread-chip thread-ask">
             <span className="shrink-0 rounded-full bg-[#415ff5] px-1.5 text-[10px] leading-[14px] text-white">1</span>
             <span className="truncate">Decide when to merge {name}</span>
-          </Popover.Trigger>}
+          </PopoverTrigger>}
           {data ? <button className="thread-chip" onClick={showPull}>
             <span className="truncate">Waiting on checks for #{data.pr.number}</span>
             <ChevronUp className="ml-1 size-3 shrink-0" />
@@ -223,10 +213,9 @@ export function threadActions(team: Team, pulls: PullPreview) {
               </DropdownMenuItem>}
             </DropdownMenuContent>
           </DropdownMenu>}
-        </div>
-      </Popover.Anchor>
+        </PopoverAnchor>
       {card}
-    </Popover.Root>;
+    </Popover>;
   };
 }
 

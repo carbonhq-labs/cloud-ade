@@ -207,11 +207,9 @@ export default function NewTab({ context, active, cwd, tools, openFile, openUrl,
           <div className="mb-3 flex h-7 items-center">
             <h2 id={`${listId}-open`} className="text-ui text-muted-foreground">Open</h2>
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon-sm" aria-label="All tools" className="ml-auto text-muted-foreground">
+              <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="All tools" className="ml-auto text-muted-foreground" />}>
                   <DotsOutline18 className="size-4" />
-                </Button>
-              </DropdownMenuTrigger>
+                </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-64">
                 {menu.map((tool) => {
                   const on = layout.pinned.includes(tool);

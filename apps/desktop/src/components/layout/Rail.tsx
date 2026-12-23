@@ -143,8 +143,7 @@ function RailButton({
     // `open={false}` rather than dropping the wrapper, so the button keeps its
     // place in the tree and a hover in progress survives the switch.
     <Tooltip open={onHover ? false : undefined}>
-      <TooltipTrigger asChild>
-        <Button
+      <TooltipTrigger render={<Button
           variant="ghost"
           size="icon"
           aria-label={dot ? `${label}, needs you` : label}
@@ -155,12 +154,10 @@ function RailButton({
           className={cn(
             "relative size-9 text-muted-foreground transition-none hover:bg-sidebar-accent/50 hover:text-foreground active:not-aria-[haspopup]:translate-y-0 dark:hover:bg-sidebar-accent/50 [&_svg:not([class*='size-'])]:size-4.5",
             current && "bg-sidebar-accent text-foreground hover:bg-sidebar-accent dark:hover:bg-sidebar-accent",
-          )}
-        >
+          )} />}>
           {children}
           {dot && <span aria-hidden className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-accent-command" />}
-        </Button>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent side="right">
         {label}
         {shortcut && <ShortcutKeys ids={[shortcut]} />}

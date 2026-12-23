@@ -132,26 +132,23 @@ export function InboxView({
             const selected = options[key].get(value);
             return (
               <DropdownMenu key={key}>
-                <DropdownMenuTrigger asChild>
-                  <Button
+                <DropdownMenuTrigger render={<Button
                     type="button"
                     size="sm"
                     variant="ghost"
                     className="board-inbox-filter"
                     data-filtered={Boolean(value)}
                     aria-label={selected ? `${label}: ${selected}` : label}
-                    title={selected}
-                  >
+                    title={selected} />}>
                     <Icon aria-hidden="true" className="size-3.5" />
                     <span className="truncate">{selected ?? label}</span>
                     <ChevronDownOutline12 aria-hidden="true" className="size-2.5" />
-                  </Button>
-                </DropdownMenuTrigger>
+                  </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-40 w-max max-w-64">
                   <DropdownMenuRadioGroup value={value} onValueChange={(next) => setFilters(previous => ({ ...previous, [key]: next }))}>
                     <DropdownMenuRadioItem value="">{all}</DropdownMenuRadioItem>
                     {[...options[key]].sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => (
-                      <DropdownMenuRadioItem key={id} value={id} textValue={name}>
+                      <DropdownMenuRadioItem key={id} value={id} label={name}>
                         <span className="truncate" title={name}>{name}</span>
                       </DropdownMenuRadioItem>
                     ))}

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Ellipsis, RefreshCw, Search } from "lucide-react";
-import { Dialog as Primitive } from "radix-ui";
+import { DialogTrigger } from "@ui-sdk/react/dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -31,10 +31,8 @@ function MemberMenu({ member, owner, canEdit, onRole, onRemove }: {
 }) {
   const role = roleOf(member);
   return <DropdownMenu>
-    <DropdownMenuTrigger asChild>
-      <Button variant="ghost" size="icon-sm" aria-label={"Actions for " + member.name}
-        className="text-muted-foreground hover:text-foreground aria-expanded:bg-transparent"><Ellipsis /></Button>
-    </DropdownMenuTrigger>
+    <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={"Actions for " + member.name}
+        className="text-muted-foreground hover:text-foreground aria-expanded:bg-transparent" />}><Ellipsis /></DropdownMenuTrigger>
     <DropdownMenuContent align="end" className="member-menu w-48" collisionPadding={8}>
       <DropdownMenuSub>
         <DropdownMenuSubTrigger className="h-7 px-2 text-ui">Set role</DropdownMenuSubTrigger>
@@ -89,16 +87,13 @@ function Invite({ workspace, hosted, refresh }: { workspace: string; hosted: boo
       setError(reason instanceof Error ? reason.message : "Couldn’t create invitations.");
     } finally { setBusy(false); }
   }
-  return <Dialog open={open} onOpenChange={show => {
+  return <Dialog dismissible={!busy} open={open} onOpenChange={show => {
     if (busy) return;
     if (show) { setEmails(""); setCodes([]); setError(""); }
     setOpen(show);
   }}>
-    <Primitive.Trigger asChild>
-      <Button data-setting="Invitations" className="ml-auto text-ui" variant="outline">Invite</Button>
-    </Primitive.Trigger>
-    <DialogContent className="member-invite max-h-[90dvh] w-[calc(100%-32px)] max-w-md overflow-y-auto rounded-xl pb-4 motion-reduce:animate-none"
-      dismissible={!busy} showClose={!busy}>
+    <DialogTrigger render={<Button data-setting="Invitations" className="ml-auto text-ui" variant="outline" />}>Invite</DialogTrigger>
+    <DialogContent className="member-invite max-h-[90dvh] w-[calc(100%-32px)] max-w-md overflow-y-auto rounded-xl pb-4 motion-reduce:animate-none" showClose={!busy}>
       <DialogHeader className="gap-2">
         <DialogTitle className="pr-6 text-sm">Invite members</DialogTitle>
         <DialogDescription className="leading-tight">{hosted ?

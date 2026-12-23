@@ -100,13 +100,9 @@ export function TransferActions() {
       </IconAction>
       <DropdownMenu>
         <Tooltip>
-          <TooltipTrigger asChild>
-            <DropdownMenuTrigger asChild>
-              <button type="button" className="cs-icon-action" disabled={exporting} aria-label="Export selection">
+          <TooltipTrigger render={<DropdownMenuTrigger render={<button type="button" className="cs-icon-action" disabled={exporting} aria-label="Export selection" />} />}>
                 <FileDown size={14} />
-              </button>
-            </DropdownMenuTrigger>
-          </TooltipTrigger>
+              </TooltipTrigger>
           <TooltipContent>{exporting ? "Exporting…" : "Export"}</TooltipContent>
         </Tooltip>
         <DropdownMenuContent align="end" aria-label="Export format">
@@ -126,11 +122,9 @@ export function ImportTool() {
   const { pick, locked } = useTransfer();
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        <ToolbarButton className="cs-tool" aria-label="Import file" disabled={locked} onClick={pick}>
+      <TooltipTrigger render={<ToolbarButton className="cs-tool" aria-label="Import file" disabled={locked} onClick={pick} />}>
           <ImagePlus size={16} />
-        </ToolbarButton>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent>
         Import file <Shortcut keys="⌘⇧K" />
       </TooltipContent>

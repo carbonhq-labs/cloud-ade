@@ -1,6 +1,6 @@
 import { handoff } from "./handoff";
 import { checkNames } from "./threadWorkspace";
-import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { ArrowUp, ArrowUpRight, Check, ChevronDown, ChevronRight, CircleCheck, CircleDashed,
   Copy, Ellipsis, Eye, FileText, Folder, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest,
   Link, MessageSquare, Plus, Settings, Tag, UserRound, X } from "lucide-react";
@@ -49,9 +49,7 @@ function BranchStats({ data }: { data: Details }) {
   const added = tests.reduce((n, f) => n + f.added, 0);
   const removed = tests.reduce((n, f) => n + f.removed, 0);
   return <Tooltip>
-    <TooltipTrigger asChild>
-      <span tabIndex={0} className="pull-stats"><span>+{pr.additions}</span> <span>−{pr.deletions}</span></span>
-    </TooltipTrigger>
+    <TooltipTrigger render={<span tabIndex={0} className="pull-stats" />}><span>+{pr.additions}</span> <span>−{pr.deletions}</span></TooltipTrigger>
     <TooltipContent side="bottom" className="grid grid-cols-[1fr_auto_auto] gap-x-3 gap-y-1 text-xs">
       <span>Code</span><span className="text-accent-add">+{pr.additions - added}</span><span className="text-destructive">−{pr.deletions - removed}</span>
       <span>Tests · {tests.length} files</span><span>+{added}</span><span>−{removed}</span>
@@ -84,10 +82,10 @@ function Description({ data, diff }: { data: Details; diff: () => void }) {
 }
 
 function ReviewMenu({ state, refresh, trigger, align = "end", children }: {
-  state: PullState; refresh: () => void; trigger: ReactNode; align?: "start" | "end"; children?: ReactNode;
+  state: PullState; refresh: () => void; trigger: ReactElement; align?: "start" | "end"; children?: ReactNode;
 }) {
   return <DropdownMenu>
-    <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+    <DropdownMenuTrigger render={trigger} />
     <DropdownMenuContent align={align} collisionPadding={8} className="w-56 rounded-2xl p-1.5 shadow-lg">
       {children && <>{children}<DropdownMenuSeparator className="mx-1" /></>}
       <DropdownMenuLabel className="px-2.5 text-xs font-normal">Review depth</DropdownMenuLabel>
@@ -214,9 +212,7 @@ function Comment({ state, demo, sent }: { state: PullState; demo: PullPreview; s
             }}
             onRetry={() => setRecording(true)} onReveal={() => {}} />
           {canPost && !recording && <Tooltip>
-            <TooltipTrigger asChild>
-              <Button type="submit" size="icon-sm" aria-label="Post comment"><ArrowUp /></Button>
-            </TooltipTrigger>
+            <TooltipTrigger render={<Button type="submit" size="icon-sm" aria-label="Post comment" />}><ArrowUp /></TooltipTrigger>
             <TooltipContent side="top">Post comment <kbd>{IS_MAC ? "⌘" : "Ctrl+"}↵</kbd></TooltipContent>
           </Tooltip>}
         </div>

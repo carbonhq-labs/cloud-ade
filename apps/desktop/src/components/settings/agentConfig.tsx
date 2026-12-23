@@ -56,13 +56,11 @@ export function baseName(path: string): string {
 export function Readers({ harnesses }: { harnesses: Harness[] }) {
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        <span className="flex shrink-0 items-center gap-1 text-muted-foreground" aria-label={`Loaded by ${listNames(harnesses)}`}>
+      <TooltipTrigger render={<span className="flex shrink-0 items-center gap-1 text-muted-foreground" aria-label={`Loaded by ${listNames(harnesses)}`} />}>
           {harnesses.map((h) => (
             <AgentIcon key={h} harness={h} className="size-3.5" />
           ))}
-        </span>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent>Loaded by {listNames(harnesses)}</TooltipContent>
     </Tooltip>
   );
@@ -119,30 +117,27 @@ export function Picker<T extends string>({
     <div className={FIELD}>
       <span className={FIELD_LABEL}>{label}</span>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
+        <DropdownMenuTrigger render={<Button
             type="button"
             variant="secondary"
             size="sm"
             disabled={disabled}
             aria-label={label}
-            className="min-w-0 flex-1 justify-between font-normal"
-          >
+            className="min-w-0 flex-1 justify-between font-normal" />}>
             <span className={cn("flex min-w-0 items-center gap-1.5", !current && "text-muted-foreground")}>
               {current?.icon}
               <span className="truncate">{current?.label ?? placeholder}</span>
               {current?.detail && <span className="truncate text-muted-foreground">{current.detail}</span>}
             </span>
             <ChevronDownOutline12 className="size-3 shrink-0 opacity-60" />
-          </Button>
-        </DropdownMenuTrigger>
+          </DropdownMenuTrigger>
         <DropdownMenuContent
           align="start"
-          className="max-h-72 w-auto min-w-(--radix-dropdown-menu-trigger-width) overflow-y-auto"
+          className="max-h-72 w-auto min-w-(--anchor-width) overflow-y-auto"
         >
           <DropdownMenuRadioGroup value={value ?? undefined} aria-label={label}>
             {items.map((item) => (
-              <DropdownMenuRadioItem key={item.id} value={item.id} textValue={item.label} onSelect={() => onPick(item.id)}>
+              <DropdownMenuRadioItem key={item.id} value={item.id} label={item.label} onSelect={() => onPick(item.id)}>
                 {item.icon}
                 <span className="truncate">{item.label}</span>
                 {item.detail && <span className="truncate text-muted-foreground">{item.detail}</span>}

@@ -97,7 +97,7 @@ export default memo(function AtomAvatar({ look, presence, size, railIcon = false
   if (railIcon) return icon;
   return (
     <Tooltip>
-      <TooltipTrigger asChild>{icon}</TooltipTrigger>
+      <TooltipTrigger render={icon} />
       <TooltipContent>{ATOM_PRESENCE_LABEL[presence]}</TooltipContent>
     </Tooltip>
   );

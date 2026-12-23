@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Monitor, Users } from "lucide-react";
-import { Dialog as Primitive } from "radix-ui";
+import { DialogTrigger } from "@ui-sdk/react/dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -24,7 +24,7 @@ export function HostedTaskControls({ w, m, overview }: Props) {
     {!owner && <span className="text-xs text-muted-foreground">Shared with you</span>}
     {publish && project?.repo && <TaskDelivery workspace={w.id} id={m.id} repo={project.repo} running={running} hosted={overview} weight={size?.weight} />}
     {overview.portPreviews === true && <Dialog key={m.handoff?.grant}>
-      <Primitive.Trigger asChild><Button variant="outline" size="sm"><Monitor />Previews</Button></Primitive.Trigger>
+      <DialogTrigger render={<Button variant="outline" size="sm" />}><Monitor />Previews</DialogTrigger>
       <DialogContent className={dialog}>
         <header className="grid gap-1 pe-7">
           <DialogTitle>{owner ? "Private previews" : "Shared previews"}</DialogTitle>
@@ -61,9 +61,7 @@ function TaskAccess({ w, m, overview, size }: Props & { size?: Size }) {
     } finally { setRevoking(false); }
   }
   return <Dialog onOpenChange={() => { setEmail(""); setConsent(""); setError(""); }}>
-    <Primitive.Trigger asChild>
-      <Button variant="outline" size="sm"><Users />{m.handoff ? "Manage access" : "Share task"}</Button>
-    </Primitive.Trigger>
+    <DialogTrigger render={<Button variant="outline" size="sm" />}><Users />{m.handoff ? "Manage access" : "Share task"}</DialogTrigger>
     <DialogContent className={dialog}>
       <header className="grid gap-1 pe-7">
         <DialogTitle>{m.handoff ? "Task access" : "Share with one teammate"}</DialogTitle>
@@ -108,7 +106,7 @@ function TaskPower({ w, m, overview, size }: Props & { size?: Size }) {
   </>;
   if (m.state !== "stopped") return flow.notice;
   return <Dialog open={open} onOpenChange={setOpen}>
-    <Primitive.Trigger asChild><Button size="sm">Resume machine</Button></Primitive.Trigger>
+    <DialogTrigger render={<Button size="sm" />}>Resume machine</DialogTrigger>
     <DialogContent className={dialog}>
       <header className="grid gap-1 pe-7">
         <DialogTitle>Resume machine?</DialogTitle>

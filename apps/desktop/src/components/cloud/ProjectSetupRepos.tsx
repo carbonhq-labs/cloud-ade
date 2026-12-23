@@ -98,9 +98,7 @@ function Timeout({ name, value, change, readOnly }: {
 function IconButton({ label, children, onClick, disabled }: {
   label: string; children: React.ReactNode; onClick: () => void; disabled?: boolean;
 }) {
-  return <Tooltip><TooltipTrigger asChild>
-    <Button size="icon-sm" variant="ghost" disabled={disabled} onClick={onClick} aria-label={label}>{children}</Button>
-  </TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>;
+  return <Tooltip><TooltipTrigger render={<Button size="icon-sm" variant="ghost" disabled={disabled} onClick={onClick} aria-label={label} />}>{children}</TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>;
 }
 
 function Entries({ kind, rows, editable, change }: {

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, Lock, UsersRound, X } from "lucide-react";
-import { Popover } from "radix-ui";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -110,9 +110,12 @@ function ChannelPicker({ channels, picked, onChange }: {
 
   return (
     <div className="grid min-w-0 gap-1">
-      <Popover.Root open={expanded} onOpenChange={(next) => next ? setOpen(true) : close()}>
-        <Popover.Anchor asChild>
-          <Input
+      <Popover open={expanded} onOpenChange={(next, details) => {
+        if (next) setOpen(true);
+        else if (details.event?.target === inputRef.current && details.reason !== "escape-key") details.cancel();
+        else close();
+      }}>
+        <PopoverAnchor render={<Input
             ref={inputRef}
             autoFocus
             role="combobox"
@@ -143,25 +146,16 @@ function ChannelPicker({ channels, picked, onChange }: {
                 if (activeChannel) toggle(activeChannel.path);
               }
             }}
-          />
-        </Popover.Anchor>
-        <Popover.Portal>
-          <Popover.Content
+          />} />
+        <PopoverContent
             sideOffset={4}
             collisionPadding={8}
-            onOpenAutoFocus={(event) => event.preventDefault()}
-            onCloseAutoFocus={(event) => event.preventDefault()}
-            onInteractOutside={(event) => {
-              if (event.target === inputRef.current) event.preventDefault();
-            }}
-            onEscapeKeyDown={(event) => {
-              event.preventDefault();
-              close();
-            }}
-            className="z-50 w-(--radix-popover-trigger-width) max-w-(--radix-popover-content-available-width) overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 backdrop-blur-xl"
+            initialFocus="none"
+            finalFocus="none"
+            className="[--list-height:var(--available-height)] z-50 w-(--anchor-width) max-w-(--available-width) overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 backdrop-blur-xl"
           >
             <div id={id} role="listbox" aria-label="Board channels" aria-multiselectable="true"
-              className="max-h-[min(15rem,var(--radix-popover-content-available-height))] overflow-y-auto p-1">
+              className="max-h-[min(15rem,var(--list-height))] overflow-y-auto p-1">
               {matches.map((channel, index) => {
                 const selected = chosen.has(channel.path);
                 return (
@@ -187,9 +181,8 @@ function ChannelPicker({ channels, picked, onChange }: {
                 );
               })}
             </div>
-          </Popover.Content>
-        </Popover.Portal>
-      </Popover.Root>
+          </PopoverContent>
+      </Popover>
       {open && query && matches.length === 0 && (
         <p role="status" className="px-1 text-ui text-muted-foreground">No channel matches “{query}”.</p>
       )}

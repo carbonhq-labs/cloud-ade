@@ -54,7 +54,7 @@ export default function IconToggle<T extends string>({
         );
         return tooltips ? (
           <Tooltip key={option}>
-            <TooltipTrigger asChild>{button}</TooltipTrigger>
+            <TooltipTrigger render={button} />
             <TooltipContent side="left">{label}</TooltipContent>
           </Tooltip>
         ) : (

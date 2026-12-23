@@ -83,9 +83,7 @@ export default function PermissionSelector({
   return (
     <DropdownMenu open={open} onOpenChange={(next) => setOpen(next && !locked)}>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <DropdownMenuTrigger asChild>
-            <Button
+        <TooltipTrigger render={<DropdownMenuTrigger render={<Button
               type="button"
               variant="ghost"
               size="sm"
@@ -97,13 +95,10 @@ export default function PermissionSelector({
                 // would otherwise turn to foreground.
                 bypass && "text-destructive hover:text-destructive aria-expanded:text-destructive",
               )}
-              aria-label="Switch permission"
-            >
+              aria-label="Switch permission" />} />}>
               {selected && <selected.icon aria-hidden />}
               {selected?.label ?? "Permissions"}
-            </Button>
-          </DropdownMenuTrigger>
-        </TooltipTrigger>
+            </TooltipTrigger>
         {/* No chord: Shift+Tab now cycles the model, which gets reached for far
             more often than a mode most sessions set once and leave. Effort took
             the chord first and gave it up to the model for the same reason. */}

@@ -67,16 +67,12 @@ export default function ComposerMachine({ team, thread }: { team: Team; thread: 
 
   return <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
     <Tooltip>
-      <TooltipTrigger asChild>
-        <DropdownMenuTrigger asChild>
-          <Button type="button" variant="ghost" size="sm" aria-label={tooltip}
-            className="conversation-machine h-6 min-w-0 shrink gap-1.5 px-2 text-ui text-foreground aria-expanded:bg-muted">
+      <TooltipTrigger render={<DropdownMenuTrigger render={<Button type="button" variant="ghost" size="sm" aria-label={tooltip}
+            className="conversation-machine h-6 min-w-0 shrink gap-1.5 px-2 text-ui text-foreground aria-expanded:bg-muted" />} />}>
             <Icon className="size-3.5" />
             <span className="truncate" aria-live="polite">{label}</span>
             {dot}<ChevronUp className="size-3 text-muted-foreground/60" />
-          </Button>
-        </DropdownMenuTrigger>
-      </TooltipTrigger>
+          </TooltipTrigger>
       {!open && <TooltipContent side="top">{tooltip}</TooltipContent>}
     </Tooltip>
     <DropdownMenuContent side="top" align="start" collisionPadding={8} aria-label="Machine"

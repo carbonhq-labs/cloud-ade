@@ -374,18 +374,15 @@ export function MicrophoneRow({ status, onSelectDevice }: {
   return <SettingRow label="Microphone" id="transcription-device"
     description={status.devices.length ? "Used for voice input on this device" : "No microphone was found."}>
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
+      <DropdownMenuTrigger render={<Button
           id="transcription-device"
           type="button"
           size="sm"
           variant="outline"
-          className="w-56 justify-between font-normal"
-        >
+          className="w-56 justify-between font-normal" />}>
           <span className="truncate">{deviceLabel}</span>
           <ChevronDownOutline18 className="size-3 shrink-0 opacity-60" />
-        </Button>
-      </DropdownMenuTrigger>
+        </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuRadioGroup
           value={selectedDevice}

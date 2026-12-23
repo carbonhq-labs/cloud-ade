@@ -24,19 +24,16 @@ export function ToolButton({
 }) {
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        <button
+      <TooltipTrigger render={<button
           type="button"
           aria-label={label}
           aria-keyshortcuts={shortcut}
           aria-pressed={active}
           disabled={disabled}
           className="ce-icon"
-          onClick={onClick}
-        >
+          onClick={onClick} />}>
           {children}
-        </button>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent>{label}{shortcut && <Kbd>{shortcut}</Kbd>}</TooltipContent>
     </Tooltip>
   );

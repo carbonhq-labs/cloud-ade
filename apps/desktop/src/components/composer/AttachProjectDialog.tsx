@@ -174,11 +174,7 @@ export default function AttachProjectDialog({
       <DialogContent
         className="max-w-lg grid-cols-1"
         showClose={false}
-        onOpenAutoFocus={(e) => {
-          if (!search.current) return;
-          e.preventDefault();
-          search.current.focus();
-        }}
+        initialFocus={() => search.current}
       >
         <DialogHeader>
           {/* The server sits where the close cross would: one control at the
@@ -188,17 +184,14 @@ export default function AttachProjectDialog({
             <DialogTitle>{linkTo ? `Link a machine to ${linkTo.name}` : "Attach project"}</DialogTitle>
             {(linkTo || remotes.length > 0) && (
               <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
+                <DropdownMenuTrigger render={<Button
                     variant="outline"
                     size="sm"
                     className="ml-auto justify-between gap-1.5 font-normal"
-                    disabled={busy || !!cloning}
-                  >
+                    disabled={busy || !!cloning} />}>
                     {serverName(server)}
                     <ChevronDown className="size-3 shrink-0 opacity-60" />
-                  </Button>
-                </DropdownMenuTrigger>
+                  </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuRadioGroup value={server} onValueChange={setServer}>
                     {choices.map((id) => (

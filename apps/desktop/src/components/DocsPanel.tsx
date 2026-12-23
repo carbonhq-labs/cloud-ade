@@ -201,18 +201,16 @@ function Chip({
     // chip already says is one the reader learns to ignore, which costs the
     // shortcut its only place to be discovered.
     <Tooltip>
-      <TooltipTrigger asChild>
-        {/* The two buttons sit side by side inside the chip rather than nested,
+      {/* The two buttons sit side by side inside the chip rather than nested,
             so each is its own tab stop and neither is a control inside a
             control. */}
-        <div
+      <TooltipTrigger render={<div
           className={cn(
             "flex shrink-0 items-center gap-1 rounded-md pl-1.5 pr-1 text-ui",
             active
               ? "bg-sidebar-accent text-sidebar-accent-foreground"
               : "text-muted-foreground hover:text-foreground",
-          )}
-        >
+          )} />}>
           <button
             type="button"
             onClick={onSelect}
@@ -251,8 +249,7 @@ function Chip({
           >
             <X className="size-3" strokeWidth={1.5} />
           </button>
-        </div>
-      </TooltipTrigger>
+        </TooltipTrigger>
 
       {/* Nothing to say where the chord cannot fire, and an empty box under the
           cursor is worse than no box — so the tooltip is withheld outright

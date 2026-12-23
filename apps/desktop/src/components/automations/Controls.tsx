@@ -7,9 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 export { Mark } from "@/components/automations/TriggerMark";
 
 export function IconButton({ label, children, onClick }: { label: string; children: ReactNode; onClick: () => void }) {
-  return <Tooltip><TooltipTrigger asChild>
-    <Button type="button" size="icon-sm" variant="ghost" className="shrink-0 rounded-full text-muted-foreground" aria-label={label} onClick={onClick}>{children}</Button>
-  </TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>;
+  return <Tooltip><TooltipTrigger render={<Button type="button" size="icon-sm" variant="ghost" className="shrink-0 rounded-full text-muted-foreground" aria-label={label} onClick={onClick} />}>{children}</TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>;
 }
 
 export function Pick<T extends string>({ label, options, selected, onPick, renderIcon, children, compact, end }: {
@@ -18,11 +16,9 @@ export function Pick<T extends string>({ label, options, selected, onPick, rende
   children?: ReactNode; compact?: boolean; end?: boolean;
 }) {
   return <DropdownMenu>
-    <DropdownMenuTrigger asChild>
-      <button type="button" aria-label={label + (selected ? ", " + selected : "")} className={compact ? "auto-value" : "auto-pill"}>
+    <DropdownMenuTrigger render={<button type="button" aria-label={label + (selected ? ", " + selected : "")} className={compact ? "auto-value" : "auto-pill"} />}>
         {children ?? selected}{!compact && <ChevronDown className="size-3! text-muted-foreground" />}
-      </button>
-    </DropdownMenuTrigger>
+      </DropdownMenuTrigger>
     <DropdownMenuContent align={end ? "end" : "start"} className="workspace-menu min-w-44">
       <DropdownMenuLabel className="text-xs text-muted-foreground">{label}</DropdownMenuLabel>
       {options.map(option => <DropdownMenuItem key={option} onSelect={() => onPick(option)}>

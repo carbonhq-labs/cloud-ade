@@ -810,8 +810,7 @@ export default function ChatInput({
 
           return (
             <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
+              <TooltipTrigger render={<Button
                   type={stopping ? "button" : "submit"}
                   size="icon-sm"
                   disabled={stopping ? !onStop : !canSend}
@@ -821,8 +820,7 @@ export default function ChatInput({
                   // Default light the two tokens are the same value, so this says
                   // nothing there; on that palette it is what makes Send the
                   // branded control and leaves every other filled button dark.
-                  className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none disabled:opacity-100"
-                >
+                  className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none disabled:opacity-100" />}>
                   {/* Both icons are mounted and stacked in one grid cell, so the
                       swap is a transition rather than a remount — React would
                       otherwise tear one out and put the other in with nothing to
@@ -851,8 +849,7 @@ export default function ChatInput({
                       )}
                     />
                   </span>
-                </Button>
-              </TooltipTrigger>
+                </TooltipTrigger>
               <TooltipContent side="top">
                 {stopping
                   ? "Stop"

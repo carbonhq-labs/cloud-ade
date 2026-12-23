@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { Popover } from "radix-ui";
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { RefreshCw, X } from "lucide-react";
 import { Cog6ToothIcon } from "@heroicons/react/16/solid";
 
@@ -84,49 +84,37 @@ export default function SubscriptionUsageButton({ onAccounts }: { onAccounts: ()
   const summary = shown === null ? "Subscription usage unavailable" : `${shown}% remaining across ${count} ${count === 1 ? "subscription" : "subscriptions"}`;
 
   return (
-    <Popover.Root open={open} onOpenChange={(next) => { setOpen(next); if (next) void refresh(); }}>
+    <Popover open={open} onOpenChange={(next) => { setOpen(next); if (next) void refresh(); }}>
       <Tooltip open={!open && tooltipOpen} onOpenChange={setTooltipOpen}>
-        <TooltipTrigger asChild>
-          <Popover.Trigger asChild>
-            <Button
+        <TooltipTrigger render={<PopoverTrigger render={<Button
               variant="ghost" size="icon" aria-label={`Subscription usage: ${summary}`}
-              className={cn("size-9 transition-[color,background-color] duration-150 ease-out hover:bg-sidebar-accent/50 active:not-aria-[haspopup]:translate-y-0 dark:hover:bg-sidebar-accent/50", shown === null ? "text-muted-foreground" : usageColor(percent))}
-            >
+              className={cn("size-9 transition-[color,background-color] duration-150 ease-out hover:bg-sidebar-accent/50 active:not-aria-[haspopup]:translate-y-0 dark:hover:bg-sidebar-accent/50", shown === null ? "text-muted-foreground" : usageColor(percent))} />} />}>
               <UsageRing percent={percent} partial={partial} />
-            </Button>
-          </Popover.Trigger>
-        </TooltipTrigger>
+            </TooltipTrigger>
         <TooltipContent side="right">{loading && !rows.length ? "Checking subscription usage…" : `Combined • ${shown === null ? "—" : `${shown}%`}`}</TooltipContent>
       </Tooltip>
-      <Popover.Portal>
-        <Popover.Content
+      <PopoverContent
           ref={setCard}
           align="end" side="right" sideOffset={10} collisionPadding={12}
           aria-labelledby={heading}
-          className="z-50 flex max-h-(--radix-popover-content-available-height) w-80 max-w-[calc(100vw-24px)] origin-(--radix-popover-content-transform-origin) flex-col overflow-y-auto rounded-xl border border-border bg-popover text-popover-foreground shadow-md outline-none backdrop-blur-xl"
+          className="z-50 flex max-h-(--available-height) w-80 max-w-[calc(100vw-24px)] origin-(--transform-origin) flex-col overflow-y-auto rounded-xl border border-border bg-popover text-popover-foreground shadow-md outline-none backdrop-blur-xl"
         >
           <div className="flex items-center justify-between gap-3 px-4 pt-4">
             <h2 id={heading} className="text-ui font-medium">Subscription usage</h2>
             <div className="-mr-1 -mt-1 flex items-center gap-0.5">
               <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button variant="ghost" size="icon-xs" aria-label="Refresh usage" disabled={loading} onClick={() => void refresh(true)} className="text-muted-foreground">
+                <TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label="Refresh usage" disabled={loading} onClick={() => void refresh(true)} className="text-muted-foreground" />}>
                     <RefreshCw className={cn("size-3.5", loading && "animate-spin motion-reduce:animate-none")} />
-                  </Button>
-                </TooltipTrigger>
+                  </TooltipTrigger>
                 <TooltipContent>Refresh usage</TooltipContent>
               </Tooltip>
               <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button variant="ghost" size="icon-xs" aria-label="Model settings" onClick={() => { setOpen(false); onAccounts(); }} className="text-muted-foreground">
+                <TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label="Model settings" onClick={() => { setOpen(false); onAccounts(); }} className="text-muted-foreground" />}>
                     <Cog6ToothIcon className="size-3.5" />
-                  </Button>
-                </TooltipTrigger>
+                  </TooltipTrigger>
                 <TooltipContent>Account settings</TooltipContent>
               </Tooltip>
-              <Popover.Close asChild>
-                <Button variant="ghost" size="icon-xs" aria-label="Close usage" className="text-muted-foreground"><X className="size-3.5" /></Button>
-              </Popover.Close>
+              <PopoverClose render={<Button variant="ghost" size="icon-xs" aria-label="Close usage" className="text-muted-foreground" />}><X className="size-3.5" /></PopoverClose>
             </div>
           </div>
           <div className={cn("px-4 pt-4", !rows.length && "pb-4")} aria-live="polite" aria-busy={loading}>
@@ -143,8 +131,7 @@ export default function SubscriptionUsageButton({ onAccounts }: { onAccounts: ()
           <div className="mt-1 divide-y divide-border/60">
             {rows.map((row) => <ProviderUsage key={row.harness} row={row} failed={error} now={now} />)}
           </div>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+        </PopoverContent>
+    </Popover>
   );
 }

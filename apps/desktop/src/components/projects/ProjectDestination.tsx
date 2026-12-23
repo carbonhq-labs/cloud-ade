@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronRight, Folder, FolderPlus, Link2 } from "lucide-react";
-import { Popover } from "radix-ui";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import ProfileIcon from "@/components/ProfileIcon";
 import ShortcutKeys from "@/components/ShortcutKeys";
 import { Button } from "@/components/ui/button";
@@ -69,14 +69,15 @@ export default function ProjectDestination({ headline, options, value, open, onO
   );
 
   return (
-    <Popover.Root open={open} onOpenChange={(next) => {
+    <Popover open={open} onOpenChangeComplete={(next) => { if (!next && headline) focusComposer(); }} onOpenChange={(next, details) => {
+      // The composer taking focus back must not close what was just opened.
+      const to = details.event instanceof FocusEvent ? details.event.relatedTarget ?? details.event.target : null;
+      if (!next && details.reason === "focus-out" && to instanceof Element && to.matches('[role="textbox"]')) return details.cancel();
       if (next) setBrowsing(null);
       onOpen(next);
     }}>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <Popover.Trigger asChild>
-            {headline ? (
+        <TooltipTrigger render={<PopoverTrigger render={headline ? (
               <button ref={trigger} type="button" className={HEADLINE_TRIGGER} title={device?.label}>
                 {picked?.project.name}
                 {device && serverOfPath(device.path) !== LOCAL && (
@@ -96,29 +97,16 @@ export default function ProjectDestination({ headline, options, value, open, onO
                 </>}
                 <ChevronDown className="size-3" />
               </Button>
-            )}
-          </Popover.Trigger>
-        </TooltipTrigger>
+            )} />} />
         {!open && (device || options.length > 1) && <TooltipContent className="flex flex-col items-start gap-1">
           {device && <span className="max-w-72 truncate">{device.label}</span>}
           {options.length > 1 && <span className="flex items-center gap-2">Next project <ShortcutKeys ids={["project.next"]} /></span>}
         </TooltipContent>}
       </Tooltip>
-      <Popover.Portal>
-        <Popover.Content align="start" sideOffset={offset} collisionPadding={10} aria-label="Project and machine"
-          onCloseAutoFocus={headline ? (event) => {
-            event.preventDefault();
-            focusComposer();
-          } : undefined}
-          onOpenAutoFocus={(event) => {
-            if (!currentRow.current) return;
-            event.preventDefault();
-            currentRow.current.focus();
-          }}
-          onFocusOutside={(event) => {
-            if (event.target instanceof Element && event.target.matches('[role="textbox"]')) event.preventDefault();
-          }}
-          className="z-50 grid max-h-[var(--radix-popover-content-available-height)] w-[497px] max-w-[calc(100vw-20px)] grid-cols-[40%_60%] overflow-y-auto rounded-xl bg-popover text-popover-foreground shadow-lg ring-1 ring-foreground/10 backdrop-blur-xl max-[440px]:grid-cols-1 sm:overflow-hidden">
+      <PopoverContent align="start" sideOffset={offset} collisionPadding={10} aria-label="Project and machine"
+          finalFocus={headline ? "none" : "trigger"}
+          initialFocus={() => currentRow.current}
+          className="z-50 grid max-h-[var(--available-height)] w-[497px] max-w-[calc(100vw-20px)] grid-cols-[40%_60%] overflow-y-auto rounded-xl bg-popover text-popover-foreground shadow-lg ring-1 ring-foreground/10 backdrop-blur-xl max-[440px]:grid-cols-1 sm:overflow-hidden">
           <section className="min-w-0 overflow-y-auto border-r border-border px-1.5 py-[5px] max-[440px]:border-r-0">
             <h2 className={heading}>Project</h2>
             <div className="space-y-0.5">
@@ -170,8 +158,7 @@ export default function ProjectDestination({ headline, options, value, open, onO
               </button>}
             </div>
           </section>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+        </PopoverContent>
+    </Popover>
   );
 }

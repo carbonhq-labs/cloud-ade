@@ -1,4 +1,4 @@
-import { Popover } from "radix-ui";
+import { Popover, PopoverAnchor, PopoverClose, PopoverContent } from "@/components/ui/popover";
 import { useContext, useState, type ComponentProps, type ReactNode } from "react";
 import { ArrowDown, ChevronRight, ChevronUp, Square, X } from "lucide-react";
 import { PreviewNavigation, type PreviewThreadActionsProps } from "../WorkspacePreview";
@@ -50,9 +50,12 @@ export function ConversationActions({ sessionId, agents, busy, onAgent, onLatest
     <span className="grid size-4 shrink-0 place-items-center rounded-full bg-primary text-xs text-primary-foreground">{requests.length}</span>
     <span className="truncate">{decisionLabel(first.ask)}</span>
   </>;
-  return <Popover.Root open={!!children} onOpenChange={open => { if (!open) minimize(); }}>
-    <Popover.Anchor asChild>
-      <div className="thread-action-bar">
+  return <Popover open={!!children} onOpenChange={(open, details) => {
+    const target = details.event?.target;
+    if (!open && target instanceof Element && target.closest("form")?.id === "answer-" + sessionId) details.cancel();
+    else if (!open) minimize();
+  }}>
+    <PopoverAnchor render={<div className="thread-action-bar" />}>
         {onLatest && <button className="thread-chip shrink-0" onClick={onLatest}><ArrowDown size={13}/>Scroll to end</button>}
         {requests.length > 1 ? <DropdownMenu modal={false}>
           <DropdownMenuTrigger className="thread-chip thread-ask">{label}<ChevronUp size={12}/></DropdownMenuTrigger>
@@ -83,20 +86,14 @@ export function ConversationActions({ sessionId, agents, busy, onAgent, onLatest
             {working && onStop && <DropdownMenuItem onSelect={onStop}><Square/>Stop working</DropdownMenuItem>}
           </DropdownMenuContent>
         </DropdownMenu>}
-      </div>
-    </Popover.Anchor>
-    <Popover.Portal>
-      <Popover.Content side="top" sideOffset={-29} collisionPadding={10} aria-label="Needs you"
-        className="thread-decision workspace-decision scrollbar-overlay"
-        onInteractOutside={event => {
-          if (event.target instanceof Element && event.target.closest("form")?.id === "answer-" + sessionId) event.preventDefault();
-        }}>
+      </PopoverAnchor>
+    <PopoverContent side="top" sideOffset={-29} collisionPadding={10} aria-label="Needs you"
+        className="thread-decision workspace-decision scrollbar-overlay">
         <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
           Needs you
-          <Popover.Close aria-label="Minimize question" className="grid size-6 place-items-center hover:bg-foreground/10"><X size={12}/></Popover.Close>
+          <PopoverClose aria-label="Minimize question" className="grid size-6 place-items-center hover:bg-foreground/10"><X size={12}/></PopoverClose>
         </div>
         {children}
-      </Popover.Content>
-    </Popover.Portal>
-  </Popover.Root>;
+      </PopoverContent>
+  </Popover>;
 }

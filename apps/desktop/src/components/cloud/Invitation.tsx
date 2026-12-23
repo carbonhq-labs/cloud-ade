@@ -63,8 +63,8 @@ export function ReviewInvitation({ code, email, close }: { code: string; email?:
       setError(reason instanceof Error ? reason.message : "Couldn’t join the organization.");
     } finally { setBusy(false); }
   }
-  return <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}>
-    <DialogContent dismissible={!busy} showClose={!busy} className="wrap-anywhere">
+  return <Dialog dismissible={!busy} open onOpenChange={open => { if (!open && !busy) close(); }}>
+    <DialogContent showClose={!busy} className="wrap-anywhere">
       <DialogTitle className="pr-6">{joined ? "Joined " + name : name ? "Join " + name + "?" : "Organization invitation"}</DialogTitle>
       <DialogDescription>{name || error ? "Signed in as " + email : "Checking invitation…"}</DialogDescription>
       {error && <p role="alert" className="text-ui text-destructive">{error}</p>}

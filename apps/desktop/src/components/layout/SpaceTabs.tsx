@@ -68,17 +68,14 @@ export default function SpaceTabs({ state, projects, active, onClose, alignX = 0
           />
         );
       })}
-      <Tooltip delayDuration={700}>
-        <TooltipTrigger asChild>
-          <button
+      <Tooltip delay={700}>
+        <TooltipTrigger render={<button
             type="button"
             aria-label="New tab"
             onClick={() => editSpaceTabs((s) => addSpaceTab(s, newSpaceTabId()))}
-            className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
-          >
+            className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground" />}>
             <Plus className="size-3.5" />
-          </button>
-        </TooltipTrigger>
+          </TooltipTrigger>
         <TooltipContent side="bottom">New tab</TooltipContent>
       </Tooltip>
     </TabStrip>

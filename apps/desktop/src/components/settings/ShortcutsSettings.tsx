@@ -93,8 +93,7 @@ function DigitRow({ id, label, slots }: { id: DigitChordId; label: string; slots
         <span className="flex items-center gap-0.5">
           {!sameMods(mods, fallback) && (
             <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
+              <TooltipTrigger render={<Button
                   variant="ghost"
                   size="icon-xs"
                   aria-label="Reset to default"
@@ -103,11 +102,9 @@ function DigitRow({ id, label, slots }: { id: DigitChordId; label: string; slots
                     if (by) return setRefused(`Default is used by ${by}.`);
                     setMods(id, null);
                     setRefused(null);
-                  }}
-                >
+                  }} />}>
                   <ArrowRotateAnticlockwiseOutline18 />
-                </Button>
-              </TooltipTrigger>
+                </TooltipTrigger>
               <TooltipContent side="left">Reset to default</TooltipContent>
             </Tooltip>
           )}
@@ -240,8 +237,7 @@ export default function ShortcutsSettings({ reveal }: { reveal?: string }) {
                 <span className="flex items-center gap-0.5">
                   {id in overrides && (
                     <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
+                      <TooltipTrigger render={<Button
                           variant="ghost"
                           size="icon-xs"
                           aria-label="Reset to default"
@@ -250,11 +246,9 @@ export default function ShortcutsSettings({ reveal }: { reveal?: string }) {
                             setRefused(
                               by ? { id, reason: `Default is used by ${shortcutLabel(by)}.` } : null,
                             );
-                          }}
-                        >
+                          }} />}>
                           <ArrowRotateAnticlockwiseOutline18 />
-                        </Button>
-                      </TooltipTrigger>
+                        </TooltipTrigger>
                       <TooltipContent side="left">Reset to default</TooltipContent>
                     </Tooltip>
                   )}

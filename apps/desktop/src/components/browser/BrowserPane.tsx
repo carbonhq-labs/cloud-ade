@@ -421,39 +421,32 @@ function Chrome({
         <div className="flex flex-1 basis-0 items-center gap-1.5">
           <div className={cn(GROUP, "shrink-0 px-0.5")}>
             <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
+              <TooltipTrigger render={<Button
                   variant="ghost"
                   size="icon-sm"
                   className={ROUND_BTN}
                   aria-label="Back"
                   disabled={!current?.canGoBack}
-                  onClick={() => void navigate(sessionId, "back")}
-                >
+                  onClick={() => void navigate(sessionId, "back")} />}>
                   <ArrowLeft className="size-3.5" />
-                </Button>
-              </TooltipTrigger>
+                </TooltipTrigger>
               <TooltipContent side={TIP_SIDE}>Back</TooltipContent>
             </Tooltip>
             <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
+              <TooltipTrigger render={<Button
                   variant="ghost"
                   size="icon-sm"
                   className={ROUND_BTN}
                   aria-label="Forward"
                   disabled={!current?.canGoForward}
-                  onClick={() => void navigate(sessionId, "forward")}
-                >
+                  onClick={() => void navigate(sessionId, "forward")} />}>
                   <ArrowRight className="size-3.5" />
-                </Button>
-              </TooltipTrigger>
+                </TooltipTrigger>
               <TooltipContent side={TIP_SIDE}>Forward</TooltipContent>
             </Tooltip>
             <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-foreground/15" />
             <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
+              <TooltipTrigger render={<Button
                   variant="ghost"
                   size="icon-sm"
                   className={ROUND_BTN}
@@ -464,11 +457,9 @@ function Chrome({
                       sessionId,
                       current?.loading ? "stop" : e.shiftKey ? "hard_reload" : "reload",
                     )
-                  }
-                >
+                  } />}>
                   {current?.loading ? <X className="size-3.5" /> : <RotateCw className="size-3.5" />}
-                </Button>
-              </TooltipTrigger>
+                </TooltipTrigger>
               <TooltipContent side={TIP_SIDE}>
                 {current?.loading ? "Stop" : "Reload"}
               </TooltipContent>
@@ -476,8 +467,7 @@ function Chrome({
           </div>
           {/* Ask: what is annotated on the page lands in this session's composer on Send. */}
           <Tooltip>
-            <TooltipTrigger asChild>
-              <button
+            <TooltipTrigger render={<button
                 type="button"
                 aria-label="Ask"
                 aria-pressed={annotating}
@@ -487,12 +477,10 @@ function Chrome({
                   "shrink-0 cursor-pointer appearance-none justify-center gap-1.5 border border-transparent px-3 text-sm font-medium outline-none select-none hover:bg-foreground/12 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 @max-md:w-8 @max-md:px-0",
                   annotating && "bg-primary/15 text-primary hover:bg-primary/20 hover:text-primary",
                 )}
-                onClick={() => void annotate(sessionId, !annotating)}
-              >
+                onClick={() => void annotate(sessionId, !annotating)} />}>
                 <SquareDashedMousePointer className="pointer-events-none size-4 shrink-0" />
                 <span className="@max-md:hidden">Ask</span>
-              </button>
-            </TooltipTrigger>
+              </TooltipTrigger>
             <TooltipContent side={TIP_SIDE}>
               {annotating ? "Stop annotating" : "Click or drag on the page to annotate it"}
             </TooltipContent>
@@ -699,19 +687,16 @@ function MoreMenu({
 
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
+      <TooltipTrigger render={<Button
           variant="ghost"
           size="icon"
           className={cn(END_BUTTON, open && "bg-foreground/12")}
           aria-label="More"
           aria-haspopup="menu"
           aria-expanded={open}
-          onClick={(e) => void show(e.currentTarget).catch(console.error)}
-        >
+          onClick={(e) => void show(e.currentTarget).catch(console.error)} />}>
           <MoreHorizontal className="size-4" />
-        </Button>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent side={TIP_SIDE}>More</TooltipContent>
     </Tooltip>
   );
@@ -807,17 +792,14 @@ function SaveSizeBar({
         Save
       </Button>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
+        <TooltipTrigger render={<Button
             variant="ghost"
             size="icon-sm"
             className={cn("ml-auto", TOOL_BTN)}
             aria-label="Close"
-            onClick={() => setViewport(sessionId, null)}
-          >
+            onClick={() => setViewport(sessionId, null)} />}>
             <X className="size-3.5" />
-          </Button>
-        </TooltipTrigger>
+          </TooltipTrigger>
         <TooltipContent side={TIP_SIDE}>Close</TooltipContent>
       </Tooltip>
     </div>
@@ -868,47 +850,38 @@ function SizeBar({ sessionId, viewport }: { sessionId: string; viewport: Viewpor
         {viewport.width} × {viewport.height}
       </span>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
+        <TooltipTrigger render={<Button
             variant="ghost"
             size="icon-sm"
             className={TOOL_BTN}
             aria-label="Rotate"
-            onClick={() => apply({ ...viewport, width: viewport.height, height: viewport.width })}
-          >
+            onClick={() => apply({ ...viewport, width: viewport.height, height: viewport.width })} />}>
             <RotateCcw className="size-3.5" />
-          </Button>
-        </TooltipTrigger>
+          </TooltipTrigger>
         <TooltipContent side={TIP_SIDE}>Rotate</TooltipContent>
       </Tooltip>
       {own && (
         <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
+          <TooltipTrigger render={<Button
               variant="ghost"
               size="icon-sm"
               className={TOOL_BTN}
               aria-label={`Delete ${own.label}`}
-              onClick={() => setConfirming(true)}
-            >
+              onClick={() => setConfirming(true)} />}>
               <Trash2 className="size-3.5" />
-            </Button>
-          </TooltipTrigger>
+            </TooltipTrigger>
           <TooltipContent side={TIP_SIDE}>Delete this size</TooltipContent>
         </Tooltip>
       )}
       <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
+        <TooltipTrigger render={<Button
             variant="ghost"
             size="icon-sm"
             className={cn("ml-auto", TOOL_BTN)}
             aria-label="Close"
-            onClick={() => apply(null)}
-          >
+            onClick={() => apply(null)} />}>
             <X className="size-3.5" />
-          </Button>
-        </TooltipTrigger>
+          </TooltipTrigger>
         <TooltipContent side={TIP_SIDE}>Close</TooltipContent>
       </Tooltip>
     </div>
@@ -1037,24 +1010,21 @@ function Servers({ sessionId, active }: { sessionId: string; active: boolean }) 
                   </button>
                   {!s.share && (
                     <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
+                      <TooltipTrigger render={<Button
                           variant="outline"
                           size="sm"
                           onClick={() => share(s.port)}
                           disabled={sharing !== null}
                           // The pane is `--background`, the outline fill's own
                           // colour, and on glass `--muted` hovers into it too.
-                          className={cn("shrink-0", TOOL_BTN)}
-                        >
+                          className={cn("shrink-0", TOOL_BTN)} />}>
                           {sharing === s.port ? <Spinner className="size-3.5" /> : <Share2 />}
                           {sharing !== s.port
                             ? "Get public link"
                             : fetching
                               ? "Setting up tunnel…"
                               : "Creating link…"}
-                        </Button>
-                      </TooltipTrigger>
+                        </TooltipTrigger>
                       <TooltipContent>A link anyone can open, until you stop it</TooltipContent>
                     </Tooltip>
                   )}
@@ -1136,19 +1106,15 @@ function SharedLink({
         {hostOf(url)}
       </button>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <Button variant="ghost" size="icon-xs" aria-label="Copy link" onClick={onCopy}>
+        <TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label="Copy link" onClick={onCopy} />}>
             {copied ? <Check /> : <Copy />}
-          </Button>
-        </TooltipTrigger>
+          </TooltipTrigger>
         <TooltipContent>{copied ? "Copied" : "Copy link"}</TooltipContent>
       </Tooltip>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <Button variant="ghost" size="icon-xs" aria-label="Stop sharing" onClick={onStop}>
+        <TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label="Stop sharing" onClick={onStop} />}>
             <X />
-          </Button>
-        </TooltipTrigger>
+          </TooltipTrigger>
         <TooltipContent>Stop sharing</TooltipContent>
       </Tooltip>
     </div>

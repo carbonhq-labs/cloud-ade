@@ -5,6 +5,7 @@ import { expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import WorktreeMenu from "./WorktreeMenu";
+import { pressKey } from "@/lib/testKeys";
 
 vi.mock("@/components/ShortcutKeys", () => ({ default: () => null }));
 
@@ -40,10 +41,8 @@ it("keeps checkout choices separate from searchable worktree bases", async ({ on
   }
   await act(() => root.render(<Menu />));
   const find = (selector: string) => document.querySelector<HTMLElement>(selector)!;
-  const open = () => act(() => {
-    find('[aria-label="Additional settings"]').dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  });
-  const branch = () => find('[data-slot="dropdown-menu-sub-trigger"]');
+  const open = () => pressKey(find('[aria-label="Additional settings"]'), "Enter");
+  const branch = () => find('[role="menuitem"][aria-haspopup]');
   const choices = () => [...document.querySelectorAll('[role="menuitemradio"]')].map((row) => row.textContent);
   expect(host.textContent).toBe("");
   await open();

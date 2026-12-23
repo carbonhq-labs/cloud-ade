@@ -60,7 +60,7 @@ function SearchMenu({ trigger, label, children, footer, load }: {
   }}>
     {trigger}
     <DropdownMenuSubContent align="start" alignOffset={-5} collisionPadding={8}
-      className="flex max-h-[min(320px,var(--radix-dropdown-menu-content-available-height))] w-60 flex-col overflow-hidden pt-0">
+      className="flex max-h-[min(320px,var(--available-height))] w-60 flex-col overflow-hidden pt-0">
       <input ref={input} aria-label={label} placeholder={label} value={query} onChange={event => setQuery(event.target.value)}
         className="-mx-1 mb-1 h-9 shrink-0 border-b border-hairline bg-transparent px-3 text-ui outline-none placeholder:text-muted-foreground/60"
         onKeyDown={event => {
@@ -84,15 +84,20 @@ function SearchMenu({ trigger, label, children, footer, load }: {
 }
 
 export default function CloudRepositories({ items, onChange, onAttach, loadBranches, discover, connect }: CloudRepositoryProps) {
+  const trigger = useRef<HTMLButtonElement>(null);
   const selected = items.filter((item, index) => !index || item.selected);
   if (!selected.length) return null;
   const count = selected.length === 1 ? "1 repo" : selected.length + " repos";
   return <DropdownMenu>
-    <DropdownMenuTrigger type="button" className="destination-picker ml-auto" aria-label={"GitHub repositories, " + count}>
+    <DropdownMenuTrigger ref={trigger} type="button" className="destination-picker ml-auto" aria-label={"GitHub repositories, " + count}>
       <GitHubIcon />{count}<ChevronDown />
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" side="bottom" className="w-80"
-      collisionPadding={{ top: 8, bottom: 8, left: 8, right: onChange && typeof window !== "undefined" && window.innerWidth >= 580 ? 252 : 8 }}>
+    <DropdownMenuContent align="end" side="bottom" className="w-80" collisionPadding={8}
+      anchor={onChange && window.innerWidth >= 580 ? { getBoundingClientRect: () => {
+        // Leaves room on the right for the branch submenus.
+        const box = trigger.current!.getBoundingClientRect();
+        return new DOMRect(box.x + Math.min(0, window.innerWidth - 252 - box.right), box.y, box.width, box.height);
+      } } : undefined}>
       {selected.map(({ repo, branch, defaultBranch, branches }, index) => {
         const base = repo.split("/").pop();
         const name = selected.some(item => item.repo !== repo && item.repo.split("/").pop() === base) ? repo : base;

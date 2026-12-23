@@ -89,11 +89,9 @@ export function threadTeamUI(team: Team, pullsFor: (thread: Thread) => ReturnTyp
     const t = team.byId(sessionId);
     const atom = team.atomFor(sessionId) ?? team.atomFor(t?.parentSessionId ?? null);
     return atom ? <Tooltip>
-      <TooltipTrigger asChild>
-        <span role="img" aria-label={atom.name} className="shrink-0">
+      <TooltipTrigger render={<span role="img" aria-label={atom.name} className="shrink-0" />}>
           <AtomAvatar look={atom.look} size={size} presence="idle" railIcon />
-        </span>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent>{atom.name}</TooltipContent>
     </Tooltip> : <MessageCircle className="shrink-0 text-muted-foreground" size={size} />;
   }
@@ -129,13 +127,11 @@ export function threadTeamUI(team: Team, pullsFor: (thread: Thread) => ReturnTyp
             onChange={event => setText(event.target.value)} />
           <div className="flex min-w-0 items-center gap-2 text-ui">
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="sm" className="min-w-0 shrink rounded-full text-muted-foreground">
+              <DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="min-w-0 shrink rounded-full text-muted-foreground" />}>
                   {type === "start" ? "Project" : "To"}
                   <span className="truncate text-foreground">{type === "start" ? project.name : recipient?.title}</span>
                   <ChevronRight className="size-3 rotate-90" />
-                </Button>
-              </DropdownMenuTrigger>
+                </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="max-h-64 max-w-80 overflow-y-auto">
                 {choices.map(({ value, label }, i) => <DropdownMenuItem key={value}
                   onSelect={() => type === "start" ? setProject(team.projects[i]) : setRecipient(recipients[i])}>

@@ -151,11 +151,9 @@ export default function EditProjectDialog({
                 </span>
                 {i === 0 ? (
                   <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span className="shrink-0 rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground">
+                    <TooltipTrigger render={<span className="shrink-0 rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground" />}>
                         Primary
-                      </span>
-                    </TooltipTrigger>
+                      </TooltipTrigger>
                     <TooltipContent side="top" className="max-w-64 text-center">
                       New chats run here, and the agent reads this folder's CLAUDE.md or AGENTS.md
                     </TooltipContent>

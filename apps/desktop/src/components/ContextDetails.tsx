@@ -26,12 +26,10 @@ export default function ContextDetails({ breakdown, total }: {
       <div role="img" aria-label={`Context ${percent}% used`} className="relative flex h-3.5 gap-px">
         <span className="absolute inset-x-0 top-1 h-1.5 rounded-l-[2px] rounded-r-full bg-muted" />
         {bar.map((segment) => <Tooltip key={segment.id}>
-          <TooltipTrigger asChild>
-            <span className="relative flex h-full shrink-0 items-center"
-              style={{ width: `${Math.min(segment.percent ?? 0, 100)}%`, minWidth: 2 }}>
+          <TooltipTrigger render={<span className="relative flex h-full shrink-0 items-center"
+              style={{ width: `${Math.min(segment.percent ?? 0, 100)}%`, minWidth: 2 }} />}>
               <span className={cn("h-1.5 w-full rounded-[2px]", segment.id.endsWith("_buffer") && "rounded-r-full")} style={{ background: segment.color }} />
-            </span>
-          </TooltipTrigger>
+            </TooltipTrigger>
           <TooltipContent>{segment.name}: {compactTokens(segment.tokens)}, {Math.round(segment.percent ?? 0)}%</TooltipContent>
         </Tooltip>)}
       </div>

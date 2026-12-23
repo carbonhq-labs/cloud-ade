@@ -105,16 +105,12 @@ export default function ConversationMachine({ server, menu }: { server: string; 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <DropdownMenuTrigger asChild>
-            <Button ref={trigger} type="button" variant="ghost" size="sm" aria-label={label}
-              className="conversation-machine min-w-0 max-w-52 gap-1.5 px-1.5 text-ui text-muted-foreground aria-expanded:bg-muted aria-expanded:text-foreground">
+        <TooltipTrigger render={<DropdownMenuTrigger render={<Button ref={trigger} type="button" variant="ghost" size="sm" aria-label={label}
+              className="conversation-machine min-w-0 max-w-52 gap-1.5 px-1.5 text-ui text-muted-foreground aria-expanded:bg-muted aria-expanded:text-foreground" />} />}>
               <Icon className="size-3.5" />
               <span className="truncate">{status ?? name}</span>
               {dot}<ChevronUp className="size-3! opacity-60" />
-            </Button>
-          </DropdownMenuTrigger>
-        </TooltipTrigger>
+            </TooltipTrigger>
         {!open && <TooltipContent>{label}</TooltipContent>}
       </Tooltip>
       <DropdownMenuContent side="top" sideOffset={6} collisionPadding={padding} aria-label="Machine"

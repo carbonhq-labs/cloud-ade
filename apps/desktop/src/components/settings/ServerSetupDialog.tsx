@@ -156,12 +156,11 @@ export default function ServerSetupDialog({
     step.kind === "picking" ? listed(step.survey.tools.filter((t) => picks.includes(t.id)).map((t) => t.name)) : "";
 
   return (
-    <Dialog open>
+    <Dialog dismissible={false} open>
       <DialogContent
         className="grid-cols-[minmax(0,1fr)]"
         showClose={false}
         // Every step is part of setting a server up, so only its own buttons leave.
-        dismissible={false}
       >
         <DialogHeader>
           <DialogTitle>

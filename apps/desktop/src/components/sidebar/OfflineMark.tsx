@@ -19,18 +19,15 @@ export default function OfflineMark({
   if (!offline.reason) return note;
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        <span
+      <TooltipTrigger render={<span
           tabIndex={focusable ? 0 : undefined}
           aria-label={focusable ? `${offline.note}: ${offline.reason}` : undefined}
           className={cn(
             "shrink-0 rounded-sm text-ui text-destructive/80 underline decoration-dotted underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
             className,
-          )}
-        >
+          )} />}>
           {offline.note}
-        </span>
-      </TooltipTrigger>
+        </TooltipTrigger>
       <TooltipContent side="right" className="max-w-80 whitespace-pre-line">
         {offline.reason}
       </TooltipContent>

@@ -1,6 +1,6 @@
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import { Fragment, useRef, useState, type ReactNode } from "react";
-import { Popover } from "radix-ui";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ChevronDown, ChevronUp, FileDiff, FileText, GitBranch, GripVertical, Globe, Image, Link, Monitor, MoreHorizontal, Plus, Search, SlidersHorizontal } from "lucide-react";
 
 import { canvasKey, canvasPath, type CanvasFile } from "@/lib/canvasFile";
@@ -43,7 +43,7 @@ export function PinnedSummaryToggle({ open, onToggle, popover, onOpenChange, bou
   popover?: ReactNode;
   onOpenChange?: (open: boolean) => void;
   /// The chat canvas: the button sits at the window's edge, over the right panel when one is open.
-  /// `sticky="always"` goes with it, since Radix otherwise keeps the content touching its trigger.
+  /// The popover keeps inside the canvas, so its anchor moves in from the button's edge.
   boundary?: Element | null;
 }) {
   const button = (
@@ -55,20 +55,20 @@ export function PinnedSummaryToggle({ open, onToggle, popover, onOpenChange, bou
     </Button>
   );
   return (
-    <Popover.Root open={!!popover && open} onOpenChange={onOpenChange}>
+    <Popover open={!!popover && open} onOpenChange={onOpenChange}>
       <Tooltip>
-        <TooltipTrigger asChild>
-          {popover ? <Popover.Trigger asChild>{button}</Popover.Trigger> : button}
-        </TooltipTrigger>
+        <TooltipTrigger render={popover ? <PopoverTrigger render={button} /> : button} />
         <TooltipContent>Toggle pinned summary</TooltipContent>
       </Tooltip>
-      {popover && <Popover.Portal>
-        <Popover.Content align="end" side="bottom" sideOffset={12} collisionPadding={12} collisionBoundary={boundary ?? undefined} sticky="always"
+      {popover && <PopoverContent align="end" side="bottom" sideOffset={12} collisionPadding={12}
+          anchor={boundary ? { getBoundingClientRect: () => {
+            const box = document.getElementById("pinned-summary-toggle")!.getBoundingClientRect();
+            return new DOMRect(box.x + Math.min(0, boundary.getBoundingClientRect().right - 12 - box.right), box.y, box.width, box.height);
+          } } : undefined}
           aria-label="Conversation details" className="summary-popover z-50 flex flex-col outline-none">
           {popover}
-        </Popover.Content>
-      </Popover.Portal>}
-    </Popover.Root>
+        </PopoverContent>}
+    </Popover>
   );
 }
 
@@ -269,7 +269,7 @@ export default function PinnedSummary({
       </button>
     </SummarySection>,
     sources: (at) => <SummarySection label="Sources" title="Sources" {...at} action={onManageSources && <Tooltip>
-      <TooltipTrigger asChild><Button variant="ghost" size="icon-xs" aria-label="Manage MCP servers" onClick={onManageSources} className="-mr-1.5 text-muted-foreground"><Plus className="size-4" /></Button></TooltipTrigger>
+      <TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label="Manage MCP servers" onClick={onManageSources} className="-mr-1.5 text-muted-foreground" />}><Plus className="size-4" /></TooltipTrigger>
       <TooltipContent>Manage MCP servers</TooltipContent>
     </Tooltip>}>
       {(allSources ? sources : sources.slice(0, 3)).map((source) => {
@@ -306,11 +306,7 @@ export default function PinnedSummary({
       </button>}
       {previewImage && <ImageLightbox images={[previewImage]} index={imageOpen ? 0 : null}
         onIndex={() => {}} onClose={() => setImageOpen(false)}
-        onCloseAutoFocus={(event) => {
-          if (!previewTrigger.current?.isConnected) return;
-          event.preventDefault();
-          previewTrigger.current.focus();
-        }} />}
+        finalFocus={() => previewTrigger.current} />}
     </SummarySection>,
     context: (at) => <SummarySection label="Context window" title="Context window" {...at}>
       <ContextDetails breakdown={breakdown} total={context} />
@@ -331,11 +327,9 @@ export default function PinnedSummary({
       <div className="flex min-w-0 items-center justify-between gap-2 px-4 pt-3 pb-1">
         <span className="truncate text-xs text-muted-foreground" title={project}>{project}</span>
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-xs" aria-label="Summary options" className="text-muted-foreground">
+          <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" aria-label="Summary options" className="text-muted-foreground" />}>
               <MoreHorizontal className="size-4" />
-            </Button>
-          </DropdownMenuTrigger>
+            </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
             <DropdownMenuLabel>Show in conversation details</DropdownMenuLabel>
             {SUMMARY_ITEMS.map((item) => <DropdownMenuCheckboxItem key={item.id}

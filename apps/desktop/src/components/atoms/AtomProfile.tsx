@@ -72,10 +72,8 @@ export default function AtomProfile({ atom, presence, favorite, favoriteRefusal,
     <>
       <div className="flex items-center justify-between px-3 pt-2 @max-[18rem]:px-1 @max-[6rem]:px-0">
         <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label={`Settings for ${atom.name}`}><Settings /></Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="center" className="w-max min-w-0 max-w-(--radix-dropdown-menu-content-available-width)">
+          <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`Settings for ${atom.name}`} />}><Settings /></DropdownMenuTrigger>
+          <DropdownMenuContent align="center" className="w-max min-w-0 max-w-(--available-width)">
             {favorite || !favoriteRefusal
               ? <DropdownMenuItem onSelect={() => void toggleFavorite()}><Star className={favorite ? "fill-current" : undefined} />{favorite ? "Remove from favorites" : "Add to favorites"}</DropdownMenuItem>
               : <DropdownMenuItem disabled className="flex-col items-start gap-0"><span className="flex items-center gap-1.5"><Star />Add to favorites</span><span className="text-xs">{favoriteRefusal}</span></DropdownMenuItem>}
@@ -103,14 +101,12 @@ export default function AtomProfile({ atom, presence, favorite, favoriteRefusal,
       </div>
       <div className="flex flex-col items-center gap-2 px-4 pb-3 pt-2 @max-[18rem]:px-2">
         <Tooltip>
-          <TooltipTrigger asChild>
-            <button type="button" aria-label="Edit avatar" onClick={() => setChoosingLook(true)}
-              className="group relative grid size-16 shrink-0 place-items-center rounded-full focus-visible:ring-2 focus-visible:ring-ring @max-[6rem]:size-10 @max-[6rem]:overflow-hidden">
+          <TooltipTrigger render={<button type="button" aria-label="Edit avatar" onClick={() => setChoosingLook(true)}
+              className="group relative grid size-16 shrink-0 place-items-center rounded-full focus-visible:ring-2 focus-visible:ring-ring @max-[6rem]:size-10 @max-[6rem]:overflow-hidden" />}>
               {/* Below 6rem the box itself shrinks: a scaled 64px box still widened the panel's scroll area. */}
               <span className="pointer-events-none @max-[6rem]:origin-top-left @max-[6rem]:scale-[0.625]"><AtomAvatar look={atom.look} presence={presence} size={64} /></span>
               <span className="absolute inset-0 grid place-items-center rounded-full bg-black/50 text-white opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"><Pencil className="size-4" /></span>
-            </button>
-          </TooltipTrigger>
+            </TooltipTrigger>
           <TooltipContent>Edit avatar</TooltipContent>
         </Tooltip>
         <h2 className="max-w-full truncate text-base font-medium" title={atom.name}>{atom.name}</h2>

@@ -1,6 +1,6 @@
 import { FILE_MANAGER, SHOW_IN_FILES } from "@/lib/platform";
 import { ArrowDown, Check, CodeXml, Download, Ellipsis, File, FolderOpen, Image, X } from "lucide-react";
-import { Popover } from "radix-ui";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useId, useState } from "react";
 
 import FileIcon from "@/components/FileIcon";
@@ -73,7 +73,7 @@ function DownloadRow({ entry, run, copy }: {
   const itemClass = cn("h-[27px] px-2 text-[12px]/[17px]", itemShape);
 
   return (
-    <li className={cn("group flex h-[calc(var(--spacing)*8+var(--download-row-inset)*2)] items-center gap-3 px-(--download-row-inset) [--download-row-inset:9px] hover:bg-foreground/6 focus-within:bg-foreground/6 has-[[data-state=open]]:bg-foreground/6", itemShape)}>
+    <li className={cn("group flex h-[calc(var(--spacing)*8+var(--download-row-inset)*2)] items-center gap-3 px-(--download-row-inset) [--download-row-inset:9px] hover:bg-foreground/6 focus-within:bg-foreground/6 has-[[data-open]]:bg-foreground/6", itemShape)}>
       <DownloadIcon name={entry.name} />
       <div className="min-w-0 flex-1">
         <button type="button" disabled={!available} title={entry.name} onClick={open}
@@ -87,23 +87,19 @@ function DownloadRow({ entry, run, copy }: {
       </div>
       <div className="flex items-center">
         <Tooltip>
-          <TooltipTrigger asChild>
-            <Button type="button" variant="ghost" size="icon"
+          <TooltipTrigger render={<Button type="button" variant="ghost" size="icon"
               className={cn(quietIcon, rowControlShape, "hover:bg-transparent dark:hover:bg-transparent")} aria-label={SHOW_IN_FILES}
-              disabled={!available} onClick={reveal}>
+              disabled={!available} onClick={reveal} />}>
               <FolderOpen className="size-3.5" />
-            </Button>
-          </TooltipTrigger>
+            </TooltipTrigger>
           <TooltipContent side="top" className="z-[80]">{SHOW_IN_FILES}</TooltipContent>
         </Tooltip>
         <DropdownMenu modal={false}>
-          <DropdownMenuTrigger asChild>
-            <Button type="button" variant="ghost" size="icon"
+          <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon"
               className={cn(quietIcon, rowControlShape, "hover:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent")}
-              aria-label={`Actions for ${entry.name}`}>
+              aria-label={`Actions for ${entry.name}`} />}>
               <Ellipsis className="size-4" />
-            </Button>
-          </DropdownMenuTrigger>
+            </DropdownMenuTrigger>
           <DropdownMenuContent align="end" alignOffset={3} sideOffset={3} collisionPadding={8}
             className={cn("z-[70] w-[220px] max-w-[calc(100vw-16px)] min-w-0 shadow-md ring-1 ring-foreground/12 ring-inset", surface, surfaceShape)}>
             {entry.state === "receiving" ? (
@@ -146,7 +142,7 @@ export default function BrowserDownloads({ className }: { className?: string }) 
   };
 
   return (
-    <Popover.Root modal onOpenChange={(open) => {
+    <Popover modal onOpenChange={(open) => {
       if (!open) return;
       setProblem(null);
       setLoading(true);
@@ -155,10 +151,8 @@ export default function BrowserDownloads({ className }: { className?: string }) 
         .finally(() => setLoading(false));
     }}>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <Popover.Trigger asChild>
-            <Button type="button" variant="ghost" size="icon" className={cn(className, active && "text-(--accent-mention)")}
-              aria-label="Downloads">
+        <TooltipTrigger render={<PopoverTrigger render={<Button type="button" variant="ghost" size="icon" className={cn(className, active && "text-(--accent-mention)")}
+              aria-label="Downloads" />} />}>
               {active ? (
                 <span className="relative grid size-4 place-items-center" aria-hidden>
                   <span className={cn("absolute inset-0 rounded-full [mask-image:radial-gradient(transparent_5.5px,black_6px)]",
@@ -167,23 +161,18 @@ export default function BrowserDownloads({ className }: { className?: string }) 
                   <ArrowDown className="size-2.5" />
                 </span>
               ) : <Download className="size-4" />}
-            </Button>
-          </Popover.Trigger>
-        </TooltipTrigger>
+            </TooltipTrigger>
         <TooltipContent side="top">Downloads</TooltipContent>
       </Tooltip>
-      <Popover.Portal>
-        <Popover.Content align="end" sideOffset={5} collisionPadding={4} aria-labelledby={title}
-          className={cn("z-[60] flex max-h-[min(489px,var(--radix-popover-content-available-height))] w-[360px] max-w-[calc(100vw-8px)] flex-col overflow-hidden shadow-(--shadow-surface) outline-none", surface, surfaceShape)}>
+      <PopoverContent align="end" sideOffset={5} collisionPadding={4} aria-labelledby={title}
+          className={cn("z-[60] flex max-h-[min(489px,var(--available-height))] w-[360px] max-w-[calc(100vw-8px)] flex-col overflow-hidden shadow-(--shadow-surface) outline-none", surface, surfaceShape)}>
           <div className="flex h-8 shrink-0 items-center justify-between pl-2">
             <h2 id={title} className="text-[13px]/[18px] font-medium">Downloads</h2>
             <Tooltip>
-              <TooltipTrigger asChild>
-                <Button type="button" variant="ghost" size="icon" className={cn(quietIcon, itemShape)} aria-label={`Show Downloads folder in ${FILE_MANAGER}`}
-                  onClick={() => run(browserDownloadAction({ kind: "folder" }))}>
+              <TooltipTrigger render={<Button type="button" variant="ghost" size="icon" className={cn(quietIcon, itemShape)} aria-label={`Show Downloads folder in ${FILE_MANAGER}`}
+                  onClick={() => run(browserDownloadAction({ kind: "folder" }))} />}>
                   <FolderOpen className="size-3.5" />
-                </Button>
-              </TooltipTrigger>
+                </TooltipTrigger>
               <TooltipContent side="top" className="z-[80]">{`Show Downloads folder in ${FILE_MANAGER}`}</TooltipContent>
             </Tooltip>
           </div>
@@ -197,9 +186,8 @@ export default function BrowserDownloads({ className }: { className?: string }) 
           ) : !problem && (
             <p className="px-2 py-4 text-xs text-muted-foreground">{loading ? "Loading downloads…" : "No downloads yet"}</p>
           )}
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+        </PopoverContent>
+    </Popover>
   );
 }
 

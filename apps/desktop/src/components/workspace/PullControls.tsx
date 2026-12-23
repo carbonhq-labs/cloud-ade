@@ -93,7 +93,7 @@ export function PullFields(props: PullProps & { options: ReturnType<typeof usePu
       <span><UserRound/>Reviewers</span>
       <div className="flex-wrap">
         {[...reviewed].map(([login, src]) => <Tooltip key={login}>
-          <TooltipTrigger asChild><span tabIndex={0}><Avatar className="size-4 rounded-full" src={src} name={login}/></span></TooltipTrigger>
+          <TooltipTrigger render={<span tabIndex={0} />}><Avatar className="size-4 rounded-full" src={src} name={login}/></TooltipTrigger>
           <TooltipContent>{login} reviewed</TooltipContent>
         </Tooltip>)}
         {pr.state === "OPEN" && <PullOptions field="reviewers" busy={saving} disabled={readonly} options={[...reviewers.keys()]} selected={requested.map(p => p.login)}
@@ -145,7 +145,7 @@ export function PullComment(props: PullProps & { dictation?: (target: string) =>
           }}/>
         <div className="ml-auto flex shrink-0 items-center gap-1" data-composer-actions data-mic-primary={!text.trim() || undefined}>
           <Tooltip>
-            <TooltipTrigger asChild><span tabIndex={0} aria-label="File uploads unavailable" className="grid size-7 place-items-center text-muted-foreground/60"><Plus/></span></TooltipTrigger>
+            <TooltipTrigger render={<span tabIndex={0} aria-label="File uploads unavailable" className="grid size-7 place-items-center text-muted-foreground/60" />}><Plus/></TooltipTrigger>
             <TooltipContent>File uploads are only available on GitHub</TooltipContent>
           </Tooltip>
           {props.dictation?.(key)}

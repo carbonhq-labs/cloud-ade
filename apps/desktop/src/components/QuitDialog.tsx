@@ -71,12 +71,9 @@ export default function QuitDialog() {
       }}
     >
       <AlertDialogContent
-        // Focus on Quit rather than Radix's Cancel: the dialog confirms every
+        // Focus on Quit rather than Cancel: the dialog confirms every
         // quit, so ⌘Q then ⏎ has to be the whole of the common case.
-        onOpenAutoFocus={(e) => {
-          e.preventDefault();
-          quitRef.current?.focus();
-        }}
+        initialFocus={() => quitRef.current}
       >
         <AlertDialogHeader>
           <AlertDialogTitle>Quit Carbon?</AlertDialogTitle>

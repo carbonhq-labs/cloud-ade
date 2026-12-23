@@ -1,5 +1,5 @@
 import { FileCode2, MessageSquareText, Pencil, SquareDashed, Trash2, X } from "lucide-react";
-import { HoverCard } from "radix-ui";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -47,17 +47,14 @@ export default function AnnotationPill({
   const count = `${items.length} annotation${items.length === 1 ? "" : "s"}`;
 
   return (
-    <HoverCard.Root openDelay={120} closeDelay={150} onOpenChange={(open) => !open && setEditing(null)}>
+    <HoverCard delay={120} closeDelay={150} onOpenChange={(open) => !open && setEditing(null)}>
       <div className="group/pill relative inline-flex w-fit">
-        <HoverCard.Trigger asChild>
-          <button
+        <HoverCardTrigger render={<button
             type="button"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline-strong bg-card px-2.5 text-ui text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-          >
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline-strong bg-card px-2.5 text-ui text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50" />}>
             <MessageSquareText className="size-3.5 text-muted-foreground" />
             {preparing ? "Preparing " + count + "…" : count}
-          </button>
-        </HoverCard.Trigger>
+          </HoverCardTrigger>
 
         {/* The tray's own remove control, on the pill as on a tile. */}
         {onClear && (
@@ -75,13 +72,12 @@ export default function AnnotationPill({
         )}
       </div>
 
-      <HoverCard.Portal>
-        <HoverCard.Content
+      <HoverCardContent
           side={side}
           align={align}
           sideOffset={6}
           collisionPadding={12}
-          className="z-50 flex max-h-96 w-88 flex-col overflow-y-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 backdrop-blur-xl duration-100 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0"
+          className="z-50 flex max-h-96 w-88 flex-col overflow-y-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 backdrop-blur-xl duration-100 data-closed:animate-out data-closed:fade-out-0 data-open:animate-in data-open:fade-in-0"
         >
           {items.map((item, i) => (
             <Row
@@ -97,9 +93,8 @@ export default function AnnotationPill({
               onDelete={onDelete && (() => onDelete(item.key))}
             />
           ))}
-        </HoverCard.Content>
-      </HoverCard.Portal>
-    </HoverCard.Root>
+        </HoverCardContent>
+    </HoverCard>
   );
 }
 

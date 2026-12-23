@@ -54,15 +54,13 @@ export default function ContextMeter({ reading }: { reading: Reading | null }) {
 
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        {/* Focusable so the count is reachable without a pointer, but not a
+      {/* Focusable so the count is reachable without a pointer, but not a
             button — there is nothing to press. */}
-        <span
+      <TooltipTrigger render={<span
           tabIndex={0}
           role="img"
           aria-label={reading ? `Context ${percent}% full` : "Context usage unavailable"}
-          className="flex shrink-0 items-center px-1.5 focus:outline-none"
-        >
+          className="flex shrink-0 items-center px-1.5 focus:outline-none" />}>
           <svg
             viewBox="0 0 24 24"
             className={cn("size-3.5", tight ? "text-destructive" : "text-muted-foreground")}
@@ -94,8 +92,7 @@ export default function ContextMeter({ reading }: { reading: Reading | null }) {
               transform="rotate(-90 12 12)"
             />}
           </svg>
-        </span>
-      </TooltipTrigger>
+        </TooltipTrigger>
 
       <TooltipContent>
         {reading ? `${compactTokens(reading.used)} / ${compactTokens(reading.max)} · ${percent}% used` : "Context usage unavailable"}
