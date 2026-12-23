@@ -103,6 +103,10 @@ export function effectivePr(prefs: AgentPreferences, org: PrDefaults | null): Pr
 /// Whether any setting can wake a watching thread.
 export const reacts = (pr: PrDefaults) => pr.human || pr.ci || pr.conflict || (pr.bots && pr.botList.length > 0);
 
+/// Whether a Cloud thread's pull request starts as a draft: it does until the reader or their workspace chose.
+export const startsDraft = (prefs: AgentPreferences, org: PrDefaults | null) =>
+  (!prefs.git && !org) || effectivePr(prefs, org).pull === "draft";
+
 /// The link a pull request body carries back to its thread. GitHub strips
 /// custom schemes from links, so it goes through carbonhq.sh, which hands off to `carbon://`.
 export const openLink = (sessionId: string) => `https://carbonhq.sh/open/session/${encodeURIComponent(sessionId)}`;
@@ -117,7 +121,7 @@ export function gitInstructions(prefs: AgentPreferences, { org = null, commitOnl
   return [
     prefs.author === "coauthor" && `Author commits as ${me}, and credit Carbon with the trailer "Co-authored-by: ${CARBON_IDENTITY}" instead of any other agent's.`,
     prefs.author === "me" && `Author commits as ${me}, without any co-author trailer.`,
-    prefs.author === "carbon-coauthor" && `Author commits as ${CARBON_IDENTITY} (pass --author), and credit me with a "Co-authored-by:" trailer using ${me}.`,
+    prefs.author === "carbon-coauthor" && `Author commits as ${CARBON_IDENTITY} (pass --author), and credit me with a "Co-authored-by:" trailer using ${me}. Make that the only co-author trailer: add none for yourself or any other agent.`,
     prefs.author === "carbon" && `Author commits as ${CARBON_IDENTITY} (pass --author), without any co-author trailer.`,
     prefs.sign && "Sign commits with my configured Git key. If signing fails, stop and tell me.",
     !commitOnly && prefs.prefix && validPrefix(prefs.prefix) && `Prefix new branches you create with ${prefs.prefix}/.`,
@@ -129,11 +133,12 @@ export function gitInstructions(prefs: AgentPreferences, { org = null, commitOnl
 }
 
 /// Your own instructions for `scope`: personal (kept out of Cloud unless allowed), this project's, and Git preferences.
+/// Another server's thread (`server:`) takes the Git preferences alone.
 export function personalInstructions(prefs: AgentPreferences, scope: string, sessionId?: string, org: PrDefaults | null = null) {
   const personal = !scope.startsWith("cloud:") || prefs.cloud;
   const git = personal && gitInstructions(prefs, { org, sessionId, local: !scope.startsWith("cloud:") });
   return [
-    personal && prefs.personal.trim(),
+    personal && !scope.startsWith("server:") && prefs.personal.trim(),
     prefs.projects[scope]?.trim(),
     git && "When asked to work with Git, follow these preferences. " + git,
   ].filter(Boolean).join("\n\n");
@@ -143,7 +148,7 @@ export function personalInstructions(prefs: AgentPreferences, scope: string, ses
 /// project's from the server, so only a local thread, whose checkout is `remote`, adds them here.
 export function firstPrompt(message: string, user: string | undefined, scope: string, remote?: string | null, sessionId?: string) {
   if (!message.trim() || message.trimStart().startsWith("/")) return message;
-  const shared = scope.startsWith("cloud:") ? [] : sharedInstructions(user, remote);
+  const shared = scope.startsWith("local:") ? sharedInstructions(user, remote) : [];
   const own = personalInstructions(readAgentPreferences(user), scope, sessionId, readOrgDefaults(user));
   const instructions = [...shared.map(text => text.trim()), own].filter(Boolean).join("\n\n");
   return instructions ? message + "\n\n---\nMy Carbon instructions\n" + instructions : message;

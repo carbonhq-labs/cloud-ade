@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input, inputClassName } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { external, request, type Overview } from "@/lib/workspaceCloud";
+import { readAgentPreferences, startsDraft } from "@/lib/agentPreferences";
+import { orgDefaults } from "@/lib/prFeedback";
+import { accountId, external, request, useCloudAccount, type Overview } from "@/lib/workspaceCloud";
 import { useTaskWorkflow } from "./PrivateWorkflow";
 
 type Delivery = {
@@ -113,7 +115,7 @@ export function TaskDelivery({ workspace, id, repo, running, hosted, weight }: {
       </>}
       {pr && <fieldset disabled={!!pending || flow.pending || hold.pending} className="grid min-w-0 gap-4">
         {review && running && writable && !pr.hold && pr.change?.digest && pr.change.files.length && pr.change.diff ?
-          <Publish key={weight} pr={pr} change={pr.change} run={run} hosted={!!hosted} weight={weight} /> : <>
+          <Publish key={weight} pr={pr} change={pr.change} run={run} workspace={workspace} hosted={!!hosted} weight={weight} /> : <>
           {pr.state === "stale" && <p role="alert">The branch or base changed outside Carbon. GitHub writes are blocked.</p>}
           {pr.conflict && <p className="text-destructive">This branch has merge conflicts.</p>}
           {writable && <>
@@ -154,12 +156,15 @@ const Patch = memo(function Patch({ change, head }: { change: NonNullable<Delive
   </section>;
 });
 
-function Publish({ pr, change, run, hosted, weight }: {
-  pr: Delivery; change: NonNullable<Delivery["change"]>; run: Run; hosted: boolean; weight?: number;
+function Publish({ pr, change, run, workspace, hosted, weight }: {
+  pr: Delivery; change: NonNullable<Delivery["change"]>; run: Run; workspace: string; hosted: boolean; weight?: number;
 }) {
   const creating = pr.state === "unpublished";
   const [title, setTitle] = useState("");
-  const [draft, setDraft] = useState(creating || !!pr.draft);
+  const account = useCloudAccount();
+  const [draft, setDraft] = useState(() => creating
+    ? startsDraft(readAgentPreferences(accountId(account)), orgDefaults(account.overview?.workspaces.find(w => w.id === workspace)))
+    : !!pr.draft);
   const [auto, setAuto] = useState(false);
   const [command, setCommand] = useState("");
   return <>

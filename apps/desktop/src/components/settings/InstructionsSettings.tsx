@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { readWorkflow } from "@/components/cloud/PrivateWorkflow";
 import { agentKey, cloudScope, readAgentPreferences, type AgentPreferences } from "@/lib/agentPreferences";
 import { LOCAL, serverOfPath } from "@/lib/transport";
-import { localOnlyBuild, hasPrivateWorkflows, linkedProject, loadOverview, request, useCloudAccount, type Overview, type Workspace } from "@/lib/workspaceCloud";
+import { accountId, localOnlyBuild, hasPrivateWorkflows, linkedProject, loadOverview, request, useCloudAccount, type Overview, type Workspace } from "@/lib/workspaceCloud";
 import type { Project } from "@/types/events";
 import SettingRow from "./SettingRow";
 
@@ -52,8 +52,8 @@ function preview(text: string) {
 /// The page's files, widest first: the workspace's, the project's, yours everywhere and yours in this project.
 /// Each opens in a sheet with its own Save; the shared two are read-only to whoever may not write them.
 export default function InstructionsSettings({ projects }: { projects: Project[] }) {
-  const { w, overview } = useCloudAccount(true);
-  const user = overview?.user.id;
+  const { w, overview, hasSession } = useCloudAccount(true);
+  const user = accountId({ overview, hasSession });
   const [prefs, setPrefs] = useState(() => readAgentPreferences(user));
   const [picked, setPicked] = useState("");
   const [open, setOpen] = useState<string | null>(null);

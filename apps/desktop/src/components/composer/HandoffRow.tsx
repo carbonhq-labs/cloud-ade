@@ -3,7 +3,7 @@ import { handoffIcon } from "@/components/composer/handoffIcons";
 import { trackFeature } from "@/lib/analytics";
 import type { HandoffAction } from "@/lib/handoff";
 import { gitInstructions, readAgentPreferences, readOrgDefaults } from "@/lib/agentPreferences";
-import { useCloudAccount } from "@/lib/workspaceCloud";
+import { accountId, useCloudAccount } from "@/lib/workspaceCloud";
 
 /// The row of canned prompts, parked behind the composer. Mostly they hand work
 /// back — "I'm done, take it from here" — and one, Run server, starts work
@@ -78,7 +78,7 @@ export default function HandoffRow({
   // Near-dead now Run server is unconditional — only the new thread composer,
   // with no session to send into, reaches it. Kept because the reserve has to
   // go with the row: a sliver standing over nothing would open onto nothing.
-  const owner = useCloudAccount().overview?.user.id;
+  const owner = accountId(useCloudAccount());
   if (actions.length === 0) return null;
 
   return (

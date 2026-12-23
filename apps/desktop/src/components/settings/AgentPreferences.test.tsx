@@ -6,7 +6,7 @@ import { useSessions } from "@/hooks/useSessions";
 import { useComposerTask } from "@/hooks/useComposerTask";
 import * as cloud from "@/lib/workspaceCloud";
 import * as flow from "@/components/cloud/PrivateWorkflow";
-import { agentKey, cloudScope, firstPrompt, gitInstructions, orgKey, readAgentPreferences } from "@/lib/agentPreferences";
+import { agentKey, cloudScope, firstPrompt, gitInstructions, orgKey, readAgentPreferences, startsDraft, PR_DEFAULTS } from "@/lib/agentPreferences";
 import HandoffRow from "@/components/composer/HandoffRow";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import AgentPreferences from "./AgentPreferences";
@@ -182,6 +182,52 @@ it("keeps first messages clean until Git settings are chosen, then follows the w
   expect(gitInstructions(readAgentPreferences("sam"))).toBe("");
   localStorage.setItem(agentKey("sam"), JSON.stringify({ author: "coauthor" }));
   expect(gitInstructions(readAgentPreferences("sam"), { commitOnly: true })).toContain("Co-authored-by: Carbon");
+});
+
+it("saves the defaults as shown and says threads don’t follow them until then", async () => {
+  await act(() => root.render(<AgentPreferences section="git" />));
+  expect(document.body.textContent).toContain("Threads don’t follow these yet");
+  await click("Save changes");
+  expect(readAgentPreferences("sam").git).toBe(true);
+  expect(document.body.textContent).not.toContain("Threads don’t follow these yet");
+  expect(button("Save changes").disabled).toBe(true);
+});
+
+it("gives another server's thread the Git settings alone, and a Cloud one nothing without the opt-in", () => {
+  vi.spyOn(cloud, "sharedInstructions").mockReturnValue(["Write tests."]);
+  const prefs = { git: true, author: "carbon-coauthor", prefix: "team", personal: "Be concise.", cloud: false };
+  localStorage.setItem(agentKey("sam"), JSON.stringify(prefs));
+  const prompt = firstPrompt("Hi", "sam", "server:box:/app", null, "s1");
+  expect(prompt).toContain("team/");
+  expect(prompt).toContain("only co-author trailer");
+  expect(prompt).toContain("carbon pr watch");
+  expect(prompt).not.toMatch(/Be concise|Write tests/);
+  expect(firstPrompt("Hi", "sam", "cloud:/home/user/app")).toBe("Hi");
+});
+
+it("sends the Git settings with a canvas's first message and not its second", async () => {
+  localStorage.setItem(agentKey("sam"), JSON.stringify({ git: true, prefix: "team" }));
+  let app!: ReturnType<typeof useSessions>;
+  function Composer() { app = useSessions(); return null; }
+  await act(() => root.render(<Composer />));
+  const pick = { harness: "claude_code", modelId: null, effort: null, fast: false, permissionMode: "auto",
+    projectPath: "/app", branch: null, useWorktree: false } as never;
+  await act(async () => { await app.handleSendMsg("Draw", [], null, { id: "canvas-1", isNew: true, pick }); });
+  await act(async () => { await app.handleSendMsg("More", [], null, { id: "canvas-1", isNew: false, pick }); });
+  expect(sends[0].prompt).toContain("team/");
+  expect(sends[1].prompt).toBe("More");
+});
+
+it("starts a Cloud pull request as a draft until the reader or their workspace chose", () => {
+  const own = (saved: object) => {
+    localStorage.setItem(agentKey("sam"), JSON.stringify(saved));
+    return readAgentPreferences("sam");
+  };
+  expect(startsDraft(own({}), null)).toBe(true);
+  expect(startsDraft(own({ git: true }), null)).toBe(false);
+  expect(startsDraft(own({}), PR_DEFAULTS)).toBe(false);
+  expect(startsDraft(own({}), { ...PR_DEFAULTS, pull: "draft" })).toBe(true);
+  expect(startsDraft(own({ git: true, pr: { pull: "ready" } }), { ...PR_DEFAULTS, pull: "draft" })).toBe(false);
 });
 
 it("saves Org defaults to the workspace through the hosted worker and shows them inherited on the You tab", async () => {

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { effectivePr, orgKey, readAgentPreferences, readOrgDefaults, readPrRows, PR_DEFAULTS, type PrDefaults } from "@/lib/agentPreferences";
 import { useServers } from "@/lib/servers";
 import { invoke, LOCAL, type ServerId } from "@/lib/transport";
-import { useCloudAccount, type Workspace } from "@/lib/workspaceCloud";
+import { accountId, useCloudAccount, type Workspace } from "@/lib/workspaceCloud";
 import type { PrFeedback } from "@/types/events";
 
 /// What each server's pull request watches react to (#4). Watches run in the
@@ -52,7 +52,7 @@ export function botsSeen(server: ServerId = LOCAL): Promise<Record<string, strin
 /// connected server's watch policy current. Mounted once, in `App`.
 export function usePrFeedbackSync() {
   const { w, overview, hasSession } = useCloudAccount(true);
-  const user = overview?.user.id;
+  const user = accountId({ overview, hasSession });
   const servers = useServers();
   const changes = useVersion();
   const ids = useMemo<ServerId[]>(
@@ -63,8 +63,9 @@ export function usePrFeedbackSync() {
 
   useEffect(() => {
     // Signed in but not yet read: the signed-out preferences would overwrite the reader's own on every server.
-    if (hasSession && !overview) return;
-    try {
+    if (hasSession && !user) return;
+    // Offline, the workspace's defaults stay as last read.
+    if (overview) try {
       if (org === "null") localStorage.removeItem(orgKey(user));
       else localStorage.setItem(orgKey(user), org);
     } catch { /* A prompt then follows the built-in defaults. */ }

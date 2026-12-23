@@ -2,9 +2,9 @@ import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
 import InstructionsSettings from "./InstructionsSettings";
-import { agentKey, readAgentPreferences, validEmail, validPrefix, type AgentPreferences as Preferences, type PrDefaults } from "@/lib/agentPreferences";
+import { agentKey, readAgentPreferences, readOrgDefaults, validEmail, validPrefix, type AgentPreferences as Preferences, type PrDefaults } from "@/lib/agentPreferences";
 import { orgDefaults, prFeedbackChanged } from "@/lib/prFeedback";
-import { hasPrivateWorkflows, managedCloud, openCloudSettings, selectWorkspace, useCloudAccount, type Overview, type Workspace } from "@/lib/workspaceCloud";
+import { accountId, hasPrivateWorkflows, managedCloud, openCloudSettings, selectWorkspace, useCloudAccount, type Overview, type Workspace } from "@/lib/workspaceCloud";
 import type { Project } from "@/types/events";
 import { GitOrg, GitYou, ScopeTabs } from "./GitSettings";
 import { ReviewForm } from "./Reviews";
@@ -19,6 +19,8 @@ function PreferencesForm({ user, org }: { user?: string; org: PrDefaults | null 
   const [value, setValue] = useState(saved);
   const [status, setStatus] = useState("");
   const valid = validPrefix(value.prefix) && validEmail(value.email);
+  // Until a first save nothing is added to a thread, so the values shown can be saved as they are.
+  const unused = !saved.git && !org;
   const change = (patch: Partial<Preferences>) => {
     setStatus("");
     setValue(prev => ({ ...prev, ...patch }));
@@ -37,9 +39,9 @@ function PreferencesForm({ user, org }: { user?: string; org: PrDefaults | null 
   }}>
     <GitYou value={value} change={change} org={org} />
     <div className="flex items-center justify-end gap-2">
-      <p className="mr-auto text-muted-foreground" role="status">{status}</p>
+      <p className="mr-auto text-muted-foreground" role="status">{status || (unused && "Threads don’t follow these yet. Save to start.")}</p>
       {value !== saved && <Button size="sm" variant="ghost" type="button" onClick={() => { setValue(saved); setStatus(""); }}>Cancel</Button>}
-      <Button size="sm" type="submit" disabled={value === saved || !valid}>Save changes</Button>
+      <Button size="sm" type="submit" disabled={(value === saved && !unused) || !valid}>Save changes</Button>
     </div>
   </form>;
 }
@@ -80,8 +82,8 @@ function ReviewProjects({ w, overview }: { w: Workspace; overview: Overview }) {
 }
 
 export default function AgentPreferences({ section, projects = [] }: { section: Section; projects?: Project[] }) {
-  const { w, overview } = useCloudAccount(true);
-  const user = overview?.user.id;
+  const { w, overview, hasSession } = useCloudAccount(true);
+  const user = accountId({ overview, hasSession });
   if (section === "reviewRepositories" || section === "reviewAgent") {
     if (!w?.plan || !overview || overview.sandbox || (overview.hosted && (!w.owner || !hasPrivateWorkflows(overview)))) {
       return <div className="settings-card settings-rows text-ui"><div className="flex flex-wrap items-center justify-between gap-2">
@@ -94,7 +96,7 @@ export default function AgentPreferences({ section, projects = [] }: { section: 
     return <ReviewProjects key={JSON.stringify([user, w.id, section])} w={w} overview={overview} />;
   }
   if (section === "instructions") return <InstructionsSettings key={user ?? ""} projects={projects} />;
-  const form = <PreferencesForm key={user ?? ""} user={user} org={orgDefaults(w)} />;
+  const form = <PreferencesForm key={user ?? ""} user={user} org={overview ? orgDefaults(w) : readOrgDefaults(user)} />;
   // Org defaults are a paid workspace's, like its other settings: Cloud answers `git` only for one.
   if (!w?.git) return form;
   return <GitScopes w={w} overview={overview} you={form} />;
