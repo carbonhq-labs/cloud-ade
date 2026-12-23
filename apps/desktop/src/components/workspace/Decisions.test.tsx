@@ -37,9 +37,9 @@ afterEach(() => {
 it("advances from the composer and preserves answers through Previous, Next and minimize", async () => {
   const send = render([first, second]);
   expect(container.querySelector("textarea")).toBeNull();
-  click("choice-input");
+  click("choice");
   type("Check the tests");
-  expect(container.querySelector("input:checked")).toBeNull();
+  expect(container.querySelector("[data-slot=questionnaire-choice][data-checked]")).toBeNull();
   await submit();
   expect(send).not.toHaveBeenCalled();
   expect(composer().message).toBe("");
@@ -63,7 +63,7 @@ it("advances from the composer and preserves answers through Previous, Next and 
 it("uses the selected option in place of a custom radio answer and skips the next answer", async () => {
   const send = render([first, second]);
   type("Custom");
-  click("choice-input");
+  click("choice");
   expect(composer().message).toBe("");
   click("next");
   type("staging");
@@ -74,7 +74,7 @@ it("uses the selected option in place of a custom radio answer and skips the nex
 it("keeps selections and custom text together on multi-select and allows retry", async () => {
   const send = render([{ ...first, multiSelect: true }]);
   send.mockResolvedValueOnce(false);
-  click("choice-input");
+  click("choice");
   type("  Check logs  ");
   await submit();
   expect(composer().message).toBe("  Check logs  ");
@@ -99,7 +99,7 @@ it("omits a skipped step when the next choice is submitted from the card", async
   const send = render([second, first]);
   type("unused");
   click("skip");
-  click("choice-input");
+  click("choice");
   await act(async () => { container.querySelector("form")!.requestSubmit(); });
   expect(send).toHaveBeenCalledWith({ [first.question]: "Review first" });
 });

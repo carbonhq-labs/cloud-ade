@@ -1,20 +1,13 @@
-import { Questionnaire as Primitive } from "@shadcn/react/questionnaire";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
-import { TextareaBase } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import {
-  Questionnaire,
-  QuestionnaireActions,
   QuestionnaireChoice,
   QuestionnaireChoiceDescription,
   QuestionnaireChoices,
   QuestionnaireInput,
   QuestionnaireItem,
-  QuestionnaireNext,
-  QuestionnairePrevious,
   QuestionnaireProgress,
-  QuestionnaireSkip,
-  QuestionnaireSubmit,
   QuestionnaireTitle,
 } from "@/components/ui/questionnaire";
 import { useQuestionComposer } from "@/hooks/useQuestionComposer";
@@ -56,13 +49,20 @@ export default function QuestionRequest({
   const [own, setSent] = useState(false);
   const sent = own || answered;
   const submitting = useRef(false);
-  const formRef = useRef<HTMLFormElement>(null);
+  const itemRef = useRef<HTMLFieldSetElement>(null);
+  const titleId = useId();
+  // The question last sent on with nothing picked, which is what marks it red.
+  const [missed, setMissed] = useState<string>();
   const [draft, setDraft] = useState<QuestionDraft>(() =>
     questionDrafts.get(requestId) ?? { picked: {}, text: {} }
   );
   const index = Math.max(0, questions.findIndex(q => q.question === draft.item));
   const active = questions[index];
   const message = draft.text[active?.question] ?? "";
+  const picked = draft.picked[active?.question] ?? [];
+  const last = index === questions.length - 1;
+  const ready = picked.length > 0 || !!(active?.freeText && message.trim());
+  const invalid = !ready && missed === active?.question;
 
   function update(next: QuestionDraft) {
     if (sent || submitting.current) return;
@@ -117,37 +117,89 @@ export default function QuestionRequest({
     submit: () => { if (message.trim()) advance(draft); },
   });
 
-  // Nothing is required. Skipping is a real answer here — the harness honours a
-  // partial set and only reports "did not answer" for an empty one — and
-  // `Skip` renders at all only for an optional question.
-  //
-  // `choices` is what the shortcut numbers are assigned from, in this order, so
-  // it has to be here and not only in the markup below.
-  const items = useMemo(
-    () =>
-      questions.map((question) => ({
-        name: question.question,
-        required: false,
-        choices: question.options.map((option) => ({ value: option.label })),
-      })),
-    [questions],
-  );
+  /// Goes on with what is filled in. An empty question is left through Skip
+  /// alone, so here it takes the reader to its first answer instead.
+  function proceed() {
+    if (ready) return advance(draft);
+    setMissed(active.question);
+    (answersIn(itemRef.current)[0] ?? itemRef.current)?.focus();
+  }
+
+  // Before the controls see the key, or a choice would answer Enter by
+  // submitting the form whether or not it is picked.
+  function onKeys(event: KeyboardEvent<HTMLFormElement>) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (act(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }
+
+  function act({ key, target, metaKey, ctrlKey, altKey, shiftKey, repeat }: KeyboardEvent<HTMLFormElement>): boolean {
+    if (key === "Enter" && (metaKey || ctrlKey) && !altKey && !shiftKey) {
+      if (!repeat) proceed();
+      return true;
+    }
+    if (metaKey || ctrlKey || altKey) return false;
+
+    const answers = answersIn(itemRef.current);
+    const at = answers.indexOf(target as HTMLElement);
+    const typing = target instanceof HTMLTextAreaElement;
+    const radio = at >= 0 && !typing && !active.multiSelect;
+
+    if (key === "Enter") {
+      // Shift+Enter is the textarea's newline, and a button's Enter its own.
+      if (at < 0 || (typing && shiftKey)) return false;
+      const filled = typing ? !!message.trim() : target instanceof Element && target.hasAttribute("data-checked");
+      if (filled && !repeat) proceed();
+      return true;
+    }
+    if (typing) return false;
+    if (key === "ArrowDown" || key === "ArrowUp") {
+      if (!answers.length || (at < 0 && target !== itemRef.current)) return false;
+      const step = key === "ArrowDown" ? 1 : -1;
+      const next = at >= 0 ? answers[(at + step + answers.length) % answers.length]
+        : answers.find(el => el.hasAttribute("data-checked")) ?? answers[step > 0 ? 0 : answers.length - 1];
+      const choice = !(next instanceof HTMLTextAreaElement);
+      // Between two radios the group moves its own pick.
+      if (next === target || (radio && choice)) return false;
+      next.focus();
+      if (choice && !active.multiSelect) next.click();
+      return true;
+    }
+    if ((key === "ArrowLeft" || key === "ArrowRight") && !radio) {
+      if (repeat) return true;
+      if (key === "ArrowLeft" && index > 0) update({ ...draft, item: questions[index - 1].question });
+      if (key === "ArrowRight" && !last && ready) advance(draft);
+      return true;
+    }
+    const choice = /^[1-9]$/.test(key) ? answers[Number(key) - 1] : undefined;
+    if (!choice || choice instanceof HTMLTextAreaElement) return false;
+    if (!repeat) {
+      choice.focus();
+      choice.click();
+    }
+    return true;
+  }
+
+  // The last question took its focused control with it, so the new one picks
+  // focus up. Not on mount, where taking it is `autoFocus`'s say.
+  const shown = useRef(active?.question);
+  useLayoutEffect(() => {
+    if (shown.current === active?.question) return;
+    shown.current = active?.question;
+    itemRef.current?.focus();
+  }, [active]);
 
   // Focus a choice for the number shortcuts, or the editor for a text-only question.
   const tookFocus = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!autoFocus || !active || tookFocus.current === active.question) return;
     tookFocus.current = active.question;
-    // The active item alone: a restored card can open on a later question, and
-    // the hidden ones are inert.
-    const form = formRef.current?.querySelector("[data-slot=questionnaire-item][data-active]");
-    const target =
-      form?.querySelector<HTMLInputElement>(
-        "[data-slot=questionnaire-choice] input"
-      ) ?? form?.querySelector<HTMLTextAreaElement>("[data-slot=questionnaire-input]");
-
-    target?.focus();
+    answersIn(itemRef.current)[0]?.focus();
   }, [autoFocus, active]);
+
+  if (!active) return null;
 
   return (
     // Narrower than the transcript it sits in. Options are a few words each, so
@@ -155,138 +207,124 @@ export default function QuestionRequest({
     // long way from the text naming it. No card chrome: the choices carry their
     // own borders, and a box around boxes reads as a third surface.
     <div className="question-request max-w-md">
-      <Questionnaire
-        ref={formRef}
-        className="gap-3"
-        // Numbers rather than letters: an option's label is a word, so a letter
-        // badge invites reading it as that word's initial when it isn't.
-        shortcuts="numbers"
-        items={items}
-        item={active?.question}
-        onItemChange={item => update({ ...draft, item })}
+      <form
+        noValidate
+        data-slot="questionnaire"
+        className="flex w-full min-w-0 flex-col gap-3"
+        onKeyDownCapture={onKeys}
         onSubmit={event => {
           event.preventDefault();
-          void send(draft);
+          proceed();
         }}
       >
         {/* One question needs no "1 of 1". */}
-        {questions.length > 1 && <QuestionnaireProgress />}
+        {questions.length > 1 && <QuestionnaireProgress current={index + 1} total={questions.length} />}
 
-        {questions.map((question, position) => (
-          <QuestionnaireItem
-            // The harness guarantees question texts are unique within a call,
-            // which is what lets the text serve as the form field name — and
-            // keying the answer map by it needs no second mapping to drift.
-            key={question.question}
-            name={question.question}
-            // Skipped steps have no form value to validate when the card reopens.
-            disabled={position < index && !draft.picked[question.question]?.length && !draft.text[question.question]?.trim()}
-            multiple={question.multiSelect}
-            className="gap-2"
+        <QuestionnaireItem key={active.question} ref={itemRef} aria-invalid={invalid || undefined} className="gap-2">
+          {/* `header` is deliberately unrendered. It is a chip-sized label the
+              model writes alongside the question — "Indentation" over "Tabs or
+              spaces?" — which reads as a heading for a section that isn't
+              there, and says nothing the question doesn't. Anything a reader
+              must see belongs in the question text; `pi/dialog.rs` puts a
+              dialog's title there for exactly that reason.
+
+              `whitespace-pre-line` because that text can be two sentences: a
+              pi `confirm` carries a short question and the detail under it,
+              and run together on one line the detail reads as part of the
+              question. */}
+          <QuestionnaireTitle id={titleId} className="text-chat font-medium whitespace-pre-line">
+            {active.question}
+          </QuestionnaireTitle>
+
+          <QuestionnaireChoices
+            multiple={active.multiSelect}
+            picked={picked}
+            onPick={(label, checked) => pick(active, label, checked)}
+            labelledBy={titleId}
           >
-            {/* `header` is deliberately unrendered. It is a chip-sized label the
-                model writes alongside the question — "Indentation" over "Tabs or
-                spaces?" — which reads as a heading for a section that isn't
-                there, and says nothing the question doesn't. Anything a reader
-                must see belongs in the question text; `pi/dialog.rs` puts a
-                dialog's title there for exactly that reason.
+            {active.options.map((option, position) => (
+              // The label is the value: the harness has no option ids, and
+              // the answer it matches is the label string itself.
+              // `min-h-0` drops the component's 44px touch target: this is a
+              // desktop app, and an 11-unit floor on a one-word option is most
+              // of the row's height doing nothing.
+              <QuestionnaireChoice
+                key={option.label}
+                value={option.label}
+                // Numbers rather than letters: an option's label is a word, so a
+                // letter badge reads as that word's initial when it isn't.
+                shortcut={position < 9 ? String(position + 1) : undefined}
+                invalid={invalid}
+                disabled={sent}
+                className="min-h-0 py-2"
+              >
+                <span className="font-medium">{option.label}</span>
+                {option.description && (
+                  <QuestionnaireChoiceDescription>
+                    {option.description}
+                  </QuestionnaireChoiceDescription>
+                )}
+                {option.preview && (
+                  <pre className="mt-1.5 overflow-x-auto rounded-md border border-border px-2.5 py-2 font-mono text-xs">
+                    {option.preview}
+                  </pre>
+                )}
+              </QuestionnaireChoice>
+            ))}
 
-                `whitespace-pre-line` because that text can be two sentences: a
-                pi `confirm` carries a short question and the detail under it,
-                and run together on one line the detail reads as part of the
-                question. */}
-            <QuestionnaireTitle className="text-chat font-medium whitespace-pre-line">
-              {question.question}
-            </QuestionnaireTitle>
+            {active.freeText && !composerId && (
+              <QuestionnaireInput
+                aria-label="Another answer"
+                aria-invalid={invalid || undefined}
+                placeholder="Type your answer…"
+                disabled={sent}
+                value={message}
+                onChange={event => edit(active, event.target.value)}
+              />
+            )}
+          </QuestionnaireChoices>
+        </QuestionnaireItem>
 
-            <QuestionnaireChoices>
-              {question.options.map((option) => (
-                // The label is the value: the harness has no option ids, and
-                // the answer it matches is the label string itself.
-                // `min-h-0` drops the component's 44px touch target: this is a
-                // desktop app, and an 11-unit floor on a one-word option is most
-                // of the row's height doing nothing.
-                <QuestionnaireChoice
-                  key={option.label}
-                  value={option.label}
-                  checked={draft.picked[question.question]?.includes(option.label) ?? false}
-                  onChange={event => pick(question, option.label, event.target.checked)}
-                  disabled={sent}
-                  className="min-h-0 py-2"
-                >
-                  <span className="font-medium">{option.label}</span>
-                  {option.description && (
-                    <QuestionnaireChoiceDescription>
-                      {option.description}
-                    </QuestionnaireChoiceDescription>
-                  )}
-                  {option.preview && (
-                    <pre className="mt-1.5 overflow-x-auto rounded-md border border-border px-2.5 py-2 font-mono text-xs">
-                      {option.preview}
-                    </pre>
-                  )}
-                </QuestionnaireChoice>
-              ))}
-
-              {/* Let the questionnaire validate a composer answer for Next and Enter. */}
-              {question.freeText && composerId && draft.text[question.question]?.trim() && (
-                <Primitive.Input hidden value={draft.text[question.question]} readOnly />
-              )}
-              {question.freeText && !composerId && (
-                <QuestionnaireInput
-                  render={<TextareaBase rows={1} />}
-                  aria-label="Another answer"
-                  placeholder="Type your answer…"
-                  disabled={sent}
-                  value={draft.text[question.question] ?? ""}
-                  onChange={event => edit(question, event.target.value)}
-                  className="field-sizing-content h-auto max-h-40 min-h-10 resize-none py-2 sm:min-h-10"
-                  onKeyDown={(event) => {
-                    // Enter answers the card — the questionnaire's own handler
-                    // sits on the form above and takes it whatever the target —
-                    // so a newline needs the other chord, and stopping the
-                    // bubble is the only way to leave it to the textarea.
-                    if (event.key === "Enter" && event.shiftKey) event.stopPropagation();
-                  }}
-                />
-              )}
-            </QuestionnaireChoices>
-          </QuestionnaireItem>
-        ))}
-
-        {/* A flex row rather than the component's three-column grid. Only ever
-            two of these four are visible — Previous and Next hide for a single
-            question, Next and Send are mutually exclusive — so the grid is a
-            fixed set of tracks holding mostly hidden, `inert` cells, and its
-            height comes from the tracks rather than from the buttons in it.
-            A row is sized by what is actually in it, which is the property that
-            matters here.
-
-            `min-h-0` throughout drops the component's 44px touch targets: those
-            are a mobile floor, and on a one-word option or a "Skip" they are
-            most of the height doing nothing. */}
-        <QuestionnaireActions className="flex min-h-0 items-center justify-end gap-2 sm:min-h-0">
+        <div data-slot="questionnaire-actions" className="flex w-full items-center justify-end gap-2">
           {answered && !own && <span role="status" className="mr-auto text-ui text-muted-foreground">Answered</span>}
-          {/* Pushes the rest right; with it hidden `justify-end` already has. */}
-          <QuestionnairePrevious size="sm" disabled={sent} className="mr-auto min-h-0" />
-          <QuestionnaireSkip size="sm" disabled={sent} onClick={event => {
-            event.preventDefault();
+          {index > 0 && (
+            <Button type="button" data-slot="questionnaire-previous" variant="outline" size="sm" disabled={sent} className="mr-auto"
+              onClick={() => update({ ...draft, item: questions[index - 1].question })}>
+              Previous
+            </Button>
+          )}
+          {/* Nothing is required: the harness honours a partial set and only
+              reports "did not answer" for an empty one. */}
+          <Button type="button" data-slot="questionnaire-skip" variant="outline" size="sm" disabled={sent} onClick={() => {
             const name = active.question;
-            const cleared = {
+            advance({
               ...draft,
               picked: { ...draft.picked, [name]: [] },
               text: { ...draft.text, [name]: "" },
-            };
-            advance(cleared);
-          }} className="min-h-0" />
-          <QuestionnaireNext size="sm" disabled={sent} className="min-h-0" />
-          <QuestionnaireSubmit size="sm" disabled={sent} className="min-h-0">
-            {composerId && message.trim() ? "Send answer" : "Send"}
-          </QuestionnaireSubmit>
-        </QuestionnaireActions>
-      </Questionnaire>
+            });
+          }}>
+            Skip
+          </Button>
+          {last ? (
+            <Button key="send" type="submit" data-slot="questionnaire-submit" size="sm" disabled={sent}>
+              {composerId && message.trim() ? "Send answer" : "Send"}
+            </Button>
+          ) : (
+            <Button key="next" type="button" data-slot="questionnaire-next" size="sm" disabled={sent} onClick={proceed}>
+              Next
+            </Button>
+          )}
+        </div>
+      </form>
     </div>
   );
+}
+
+/// What can answer the question on screen, in drawn order.
+function answersIn(item: HTMLElement | null): HTMLElement[] {
+  return [...(item?.querySelectorAll<HTMLElement>(
+    "[data-slot=questionnaire-choice]:not(:disabled), [data-slot=questionnaire-input]:not(:disabled)",
+  ) ?? [])];
 }
 
 // The harness expects multiple selections in option order, with skipped questions absent.
