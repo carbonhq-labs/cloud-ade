@@ -67,7 +67,6 @@
     "lucide-react": "^1.60.0",
     "marked": "18.1.0",
     "posthog-js": "^1.438.13",
-    "radix-ui": "^1.8.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "shadcn": "^4.22.1",
