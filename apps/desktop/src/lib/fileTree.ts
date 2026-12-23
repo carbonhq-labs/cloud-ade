@@ -1,3 +1,4 @@
+import type { TreeItemData } from "@ui-sdk/react/tree";
 import { basename } from "@/lib/format";
 import type { DirEntry } from "@/types/events";
 
@@ -30,6 +31,18 @@ export function flattenTree(
 
   walk(ROOT, 0);
   return rows;
+}
+
+/// Everything listed so far as nested items, closed directories included, which
+/// is what the tree's keyboard walks. A directory not read yet has no children.
+export function treeItems(listings: ReadonlyMap<string, readonly DirEntry[]>): TreeItemData[] {
+  const under = (dir: string): TreeItemData[] =>
+    (listings.get(dir) ?? []).map(({ path, name, isDir }) => ({
+      value: path,
+      label: name,
+      ...(isDir && { children: under(path) }),
+    }));
+  return under(ROOT);
 }
 
 /// Every directory that has to be open for `path` to be on screen, outermost
