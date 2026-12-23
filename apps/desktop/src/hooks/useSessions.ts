@@ -1744,7 +1744,7 @@ const applyIndexItem = (updated: SessionIndexItem) => {
 const pendingSwitches = useRef(new Map<string, Harness>());
 const handoffModes = useRef(new Map<string, ApprovalPolicy>());
 const [switchingAgents, setSwitchingAgents] = useState<Record<string, Harness>>({});
-const switchAgent = async (item: SessionIndexItem, harness: Harness, mode: ApprovalPolicy) => {
+const switchAgent = async (item: SessionIndexItem, harness: Harness, mode: ApprovalPolicy, chosenModel?: ModelId) => {
   const { sessionId, harness: from } = item;
   if (from === harness || pendingSwitches.current.has(sessionId)) return;
   if (statusBySessionRef.current[sessionId] === "in_progress" || queuedRef.current[sessionId]?.length) {
@@ -1756,7 +1756,10 @@ const switchAgent = async (item: SessionIndexItem, harness: Harness, mode: Appro
   try {
     const list = await invoke<Model[]>("list_models", { harness }, server);
     setModelsByHarness(prev => ({ ...prev, [modelsKey(server, harness)]: list }));
-    const saved = rememberedModel(prefs.modelByHarness, harness);
+    if (chosenModel !== undefined && !isAcp(harness) && !list.some(m => m.id === chosenModel)) {
+      throw new Error("This model is no longer available. Choose another model.");
+    }
+    const saved = chosenModel ?? rememberedModel(prefs.modelByHarness, harness);
     const model = isAcp(harness) ? "" : harness === "fx" && server === LOCAL
       ? repairFxModel(list, saved) : usableModel(list, saved, harness);
     const spec = list.find(m => m.id === model);
@@ -1780,6 +1783,7 @@ const switchAgent = async (item: SessionIndexItem, harness: Harness, mode: Appro
     else handoffModes.current.set(sessionId, preferred);
     if (isAcp(harness)) rememberAgentOptions(server, harness);
     applyIndexItem(updated);
+    return updated;
   } catch (error) {
     if (String(error).includes("unknown command")) throw new Error("Update Carbon on this machine to switch agents.");
     throw error;
