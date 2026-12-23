@@ -862,18 +862,19 @@ mod tests {
             command.args(["hash-object", "--stdin"]).stdin(std::process::Stdio::piped());
             command
         };
-        type Start = fn(&mut tokio::process::Command) -> std::io::Result<tokio::process::Child>;
+        // The tree comes along because dropping one kills the child.
+        type Start = fn(&mut tokio::process::Command) -> std::io::Result<(tokio::process::Child, Option<ProcessTree>)>;
         let starts: [(tokio::process::Command, Start); 3] = [
-            (agent(), |command| Ok(ProcessTree::spawn(command)?.0)),
-            (agent(), |command| Ok(ProcessTree::spawn_agent(command)?.0)),
+            (agent(), |command| ProcessTree::spawn(command).map(|(child, tree)| (child, Some(tree)))),
+            (agent(), |command| ProcessTree::spawn_agent(command).map(|(child, tree)| (child, Some(tree)))),
             // Git's own daemon would keep whatever git was left holding.
-            (git(), |command| command.spawn()),
+            (git(), |command| Ok((command.spawn()?, None))),
         ];
         for (mut command, start) in starts {
             let (mut reader, writer) = std::io::pipe().unwrap();
             // The state a pipe is in between macOS's two calls.
             assert_eq!(unsafe { libc::fcntl(writer.as_raw_fd(), libc::F_SETFD, 0) }, 0);
-            let mut child = start(command.kill_on_drop(true)).unwrap();
+            let (mut child, _tree) = start(command.kill_on_drop(true)).unwrap();
             drop(writer);
             let ended = tokio::task::spawn_blocking(move || reader.read(&mut [0]).unwrap());
             let ended = tokio::time::timeout(std::time::Duration::from_secs(5), ended).await;

@@ -250,6 +250,12 @@ pub struct StatusTracker {
     /// Moves on every turn opening or closing. What Stop's watchdog compares,
     /// so it closes only a turn nothing has moved since the interrupt.
     epoch: u64,
+    /// A new session's first prompt is going out and no slot holds its child yet.
+    /// One that dies here is settled by the creation, once there is a slot to
+    /// settle it through.
+    joining: bool,
+    /// Why the child stopped, once its reader has ended.
+    gone: Option<String>,
 }
 
 impl StatusTracker {
@@ -605,6 +611,9 @@ pub async fn settle_dead_child(
     why: &str,
     app: &Sink,
 ) {
+    // Before the slot is looked at: a creation stores the child, then reads this,
+    // so one of the two always sees the other.
+    status.lock().await.gone = Some(why.to_string());
     let slot = manager().existing(session_id).await;
     let mut guard = match &slot {
         Some(slot) => Some(slot.lock().await),
@@ -654,6 +663,9 @@ pub async fn settle_dead_child(
     };
     let next = {
         let mut tracker = status.lock().await;
+        if tracker.joining {
+            return;
+        }
         let mut closing = Vec::new();
         if !tracker.background_task_ids().is_empty() {
             closing.push(mint(AgentEventPayload::BackgroundTasksChanged { tasks: vec![] }));
@@ -1138,7 +1150,7 @@ impl SessionManager {
         let linked_issues = &expanded.linked;
 
         if is_new_session {
-            let mut creating = if crate::orchestration::tasks::tracked_create(session_id).await? {
+            let mut task_creation = if crate::orchestration::tasks::tracked_create(session_id).await? {
                 let guard = self.slot(session_id).await.lock_owned().await;
                 if crate::orchestration::tasks::dispatch_canceled(session_id, None).await? { bail!("the delegated task was canceled"); }
                 Some(guard)
@@ -1342,17 +1354,6 @@ impl SessionManager {
                 app,
             )
             .await?;
-            // Held until the session is in its slot, as a resume holds it: a child
-            // dying in between would settle as nobody's, and the end of its turn
-            // would never reach the log. Not pi, whose send can wait on the
-            // reader's answer, and delete would wait with it. Its slot is only
-            // made, so that settling and the hand-over below take turns.
-            if creating.is_none() {
-                let slot = self.slot(session_id).await;
-                if harness != Harness::Pi {
-                    creating = Some(slot.lock_owned().await);
-                }
-            }
             if target == PromptTarget::Automation {
                 session.status.lock().await.skip_limit_retry = true;
             }
@@ -1365,10 +1366,17 @@ impl SessionManager {
             // itself does not exist yet, and its checked-in config is the
             // project's anyway.
             let mcp_servers = crate::mcp_mentions::mentioned(harness, spawn_cwd, prompt).await;
+            let (seq, status, queued) = (session.seq.clone(), session.status.clone(), session.queued.clone());
+            status.lock().await.joining = true;
             if let Err(error) = session
                 .send_msg(prompt, attachment_paths, issues, &mcp_servers, canvas_target, annotations, baseline, from, None, app)
                 .await
             {
+                let gone = {
+                    let mut tracker = status.lock().await;
+                    tracker.joining = false;
+                    tracker.gone.clone()
+                };
                 // Nothing has this session yet — it is inserted below — so
                 // returning here is the last anything can reach that child, and
                 // a `Child` is not reaped on drop. Reachable with the child
@@ -1381,26 +1389,32 @@ impl SessionManager {
                 // no owner left. The same reading `grok::open_session` takes of
                 // an agent left half-started.
                 let _ = session.kill_tree().await;
+                if let Some(why) = gone {
+                    // Settling takes the lock a delegated task's creation holds.
+                    drop(task_creation.take());
+                    settle_dead_child(session_id, harness, &seq, &status, &queued, &why, app).await;
+                }
                 return Err(error);
+            }
+            // The guard goes with the store: settling below takes the same lock.
+            match task_creation.take() {
+                Some(mut guard) => *guard = Some(session),
+                None => *self.slot(session_id).await.lock().await = Some(session),
+            }
+            let gone = {
+                let mut tracker = status.lock().await;
+                // Left standing for a dead child, whose own settling may still be
+                // on its way to closing the turn with nothing to log it through.
+                tracker.joining = tracker.gone.is_some();
+                tracker.gone.clone()
+            };
+            if let Some(why) = gone {
+                settle_dead_child(session_id, harness, &seq, &status, &queued, &why, app).await;
             }
             // The prompt event is synthesized by `send_msg`, so read the log
             // back rather than returning empty — otherwise the frontend's first
             // render drops the user's own message.
             let events = list_session_events(session_id).await?;
-            match creating.as_mut() {
-                Some(guard) => **guard = Some(session),
-                None => {
-                    let slot = self.slot(session_id).await;
-                    let mut slot = slot.lock().await;
-                    let over = !session.status.lock().await.turn_in_flight();
-                    *slot = Some(session);
-                    // A pi that died during its send was settled with its slot still
-                    // empty, and nothing else would take it out.
-                    if over {
-                        drop_exited(&mut slot).await;
-                    }
-                }
-            }
 
             // Returned so the frontend learns the resolved worktree name and
             // the backend-truncated title rather than guessing either.
