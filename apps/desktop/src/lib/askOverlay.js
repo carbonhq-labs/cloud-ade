@@ -590,6 +590,14 @@ function mountAsk(surface) {
     ["contextmenu", swallow],
     ["keydown", onKey],
   ];
+  // A page dialog can pull focus back both as its control loses focus
+  // and as the comment receives it. Only shield moves into Browser Ask.
+  if (!board) {
+    listeners.push(
+      ["focusout", (ev) => { if (ev.relatedTarget === host) ev.stopPropagation(); }],
+      ["focusin", (ev) => { if (inUi(ev)) ev.stopPropagation(); }],
+    );
+  }
   for (const [type, fn] of listeners) events.addEventListener(type, fn, opts);
   window.addEventListener("scroll", onScroll, { capture: true, passive: true });
   window.addEventListener("resize", onScroll);
