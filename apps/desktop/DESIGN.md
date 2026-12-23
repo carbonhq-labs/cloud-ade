@@ -41,6 +41,22 @@ Then value: bare `data-tauri-drag-region` = **self only**, drag start only where
 
 **Browser toolbar** (CBN-145). Group Back, Forward and Reload beside Ask ChatGPT. Center the address field when space allows, up to 768px wide. On narrow rows, leave room for the controls on both sides. Ask becomes an icon below 448px. The field shows the host at rest and selects the full URL on focus. Neutral pages tint the browser pane’s toolbar and active tab when their RGB channel spread is at most 24. Other pages use the card surface. The overflow uses a native menu so it opens over the live page.
 
+## Component layer
+
+**Every control = UI SDK part, through wrapper in [components/ui](src/components/ui).** `@ui-sdk/react` own keys, focus, dismissal and placement; wrapper own look. Plain control with look of its own = `ButtonBase`, `InputBase`, `TextareaBase`, `SwitchBase`, `CheckboxBase`: no style, same markup as native one. Picking one of few = `RadioGroup`, view switch = `Tabs`, search over list = `Command`. Never `<button>` by hand in `src/components`. Native stay only where browser or OS draw the control: file, color, date and range input, plus checkbox and radio inside form.
+
+**Five things there fail silently:**
+
+- **State = `data-open`, `data-checked`, `data-selected`, `data-highlighted`**, no `data-state`. Wrong attribute = style that never apply, no error.
+- **In `Command`, `aria-selected` mean lit row, always.** UI SDK write it live over whatever row pass. Row already picked say so with `aria-checked`.
+- **Page listener for Escape ask `popupTakesEscape()` first** ([layer.ts](src/components/ui/layer.ts)). UI SDK close popup from document listener added after page's own, so with focus outside popup page's listener run first — and in composer that stop agent's turn.
+- **Popup opening to side want width of its own**, `w-max` at least. UI SDK pin it beside trigger before it measure, so auto width shrink to room left, look like it fit, and wrap its text rather than flip.
+- **Checkable control bring hidden form field.** App.css pin those `position: fixed`, or one inside scroller add second scrollbar.
+
+**Popup mount on `body`** (`popupContainer`), never beside trigger: in place it inherit trigger's text style, its events bubble through row around it, and WebKit with no top layer (macOS 11) clip it.
+
+**Button cost about 17µs to mount**, against near nothing for native one. Not felt anywhere but list of thousand rows, so row in very long list want few controls, or its list want window.
+
 ## Transparency, and what surfaces sit on
 
 **Vibrancy = macOS flavour of transparency, not second one.** Everything above describe one way of answering "what is behind these surfaces", and it only ever had one answer: the desktop. That answer die in fullscreen, and outside macOS never existed — so app went flat in both, which read as theme washing out rather than as effect.
@@ -343,9 +359,9 @@ Sidebar glow was third channel, cut. Landed in same corner as card, so it could 
 
 **Sent image drawn outside bubble.** Bubble = container for speech; picture given fill and padding read as speech with frame drawn round it. They sit **above** text, matching composer's own tray. Thumbnails square and laid out as wrapping row not stack: two screenshots usually two views of one thing, and square keep row of mixed aspect ratios grid not ragged strip. They 80px against tray's 56px — transcript = where picture have to be recognized rather than merely counted, and still small because reader already know contents. Past **three** row stop counting and draw `+N` tile, which open viewer on first picture it standing in for.
 
-**[ImageLightbox](src/components/chat/ImageLightbox.tsx) take whole set and index, not one image.** Bubble cap at 85% of column, so transcript can never show screenshot at readable size. It hold set because message carrying three screenshots = _one thing to look at_. Index = whole state, so opening at picture and stepping to next = same operation, and ← / → handled on `Dialog.Content` not window — dialog own focus while open, so keys scope themselves. Escape = Radix's own. **Click on backdrop close too, and Radix's outside-press cannot do it** — `Content` = `fixed inset-0`, so every click land inside it and `onPointerDownOutside` never fire. Test = `e.target === e.currentTarget`, which tell dark surround from things drawn on it. Two box carry it — padded frame, and column picture centred in. No `stopPropagation` anywhere. Both shortcuts stated on screen as `Kbd` caps rather than left to be guessed — dialog covering window owe reader its controls without hover to find them. Arrow caps sit **below** filmstrip as sentence — "Arrow keys ← → to switch" — since bare caps on strip's own row read as two more buttons.
+**[ImageLightbox](src/components/chat/ImageLightbox.tsx) take whole set and index, not one image.** Bubble cap at 85% of column, so transcript can never show screenshot at readable size. It hold set because message carrying three screenshots = _one thing to look at_. Index = whole state, so opening at picture and stepping to next = same operation, and ← / → handled on dialog's content not window — dialog own focus while open, so keys scope themselves. Escape = UI SDK's own. **Click on backdrop close too, and UI SDK's outside press cannot do it** — content = `fixed inset-0`, so every click land inside it and `outside-press` never fire. Test = `e.target === e.currentTarget`, which tell dark surround from things drawn on it. Two box carry it — padded frame, and column picture centred in. No `stopPropagation` anywhere. Both shortcuts stated on screen as `Kbd` caps rather than left to be guessed — dialog covering window owe reader its controls without hover to find them. Arrow caps sit **below** filmstrip as sentence — "Arrow keys ← → to switch" — since bare caps on strip's own row read as two more buttons.
 
-Two details looking incidental. Image capped against own flex box not viewport, so filmstrip can never be pushed off bottom. And last index held in state across close, because Radix keep `Content` mounted while it fade and `index` already `null` by then — without it picture swap to first one on way out.
+Two details looking incidental. Image capped against own flex box not viewport, so filmstrip can never be pushed off bottom. And last index held in state across close, because UI SDK keep content mounted while it fade and `index` already `null` by then — without it picture swap to first one on way out.
 
 **Picture drawn without being opened**, unlike diff next to it. Row have nothing else — no text, no range, disabled expander.
 
