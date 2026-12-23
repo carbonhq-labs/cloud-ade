@@ -593,7 +593,8 @@ async fn close_unanswered_stop(
 /// reach here after that — where it would write `completed` over the
 /// replacement's running turn.
 ///
-/// An attached child closes through ingestion so its final diff snapshot is frozen.
+/// An attached child closes through ingestion so its final diff snapshot is frozen,
+/// then leaves its slot, or its pipes stay open until the session's next send.
 /// Startup failures without an attached child retain the emitted-only fallback.
 pub async fn settle_dead_child(
     session_id: &str,
@@ -605,7 +606,7 @@ pub async fn settle_dead_child(
     app: &Sink,
 ) {
     let slot = manager().existing(session_id).await;
-    let guard = match &slot {
+    let mut guard = match &slot {
         Some(slot) => Some(slot.lock().await),
         None => None,
     };
@@ -643,6 +644,9 @@ pub async fn settle_dead_child(
             ingest(&ctx, AgentEvent::mint(session_id.into(), harness, seq.fetch_add(1, Relaxed), None, None,
                 closing_turn("process_exited", Some(why))), app).await;
         }
+        if let Some(slot) = guard.as_mut() {
+            drop_exited(slot).await;
+        }
         return;
     }
     let mint = |payload| {
@@ -672,6 +676,16 @@ pub async fn settle_dead_child(
             app.emit(crate::orchestration::SESSION_CHANGED, &item).ok();
         }
         publish_status(session_id, next, app).await;
+    }
+}
+
+/// Empties a slot whose child has exited. Its stdout closes a moment before the
+/// process does, hence the wait; one still running after it keeps its slot, since
+/// dropping a `Child` does not end it.
+async fn drop_exited(slot: &mut Option<Session>) {
+    let Some(session) = slot.as_mut() else { return };
+    if tokio::time::timeout(std::time::Duration::from_secs(1), session.child.wait()).await.is_ok_and(|exit| exit.is_ok()) {
+        slot.take();
     }
 }
 
@@ -1124,7 +1138,7 @@ impl SessionManager {
         let linked_issues = &expanded.linked;
 
         if is_new_session {
-            let mut task_creation = if crate::orchestration::tasks::tracked_create(session_id).await? {
+            let mut creating = if crate::orchestration::tasks::tracked_create(session_id).await? {
                 let guard = self.slot(session_id).await.lock_owned().await;
                 if crate::orchestration::tasks::dispatch_canceled(session_id, None).await? { bail!("the delegated task was canceled"); }
                 Some(guard)
@@ -1328,6 +1342,13 @@ impl SessionManager {
                 app,
             )
             .await?;
+            // Held until the session is in its slot, as a resume holds it: a child
+            // dying in between would settle as nobody's, and the end of its turn
+            // would never reach the log. Not pi, whose send can wait on the
+            // reader's answer, and delete would wait with it.
+            if creating.is_none() && harness != Harness::Pi {
+                creating = Some(self.slot(session_id).await.lock_owned().await);
+            }
             if target == PromptTarget::Automation {
                 session.status.lock().await.skip_limit_retry = true;
             }
@@ -1362,7 +1383,7 @@ impl SessionManager {
             // back rather than returning empty — otherwise the frontend's first
             // render drops the user's own message.
             let events = list_session_events(session_id).await?;
-            match task_creation.as_mut() {
+            match creating.as_mut() {
                 Some(guard) => **guard = Some(session),
                 None => *self.slot(session_id).await.lock().await = Some(session),
             }
@@ -5052,6 +5073,33 @@ mod tests {
 
         let same = tokio::time::timeout(Duration::from_millis(50), manager.stop_task("busy", "t")).await;
         assert!(same.is_err(), "ran over its own session's send");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_exited_child_leaves_its_slot_and_a_live_one_stays() {
+        let session = |script: &str| {
+            let mut child = tokio::process::Command::new("/bin/sh")
+                .args(["-c", script])
+                .stdin(std::process::Stdio::piped())
+                .kill_on_drop(true)
+                .spawn()
+                .unwrap();
+            let stdin = Transport::Lines(Arc::new(Mutex::new(child.stdin.take().unwrap())));
+            Some(Session {
+                mcp: None, id: "s".into(), child, stdin, harness: Harness::ClaudeCode, model: ModelId::default(),
+                effort: None, permission_mode: ApprovalPolicy::Auto, fast: false, seq: Default::default(),
+                status: Default::default(), pending_permissions: Default::default(), queued: Default::default(),
+            })
+        };
+        // Still on its way out when asked, as a child is when its stdout closes.
+        let mut dying = session("sleep 0.1; exit 3");
+        drop_exited(&mut dying).await;
+        assert!(dying.is_none());
+
+        let mut alive = session("sleep 30");
+        drop_exited(&mut alive).await;
+        assert!(alive.is_some());
     }
 
     #[cfg(windows)]
