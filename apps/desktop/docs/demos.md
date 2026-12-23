@@ -106,3 +106,9 @@ Open Search in the [thread demo](../demo/new-task-home.html) with the magnifying
 [chat-file.html](../demo/chat-file.html) mounts an assistant response that links files the agent wrote, for the download chip: a link inside a sentence draws compact, at line height, and one alone in its paragraph keeps the full card. Download answers "unavailable", since the page has no server.
 
 [window-controls.html](../demo/window-controls.html) mounts the real `AppShell` with the frameless window's buttons on Windows, or on Linux with `?platform=linux`. It fakes `navigator.platform` before anything imports `platform.ts`, and a stubbed window bridge lists what each button sends, maximize flipping to restore. Hold the pointer on maximize for half a second to see the snap layouts call go out.
+
+[fields.html](../demo/fields.html) mounts what used to be native fields (#129): the automation schedule's date and time pills, an atom routine's form, the activity range, a canvas color, Appearance's colors, the video player's bars and a file button. Each part prints what it last stored, which no screenshot shows.
+
+[file-tree.html](../demo/file-tree.html) mounts the Files tree over a faked folder: arrow keys, opening, and revealing a file without taking focus. `?rows=2000` adds a folder that size, to time opening it.
+
+[folds.html](../demo/folds.html) mounts the real sections that open and close: pull request checks, the canvas Theme list, the spend popover, interrupted work, machine launch, a shared transcript, Usage, Billing and Import. It answers `transcriptRead` itself, so no Cloud is needed.

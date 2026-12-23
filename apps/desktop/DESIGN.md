@@ -43,11 +43,17 @@ Then value: bare `data-tauri-drag-region` = **self only**, drag start only where
 
 ## Component layer
 
-**Every control = UI SDK part, through wrapper in [components/ui](src/components/ui).** `@ui-sdk/react` own keys, focus, dismissal and placement; wrapper own look. Plain control with look of its own = `ButtonBase`, `InputBase`, `TextareaBase`, `SwitchBase`, `CheckboxBase`: no style, same markup as native one. Picking one of few = `RadioGroup`, view switch = `Tabs`, search over list = `Command`. Never `<button>` by hand in `src/components`. Native stay only where browser or OS draw the control: file, color, date and range input, plus checkbox and radio inside form.
+**Every control = UI SDK part, through wrapper in [components/ui](src/components/ui).** `@ui-sdk/react` own keys, focus, dismissal and placement; wrapper own look. Plain control with look of its own = `ButtonBase`, `InputBase`, `TextareaBase`, `SwitchBase`, `CheckboxBase`: no style, same markup as native one. Picking one of few = `RadioGroup`, view switch = `Tabs`, search over list = `Command`. Never `<button>` by hand in `src/components`. Never native `<select>`, `<details>`, `<progress>` or typed input either:
 
-**Five things there fail silently:**
+- Checkbox = `Checkbox`, slider = `Slider`, progress = `Progress`, section that open = `Fold`.
+- Color = `ColorButton`, date = `DateField`, time = `TimeField`.
+- File = `useFilePicker` + `FilePicker`. Dialog itself stay the system's.
+
+**Seven things there fail silently:**
 
 - **State = `data-open`, `data-checked`, `data-selected`, `data-highlighted`**, no `data-state`. Wrong attribute = style that never apply, no error.
+- **Tailwind `data-selected:` never match UI SDK part.** `shadcn/tailwind.css` make it want `="true"`, UI SDK write it empty. Use `aria-selected:`.
+- **Moving focus back while UI SDK still moving it close popup in WebKit.** `DateField` wait one `setTimeout`, so typing go on with calendar open.
 - **In `Command`, `aria-selected` mean lit row, always.** UI SDK write it live over whatever row pass. Row already picked say so with `aria-checked`.
 - **Page listener for Escape ask `popupTakesEscape()` first** ([layer.ts](src/components/ui/layer.ts)). UI SDK close popup from document listener added after page's own, so with focus outside popup page's listener run first — and in composer that stop agent's turn.
 - **Popup opening to side want width of its own**, `w-max` at least. UI SDK pin it beside trigger before it measure, so auto width shrink to room left, look like it fit, and wrap its text rather than flip.
