@@ -107,7 +107,6 @@
   gap: 8px;
   margin: 6px 4px 0;
 }
-.board-also-post input { accent-color: var(--primary); height: 14px; width: 14px; }
 
 .board-divider {
   align-items: center;

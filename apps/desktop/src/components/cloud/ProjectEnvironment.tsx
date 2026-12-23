@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { useEffect, useState } from "react";
 import { KeyRound, Puzzle, SquareTerminal, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -66,7 +67,7 @@ export function ProjectEnvironment({ panel, close, workspace, project, owner, si
           <label className="grid gap-1">Setup script
             <TextareaBase name="setup" aria-label="Setup script" disabled={pending} defaultValue={config.setup} className="resize-y rounded-xl border bg-background p-3 font-mono" rows={4} placeholder="pnpm install" />
           </label>
-          <label className="flex items-center gap-2"><input type="checkbox" name="snapshots" disabled={pending} defaultChecked={config.snapshots} />
+          <label className="flex items-center gap-2"><Checkbox name="snapshots" disabled={pending} defaultChecked={config.snapshots} />
             {versioned ? "Allow private snapshots even when project snapshots are off" : "Snapshots enabled"}</label>
           {!versioned && <p className="text-muted-foreground">{config.built ? "Last built " + new Date(config.built.at * 1000).toLocaleString() + ". " : ""}
             Snapshots are private and only apply to matching machines. Keep secrets out of scripts.</p>}

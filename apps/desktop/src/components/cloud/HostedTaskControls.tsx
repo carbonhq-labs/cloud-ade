@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { useState } from "react";
 import { Monitor, Users } from "lucide-react";
 import { DialogTrigger } from "@ui-sdk/react/dialog";
@@ -86,8 +87,8 @@ function TaskAccess({ w, m, overview, size }: Props & { size?: Size }) {
           </label>
           <p>Only share with someone you trust. They can read the entire task and use the agent to change code and access the machine’s environment, including secrets. Publishing pauses and stays on hold after you revoke access.</p>
           <label className="flex items-start gap-2">
-            <input type="checkbox" className="mt-1" required disabled={flow.pending || !email.trim()} checked={consent === terms}
-              onChange={e => setConsent(e.target.checked ? terms : "")} />
+            <Checkbox className="mt-1" required disabled={flow.pending || !email.trim()} checked={consent === terms}
+              onCheckedChange={on => setConsent(on ? terms : "")} />
             <span>I trust this teammate with the task and environment. Their replies use my Anthropic API key and {size.weight}× workspace minutes.</span>
           </label>
           <Button className="justify-self-end" disabled={flow.pending || !email.trim() || consent !== terms}>Grant access</Button>

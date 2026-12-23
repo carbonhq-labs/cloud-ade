@@ -78,7 +78,7 @@ it("uses the chosen order and disables models for every connection serving them"
   expect(change).toHaveBeenLastCalledWith({ op: "policy", patch: { disabled: ["gpt-5.5"] } });
   state = { ...state, disabled: ["gpt-5.5"] };
   await render();
-  expect(input("Enable all models").indeterminate).toBe(true);
+  expect(input("Enable all models").getAttribute("aria-checked")).toBe("mixed");
   await click(input("Enable all models"));
   expect(change).toHaveBeenLastCalledWith({ op: "policy", patch: { disabled: [] } });
   await click(document.getElementById("spread-usage")!);

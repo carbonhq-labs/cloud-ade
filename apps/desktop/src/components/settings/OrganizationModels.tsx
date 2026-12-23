@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, Ellipsis, Pencil, Plus, Trash2 } from "lucide-react";
 import CarbonIcon from "@/components/CarbonIcon";
@@ -127,9 +128,9 @@ function ModelTable({ state, catalog, details, patch }: Pick<Props, "state" | "c
       <table className="w-full text-left text-ui tabular-nums">
         <thead>
           <tr className="whitespace-nowrap text-muted-foreground [&>th]:pr-4 [&>th]:pb-3 [&>th]:font-normal">
-            <th><input type="checkbox" aria-label={term ? "Enable matching models" : "Enable all models"} disabled={!state.admin}
-              checked={count === matches.length} ref={el => { if (el) el.indeterminate = count > 0 && count < matches.length; }}
-              onChange={e => setMatches(e.target.checked)} /></th>
+            <th><Checkbox aria-label={term ? "Enable matching models" : "Enable all models"} disabled={!state.admin}
+              checked={count > 0 && count < matches.length ? "indeterminate" : count === matches.length}
+              onCheckedChange={on => setMatches(on)} /></th>
             <th>Model</th><th>Served by</th><th>Input $</th><th>Output $</th><th>Reasoning</th>
           </tr>
         </thead>
@@ -139,8 +140,8 @@ function ModelTable({ state, catalog, details, patch }: Pick<Props, "state" | "c
             const rates = ratesFor(id);
             const label = model?.label ?? id;
             return <tr key={id} className="border-t border-hairline [&>td]:py-2.5 [&>td]:pr-4">
-              <td><input type="checkbox" aria-label={`Enable ${label}`} disabled={!state.admin} checked={!disabled.has(id)}
-                onChange={e => patch({ disabled: e.target.checked ? state.disabled.filter(other => other !== id) : [...state.disabled, id] })} /></td>
+              <td><Checkbox aria-label={`Enable ${label}`} disabled={!state.admin} checked={!disabled.has(id)}
+                onCheckedChange={on => patch({ disabled: on ? state.disabled.filter(other => other !== id) : [...state.disabled, id] })} /></td>
               <td className="min-w-32">{label}</td>
               <td className="min-w-24 text-muted-foreground">{disabled.has(id) ? "Off" : servedBy.get(id)?.join(", ") || "—"}</td>
               <td>{rates?.[0] ?? "—"}</td><td>{rates?.[1] ?? "—"}</td>

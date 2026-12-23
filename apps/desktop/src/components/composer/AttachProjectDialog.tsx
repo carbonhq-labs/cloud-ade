@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { openCloudSettings, useCloudAccount } from "@/lib/workspaceCloud";
 import { remoteOf } from "@/lib/projectMachines";
 import { LOCAL_MACHINE_LOWER } from "@/lib/platform";
@@ -270,7 +271,7 @@ export default function AttachProjectDialog({
         </div>
 
         {cloudReady && !localOnly && !linkTo && server === LOCAL && <div className="flex items-center justify-between gap-2 text-ui">
-          <label className="flex items-center gap-2"><input type="checkbox" checked={share} onChange={e => setShare(e.target.checked)} />Choose workspace access after attaching</label>
+          <label className="flex items-center gap-2"><Checkbox checked={share} onCheckedChange={on => setShare(on)} />Choose workspace access after attaching</label>
           <Button size="sm" variant="outline" type="button" onClick={() => { onClose(); openCloudSettings.emit("workspaceProjects"); }}>Empty Cloud project</Button>
         </div>}
         {failure && <p className="text-ui whitespace-pre-wrap text-destructive">{failure}</p>}

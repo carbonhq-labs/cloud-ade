@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowUpRight, ChevronDown, ChevronLeft, Database, Plus, Search, X } from "lucide-react";
@@ -253,8 +254,8 @@ function Endpoint({ provider, initial, back, close, check, save, catalog }: Prop
             {available.length > 0 ? <div className="p-3">
               <div className="flex items-center gap-2">
                 <label className="flex min-w-0 cursor-pointer items-center gap-2">
-                  <input type="checkbox" checked={all} ref={node => { if (node) node.indeterminate = !all && models.length > 0; }}
-                    onChange={() => setModels(all ? [] : available)} />
+                  <Checkbox checked={!all && models.length > 0 ? "indeterminate" : all}
+                    onCheckedChange={() => setModels(all ? [] : available)} />
                   <ProviderIcon provider={provider.id} />Every {provider.name} model
                 </label>
                 <Button type="button" size="icon-sm" variant="ghost" className="ml-auto" aria-expanded={expanded}
@@ -262,8 +263,8 @@ function Endpoint({ provider, initial, back, close, check, save, catalog }: Prop
               </div>
               {expanded && <div className="ml-5 max-h-80 overflow-y-auto">
                 {available.map(model => <label key={model} className="flex cursor-pointer items-center gap-2 py-1.5 wrap-anywhere">
-                  <input type="checkbox" checked={selected.has(model)}
-                    onChange={e => setModels(e.target.checked ? [...models, model] : models.filter(id => id !== model))} />
+                  <Checkbox checked={selected.has(model)}
+                    onCheckedChange={on => setModels(on ? [...models, model] : models.filter(id => id !== model))} />
                   {model}
                 </label>)}
               </div>}

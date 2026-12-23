@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent as DialogPopup, DialogTitle as DialogHeading } from "@ui-sdk/react/dialog";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Info, Plus, Search, X } from "lucide-react";
@@ -174,8 +175,8 @@ export default function ReviewRepositories({ w, overview }: { w: Workspace; over
           needle ? "No matching repositories." : "No repositories are reviewed yet; add one to start."}
       </p> : <div className="settings-card review-table" role="table" aria-label="Repositories">
         <div role="row" className="review-grid review-head">
-          <span role="columnheader"><input type="checkbox" aria-label="Select all repositories"
-            checked={selected.length === visible.length} onChange={e => setPicked(e.target.checked ? new Set(visible.map(p => p.id)) : new Set())} /></span>
+          <span role="columnheader"><Checkbox aria-label="Select all repositories"
+            checked={selected.length === visible.length} onCheckedChange={on => setPicked(on ? new Set(visible.map(p => p.id)) : new Set())} /></span>
           <span role="columnheader">Repository</span>
           <span role="columnheader" className="review-billing">Billing</span>
           <span role="columnheader" className="flex items-center gap-1">GitHub status
@@ -191,7 +192,7 @@ export default function ReviewRepositories({ w, overview }: { w: Workspace; over
           const s = row?.settings;
           const busy = !s || !!row.saving;
           return <div role="row" key={p.id} className="review-grid review-row" aria-selected={picked.has(p.id)}>
-            <span role="cell"><input type="checkbox" aria-label={`Select ${p.repo}`} checked={picked.has(p.id)} onChange={e => toggle(p.id, e.target.checked)} /></span>
+            <span role="cell"><Checkbox aria-label={`Select ${p.repo}`} checked={picked.has(p.id)} onCheckedChange={on => toggle(p.id, on)} /></span>
             <span role="cell" className="min-w-0">
               <ButtonBase type="button" className="review-name" onClick={() => setSheet({ id: p.id })}>
                 <GitHubIcon className="shrink-0 text-muted-foreground" /><span className="truncate">{p.repo}</span>

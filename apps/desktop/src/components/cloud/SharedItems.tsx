@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { TrackerIssues } from "./TrackerSources";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Cloud, FileText, Folder, Plus, Trash2 } from "lucide-react";
@@ -5,10 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Input, TextareaBase } from "@/components/ui/input";
-import { SelectField } from "@/components/ui/select-field";
 import { channel } from "@/lib/channel";
 import { request, requireCanvasAccess, useCloudAccount, type Workspace } from "@/lib/workspaceCloud";
 import type { CanvasFile } from "@/lib/canvasFile";
+import { SelectField } from "@/components/ui/select-field";
 
 const CanvasEditor = lazy(() => import("@/components/canvases/sdk/CanvasEditor").then(m => ({ default: m.CanvasEditor })));
 type Kind = "space" | "folder" | "canvas" | "page" | "issue";
@@ -69,6 +70,8 @@ export function CopyDialog() {
   </Dialog>;
 }
 
+const pill = "h-auto rounded-full bg-background px-3 py-1";
+
 export function SharedItems({ collection, inline = false, search = "" }: { collection: Collection; inline?: boolean; search?: string }) {
   const { w, overview } = useCloudAccount();
   const [open, setOpen] = useState(false);
@@ -92,6 +95,7 @@ function Library({ w, user, collection, search }: { w: Workspace; user: string; 
   const [items, setItems] = useState<Item[]>([]);
   const [parent, setParent] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>();
+  const states = w.workflow?.states ?? ["Open", "In progress", "Done"];
   const [deleting, setDeleting] = useState<Item>();
   const [canvas, setCanvas] = useState<Item>();
   const [error, setError] = useState("");
@@ -151,7 +155,7 @@ function Library({ w, user, collection, search }: { w: Workspace; user: string; 
         const form = new FormData(event.currentTarget);
         const values = Object.fromEntries(form);
         void run(async () => {
-          const { id } = await request<{ id: string }>("sharedWrite", { ...draft, ...values, labels: form.getAll("labels"), workspace });
+          const { id } = await request<{ id: string }>("sharedWrite", { ...draft, ...(draft.kind === "issue" && { state: draft.state ?? states[0], assignee: draft.assignee ?? "" }), ...values, labels: form.getAll("labels"), workspace });
           setDraft(undefined);
           await refresh();
           if (draft.kind === "canvas") setCanvas({ ...draft, title: String(values.title), id } as Item);
@@ -162,14 +166,12 @@ function Library({ w, user, collection, search }: { w: Workspace; user: string; 
         {(draft.kind === "page" || draft.kind === "issue") && <TextareaBase name="body" aria-label="Content" className="min-h-44 rounded-lg border border-border bg-background p-3 select-text"
           defaultValue={draft.body} placeholder={draft.kind === "issue" ? "Description" : "Write in Markdown…"} />}
         {draft.kind === "issue" && <div className="flex flex-wrap gap-3">
-          <select className="rounded-full border border-border bg-background px-3 py-1" name="state" aria-label="Status" defaultValue={draft.state}>
-            {(w.workflow?.states ?? ["Open", "In progress", "Done"]).map(state => <option key={state}>{state}</option>)}
-          </select>
-          <select className="rounded-full border border-border bg-background px-3 py-1" name="assignee" aria-label="Assignee" defaultValue={draft.assignee ?? ""}>
-            <option value="">Unassigned</option>{w.members.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </select>
+          <SelectField label="Status" className={pill} value={draft.state ?? states[0]} onChange={state => setDraft({ ...draft, state })}
+            options={states.map(value => ({ value, label: value }))} />
+          <SelectField label="Assignee" className={pill} value={draft.assignee ?? ""} onChange={assignee => setDraft({ ...draft, assignee })}
+            options={[{ value: "", label: "Unassigned" }, ...w.members.map(m => ({ value: m.id, label: m.name }))]} />
           {w.workflow?.labels.map(label => <label key={label} className="flex items-center gap-1">
-            <input type="checkbox" name="labels" value={label} defaultChecked={draft.labels?.includes(label)} />{label}
+            <Checkbox name="labels" value={label} defaultChecked={draft.labels?.includes(label)} />{label}
           </label>)}
         </div>}
         <p className="text-muted-foreground">Everyone in {w.name} can view and edit this {names[draft.kind]}.</p>

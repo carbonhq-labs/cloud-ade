@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { useCallback, useEffect, useId, useState } from "react";
 import { DeleteNowDialog, daysLeft, purgeDay } from "@/components/board/BoardChannelDelete";
 import { CancelOrConfirm } from "@/components/settings/InRowConfirm";
@@ -138,7 +139,7 @@ function IssueForm({ server, onIssued, onCancel }: { server: string; onIssued: (
         <Input autoFocus placeholder="vb on my laptop" value={name} onChange={(e) => setName(e.target.value)} />
       </label>
       <label className="flex items-start gap-2">
-        <input type="checkbox" className="mt-1" checked={guest} onChange={(e) => setGuest(e.target.checked)} />
+        <Checkbox className="mt-1" checked={guest} onCheckedChange={(on) => setGuest(on)} />
         <span>
           <span className="block font-medium">For someone else</span>
           <span className="text-muted-foreground">

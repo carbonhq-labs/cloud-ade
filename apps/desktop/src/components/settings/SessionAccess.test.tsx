@@ -53,8 +53,8 @@ it("requires consent, preselects only recent sessions and imports after mapping"
   expect(invoke).toHaveBeenCalledTimes(1);
   await click(button("Allow"));
   await click(button("Claude Code"));
-  const group = document.querySelector<HTMLInputElement>('input[aria-label="studio/editor"]')!;
-  expect(group.indeterminate).toBe(true);
+  const group = document.querySelector('[role="checkbox"][aria-label="studio/editor"]')!;
+  expect(group.getAttribute("aria-checked")).toBe("mixed");
   expect(document.body.textContent).toContain("1 selected");
   await click(button("Next"));
   expect(document.body.textContent).toContain("Map projects");

@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { useEffect, useState, type ReactNode } from "react";
 import { Lock, ShieldAlert, TriangleAlert } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -178,11 +179,10 @@ export default function BoardFields({
               </p>
               {posts && (
                 <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={allow || channel.allowed}
                     disabled={channel.allowed}
-                    onChange={(e) => onAllow(e.target.checked)}
+                    onCheckedChange={(on) => onAllow(on)}
                   />
                   Post results here, where they can read them
                 </label>

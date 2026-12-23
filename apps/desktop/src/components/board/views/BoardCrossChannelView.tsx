@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import type { Atom, AtomBoard } from "@/components/atoms/types";
 import { XmarkOutline18 } from "@/components/icons/nucleo";
@@ -133,7 +134,7 @@ function InlineReply({ root, onSend, mentions }: Parameters<Composer>[0] & { men
       <BoardComposer placeholder="Reply…" draftKey={`board-thread:${root.channel}:${root.id}`} mentions={mentions}
         onSend={async (text, _labels, attachments) => { await onSend(text, alsoPost, attachments); setAlsoPost(false); }} />
       <label className="board-also-post">
-        <input type="checkbox" checked={alsoPost} onChange={(event) => setAlsoPost(event.currentTarget.checked)} />
+        <Checkbox checked={alsoPost} onCheckedChange={(on) => setAlsoPost(on)} />
         Also post to {root.channel}
       </label>
     </div>

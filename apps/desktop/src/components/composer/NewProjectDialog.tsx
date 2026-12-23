@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { ChevronDown, Folder, GitBranch, History, Inbox, Laptop, Link, Lock, Plus, Smile } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { InputBase } from "@/components/ui/input";
@@ -102,7 +103,7 @@ function ProjectAccess({ name, repo, canSetup, setup, onSetup, close }: {
       <div className="flex items-center justify-between">Access <span className="flex items-center gap-1 text-muted-foreground"><Lock className="size-3.5" />Only you</span></div>
       <div className="flex items-center gap-2"><span className="grid size-6 shrink-0 place-items-center rounded-md bg-accent">{owner[0]}</span>
         <span className="min-w-0 truncate">{owner}</span><span className={hint}>Owner</span></div>
-      {canSetup ? <label className="flex items-center gap-2"><input type="checkbox" checked={setup} onChange={e => onSetup(e.target.checked)} />
+      {canSetup ? <label className="flex items-center gap-2"><Checkbox checked={setup} onCheckedChange={on => onSetup(on)} />
         Set up workspace sharing after creation</label> :
         <p className="text-xs text-muted-foreground">Workspace sharing is unavailable for this project.</p>}
       <div className="flex items-center justify-between border-t border-hairline pt-3">

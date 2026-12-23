@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { useState } from "react";
 import { BookOpen, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -83,8 +84,8 @@ function DraftRow({ tasks, index, change }: { tasks: Draft[]; index: number; cha
     {index > 0 && <fieldset className="grid min-w-0 gap-1">
       <legend className="mb-1 text-xs text-muted-foreground">Wait for</legend>
       {tasks.slice(0, index).map((prior, i) => <label key={i} className="flex items-start gap-2">
-        <input className="mt-0.5" type="checkbox" checked={deps.includes(i + 1)} onChange={e => patch({
-          dependsOn: e.target.checked ? [...deps, i + 1].sort((a, b) => a - b) : deps.filter(n => n !== i + 1),
+        <Checkbox className="mt-0.5" checked={deps.includes(i + 1)} onCheckedChange={on => patch({
+          dependsOn: on ? [...deps, i + 1].sort((a, b) => a - b) : deps.filter(n => n !== i + 1),
         })} />
         {i + 1}. {prior.title.trim() || "Untitled task"}
       </label>)}

@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type SVGProps } from "react";
 
 import { Command, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -288,11 +289,9 @@ export default function NewTab({ context, active, cwd, tools, openFile, openUrl,
               return (
                 <li key={tool} className="flex h-9 items-center gap-2 rounded-md px-1">
                   <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-ui">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={on}
-                      onChange={() => set(togglePin(layout, tool))}
-                      className="size-3.5 accent-(--primary)"
+                      onCheckedChange={() => set(togglePin(layout, tool))}
                     />
                     <NewTabToolIcon tool={tool} className="size-4 shrink-0 text-muted-foreground" />
                     <span className="truncate">{label}</span>

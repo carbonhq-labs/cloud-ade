@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { useState, type ReactNode } from "react";
 import { Check, CircleAlert, Hash, Undo2, X } from "lucide-react";
 
@@ -104,7 +105,7 @@ function ReplyBox({ root, channel, mentions, onReply, disabled, mentionRequest }
       <BoardComposer placeholder="Reply…" draftKey={`board-thread:${channel}:${root}`} mentions={mentions} disabled={disabled} mentionRequest={mentionRequest}
         onSend={async (text, _labels, attachments) => { await onReply(text, alsoPost, attachments); setAlsoPost(false); }} />
       <label className="board-also-post">
-        <input type="checkbox" checked={alsoPost} disabled={disabled} onChange={(event) => setAlsoPost(event.currentTarget.checked)} />
+        <Checkbox checked={alsoPost} disabled={disabled} onCheckedChange={(on) => setAlsoPost(on)} />
         Also post to {channel}
       </label>
     </div>
