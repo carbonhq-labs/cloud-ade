@@ -22,7 +22,7 @@ use objc2::runtime::{AnyClass, AnyObject, Bool, NSObjectProtocol, Sel};
 #[cfg(target_os = "macos")]
 use objc2::{msg_send, sel};
 #[cfg(target_os = "macos")]
-use objc2_app_kit::{NSApplication, NSEvent, NSView};
+use objc2_app_kit::{NSApplication, NSEvent, NSEventType, NSView};
 #[cfg(target_os = "macos")]
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
 use serde::{Deserialize, Serialize};
@@ -2059,6 +2059,26 @@ mod keyboard_tests {
     }
 }
 
+/// Whether a key would match a menu item by having no character, as a chord
+/// from `carbon browser press` does. CEF offers a key nobody took to the Mac
+/// menu bar, where AppKit matches ⌘ with no character to the first item
+/// without a shortcut: About Carbon. Read off the `NSEvent`, since CEF also
+/// reports the reader's own arrows and function keys as character 0.
+#[cfg(target_os = "macos")]
+fn has_no_character(os_event: NativeKeyEvent<'_>) -> bool {
+    // SAFETY: on a Mac CEF hands over the key's `NSEvent`, alive for the call.
+    let Some(event) = (unsafe { os_event.cast::<NSEvent>().as_ref() }) else { return false };
+    // AppKit raises when a modifier-only event is asked for its characters.
+    event.r#type() == NSEventType::KeyDown
+        && event.characters().is_none_or(|c| c.is_empty())
+        && event.charactersIgnoringModifiers().is_none_or(|c| c.is_empty())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn has_no_character(_: NativeKeyEvent<'_>) -> bool {
+    false
+}
+
 wrap_keyboard_handler! {
     struct CarbonKeyboard;
 
@@ -2103,11 +2123,11 @@ wrap_keyboard_handler! {
             &self,
             _browser: Option<&mut Browser>,
             event: Option<&KeyEvent>,
-            _os_event: NativeKeyEvent<'_>,
+            os_event: NativeKeyEvent<'_>,
         ) -> ::std::os::raw::c_int {
             match event.and_then(Chord::read) {
-                Some(chord) if !chord.page_only() => chord.forward() as _,
-                _ => 0,
+                Some(chord) if !chord.page_only() && chord.forward() => 1,
+                _ => has_no_character(os_event) as _,
             }
         }
     }
@@ -2136,6 +2156,51 @@ mod chord_tests {
         let chord = Chord::read(&event(0x43, 3)).unwrap();
         assert_eq!(chord.ch, 'c');
         assert!(chord.page_only());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_chord_without_a_character_never_reaches_the_menu() {
+        use objc2::{rc::Retained, ClassType};
+        use objc2_app_kit::NSEventModifierFlags;
+        use objc2_foundation::NSString;
+
+        let handler = CarbonKeyboard::new();
+        // `character` is what CEF reports, `typed` what the `NSEvent` holds.
+        let reaches_menu = |kind: NSEventType, vk: i32, shift: bool, character: u16, typed: &str| {
+            let mut key = event(vk, character);
+            let mut flags = NSEventModifierFlags::Command;
+            if shift {
+                key.modifiers |= 2;
+                flags |= NSEventModifierFlags::Shift;
+            }
+            let typed = NSString::from_str(typed);
+            let native: Retained<NSEvent> = unsafe {
+                msg_send![
+                    NSEvent::class(),
+                    keyEventWithType: kind,
+                    location: NSPoint::new(0.0, 0.0),
+                    modifierFlags: flags,
+                    timestamp: 0.0f64,
+                    windowNumber: 0isize,
+                    context: std::ptr::null::<AnyObject>(),
+                    characters: &*typed,
+                    charactersIgnoringModifiers: &*typed,
+                    isARepeat: false,
+                    keyCode: 0u16,
+                ]
+            };
+            handler.on_key_event(None, Some(&key), Retained::as_ptr(&native) as *mut u8) == 0
+        };
+        // ⌘A stays in the page and ⌘End has no name in the app, so neither
+        // is taken before the menu bar's turn.
+        assert!(!reaches_menu(NSEventType::KeyDown, 0x41, false, 0, ""));
+        assert!(!reaches_menu(NSEventType::KeyDown, 0x23, false, 0, ""));
+        assert!(!reaches_menu(NSEventType::KeyDown, 0x23, true, 0, ""));
+        // The reader's own ⌘C and ⌘End still reach it.
+        assert!(reaches_menu(NSEventType::KeyDown, 0x43, false, 'c' as u16, "c"));
+        assert!(reaches_menu(NSEventType::KeyDown, 0x23, false, 0, "\u{F72B}"));
+        assert!(reaches_menu(NSEventType::FlagsChanged, 0x5B, false, 0, ""));
     }
 
     #[test]

@@ -1519,7 +1519,8 @@ fn key_events(spec: &str) -> Result<(Value, Value), String> {
         "Escape" | "Esc" => ("Escape", "Escape".into(), 27, None),
         "Backspace" => ("Backspace", "Backspace".into(), 8, None),
         "Delete" => ("Delete", "Delete".into(), 46, None),
-        "Space" => (" ", "Space".into(), 32, Some(" ".into())),
+        // With its text, ⌘Space nobody took opened the Mac's emoji picker.
+        "Space" => (" ", "Space".into(), 32, (modifiers & !8 == 0).then(|| " ".into())),
         "ArrowUp" | "Up" => ("ArrowUp", "ArrowUp".into(), 38, None),
         "ArrowDown" | "Down" => ("ArrowDown", "ArrowDown".into(), 40, None),
         "ArrowLeft" | "Left" => ("ArrowLeft", "ArrowLeft".into(), 37, None),
@@ -1751,8 +1752,13 @@ mod tests {
         let (down, _) = key_events("Meta+a").unwrap();
         assert_eq!(down["modifiers"], 4);
         assert_eq!(down["type"], "rawKeyDown");
+        let (down, _) = key_events("Meta+Space").unwrap();
+        assert_eq!(down["type"], "rawKeyDown");
+        assert!(down.get("text").is_none());
         let (down, _) = key_events("a").unwrap();
         assert_eq!(down["text"], "a");
+        let (down, _) = key_events("Shift+Space").unwrap();
+        assert_eq!(down["text"], " ");
         let (down, up) = key_events("Enter").unwrap();
         assert_eq!(down["windowsVirtualKeyCode"], 13);
         assert_eq!(up["type"], "keyUp");

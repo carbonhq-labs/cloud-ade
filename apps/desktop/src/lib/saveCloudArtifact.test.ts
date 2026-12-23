@@ -5,6 +5,8 @@ import { invoke } from "./transport";
 const native = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: native, convertFileSrc: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(), listen: vi.fn() }));
+// `invoke` counts this command through a lazy import, a second native call that lands whenever it loads.
+vi.mock("@/lib/analytics", () => ({ trackFeature: vi.fn() }));
 
 afterEach(() => {
   vi.useRealTimers();
