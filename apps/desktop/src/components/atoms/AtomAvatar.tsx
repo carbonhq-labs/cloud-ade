@@ -5,6 +5,7 @@ import { avatarSeed } from "@/lib/avatarSeed";
 import { useTheme } from "@/hooks/useTheme";
 import { isAppActive, onAppActiveChange } from "@/lib/appActive";
 import { ATOM_COLORS, atomColor, atomLook } from "./looks";
+import AtomGlyph from "./AtomGlyph";
 import { molecule } from "./molecule";
 import type { AtomPresence } from "./types";
 import "./AtomAvatar.css";
@@ -14,17 +15,24 @@ export const ATOM_PRESENCE_LABEL = {
   blocked: "Blocked · needs your input", done: "Done",
 } satisfies Record<AtomPresence, string>;
 
-/// A saved look uses the same model in the roster and chat header.
+function savedLook(look: string) {
+  const model = atomLook(look);
+  const tint = atomColor(look);
+  return { model, color: tint && ATOM_COLORS[tint], seed: look === model || tint ? 0 : avatarSeed(look) };
+}
+
+export function StillAtomAvatar({ look, size }: { look: string; size: number }) {
+  return <AtomGlyph {...savedLook(look)} size={size} />;
+}
+
 export default memo(function AtomAvatar({ look, presence, size, railIcon = false }: {
   look: string; presence: AtomPresence; size: number; railIcon?: boolean;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const target = useRef(presence);
   const repaint = useRef<() => void>(undefined);
-  const model = atomLook(look);
-  const tint = atomColor(look);
+  const { model, color, seed } = savedLook(look);
   const { resolvedMode } = useTheme();
-  const seed = look === model || tint ? 0 : avatarSeed(look);
 
   useLayoutEffect(() => {
     target.current = presence;
@@ -35,7 +43,7 @@ export default memo(function AtomAvatar({ look, presence, size, railIcon = false
     const host = canvas.current;
     const ctx = host?.getContext("2d");
     if (!host || !ctx) return;
-    const paint = molecule(model, seed, target.current, size, tint && ATOM_COLORS[tint], railIcon || (!!tint && resolvedMode === "dark"));
+    const paint = molecule(model, seed, target.current, size, color, railIcon || (!!color && resolvedMode === "dark"));
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     let visible = true;
     let frame = 0;
@@ -87,12 +95,12 @@ export default memo(function AtomAvatar({ look, presence, size, railIcon = false
       document.removeEventListener("visibilitychange", wake);
       offActive();
     };
-  }, [model, seed, size, tint, resolvedMode, railIcon]);
+  }, [model, seed, size, color, resolvedMode, railIcon]);
 
   const icon = (
     <canvas ref={canvas} role={railIcon ? undefined : "img"} aria-hidden={railIcon || undefined}
       aria-label={railIcon ? undefined : ATOM_PRESENCE_LABEL[presence]} data-presence={presence} data-model={model}
-      className={tint ? "shrink-0" : "atom-avatar shrink-0"} style={{ width: size, height: size }} />
+      className={color ? "shrink-0" : "atom-avatar shrink-0"} style={{ width: size, height: size }} />
   );
   if (railIcon) return icon;
   return (

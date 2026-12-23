@@ -221,7 +221,7 @@ import NewTab, { type NewTabAction } from "@/components/layout/NewTab";
 import { PlusOutline18 } from "@/components/icons/nucleo/PlusOutline18";
 import { ChatBubbleOvalLeftIcon } from "@heroicons/react/16/solid";
 import Orb from "@/components/Orb";
-import AtomAvatar from "@/components/atoms/AtomAvatar";
+import AtomAvatar, { StillAtomAvatar } from "@/components/atoms/AtomAvatar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { attachmentKey, clearAttachments, pickAttachments, restoreAttachments } from "@/hooks/useAttachments";
 import { addAnnotations, restoreAnnotations, type PendingAnnotation } from "@/hooks/useAnnotations";
@@ -4002,7 +4002,6 @@ function App() {
   const requested = requestedPull?.id === pullOwner ? requestedPull.number : undefined;
   const focused = prs.find(pr => pr.number === requested);
   const orderedPulls = focused ? [focused, ...prs.filter(pr => pr !== focused)] : prs;
-  const presenceOf = (atom: Atom) => atomStates.find(state => state.atom.id === atom.id)?.presence ?? "idle";
   const atomDetails = (atom: Atom, open: boolean, onOpenSession: (id: string) => void) => {
     const state = atomStates.find(state => state.atom.id === atom.id);
     return <AtomPanel atom={atom} tasks={state?.tasks ?? []} open={open} presence={state?.presence ?? "idle"}
@@ -4342,9 +4341,7 @@ function App() {
     }
     if (view.kind === "atom") {
       const atom = atoms.inventory?.atoms.find((a) => a.id === view.atomId);
-      return atom
-        ? { label: atom.name, icon: <AtomAvatar look={atom.look} presence={presenceOf(atom)} size={16} /> }
-        : { label: "Atom", icon: <AtomAvatar look="carbon-blue" presence="idle" size={16} /> };
+      return { label: atom?.name ?? "Atom", icon: <StillAtomAvatar look={atom?.look ?? "carbon-blue"} size={16} /> };
     }
     if (view.kind === "new") return { label: "New tab", icon: <PlusOutline18 className="size-3.5 shrink-0 text-muted-foreground" /> };
     return {
@@ -4385,9 +4382,11 @@ function App() {
   const boardLeadTab = boardAnchor ?? litAtomsTab;
   const boardLead = atomsSibling(boardLeadTab);
 
+  const tabAtom = mainGroup ? undefined : activeAtom?.atom;
   const sessionViewTabs: Omit<ComponentProps<typeof ViewTabs>, "active"> = {
     sessionId: browserSessionId,
-    title: viewTitle,
+    title: tabAtom?.name ?? viewTitle,
+    chatIcon: tabAtom && <StillAtomAvatar look={tabAtom.look} size={16} />,
     repoTabs: !!shownSession,
     designCanvas: selectedCanvas,
     fullTools: dock.full,
@@ -4397,7 +4396,7 @@ function App() {
     openTool: showPanel,
     restoreTool: (tab) => changeDock((d) => ({ ...expandTab(d, tab), active: d.active === tab ? null : d.active })),
     closeTool: closeView,
-    rename: mainGroup || !shownSession
+    rename: mainGroup || tabAtom || !shownSession
       ? undefined
       : {
           title: shownSession.title,
@@ -4408,7 +4407,7 @@ function App() {
         },
     tab: viewTab,
     onChange: setViewTab,
-    working: busy,
+    working: busy && !tabAtom,
   };
 
   const openPreviewThread: PreviewSearchProps["onOpen"] = (id, target) => {
@@ -4703,7 +4702,7 @@ function App() {
           key={`${shownAtom.id}:${shownAtom.sessionId}`} atom={shownAtom} dock={shownAtomDock} onDock={changeAtomDock}
           pane={paneState(shownAtom.sessionId)} item={atomItems.find((i) => i.sessionId === shownAtom.sessionId) ?? null}
           rail={sideRail} mainHost={boardOwnRow ? null : atomMainHost} viewsHost={boardOwnRow ? null : atomViewsHost}
-          siblings={atomsRow} onNewTab={openAtomsTab} closeChat={closeLitAtomsTab} alignX={tabsStart} presence={presenceOf(shownAtom)} visible={!settingsOpen && !boardShown} projects={projects}
+          siblings={atomsRow} onNewTab={openAtomsTab} closeChat={closeLitAtomsTab} alignX={tabsStart} visible={!settingsOpen && !boardShown} projects={projects}
           onStopTask={(taskId) => void handleStopTask(taskId, shownAtom.sessionId)}
           openFullTerminal={!boardShown && !settingsOpen && boardTerminalRequest === shownAtom.sessionId
             ? () => setBoardTerminalRequest((current) => current === shownAtom.sessionId ? undefined : current)
