@@ -107,6 +107,7 @@ pub mod notifications;
 pub mod deep_link;
 pub mod orchestration;
 pub(crate) mod peer;
+mod idle_archive;
 pub(crate) mod pr_watch;
 pub mod recovery;
 pub mod secrets;
@@ -737,26 +738,31 @@ async fn set_session_flags(
     if updated.is_none() {
         return Ok(None);
     }
+    if let Some(archived) = archived {
+        follow_archived(session_id, archived).await?;
+    }
+    Ok(updated)
+}
+
+/// What archiving or bringing back a session does past its own flag.
+pub(crate) async fn follow_archived(session_id: &str, archived: bool) -> anyhow::Result<()> {
     // A hidden child settles and unsettles with its parent, since only the
     // parent's crew draws it. Here off the whole index, where the frontend
     // holds one side of the split and can miss a child on the other.
     let mut settling = vec![session_id.to_string()];
-    if let Some(archived) = archived {
-        settling.extend(store::archive_hidden_descendants(session_id, archived).await?);
-    }
-    if archived == Some(true) {
+    settling.extend(store::archive_hidden_descendants(session_id, archived).await?);
+    if archived {
         for id in &settling {
             if let Err(e) = manager().settle(id).await {
                 eprintln!("could not stop settled session {id}: {e}");
             }
         }
-    }
-    if archived == Some(false) {
+    } else {
         for id in &settling {
             crate::worktree_setup::reopen(id).await;
         }
     }
-    Ok(updated)
+    Ok(())
 }
 
 /// Removes a session for good: its child, its index entry, and its log. `false`

@@ -787,6 +787,11 @@ impl PrUnavailable {
     }
 }
 
+/// Whether a failed read says the repo has no GitHub remote, so no pull request.
+pub(crate) fn off_github(message: &str) -> bool {
+    matches!(PrUnavailable::classify(message.to_owned()), PrUnavailable::NoRemote)
+}
+
 // ── running it ────────────────────────────────────────────────────────────────
 
 /// The one message that is ours rather than `gh`'s, since a binary that does

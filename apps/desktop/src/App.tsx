@@ -10,6 +10,7 @@ import { useComposerTask } from "@/hooks/useComposerTask";
 import { hasTaskAccess, isCloudConversation, openCloudSettings, openCloudTask, useCloudAccount, type ProjectSetup } from "@/lib/workspaceCloud";
 import { useSkillSync } from "@/hooks/useSkillSync";
 import { usePrFeedbackSync } from "@/lib/prFeedback";
+import { useThreadSettingsSync } from "@/lib/threadSettings";
 import { CloudTaskChat, CloudTaskRows, cloudThreads } from "@/components/cloud/CloudTaskChat";
 import { useConversationMove } from "@/components/composer/useConversationMove";
 import { ComposerProjectSetup } from "@/components/composer/ComposerProjectSetup";
@@ -882,6 +883,7 @@ function App() {
   // with the first.
   const { pagesEnabled } = useFeatureFlags();
   usePrFeedbackSync();
+  useThreadSettingsSync();
   useSkillSync();
   const integrations = useIntegrations(true);
   // Either one is enough to draw the page and open the picker: the two are

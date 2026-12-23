@@ -79,6 +79,56 @@ pub struct AppSettings {
     /// reads the cap when a page loads, so it must be set before the frontend is.
     #[serde(default)]
     pub high_refresh_rate: bool,
+    /// Settings → Threads. Here because the server titles, archives and starts
+    /// crew members, a headless one included. `None` until the reader changes
+    /// one, so an app holding nothing but defaults overwrites no other server.
+    #[serde(default)]
+    pub threads: Option<ThreadSettings>,
+}
+
+/// What Settings → Threads has the server do. Every field reads as before the
+/// page existed when absent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "events.ts")]
+#[serde(rename_all = "camelCase", default)]
+pub struct ThreadSettings {
+    /// The reader's own rules for titles, added to Carbon's.
+    pub title_instructions: String,
+    /// `first_reply` or `every_turn`; anything else is never. A string and not an
+    /// enum: a word an older build cannot spell would fail the whole file there.
+    pub retitle: String,
+    /// Days without activity before a thread is archived, 0 being never.
+    pub archive_days: u32,
+    /// How many crew members one thread may have working at once, 0 being no limit.
+    pub crew_limit: u32,
+    /// How many levels of crew may sit below a thread the reader started.
+    pub crew_depth: u32,
+}
+
+impl Default for ThreadSettings {
+    fn default() -> Self {
+        Self { title_instructions: String::new(), retitle: "never".into(), archive_days: 0, crew_limit: 0, crew_depth: 2 }
+    }
+}
+
+/// Past this the instructions crowd out the text being titled.
+const TITLE_INSTRUCTIONS_CHARS: usize = 1000;
+
+/// This server's thread settings, the defaults where none were saved.
+pub(crate) async fn threads() -> ThreadSettings {
+    read().await.threads.unwrap_or_default()
+}
+
+/// What was saved here, `None` where nothing ever was.
+pub(crate) async fn thread_settings() -> Result<Option<ThreadSettings>, crate::Fail> {
+    Ok(read().await.threads)
+}
+
+/// Saves this server's thread settings whole, answering them as written.
+pub(crate) async fn set_thread_settings(mut settings: ThreadSettings) -> Result<ThreadSettings, crate::Fail> {
+    settings.title_instructions = settings.title_instructions.trim().chars().take(TITLE_INSTRUCTIONS_CHARS).collect();
+    update(|s| s.threads = Some(settings.clone())).await?;
+    Ok(settings)
 }
 
 /// Which pull request news wakes a watching thread. `true` is React.
@@ -182,6 +232,7 @@ impl Default for AppSettings {
             pages_enabled: true,
             pr_feedback: PrFeedback::default(),
             high_refresh_rate: false,
+            threads: None,
         }
     }
 }
@@ -352,6 +403,7 @@ mod tests {
             read_agent_records: Some(true),
             pr_feedback: PrFeedback { bots: true, bot_list: vec!["coderabbitai".into()], ..PrFeedback::default() },
             high_refresh_rate: true,
+            threads: Some(ThreadSettings { archive_days: 7, crew_limit: 3, ..ThreadSettings::default() }),
         };
 
         write_to(&dir, &off).await.unwrap();
@@ -437,6 +489,18 @@ mod tests {
         .unwrap();
 
         assert!(!read_from(&dir).await.unwrap().analytics_enabled);
+    }
+
+    /// A field a later build adds, or a word it adds to `retitle`, must cost neither
+    /// these settings nor the rest of the file.
+    #[tokio::test]
+    async fn partial_and_newer_thread_settings_still_read() {
+        let dir = tempdir();
+        std::fs::write(path_in(&dir), r#"{"threads":{"retitle":"on_merge","archiveDays":7,"later":1}}"#).unwrap();
+
+        let threads = read_from(&dir).await.unwrap().threads.unwrap();
+        assert_eq!((threads.archive_days, threads.crew_limit, threads.crew_depth), (7, 0, 2));
+        assert_eq!(threads.retitle, "on_merge");
     }
 
     #[tokio::test]

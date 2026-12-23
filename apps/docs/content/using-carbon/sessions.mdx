@@ -104,6 +104,19 @@ Settling stops the session's agent and everything it started, such as background
 
 A settled session moves to the settled view. Its composer is replaced by "Unsettle this task to send a follow-up." with an **Unsettle** button. If it ran in a worktree, settling offers to delete the worktree; see [Worktrees](/using-carbon/worktrees#delete-a-worktree).
 
+### Settle idle sessions on their own
+
+In Settings → Threads, set **Archive idle threads** to a number of days. Carbon then settles a session once nothing has happened in it for that long. Opening a finished session, or unsettling one, starts its days again. The worktree always stays.
+
+These are never settled on their own:
+
+- pinned sessions, and finished ones you have not read
+- sessions that are working, or waiting on your answer
+- sessions whose branch has an open pull request
+- sessions with a crew member that any of these keep
+
+A dev server left running does not keep a session, and stops when the session is settled. Carbon checks every hour, with the app closed too.
+
 ### The settled view
 
 Click **Show settled**. Settled sessions are grouped under their project's heading. Sessions last changed before today are faded. Click a project heading to start a new thread there.
@@ -138,6 +151,13 @@ Fork is disabled while the session's turn is running. pi and fx copy their conve
 ## Rename a session
 
 Carbon titles a session from its first prompt, then replaces that with a short title the agent's cheapest model writes. Grok titles its own sessions.
+
+Settings → Threads changes how that works for Claude Code, Codex and fx:
+
+- **Title instructions** adds your own rules, such as a language or a prefix.
+- **Regenerate the title when** writes the title again when the first reply ends, or when every turn ends. The title changes only if it no longer fits. Each time is one small model call.
+
+A session you renamed yourself keeps its name.
 
 To rename, double-click the session's title in the tab row above the transcript, or press `⏎` on it. `⏎` saves, `Esc` cancels.
 

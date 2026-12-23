@@ -4446,6 +4446,7 @@ async fn ingest_event(ctx: &Ingest<'_>, mut agent_event: AgentEvent, app: &Sink,
     }
 
     let turn_ended = matches!(agent_event.payload, AgentEventPayload::TurnCompleted { .. });
+    let retitle = crate::title::finished(&agent_event);
 
     if let Err(err) = append_session_event(ctx.session_id, agent_event).await {
         eprintln!("[write err] {err}");
@@ -4460,6 +4461,10 @@ async fn ingest_event(ctx: &Ingest<'_>, mut agent_event: AgentEvent, app: &Sink,
             Ok(None) => {}
             Err(e) => eprintln!("[token count err] {e:#}"),
         }
+    }
+    // After the append too, since it reads the turn back off the log.
+    if retitle {
+        crate::title::spawn_retitle(ctx.session_id, ctx.harness, app);
     }
 
     // After the boundary event is logged, so the prompt that follows it

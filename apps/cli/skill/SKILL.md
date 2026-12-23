@@ -1168,9 +1168,13 @@ the cure is safe.
 - **Remote replies need a connection back.** A session on another machine can
   message you if its server can reach yours. Starting a session there does not
   create that reverse connection. See *Working on another machine*.
-- **Two levels deep.** A session you create may create sessions of its own; those
-  may not. If you hit this, say so — the user can start the next batch from a
+- **Two levels deep by default.** A session you create may create sessions of its
+  own; those may not. The user sets this in Settings → Threads, from 1 to 4
+  levels. If you hit it, say so — the user can start the next batch from a
   top-level session.
+- **The user can cap how many of your crew work at once**, in the same place. A
+  start past the cap is refused with nothing created: wait for one to finish with
+  `carbon session wait <id>`, then start the next.
 - **Carbon must be running.** If it is not, `carbon` says so in those words and
   exits non-zero. Only that sentence means it — see above, and do not read any
   other connection failure as the app being down.

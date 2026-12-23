@@ -117,9 +117,10 @@ function SidebarReader() {
   return <output>{useThreadView().grouping.idleDays}</output>;
 }
 
-it("keeps unavailable title, archive and subagent controls disabled while composer controls still work", async () => {
+it("keeps server-held thread rows disabled until read, while the others still work", async () => {
+  vi.mocked(invoke).mockReturnValue(new Promise(() => {}));
   await act(() => root.render(<><ThreadsSettings /><SidebarReader /></>));
-  for (const label of ["Regenerate the title when", "Archive idle threads", "Concurrent subagents", "Nested subagent depth"]) {
+  for (const label of ["Regenerate the title when", "Archive idle threads", "Concurrent crew members", "Nested crew depth"]) {
     expect(document.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)?.disabled).toBe(true);
   }
   expect(document.querySelector<HTMLButtonElement>('[aria-label="Enter"]')?.disabled).toBe(false);
