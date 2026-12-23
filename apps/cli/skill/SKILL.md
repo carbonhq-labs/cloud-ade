@@ -833,7 +833,7 @@ carbon routine new "Summarize new issues in acme/api" --name "Morning brief" --s
 carbon routine new "Tell me which PRs changed" --schedule "every 30m" \
   --check "gh pr list -R acme/api --json number,updatedAt"
 carbon routine new "Look into the failed deploy" --board deploys --label status=failed --reply
-carbon routine ls                             # trigger, next run and last result; --json
+carbon routine ls                             # trigger and last result; --json adds next run
 carbon routine edit "Morning brief" --schedule "daily 08:00"
 carbon routine run "Morning brief"            # now, check included
 carbon routine pause "Morning brief"          # and resume

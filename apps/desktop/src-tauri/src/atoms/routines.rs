@@ -34,15 +34,15 @@ pub(crate) async fn request(request: RoutineRequest, caller: Option<String>, mod
         }
         A::Edit { id, fields } => {
             board_is_on(&fields)?;
-            let Routine { id, mut spec, .. } = found(&id)?;
+            let routine = find(&routines, &id)?;
+            let mut spec = routine.spec.clone();
             apply(&mut spec, fields)?;
             allow_check(mode, &spec)?;
-            super::save_routine(atom.id.clone(), Some(id), spec).await.map_err(failed)?
+            super::save_routine_if_current(atom.id.clone(), Some(routine.id.clone()), spec, Some(&routine.spec)).await.map_err(failed)?
         }
         A::Run { id } => {
             let routine = found(&id)?;
-            allow_check(mode, &routine.spec)?;
-            super::run_routine(atom.id.clone(), routine.id.clone()).await.map_err(failed)?;
+            super::run_routine_as(atom.id.clone(), routine.id.clone(), mode).await.map_err(failed)?;
             routine.id
         }
         A::Pause { id } => {
@@ -52,8 +52,7 @@ pub(crate) async fn request(request: RoutineRequest, caller: Option<String>, mod
         }
         A::Resume { id } => {
             let routine = found(&id)?;
-            allow_check(mode, &routine.spec)?;
-            super::enable_routine(atom.id.clone(), routine.id.clone(), true).await.map_err(failed)?;
+            super::enable_routine_as(atom.id.clone(), routine.id.clone(), true, mode).await.map_err(failed)?;
             routine.id
         }
         A::Remove { id } => {
@@ -96,7 +95,7 @@ fn find<'a>(routines: &'a [Routine], key: &str) -> Result<&'a Routine> {
 
 /// The server runs a check itself, with no permission card, so a chat that would
 /// have had to ask for that command may not hand it over.
-fn allow_check(mode: Option<ApprovalPolicy>, spec: &RoutineSpec) -> Result<()> {
+pub(super) fn allow_check(mode: Option<ApprovalPolicy>, spec: &RoutineSpec) -> Result<()> {
     if let (Some(mode), Some(_)) = (mode, &spec.check) {
         ensure!(
             mode.rank() >= ApprovalPolicy::Auto.rank(),

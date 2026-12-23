@@ -25,12 +25,12 @@ carbon routine ls --atom Scout
 carbon routine new "Summarize new issues in acme/api" --name "Morning brief" --schedule "weekdays 09:00"
 ```
 
-`--schedule` and `--timezone` work as they do for an [automation](/cli/automations). Use `once 2026-12-02 09:00` for a reminder. `--name` defaults to the prompt's first line.
+`--schedule` and `--timezone` work as they do for an [automation](/cli/automations). Use `once 2027-12-02 09:00` for a reminder. `--name` defaults to the prompt's first line.
 
 ### Wake only when something changed
 
 ```bash
-carbon routine new "Tell me which PRs changed" --schedule "every 30m" \
+carbon routine new "Tell me which PRs changed" --name "PR watch" --schedule "every 30m" \
   --check "gh pr list -R acme/api --json number,updatedAt"
 ```
 
@@ -60,7 +60,7 @@ carbon routine edit "Morning brief" --schedule "daily 08:00"
 carbon routine edit "PR watch" --no-check
 ```
 
-Only the flags you give change. `--label`, `--schema` or `--mention` with `''` clears that filter. `--board` moves a scheduled routine to Board, and `--schedule` moves it back.
+Only the flags you give change. `--label`, `--schema` or `--mention` with `''` clears that filter. `--board` moves a scheduled routine to Board and removes its check, and `--schedule` moves it back.
 
 Name a routine by its id, an id prefix or its exact name.
 

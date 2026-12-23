@@ -18,7 +18,7 @@ pub struct RoutineArgs {
 enum RoutineCommand {
     /// Add a routine: a prompt sent into the Atom's own chat, on a schedule or on Board messages.
     New(NewRoutine),
-    /// List the Atom's routines with their trigger, next run and last result.
+    /// List the Atom's routines with their trigger and last result. Use --json for the next run.
     Ls(RoutineLs),
     /// Change a routine. Only the flags given change.
     Edit(EditRoutine),

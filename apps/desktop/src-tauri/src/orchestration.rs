@@ -294,8 +294,7 @@ async fn route(request: Request, app: &Sink) -> Result<Response> {
 #[serde(rename_all = "camelCase")]
 pub struct Ceiling {
     pub mode: ApprovalPolicy,
-    /// The session the caller runs as. Unread here, but older servers fail to
-    /// parse a ceiling without it.
+    /// The session the caller runs as, including for routine ownership.
     pub session_id: String,
 }
 
@@ -340,6 +339,13 @@ async fn ceiling_for(request: &Request) -> Result<Option<Ceiling>> {
         if kernel != claimed {
             bail!("CARBON_SESSION_ID names session {claimed}, but this command runs under session {kernel}. Leave the variable as Carbon set it.");
         }
+    }
+    // Routines need the caller even on bypass. Resolve it once so a process
+    // exiting between permission and ownership checks cannot change the answer.
+    if matches!(request, Request::Routine(_)) {
+        let Some(id) = kernel.as_deref().or(claimed) else { return Ok(None) };
+        let row = store::get_session_index_item(id).await?.context("Cannot verify the calling session's permission mode.")?;
+        return Ok(Some(Ceiling { mode: row.permission_mode, session_id: row.session_id }));
     }
     if matches!(request, Request::SendMessage(_)) {
         return Ok(None);
@@ -1028,8 +1034,7 @@ async fn dispatch_inner(
         Request::Discover(request) => discovery::request(request, app).await,
         Request::Automation(request) => automation(request, None, app, ceiling).await,
         Request::Routine(request) => {
-            // `ceiling_for` refused a claim the kernel contradicts; this catches a cleared one.
-            let caller = crate::peer::calling_session(request.session_id.as_deref()).await.or_else(|| request.session_id.clone());
+            let caller = ceiling.map(|c| c.session_id.clone());
             Ok(Response::Routine { data: crate::atoms::routines::request(request, caller, ceiling.map(|c| c.mode)).await? })
         }
         Request::Recovery(request) => {

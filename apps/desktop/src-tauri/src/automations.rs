@@ -1524,7 +1524,7 @@ pub(crate) fn parse_schedule(text: &str, timezone: String) -> Result<Schedule> {
         ["weekly", day, time] => {
             let index = WEEKDAYS
                 .iter()
-                .position(|d| day.len() >= 3 && d.starts_with(&day[..3]))
+                .position(|d| day.get(..3).is_some_and(|prefix| d.starts_with(prefix)))
                 .with_context(|| format!("{day:?} is not a weekday."))?;
             schedule.frequency = Frequency::Weekly;
             schedule.weekday = Some(index as u32);
@@ -1889,7 +1889,7 @@ mod tests {
             describe(&parse_schedule("weekly Monday at 9:05", "UTC".into()).unwrap()),
             "weekly mon 09:05"
         );
-        for bad in ["hourly", "every 6", "every six hours", "daily", "weekly 09:00", "once tomorrow 09:00", "every 6h at 09:00"] {
+        for bad in ["hourly", "every 6", "every six hours", "daily", "weekly 09:00", "weekly mié 09:00", "once tomorrow 09:00", "every 6h at 09:00"] {
             assert!(parse_schedule(bad, "UTC".into()).is_err(), "{bad}");
         }
         assert!(local_timezone().parse::<Tz>().is_ok());
