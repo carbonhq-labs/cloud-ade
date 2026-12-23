@@ -2059,6 +2059,13 @@ mod keyboard_tests {
     }
 }
 
+/// A key with no character, as `carbon browser press` sends every chord. CEF
+/// offers a key nobody took to the Mac menu bar, where AppKit matches ⌘ with
+/// no character to the first item without a shortcut: About Carbon.
+fn opens_about(event: &KeyEvent) -> bool {
+    cfg!(target_os = "macos") && event.character == 0 && event.unmodified_character == 0
+}
+
 wrap_keyboard_handler! {
     struct CarbonKeyboard;
 
@@ -2106,8 +2113,8 @@ wrap_keyboard_handler! {
             _os_event: NativeKeyEvent<'_>,
         ) -> ::std::os::raw::c_int {
             match event.and_then(Chord::read) {
-                Some(chord) if !chord.page_only() => chord.forward() as _,
-                _ => 0,
+                Some(chord) if !chord.page_only() && chord.forward() => 1,
+                _ => event.is_some_and(opens_about) as _,
             }
         }
     }
@@ -2136,6 +2143,24 @@ mod chord_tests {
         let chord = Chord::read(&event(0x43, 3)).unwrap();
         assert_eq!(chord.ch, 'c');
         assert!(chord.page_only());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_chord_without_a_character_never_reaches_the_menu() {
+        let handler = CarbonKeyboard::new();
+        let offered = |key: KeyEvent| {
+            handler.on_key_event(None, Some(&key), std::ptr::null_mut()) == 0
+        };
+        // ⌘A stays in the page and ⌘End has no name in the app: both were
+        // left to CEF, which gave them to the menu bar.
+        assert!(!offered(event(0x41, 0)));
+        assert!(!offered(event(0x23, 0)));
+        let mut shifted = event(0x5A, 0);
+        shifted.modifiers |= 2;
+        assert!(!offered(shifted));
+        // The reader's own ⌘C still finds Edit → Copy.
+        assert!(offered(event(0x43, 'c' as u16)));
     }
 
     #[test]
