@@ -144,7 +144,7 @@ body.session-drag.atom-drag-refused * { cursor: not-allowed !important; }
   color: var(--muted-foreground);
   font-size: var(--text-ui);
 }
-:is(.atom-conversation, .live-atom) :is(.chat-turn, .chat-live-rows) { gap: 4px; }
+:is(.atom-conversation, .live-atom) .chat-turn { gap: 4px; }
 :is(.atom-conversation, .live-atom) .chat-turn > .user-message:not(:last-child) { margin-bottom: 6px; }
 
 :is(.atom-conversation, .live-atom) .assistant-message { flex-direction: row; align-items: center; gap: 4px; }
@@ -205,15 +205,10 @@ body.session-drag.atom-drag-refused * { cursor: not-allowed !important; }
 }
 .atom-conversation .message-sender { justify-self: center; align-self: center; }
 
-/* Live rows each have a measuring wrapper. Settled rows are direct siblings. */
-.atom-conversation .chat-live-window:has(+ .assistant-message) > .chat-live-rows > :last-child > .assistant-message > .assistant-prose,
-.atom-conversation .assistant-message:has(+ .assistant-message) > .assistant-prose,
-.atom-conversation .chat-live-rows > :has(+ div > .assistant-message):not([inert]) > .assistant-message > .assistant-prose {
+.atom-conversation .assistant-message:has(+ .assistant-message) > .assistant-prose {
   border-bottom-left-radius: 5px;
 }
-.atom-conversation .chat-live-window:has(> .chat-live-rows > :last-child > .assistant-message) + .assistant-message > .assistant-prose,
-.atom-conversation .assistant-message + .assistant-message > .assistant-prose,
-.atom-conversation .chat-live-rows > :not([inert]):has(> .assistant-message) + div > .assistant-message > .assistant-prose {
+.atom-conversation .assistant-message + .assistant-message > .assistant-prose {
   border-top-left-radius: 5px;
 }
 .atom-conversation .own-text-message:has(+ .own-text-message) > .user-bubble,

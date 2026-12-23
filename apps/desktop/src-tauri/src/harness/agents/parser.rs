@@ -304,13 +304,6 @@ impl SessionOptions {
             effort: by("thought_level"),
         }
     }
-
-    pub fn is_empty(&self) -> bool {
-        self.configs.is_empty()
-            && self.model.is_none()
-            && self.mode.is_none()
-            && self.effort.is_none()
-    }
 }
 
 /// `{"modes": {"currentModeId", "availableModes": [{id, name, description}]}}`.

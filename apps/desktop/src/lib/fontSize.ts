@@ -36,10 +36,6 @@ export function coerceFontSizes(value: unknown): FontSizes {
   return out;
 }
 
-export function isDefaultFontSizes(sizes: FontSizes): boolean {
-  return FONT_SLOTS.every(({ id }) => sizes[id] === DEFAULT_FONT_SIZES[id]);
-}
-
 /// The diff library's own size, one px under `text-code` as it is by default
 /// (13 against 14), with its 20px row kept in proportion. The Files view's
 /// virtualizer is told the same row height, since it places rows by that
@@ -77,10 +73,6 @@ export function applyStoredFontSizes(): void {
 export function setFontSize(slot: FontSlot, px: number): void {
   const next = coerceFontSizes({ ...store(), [slot]: px });
   if (next[slot] !== store()[slot]) commit(next);
-}
-
-export function resetFontSizes(): void {
-  commit({ ...DEFAULT_FONT_SIZES });
 }
 
 function commit(next: FontSizes) {

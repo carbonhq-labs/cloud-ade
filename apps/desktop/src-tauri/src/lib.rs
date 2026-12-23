@@ -142,6 +142,7 @@ mod session_import;
 #[cfg(feature = "desktop")]
 mod cloud;
 pub mod session;
+pub mod worktree_removal;
 pub mod worktree_setup;
 pub mod share;
 pub mod tunnel;

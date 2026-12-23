@@ -9,8 +9,8 @@
 //! The table below is therefore the **fallback**: what the picker draws on a
 //! machine with no `grok` installed, or in the moment the CLI is mid-update.
 
-use crate::harness::{Harness, ProbeCache};
-use crate::models::{default_model_for, Effort, Model, ModelId};
+use crate::harness::ProbeCache;
+use crate::models::{Effort, Model, ModelId};
 use anyhow::{bail, Result};
 use serde::Deserialize;
 use serde_json::Value;
@@ -158,34 +158,6 @@ fn resolve(id: &ModelId, discovered: &[Model]) -> Option<Model> {
         secondary: true,
         supports_fast: false,
     })
-}
-
-/// The model a grok session starts on when nobody picked one: the named default
-/// where the installed grok lists it, its first row otherwise.
-///
-/// **Named, then checked** — Codex's rule. The constant is a model this build
-/// knows and the *installed* grok may not, and one it does not list is a create
-/// that fails at the spawn for a choice nobody made.
-pub async fn default_model() -> ModelId {
-    let models = list().await;
-
-    default_model_for(Harness::Grok)
-        .filter(|id| models.iter().any(|m| &m.id == id))
-        .or_else(|| models.first().map(|m| m.id.clone()))
-        .unwrap_or_default()
-}
-
-/// The id for a `--model` alias, from what grok reported *or* the table.
-///
-/// grok's ids are its own aliases — `grok-4.7` is what the index records and
-/// what `--model` takes — so this is a membership test rather than a lookup.
-pub async fn id_for_arg(alias: &str) -> Option<ModelId> {
-    list()
-        .await
-        .into_iter()
-        .chain(fallback())
-        .find(|m| m.arg == alias)
-        .map(|m| m.id)
 }
 
 /// Drops the cached answer, so the next read asks grok again.
@@ -429,6 +401,8 @@ struct Rung {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::Harness;
+    use crate::models::default_model_for;
     use serde_json::json;
 
     const HANDSHAKE: &str = include_str!("fixtures/handshake.json");

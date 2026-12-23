@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 
 import { cx } from "./Window";
 
@@ -94,29 +93,3 @@ export function IssueRow({
   );
 }
 
-/// The picker's list, opening upward off the composer as the app's does
-/// with the composer at the foot — bare, since it sits straight on the
-/// page. Hung off the composer's own box rather than given a box of its
-/// own, so a closed picker leaves nothing empty behind it.
-export function IssuePicker({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <div className={cx("absolute inset-x-4 bottom-full z-50 mb-1.5 flex flex-col", className)}>
-      {children}
-    </div>
-  );
-}
-
-/// A placed tag in the composer: the app draws an issue as `#` plus its
-/// title, filled in the issue accent with the page as ink.
-export function IssueChip({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <span
-      className={cx(
-        "inline whitespace-nowrap rounded-sm bg-accent-issue px-1 align-baseline text-[0.94em] leading-tight text-background",
-        className,
-      )}
-    >
-      {children}
-    </span>
-  );
-}

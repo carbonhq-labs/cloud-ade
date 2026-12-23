@@ -124,7 +124,6 @@ pub(crate) struct Event {
 }
 
 /// A thread: its root and replies, oldest first.
-#[allow(dead_code)]
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub(crate) struct Thread {
     pub message: Message,
@@ -200,10 +199,8 @@ pub(crate) trait Board: Send + Sync {
     /// The principal Carbon writes for, what its own posts are told apart by.
     fn principal(&self) -> String;
     /// That principal's handle, as `@<handle>/<profile>` mentions spell it.
-    #[allow(dead_code)]
     fn handle(&self) -> String;
     /// The same board, writing as `profile` by the same principal.
-    #[allow(dead_code)]
     fn as_profile(&self, profile: &str) -> Box<dyn Board>;
     /// The same board, written to by the owner directly, with no profile: what channel
     /// archive, restore and delete take.
@@ -233,25 +230,21 @@ pub(crate) trait Board: Send + Sync {
     /// Every matching event after `after`, then live ones, until dropped.
     async fn follow(&self, path: &str, filters: &Filters, after: &str) -> Result<Follow>;
     /// A new thread. The key makes a retried post land once. Atoms post and read through this and [`Board::thread`].
-    #[allow(dead_code)]
     async fn post(&self, channel: &str, text: &str, labels: &BTreeMap<String, String>, key: &str) -> Result<Message>;
     /// A reply in the thread of `id`. The key makes a retried reply post once.
     async fn reply(&self, id: &str, text: &str, key: &str) -> Result<Message>;
     /// Rewrites a message this profile wrote.
     async fn edit(&self, id: &str, text: &str) -> Result<()>;
     /// The whole thread of any message in it, root first.
-    #[allow(dead_code)]
     async fn thread(&self, id: &str) -> Result<Thread>;
     /// The owner's profiles that already replied in the thread when `id` was posted.
     async fn reply_profiles_before(&self, id: &str) -> Result<BTreeSet<String>>;
     /// A channel's newest `limit` threads, as Board's `GET /threads` answers them.
-    #[allow(dead_code)]
     async fn threads(&self, channel: &str, limit: usize) -> Result<Value>;
     /// A new thread that is a task. The key makes a retried create land once.
     #[allow(dead_code)]
     async fn create_task(&self, channel: &str, text: &str, labels: &BTreeMap<String, String>, key: &str) -> Result<Message>;
     /// Claims the task `id` for [`LEASE_SECS`].
-    #[allow(dead_code)]
     async fn claim(&self, id: &str) -> Result<Claimed>;
     /// The oldest ready task in `path` carrying every label, waiting up to `wait` for one.
     async fn claim_ready(&self, path: &str, labels: &[(String, String)], wait: Duration) -> Result<Option<Claimed>>;

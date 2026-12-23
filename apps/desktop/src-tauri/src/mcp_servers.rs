@@ -112,15 +112,6 @@ impl McpFile {
         }
     }
 
-    fn claude_scope(self) -> Option<&'static str> {
-        match self {
-            McpFile::ClaudeUser => Some("user"),
-            McpFile::ClaudeLocal => Some("local"),
-            McpFile::ClaudeProject => Some("project"),
-            _ => None,
-        }
-    }
-
     pub(crate) fn path(self, home: &Path, project: Option<&Path>) -> Option<PathBuf> {
         Some(match self {
             McpFile::Carbon => return None,

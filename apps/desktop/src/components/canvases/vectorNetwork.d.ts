@@ -10,7 +10,6 @@ export type Region = { loops: [number, boolean][][] };
 export type Network = { vertices: Vertex[]; segments: Segment[]; regions: Region[] };
 /** As stored on `path.network`; `hash` names the `d` it produced. */
 export type StoredNetwork = Network & { hash: string };
-export type SegmentEnd = { s: number; end: "a" | "b" };
 
 export function pathHash(d: string): string;
 export function networkOf(path: { d: string; fillRule: "nonzero" | "evenodd"; network?: StoredNetwork }): Network;
@@ -18,7 +17,6 @@ export function pathFill(path: { d: string; fillRule: "nonzero" | "evenodd"; net
 export function fromPath(d: string): Network;
 export function fromSubpaths(paths: Subpath[]): Network;
 export function degrees(net: Network): number[];
-export function incidence(net: Network): SegmentEnd[][];
 export function toPath(net: Network): { d: string; fill: string };
 export function stored(net: Network): { d: string; network: StoredNetwork };
 export function transformNetwork<N extends Network>(net: N, matrix: [number, number, number, number, number, number]): N;

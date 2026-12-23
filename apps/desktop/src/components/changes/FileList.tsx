@@ -45,8 +45,7 @@ export default function FileList({
 /// slash once the directory is drawn *after* the name.
 const trimSlash = (dir: string) => dir.replace(/\/$/, "");
 
-/// Memoized for [ChangesPanel]'s reason: the view re-renders on every session
-/// event, while a row's props only move when a read finds different trees.
+/// Memoized because the view re-renders on every session event, while a row's props only move when a read finds different trees.
 const Row = memo(function Row({
   file,
   selected,

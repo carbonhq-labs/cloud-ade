@@ -30,7 +30,6 @@
 .spaces-section-label { padding: 0 7px; margin: 27px 0 10px; font-size: 12px; color: var(--muted-foreground); }
 .spaces-main { min-width: 0; flex: 1; display: flex; flex-direction: column; overflow: hidden; }
 .spaces-header { display: flex; gap: 20px; align-items: center; min-height: 85px; padding: 20px var(--library-header-inset); flex-shrink: 0; }
-.spaces-back { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted-foreground); cursor: pointer; white-space: nowrap; }
 .spaces-list-tools { display: flex; align-items: center; padding: 0 var(--library-content-inset) 25px; gap: 12px; }
 .spaces-main { position: relative; }
 .spaces-table { padding: 0 var(--library-content-inset) 96px calc(var(--library-content-inset) - 36px); overflow: auto; min-height: 0; }
@@ -62,7 +61,6 @@
 .spaces-document-scroll { overflow: auto; flex: 1; min-width: 0; min-height: 0; scrollbar-gutter: stable; }
 .spaces-document-content { margin: 0 auto; max-width: 900px; padding: 64px 48px 100px; }
 .spaces-document-title { display: block; resize: none; overflow: hidden; background: transparent; font-size: 28px; line-height: 1.35; font-weight: 600; letter-spacing: -0.025em; outline: none; width: 100%; min-height: 38px; margin-bottom: 32px; }
-.spaces-project-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 7px; background: var(--muted); border-radius: var(--radius-md); font-size: 11px; cursor: pointer; }
 .spaces-source { width: 100%; min-height: 55vh; resize: vertical; outline: none; font-family: var(--font-mono); font-size: 13px; line-height: 1.9; tab-size: 2; }
 .spaces-workspace button:focus-visible, .spaces-source:focus-visible, .spaces-document-title:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 @media (max-width: 1000px) { .spaces-table { padding-left: 0; } .spaces-row-body { grid-template-columns: minmax(0, 1fr) 100px 75px; gap: 12px; } }

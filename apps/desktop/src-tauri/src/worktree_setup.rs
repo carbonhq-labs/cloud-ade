@@ -33,7 +33,7 @@ pub const STATUS_ENV: &str = "CARBON_SETUP_STATUS";
 pub const LOG_ENV: &str = "CARBON_SETUP_LOG";
 
 const SETUP_DEADLINE: Duration = Duration::from_secs(30 * 60);
-/// Short, because removing a tree waits on it.
+/// Short, because "Delete worktree" waits on it.
 const CLEANUP_DEADLINE: Duration = Duration::from_secs(2 * 60);
 /// How long a tree Claude Code makes itself (`-w`) may take to appear. It
 /// fetches `origin/<default>` first, so seconds, not minutes.
@@ -692,11 +692,12 @@ fn cleanup_state(session_id: &str) -> Arc<CleanupState> {
     states.entry(session_id.to_string()).or_default().clone()
 }
 
-/// Holds [`CLEANUPS`] up for as long as one runs.
-struct CleanupRunning;
+/// Holds [`CLEANUPS`] up for as long as one runs, or a deleted session's tree
+/// is being removed.
+pub(crate) struct CleanupRunning;
 
 impl CleanupRunning {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         CLEANUPS.fetch_add(1, SeqCst);
         Self
     }

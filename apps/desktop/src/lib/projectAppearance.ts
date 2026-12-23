@@ -22,11 +22,6 @@ export function projectMark(appearance: ProjectAppearance): ProjectMark {
 
 export const PROJECT_IMAGE_TYPES = "image/png,image/jpeg,image/webp";
 
-/// Keep image data small enough to travel in the project list with every client.
-export async function readProjectImage(file: File): Promise<string> {
-  return readSquareImage(file, 64);
-}
-
 export async function readSquareImage(file: File, maxSize: number): Promise<string> {
   if (!PROJECT_IMAGE_TYPES.split(",").includes(file.type)) {
     throw new Error("Choose a PNG, JPEG, or WebP image.");
