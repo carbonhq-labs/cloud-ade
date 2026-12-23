@@ -47,7 +47,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const { default: AtomAvatar } = await import("./AtomAvatar");
+const { default: AtomAvatar, StillAtomAvatar } = await import("./AtomAvatar");
+
+it("paints a still avatar once without scheduling animation frames", async () => {
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(<StillAtomAvatar look="carbon-blue" size={16} />));
+  expect(paint.mock.calls.map(call => call.slice(1))).toEqual([["idle", 0, true]]);
+  expect(frames.size).toBe(0);
+  await act(async () => root.unmount());
+});
 
 type Presence = "idle" | "working" | "blocked";
 async function mount(presence: Presence = "idle") {

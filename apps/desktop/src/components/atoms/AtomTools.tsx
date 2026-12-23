@@ -25,13 +25,13 @@ import { isTerminalView, terminalLabel, terminalView } from "@/lib/sessionDock";
 import { buildTranscript, sessionMedia } from "@/lib/transcript";
 import type { AgentEvent, Project, SessionIndexItem } from "@/types/events";
 import { usePaneSession } from "@/lib/sessionStore";
-import AtomAvatar from "./AtomAvatar";
+import AtomAvatar, { StillAtomAvatar } from "./AtomAvatar";
 import {
   ATOM_TOOLS, ATOM_TOOL_BUTTONS, atomChordGates, closeAtomTab, expandAtomTab, expandAtomTerminal,
   reconcileAtomTerminals, returnAtomTab, showAtomTab, showAtomTool, toggleAtomTerminal,
   type AtomDock, type AtomMainTab, type AtomPaneTab, type AtomTool,
 } from "./atomDock";
-import type { Atom, AtomPresence } from "./types";
+import type { Atom } from "./types";
 
 const TerminalPane = lazy(() => import("@/components/terminal/TerminalPane"));
 const DocsPanel = lazy(() => import("@/components/DocsPanel"));
@@ -78,7 +78,7 @@ function Empty({ children }: { children: ReactNode }) {
 
 /// The session tabs and pane controls pointed at the Atom's own conversation.
 export default function AtomTools({
-  atom, dock, onDock, pane, item, rail, mainHost, viewsHost, siblings, alignX = 0, presence = "idle", visible, details, projects, onStopTask,
+  atom, dock, onDock, pane, item, rail, mainHost, viewsHost, siblings, alignX = 0, visible, details, projects, onStopTask,
   pages = false, openFullTerminal, onNewTab, closeChat,
 }: {
   atom: Atom;
@@ -101,8 +101,6 @@ export default function AtomTools({
   /// Closes the Atoms tab the Atom is shown in.
   closeChat?: () => void;
   alignX?: number;
-  /// What the Atom's tab shows of it: thinking, asking, working.
-  presence?: AtomPresence;
   /// The page is on screen, so the pane may be.
   visible: boolean;
   /// The Atom tab's body.
@@ -292,9 +290,9 @@ export default function AtomTools({
       {viewsHost && createPortal(
         <div className="flex min-w-0 flex-1 items-center gap-2 self-stretch">
           <ViewTabs active={visible} sessionId={sessionId} title={atom.name} tab={mainTab === "atom" ? null : mainTab}
-            chatIcon={<AtomAvatar look={atom.look} presence={presence} size={16} />} siblings={siblings} alignX={alignX}
+            chatIcon={<StillAtomAvatar look={atom.look} size={16} />} siblings={siblings} alignX={alignX}
             onNewTab={onNewTab} closeChat={closeChat}
-            label={`${atom.name} tabs`} working={pane.busy} designCanvas={canvas} filesEnabled={false}
+            label={`${atom.name} tabs`} designCanvas={canvas} filesEnabled={false}
             fullTools={dock.full.filter((tab) => tab !== "atom")}
             extraTab={detailsFull ? {
               key: "atom", label: "Atom", icon: <AtomAvatar look={atom.look} presence="idle" size={14} />,
