@@ -109,21 +109,6 @@ export default function Sidebar({
   );
 }
 
-/// A heading. The live list draws none — its runs are stages, and the break
-/// between them is the whole signal — so this is the settled list's project.
-export function HeadingRow({ label, className }: { label: string; className?: string }) {
-  return (
-    <div
-      className={cx(
-        "flex min-h-6 items-center truncate pr-0.5 pl-2 text-ui text-muted-foreground/70",
-        className,
-      )}
-    >
-      {label}
-    </div>
-  );
-}
-
 /// A project's heading row, its chats nested under it.
 export function ProjectRow({ name, className }: { name: string; className?: string }) {
   return (
@@ -312,14 +297,3 @@ export function HintRow({
 
 export { HINT_KEYS };
 
-/// The foot of the list: both ways to move between tasks on one row, at its
-/// two ends. No label — beside both sets of keys there is room for one word,
-/// and the keys say it.
-export function TaskHint() {
-  return (
-    <HintRow>
-      <Keys caps={["⌘", "Shift", "↑ ↓"]} className={HINT_KEYS} />
-      <Keys caps={["⌃", "1–0"]} className={HINT_KEYS} />
-    </HintRow>
-  );
-}

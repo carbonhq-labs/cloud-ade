@@ -7,8 +7,6 @@ import type { SavedVideo, SpaceVideo, VideoEditorStatus, VideoExport } from "@/t
 export type VideoTarget = { id: string; server: ServerId };
 export type LocatedVideo = SpaceVideo & { server: ServerId };
 
-export const videoKey = (target: VideoTarget) => `${target.server}\n${target.id}`;
-
 type VideoOpener = (target: VideoTarget, title: string) => void;
 let opener: VideoOpener | null = null;
 /// App's way into Spaces: the transcript asks, App brings Spaces up on it.

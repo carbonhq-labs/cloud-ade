@@ -30,8 +30,7 @@ type SubagentPanelProps = {
 /// Every subagent in the session, one row each, expanding in place. A tab of
 /// [RightPanel](./RightPanel.tsx), which owns the frame — this is the body only.
 ///
-/// Shaped like [ChangesPanel](./ChangesPanel.tsx) rather than as a list above a
-/// detail pane: a fixed-height list gave the runs a few rows to live in however
+/// Rows that open in place rather than a list above a detail pane: a fixed-height list gave the runs a few rows to live in however
 /// much space the pane had, and the split meant one run was always open whether
 /// or not the reader asked for it.
 ///
