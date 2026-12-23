@@ -18,7 +18,8 @@ import {
 
 import { cn } from "@/lib/utils"
 import { popupContainer } from "./layer"
-import { SubmenuOffset, submenuOffset } from "./submenu"
+import { menuKeys } from "./menu-keys"
+import { portalled, SubmenuOffset, submenuOffset } from "./submenu"
 import { CheckIcon, ChevronRightIcon } from "lucide-react"
 
 export const DropdownMenuClass = React.createContext<string | undefined>(
@@ -59,12 +60,14 @@ function DropdownMenuContent({
   className,
   align = "start",
   sideOffset = 4,
+  onKeyDown,
   ...props
 }: Classed<React.ComponentProps<typeof MenuContent>>) {
   const menuClass = React.useContext(DropdownMenuClass)
   return (
     <SubmenuOffset.Provider value={submenuOffset(cn(menuClass, className))}>
       <MenuContent
+        onKeyDown={menuKeys(false, onKeyDown)}
         sideOffset={sideOffset}
         collisionPadding={0}
         align={align}
@@ -79,9 +82,11 @@ function DropdownMenuContent({
   )
 }
 
+/// `role` stands, for a row that is really a switch: UI SDK writes its own over one passed as a prop.
 function DropdownMenuItem({
   className,
   variant = "default",
+  role,
   ...props
 }: Classed<React.ComponentProps<typeof MenuItem>> & {
   variant?: "default" | "destructive"
@@ -89,6 +94,7 @@ function DropdownMenuItem({
   return (
     <MenuItem
       data-variant={variant}
+      render={role ? (part) => <div {...part} role={role} /> : undefined}
       className={cn(
         "group/dropdown-menu-item relative flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground not-data-[variant=destructive]:focus:**:text-accent-foreground data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 data-[variant=destructive]:focus:text-destructive dark:data-[variant=destructive]:focus:bg-destructive/20 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-[variant=destructive]:*:[svg]:text-destructive",
         className
@@ -242,6 +248,7 @@ function DropdownMenuSubTrigger({
 
 function DropdownMenuSubContent({
   className,
+  onKeyDown,
   ...props
 }: Classed<React.ComponentProps<typeof MenuSubContent>>) {
   // Portalled, and that is load-bearing since the frames gained
@@ -251,11 +258,13 @@ function DropdownMenuSubContent({
   const menuClass = React.useContext(DropdownMenuClass)
   return (
     <MenuSubContent
+      render={portalled}
+      onKeyDown={menuKeys(true, onKeyDown)}
       sideOffset={React.useContext(SubmenuOffset)}
       alignOffset={0}
       collisionPadding={0}
       className={cn(
-        "z-50 max-h-(--available-height) min-w-[min(6rem,var(--available-width))] max-w-(--available-width) origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover backdrop-blur-xl p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none",
+        "z-50 max-h-(--available-height) w-max min-w-[min(6rem,var(--available-width))] max-w-(--available-width) origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover backdrop-blur-xl p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none",
         menuClass,
         className
       )}

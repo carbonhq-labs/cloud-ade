@@ -3,7 +3,7 @@ import { useState } from "react";
 import ReactDOM from "react-dom/client";
 import { Columns2, Ellipsis, Maximize2, PanelLeft, TextCursorInput, Trash2 } from "lucide-react";
 import CarbonIcon from "@/components/CarbonIcon";
-import { useRovingGroup } from "@/components/ThemeSwatches";
+import { Radio, RadioGroup } from "@/components/ui/radio";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -44,7 +44,6 @@ function Demo() {
     setIndex(i);
     history.replaceState(null, "", "#" + layouts[i][0]);
   }
-  const { refs, onKeyDown } = useRovingGroup(layouts.length, index, choose);
 
   return (
     <main className="composer-lab flex min-h-dvh flex-col text-foreground">
@@ -52,11 +51,9 @@ function Demo() {
         <h1 className="flex items-center gap-2.5 text-sm font-medium"><CarbonIcon className="size-6" />Composer layouts</h1>
         <div className="lab-theme"><DemoThemeBar /></div>
       </header>
-      <div className="lab-layouts" role="radiogroup" aria-label="Layout" onKeyDown={onKeyDown}>
+      <RadioGroup className="lab-layouts" aria-label="Layout" value={String(index)} onValueChange={i => choose(Number(i))}>
         {layouts.map(([id, name, lines, x, y], i) => (
-          <button key={id} type="button" ref={el => { refs.current[i] = el; }}
-            role="radio" aria-checked={index === i} tabIndex={index === i ? 0 : -1}
-            onMouseDown={e => e.preventDefault()} onClick={() => choose(i)}>
+          <Radio key={id} value={String(i)} onMouseDown={e => e.preventDefault()}>
             <svg viewBox="0 0 56 30" aria-hidden="true" fill="none" stroke="currentColor">
               <rect x="4" y={id === "workspace" ? 8 : 3} width="48" height={id === "dock" ? 14 : id === "workspace" ? 19 : 24} rx={id === "console" ? 1 : 4} opacity=".55" />
               {id === "dock" && <rect x="11" y="19" width="34" height="8" rx="3" opacity=".55" />}
@@ -64,9 +61,9 @@ function Demo() {
               <circle cx={x} cy={y} r="2.3" stroke="none" fill="currentColor" />
             </svg>
             {name}
-          </button>
+          </Radio>
         ))}
-      </div>
+      </RadioGroup>
       <section className="lab-stage flex flex-1 items-center justify-center" aria-label="Live composer">
         {layouts[index][0] === "workspace" && state === "new" && <WorkspaceBackdrop />}
         <div className="composer-preview" data-layout={layouts[index][0]} data-state={state} style={{ maxWidth: width }}>

@@ -1,5 +1,8 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Check, ChevronDown, FolderGit2 } from "lucide-react";
+import { InputBase } from "@/components/ui/input";
+import { CheckboxBase } from "@/components/ui/checkbox";
+import { ButtonBase } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { selectWorkspace, type Overview, type Workspace } from "@/lib/workspaceCloud";
 import { SelectField } from "@/components/ui/select-field";
@@ -16,7 +19,7 @@ export default function Activity({ w, overview }: { w: Workspace; overview: Over
     {overview.workspaces.length > 1 && <div className="px-4"><SelectField label="Workspace" value={w.id} size="sm"
       options={overview.workspaces.map(item => ({ value: item.id, label: item.name }))} onChange={selectWorkspace} /></div>}
     <Dashboard items={items} entries={entries} members={w.members} notice={
-      loading ? "Loading activity…" : errors.length ? <>{errors.join(" and ")} activity may be incomplete. <button onClick={retry}>Retry</button></>
+      loading ? "Loading activity…" : errors.length ? <>{errors.join(" and ")} activity may be incomplete. <ButtonBase onClick={retry}>Retry</ButtonBase></>
         : !overview.activityReport ? "Update Carbon Cloud to include organization activity." : null
     } />
     {overview.privateTasks && <OrganizationTasks w={w} overview={overview} />}
@@ -40,20 +43,20 @@ function Picker({ member = false, options, value, pick }: {
   const filtered = options.filter(o => o.name.toLowerCase().includes(query.trim().toLowerCase()));
   function option(item?: Option) {
     const checked = item ? value.includes(item.id) : !value.length;
-    return <button key={item?.id ?? "all"} type="button" role="checkbox" aria-checked={checked}
-      onClick={() => pick(!item ? [] : checked ? value.filter(v => v !== item.id) : [...value, item.id])}>
+    return <CheckboxBase key={item?.id ?? "all"} checked={checked}
+      onCheckedChange={() => pick(!item ? [] : checked ? value.filter(v => v !== item.id) : [...value, item.id])}>
       <span className="activity-check">{checked && <Check size={12} />}</span>
       <Avatar item={item ?? options[0]} member={member} />
       <span className="truncate">{item?.name ?? all}</span>
       {!item && <span className="ml-auto text-muted-foreground">{options.length}</span>}
-    </button>;
+    </CheckboxBase>;
   }
   return <Popover onOpenChange={() => search("")}>
     <PopoverTrigger className="activity-picker"><span>{name}</span>
       <Avatar member={member} item={selected[0] ?? options[0]} /><span className="truncate">{label}</span><ChevronDown size={11} />
     </PopoverTrigger>
     <PopoverContent className="activity-menu" align="end" sideOffset={4} collisionPadding={10} aria-label={name + "s"}>
-      <input type="search" aria-label={"Filter " + name.toLowerCase() + "s"} placeholder={"Filter " + name.toLowerCase() + "s"}
+      <InputBase type="search" aria-label={"Filter " + name.toLowerCase() + "s"} placeholder={"Filter " + name.toLowerCase() + "s"}
         value={query} onChange={e => search(e.target.value)}
         onKeyDown={e => {
           if (e.key === "Enter" && filtered.length === 1) {
@@ -71,7 +74,7 @@ const ranges: Range[] = ["24h","7d","30d","90d"];
 function Dates({ filters, now, apply }: { filters: Filters; now: number; apply: (patch: Partial<Filters>) => void }) {
   const [open, setOpen] = useState(false);
   return <div className="activity-dates" role="group" aria-label="Period">
-    {ranges.map(range => <button key={range} aria-pressed={range === filters.range} onClick={() => apply({ range })}>{range}</button>)}
+    {ranges.map(range => <ButtonBase key={range} aria-pressed={range === filters.range} onClick={() => apply({ range })}>{range}</ButtonBase>)}
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger aria-pressed={filters.range === "Custom"}>{filters.range === "Custom" ? filters.from + " – " + filters.to : "Custom"}</PopoverTrigger>
       <PopoverContent className="activity-menu" align="start" sideOffset={4} aria-label="Custom dates">
@@ -91,7 +94,7 @@ function Dates({ filters, now, apply }: { filters: Filters; now: number; apply: 
           {(["from","to"] as const).map(key => <label key={key}>{key === "from" ? "From" : "To"}
             <input name={key} type="date" defaultValue={filters[key]} min={day(shift(now,-364))} max={day(now)} required />
           </label>)}
-          <button type="submit">Apply</button>
+          <ButtonBase type="submit">Apply</ButtonBase>
         </form>
       </PopoverContent>
     </Popover>

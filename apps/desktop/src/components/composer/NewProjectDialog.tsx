@@ -1,9 +1,11 @@
 import { ChevronDown, Folder, GitBranch, History, Inbox, Laptop, Link, Lock, Plus, Smile } from "lucide-react";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { InputBase } from "@/components/ui/input";
+import { Command, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import CarbonIcon from "@/components/CarbonIcon";
 import GitHubIcon from "@/components/GitHubIcon";
 import ProjectAppearancePicker from "@/components/settings/ProjectAppearancePicker";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
@@ -50,7 +52,6 @@ function Sources({ server, choices, onServer, repos, pick, close }: {
   server: ServerId; choices: ServerId[]; onServer: (id: ServerId) => void; repos: GithubRepo[] | null;
   pick: (source: Source) => void; close: () => void;
 }) {
-  const id = useId();
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const owners = new Set(repos?.map(r => r.slug.split("/")[0]));
@@ -62,21 +63,10 @@ function Sources({ server, choices, onServer, repos, pick, close }: {
     { key: "empty", label: "Empty project", Icon: Inbox, detail: "No repository yet" },
   ] as const;
   const matches = sources.filter(item => item.label.toLowerCase().includes(query.trim().toLowerCase()));
-  return <>
+  return <Command loop value={matches[index]?.key ?? null} onValueChange={key => setIndex(matches.findIndex(item => item.key === key))}
+    query={query} onQueryChange={next => { setQuery(next); setIndex(0); }}>
     <div className="flex items-center border-b border-hairline">
-      <input autoFocus aria-label="Search sources" placeholder="Search sources" className={cn(input, "min-w-0 border-0")}
-        role="combobox" aria-expanded aria-controls={id} aria-activedescendant={matches[index] && id + index}
-        value={query} onChange={e => { setQuery(e.target.value); setIndex(0); }}
-        onKeyDown={e => {
-          if (!matches.length || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
-          if (e.key === "Enter") {
-            e.preventDefault();
-            pick(matches[index].key);
-          } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-            e.preventDefault();
-            setIndex((index + (e.key === "ArrowUp" ? -1 : 1) + matches.length) % matches.length);
-          }
-        }} />
+      <CommandInput autoFocus aria-label="Search sources" placeholder="Search sources" className={cn(input, "min-w-0 border-0")} />
       {choices.length > 1 && <DropdownMenu>
         <DropdownMenuTrigger render={<Button type="button" className="mr-3" size="sm" variant="ghost" />}>{machine(server)}<ChevronDown /></DropdownMenuTrigger>
         <DropdownMenuContent align="end"><DropdownMenuRadioGroup value={server} onValueChange={onServer}>
@@ -86,18 +76,18 @@ function Sources({ server, choices, onServer, repos, pick, close }: {
     </div>
     <div className="min-h-0 overflow-y-auto p-1.5">
       <h3 className={heading}>Where does this project live?</h3>
-      <div id={id} role="listbox" aria-label="Project sources">
-        {matches.map(({ key, label, Icon, detail }, i) => <button key={key} type="button" role="option" aria-selected={index === i}
-          id={id + i} className={cn(row, index === i && "bg-accent")} onMouseMove={() => setIndex(i)} onClick={() => pick(key)}>
+      <CommandList aria-label="Project sources">
+        {matches.map(({ key, label, Icon, detail }, i) => <CommandItem key={key} value={key} render={<button type="button" />}
+          className={cn(row, index === i && "bg-accent")} onSelect={() => pick(key)}>
           <Icon /><span className="shrink-0">{label}</span><span className={hint}>{detail}</span>
-        </button>)}
+        </CommandItem>)}
         {!matches.length && <p role="status" className={heading}>No matching sources</p>}
-      </div>
+      </CommandList>
     </div>
     <Footer>{!!matches.length && <span className="flex items-center gap-1"><Kbd>↵</Kbd>Open</span>}
       <Button type="button" size="sm" variant="ghost" onClick={close}>Close <Kbd>Esc</Kbd></Button>
     </Footer>
-  </>;
+  </Command>;
 }
 
 function ProjectAccess({ name, repo, canSetup, setup, onSetup, close }: {
@@ -271,7 +261,7 @@ function ProjectFlow({ server, choices, onServer, onClose, projects, initialQuer
               else { setParent(paths[0]); setStep(review); }
             }} />
           : <>
-            <input autoFocus className={input} aria-label={step === "url" ? "Git URL" : "Project name"}
+            <InputBase autoFocus className={input} aria-label={step === "url" ? "Git URL" : "Project name"}
               spellCheck={false} autoComplete="off" placeholder={step === "url" ? "https://github.com/owner/repo" : "Project name"}
               value={step === "url" ? url : name} onChange={e => {
                 setError("");
@@ -284,28 +274,28 @@ function ProjectFlow({ server, choices, onServer, onClose, projects, initialQuer
                 }
               }} />
             <div className="min-h-0 overflow-y-auto p-1.5">
-              {step === "review" && !!title && <button type="button" disabled={!valid} className={cn(row, "bg-accent")} onClick={() => void create()}>
+              {step === "review" && !!title && <ButtonBase type="button" disabled={!valid} className={cn(row, "bg-accent")} onClick={() => void create()}>
                 <Plus /><span className="min-w-0 truncate">{action}</span>
                 <span className={hint}>{selected.map(r => r.slug).join(", ")}</span><Kbd>↵</Kbd>
-              </button>}
+              </ButtonBase>}
               {step !== "url" && <h3 className={heading}>Settings</h3>}
-              {(step !== "review" || selected.some(repo => !repo.path)) && <button type="button" className={row} onClick={() => setStep("destination")}>
+              {(step !== "review" || selected.some(repo => !repo.path)) && <ButtonBase type="button" className={row} onClick={() => setStep("destination")}>
                 <Folder /><span className="min-w-0 truncate">{step === "empty" ? "Create in " : "Clone into "}{parent}</span><span className={hint}>Change</span>
-              </button>}
+              </ButtonBase>}
               {step !== "url" && <>
-                <button type="button" className={row} onClick={() => setAccess(true)}>
+                <ButtonBase type="button" className={row} onClick={() => setAccess(true)}>
                   <Lock />Access<span className={hint}>Only you</span>
-                </button>
+                </ButtonBase>
                 <div className="flex items-center rounded-lg pr-2.5 hover:bg-accent">
-                  <button type="button" className={row} onClick={() => setIconOpen(true)}>
+                  <ButtonBase type="button" className={row} onClick={() => setIconOpen(true)}>
                     <Smile />Icon<span className={hint}>{customIcon ? PROFILE_ICON_LABELS[mark.icon] : "Default"}</span>
-                  </button>
+                  </ButtonBase>
                   <ProjectAppearancePicker label="Project icon" value={mark} onChange={setMark}
                     open={iconOpen} onOpenChange={setIconOpen} />
                 </div>
-                {step === "empty" && <button type="button" className={row} onClick={() => setName("Untitled project")}>
+                {step === "empty" && <ButtonBase type="button" className={row} onClick={() => setName("Untitled project")}>
                   <History />Name<span className={hint}>Use Untitled project</span>
-                </button>}
+                </ButtonBase>}
               </>}
             </div>
             <Footer>

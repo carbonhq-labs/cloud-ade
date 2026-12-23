@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type SVGProps } from "react";
 
+import { Command, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import FileIcon from "@/components/FileIcon";
 import ShortcutKeys from "@/components/ShortcutKeys";
 import { BookOpenOutline18 } from "@/components/icons/nucleo/BookOpenOutline18";
@@ -19,7 +20,7 @@ import { SlideshowOutline18 } from "@/components/icons/nucleo/SlideshowOutline18
 import { SlidersOutline18 } from "@/components/icons/nucleo/SlidersOutline18";
 import { SquarePlusMinusOutline18 } from "@/components/icons/nucleo/SquarePlusMinusOutline18";
 import { TerminalOutline18 } from "@/components/icons/nucleo/TerminalOutline18";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -128,31 +129,20 @@ export default function NewTab({ context, active, cwd, tools, openFile, openUrl,
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pt-[22vh] pb-24">
       <div className="w-full max-w-[36rem]">
+        <Command loop value={rows[lit]?.id ?? null} onValueChange={(id) => setLit(rows.findIndex((row) => row.id === id))} query={text} onQueryChange={setText}>
         <div className="relative">
           <div className="flex h-12 items-center gap-2.5 rounded-full bg-foreground/6 px-5 ring-1 ring-hairline transition-shadow focus-within:ring-ring/60">
             <FieldIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-            <input
+            <CommandInput
               ref={field}
-              role="combobox"
               aria-label={prompt}
               aria-expanded={rows.length > 0}
-              aria-controls={listId}
-              aria-autocomplete="list"
-              aria-activedescendant={rows[lit] ? `${listId}-${lit}` : undefined}
               placeholder={prompt}
-              value={text}
               spellCheck={false}
               autoCapitalize="off"
               autoCorrect="off"
-              onChange={(e) => setText(e.currentTarget.value)}
               onKeyDown={(e) => {
-                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                  e.preventDefault();
-                  if (rows.length) setLit((i) => (i + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length);
-                } else if (e.key === "Enter") {
-                  e.preventDefault();
-                  pick(rows[lit]);
-                } else if (e.key === "Escape") {
+                if (e.key === "Escape") {
                   // Kept from the window, where Escape takes a fullscreen window back.
                   e.preventDefault();
                   e.stopPropagation();
@@ -163,22 +153,15 @@ export default function NewTab({ context, active, cwd, tools, openFile, openUrl,
             />
           </div>
           {rows.length > 0 && (
-            <ul
-              id={listId}
-              role="listbox"
+            <CommandList
               aria-label="Results"
               className="absolute inset-x-0 top-full z-20 mt-2 max-h-80 overflow-y-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 backdrop-blur-xl"
             >
               {rows.map((row, i) => (
-                <li
+                <CommandItem
                   key={row.id}
-                  id={`${listId}-${i}`}
-                  role="option"
-                  aria-selected={i === lit}
-                  // Pressed before the field blurs, so the pick lands.
-                  onPointerDown={(e) => e.preventDefault()}
-                  onPointerMove={() => setLit(i)}
-                  onClick={() => pick(row)}
+                  value={row.id}
+                  onSelect={() => pick(row)}
                   className={cn(
                     "flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-ui",
                     i === lit && "bg-accent text-accent-foreground",
@@ -197,11 +180,12 @@ export default function NewTab({ context, active, cwd, tools, openFile, openUrl,
                       <span className="min-w-0 truncate text-muted-foreground" title={row.path}>{row.dir}</span>
                     </>
                   )}
-                </li>
+                </CommandItem>
               ))}
-            </ul>
+            </CommandList>
           )}
         </div>
+        </Command>
 
         <section aria-labelledby={`${listId}-open`} className="mt-10">
           <div className="mb-3 flex h-7 items-center">
@@ -232,12 +216,12 @@ export default function NewTab({ context, active, cwd, tools, openFile, openUrl,
                       {on && <span className="sr-only">, pinned</span>}
                       <span className="ml-auto flex items-center gap-1.5">
                         {shortcut && <ShortcutKeys ids={[shortcut]} className="shrink-0" />}
-                        <button
+                        <ButtonBase
                           type="button"
                           tabIndex={-1}
                           aria-label={on ? `Unpin ${toolLabel(tool)}` : `Pin ${toolLabel(tool)}`}
                           aria-pressed={on}
-                          // Pointerdown reaches the row, or Radix turns the pointerup
+                          // Pointerdown reaches the row, or UI SDK turns the pointerup
                           // into a click on it and opens the tool too.
                           onPointerUp={(e) => e.stopPropagation()}
                           onClick={(e) => {
@@ -251,7 +235,7 @@ export default function NewTab({ context, active, cwd, tools, openFile, openUrl,
                           )}
                         >
                           {on ? <PinTackGlyph18 className="size-3.5" /> : <PinTackOutline18 className="size-3.5" />}
-                        </button>
+                        </ButtonBase>
                       </span>
                     </DropdownMenuItem>
                   );
@@ -271,14 +255,14 @@ export default function NewTab({ context, active, cwd, tools, openFile, openUrl,
             <ul className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2">
               {pinned.map((tool) => (
                 <li key={tool}>
-                  <button
+                  <ButtonBase
                     type="button"
                     onClick={() => openTool(tool)}
                     className="flex h-22 w-full cursor-pointer flex-col items-start justify-between rounded-xl bg-foreground/5 p-4 text-left text-ui font-medium text-foreground transition-colors outline-none hover:bg-foreground/8 focus-visible:ring-3 focus-visible:ring-ring/50"
                   >
                     <NewTabToolIcon tool={tool} className="size-4 shrink-0 text-muted-foreground" />
                     {toolLabel(tool)}
-                  </button>
+                  </ButtonBase>
                 </li>
               ))}
             </ul>

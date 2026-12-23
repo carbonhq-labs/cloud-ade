@@ -18,9 +18,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
+import { Radio, RadioGroup } from "@/components/ui/radio";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Input, inputClassName } from "@/components/ui/input";
+import { Input, inputClassName, TextareaBase } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { Switch } from "@/components/ui/switch";
 import { invoke, LOCAL } from "@/lib/transport";
@@ -119,7 +120,7 @@ function Tasks({ tasks, onOpenSession }: { tasks: AtomTask[]; onOpenSession: (id
           item.branch,
         ].filter(Boolean).join(" · ");
         return <li key={item.sessionId}>
-          <button
+          <ButtonBase
             type="button"
             {...OPENS_TAB}
             onClick={() => onOpenSession(item.sessionId)}
@@ -135,7 +136,7 @@ function Tasks({ tasks, onOpenSession }: { tasks: AtomTask[]; onOpenSession: (id
               <span className="block truncate text-ui" title={item.title}>{item.title}</span>
               <span className="block truncate text-ui text-muted-foreground" title={detail}>{detail}</span>
             </span>
-          </button>
+          </ButtonBase>
         </li>;
       })}
     </ul>
@@ -286,7 +287,7 @@ function Routines({ atom, act }: { atom: Atom; act: AtomPanelAct }) {
   return (
     <div className="grid grid-cols-1 gap-2">
       <h3 className="atom-section-label" title="Routines">Routines</h3>
-      <button type="button" className="atom-library-list atom-library-row" onClick={() => setEditing("new")}><Clock3 className="size-4 shrink-0" /><span className="min-w-0 @max-[6rem]:truncate" title="Create a routine">Create a routine</span></button>
+      <ButtonBase type="button" className="atom-library-list atom-library-row" onClick={() => setEditing("new")}><Clock3 className="size-4 shrink-0" /><span className="min-w-0 @max-[6rem]:truncate" title="Create a routine">Create a routine</span></ButtonBase>
       {error && <p role="alert" className="px-1 text-ui text-destructive">{error}</p>}
       {atom.routines.map((r) => (
         <section key={r.id} className="rounded-xl border border-border bg-card px-3 py-2 @max-[18rem]:px-2 @max-[6rem]:px-1">
@@ -397,7 +398,7 @@ function RoutineEditor({ routine, onClose, onSave }: {
           </label>
           <label className="grid gap-1.5 text-ui font-medium">
             Prompt
-            <textarea
+            <TextareaBase
               required
               rows={3}
               className={inputClassName + " h-auto resize-y"}
@@ -407,22 +408,15 @@ function RoutineEditor({ routine, onClose, onSave }: {
           </label>
           <fieldset className="grid gap-1.5 text-ui font-medium">
             <legend className="mb-1.5">Runs</legend>
-            <div role="radiogroup" className="flex gap-1">
-              {([["On a schedule", null], ["On Board messages", blankBoardTrigger()]] as const).map(([label, value]) => (
-                <Button
-                  key={label}
-                  type="button"
-                  role="radio"
-                  aria-checked={!!board === !!value}
-                  variant={!!board === !!value ? "secondary" : "ghost"}
-                  size="sm"
-                  onClick={() => setSpec({ ...spec, board: value && (board ?? value) })}
-                >
-                  {value ? <MessageSquare /> : <Clock3 />}
+            <RadioGroup className="flex gap-1" value={board ? "board" : "schedule"}
+              onValueChange={(runs) => setSpec({ ...spec, board: runs === "board" ? board ?? blankBoardTrigger() : null })}>
+              {([["On a schedule", "schedule"], ["On Board messages", "board"]] as const).map(([label, value]) => (
+                <Radio key={value} value={value} render={<Button variant={!!board === (value === "board") ? "secondary" : "ghost"} size="sm" />}>
+                  {value === "board" ? <MessageSquare /> : <Clock3 />}
                   {label}
-                </Button>
+                </Radio>
               ))}
-            </div>
+            </RadioGroup>
           </fieldset>
           {board ? (
             <RoutineBoardFields trigger={board} onChange={(patch) => setSpec({ ...spec, board: { ...board, ...patch } })} />
@@ -521,10 +515,10 @@ function MemoryRow({ file, open, onToggle, onSave, onDelete }: {
   const firstLine = file.text?.split("\n").find((l) => l.trim() && !l.startsWith("#"))?.trim();
   return (
     <section className="rounded-xl border border-border bg-card">
-      <button type="button" aria-expanded={open} onClick={onToggle} className="w-full px-3 py-2 text-left">
+      <ButtonBase type="button" aria-expanded={open} onClick={onToggle} className="w-full px-3 py-2 text-left">
         <span className="block truncate text-ui font-medium" title={label}>{label}</span>
         {!open && firstLine && <span className="block truncate text-ui text-muted-foreground" title={firstLine}>{firstLine}</span>}
-      </button>
+      </ButtonBase>
       {open && <MemoryEditor file={file} onSave={onSave} onDelete={onDelete} />}
     </section>
   );
@@ -548,7 +542,7 @@ function MemoryEditor({ file, onSave, onDelete }: {
       {file.text === null ? (
         <p className="text-ui text-muted-foreground">Too large to show here. Open the folder to read it.</p>
       ) : (
-        <textarea
+        <TextareaBase
           rows={10}
           readOnly={saving}
           className={inputClassName + " h-auto resize-y font-mono text-xs"}

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ChevronDown, Plus, RotateCcw, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { Switch } from "@/components/ui/switch";
@@ -139,7 +140,7 @@ function BotList({ bots, editable, onChange }: { bots: string[]; editable: boole
       {problem && <p className="text-destructive">{problem}</p>}
       {!problem && unlisted.length > 0 && <p className="text-muted-foreground">
         Seen here: {unlisted.map((b, i) => <span key={b}>{i > 0 && ", "}
-          <button type="button" className="text-foreground underline-offset-2 hover:underline" onClick={() => setAdding(b)}>{b}</button>
+          <ButtonBase type="button" className="text-foreground underline-offset-2 hover:underline" onClick={() => setAdding(b)}>{b}</ButtonBase>
         </span>)}
       </p>}
     </div>}
@@ -266,9 +267,9 @@ export function GitOrg({ w, hosted = false }: { w: Workspace; hosted?: boolean }
 
 /// You and Org, above the Git page when a workspace is selected.
 export function ScopeTabs({ scope, onScope }: { scope: "you" | "org"; onScope: (scope: "you" | "org") => void }) {
-  return <div role="tablist" aria-label="Settings scope" className="flex gap-1">
-    {(["you", "org"] as const).map(id => <Button key={id} type="button" role="tab" size="sm" variant="ghost"
-      aria-selected={scope === id} className="aria-selected:bg-accent aria-selected:text-foreground text-muted-foreground"
-      onClick={() => onScope(id)}>{id === "you" ? "You" : "Org"}</Button>)}
-  </div>;
+  return <Tabs value={scope} onValueChange={onScope}><TabsList aria-label="Settings scope" className="flex gap-1">
+    {(["you", "org"] as const).map(id => <TabsTab key={id} value={id}
+      render={<Button size="sm" variant="ghost" className="aria-selected:bg-accent aria-selected:text-foreground text-muted-foreground" />}>
+      {id === "you" ? "You" : "Org"}</TabsTab>)}
+  </TabsList></Tabs>;
 }

@@ -13,7 +13,8 @@ import { ChevronRightIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { popupContainer } from "./layer"
-import { SubmenuOffset, submenuOffset } from "./submenu"
+import { menuKeys } from "./menu-keys"
+import { portalled, SubmenuOffset, submenuOffset } from "./submenu"
 
 type Classed<T> = Omit<T, "className" | "children"> & { className?: string; children?: React.ReactNode }
 
@@ -27,11 +28,13 @@ const ContextMenuTrigger = MenuContextTrigger
 // trigger-width var to size against — `min-w` and the caller's own width do it.
 function ContextMenuContent({
   className,
+  onKeyDown,
   ...props
 }: Classed<React.ComponentProps<typeof MenuContent>>) {
   return (
     <SubmenuOffset.Provider value={submenuOffset(className)}>
       <MenuContent
+        onKeyDown={menuKeys(false, onKeyDown)}
         side="right"
         align="start"
         sideOffset={2}
@@ -88,6 +91,7 @@ function ContextMenuSubTrigger({
 
 function ContextMenuSubContent({
   className,
+  onKeyDown,
   ...props
 }: Classed<React.ComponentProps<typeof MenuSubContent>>) {
   // Portalled for the reason `DropdownMenuSubContent` is: a backdrop filter on
@@ -95,11 +99,13 @@ function ContextMenuSubContent({
   // descendants, which clips a submenu left inside it.
   return (
     <MenuSubContent
+      render={portalled}
+      onKeyDown={menuKeys(true, onKeyDown)}
       sideOffset={React.useContext(SubmenuOffset)}
       alignOffset={0}
       collisionPadding={0}
       className={cn(
-        "z-50 min-w-32 origin-(--transform-origin) overflow-hidden rounded-lg bg-popover backdrop-blur-xl p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+        "z-50 w-max min-w-32 origin-(--transform-origin) overflow-hidden rounded-lg bg-popover backdrop-blur-xl p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
         className
       )}
       {...props}

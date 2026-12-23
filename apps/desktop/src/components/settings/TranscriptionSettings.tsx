@@ -6,7 +6,8 @@ import { CheckOutline18, ChevronDownOutline18, DownloadOutline18, ExternalLinkOu
 
 import SettingRow from "./SettingRow";
 import { ConfirmOrKeep } from "@/components/settings/InRowConfirm";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
+import { Radio, RadioGroup } from "@/components/ui/radio";
 import { Switch } from "@/components/ui/switch";
 import {
   DropdownMenu,
@@ -84,7 +85,6 @@ function ModelRow({
   recommended,
   progress,
   confirming,
-  onSelect,
   onDownload,
   onCancelDownload,
   onAskDelete,
@@ -98,7 +98,6 @@ function ModelRow({
   progress?: { received: number; total: number };
   /// The bin has been pressed and the row is waiting to be told twice.
   confirming: boolean;
-  onSelect: () => void;
   onDownload: () => void;
   onCancelDownload: () => void;
   onAskDelete: () => void;
@@ -118,21 +117,8 @@ function ModelRow({
   // counted where they don't — and only the counted one leaves a question open.
   const counted = /^\d+ languages$/.test(model.languages);
 
-  return (
+  const row = (
     <div
-      role={installed ? "radio" : undefined}
-      aria-checked={installed ? selected : undefined}
-      tabIndex={pickable ? 0 : undefined}
-      onClick={pickable ? onSelect : undefined}
-      onKeyDown={
-        pickable
-          ? (e) => {
-              if (e.key !== "Enter" && e.key !== " ") return;
-              e.preventDefault();
-              onSelect();
-            }
-          : undefined
-      }
       className={cn(
         "flex flex-col gap-2 p-3",
         "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
@@ -161,7 +147,7 @@ function ModelRow({
               expanding a list this row would have to hold. "English, German,
               Spanish, French" has nowhere left to send anybody. */}
           {counted ? (
-            <button
+            <ButtonBase
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
@@ -171,7 +157,7 @@ function ModelRow({
             >
               {model.languages}
               <ExternalLinkOutline18 className="size-3" aria-hidden />
-            </button>
+            </ButtonBase>
           ) : (
             <span>{model.languages}</span>
           )}
@@ -264,6 +250,7 @@ function ModelRow({
       )}
     </div>
   );
+  return installed ? <Radio value={model.id} render={row} /> : row;
 }
 
 /// Models and microphone, the two things transcription needs before it works.
@@ -314,7 +301,17 @@ export default function TranscriptionSettings({
 
         {/* The list is a single choice, so it says so — that is also what makes
             arrow keys move between rows rather than tab. */}
-        <div role="radiogroup" aria-label="Transcription model" className="settings-card settings-list">
+        <RadioGroup
+          aria-label="Transcription model"
+          className="settings-card settings-list"
+          value={status.selectedModel}
+          // Picking a row closes any question open on another, so the red
+          // button never outlives the reader's attention on it.
+          onValueChange={(id) => {
+            setConfirming(null);
+            onSelectModel(id);
+          }}
+        >
           {status.models.map((model) => (
             <ModelRow
               key={model.id}
@@ -324,12 +321,6 @@ export default function TranscriptionSettings({
               recommended={status.recommended === model.id}
               progress={downloads[model.id]}
               confirming={confirming === model.id}
-              // Picking a row closes any question open on another, so the red
-              // button never outlives the reader's attention on it.
-              onSelect={() => {
-                setConfirming(null);
-                onSelectModel(model.id);
-              }}
               onDownload={() => onDownload(model.id)}
               onCancelDownload={() => onCancelDownload(model.id)}
               // Asks first. The file is hundreds of megabytes over somebody's
@@ -344,7 +335,7 @@ export default function TranscriptionSettings({
               onKeepIt={() => setConfirming(null)}
             />
           ))}
-        </div>
+        </RadioGroup>
       </section>
 
       <section className="settings-section" data-setting="Input">

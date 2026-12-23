@@ -1,8 +1,9 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 import { CUSTOM_HANDOFF_ICON, CUSTOM_HANDOFF_ICONS, handoffIcon } from "@/components/composer/handoffIcons";
-import { useRovingGroup } from "@/components/ThemeSwatches";
+import { useRef } from "react";
 import { Button } from "@/components/ui/button";
+import { Radio, RadioGroup } from "@/components/ui/radio";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { HANDOFF_ICON_IDS } from "@/lib/handoff";
 import type { HandoffIconId } from "@/lib/handoff";
@@ -25,9 +26,8 @@ export default function HandoffIconPicker({
   name: string;
   onChange: (icon: HandoffIconId | undefined) => void;
 }) {
-  const index = Math.max(0, CHOICES.indexOf(value));
-  const pick = (next: number) => onChange(CHOICES[next]);
-  const roving = useRovingGroup(CHOICES.length, index, pick);
+  const current = useRef<HTMLButtonElement>(null);
+  const picked = value && CHOICES.includes(value) ? value : "default";
   const Current = handoffIcon(null, value);
 
   return (
@@ -43,50 +43,37 @@ export default function HandoffIconPicker({
           sideOffset={6}
           collisionPadding={12}
           aria-label="Button icon"
-          initialFocus={() => roving.refs.current[index]}
+          initialFocus={() => current.current}
           className="z-50 max-h-(--available-height) w-72 max-w-[calc(100vw-24px)] overflow-y-auto rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-md outline-none backdrop-blur-xl"
         >
-          <div
-            role="radiogroup"
+          <RadioGroup
             aria-label="Button icon"
             className="grid grid-cols-8 gap-1"
-            onKeyDown={(event) => {
-              // Up and down move a whole row, as they do in the profile picker.
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault();
-                const step = event.key === "ArrowDown" ? COLUMNS : -COLUMNS;
-                const next = (index + step + CHOICES.length) % CHOICES.length;
-                pick(next);
-                roving.refs.current[next]?.focus();
-              } else roving.onKeyDown(event);
-            }}
+            columns={COLUMNS}
+            value={picked}
+            onValueChange={(next) => onChange(next === "default" ? undefined : next)}
           >
-            {CHOICES.map((icon, i) => {
+            {CHOICES.map((icon) => {
+              const id = icon ?? "default";
               const { Icon, label } = icon
                 ? CUSTOM_HANDOFF_ICONS[icon]
                 : { Icon: CUSTOM_HANDOFF_ICON, label: "Default" };
               return (
-                <button
-                  key={icon ?? "default"}
-                  ref={(node) => {
-                    roving.refs.current[i] = node;
-                  }}
-                  type="button"
-                  role="radio"
+                <Radio
+                  key={id}
+                  value={id}
+                  ref={id === picked ? current : undefined}
                   aria-label={label}
-                  aria-checked={i === index}
-                  tabIndex={i === index ? 0 : -1}
-                  onClick={() => pick(i)}
                   className={cn(
                     "flex size-7 cursor-pointer items-center justify-center rounded-md outline-none hover:bg-sidebar-accent/50 focus-visible:ring-2 focus-visible:ring-ring",
-                    i === index && "bg-sidebar-accent",
+                    id === picked && "bg-sidebar-accent",
                   )}
                 >
                   <Icon className="size-4" strokeWidth={1.5} />
-                </button>
+                </Radio>
               );
             })}
-          </div>
+          </RadioGroup>
         </PopoverContent>
     </Popover>
   );

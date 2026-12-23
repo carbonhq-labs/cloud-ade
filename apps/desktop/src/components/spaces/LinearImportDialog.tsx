@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { FileText, Link2, Loader2, Search } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { InputBase } from "@/components/ui/input";
+import { Button, ButtonBase } from "@/components/ui/button";
+import { Radio, RadioGroup } from "@/components/ui/radio";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { importLinearDocument, listLinearDocuments, type LinearDocumentSummary } from "@/lib/linearPages";
 import { relativeTime } from "@/lib/format";
@@ -98,27 +100,20 @@ export default function LinearImportDialog({ open, onOpenChange, server, project
       </DialogHeader>
       <label className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-muted-foreground focus-within:ring-2 focus-within:ring-ring">
         <Search className="size-4 shrink-0" strokeWidth={1.5} />
-        <input className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none" aria-label="Search Linear documents" placeholder="Search documents" value={query} disabled={importing}
+        <InputBase className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none" aria-label="Search Linear documents" placeholder="Search documents" value={query} disabled={importing}
           onChange={(event) => { generation.current++; setLoading(true); setQuery(event.target.value); }} />
       </label>
-      {error && <div role="alert" className="flex items-start gap-3 rounded-lg border border-border p-3 text-xs text-destructive"><p className="min-w-0 flex-1">{error}</p><button className="shrink-0 underline underline-offset-2" disabled={importing} onClick={() => setRetry((value) => value + 1)}>Retry</button></div>}
+      {error && <div role="alert" className="flex items-start gap-3 rounded-lg border border-border p-3 text-xs text-destructive"><p className="min-w-0 flex-1">{error}</p><ButtonBase className="shrink-0 underline underline-offset-2" disabled={importing} onClick={() => setRetry((value) => value + 1)}>Retry</ButtonBase></div>}
       <div className="max-h-80 min-h-36 overflow-auto" aria-busy={loading}>
-        {documents.length > 0 && <div className="flex flex-col gap-1" role="radiogroup" aria-label="Linear document">
-          {documents.map((document, index) => <button key={document.id} role="radio" aria-checked={selected === document.id} tabIndex={selected ? (selected === document.id ? 0 : -1) : (index === 0 ? 0 : -1)} disabled={importing || loading}
+        {documents.length > 0 && <RadioGroup className="flex flex-col gap-1" aria-label="Linear document" loop={false} value={selected} onValueChange={setSelected}>
+          {documents.map((document) => <Radio key={document.id} value={document.id} disabled={importing || loading}
             className={cn("flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left hover:bg-sidebar-accent/50 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60", selected === document.id && "bg-sidebar-accent")}
-            onClick={() => setSelected(document.id)}
-            onKeyDown={(event) => {
-              const next = event.key === "ArrowDown" || event.key === "ArrowRight" ? Math.min(index + 1, documents.length - 1) : event.key === "ArrowUp" || event.key === "ArrowLeft" ? Math.max(index - 1, 0) : event.key === "Home" ? 0 : event.key === "End" ? documents.length - 1 : null;
-              if (next === null) return;
-              event.preventDefault();
-              setSelected(documents[next].id);
-              event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
-            }}>
+          >
             <FileText className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />
             <span className="min-w-0 flex-1"><span className="block truncate text-sm">{document.title}</span>{document.project && <span className="mt-0.5 block truncate text-xs text-muted-foreground">{document.project.name}</span>}</span>
             <span className="shrink-0 text-xs text-muted-foreground">{relativeTime(document.updatedAt)}</span>
-          </button>)}
-        </div>}
+          </Radio>)}
+        </RadioGroup>}
         {loading && <div role="status" className="flex items-center justify-center gap-2 py-6 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading documents…</div>}
         {!loading && !error && documents.length === 0 && <p className="px-3 py-12 text-center text-sm text-muted-foreground">{query.trim() ? "No documents match your search." : "No Linear documents are available."}</p>}
       </div>

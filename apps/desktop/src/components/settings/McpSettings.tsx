@@ -31,14 +31,15 @@ import {
 import SettingsHeaderAction from "@/components/settings/headerAction";
 import { CancelOrConfirm } from "@/components/settings/InRowConfirm";
 import McpLogo from "@/components/settings/McpLogo";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
+import { Radio, RadioGroup } from "@/components/ui/radio";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { inputClassName } from "@/components/ui/input";
+import { inputClassName, InputBase, TextareaBase } from "@/components/ui/input";
 import Spinner from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useMcpServers } from "@/hooks/useMcpServers";
@@ -528,7 +529,7 @@ function ServerForm({
 
       <label className={FIELD}>
         <span className={FIELD_LABEL}>Name</span>
-        <input
+        <InputBase
           value={draft.name}
           onChange={(e) => setDraft({ ...draft, name: e.target.value })}
           placeholder="linear"
@@ -541,28 +542,20 @@ function ServerForm({
 
       <div className={FIELD}>
         <span className={FIELD_LABEL}>Type</span>
-        <div role="radiogroup" aria-label="Transport" className="flex gap-1">
+        <RadioGroup aria-label="Transport" className="flex gap-1" value={transport} onValueChange={(t) => setDraft({ ...draft, transport: t })}>
           {transports.map((t) => (
-            <Button
-              key={t}
-              type="button"
-              role="radio"
-              aria-checked={t === transport}
-              variant={t === transport ? "secondary" : "ghost"}
-              size="sm"
-              onClick={() => setDraft({ ...draft, transport: t })}
-            >
+            <Radio key={t} value={t} render={<Button variant={t === transport ? "secondary" : "ghost"} size="sm" />}>
               {t === "stdio" ? "Local command" : t === "http" ? "HTTP" : "SSE"}
-            </Button>
+            </Radio>
           ))}
-        </div>
+        </RadioGroup>
       </div>
 
       {local ? (
         <>
           <label className={FIELD}>
             <span className={FIELD_LABEL}>Command</span>
-            <input
+            <InputBase
               value={draft.command ?? ""}
               onChange={(e) => setDraft({ ...draft, command: e.target.value })}
               placeholder="npx"
@@ -573,7 +566,7 @@ function ServerForm({
           </label>
           <label className={FIELD}>
             <span className={FIELD_LABEL}>Arguments</span>
-            <textarea
+            <TextareaBase
               value={argsText}
               onChange={(e) => setArgsText(e.target.value)}
               placeholder={"-y\n@modelcontextprotocol/server-filesystem\n~/Documents"}
@@ -594,7 +587,7 @@ function ServerForm({
         <>
           <label className={FIELD}>
             <span className={FIELD_LABEL}>URL</span>
-            <input
+            <InputBase
               value={draft.url ?? ""}
               onChange={(e) => setDraft({ ...draft, url: e.target.value })}
               placeholder="https://mcp.example.com/mcp"
@@ -683,7 +676,7 @@ function PairsField({
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         {pairs.map((kv, i) => (
           <div key={i} className="flex items-center gap-1.5">
-            <input
+            <InputBase
               value={kv.name}
               onChange={(e) => set(i, { name: e.target.value })}
               placeholder={noun === "header" ? "Authorization" : "API_KEY"}
@@ -724,7 +717,7 @@ function SecretInput({ value, onChange, label }: { value: string; onChange: (val
   const [shown, setShown] = useState(false);
   return (
     <div className="relative min-w-0 flex-1">
-      <input
+      <InputBase
         type={shown ? "text" : "password"}
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -734,7 +727,7 @@ function SecretInput({ value, onChange, label }: { value: string; onChange: (val
         spellCheck={false}
       />
       <Tooltip>
-        <TooltipTrigger render={<button
+        <TooltipTrigger render={<ButtonBase
             type="button"
             aria-label={shown ? "Hide value" : "Show value"}
             onClick={() => setShown(!shown)}

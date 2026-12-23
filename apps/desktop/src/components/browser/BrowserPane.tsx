@@ -17,11 +17,13 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
+import { InputBase } from "@/components/ui/input";
+import { Command, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import BrowserDownloads, { BrowserDownloadNotice } from "@/components/browser/BrowserDownloads";
 import Favicon, { hostOf } from "@/components/browser/Favicon";
 import RecordingNotice from "@/components/browser/RecordingNotice";
 import Spinner from "@/components/ui/spinner";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCopied } from "@/hooks/useCopied";
 import {
@@ -382,7 +384,6 @@ function Chrome({
     if (focused) inputRef.current?.select();
   }, [focused]);
   const picked = suggesting && highlight >= 0 ? matches[highlight] : undefined;
-  const listId = useId();
   useEffect(() => {
     setSuggesting(suggesting);
     return () => setSuggesting(false);
@@ -467,7 +468,7 @@ function Chrome({
           </div>
           {/* Ask: what is annotated on the page lands in this session's composer on Send. */}
           <Tooltip>
-            <TooltipTrigger render={<button
+            <TooltipTrigger render={<ButtonBase
                 type="button"
                 aria-label="Ask"
                 aria-pressed={annotating}
@@ -495,31 +496,35 @@ function Chrome({
             inputRef.current?.blur();
           }}
         >
-          <input
-            ref={inputRef}
+          <Command
+            loop={false}
+            value={matches[highlight]?.url ?? null}
+            onValueChange={(next) => setHighlight(matches.findIndex((visit) => visit.url === next))}
             // At rest the pill names the host, the half a lookalike fakes;
             // focused it holds the whole address to edit.
-            value={draft ?? (focused || !url ? url : hostOf(url))}
+            query={draft ?? (focused || !url ? url : hostOf(url))}
+            onQueryChange={(next) => {
+              setDraft(next);
+              setHighlight(-1);
+              setDismissed(false);
+            }}
+          >
+          <CommandInput
+            ref={inputRef}
             placeholder="Search or enter a URL"
             aria-label="Address"
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
-            role="combobox"
             aria-expanded={suggesting}
-            aria-controls={listId}
-            aria-autocomplete="list"
-            onChange={(e) => {
-              setDraft(e.target.value);
-              setHighlight(-1);
-              setDismissed(false);
-            }}
+            // Enter submits the form, which takes the lit row or the text.
+            lit={false}
             onKeyDown={(e) => {
               if (!suggesting) return;
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              // Up from the first row goes back to what was typed.
+              if (e.key === "ArrowUp" && highlight <= 0) {
                 e.preventDefault();
-                const step = e.key === "ArrowDown" ? 1 : -1;
-                setHighlight((h) => Math.max(-1, Math.min(matches.length - 1, h + step)));
+                setHighlight(-1);
               } else if (e.key === "Escape") {
                 e.preventDefault();
                 setDismissed(true);
@@ -542,16 +547,13 @@ function Chrome({
             )}
           />
           {suggesting && (
-            <ul
-              id={listId}
-              role="listbox"
+            <CommandList
               className="absolute inset-x-0 top-full z-50 mt-1 overflow-hidden rounded-lg bg-popover p-1 text-ui text-popover-foreground shadow-md ring-1 ring-foreground/10 backdrop-blur-xl"
             >
               {matches.map((visit, i) => (
-                <li
+                <CommandItem
                   key={visit.url}
-                  role="option"
-                  aria-selected={i === highlight}
+                  value={visit.url}
                   // Down, not click: a click lands after the field's blur has
                   // already put the address back and closed the list.
                   onMouseDown={(e) => {
@@ -560,7 +562,6 @@ function Chrome({
                     setDraft(null);
                     inputRef.current?.blur();
                   }}
-                  onMouseEnter={() => setHighlight(i)}
                   className={cn(
                     "flex cursor-default items-center gap-2 rounded-md px-2 py-1",
                     i === highlight && "bg-accent text-accent-foreground",
@@ -569,10 +570,11 @@ function Chrome({
                   <Favicon tab={visit} />
                   <span className="shrink-0 truncate font-mono">{bareUrl(visit.url)}</span>
                   {visit.title && <span className="min-w-0 truncate text-muted-foreground">{visit.title}</span>}
-                </li>
+                </CommandItem>
               ))}
-            </ul>
+            </CommandList>
           )}
+          </Command>
         </form>
         <div className="flex flex-1 basis-0 items-center justify-end gap-1.5 @max-[360px]:gap-1">
           <MoreMenu
@@ -760,7 +762,7 @@ function SaveSizeBar({
 
   return (
     <div className={BAR}>
-      <input
+      <InputBase
         type="number"
         aria-label="Width"
         value={width}
@@ -770,7 +772,7 @@ function SaveSizeBar({
         className={SIZE_INPUT}
       />
       <span className="text-muted-foreground">×</span>
-      <input
+      <InputBase
         type="number"
         aria-label="Height"
         value={height}
@@ -779,7 +781,7 @@ function SaveSizeBar({
         onKeyDown={onEnter(commit)}
         className={SIZE_INPUT}
       />
-      <input
+      <InputBase
         aria-label="Name"
         value={name}
         placeholder="Name (optional)"
@@ -999,7 +1001,7 @@ function Servers({ sessionId, active }: { sessionId: string; active: boolean }) 
               // of the same thing rather than as a second row.
               <div key={s.port} className="flex flex-col rounded-lg border border-border">
                 <div className="flex min-h-9 items-center gap-1 p-1">
-                  <button
+                  <ButtonBase
                     type="button"
                     onClick={() => open(s.port)}
                     className="flex min-w-0 flex-1 items-center gap-2 px-1.5 py-1 text-left hover:underline"
@@ -1007,7 +1009,7 @@ function Servers({ sessionId, active }: { sessionId: string; active: boolean }) 
                     <span className="font-mono">localhost:{s.port}</span>
                     <span className="truncate text-muted-foreground">{s.process}</span>
                     {s.mine && <span className="ml-auto shrink-0 text-muted-foreground">this session</span>}
-                  </button>
+                  </ButtonBase>
                   {!s.share && (
                     <Tooltip>
                       <TooltipTrigger render={<Button
@@ -1051,7 +1053,7 @@ function Servers({ sessionId, active }: { sessionId: string; active: boolean }) 
           <section className="flex flex-col gap-0.5">
             <h3 className="px-2 pb-1 text-muted-foreground">Recently visited</h3>
             {recent.map((visit) => (
-              <button
+              <ButtonBase
                 key={visit.url}
                 type="button"
                 onClick={() =>
@@ -1066,7 +1068,7 @@ function Servers({ sessionId, active }: { sessionId: string; active: boolean }) 
                 <span className="ml-auto min-w-0 max-w-1/2 shrink-0 truncate font-mono text-muted-foreground">
                   {bareUrl(visit.url)}
                 </span>
-              </button>
+              </ButtonBase>
             ))}
           </section>
         )}
@@ -1097,14 +1099,14 @@ function SharedLink({
   return (
     <div className="flex items-center gap-1.5 border-t border-border p-1 pl-2.5">
       <Globe className="size-3.5 shrink-0 text-muted-foreground" />
-      <button
+      <ButtonBase
         type="button"
         onClick={(e) => onOpen(e.metaKey)}
         title={url}
         className="min-w-0 flex-1 truncate text-left font-mono hover:underline"
       >
         {hostOf(url)}
-      </button>
+      </ButtonBase>
       <Tooltip>
         <TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label="Copy link" onClick={onCopy} />}>
             {copied ? <Check /> : <Copy />}

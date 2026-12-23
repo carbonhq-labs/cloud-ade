@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { useRovingGroup } from "../ThemeSwatches";
+import { Radio, RadioGroup } from "../ui/radio";
 import { SelectField } from "../ui/select-field";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
@@ -12,6 +12,8 @@ import { categories, useChatSize, useDiffColors, useDiffMarkdown, useDiffView, u
 import { DEFAULT_FONT_SIZES, FONT_MAX, FONT_MIN, setFontSize, useFontSizes } from "@/lib/fontSize";
 import SettingRow from "./SettingRow";
 import BackgroundSettings from "./BackgroundSettings";
+import { InputBase } from "@/components/ui/input";
+import { ButtonBase } from "@/components/ui/button";
 import "./appearance.css";
 
 const DiffView = lazy(() => import("../chat/DiffView"));
@@ -31,25 +33,21 @@ function Preview({ colors }: { colors: Palette }) {
 
 function Mode() {
   const { theme, mode, setMode, copies, custom } = useTheme();
-  const index = modes.indexOf(modeFor(theme, mode));
-  const { refs, onKeyDown } = useRovingGroup(3, index, i => setMode(modes[i]));
   const darkOnly = !hasLightMode(theme);
   const sync = useSyncStatus();
   return <div className="settings-card settings-rows" data-setting="Appearance">
     <SettingRow asGroup id="appearance-mode" label="Mode" description={darkOnly && "This theme is dark only."}>
-      <div className="appearance-modes" role="radiogroup" aria-labelledby="appearance-mode" onKeyDown={darkOnly ? undefined : onKeyDown}>
-        {modes.map((item, i) => {
+      <RadioGroup className="appearance-modes" aria-labelledby="appearance-mode" value={modeFor(theme, mode)} onValueChange={setMode}>
+        {modes.map(item => {
           const label = item[0].toUpperCase() + item.slice(1);
-          return <Tooltip key={item}><TooltipTrigger render={<button type="button" ref={el => { refs.current[i] = el; }} role="radio" aria-label={label}
-              disabled={darkOnly && item !== "dark"} aria-checked={i === index} tabIndex={i === index ? 0 : -1}
-              onClick={() => setMode(item)} />}>
+          return <Tooltip key={item}><TooltipTrigger render={<Radio value={item} aria-label={label} disabled={darkOnly && item !== "dark"} />}>
               <span className="palette-preview">
                 {item !== "dark" && <Preview colors={palette(theme, "light", custom ? copies : undefined)} />}
                 {item !== "light" && <Preview colors={palette(theme, "dark", custom ? copies : undefined)} />}
               </span>
             </TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>;
         })}
-      </div>
+      </RadioGroup>
     </SettingRow>
     <SettingRow asGroup id="appearance-sync" label="Appearance sync"
       description={sync.error || (sync.enabled ? "Changes apply across your devices" : sync.owner ? "Changes apply only to this device" : "Sign in to sync changes across your devices")}>
@@ -66,7 +64,6 @@ function Themes() {
     ...THEMES.filter(t => copies[t.id]).map(t => ({ ...t, label: t.label + " copy", custom: true }))];
   const index = choices.findIndex(t => t.id === theme && t.custom === custom);
   const pick = (i: number) => setPalette({ name: choices[i].id, custom: choices[i].custom });
-  const { refs, onKeyDown } = useRovingGroup(choices.length, index, pick);
   const label = choices[index].label;
   function reset() {
     const next = { ...copies };
@@ -78,19 +75,17 @@ function Themes() {
       <h2 id="theme-list">Theme</h2>
       <div className="flex items-center justify-between gap-2 text-muted-foreground">
         <p>{custom ? "Editing " + label : copies[theme] ? "Edits apply to your copy of " + label : "Editing creates your own copy of " + label}</p>
-        {custom && <button className="hover:text-foreground" onClick={reset}>Reset</button>}
+        {custom && <ButtonBase className="hover:text-foreground" onClick={reset}>Reset</ButtonBase>}
       </div>
     </header>
-    <div role="radiogroup" aria-labelledby="theme-list" className="settings-card appearance-themes" onKeyDown={onKeyDown}>
-      {choices.map((t, i) => <button key={t.id + t.custom} type="button" role="radio"
-        aria-checked={i === index} tabIndex={i === index ? 0 : -1} onClick={() => pick(i)}
-        ref={el => { refs.current[i] = el; }}>
+    <RadioGroup aria-labelledby="theme-list" className="settings-card appearance-themes" value={String(index)} onValueChange={i => pick(Number(i))}>
+      {choices.map((t, i) => <Radio key={t.id + t.custom} value={String(i)}>
         <span className="palette-preview">
           <Preview colors={palette(t.id, resolvedModeFor(t.id, mode), t.custom ? copies : undefined)}/>
         </span>
         {t.label}
-      </button>)}
-    </div>
+      </Radio>)}
+    </RadioGroup>
   </section>;
 }
 
@@ -108,7 +103,7 @@ function ColorRow({ field, value, edit }: { field: ColorField; value: string; ed
       <input type="color" aria-label={"Pick " + label.toLowerCase()} value={value}
         onChange={event => edit(event.target.value)} />
     </label>
-    <input id={id} className="appearance-hex" value={draft ?? value} spellCheck={false}
+    <InputBase id={id} className="appearance-hex" value={draft ?? value} spellCheck={false}
       aria-invalid={draft !== undefined && !hex.test(draft)}
       onChange={event => setDraft(event.target.value.trim())} onBlur={commit}
       onKeyDown={event => {
@@ -135,14 +130,14 @@ function Colors() {
     <header className="flex items-center justify-between">
       <h2>Colors</h2>
       <div className="appearance-toggle" role="group" aria-label="Edit colors">
-        {(["light", "dark"] as const).map(item => <button key={item} aria-pressed={mode === item}
-          disabled={!hasLightMode(theme) && item === "light"} onClick={() => setMode(item)}>{item === "dark" ? "Dark" : "Light"}</button>)}
+        {(["light", "dark"] as const).map(item => <ButtonBase key={item} aria-pressed={mode === item}
+          disabled={!hasLightMode(theme) && item === "light"} onClick={() => setMode(item)}>{item === "dark" ? "Dark" : "Light"}</ButtonBase>)}
       </div>
     </header>
     <div className="settings-card settings-rows">{rows.slice(0, 3)}</div>
-    <button className="appearance-advanced" data-setting="Advanced colors" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+    <ButtonBase className="appearance-advanced" data-setting="Advanced colors" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       Advanced colors {expanded ? <ChevronDown/> : <ChevronRight/>}
-    </button>
+    </ButtonBase>
     {expanded && <div className="settings-card settings-rows">{rows.slice(3)}</div>}
   </section>;
 }

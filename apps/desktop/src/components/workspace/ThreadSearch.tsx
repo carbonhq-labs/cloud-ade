@@ -3,6 +3,8 @@ import {
   House, PanelsTopLeft, PenTool, CircleDot, Archive, Atom as AtomIcon, CornerDownLeft, FileText, GitPullRequest, Link2, MessageSquare,
   MessageSquareDot, MessagesSquare, Pin, PinOff, RotateCw, SquarePen, Zap,
 } from "lucide-react";
+import { Command, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { ButtonBase } from "@/components/ui/button";
 import type { PreviewSearchProps } from "@/components/WorkspacePreview";
 import AtomAvatar from "@/components/atoms/AtomAvatar";
 import { useVisibleSettingsTabs } from "@/components/settings/SettingsNavigation";
@@ -178,13 +180,12 @@ export function ThreadSearch(props: Props) {
     const field = e.currentTarget;
     const atEdge = field.selectionStart === field.selectionEnd &&
       field.selectionStart === (e.key === "ArrowLeft" ? 0 : query.length);
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      if (enabled.length) setActive((index + (e.key === "ArrowDown" ? 1 : -1) + enabled.length) % enabled.length);
-    } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && atEdge && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
+    // UI SDK moves and runs; the shortcuts behind the dialog must not see it.
+    if (["ArrowDown", "ArrowUp", "Enter"].includes(e.key)) return e.stopPropagation();
+    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && atEdge && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
       const next = categories.indexOf(category) + (e.key === "ArrowLeft" ? -1 : 1);
       selectCategory(categories[(next + categories.length) % categories.length]);
-    } else if (e.key === "Enter") run(selectedItem, e.metaKey || e.ctrlKey);
-    else if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    } else if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       onClose();
       onNew(query.trim());
     } else return;
@@ -199,32 +200,29 @@ export function ThreadSearch(props: Props) {
     <DialogContent showClose={false} className="thread-search" aria-describedby={undefined}
       initialFocus={() => input.current}>
       <DialogTitle className="sr-only">Search workspace</DialogTitle>
+      <Command loop value={selectedItem ? String(index) : null} onValueChange={n => setActive(Number(n))}
+        query={query} onQueryChange={next => { setQuery(next); setActive(0); }}>
       <div className="search-field">
-        <input ref={input} placeholder="Search threads, actions, settings..." aria-label="Search workspace"
-          role="combobox" aria-controls="thread-results" aria-expanded="true" aria-autocomplete="list"
-          aria-activedescendant={selectedItem ? "thread-command-" + index : undefined}
-          value={query} onChange={e => { setQuery(e.target.value); setActive(0); }} onKeyDown={keyDown} />
-        <button type="button" onClick={() => { onClose(); onNew(query.trim()); }}>New Thread <kbd>⇥</kbd></button>
+        <CommandInput ref={input} placeholder="Search threads, actions, settings..." aria-label="Search workspace" onKeyDown={keyDown} />
+        <ButtonBase type="button" onClick={() => { onClose(); onNew(query.trim()); }}>New Thread <kbd>⇥</kbd></ButtonBase>
       </div>
       <div className="search-tabs" role="group" aria-label="Search categories" ref={tabs}>
-        {categories.map(tab => <button key={tab} type="button" aria-pressed={tab === category}
-          onClick={() => selectCategory(tab)}>{tab}</button>)}
+        {categories.map(tab => <ButtonBase key={tab} type="button" aria-pressed={tab === category}
+          onClick={() => selectCategory(tab)}>{tab}</ButtonBase>)}
       </div>
-      <div id="thread-results" ref={list} className="search-results scrollbar-overlay" role="listbox" aria-label="Results">
+      <CommandList ref={list} className="search-results scrollbar-overlay" aria-label="Results">
         {results.map((item, i) => {
           const n = positions.get(item);
           return <div key={item.group + i} role="presentation">
             {item.group !== results[i - 1]?.group && <div className="search-heading">{item.group}</div>}
-            <div role="option" aria-disabled={!item.run} aria-selected={item === selectedItem}
-              id={item.run ? "thread-command-" + n : undefined}
-              onPointerMove={e => { if (n !== undefined && e.pointerType === "mouse" && (e.movementX || e.movementY)) setActive(n); }}
-              onMouseDown={e => e.preventDefault()} onClick={e => run(item, e.metaKey || e.ctrlKey)}>
+            <CommandItem value={n === undefined ? "off:" + i : String(n)} disabled={!item.run}
+              onSelect={e => run(item, e.metaKey || e.ctrlKey)}>
               {item.icon}<span>{item.label}</span>{item.detail && <small>{item.detail}</small>}
-            </div>
+            </CommandItem>
           </div>;
         })}
         {!results.length && <p role="status">No results found</p>}
-      </div>
+      </CommandList></Command>
       <footer>
         <WorkspaceLogo size={16} />
         {selectedItem?.newTab && <span><kbd>⌘↵</kbd> Open in new tab</span>}

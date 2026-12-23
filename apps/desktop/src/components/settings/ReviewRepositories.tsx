@@ -3,9 +3,10 @@ import { Dialog, DialogBackdrop, DialogClose, DialogContent as DialogPopup, Dial
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Info, Plus, Search, X } from "lucide-react";
 import GitHubIcon from "@/components/GitHubIcon";
 import { readWorkflow } from "@/components/cloud/PrivateWorkflow";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
+import { Radio, RadioGroup } from "@/components/ui/radio";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
+import { Input, InputBase } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -163,7 +164,7 @@ export default function ReviewRepositories({ w, overview }: { w: Workspace; over
       <div className="flex gap-2 px-(--settings-inset)">
         <label className="integration-search flex-1">
           <Search className="size-3.5 shrink-0" />
-          <input aria-label="Search repositories" placeholder="Search repositories" value={query} onChange={e => setQuery(e.target.value)} />
+          <InputBase aria-label="Search repositories" placeholder="Search repositories" value={query} onChange={e => setQuery(e.target.value)} />
         </label>
         <SelectField label="Show" size="sm" className="h-8" value={filter} onChange={setFilter}
           options={[{ value: "enabled", label: "Enabled repositories" }, { value: "all", label: "All repositories" }]} />
@@ -192,9 +193,9 @@ export default function ReviewRepositories({ w, overview }: { w: Workspace; over
           return <div role="row" key={p.id} className="review-grid review-row" aria-selected={picked.has(p.id)}>
             <span role="cell"><input type="checkbox" aria-label={`Select ${p.repo}`} checked={picked.has(p.id)} onChange={e => toggle(p.id, e.target.checked)} /></span>
             <span role="cell" className="min-w-0">
-              <button type="button" className="review-name" onClick={() => setSheet({ id: p.id })}>
+              <ButtonBase type="button" className="review-name" onClick={() => setSheet({ id: p.id })}>
                 <GitHubIcon className="shrink-0 text-muted-foreground" /><span className="truncate">{p.repo}</span>
-              </button>
+              </ButtonBase>
               {(row?.error || s?.error) && <span className="block truncate ps-6 text-xs text-destructive" title={row?.error ?? s?.error}>{row?.error ?? s?.error}</span>}
             </span>
             <span role="cell" className="review-billing truncate text-muted-foreground">{w.name}</span>
@@ -217,7 +218,7 @@ export default function ReviewRepositories({ w, overview }: { w: Workspace; over
       </div>}
       {notice && <p role="alert" className="flex items-start gap-2 px-(--settings-inset) text-destructive">
         <span className="min-w-0 flex-1 wrap-anywhere">{notice}</span>
-        <button type="button" aria-label="Dismiss" onClick={() => setNotice("")}><X className="size-3.5" /></button>
+        <ButtonBase type="button" aria-label="Dismiss" onClick={() => setNotice("")}><X className="size-3.5" /></ButtonBase>
       </p>}
     </section>
     <section className="settings-section text-ui" data-setting="Your pull requests">
@@ -335,23 +336,13 @@ function ApproveSection({ repo, focus, settings, saving, save }: {
         <h2 id="review-block">Block approval for</h2>
         <p className="text-muted-foreground">Lowest finding severity that requires human approval</p>
       </header>
-      <div role="radiogroup" aria-labelledby="review-block" className="settings-card settings-list">
-        {thresholds.map(t => <button key={t.value} type="button" role="radio" aria-checked={rules.threshold === t.value} aria-disabled={disabled}
-          tabIndex={rules.threshold === t.value ? 0 : -1} className="review-choice"
-          onKeyDown={e => {
-            const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
-            if (!step) return;
-            e.preventDefault();
-            if (disabled) return;
-            const next = thresholds[(thresholds.findIndex(x => x.value === rules.threshold) + step + thresholds.length) % thresholds.length];
-            void change({ threshold: next.value });
-            (e.currentTarget.parentElement?.querySelector(`[data-value="${next.value}"]`) as HTMLElement | null)?.focus();
-          }}
-          data-value={t.value} onClick={() => { if (!disabled && rules.threshold !== t.value) void change({ threshold: t.value }); }}>
+      <RadioGroup aria-labelledby="review-block" className="settings-card settings-list" readOnly={disabled}
+        value={rules.threshold} onValueChange={threshold => void change({ threshold })}>
+        {thresholds.map(t => <Radio key={t.value} value={t.value} aria-disabled={disabled} className="review-choice" data-value={t.value}>
           <span className="min-w-0 flex-1">{t.label}<span className="block text-muted-foreground">{t.description}</span></span>
           {rules.threshold === t.value && <Check className="size-4" />}
-        </button>)}
-      </div>
+        </Radio>)}
+      </RadioGroup>
     </div>
     <div className="grid gap-2">
       <header className="px-(--settings-inset)">
@@ -367,8 +358,8 @@ function ApproveSection({ repo, focus, settings, saving, save }: {
         {rules.exclude.length ? <ul className="flex flex-wrap gap-1.5">
           {rules.exclude.map(glob => <li key={glob} className="review-path">
             <code>{glob}</code>
-            <button type="button" aria-label={`Remove ${glob}`} disabled={disabled}
-              onClick={() => void change({ exclude: rules.exclude.filter(x => x !== glob) })}><X className="size-3" /></button>
+            <ButtonBase type="button" aria-label={`Remove ${glob}`} disabled={disabled}
+              onClick={() => void change({ exclude: rules.exclude.filter(x => x !== glob) })}><X className="size-3" /></ButtonBase>
           </li>)}
         </ul> : <p className="text-muted-foreground">No excluded paths for {repo}</p>}
       </div>

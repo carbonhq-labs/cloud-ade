@@ -1,3 +1,6 @@
+import { InputBase } from "@/components/ui/input";
+import { ButtonBase } from "@/components/ui/button";
+import { TabsTab } from "@/components/ui/tabs";
 import { PANEL_LABELS, PANEL_TABS, type PanelTab } from "@/components/RightPanel";
 import { SessionToolIcon } from "@/components/layout/SessionToolTab";
 import {
@@ -13,7 +16,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react"
 import AgentBeam from "@/components/browser/AgentBeam";
 import Favicon, { hostOf } from "@/components/browser/Favicon";
 import { TabActivityBeam, TabActivityOrb } from "@/components/layout/TabActivity";
-import TabStrip, { useInStrip } from "@/components/layout/TabStrip";
+import TabStrip, { useInStrip, useStripTab } from "@/components/layout/TabStrip";
 import FileIcon from "@/components/FileIcon";
 import GlobeFilledIcon from "@/components/icons/GlobeFilledIcon";
 import Orb from "@/components/Orb";
@@ -566,7 +569,7 @@ export default function ViewTabs({
       {/* Last, after every tab, where a browser keeps it. Past the items, so
           the drag hook leaves it alone. */}
       <Tooltip delay={TIP_DELAY}>
-        <TooltipTrigger render={<button type="button" aria-label="New tab" onClick={newTab} className={plusClass} />}>
+        <TooltipTrigger render={<ButtonBase type="button" aria-label="New tab" onClick={newTab} className={plusClass} />}>
             <PlusOutline18 className="size-3.5" />
           </TooltipTrigger>
         <TooltipContent side="bottom">
@@ -632,16 +635,19 @@ export function ItemTab({
   // the press on another tab, so focus never leaves the field.
   if (renaming && !active) setRenaming(false);
   const strip = useInStrip();
+  const value = useStripTab(active);
   const plain = plainAsked && !strip;
   const lit = strip && active;
   // A div rather than a button, since the close control sits inside it.
   const tab = (
-    <ContextMenuTrigger disabled={!onDuplicate} render={<div
-      role="tab"
+    <ContextMenuTrigger disabled={!onDuplicate} render={<TabsTab
+      render={<div />}
+      value={value}
       aria-selected={active}
       aria-label={label}
-      tabIndex={0}
       onClick={(e) => {
+        // Or UI SDK moves focus to the tab, out of whatever the pick focused.
+        e.preventDefault();
         onPick();
         // Counted here rather than on `dblclick`, which WebKit never fires
         // once the drag hook has cancelled the press's pointerdown.
@@ -718,7 +724,7 @@ export function ItemTab({
       {/* No tooltip: a cross on a tab says what it does, the way it does in
           every browser. */}
       {onClose && (
-        <button
+        <ButtonBase
           type="button"
           aria-label={`Close ${label}`}
           onClick={(e) => {
@@ -734,7 +740,7 @@ export function ItemTab({
           )}
         >
           <X className="size-3" strokeWidth={2} />
-        </button>
+        </ButtonBase>
       )}
     </ContextMenuTrigger>
   );
@@ -787,7 +793,7 @@ export function TitleInput({
       <span aria-hidden className="invisible col-start-1 row-start-1 overflow-hidden whitespace-pre pr-0.5">
         {value}
       </span>
-    <input
+    <InputBase
       autoFocus
       // Or its default 20-character width props the track open.
       size={1}

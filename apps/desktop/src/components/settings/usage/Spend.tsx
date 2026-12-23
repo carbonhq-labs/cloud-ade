@@ -1,4 +1,5 @@
-import { useId, useState } from "react";
+import { useState } from "react";
+import { Radio, RadioGroup } from "@/components/ui/radio";
 import { date, format, labels, Segments } from "./controls";
 import type { Group, Metric, Report } from "./report";
 
@@ -68,7 +69,6 @@ export function Spend({ data, metric, metrics, select, group, groups, setGroup, 
   data: Report; metric: Metric; metrics: Metric[]; select: (metric: Metric) => void;
   group: Group; groups: Group[]; setGroup: (group: Group) => void; name: (key: string) => string;
 }) {
-  const id = useId();
   const { total, series } = data;
   const hints = {
     minutes: "Weighted by machine size", usd: total.unpriced ? "Some models have no price" : "Estimated at provider rates",
@@ -85,12 +85,12 @@ export function Spend({ data, metric, metrics, select, group, groups, setGroup, 
     </>;
   }
   return <div className="settings-card" data-setting="Usage breakdown">
-    <div role="radiogroup" aria-label="Usage metric" className="usage-metrics">
+    <RadioGroup aria-label="Usage metric" className="usage-metrics" value={metric} onValueChange={select}>
       {metrics.map(m => <label key={m}>
-        <input type="radio" name={id} checked={m === metric} onChange={() => select(m)} aria-label={labels[m]} />
+        <Radio value={m} aria-label={labels[m]} />
         {labels[m]}<strong>{format(m, total[m], total.unpriced)}</strong>{hints[m]}
       </label>)}
-    </div>
+    </RadioGroup>
     <div className="usage-plot">
       <div className="usage-line">
         <p>{labels[metric]} per day{group !== "Total" && ", by " + label[group].toLowerCase()}</p>

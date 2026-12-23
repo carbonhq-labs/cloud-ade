@@ -1,3 +1,5 @@
+import { InputBase } from "@/components/ui/input";
+import { ButtonBase } from "@/components/ui/button";
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import { Fragment, useEffect, useRef, useState } from "react";
 import {
@@ -5,7 +7,7 @@ import {
   Mic, Newspaper, Paintbrush, Plug, Search, X,
 } from "lucide-react";
 
-import { useRovingGroup } from "@/components/ThemeSwatches";
+import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
 import { useFeatureFlags } from "@/hooks/useFeatureFlags";
 import { useChromium } from "@/lib/browser";
 import { DIGIT_CHORDS } from "@/lib/digitChords";
@@ -172,14 +174,14 @@ function Results({ query, onPick }: { query: string; onPick: PickResult }) {
       {results.map(({ page: { id, label, Icon }, hits, match }) => (
         <div key={id}>
           {match ? (
-            <button type="button" className="settings-link" onClick={() => onPick(id)}><Icon />{label}</button>
+            <ButtonBase type="button" className="settings-link" onClick={() => onPick(id)}><Icon />{label}</ButtonBase>
           ) : (
             <div className="settings-result-heading"><Icon />{label}</div>
           )}
           {hits.map(row => (
-            <button key={row} type="button" className="settings-link settings-result" onClick={() => onPick(id, row)}>
+            <ButtonBase key={row} type="button" className="settings-link settings-result" onClick={() => onPick(id, row)}>
               {row}
-            </button>
+            </ButtonBase>
           ))}
         </div>
       ))}
@@ -204,13 +206,13 @@ export default function SettingsNavigation({ tab, onTabChange, onResult, panelId
   useEffect(() => {
     if (index < 0) onTabChange("general");
   }, [index, onTabChange]);
-  const { refs, onKeyDown } = useRovingGroup(tabs.length, index, next => onTabChange(tabs[next].id));
+  const current = useRef<HTMLButtonElement>(null);
   const search = query.trim();
 
-  useEffect(() => { if (focusOnMount) refs.current[index]?.focus(); }, []);
+  useEffect(() => { if (focusOnMount) current.current?.focus(); }, []);
   useEffect(() => { setQuery(""); }, [tab]);
   useEffect(() => {
-    if (!search) refs.current[index]?.scrollIntoView({ block: "nearest" });
+    if (!search) current.current?.scrollIntoView({ block: "nearest" });
   }, [index, search]);
 
   function handleKey(event: React.KeyboardEvent) {
@@ -239,28 +241,27 @@ export default function SettingsNavigation({ tab, onTabChange, onResult, panelId
     <aside className="settings-nav" aria-label="Settings navigation" onKeyDown={handleKey}>
       <div className="settings-search">
         <Search aria-hidden />
-        <input ref={input} aria-label="Search settings" placeholder="Search settings" value={query} spellCheck={false}
+        <InputBase ref={input} aria-label="Search settings" placeholder="Search settings" value={query} spellCheck={false}
           onChange={event => { setQuery(event.target.value); list.current!.scrollTop = 0; }} />
-        {query && <button type="button" aria-label="Clear search" onClick={() => { setQuery(""); input.current?.focus(); }}><X /></button>}
+        {query && <ButtonBase type="button" aria-label="Clear search" onClick={() => { setQuery(""); input.current?.focus(); }}><X /></ButtonBase>}
       </div>
       <div ref={list} className="min-h-0 flex-1 overflow-y-auto p-2">
         {search && <Results query={search} onPick={(page, row) => {
           setQuery("");
           onResult(page, row);
         }} />}
-        <div hidden={!!search} role="tablist" aria-label="Settings" aria-orientation="vertical" onKeyDown={onKeyDown}>
+        <Tabs orientation="vertical" value={tab} onValueChange={onTabChange}><TabsList hidden={!!search} aria-label="Settings">
           {catalog.map(({ id, label, Icon, group, disabled }, i) => (
             <Fragment key={id}>
               {group && group !== catalog[i - 1]?.group && <div aria-hidden className="settings-nav-heading">{group}</div>}
-              <button type="button" role="tab" disabled={disabled} aria-description={disabled ? "Unavailable in this workspace" : undefined}
-                ref={el => { if (!disabled) refs.current[tabs.findIndex(t => t.id === id)] = el; }}
-                id={`${panelId}-${id}`} aria-selected={tab === id} aria-controls={`${panelId}-panel`}
-                tabIndex={tab === id ? 0 : -1} onClick={() => onTabChange(id)} className="settings-link">
+              <TabsTab value={id} disabled={disabled} aria-description={disabled ? "Unavailable in this workspace" : undefined}
+                ref={tab === id ? current : undefined}
+                id={`${panelId}-${id}`} aria-controls={`${panelId}-panel`} className="settings-link">
                 <Icon />{label}
-              </button>
+              </TabsTab>
             </Fragment>
           ))}
-        </div>
+        </TabsList></Tabs>
       </div>
     </aside>
   );

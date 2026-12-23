@@ -5,10 +5,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import SettingRow from "@/components/settings/SettingRow";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Command, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { DEFAULT_FONT_STACK, fontStack, refreshFonts, setMainFont, useMainFont } from "@/lib/fonts";
 import { cn } from "@/lib/utils";
 
 const DEFAULT_FONT_LABEL = "Carbon default (Carbon Sans)";
+
+const keyOf = (font: string | null) => (font === null ? "default" : `font:${font}`);
 
 /// Keeps the catalog on this device and leaves code typography independent.
 export default function MainFontRow() {
@@ -19,7 +22,6 @@ export default function MainFontRow() {
   const [active, setActive] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const activeRow = useRef<HTMLDivElement>(null);
-  const pointer = useRef({ x: 0, y: 0 });
   const search = query.trim().toLocaleLowerCase();
   const choices = [null, ...(error ? [] : families ?? [])].filter((font) =>
     (font ?? DEFAULT_FONT_LABEL).toLocaleLowerCase().includes(search),
@@ -72,57 +74,40 @@ export default function MainFontRow() {
             sideOffset={6}
             className="z-50 flex w-64 max-w-(--available-width) max-h-(--available-height) flex-col overflow-hidden rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg backdrop-blur-xl"
           >
-            <Input
-              role="combobox"
-              aria-label="Search installed fonts"
-              aria-expanded={open}
-              aria-controls={`${id}-list`}
-              aria-autocomplete="list"
-              aria-activedescendant={activeIndex >= 0 ? `${id}-option-${activeIndex}` : undefined}
-              placeholder="Search installed fonts…"
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
+            <Command
+              loop
+              value={activeIndex < 0 ? null : keyOf(choices[activeIndex])}
+              onValueChange={(key) => setActive(choices.findIndex((font) => keyOf(font) === key))}
+              query={query}
+              onQueryChange={(next) => {
+                setQuery(next);
                 setActive(0);
               }}
-              onKeyDown={(event) => {
-                // WebKit clears isComposing before the Enter that commits an IME candidate.
-                if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || !choices.length) return;
-                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                  event.preventDefault();
-                  setActive((index) => (Math.min(index, choices.length - 1) + (event.key === "ArrowDown" ? 1 : -1) + choices.length) % choices.length);
-                } else if (event.key === "Enter") {
-                  event.preventDefault();
-                  pick(choices[activeIndex]);
-                }
-              }}
+            >
+            <CommandInput
+              render={<Input />}
+              aria-label="Search installed fonts"
+              placeholder="Search installed fonts…"
               className="mb-1.5 shrink-0 rounded-full px-3 text-ui"
             />
-            <div ref={list} id={`${id}-list`} role="listbox" aria-label="Main font" className="min-h-0 max-h-64 overflow-y-auto overscroll-contain">
+            <CommandList ref={list} aria-label="Main font" className="min-h-0 max-h-64 overflow-y-auto overscroll-contain">
               {choices.map((font, index) => (
-                <div
-                  key={font === null ? "default" : `font:${font}`}
-                  id={`${id}-option-${index}`}
+                <CommandItem
+                  key={keyOf(font)}
+                  value={keyOf(font)}
                   ref={activeIndex === index ? activeRow : undefined}
-                  role="option"
-                  aria-selected={effective === font}
-                  onMouseMove={(event) => {
-                    const { clientX: x, clientY: y } = event;
-                    if (pointer.current.x === x && pointer.current.y === y) return;
-                    pointer.current = { x, y };
-                    setActive(index);
-                  }}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => pick(font)}
+                  aria-checked={effective === font}
+                  onSelect={() => pick(font)}
                   className={cn("flex min-h-[27px] cursor-pointer items-center gap-[7px] rounded-full px-[9px] py-1 text-ui", activeIndex === index && "bg-foreground/7")}
                 >
                   <span className="min-w-0 flex-1 truncate" style={{ fontFamily: font ? fontStack(font) : DEFAULT_FONT_STACK }}>
                     {font ?? DEFAULT_FONT_LABEL}
                   </span>
                   {effective === font && <CheckOutline18 className="size-3.5 shrink-0" />}
-                </div>
+                </CommandItem>
               ))}
-            </div>
+            </CommandList>
+            </Command>
             <p role="status" className="shrink-0 px-2 py-1.5 text-ui text-muted-foreground">
               {error ? "Close and reopen to try again." : families === null ? "Loading installed fonts…" : !choices.length ? "No matching fonts." : `${families.length} installed font families`}
             </p>

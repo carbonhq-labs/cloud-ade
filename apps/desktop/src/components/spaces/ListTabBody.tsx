@@ -1,7 +1,8 @@
 import { SharedItems } from "@/components/cloud/SharedItems";
 import { useDeferredValue, useMemo, useState } from "react";
 import { ChevronDown, FileText, LayoutGrid, List, Loader2, Plus, Presentation } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import LinearIcon from "@/components/LinearIcon";
 import Segmented from "@/components/Segmented";
@@ -79,19 +80,18 @@ export default function ListTabBody({ tab, shown, active, projects, visibleProje
         </DropdownMenu>
       </div>
     </header>
-    {(actionError || error) && <div role="alert" className="spaces-error">{actionError || error}<button onClick={() => { setActionError(null); void refresh(); }}>Retry</button></div>}
+    {(actionError || error) && <div role="alert" className="spaces-error">{actionError || error}<ButtonBase onClick={() => { setActionError(null); void refresh(); }}>Retry</ButtonBase></div>}
     {coming && <div className="spaces-empty"><coming.Icon className="size-8 text-muted-foreground/60" /><h3>{coming.title}</h3><p>{coming.body}</p></div>}
     {section === "linear" && <LinearDocuments active={live} server={LOCAL} query={deferredQuery} onOpened={(document) => onOpen({ id: document.id, server: document.server }, document.title)} onError={setActionError} />}
     {listsPages && <>
       <div className="spaces-list-tools">
         {/* The issues page's scope chips and its two-way control, so the two
             pages' toolbars read as one kind of row. */}
-        {!trash && <div className="flex items-center gap-1.5" role="tablist" aria-label="Document filters">
-          {(["all", "favorites", "recent"] as const).map((id) => <button key={id} type="button" role="tab" aria-selected={filter === id}
+        {!trash && <Tabs value={filter} onValueChange={(filter) => onView({ filter })}><TabsList className="flex items-center gap-1.5" aria-label="Document filters">
+          {(["all", "favorites", "recent"] as const).map((id) => <TabsTab key={id} value={id}
             className={cn("shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-ui transition-colors",
-              filter === id ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-muted-foreground hover:text-foreground")}
-            onClick={() => onView({ filter: id })}>{FILTER_LABELS[id]}</button>)}
-        </div>}
+              filter === id ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-muted-foreground hover:text-foreground")}>{FILTER_LABELS[id]}</TabsTab>)}
+        </TabsList></Tabs>}
         <Segmented value={grid ? "grid" : "list"} label="Layout" className="ml-auto" onPick={(layout) => onView({ grid: layout === "grid" })}
           options={[{ value: "list", label: "List view", content: <List className="size-3.5" /> }, { value: "grid", label: "Grid view", content: <LayoutGrid className="size-3.5" /> }]} />
       </div>

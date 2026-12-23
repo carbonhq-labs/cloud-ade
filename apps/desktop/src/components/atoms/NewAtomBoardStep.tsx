@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Lock, UsersRound, X } from "lucide-react";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Command, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { SelectField } from "@/components/ui/select-field";
 import { cn } from "@/lib/utils";
 import { BOARD_FOLLOW_MODES, MAX_FOLLOWS, matchChannels, sharedPicks, toggleChannel, type BoardStep } from "./newAtomFollows";
@@ -82,7 +83,6 @@ function ChannelPicker({ channels, picked, onChange }: {
   picked: string[];
   onChange: (picked: string[]) => void;
 }) {
-  const id = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const activeRow = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
@@ -110,41 +110,34 @@ function ChannelPicker({ channels, picked, onChange }: {
 
   return (
     <div className="grid min-w-0 gap-1">
+      <Command loop value={expanded ? activeChannel?.path ?? null : null}
+        onValueChange={(path) => setActive(matches.findIndex((channel) => channel.path === path))}
+        query={query} onQueryChange={(next) => {
+          setQuery(next);
+          setOpen(true);
+          setActive(null);
+        }}>
       <Popover open={expanded} onOpenChange={(next, details) => {
         if (next) setOpen(true);
         else if (details.event?.target === inputRef.current && details.reason !== "escape-key") details.cancel();
         else close();
       }}>
-        <PopoverAnchor render={<Input
+        <PopoverAnchor render={<CommandInput
+            render={<Input />}
             ref={inputRef}
             autoFocus
-            role="combobox"
             aria-label="Channels to follow"
-            aria-autocomplete="list"
             aria-expanded={expanded}
-            aria-controls={expanded ? id : undefined}
-            aria-activedescendant={expanded && activeChannel ? `${id}-${active}` : undefined}
+            // An open list owns Enter, so a pick never submits the form.
+            lit={expanded}
             placeholder={picked.length ? `${picked.length} selected · search channels` : "Search channels"}
-            value={query}
             onClick={() => setOpen(true)}
             onBlur={close}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setOpen(true);
-              setActive(null);
-            }}
             onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-              if (matches.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-                event.preventDefault();
-                const step = event.key === "ArrowDown" ? 1 : -1;
-                setOpen(true);
-                setActive((index) => ((index ?? (step > 0 ? -1 : 0)) + step + matches.length) % matches.length);
-              } else if (event.key === "Enter" && expanded) {
-                // An open list owns Enter, so a pick never submits the form.
-                event.preventDefault();
-                if (activeChannel) toggle(activeChannel.path);
-              }
+              if (open || !matches.length || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+              event.preventDefault();
+              setOpen(true);
+              setActive(event.key === "ArrowDown" ? 0 : matches.length - 1);
             }}
           />} />
         <PopoverContent
@@ -154,35 +147,34 @@ function ChannelPicker({ channels, picked, onChange }: {
             finalFocus="none"
             className="[--list-height:var(--available-height)] z-50 w-(--anchor-width) max-w-(--available-width) overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 backdrop-blur-xl"
           >
-            <div id={id} role="listbox" aria-label="Board channels" aria-multiselectable="true"
+            <CommandList aria-label="Board channels" aria-multiselectable="true"
               className="max-h-[min(15rem,var(--list-height))] overflow-y-auto p-1">
               {matches.map((channel, index) => {
                 const selected = chosen.has(channel.path);
                 return (
-                  <div
+                  <CommandItem
                     key={channel.path}
-                    id={`${id}-${index}`}
+                    value={channel.path}
                     ref={active === index ? activeRow : undefined}
-                    role="option"
-                    aria-selected={selected}
+                    aria-checked={selected}
                     aria-disabled={full && !selected ? true : undefined}
                     data-active={active === index || undefined}
                     className={cn(
                       "flex cursor-default items-center gap-2 rounded-md px-2 py-1 text-ui select-none hover:bg-accent hover:text-accent-foreground data-active:bg-accent data-active:text-accent-foreground",
                       full && !selected && "opacity-50",
                     )}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => toggle(channel.path)}
+                    onSelect={() => toggle(channel.path)}
                   >
                     <Check aria-hidden className={cn("size-3.5 shrink-0", !selected && "invisible")} />
                     <AccessMark shared={channel.shared} />
                     <span className="min-w-0 flex-1 break-words">{channel.path}</span>
-                  </div>
+                  </CommandItem>
                 );
               })}
-            </div>
+            </CommandList>
           </PopoverContent>
       </Popover>
+      </Command>
       {open && query && matches.length === 0 && (
         <p role="status" className="px-1 text-ui text-muted-foreground">No channel matches “{query}”.</p>
       )}

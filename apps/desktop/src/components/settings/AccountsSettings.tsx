@@ -13,13 +13,14 @@ import GitHubIcon from "@/components/GitHubIcon";
 import CommandChip from "@/components/settings/CommandChip";
 import { CancelOrConfirm } from "@/components/settings/InRowConfirm";
 import { Button } from "@/components/ui/button";
+import { Radio, RadioGroup } from "@/components/ui/radio";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { inputClassName } from "@/components/ui/input";
+import { inputClassName, InputBase } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import Spinner from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -393,7 +394,7 @@ function SignInForm({
           {custom && (
             <label className={cn(FIELD, "@md:items-center")}>
               <span className={FIELD_LABEL}>Name</span>
-              <input
+              <InputBase
                 value={typed}
                 onChange={(e) => setTyped(e.target.value)}
                 placeholder="as pi spells it — openrouter, moonshotai"
@@ -418,14 +419,11 @@ function SignInForm({
       {options.length > 1 && (
         <div className={FIELD}>
           <span className={cn(FIELD_LABEL, "@md:pt-1.5")}>Method</span>
-          <div role="radiogroup" aria-label="Sign-in method" className="flex min-w-0 flex-1 flex-col gap-1">
+          <RadioGroup aria-label="Sign-in method" value={auth} onValueChange={setAuth} className="flex min-w-0 flex-1 flex-col gap-1">
             {options.map((option) => (
-              <button
+              <Radio
                 key={option.id}
-                type="button"
-                role="radio"
-                aria-checked={option.id === auth}
-                onClick={() => setAuth(option.id)}
+                value={option.id}
                 className={cn(
                   "flex items-start gap-2 rounded-lg px-2 py-1.5 text-left",
                   option.id === auth ? "bg-muted" : "hover:bg-muted/50",
@@ -452,9 +450,9 @@ function SignInForm({
                     <span className="block text-ui text-muted-foreground">{option.hint}</span>
                   )}
                 </span>
-              </button>
+              </Radio>
             ))}
-          </div>
+          </RadioGroup>
         </div>
       )}
 
@@ -463,7 +461,7 @@ function SignInForm({
       {picked?.needsKey && (
         <label className={cn(FIELD, "@md:items-center")}>
           <span className={FIELD_LABEL}>Key</span>
-          <input
+          <InputBase
             type="password"
             value={key}
             onChange={(e) => setKey(e.target.value)}

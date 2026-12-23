@@ -10,6 +10,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { popupTakesEscape } from "@/components/ui/layer";
 import { DropdownMenuClass } from "@/components/ui/dropdown-menu";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { ArrowUp, ChevronDown, CornerDownLeft, Paperclip, Square, X } from "lucide-react";
@@ -23,7 +24,7 @@ import RichInput from "@/components/composer/RichInput";
 import McpMentionMenu from "@/components/composer/McpMentionMenu";
 import SessionMentionMenu from "@/components/composer/SessionMentionMenu";
 import SlashCommandMenu from "@/components/composer/SlashCommandMenu";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   addAttachmentPaths,
@@ -705,13 +706,12 @@ export default function ChatInput({
   // Swallowed only when it did something; `main.tsx` swallows the rest so
   // Escape never leaves fullscreen.
   //
-  // Bubble phase and skipped once handled, because Radix's layers listen in
-  // capture and preventDefault when they dismiss — so an open dialog, menu or
-  // lightbox spends the key before this sees it.
+  // Bubble phase and skipped once handled, so an open dialog, menu or lightbox
+  // spends the key first. `popupTakesEscape` covers one that has lost focus.
   useEffect(() => {
     if (away) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.key !== "Escape" || e.defaultPrevented || popupTakesEscape()) return;
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
       if (escapeRef.current()) e.preventDefault();
     };
@@ -978,14 +978,14 @@ export default function ChatInput({
           <div className={cn("mb-2 flex items-start gap-2 px-1 text-ui text-destructive", floating && "mx-2 mt-2")}>
             <span className="min-w-0 flex-1 break-words whitespace-pre-wrap">{error}</span>
             {onDismissError && (
-              <button
+              <ButtonBase
                 type="button"
                 onClick={onDismissError}
                 aria-label="Dismiss error"
                 className="mt-px shrink-0 rounded p-0.5 opacity-70 transition-opacity hover:opacity-100"
               >
                 <X className="size-3.5" strokeWidth={2} />
-              </button>
+              </ButtonBase>
             )}
           </div>
         )}

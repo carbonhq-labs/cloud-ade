@@ -12,6 +12,8 @@ import TaskItem from "@tiptap/extension-task-item";
 import Image from "@tiptap/extension-image";
 import { Mathematics } from "@tiptap/extension-mathematics";
 import { Bold, CheckSquare, Code, Columns3, Heading1, Heading2, Heading3, ImagePlus, Italic, Link2, List, ListOrdered, Minus, Paperclip, SquareCode, Quote, Redo2, Rows3, Sigma, Strikethrough, Table2, Trash2, Type, Undo2, Workflow, type LucideIcon } from "lucide-react";
+import { InputBase } from "@/components/ui/input";
+import { Command, CommandItem, CommandList } from "@/components/ui/command";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SelectField } from "@/components/ui/select-field";
@@ -109,7 +111,7 @@ function Toolbar({ editor, input, attach, expanded }: { editor: Editor; input: (
     <Tool label="Undo" Icon={Undo2} disabled={!state.undo} onClick={() => editor.chain().focus().undo().run()} />
     <Tool label="Redo" Icon={Redo2} disabled={!state.redo} onClick={() => editor.chain().focus().redo().run()} />
     </>}
-    {state.codeBlock && <label className="spaces-rich-code-language">Language<input aria-label="Code language" placeholder="plain text" value={state.language} onChange={(event) => editor.commands.updateAttributes("codeBlock", { language: event.target.value.replace(/\s/g, "") || null })} /></label>}
+    {state.codeBlock && <label className="spaces-rich-code-language">Language<InputBase aria-label="Code language" placeholder="plain text" value={state.language} onChange={(event) => editor.commands.updateAttributes("codeBlock", { language: event.target.value.replace(/\s/g, "") || null })} /></label>}
     {state.table && <div className="spaces-rich-table-tools" role="group" aria-label="Table actions">
       <TableAction onClick={() => editor.chain().focus().addRowBefore().run()}>Row above</TableAction>
       <Tool label="Add row below" Icon={Rows3} onClick={() => editor.chain().focus().addRowAfter().run()} />
@@ -431,12 +433,12 @@ const RichPageEditor = memo(forwardRef<PageEditorHandle, Props>(function RichPag
     {pasteMessage && <p className="spaces-rich-paste-message" role="status">{pasteMessage}</p>}
     <EditorContent editor={editor} />
     {editor && floating && !input && <div className="spaces-rich-floating" role="toolbar" aria-label="Selected text formatting" style={{ left: floating.left, top: floating.top }}><FormatTools editor={editor} /><Tool label="Link selected text" Icon={Link2} onClick={() => openInput("link")} /></div>}
-    {slash && <div className="spaces-rich-slash" id={listId} role="listbox" aria-label="Insert block" style={{ left: slash.left, top: slash.top, maxHeight: slash.maxHeight, transform: slash.above ? "translateY(-100%)" : undefined }}>
-      {filtered.length ? filtered.map((command, index) => <button type="button" key={command.label} id={`${listId}-${index}`} role="option" aria-selected={index === activeIndex} className={!slash.query && index > 0 && command.group !== filtered[index - 1].group ? "spaces-rich-slash-group" : undefined} onMouseDown={(event) => event.preventDefault()} onMouseMove={() => setSlash((previous) => previous?.index === index ? previous : previous ? { ...previous, index } : null)} onClick={() => runSlash(index)}><command.Icon aria-hidden="true" /><span>{command.label}</span>{command.shortcut && <kbd>{command.shortcut}</kbd>}</button>) : <p>No matching blocks</p>}
-    </div>}
+    {slash && <Command value={filtered[activeIndex]?.label ?? null} onValueChange={(label) => { const index = filtered.findIndex((command) => command.label === label); setSlash((previous) => previous && { ...previous, index }); }}><CommandList className="spaces-rich-slash" id={listId} aria-label="Insert block" style={{ left: slash.left, top: slash.top, maxHeight: slash.maxHeight, transform: slash.above ? "translateY(-100%)" : undefined }}>
+      {filtered.length ? filtered.map((command, index) => <CommandItem render={<button type="button" />} key={command.label} value={command.label} id={`${listId}-${index}`} className={!slash.query && index > 0 && command.group !== filtered[index - 1].group ? "spaces-rich-slash-group" : undefined} onSelect={() => { runSlash(index); }}><command.Icon aria-hidden="true" /><span>{command.label}</span>{command.shortcut && <kbd>{command.shortcut}</kbd>}</CommandItem>) : <p>No matching blocks</p>}
+    </CommandList></Command>}
     <Dialog open={input !== null} onOpenChange={(open) => { if (!open) { setInput(null); editor?.commands.focus(); } }}>
       <DialogContent finalFocus={() => editor?.view.dom}><div className="spaces-rich-editor"><DialogHeader><DialogTitle>{input ? INPUT_LABELS[input.kind] : "Insert"}</DialogTitle><DialogDescription>{input?.kind === "link" ? "Enter a URL. Leave it empty to remove the link." : input?.kind === "image" ? "Use an image URL, or attach an image from the Page toolbar." : "Write the formula in LaTeX."}</DialogDescription></DialogHeader>
-        <form onSubmit={submit} className="spaces-rich-input-form"><label><span className="sr-only">{input ? INPUT_LABELS[input.kind] : "Value"}</span><input autoFocus value={input?.value ?? ""} onChange={(event) => { setInput((previous) => previous ? { ...previous, value: event.target.value } : null); setInputError(null); }} placeholder={input?.kind === "link" || input?.kind === "image" ? "https://…" : "E = mc^2"} /></label>{inputError && <p role="alert">{inputError}</p>}<Button type="submit">{input?.kind === "link" ? "Apply" : "Insert"}</Button></form></div>
+        <form onSubmit={submit} className="spaces-rich-input-form"><label><span className="sr-only">{input ? INPUT_LABELS[input.kind] : "Value"}</span><InputBase autoFocus value={input?.value ?? ""} onChange={(event) => { setInput((previous) => previous ? { ...previous, value: event.target.value } : null); setInputError(null); }} placeholder={input?.kind === "link" || input?.kind === "image" ? "https://…" : "E = mc^2"} /></label>{inputError && <p role="alert">{inputError}</p>}<Button type="submit">{input?.kind === "link" ? "Apply" : "Insert"}</Button></form></div>
       </DialogContent>
     </Dialog>
   </div>;

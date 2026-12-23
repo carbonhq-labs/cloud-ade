@@ -1,9 +1,11 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 
+import { ButtonBase } from "@/components/ui/button";
 import FileIcon from "@/components/FileIcon";
 import ShortcutKeys from "@/components/ShortcutKeys";
 import { useDragReorder } from "@/hooks/useDragReorder";
+import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { tabLabels } from "@/lib/fileTree";
 import { cn } from "@/lib/utils";
@@ -51,7 +53,7 @@ export default function FileTabs({
 
   return (
     <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-2">
-      <div
+      <Tabs value={active} activation="manual"><TabsList
         ref={list}
         className="scrollbar-none flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
       >
@@ -69,7 +71,7 @@ export default function FileTabs({
             gliding={!!drag && drag.from !== i}
           />
         ))}
-      </div>
+      </TabsList></Tabs>
       {actions}
     </div>
   );
@@ -112,12 +114,14 @@ function Tab({
     // A div rather than a button, because the close control sits inside it and
     // a button inside a button is invalid markup with a click that lands on the
     // wrong one — the same reading `FileLink` takes about the tool row.
-    <div
+    <TabsTab
+      render={<div />}
       ref={ref}
-      role="tab"
-      aria-selected={active}
-      tabIndex={0}
-      onClick={onSelect}
+      value={path}
+      onClick={(e) => {
+        e.preventDefault();
+        onSelect();
+      }}
       onKeyDown={(e) => {
         if (e.key !== "Enter" && e.key !== " ") return;
         e.preventDefault();
@@ -147,7 +151,7 @@ function Tab({
       <FileIcon path={path} className="size-3.5" />
       <span className="max-w-40 truncate">{label}</span>
       <Tooltip>
-        <TooltipTrigger render={<button
+        <TooltipTrigger render={<ButtonBase
             type="button"
             aria-label={`Close ${label}`}
             onClick={(e) => {
@@ -172,6 +176,6 @@ function Tab({
           {active && <ShortcutKeys ids={["tab.close"]} />}
         </TooltipContent>
       </Tooltip>
-    </div>
+    </TabsTab>
   );
 }

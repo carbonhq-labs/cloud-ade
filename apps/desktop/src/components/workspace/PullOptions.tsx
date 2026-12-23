@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Plus } from "lucide-react";
+import { Command, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 export function PullOptions({ field, options, selected, toggle, mark, busy, disabled }: {
@@ -14,7 +15,6 @@ export function PullOptions({ field, options, selected, toggle, mark, busy, disa
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(-1);
-  const id = useId();
   const row = useRef<HTMLDivElement>(null);
   const people = field === "reviewers";
   const visible = selected.slice(0, people ? 5 : 1);
@@ -44,21 +44,11 @@ export function PullOptions({ field, options, selected, toggle, mark, busy, disa
     <PopoverContent align="start" sideOffset={4} collisionPadding={8} aria-label={add}
         style={{ width: people ? 288 : 320 }}
         className="z-50 flex max-h-(--available-height) max-w-(--available-width) flex-col overflow-hidden rounded-2xl bg-popover text-ui text-popover-foreground shadow-lg ring-1 ring-foreground/10 backdrop-blur-xl">
-        <input role="combobox" aria-label={search} placeholder={search} aria-expanded aria-autocomplete="list"
-          aria-controls={id} aria-activedescendant={matches[active] ? id + active : undefined}
-          className="h-[37px] w-full shrink-0 border-b border-hairline px-3.5 outline-none placeholder:text-muted-foreground/70"
-          value={query} onChange={e => { setQuery(e.target.value); setActive(e.target.value.trim() ? 0 : -1); }}
-          onKeyDown={e => {
-            if (busy || e.nativeEvent.isComposing || !matches.length) return;
-            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-              e.preventDefault();
-              setActive(e.key === "ArrowDown" ? (active + 1) % matches.length : active <= 0 ? matches.length - 1 : active - 1);
-            } else if (e.key === "Enter" && matches[active]) {
-              e.preventDefault();
-              toggle(matches[active]);
-            }
-          }} />
-        <div id={id} role="listbox" aria-label={field} aria-multiselectable aria-busy={busy}
+        <Command loop value={matches[active] ?? null} onValueChange={name => { if (!busy) setActive(matches.indexOf(name)); }}
+          query={query} onQueryChange={next => { setQuery(next); setActive(next.trim() ? 0 : -1); }}>
+        <CommandInput aria-label={search} placeholder={search} lit={!busy && !!matches[active]}
+          className="h-[37px] w-full shrink-0 border-b border-hairline px-3.5 outline-none placeholder:text-muted-foreground/70" />
+        <CommandList aria-label={field} aria-multiselectable aria-busy={busy}
           className="scrollbar-overlay max-h-[292px] min-h-0 overflow-y-auto p-1.5">
           {!matches.length ? (
             <div role="status" className="flex h-[60px] items-center justify-center gap-2 text-muted-foreground">
@@ -67,16 +57,15 @@ export function PullOptions({ field, options, selected, toggle, mark, busy, disa
           ) : <>
             {people && <div className="px-2 pb-1 text-xs text-muted-foreground">Reviewers</div>}
             {matches.map((name, i) => (
-              <div key={name} role="option" id={id + i} aria-selected={selected.includes(name)}
-                ref={active === i ? row : undefined} onMouseMove={() => setActive(i)}
-                onMouseDown={e => e.preventDefault()} onClick={() => !busy && toggle(name)}
+              <CommandItem key={name} value={name} aria-checked={selected.includes(name)}
+                ref={active === i ? row : undefined} onSelect={() => { if (!busy) toggle(name); }}
                 className={"flex h-7 cursor-pointer items-center gap-2 rounded-full px-2 select-none" + (active === i ? " bg-foreground/[0.075]" : "")}>
                 {mark(name)}{name}
                 {selected.includes(name) && <Check className="ml-auto size-3.5" />}
-              </div>
+              </CommandItem>
             ))}
           </>}
-        </div>
+        </CommandList></Command>
       </PopoverContent>
   </Popover>;
 }

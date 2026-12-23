@@ -2,12 +2,13 @@ import { IS_MAC } from "@/lib/platform";
 import { useEffect, useRef, type ReactNode } from "react";
 import { CornerDownLeft } from "lucide-react";
 
+import { Command, CommandItem, CommandList } from "@/components/ui/command";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 
 /// The list that opens over the composer while `/` or `@` is being typed.
 ///
-/// Deliberately not a Radix menu, unlike every other picker in the toolbar:
+/// Deliberately not a menu, unlike every other picker in the toolbar:
 /// those take focus when they open, and this one must not — the textarea stays
 /// focused so typing keeps filtering the list. Every key it responds to is
 /// handled by the composer's own `onKeyDown` and arrives here as `activeIndex`,
@@ -109,10 +110,7 @@ export default function PickerMenu<T>({
   keepOpenHint?: boolean;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
-  const activeRef = useRef<HTMLButtonElement>(null);
-  /// The last position the pointer was actually at. Compared against, not
-  /// merely stored — see the guard in `handleMove`.
-  const pointerRef = useRef<{ x: number; y: number } | null>(null);
+  const activeRef = useRef<HTMLDivElement>(null);
 
   // Keeps the selected row in view by scrolling *this* container and nothing
   // else. `scrollIntoView` was wrong here even with `block: "nearest"`: it
@@ -145,22 +143,6 @@ export default function PickerMenu<T>({
     }
   }, [activeIndex]);
 
-  /// Hover only counts when the pointer genuinely moved.
-  ///
-  /// Scrolling the list slides a different row under a stationary cursor, and
-  /// the browser reports that as a `mousemove` at the same coordinates. Taken
-  /// at face value it hijacked the selection: arrowing past the last visible
-  /// row scrolled the next one into place, the phantom move selected whatever
-  /// had slid under the pointer, and the highlight snapped backwards.
-  const handleMove = (event: React.MouseEvent, index: number) => {
-    const { clientX: x, clientY: y } = event;
-    const last = pointerRef.current;
-    if (last && last.x === x && last.y === y) return;
-
-    pointerRef.current = { x, y };
-    onHover(index);
-  };
-
   // Counted rather than asking whether `groups` is empty: a picker whose one
   // group holds nothing is the same empty list as no groups at all, and it is
   // the shape the `#` picker is in on a cold open.
@@ -169,6 +151,7 @@ export default function PickerMenu<T>({
 
   /// Rows, or rows on the way. False only where the note is all there is.
   const hasList = rows > 0 || loading;
+  const List = hasList ? CommandList : "div";
 
   // Runs across the whole list rather than restarting per group, so it lines up
   // with the flat index the composer navigates by.
@@ -268,13 +251,14 @@ export default function PickerMenu<T>({
             list's own `p-1`. */}
         {header && <div className="p-1 pb-0">{header}</div>}
 
-        <div
+        <Command value={String(activeIndex)} onValueChange={(index) => onHover(Number(index))}>
+        <List
           ref={listRef}
           // A box holding one sentence and nothing to pick is not a listbox,
           // and calling it one makes a screen reader announce an empty list
           // where the sentence is the whole answer. `status` reads it out as it
           // appears, which is what somebody who just typed `/` is waiting for.
-          role={hasList ? "listbox" : "status"}
+          role={hasList ? undefined : "status"}
           aria-label={hasList ? label : undefined}
           aria-busy={loading}
           // One inset, not two: `p-1` rather than a taller `py`, so the gap above
@@ -327,17 +311,12 @@ export default function PickerMenu<T>({
                 const index = row;
 
                 return (
-                  <button
+                  <CommandItem
                     key={keyOf(item)}
+                    // Numbered, since one item can be in two groups.
+                    value={String(index)}
                     ref={index === activeIndex ? activeRef : undefined}
-                    type="button"
-                    role="option"
-                    aria-selected={index === activeIndex}
-                    // The textarea must keep focus — losing it on mousedown would
-                    // close the menu before the click ever lands.
-                    onMouseDown={(e) => e.preventDefault()}
-                    onMouseMove={(e) => handleMove(e, index)}
-                    onClick={(e) => onPick(item, e.metaKey || e.ctrlKey)}
+                    onSelect={(e) => onPick(item, e.metaKey || e.ctrlKey)}
                     className={cn(
                       "flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-ui",
                       index === activeIndex
@@ -346,12 +325,13 @@ export default function PickerMenu<T>({
                     )}
                   >
                     {renderItem(item)}
-                  </button>
+                  </CommandItem>
                 );
               })}
             </div>
           ))}
-        </div>
+        </List>
+        </Command>
       </div>
 
       {below && rows > 0 && hint}

@@ -1,11 +1,38 @@
-import { createContext, useContext, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 
+import { Tabs, TabsList } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 
 const InStrip = createContext(false);
 
 /// Whether a tab sits in a titlebar strip, and so draws as a browser's tab.
 export const useInStrip = () => useContext(InStrip);
+
+type Pick = (update: (current: string | null) => string | null) => void;
+const Picked = createContext<Pick>(() => {});
+
+/// A tab's own value in its strip, telling the strip while it is the active
+/// one. Rows are built from unrelated kinds of tab, so none could name it.
+export function useStripTab(active: boolean) {
+  const id = useId();
+  const pick = useContext(Picked);
+  useLayoutEffect(() => {
+    if (!active) return;
+    pick(() => id);
+    return () => pick((current) => (current === id ? null : current));
+  }, [active, id, pick]);
+  return id;
+}
+
+/// Arrow keys walk the row and Enter picks, since a pick here can load a page.
+function StripTabs({ children }: { children: ReactNode }) {
+  const [value, setValue] = useState<string | null>(null);
+  return (
+    <Picked.Provider value={setValue}>
+      <Tabs value={value} activation="manual">{children}</Tabs>
+    </Picked.Provider>
+  );
+}
 
 /// How long the lit shape takes to flow from one tab to the next.
 const MORPH_MS = 320;
@@ -145,19 +172,20 @@ export default function TabStrip({
 
   if (bare) {
     return (
-      <div ref={setList} role="tablist" aria-label={label}
-        className={cn("relative min-w-0 flex-1 items-center gap-0.5 overflow-hidden", visible ? "flex" : "hidden")}>
-        {children}
-      </div>
+      <StripTabs>
+        <TabsList ref={setList} aria-label={label}
+          className={cn("relative min-w-0 flex-1 items-center gap-0.5 overflow-hidden", visible ? "flex" : "hidden")}>
+          {children}
+        </TabsList>
+      </StripTabs>
     );
   }
 
   return (
     // Clips rather than scrolls: past every tab's icon floor there is nothing
     // left to give, and a scrolling row hides tabs the reader cannot see.
-    <div
+    <StripTabs><TabsList
       ref={setList}
-      role="tablist"
       aria-label={label}
       className={cn(
         "pointer-events-none relative -mr-1 min-w-0 flex-1 items-center gap-0.5 self-stretch overflow-hidden pr-1 pl-2.5 *:pointer-events-auto",
@@ -175,6 +203,6 @@ export default function TabStrip({
       <InStrip.Provider value>{children}</InStrip.Provider>
       {/* Last: the drag hook reads the row's first children as its items. */}
       <span ref={ghost} aria-hidden data-lit="" className="tab-strip tab-ghost" />
-    </div>
+    </TabsList></StripTabs>
   );
 }

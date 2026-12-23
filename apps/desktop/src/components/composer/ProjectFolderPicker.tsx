@@ -1,7 +1,8 @@
 import { ArrowUpLeft, Check, Folder, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Command, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import CarbonIcon from "@/components/CarbonIcon";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import Spinner from "@/components/ui/spinner";
 import { isAbsolutePath, isWindowsPath, pathBasename, relativePath, stripVerbatim } from "@/lib/paths";
@@ -30,7 +31,6 @@ export default function ProjectFolderPicker(props: Props) {
 }
 
 function FolderBrowser({ server, initialPath, destination, onBack, onSelect }: Props) {
-  const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const row = useRef<HTMLDivElement>(null);
   const [request, open] = useState({ path: initialPath });
@@ -84,15 +84,11 @@ function FolderBrowser({ server, initialPath, destination, onBack, onSelect }: P
     row.current?.scrollIntoView({ block: "nearest" });
   }, [active, query]);
 
-  return <>
-    <input ref={input} role="combobox" aria-label="Folder path" aria-autocomplete="list" aria-expanded
-      aria-controls={id} aria-activedescendant={focused ? id + active : undefined}
+  return <Command loop value={focused?.path ?? null} onValueChange={path => setActive(rows.findIndex(r => r.path === path))}
+    query={query} onQueryChange={next => { setQuery(next); setActive(0); }}>
+    <CommandInput ref={input} aria-label="Folder path"
       className="h-11 w-full shrink-0 border-b border-hairline px-4 text-ui outline-none"
-      autoComplete="off" spellCheck={false} readOnly={pending} placeholder="Folder path" value={query}
-      onChange={event => {
-        setQuery(event.target.value);
-        setActive(0);
-      }}
+      autoComplete="off" spellCheck={false} readOnly={pending} placeholder="Folder path"
       onKeyDown={event => {
         if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
         const key = event.key;
@@ -105,9 +101,6 @@ function FolderBrowser({ server, initialPath, destination, onBack, onSelect }: P
           else if (query && filter) {
             open({ path: isAbsolutePath(query) || query.startsWith("~") ? query : base + query });
           }
-        } else if (rows.length && (key === "ArrowUp" || key === "ArrowDown")) {
-          event.preventDefault();
-          setActive((active + (key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length);
         } else if (key === " " && (!term || event.ctrlKey) && focused && !focused.parent) {
           event.preventDefault();
           toggle(focused.path);
@@ -126,26 +119,25 @@ function FolderBrowser({ server, initialPath, destination, onBack, onSelect }: P
         <Button type="button" variant="outline" size="sm" onClick={() => open({ path: query || undefined })}>Retry</Button>
         <Button type="button" variant="ghost" size="sm" onClick={() => open({ path: undefined })}>Home</Button>
       </div>}
-      <div role="listbox" aria-label="Folders" id={id} aria-multiselectable={!destination} aria-busy={pending}>
+      <CommandList aria-label="Folders" aria-multiselectable={!destination} aria-busy={pending}>
         {rows.map(({ path, name, parent }, index) => {
           const checked = selected.includes(path);
-          return <div key={path} id={id + index} role="option" aria-selected={checked}
+          return <CommandItem key={path} value={path} aria-checked={checked}
             ref={active === index ? row : undefined}
             className={cn("flex h-10 cursor-pointer items-center gap-2.5 rounded-lg pl-2.5 text-ui select-none", active === index && "bg-accent")}
-            onMouseDown={event => event.preventDefault()} onMouseMove={() => setActive(index)}
-            onClick={() => open({ path })}>
+            onSelect={() => open({ path })}>
             {parent ? <ArrowUpLeft className="size-4 shrink-0 text-muted-foreground" /> : <Folder className="size-4 shrink-0 text-muted-foreground" />}
             <span className="flex-1 truncate">{name}</span>
-            {!parent && <button type="button" tabIndex={-1} aria-label={"Select " + name} aria-pressed={checked}
+            {!parent && <ButtonBase type="button" tabIndex={-1} aria-label={"Select " + name} aria-pressed={checked}
               className="grid size-10 shrink-0 cursor-pointer place-items-center"
               onClick={event => { event.stopPropagation(); toggle(path); }}>
               <span className={cn("grid size-4 place-items-center rounded-sm border border-input bg-background", checked && "bg-primary text-primary-foreground")}>
                 {checked && <Check className="size-3" />}
               </span>
-            </button>}
-          </div>;
+            </ButtonBase>}
+          </CommandItem>;
         })}
-      </div>
+      </CommandList>
       {directory && !rows.some(r => !r.parent) && <div role="status" className="px-2.5 py-3 text-muted-foreground">
         {term ? "No matching folders. Press Enter to open the path." : "No subfolders"}
       </div>}
@@ -163,5 +155,5 @@ function FolderBrowser({ server, initialPath, destination, onBack, onSelect }: P
         <Kbd className="shrink-0 bg-current/10 text-inherit">{shortcutCaps("⌘⏎").join("")}</Kbd>
       </Button>
     </div>
-  </>;
+  </Command>;
 }

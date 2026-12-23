@@ -27,7 +27,8 @@ import type { ProjectSetup } from "@/lib/workspaceCloud";
 import WorkspaceSettings from "@/components/settings/WorkspaceSettings";
 import SettingsNavigation, { SETTINGS_TABS, type SettingsTab } from "@/components/settings/SettingsNavigation";
 import "@/components/composer/workspace.css";
-import { useRovingGroup } from "@/components/ThemeSwatches";
+import { popupTakesEscape } from "@/components/ui/layer";
+import { Radio, RadioGroup } from "@/components/ui/radio";
 import ChangelogSettings from "@/components/settings/ChangelogSettings";
 import { CancelOrConfirm } from "@/components/settings/InRowConfirm";
 import { Button } from "@/components/ui/button";
@@ -424,7 +425,7 @@ function OpenFilesRow() {
             edge, where a start-aligned menu opens past it.
 
             Sized to the longest app name, floored at the trigger's own width.
-            The default is the other way round — `w-(--radix-…-trigger-width)`
+            The default is the other way round — `w-(--anchor-width)`
             pins the menu *to* the trigger — which is right for a control that
             fills its row and wrong for one that has shrunk to a single app
             name, where it made the menu narrower than its own items. */}
@@ -477,29 +478,18 @@ function SegmentedRadio<T extends string>({
     onPick(next);
     report?.(fixedChoice(next));
   };
-  const index = options.findIndex((o) => o.id === value);
-  const { refs, onKeyDown } = useRovingGroup(options.length, index, (next) =>
-    pick(options[next].id),
-  );
 
   return (
-    <div
-      role="radiogroup"
+    <RadioGroup
       aria-labelledby={labelledBy}
-      onKeyDown={onKeyDown}
+      value={value}
+      onValueChange={pick}
       className="inline-flex w-fit gap-0.5 rounded-full bg-muted p-0.5"
     >
-      {options.map(({ id, label }, i) => (
-        <button
+      {options.map(({ id, label }) => (
+        <Radio
           key={id}
-          ref={(el) => {
-            refs.current[i] = el;
-          }}
-          type="button"
-          role="radio"
-          aria-checked={value === id}
-          tabIndex={value === id ? 0 : -1}
-          onClick={() => pick(id)}
+          value={id}
           className={cn(
             "rounded-full px-3 py-1 text-ui",
             "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
@@ -510,9 +500,9 @@ function SegmentedRadio<T extends string>({
           )}
         >
           {label}
-        </button>
+        </Radio>
       ))}
-    </div>
+    </RadioGroup>
   );
 }
 
@@ -961,7 +951,7 @@ function SettingsTabs({
   // an inline name field — marks the event handled first, and keeps it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.key !== "Escape" || e.defaultPrevented || popupTakesEscape()) return;
       e.preventDefault();
       onClose();
     };

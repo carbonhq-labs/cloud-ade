@@ -1151,9 +1151,7 @@ export async function runChecks({
       trigger.focus();
       key(trigger, "Enter");
       await frame();
-      const option = byText('[role="listbox"] [role="option"]', choice);
-      option.focus();
-      key(option, "Enter");
+      byText('[role="listbox"] [role="option"]', choice).click();
       await frame();
     };
     const typeField = async (input: HTMLInputElement, text: string) => {
@@ -1409,8 +1407,9 @@ export async function runChecks({
     [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((el) => el.textContent?.includes("flag"))?.click();
     await frame();
     ok("a page takes an icon", doc().pages.find((p) => p.name === "Plans")?.icon === "flag", String(doc().pages.find((p) => p.name === "Plans")?.icon));
-    // A closing menu keeps pointer-events off the page, and the drag finds rows by point.
-    await until(() => !document.querySelector('[role="menu"]') && document.body.style.pointerEvents !== "none");
+    // The drag finds rows by point, and a closing menu still covers them.
+    await until(() => !document.querySelector('[role="menu"]'));
+    pageButton("Plans").scrollIntoView({ block: "center" });
     const from = pageButton("Plans"),
       onto = pageButton("Scratch").getBoundingClientRect();
     const start = center(from);

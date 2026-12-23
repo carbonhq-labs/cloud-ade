@@ -6,6 +6,7 @@ import AppShell from "@/components/layout/AppShell";
 import WindowToolbar from "@/components/layout/WindowToolbar";
 import ProfileStats from "@/components/profile/ProfileStats";
 import { UserAvatar } from "@/components/profile/ProfileMenu";
+import { popupTakesEscape } from "@/components/ui/layer";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -34,7 +35,7 @@ export default function ProfilePage({ profile, onSave, onClose, rail, navigation
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || editing) return;
+      if (event.key !== "Escape" || event.defaultPrevented || editing || popupTakesEscape()) return;
       event.preventDefault();
       onClose();
     };

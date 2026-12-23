@@ -4,9 +4,10 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
 import AtomAvatar from "@/components/atoms/AtomAvatar";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
+import { Command, CommandItem, CommandList } from "@/components/ui/command";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
+import { Input, TextareaBase } from "@/components/ui/input";
 import { readDraft, useDraft } from "@/hooks/useDraft";
 import {
   admitFiles, applyReference, fileName, groupReferences, rankReferences, REFERENCE_LABELS,
@@ -299,9 +300,8 @@ export function BoardComposer({ placeholder, mentions = [], onSend, disabled, al
   }
 
   const row = (option: Option) => (
-    <div key={option.id} role="option" aria-selected={active?.id === option.id} id={`${listId}-${option.id}`}
-      className="board-mention-option" onPointerEnter={() => setLit(options.indexOf(option))}
-      onMouseDown={(event) => event.preventDefault()} onClick={() => choose(option)}>
+    <CommandItem key={option.id} value={option.id} id={`${listId}-${option.id}`}
+      className="board-mention-option" onSelect={() => choose(option)}>
       {option.type === "atom" ? <>
         <AtomAvatar look={option.atom.look ?? "molecule"} presence="idle" size={16} />
         <span className="truncate">{option.atom.name}</span>
@@ -316,7 +316,7 @@ export function BoardComposer({ placeholder, mentions = [], onSend, disabled, al
         <span className="truncate">{option.ref.title}</span>
         {option.ref.detail && <span className="ml-auto truncate pl-2 text-muted-foreground">{option.ref.detail}</span>}
       </>}
-    </div>
+    </CommandItem>
   );
   const group = (name: string, rows: Option[]) => rows.length > 0 && (
     <div key={name} role="group" aria-label={name} className="board-mention-group">
@@ -328,14 +328,15 @@ export function BoardComposer({ placeholder, mentions = [], onSend, disabled, al
   return (
     <form ref={form} className="board-composer" data-dragging={dragging || undefined}
       onSubmit={(event) => { event.preventDefault(); void send(); }}>
-      {open && <div className="board-mention-picker" role="listbox" aria-label={span?.trigger === "#" ? "Mention a Carbon item" : "Mention an Atom or a Carbon item"} id={listId}>
+      {open && <Command value={active.id} onValueChange={(id) => setLit(options.findIndex((option) => option.id === id))}>
+        <CommandList className="board-mention-picker" aria-label={span?.trigger === "#" ? "Mention a Carbon item" : "Mention an Atom or a Carbon item"} id={listId}>
         {group("Wakes and answers here", followers.map(atomOption))}
         {group("Mention only, won’t wake", others.map(atomOption))}
         {group("People", people)}
         {refGroups.map(({ kind, refs }) => group(REFERENCE_LABELS[kind], refs.map(refOption)))}
-      </div>}
+      </CommandList></Command>}
       <BoardFiles files={files} pending={pending} compact onRemove={busy ? undefined : (id) => setPinned(key, files.filter((file) => file.id !== id))} />
-      <textarea ref={box} aria-label={placeholder} placeholder={placeholder} value={text}
+      <TextareaBase ref={box} aria-label={placeholder} placeholder={placeholder} value={text}
         aria-autocomplete="list" aria-controls={open ? listId : undefined}
         aria-activedescendant={open && active ? `${listId}-${active.id}` : undefined}
         rows={1} disabled={disabled || busy}
@@ -354,11 +355,11 @@ export function BoardComposer({ placeholder, mentions = [], onSend, disabled, al
       {allowLabels && (Object.keys(labels).length > 0 || labelInput !== null) && (
         <div className="flex flex-wrap items-center gap-1 px-4 pb-1 text-xs">
           {Object.entries(labels).map(([name, value]) => (
-            <button type="button" className="board-chip" key={name} aria-label={`Remove label ${name}`} onClick={() => {
+            <ButtonBase type="button" className="board-chip" key={name} aria-label={`Remove label ${name}`} onClick={() => {
               const next = { ...labels };
               delete next[name];
               setLabels(next);
-            }}>{name}={value}<X className="size-3" /></button>
+            }}>{name}={value}<X className="size-3" /></ButtonBase>
           ))}
           {labelInput !== null && <Input autoFocus value={labelInput} aria-label="Label key and value" placeholder="key=value"
             className="h-6 w-40"

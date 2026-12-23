@@ -1,7 +1,8 @@
 import { pathBasename } from "@/lib/paths";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Check, Download, FileText, Loader2, MessageSquarePlus, Minus, Presentation, RotateCcw, Star, Trash2, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
+import { CheckboxBase } from "@/components/ui/checkbox";
 import DeckCover from "./DeckCover";
 import { pageKey, readPage, startChatWithPages, type LocatedPage, type PageTarget } from "@/lib/pages";
 import { invoke, LOCAL } from "@/lib/transport";
@@ -94,24 +95,24 @@ export default function PageTable({ pages, projects, grid, trash, active, covers
 
   if (grid) {
     return <div className="spaces-page-grid">
-      {pages.map((page) => page.format === "opf" ? <button key={pageKey(page)} className="spaces-deck-card" onClick={() => onOpen({ id: page.id, server: page.server })}>
+      {pages.map((page) => page.format === "opf" ? <ButtonBase key={pageKey(page)} className="spaces-deck-card" onClick={() => onOpen({ id: page.id, server: page.server })}>
         <DeckCover page={page} />
         <span className="spaces-deck-card-text">
           <span className="flex min-w-0 items-center gap-1.5"><span className="truncate font-medium">{page.title}</span>{page.favorite && <Star className="size-3 shrink-0 fill-current text-primary" aria-label="Favorite" />}</span>
           <span className="truncate text-xs text-muted-foreground">{[page.excerpt, relativeTime(page.modified)].filter(Boolean).join(" · ")}</span>
         </span>
-      </button> : <button key={pageKey(page)} className="spaces-card" onClick={() => onOpen({ id: page.id, server: page.server })}>
+      </ButtonBase> : <ButtonBase key={pageKey(page)} className="spaces-card" onClick={() => onOpen({ id: page.id, server: page.server })}>
         <span className="flex w-full min-w-0 items-center gap-3"><PageIcon deck={false} /><span className="truncate">{page.title}</span>{page.favorite && <Star className="size-3 shrink-0 fill-current text-primary" />}</span>
         {page.excerpt && <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">{page.excerpt}</p>}
         <span className="mt-auto text-xs text-muted-foreground">{relativeTime(page.modified)}</span>
-      </button>)}
+      </ButtonBase>)}
     </div>;
   }
 
   return <>
     <div className="spaces-table" role="grid" aria-label="Documents" aria-multiselectable>
       <div className="spaces-row spaces-row-head" role="row">
-        <span className="spaces-row-check"><Checkbox checked={all ? true : selected.length > 0 ? "mixed" : false} label="Select all documents" onToggle={toggleAll} /></span>
+        <span className="spaces-row-check"><Checkbox checked={all ? true : selected.length > 0 ? "indeterminate" : false} label="Select all documents" onToggle={toggleAll} /></span>
         <span className="spaces-row-body"><span role="columnheader">Name</span><span role="columnheader">Source</span><span role="columnheader">Last activity</span></span>
       </div>
       {pages.map((page, index) => {
@@ -121,7 +122,7 @@ export default function PageTable({ pages, projects, grid, trash, active, covers
           <span className="spaces-row-body" onClick={(event) => clickRow(event, index)}>
             <span role="gridcell" className="flex min-w-0 items-center gap-3">
               {covers && page.format === "opf" ? <DeckCover page={page} /> : <PageIcon deck={page.format === "opf"} />}
-              <button className="truncate text-left outline-none focus-visible:underline" onClick={(event) => { event.stopPropagation(); clickRow(event, index); }}>{page.title}</button>
+              <ButtonBase className="truncate text-left outline-none focus-visible:underline" onClick={(event) => { event.stopPropagation(); clickRow(event, index); }}>{page.title}</ButtonBase>
               {page.favorite && <Star className="size-3 shrink-0 fill-current text-primary" aria-label="Favorite" />}
             </span>
             <span role="gridcell" className="truncate text-muted-foreground">{source(page)}</span>
@@ -152,10 +153,10 @@ function Action({ busy, disabled, variant, icon, onClick, children }: {
   return <Button size="sm" variant={variant} disabled={disabled} onClick={onClick}>{busy ? <Loader2 className="animate-spin" /> : icon}{children}</Button>;
 }
 
-/// A tri-state box: `mixed` is the header's answer to a partial selection.
-function Checkbox({ checked, label, onToggle }: { checked: boolean | "mixed"; label: string; onToggle: (range: boolean) => void }) {
-  return <button type="button" role="checkbox" aria-checked={checked} aria-label={label} className="spaces-check"
-    onClick={(event) => { event.stopPropagation(); onToggle(event.shiftKey); }}>
-    {checked === true ? <Check /> : checked === "mixed" ? <Minus /> : null}
-  </button>;
+/// A tri-state box: `indeterminate` is the header's answer to a partial selection.
+function Checkbox({ checked, label, onToggle }: { checked: boolean | "indeterminate"; label: string; onToggle: (range: boolean) => void }) {
+  return <CheckboxBase checked={checked} aria-label={label} className="spaces-check" onClick={(event) => event.stopPropagation()}
+    onCheckedChange={(_, { event }) => onToggle(!!(event as MouseEvent | undefined)?.shiftKey)}>
+    {checked === true ? <Check /> : checked === "indeterminate" ? <Minus /> : null}
+  </CheckboxBase>;
 }
