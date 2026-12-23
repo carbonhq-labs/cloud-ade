@@ -1,4 +1,4 @@
-import { Check, Mic, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 
 import { cx } from "./Window";
 
@@ -11,15 +11,6 @@ export function GhostButton({ children, className }: { children: React.ReactNode
     <span className={cx("grid size-7 place-items-center rounded-full text-muted-foreground [&_svg]:size-4", className)}>
       {children}
     </span>
-  );
-}
-
-/// The mic at rest.
-export function MicButton({ className }: { className?: string }) {
-  return (
-    <GhostButton className={className}>
-      <Mic strokeWidth={2} />
-    </GhostButton>
   );
 }
 

@@ -1,5 +1,5 @@
 import { changeDisplay } from "@/components/workspace/pullDisplayState";
-export { changeDisplay, toggleReview, type Display } from "@/components/workspace/pullDisplayState";
+export { toggleReview, type Display } from "@/components/workspace/pullDisplayState";
 import { basename } from "@/lib/format";
 import { branchChanged, repoChanged } from "@/lib/prSync";
 import type { PrMark, SessionIndexItem as Thread } from "@/types/events";

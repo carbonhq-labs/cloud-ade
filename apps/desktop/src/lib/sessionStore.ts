@@ -130,11 +130,6 @@ export function useSession(sessionId: string | null | undefined): SessionSnapsho
 let working: Record<string, Working | null> = {};
 const workingListeners = new Map<string, Set<() => void>>();
 
-/// Every session's wait as it stands, for a handler or an effect.
-export function getWorking(): Record<string, Working | null> {
-  return working;
-}
-
 /// Replaces the map from an updater, notifying the readers of each session it moved.
 export function setWorking(update: (prev: Record<string, Working | null>) => Record<string, Working | null>): void {
   const prev = working;

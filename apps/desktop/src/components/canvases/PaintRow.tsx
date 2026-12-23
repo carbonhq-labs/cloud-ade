@@ -6,7 +6,7 @@ import { localCssValue, resolve, type Token } from "./document";
 import "./inspector-appearance.css";
 
 import { parseColor, toHex } from "./paintColor";
-export { parseColor, toHex, colorKey, alphaOf, withAlpha } from "./paintColor";
+export { alphaOf, withAlpha } from "./paintColor";
 
 /** An icon button with a real tooltip that forwards its ref, so menus and popovers can use it as their trigger. */
 export const IconButton = forwardRef<HTMLButtonElement, ComponentProps<"button"> & { label: string }>(

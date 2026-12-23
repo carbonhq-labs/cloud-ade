@@ -18,12 +18,6 @@ export type Swell = {
   voices: [number, number, number][];
 };
 
-/// The send's timbre: two equal tones 8 cents either side of the pitch.
-export const SHIMMER: [number, number, number][] = [
-  [1, 0.4, -8],
-  [1, 0.4, 8],
-];
-
 export function swell(c: AudioContext, out: AudioNode, at: number, p: Swell) {
   const peak = at + p.swell;
   const end = peak + p.fade;

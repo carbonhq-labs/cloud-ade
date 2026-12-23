@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { FolderGit2, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 
 import { PanelLeftIcon, cx } from "./Window";
 
@@ -73,17 +73,6 @@ export function AddTab() {
   return (
     <span className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground">
       <Plus className="size-3.5" />
-    </span>
-  );
-}
-
-/// The session's branch at the strip's far end. A Carbon worktree's branch is
-/// `worktree-<name>`; the mark already says worktree, so the name is drawn bare.
-export function BranchButton({ name }: { name: string }) {
-  return (
-    <span className="flex min-w-0 items-center gap-1 text-ui text-muted-foreground">
-      <FolderGit2 className="size-3.5 shrink-0" />
-      <span className="truncate">{name}</span>
     </span>
   );
 }

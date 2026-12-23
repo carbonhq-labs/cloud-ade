@@ -741,14 +741,3 @@ export function EffectsSection({ layer, update, tokens }: SectionProps) {
     </section>
   );
 }
-
-/** Fill, Stroke and Effects in inspector order. */
-export function LayerEffects(props: SectionProps) {
-  return (
-    <>
-      <FillSection {...props} />
-      <StrokeSection {...props} />
-      <EffectsSection {...props} />
-    </>
-  );
-}

@@ -152,10 +152,8 @@ pub fn default_model_for(harness: Harness) -> Option<ModelId> {
         // the reader has no key for. Their own settings already say.
         Harness::Pi | Harness::Fx => None,
         // Single-vendor, unlike the two above, so a constant here names a model
-        // every signed-in reader has. The list is still a probe — xAI ships
-        // models faster than Carbon does — and `grok::models::default_model`
-        // checks this against what the installed CLI reports, the same guard
-        // Codex's default takes.
+        // every signed-in reader has. The list is still a probe, since xAI ships
+        // models faster than Carbon does.
         Harness::Grok => Some(ModelId::new("grok-4.7")),
         // No list to default out of, and nothing will spawn for it anyway, so
         // there is no model to name — the same `None` pi takes, for a different

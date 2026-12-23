@@ -139,16 +139,6 @@ export function degrees(net) {
   return deg;
 }
 
-/** The segment ends at each vertex: `end` is "a" or "b", the side of the segment the vertex sits on. */
-export function incidence(net) {
-  const at = net.vertices.map(() => []);
-  net.segments.forEach((g, s) => {
-    at[g.a].push({ s, end: "a" });
-    at[g.b].push({ s, end: "b" });
-  });
-  return at;
-}
-
 const fmt = (n) => String(Number(n.toFixed(3)));
 const xy = (p) => fmt(p.x) + " " + fmt(p.y);
 
