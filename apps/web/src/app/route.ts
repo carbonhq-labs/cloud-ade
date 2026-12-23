@@ -30,7 +30,6 @@ const SCHEMA = {
       applicationCategory: "DeveloperApplication",
       operatingSystem: "macOS",
       downloadUrl: `${SITE}/download`,
-      license: "https://www.apache.org/licenses/LICENSE-2.0",
       offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
       publisher: { "@id": `${SITE}/#org` },
     },

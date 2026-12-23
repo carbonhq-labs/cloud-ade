@@ -44,7 +44,9 @@ See the [installation guide][install] for setup, the [server guide][server] for
 remote and headless use, and the [canvas guide][design] for Carbon’s canvas.
 Report bugs or request features in [GitHub Issues][issues].
 
-Carbon is licensed under the [Apache License 2.0](LICENSE).
+This version of Carbon is [proprietary](LICENSE). All rights reserved.
+Earlier Apache 2.0 grants and [third-party licenses](THIRD-PARTY-LICENSES.md)
+remain in effect. The [open-source edition][open-source] has its own license.
 
 ## Atoms
 
@@ -157,7 +159,7 @@ included, so a server can run the core that release expects.
 
 ## Sponsors
 
-Carbon is free and open source. [Sponsor Carbon][sponsor] to keep it that way.
+[Sponsor Carbon][sponsor] to support development.
 Monthly sponsors at $250 or more get their logo and name here.
 
 <!-- sponsors: add each $250+ monthly sponsor's logo and name below -->
@@ -199,4 +201,5 @@ Handy's name and brand assets are not used here.
 [trackers]: https://carbonhq.sh/docs/settings/issues
 [automations]: https://carbonhq.sh/docs/cli/automations
 [issues]: https://github.com/carbonhq-labs/cloud-ade/issues
+[open-source]: https://github.com/matthieu-pm/carbonhq
 [sponsor]: https://github.com/sponsors/carbonhq-labs

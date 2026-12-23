@@ -2,7 +2,7 @@
 name = "carbon-proto"
 version = "0.1.0"
 edition = "2021"
-license = "Apache-2.0"
+license-file = "../../LICENSE"
 description = "Wire types for the socket between the Carbon app and the carbon CLI."
 
 [dependencies]

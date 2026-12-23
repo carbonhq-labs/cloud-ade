@@ -1,6 +1,7 @@
 {
   "name": "carbon-cloud",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "engines": {
     "node": ">=24"
