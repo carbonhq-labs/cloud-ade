@@ -55,7 +55,7 @@ Download a model for dictation, pick your microphone, and choose whether other a
 
 ## Integrations
 
-What you have set up comes first, then the rest by category. Search by name or by what a service does. Press a row to open its page; **Integrations** at the top goes back.
+What you have connected comes first, then the rest by category, with any you turned off. Search by name or by what a service does. Press a row to open its page; **Integrations** at the top goes back.
 
 - **GitHub** — your `gh` sign-in, with **Sign in** or **Reauthorize**. Below it, the organizations and repositories behind your attached projects, each with the projects that use it and a link to GitHub. On a Carbon Cloud plan, Cloud's own GitHub connection is here too.
 - **Linear** — connect with a personal API key, or **Disconnect** to make Carbon forget it. Sessions keep the issues they are tagged with. See [Issues](/settings/issues).
@@ -63,13 +63,13 @@ What you have set up comes first, then the rest by category. Search by name or b
 
 Every other service, such as Sentry, Notion, Vercel, Supabase, Figma or Stripe, gives your local agents its tools. **Connect** works in one of five ways:
 
-- **Browser sign-in** — most services. Approve Carbon in your browser. Agents can do what your account can.
+- **Browser sign-in** — most services. Approve Carbon in your browser. Agents can do what your account can. If the provider shows an error and never returns to Carbon, press **Cancel** and try again.
 - **Your own app** — HubSpot and Salesforce, which only accept an app made in your account. Give that app the **Callback address** Carbon shows, then paste its ID. HubSpot also gives you a secret. In Salesforce, an admin registers Carbon and turns the server on, and you can change the address for a sandbox. Salesforce may charge for use in a production org.
 - **API key** — Render and PagerDuty. **Get a key** opens the page that explains or makes one. If the service refuses the key, paste a new one in the same place.
 - **Token variable** — Slack. Name the environment variable that holds your Slack user token.
 - **No account** — AWS Docs, Context7, DeepWiki, Exa, Excalidraw, Firecrawl, Hugging Face and Microsoft Learn.
 
-New sessions pick up a service once it is connected. Each one is also a server under **MCP & plugins**, so a server you already added there shows as connected here. **Disconnect** removes it from both. For a service that is not listed, add its server under [MCP servers](/settings/mcp).
+New sessions pick up a service once it is connected. Each one is also a server under **MCP & plugins**, so a server you already added there shows here too, and one that only a project has names that project. **Disconnect** removes it from both. For a service that is not listed, add its server under [MCP servers](/settings/mcp).
 
 ## Shortcuts
 

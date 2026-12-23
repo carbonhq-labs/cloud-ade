@@ -36,6 +36,8 @@ const sources: McpSource[] = [{ id: "carbon:", file: "carbon", owner: "claude_co
   path: "/Users/demo/.carbon/mcp.json", label: "Carbon", servers: [paper], error: null, transports: ["stdio", "http", "sse"] }];
 const signedIn = new Set(["paper"]);
 if (params.get("mcp") === "many") {
+  sources.push({ ...sources[0], id: "carbon:/Users/demo/carbon/ade", project: "/Users/demo/carbon/ade",
+    servers: [{ ...paper, name: "neon", url: "https://mcp.neon.tech/mcp" }] });
   const at = (name: string, url: string, more: Partial<McpServerEntry> = {}): McpServerEntry => ({ ...paper, name, url, ...more });
   sources[0].servers.push(
     at("sentry", "https://mcp.sentry.dev/mcp"),
@@ -54,6 +56,8 @@ const demoStatus = (s: McpServerEntry) => {
 };
 let polls = 0;
 const badApps = new Set<string>();
+/// Apps whose provider shows its own error and never calls back.
+const lostApps = new Set<string>();
 
 // Only the bridge is faked; the page, hooks and rows are shipping code.
 mockIPC(async (command, payload) => {
@@ -74,12 +78,13 @@ mockIPC(async (command, payload) => {
     case "mcp_server_status": return { statuses: sources[0].servers.map(s => ({ owner: "claude_code", project: null, name: s.name,
       status: demoStatus(s) })), extras: [], errors: [] };
     case "start_mcp_login": polls = 0; return { id: String(args.name), url: "https://example.com/sign-in" };
-    case "mcp_login_status": if (++polls < 3) return { status: "waiting" };
+    case "mcp_login_status": if (++polls < 3 || lostApps.has(String(args.id))) return { status: "waiting" };
       if (badApps.has(String(args.id))) return { status: "failed", message: "Sign-in was refused. Try again." }; signedIn.add(String(args.id)); return { status: "complete" };
     case "logout_mcp_server": signedIn.delete(String(args.name)); return;
     case "save_mcp_server": {
       const name = (args.server as McpServerEntry).name;
       if ((args.app as McpApp | null)?.clientId.includes("bad")) badApps.add(name); else badApps.delete(name);
+      if ((args.app as McpApp | null)?.clientId.includes("lost")) lostApps.add(name); else lostApps.delete(name);
       sources[0].servers = [...sources[0].servers.filter(s => s.name !== (args.server as McpServerEntry).name), args.server as McpServerEntry];
       return;
     }

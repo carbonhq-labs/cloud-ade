@@ -182,11 +182,14 @@ export default function SettingsPage({
   const split = !!(overview?.hosted || overview?.sandbox);
   // The integration whose page is open, which only the Integrations tab has.
   const [integration, setIntegration] = useState<string | null>(null);
-  useEffect(() => setIntegration(null), [tab, open]);
+  const [integrationQuery, setIntegrationQuery] = useState("");
+  const [lastIntegration, setLastIntegration] = useState<string | null>(null);
+  const openIntegration = (id: string) => { setIntegration(id); setLastIntegration(id); };
+  useEffect(() => { setIntegration(null); setLastIntegration(null); setIntegrationQuery(""); }, [tab, open]);
   const subpage = tab === "integrations" && integration ? {
     key: integration,
     heading: <IntegrationHeading id={integration} onBack={() => setIntegration(null)} />,
-    leave: () => setIntegration(null),
+    leave: () => { setIntegration(null); setLastIntegration(null); },
   } : undefined;
 
   if (!open) return null;
@@ -301,7 +304,8 @@ export default function SettingsPage({
         integrations: integration ? (
           <IntegrationPage id={integration} integrations={integrations} projects={projects}
             onManageMcp={() => goTo("mcp")} onOpenBoardChannel={onOpenBoardChannel} />
-        ) : <IntegrationsList integrations={integrations} reveal={target} onOpen={setIntegration} />,
+        ) : <IntegrationsList integrations={integrations} query={integrationQuery} onQuery={setIntegrationQuery}
+          opened={lastIntegration} reveal={target} onOpen={openIntegration} />,
         about: (
           <>
             <Section title="Support">

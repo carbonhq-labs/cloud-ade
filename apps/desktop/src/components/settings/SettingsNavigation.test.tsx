@@ -149,6 +149,18 @@ it("opens an integration's page and leaves it for a search result", async () => 
   expect(document.activeElement?.getAttribute("data-setting")).toBe("Linear");
 });
 
+it("comes back from an integration to the same search and row", async () => {
+  await type("integrations slack");
+  await press("Enter");
+  const filter = () => host.querySelector<HTMLInputElement>('[aria-label="Search integrations"]')!;
+  await type("sentry", filter());
+  await act(async () => host.querySelector<HTMLButtonElement>('[data-setting="Sentry"]')!.click());
+  await act(async () => host.querySelector<HTMLButtonElement>(".integration-back")!.click());
+  await act(async () => {});
+  expect(filter().value).toBe("sentry");
+  expect(document.activeElement?.getAttribute("data-setting")).toBe("Sentry");
+});
+
 it("clears a stale shortcut filter before revealing the requested command", async () => {
   await type("shortcuts");
   await press("Enter");

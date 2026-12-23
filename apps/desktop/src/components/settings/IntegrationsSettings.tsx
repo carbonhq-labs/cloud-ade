@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ChevronLeft, ChevronRight, CircleCheck, Search } from "lucide-react";
 
@@ -15,7 +15,7 @@ import Spinner from "@/components/ui/spinner";
 import type { useIntegrations } from "@/hooks/useIntegrations";
 import { useMcpLogin } from "@/hooks/useMcpLogin";
 import { useMcpServers } from "@/hooks/useMcpServers";
-import { appFor, CALLBACK_URL, CATEGORIES, findServer, INTEGRATIONS, matchIntegrations, serverFor, serviceOf, type Service } from "@/lib/integrationCatalog";
+import { appFor, CALLBACK_URL, CATEGORIES, findServer, INTEGRATIONS, matchIntegrations, serverFor, serviceOf, withKey, type Service } from "@/lib/integrationCatalog";
 import { invoke, listen, LOCAL } from "@/lib/transport";
 import { cn } from "@/lib/utils";
 import { openCloudSettings, useCloudAccount } from "@/lib/workspaceCloud";
@@ -114,7 +114,13 @@ function useMcpTools() {
     const { server, foreign } = findServer(group, service);
     const name = server?.name ?? service.id;
     const key = (group?.id ?? "carbon:") + "\n" + name;
+    const projects = (servers.sources ?? []).filter(s => s.file === "carbon" && s.project).filter(s => {
+      const found = findServer(s, service);
+      return found.server?.enabled && !found.foreign;
+    }).map(s => s.project!.split(/[\\/]/).at(-1)!);
     return {
+      /// Projects that have it to themselves.
+      projects,
       server,
       name,
       key,
@@ -123,14 +129,17 @@ function useMcpTools() {
       login: login.states[key],
     };
   };
-  return { ...servers, signIn: login.signIn, state };
+  return { ...servers, signIn: login.signIn, cancel: login.cancel, state };
 }
 
 type Status = { tone: Tone; label: string };
 
 /// Null where nothing is set up, which is most of the catalog and needs no chip.
 function toolStatus(service: Service, tool: ReturnType<ReturnType<typeof useMcpTools>["state"]>): Status | null {
-  if (!tool.server) return null;
+  if (!tool.server) {
+    const [first, ...more] = tool.projects;
+    return first ? { tone: "off", label: more.length ? `In ${more.length + 1} projects` : `In ${first}` } : null;
+  }
   if (tool.foreign) return { tone: "warn", label: "Custom server" };
   if (!tool.server.enabled) return { tone: "off", label: "Turned off" };
   if (tool.login?.pending) return { tone: "warn", label: "Waiting for sign-in" };
@@ -138,7 +147,7 @@ function toolStatus(service: Service, tool: ReturnType<ReturnType<typeof useMcpT
     case "connected": return { tone: "on", label: "Connected" };
     case "failed": return { tone: "warn", label: "Check connection" };
     case "needs_auth": return { tone: "warn", label: service.connect.how === "key" ? "Check the key"
-      : service.connect.how === "variable" ? "Check the token" : "Sign in required" };
+      : service.connect.how === "variable" ? "Check the token" : service.connect.how === "open" ? "Signed out" : "Sign in required" };
     case "disabled": return { tone: "off", label: "Turned off" };
     default: return { tone: "on", label: "Configured" };
   }
@@ -161,23 +170,28 @@ function useBoardOn() {
 
 /// Settings → Integrations: what the reader set up, then the rest by category, each
 /// row opening its page.
-export function IntegrationsList({ integrations, reveal, onOpen }: {
+export function IntegrationsList({ integrations, query, onQuery, opened, reveal, onOpen }: {
   integrations: Integrations;
+  /// Held by the page, so coming back from an integration finds the list as it was.
+  query: string;
+  onQuery: (query: string) => void;
+  /// The integration the reader is coming back from.
+  opened: string | null;
   /// A row Settings search is heading for, which a leftover filter would hide.
   reveal?: string;
   onOpen: (id: string) => void;
 }) {
   const mcp = useMcpTools();
   const board = useBoardOn();
-  const [query, setQuery] = useState("");
-  useEffect(() => { if (reveal) setQuery(""); }, [reveal]);
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (reveal) onQuery(""); }, [reveal, onQuery]);
 
   const rows = matchIntegrations(INTEGRATIONS, query).map(item => {
     const service = serviceOf(item.id);
     if (service) {
       const state = mcp.state(service);
       const status = toolStatus(service, state);
-      return { ...item, status, connected: !!status && status.tone !== "off" && !state.foreign };
+      return { ...item, status, connected: !!state.projects.length || !!status && status.tone !== "off" && !state.foreign };
     }
     const connected = item.id === "board" ? !!board : !!integrations.integrations?.[item.id as "github" | "linear"];
     const status: Status | null = connected ? { tone: "on", label: item.id === "board" ? "On" : "Connected" } : null;
@@ -189,26 +203,37 @@ export function IntegrationsList({ integrations, reveal, onOpen }: {
   ].filter(s => s.rows.length);
   // Drawn once both reads land, or a connected row jumps between sections.
   const ready = (mcp.sources !== null || !!mcp.error) && board !== null;
+  useEffect(() => {
+    if (!ready || !opened || reveal) return;
+    const row = list.current?.querySelector<HTMLElement>(`[data-integration="${opened}"]`);
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: "center" });
+    // Once per visit: a later change of these is not a return to the list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
 
   return (
     <>
       <label className="integration-search">
         <Search aria-hidden className="size-3.5" />
         <input aria-label="Search integrations" placeholder="Search integrations" value={query} spellCheck={false}
-          onChange={e => setQuery(e.target.value)} />
+          onChange={e => onQuery(e.target.value)} />
       </label>
+      {!ready && <p role="status" className="flex items-center gap-2 px-[var(--settings-inset)] text-ui text-muted-foreground">
+        <Spinner className="size-4" />Loading integrations…
+      </p>}
       {ready && mcp.error && <p role="alert" className="px-[var(--settings-inset)] text-ui text-destructive">{mcp.error}</p>}
       {ready && !sections.length && (
         <p role="status" className="px-[var(--settings-inset)] text-ui text-muted-foreground">
           No integration matches. You can add any MCP server under MCP & plugins.
         </p>
       )}
-      {ready && sections.map(section => (
+      {ready && <div ref={list} className="contents">{sections.map(section => (
         <section key={section.title} className="settings-section" aria-label={section.title}>
           <h2>{section.title}</h2>
           <div className="settings-card integration-list">
             {section.rows.map(({ id, label, description, status }) => (
-              <button key={id} type="button" data-setting={label} className="integration-row" onClick={() => onOpen(id)}>
+              <button key={id} type="button" data-setting={label} data-integration={id} className="integration-row" onClick={() => onOpen(id)}>
                 <IntegrationIcon id={id} />
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="truncate text-ui text-foreground">{label}</span>
@@ -220,7 +245,7 @@ export function IntegrationsList({ integrations, reveal, onOpen }: {
             ))}
           </div>
         </section>
-      ))}
+      ))}</div>}
     </>
   );
 }
@@ -478,7 +503,8 @@ function ServicePage({ service, onManageMcp }: { service: Service; onManageMcp: 
     setMessage("");
     try { await fn(); } catch (e) { setMessage(String(e)); } finally { setPending(false); }
   }, []);
-  const disabled = !mcp.sources || pending || mcp.busy || !!state.login?.pending;
+  const waiting = !!state.login?.pending;
+  const disabled = !mcp.sources || pending || mcp.busy;
   const off = !!server && !server.enabled;
   const refused = !!server && !foreign && !off && (state.status === "needs_auth" || state.status === "failed");
   // A refused key is replaced in place, so the way back is never remove-then-add.
@@ -493,32 +519,37 @@ function ServicePage({ service, onManageMcp }: { service: Service; onManageMcp: 
 
   const submit = () => act(async () => {
     if (connect.how === "app") {
+      mcp.cancel(state.key);
       await mcp.save(TARGET, server ? name : null, { ...(server ?? serverFor(service)), url: appUrl.trim() }, appFor(appId, secret));
-      await mcp.signIn(state.key, TARGET, name);
+      // Not awaited: the form has to work while the browser is open, to fix a mistyped app.
+      void mcp.signIn(state.key, TARGET, name);
       return;
     }
     const next = serverFor(service, secret);
-    await mcp.save(TARGET, server ? name : null, server ? { ...server, headers: next.headers } : next);
+    await mcp.save(TARGET, server ? name : null, server ? withKey(server, next) : next);
     if (connect.how === "key") setSecret("");
-    if (connect.how === "browser") await mcp.signIn(state.key, TARGET, name);
+    if (connect.how === "browser") void mcp.signIn(state.key, TARGET, name);
   });
 
   return (
     <>
       <Block setting="Connection">
         <Row title="Connection" setting={label} description={foreign
-          ? `A different server named ${name} is already in Carbon's MCP list.` : connectLine(service)}>
+          ? `A different server named ${name} is already in Carbon's MCP list.`
+          : !server && state.projects.length ? `Set up for ${state.projects.join(", ")} only. Connect it here to use it in every project.` : connectLine(service)}>
           {mcp.sources && (status
             ? <StatusChip tone={status.tone}>{status.label}</StatusChip>
             : <StatusChip tone="off">Not connected</StatusChip>)}
           {foreign || off ? (
             <Button variant="outline" size="sm" onClick={onManageMcp}>Manage server</Button>
           ) : server ? <>
-            {(connect.how === "browser" || connect.how === "app") && state.status !== "connected" && (state.status || !mcp.checking) && (
+            {waiting ? (
+              <Button variant="outline" size="sm" onClick={() => mcp.cancel(state.key)}>Cancel</Button>
+            ) : (connect.how === "browser" || connect.how === "app") && state.status !== "connected" && (state.status || !mcp.checking) && (
               <Button variant="outline" size="sm" disabled={disabled} onClick={() => mcp.signIn(state.key, TARGET, name)}>Sign in</Button>
             )}
             {/* Removing alone clears the grant, and only where no project still uses it. Signing out would also sign Codex out of Figma. */}
-            <Button variant="outline" size="sm" disabled={disabled} onClick={() => act(() => mcp.remove(TARGET, name))}>Disconnect</Button>
+            <Button variant="outline" size="sm" disabled={disabled} onClick={() => act(() => { mcp.cancel(state.key); return mcp.remove(TARGET, name); })}>Disconnect</Button>
           </> : connect.how !== "key" && connect.how !== "app" && (
             <Button variant="outline" size="sm" disabled={disabled || !valid} onClick={submit}>Connect</Button>
           )}

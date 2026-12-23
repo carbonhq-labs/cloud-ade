@@ -97,14 +97,14 @@ export const SERVICES: Service[] = [
     description: "Page performance and visitor behavior" },
   { id: "datadog", label: "Datadog", category: "Monitoring & analytics", url: "https://mcp.datadoghq.com/v1/mcp", connect: browser,
     description: "Logs, metrics, traces, and incidents",
-    note: "This is Datadog's US1 site. For another site, add its address under MCP instead." },
+    note: "This is Datadog's US1 site. For another site, add a server named datadog with its address under MCP." },
   { id: "grafana", label: "Grafana Cloud", category: "Monitoring & analytics", url: "https://mcp.grafana.com/mcp", connect: browser,
     description: "Dashboards, metrics, logs, and alerts" },
   { id: "hex", label: "Hex", category: "Monitoring & analytics", url: "https://app.hex.tech/mcp", connect: browser,
     description: "Data projects and answers from your warehouse" },
   { id: "honeycomb", label: "Honeycomb", category: "Monitoring & analytics", url: "https://mcp.honeycomb.io/mcp", connect: browser,
     description: "Traces, queries, and boards",
-    note: "This is Honeycomb's US site. For the EU one, add its address under MCP instead." },
+    note: "This is Honeycomb's US site. For the EU one, add a server named honeycomb with its address under MCP." },
   { id: "incident", label: "incident.io", category: "Monitoring & analytics", url: "https://mcp.incident.io/mcp", connect: browser,
     description: "Incidents, follow-ups, and on-call" },
   { id: "mixpanel", label: "Mixpanel", category: "Monitoring & analytics", url: "https://mcp.mixpanel.com/mcp", connect: browser,
@@ -113,13 +113,13 @@ export const SERVICES: Service[] = [
     description: "DuckDB databases and SQL queries" },
   { id: "newrelic", label: "New Relic", category: "Monitoring & analytics", url: "https://mcp.newrelic.com/mcp/", connect: browser,
     description: "Metrics, logs, alerts, and incidents",
-    note: "This is New Relic's US site. For the EU one, add its address under MCP instead." },
+    note: "This is New Relic's US site. For the EU one, add a server named newrelic with its address under MCP." },
   { id: "pagerduty", label: "PagerDuty", category: "Monitoring & analytics", url: "https://mcp.pagerduty.com/mcp",
     connect: { how: "key", keysUrl: "https://support.pagerduty.com/docs/using-the-api#section-generating-a-general-access-rest-api-key", prefix: "Token token=" },
     description: "Incidents, services, and schedules" },
   { id: "pendo", label: "Pendo", category: "Monitoring & analytics", url: "https://app.pendo.io/mcp/v0/shttp", connect: browser,
     description: "Product usage, visitors, and accounts",
-    note: "This is Pendo's US site. For the EU one, add its address under MCP instead." },
+    note: "This is Pendo's US site. For the EU one, add a server named pendo with its address under MCP." },
   { id: "posthog", label: "PostHog", category: "Monitoring & analytics", url: "https://mcp.posthog.com/mcp", connect: browser,
     description: "Product analytics, feature flags, and errors" },
   { id: "sentry", label: "Sentry", category: "Monitoring & analytics", url: "https://mcp.sentry.dev/mcp", connect: browser,
@@ -280,7 +280,7 @@ export const SERVICES: Service[] = [
     description: "Short links, QR codes, and clicks" },
   { id: "braze", label: "Braze", category: "Marketing", url: "https://mcp.braze.com/mcp", connect: browser,
     description: "Campaigns, Canvases, and segments",
-    note: "A Braze admin has to approve Carbon before you can sign in. For Braze's EU site, add its address under MCP instead." },
+    note: "A Braze admin has to approve Carbon before you can sign in. For Braze's EU site, add a server named braze with its address under MCP." },
   { id: "brevo", label: "Brevo", category: "Marketing", url: "https://mcp.brevo.com/v1/brevo/mcp", connect: browser,
     description: "Email and SMS campaigns and contacts" },
   { id: "buffer", label: "Buffer", category: "Marketing", url: "https://mcp.buffer.com/mcp", connect: browser,
@@ -388,8 +388,18 @@ function endpoint(url: string | null) {
   }
 }
 
+/// `mcp.eu.pendo.io` → `pendo`, which a provider's regions and org addresses share.
+function site(url: string | null) {
+  try {
+    return new URL(url ?? "").hostname.split(".").at(-2) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /// The server behind a service in Carbon's own list, whatever it was named. A
-/// service whose address differs per org matches on the `base` they all share.
+/// service whose address differs per org matches on the `base` they all share,
+/// and one the reader named after the service matches anywhere on its site.
 /// `foreign` is a server that only shares the name, which this page must not
 /// sign in to or remove.
 export function findServer(group: McpSource | undefined, { id, url, connect }: Pick<Service, "id" | "url" | "connect">): { server?: McpServerEntry; foreign: boolean } {
@@ -399,7 +409,7 @@ export function findServer(group: McpSource | undefined, { id, url, connect }: P
   const server = same.find(s => s.name === id) ?? same[0];
   if (server) return { server, foreign: false };
   const named = group?.servers.find(s => s.name === id);
-  return { server: named, foreign: !!named };
+  return { server: named, foreign: !!named && (named.transport === "stdio" || site(named.url) !== site(url)) };
 }
 
 /// What Connect writes to Carbon's MCP config.
@@ -411,6 +421,11 @@ export function serverFor({ id, url, connect }: Service, secret = ""): McpServer
     name: id, url, transport: "http", enabled: true, inherited: false, command: null, args: [], env: [],
     headers: value ? [{ name: "Authorization", value }] : [],
   };
+}
+
+/// A server with its key replaced, keeping the other headers the reader set.
+export function withKey(server: McpServerEntry, { headers }: McpServerEntry): McpServerEntry {
+  return { ...server, headers: [...server.headers.filter(h => h.name.toLowerCase() !== "authorization"), ...headers] };
 }
 
 /// The reader's own app, as Carbon saves it beside the server.

@@ -46,6 +46,14 @@ struct TokenFile {
 struct Tokens {
     path: PathBuf,
     generation: String,
+    replaces: Option<Replaced>,
+}
+
+/// What a sign-in still under way will overwrite, and the secret of the client it uses.
+#[derive(Clone)]
+struct Replaced {
+    generation: String,
+    client_secret: Option<String>,
 }
 
 fn store_error(error: impl std::fmt::Display) -> AuthError {
@@ -66,7 +74,20 @@ impl Tokens {
         Ok(Self {
             path,
             generation: file.generation,
+            replaces: None,
         })
+    }
+
+    /// Holds a new sign-in apart from the saved one, which keeps working until this one succeeds.
+    fn replacing(mut self, client_secret: Option<String>) -> Self {
+        self.replaces = Some(Replaced {
+            generation: std::mem::replace(
+                &mut self.generation,
+                uuid::Uuid::new_v4().to_string(),
+            ),
+            client_secret,
+        });
+        self
     }
 
     async fn lock(&self) -> Result<std::fs::File> {
@@ -89,7 +110,7 @@ impl Tokens {
         .map_err(Into::into)
     }
 
-    async fn reset(url: &str, client_secret: Option<String>) -> Result<Self> {
+    async fn reset(url: &str) -> Result<Self> {
         let mut tokens = Self::open(url).await?;
         let _lock = tokens.lock().await?;
         tokens.generation = uuid::Uuid::new_v4().to_string();
@@ -98,7 +119,7 @@ impl Tokens {
             &serde_json::to_vec(&TokenFile {
                 generation: tokens.generation.clone(),
                 credentials: None,
-                client_secret,
+                client_secret: None,
             })?,
         )?;
         Ok(tokens)
@@ -132,15 +153,19 @@ impl CredentialStore for Tokens {
         let file: TokenFile = crate::store::read_json(&self.path)
             .await
             .map_err(store_error)?;
-        if file.generation != self.generation {
-            return Err(store_error("this MCP sign-in was cancelled"));
-        }
+        let client_secret = match &self.replaces {
+            _ if file.generation == self.generation => file.client_secret,
+            Some(replaced) if file.generation == replaced.generation => {
+                replaced.client_secret.clone()
+            }
+            _ => return Err(store_error("this MCP sign-in was cancelled")),
+        };
         crate::store::write_private_atomic(
             &self.path,
             &serde_json::to_vec(&TokenFile {
                 generation: self.generation.clone(),
                 credentials: Some(credentials),
-                client_secret: file.client_secret,
+                client_secret,
             })
             .map_err(store_error)?,
         )
@@ -287,14 +312,9 @@ async fn start_login(target: McpTarget, name: String) -> Result<McpLogin> {
             (client.client_id, client.client_secret)
         }
     };
-    let tokens = Tokens::reset(&url, client_secret.clone()).await?;
+    let tokens = Tokens::open(&url).await?.replacing(client_secret.clone());
     manager.set_credential_store(tokens.clone());
-    let mut request = AuthorizationRequest::new(&redirect)
-        .with_scopes(scopes)
-        .with_preregistered_client(client_id);
-    if let Some(secret) = client_secret {
-        request = request.with_client_secret(secret);
-    }
+    let request = authorization(&redirect, client_id, client_secret);
     let session = AuthorizationSession::new(manager, request)
         .await
         .map_err(|(_, error)| registration_error(&url, &error))?;
@@ -360,6 +380,22 @@ async fn start_login(target: McpTarget, name: String) -> Result<McpLogin> {
     })
 }
 
+/// Asks for the scopes the server itself names, and none where it names none.
+fn authorization(
+    redirect: &str,
+    client_id: String,
+    client_secret: Option<String>,
+) -> AuthorizationRequest {
+    // Without the initial selection, naming no scope asks for every one the provider has.
+    let request = AuthorizationRequest::new(redirect)
+        .with_initial_scope_selection()
+        .with_preregistered_client(client_id);
+    match client_secret {
+        Some(secret) => request.with_client_secret(secret),
+        None => request,
+    }
+}
+
 /// Binds the callback's port, ending an earlier sign-in still waiting on a registered one.
 async fn listen(port: u16) -> Result<(tokio::net::TcpListener, Option<oneshot::Receiver<()>>)> {
     let bind = || tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port));
@@ -389,7 +425,7 @@ async fn start_native_login(definition: super::config::Definition) -> Result<Mcp
         .unwrap_or("/".into());
     let worker = super::native_codex::Connection::open(&definition, &cwd).await?;
     let (url, login_id, mut events) = worker.login().await?;
-    let tokens = Tokens::reset(&resource, None).await?;
+    let tokens = Tokens::reset(&resource).await?;
     let id = uuid::Uuid::new_v4().to_string();
     LOGINS.lock().await.insert(id.clone(), LoginStatus::Waiting);
     let pending_id = id.clone();
@@ -468,6 +504,20 @@ fn registration_error(resource: &str, error: &AuthError) -> anyhow::Error {
     anyhow!(error.to_string())
 }
 
+/// The provider's own reason, which is what a reader setting up their app needs.
+fn refusal(error: &str, description: Option<&String>) -> String {
+    if error == "access_denied" {
+        return "Sign-in was cancelled. Try again.".into();
+    }
+    let reason: String = description
+        .map_or(error, |text| text.trim())
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(200)
+        .collect();
+    format!("The provider refused the sign-in: {reason}")
+}
+
 async fn callback(
     State(state): State<Arc<Callback>>,
     Query(query): Query<HashMap<String, String>>,
@@ -485,13 +535,13 @@ async fn callback(
             "This sign-in link is invalid. Return to Carbon to try again.",
         );
     }
-    if query.contains_key("error") {
+    if let Some(error) = query.get("error") {
         if let Some(done) = state.done.lock().await.take() {
-            let _ = done.send(Err("Sign-in was cancelled. Try again.".into()));
+            let _ = done.send(Err(refusal(error, query.get("error_description"))));
         }
         return (
             axum::http::StatusCode::OK,
-            "Sign-in was cancelled. You can return to Carbon.",
+            "Sign-in didn't finish. You can return to Carbon.",
         );
     }
     let (Some(code), Some(csrf)) = (query.get("code"), query.get("state")) else {
@@ -572,7 +622,7 @@ pub async fn clear(url: &str) -> Result<()> {
     if super::native_codex::eligible_url(&url) {
         super::native_codex::stop_resource(&url).await;
     }
-    Tokens::reset(&url, None).await?;
+    Tokens::reset(&url).await?;
     MANAGERS.lock().await.remove(&url);
     Ok(())
 }
@@ -589,6 +639,7 @@ mod tests {
         let tokens = Tokens {
             path: root.join("tokens.json"),
             generation: "original".into(),
+            replaces: None,
         };
         crate::store::write_private_atomic(
             &tokens.path,
@@ -783,6 +834,64 @@ mod tests {
         tokio::fs::remove_dir_all(tokens.path.parent().unwrap())
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_sign_in_replaces_the_saved_one_only_once_it_succeeds() {
+        let credentials = |id: &str| StoredCredentials::new(id.into(), None, vec![], None);
+        let saved = tokens().await;
+        saved.save(credentials("old")).await.unwrap();
+        let first = saved.clone().replacing(Some("first".into()));
+        let second = saved.clone().replacing(Some("second".into()));
+        assert!(second.load().await.unwrap().is_none());
+        assert_eq!(saved.load().await.unwrap().unwrap().client_id, "old");
+        second.save(credentials("new")).await.unwrap();
+        second.save(credentials("refreshed")).await.unwrap();
+        let file: TokenFile = crate::store::read_json(&saved.path).await.unwrap();
+        assert_eq!(file.credentials.unwrap().client_id, "refreshed");
+        assert_eq!(file.client_secret.as_deref(), Some("second"));
+        assert!(saved.save(credentials("old")).await.is_err());
+        assert!(first.save(credentials("late")).await.is_err());
+        tokio::fs::remove_dir_all(saved.path.parent().unwrap())
+            .await
+            .unwrap();
+    }
+
+    /// Some providers list hundreds of scopes, admin ones included.
+    #[tokio::test]
+    async fn a_sign_in_never_asks_for_every_scope_a_provider_has() {
+        crate::http();
+        let mut manager = AuthorizationManager::new("https://mcp.example.com/mcp")
+            .await
+            .unwrap();
+        manager.set_metadata(
+            serde_json::from_value(json!({
+                "issuer": "https://example.com",
+                "authorization_endpoint": "https://example.com/authorize",
+                "token_endpoint": "https://example.com/token",
+                "code_challenge_methods_supported": ["S256"],
+                "scopes_supported": ["read", "admin:all", "offline_access"],
+            }))
+            .unwrap(),
+        );
+        let request = authorization("http://127.0.0.1:1/callback", "id".into(), None);
+        let session = AuthorizationSession::new(manager, request)
+            .await
+            .map_err(|(_, error)| error)
+            .unwrap();
+        let url = reqwest::Url::parse(session.get_authorization_url()).unwrap();
+        let scope = url.query_pairs().find(|(key, _)| key == "scope");
+        assert!(scope.is_none_or(|(_, scope)| scope.is_empty()));
+    }
+
+    #[test]
+    fn a_refusal_gives_the_providers_reason() {
+        assert_eq!(refusal("access_denied", None), "Sign-in was cancelled. Try again.");
+        assert_eq!(
+            refusal("invalid_scope", Some(&"No such\nscope".into())),
+            "The provider refused the sign-in: No suchscope"
+        );
+        assert!(refusal("invalid_scope", None).ends_with("invalid_scope"));
     }
 
     #[tokio::test]

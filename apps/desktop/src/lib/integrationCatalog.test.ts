@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { expect, it } from "vitest";
 
-import { appFor, CATEGORIES, findServer, INTEGRATIONS, matchIntegrations, serverFor, SERVICES, serviceOf } from "@/lib/integrationCatalog";
+import { appFor, CATEGORIES, findServer, INTEGRATIONS, matchIntegrations, serverFor, SERVICES, serviceOf, withKey } from "@/lib/integrationCatalog";
 import type { McpServerEntry, McpSource } from "@/types/events";
 
 const group = (...servers: McpServerEntry[]) => ({ file: "carbon", project: null, servers }) as unknown as McpSource;
@@ -42,6 +42,25 @@ it("marks a server that only shares the name as foreign", () => {
   const local: McpServerEntry = { ...serverFor(sentry), transport: "stdio", url: null, command: "sentry-mcp" };
   expect(findServer(group(other), sentry)).toEqual({ server: other, foreign: true });
   expect(findServer(group(local), sentry)).toEqual({ server: local, foreign: true });
+});
+
+it("takes a provider's other addresses under the name the note gives", () => {
+  const at = (id: string, url: string) => findServer(group({ ...serverFor(serviceOf(id)!), url }), serviceOf(id)!).foreign;
+  expect(at("sentry", "https://mcp.sentry.dev/mcp/acme/web")).toBe(false);
+  expect(at("pendo", "https://app.eu.pendo.io/mcp/v0/shttp")).toBe(false);
+  expect(at("sentry", "https://sentry.dev.example.com/mcp")).toBe(true);
+  for (const { id, note } of SERVICES) {
+    const named = note?.match(/add a server named (\w+)/)?.[1];
+    if (named) expect(named).toBe(id);
+  }
+});
+
+it("replaces a key and keeps the reader's other headers", () => {
+  const render = serviceOf("render")!;
+  const mine = { ...serverFor(render), name: "mine", headers: [{ name: "authorization", value: "Bearer old" }, { name: "X-Team", value: "a" }] };
+  expect(withKey(mine, serverFor(render, "new"))).toEqual({
+    ...mine, headers: [{ name: "X-Team", value: "a" }, { name: "Authorization", value: "Bearer new" }],
+  });
 });
 
 it("finds an org's own Salesforce address, and nothing else on that host", () => {
