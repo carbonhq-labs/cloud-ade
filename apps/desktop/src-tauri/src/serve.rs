@@ -526,6 +526,7 @@ async fn start_core(sink: Sink) -> Result<PathBuf> {
     sweep_browser_profiles().await;
     crate::auto_continue::rearm(&sink).await;
     crate::worktree_setup::recover().await;
+    crate::worktree_removal::recover().await;
     let page_sync_sink = sink.clone();
     tokio::spawn(async move {
         loop {
