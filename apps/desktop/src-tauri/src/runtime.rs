@@ -21,11 +21,12 @@ mod tests {
     fn a_worker_holds_more_than_tokios_default_stack() {
         let sum = super::build().block_on(async {
             tokio::spawn(async {
-                let frame = std::hint::black_box([1u8; 4 << 20]);
+                // An unoptimized build copies this once, so it takes 6MB there.
+                let frame = std::hint::black_box([1u8; 3 << 20]);
                 frame.iter().map(|b| *b as usize).sum::<usize>()
             })
             .await
         });
-        assert_eq!(sum.unwrap(), 4 << 20);
+        assert_eq!(sum.unwrap(), 3 << 20);
     }
 }

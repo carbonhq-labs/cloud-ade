@@ -42,11 +42,12 @@ function Demo() {
       <ProjectsSettings projects={projects} actions={{
         onAttached: () => {}, onRemove: () => {}, onRestore: async () => {},
         deleted: [{ project: project("old-site", "heart", "pink", 9), deleted: Date.now() - 864e5 }],
-        onUpdate: async (path, edit) => {
+        onUpdate: async () => {},
+        onMark: async (path, mark) => {
           await new Promise(done => setTimeout(done, 400));
           if (location.search.includes("fail")) throw new Error("This Mac could not save the project.");
-          setSaid(list => [...list, `${edit.name}: ${edit.icon?.slice(0, 24) ?? "default"} ${edit.color ?? ""}`]);
-          setProjects(list => list.map(p => p.path === path ? { ...p, icon: edit.icon, color: edit.color } : p));
+          setSaid(list => [...list, `${path.split("/").pop()}: ${mark.icon?.slice(0, 24)} ${mark.color}`]);
+          setProjects(list => list.map(p => p.path === path ? { ...p, ...mark } : p));
         },
       }} />
       <pre data-said className="mt-4 text-xs text-muted-foreground">{said.join("\n")}</pre>

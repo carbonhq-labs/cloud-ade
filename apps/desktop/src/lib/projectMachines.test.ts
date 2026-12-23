@@ -3,7 +3,7 @@ import type { Draft } from "@/hooks/useDrafts";
 import type { Project, SessionIndexItem } from "@/types/events";
 import { projectFolders, projectOf } from "./projectFolders";
 import { byMachineName, canLinkTo, groupProjects, machinesOf, preferredPath, projectFoldersOn, relativeFolder, resolveFolder, rootsAfterSave, sameProject, sharedProject } from "./projectMachines";
-import { linkProjectMachine, saveProjectMachines } from "./saveProjectMachines";
+import { linkProjectMachine, saveProjectMachines, saveProjectMark } from "./saveProjectMachines";
 import { draftRuns, sessionGroups } from "./sessionGroups";
 import { orderProjects } from "./space";
 import { serverConnected } from "./servers";
@@ -86,6 +86,23 @@ it("checks connectivity before any edit and restores the first machine if the se
   expect(invoke).toHaveBeenNthCalledWith(3, "update_project", expect.objectContaining({
     path: mac.path, name: mac.name, folders: projectFolders(mac),
   }), "local");
+});
+
+it("changes an icon on every machine without sending names or folders, and puts it back if one refuses", async () => {
+  const rocket = { icon: "rocket", color: "red" };
+  vi.mocked(serverConnected).mockImplementation((id) => id !== "dev");
+  await expect(saveProjectMark(group, rocket)).rejects.toThrow("Connect dev");
+  expect(invoke).not.toHaveBeenCalled();
+  vi.mocked(serverConnected).mockReturnValue(true);
+  vi.mocked(invoke).mockResolvedValue(undefined);
+  await saveProjectMark(group, rocket);
+  expect(vi.mocked(invoke).mock.calls).toEqual([
+    ["set_project_appearance", { path: mac.path, ...rocket }, "local"],
+    ["set_project_appearance", { path: box.path, ...rocket }, "dev"],
+  ]);
+  vi.mocked(invoke).mockReset().mockResolvedValueOnce(undefined).mockRejectedValueOnce("unknown command: set_project_appearance").mockResolvedValueOnce(undefined);
+  await expect(saveProjectMark(group, rocket)).rejects.toThrow("Update dev to change this icon.");
+  expect(invoke).toHaveBeenLastCalledWith("set_project_appearance", { path: mac.path, icon: mac.icon, color: mac.color }, "local");
 });
 
 it("links a fresh checkout with its own path, shared folders and no profile tag", async () => {

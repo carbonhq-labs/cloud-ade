@@ -21,7 +21,6 @@ export function projectAppearance(project: ProjectMark): ProjectAppearance {
 }
 
 export function projectMark(appearance: ProjectAppearance): ProjectMark {
-  if (isDefaultAppearance(appearance)) return { icon: null, color: null };
   return { icon: appearance.image ?? appearance.icon, color: appearance.color };
 }
 

@@ -13,8 +13,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input";
 import type { DeletedProject } from "@/hooks/useDeletedProjects";
 import { relativeTime } from "@/lib/format";
-import { projectAppearance, projectMark, type ProjectAppearance } from "@/lib/projectAppearance";
-import { projectFolders } from "@/lib/projectFolders";
+import { projectAppearance, projectMark, type ProjectAppearance, type ProjectMark } from "@/lib/projectAppearance";
 import { machinesOf, remoteOf, sharedProject, type MachineProject } from "@/lib/projectMachines";
 import { serverName } from "@/lib/servers";
 import { LOCAL, readablePath, serverOfPath, type ServerId } from "@/lib/transport";
@@ -28,6 +27,7 @@ import WorkspaceSettings from "./WorkspaceSettings";
 export type ProjectActions = {
   onAttached: (server: ServerId, list: Project[]) => void;
   onUpdate: (path: string, edit: ProjectEdit, opened: Project) => Promise<void>;
+  onMark: (path: string, mark: ProjectMark) => Promise<void>;
   onRemove: (path: string) => void;
   deleted: DeletedProject[];
   onRestore: (project: Project) => Promise<void>;
@@ -137,12 +137,8 @@ function Projects({ overview, w, projects: attached = noProjects, projectSetup, 
       };
       return <div key={row.key} className="project-grid project-row text-xs text-muted-foreground">
         <span className="flex min-w-0 items-center gap-2.5">
-          {local && actions ? <EditableMark project={local} onError={setError} onSave={mark => {
-            const shared = sharedProject(local);
-            return actions.onUpdate(shared.path, {
-              name: shared.name, folders: projectFolders(shared), ...projectMark(mark), replaceAppearance: true,
-            }, shared);
-          }} /> : <Mark project={local} />}
+          {local && actions ? <EditableMark project={local} onError={setError}
+            onSave={mark => actions.onMark(local.path, projectMark(mark))} /> : <Mark project={local} />}
           <button className="flex min-h-8 min-w-0 items-center gap-2.5 text-left text-ui text-foreground enabled:hover:underline"
             disabled={local ? !actions : !classic && !project?.repo}
             onClick={configure}>
@@ -260,6 +256,11 @@ function EditableMark({ project, onSave, onError }: {
   project: Project; onSave: (mark: ProjectAppearance) => Promise<void>; onError: (message: string) => void;
 }) {
   const [draft, setDraft] = useState<ProjectAppearance>();
+  const [error, setError] = useState("");
+  const save = useRef(onSave);
+  save.current = onSave;
+  // The page's own message can be scrolled away, so the picker says it too.
+  const report = (message: string) => { setError(message); onError(message); };
   const waiting = useRef<ProjectAppearance>(undefined);
   const saving = useRef(false);
   const change = async (mark: ProjectAppearance) => {
@@ -267,23 +268,23 @@ function EditableMark({ project, onSave, onError }: {
     waiting.current = mark;
     if (saving.current) return;
     saving.current = true;
-    onError("");
+    report("");
     try {
       while (waiting.current) {
         const next = waiting.current;
         waiting.current = undefined;
-        await onSave(next);
+        await save.current(next);
       }
     } catch (e) {
       waiting.current = undefined;
-      onError(e instanceof Error ? e.message : String(e));
+      report(e instanceof Error ? e.message : String(e));
     } finally {
       saving.current = false;
       setDraft(undefined);
     }
   };
   return <ProjectAppearancePicker value={draft ?? projectAppearance(project)} label={`Change icon for ${project.name}`}
-    onChange={mark => void change(mark)} className={`${tile} hover:bg-foreground/[.14] dark:hover:bg-foreground/[.14]`} />;
+    onChange={mark => void change(mark)} error={error} className={`${tile} hover:bg-foreground/[.14] dark:hover:bg-foreground/[.14]`} />;
 }
 
 function age(at: number, now: number) {

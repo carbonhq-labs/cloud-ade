@@ -103,7 +103,7 @@ it("keeps completed clones for a retry and attaches multiple repositories as one
   await press("Enter");
   expect(invoke).toHaveBeenCalledTimes(5);
   expect(invoke).toHaveBeenLastCalledWith("attach_project_folders", {
-    folders: [project.path, "/home/sam/docs"], name: "tool", icon: null, color: null,
+    folders: [project.path, "/home/sam/docs"], name: "tool", icon: "folder", color: "gray",
   }, "local");
   expect(attached).toHaveBeenCalledTimes(1);
 });

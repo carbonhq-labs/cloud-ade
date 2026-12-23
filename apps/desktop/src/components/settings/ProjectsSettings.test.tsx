@@ -38,7 +38,7 @@ it("keeps the composer and Settings in sync through creation, removal and restor
     app = useSessions();
     return <TooltipProvider><ProjectsSettings projects={app.machineProjects} actions={{ onAttached: app.mergeProjects,
       deleted: app.deletedProjects.deleted, onRestore: app.deletedProjects.restore,
-      onUpdate: app.updateProject, onRemove: app.handleRemoveProject }} /></TooltipProvider>;
+      onUpdate: app.updateProject, onMark: app.updateProjectMark, onRemove: app.handleRemoveProject }} /></TooltipProvider>;
   }
   await act(async () => root.render(<Page />));
   await act(async () => { await app.handleAttachProject("local", [project]); });
@@ -71,26 +71,28 @@ it("saves an icon as it is picked, sends only the newest of several, and takes i
     vi.unstubAllGlobals();
   });
   let finish: () => void = () => {};
-  const onUpdate = vi.fn<ProjectActions["onUpdate"]>(() => new Promise(done => { finish = done; }));
-  await act(async () => root.render(<TooltipProvider><ProjectsSettings projects={[{ ...project, folders: ["/docs"] }]} actions={{
-    onAttached: () => {}, deleted: [], onRestore: async () => {}, onUpdate, onRemove: () => {} }} /></TooltipProvider>));
+  const onMark = vi.fn<ProjectActions["onMark"]>(() => new Promise(done => { finish = done; }));
+  const show = (save = onMark) => act(async () => root.render(<TooltipProvider><ProjectsSettings projects={[project]} actions={{
+    onAttached: () => {}, deleted: [], onRestore: async () => {}, onUpdate: async () => {}, onMark: save, onRemove: () => {} }} /></TooltipProvider>));
   const click = (selector: string) => act(async () => document.querySelector<HTMLElement>(selector)!.click());
+  await show();
 
   await click('[aria-label="Change icon for App"]');
   await click('[aria-label="Rocket"]');
-  expect(onUpdate).toHaveBeenLastCalledWith("/app", {
-    name: "App", folders: ["/app", "/docs"], icon: "rocket", color: "gray", replaceAppearance: true,
-  }, expect.anything());
+  expect(onMark).toHaveBeenLastCalledWith("/app", { icon: "rocket", color: "gray" });
 
   await click('[aria-label="Star"]');
   await click('[aria-label="Heart"]');
-  expect(onUpdate).toHaveBeenCalledTimes(1);
+  expect(onMark).toHaveBeenCalledTimes(1);
+  const newest = vi.fn<ProjectActions["onMark"]>().mockRejectedValueOnce(new Error("Connect dev.")).mockResolvedValue();
+  await show(newest);
   await act(async () => finish());
-  expect(onUpdate).toHaveBeenCalledTimes(2);
-  expect(onUpdate.mock.lastCall![1]).toMatchObject({ icon: "heart" });
+  expect(onMark).toHaveBeenCalledTimes(1);
+  expect(newest).toHaveBeenCalledExactlyOnceWith("/app", { icon: "heart", color: "gray" });
+  const alert = () => document.querySelector('[role="dialog"] [role="alert"]')?.textContent;
+  expect(alert()).toBe("Connect dev.");
+  expect(document.querySelector('[aria-label="Folder"]')?.getAttribute("aria-checked")).toBe("true");
 
-  await act(async () => [...document.querySelectorAll("button")].find(b => b.textContent === "Use default")!.click());
-  await act(async () => finish());
-  expect(onUpdate.mock.lastCall![1]).toMatchObject({ icon: null, color: null });
-  await act(async () => finish());
+  await click('[aria-label="Rocket"]');
+  expect(alert()).toBeUndefined();
 });
