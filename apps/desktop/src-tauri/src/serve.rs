@@ -1728,8 +1728,8 @@ async fn dispatch_core(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<
         start_mcp_login(target: crate::mcp_servers::McpTarget, name: String) => crate::mcp::auth::start_mcp_login(target, name).await;
         mcp_login_status(id: String) => crate::mcp::auth::mcp_login_status(id).await;
         logout_mcp_server(target: crate::mcp_servers::McpTarget, name: String) => crate::mcp::auth::logout_mcp_server(target, name).await;
-        save_mcp_server(target: crate::mcp_servers::McpTarget, original: Option<String>, server: crate::mcp_servers::McpServerEntry) =>
-            crate::mcp_servers::save_mcp_server(target, original, server).await;
+        save_mcp_server(target: crate::mcp_servers::McpTarget, original: Option<String>, server: crate::mcp_servers::McpServerEntry, app: Option<crate::mcp::config::McpApp>) =>
+            crate::mcp_servers::save_mcp_server(target, original, server, app).await;
         remove_mcp_server(target: crate::mcp_servers::McpTarget, name: String) =>
             crate::mcp_servers::remove_mcp_server(target, name).await;
         skill_sync(request: crate::skills::sync::Request) => crate::skills::sync::run(request).await;

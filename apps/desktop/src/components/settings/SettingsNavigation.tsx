@@ -11,6 +11,7 @@ import { useChromium } from "@/lib/browser";
 import { DIGIT_CHORDS } from "@/lib/digitChords";
 import { FONT_SLOTS } from "@/lib/fontSize";
 import { BUILTIN_HANDOFF } from "@/lib/handoff";
+import { INTEGRATIONS } from "@/lib/integrationCatalog";
 import { hasPrivateWorkflows, localOnlyBuild, managedCloud, useCloudAccount } from "@/lib/workspaceCloud";
 import { useServers } from "@/lib/servers";
 import { SHORTCUTS, SHORTCUT_GROUPS } from "@/lib/shortcuts";
@@ -35,7 +36,7 @@ export const SETTINGS_TABS = [
   { id: "models", label: "Models", Icon: Cpu, group: "", rows: ["Defaults", "New Thread", "Default model", "Your connections", "Claude Code", "Codex", "GitHub", "Count Claude Code and Codex runs outside Carbon", "Personal connections", "Spread usage across my subscriptions", "Organization connections", "Members", "When a subscription or key runs out", "When included usage runs out", "Models"] },
   { id: "workspaceProjects", label: "Projects & setup", Icon: FolderGit2, group: "", rows: ["Projects", "New project", "GitHub repository", "Issue sources", "Setup", "Snapshot", "Deleted"] },
   { id: "mcp", label: "MCP & plugins", Icon: Plug, group: "", rows: ["Add server", "Plugins"] },
-  { id: "integrations", label: "Integrations", Icon: Blocks, group: "", rows: ["GitHub", "Linear", "Slack", "Paper", "Carbon Board"] },
+  { id: "integrations", label: "Integrations", Icon: Blocks, group: "", rows: INTEGRATIONS.map(i => i.label) },
   { id: "servers", label: "Devices", Icon: MonitorSmartphone, group: "", rows: ["Your devices", "Add server", "Remote access", "Moving threads", "Cloud checkpoints"] },
   { id: "import", label: "Import", Icon: Import, group: "", rows: ["Session access on this Mac", "Import history", "Claude Code", "Codex"] },
   { id: "instructions", label: "Instructions", Icon: NotebookPen, group: "Agent", rows: ["Organization instructions", "Project instructions", "Personal instructions", "Your project instructions", "Use your instructions in Cloud"] },

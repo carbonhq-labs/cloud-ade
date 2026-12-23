@@ -5,6 +5,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::Mutex;
+use ts_rs::TS;
 
 use crate::harness::Harness;
 use crate::mcp_servers::{KeyValue, McpFile, McpServerEntry, McpSource, McpTarget, McpTransport};
@@ -30,6 +31,19 @@ pub struct Definition {
     pub inherit_env: Vec<String>,
 }
 
+/// The app a reader made at a provider that will not register Carbon itself.
+#[derive(Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "events.ts")]
+#[serde(rename_all = "camelCase")]
+pub struct McpApp {
+    pub client_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub client_secret: Option<String>,
+    /// Fixed, since the provider only calls back an address it was given.
+    pub callback_port: u16,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Catalog {
@@ -42,6 +56,21 @@ struct Catalog {
     signed_out: BTreeSet<String>,
     #[serde(skip)]
     errors: Vec<(String, String)>,
+}
+
+impl Catalog {
+    /// Ends a sign-out nothing uses any more, or adding the server again stays withheld.
+    /// Answers whether the address is out of use.
+    fn forget(&mut self, url: &str) -> bool {
+        let unused = !self
+            .servers
+            .iter()
+            .any(|d| d.server.url.as_deref() == Some(url));
+        if unused {
+            self.signed_out.remove(url);
+        }
+        unused
+    }
 }
 
 async fn path() -> Result<PathBuf> {
@@ -629,6 +658,7 @@ pub async fn save(
     target: McpTarget,
     original: Option<String>,
     mut server: McpServerEntry,
+    app: Option<McpApp>,
 ) -> Result<()> {
     crate::mcp_servers::validate(&target, original.as_deref(), &server)?;
     if let Some(project) = &target.project {
@@ -640,6 +670,7 @@ pub async fn save(
             bail!("choose an attached local project");
         }
     }
+    let app = app.map(serde_json::to_value).transpose()?;
     let _guard = LOCK.lock().await;
     let _across = crate::store::lock_across_processes("mcp.json").await;
     let path = path().await?;
@@ -658,27 +689,70 @@ pub async fn save(
             .iter()
             .position(|d| d.project == target.project && &d.server.name == name)
     });
-    if let Some(index) = old {
-        if catalog.servers[index].server.url != server.url {
-            catalog.servers[index].header_env.clear();
-            catalog.servers[index].bearer_token_env = None;
-            catalog.servers[index].bearer_token_file = None;
-            catalog.servers[index].oauth = None;
-        }
-        catalog.servers[index].server = server;
+    let url = server.url.clone();
+    let left = old
+        .and_then(|index| catalog.servers[index].server.url.clone())
+        .filter(|left| Some(left) != url.as_ref());
+    let keyed = if let Some(index) = old {
+        replace(&mut catalog.servers[index], server, app)
     } else {
+        let keyed = authorization(&server).is_some();
         catalog.servers.push(Definition {
             server,
             project: target.project,
             header_env: BTreeMap::new(),
             bearer_token_env: None,
-            oauth: None,
+            oauth: app,
             cwd: None,
             bearer_token_file: None,
             inherit_env: Vec::new(),
         });
+        keyed
+    };
+    // A key just entered is a sign-in, so it ends an earlier sign-out.
+    if let Some(url) = url.filter(|_| keyed) {
+        catalog.signed_out.remove(&url);
     }
-    write(&path, &catalog)
+    let left = left.filter(|url| catalog.forget(url));
+    write(&path, &catalog)?;
+    drop(_across);
+    drop(_guard);
+    if let Some(url) = left {
+        // The edit is saved, and an address naming an unset variable has no grant to clear.
+        let _ = super::auth::clear(&url).await;
+    }
+    Ok(())
+}
+
+fn authorization(server: &McpServerEntry) -> Option<&str> {
+    server
+        .headers
+        .iter()
+        .find(|header| header.name.eq_ignore_ascii_case("authorization"))
+        .map(|header| header.value.as_str())
+}
+
+/// Puts an edited server in place and drops the credentials it outdates. Answers
+/// whether a key was entered; saving an unchanged server enters its key again.
+fn replace(old: &mut Definition, server: McpServerEntry, app: Option<Value>) -> bool {
+    let key = authorization(&server);
+    let keyed = key.is_some() && (key != authorization(&old.server) || old.server == server);
+    let moved = old.server.url != server.url;
+    if moved {
+        old.header_env.clear();
+        old.oauth = None;
+    }
+    if moved || keyed {
+        old.header_env
+            .retain(|name, _| !name.eq_ignore_ascii_case("authorization"));
+        old.bearer_token_env = None;
+        old.bearer_token_file = None;
+    }
+    old.server = server;
+    if app.is_some() {
+        old.oauth = app;
+    }
+    keyed
 }
 
 /// Keeps the discovery tombstone when a user removes an imported server.
@@ -695,15 +769,11 @@ pub async fn remove(target: McpTarget, name: String) -> Result<()> {
     catalog
         .servers
         .retain(|d| d.project != target.project || d.server.name != name);
+    let removed_url = removed_url.filter(|url| catalog.forget(url));
     write(&path, &catalog)?;
     drop(_across);
     drop(_guard);
-    if let Some(url) = removed_url.filter(|url| {
-        !catalog
-            .servers
-            .iter()
-            .any(|d| d.server.url.as_ref() == Some(url))
-    }) {
+    if let Some(url) = removed_url {
         super::auth::clear(&url).await?;
     }
     Ok(())
@@ -923,6 +993,55 @@ mod tests {
         assert!(!discover_at(&mut restored, &root, &[]).await.unwrap());
         assert_eq!(restored.servers.len(), 1);
         tokio::fs::remove_dir_all(root).await.unwrap();
+    }
+
+    fn keyed(key: &str) -> McpServerEntry {
+        serde_json::from_value(serde_json::json!({
+            "name":"render", "transport":"http", "url":"https://mcp.example/mcp",
+            "headers":[{"name":"Authorization","value":key}, {"name":"X-Team","value":"a"}],
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_new_key_outdates_the_credentials_an_import_brought() {
+        let import = |key: &str| -> Definition {
+            serde_json::from_value(serde_json::json!({
+                "server": keyed(key), "project": null, "bearerTokenEnv":"OLD", "bearerTokenFile":"~/old",
+                "headerEnv":{"authorization":"OLD", "X-Org":"ORG"},
+            }))
+            .unwrap()
+        };
+        let mut definition = import("Bearer one");
+        assert!(replace(&mut definition, keyed("Bearer two"), None));
+        assert_eq!(definition.bearer_token_env, None);
+        assert_eq!(definition.bearer_token_file, None);
+        assert_eq!(definition.header_env.keys().collect::<Vec<_>>(), ["X-Org"]);
+
+        let mut definition = import("Bearer one");
+        let renamed = McpServerEntry { name: "mine".into(), ..keyed("Bearer one") };
+        assert!(!replace(&mut definition, renamed, None));
+        assert_eq!(definition.bearer_token_env.as_deref(), Some("OLD"));
+        let again = definition.server.clone();
+        assert!(replace(&mut definition, again, None));
+    }
+
+    #[test]
+    fn a_sign_out_ends_with_the_last_server_at_its_address() {
+        let definition = |project: Option<&str>| -> Definition {
+            serde_json::from_value(serde_json::json!({"server": keyed("k"), "project": project})).unwrap()
+        };
+        let url = "https://mcp.example/mcp";
+        let mut catalog = Catalog {
+            servers: vec![definition(Some("/a"))],
+            signed_out: BTreeSet::from([url.to_string()]),
+            ..Default::default()
+        };
+        assert!(!catalog.forget(url));
+        assert!(catalog.signed_out.contains(url));
+        catalog.servers.clear();
+        assert!(catalog.forget(url));
+        assert!(catalog.signed_out.is_empty());
     }
 
     #[tokio::test]
