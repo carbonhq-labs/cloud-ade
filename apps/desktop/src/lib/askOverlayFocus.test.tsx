@@ -5,7 +5,7 @@ import { expect, test, vi } from "vitest";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import mountAsk from "./askOverlay.js";
 
-test("Browser Ask keeps focus when selecting inside a modal dialog", async ({ onTestFinished }) => {
+test("Browser Ask takes focus from a modal and returns it on Escape", async ({ onTestFinished }) => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const root = createRoot(document.createElement("div"));
   onTestFinished(async () => {
@@ -36,4 +36,7 @@ test("Browser Ask keeps focus when selecting inside a modal dialog", async ({ on
   // Chromium retargets focusout across the closed shadow root. Happy DOM exposes the textarea.
   button.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: host }));
   expect(document.activeElement).toBe(host);
+
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+  expect(document.activeElement).toBe(button);
 });
