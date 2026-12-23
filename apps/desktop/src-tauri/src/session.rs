@@ -1410,6 +1410,16 @@ impl SessionManager {
             };
             if let Some(why) = gone {
                 settle_dead_child(session_id, harness, &seq, &status, &queued, &why, app).await;
+                // A cancel, settle or delete waiting on the slot can have taken the
+                // child first, and `joining` then kept every settling off its turn.
+                let open = {
+                    let mut tracker = status.lock().await;
+                    tracker.joining = false;
+                    tracker.turn_in_flight()
+                };
+                if open {
+                    settle_dead_child(session_id, harness, &seq, &status, &queued, &why, app).await;
+                }
             }
             // The prompt event is synthesized by `send_msg`, so read the log
             // back rather than returning empty — otherwise the frontend's first
