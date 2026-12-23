@@ -3,7 +3,7 @@
 One paragraph per kept demo page. The rules for writing one live in the repo's
 [CLAUDE.md](../../../CLAUDE.md#demo-pages). Add a paragraph here with every new page.
 
-[agent-handoff.html](../demo/agent-handoff.html) mounts the recovery and expired-login notices with the real agent handoff dialog. Choose an agent and model, then select **Switch and continue**. The demo simulates resuming interrupted work through the recovery inbox or sending the default continuation after a login expires.
+[agent-handoff.html](../demo/agent-handoff.html) mounts the recovery and expired-login notices with the real agent handoff dialog. Choose an agent and model, then select **Switch and continue**. The demo simulates both handoffs. Choosing pi shows the permission confirmation. To exercise the server with a simulated pi process, build `carbon-serve` and run `python3 scripts/test-recovery.py --handoff`.
 
 [onboarding.html](../demo/onboarding.html) opens in dark mode with the Carbon mark forming the wordmark and then the welcome message. Reduced motion skips both particle transitions. Enter a name, optionally choose a photo, and take or skip the six-stop tour. Set up an agent, pick one, attach a project and connect a server or skip to New Thread. The server form dissolves into dots that assemble the titlebar, navigation rail, project sidebar and composer. The rail opens tour previews in a second tab. Agent setup, projects, SSH and sending are simulated. **Theme** opens the palette controls. **Replay** clears the demo and restarts the animation.
 

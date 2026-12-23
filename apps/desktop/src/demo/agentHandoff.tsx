@@ -6,7 +6,6 @@ import RecoveryNotice from "@/components/composer/RecoveryNotice";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import DemoThemeBar from "@/demo/ThemeBar";
-import { continueAgentHandoff, type AgentHandoffRequest } from "@/lib/agentHandoff";
 import type { AgentAvailability, Harness, RecoveryItem, SessionIndexItem } from "@/types/events";
 import "../App.css";
 
@@ -14,7 +13,7 @@ const source = { sessionId: "example", harness: "claude_code", cwd: "/example/pr
   title: "Review project notes", model: "opus", effort: null, permissionMode: "manual", fast: false, status: "idle" } as SessionIndexItem;
 
 const agents: AgentAvailability[] = ([
-  ["claude_code", "Claude Code", true], ["codex", "Codex", true], ["pi", "pi", false],
+  ["claude_code", "Claude Code", true], ["codex", "Codex", true], ["pi", "pi", true],
   ["fx", "fx", false], ["vibe", "Mistral Vibe", false], ["grok", "Grok", false],
 ] as [Harness, string, boolean][]).map(([harness, label, available]) => ({
   harness, label, available, reason: available ? "" : "Not installed", installCommand: null, docsUrl: null,
@@ -28,10 +27,11 @@ let recovered = false;
 (window as unknown as { __TAURI_EVENT_PLUGIN_INTERNALS__: unknown }).__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
 (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
   transformCallback: () => 0,
-  invoke: async (command: string, args: { cmd?: string }) => {
+  invoke: async (command: string, args: { cmd?: string; args?: { harness?: Harness }; harness?: Harness }) => {
     const cmd = command === "server_invoke" ? args.cmd : command;
     if (cmd === "agent_availability") return agents;
     if (cmd === "list_acp_agents") return { agents: [], error: null };
+    if (cmd === "list_models" && (args.args ?? args).harness === "pi") return [];
     if (cmd === "list_models") return [{ id: "gpt-6.1-sol", label: "GPT-6.1 Sol" }, { id: "gpt-6.1-astra", label: "GPT-6.1 Astra" }];
     if (cmd === "list_work_recovery") return scenario === "interruption" && !recovered ? [interruption] : [];
     if (cmd === "recover_work") { recovered = true; return { state: "submitted" }; }
@@ -43,10 +43,9 @@ let recovered = false;
 
 function Demo() {
   const [mode, setMode] = useState(scenario);
-  const [request, setRequest] = useState<AgentHandoffRequest | null>(null);
+  const [open, setOpen] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const chooseScenario = (next: typeof scenario) => { scenario = next; recovered = false; setResult(null); setMode(next); };
-  const open = (recoveryId?: string) => setRequest({ source, server: "local", mode: "manual", recoveryId });
   return <TooltipProvider>
     <main className="mx-auto flex min-h-screen max-w-3xl flex-col gap-6 bg-background px-6 py-10 text-foreground">
       <div className="space-y-2"><h1 className="text-lg font-medium">Continue with another agent</h1><p className="text-ui text-muted-foreground">Example data. The agent switch and continuation are simulated.</p></div>
@@ -57,15 +56,12 @@ function Demo() {
       <div className="rounded-xl border border-border p-4">
         <p className="mb-4 text-ui">Review the example notes and suggest a project name.</p>
         {result ? <p role="status" className="text-ui">{result}</p> : mode === "login" ?
-          <LoginExpiredNotice agent={agents[0]} server="local" cwd={source.cwd} onHandled={() => {}} onHandoff={() => open()} /> :
-          <RecoveryNotice key={mode} sessionId={source.sessionId} server="local" busy={false} onHandoff={item => open(item.id)} />}
+          <LoginExpiredNotice agent={agents[0]} server="local" cwd={source.cwd} onHandled={() => {}} onHandoff={() => setOpen(true)} /> :
+          <RecoveryNotice key={mode} sessionId={source.sessionId} server="local" busy={false} onHandoff={() => setOpen(true)} />}
       </div>
-      {request && <AgentHandoffDialog session={request.source} server={request.server}
-        onClose={() => setRequest(null)} onContinue={async choice => {
-          const outcome = await continueAgentHandoff(request, choice,
-            async (item, harness, mode, model) => ({ ...item, harness, model: model ?? "gpt-6.1-sol", permissionMode: mode }),
-            async () => true);
-          if (outcome.continuationError) throw Error(outcome.continuationError);
+      {open && <AgentHandoffDialog session={source} server="local" mode={source.permissionMode}
+        onClose={() => setOpen(false)} onContinue={choice => {
+          recovered = true;
           setResult(`Continued with ${agents.find(agent => agent.harness === choice.harness)?.label ?? choice.harness}.`);
         }} />}
     </main>

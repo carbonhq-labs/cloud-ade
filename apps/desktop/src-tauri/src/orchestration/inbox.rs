@@ -505,6 +505,12 @@ pub(super) async fn pending_deliveries() -> Result<Arc<Vec<DeliverySummary>>> {
     Ok(inbox.pending.clone())
 }
 
+/// A switch must not redirect a message already accepted for the current agent.
+pub(crate) async fn awaiting_submission(session: &str) -> Result<bool> {
+    Ok(pending_deliveries().await?.iter().any(|d|
+        d.session_id == session && matches!(d.state, DeliveryState::Accepted | DeliveryState::Submitting)))
+}
+
 /// The sessions with mail not yet handed over.
 pub(crate) async fn recipients_waiting() -> Result<Vec<String>> {
     Ok(pending_deliveries().await?.iter().map(|d| d.session_id.clone()).collect())
@@ -622,6 +628,7 @@ pub(super) async fn start(app: Sink) -> Result<()> {
                                 dispatch
                                     .transition(state, Some(format!("{error:#}")))
                                     .await?;
+                                app.emit("recovery_changed", &serde_json::json!({"sessionId": dispatch.session_id()})).ok();
                             }
                             Ok::<_, anyhow::Error>(())
                         }

@@ -1,81 +1,37 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { continueAgentHandoff, type AgentHandoffChoice, type AgentHandoffRequest } from "@/lib/agentHandoff";
-import { invoke } from "@/lib/transport";
-import type { RecoveryItem, SessionIndexItem } from "@/types/events";
+import { expect, it } from "vitest";
+import { handoffAccess, handoffMode, handoffOptions } from "./agentHandoff";
+import type { ConfigOption } from "@/types/events";
 
-vi.mock("@/lib/transport", () => ({ invoke: vi.fn() }));
+it("keeps the more restrictive saved or unsent mode", () => {
+  expect(handoffMode("plan", "bypassPermissions")).toBe("plan");
+  expect(handoffMode("auto", "plan")).toBe("plan");
+  expect(handoffMode("manual", "auto")).toBe("manual");
+});
 
-const source = { sessionId: "source", harness: "claude_code", cwd: "/project", projectPath: "/project" } as SessionIndexItem;
-const destination = { ...source, harness: "codex", model: "test-model" } as SessionIndexItem;
-const request: AgentHandoffRequest = { source, server: "local", mode: "manual" };
-const choice: AgentHandoffChoice = { harness: "codex", model: "test-model" };
-const recovery: RecoveryItem = { id: "interruption", kind: "session", sessionId: "source", sessionExists: true,
-  title: "Example", reason: "Interrupted", action: "resume", details: null };
+it("retains read-only tooling for agents that support inherited Plan mode", () => {
+  for (const agent of ["claude_code", "pi", "codex"] as const) {
+    expect(handoffAccess(agent, "plan")).toEqual({ blocked: false, mode: "plan", confirmation: null });
+  }
+  for (const agent of ["fx", "grok", "vibe", "acp:example"] as const) {
+    expect(handoffAccess(agent, "plan").blocked).toBe(true);
+  }
+  expect(handoffAccess("codex", "dontAsk").mode).toBe("dontAsk");
+  expect(handoffAccess("grok", "dontAsk").mode).toBe("manual");
+});
 
-beforeEach(() => vi.mocked(invoke).mockReset());
+it("requires consent before pi gains full access or an ACP agent takes control", () => {
+  for (const mode of ["manual", "auto", "dontAsk"] as const) {
+    expect(handoffAccess("pi", mode).confirmation).toBeTruthy();
+  }
+  expect(handoffAccess("pi", "bypassPermissions").confirmation).toBeNull();
+  expect(handoffAccess("acp:example", "manual").confirmation).toBeTruthy();
+});
 
-describe("continueAgentHandoff", () => {
-  it("sends the default continuation using the destination session's settings", async () => {
-    vi.mocked(invoke).mockResolvedValueOnce([]);
-    const change = vi.fn().mockResolvedValue(destination);
-    const send = vi.fn().mockResolvedValue(true);
-    const result = await continueAgentHandoff(request, choice, change, send);
-    expect(change).toHaveBeenCalledWith(source, "codex", "manual", "test-model");
-    expect(send).toHaveBeenCalledOnce();
-    expect(send).toHaveBeenCalledWith(destination, "Continue the interrupted work. Check the current files and any completed actions before repeating them.");
-    expect(result).toEqual({ session: destination, continuationError: null });
-  });
-
-  it("uses the existing idempotent recovery instead of sending a second prompt", async () => {
-    vi.mocked(invoke).mockResolvedValueOnce([recovery]).mockResolvedValueOnce({ state: "submitted" });
-    const change = vi.fn().mockResolvedValue(destination);
-    const send = vi.fn();
-    await continueAgentHandoff({ ...request, recoveryId: recovery.id }, choice, change, send);
-    expect(invoke).toHaveBeenNthCalledWith(2, "recover_work", { sessionId: "source", id: recovery.id, action: "resume" }, "local");
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  it("refuses an interruption whose delivery has become uncertain", async () => {
-    vi.mocked(invoke).mockResolvedValueOnce([{ ...recovery, action: "inspect" }]);
-    const change = vi.fn();
-    await expect(continueAgentHandoff({ ...request, recoveryId: recovery.id }, choice, change, vi.fn())).rejects.toThrow("Recovery has changed");
-    expect(change).not.toHaveBeenCalled();
-  });
-
-  it("does not bypass a pending recovery through the login notice", async () => {
-    vi.mocked(invoke).mockResolvedValueOnce([recovery]);
-    const change = vi.fn();
-    await expect(continueAgentHandoff(request, choice, change, vi.fn())).rejects.toThrow("Recovery has changed");
-    expect(change).not.toHaveBeenCalled();
-  });
-
-  it("retains the successful switch when the continuation cannot be submitted", async () => {
-    vi.mocked(invoke).mockResolvedValueOnce([recovery]).mockResolvedValueOnce({ state: "uncertain", detail: "Inspect delivery." });
-    const change = vi.fn().mockResolvedValue(destination);
-    const send = vi.fn();
-    const result = await continueAgentHandoff({ ...request, recoveryId: recovery.id }, choice, change, send);
-    expect(result.session).toBe(destination);
-    expect(result.continuationError).toContain("Inspect delivery.");
-    expect(change).toHaveBeenCalledOnce();
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  it("does not send if the destination failed to start", async () => {
-    vi.mocked(invoke).mockResolvedValueOnce([]);
-    const change = vi.fn().mockRejectedValue(new Error("Agent unavailable"));
-    const send = vi.fn();
-    await expect(continueAgentHandoff(request, choice, change, send)).rejects.toThrow("Agent unavailable");
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  it("reports a failed default continuation without repeating the switch", async () => {
-    vi.mocked(invoke).mockResolvedValueOnce([]);
-    const change = vi.fn().mockResolvedValue(destination);
-    const send = vi.fn().mockResolvedValue(false);
-    const result = await continueAgentHandoff(request, choice, change, send);
-    expect(result.session).toBe(destination);
-    expect(result.continuationError).toContain("Could not send the continuation.");
-    expect(change).toHaveBeenCalledOnce();
-    expect(send).toHaveBeenCalledOnce();
-  });
+it("validates the chosen ACP model without overwriting saved options", () => {
+  const saved = { engine: "old", other: "keep" };
+  const options: ConfigOption[] = [{ id: "engine", name: "Model", category: "model", description: null,
+    currentValue: "old", pendingValue: null, rejection: null, options: [{ value: "new", name: "New", description: null }] }];
+  expect(handoffOptions(saved, options, "new")).toEqual({ engine: "new", other: "keep" });
+  expect(handoffOptions(saved, options)).toEqual({ engine: "old", other: "keep" });
+  expect(() => handoffOptions(saved, options, "gone")).toThrow("no longer available");
 });

@@ -50,7 +50,8 @@ import { cacheFxModels, readFxModelCache, readFxPicks, recordFxPick, repairFxMod
 import { defaultModel, fxListFor, isUnsetModel, landedFxModel, rememberedModel, seededFxModel, usableEffort, usableModel } from "@/lib/model";
 import { notifyOS } from "@/lib/notify";
 import { setOlderLoader } from "@/lib/olderPages";
-import { honoursMode, stanceFor } from "@/lib/permission";
+import { handoffAccess, handoffOptions, type HandoffReason } from "@/lib/agentHandoff";
+import { honoursMode, inheritedMode, stanceFor } from "@/lib/permission";
 import { isProvisional, nextMainSeq, provisionalId, retireOldestProvisional } from "@/lib/provisional";
 import { questionDrafts } from "@/lib/questionDrafts";
 import { deliverAnswer } from "@/lib/askClaims";
@@ -908,6 +909,7 @@ const handleSendMsg = async (
 
   let sessionId = target?.id ?? selectedSessionId;
   const isNewSession = target?.isNew ?? !sessionId;
+  const sendMode = !isNewSession && inheritedMode(harness, permissionMode) ? permissionMode : stanceFor(harness, permissionMode);
   // The unsent pick this send carries. A later edit made while it is out
   // replaces the map entry, and must survive this send landing.
   const sentPick = !target && sessionId ? unsentPicks.current.get(sessionId) : undefined;
@@ -990,7 +992,7 @@ const handleSendMsg = async (
       titleLocked: false,
       model: modelId,
       effort,
-      permissionMode: stanceFor(harness, permissionMode),
+      permissionMode: sendMode,
       fast,
       status: "in_progress",
       forkFrom: null,
@@ -1118,7 +1120,7 @@ const handleSendMsg = async (
       // its parent's — and the index is read back, by a later build and by
       // `carbon new` inheriting it, so a stance nothing enforces is worse there
       // than on screen, where the control is at least hidden.
-      permissionMode: stanceFor(harness, permissionMode),
+      permissionMode: sendMode,
       // Already narrowed to this agent and model, for the same reason the
       // stance above is: the index is read back by a later build and by
       // `carbon new` inheriting it, so a `true` nothing can honour is worse on
@@ -1177,7 +1179,7 @@ const handleSendMsg = async (
       setSessionIndexItems((prev) =>
         prev.map((i) =>
           i.sessionId === sessionId
-            ? { ...i, forkFrom: null, harness, model: modelId, effort, permissionMode: stanceFor(harness, permissionMode), fast, aside: false, modified: new Date().toISOString() }
+            ? { ...i, forkFrom: null, harness, model: modelId, effort, permissionMode: sendMode, fast, aside: false, modified: new Date().toISOString() }
             : i,
         ),
       );
@@ -1185,7 +1187,7 @@ const handleSendMsg = async (
 
     if (existing?.forkFrom) {
       setSessions(prev => prev.map(s => s.sessionId === sessionId
-        ? { ...s, forkFrom: null, harness, model: modelId, effort, permissionMode: stanceFor(harness, permissionMode), fast } : s));
+        ? { ...s, forkFrom: null, harness, model: modelId, effort, permissionMode: sendMode, fast } : s));
     }
     if (outcome.queued) {
       const queued = outcome.queued;
@@ -1757,9 +1759,15 @@ const applyIndexItem = (updated: SessionIndexItem) => {
 const pendingSwitches = useRef(new Map<string, Harness>());
 const handoffModes = useRef(new Map<string, ApprovalPolicy>());
 const [switchingAgents, setSwitchingAgents] = useState<Record<string, Harness>>({});
-const switchAgent = async (item: SessionIndexItem, harness: Harness, mode: ApprovalPolicy, chosenModel?: ModelId) => {
+const switchAgent = async (item: SessionIndexItem, harness: Harness, mode: ApprovalPolicy,
+  handoff?: { reason: HandoffReason; model?: ModelId; allowAccess: boolean }) => {
   const { sessionId, harness: from } = item;
   if (from === harness || pendingSwitches.current.has(sessionId)) return;
+  const access = handoff && handoffAccess(harness, mode);
+  if (access?.blocked || (access?.confirmation && !handoff?.allowAccess)) {
+    throw new Error("Check the destination agent’s permissions before continuing.");
+  }
+  const chosenModel = handoff?.model;
   if (statusBySessionRef.current[sessionId] === "in_progress" || queuedRef.current[sessionId]?.length) {
     throw new Error("Wait for the agent to finish before switching.");
   }
@@ -1769,7 +1777,7 @@ const switchAgent = async (item: SessionIndexItem, harness: Harness, mode: Appro
   try {
     const list = await invoke<Model[]>("list_models", { harness }, server);
     setModelsByHarness(prev => ({ ...prev, [modelsKey(server, harness)]: list }));
-    if (chosenModel !== undefined && !isAcp(harness) && !list.some(m => m.id === chosenModel)) {
+    if (chosenModel !== undefined && !list.some(m => m.id === chosenModel)) {
       throw new Error("This model is no longer available. Choose another model.");
     }
     const saved = chosenModel ?? rememberedModel(prefs.modelByHarness, harness);
@@ -1777,19 +1785,22 @@ const switchAgent = async (item: SessionIndexItem, harness: Harness, mode: Appro
       ? repairFxModel(list, saved) : usableModel(list, saved, harness);
     const spec = list.find(m => m.id === model);
     const effort = spec ? usableEffort(spec, prefs.effortByModel[model] ?? null, DEFAULT_EFFORT) : null;
+    let agentOptions: Record<string, string> = {};
     if (isAcp(harness)) {
       const options = await invoke<import("@/types/events").ConfigOption[]>("agent_options", { harness }, server);
       reconcileAgentOptions(server, harness, options);
+      agentOptions = handoffOptions(pendingAgentOptions(server, harness), options, chosenModel);
     }
     // An agent without a Carbon permission picker must not turn its implicit access into a user choice.
     const preferred = honoursMode(from, mode) ? mode : handoffModes.current.get(sessionId) ?? "manual";
-    const permissionMode = honoursMode(harness, preferred) ? preferred : stanceFor(harness, "manual");
-    const updated = await invoke<SessionIndexItem>("switch_session_agent", {
+    const permissionMode = access?.mode ?? (honoursMode(harness, preferred) ? preferred : stanceFor(harness, "manual"));
+    const updated = await invoke<SessionIndexItem>(handoff ? "handoff_session_agent" : "switch_session_agent", {
       sessionId,
+      ...(handoff && { continuation: { ...handoff.reason, mode, allowAccess: handoff.allowAccess } }),
       pick: {
         from, harness, model, effort, fast: fastFor(prefs.fast, harness, list, model),
         permissionMode,
-        options: isAcp(harness) ? pendingAgentOptions(server, harness) : {},
+        options: agentOptions,
       },
     }, server);
     if (honoursMode(harness, permissionMode)) handoffModes.current.delete(sessionId);

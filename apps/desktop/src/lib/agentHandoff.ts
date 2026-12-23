@@ -1,43 +1,41 @@
-import { invoke, type ServerId } from "@/lib/transport";
-import type { ApprovalPolicy, Harness, ModelId, RecoveryItem, SessionIndexItem } from "@/types/events";
+import { isAcp } from "@/lib/acpAgents";
+import { honoursMode, inheritedMode } from "@/lib/permission";
+import type { ServerId } from "@/lib/transport";
+import type { ApprovalPolicy, ConfigOption, Harness, ModelId, SessionIndexItem } from "@/types/events";
 
-export type AgentHandoffChoice = { harness: Harness; model?: ModelId };
+export type HandoffReason = { kind: "login" | "interruption"; id: string };
+export type AgentHandoffChoice = { harness: Harness; model?: ModelId; allowAccess: boolean };
 export type AgentHandoffRequest = {
   source: SessionIndexItem;
   server: ServerId;
   mode: ApprovalPolicy;
-  recoveryId?: string;
+  reason: HandoffReason;
 };
 
-export const HANDOFF_PROMPT = "Continue the interrupted work. Check the current files and any completed actions before repeating them.";
+/// The composer can have an unsent change. Respect the stricter of it and the saved session.
+export function handoffMode(saved: ApprovalPolicy, composer: ApprovalPolicy) {
+  const rank = { plan: 0, manual: 1, dontAsk: 2, auto: 3, bypassPermissions: 4 };
+  return rank[saved] < rank[composer] ? saved : composer;
+}
 
-/// A durable recovery is submitted through the recovery inbox, even when the agent changes.
-export async function continueAgentHandoff(
-  request: AgentHandoffRequest,
-  choice: AgentHandoffChoice,
-  switchAgent: (source: SessionIndexItem, harness: Harness, mode: ApprovalPolicy, model?: ModelId) => Promise<SessionIndexItem | undefined>,
-  send: (session: SessionIndexItem, instruction: string) => Promise<boolean>,
-) {
-  const { sessionId } = request.source;
-  const recovery = await invoke<RecoveryItem[]>("list_work_recovery", { sessionId }, request.server);
-  const canContinue = request.recoveryId
-    ? recovery.some(item => item.id === request.recoveryId && item.kind === "session" && item.action === "resume")
-    : recovery.length === 0;
-  if (!canContinue) throw new Error("Recovery has changed. Inspect the work recovery card before continuing.");
-
-  const session = await switchAgent(request.source, choice.harness, request.mode, choice.model);
-  if (!session) throw new Error("The agent could not be switched. Try again.");
-  let continuationError: string | null = null;
-  try {
-    if (request.recoveryId) {
-      const delivery = await invoke<{ state: string; detail?: string }>("recover_work", { sessionId, id: request.recoveryId, action: "resume" }, request.server);
-      if (["failed", "uncertain", "canceled"].includes(delivery.state)) throw new Error(delivery.detail ?? "Inspect the recovery details before retrying.");
-    } else if (!await send(session, HANDOFF_PROMPT)) {
-      throw new Error("Could not send the continuation.");
-    }
-  } catch (error) {
-    // The native switch has landed; repeating it must not submit another turn.
-    continuationError = String(error);
+export function handoffAccess(harness: Harness, mode: ApprovalPolicy) {
+  if (mode === "plan" && !honoursMode(harness, mode) && !inheritedMode(harness, mode)) {
+    return { blocked: true, mode, confirmation: null };
   }
-  return { session, continuationError };
+  if (isAcp(harness)) {
+    return { blocked: false, mode: "manual" as const, confirmation: "Use this agent’s own permission settings." };
+  }
+  if (harness === "pi" && mode !== "plan" && mode !== "bypassPermissions") {
+    return { blocked: false, mode: "bypassPermissions" as const, confirmation: "Allow pi to edit files and run commands without asking." };
+  }
+  const supported = honoursMode(harness, mode) || inheritedMode(harness, mode);
+  return { blocked: false, mode: supported ? mode : "manual" as const, confirmation: null };
+}
+
+/// Apply the choice for this switch alone, without changing another composer's saved options.
+export function handoffOptions(saved: Record<string, string>, options: ConfigOption[], model?: ModelId) {
+  if (!model) return saved;
+  const option = options.find(o => o.category === "model" && o.options.some(choice => choice.value === model));
+  if (!option) throw new Error("This model is no longer available. Choose another model.");
+  return { ...saved, [option.id]: model };
 }
