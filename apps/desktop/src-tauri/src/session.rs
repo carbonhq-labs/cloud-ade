@@ -1345,9 +1345,13 @@ impl SessionManager {
             // Held until the session is in its slot, as a resume holds it: a child
             // dying in between would settle as nobody's, and the end of its turn
             // would never reach the log. Not pi, whose send can wait on the
-            // reader's answer, and delete would wait with it.
-            if creating.is_none() && harness != Harness::Pi {
-                creating = Some(self.slot(session_id).await.lock_owned().await);
+            // reader's answer, and delete would wait with it. Its slot is only
+            // made, so that settling and the hand-over below take turns.
+            if creating.is_none() {
+                let slot = self.slot(session_id).await;
+                if harness != Harness::Pi {
+                    creating = Some(slot.lock_owned().await);
+                }
             }
             if target == PromptTarget::Automation {
                 session.status.lock().await.skip_limit_retry = true;
@@ -1385,7 +1389,17 @@ impl SessionManager {
             let events = list_session_events(session_id).await?;
             match creating.as_mut() {
                 Some(guard) => **guard = Some(session),
-                None => *self.slot(session_id).await.lock().await = Some(session),
+                None => {
+                    let slot = self.slot(session_id).await;
+                    let mut slot = slot.lock().await;
+                    let over = !session.status.lock().await.turn_in_flight();
+                    *slot = Some(session);
+                    // A pi that died during its send was settled with its slot still
+                    // empty, and nothing else would take it out.
+                    if over {
+                        drop_exited(&mut slot).await;
+                    }
+                }
             }
 
             // Returned so the frontend learns the resolved worktree name and

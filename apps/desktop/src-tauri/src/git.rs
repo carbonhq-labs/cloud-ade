@@ -16,7 +16,10 @@ use crate::{store::FileStamp, Fail};
 
 /// Background Git work must not create a console window beside the desktop app.
 pub(crate) fn command() -> Command {
-    crate::binpath::command("git")
+    let mut command = crate::binpath::command("git");
+    // Git ends quickly, but the fsmonitor daemon it can start does not.
+    crate::local_servers::own_files_only(&mut command);
+    command
 }
 
 /// What the composer's branch picker needs to render and guard itself.

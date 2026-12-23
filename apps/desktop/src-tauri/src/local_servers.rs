@@ -138,7 +138,7 @@ pub(crate) fn kill_pid(pid: u32) {
     windows::kill_pid(pid);
 }
 
-/// Leaves a child that stays around only the files it was given. macOS makes a
+/// Leaves a child that stays around, or starts one that does, only the files it was given. macOS makes a
 /// pipe close-on-exec in a second call, so a child forked between the two inherits
 /// another command's pipe, and whoever reads that one to its end waits for this
 /// child to exit (#126). Linux does it in one call.
@@ -156,7 +156,8 @@ pub(crate) fn own_files_only(command: &mut tokio::process::Command) {
                     libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
                 }
             };
-            if (0..size).contains(&filled) {
+            // 0 is a failure, never an empty list: stdio is always open.
+            if (1..size).contains(&filled) {
                 let count = filled as usize / std::mem::size_of::<libc::proc_fdinfo>();
                 open[..count].iter().for_each(|file| close_on_exec(file.proc_fd));
             } else {
@@ -851,11 +852,28 @@ mod tests {
     async fn a_child_that_stays_holds_no_pipe_but_its_own() {
         use std::io::Read;
         use std::os::fd::AsRawFd;
-        for spawn in [ProcessTree::spawn, ProcessTree::spawn_agent] {
+        let agent = || {
+            let mut command = tokio::process::Command::new("/bin/sleep");
+            command.arg("30");
+            command
+        };
+        let git = || {
+            let mut command = crate::git::command();
+            command.args(["hash-object", "--stdin"]).stdin(std::process::Stdio::piped());
+            command
+        };
+        type Start = fn(&mut tokio::process::Command) -> std::io::Result<tokio::process::Child>;
+        let starts: [(tokio::process::Command, Start); 3] = [
+            (agent(), |command| Ok(ProcessTree::spawn(command)?.0)),
+            (agent(), |command| Ok(ProcessTree::spawn_agent(command)?.0)),
+            // Git's own daemon would keep whatever git was left holding.
+            (git(), |command| command.spawn()),
+        ];
+        for (mut command, start) in starts {
             let (mut reader, writer) = std::io::pipe().unwrap();
             // The state a pipe is in between macOS's two calls.
             assert_eq!(unsafe { libc::fcntl(writer.as_raw_fd(), libc::F_SETFD, 0) }, 0);
-            let (mut child, _tree) = spawn(tokio::process::Command::new("/bin/sleep").arg("30").kill_on_drop(true)).unwrap();
+            let mut child = start(command.kill_on_drop(true)).unwrap();
             drop(writer);
             let ended = tokio::task::spawn_blocking(move || reader.read(&mut [0]).unwrap());
             let ended = tokio::time::timeout(std::time::Duration::from_secs(5), ended).await;
