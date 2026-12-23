@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronRight, Cloud, Copy, Ellipsis, Inbox, Layers2, Lock, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, ChevronRight, Cloud, Copy, Ellipsis, Lock, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import GitHubIcon from "@/components/GitHubIcon";
 import ProfileIcon from "@/components/ProfileIcon";
 import { ManageLogins } from "@/components/cloud/HostedLogins";
@@ -13,13 +13,15 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input";
 import type { DeletedProject } from "@/hooks/useDeletedProjects";
 import { relativeTime } from "@/lib/format";
-import { projectAppearance } from "@/lib/projectAppearance";
+import { projectAppearance, projectMark, type ProjectAppearance } from "@/lib/projectAppearance";
+import { projectFolders } from "@/lib/projectFolders";
 import { machinesOf, remoteOf, sharedProject, type MachineProject } from "@/lib/projectMachines";
 import { serverName } from "@/lib/servers";
 import { LOCAL, readablePath, serverOfPath, type ServerId } from "@/lib/transport";
 import { external, loadOverview, nativeMac, request, useCloudAccount, type Project as CloudProject, type ProjectSetup } from "@/lib/workspaceCloud";
 import type { Project } from "@/types/events";
 import { drawer } from "./ConnectionCard";
+import ProjectAppearancePicker from "./ProjectAppearancePicker";
 import { projectRows, useFolderRepos, useProjectSetups, type ProjectRow } from "./projectRows";
 import WorkspaceSettings from "./WorkspaceSettings";
 
@@ -134,13 +136,20 @@ function Projects({ overview, w, projects: attached = noProjects, projectSetup, 
         else if (project?.repo) void run(() => external("https://github.com/" + project.repo));
       };
       return <div key={row.key} className="project-grid project-row text-xs text-muted-foreground">
-        <button className="flex min-w-0 items-center gap-2.5 text-left text-ui text-foreground enabled:hover:underline"
-          disabled={local ? !actions : !classic && !project?.repo}
-          onClick={configure}>
-          <Mark project={local} multiple={repositories.length > 1} />
-          <span className="min-w-0 truncate" title={local?.path ?? name}>{name}</span>
-          {project?.audience === "private" && <Lock aria-label="Private" className="size-3 shrink-0 text-muted-foreground" />}
-        </button>
+        <span className="flex min-w-0 items-center gap-2.5">
+          {local && actions ? <EditableMark project={local} onError={setError} onSave={mark => {
+            const shared = sharedProject(local);
+            return actions.onUpdate(shared.path, {
+              name: shared.name, folders: projectFolders(shared), ...projectMark(mark), replaceAppearance: true,
+            }, shared);
+          }} /> : <Mark project={local} />}
+          <button className="flex min-h-8 min-w-0 items-center gap-2.5 text-left text-ui text-foreground enabled:hover:underline"
+            disabled={local ? !actions : !classic && !project?.repo}
+            onClick={configure}>
+            <span className="min-w-0 truncate" title={local?.path ?? name}>{name}</span>
+            {project?.audience === "private" && <Lock aria-label="Private" className="size-3 shrink-0 text-muted-foreground" />}
+          </button>
+        </span>
         <span className="project-repos truncate" title={repos}>{repos}</span>
         <span className="project-setup truncate">{version ? <>Configured <span className="opacity-70">at v{version}</span></> : "Default"}</span>
         <span className="project-snapshot flex items-center gap-2">
@@ -237,12 +246,44 @@ function Group({ label, count }: { label: string; count: number }) {
   return <h2 data-setting={label} className="project-band gap-1.5">{label} <span className="opacity-60">{count}</span></h2>;
 }
 
-function Mark({ project, multiple }: { project?: Project; multiple?: boolean }) {
-  const Icon = multiple ? Layers2 : Inbox;
-  return <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-foreground/[.08]">
-    {project?.icon && (project.icon !== "folder" || project.color !== "gray") ?
-      <ProfileIcon appearance={projectAppearance(project)} className="size-4" /> : <Icon className="size-4" />}
+const tile = "size-8 shrink-0 rounded-lg bg-foreground/[.08]";
+
+function Mark({ project }: { project?: Project }) {
+  return <span className={`grid place-items-center ${tile}`}>
+    <ProfileIcon appearance={projectAppearance(project ?? { icon: null, color: null })} className="size-4" />
   </span>;
+}
+
+/// The project's mark, saved on every pick. Arrow keys pick as they move, so
+/// saves run one at a time and only the newest waiting pick follows.
+function EditableMark({ project, onSave, onError }: {
+  project: Project; onSave: (mark: ProjectAppearance) => Promise<void>; onError: (message: string) => void;
+}) {
+  const [draft, setDraft] = useState<ProjectAppearance>();
+  const waiting = useRef<ProjectAppearance>(undefined);
+  const saving = useRef(false);
+  const change = async (mark: ProjectAppearance) => {
+    setDraft(mark);
+    waiting.current = mark;
+    if (saving.current) return;
+    saving.current = true;
+    onError("");
+    try {
+      while (waiting.current) {
+        const next = waiting.current;
+        waiting.current = undefined;
+        await onSave(next);
+      }
+    } catch (e) {
+      waiting.current = undefined;
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      saving.current = false;
+      setDraft(undefined);
+    }
+  };
+  return <ProjectAppearancePicker value={draft ?? projectAppearance(project)} label={`Change icon for ${project.name}`}
+    onChange={mark => void change(mark)} className={`${tile} hover:bg-foreground/[.14] dark:hover:bg-foreground/[.14]`} />;
 }
 
 function age(at: number, now: number) {

@@ -106,3 +106,5 @@ Open Search in the [thread demo](../demo/new-task-home.html) with the magnifying
 [chat-file.html](../demo/chat-file.html) mounts an assistant response that links files the agent wrote, for the download chip: a link inside a sentence draws compact, at line height, and one alone in its paragraph keeps the full card. Download answers "unavailable", since the page has no server.
 
 [window-controls.html](../demo/window-controls.html) mounts the real `AppShell` with the frameless window's buttons on Windows, or on Linux with `?platform=linux`. It fakes `navigator.platform` before anything imports `platform.ts`, and a stubbed window bridge lists what each button sends, maximize flipping to restore. Hold the pointer on maximize for half a second to see the snap layouts call go out.
+
+[project-icons.html](../demo/project-icons.html) mounts Settings → Projects over faked projects (#134): one with no icon, one with a picked icon, one with an uploaded image, and a deleted one. Clicking a tile opens the picker with its image upload. A save takes 400ms and prints what it sent, which shows that fast picks collapse into the newest; `?fail` refuses every save.

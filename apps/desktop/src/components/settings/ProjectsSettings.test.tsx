@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useSessions } from "@/hooks/useSessions";
 import type { Project } from "@/types/events";
-import ProjectsSettings from "./ProjectsSettings";
+import ProjectsSettings, { type ProjectActions } from "./ProjectsSettings";
 
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/api/core", async original => ({
@@ -59,4 +59,38 @@ it("keeps the composer and Settings in sync through creation, removal and restor
   await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
   expect(host.querySelector(".project-row")?.textContent).toContain("New folder");
   expect(app.machineProjects[0].name).toBe("New folder");
+});
+
+it("saves an icon as it is picked, sends only the newest of several, and takes it back", async ({ onTestFinished }) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  onTestFinished(async () => {
+    await act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  });
+  let finish: () => void = () => {};
+  const onUpdate = vi.fn<ProjectActions["onUpdate"]>(() => new Promise(done => { finish = done; }));
+  await act(async () => root.render(<TooltipProvider><ProjectsSettings projects={[{ ...project, folders: ["/docs"] }]} actions={{
+    onAttached: () => {}, deleted: [], onRestore: async () => {}, onUpdate, onRemove: () => {} }} /></TooltipProvider>));
+  const click = (selector: string) => act(async () => document.querySelector<HTMLElement>(selector)!.click());
+
+  await click('[aria-label="Change icon for App"]');
+  await click('[aria-label="Rocket"]');
+  expect(onUpdate).toHaveBeenLastCalledWith("/app", {
+    name: "App", folders: ["/app", "/docs"], icon: "rocket", color: "gray", replaceAppearance: true,
+  }, expect.anything());
+
+  await click('[aria-label="Star"]');
+  await click('[aria-label="Heart"]');
+  expect(onUpdate).toHaveBeenCalledTimes(1);
+  await act(async () => finish());
+  expect(onUpdate).toHaveBeenCalledTimes(2);
+  expect(onUpdate.mock.lastCall![1]).toMatchObject({ icon: "heart" });
+
+  await act(async () => [...document.querySelectorAll("button")].find(b => b.textContent === "Use default")!.click());
+  await act(async () => finish());
+  expect(onUpdate.mock.lastCall![1]).toMatchObject({ icon: null, color: null });
+  await act(async () => finish());
 });

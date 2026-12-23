@@ -139,7 +139,7 @@ it("shows new attachments, merges exact GitHub matches and keeps unrelated names
   const local = { path: "/work/app", name: "app", remote: "github.com/Sam/app", lastSelected: new Date().toISOString(),
     folders: [] as string[], color: null, icon: null, pinned: false, space: null };
   const actions = { onUpdate: vi.fn(), onAttached: vi.fn(), onRemove: vi.fn(), deleted: [], onRestore: vi.fn() };
-  const show = (projects: typeof local[]) => act(async () => root.render(<ProjectsSettings projects={projects} actions={actions} />));
+  const show = (projects: typeof local[]) => act(async () => root.render(<TooltipProvider><ProjectsSettings projects={projects} actions={actions} /></TooltipProvider>));
   await show([]);
   expect(document.querySelectorAll(".project-row:not(.project-deleted)")).toHaveLength(2);
   await show([local, { ...local, path: "/other/app", remote: "github.com/elsewhere/app" },

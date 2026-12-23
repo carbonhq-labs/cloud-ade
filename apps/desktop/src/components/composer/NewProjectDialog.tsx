@@ -10,7 +10,8 @@ import { Kbd } from "@/components/ui/kbd";
 import Spinner from "@/components/ui/spinner";
 import { pathBasename } from "@/lib/paths";
 import { LOCAL_MACHINE, LOCAL_MACHINE_LOWER } from "@/lib/platform";
-import { DEFAULT_PROFILE_APPEARANCE, PROFILE_ICON_LABELS, type ProfileAppearance } from "@/lib/profileAppearance";
+import { DEFAULT_PROFILE_APPEARANCE, PROFILE_ICON_LABELS } from "@/lib/profileAppearance";
+import { isDefaultAppearance, projectMark, type ProjectAppearance } from "@/lib/projectAppearance";
 import { lastSelected, remoteOf } from "@/lib/projectMachines";
 import { serverName, useServers } from "@/lib/servers";
 import { invoke, listen, LOCAL, type ServerId } from "@/lib/transport";
@@ -141,7 +142,7 @@ function ProjectFlow({ server, choices, onServer, onClose, projects, initialQuer
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [parent, setParent] = useState("~");
-  const [mark, setMark] = useState<ProfileAppearance>(DEFAULT_PROFILE_APPEARANCE);
+  const [mark, setMark] = useState<ProjectAppearance>(DEFAULT_PROFILE_APPEARANCE);
   const [iconOpen, setIconOpen] = useState(false);
   const [access, setAccess] = useState(false);
   const [setup, setSetup] = useState(false);
@@ -159,7 +160,7 @@ function ProjectFlow({ server, choices, onServer, onClose, projects, initialQuer
   const validUrl = /^(?:(?:https:\/\/|ssh:\/\/(?:git@)?)[\w.-]+(?::\d+)?\/|git@[\w.-]+:)[\p{L}\p{N}_.~+/-]+$/u.test(git);
   const title = source === "url" ? git.replace(/\/+$/, "").split(/[/:]/).at(-1)!.replace(/\.git$/, "") : name.trim();
   const valid = title && !/[\\/:\x00-\x1f]|\.$/.test(title) && title.toLowerCase() !== ".git" && (source !== "url" || validUrl);
-  const customIcon = mark.icon !== "folder" || mark.color !== "gray";
+  const customIcon = !isDefaultAppearance(mark);
   const review = source === "github" ? "review" : source;
   const back = () => {
     setError("");
@@ -223,7 +224,7 @@ function ProjectFlow({ server, choices, onServer, onClose, projects, initialQuer
         const existing = folders.length === 1 && (paths || (!grouped && title === pathBasename(path)));
         list = existing ? await invoke<Project[]>("add_project", { path }, server)
           : await invoke<Project[]>("attach_project_folders", {
-            folders, name: paths ? pathBasename(path) : title, icon: mark.icon, color: mark.color,
+            folders, name: paths ? pathBasename(path) : title, ...projectMark(mark),
           }, server);
       }
       if (source === "github") recordRepoPicks(server, selected.map(repo => repo.slug));
@@ -296,7 +297,7 @@ function ProjectFlow({ server, choices, onServer, onClose, projects, initialQuer
                 </button>
                 <div className="flex items-center rounded-lg pr-2.5 hover:bg-accent">
                   <button type="button" className={row} onClick={() => setIconOpen(true)}>
-                    <Smile />Icon<span className={hint}>{customIcon ? PROFILE_ICON_LABELS[mark.icon] : "Default"}</span>
+                    <Smile />Icon<span className={hint}>{mark.image ? "Image" : customIcon ? PROFILE_ICON_LABELS[mark.icon] : "Default"}</span>
                   </button>
                   <ProjectAppearancePicker label="Project icon" value={mark} onChange={setMark}
                     open={iconOpen} onOpenChange={setIconOpen} />
