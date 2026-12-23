@@ -19,6 +19,8 @@ function PreferencesForm({ user, org }: { user?: string; org: PrDefaults | null 
   const [value, setValue] = useState(saved);
   const [status, setStatus] = useState("");
   const valid = validPrefix(value.prefix) && validEmail(value.email);
+  // Until a first save nothing is added to a thread, so the values shown can be saved as they are.
+  const unused = !saved.git && !org;
   const change = (patch: Partial<Preferences>) => {
     setStatus("");
     setValue(prev => ({ ...prev, ...patch }));
@@ -37,9 +39,9 @@ function PreferencesForm({ user, org }: { user?: string; org: PrDefaults | null 
   }}>
     <GitYou value={value} change={change} org={org} />
     <div className="flex items-center justify-end gap-2">
-      <p className="mr-auto text-muted-foreground" role="status">{status}</p>
+      <p className="mr-auto text-muted-foreground" role="status">{status || (unused && "Threads don’t follow these yet. Save to start.")}</p>
       {value !== saved && <Button size="sm" variant="ghost" type="button" onClick={() => { setValue(saved); setStatus(""); }}>Cancel</Button>}
-      <Button size="sm" type="submit" disabled={value === saved || !valid}>Save changes</Button>
+      <Button size="sm" type="submit" disabled={(value === saved && !unused) || !valid}>Save changes</Button>
     </div>
   </form>;
 }

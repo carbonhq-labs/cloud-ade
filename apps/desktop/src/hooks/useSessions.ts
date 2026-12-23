@@ -3,7 +3,7 @@ import { messageProperties } from "@/lib/messageEvent";
 import { moveConversation, continuationProject, otherCheckouts } from "@/lib/continueSession";
 import { readDraft, writeDraft } from "@/hooks/useDraft";
 import { taskPreferences } from "@/lib/taskPreferences";
-import { firstPrompt } from "@/lib/agentPreferences";
+import { firstPrompt, promptScope } from "@/lib/agentPreferences";
 import { useCloudAccount } from "@/lib/workspaceCloud";
 import { discardCloud, useCloud } from "@/hooks/useCloud";
 import { supportsAgent } from "@/lib/agentPlatform";
@@ -907,8 +907,9 @@ const handleSendMsg = async (
     setError("Attach a project first.");
     return false;
   }
-  if (isNewSession && !target && !machine && serverOfPath(cwd) === LOCAL) {
-    message = firstPrompt(message, preferenceOwner, "local:" + cwd, projects.find((p) => p.path === cwd)?.remote, sessionId ?? newTaskId);
+  const typed = message;
+  if (isNewSession) {
+    message = firstPrompt(message, preferenceOwner, promptScope(serverOfPath(cwd), cwd), projects.find((p) => p.path === cwd)?.remote, sessionId ?? newTaskId);
   }
   if (!sessionId) {
     // The browser already uses this id, so its tabs follow the first prompt.
@@ -970,7 +971,7 @@ const handleSendMsg = async (
       // Provisional. The backend truncates its own way and `session_title`
       // overwrites it again once generation lands, so this only has to be
       // better than an empty header for the seconds in between.
-      title: message.trim().replace(/\n/g, " ").slice(0, 60),
+      title: typed.trim().replace(/\n/g, " ").slice(0, 60),
       titleLocked: false,
       model: modelId,
       effort,

@@ -55,6 +55,14 @@ pub struct SessionTitleEvent {
     pub title_locked: bool,
 }
 
+/// What `firstPrompt` (agentPreferences.ts) puts before the instructions it appends.
+const INSTRUCTIONS: &str = "\n\n---\nMy Carbon instructions\n";
+
+/// The words the reader typed, so a title never names their instructions.
+pub(crate) fn typed(prompt: &str) -> &str {
+    prompt.rfind(INSTRUCTIONS).map_or(prompt, |at| &prompt[..at])
+}
+
 /// Matches the truncation in `store::title_from_prompt`, so a generated title
 /// and a fallen-back one can't render at different widths.
 const MAX_CHARS: usize = 60;
@@ -176,7 +184,7 @@ fn excerpt(events: &[crate::events::AgentEvent]) -> String {
         match &event.payload {
             AgentEventPayload::UserMessage { text, .. } if !text.trim().is_empty() => {
                 lines.extend(reply.take());
-                lines.push(format!("User: {}", cut(text)));
+                lines.push(format!("User: {}", cut(typed(text))));
             }
             AgentEventPayload::AssistantText { text, .. } if !text.trim().is_empty() => {
                 reply = Some(format!("Agent: {}", cut(text)));
@@ -401,7 +409,7 @@ async fn oneshot_command(harness: Harness, prompt: &str, system: &str, cwd: &str
 /// planted in its cwd, and Codex by not being run in the project at all — see
 /// [`SCRATCH_DIR`], which is where its `cwd` argument stops applying.
 pub async fn generate_title(harness: Harness, prompt: &str, instructions: &str, cwd: &str) -> Result<String> {
-    let prompt = prompt.trim();
+    let prompt = typed(prompt).trim();
     if prompt.is_empty() {
         bail!("empty prompt");
     }
@@ -759,6 +767,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_title_reads_only_what_the_reader_typed() {
+        let prompt = "Draw a login page\n\n---\nMy Carbon instructions\nWhen asked to work with Git, sign commits.";
+        assert_eq!(typed(prompt), "Draw a login page");
+        assert_eq!(typed("a\n\n---\nb"), "a\n\n---\nb");
+    }
+
+    #[test]
     fn strips_the_wrapping_a_model_adds() {
         assert_eq!(clean_title("\"Fix the auth redirect\"\n", false).unwrap(), "Fix the auth redirect");
         assert_eq!(clean_title("**Fix the auth redirect**", false).unwrap(), "Fix the auth redirect");
@@ -947,7 +962,7 @@ mod tests {
     fn a_retitle_reads_prompts_and_last_replies_of_the_main_thread() {
         let say = |sub, kind: &str, text: &str| event(sub, serde_json::json!({"type": kind, "text": text}));
         let events = [
-            say(false, "user_message", "fix the login"),
+            say(false, "user_message", "fix the login\n\n---\nMy Carbon instructions\nSign commits."),
             say(false, "assistant_text", "Looking."),
             say(true, "assistant_text", "a subagent's words"),
             say(false, "assistant_text", "Fixed it."),
