@@ -25,7 +25,7 @@ vi.mock("@/lib/workspaceCloud", async original => {
 
 vi.mock("@/lib/transport", async original => ({
   ...await original<typeof import("@/lib/transport")>(),
-  invoke: vi.fn(async (cmd: string) => cmd === "list_servers" || cmd === "list_open_apps" ? [] : cmd === "transcription_status" ? backend.status : null),
+  invoke: vi.fn(async (cmd: string) => ["list_servers", "list_open_apps", "list_mcp_servers"].includes(cmd) ? [] : cmd === "transcription_status" ? backend.status : null),
   listen: async () => () => {},
 }));
 

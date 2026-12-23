@@ -11,7 +11,7 @@ import ProjectsSettings, { type ProjectActions } from "./settings/ProjectsSettin
 import AgentPreferences from "./settings/AgentPreferences";
 import ImportSettings from "./settings/ImportSettings";
 import ThreadsSettings from "./settings/ThreadsSettings";
-import { IntegrationHeading, IntegrationPage, IntegrationsList, type IntegrationId } from "./settings/IntegrationsSettings";
+import { IntegrationHeading, IntegrationPage, IntegrationsList } from "./settings/IntegrationsSettings";
 import { InterfaceSettings, DesktopSettings } from "./settings/GeneralSettings";
 import { InputSettings, NotificationSettings } from "@/components/settings/TaskPreferences";
 import type { SettingsFocus } from "@/lib/board/context";
@@ -181,7 +181,7 @@ export default function SettingsPage({
   const { overview, w } = useCloudAccount(true);
   const split = !!(overview?.hosted || overview?.sandbox);
   // The integration whose page is open, which only the Integrations tab has.
-  const [integration, setIntegration] = useState<IntegrationId | null>(null);
+  const [integration, setIntegration] = useState<string | null>(null);
   useEffect(() => setIntegration(null), [tab, open]);
   const subpage = tab === "integrations" && integration ? {
     key: integration,
@@ -301,7 +301,7 @@ export default function SettingsPage({
         integrations: integration ? (
           <IntegrationPage id={integration} integrations={integrations} projects={projects}
             onManageMcp={() => goTo("mcp")} onOpenBoardChannel={onOpenBoardChannel} />
-        ) : <IntegrationsList integrations={integrations} onOpen={setIntegration} />,
+        ) : <IntegrationsList integrations={integrations} reveal={target} onOpen={setIntegration} />,
         about: (
           <>
             <Section title="Support">
@@ -851,7 +851,7 @@ function Section({ title, children }: { title?: string; children: ReactNode }) {
 const TAB_HEADINGS: Partial<Record<SettingsTab, string>> = { workspace: "Organization" };
 
 const TAB_SUBTITLES: Partial<Record<SettingsTab, string>> = {
-  integrations: "Connected accounts and workspaces",
+  integrations: "Services Carbon and your agents can use",
   git: "How the agent commits and handles pull requests",
   reviewRepositories: "Where Carbon reviews pull requests",
   servers: "Run Carbon on your own machine",

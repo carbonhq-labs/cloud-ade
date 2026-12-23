@@ -3,9 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ChevronLeft, ChevronRight, CircleCheck, Search } from "lucide-react";
 
 import Avatar from "@/components/Avatar";
-import GitHubIcon from "@/components/GitHubIcon";
-import LinearIcon from "@/components/LinearIcon";
-import { DotsOutline18, ExternalLinkOutline18, MsgSmileGlyph18, PenNib2Outline18, SlackGlyph32 } from "@/components/icons/nucleo";
+import { DotsOutline18, ExternalLinkOutline18, MsgSmileGlyph18 } from "@/components/icons/nucleo";
 import { useGithub } from "@/components/settings/AccountsSettings";
 import BoardRow from "@/components/settings/BoardSettings";
 import CommandChip from "@/components/settings/CommandChip";
@@ -17,39 +15,33 @@ import Spinner from "@/components/ui/spinner";
 import type { useIntegrations } from "@/hooks/useIntegrations";
 import { useMcpLogin } from "@/hooks/useMcpLogin";
 import { useMcpServers } from "@/hooks/useMcpServers";
+import { appFor, CALLBACK_URL, CATEGORIES, findServer, INTEGRATIONS, matchIntegrations, serverFor, serviceOf, type Service } from "@/lib/integrationCatalog";
 import { invoke, listen, LOCAL } from "@/lib/transport";
 import { cn } from "@/lib/utils";
 import { openCloudSettings, useCloudAccount } from "@/lib/workspaceCloud";
 import type { Project } from "@/types/events";
 
-export type IntegrationId = "github" | "linear" | "slack" | "paper" | "board";
-
 type Integrations = ReturnType<typeof useIntegrations>;
-
-/// Each row's name is also its `data-setting`, which is what Settings search
-/// lands on, so a rename here is a rename in `SETTINGS_TABS` too.
-const CATALOG: { id: IntegrationId; label: string; description: string }[] = [
-  { id: "github", label: "GitHub", description: "Pull requests, checks, and issues, through your GitHub CLI sign-in" },
-  { id: "linear", label: "Linear", description: "Issues in the sidebar, the composer, and every session" },
-  { id: "slack", label: "Slack", description: "Agents search and reply in Slack as you" },
-  { id: "paper", label: "Paper", description: "Agents read and edit your Paper designs" },
-  { id: "board", label: "Carbon Board", description: "Channels your agents post to and follow" },
-];
 
 const LINEAR_KEYS_URL = "https://linear.app/settings/account/security";
 
-function IntegrationIcon({ id, large = false }: { id: IntegrationId; large?: boolean }) {
-  const glyph = large ? "size-5" : "size-4";
+/// The brands' own marks in their own colours, as `<id>.svg`, with `<id>-dark.svg`
+/// where a mark is too dark to read on a dark tile.
+const LOGOS = import.meta.glob<string>("@/assets/integrations/*.svg", { eager: true, query: "?url", import: "default" });
+const logoOf = (name: string) => LOGOS[`/src/assets/integrations/${name}.svg`];
+
+function IntegrationIcon({ id, large = false }: { id: string; large?: boolean }) {
+  const glyph = large ? "size-6" : "size-[18px]";
+  const dark = logoOf(`${id}-dark`);
   return (
     <span aria-hidden className={cn(
       "grid shrink-0 place-items-center border border-hairline-strong bg-muted/60 text-foreground",
       large ? "size-10 rounded-xl" : "size-8 rounded-lg",
     )}>
-      {id === "github" && <GitHubIcon className={glyph} />}
-      {id === "linear" && <LinearIcon className={glyph} />}
-      {id === "slack" && <SlackGlyph32 className={glyph} />}
-      {id === "paper" && <PenNib2Outline18 className={glyph} />}
-      {id === "board" && <MsgSmileGlyph18 className={glyph} />}
+      {id === "board" ? <MsgSmileGlyph18 className={glyph} /> : <>
+        <img src={logoOf(id)} alt="" draggable={false} className={cn("object-contain", glyph, dark && "dark:hidden")} />
+        {dark && <img src={dark} alt="" draggable={false} className={cn("hidden object-contain dark:block", glyph)} />}
+      </>}
     </span>
   );
 }
@@ -109,28 +101,24 @@ function Block({ title, description, setting, children }: {
   );
 }
 
-/// The two MCP servers this page offers, with what each needs to connect.
-const TOOLS = {
-  paper: { label: "Paper", url: "https://mcp.paper.design", detail: "Sign in with your Paper account. Agents read and edit the designs it can open." },
-  slack: { label: "Slack", url: "https://mcp.slack.com/mcp", detail: "Agents read your Slack MCP user token from an environment variable you name." },
-} as const;
-type Tool = keyof typeof TOOLS;
 const TARGET = { file: "carbon", project: null } as const;
 
-/// Paper and Slack as servers in Carbon's own MCP config, shared by the list's
-/// statuses and each page's controls. Mounted only while Integrations is on
-/// screen, which is the gate the hook already relies on.
+/// The catalog's services as servers in Carbon's own MCP config, shared by the
+/// list's statuses and each page's controls. Mounted only while Integrations is
+/// on screen, which is the gate the hook already relies on.
 function useMcpTools() {
   const servers = useMcpServers();
   const login = useMcpLogin();
   const group = servers.sources?.find(s => s.file === "carbon" && !s.project);
-  const state = (name: Tool) => {
-    const server = group?.servers.find(s => s.name === name);
+  const state = (service: Service) => {
+    const { server, foreign } = findServer(group, service);
+    const name = server?.name ?? service.id;
     const key = (group?.id ?? "carbon:") + "\n" + name;
     return {
       server,
+      name,
       key,
-      foreign: !!server && server.url !== TOOLS[name].url,
+      foreign,
       status: server && servers.status?.statuses.find(s => s.owner === group?.owner && !s.project && s.name === name)?.status,
       login: login.states[key],
     };
@@ -138,15 +126,20 @@ function useMcpTools() {
   return { ...servers, signIn: login.signIn, state };
 }
 
-function toolStatus(tool: ReturnType<ReturnType<typeof useMcpTools>["state"]>): { tone: Tone; label: string } {
-  if (!tool.server) return { tone: "off", label: "Not connected" };
+type Status = { tone: Tone; label: string };
+
+/// Null where nothing is set up, which is most of the catalog and needs no chip.
+function toolStatus(service: Service, tool: ReturnType<ReturnType<typeof useMcpTools>["state"]>): Status | null {
+  if (!tool.server) return null;
   if (tool.foreign) return { tone: "warn", label: "Custom server" };
+  if (!tool.server.enabled) return { tone: "off", label: "Turned off" };
   if (tool.login?.pending) return { tone: "warn", label: "Waiting for sign-in" };
   switch (tool.status) {
     case "connected": return { tone: "on", label: "Connected" };
     case "failed": return { tone: "warn", label: "Check connection" };
-    case "needs_auth": return { tone: "warn", label: "Sign in required" };
-    case "disabled": return { tone: "off", label: "Disabled" };
+    case "needs_auth": return { tone: "warn", label: service.connect.how === "key" ? "Check the key"
+      : service.connect.how === "variable" ? "Check the token" : "Sign in required" };
+    case "disabled": return { tone: "off", label: "Turned off" };
     default: return { tone: "on", label: "Configured" };
   }
 }
@@ -166,46 +159,76 @@ function useBoardOn() {
   return on;
 }
 
-/// Settings → Integrations: one row per integration, each opening its page.
-export function IntegrationsList({ integrations, onOpen }: {
+/// Settings → Integrations: what the reader set up, then the rest by category, each
+/// row opening its page.
+export function IntegrationsList({ integrations, reveal, onOpen }: {
   integrations: Integrations;
-  onOpen: (id: IntegrationId) => void;
+  /// A row Settings search is heading for, which a leftover filter would hide.
+  reveal?: string;
+  onOpen: (id: string) => void;
 }) {
   const mcp = useMcpTools();
   const board = useBoardOn();
-  const status = (id: IntegrationId): { tone: Tone; label: string } | null => {
-    switch (id) {
-      case "github": return integrations.integrations?.github ? { tone: "on", label: "Connected" } : { tone: "off", label: "Not connected" };
-      case "linear": return integrations.integrations?.linear ? { tone: "on", label: "Connected" } : { tone: "off", label: "Not connected" };
-      case "slack":
-      case "paper": return mcp.sources ? toolStatus(mcp.state(id)) : null;
-      case "board": return board === null ? null : board ? { tone: "on", label: "On" } : { tone: "off", label: "Not running" };
+  const [query, setQuery] = useState("");
+  useEffect(() => { if (reveal) setQuery(""); }, [reveal]);
+
+  const rows = matchIntegrations(INTEGRATIONS, query).map(item => {
+    const service = serviceOf(item.id);
+    if (service) {
+      const state = mcp.state(service);
+      const status = toolStatus(service, state);
+      return { ...item, status, connected: !!status && status.tone !== "off" && !state.foreign };
     }
-  };
+    const connected = item.id === "board" ? !!board : !!integrations.integrations?.[item.id as "github" | "linear"];
+    const status: Status | null = connected ? { tone: "on", label: item.id === "board" ? "On" : "Connected" } : null;
+    return { ...item, status, connected };
+  });
+  const sections = [
+    { title: "Your integrations", rows: rows.filter(r => r.connected) },
+    ...CATEGORIES.map(title => ({ title, rows: rows.filter(r => !r.connected && r.category === title) })),
+  ].filter(s => s.rows.length);
+  // Drawn once both reads land, or a connected row jumps between sections.
+  const ready = (mcp.sources !== null || !!mcp.error) && board !== null;
+
   return (
-    <div className="settings-card integration-list">
-      {CATALOG.map(({ id, label, description }) => {
-        const s = status(id);
-        return (
-          <button key={id} type="button" data-setting={label} className="integration-row" onClick={() => onOpen(id)}>
-            <IntegrationIcon id={id} />
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="truncate text-ui text-foreground">{label}</span>
-              <span className="truncate text-ui text-muted-foreground">{description}</span>
-            </span>
-            {s && <StatusChip tone={s.tone}>{s.label}</StatusChip>}
-            <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          </button>
-        );
-      })}
-    </div>
+    <>
+      <label className="integration-search">
+        <Search aria-hidden className="size-3.5" />
+        <input aria-label="Search integrations" placeholder="Search integrations" value={query} spellCheck={false}
+          onChange={e => setQuery(e.target.value)} />
+      </label>
+      {ready && mcp.error && <p role="alert" className="px-[var(--settings-inset)] text-ui text-destructive">{mcp.error}</p>}
+      {ready && !sections.length && (
+        <p role="status" className="px-[var(--settings-inset)] text-ui text-muted-foreground">
+          No integration matches. You can add any MCP server under MCP & plugins.
+        </p>
+      )}
+      {ready && sections.map(section => (
+        <section key={section.title} className="settings-section" aria-label={section.title}>
+          <h2>{section.title}</h2>
+          <div className="settings-card integration-list">
+            {section.rows.map(({ id, label, description, status }) => (
+              <button key={id} type="button" data-setting={label} className="integration-row" onClick={() => onOpen(id)}>
+                <IntegrationIcon id={id} />
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="truncate text-ui text-foreground">{label}</span>
+                  <span className="truncate text-ui text-muted-foreground">{description}</span>
+                </span>
+                {status && <StatusChip tone={status.tone}>{status.label}</StatusChip>}
+                <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
+    </>
   );
 }
 
 /// Takes the page heading's place while an integration is open: the way back,
 /// then the integration's mark, name and line.
-export function IntegrationHeading({ id, onBack }: { id: IntegrationId; onBack: () => void }) {
-  const { label, description } = CATALOG.find(c => c.id === id)!;
+export function IntegrationHeading({ id, onBack }: { id: string; onBack: () => void }) {
+  const { label, description } = INTEGRATIONS.find(i => i.id === id)!;
   return (
     <>
       <button type="button" className="integration-back" onClick={onBack}>
@@ -225,18 +248,18 @@ export function IntegrationHeading({ id, onBack }: { id: IntegrationId; onBack: 
 
 /// One integration's page, below the heading `IntegrationHeading` draws.
 export function IntegrationPage({ id, integrations, projects, onManageMcp, onOpenBoardChannel }: {
-  id: IntegrationId;
+  id: string;
   integrations: Integrations;
   projects: Project[];
   onManageMcp: () => void;
   onOpenBoardChannel?: (path: string) => void;
 }) {
+  const service = serviceOf(id);
+  if (service) return <ServicePage service={service} onManageMcp={onManageMcp} />;
   switch (id) {
     case "github": return <GithubPage projects={projects} />;
     case "linear": return <LinearPage {...integrations} />;
-    case "slack":
-    case "paper": return <ToolPage tool={id} onManageMcp={onManageMcp} />;
-    case "board": return <BoardRow onOpenChannel={onOpenBoardChannel} />;
+    default: return <BoardRow onOpenChannel={onOpenBoardChannel} />;
   }
 }
 
@@ -419,58 +442,128 @@ function LinearPage({ integrations, busy, error, connect, disconnect }: Integrat
   );
 }
 
-function ToolPage({ tool, onManageMcp }: { tool: Tool; onManageMcp: () => void }) {
+/// What connecting asks of the reader, and what agents get for it.
+function connectLine({ label, connect }: Service) {
+  switch (connect.how) {
+    case "browser": return `Sign in with your ${label} account. Agents can do what that account can.`;
+    case "app": return `Sign in through an app you make in ${label}. Agents can do what your account can.`;
+    case "key": return `Paste an API key. Carbon keeps it on this computer and sends it only to ${label}.`;
+    case "variable": return `Agents read your ${label} token from an environment variable you name.`;
+    case "open": return "No account needed.";
+  }
+}
+
+function AppField({ label, value, onChange, type }: { label: string; value: string; onChange: (value: string) => void; type?: "password" }) {
+  return (
+    <label className="flex flex-col gap-1.5 text-ui">
+      <span className="text-muted-foreground">{label}</span>
+      <Input type={type} autoComplete="off" spellCheck={false} value={value} onChange={e => onChange(e.target.value)} />
+    </label>
+  );
+}
+
+function ServicePage({ service, onManageMcp }: { service: Service; onManageMcp: () => void }) {
   const mcp = useMcpTools();
-  const [variable, setVariable] = useState("SLACK_USER_TOKEN");
+  const { label, connect, note } = service;
+  const [secret, setSecret] = useState(connect.how === "variable" ? connect.suggested : "");
+  const [appId, setAppId] = useState("");
+  const [address, setAddress] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
-  const { label, url, detail } = TOOLS[tool];
-  const state = mcp.state(tool);
-  const slack = tool === "slack";
-  const status = toolStatus(state);
+  const state = mcp.state(service);
+  const { server, name, foreign } = state;
+  const status = toolStatus(service, state);
   const act = useCallback(async (fn: () => Promise<void>) => {
     setPending(true);
     setMessage("");
     try { await fn(); } catch (e) { setMessage(String(e)); } finally { setPending(false); }
   }, []);
   const disabled = !mcp.sources || pending || mcp.busy || !!state.login?.pending;
+  const off = !!server && !server.enabled;
+  const refused = !!server && !foreign && !off && (state.status === "needs_auth" || state.status === "failed");
+  // A refused key is replaced in place, so the way back is never remove-then-add.
+  const asksKey = connect.how === "key" && (!server || refused);
+  const asksVariable = connect.how === "variable" && !server;
+  // Stays through a failed sign-in, which is how a mistyped app shows up.
+  const asksApp = connect.how === "app" && (!server || refused);
+  const appUrl = address ?? server?.url ?? service.url;
+  const validApp = connect.how === "app" && !!appId.trim() && (!connect.secret || !!secret.trim())
+    && (!connect.base || appUrl.trim().startsWith(connect.base));
+  const valid = connect.how === "key" ? !!secret.trim() : connect.how !== "variable" || /^[A-Za-z_][A-Za-z_0-9]*$/.test(secret);
+
+  const submit = () => act(async () => {
+    if (connect.how === "app") {
+      await mcp.save(TARGET, server ? name : null, { ...(server ?? serverFor(service)), url: appUrl.trim() }, appFor(appId, secret));
+      await mcp.signIn(state.key, TARGET, name);
+      return;
+    }
+    const next = serverFor(service, secret);
+    await mcp.save(TARGET, server ? name : null, server ? { ...server, headers: next.headers } : next);
+    if (connect.how === "key") setSecret("");
+    if (connect.how === "browser") await mcp.signIn(state.key, TARGET, name);
+  });
 
   return (
     <>
       <Block setting="Connection">
-        <Row title="Connection" setting={label} description={state.foreign ? `A server named ${tool} already exists in Carbon's MCP config.` : detail}>
-          {mcp.sources && <StatusChip tone={status.tone}>{status.label}</StatusChip>}
-          {state.foreign ? (
+        <Row title="Connection" setting={label} description={foreign
+          ? `A different server named ${name} is already in Carbon's MCP list.` : connectLine(service)}>
+          {mcp.sources && (status
+            ? <StatusChip tone={status.tone}>{status.label}</StatusChip>
+            : <StatusChip tone="off">Not connected</StatusChip>)}
+          {foreign || off ? (
             <Button variant="outline" size="sm" onClick={onManageMcp}>Manage server</Button>
-          ) : state.server ? <>
-            {!slack && state.status !== "connected" && (
-              <Button variant="outline" size="sm" disabled={disabled} onClick={() => mcp.signIn(state.key, TARGET, tool)}>Sign in</Button>
+          ) : server ? <>
+            {(connect.how === "browser" || connect.how === "app") && state.status !== "connected" && (state.status || !mcp.checking) && (
+              <Button variant="outline" size="sm" disabled={disabled} onClick={() => mcp.signIn(state.key, TARGET, name)}>Sign in</Button>
             )}
-            <Button variant="outline" size="sm" disabled={disabled} onClick={() => act(async () => {
-              if (!slack) await mcp.logout(TARGET, tool);
-              await mcp.remove(TARGET, tool);
-            })}>Disconnect</Button>
-          </> : (
-            <Button variant="outline" size="sm" disabled={disabled || (slack && !/^[A-Z_][A-Z_0-9]*$/.test(variable))} onClick={() => act(async () => {
-              await mcp.save(TARGET, null, {
-                name: tool, url, transport: "http", enabled: true, inherited: false, command: null, args: [], env: [],
-                headers: slack ? [{ name: "Authorization", value: "Bearer ${" + variable + "}" }] : [],
-              });
-              if (!slack) await mcp.signIn(state.key, TARGET, tool);
-            })}>Connect</Button>
+            {/* Removing alone clears the grant, and only where no project still uses it. Signing out would also sign Codex out of Figma. */}
+            <Button variant="outline" size="sm" disabled={disabled} onClick={() => act(() => mcp.remove(TARGET, name))}>Disconnect</Button>
+          </> : connect.how !== "key" && connect.how !== "app" && (
+            <Button variant="outline" size="sm" disabled={disabled || !valid} onClick={submit}>Connect</Button>
           )}
         </Row>
-        {slack && !state.server && (
+        {asksKey && connect.how === "key" && (
+          <form className="flex flex-wrap items-center gap-2" onSubmit={e => { e.preventDefault(); void submit(); }}>
+            <Input type="password" aria-label={`${label} API key`} placeholder={server ? "New API key" : "API key"} autoComplete="off"
+              spellCheck={false} className="min-w-0 flex-1" value={secret} onChange={e => setSecret(e.target.value)} />
+            <Button type="button" variant="ghost" size="sm" onClick={() => void openUrl(connect.keysUrl)}>
+              <ExternalLinkOutline18 className="size-3.5" />
+              Get a key
+            </Button>
+            <Button type="submit" variant="outline" size="sm" disabled={disabled || !valid}>{server ? "Replace key" : "Connect"}</Button>
+          </form>
+        )}
+        {asksApp && connect.how === "app" && (
+          <form className="flex flex-col gap-3" onSubmit={e => { e.preventDefault(); void submit(); }}>
+            <div className="flex flex-col gap-1.5 text-ui">
+              <span className="text-muted-foreground">Callback address</span>
+              <CommandChip command={CALLBACK_URL} />
+            </div>
+            {connect.base && <AppField label="Server address" value={appUrl} onChange={setAddress} />}
+            <AppField label={connect.id} value={appId} onChange={setAppId} />
+            {connect.secret && <AppField label={connect.secret} value={secret} onChange={setSecret} type="password" />}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="ghost" size="sm" onClick={() => void openUrl(connect.appsUrl)}>
+                <ExternalLinkOutline18 className="size-3.5" />
+                {connect.appsLabel}
+              </Button>
+              <Button type="submit" variant="outline" size="sm" disabled={disabled || !validApp}>{server ? "Replace app" : "Connect"}</Button>
+            </div>
+          </form>
+        )}
+        {asksVariable && (
           <label className="flex flex-col gap-1.5 text-ui">
             <span className="text-muted-foreground">Token variable</span>
-            <Input aria-label="Slack token variable name" autoComplete="off" spellCheck={false} value={variable}
-              onChange={e => setVariable(e.target.value)} />
+            <Input aria-label={`${label} token variable name`} autoComplete="off" spellCheck={false} value={secret}
+              onChange={e => setSecret(e.target.value)} />
           </label>
         )}
         {(state.login?.error || message || mcp.error) && (
           <p role="alert" className="text-ui text-destructive">{state.login?.error || message || mcp.error}</p>
         )}
       </Block>
+      {note && <p className="px-[var(--settings-inset)] text-ui text-pretty text-muted-foreground">{note}</p>}
       <div className="flex flex-wrap items-center gap-2 px-[var(--settings-inset)]">
         <span className="mr-auto text-ui text-muted-foreground">{label} reaches local agents as an MCP server. New sessions pick it up.</span>
         <Button size="sm" variant="ghost" onClick={mcp.refresh}>Check again</Button>

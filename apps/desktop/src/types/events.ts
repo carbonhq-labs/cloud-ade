@@ -1357,6 +1357,15 @@ export type LinearProject = { id: string, name: string, };
 export type LoginStatus = { "status": "waiting" } | { "status": "complete" } | { "status": "failed", message: string, };
 
 /**
+ * The app a reader made at a provider that will not register Carbon itself.
+ */
+export type McpApp = { clientId: string, clientSecret?: string, 
+/**
+ * Fixed, since the provider only calls back an address it was given.
+ */
+callbackPort: number, };
+
+/**
  * Where a server is written, which is also what decides who reads it.
  */
 export type McpFile = "carbon" | "claude_user" | "claude_local" | "claude_project" | "codex" | "codex_project" | "grok_user" | "grok_project" | "fx" | "pi_user" | "pi_project";

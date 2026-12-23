@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { invoke, LOCAL } from "@/lib/transport";
-import type { McpServerEntry, McpSource, McpStatusReport, McpTarget } from "@/types/events";
+import type { McpApp, McpServerEntry, McpSource, McpStatusReport, McpTarget } from "@/types/events";
 import { mcpSignedIn } from "@/hooks/useMcpLogin";
 
 /// The last answers, for the life of the process, so a second visit draws rows
@@ -78,8 +78,8 @@ export function useMcpServers() {
   /// Adds or replaces a server, then re-reads. The status read follows too,
   /// since a server just added is the one the reader wants to see connect.
   const save = useCallback(
-    async (target: McpTarget, original: string | null, server: McpServerEntry) => {
-      await invoke("save_mcp_server", { target, original, server }, LOCAL);
+    async (target: McpTarget, original: string | null, server: McpServerEntry, app?: McpApp) => {
+      await invoke("save_mcp_server", { target, original, server, app: app ?? null }, LOCAL);
       await load();
       void check();
     },

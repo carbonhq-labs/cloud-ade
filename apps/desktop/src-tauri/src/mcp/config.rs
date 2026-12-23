@@ -5,6 +5,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::Mutex;
+use ts_rs::TS;
 
 use crate::harness::Harness;
 use crate::mcp_servers::{KeyValue, McpFile, McpServerEntry, McpSource, McpTarget, McpTransport};
@@ -28,6 +29,19 @@ pub struct Definition {
     pub bearer_token_file: Option<String>,
     #[serde(default)]
     pub inherit_env: Vec<String>,
+}
+
+/// The app a reader made at a provider that will not register Carbon itself.
+#[derive(Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "events.ts")]
+#[serde(rename_all = "camelCase")]
+pub struct McpApp {
+    pub client_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub client_secret: Option<String>,
+    /// Fixed, since the provider only calls back an address it was given.
+    pub callback_port: u16,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -629,6 +643,7 @@ pub async fn save(
     target: McpTarget,
     original: Option<String>,
     mut server: McpServerEntry,
+    app: Option<McpApp>,
 ) -> Result<()> {
     crate::mcp_servers::validate(&target, original.as_deref(), &server)?;
     if let Some(project) = &target.project {
@@ -640,6 +655,7 @@ pub async fn save(
             bail!("choose an attached local project");
         }
     }
+    let app = app.map(serde_json::to_value).transpose()?;
     let _guard = LOCK.lock().await;
     let _across = crate::store::lock_across_processes("mcp.json").await;
     let path = path().await?;
@@ -666,13 +682,16 @@ pub async fn save(
             catalog.servers[index].oauth = None;
         }
         catalog.servers[index].server = server;
+        if app.is_some() {
+            catalog.servers[index].oauth = app;
+        }
     } else {
         catalog.servers.push(Definition {
             server,
             project: target.project,
             header_env: BTreeMap::new(),
             bearer_token_env: None,
-            oauth: None,
+            oauth: app,
             cwd: None,
             bearer_token_file: None,
             inherit_env: Vec::new(),

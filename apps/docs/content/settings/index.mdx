@@ -29,7 +29,7 @@ To leave, press `Escape` or click **Close Settings** in the top right. If a menu
 | MCP | Add, edit and remove local agent MCP configurations. See [MCP servers](/settings/mcp). |
 | Skills | Create, import and share reusable agent instructions. See [Skills](/settings/skills). |
 | Transcription | Dictation models and your microphone. See [Dictation](/settings/dictation). |
-| Integrations | GitHub, Linear, Slack, Paper and Carbon Board, each with its status and its own page. |
+| Integrations | GitHub, Linear, Carbon Board and a catalog of services your agents can use, each with its own page. |
 | Shortcuts | Every keyboard shortcut, each one changeable. See [Shortcuts](/settings/shortcuts). |
 | Composer | Customize the prompt buttons above the composer. See [Composer buttons](/settings/composer). |
 | Changelog | Every release and what changed in it. |
@@ -55,12 +55,21 @@ Download a model for dictation, pick your microphone, and choose whether other a
 
 ## Integrations
 
-One row per integration, with its status. Press a row to open its page; **Integrations** at the top goes back.
+What you have set up comes first, then the rest by category. Search by name or by what a service does. Press a row to open its page; **Integrations** at the top goes back.
 
 - **GitHub** — your `gh` sign-in, with **Sign in** or **Reauthorize**. Below it, the organizations and repositories behind your attached projects, each with the projects that use it and a link to GitHub. On a Carbon Cloud plan, Cloud's own GitHub connection is here too.
 - **Linear** — connect with a personal API key, or **Disconnect** to make Carbon forget it. Sessions keep the issues they are tagged with. See [Issues](/settings/issues).
-- **Slack** and **Paper** — add each as an MCP server for local agents. Paper signs in with your Paper account; Slack reads a user token from an environment variable you name.
 - **Carbon Board** — whether Board runs on this machine, tokens for outside clients, and deleted channels you can still restore.
+
+Every other service, such as Sentry, Notion, Vercel, Supabase, Figma or Stripe, gives your local agents its tools. **Connect** works in one of five ways:
+
+- **Browser sign-in** — most services. Approve Carbon in your browser. Agents can do what your account can.
+- **Your own app** — HubSpot and Salesforce, which only accept an app made in your account. Give that app the **Callback address** Carbon shows, then paste its ID. HubSpot also gives you a secret. In Salesforce, an admin registers Carbon and turns the server on, and you can change the address for a sandbox. Salesforce may charge for use in a production org.
+- **API key** — Render and PagerDuty. **Get a key** opens the page that explains or makes one. If the service refuses the key, paste a new one in the same place.
+- **Token variable** — Slack. Name the environment variable that holds your Slack user token.
+- **No account** — AWS Docs, Context7, DeepWiki, Exa, Excalidraw, Firecrawl, Hugging Face and Microsoft Learn.
+
+New sessions pick up a service once it is connected. Each one is also a server under **MCP & plugins**, so a server you already added there shows as connected here. **Disconnect** removes it from both. For a service that is not listed, add its server under [MCP servers](/settings/mcp).
 
 ## Shortcuts
 
