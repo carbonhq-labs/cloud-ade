@@ -2706,7 +2706,15 @@ impl SessionManager {
             eprintln!("could not delete pi's session file for {session_id}: {e}");
         }
 
-        let removed = delete_session(session_id).await?;
+        let removed = match delete_session(session_id).await {
+            Ok(removed) => removed,
+            Err(e) => {
+                if let Some(removal) = removal {
+                    removal.delete_failed().await;
+                }
+                return Err(e);
+            }
+        };
         let deleted = session_id.to_owned();
         let closed = crate::terminal::close(move |tab| tab.session == deleted).await;
         // After the terminals, which may sit in the tree. The removal drops the

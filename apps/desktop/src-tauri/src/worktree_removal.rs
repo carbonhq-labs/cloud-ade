@@ -7,6 +7,7 @@
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 
@@ -15,6 +16,11 @@ use crate::store::SessionIndexItem;
 use crate::worktree_setup::{self, CleanupRunning};
 
 static REMOVING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// How long git may take over one tree. Past it the removal is left for the
+/// next start, or a git that never returns would hold up every later removal
+/// and every restart. Git itself is not killed: a slow disk still finishes.
+const GIT_DEADLINE: Duration = if cfg!(test) { Duration::from_secs(3) } else { Duration::from_secs(10 * 60) };
 
 /// One at a time: git's own locks make a concurrent `branch -D` fail, which
 /// would leave the branch behind.
@@ -47,11 +53,16 @@ async fn marker(session_id: &str) -> Result<PathBuf> {
 pub struct Removal {
     item: SessionIndexItem,
     tree: PathBuf,
+    /// Left for the next start, so the tree stays off limits until then.
+    deferred: bool,
     _counted: CleanupRunning,
 }
 
 impl Drop for Removal {
     fn drop(&mut self) {
+        if self.deferred {
+            return;
+        }
         let mut removing = REMOVING.lock().unwrap();
         if let Some(at) = removing.iter().position(|tree| *tree == self.tree) {
             removing.swap_remove(at);
@@ -64,7 +75,7 @@ impl Removal {
         let name = item.worktree_name.as_deref()?;
         let tree = PathBuf::from(crate::store::worktree_path(&item.project_path, name));
         REMOVING.lock().unwrap().push(tree.clone());
-        Some(Self { item, tree, _counted: CleanupRunning::new() })
+        Some(Self { item, tree, deferred: false, _counted: CleanupRunning::new() })
     }
 
     /// Records the removal of `item`'s worktree, before its index entry goes.
@@ -85,30 +96,70 @@ impl Removal {
         tokio::spawn(self.run());
     }
 
-    async fn run(self) {
+    /// For a delete that failed. The index entry may be gone all the same, and
+    /// then nothing else would ever remove the tree. One still listed keeps its
+    /// tree, and an index nobody can read counts as listed.
+    pub async fn delete_failed(self) {
         let id = &self.item.session_id;
-        if let Err(e) = self.remove().await {
-            eprintln!("could not remove worktree for {id}: {e:#}");
-        }
-        worktree_setup::forget(id).await;
-        // Last, so a restart before here runs the whole removal again.
-        if let Ok(path) = marker(id).await {
-            let _ = tokio::fs::remove_file(path).await;
+        match crate::store::get_session_index_item(id).await {
+            Ok(None) => self.start(),
+            _ => drop_marker(id).await,
         }
     }
 
-    async fn remove(&self) -> Result<()> {
+    async fn run(mut self) {
+        let id = self.item.session_id.clone();
+        match self.remove().await {
+            Ok(Outcome::Settled) => {}
+            Ok(Outcome::Deferred(why)) => {
+                eprintln!("worktree for {id} is left for the next start: {why}");
+                self.deferred = true;
+                return;
+            }
+            // Final, a live lock above all: tried again later, it could take a
+            // tree whose other user has only stopped for the day.
+            Err(e) => eprintln!("could not remove worktree for {id}: {e:#}"),
+        }
+        worktree_setup::forget(&id).await;
+        // Last, so a restart before here runs the whole removal again.
+        drop_marker(&id).await;
+    }
+
+    async fn remove(&self) -> Result<Outcome> {
+        // A project on an unmounted drive reads exactly like a tree already gone.
+        if !std::path::Path::new(&self.item.project_path).is_dir() {
+            return Ok(Outcome::Deferred("its project folder is missing"));
+        }
         if shared_worktree(&self.item).await? {
-            return Ok(());
+            return Ok(Outcome::Settled);
         }
         worktree_setup::cleanup(&self.item, false).await;
         let _one = GIT.lock().await;
         // Asked again: a session may have started in the tree meanwhile.
         if shared_worktree(&self.item).await? {
-            return Ok(());
+            return Ok(Outcome::Settled);
         }
-        remove_session_worktree(&self.item).await?;
-        crate::git::remove_worktree_leftovers(&self.item.project_path, &self.tree).await
+        let removal = async {
+            remove_session_worktree(&self.item).await?;
+            crate::git::remove_worktree_leftovers(&self.item.project_path, &self.tree).await
+        };
+        match tokio::time::timeout(GIT_DEADLINE, removal).await {
+            Ok(removed) => removed.map(|()| Outcome::Settled),
+            Err(_) => Ok(Outcome::Deferred("git took too long")),
+        }
+    }
+}
+
+enum Outcome {
+    /// Removed, or left alone for good.
+    Settled,
+    /// Tried again at the next start.
+    Deferred(&'static str),
+}
+
+async fn drop_marker(session_id: &str) {
+    if let Ok(path) = marker(session_id).await {
+        let _ = tokio::fs::remove_file(path).await;
     }
 }
 
@@ -154,7 +205,7 @@ async fn resume() -> Result<()> {
 mod tests {
     use super::*;
     use std::path::Path;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     use crate::events::ApprovalPolicy;
     use crate::harness::Harness;
@@ -193,6 +244,16 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         panic!("the removal never finished");
+    }
+
+    async fn until_idle() {
+        for _ in 0..200 {
+            if !crate::worktree_setup::any_running() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("a removal still holds up a restart");
     }
 
     #[tokio::test]
@@ -256,6 +317,45 @@ mod tests {
         assert!(manager.delete(&item.session_id).await.unwrap());
         assert!(!is_pending(&item.session_id).await);
         assert!(tree.exists());
+
+        // A delete that fails once the index entry is gone still takes the tree.
+        let (item, tree) = session(&project, "half-deleted").await;
+        let log = store::get_session_path(&item.session_id).await.unwrap();
+        std::fs::remove_file(&log).ok();
+        std::fs::create_dir_all(&log).unwrap();
+        manager.delete(&item.session_id).await.expect_err("a folder is no log to unlink");
+        assert!(store::get_session_index_item(&item.session_id).await.unwrap().is_none());
+        until_done(&item.session_id).await;
+        assert!(!tree.exists());
+
+        // The project's drive is not mounted: kept for a later start.
+        let (item, tree) = session(&project, "unmounted").await;
+        write_marker(&item).await.unwrap();
+        store::delete_session(&item.session_id).await.unwrap();
+        let away = base.join("away");
+        std::fs::rename(&project, &away).unwrap();
+        recover().await;
+        until_idle().await;
+        assert!(is_pending(&item.session_id).await);
+        std::fs::rename(&away, &project).unwrap();
+        assert!(is_removing(tree.to_str().unwrap()), "a tree still to be removed was offered");
+        recover().await;
+        until_done(&item.session_id).await;
+        assert!(!tree.exists());
+
+        // Git never returns: the restart it would block goes ahead.
+        let (item, tree) = session(&project, "hung").await;
+        let hook = project.join(".git/hooks/reference-transaction");
+        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        std::fs::write(&hook, "#!/bin/sh\nsleep 8\n").unwrap();
+        std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        manager.delete(&item.session_id).await.unwrap();
+        until_idle().await;
+        assert!(is_pending(&item.session_id).await);
+        std::fs::remove_file(&hook).unwrap();
+        recover().await;
+        until_done(&item.session_id).await;
+        assert!(!tree.exists());
 
         std::fs::remove_dir_all(base).ok();
     }

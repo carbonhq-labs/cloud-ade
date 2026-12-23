@@ -1362,7 +1362,12 @@ async fn connection(
         #[cfg(all(feature = "desktop", windows))]
         if hosts && call.cmd == "stop_for_update" {
             if !crate::session::manager().close_if_idle().await {
-                replies.reply(call.id.clone(), json!({"id": call.id, "err": "Finish active turns and close terminals before updating Carbon."}));
+                let why = if crate::worktree_setup::any_running() {
+                    "Carbon is still setting up or cleaning up a worktree. Try again in a few minutes."
+                } else {
+                    "Finish active turns and close terminals before updating Carbon."
+                };
+                replies.reply(call.id.clone(), json!({"id": call.id, "err": why}));
                 continue;
             }
             shut_down(0).await;
