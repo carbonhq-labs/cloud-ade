@@ -11,6 +11,7 @@ type Message =
   | { type: "bar"; at: Point }
   | { type: "clear" | "closing" | "send" | "close" };
 
+export default function mountAsk(): { stop(): void };
 export default function mountAsk(surface: {
   board: HTMLElement;
   toolbarBounds?: () => { top: number; bottom: number };

@@ -590,6 +590,18 @@ function mountAsk(surface) {
     ["contextmenu", swallow],
     ["keydown", onKey],
   ];
+  let returnFocus = null;
+  if (!board) {
+    // A dialog can reclaim focus both when its control loses it and when Ask receives it.
+    listeners.push(
+      ["focusout", (ev) => {
+        if (ev.relatedTarget !== host) return;
+        returnFocus = ev.target;
+        ev.stopPropagation();
+      }],
+      ["focusin", (ev) => { if (inUi(ev)) ev.stopPropagation(); }],
+    );
+  }
   for (const [type, fn] of listeners) events.addEventListener(type, fn, opts);
   window.addEventListener("scroll", onScroll, { capture: true, passive: true });
   window.addEventListener("resize", onScroll);
@@ -606,6 +618,11 @@ function mountAsk(surface) {
     document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== cursor);
     host.remove();
     if (!surface) delete window.__carbonAnnotate;
+    const previous = returnFocus;
+    returnFocus = null;
+    if (previous?.isConnected && document.activeElement === document.body) {
+      previous.focus({ preventScroll: true });
+    }
   }
 
   async function close() {
