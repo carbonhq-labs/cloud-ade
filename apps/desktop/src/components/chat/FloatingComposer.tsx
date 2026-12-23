@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, MessageCircle, Minus } from "lucide-react";
 
+import { InputBase } from "@/components/ui/input";
 import AgentIcon from "@/components/AgentIcon";
 import Orb from "@/components/Orb";
 import SessionMenu, { type SessionActions } from "@/components/chat/SessionMenu";
 import { ChatBubbleOutline18 } from "@/components/icons/nucleo/ChatBubbleOutline18";
 import { HeaderIconButton } from "@/components/layout/IssueTabs";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { setBrowserHole } from "@/lib/browser";
@@ -195,7 +196,7 @@ export function FloatingComposerCard({
     return (
       <div ref={card} className={canvas ? "ce-composer" : "pointer-events-none absolute inset-0 z-30"}>
         <Tooltip>
-          <TooltipTrigger render={<button
+          <TooltipTrigger render={<ButtonBase
               ref={surface as React.RefObject<HTMLButtonElement>}
               type="button"
               aria-label="Show composer"
@@ -263,7 +264,7 @@ export function FloatingComposerCard({
             the row that is not one of them folds the conversation. */}
         <div className={cn("relative flex shrink-0 items-center gap-1 pr-2 pl-3.5", conversation ? "floating-heading h-10" : "h-12")}>
           {transcript && (
-            <button
+            <ButtonBase
               type="button"
               aria-expanded={expanded}
               aria-label={expanded ? "Hide conversation" : "Show conversation"}
@@ -310,7 +311,7 @@ function RenameField({ title, onDone }: { title: string; onDone: (title: string 
     onDone(next?.trim() || null);
   };
   return (
-    <input
+    <InputBase
       autoFocus
       aria-label="Task title"
       value={value}

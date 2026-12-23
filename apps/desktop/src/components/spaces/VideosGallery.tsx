@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Clapperboard, Loader2, MessageSquare, Upload } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { useHotkey } from "@/hooks/useHotkey";
 import { basename } from "@/lib/format";
 import { useServers } from "@/lib/servers";
@@ -90,7 +90,7 @@ export default function VideosGallery({ active, query, onOpen }: {
       </Button>}
     </header>
     {importError && <div role="alert" className="spaces-error">{importError}</div>}
-    {readError && <div role="alert" className="spaces-error">{readError}<button onClick={() => void refresh()}>Retry</button></div>}
+    {readError && <div role="alert" className="spaces-error">{readError}<ButtonBase onClick={() => void refresh()}>Retry</ButtonBase></div>}
     {loading ? <div role="status" className="spaces-empty"><Loader2 className="size-5 animate-spin" /><p>Loading videos…</p></div>
       : listed.length === 0 && readError ? null : listed.length === 0 ? <div className="spaces-empty"><Clapperboard className="size-8 text-muted-foreground/60" />
           <h3>{query ? "No matching videos" : "No videos yet"}</h3>
@@ -103,7 +103,7 @@ export default function VideosGallery({ active, query, onOpen }: {
 
 function VideoCard({ video, onOpen }: { video: LocatedVideo; onOpen: () => void }) {
   return <article className="min-w-0">
-    <button type="button" className="group block w-full text-left" onClick={onOpen} aria-label={`Edit ${video.title}`}>
+    <ButtonBase type="button" className="group block w-full text-left" onClick={onOpen} aria-label={`Edit ${video.title}`}>
       <span className="relative block aspect-video w-full overflow-hidden rounded-lg border border-border bg-muted">
         {/* `#t` paints the first frame; `metadata` alone paints nothing. */}
         <video src={`${fileSrc(qualify(video.original, video.server), true)}#t=0.001`} preload="metadata" muted playsInline
@@ -111,7 +111,7 @@ function VideoCard({ video, onOpen }: { video: LocatedVideo; onOpen: () => void 
         <span className="absolute right-1.5 bottom-1.5 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] tabular-nums text-white">{formatDuration(video.durationMs)}</span>
       </span>
       <span className="mt-2 block truncate text-ui font-medium" title={video.title}>{video.title}</span>
-    </button>
+    </ButtonBase>
     <span className="mt-1 flex max-w-full items-center gap-1.5 text-xs text-muted-foreground">
       <MessageSquare className="size-3 shrink-0" />
       <span className="truncate">{video.sourceTitle || (video.sourceSessionId ? "From a session" : "Imported")}</span>

@@ -1,3 +1,5 @@
+import { InputBase } from "@/components/ui/input";
+import { ButtonBase } from "@/components/ui/button";
 import {
   CheckOutline12,
   FlagOutline18,
@@ -66,7 +68,7 @@ export function PageList({
         const p = entry.page;
         const Glyph = pageGlyphs[p.icon ?? "none"];
         return renaming === p.id ? (
-          <input
+          <InputBase
             key={p.id}
             className="ce-search"
             aria-label="Page name"
@@ -93,7 +95,7 @@ export function PageList({
         ) : (
           <div className="ce-row" key={p.id} data-page-entry={p.id} data-edge={edge}>
             <DropdownMenu>
-              <DropdownMenuTrigger render={<button aria-label={`Choose icon for ${p.name}`} />}>
+              <DropdownMenuTrigger render={<ButtonBase aria-label={`Choose icon for ${p.name}`} />}>
                   <Glyph width={14} height={14} />
                 </DropdownMenuTrigger>
               <DropdownMenuContent>
@@ -119,7 +121,7 @@ export function PageList({
                 </DropdownMenuRadioGroup>
               </DropdownMenuContent>
             </DropdownMenu>
-            <button
+            <ButtonBase
               className="ce-page-name"
               onPointerDown={(e) => {
                 if (e.button !== 0) return;
@@ -156,7 +158,7 @@ export function PageList({
               onDoubleClick={() => rename(p.id)}
             >
               {p.name}
-            </button>
+            </ButtonBase>
             {active === p.id && <CheckOutline12 />}
           </div>
         );

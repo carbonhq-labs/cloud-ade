@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
+import { ButtonBase } from "@/components/ui/button";
 import { fixedChoice, useSettingReport } from "@/lib/settingReport";
 
 /// A two-way pick drawn as a track with a thumb that slides between its halves.
@@ -71,7 +72,7 @@ export default function Segmented<T extends string>({
       />
 
       {options.map((option) => (
-        <button
+        <ButtonBase
           key={option.value}
           type="button"
           aria-pressed={value === option.value}
@@ -99,7 +100,7 @@ export default function Segmented<T extends string>({
           )}
         >
           {option.content ?? option.label}
-        </button>
+        </ButtonBase>
       ))}
     </div>
   );

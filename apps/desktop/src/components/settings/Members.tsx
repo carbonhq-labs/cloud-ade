@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Ellipsis, RefreshCw, Search } from "lucide-react";
 import { DialogTrigger } from "@ui-sdk/react/dialog";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -12,7 +12,7 @@ import {
   DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent,
   DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input, inputClassName } from "@/components/ui/input";
+import { Input, inputClassName, TextareaBase } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { profileColor, profileInitials } from "@/lib/profileAvatar";
 import { loadOverview, request, selectWorkspace, type Overview, type Workspace } from "@/lib/workspaceCloud";
@@ -107,7 +107,7 @@ function Invite({ workspace, hosted, refresh }: { workspace: string; hosted: boo
         <Button size="sm" className="justify-self-end" onClick={() => setOpen(false)}>Done</Button>
       </> : <form className="grid gap-4" onSubmit={event => { event.preventDefault(); void submit(); }}>
         <label className="grid gap-1.5 text-ui leading-[18px]">Emails
-          <textarea className={inputClassName + " h-[78px]! resize-none rounded-md! text-ui! focus-visible:ring-0!"}
+          <TextareaBase className={inputClassName + " h-[78px]! resize-none rounded-md! text-ui! focus-visible:ring-0!"}
             autoFocus autoCapitalize="none" spellCheck={false} required={hosted} disabled={busy} maxLength={4000}
             placeholder={"teammate@example.com\nanother@example.com"} value={emails}
             onChange={e => { setEmails(e.target.value); setError(""); }} />
@@ -186,10 +186,10 @@ export default function Members({ w, overview, embedded = false }: { w: Workspac
       <table className="member-table w-full table-fixed text-left text-xs text-muted-foreground" aria-label="Members">
         <thead><tr>
           {columns.map(column => <th key={column} scope="col" aria-sort={sort === column ? descending ? "descending" : "ascending" : undefined}>
-            <button type="button" className="flex h-8 cursor-pointer items-center gap-0.5 hover:text-foreground" onClick={() => {
+            <ButtonBase type="button" className="flex h-8 cursor-pointer items-center gap-0.5 hover:text-foreground" onClick={() => {
               setDescending(sort === column && !descending);
               setSort(column);
-            }}>{column}{sort === column && (descending ? <ArrowDown className="size-3 text-foreground" /> : <ArrowUp className="size-3 text-foreground" />)}</button>
+            }}>{column}{sort === column && (descending ? <ArrowDown className="size-3 text-foreground" /> : <ArrowUp className="size-3 text-foreground" />)}</ButtonBase>
           </th>)}
           <th aria-label="Actions" />
         </tr></thead>

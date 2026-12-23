@@ -1,11 +1,12 @@
 import { useEffect, useRef, type ComponentType, type ReactNode, type SVGProps } from "react";
 import { Check, CircleDashed, Hash, LoaderCircle, OctagonPause, Users } from "lucide-react";
+import { InputBase } from "@/components/ui/input";
 import AtomGlyph from "@/components/atoms/AtomGlyph";
 import { ATOM_COLORS, atomColor, atomLook } from "@/components/atoms/looks";
 import { XmarkOutline12 } from "@/components/icons/nucleo";
 import { MagnifierOutline18 } from "@/components/icons/nucleo/MagnifierOutline18";
 import { MsgWriting } from "@/components/icons/nucleo/MsgWriting";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { messageTime, relativeTime } from "@/lib/format";
 import { IS_MAC } from "@/lib/platform";
@@ -100,7 +101,7 @@ export function BoardViewSearch({ value, onChange, label, showShortcut = false, 
   return (
     <div className="board-view-search group">
       <MagnifierOutline18 aria-hidden="true" className="size-4 shrink-0" />
-      <input
+      <InputBase
         ref={inputRef}
         type="search"
         aria-label={label}
@@ -149,7 +150,7 @@ export function BoardListRow({ post, activityAt = post.createdAt, selected, chan
 
   return (
     <li>
-      <button
+      <ButtonBase
         type="button"
         {...OPENS_TAB}
         aria-current={selected || undefined}
@@ -191,7 +192,7 @@ export function BoardListRow({ post, activityAt = post.createdAt, selected, chan
             </span>
           )}
         </span>
-      </button>
+      </ButtonBase>
     </li>
   );
 }

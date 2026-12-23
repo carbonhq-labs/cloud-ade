@@ -2,6 +2,7 @@ import { effectKinds, fillTypes, filterUnit, percentValue, reorder, strokeKinds,
 import { validDash, pixels } from "./model.js";
 import { Aperture, Eye, EyeOff, Layers, Minus, MoreHorizontal, Plus, SlidersHorizontal } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
+import { ButtonBase } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverTrigger } from "@/components/ui/popover";
 import {
   DropdownMenu,
@@ -101,9 +102,9 @@ function Segments({
   return (
     <div className="cia-seg" role="group" aria-label={label}>
       {options.map((o) => (
-        <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)}>
+        <ButtonBase key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)}>
           {o.name}
-        </button>
+        </ButtonBase>
       ))}
     </div>
   );
@@ -237,7 +238,7 @@ function FillDetails({ e, tokens, apply, modify }: { e: Effect; tokens: Token[];
             {position("End position", f.endAt ?? "100%", (endAt) => apply({ endAt }))}
             <span />
           </div>
-          <button
+          <ButtonBase
             type="button"
             className="ce-file"
             onClick={() =>
@@ -249,7 +250,7 @@ function FillDetails({ e, tokens, apply, modify }: { e: Effect; tokens: Token[];
             }
           >
             Add gradient stop
-          </button>
+          </ButtonBase>
           {(f.type === "Linear" || f.type === "Conic") && (
             <Field
               label="Angle"
@@ -669,7 +670,7 @@ function EffectItem({
       <div className="cia-row" data-off={!e.enabled || undefined}>
         {grip}
         <PopoverAnchor render={<div className="cia-well" />}>
-            <PopoverTrigger render={<button type="button" className="cia-effect-icon" aria-label={"Edit " + named} />}>
+            <PopoverTrigger render={<ButtonBase type="button" className="cia-effect-icon" aria-label={"Edit " + named} />}>
                 {shadow ? (
                   <span
                     className="cia-shadow"
@@ -682,7 +683,7 @@ function EffectItem({
                   <Aperture />
                 )}
               </PopoverTrigger>
-            <PopoverTrigger render={<button type="button" className="cia-text" tabIndex={-1} />}>
+            <PopoverTrigger render={<ButtonBase type="button" className="cia-text" tabIndex={-1} />}>
                 {name}
                 {detail && <small>{detail}</small>}
               </PopoverTrigger>

@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react";
 
 import { shortenPath } from "@/lib/tools";
 import { cn } from "@/lib/utils";
+import { ButtonBase } from "@/components/ui/button";
 import type { FileEdit } from "@/types/events";
 
 const Patch = lazy(() => import("./ThreadPatch"));
@@ -60,7 +61,7 @@ function FileEditRow({ edit, named }: { edit: FileEdit; named: boolean }) {
 
   return (
     <div className="group/edit flex flex-col gap-1.5">
-      <button
+      <ButtonBase
         type="button"
         disabled={!lines.length}
         onClick={() => setOpen((prev) => !prev)}
@@ -81,7 +82,7 @@ function FileEditRow({ edit, named }: { edit: FileEdit; named: boolean }) {
           )}
         />
 
-      </button>
+      </ButtonBase>
 
       {patch}
     </div>

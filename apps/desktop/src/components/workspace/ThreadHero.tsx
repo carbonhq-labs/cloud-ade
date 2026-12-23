@@ -10,7 +10,7 @@ import LogoOrb from "@/components/LogoOrb";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { useWarmHoverCard } from "@/hooks/useWarmHoverCard";
 import { useWorkspacePreview, type PreviewHeroProps } from "@/components/WorkspacePreview";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -193,7 +193,7 @@ function AtomRow({ atom, selected, onSelect }: Pick<PreviewHeroProps, "selected"
   const ui = useWorkspacePreview();
   return <HoverCard open={card.open} onOpenChange={card.onOpenChange} delay={0} closeDelay={100}>
     <HoverCardTrigger onFocus={e => e.preventDefault()} onPointerLeave={card.onTriggerLeave}
-      onPointerDown={() => card.onOpenChange(false)} render={<button aria-current={selected === atom.sessionId} className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-sidebar-accent/50 aria-current:bg-sidebar-accent"
+      onPointerDown={() => card.onOpenChange(false)} render={<ButtonBase aria-current={selected === atom.sessionId} className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-sidebar-accent/50 aria-current:bg-sidebar-accent"
         onClick={() => onSelect(atom.sessionId)} />}>
         <span className="relative grid size-8 shrink-0 place-items-center overflow-hidden rounded-[5px]">
           <AtomAvatar look={atom.look} size={32} presence={active ? "working" : "idle"} />
@@ -222,7 +222,7 @@ export function ThreadHero({ atoms, onNew, onSettings, onSearch, onCreate, onMan
   return <div className="thread-hero flex max-h-[45%] shrink-0 flex-col px-2">
     <div className="flex h-11 shrink-0 items-center gap-1 pr-0 pl-2">
       {localOnlyBuild ? <span className="mr-auto"><Logo avatar={current.avatar} size={20} /></span> : <DropdownMenu>
-        <DropdownMenuTrigger render={<button className="mr-auto rounded-md text-foreground" aria-label={current.name + " workspace"} />}><Logo avatar={current.avatar} size={20} /></DropdownMenuTrigger>
+        <DropdownMenuTrigger render={<ButtonBase className="mr-auto rounded-md text-foreground" aria-label={current.name + " workspace"} />}><Logo avatar={current.avatar} size={20} /></DropdownMenuTrigger>
         <DropdownMenuContent align="start" sideOffset={8} className="w-52">
           {list.map(w => <DropdownMenuItem key={w.id} onSelect={() => select(w)}>
             <Logo avatar={w.avatar} size={14} /><span className="truncate">{w.name}</span>{w === current && <Check className="ml-auto" />}
@@ -236,7 +236,7 @@ export function ThreadHero({ atoms, onNew, onSettings, onSearch, onCreate, onMan
       <Action label="New Thread" icon={<SquarePen className="size-3.5" />} onClick={onNew} />
     </div>
     <div className="mt-3 mb-2 flex shrink-0 items-center gap-1 pl-2 text-ui">
-      <h2 className="mr-auto truncate"><button className="text-ui" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>Atoms</button></h2>
+      <h2 className="mr-auto truncate"><ButtonBase className="text-ui" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>Atoms</ButtonBase></h2>
       <Action label="New Atom" icon={<Plus className="size-4" />} onClick={onCreate} />
       <DropdownMenu>
         <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" aria-label="Atom options" className="text-muted-foreground" />}><Ellipsis className="size-4" /></DropdownMenuTrigger>

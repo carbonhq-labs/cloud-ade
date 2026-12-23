@@ -7,7 +7,7 @@ import { Check, ChevronDown, Folder } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { MissingCli } from "@/components/PrPanel";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -327,7 +327,7 @@ function RepoRow({
   onPick: () => void;
 }) {
   return (
-    <button
+    <ButtonBase
       type="button"
       onClick={onPick}
       disabled={disabled}
@@ -370,6 +370,6 @@ function RepoRow({
           selected && <Check className="size-3.5" />
         )}
       </span>
-    </button>
+    </ButtonBase>
   );
 }

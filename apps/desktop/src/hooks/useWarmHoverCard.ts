@@ -75,7 +75,7 @@ function onAimMove(e: PointerEvent) {
   if (!aim) return;
   const p = { x: e.clientX, y: e.clientY };
   const card = aim.card.getBoundingClientRect();
-  // Back on its row or onto the card: Radix tracks the pointer from here.
+  // Back on its row or onto the card: UI SDK tracks the pointer from here.
   if (contains(card, p) || contains(aim.trigger.getBoundingClientRect(), p)) return stopAim();
   if (inTriangle(p, aim.apex, card)) armAim();
   else releaseAim();
@@ -87,8 +87,8 @@ function onAimDown() {
   a?.owner();
 }
 
-/// Open state for a sidebar hover card, handed to a Radix `HoverCard.Root`
-/// whose own `openDelay` is 0. The first card waits for the pointer to rest;
+/// Open state for a sidebar hover card, handed to a `HoverCard`
+/// whose own `delay` is 0. The first card waits for the pointer to rest;
 /// once one is up, moving onto another chat or project swaps the card at once,
 /// and the one left behind closes then rather than after its close delay.
 ///
@@ -97,7 +97,7 @@ function onAimDown() {
 /// and rows crossed on the way wait, so a diagonal path to the card works.
 ///
 /// `onTriggerLeave` must run on the trigger's pointer leave and `cardRef` sit
-/// on the content. Radix reports a close only while its `open` prop is true,
+/// on the content. UI SDK reports a close only while its `open` prop is true,
 /// so a leave during the open delay never reaches `onOpenChange`.
 export function useWarmHoverCard() {
   const [open, setOpen] = useState(false);
@@ -133,7 +133,7 @@ export function useWarmHoverCard() {
     (next: boolean) => {
       window.clearTimeout(timer.current);
       if (!next) {
-        // Radix's close delay ran out mid-aim; the aim decides instead.
+        // UI SDK's close delay ran out mid-aim; the aim decides instead.
         if (aim?.owner === close) return;
         return setOpen(false);
       }

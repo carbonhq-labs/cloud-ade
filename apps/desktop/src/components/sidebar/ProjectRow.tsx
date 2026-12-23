@@ -174,7 +174,7 @@ export default function ProjectRow({
       delay={0}
       closeDelay={150}
     >
-      {/* Hover only: a click focuses the row, and Radix opens on focus too. */}
+      {/* Hover only: a click focuses the row, and UI SDK opens on focus too. */}
       <HoverCardTrigger onFocus={(e) => e.preventDefault()} onPointerLeave={card.onTriggerLeave} render={row} />
       <HoverCardContent
           ref={card.cardRef}

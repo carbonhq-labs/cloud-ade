@@ -3,7 +3,7 @@ import { Streamdown, type Components, type MathPlugin, type DiagramPlugin, type 
 import { Download, File, FileImage, FileText, Loader2 } from "lucide-react";
 import { IssueFile, IssueImage } from "@/components/IssueAsset";
 import { MarkdownTable } from "@/components/chat/MarkdownTable";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCodeThemeWithMode } from "@/hooks/useCodeTheme";
@@ -148,7 +148,7 @@ function MediaImage({ src, alt, server, assets }: { src: string; alt: string; se
   const asset = assets.find((item) => item.url === decodeAssetUrl(src));
   if (failed) return <span className="spaces-preview-unavailable"><FileImage size={16} />{alt || asset?.name || "Image unavailable"}</span>;
   if (!resolved) return <span className="spaces-preview-image-loading" aria-label="Loading image"><Loader2 className="animate-spin" size={18} /></span>;
-  return <><button type="button" className="spaces-preview-image" onClick={() => setOpen(true)} aria-label={`Open ${alt || asset?.name || "image"}`}><img src={resolved} alt={alt} loading="lazy" decoding="async" onError={() => setFailed(true)} /></button><Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-w-5xl"><DialogHeader><DialogTitle>{asset?.name || alt || "Image"}</DialogTitle><DialogDescription>Image preview</DialogDescription></DialogHeader><img src={resolved} alt={alt} className="max-h-[72vh] max-w-full object-contain" /></DialogContent></Dialog></>;
+  return <><ButtonBase type="button" className="spaces-preview-image" onClick={() => setOpen(true)} aria-label={`Open ${alt || asset?.name || "image"}`}><img src={resolved} alt={alt} loading="lazy" decoding="async" onError={() => setFailed(true)} /></ButtonBase><Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-w-5xl"><DialogHeader><DialogTitle>{asset?.name || alt || "Image"}</DialogTitle><DialogDescription>Image preview</DialogDescription></DialogHeader><img src={resolved} alt={alt} className="max-h-[72vh] max-w-full object-contain" /></DialogContent></Dialog></>;
 }
 
 function RemoteIssueFile({ href, name, server }: { href: string; name: string; server: string }) {
@@ -161,10 +161,10 @@ function RemoteIssueFile({ href, name, server }: { href: string; name: string; s
     void loadIssueAsset(href, server).then((next) => { if (live) { setAsset(next); setLoading(false); } });
     return () => { live = false; };
   }, [href, server, generation]);
-  return <button type="button" disabled={!asset} className="spaces-preview-asset-link" onClick={() => {
+  return <ButtonBase type="button" disabled={!asset} className="spaces-preview-asset-link" onClick={() => {
     if (!asset) return;
     const anchor = document.createElement("a"); anchor.href = asset.dataUrl; anchor.download = name; anchor.click();
-  }}><File size={15} /><span>{name}</span><small>{loading ? "Loading…" : asset ? formatBytes(asset.bytes) : "Unavailable"}</small></button>;
+  }}><File size={15} /><span>{name}</span><small>{loading ? "Loading…" : asset ? formatBytes(asset.bytes) : "Unavailable"}</small></ButtonBase>;
 }
 
 function AssetLink({ asset, server, children }: { asset: PageAsset; server: string; children: ReactNode }) {
@@ -198,7 +198,7 @@ function AssetLink({ asset, server, children }: { asset: PageAsset; server: stri
     } catch { setDownloadError("Could not download this file. Try again."); }
     finally { setDownloading(false); }
   };
-  return <><button type="button" className="spaces-preview-asset-link" onClick={() => setOpen(true)}><File size={15} /><span>{children || asset.name}</span></button><Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-w-5xl"><DialogHeader><DialogTitle>{asset.name}</DialogTitle><DialogDescription>{formatBytes(asset.size)} · {asset.mimeType}</DialogDescription></DialogHeader><div className="spaces-preview-media">{image ? <img src={source} alt={asset.name} /> : audio ? <audio controls src={source} preload="metadata" /> : video ? <video controls src={source} preload="metadata" playsInline /> : pdf ? <iframe src={source} title={asset.name} sandbox="" /> : readable ? <pre>{text ?? "Loading preview…"}</pre> : <p><FileText size={24} />Preview unavailable for this file type.</p>}</div><div className="flex items-center gap-3">{downloadError && <p role="alert" className="text-xs text-destructive">{downloadError}</p>}<Tooltip><TooltipTrigger render={<Button className="ml-auto" variant="outline" onClick={() => void download()} disabled={downloading} />}>{downloading ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}Download</TooltipTrigger><TooltipContent>Download {asset.name}</TooltipContent></Tooltip></div></DialogContent></Dialog></>;
+  return <><ButtonBase type="button" className="spaces-preview-asset-link" onClick={() => setOpen(true)}><File size={15} /><span>{children || asset.name}</span></ButtonBase><Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-w-5xl"><DialogHeader><DialogTitle>{asset.name}</DialogTitle><DialogDescription>{formatBytes(asset.size)} · {asset.mimeType}</DialogDescription></DialogHeader><div className="spaces-preview-media">{image ? <img src={source} alt={asset.name} /> : audio ? <audio controls src={source} preload="metadata" /> : video ? <video controls src={source} preload="metadata" playsInline /> : pdf ? <iframe src={source} title={asset.name} sandbox="" /> : readable ? <pre>{text ?? "Loading preview…"}</pre> : <p><FileText size={24} />Preview unavailable for this file type.</p>}</div><div className="flex items-center gap-3">{downloadError && <p role="alert" className="text-xs text-destructive">{downloadError}</p>}<Tooltip><TooltipTrigger render={<Button className="ml-auto" variant="outline" onClick={() => void download()} disabled={downloading} />}>{downloading ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}Download</TooltipTrigger><TooltipContent>Download {asset.name}</TooltipContent></Tooltip></div></DialogContent></Dialog></>;
 }
 
 /// Only explicitly relative references follow the current Page's owner.
@@ -232,7 +232,7 @@ function PagePreview({ markdown, server, assets, onOpenPage }: Props) {
     a: ({ href, children, node: _node, ...rest }: ComponentProps<"a"> & { node?: unknown }) => {
       if (!href) return <span>{children}</span>;
       const target = parsePageUrl(href);
-      if (target) return <button type="button" className="spaces-preview-page-link" onClick={() => onOpenPage?.(previewPageTarget(target, server))}><FileText size={13} />{children}</button>;
+      if (target) return <ButtonBase type="button" className="spaces-preview-page-link" onClick={() => onOpenPage?.(previewPageTarget(target, server))}><FileText size={13} />{children}</ButtonBase>;
       const original = decodeAssetUrl(href);
       const asset = assets.find((item) => item.url === original);
       if (asset) return <AssetLink asset={asset} server={server}>{children}</AssetLink>;

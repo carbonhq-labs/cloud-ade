@@ -77,10 +77,9 @@
     transition: box-shadow 120ms ease-out;
   }
   & label:hover { background: color-mix(in srgb, var(--foreground) 3%, transparent); }
-  & label:has(:checked) { box-shadow: inset 0 0 0 1px var(--usage-blue); }
+  & label:has([data-checked]) { box-shadow: inset 0 0 0 1px var(--usage-blue); }
   & label:has(:focus-visible) { outline: 2px solid var(--ring); }
-  & input {
-    appearance: none;
+  & [role="radio"] {
     float: right;
     width: 16px;
     height: 16px;
@@ -88,7 +87,7 @@
     border-radius: 50%;
     cursor: pointer;
   }
-  & input:checked { border: 5px solid var(--usage-blue); background: white; }
+  & [role="radio"][data-checked] { border: 5px solid var(--usage-blue); background: white; }
   & strong {
     display: block;
     font-size: 26px;

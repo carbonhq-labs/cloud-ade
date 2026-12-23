@@ -18,7 +18,7 @@ import SecretRequests from "@/components/chat/SecretRequests";
 import { OrbLine } from "@/components/chat/WorkingIndicator";
 import TurnBlock, { TimeStamp } from "@/components/chat/TurnBlock";
 import { SentMessageEditorProvider } from "@/components/chat/SentMessageEditor";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import ShortcutKeys from "@/components/ShortcutKeys";
 import {
   Tooltip,
@@ -280,14 +280,14 @@ function ChildAskCard({
     <section aria-label={`Waiting in ${child.title}`} className="grid gap-1.5">
       <p className="flex min-w-0 items-center gap-1 text-ui text-muted-foreground">
         <span className="shrink-0">From</span>
-        <button
+        <ButtonBase
           type="button"
           className="min-w-0 truncate font-medium text-foreground underline-offset-2 hover:underline"
           {...OPENS_TAB}
           onClick={open}
         >
           {child.title}
-        </button>
+        </ButtonBase>
       </p>
       <AskCard
         composerId={composerId}

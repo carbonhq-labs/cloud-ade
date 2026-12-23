@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { ButtonBase } from "@/components/ui/button";
 import SubagentPanel from "@/components/SubagentPanel";
 import ImageLightbox, { Thumb, type LightboxImage } from "@/components/chat/ImageLightbox";
 import TodoList from "@/components/chat/TodoList";
@@ -138,7 +139,7 @@ function AttachmentGrid({ media, sessionId }: { media: SessionMedia[]; sessionId
     <div className="flex shrink-0 flex-col gap-2 pt-3 pb-3">
       <div role="group" aria-label="Show attachments from" className="flex gap-3 px-3">
         {MEDIA_FILTERS.map(({ id, label }) => (
-          <button
+          <ButtonBase
             key={id}
             type="button"
             aria-pressed={filter === id}
@@ -152,7 +153,7 @@ function AttachmentGrid({ media, sessionId }: { media: SessionMedia[]; sessionId
             )}
           >
             {label}
-          </button>
+          </ButtonBase>
         ))}
       </div>
       {items.length === 0 ? (
@@ -161,7 +162,7 @@ function AttachmentGrid({ media, sessionId }: { media: SessionMedia[]; sessionId
         // Edge to edge, with the panel's own sides as the outer frame.
         <div className="grid grid-cols-6 border-t-[0.5px] border-border">
           {items.slice(0, shown).map((item) => (
-            <button
+            <ButtonBase
               key={item.src}
               type="button"
               onClick={() => setOpenSrc(item.src)}
@@ -174,10 +175,10 @@ function AttachmentGrid({ media, sessionId }: { media: SessionMedia[]; sessionId
               )}
             >
               <Thumb item={item} className="size-full" />
-            </button>
+            </ButtonBase>
           ))}
           {hidden > 0 && (
-            <button
+            <ButtonBase
               type="button"
               onClick={() => setOpenSrc(items[shown].src)}
               aria-label={`Show ${hidden} more`}
@@ -187,7 +188,7 @@ function AttachmentGrid({ media, sessionId }: { media: SessionMedia[]; sessionId
               )}
             >
               +{hidden}
-            </button>
+            </ButtonBase>
           )}
           {Array.from({ length: filler }, (_, i) => (
             <div key={`filler-${i}`} className={cell} />

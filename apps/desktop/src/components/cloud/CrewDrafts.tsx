@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { BookOpen, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input, inputClassName } from "@/components/ui/input";
+import { Input, inputClassName, TextareaBase } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { sizeAllowed } from "@/lib/taskOptions";
 import { cn } from "@/lib/utils";
@@ -73,11 +73,11 @@ function DraftRow({ tasks, index, change }: { tasks: Draft[]; index: number; cha
     </div>
     <Input aria-label={`Task ${position} title`} placeholder="Title" maxLength={80} value={task.title}
       onChange={e => patch({ title: e.target.value })} />
-    <textarea className={area} aria-label={`Task ${position} instructions`} placeholder="What should this task do?"
+    <TextareaBase className={area} aria-label={`Task ${position} instructions`} placeholder="What should this task do?"
       rows={2} maxLength={4000} value={task.prompt} onChange={e => patch({ prompt: e.target.value })} />
     {task.mode === "reader" && <label className="grid gap-1 text-xs text-muted-foreground">
       Project files · 1–6 paths, one per line
-      <textarea className={cn(area, "font-mono text-foreground md:text-xs")} rows={2} aria-label={`Task ${position} project files`} placeholder="src/index.ts" spellCheck={false}
+      <TextareaBase className={cn(area, "font-mono text-foreground md:text-xs")} rows={2} aria-label={`Task ${position} project files`} placeholder="src/index.ts" spellCheck={false}
         value={task.paths?.join("\n") ?? ""} onChange={e => patch({ paths: e.target.value.split("\n") })} />
     </label>}
     {index > 0 && <fieldset className="grid min-w-0 gap-1">
@@ -112,7 +112,7 @@ export function CrewDrafts({ w, project, m, overview, initial, working, provider
   if (!tasks.length) return <div className="grid gap-3">
     <label className="grid gap-2">
       <span className="font-medium">What should the crew work on?</span>
-      <textarea className={area} rows={3} maxLength={2000} value={goal} onChange={e => setGoal(e.target.value)}
+      <TextareaBase className={area} rows={3} maxLength={2000} value={goal} onChange={e => setGoal(e.target.value)}
         placeholder="Review the new checkout flow and fix any gaps in test coverage." />
     </label>
     <p className="text-muted-foreground">The parent agent will draft up to 8 tasks. Your goal appears in the parent conversation. Review and edit the tasks before starting.</p>

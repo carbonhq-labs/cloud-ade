@@ -1,5 +1,6 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
+import { ButtonBase } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /// A user bubble's text, stopped at twenty lines with a "Show more" under it.
@@ -101,7 +102,7 @@ export default function ClampedBody({
 
       {/* Drawn while open too, or the bubble opens with no way back. */}
       {(clipped || open) && (
-        <button
+        <ButtonBase
           type="button"
           onClick={() => setOpen((prev) => !prev)}
           // Held back by opacity off the bubble's own ink, never by a page
@@ -114,7 +115,7 @@ export default function ClampedBody({
           className="mt-1 block cursor-pointer text-ui opacity-70 transition-opacity hover:opacity-100"
         >
           {open ? "Show less" : "Show more"}
-        </button>
+        </ButtonBase>
       )}
     </>
   );

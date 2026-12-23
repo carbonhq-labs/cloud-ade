@@ -5,7 +5,7 @@ import { AtSign, Hash, Inbox, Plus, UsersRound } from "lucide-react";
 import { ArrowDownOutline18, ArrowUpOutline18, ClipboardCheckGlyph18, MsgWriting, Thread } from "@/components/icons/nucleo";
 import { HeaderIconButton } from "@/components/layout/IssueTabs";
 import ShortcutKeys from "@/components/ShortcutKeys";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -54,7 +54,7 @@ export function BoardSidebar({ overview, route, onOpen, onCreate, onMoveChannel,
   const list = useRef<HTMLDivElement>(null);
   // Why the open menu closed. A move puts focus on its row itself and a click
   // away goes where it was clicked; anything else (Escape) lands on the menu's
-  // own row, since Radix would return it to whatever had focus before, which
+  // own row, since UI SDK would return it to whatever had focus before, which
   // need not be that row, and the keys then move the wrong channel.
   const closing = useRef<"moved" | "outside" | null>(null);
   const [said, setSaid] = useState("");
@@ -107,12 +107,12 @@ export function BoardSidebar({ overview, route, onOpen, onCreate, onMoveChannel,
       <section aria-label="Board">
         <h2 className="board-sidebar-heading truncate">{overview?.organization?.name ?? "Board"}</h2>
         {BOARD_VIEWS.map((kind) => (
-          <button type="button" {...OPENS_TAB} className="board-sidebar-row" key={kind} aria-current={route?.kind === kind ? "page" : undefined}
+          <ButtonBase type="button" {...OPENS_TAB} className="board-sidebar-row" key={kind} aria-current={route?.kind === kind ? "page" : undefined}
             onClick={() => onOpen({ kind })}>
             <BoardRouteIcon route={{ kind }} />
             <span className="truncate">{BOARD_LABELS[kind]}</span>
             <span className="board-sidebar-mark">{overview?.counts[kind] || undefined}</span>
-          </button>
+          </ButtonBase>
         ))}
       </section>
       <section aria-label="Channels">
@@ -127,7 +127,7 @@ export function BoardSidebar({ overview, route, onOpen, onCreate, onMoveChannel,
           onBlur={(e) => { if (!list.current?.contains(e.relatedTarget as Node)) setFocused(null); }}>
           {channels.map((channel) => {
             const row = (
-              <button type="button" {...OPENS_TAB} key={channel.path} {...{ [CHANNEL_ATTR]: channel.path }}
+              <ButtonBase type="button" {...OPENS_TAB} key={channel.path} {...{ [CHANNEL_ATTR]: channel.path }}
                 className={cn("board-sidebar-row", drag?.path === channel.path && "board-channel-dragging", landed === channel.path && "board-channel-landed")}
                 aria-current={route?.kind === "channel" && route.path === channel.path ? "page" : undefined}
                 aria-keyshortcuts={onMoveChannel && keyshortcuts || undefined}
@@ -139,7 +139,7 @@ export function BoardSidebar({ overview, route, onOpen, onCreate, onMoveChannel,
                   {channel.shared && <UsersRound className="size-3" aria-label="Shared channel" />}
                   {channel.unread > 0 && <span className="board-unread" aria-label={`${channel.unread} unread`} />}
                 </span>
-              </button>
+              </ButtonBase>
             );
             if (!onMoveChannel) return row;
             const up = stepChannelMove(channels, channel.path, -1);
@@ -171,13 +171,13 @@ export function BoardSidebar({ overview, route, onOpen, onCreate, onMoveChannel,
       {privateChannels.length > 0 && <section aria-label="Private Atom channels">
         <h2 className="board-sidebar-heading">Private Atom channels</h2>
         {privateChannels.map(({ path, unread }) => (
-          <button type="button" {...OPENS_TAB} key={path} className="board-sidebar-row"
+          <ButtonBase type="button" {...OPENS_TAB} key={path} className="board-sidebar-row"
             aria-current={route?.kind === "channel" && route.path === path ? "page" : undefined}
             onClick={() => onOpen({ kind: "channel", path })}>
             <BoardRouteIcon route={{ kind: "channel", path }} atom />
             <span className="truncate">{path}</span>
             {unread > 0 && <span className="board-sidebar-mark"><span className="board-unread" aria-label={`${unread} unread`} /></span>}
-          </button>
+          </ButtonBase>
         ))}
       </section>}
       {drag && createPortal(<>

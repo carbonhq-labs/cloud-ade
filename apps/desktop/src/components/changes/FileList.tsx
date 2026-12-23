@@ -1,5 +1,6 @@
 import { memo } from "react";
 
+import { ButtonBase } from "@/components/ui/button";
 import FileIcon from "@/components/FileIcon";
 import Counts from "@/components/changes/Counts";
 import { splitPath } from "@/lib/changes";
@@ -60,7 +61,7 @@ const Row = memo(function Row({
   const { dir, name } = splitPath(file.path);
 
   return (
-    <button
+    <ButtonBase
       type="button"
       onClick={() => onSelect(file.path)}
       title={file.path}
@@ -95,6 +96,6 @@ const Row = memo(function Row({
       ) : (
         <Counts added={file.added} removed={file.removed} className="shrink-0" />
       )}
-    </button>
+    </ButtonBase>
   );
 });

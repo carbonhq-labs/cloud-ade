@@ -7,7 +7,7 @@ import { listSwitchOptions } from "@openpresentation/opf-editor/switches";
 import { loadPreviewFonts } from "@openpresentation/opf-render/preview-fonts";
 import "@openpresentation/opf-editor/styles.layered.css";
 import "./deck.css";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { editPageDraft, markPageDraftPending, pageDraft, persistPageDraft, refreshPageDraft, resolvePageDraft, savePageDraft, usePageDocument, type PageDraft } from "@/hooks/usePageDocument";
@@ -255,8 +255,8 @@ function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlu
       </div>
     </div>
     {message && <div role="alert" className="spaces-error mt-3">{message}
-      {draft?.conflict ? <button onClick={() => { if (commitEditor(handle.current)) setComparing(true); }}>Review changes</button>
-        : <button onClick={() => { if (draft?.dirty) void savePageDraft(page); setGeneration((n) => n + 1); }}>Retry</button>}
+      {draft?.conflict ? <ButtonBase onClick={() => { if (commitEditor(handle.current)) setComparing(true); }}>Review changes</ButtonBase>
+        : <ButtonBase onClick={() => { if (draft?.dirty) void savePageDraft(page); setGeneration((n) => n + 1); }}>Retry</ButtonBase>}
     </div>}
     <div ref={mount} className="spaces-deck-studio" />
     <Dialog open={comparing} onOpenChange={(open) => { if (!resolving) setComparing(open); }}>
@@ -265,7 +265,7 @@ function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlu
           <DialogTitle>This deck changed elsewhere</DialogTitle>
           <DialogDescription>Using the saved deck discards your unsaved changes. Saving your draft creates a new revision.</DialogDescription>
         </DialogHeader>
-        {reviewError && <div role="alert" className="spaces-error">{reviewError}<button onClick={() => setReviewAttempt((n) => n + 1)}>Reload saved deck</button></div>}
+        {reviewError && <div role="alert" className="spaces-error">{reviewError}<ButtonBase onClick={() => setReviewAttempt((n) => n + 1)}>Reload saved deck</ButtonBase></div>}
         <div className="deck-compare">
           <DeckSide label={reviewed ? `Saved · revision ${reviewed.revision}` : "Saved"} saved={reviewed ?? undefined} source={reviewed?.markdown} other={draft?.markdown} images={previews.current} />
           <DeckSide label="Your draft" source={draft?.markdown} other={reviewed?.markdown} images={previews.current} />

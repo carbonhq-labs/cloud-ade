@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Link2 } from "lucide-react";
+import { InputBase } from "@/components/ui/input";
+import { ButtonBase } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { SelectField } from "@/components/ui/select-field";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -24,7 +26,7 @@ export function ToolButton({
 }) {
   return (
     <Tooltip>
-      <TooltipTrigger render={<button
+      <TooltipTrigger render={<ButtonBase
           type="button"
           aria-label={label}
           aria-keyshortcuts={shortcut}
@@ -110,7 +112,7 @@ export function Field({
           />
         </label>
       )}
-      <input
+      <InputBase
         aria-label={label}
         placeholder={placeholder}
         value={draft ?? (bound ? bound.name : value)}

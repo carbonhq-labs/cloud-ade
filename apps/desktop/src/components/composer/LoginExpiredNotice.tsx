@@ -118,7 +118,7 @@ export default function LoginExpiredNotice({
 
         {/* Keyed so a settled failure starts a fresh instance: flipping `open`
             between `true` and `undefined` swaps controlled for uncontrolled and
-            Radix keeps its stale open state across it. Same treatment
+            UI SDK keeps its stale open state across it. Same treatment
             [OpenInButton] gives a failed launch, for the same reason — `open`'s
             own sentence is the only thing naming the cure. */}
         <Tooltip key={error ? "failed" : "idle"} open={error ? true : undefined}>

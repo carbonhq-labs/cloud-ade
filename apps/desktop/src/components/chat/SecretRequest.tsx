@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Check, CircleSlash, Eye, EyeOff, KeyRound, Lock, TriangleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { inputClassName } from "@/components/ui/input";
+import { inputClassName, TextareaBase, InputBase } from "@/components/ui/input";
 import Spinner from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -300,7 +300,7 @@ function MaskedField({
       </label>
       <div className="relative">
         {field.multiline ? (
-          <textarea
+          <TextareaBase
             {...shared}
             rows={3}
             // A textarea has no password type. WebKit's text-security masks
@@ -318,7 +318,7 @@ function MaskedField({
             }}
           />
         ) : (
-          <input
+          <InputBase
             {...shared}
             type={revealed ? "text" : "password"}
             className={cn(inputClassName, "pr-9 font-mono")}

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Check, ChevronDown, Terminal } from "lucide-react";
 import AgentIcon from "@/components/AgentIcon";
 import GitHubIcon from "@/components/GitHubIcon";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import CloudClaudeSetup from "@/components/settings/CloudClaudeSetup";
 import CommandChip from "@/components/settings/CommandChip";
@@ -111,7 +111,7 @@ export function HostedLogins({ overview, workspace, done, manage, initial }: Pro
         const open = active === id;
         const locked = !manage && id !== "github" && !versions.github;
         return <div key={id}>
-          <button type="button" className="flex w-full items-center gap-2 px-3 py-3 text-left hover:bg-foreground/4 disabled:opacity-60"
+          <ButtonBase type="button" className="flex w-full items-center gap-2 px-3 py-3 text-left hover:bg-foreground/4 disabled:opacity-60"
             aria-expanded={open} disabled={locked} onClick={() => {
               show(open ? null : id);
               if (!open && isClaude) setDrawer(true);
@@ -124,7 +124,7 @@ export function HostedLogins({ overview, workspace, done, manage, initial }: Pro
                 provider || isClaude ? "Connect" : state === "connected" ? "Signed in on Mac" : "Mac only"}
             </span>
             <ChevronDown className={open ? "size-4 rotate-180" : "size-4"} />
-          </button>
+          </ButtonBase>
           {open && isClaude && <div className="grid gap-2 px-3 pb-3">
             <p className="text-muted-foreground">{!saved ? "Use Claude Code with your own Claude subscription." :
               label === undefined ? "Checking your Claude connection…" :

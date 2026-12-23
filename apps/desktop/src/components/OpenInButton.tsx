@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { LOCAL, serverOfPath } from "@/lib/transport";
 import { Check, ChevronDown, TriangleAlert } from "lucide-react";
 
+import { ButtonBase } from "@/components/ui/button";
 import AppIcon from "@/components/AppIcon";
 import {
   DropdownMenu,
@@ -95,18 +96,18 @@ function LocalOpenInButton({
         className,
       )}
     >
-      {/* Forced open while a failure is standing: Radix closes a tooltip on
+      {/* Forced open while a failure is standing: UI SDK closes a tooltip on
           click, so after a failed press the reader would otherwise have a red
           glyph and no sentence unless they hovered back — and the sentence is
           the only thing that says what to do about it.
 
           `key` remounts the tooltip when the failure clears. Flipping `open`
           between `true` and `undefined` swaps it between controlled and
-          uncontrolled, and Radix keeps its own stale open state across that —
+          uncontrolled, and UI SDK keeps its own stale open state across that —
           a fresh instance starts closed, which is what "the failure is over"
           should look like. */}
       <Tooltip key={error ? "failed" : "idle"} open={error ? true : undefined}>
-        <TooltipTrigger render={<button
+        <TooltipTrigger render={<ButtonBase
             type="button"
             onClick={() => void handleOpen(pick)}
             // `pl-1` against `pr-1.5`: a 16px icon in a 24px row leaves 4px
@@ -145,7 +146,7 @@ function LocalOpenInButton({
 
       {/* Opening the menu re-reads the list — see `useOpenApps.refresh`. */}
       <DropdownMenu onOpenChange={(isOpen) => isOpen && refresh()}>
-        <DropdownMenuTrigger render={<button
+        <DropdownMenuTrigger render={<ButtonBase
             type="button"
             aria-label="Choose which app to open in"
             className={cn("flex h-6 cursor-pointer items-center rounded-r-md border-l border-border px-1 text-muted-foreground transition-colors outline-none dark:border-input hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50", variant === "details" && "h-8 w-8 justify-center border-transparent dark:border-transparent")} />}>

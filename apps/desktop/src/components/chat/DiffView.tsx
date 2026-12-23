@@ -8,6 +8,7 @@ import { useCodeThemeWithMode } from "@/hooks/useCodeTheme";
 import { useHighlighter } from "@/hooks/useHighlighter";
 import { diffSides, type EditSides } from "@/lib/diff";
 import { basename } from "@/lib/format";
+import { ButtonBase } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /// `parseDiffFromFile` is pure and synchronous but walks both files, so it is
@@ -111,8 +112,8 @@ export function MarkdownDiff({ text, children }: { text: string; children: React
   const [override, setOverride] = useState<boolean>();
   const preview = override ?? preferred === "preview";
   return <div>
-    <button className="mb-1 text-xs text-muted-foreground hover:text-foreground"
-      onClick={() => setOverride(!preview)}>{preview ? "Source diff" : "Rendered preview"}</button>
+    <ButtonBase className="mb-1 text-xs text-muted-foreground hover:text-foreground"
+      onClick={() => setOverride(!preview)}>{preview ? "Source diff" : "Rendered preview"}</ButtonBase>
     {preview ? <div className="rounded-md border p-3"><Markdown>{text}</Markdown></div> : children}
   </div>;
 }

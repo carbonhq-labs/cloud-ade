@@ -1,9 +1,9 @@
-import { useState, type MouseEvent , type ComponentProps } from "react";
+import { useState, type ComponentProps, type MouseEvent } from "react";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent as DialogPopup, DialogTitle as DialogHeading } from "@ui-sdk/react/dialog";
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Play, X } from "lucide-react";
 
 import VideoPlayer from "@/components/chat/VideoPlayer";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 
@@ -212,7 +212,7 @@ export default function ImageLightbox({
                     )}
                   >
                   {images.map((image, i) => (
-                    <button
+                    <ButtonBase
                       key={i}
                       ref={
                         i === at
@@ -234,7 +234,7 @@ export default function ImageLightbox({
                       )}
                     >
                       <Thumb item={image} className="size-full" />
-                    </button>
+                    </ButtonBase>
                   ))}
                   </div>
                 </div>

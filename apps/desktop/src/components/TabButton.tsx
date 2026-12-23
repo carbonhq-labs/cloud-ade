@@ -1,3 +1,4 @@
+import { ButtonBase } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /// One entry in a row where exactly one is on.
@@ -13,7 +14,7 @@ export default function TabButton({
   ...props
 }: { active: boolean } & React.ComponentProps<"button">) {
   return (
-    <button
+    <ButtonBase
       type="button"
       className={cn(
         "rounded-md px-2 py-1 text-ui transition-colors",

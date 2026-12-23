@@ -6,7 +6,7 @@ import LinearIcon from "@/components/LinearIcon";
 import ShortcutKeys from "@/components/ShortcutKeys";
 import { ItemTab } from "@/components/layout/ViewTabs";
 import TabStrip from "@/components/layout/TabStrip";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useDragReorder } from "@/hooks/useDragReorder";
 import { useDigitHotkey, useHotkey } from "@/hooks/useHotkey";
@@ -79,7 +79,7 @@ export default function IssueTabs({ state, alignX = 0, visible = true }: { state
         />
       ))}
       <Tooltip delay={700}>
-        <TooltipTrigger render={<button
+        <TooltipTrigger render={<ButtonBase
             type="button"
             aria-label="New list"
             onClick={newList}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, Columns3, Hash, List, Tag, UserRound } from "lucide-react";
 
 import { CirclePlayOutline12 } from "@/components/icons/nucleo";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import {
     DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem,
     DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -80,7 +80,7 @@ function BoardCard({ task, tasks, looks, now, onClick }: {
 }) {
     const claim = task.state === "claimed" ? task.claim : undefined;
     return (
-        <button type="button" className="board-task-card" onClick={onClick}>
+        <ButtonBase type="button" className="board-task-card" onClick={onClick}>
             <span className="board-task-card-heading">
                 <span className="shrink-0">{taskNumber(task.id)}</span>
                 <TaskChannel channel={task.channel} looks={looks} />
@@ -100,7 +100,7 @@ function BoardCard({ task, tasks, looks, now, onClick }: {
             )}
             <TaskRelationsSummary task={task} tasks={tasks} />
             {task.result && <span className="board-task-card-extra line-clamp-2 text-muted-foreground">{task.result}</span>}
-        </button>
+        </ButtonBase>
     );
 }
 
@@ -112,7 +112,7 @@ function ListRow({ task, selected, now, looks, onClick }: {
     onClick: () => void;
 }) {
     return (
-        <button type="button" className="board-task-list-row" aria-current={selected || undefined} onClick={onClick}>
+        <ButtonBase type="button" className="board-task-list-row" aria-current={selected || undefined} onClick={onClick}>
             <TaskStateIcon state={task.state} />
             <span className="board-task-row-id" title={taskNumber(task.id)}>{taskNumber(task.id)}</span>
             <span className="truncate" title={task.title}>{task.title}</span>
@@ -125,7 +125,7 @@ function ListRow({ task, selected, now, looks, onClick }: {
                     </>
                 ) : <time dateTime={task.createdAt}>{relativeTime(task.createdAt)}</time>}
             </span>
-        </button>
+        </ButtonBase>
     );
 }
 
@@ -247,11 +247,11 @@ export default function TasksView({
                                         </>
                                     ) : (
                                         <>
-                                            <button type="button" className="board-task-group-heading" aria-expanded={!collapsed.includes(state)}
+                                            <ButtonBase type="button" className="board-task-group-heading" aria-expanded={!collapsed.includes(state)}
                                                 onClick={() => setCollapsed(states => states.includes(state) ? states.filter(value => value !== state) : [...states, state])}>
                                                 <ChevronDown className={cn("board-task-icon text-muted-foreground", collapsed.includes(state) && "-rotate-90")} />
                                                 {TASK_STATES[state]} <span className="text-muted-foreground">{groups[state].length}</span>
-                                            </button>
+                                            </ButtonBase>
                                             {!collapsed.includes(state) && groups[state].map(task => (
                                                 <ListRow key={task.id} task={task} looks={looks} now={now} selected={selectedId === task.id} onClick={() => select(task.id)} />
                                             ))}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { ButtonBase } from "@/components/ui/button";
 import SettingRow from "@/components/settings/SettingRow";
 import { Switch } from "@/components/ui/switch";
 import { readAgentRecords, setAgentRecords, useAgentRecordsVersion } from "@/lib/agentRecords";
@@ -66,13 +67,13 @@ export default function AgentRecordsRow() {
           {old.length > 0 && ` ${names(old)} needs an update to ask.`}
           {unread.length > 0 && <>
             {` Couldn’t reach ${names(unread)}. `}
-            <button
+            <ButtonBase
               type="button"
               onClick={() => setAttempt((n) => n + 1)}
               className="rounded-sm text-foreground underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
             >
               Try again
-            </button>
+            </ButtonBase>
           </>}
           {failed.length > 0 && <span className="text-destructive"> Couldn’t save on {names(failed)}.</span>}
         </>

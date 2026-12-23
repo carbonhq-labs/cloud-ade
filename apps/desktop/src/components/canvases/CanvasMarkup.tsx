@@ -6,6 +6,8 @@ import { CanvasCommentTarget } from "@/lib/canvasChat";
 import { initialView, type CanvasCamera, type View } from "./canvasCamera";
 import { commentThreadText, type CommentPin, type Page } from "./document";
 
+import { InputBase } from "@/components/ui/input";
+import { ButtonBase } from "@/components/ui/button";
 import "./markup.css";
 
 const ink = "#168bf0";
@@ -122,13 +124,13 @@ export function CanvasMarkup({
         </g>
       </svg>
       {page.comments?.some(p => p.status === "resolved") && (
-        <button type="button" className="ce-resolved-toggle" aria-pressed={showResolved}
+        <ButtonBase type="button" className="ce-resolved-toggle" aria-pressed={showResolved}
           onPointerDown={e => e.stopPropagation()} onClick={() => setShowResolved(!showResolved)}>
           {showResolved ? "Hide resolved" : "Show resolved"}
-        </button>
+        </ButtonBase>
       )}
       {(page.comments ?? []).map((p, i) => visible(p) && (
-        <button
+        <ButtonBase
           key={p.id}
           type="button"
           className="ce-comment-pin" data-resolved={p.status === "resolved"}
@@ -144,7 +146,7 @@ export function CanvasMarkup({
           }}
         >
           {p.status === "resolved" ? "✓" : i + 1}{!!p.replies?.length && <sup>{p.replies.length}</sup>}
-        </button>
+        </ButtonBase>
       ))}
       {pin && (
         <div
@@ -176,16 +178,16 @@ export function CanvasMarkup({
             update(pin.id, p => ({ ...p, replies: [...(p.replies ?? []), message] }));
             setReply("");
           }}>
-            <input disabled={readOnly} aria-label="Reply to thread" placeholder="Write a reply" value={reply} onChange={e => setReply(e.target.value)} />
-            <button disabled={readOnly || !reply.trim()}>Reply</button>
+            <InputBase disabled={readOnly} aria-label="Reply to thread" placeholder="Write a reply" value={reply} onChange={e => setReply(e.target.value)} />
+            <ButtonBase disabled={readOnly || !reply.trim()}>Reply</ButtonBase>
           </form>
-          {target && <button type="button" disabled={sending} onClick={() => {
+          {target && <ButtonBase type="button" disabled={sending} onClick={() => {
             void sendThread(pin.id).catch(e => setSendError(String(e)));
-          }}>{sending ? "Sending…" : "Send thread to chat"}</button>}
+          }}>{sending ? "Sending…" : "Send thread to chat"}</ButtonBase>}
           {sendError && <p role="alert">{sendError}</p>}
-          <button className="ce-thread-status" disabled={readOnly} type="button" onClick={() => update(pin.id, p => ({
+          <ButtonBase className="ce-thread-status" disabled={readOnly} type="button" onClick={() => update(pin.id, p => ({
             ...p, status: p.status === "resolved" ? "open" : "resolved",
-          }))}>{pin.status === "resolved" ? "Reopen" : "Resolve"}</button>
+          }))}>{pin.status === "resolved" ? "Reopen" : "Resolve"}</ButtonBase>
         </div>
       )}
     </div>

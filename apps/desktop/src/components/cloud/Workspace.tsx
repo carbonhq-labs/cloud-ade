@@ -18,7 +18,7 @@ import { ProjectEnvironment, type Panel } from "./ProjectEnvironment";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowUp, Atom, Cloud, Plus, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Input, TextareaBase } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { canPublish, hasModelConnection, openCloudTask, openCloudSettings, request, type Chat, type Launch, type Machine, type Overview, type Resource, type Workspace as Team } from "@/lib/workspaceCloud";
 import { WorkerComposer } from "./WorkerComposer";
@@ -368,7 +368,7 @@ export function Conversation({ m, workspace, overview, close, access, full }: {
       send(false);
     }}>
       <div className="flex min-w-0 flex-1 items-end gap-2">
-        <textarea ref={composer} name="prompt" rows={full ? 3 : 1} value={prompt} onChange={e => setPrompt(e.target.value)}
+        <TextareaBase ref={composer} name="prompt" rows={full ? 3 : 1} value={prompt} onChange={e => setPrompt(e.target.value)}
           className={full || working ? "min-w-0 flex-1 resize-none px-1 outline-none" : "min-w-0 flex-1 resize-none rounded-lg border border-border px-3 py-1.5"}
           autoFocus={full} maxLength={16000} required readOnly={busy} placeholder="Send a message" aria-label="Message" onKeyDown={e => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(e.metaKey || e.ctrlKey); }

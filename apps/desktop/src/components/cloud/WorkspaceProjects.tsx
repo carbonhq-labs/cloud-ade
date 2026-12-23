@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Folder, FolderGit2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Input, TextareaBase } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { request, type Workspace, type Project, type Launch, type Overview, type Resource } from "@/lib/workspaceCloud";
 import { sizeAllowed } from "@/lib/taskOptions";
@@ -86,7 +86,7 @@ export function WorkspaceProjects({ w, overview, refresh, run, launch, share, co
                 <label className="grid gap-1">Base branch<Input name="branch" placeholder="Repository default" defaultValue={p.branch ?? ""} /></label>)}
               <MachineDefault w={w} overview={overview} p={p} />
               <label className="grid gap-1">Instructions for every Cloud task in this project
-                <textarea className="rounded-xl border border-border bg-background p-3" name="instructions" maxLength={8000} defaultValue={p.instructions} rows={3} /></label>
+                <TextareaBase className="rounded-xl border border-border bg-background p-3" name="instructions" maxLength={8000} defaultValue={p.instructions} rows={3} /></label>
               {mine && !p.archived && <Button className="justify-self-end" size="sm">Save settings</Button>}
             </fieldset>
           </form>

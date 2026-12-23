@@ -4,7 +4,7 @@ import { ArrowLeft, Cloud, FileText, Folder, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
+import { Input, TextareaBase } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { channel } from "@/lib/channel";
 import { request, requireCanvasAccess, useCloudAccount, type Workspace } from "@/lib/workspaceCloud";
@@ -159,7 +159,7 @@ function Library({ w, user, collection, search }: { w: Workspace; user: string; 
         });
       }}>
         <Input autoFocus required maxLength={200} aria-label="Title" name="title" defaultValue={draft.title} placeholder={names[draft.kind] + " name"} />
-        {(draft.kind === "page" || draft.kind === "issue") && <textarea name="body" aria-label="Content" className="min-h-44 rounded-lg border border-border bg-background p-3 select-text"
+        {(draft.kind === "page" || draft.kind === "issue") && <TextareaBase name="body" aria-label="Content" className="min-h-44 rounded-lg border border-border bg-background p-3 select-text"
           defaultValue={draft.body} placeholder={draft.kind === "issue" ? "Description" : "Write in Markdown…"} />}
         {draft.kind === "issue" && <div className="flex flex-wrap gap-3">
           <select className="rounded-full border border-border bg-background px-3 py-1" name="state" aria-label="Status" defaultValue={draft.state}>

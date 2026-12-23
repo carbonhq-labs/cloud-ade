@@ -5,6 +5,8 @@ import { Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator } from "@ui-sdk/
 import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle";
 import { NumberInput, NumberInputControl, NumberInputScrubArea } from "@ui-sdk/react/number-input";
 import { Select, SelectContent, SelectItem, SelectList, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { InputBase } from "@/components/ui/input";
+import { ButtonBase } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -298,7 +300,7 @@ function Tools({ tool, history, locked, api, extra }: { tool: Tool; history: { u
             <span key={slot.label} className="cs-tool-slot" role="group" aria-label={slot.label}>
               {button}
               <DropdownMenu>
-                <DropdownMenuTrigger render={<button type="button" className="cs-tool-more" aria-label={slot.label + " tools"} disabled={locked} />}>
+                <DropdownMenuTrigger render={<ButtonBase type="button" className="cs-tool-more" aria-label={slot.label + " tools"} disabled={locked} />}>
                     <ChevronDown size={11} />
                   </DropdownMenuTrigger>
                 <DropdownMenuContent side="bottom" sideOffset={8} collisionPadding={8} className="w-max min-w-0" aria-label={slot.label + " tools"}>
@@ -959,10 +961,10 @@ function Row({ layer, row }: { layer: Layer; row: ShownRow }) {
         <>
           {row.parent ? (
             // Out of the tab order: ← and → on the row do the same from the keyboard.
-            <button type="button" className="cs-fold" data-fold tabIndex={-1} aria-label={row.open ? "Collapse" : "Expand"}
+            <ButtonBase type="button" className="cs-fold" data-fold tabIndex={-1} aria-label={row.open ? "Collapse" : "Expand"}
               onClick={(e) => api.fold(layer.id, !row.open, e.altKey)}>
               <ChevronRight size={12} aria-hidden />
-            </button>
+            </ButtonBase>
           ) : (
             <span className="cs-fold" aria-hidden />
           )}
@@ -1003,7 +1005,7 @@ function Inspector({ doc, page, selected, editing, api, actions }: { doc: Docume
           <span className="cs-actions">{many ? <WrapActions api={api} /> : actions}</span>
         </div>
         {!many && (
-          <input
+          <InputBase
             className="cs-input"
             aria-label="Name"
             value={layer.name}
@@ -1058,7 +1060,7 @@ function WrapActions({ api }: { api: Api }) {
 export function IconAction({ label, shortcut, onClick, disabled, children }: { label: string; shortcut?: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
   return (
     <Tooltip>
-      <TooltipTrigger render={<button type="button" className="cs-icon-action" aria-label={label} disabled={disabled} onClick={onClick} />}>
+      <TooltipTrigger render={<ButtonBase type="button" className="cs-icon-action" aria-label={label} disabled={disabled} onClick={onClick} />}>
           {children}
         </TooltipTrigger>
       <TooltipContent>

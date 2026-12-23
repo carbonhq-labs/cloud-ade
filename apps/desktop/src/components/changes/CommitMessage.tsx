@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { cn } from "@/lib/utils";
+import { ButtonBase } from "@/components/ui/button";
 import type { Commit } from "@/types/events";
 
 /// The open commit's message, above the diff it explains.
@@ -61,13 +62,13 @@ export default function CommitMessage({ commit }: { commit: Commit }) {
       )}
 
       {(clipped || open) && (
-        <button
+        <ButtonBase
           type="button"
           onClick={() => setOpen((prev) => !prev)}
           className="mt-1 text-ui text-muted-foreground hover:text-foreground"
         >
           {open ? "Show less" : "Show more"}
-        </button>
+        </ButtonBase>
       )}
     </div>
   );

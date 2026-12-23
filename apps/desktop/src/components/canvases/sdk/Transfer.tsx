@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import { Copy, FileDown, ImagePlus } from "lucide-react";
 import { ToolbarButton } from "@ui-sdk/react/toolbar";
+import { ButtonBase } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { mediaAccept } from "../mediaImport";
@@ -100,7 +101,7 @@ export function TransferActions() {
       </IconAction>
       <DropdownMenu>
         <Tooltip>
-          <TooltipTrigger render={<DropdownMenuTrigger render={<button type="button" className="cs-icon-action" disabled={exporting} aria-label="Export selection" />} />}>
+          <TooltipTrigger render={<DropdownMenuTrigger render={<ButtonBase type="button" className="cs-icon-action" disabled={exporting} aria-label="Export selection" />} />}>
                 <FileDown size={14} />
               </TooltipTrigger>
           <TooltipContent>{exporting ? "Exporting…" : "Export"}</TooltipContent>

@@ -3,6 +3,7 @@ import { useChatSession } from "@/hooks/useChatSession";
 import { useNow } from "@/hooks/useNow";
 import { elapsedWords } from "@/lib/format";
 import { isToolGroup, type WorkItem } from "@/lib/transcript";
+import { ButtonBase } from "@/components/ui/button";
 import { ThreadActivity } from "../workspace/ThreadActivity";
 
 const tailSize = 7;
@@ -30,14 +31,14 @@ export function ThreadWork({ items, start, end, live, summary = "Worked", render
     end != null && end >= start ? elapsedWords(end - start).replace(/m 0s$/, "m") : null;
   return <>
     <section className="thread-work">
-      <button type="button" className="work-toggle" aria-expanded={open}
+      <ButtonBase type="button" className="work-toggle" aria-expanded={open}
         disabled={!items.length && !preview} onClick={() => setOpen(!open)}>
         <span className={live ? "thread-shine" : ""}>
           {live ? "Working" : summary}
           {Number.isFinite(start) && duration && <> for {duration}</>}
         </span>
         {live && <ThreadActivity sessionId={sessionId}/>}
-      </button>
+      </ButtonBase>
       {(visible.length > 0 || preview) && <div className={open ? "activity-history" : "activity-tail"}>
         {visible.map(item => <Fragment key={isToolGroup(item) ? item.key : item.id}>{render(item, open)}</Fragment>)}
         {preview?.(open)}

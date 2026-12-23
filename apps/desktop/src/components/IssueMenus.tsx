@@ -69,7 +69,7 @@ const NUMBERED = 9;
 ///   menu item reaches the row's own `onClick` and opens the pane behind the
 ///   menu the reader was answering.
 /// - **The keydown is stopped nowhere.** `useHotkey` listens on `document`, and
-///   Radix returns focus to this trigger when the menu closes — so a blanket
+///   UI SDK returns focus to this trigger when the menu closes — so a blanket
 ///   `stopPropagation` here silently killed every shortcut in the app from the
 ///   first time anybody opened one of these. Nothing needs it: the panel's row
 ///   ignores keys whose target is not itself, and a `button` row only activates
@@ -83,7 +83,7 @@ function GlyphMenu({
   children: React.ReactNode;
   choices: Choice[];
 }) {
-  // Controlled, so a numbered pick can close the menu it was made in. Radix
+  // Controlled, so a numbered pick can close the menu it was made in. UI SDK
   // closes on a click of its own; a key this component handles is ours to end.
   const [open, setOpen] = useState(false);
 
@@ -111,7 +111,7 @@ function GlyphMenu({
         className="w-52"
         onClick={(e) => e.stopPropagation()}
         // A digit picks the row wearing it. `preventDefault` is what takes the
-        // key off Radix's own typeahead, which composes after this handler and
+        // key off UI SDK's own typeahead, which composes after this handler and
         // would otherwise treat "3" as the start of a label to jump to.
         onKeyDown={(e) => {
           if (e.metaKey || e.ctrlKey || e.altKey) return;

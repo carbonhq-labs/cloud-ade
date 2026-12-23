@@ -24,7 +24,7 @@ import { ChevronDownOutline12, PenNib2Outline18 } from "@/components/icons/nucle
 import { TabActivityBeam, TabActivityOrb } from "@/components/layout/TabActivity";
 import { ItemTab, TitleInput } from "@/components/layout/ViewTabs";
 import TabStrip from "@/components/layout/TabStrip";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
@@ -444,7 +444,7 @@ export function CanvasLibrary({
                   key={canvasKey({ ...f, name: "" })}
                   className="relative min-w-0 rounded-lg border border-hairline bg-surface-frame/30 hover:bg-sidebar-accent/50"
                 >
-                  <button
+                  <ButtonBase
                     onClick={() => browse(f)}
                     className="flex w-full cursor-pointer items-center gap-3 p-3 pr-10 text-left"
                   >
@@ -453,7 +453,7 @@ export function CanvasLibrary({
                       <span className="block truncate text-ui font-medium">{basename(f.folder)}</span>
                       <span className="block truncate text-xs text-muted-foreground">{f.projectLabel}</span>
                     </span>
-                  </button>
+                  </ButtonBase>
                   <DropdownMenu onOpenChangeComplete={(open) => {
                     if (open || !pendingRename.current) return;
                     setRenaming(pendingRename.current);
@@ -516,10 +516,10 @@ export function CanvasLibrary({
                   {editing ? (
                     <div className={shape}>{body}</div>
                   ) : (
-                    <button disabled={archived} onClick={() => library.open(file)}
+                    <ButtonBase disabled={archived} onClick={() => library.open(file)}
                       className={cn(shape, "cursor-pointer disabled:cursor-default")}>
                       {body}
-                    </button>
+                    </ButtonBase>
                   )}
                   <DropdownMenu onOpenChangeComplete={(open) => {
                     if (open || !pendingRename.current) return;

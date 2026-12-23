@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { AppWindow, ChevronRight } from "lucide-react";
 
+import { ButtonBase } from "@/components/ui/button";
 import EventRow from "@/components/chat/EventRow";
 import { PenNib2Outline18 } from "@/components/icons/nucleo";
 import { useChatSession, useSessionPath } from "@/hooks/useChatSession";
@@ -104,7 +105,7 @@ export default function SurfaceCard({
         {/* Two buttons side by side rather than one inside the other: the row
             opens the page, the chevron opens the steps behind it. */}
         <div className="group/surface flex w-full items-center rounded-xl border border-hairline bg-card shadow-(--shadow-card) transition-colors hover:border-hairline-strong">
-          <button type="button" onClick={openIt} aria-label={label} className="flex min-w-0 flex-1 items-center gap-3 p-2.5 text-left">
+          <ButtonBase type="button" onClick={openIt} aria-label={label} className="flex min-w-0 flex-1 items-center gap-3 p-2.5 text-left">
             <span className="flex h-16 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-hairline bg-background">
               {picture}
             </span>
@@ -115,8 +116,8 @@ export default function SurfaceCard({
                 <span className="truncate">{where}</span>
               </span>
             </span>
-          </button>
-          <button
+          </ButtonBase>
+          <ButtonBase
             type="button"
             onClick={() => setOpen((prev) => !prev)}
             aria-expanded={open}
@@ -129,7 +130,7 @@ export default function SurfaceCard({
                 open ? "rotate-90 opacity-100" : "opacity-0 group-hover/surface:opacity-100 group-focus-visible/chevron:opacity-100",
               )}
             />
-          </button>
+          </ButtonBase>
         </div>
         {calls}
       </div>
@@ -138,7 +139,7 @@ export default function SurfaceCard({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <button
+      <ButtonBase
         type="button"
         onClick={openIt}
         aria-label={label}
@@ -157,9 +158,9 @@ export default function SurfaceCard({
           </span>
         </span>
         {picture}
-      </button>
+      </ButtonBase>
 
-      <button
+      <ButtonBase
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
@@ -173,7 +174,7 @@ export default function SurfaceCard({
             open ? "rotate-90 opacity-100" : "opacity-0 group-hover/surface:opacity-100 group-focus-visible/surface:opacity-100",
           )}
         />
-      </button>
+      </ButtonBase>
       {calls}
     </div>
   );

@@ -10,7 +10,7 @@ import "./atoms-workspace.css";
 import { SidebarFrame, SlidingSidebar } from "@/components/layout/AppShell";
 import { useSidebarResize } from "@/components/ResizeHandle";
 import { AGENT_NAMES } from "@/components/settings/agentConfig";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { AgentEvent, Harness, SessionStatus } from "@/types/events";
@@ -240,7 +240,7 @@ export function AtomList({ active = true, ...props }: AtomsPageProps & {
     return (
       <li key={item.id} className={cn("group/atom relative min-w-0", drag?.atom.id === item.id && "atom-dragging", landed === item.id && "atom-landed")}>
         <ContextMenu>
-          <ContextMenuTrigger render={<button type="button" {...OPENS_TAB} data-atom-id={item.id} className={pinned ? "atom-tile" : "atom-list-row"}
+          <ContextMenuTrigger render={<ButtonBase type="button" {...OPENS_TAB} data-atom-id={item.id} className={pinned ? "atom-tile" : "atom-list-row"}
               aria-current={item.id === currentId ? "page" : undefined} aria-keyshortcuts={keyshortcuts || undefined}
               onPointerDown={(e) => start(e, item)} onClick={() => onSelect(item.id)} />}>
               <span className="relative flex shrink-0">
@@ -412,7 +412,7 @@ function AtomView({ atom, act, childTasks: tasks, presence, visible, suspended, 
               <ul className="grid grid-cols-[minmax(0,1fr)] gap-0.5">
                 {waiting.map((t) => (
                   <li key={t.item.sessionId} className="min-w-0">
-                    <button
+                    <ButtonBase
                       {...OPENS_TAB}
                       type="button"
                       className="flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-ui hover:bg-muted/50"
@@ -421,7 +421,7 @@ function AtomView({ atom, act, childTasks: tasks, presence, visible, suspended, 
                       <span className="size-1.5 shrink-0 rounded-full bg-accent-command" />
                       <span className="min-w-0 flex-1 truncate" onPointerEnter={titleIfTruncated}>{t.item.title}</span>
                       <span className="shrink-0 text-muted-foreground">Open</span>
-                    </button>
+                    </ButtonBase>
                   </li>
                 ))}
               </ul>

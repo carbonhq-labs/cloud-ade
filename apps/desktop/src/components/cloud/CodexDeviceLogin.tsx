@@ -3,7 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, ChevronLeft, Copy, LoaderCircle } from "lucide-react";
 import { ExternalLinkOutline18 } from "@/components/icons/nucleo";
 import { drawer } from "@/components/settings/ConnectionCard";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cloudProviders } from "@/lib/cloudAccounts";
 import { invoke, LOCAL } from "@/lib/transport";
@@ -113,10 +113,10 @@ export default function CodexDeviceLogin({ owner, workspace, replacing, close, s
       className={`${drawer} grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0`}>
       <DialogHeader className="gap-2 px-5 pt-5">
         <div className="flex items-center gap-2.5 pr-6">
-          <button type="button" disabled={saving} aria-label="Back to connections" onClick={close}
+          <ButtonBase type="button" disabled={saving} aria-label="Back to connections" onClick={close}
             className="-ml-1 cursor-pointer rounded-sm text-muted-foreground hover:text-foreground">
             <ChevronLeft className="size-4" />
-          </button>
+          </ButtonBase>
           <DialogTitle className="text-sm">Connect Codex</DialogTitle>
         </div>
         <DialogDescription>Approving the code signs Codex in on this Mac, replacing its current account. You can then use the same sign-in in Cloud.</DialogDescription>
@@ -169,10 +169,10 @@ export default function CodexDeviceLogin({ owner, workspace, replacing, close, s
         {notice && <p role="alert" className="text-destructive">{notice}</p>}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-4">
-        <button type="button" className="mr-auto inline-flex cursor-pointer items-center gap-1 text-[#405bd7] hover:underline dark:text-[#819aff]"
+        <ButtonBase type="button" className="mr-auto inline-flex cursor-pointer items-center gap-1 text-[#405bd7] hover:underline dark:text-[#819aff]"
           onClick={() => open(cloudProviders.codex.help)}>
           Having trouble signing in? <ExternalLinkOutline18 className="size-3" />
-        </button>
+        </ButtonBase>
         <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={close}>Cancel</Button>
         {step.state === "verified" && <Button type="button" size="sm" disabled={saving} onClick={() => void connect(step.account)}>
           {saving ? "Saving…" : "Use in Cloud"}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, ChevronRight, Laptop, Plus, Server } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { LOCAL_MACHINE, LOCAL_MACHINE_LOWER } from "@/lib/platform";
 import { useLocalServer, useServers } from "@/lib/servers";
@@ -39,13 +39,13 @@ export default function DevicesSettings({ reveal }: { reveal?: string }) {
         {devices.map((s,i) => {
           const status = s ? statusOf(s) : { tone:"busy" as const, label:"Connecting…" };
           const Icon = i ? Server : Laptop;
-          return <button key={s?.id ?? LOCAL} className="flex w-full items-center gap-3 text-left hover:bg-foreground/5" onClick={() => pick(i && s ? s.id : LOCAL)}>
+          return <ButtonBase key={s?.id ?? LOCAL} className="flex w-full items-center gap-3 text-left hover:bg-foreground/5" onClick={() => pick(i && s ? s.id : LOCAL)}>
             <span className="grid size-8 shrink-0 place-items-center rounded-md bg-foreground/8"><Icon className="size-4" /></span>
             <span className="truncate">{i ? s?.name : name}
               <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground"><Dot tone={status.tone} className="size-1.5" />{status.label}{!i && ", " + LOCAL_MACHINE_LOWER}</span>
             </span>
             <ChevronRight className="ml-auto size-3 text-muted-foreground" />
-          </button>;
+          </ButtonBase>;
         })}
       </div>
     </section>

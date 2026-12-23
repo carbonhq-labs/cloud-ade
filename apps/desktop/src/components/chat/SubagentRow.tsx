@@ -1,4 +1,5 @@
 import { ChevronRight } from "lucide-react";
+import { ButtonBase } from "@/components/ui/button";
 import SubagentAvatar from "@/components/SubagentAvatar";
 
 import { runAvatarState } from "@/lib/subagentAvatars";
@@ -33,7 +34,7 @@ export default function SubagentRow({
   const running = !run.done && !run.background;
 
   return (
-    <button
+    <ButtonBase
       type="button"
       onClick={() => onOpen(run.id)}
       className="group flex w-full cursor-pointer items-center gap-2 text-left text-chat"
@@ -50,6 +51,6 @@ export default function SubagentRow({
       </span>
 
       <ChevronRight className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
-    </button>
+    </ButtonBase>
   );
 }

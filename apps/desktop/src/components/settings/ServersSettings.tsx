@@ -20,7 +20,7 @@ import { CancelOrConfirm } from "@/components/settings/InRowConfirm";
 import SettingsHeaderAction from "@/components/settings/headerAction";
 import ServerSetupDialog from "@/components/settings/ServerSetupDialog";
 import { ServerNameField } from "@/components/settings/ServerNameField";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -411,7 +411,7 @@ function Pick({
   noteClass?: string;
 }) {
   return (
-    <button
+    <ButtonBase
       type="button"
       data-pick={id}
       aria-current={active || undefined}
@@ -438,7 +438,7 @@ function Pick({
         <span className="truncate text-ui font-medium">{name}</span>
         <span className={cn("truncate text-xs text-muted-foreground", noteClass)}>{note}</span>
       </span>
-    </button>
+    </ButtonBase>
   );
 }
 
@@ -545,7 +545,7 @@ function ServerPane({
             // and where drill-in and a closed rename field put focus.
             <>
               <h3 className="flex min-w-0">
-                <button
+                <ButtonBase
                   type="button"
                   data-pane-heading
                   // The name stays the heading's name; renaming is its description.
@@ -554,7 +554,7 @@ function ServerPane({
                   className={cn(HEADING, "cursor-text rounded-sm text-left decoration-border underline-offset-4 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50")}
                 >
                   {server.name}
-                </button>
+                </ButtonBase>
               </h3>
               <span id={renameHint} className="sr-only">Rename</span>
             </>
@@ -892,13 +892,13 @@ const STRIP_ICON =
 
 function CopyIcon({ label, done, onClick }: { label: string; done: boolean; onClick: () => void }) {
   return (
-    <button type="button" aria-label={done ? `${label.replace("Copy ", "")} copied` : label} onClick={onClick} className={STRIP_ICON}>
+    <ButtonBase type="button" aria-label={done ? `${label.replace("Copy ", "")} copied` : label} onClick={onClick} className={STRIP_ICON}>
       {/* Both glyphs stay mounted and cross-fade, so the check eases in and back out. */}
       <span className="relative flex size-3.5">
         <CheckOutline18 aria-hidden className={cn("absolute inset-0 size-3.5", SWAP, done ? SHOWN : HIDDEN)} />
         <CopyOutline18 aria-hidden className={cn("size-3.5", SWAP, done ? HIDDEN : SHOWN)} />
       </span>
-    </button>
+    </ButtonBase>
   );
 }
 
@@ -931,9 +931,9 @@ function PairButton() {
 
   return (
     <>
-      <button type="button" aria-label="Pair a phone" onClick={show} className={STRIP_ICON}>
+      <ButtonBase type="button" aria-label="Pair a phone" onClick={show} className={STRIP_ICON}>
         <QrcodeOutline18 className="size-3.5" />
-      </button>
+      </ButtonBase>
       <Dialog open={open} onOpenChange={(next) => !next && close()}>
         <DialogContent className="max-w-80">
           <DialogHeader>

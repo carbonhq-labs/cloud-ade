@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Settings as SettingsIcon } from "lucide-react";
 import LogoOrb from "../LogoOrb";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { Switch } from "@/components/ui/switch";
@@ -177,13 +177,13 @@ export function ReviewForm({ w, project, overview, pull, agentOnly, picker, head
     return <div className="pull-review">
       {workflow.notice}
       <span role="status">{latest ? "Latest review · " + latest.state : "Not reviewed yet"}</span>
-      <button className="pull-blue" onClick={configure}><SettingsIcon/>Review settings</button>
+      <ButtonBase className="pull-blue" onClick={configure}><SettingsIcon/>Review settings</ButtonBase>
       {error && <p role="alert" className="text-destructive">{error}</p>}
       {canRun ? <>
         <div className="pull-control">
-          <button disabled={busy || running} onClick={() => void run(pull)}>
+          <ButtonBase disabled={busy || running} onClick={() => void run(pull)}>
             <LogoOrb state="idle" size={15}/>{busy || running ? "Reviewing…" : "Run Carbon review"}
-          </button>
+          </ButtonBase>
           <DropdownMenu>
             <DropdownMenuTrigger aria-label="Review options"><ChevronDown/></DropdownMenuTrigger>
             <DropdownMenuContent className="pull-menu" align="end">

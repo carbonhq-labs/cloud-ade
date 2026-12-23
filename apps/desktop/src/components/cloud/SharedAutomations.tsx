@@ -8,7 +8,7 @@ import { cadence, describeTrigger, Endpoint, SlackSecret, TriggerFields, type De
 import { Cloud, Plus, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { Input, TextareaBase } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { isCloudConversation, usesSubscription, request, type ModelProvider, useCloudAccount, type Overview, type Project, type Provider, type Workspace } from "@/lib/workspaceCloud";
 
@@ -304,7 +304,7 @@ function Editor({ w, overview, copy, create, cancel }: {
     {copy && !copy.initialTrigger && <p>The local automation stays unchanged. Review the copy and choose when it runs.</p>}
     <div className="grid gap-2">
       <Input aria-label="Name" name="name" required maxLength={80} placeholder="Name" defaultValue={copy?.name} />
-      <textarea aria-label="Instructions" name="prompt" required maxLength={12000} placeholder="Instructions" rows={3}
+      <TextareaBase aria-label="Instructions" name="prompt" required maxLength={12000} placeholder="Instructions" rows={3}
         defaultValue={copy?.prompt} className="resize-y rounded-lg border border-input bg-transparent p-2.5 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50" />
     </div>
     <div className="grid gap-2 border-y border-border py-3">

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileText, Image as ImageIcon, Loader2, MessageSquare, Upload } from "lucide-react";
 import ImageLightbox, { Thumb } from "@/components/chat/ImageLightbox";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { useHotkey } from "@/hooks/useHotkey";
 import { uploadSpaceAsset } from "@/hooks/usePageAssets";
 import type { PageTarget } from "@/lib/pages";
@@ -98,7 +98,7 @@ export default function ImagesGallery({ active, query, visibleProjects, onPage, 
         {uploading ? <Loader2 className="animate-spin" /> : <Upload />}{uploading ? "Uploading…" : "Upload images"}
       </Button>
     </header>
-    {readError && <div role="alert" className="spaces-error">{readError}<button onClick={() => void refresh()}>Retry</button></div>}
+    {readError && <div role="alert" className="spaces-error">{readError}<ButtonBase onClick={() => void refresh()}>Retry</ButtonBase></div>}
     {uploadError && <div role="alert" className="spaces-error">{uploadError}</div>}
     {loading ? <div role="status" className="spaces-empty"><Loader2 className="size-5 animate-spin" /><p>Loading images…</p></div>
       : listed.length === 0 && readError ? null : listed.length === 0 ? <div className="spaces-empty"><ImageIcon className="size-8 text-muted-foreground/60" />
@@ -109,17 +109,17 @@ export default function ImagesGallery({ active, query, visibleProjects, onPage, 
           const key = qualify(row.path, row.server);
           const source = row.pageId || row.sessionId;
           return <article key={key} className="min-w-0">
-            <button type="button" className="block w-full cursor-zoom-in text-left" onClick={() => setSelected(key)} aria-label={`Preview ${row.name}`}>
+            <ButtonBase type="button" className="block w-full cursor-zoom-in text-left" onClick={() => setSelected(key)} aria-label={`Preview ${row.name}`}>
               <Thumb item={previews[i]} className="aspect-[4/3] w-full rounded-lg border border-border bg-muted" />
               <span className="mt-2 block truncate text-ui font-medium" title={row.name}>{row.name}</span>
-            </button>
-            {source ? <button type="button" className="mt-1 flex max-w-full items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground" onClick={() => {
+            </ButtonBase>
+            {source ? <ButtonBase type="button" className="mt-1 flex max-w-full items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground" onClick={() => {
               if (row.pageId) onPage({ id: row.pageId, server: row.server }, row.sourceTitle);
               else if (row.sessionId) { noteSession(row.sessionId, row.server); onSession(row.sessionId); }
             }}>
               {row.pageId ? <FileText className="size-3 shrink-0" /> : <MessageSquare className="size-3 shrink-0" />}
               <span className="truncate">{row.sourceTitle || (row.pageId ? "Open Page" : "Open session")}</span>
-            </button> : <span className="mt-1 block text-xs text-muted-foreground">Uploaded to Spaces</span>}
+            </ButtonBase> : <span className="mt-1 block text-xs text-muted-foreground">Uploaded to Spaces</span>}
           </article>;
         })}
       </div>}

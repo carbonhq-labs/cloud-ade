@@ -1,6 +1,7 @@
 import { fileSrc } from "@/lib/transport";
 import { useState } from "react";
 
+import { ButtonBase } from "@/components/ui/button";
 import ImageLightbox from "@/components/chat/ImageLightbox";
 import { basename } from "@/lib/format";
 import { useSessionPath } from "@/hooks/useChatSession";
@@ -85,7 +86,7 @@ export default function ImageRow({
         )}
       >
         {shown.map((image, i) => (
-          <button
+          <ButtonBase
             key={i}
             type="button"
             onClick={() => setOpenIndex(i)}
@@ -117,20 +118,20 @@ export default function ImageRow({
                   : "max-h-80 max-w-full border border-border",
               )}
             />
-          </button>
+          </ButtonBase>
         ))}
 
         {/* Sized like the pictures it stands among, but only in the variant
             where they have a size. */}
         {hidden > 0 && sent && (
-          <button
+          <ButtonBase
             type="button"
             onClick={() => setOpenIndex(MAX_SHOWN)}
             aria-label={`Show ${hidden} more image${hidden > 1 ? "s" : ""}`}
             className="size-20 rounded-md bg-card text-chat text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             +{hidden}
-          </button>
+          </ButtonBase>
         )}
       </div>
 
@@ -139,13 +140,13 @@ export default function ImageRow({
           instead. Opens on the first picture it stands for, not on the first in
           the set: the reader clicked it to see what they hadn't seen. */}
       {hidden > 0 && !sent && (
-        <button
+        <ButtonBase
           type="button"
           onClick={() => setOpenIndex(MAX_SHOWN)}
           className="text-chat text-muted-foreground transition-colors hover:text-foreground"
         >
           +{hidden} more image{hidden > 1 ? "s" : ""}
-        </button>
+        </ButtonBase>
       )}
 
       <ImageLightbox

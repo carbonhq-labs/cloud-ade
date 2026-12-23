@@ -1,7 +1,7 @@
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { Hash, Inbox, Shapes, Tag, UserRound } from "lucide-react";
 import { ChevronDownOutline12 } from "@/components/icons/nucleo";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -67,11 +67,11 @@ function InboxGroup({ label, count, children }: { label: string; count?: number;
   return (
     <section>
       <h2>
-        <button type="button" className="board-inbox-group" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}>
+        <ButtonBase type="button" className="board-inbox-group" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}>
           <ChevronDownOutline12 aria-hidden="true" className="size-2.5 shrink-0 text-muted-foreground" />
           {label}
           {count !== undefined && <span className="font-normal text-muted-foreground">{count}</span>}
-        </button>
+        </ButtonBase>
       </h2>
       <ul className="board-view-list" id={id} hidden={!expanded}>{children}</ul>
     </section>

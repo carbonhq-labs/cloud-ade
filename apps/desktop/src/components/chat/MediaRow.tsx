@@ -1,6 +1,7 @@
 import { fileSrc } from "@/lib/transport";
 import { useState } from "react";
 
+import { ButtonBase } from "@/components/ui/button";
 import ImageLightbox, { Thumb, type LightboxImage } from "@/components/chat/ImageLightbox";
 import ImageRow from "@/components/chat/ImageRow";
 import VideoPlayer from "@/components/chat/VideoPlayer";
@@ -45,7 +46,7 @@ export default function MediaRow({ media }: { media: Media[] }) {
   return (
     <div className="flex max-w-full flex-wrap gap-1.5">
       {items.slice(0, MAX_SHOWN).map((item, i) => (
-        <button
+        <ButtonBase
           key={i}
           type="button"
           onClick={() => setOpenIndex(i)}
@@ -53,18 +54,18 @@ export default function MediaRow({ media }: { media: Media[] }) {
           className="size-20 cursor-zoom-in overflow-hidden rounded-md border border-border transition-opacity hover:opacity-90"
         >
           <Thumb item={item} className="size-full" />
-        </button>
+        </ButtonBase>
       ))}
 
       {hidden > 0 && (
-        <button
+        <ButtonBase
           type="button"
           onClick={() => setOpenIndex(MAX_SHOWN)}
           aria-label={`Show ${hidden} more`}
           className="size-20 rounded-md bg-card text-chat text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         >
           +{hidden}
-        </button>
+        </ButtonBase>
       )}
 
       <ImageLightbox

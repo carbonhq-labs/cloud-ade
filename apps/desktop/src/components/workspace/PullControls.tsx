@@ -7,6 +7,7 @@ import { readDraft, useDraft } from "@/hooks/useDraft";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import Avatar from "../Avatar";
 import { Button } from "../ui/button";
+import { TextareaBase } from "@/components/ui/input";
 import { PullOptions } from "./PullOptions";
 
 type Person = { login: string; avatarUrl: string };
@@ -133,7 +134,7 @@ export function PullComment(props: PullProps & { dictation?: (target: string) =>
   return <div className="pull-comment conversation-composer mt-4">
     <form className="composer-card" onSubmit={event => { event.preventDefault(); void send(); }}>
       <div className="composer-input-row flex flex-wrap gap-1">
-        <textarea rows={1} aria-label="Leave a comment" placeholder="Leave a comment"
+        <TextareaBase rows={1} aria-label="Leave a comment" placeholder="Leave a comment"
           className="scrollbar-overlay field-sizing-content min-w-0 max-w-full resize-none px-1 py-1 text-foreground outline-none placeholder:text-muted-foreground/75"
           style={{ flex: text.includes("\n") ? "1 1 100%" : "1 1 max-content" }}
           value={text} onChange={e => setText(e.target.value)} onKeyDown={e => {

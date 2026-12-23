@@ -4,7 +4,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useId, useState } from "react";
 
 import FileIcon from "@/components/FileIcon";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -76,10 +76,10 @@ function DownloadRow({ entry, run, copy }: {
     <li className={cn("group flex h-[calc(var(--spacing)*8+var(--download-row-inset)*2)] items-center gap-3 px-(--download-row-inset) [--download-row-inset:9px] hover:bg-foreground/6 focus-within:bg-foreground/6 has-[[data-open]]:bg-foreground/6", itemShape)}>
       <DownloadIcon name={entry.name} />
       <div className="min-w-0 flex-1">
-        <button type="button" disabled={!available} title={entry.name} onClick={open}
+        <ButtonBase type="button" disabled={!available} title={entry.name} onClick={open}
           className="block w-full truncate rounded text-left text-[12px]/[17px] enabled:cursor-pointer focus-visible:outline-2 focus-visible:outline-ring">
           {entry.name}
-        </button>
+        </ButtonBase>
         <p title={entry.state === "failed" ? entry.error : undefined}
           className="mt-px truncate text-[11px]/[17px] font-medium text-[color:color-mix(in_srgb,var(--muted-foreground)_80%,var(--surface-card))]">
           {description(entry)}

@@ -5,6 +5,7 @@ import { useBackdrop, useIntensity } from "@/lib/viewPreferences";
 import { accountImage, changeWallpaper, readImage, useWallpaper } from "@/lib/wallpapers";
 import { request } from "@/lib/workspaceCloud";
 import { SelectField } from "../ui/select-field";
+import { ButtonBase } from "@/components/ui/button";
 import SettingRow from "./SettingRow";
 
 export default function BackgroundSettings() {
@@ -69,11 +70,11 @@ function Background({ owner }: { owner: string }) {
           event.currentTarget.value = "";
           if (file) void run(async () => changeWallpaper(owner, await readImage(file)));
         }}/>
-        <button className="appearance-image" aria-label="Choose dashboard background" disabled={busy} onClick={() => input.current?.click()}>
+        <ButtonBase className="appearance-image" aria-label="Choose dashboard background" disabled={busy} onClick={() => input.current?.click()}>
           {current ? <img src={current.image} alt=""/> : <Image/>}
-        </button>
-        <button className="appearance-action" disabled={busy} aria-label="Edit dashboard background" onClick={() => input.current?.click()}><SquarePen/></button>
-        {current && <button className="appearance-action" disabled={busy} aria-label="Clear dashboard background" onClick={() => run(() => changeWallpaper(owner, null))}><X/></button>}
+        </ButtonBase>
+        <ButtonBase className="appearance-action" disabled={busy} aria-label="Edit dashboard background" onClick={() => input.current?.click()}><SquarePen/></ButtonBase>
+        {current && <ButtonBase className="appearance-action" disabled={busy} aria-label="Clear dashboard background" onClick={() => run(() => changeWallpaper(owner, null))}><X/></ButtonBase>}
       </SettingRow>
       <SettingRow asGroup id="background-effect" label="Background effect">
         <SelectField label="Background effect" value={effect} onChange={setEffect}
@@ -87,20 +88,20 @@ function Background({ owner }: { owner: string }) {
       </SettingRow>}
       <SettingRow asGroup id="account-wallpapers" label="Account wallpapers"
         description={owner ? "Synced to every device you sign in on" : "Sign in to save wallpapers across devices"}>
-        <button className="appearance-action" disabled={!owner || !current || !!current.id || busy} onClick={() => run(save)}>
+        <ButtonBase className="appearance-action" disabled={!owner || !current || !!current.id || busy} onClick={() => run(save)}>
           <CloudUpload/> Save current
-        </button>
+        </ButtonBase>
       </SettingRow>
       <div className="flex flex-wrap gap-3 text-muted-foreground">
         {!items.length && <span>No wallpapers yet. Save your current background to see it here.</span>}
         {items.map((item, index) => <div key={item.id} className="relative">
-          <button disabled={busy} className="appearance-image" aria-label={"Use wallpaper " + (index + 1)}
+          <ButtonBase disabled={busy} className="appearance-image" aria-label={"Use wallpaper " + (index + 1)}
             aria-pressed={current?.id === item.id} onClick={() => run(() => changeWallpaper(owner, item))}>
             <img src={item.image} alt=""/>
-          </button>
-          <button disabled={busy} aria-label={"Remove wallpaper " + (index + 1)}
+          </ButtonBase>
+          <ButtonBase disabled={busy} aria-label={"Remove wallpaper " + (index + 1)}
             className="absolute -top-2 -right-2 grid size-5 place-items-center rounded-full border bg-card"
-            onClick={() => run(() => remove(item.id))}><X size={12}/></button>
+            onClick={() => run(() => remove(item.id))}><X size={12}/></ButtonBase>
         </div>)}
       </div>
       {error && <p role="alert" className="text-destructive">{error}</p>}

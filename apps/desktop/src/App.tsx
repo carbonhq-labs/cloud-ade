@@ -25,7 +25,7 @@ import { ExternalLink, FileDiff, MessageSquare, Minimize2, Plus } from "lucide-r
 import { SessionToolBody, SessionToolIcon } from "@/components/layout/SessionToolTab";
 import { EMPTY_DOCK, dockTab, closeDockTab, expandTab, isTerminalView, terminalView, terminalLabel, reconcileTerminals, type TerminalView, type TerminalTab, type SessionDock } from "@/lib/sessionDock";
 
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import SubscriptionUsageButton from "@/components/SubscriptionUsageButton";
 import ProfileMenu from "@/components/profile/ProfileMenu";
 import ProfilePage from "@/components/profile/ProfilePage";
@@ -4577,7 +4577,7 @@ function App() {
           {/* A hidden session has no sidebar row, so this is the way back to
               the crew it sits in. */}
           {breadcrumb && (
-            <button
+            <ButtonBase
               type="button"
               onClick={() =>
                 goToSession(() => void handleSelectSessionIndexItem(hiddenParent.sessionId))
@@ -4585,7 +4585,7 @@ function App() {
               className="max-w-40 shrink-0 cursor-pointer truncate text-ui text-muted-foreground transition-colors hover:text-foreground"
             >
               {hiddenParent.title} /
-            </button>
+            </ButtonBase>
           )}
           {/* Keep each strip's local state across page switches; hidden strips release their shortcuts. */}
           {canvasHome && !settingsOpen && <CanvasTabs library={canvasLibrary} alignX={tabsStart} />}

@@ -29,7 +29,7 @@ import Avatar from "@/components/Avatar";
 import OpenInButton from "@/components/OpenInButton";
 import PrStateIcon from "@/components/PrStateIcon";
 import { Markdown } from "@/components/chat/Markdown";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import Spinner from "@/components/ui/spinner";
 import {
   DropdownMenu,
@@ -235,14 +235,14 @@ export function MissingCli({
           carries its own padding on the side the text doesn't. */}
       <div className="flex items-center gap-1 rounded-md border border-border py-1 pr-1 pl-2 dark:border-input">
         <code className="font-mono text-code text-foreground">{command}</code>
-        <button
+        <ButtonBase
           type="button"
           aria-label={`Copy ${command}`}
           onClick={() => void copy(command)}
           className="flex size-6 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-        </button>
+        </ButtonBase>
       </div>
 
       <div className="flex items-center gap-1.5">
@@ -333,7 +333,7 @@ function PrRow({ cwd, prs, refresh, select, newThread, dictation, act, acting }:
   const toolbar = (tools: ReactNode) => <>
     <div className="pull-toolbar">
       {tabs.map(tab =>
-        <button key={tab} className="pull-control" aria-pressed={tab === view} onClick={() => switchTo(tab)}>{tab}</button>)}
+        <ButtonBase key={tab} className="pull-control" aria-pressed={tab === view} onClick={() => switchTo(tab)}>{tab}</ButtonBase>)}
       <span className="flex-1"/>
       {tools}
       {view === "Guide" && pr.state === "OPEN" && <DropdownMenu>
@@ -553,10 +553,10 @@ function CheckRow({ check }: { check: PrCheck }) {
 
   return <details className="pull-check">
     <summary><Icon className={tone}/><span className="min-w-0 truncate">{check.name}</span>
-      {check.url && <button className="ml-auto" aria-label={"Open log for " + check.name} onClick={e => {
+      {check.url && <ButtonBase className="ml-auto" aria-label={"Open log for " + check.name} onClick={e => {
         e.preventDefault();
         void openUrl(check.url!);
-      }}><ArrowUpRight/></button>}
+      }}><ArrowUpRight/></ButtonBase>}
     </summary>
     <span className="inline-flex items-center gap-1.5"><Avatar src={check.avatar} name={check.name}/>
       {check.workflow && check.workflow + " · "}{check.state}</span>
@@ -600,7 +600,7 @@ function CommentCard({ comment }: { comment: PrComment }) {
 
   return (
     <article className="mt-3 px-1">
-      <button
+      <ButtonBase
         type="button"
         onClick={() => setOpen((v) => !v)}
         disabled={!expandable}
@@ -645,7 +645,7 @@ function CommentCard({ comment }: { comment: PrComment }) {
         <span className={cn("shrink-0 text-muted-foreground", !preview && !count && "ml-auto")}>
           {relativeTime(comment.createdAt)}
         </span>
-      </button>
+      </ButtonBase>
 
       {open && (
         <div className="mb-1 mt-1 flex flex-col gap-2 pl-6">
@@ -655,7 +655,7 @@ function CommentCard({ comment }: { comment: PrComment }) {
           {body && <Markdown className="text-ui">{body}</Markdown>}
 
           <Nest comments={replies} />
-          <button className="pull-blue w-fit" onClick={() => void openUrl(comment.url)}>View on GitHub <ExternalLink/></button>
+          <ButtonBase className="pull-blue w-fit" onClick={() => void openUrl(comment.url)}>View on GitHub <ExternalLink/></ButtonBase>
         </div>
       )}
     </article>

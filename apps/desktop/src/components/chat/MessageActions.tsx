@@ -54,7 +54,7 @@ export default function MessageActions({
       )}
     >
       {time && <time dateTime={ts} className={cn("message-time pr-1 text-ui text-muted-foreground tabular-nums", thread && "pl-1")}>{time}</time>}
-      {/* Radix closes a tooltip on the click that triggered it and reopens it
+      {/* UI SDK closes a tooltip on the click that triggered it and reopens it
           only on the next pointer move, so the label vanished under a still
           cursor. The pointer and the answer both hold it open instead. */}
       {text && <Tooltip open={open || pointerOver || settled} onOpenChange={setOpen}>

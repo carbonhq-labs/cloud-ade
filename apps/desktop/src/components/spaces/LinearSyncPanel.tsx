@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Check, ExternalLink, Link2, Loader2, RefreshCw, Unlink } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { pageKey, type LocatedPage, type Page } from "@/lib/pages";
@@ -137,7 +137,7 @@ export default function LinearSyncPanel({ page, dirty, active, onPageUpdated }: 
   return <div className="flex flex-col gap-2 border-b border-border px-[5.5%] py-2.5">
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <Link2 className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.5} />
-      <button className="inline-flex min-w-0 items-center gap-1.5 font-medium hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={(event) => openLink(state.link!.url, event)} aria-label="Open original Linear document">Linear<ExternalLink className="size-3" /></button>
+      <ButtonBase className="inline-flex min-w-0 items-center gap-1.5 font-medium hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={(event) => openLink(state.link!.url, event)} aria-label="Open original Linear document">Linear<ExternalLink className="size-3" /></ButtonBase>
       <span className="text-muted-foreground" aria-hidden="true">·</span>
       <span role="status" className="inline-flex items-center gap-1.5 text-muted-foreground">{busy ? <Loader2 className="size-3 animate-spin" /> : state.status === "synced" && !dirty ? <Check className="size-3" /> : problem || state.conflict ? <AlertCircle className="size-3" /> : null}{status}</span>
       {state.link.lastSyncedAt && <Tooltip><TooltipTrigger render={<span tabIndex={0} className="text-muted-foreground" />}>{relativeTime(state.link.lastSyncedAt)}</TooltipTrigger><TooltipContent>Last synced {new Date(state.link.lastSyncedAt).toLocaleString()}</TooltipContent></Tooltip>}

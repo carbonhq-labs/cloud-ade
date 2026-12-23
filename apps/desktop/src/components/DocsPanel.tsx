@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Eye, Loader2, Pencil, X } from "lucide-react";
 
+import { TextareaBase } from "@/components/ui/input";
 import FileIcon from "@/components/FileIcon";
 import IconToggle from "@/components/IconToggle";
 import { Markdown } from "@/components/chat/Markdown";
@@ -14,7 +15,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import ShortcutKeys from "@/components/ShortcutKeys";
 import {
   Tooltip,
@@ -211,14 +212,14 @@ function Chip({
               ? "bg-sidebar-accent text-sidebar-accent-foreground"
               : "text-muted-foreground hover:text-foreground",
           )} />}>
-          <button
+          <ButtonBase
             type="button"
             onClick={onSelect}
             className="flex min-w-0 items-center gap-1.5 py-1"
           >
             <FileIcon path={doc.path} className="size-3.5" />
             <span className="max-w-40 truncate">{name}</span>
-          </button>
+          </ButtonBase>
 
           {/* Amber where the file has also moved on disk, the same yellow the
               sidebar's "waiting on you" rail mark takes — it says the same
@@ -240,7 +241,7 @@ function Chip({
           something this app can no longer do — and the file would land with
           the very text the reader was told had been thrown away. A save is a
           keystroke's worth of wait; the button comes back on its own. */}
-          <button
+          <ButtonBase
             type="button"
             onClick={onClose}
             disabled={saving}
@@ -248,7 +249,7 @@ function Chip({
             className="shrink-0 rounded-sm p-0.5 opacity-60 transition-opacity hover:opacity-100 disabled:pointer-events-none disabled:opacity-30"
           >
             <X className="size-3" strokeWidth={1.5} />
-          </button>
+          </ButtonBase>
         </TooltipTrigger>
 
       {/* Nothing to say where the chord cannot fire, and an empty box under the
@@ -332,7 +333,7 @@ function Body({ sessionId, doc }: { sessionId: string | null; doc: Doc }) {
   }
 
   return (
-    <textarea
+    <TextareaBase
       // Per doc, so switching chips gives each file its own element and the
       // caret cannot arrive in one file where it was left in another. The tab
       // being hidden keeps this mounted either way.

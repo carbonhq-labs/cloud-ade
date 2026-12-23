@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ComponentType } from "react";
 import { Building2, ChevronRight, Cloud, FolderGit2, User, UserPen } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { TextareaBase } from "@/components/ui/input";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
@@ -125,7 +126,7 @@ export default function InstructionsSettings({ projects }: { projects: Project[]
           renderIcon={value => value.startsWith("cloud:") ? <Cloud className="size-3.5" /> : <FolderGit2 className="size-3.5" />} />}
       </header>
       <div className="settings-card settings-list">
-        {files.map(f => <button key={f.id} type="button" data-setting={f.setting} aria-label={f.setting}
+        {files.map(f => <ButtonBase key={f.id} type="button" data-setting={f.setting} aria-label={f.setting}
           className="flex w-full cursor-pointer items-center gap-3 px-3 py-3 text-left hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
           onClick={() => setOpen(f.id)}>
           <span className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground"><f.Icon className="size-4" /></span>
@@ -137,7 +138,7 @@ export default function InstructionsSettings({ projects }: { projects: Project[]
             <span className="block truncate text-muted-foreground">{preview(f.text) || "Empty"}</span>
           </span>
           <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
-        </button>)}
+        </ButtonBase>)}
       </div>
       {!localOnlyBuild && !workspace && <p className="px-(--settings-inset) text-muted-foreground">Sign in to Carbon Cloud to share instructions with your workspace.</p>}
     </section>
@@ -184,7 +185,7 @@ function Editor({ file, close }: { file: File; close: () => void }) {
       <SheetDescription>{file.description}</SheetDescription>
     </div>
     <div className="flex min-h-0 flex-1 flex-col gap-2 px-5">
-      <textarea aria-label={file.heading} autoFocus={!file.locked} readOnly={!!file.locked} maxLength={file.limit}
+      <TextareaBase aria-label={file.heading} autoFocus={!file.locked} readOnly={!!file.locked} maxLength={file.limit}
         placeholder={file.locked ? "No instructions yet" : "Write instructions in Markdown"} value={draft}
         onChange={e => { setDraft(e.target.value); setError(""); }}
         className="min-h-0 flex-1 resize-none rounded-xl border border-border bg-background px-3 py-2.5 text-ui outline-none focus-visible:border-ring read-only:text-muted-foreground" />

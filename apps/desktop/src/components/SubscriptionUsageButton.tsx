@@ -70,7 +70,7 @@ export default function SubscriptionUsageButton({ onAccounts }: { onAccounts: ()
   const [card, setCard] = useState<HTMLDivElement | null>(null);
   useBrowserCut(card, open);
   // A click on the browser page lands in Chromium, never in this document,
-  // so Radix's outside-click never fires; the webview losing focus does.
+  // so UI SDK's outside-click never fires; the webview losing focus does.
   useEffect(() => {
     if (!open) return;
     const close = () => setOpen(false);

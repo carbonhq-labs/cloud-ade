@@ -11,6 +11,8 @@ import BranchSelector from "./BranchSelector";
 import BranchSwitchDialog from "./BranchSwitchDialog";
 import type { ComposerToolbarProps } from "./ComposerToolbar";
 import ProjectSelector from "./ProjectSelector";
+import { InputBase } from "@/components/ui/input";
+import { ButtonBase } from "@/components/ui/button";
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import CloudRepositories from "./CloudRepositories";
 import "./workspace.css";
@@ -42,11 +44,11 @@ function WorktreeList({ project, selected, onPick }: {
     <div className="max-h-52 overflow-y-auto pl-3">
       {status && <p role="status" className="px-2 py-1 text-xs text-muted-foreground">{status}</p>}
       {trees.map(tree => (
-        <button type="button" key={tree.path} onClick={() => onPick(tree)} aria-pressed={tree.path === selected?.path}>
+        <ButtonBase type="button" key={tree.path} onClick={() => onPick(tree)} aria-pressed={tree.path === selected?.path}>
           <GitBranch /><span className="truncate">{tree.branch ?? "Detached HEAD"}</span>
           <span className="ml-auto max-w-1/2 truncate text-muted-foreground" dir="rtl"><bdi>{readablePath(tree.path)}</bdi></span>
           {tree.path === selected?.path && <Check className="ml-auto" />}
-        </button>
+        </ButtonBase>
       ))}
     </div>
   );
@@ -63,16 +65,16 @@ function CheckoutChoices({ project, selected, useWorktree, onChoose, onExisting 
   return (
     <div className="workspace-checkouts">
       <div className="mx-2 my-1 border-t border-hairline" />
-      <button type="button" aria-pressed={useWorktree} onClick={() => onChoose(true)}>
+      <ButtonBase type="button" aria-pressed={useWorktree} onClick={() => onChoose(true)}>
         <FolderPlus />New worktree{useWorktree && <Check className="ml-auto" />}
-      </button>
-      <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      </ButtonBase>
+      <ButtonBase type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         <Folder />Existing worktree{selected && <Check />}<ChevronRight className={expanded ? "ml-auto rotate-90" : "ml-auto"} />
-      </button>
+      </ButtonBase>
       {expanded && <WorktreeList project={project} selected={selected} onPick={onExisting} />}
-      <button type="button" aria-pressed={!selected && !useWorktree} onClick={() => onChoose(false)}>
+      <ButtonBase type="button" aria-pressed={!selected && !useWorktree} onClick={() => onChoose(false)}>
         <Folder />Current checkout{!selected && !useWorktree && <Check className="ml-auto" />}
-      </button>
+      </ButtonBase>
     </div>
   );
 }
@@ -110,10 +112,10 @@ function SetupSuggestion({ project, projectKey, draftKey, currentBranch }: {
     };
   }, [project, projectKey, currentBranch]);
 
-  return visible && <button type="button" className="project-setup" onClick={() => {
+  return visible && <ButtonBase type="button" className="project-setup" onClick={() => {
     appendToDraft(draftKey, "Configure worktree setup in carbon.json at the project root. Inspect the project’s scripts and package manager, preserve existing settings, and set worktree.setup to the command a fresh worktree needs. Test it and explain what runs.");
     focusComposerEnd();
-  }}><Database />Ask Carbon to set up</button>;
+  }}><Database />Ask Carbon to set up</ButtonBase>;
 }
 
 export default function WorkspaceBar({
@@ -151,7 +153,7 @@ export default function WorkspaceBar({
           {fixed ? <span className="flex min-w-0 items-center gap-1"><GitBranch /><span className="truncate">{fixed}</span></span>
             : managed?.repo && !branches ? <label className="flex min-w-0 items-center gap-1.5">
               <GitBranch />
-              <input aria-label={`Base branch for ${managed.repo}`} placeholder="Default branch" maxLength={240}
+              <InputBase aria-label={`Base branch for ${managed.repo}`} placeholder="Default branch" maxLength={240}
                 className="h-7 w-36 min-w-0 truncate rounded-md border border-border px-2 text-foreground focus-visible:outline-ring"
                 value={branch ?? ""} onChange={e => onSelectBranch(e.target.value)} />
             </label> : !cloud?.state && branches && (

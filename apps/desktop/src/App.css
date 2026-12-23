@@ -1158,9 +1158,10 @@
     transparent;
 }
 
-/* UI SDK keeps a hidden form field beside each select and switch. Absolute, it
-   counts towards the page's scroll height wherever no ancestor is positioned. */
-[data-slot$="-form-input"][aria-hidden="true"] { position: fixed !important; }
+/* UI SDK keeps a hidden form field beside each select, switch, radio and
+   checkbox. Absolute, it counts towards the page's scroll height wherever no
+   ancestor is positioned. */
+:is([data-slot$="-form-input"], [data-slot="radio-input"], [data-slot="switch-input"], [data-slot="checkbox-input"])[aria-hidden="true"] { position: fixed !important; }
 
 @layer base {
   * {
@@ -1551,7 +1552,7 @@ body.session-drag * {
    text being read by up to 560px whenever a turn scrolled into view, since WebKit has no scroll
    anchoring to absorb it. */
 .summary-popover {
-  width: min(320px, calc(100vw - 24px)); max-height: min(var(--available-height), calc(100dvh - 72px));
+  width: min(320px, calc(100vw - 24px)); max-height: min(var(--available-height), var(--canvas-room, 100dvh), calc(100dvh - 72px));
   transform-origin: var(--transform-origin);
 }
 .summary-popover[data-open] { animation: summary-enter 220ms ease-out; }

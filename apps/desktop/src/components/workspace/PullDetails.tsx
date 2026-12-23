@@ -15,6 +15,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { ThreadActivity } from "./ThreadActivity";
 import { PreviewNavigation, useWorkspacePreview } from "../WorkspacePreview";
 import { WorkspaceData } from "./data";
+import { ButtonBase } from "@/components/ui/button";
 import type { PullInfo } from "./PullControls";
 
 export function PullHeading({ pr, info }: { pr: PullRequest; info?: PullInfo }) {
@@ -24,7 +25,7 @@ export function PullHeading({ pr, info }: { pr: PullRequest; info?: PullInfo }) 
     <div className="pull-by">
       <Avatar src={info?.author?.avatarUrl ?? null} name={pr.author} className="size-4 shrink-0"/>
       <b className="truncate font-normal">{pr.author}</b>
-      <button onClick={() => void openUrl(pr.url)}><span>{repo}#{pr.number}</span></button>
+      <ButtonBase onClick={() => void openUrl(pr.url)}><span>{repo}#{pr.number}</span></ButtonBase>
       <span className="shrink-0">{relativeTime(info?.createdAt ?? pr.updatedAt)}</span>
     </div>
   </>;
@@ -45,7 +46,7 @@ function BranchStats({ pr, files, onDiff }: { pr: PullRequest; files?: PullInfo[
   const added = hidden.reduce((n, f) => n + f.additions, 0);
   const removed = hidden.reduce((n, f) => n + f.deletions, 0);
   return <Tooltip>
-    <TooltipTrigger render={<button className="pull-stats" aria-label={"View diff for " + pr.changedFiles + " files"} onClick={onDiff} />}>
+    <TooltipTrigger render={<ButtonBase className="pull-stats" aria-label={"View diff for " + pr.changedFiles + " files"} onClick={onDiff} />}>
         <span>+{pr.additions - added}</span><span>−{pr.deletions - removed}</span>
       </TooltipTrigger>
     <TooltipContent side="bottom" className="grid grid-cols-[1fr_auto_auto] gap-x-3 gap-y-1 text-xs">
@@ -77,28 +78,28 @@ export function PullOverview({ pr, info, children, copy, onChecks, onDiff, statu
       <span><GitPullRequest/>Status</span>
       <div>{status}</div>
       <span><CircleCheck/>Checks</span>
-      <div>{checks.total ? <button onClick={onChecks}>
+      <div>{checks.total ? <ButtonBase onClick={onChecks}>
         {checks.failed ? <X className="text-destructive"/> : checks.pending ? <CircleDashed className="animate-spin"/> :
           checks.passed === checks.total ? <Check className="text-accent-add"/> : <CircleDashed/>}
         {checkLabel(pr)}
-      </button> : <span className="pull-secondary">No checks yet</span>}</div>
+      </ButtonBase> : <span className="pull-secondary">No checks yet</span>}</div>
       <span><GitBranch/>Branch</span>
-      <div><button aria-label="Copy branch name" className="min-w-0" onClick={() => copy(pr.headRefName)}><span className="truncate">{pr.headRefName}</span></button>
+      <div><ButtonBase aria-label="Copy branch name" className="min-w-0" onClick={() => copy(pr.headRefName)}><span className="truncate">{pr.headRefName}</span></ButtonBase>
         <ChevronRight className="pull-secondary"/><span className="truncate">{pr.baseRefName}</span>
         <BranchStats pr={pr} files={info?.files} onDiff={onDiff}/>
       </div>
       {children}
       {thread && <><span><MessageSquare/>Thread</span><div>
-        <button className="min-w-0" onClick={() => open(thread.sessionId)}>
+        <ButtonBase className="min-w-0" onClick={() => open(thread.sessionId)}>
           {Machine && <Machine sessionId={thread.sessionId} display="icon"/>}
           <span className="truncate">{thread.title || thread.branch}</span>
           {(data?.status[thread.sessionId] ?? thread.status) === "in_progress" && <ThreadActivity sessionId={thread.sessionId}/>}
-        </button>
+        </ButtonBase>
       </div></>}
       <span><CircleDashed/>Issue</span>
       <div className="pull-secondary flex-wrap">
-        {issues.map(i => <button key={i.url} aria-label={i.title} onClick={() => void openUrl(i.url)}>#{i.number}</button>)}
-        {linked.map(i => <button key={i.id} onClick={e => openIssue(i,e)}>{i.identifier}</button>)}
+        {issues.map(i => <ButtonBase key={i.url} aria-label={i.title} onClick={() => void openUrl(i.url)}>#{i.number}</ButtonBase>)}
+        {linked.map(i => <ButtonBase key={i.id} onClick={e => openIssue(i,e)}>{i.identifier}</ButtonBase>)}
         {!issues.length && !linked.length && (info?.closingIssuesReferences ? "No issues" : "Unavailable")}
       </div>
     </div>
@@ -107,9 +108,9 @@ export function PullOverview({ pr, info, children, copy, onChecks, onDiff, statu
       <div className={expanded || body.length < 700 ? "" : "max-h-56 overflow-hidden mask-b-from-75%"}>
         <Markdown>{body}</Markdown>
       </div>
-      {body.length >= 700 && <button className="pull-secondary mt-2" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      {body.length >= 700 && <ButtonBase className="pull-secondary mt-2" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         {expanded ? "Show less" : "Show more"}<ChevronDown className={expanded ? "rotate-180" : ""}/>
-      </button>}
+      </ButtonBase>}
     </div>}
   </>;
 }
@@ -154,7 +155,7 @@ export function PullReview({ pr }: { pr: PullRequest }) {
       ? <ReviewForm key={w.id + "/" + project.id} w={w} overview={overview} project={project} pull={pr.number}/>
       : <div className="pull-review">
         <span>Carbon review unavailable for this {pr.state === "OPEN" ? "repository" : "pull request"}.</span>
-        <button className="pull-blue" onClick={() => openCloudSettings.emit("workspaceReviews")}><Settings/>Review settings</button>
+        <ButtonBase className="pull-blue" onClick={() => openCloudSettings.emit("workspaceReviews")}><Settings/>Review settings</ButtonBase>
       </div>}
   </details>;
 }
@@ -172,7 +173,7 @@ export function PullActivity({ pr, info, filter, setFilter, render }: {
       const url = pr.url + "/commits/" + commit.oid;
       event(commit.committedDate, <GitCommitHorizontal/>, <>
         {commit.author?.user?.login || commit.author?.name} committed {commit.messageHeadline}{" "}
-        <button className="pull-blue" onClick={() => void openUrl(url)}>{commit.oid.slice(0,7)}</button>
+        <ButtonBase className="pull-blue" onClick={() => void openUrl(url)}>{commit.oid.slice(0,7)}</ButtonBase>
       </>, commit.oid);
     }
     if (info?.mergedAt) event(info.mergedAt, <GitMerge/>, "Merged into " + pr.baseRefName, "merged");
@@ -186,7 +187,7 @@ export function PullActivity({ pr, info, filter, setFilter, render }: {
   rows.sort((a,b) => Date.parse(a.date) - Date.parse(b.date));
   return <section className="pull-section">
     <div className="pull-filters"><span>Activity</span>
-      {["All","Comments","Agents & bots"].map(f => <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{f}</button>)}
+      {["All","Comments","Agents & bots"].map(f => <ButtonBase key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{f}</ButtonBase>)}
     </div>
     {rows.map(row => <div key={row.id}>{row.content}</div>)}
     {!rows.length && <p className="py-4 text-center">{filter === "Agents & bots" ? "No agent activity yet" : "No comments yet"}</p>}

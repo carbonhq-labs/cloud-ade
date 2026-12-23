@@ -3,6 +3,7 @@ import {
   Atom as AtomIcon, Boxes, CircleDot, File as FileIcon, FileText, LoaderCircle, MessageSquare, MessagesSquare, PenTool, Plug, X,
 } from "lucide-react";
 
+import { ButtonBase } from "@/components/ui/button";
 import { ClipboardCheckGlyph18 } from "@/components/icons/nucleo";
 import { formatSize, previewKind, referenceOpensTab, type BoardFile, type ParsedReference, type ReferenceKind } from "@/lib/board/context";
 import { OPENS_TAB } from "@/lib/newTabIntent";
@@ -26,8 +27,8 @@ export function BoardFiles({ files, pending = [], onRemove, compact }: {
     <div className={cn("board-files", compact && "board-files-compact")} aria-label="Attachments">
       {files.map((file) => (
         <BoardFileTile key={file.id} file={file} compact={compact}
-          remove={onRemove && <button type="button" className="board-file-remove" aria-label={`Remove ${file.name}`}
-            onClick={() => onRemove(file.id)}><X /></button>} />
+          remove={onRemove && <ButtonBase type="button" className="board-file-remove" aria-label={`Remove ${file.name}`}
+            onClick={() => onRemove(file.id)}><X /></ButtonBase>} />
       ))}
       {pending.map((file) => (
         <span key={file.key} className="board-chip board-file-chip" aria-busy="true">
@@ -95,7 +96,7 @@ export function BoardReferenceChip({ reference, children, onOpen }: {
 }) {
   const body = <><ReferenceIcon kind={reference.kind} />{children}</>;
   return onOpen
-    ? <button type="button" {...(referenceOpensTab(reference.kind) ? OPENS_TAB : {})} className="board-chip board-ref-chip"
-      data-kind={reference.kind} onClick={() => onOpen(reference)}>{body}</button>
+    ? <ButtonBase type="button" {...(referenceOpensTab(reference.kind) ? OPENS_TAB : {})} className="board-chip board-ref-chip"
+      data-kind={reference.kind} onClick={() => onOpen(reference)}>{body}</ButtonBase>
     : <span className="board-chip board-ref-chip" data-kind={reference.kind}>{body}</span>;
 }

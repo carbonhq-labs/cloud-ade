@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { threadFilters, type ThreadView } from "@/hooks/useThreadView";
 import ShortcutKeys from "@/components/ShortcutKeys";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem as Item, DropdownMenuLabel,
@@ -15,7 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
-const menu = "**:data-[slot=dropdown-menu-item]:min-h-7 **:data-[slot=dropdown-menu-item]:text-ui **:data-[slot=dropdown-menu-sub-trigger]:min-h-7 **:data-[slot=dropdown-menu-sub-trigger]:text-ui [&_svg]:size-3.5 [&_svg]:text-muted-foreground/65";
+const menu = "**:data-[slot=menu-item]:min-h-7 **:data-[slot=menu-item]:text-ui **:data-[slot=menu-trigger]:min-h-7 **:data-[slot=menu-trigger]:text-ui [&_svg]:size-3.5 [&_svg]:text-muted-foreground/65";
 
 function Choice<T extends string>({ icon, label, value, options, change }: {
   icon: ReactNode; label: string; value: T; options: readonly T[]; change: (value: T) => void;
@@ -82,7 +82,7 @@ export default function ThreadHeader({ view, drafts, settled, onNew, onSearch, o
     <div className="mt-4 mb-1 flex items-center gap-1 pr-2 pl-4 text-ui">
       <h2 className="mr-auto truncate">{heading}</h2>
       {active && view.filter !== "All" &&
-        <button className="truncate text-xs text-muted-foreground hover:text-foreground" onClick={onAll}>{view.filter} ×</button>}
+        <ButtonBase className="truncate text-xs text-muted-foreground hover:text-foreground" onClick={onAll}>{view.filter} ×</ButtonBase>}
       <Tooltip>
         <TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label={active ? "New Thread" : "Show threads"}
             onClick={active ? onNew : onAll} className="text-muted-foreground" />}>

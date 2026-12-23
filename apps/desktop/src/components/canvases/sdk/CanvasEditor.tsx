@@ -4,7 +4,7 @@ import type { Viewport } from "@ui-sdk/core";
 import { CanvasTheme } from "../CanvasTheme";
 import { Layers } from "lucide-react";
 import { SidebarFrame } from "@/components/layout/AppShell";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
 import { TitleInput } from "@/components/layout/ViewTabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -154,7 +154,7 @@ export function CanvasEditor({
               </strong>
             ) : onRename ? (
               <Tooltip>
-                <TooltipTrigger render={<button type="button" className="cs-title-name" onClick={() => setRenaming(true)} />}>
+                <TooltipTrigger render={<ButtonBase type="button" className="cs-title-name" onClick={() => setRenaming(true)} />}>
                     <strong>{file.name}</strong>
                   </TooltipTrigger>
                 <TooltipContent>Rename</TooltipContent>

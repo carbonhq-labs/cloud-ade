@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Pencil, Settings, Star, X } from "lucide-react";
 import { HeaderIconButton } from "@/components/layout/IssueTabs";
 import { AGENT_NAMES } from "@/components/settings/agentConfig";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -101,7 +101,7 @@ export default function AtomProfile({ atom, presence, favorite, favoriteRefusal,
       </div>
       <div className="flex flex-col items-center gap-2 px-4 pb-3 pt-2 @max-[18rem]:px-2">
         <Tooltip>
-          <TooltipTrigger render={<button type="button" aria-label="Edit avatar" onClick={() => setChoosingLook(true)}
+          <TooltipTrigger render={<ButtonBase type="button" aria-label="Edit avatar" onClick={() => setChoosingLook(true)}
               className="group relative grid size-16 shrink-0 place-items-center rounded-full focus-visible:ring-2 focus-visible:ring-ring @max-[6rem]:size-10 @max-[6rem]:overflow-hidden" />}>
               {/* Below 6rem the box itself shrinks: a scaled 64px box still widened the panel's scroll area. */}
               <span className="pointer-events-none @max-[6rem]:origin-top-left @max-[6rem]:scale-[0.625]"><AtomAvatar look={atom.look} presence={presence} size={64} /></span>

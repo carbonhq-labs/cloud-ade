@@ -3,6 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { invoke } from "@/lib/transport";
 import { Download, File } from "lucide-react";
 
+import { ButtonBase } from "@/components/ui/button";
 import ImageLightbox from "@/components/chat/ImageLightbox";
 import { formatBytes } from "@/lib/format";
 import { issueGeneration, subscribeIssueGeneration } from "@/lib/issue";
@@ -158,7 +159,7 @@ export function IssueImage({ src, alt }: { src: string; alt?: string }) {
 
   return (
     <>
-      <button
+      <ButtonBase
         type="button"
         onClick={() => setOpen(true)}
         className="my-1 block max-w-full cursor-zoom-in"
@@ -172,7 +173,7 @@ export function IssueImage({ src, alt }: { src: string; alt?: string }) {
           onError={() => setBroken(true)}
           className="max-w-full rounded-lg border border-border"
         />
-      </button>
+      </ButtonBase>
 
       <ImageLightbox
         images={[{ src: asset.dataUrl, name }]}
@@ -204,7 +205,7 @@ export function IssueFile({ href, name }: { href: string; name: string }) {
   };
 
   return (
-    <button
+    <ButtonBase
       type="button"
       onClick={download}
       disabled={!asset}
@@ -226,6 +227,6 @@ export function IssueFile({ href, name }: { href: string; name: string }) {
       {asset && (
         <Download className="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/file:opacity-100" />
       )}
-    </button>
+    </ButtonBase>
   );
 }

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Check, CircleAlert, Hash, Undo2, X } from "lucide-react";
 
+import { ButtonBase } from "@/components/ui/button";
 import { HeaderIconButton } from "@/components/layout/IssueTabs";
 import type { BoardPost, BoardThread } from "@/lib/board/types";
 import { invoke, LOCAL } from "@/lib/transport";
@@ -50,7 +51,7 @@ export function BoardThreadPane({ thread, mentions, onReply, onClose, onLink, on
         {error && <div className="board-thread-error" role="alert">
           <CircleAlert className="size-4 shrink-0" />
           <span>{error}</span>
-          {onRetry && <button type="button" className="ml-auto underline" onClick={onRetry}>Retry</button>}
+          {onRetry && <ButtonBase type="button" className="ml-auto underline" onClick={onRetry}>Retry</ButtonBase>}
         </div>}
         {!archived && postingNotice}
         {settleError && <p role="alert" className="text-sm text-destructive">{settleError}</p>}

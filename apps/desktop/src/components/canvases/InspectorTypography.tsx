@@ -3,6 +3,7 @@ import type { Change } from "./CanvasTheme";
 import type { Document, Layer, TokenKind } from "./document";
 import { Choice, Field } from "./EditorControls";
 import { editLayer } from "./layerEdit";
+import { TextareaBase } from "@/components/ui/input";
 import { editText, styleRange } from "./textRuns.js";
 
 /** Keys a selection in the text box styles alone; the rest always style the whole layer. */
@@ -42,7 +43,7 @@ export function TypographySection({ layer, doc, change }: { layer: Layer; doc: D
   return (
     <section className="ce-section">
       <h3>Typography</h3>
-      <textarea
+      <TextareaBase
         aria-label="Text content"
         value={layer.text}
         onSelect={(e) => {

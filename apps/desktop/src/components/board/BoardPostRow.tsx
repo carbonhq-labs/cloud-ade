@@ -7,7 +7,7 @@ import { Markdown } from "@/components/chat/Markdown";
 import MessageReactionPicker from "@/components/chat/MessageReactionPicker";
 import { MsgWriting, ClipboardCheckGlyph18, QuickTimerGlyph18 } from "@/components/icons/nucleo";
 import { HeaderIconButton } from "@/components/layout/IssueTabs";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { referenceFromAnchor, referenceHref } from "@/lib/board/context";
@@ -134,7 +134,7 @@ function BoardChip({ link, onLink }: { link: BoardPost["links"][number]; onLink?
   }
   const Icon = LINK_ICONS[link.kind];
   if (web || !onLink) return <span className="board-chip"><Icon />{link.label}</span>;
-  return <button type="button" {...OPENS_TAB} className="board-chip" onClick={() => onLink(link)}><Icon />{link.label}</button>;
+  return <ButtonBase type="button" {...OPENS_TAB} className="board-chip" onClick={() => onLink(link)}><Icon />{link.label}</ButtonBase>;
 }
 
 export function BoardPostRow({ post, mentions = [], onLink, onReply, onWake, onMakeTask, onReact, selected, children, defaultActionsOpen, readOnly }: {
@@ -193,8 +193,8 @@ export function BoardPostRow({ post, mentions = [], onLink, onReply, onWake, onM
         </div>}
         {post.reactions.length > 0 && <div className="board-chips" aria-label="Reactions">
           {post.reactions.map(({ emoji, count, mine }) => (
-            <button type="button" key={emoji} className="board-chip" aria-pressed={mine} aria-label={`${emoji} ${count}`}
-              disabled={!onReact || !!reacting} onClick={() => void react(emoji)}>{reactionGlyph(emoji)} {count}</button>
+            <ButtonBase type="button" key={emoji} className="board-chip" aria-pressed={mine} aria-label={`${emoji} ${count}`}
+              disabled={!onReact || !!reacting} onClick={() => void react(emoji)}>{reactionGlyph(emoji)} {count}</ButtonBase>
           ))}
         </div>}
         {children}

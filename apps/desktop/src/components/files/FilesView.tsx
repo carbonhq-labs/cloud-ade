@@ -10,6 +10,8 @@ import {
   Search,
 } from "lucide-react";
 
+import { InputBase } from "@/components/ui/input";
+import { ButtonBase } from "@/components/ui/button";
 import FileIcon from "@/components/FileIcon";
 import FileTree from "@/components/files/FileTree";
 import FileViewer from "@/components/files/FileViewer";
@@ -182,7 +184,7 @@ export default function FilesView({
             <p className="px-3 py-6 text-ui text-muted-foreground">No files match.</p>
           ) : (
             matches.map((match, i) => (
-              <button
+              <ButtonBase
                 key={match.path}
                 type="button"
                 onClick={() => {
@@ -203,7 +205,7 @@ export default function FilesView({
                     <span className="min-w-0 truncate text-muted-foreground">{match.dir}</span>
                   )}
                 </span>
-              </button>
+              </ButtonBase>
             ))
           )}
         </div>
@@ -271,7 +273,7 @@ function Filter({
     <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2">
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
         <Search className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.5} />
-        <input
+        <InputBase
           ref={box}
           value={query}
           onChange={(e) => onQuery(e.target.value)}
@@ -312,7 +314,7 @@ function Filter({
       </div>
 
       <Tooltip>
-        <TooltipTrigger render={<button
+        <TooltipTrigger render={<ButtonBase
             type="button"
             aria-label={`Move list to the ${other}`}
             onClick={() => onSide(other)}
@@ -348,7 +350,7 @@ function ShowHide({
 
   return (
     <Tooltip>
-      <TooltipTrigger render={<button
+      <TooltipTrigger render={<ButtonBase
           type="button"
           aria-label={label}
           aria-expanded={shown}

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
+import { ButtonBase } from "@/components/ui/button";
 import { ChatActivityMark } from "@/components/chat/WorkingIndicator";
 
 import { truncate } from "@/lib/format";
@@ -36,7 +37,7 @@ export default function Reasoning({
 
     return (
       <div>
-        <button
+        <ButtonBase
           type="button"
           disabled={!long}
           onClick={() => setOpen((prev) => !prev)}
@@ -52,7 +53,7 @@ export default function Reasoning({
               )}
             />
           )}
-        </button>
+        </ButtonBase>
 
         <p className="mt-1 whitespace-pre-wrap wrap-anywhere text-chat text-muted-foreground italic">
           {shown}
@@ -63,7 +64,7 @@ export default function Reasoning({
 
   return (
     <div>
-      <button
+      <ButtonBase
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         className="group/think flex items-center gap-1.5 text-chat text-muted-foreground"
@@ -75,7 +76,7 @@ export default function Reasoning({
             open ? "rotate-90 opacity-100" : "opacity-0 group-hover/think:opacity-100",
           )}
         />
-      </button>
+      </ButtonBase>
 
       {open && (
         <p className="mt-1 whitespace-pre-wrap wrap-anywhere text-chat text-muted-foreground italic">

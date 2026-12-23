@@ -4,6 +4,7 @@ import { getCurrentWindow, type Window } from "@tauri-apps/api/window";
 import { useFullscreen } from "@/hooks/useFullscreen";
 import { IS_MAC, IS_WINDOWS } from "@/lib/platform";
 import { invoke } from "@/lib/transport";
+import { ButtonBase } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /// The window throws outside Tauri rather than rejecting, so a browser gets none.
@@ -80,7 +81,7 @@ export function WindowControls({ className }: { className?: string }) {
   return (
     <div role="group" aria-label="Window" className={cn("window-controls flex h-(--titlebar-h) shrink-0 items-stretch", !IS_WINDOWS && "items-center gap-2.5 pr-3 pl-1", className)}>
       {buttons.map(({ id, label, icon, close, ...handlers }) => (
-        <button
+        <ButtonBase
           key={id}
           type="button"
           aria-label={label}
@@ -93,7 +94,7 @@ export function WindowControls({ className }: { className?: string }) {
           )}
         >
           {icon}
-        </button>
+        </ButtonBase>
       ))}
     </div>
   );

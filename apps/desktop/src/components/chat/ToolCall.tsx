@@ -1,6 +1,7 @@
 import { Suspense, lazy, useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 
+import { ButtonBase } from "@/components/ui/button";
 import SubagentAvatar from "@/components/SubagentAvatar";
 
 import GeneratedImage from "@/components/chat/GeneratedImage";
@@ -351,7 +352,7 @@ export default function ToolCall({
     <div className="group/tool flex flex-col gap-1.5">
       {/* The collapsed row is text on the page — no card, no padding. Chrome
           belongs to the expanded content, which is what needs the containment. */}
-      <button
+      <ButtonBase
         type="button"
         disabled={!expandable}
         onClick={() => setOpen((prev) => !prev)}
@@ -501,7 +502,7 @@ export default function ToolCall({
             exit {result.exitCode}
           </span>
         )}
-      </button>
+      </ButtonBase>
 
       {generation ? <GeneratedImage result={result} /> : <ImageRow images={images} />}
 

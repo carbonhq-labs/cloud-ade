@@ -3,7 +3,7 @@ import { ChevronRight, Square } from "lucide-react";
 
 import SubagentAvatar from "@/components/SubagentAvatar";
 import EventRow from "@/components/chat/EventRow";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { compactTokens } from "@/lib/format";
 import { checklistHistory } from "@/lib/todos";
@@ -169,7 +169,7 @@ function RunRow({
           button. The expander keeps the row's padding so its hit area is still
           the whole line minus the control. */}
       <div className="flex items-center transition-colors hover:bg-sidebar-accent/50">
-        <button
+        <ButtonBase
           type="button"
           onClick={onToggle}
           disabled={!hasContent}
@@ -200,7 +200,7 @@ function RunRow({
               {compactTokens(tokens)}
             </span>
           )}
-        </button>
+        </ButtonBase>
 
         {/* Shown rather than revealed on hover: a task running longer than it
             should is what sends the reader here, and a control they have to

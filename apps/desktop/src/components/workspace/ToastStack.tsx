@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CircleAlert, CircleCheck, FilePenLine, GitPullRequest, KeyRound, Link2Off, LockKeyhole,
   MessageCircleQuestion, Trash2, TriangleAlert, X } from "lucide-react";
+import { ButtonBase } from "@/components/ui/button";
 import { ACTION, CONFIRM_MS, WithShortcut } from "@/components/NoticeStack";
 import type { PreviewNotice } from "@/components/WorkspacePreview";
 import { noticeKey, NOTICE_TTL_MS } from "@/hooks/useNotices";
@@ -62,11 +63,11 @@ function Card({ card, design }: { card: Toast; design: Design }) {
       </div>
       {!done && action !== "Dismiss" &&
         <WithShortcut ids={isNext ? [worktree ? "notice.delete" : "notice.take"] : []}>
-          <button type="button" className="toast-action" onClick={onAction} disabled={leaving}>{action}</button>
+          <ButtonBase type="button" className="toast-action" onClick={onAction} disabled={leaving}>{action}</ButtonBase>
         </WithShortcut>}
       <WithShortcut ids={isNext && (worktree || action === "Dismiss") ? ["notice.take"] : []}>
-        <button type="button" className="toast-close" aria-label={worktree && !done ? "Skip" : "Dismiss " + title}
-          onClick={() => setLeaving(true)}><X size={16} /></button>
+        <ButtonBase type="button" className="toast-close" aria-label={worktree && !done ? "Skip" : "Dismiss " + title}
+          onClick={() => setLeaving(true)}><X size={16} /></ButtonBase>
       </WithShortcut>
     </div>
   </div>;

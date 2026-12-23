@@ -1,5 +1,5 @@
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
-import { Fragment, useRef, useState, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ChevronDown, ChevronUp, FileDiff, FileText, GitBranch, GripVertical, Globe, Image, Link, Monitor, MoreHorizontal, Plus, Search, SlidersHorizontal } from "lucide-react";
 
@@ -13,7 +13,7 @@ import OpenInButton from "@/components/OpenInButton";
 import PrStateIcon from "@/components/PrStateIcon";
 import McpLogo from "@/components/settings/McpLogo";
 import { UnorderedList4Outline18 } from "@/components/icons/nucleo/UnorderedList4Outline18";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -43,9 +43,19 @@ export function PinnedSummaryToggle({ open, onToggle, popover, onOpenChange, bou
   popover?: ReactNode;
   onOpenChange?: (open: boolean) => void;
   /// The chat canvas: the button sits at the window's edge, over the right panel when one is open.
-  /// The popover keeps inside the canvas, so its anchor moves in from the button's edge.
+  /// The popover keeps inside the canvas, so its anchor moves in from the button's edge and its
+  /// height stays under the canvas's.
   boundary?: Element | null;
 }) {
+  const [room, setRoom] = useState<number>();
+  useLayoutEffect(() => {
+    if (!open || !boundary) return;
+    const read = () => setRoom(boundary.clientHeight - 24);
+    read();
+    const resized = new ResizeObserver(read);
+    resized.observe(boundary);
+    return () => resized.disconnect();
+  }, [open, boundary]);
   const button = (
     <Button id="pinned-summary-toggle" variant="ghost" size="icon-sm"
       aria-label="Toggle pinned summary" aria-pressed={open} aria-controls="pinned-summary"
@@ -65,6 +75,7 @@ export function PinnedSummaryToggle({ open, onToggle, popover, onOpenChange, bou
             const box = document.getElementById("pinned-summary-toggle")!.getBoundingClientRect();
             return new DOMRect(box.x + Math.min(0, boundary.getBoundingClientRect().right - 12 - box.right), box.y, box.width, box.height);
           } } : undefined}
+          style={{ "--canvas-room": room && `${room}px` } as CSSProperties}
           aria-label="Conversation details" className="summary-popover z-50 flex flex-col outline-none">
           {popover}
         </PopoverContent>}
@@ -150,7 +161,7 @@ function SummarySection({ label, title, action, index, reorder, children }: {
         // Only the sections making room glide; the held one tracks the pointer exactly.
         drag && !held && "transition-transform duration-150 ease-out",
         held && "z-10 rounded-xl border-transparent bg-background shadow-(--shadow-button)")}>
-      {grip && <button type="button" data-grip aria-label={`Move ${label}`}
+      {grip && <ButtonBase type="button" data-grip aria-label={`Move ${label}`}
         onKeyDown={(event) => {
           const delta = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
           if (!delta) return;
@@ -160,7 +171,7 @@ function SummarySection({ label, title, action, index, reorder, children }: {
         className={cn("absolute top-2 right-4.5 flex w-3 cursor-grab touch-none items-center justify-center rounded-sm text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring group-hover/section:opacity-100",
           title ? "h-6" : "h-8", held && "opacity-100")}>
         <GripVertical className="size-3" />
-      </button>}
+      </ButtonBase>}
       {title && <div className="mb-1 flex min-h-6 items-center justify-between gap-2 px-2.5">
         <h3 className="text-xs text-muted-foreground">{title}</h3>
         {action && <div className={cn("flex items-center", grip && TRAILING)}>{action}</div>}
@@ -225,7 +236,7 @@ export default function PinnedSummary({
         <GitBranch className="size-4 shrink-0 text-muted-foreground" />
         <span className="truncate" title={branch}>{branch}</span>
       </div>}
-      {visible("changes") && <button type="button" className={row} onClick={() => onOpen("changes")}>
+      {visible("changes") && <ButtonBase type="button" className={row} onClick={() => onOpen("changes")}>
         <FileDiff className="size-4 shrink-0 text-muted-foreground" />
         <span className="flex-1">Changes</span>
         <span className={cn("flex", !(visible("branch") && branch) && trailing)}>
@@ -233,25 +244,25 @@ export default function PinnedSummary({
             : changesLoading && !changes ? <span className="text-muted-foreground">Reading…</span>
             : <span className="flex gap-1.5 font-mono tabular-nums"><span className={changes?.added ? "text-accent-add" : "text-muted-foreground"}>+{changes?.added ?? 0}</span><span className={changes?.removed ? "text-destructive" : "text-muted-foreground"}>-{changes?.removed ?? 0}</span></span>}
         </span>
-      </button>}
+      </ButtonBase>}
     </SummarySection>,
     prs: (at) => <SummarySection label="Pull requests" title="Pull requests" {...at}>
-      {(allPrs ? prs : prs.slice(0, 1)).map((pr) => <button type="button" key={pr.number} className={row} onClick={() => onOpen("pr")}>
+      {(allPrs ? prs : prs.slice(0, 1)).map((pr) => <ButtonBase type="button" key={pr.number} className={row} onClick={() => onOpen("pr")}>
         <PrStateIcon pr={pr} className="size-4" />
         <span className="truncate" title={pr.title}>{pr.title}</span>
-      </button>)}
-      {!prs.length && <button type="button" className={cn(row, "text-muted-foreground")} onClick={() => onOpen("pr")}>
+      </ButtonBase>)}
+      {!prs.length && <ButtonBase type="button" className={cn(row, "text-muted-foreground")} onClick={() => onOpen("pr")}>
         {prsLoading ? "Looking for pull requests…" : "Pull requests unavailable"}
-      </button>}
-      {prs.length > 1 && <button type="button" className={cn(row, "text-muted-foreground")} onClick={() => setAllPrs((value) => !value)} aria-expanded={allPrs}>
+      </ButtonBase>}
+      {prs.length > 1 && <ButtonBase type="button" className={cn(row, "text-muted-foreground")} onClick={() => setAllPrs((value) => !value)} aria-expanded={allPrs}>
         {allPrs ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}{allPrs ? "Show less" : `Show ${prs.length - 1} more`}
-      </button>}
+      </ButtonBase>}
     </SummarySection>,
     canvases: (at) => <SummarySection label="Design canvases" title="Design canvases" {...at}>
-      {canvases.map(file => <button key={canvasKey(file)} type="button" className={row} onClick={() => onOpenCanvas?.(file)}>
+      {canvases.map(file => <ButtonBase key={canvasKey(file)} type="button" className={row} onClick={() => onOpenCanvas?.(file)}>
         <PenNib2Outline18 className="size-4 shrink-0 text-muted-foreground" />
         <span className="truncate" title={canvasPath(file)}>{[file.folder, file.name].filter(Boolean).join("/")}</span>
-      </button>)}
+      </ButtonBase>)}
     </SummarySection>,
     crew: (at) => <SummarySection label="Crew" title="Crew" {...at}>{crew}</SummarySection>,
     tasks: (at) => tasks && <SummarySection label="Tasks" title="Tasks" {...at} action={<span className="text-xs tabular-nums text-muted-foreground">
@@ -260,13 +271,13 @@ export default function PinnedSummary({
       <div className="px-2.5 py-1"><TodoList todos={tasks} live={busy} dense /></div>
     </SummarySection>,
     subagents: (at) => <SummarySection label="Subagents" title="Subagents" {...at}>
-      <button type="button" className={row} onClick={() => onOpen("more")}>
+      <ButtonBase type="button" className={row} onClick={() => onOpen("more")}>
         <span className="flex shrink-0 gap-0.5">
           {subagents.slice(0, 3).map((run) => <SubagentAvatar key={run.id} seed={run.id}
             state={runAvatarState(run, busy || (run.taskId !== null && liveTaskIds.has(run.taskId)))} />)}
         </span>
         <span>{[running > 0 && `${running} running`, done > 0 && `${done} done`, unfinished > 0 && `${unfinished} unfinished`].filter(Boolean).join(" · ")}</span>
-      </button>
+      </ButtonBase>
     </SummarySection>,
     sources: (at) => <SummarySection label="Sources" title="Sources" {...at} action={onManageSources && <Tooltip>
       <TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label="Manage MCP servers" onClick={onManageSources} className="-mr-1.5 text-muted-foreground" />}><Plus className="size-4" /></TooltipTrigger>
@@ -289,21 +300,21 @@ export default function PinnedSummary({
           event.preventDefault();
           openLink(source.url, event);
         }}>{content}</a>;
-        if (source.kind === "attachment") return <button key={source.id} type="button" className={row} onClick={() => {
+        if (source.kind === "attachment") return <ButtonBase key={source.id} type="button" className={row} onClick={() => {
           openPath(sessionId, source.path);
-        }}>{content}</button>;
-        if (source.kind === "image") return <button key={source.id} type="button" className={row} onClick={(event) => {
+        }}>{content}</ButtonBase>;
+        if (source.kind === "image") return <ButtonBase key={source.id} type="button" className={row} onClick={(event) => {
           const src = thumbnail ?? source.image.url;
           if (!src) return;
           previewTrigger.current = event.currentTarget;
           setPreviewImage({ src, name: source.label });
           setImageOpen(true);
-        }}>{content}</button>;
+        }}>{content}</ButtonBase>;
         return <div key={source.id} className="flex min-h-8 items-center gap-2.5 px-2.5 py-1 text-xs text-foreground/80">{content}</div>;
       })}
-      {sources.length > 3 && <button type="button" className={cn(row, "text-muted-foreground")} onClick={() => setAllSources((value) => !value)} aria-expanded={allSources}>
+      {sources.length > 3 && <ButtonBase type="button" className={cn(row, "text-muted-foreground")} onClick={() => setAllSources((value) => !value)} aria-expanded={allSources}>
         {allSources ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}{allSources ? "Show less" : `View all (${sources.length})`}
-      </button>}
+      </ButtonBase>}
       {previewImage && <ImageLightbox images={[previewImage]} index={imageOpen ? 0 : null}
         onIndex={() => {}} onClose={() => setImageOpen(false)}
         finalFocus={() => previewTrigger.current} />}
@@ -350,7 +361,7 @@ export default function PinnedSummary({
       </div>
       <div ref={reorder.list}>
         {reorder.shown.map((id, index) => <Fragment key={id}>{renderSection[id]({ index, reorder })}</Fragment>)}
-        {empty && <div className="p-2"><button type="button" className={row} onClick={() => setMenuOpen(true)}><SlidersHorizontal className="size-4" />Choose what to show</button></div>}
+        {empty && <div className="p-2"><ButtonBase type="button" className={row} onClick={() => setMenuOpen(true)}><SlidersHorizontal className="size-4" />Choose what to show</ButtonBase></div>}
       </div>
     </section>
   );

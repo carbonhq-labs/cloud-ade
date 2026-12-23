@@ -10,6 +10,7 @@
 import { Box } from "lucide-react";
 import { useState } from "react";
 
+import { ButtonBase } from "@/components/ui/button";
 import { CircleMinusGlyph12, CirclePlayOutline12, FlagOutline18 } from "@/components/icons/nucleo";
 import { ISSUE_CHIP } from "@/components/IssueLabelChip";
 import IssueStateIcon, { IssuePriorityIcon, PRIORITY_LABEL } from "@/components/IssueStateIcon";
@@ -106,7 +107,7 @@ export function RelationChip({
           <DropdownMenuItem
             key={issue.id}
             // `onClick` rather than `onSelect`: it carries the modifier that
-            // sends ⌘-click to Linear, and Radix turns Enter into a click too.
+            // sends ⌘-click to Linear, and UI SDK turns Enter into a click too.
             onClick={(e) => openIssue(issue, e)}
           >
             <RelatedLine issue={issue} />
@@ -252,14 +253,14 @@ export function RelationList({ direction, issues }: { direction: Direction; issu
         {WORDS[direction]}
       </span>
       {issues.map((issue) => (
-        <button
+        <ButtonBase
           key={issue.id}
           type="button"
           onClick={(e) => openIssue(issue, e)}
           className="-mx-1.5 flex items-center gap-2 rounded-md px-1.5 py-1 text-left text-ui transition-colors hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
           <RelatedLine issue={issue} />
-        </button>
+        </ButtonBase>
       ))}
     </div>
   );

@@ -4,7 +4,7 @@ import { useFeatureFlags } from "@/hooks/useFeatureFlags";
 import { ArrowRotateAnticlockwiseOutline18 } from "@/components/icons/nucleo";
 
 import ShortcutKeys, { DigitKeys } from "@/components/ShortcutKeys";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
@@ -108,7 +108,7 @@ function DigitRow({ id, label, slots }: { id: DigitChordId; label: string; slots
               <TooltipContent side="left">Reset to default</TooltipContent>
             </Tooltip>
           )}
-          <button
+          <ButtonBase
             type="button"
             aria-label={recording ? `Press modifiers for ${label}` : `Change shortcut for ${label}`}
             className={cn(
@@ -151,7 +151,7 @@ function DigitRow({ id, label, slots }: { id: DigitChordId; label: string; slots
             ) : (
               <DigitKeys id={id} />
             )}
-          </button>
+          </ButtonBase>
         </span>
       </div>
       {refused && <p className="text-ui text-destructive">{refused}</p>}
@@ -252,7 +252,7 @@ export default function ShortcutsSettings({ reveal }: { reveal?: string }) {
                       <TooltipContent side="left">Reset to default</TooltipContent>
                     </Tooltip>
                   )}
-                  <button
+                  <ButtonBase
                     type="button"
                     aria-label={
                       recording === id ? `Press keys for ${label}` : `Change shortcut for ${label}`
@@ -311,7 +311,7 @@ export default function ShortcutsSettings({ reveal }: { reveal?: string }) {
                     ) : (
                       <ShortcutKeys ids={[id]} />
                     )}
-                  </button>
+                  </ButtonBase>
                 </span>
               </div>
               {refused?.id === id && (

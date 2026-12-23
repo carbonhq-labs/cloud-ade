@@ -59,7 +59,7 @@ export default function WorktreeDialog({
   onConfirm: (sessionId: string) => void;
   onClose: () => void;
 }) {
-  // Held for the fade: Radix keeps `Content` mounted while it closes, and the
+  // Held for the fade: UI SDK keeps `Content` mounted while it closes, and the
   // prompt is already null by then — without this the text swaps to the empty
   // state for the frame the eye is still on.
   const cost = prompt && worktreeCost(prompt.disposition);
@@ -94,8 +94,8 @@ export default function WorktreeDialog({
               cost changes is the label. */}
           {!locked && <AlertDialogAction
             destructive
-            // No `preventDefault`. Radix's `Action` closes the dialog itself
-            // through `composeEventHandlers`, which used to be the thing held
+            // No `preventDefault`. The action closes the dialog itself
+            // once the click is done, which used to be the thing held
             // up for the git work and is now exactly what is wanted.
             onClick={() => prompt && onConfirm(prompt.sessionId)}
           >

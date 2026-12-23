@@ -1,5 +1,6 @@
 import { useContext, type ComponentProps, type ReactNode } from "react";
 import { CircleDot, GitCommitHorizontal, Globe, MessageSquare, PanelsTopLeft, PenTool } from "lucide-react";
+import { ButtonBase } from "@/components/ui/button";
 import { PreviewNavigation } from "@/components/WorkspacePreview";
 import PrStateIcon, { prStateLabel } from "@/components/PrStateIcon";
 import { Anchor } from "@/components/chat/Markdown";
@@ -150,7 +151,7 @@ export function ThreadPullSummary({ text }: { text: string }) {
   const url = "url" in pull ? pull.url : slug ? `https://github.com/${slug}/pull/${pull.number}` : null;
   return <div className="thread-pull mt-4 text-chat leading-normal">
     <div className="px-3 py-2 text-xs leading-4 text-muted-foreground">{prStateLabel(pull)} {name}</div>
-    <button type="button" className="flex h-9 w-full items-center gap-2 px-3 text-left"
+    <ButtonBase type="button" className="flex h-9 w-full items-center gap-2 px-3 text-left"
       onClick={e => url && (taskPreferences().prLinks === "system" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey)
         ? openLink(url, e) : open(sessionId, { pull: pull.number })}>
       <PrStateIcon pr={pull} className="size-3.5 shrink-0"/>
@@ -160,6 +161,6 @@ export function ThreadPullSummary({ text }: { text: string }) {
         <span className="text-accent-add">+{pull.additions}</span>
         <span className="text-destructive">−{pull.deletions}</span>
       </span>}
-    </button>
+    </ButtonBase>
   </div>;
 }

@@ -35,14 +35,14 @@ import SettingRow from "./SettingRow";
 import { Switch } from "@/components/ui/switch";
 import SettingsHeaderAction from "@/components/settings/headerAction";
 import { CancelOrConfirm } from "@/components/settings/InRowConfirm";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { inputClassName } from "@/components/ui/input";
+import { inputClassName, InputBase, TextareaBase } from "@/components/ui/input";
 import Spinner from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { readSkill, useSkills } from "@/hooks/useSkills";
@@ -268,7 +268,7 @@ function SkillRow({
       <div className="flex items-center gap-2">
         {/* The whole row opens the skill — to edit, or to read where it is
             locked — since reading one is the commonest reason to be here. */}
-        <button
+        <ButtonBase
           type="button"
           onClick={onOpen}
           className="-mx-1.5 flex min-w-0 flex-1 cursor-pointer flex-col rounded-lg px-1.5 py-1.5 text-left hover:bg-muted/50"
@@ -279,7 +279,7 @@ function SkillRow({
             {skill.shared && <span className="shrink-0 text-muted-foreground/70">Every agent</span>}
           </span>
           {skill.description && <span className="truncate text-ui text-muted-foreground">{skill.description}</span>}
-        </button>
+        </ButtonBase>
 
         {confirming ? (
           <CancelOrConfirm
@@ -440,7 +440,7 @@ function SkillForm({
       <label className={FIELD}>
         <span className={FIELD_LABEL}>Name</span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <input
+          <InputBase
             value={doc.name}
             onChange={(e) => setDoc({ ...doc, name: e.target.value })}
             placeholder="review-pr"
@@ -459,7 +459,7 @@ function SkillForm({
 
       <label className={FIELD}>
         <span className={FIELD_LABEL}>Description</span>
-        <textarea
+        <TextareaBase
           value={doc.description}
           onChange={(e) => setDoc({ ...doc, description: e.target.value })}
           placeholder="What it does and when an agent should use it."
@@ -471,7 +471,7 @@ function SkillForm({
 
       <label className={FIELD}>
         <span className={FIELD_LABEL}>Instructions</span>
-        <textarea
+        <TextareaBase
           value={doc.body}
           onChange={(e) => setDoc({ ...doc, body: e.target.value })}
           placeholder={"# Review a pull request\n\n1. Read the diff…"}

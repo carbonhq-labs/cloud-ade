@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, Bell, Check, CheckCheck, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Copy, Inbox } from "lucide-react";
 import { DialogTrigger } from "@ui-sdk/react/dialog";
 import Segmented from "@/components/Segmented";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { calendarDay } from "@/lib/format";
@@ -255,10 +255,10 @@ function UpdateRow({ item, previous, actor, target, open, pending }: {
   return <>
     {(!previous || day !== calendarDay(new Date(previous.created * 1000).toISOString())) &&
       <h3 className="px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground">{day}</h3>}
-    {open ? <button type="button" disabled={pending} onClick={() => open(item)}
+    {open ? <ButtonBase type="button" disabled={pending} onClick={() => open(item)}
       aria-label={`${item.unread ? "Unread, " : ""}${label}, ${detail}, ${day} ${time}`}
       className={cn(row, "cursor-pointer hover:bg-sidebar-accent/50 focus-visible:-outline-offset-2 focus-visible:outline-ring")}>
       {content}<ChevronRight className="size-3.5 shrink-0 text-muted-foreground rtl:-scale-x-100" />
-    </button> : <div className={row}>{content}</div>}
+    </ButtonBase> : <div className={row}>{content}</div>}
   </>;
 }

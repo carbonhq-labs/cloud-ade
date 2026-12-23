@@ -8,9 +8,9 @@ import { useGithub } from "@/components/settings/AccountsSettings";
 import BoardRow from "@/components/settings/BoardSettings";
 import CommandChip from "@/components/settings/CommandChip";
 import { CancelOrConfirm } from "@/components/settings/InRowConfirm";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
+import { Input, InputBase } from "@/components/ui/input";
 import Spinner from "@/components/ui/spinner";
 import type { useIntegrations } from "@/hooks/useIntegrations";
 import { useMcpLogin } from "@/hooks/useMcpLogin";
@@ -216,7 +216,7 @@ export function IntegrationsList({ integrations, query, onQuery, opened, reveal,
     <>
       <label className="integration-search">
         <Search aria-hidden className="size-3.5" />
-        <input aria-label="Search integrations" placeholder="Search integrations" value={query} spellCheck={false}
+        <InputBase aria-label="Search integrations" placeholder="Search integrations" value={query} spellCheck={false}
           onChange={e => onQuery(e.target.value)} />
       </label>
       {!ready && <p role="status" className="flex items-center gap-2 px-[var(--settings-inset)] text-ui text-muted-foreground">
@@ -233,7 +233,7 @@ export function IntegrationsList({ integrations, query, onQuery, opened, reveal,
           <h2>{section.title}</h2>
           <div className="settings-card integration-list">
             {section.rows.map(({ id, label, description, status }) => (
-              <button key={id} type="button" data-setting={label} data-integration={id} className="integration-row" onClick={() => onOpen(id)}>
+              <ButtonBase key={id} type="button" data-setting={label} data-integration={id} className="integration-row" onClick={() => onOpen(id)}>
                 <IntegrationIcon id={id} />
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="truncate text-ui text-foreground">{label}</span>
@@ -241,7 +241,7 @@ export function IntegrationsList({ integrations, query, onQuery, opened, reveal,
                 </span>
                 {status && <StatusChip tone={status.tone}>{status.label}</StatusChip>}
                 <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-              </button>
+              </ButtonBase>
             ))}
           </div>
         </section>
@@ -256,10 +256,10 @@ export function IntegrationHeading({ id, onBack }: { id: string; onBack: () => v
   const { label, description } = INTEGRATIONS.find(i => i.id === id)!;
   return (
     <>
-      <button type="button" className="integration-back" onClick={onBack}>
+      <ButtonBase type="button" className="integration-back" onClick={onBack}>
         <ChevronLeft aria-hidden className="size-4" />
         Integrations
-      </button>
+      </ButtonBase>
       <div className="flex items-center gap-3.5">
         <IntegrationIcon id={id} large />
         <div className="min-w-0">
@@ -401,7 +401,7 @@ function GithubPage({ projects }: { projects: Project[] }) {
         {repos.length > 3 && (
           <label className="integration-search">
             <Search aria-hidden className="size-3.5" />
-            <input aria-label="Search repositories" placeholder="Search repositories" value={query} spellCheck={false}
+            <InputBase aria-label="Search repositories" placeholder="Search repositories" value={query} spellCheck={false}
               onChange={e => setQuery(e.target.value)} />
           </label>
         )}

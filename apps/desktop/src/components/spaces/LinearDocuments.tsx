@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import LinearIcon from "@/components/LinearIcon";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { importLinearDocument, listLinearDocuments, type LinearDocumentSummary } from "@/lib/linearPages";
 import { locatePage, type LocatedPage, type Page } from "@/lib/pages";
 import type { ServerId } from "@/lib/transport";
@@ -92,7 +92,7 @@ export default function LinearDocuments({ active, server, query, onOpened, onErr
       <span className="spaces-row-body" onClick={() => void open(document)}>
         <span role="gridcell" className="flex min-w-0 items-center gap-3">
           <span className="spaces-page-icon">{opening === document.id ? <Loader2 className="animate-spin" /> : <LinearIcon />}</span>
-          <button className="truncate text-left outline-none focus-visible:underline" disabled={!!opening} onClick={(event) => { event.stopPropagation(); void open(document); }}>{document.title}</button>
+          <ButtonBase className="truncate text-left outline-none focus-visible:underline" disabled={!!opening} onClick={(event) => { event.stopPropagation(); void open(document); }}>{document.title}</ButtonBase>
         </span>
         <span role="gridcell" className="truncate text-muted-foreground">{document.project?.name ?? "—"}</span>
         <span role="gridcell" className="text-muted-foreground">{relativeTime(document.updatedAt)}</span>

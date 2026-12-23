@@ -1,3 +1,4 @@
+import { ButtonBase } from "@/components/ui/button";
 import { GripDotsVerticalOutline18 } from "@/components/icons/nucleo";
 
 import { useDragReorder } from "@/hooks/useDragReorder";
@@ -49,7 +50,7 @@ export function Grip({
   onKeyDown: (e: React.KeyboardEvent) => void;
 }) {
   return (
-    <button
+    <ButtonBase
       type="button"
       data-grip
       aria-label={label}
@@ -57,6 +58,6 @@ export function Grip({
       className="flex h-7 w-4 shrink-0 cursor-grab touch-none items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
     >
       <GripDotsVerticalOutline18 className="size-3.5" />
-    </button>
+    </ButtonBase>
   );
 }

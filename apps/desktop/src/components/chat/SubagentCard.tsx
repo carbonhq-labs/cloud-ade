@@ -2,7 +2,7 @@ import { memo, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Check, Users } from "lucide-react";
 
 import SubagentAvatar from "@/components/SubagentAvatar";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import Spinner from "@/components/ui/spinner";
 import { useNow } from "@/hooks/useNow";
 import { subagentAvatar } from "@/lib/subagentAvatars";
@@ -94,7 +94,7 @@ const LaneRow = memo(function LaneRow({ lane, now, onOpen }: { lane: Lane; now: 
 
   return (
     <div style={{ "--lane": color } as CSSProperties}>
-      <button
+      <ButtonBase
         type="button"
         onClick={() => (errorOnly ? setShowError((open) => !open) : onOpen(lane.id))}
         aria-expanded={errorOnly ? showError : undefined}
@@ -115,7 +115,7 @@ const LaneRow = memo(function LaneRow({ lane, now, onOpen }: { lane: Lane; now: 
         <span className="col-start-3 row-start-1 flex justify-end @lg:col-start-4 @lg:min-w-[5.5rem]">
           <LaneTag state={lane.state} />
         </span>
-      </button>
+      </ButtonBase>
       {errorOnly && showError && (
         <p className="mx-2 mb-2 ml-13 text-xs whitespace-pre-wrap break-words text-muted-foreground">{lane.error}</p>
       )}

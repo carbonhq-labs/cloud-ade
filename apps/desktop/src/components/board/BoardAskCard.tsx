@@ -1,3 +1,4 @@
+import { ButtonBase } from "@/components/ui/button";
 import PermissionRequest from "@/components/chat/PermissionRequest";
 import QuestionRequest from "@/components/chat/QuestionRequest";
 import SecretRequest from "@/components/chat/SecretRequest";
@@ -30,7 +31,7 @@ export function BoardAskCard({ postId, ask, onOpenSession, onOpenPlan, onError }
   const from = ask.task
     ? <p className="text-ui text-muted-foreground">From{" "}
       {onOpenSession
-        ? <button type="button" className="font-medium text-foreground underline-offset-2 hover:underline" onClick={() => onOpenSession(ask.sessionId)}>{ask.task}</button>
+        ? <ButtonBase type="button" className="font-medium text-foreground underline-offset-2 hover:underline" onClick={() => onOpenSession(ask.sessionId)}>{ask.task}</ButtonBase>
         : <span className="font-medium text-foreground">{ask.task}</span>}
     </p>
     : null;

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { idleIntervals, setIdleDays, useIdleDays } from "@/hooks/useThreadView";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { inputClassName } from "@/components/ui/input";
+import { inputClassName, TextareaBase } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { loadThreadSettings, saveThreadSettings, THREAD_DEFAULTS, TITLE_INSTRUCTIONS_LIMIT, useThreadSettings } from "@/lib/threadSettings";
 import { cn } from "@/lib/utils";
@@ -52,7 +52,7 @@ function TitleInstructions({ saved, onClose }: { saved: string; onClose: () => v
       <DialogDescription>Added to Carbon’s own rules, which keep a title to one short line.</DialogDescription>
     </DialogHeader>
     <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); void save(); }}>
-      <textarea aria-label="Title instructions" autoFocus rows={5} maxLength={TITLE_INSTRUCTIONS_LIMIT} value={text}
+      <TextareaBase aria-label="Title instructions" autoFocus rows={5} maxLength={TITLE_INSTRUCTIONS_LIMIT} value={text}
         placeholder="Write titles in French. Start with the part of the app, like “Composer: fix paste”."
         onChange={event => setText(event.target.value)}
         className={cn(inputClassName, "h-auto resize-none py-1.5 text-ui md:text-ui")} />

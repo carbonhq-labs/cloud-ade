@@ -3,7 +3,7 @@ import { Check, ChevronDown, ChevronRight, Folder, FolderPlus, Link2 } from "luc
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import ProfileIcon from "@/components/ProfileIcon";
 import ShortcutKeys from "@/components/ShortcutKeys";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { serverName } from "@/lib/servers";
 import { LOCAL, serverOfPath } from "@/lib/transport";
@@ -78,12 +78,12 @@ export default function ProjectDestination({ headline, options, value, open, onO
     }}>
       <Tooltip>
         <TooltipTrigger render={<PopoverTrigger render={headline ? (
-              <button ref={trigger} type="button" className={HEADLINE_TRIGGER} title={device?.label}>
+              <ButtonBase ref={trigger} type="button" className={HEADLINE_TRIGGER} title={device?.label}>
                 {picked?.project.name}
                 {device && serverOfPath(device.path) !== LOCAL && (
                   <span className="text-muted-foreground/50">-{device.name}</span>
                 )}
-              </button>
+              </ButtonBase>
             ) : (
               <Button ref={trigger} type="button" variant="ghost" size="sm"
                 aria-label={device ? `Project and machine, ${picked?.project.name}, ${device.name}` : "Select project"}
@@ -111,7 +111,7 @@ export default function ProjectDestination({ headline, options, value, open, onO
             <h2 className={heading}>Project</h2>
             <div className="space-y-0.5">
               {options.map((option) => (
-                <button key={option.project.path} type="button" aria-pressed={option === current}
+                <ButtonBase key={option.project.path} type="button" aria-pressed={option === current}
                   ref={option === current ? currentRow : undefined}
                   aria-label={serverOfPath(option.project.path) === LOCAL ? option.project.name : `${option.project.name}-${serverName(serverOfPath(option.project.path))}`} title={option.machines[0].label} onClick={() => setBrowsing(option.project.path)}
                   className={cn(row, option === current && selected)}>
@@ -124,11 +124,11 @@ export default function ProjectDestination({ headline, options, value, open, onO
                     )}
                   </span>
                   {option === current && <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />}
-                </button>
+                </ButtonBase>
               ))}
-              <button type="button" className={row} onClick={() => { onOpen(false); onAttach(); }}>
+              <ButtonBase type="button" className={row} onClick={() => { onOpen(false); onAttach(); }}>
                 <FolderPlus className="size-4 text-muted-foreground" />Attach project
-              </button>
+              </ButtonBase>
             </div>
           </section>
           <section key={current.project.path} className="min-w-0 overflow-y-auto px-1.5 py-[5px]">
@@ -139,23 +139,23 @@ export default function ProjectDestination({ headline, options, value, open, onO
                 return (
                   <div key={machine.path}>
                     <div className={cn("flex flex-wrap items-center rounded-full", checked && selected)}>
-                      <button type="button" disabled={machine.disabled} aria-pressed={checked}
+                      <ButtonBase type="button" disabled={machine.disabled} aria-pressed={checked}
                         className={cn(row, "flex-1 disabled:cursor-default disabled:hover:bg-transparent", checked && "hover:bg-transparent")}
                         onClick={() => { onOpen(false); onPick(machine.path); }}>
                         <machine.icon className="size-4 shrink-0" />
                         <span className="max-w-28 truncate font-medium">{machine.name}</span>
                         <span className="flex-1 truncate text-xs font-normal text-muted-foreground" title={machine.label}>{machine.label}</span>
                         {checked && <Check className="size-4 shrink-0" />}
-                      </button>
+                      </ButtonBase>
                       <MachineAction machine={machine} />
                     </div>
                     {machine.reason && <p className="px-2.5 py-1 text-xs break-words text-destructive">{machine.reason}</p>}
                   </div>
                 );
               })}
-              {current.canLink && <button type="button" className={row} onClick={() => { onOpen(false); onLink(current.project); }}>
+              {current.canLink && <ButtonBase type="button" className={row} onClick={() => { onOpen(false); onLink(current.project); }}>
                 <Link2 className="size-4 text-muted-foreground" />Link another machine
-              </button>}
+              </ButtonBase>}
             </div>
           </section>
         </PopoverContent>

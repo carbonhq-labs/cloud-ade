@@ -9,7 +9,7 @@ import { external, Schedules, SharedAutomations } from "@/components/cloud/Share
 import { useEnabledAgents } from "@/hooks/useEnabledAgents";
 import { ArrowUpRight, ChevronDown, ChevronRight, Pencil, Play } from "lucide-react";
 import { AGENT_NAMES } from "@/components/settings/agentConfig";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -99,9 +99,9 @@ function BoardSource({ run }: { run: Run }) {
         {web && (
           <>
             {" · "}
-            <button type="button" className="cursor-pointer underline" onClick={(e) => openLink(b.link, e)}>
+            <ButtonBase type="button" className="cursor-pointer underline" onClick={(e) => openLink(b.link, e)}>
               Open on Board
-            </button>
+            </ButtonBase>
           </>
         )}
       </p>
@@ -301,7 +301,7 @@ function AutomationList({
                   : "Schedule finished";
             return (
               <section key={a.id} className="min-w-0">
-                <button type="button" className="auto-row" aria-expanded={open} onClick={() => setSelected(open ? null : a.id)}>
+                <ButtonBase type="button" className="auto-row" aria-expanded={open} onClick={() => setSelected(open ? null : a.id)}>
                   <Chevron />
                   <Mark source={board ? "Board" : "Schedule"} />
                   <strong>{spec.name}</strong>
@@ -313,7 +313,7 @@ function AutomationList({
                     <ResultLabel run={runs[0]} />
                   </span>
                   <span className="auto-badge">{automationStatus(a)}</span>
-                </button>
+                </ButtonBase>
                 {open && (
                   <div className="auto-surface mx-2 mb-2 grid gap-3 p-4">
                     <div>

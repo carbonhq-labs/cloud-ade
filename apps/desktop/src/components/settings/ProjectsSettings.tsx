@@ -7,7 +7,7 @@ import { PrivateProjectSetup } from "@/components/cloud/PrivateProjectSetup";
 import { panels, ProjectEnvironment, type Panel } from "@/components/cloud/ProjectEnvironment";
 import NewProjectDialog from "@/components/composer/NewProjectDialog";
 import EditProjectDialog, { type ProjectEdit } from "@/components/sidebar/EditProjectDialog";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -117,8 +117,8 @@ function Projects({ overview, w, projects: attached = noProjects, projectSetup, 
     <div className="project-grid h-8 text-xs text-muted-foreground" data-setting="Setup">
       <span>Project</span><span className="project-repos">Repositories</span><span className="project-setup">Setup</span>
       <span data-setting="Snapshot" className="project-snapshot">Snapshot</span>
-      <button className="flex items-center gap-1 justify-self-start hover:text-foreground" onClick={() => setDescending(!descending)}
-        aria-label={descending ? "Sort oldest first" : "Sort newest first"}>Updated{descending ? <ArrowDown className="size-3" /> : <ArrowUp className="size-3" />}</button>
+      <ButtonBase className="flex items-center gap-1 justify-self-start hover:text-foreground" onClick={() => setDescending(!descending)}
+        aria-label={descending ? "Sort oldest first" : "Sort newest first"}>Updated{descending ? <ArrowDown className="size-3" /> : <ArrowUp className="size-3" />}</ButtonBase>
     </div>
     <Group label="Active" count={active.length} />
     {!active.length && <p className="py-5 text-muted-foreground">{query ? "No active projects match your search." : "No projects yet."}</p>}
@@ -134,13 +134,13 @@ function Projects({ overview, w, projects: attached = noProjects, projectSetup, 
         else if (project?.repo) void run(() => external("https://github.com/" + project.repo));
       };
       return <div key={row.key} className="project-grid project-row text-xs text-muted-foreground">
-        <button className="flex min-w-0 items-center gap-2.5 text-left text-ui text-foreground enabled:hover:underline"
+        <ButtonBase className="flex min-w-0 items-center gap-2.5 text-left text-ui text-foreground enabled:hover:underline"
           disabled={local ? !actions : !classic && !project?.repo}
           onClick={configure}>
           <Mark project={local} multiple={repositories.length > 1} />
           <span className="min-w-0 truncate" title={local?.path ?? name}>{name}</span>
           {project?.audience === "private" && <Lock aria-label="Private" className="size-3 shrink-0 text-muted-foreground" />}
-        </button>
+        </ButtonBase>
         <span className="project-repos truncate" title={repos}>{repos}</span>
         <span className="project-setup truncate">{version ? <>Configured <span className="opacity-70">at v{version}</span></> : "Default"}</span>
         <span className="project-snapshot flex items-center gap-2">
@@ -182,11 +182,11 @@ function Projects({ overview, w, projects: attached = noProjects, projectSetup, 
           aria-label={`Restore ${p.name}`} onClick={() => void run(async () => { await p.restore!(); setSearch(""); })}>Restore</Button>
       </div>)}
     </>}
-    <button className="project-band mt-12 gap-2 text-left" data-setting="GitHub repository"
+    <ButtonBase className="project-band mt-12 gap-2 text-left" data-setting="GitHub repository"
       onClick={() => void run(() => external("https://github.com/settings/installations"))}>
       <GitHubIcon className="size-3.5 shrink-0" />Don’t see a repository? Manage the GitHub installation
       <ChevronRight className="ml-auto size-3.5 shrink-0" />
-    </button>
+    </ButtonBase>
     <div className="mt-3 flex flex-wrap items-center justify-end gap-2 text-muted-foreground empty:hidden">
       {classic && <Button variant="ghost" size="sm" data-setting="Issue sources" onClick={() => setWorkspaceOpen(true)}>Workspace projects</Button>}
       {canSetup && overview && w && <>

@@ -4,7 +4,7 @@ import { DialogTrigger } from "@ui-sdk/react/dialog";
 import { AlertDialogTrigger } from "@ui-sdk/react/alert-dialog";
 import FileIcon from "@/components/FileIcon";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
@@ -139,7 +139,7 @@ function LibraryView({ w, overview, m }: Props) {
         </div>
         {notice && <p role="alert" className="text-destructive">{notice}</p>}
         <div className="max-h-[54dvh] min-h-24 overflow-y-auto overscroll-contain rounded-xl border border-border bg-card p-1">
-          {rows.map(a => <button key={a.id} type="button" aria-label={a.name}
+          {rows.map(a => <ButtonBase key={a.id} type="button" aria-label={a.name}
             className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 text-left hover:bg-sidebar-accent/50 focus-visible:outline-ring"
             onClick={() => setPage({ id: a.id })}>
             <FileIcon path={a.name} className="size-5" />
@@ -151,7 +151,7 @@ function LibraryView({ w, overview, m }: Props) {
             <span className="hidden w-16 shrink-0 text-right text-xs text-muted-foreground tabular-nums sm:block">{formatBytes(a.size)}</span>
             <span className="hidden w-14 shrink-0 text-right text-xs text-muted-foreground tabular-nums sm:block">{relativeTime(time(a.updated))}</span>
             <ChevronRight className="size-3.5 shrink-0 text-muted-foreground rtl:-scale-x-100" />
-          </button>)}
+          </ButtonBase>)}
           {!rows.length && <div className="grid justify-items-center gap-1 py-8 text-center text-muted-foreground">
             <Files className="mb-1 size-6" strokeWidth={1.5} />
             <p className="font-medium text-foreground">{visible.length ? "No matching files" : "No artifacts yet"}</p>
@@ -289,12 +289,12 @@ function Details({ file, workspace, location, author, checking, owner, capture, 
           <h4 className="flex items-center gap-1.5 px-1 text-xs font-medium"><History className="size-3.5" />Version history</h4>
           <div className="flex max-h-72 gap-1 overflow-auto overscroll-contain sm:flex-col">
             {!versions && <p role="status" className="text-xs text-muted-foreground">Loading…</p>}
-            {versions?.map(v => <button type="button" key={v.version} aria-pressed={v.version === selected.version}
+            {versions?.map(v => <ButtonBase type="button" key={v.version} aria-pressed={v.version === selected.version}
               className="grid shrink-0 cursor-pointer rounded-lg px-2 py-1.5 text-left text-xs hover:bg-sidebar-accent/50 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-pressed:bg-sidebar-accent"
               onClick={() => { setSelected(v); setError(""); }}>
               <span className="font-medium">v{v.version}{v.version === file.version && " · Current"}</span>
               <span className="text-muted-foreground">{stampTime(time(v.updated))}</span>
-            </button>)}
+            </ButtonBase>)}
           </div>
         </section>
         <div className="grid min-w-0 grid-cols-1 content-start gap-2">

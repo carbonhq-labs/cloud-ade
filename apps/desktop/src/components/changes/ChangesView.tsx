@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import { ButtonBase } from "@/components/ui/button";
 import CommitMessage from "@/components/changes/CommitMessage";
 import DiffPane from "@/components/changes/DiffPane";
 import FileList from "@/components/changes/FileList";
@@ -237,7 +238,7 @@ export default function ChangesView({
         <div className="flex h-9 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border px-1">
           {scopes.map(({ value, label }) => (
             <Tooltip key={value}>
-              <TooltipTrigger render={<button
+              <TooltipTrigger render={<ButtonBase
                   type="button"
                   onClick={() => setSubTabPick(value)}
                   className={cn(

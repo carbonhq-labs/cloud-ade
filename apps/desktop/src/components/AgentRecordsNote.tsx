@@ -1,3 +1,4 @@
+import { ButtonBase } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /// Says why Claude Code and Codex runs outside Carbon are missing from a token
@@ -24,13 +25,13 @@ export default function AgentRecordsNote({
       {onSettings && (
         <>
           {" "}
-          <button
+          <ButtonBase
             type="button"
             onClick={onSettings}
             className="rounded-sm text-foreground underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
           >
             Count them in Settings
-          </button>
+          </ButtonBase>
         </>
       )}
     </Tag>

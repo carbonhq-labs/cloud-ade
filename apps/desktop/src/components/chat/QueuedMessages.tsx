@@ -1,6 +1,7 @@
 import { useContext, type CSSProperties } from "react";
 
 import { useChatSession } from "@/hooks/useChatSession";
+import { ButtonBase } from "@/components/ui/button";
 import { AtomConversation } from "@/components/atoms/AtomConversation";
 import { isAtomSession } from "@/components/atoms/types";
 import { parseAtomReply } from "@/lib/atomReply";
@@ -132,13 +133,13 @@ export default function QueuedMessages({
                 <span>Steering — stopping this turn</span>
               ) : (
                 onSteer && (
-                  <button
+                  <ButtonBase
                     type="button"
                     onClick={() => onSteer(message.id)}
                     className="rounded-sm hover:text-foreground"
                   >
                     Steer
-                  </button>
+                  </ButtonBase>
                 )
               )}
               {i === messages.length - 1 && !message.steer && (

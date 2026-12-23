@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 
+import { ButtonBase } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
@@ -31,7 +32,7 @@ export default function IconToggle<T extends string>({
     <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-surface-well p-0.5">
       {options.map(({ value: option, label, Icon }) => {
         const button = (
-          <button
+          <ButtonBase
             key={option}
             type="button"
             onClick={() => onChange(option)}
@@ -50,7 +51,7 @@ export default function IconToggle<T extends string>({
             )}
           >
             <Icon className="size-3.5" strokeWidth={1.5} />
-          </button>
+          </ButtonBase>
         );
         return tooltips ? (
           <Tooltip key={option}>

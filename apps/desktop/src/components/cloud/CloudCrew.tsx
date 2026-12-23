@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Users } from "lucide-react";
 import { DialogTrigger } from "@ui-sdk/react/dialog";
+import { TextareaBase } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { looksSecret } from "@/lib/wake";
@@ -245,7 +246,7 @@ function Task({ task, owner, enabled, execute, weight, inspect, destination }: {
       </details>}
       {task.question && <p className="whitespace-pre-wrap">{safe(task.question)}</p>}
       {task.answer && <p className="whitespace-pre-wrap text-muted-foreground">Your answer: {safe(task.answer)}</p>}
-      {decision && <textarea className={area} rows={2} aria-label={`Answer task ${task.position}`} maxLength={2000}
+      {decision && <TextareaBase className={area} rows={2} aria-label={`Answer task ${task.position}`} maxLength={2000}
         placeholder="Reply to continue this task" value={answer} onChange={e => setAnswer(e.target.value)} />}
       {decision && looksSecret(answer) && <p role="alert">Remove any secrets from your answer.</p>}
       <div className="flex flex-wrap items-center justify-end gap-2 empty:hidden">

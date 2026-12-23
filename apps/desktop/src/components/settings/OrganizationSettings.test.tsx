@@ -139,7 +139,7 @@ it("combines local and authorized Cloud readings without sending local details",
   expect(text()).toContain("Device only");
   expect(text()).not.toContain("Hidden");
   expect(text()).toContain("$0.40");
-  await act(async () => document.querySelector<HTMLInputElement>('input[aria-label="Tokens"]')!.click());
+  await act(async () => document.querySelector<HTMLElement>('[role="radio"][aria-label="Tokens"]')!.click());
   await click("Token type");
   expect(text()).toContain("Input200K");
   await click("Plan allowance");

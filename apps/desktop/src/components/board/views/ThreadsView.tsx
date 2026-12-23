@@ -2,7 +2,7 @@ import { useId, useRef, useState, type ReactNode } from "react";
 import { CheckCheck, Undo2 } from "lucide-react";
 import { MagnifierOutline18 } from "@/components/icons/nucleo/MagnifierOutline18";
 import { Thread } from "@/components/icons/nucleo/Thread";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { BoardChannel, BoardPost, BoardThreadCard } from "@/lib/board/types";
 import type { BoardMention } from "../BoardComposer";
@@ -53,10 +53,10 @@ function ThreadPreview({ card: { root, latest, hidden }, channel, atomLooks, get
     <article className="board-thread-card">
       <header className="board-thread-card-heading">
         <h2 className="min-w-0">
-          <button type="button" {...OPENS_TAB} className="board-thread-channel" onClick={() => onOpenThread(root.id)}>
+          <ButtonBase type="button" {...OPENS_TAB} className="board-thread-channel" onClick={() => onOpenThread(root.id)}>
             <BoardViewChannelIcon path={root.channel} channel={channel} atomLooks={atomLooks} size={14} />
             <span className="truncate" title={root.channel}>{root.channel}</span>
-          </button>
+          </ButtonBase>
         </h2>
         <span className="truncate text-xs text-muted-foreground" title={people}>· {people}</span>
         <div className="ml-auto flex shrink-0 items-center gap-1">
@@ -68,9 +68,9 @@ function ThreadPreview({ card: { root, latest, hidden }, channel, atomLooks, get
       </header>
       <BoardPostRow post={root} mentions={mentions} onLink={onOpenLink} />
       {hiddenCount > 0 && (
-        <button type="button" {...OPENS_TAB} className="board-thread-more" onClick={() => onOpenThread(root.id)}>
+        <ButtonBase type="button" {...OPENS_TAB} className="board-thread-more" onClick={() => onOpenThread(root.id)}>
           {hiddenCount} more {hiddenCount === 1 ? "reply" : "replies"}
-        </button>
+        </ButtonBase>
       )}
       {newest && <BoardPostRow post={newest} mentions={mentions} onLink={onOpenLink} />}
       {settleError && <p role="alert" className="text-sm text-destructive">{settleError}</p>}

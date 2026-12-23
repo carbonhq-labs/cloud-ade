@@ -1,10 +1,11 @@
 import { useMarkdownView } from "@/lib/viewPreferences";
+import { TextareaBase } from "@/components/ui/input";
 import { ShareCopy } from "@/components/cloud/SharedItems";
 import { pathBasename } from "@/lib/paths";
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, Code2, Eye, FileText, Folder, History, Loader2, Link2, ListTree, MessageSquarePlus, MoreHorizontal, PanelTop, Presentation, Paperclip, SlidersHorizontal, Star, Trash2, Undo2, type LucideIcon } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useHotkey } from "@/hooks/useHotkey";
@@ -228,16 +229,16 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
         <DocumentTool label={outlineOpen ? "Close outline" : "Open outline"} Icon={ListTree} selected={outlineOpen} disabled={mode === "source"} onClick={() => { setHistoryOpen(false); setOutlineOpen((v) => !v); }} />
       </div>
     </div>
-    {(draft.error || actionError || assetError) && <div className="spaces-error" role="alert">{actionError || draft.error || assetError}<button onClick={() => draft.conflict ? void compare() : void save()}>{draft.conflict ? "Review changes" : "Retry"}</button></div>}
+    {(draft.error || actionError || assetError) && <div className="spaces-error" role="alert">{actionError || draft.error || assetError}<ButtonBase onClick={() => draft.conflict ? void compare() : void save()}>{draft.conflict ? "Review changes" : "Retry"}</ButtonBase></div>}
     <input ref={fileInput} type="file" multiple className="hidden" aria-label="Attach files to Page" onChange={(event) => void upload(event.target.files)} />
     {uploading !== null && <div className="px-[5.5%] py-2 text-xs text-muted-foreground" role="status">Uploading attachment… {Math.round(uploading * 100)}%</div>}
     <div className="spaces-document-body">
       <div ref={scroll} className="spaces-document-scroll"><article className="spaces-document-content">
         <div className="spaces-document-icon"><FileText aria-hidden="true" /></div>
-        <textarea ref={title} rows={1} className="spaces-document-title" value={draft.title} onChange={(e) => editPageDraft(page, { title: e.target.value.replace(/\n/g, " ") })} placeholder="Untitled" aria-label="Page title" readOnly={draft.base.trashed} />
+        <TextareaBase ref={title} rows={1} className="spaces-document-title" value={draft.title} onChange={(e) => editPageDraft(page, { title: e.target.value.replace(/\n/g, " ") })} placeholder="Untitled" aria-label="Page title" readOnly={draft.base.trashed} />
         {mode === "source" && reason && <p className="mb-5 text-xs text-muted-foreground">{reason}</p>}
         {mode === "preview" || draft.base.trashed ? <PagePreview markdown={draft.markdown || "*This Page is empty.*"} server={page.server} assets={assets} onOpenPage={openPage} /> : mode === "source" ?
-          <textarea ref={source} className="spaces-source" value={draft.markdown} onChange={(e) => editPageDraft(page, { markdown: e.target.value })} aria-label="Page Markdown" placeholder="Start writing in Markdown…" spellCheck={false} /> :
+          <TextareaBase ref={source} className="spaces-source" value={draft.markdown} onChange={(e) => editPageDraft(page, { markdown: e.target.value })} aria-label="Page Markdown" placeholder="Start writing in Markdown…" spellCheck={false} /> :
           <Suspense fallback={<div className="flex items-center gap-2 py-4 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Opening editor…</div>}><RichPageEditor key={editorGeneration} ref={editor} showToolbar={formatting} markdown={draft.markdown} resolveImage={(src) => resolvePageImage(src, page.server, assets)} onAttach={() => fileInput.current?.click()} onOpenPage={(target) => openPage({ ...target, server: target.relative ? page.server : target.server })} onEdit={() => { richEdited.current = true; markPageDraftPending(page); setEditorPending(true); }} onChange={(markdown) => { editPageDraft(page, { markdown }); persistPageDraft(page); richEdited.current = false; setEditorPending(false); }} /></Suspense>}
         <LinearSyncPanel page={draft.base} dirty={isDirty} active={active} onPageUpdated={() => { void refreshPageDraft(page); }} />
         <PageBacklinks page={page} active={active} visibleProjects={visibleProjects} />

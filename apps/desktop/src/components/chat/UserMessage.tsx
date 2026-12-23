@@ -1,6 +1,7 @@
 import { Image } from "lucide-react";
 import { useContext, type CSSProperties } from "react";
 
+import { ButtonBase } from "@/components/ui/button";
 import SessionAvatar from "@/components/SessionAvatar";
 import AnnotationPill from "@/components/chat/AnnotationPill";
 import ClampedBody from "@/components/chat/ClampedBody";
@@ -175,7 +176,7 @@ export default function UserMessage({
           than fetched — a session is not an account and has no picture — so it
           is the same shape every time this session speaks. */}
       {from && (
-        <button
+        <ButtonBase
           type="button"
           {...OPENS_TAB}
           onClick={() => onOpenSession?.(from.sessionId)}
@@ -188,7 +189,7 @@ export default function UserMessage({
             {from.title}
             {from.machine && ` on ${from.machine}`}
           </span>
-        </button>
+        </ButtonBase>
       )}
 
       {/* Above the text, matching the composer's own tray — what was attached is
@@ -328,7 +329,7 @@ export default function UserMessage({
                 }
 
                 return (
-                  <button
+                  <ButtonBase
                     key={i}
                     type="button"
                     // Underlined on hover rather than at rest: the colour
@@ -338,7 +339,7 @@ export default function UserMessage({
                     onClick={(e) => openIssue(link, e)}
                   >
                     {issueFace(segment)}
-                  </button>
+                  </ButtonBase>
                 );
               }
 
@@ -359,7 +360,7 @@ export default function UserMessage({
                   );
                 }
                 return (
-                  <button
+                  <ButtonBase
                     key={i}
                     type="button"
                     className={cn(SEGMENT_COLOR.session, "cursor-pointer hover:underline")}
@@ -373,20 +374,20 @@ export default function UserMessage({
                       className="mr-0.5 align-text-bottom"
                     />
                     {title}
-                  </button>
+                  </ButtonBase>
                 );
               }
 
               if (segment.kind === "url") {
                 return (
-                  <button
+                  <ButtonBase
                     key={i}
                     type="button"
                     className={cn(SEGMENT_COLOR.url, "cursor-pointer font-medium")}
                     onClick={(e) => openLink(segment.href ?? segment.text, e)}
                   >
                     {segment.text}
-                  </button>
+                  </ButtonBase>
                 );
               }
 

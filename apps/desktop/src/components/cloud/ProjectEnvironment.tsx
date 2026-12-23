@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { KeyRound, Puzzle, SquareTerminal, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { Input, TextareaBase } from "@/components/ui/input";
 import { request, type Overview, type Project, type Workspace } from "@/lib/workspaceCloud";
 import { ProjectSetup } from "./ProjectSetup";
 
@@ -64,14 +64,14 @@ export function ProjectEnvironment({ panel, close, workspace, project, owner, si
         {setup ? <>
           {versioned && <p className="text-muted-foreground">Only your machines run these scripts, after the project scripts. Keep secrets in environment variables.</p>}
           <label className="grid gap-1">Setup script
-            <textarea name="setup" aria-label="Setup script" disabled={pending} defaultValue={config.setup} className="resize-y rounded-xl border bg-background p-3 font-mono" rows={4} placeholder="pnpm install" />
+            <TextareaBase name="setup" aria-label="Setup script" disabled={pending} defaultValue={config.setup} className="resize-y rounded-xl border bg-background p-3 font-mono" rows={4} placeholder="pnpm install" />
           </label>
           <label className="flex items-center gap-2"><input type="checkbox" name="snapshots" disabled={pending} defaultChecked={config.snapshots} />
             {versioned ? "Allow private snapshots even when project snapshots are off" : "Snapshots enabled"}</label>
           {!versioned && <p className="text-muted-foreground">{config.built ? "Last built " + new Date(config.built.at * 1000).toLocaleString() + ". " : ""}
             Snapshots are private and only apply to matching machines. Keep secrets out of scripts.</p>}
           <label className="grid gap-1">Startup script
-            <textarea name="startup" aria-label="Startup script" disabled={pending} defaultValue={config.startup} className="resize-y rounded-xl border bg-background p-3 font-mono" rows={3} placeholder="pnpm run build" />
+            <TextareaBase name="startup" aria-label="Startup script" disabled={pending} defaultValue={config.startup} className="resize-y rounded-xl border bg-background p-3 font-mono" rows={3} placeholder="pnpm run build" />
             <span className="text-muted-foreground">Runs on every start with your environment variables.</span>
           </label>
         </> : <>

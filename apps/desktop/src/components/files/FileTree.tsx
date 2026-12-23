@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@/lib/transport";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
+import { ButtonBase } from "@/components/ui/button";
 import FileIcon from "@/components/FileIcon";
 import { expandTo, flattenTree, ROOT } from "@/lib/fileTree";
 import { cn } from "@/lib/utils";
@@ -270,7 +271,7 @@ const Row = memo(function Row({
   const Chevron = expanded ? ChevronDown : ChevronRight;
 
   return (
-    <button
+    <ButtonBase
       type="button"
       role="treeitem"
       // The tree is one tab stop, not one per row: the container takes the tab
@@ -302,6 +303,6 @@ const Row = memo(function Row({
         <FileIcon path={entry.path} />
       )}
       <span className="min-w-0 truncate">{entry.name}</span>
-    </button>
+    </ButtonBase>
   );
 });

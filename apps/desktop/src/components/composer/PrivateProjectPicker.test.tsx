@@ -53,7 +53,7 @@ async function renderPicker(onTestFinished: (cleanup: () => Promise<void>) => vo
     const button = [...document.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === label || b.textContent.includes(label));
     expect(button, label).toBeDefined();
     await act(async () => button!.click());
-    // Radix restores focus on the next tick when a popover closes.
+    // UI SDK restores focus on the next tick when a popover closes.
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
   };
   const search = () => document.querySelector<HTMLInputElement>('[aria-label="Search projects"]')!;
@@ -78,21 +78,21 @@ it("shows one row for a checkout and its private Cloud project across machine sw
   await click("Cloud");
   expect(current().options.project).toBe("one");
   await click("Project, desktop");
-  expect(rows().map(r => r.getAttribute("aria-selected"))).toEqual(["true", "false"]);
+  expect(rows().map(r => r.getAttribute("aria-checked"))).toEqual(["true", "false"]);
   await press("Enter");
   expect(current().options.project).toBe("one");
   await click("Run on, Cloud");
   await click("This computer");
   expect(current().destination.active).toBe(false);
   await click("Project, desktop");
-  expect(rows()[0].getAttribute("aria-selected")).toBe("true");
+  expect(rows()[0].getAttribute("aria-checked")).toBe("true");
 });
 
 it("keeps the local row selected when restoring a Cloud-only draft of the same repo", async ({ onTestFinished }) => {
   const { click, rows, current } = await renderPicker(onTestFinished, { ...local, remote: "github.com/sam/app" });
   await act(() => current().destination.pick("one"));
   await click("Project, Local");
-  expect(rows().map(r => r.getAttribute("aria-selected"))).toEqual(["true", "false"]);
+  expect(rows().map(r => r.getAttribute("aria-checked"))).toEqual(["true", "false"]);
 });
 
 it("searches and selects private Cloud projects with the keyboard and keeps Cloud when attaching a new repository", async ({ onTestFinished }) => {
@@ -105,7 +105,7 @@ it("searches and selects private Cloud projects with the keyboard and keeps Clou
   expect(current().destination.projectId).toBe("two");
 
   await click("Project, App");
-  expect(rows().map(r => r.getAttribute("aria-selected"))).toEqual(["false", "false", "true"]);
+  expect(rows().map(r => r.getAttribute("aria-checked"))).toEqual(["false", "false", "true"]);
   expect(document.querySelector('button[aria-pressed="false"]')?.textContent).toContain("Don't work in a project");
   await type("sam/app");
   expect(rows()).toHaveLength(1);

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
+import { ButtonBase } from "@/components/ui/button";
 import { moleculeSurface } from "@/components/atoms/halftoneMolecule";
 import { ATOM_COLORS } from "@/components/atoms/looks";
 import { ease, mix } from "@/components/onboarding/intro";
@@ -204,10 +205,10 @@ export default function Tour({ name, jump }: { name: Stop; jump: (stop: Stop) =>
     </div>
     <nav aria-label="Tour" className="mt-1 flex justify-center">
       {tour.map(stop => (
-        <button key={stop.name} type="button" aria-label={stop.name} aria-current={name === stop.name ? "step" : undefined}
+        <ButtonBase key={stop.name} type="button" aria-label={stop.name} aria-current={name === stop.name ? "step" : undefined}
           className="group grid size-6 cursor-pointer place-items-center rounded-full" onClick={() => jump(stop.name)}>
           <span className="size-1.5 rounded-full bg-foreground/20 group-hover:bg-foreground/50 group-aria-[current=step]:bg-foreground" />
-        </button>
+        </ButtonBase>
       ))}
     </nav>
   </>;

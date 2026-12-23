@@ -1,5 +1,6 @@
 import { Plus } from "lucide-react";
 
+import { ButtonBase } from "@/components/ui/button";
 import { spaceTabIcon, spaceTabTitle } from "@/components/spaces/sections";
 import { ItemTab } from "@/components/layout/ViewTabs";
 import TabStrip from "@/components/layout/TabStrip";
@@ -69,7 +70,7 @@ export default function SpaceTabs({ state, projects, active, onClose, alignX = 0
         );
       })}
       <Tooltip delay={700}>
-        <TooltipTrigger render={<button
+        <TooltipTrigger render={<ButtonBase
             type="button"
             aria-label="New tab"
             onClick={() => editSpaceTabs((s) => addSpaceTab(s, newSpaceTabId()))}

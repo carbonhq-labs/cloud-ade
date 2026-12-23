@@ -3,7 +3,7 @@ import { Building2, Check, CircleCheck, Clock, Copy, Ellipsis, Plus, TriangleAle
 import { readWorkflow } from "@/components/cloud/PrivateWorkflow";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -85,7 +85,7 @@ export default function IdentitySettings({ w, overview, children }: { w: Workspa
         </div>
         {domains.map(d => <div key={d.domain} className="identity-grid identity-row" role="row">
           <span role="cell" className="min-w-0">
-            <button type="button" className="identity-domain" onClick={() => setOpen(d.domain)}>{d.domain}</button>
+            <ButtonBase type="button" className="identity-domain" onClick={() => setOpen(d.domain)}>{d.domain}</ButtonBase>
           </span>
           <span role="cell"><Status domain={d} /></span>
           <span role="cell" className="text-muted-foreground">{d.verified ? "Not connected" : "Verify first"}</span>
@@ -300,7 +300,7 @@ function Toast({ text, onDismiss }: { text: string; onDismiss: () => void }) {
     {text && <div className="identity-toast">
       <CircleCheck className="identity-toast-icon" />
       <span className="min-w-0 flex-1 truncate">{text}</span>
-      <button type="button" aria-label="Dismiss" onClick={onDismiss}><X className="size-3.5" /></button>
+      <ButtonBase type="button" aria-label="Dismiss" onClick={onDismiss}><X className="size-3.5" /></ButtonBase>
     </div>}
   </div>;
 }

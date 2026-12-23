@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 
+import { ButtonBase } from "@/components/ui/button";
 import FileIcon from "@/components/FileIcon";
 import { LOCAL, type ServerId } from "@/lib/transport";
 import { useUpload } from "@/lib/uploads";
@@ -117,7 +118,7 @@ function Tile({
       {/* Hidden until the tile is hovered or the button itself is focused,
           so a full tray isn't a row of X's — but it stays reachable by
           keyboard, which `opacity` alone (unlike `hidden`) preserves. */}
-      <button
+      <ButtonBase
         type="button"
         onClick={() => onRemove(attachment.path)}
         aria-label={`Remove ${attachment.name}`}
@@ -127,7 +128,7 @@ function Tile({
         )}
       >
         <X className="size-3" strokeWidth={2.5} />
-      </button>
+      </ButtonBase>
     </li>
   );
 }

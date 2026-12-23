@@ -13,7 +13,7 @@ import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import { ArrowUp, Atom, Cloud, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { Input, TextareaBase } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { invoke, LOCAL } from "@/lib/transport";
 import { readLocalStorage } from "@/hooks/useLocalStorage";
@@ -364,7 +364,7 @@ function OwnerComposer({ overview, workspace, continuation, machine, disabled, w
           <form className="grid gap-2 rounded-2xl border border-border bg-card p-3 shadow-sm"
             onSubmit={event => { event.preventDefault(); void send(false); }}>
             {atom ? <Input aria-label="Atom name" placeholder="Atom name" autoFocus required maxLength={80} value={prompt} onChange={e => setPrompt(e.target.value)} /> :
-              <textarea aria-label="Task" rows={3} autoFocus required maxLength={16000} value={prompt}
+              <TextareaBase aria-label="Task" rows={3} autoFocus required maxLength={16000} value={prompt}
                 placeholder="Describe the task…" className="min-w-0 resize-none px-1 outline-none"
                 onChange={e => { setPrompt(e.target.value); setStatus(""); }} onKeyDown={e => {
                   if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {

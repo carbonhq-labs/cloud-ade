@@ -5,6 +5,7 @@ import PageSnapshot from "./PageSnapshot";
 import { openPageDraft } from "@/hooks/usePageDocument";
 import { readPage, type LocatedPage, type Page, type PageTarget } from "@/lib/pages";
 import type { TabPage } from "@/lib/spaceTabs";
+import { ButtonBase } from "@/components/ui/button";
 import type { Project } from "@/types/events";
 
 const DeckDocument = lazy(() => import("./DeckDocument"));
@@ -52,7 +53,7 @@ export default function PageTabBody({ page: target, shown, active, projects, vis
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visibleProjects?.join("\n"), document?.projectPaths.join("\n")]);
 
-  if (error) return <div role="alert" className="spaces-error mt-6">{error}<button onClick={() => setAttempt((n) => n + 1)}>Retry</button></div>;
+  if (error) return <div role="alert" className="spaces-error mt-6">{error}<ButtonBase onClick={() => setAttempt((n) => n + 1)}>Retry</ButtonBase></div>;
   if (!document) return <div className="spaces-empty"><Loader2 className="size-5 animate-spin" /><p>Opening Page…</p></div>;
   if (document.format === "opf") {
     return <Suspense fallback={<div className="spaces-empty">Opening slide deck…</div>}>

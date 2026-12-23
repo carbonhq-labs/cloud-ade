@@ -928,8 +928,7 @@ function Demo() {
   return (
     <TooltipProvider>
       <div className="flex h-screen flex-col">
-        {/* Over a dialog's overlay, and clickable through Radix's `pointer-events:
-            none` on the body, so the next state is one click from any other. */}
+        {/* Over a dialog's overlay, and clickable while one is open, so the next state is one click from any other. */}
         {!barShown && (
           <button
             type="button"

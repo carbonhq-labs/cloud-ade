@@ -61,7 +61,7 @@ it("opens a matching Cloud result without using local thread actions", async () 
     code={() => null} managed={() => []} files={() => []} pulls={() => []} onNew={vi.fn()} onFlags={vi.fn()}
     onUnread={vi.fn()} onAtom={vi.fn()} onBoard={vi.fn()} onAutomations={vi.fn()} onSettings={vi.fn()} onError={vi.fn()} />));
   const field = document.querySelector<HTMLInputElement>('input[role="combobox"]')!;
-  expect(document.querySelector("#thread-results")?.textContent).toContain("Review");
+  expect(document.querySelector('[role="listbox"]')?.textContent).toContain("Review");
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "ship cloud desktop urgent #42");
     field.dispatchEvent(new Event("input", { bubbles: true }));

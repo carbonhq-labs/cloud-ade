@@ -1,7 +1,7 @@
 import { Check, Copy } from "lucide-react";
 import { memo, useRef, type ComponentProps } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { useCopied } from "@/hooks/useCopied";
 import { serializeTable, type TableFormat } from "@/lib/markdownTable";
 
@@ -65,7 +65,7 @@ function MarkdownTableImpl({ children, ...props }: ComponentProps<"table"> & { n
           <div className="absolute top-full right-0 z-10 hidden pt-1 group-focus-within/copy:block group-hover/copy:block">
             <div className="min-w-36 rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 backdrop-blur-xl">
               {FORMATS.map(({ format, label }) => (
-                <button
+                <ButtonBase
                   key={format}
                   type="button"
                   className="flex w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-sm hover:bg-accent hover:text-accent-foreground"
@@ -77,7 +77,7 @@ function MarkdownTableImpl({ children, ...props }: ComponentProps<"table"> & { n
                     <Copy className="size-3.5 opacity-60" />
                   )}
                   {label}
-                </button>
+                </ButtonBase>
               ))}
             </div>
           </div>

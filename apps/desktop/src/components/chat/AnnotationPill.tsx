@@ -1,8 +1,9 @@
 import { FileCode2, MessageSquareText, Pencil, SquareDashed, Trash2, X } from "lucide-react";
+import { TextareaBase } from "@/components/ui/input";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { useState } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { AnnotationSource, AnnotationTarget } from "@/types/events";
 
@@ -49,7 +50,7 @@ export default function AnnotationPill({
   return (
     <HoverCard delay={120} closeDelay={150} onOpenChange={(open) => !open && setEditing(null)}>
       <div className="group/pill relative inline-flex w-fit">
-        <HoverCardTrigger render={<button
+        <HoverCardTrigger render={<ButtonBase
             type="button"
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline-strong bg-card px-2.5 text-ui text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50" />}>
             <MessageSquareText className="size-3.5 text-muted-foreground" />
@@ -58,7 +59,7 @@ export default function AnnotationPill({
 
         {/* The tray's own remove control, on the pill as on a tile. */}
         {onClear && (
-          <button
+          <ButtonBase
             type="button"
             onClick={onClear}
             aria-label={`Remove ${count}`}
@@ -68,7 +69,7 @@ export default function AnnotationPill({
             )}
           >
             <X className="size-3" strokeWidth={2.5} />
-          </button>
+          </ButtonBase>
         )}
       </div>
 
@@ -156,7 +157,7 @@ function Row({
       </div>
 
       {editing ? (
-        <textarea
+        <TextareaBase
           // Focused on open: the pencil was the reader asking to type.
           autoFocus
           rows={2}

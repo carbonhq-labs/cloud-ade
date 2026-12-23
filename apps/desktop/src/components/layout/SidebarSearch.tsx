@@ -1,6 +1,7 @@
 import { useRef, type Ref } from "react";
 import { Search } from "lucide-react";
 
+import { InputBase } from "@/components/ui/input";
 import ShortcutKeys from "@/components/ShortcutKeys";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
@@ -28,7 +29,7 @@ export function SidebarSearch({ open, onOpenChange, value, onChange, label, id, 
   return (
     <div className="group flex h-7 w-full items-center gap-1 border border-transparent px-1.5 text-ui">
       <Search className="size-3.5 shrink-0" />
-      <input ref={inputRef} onFocus={onFocus} autoFocus={focusOnMount || openedHere.current} id={id} type="text" value={value} placeholder="Search" aria-label={label}
+      <InputBase ref={inputRef} onFocus={onFocus} autoFocus={focusOnMount || openedHere.current} id={id} type="text" value={value} placeholder="Search" aria-label={label}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;

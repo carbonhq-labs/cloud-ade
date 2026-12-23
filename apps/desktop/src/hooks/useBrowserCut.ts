@@ -4,11 +4,11 @@ import { setBrowserCut } from "@/lib/browser";
 
 /// Keeps a surface that may land on the browser page cut out of it while
 /// `open`, so it draws whole and the page stays live. Takes the element, not
-/// a ref: a Radix portal mounts a render after `open` flips, so a ref read in
-/// that commit is still empty. The popper is placed a moment after mount and
-/// moves by restyling its wrapper, so that is watched as well as its size,
-/// and an entrance animation moves it by transform, which neither observer
-/// sees, so its end is watched too.
+/// a ref: a portal mounts a render after `open` flips, so a ref read in that
+/// commit is still empty. The popup is placed a moment after mount and moves
+/// by its own style, so that is watched as well as its size, and an entrance
+/// animation moves it by transform, which neither observer sees, so its end is
+/// watched too.
 export function useBrowserCut(el: HTMLElement | null, open: boolean) {
   useLayoutEffect(() => {
     if (!el || !open) return;
@@ -23,7 +23,7 @@ export function useBrowserCut(el: HTMLElement | null, open: boolean) {
     const resize = new ResizeObserver(report);
     resize.observe(el);
     const moved = new MutationObserver(report);
-    if (el.parentElement) moved.observe(el.parentElement, { attributes: true, attributeFilter: ["style"] });
+    moved.observe(el, { attributes: true, attributeFilter: ["style"] });
     window.addEventListener("resize", report);
     el.addEventListener("animationend", report);
     return () => {

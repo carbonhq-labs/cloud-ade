@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input, inputClassName } from "@/components/ui/input";
+import { Input, inputClassName, TextareaBase } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -74,7 +74,7 @@ export function ProjectSetupRepos({ repositories, owner, change }: {
             <Timeout name={phase} readOnly={!owner || !!repo.fromFile} value={repo.timeouts[phase]}
               change={value => update({ timeouts: { ...repo.timeouts, [phase]: value } })} />
           </div>
-          <textarea aria-label={phase === "initialize" ? "Initialize script" : "Refresh script"}
+          <TextareaBase aria-label={phase === "initialize" ? "Initialize script" : "Refresh script"}
             className={cn(inputClassName, "h-auto resize-y py-2 font-mono text-xs md:text-xs")}
             rows={3} spellCheck={false} readOnly={!owner || !!repo.fromFile} value={repo.scripts[phase]}
             placeholder="pnpm install --frozen-lockfile"
@@ -136,7 +136,7 @@ function Entries({ kind, rows, editable, change }: {
             <IconButton label={`Remove ${name}`} onClick={() => change(rows.filter((_, j) => j !== i))}><Trash2 /></IconButton>
           </div>}
         </div>
-        <textarea className={cn(inputClassName, "h-auto resize-y font-mono text-xs md:text-xs")} spellCheck={false} rows={2}
+        <TextareaBase className={cn(inputClassName, "h-auto resize-y font-mono text-xs md:text-xs")} spellCheck={false} rows={2}
           aria-label={`${name} script`} placeholder={startup ? "pnpm dev" : "pnpm test"} value={row.command}
           readOnly={!editable} onChange={e => set({ command: e.target.value })} />
         <div className="flex flex-wrap items-center gap-3">

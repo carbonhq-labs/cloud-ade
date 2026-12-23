@@ -8,6 +8,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { ButtonBase } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import { sessionBranch } from "@/lib/pr";
@@ -234,7 +235,7 @@ function Row({
   meta: string;
 }) {
   return (
-    <button
+    <ButtonBase
       type="button"
       onClick={onClick}
       className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left outline-none hover:bg-sidebar-accent/50 focus-visible:ring-2 focus-visible:ring-ring/50"
@@ -246,7 +247,7 @@ function Row({
         </span>
         <span className="block truncate text-xs text-muted-foreground">{meta}</span>
       </span>
-    </button>
+    </ButtonBase>
   );
 }
 

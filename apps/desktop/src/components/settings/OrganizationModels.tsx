@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, Ellipsis, Pencil, Plus, Trash2 } from "lucide-react";
 import CarbonIcon from "@/components/CarbonIcon";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
@@ -54,7 +54,7 @@ function ConnectionRow({ connection, editable, personal, first, last, edit, run 
   const { id, name, provider, models, enabled } = connection;
   return <div>
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
+      <ButtonBase type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
         className="flex min-w-32 flex-1 cursor-pointer items-center gap-3 text-left">
         <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted"><ProviderIcon provider={provider} /></span>
         <span className="min-w-0 flex-1">
@@ -62,7 +62,7 @@ function ConnectionRow({ connection, editable, personal, first, last, edit, run 
           <span className="text-muted-foreground">{enabled && (!personal || editable) ? "" : "Off · "}{models.length} {models.length === 1 ? "model" : "models"}</span>
         </span>
         <ChevronDown className={`size-3.5 text-muted-foreground ${expanded ? "rotate-180" : ""}`} />
-      </button>
+      </ButtonBase>
       {(editable || personal) && (confirm
         ? <CancelOrConfirm verb="Remove" autoFocus onCancel={() => setConfirm(false)} onConfirm={() => run({ op: "remove", id })}>
             <span className="text-muted-foreground">Remove connection?</span>

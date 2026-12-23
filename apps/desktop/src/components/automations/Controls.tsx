@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Check, ChevronDown } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 export { Mark } from "@/components/automations/TriggerMark";
@@ -16,7 +16,7 @@ export function Pick<T extends string>({ label, options, selected, onPick, rende
   children?: ReactNode; compact?: boolean; end?: boolean;
 }) {
   return <DropdownMenu>
-    <DropdownMenuTrigger render={<button type="button" aria-label={label + (selected ? ", " + selected : "")} className={compact ? "auto-value" : "auto-pill"} />}>
+    <DropdownMenuTrigger render={<ButtonBase type="button" aria-label={label + (selected ? ", " + selected : "")} className={compact ? "auto-value" : "auto-pill"} />}>
         {children ?? selected}{!compact && <ChevronDown className="size-3! text-muted-foreground" />}
       </DropdownMenuTrigger>
     <DropdownMenuContent align={end ? "end" : "start"} className="workspace-menu min-w-44">

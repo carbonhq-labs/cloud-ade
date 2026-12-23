@@ -8,7 +8,7 @@ import ProfileIcon from "@/components/ProfileIcon";
 import { describeMachine, MachineAction } from "@/components/projects/Machine";
 import ProjectDestination from "@/components/projects/ProjectDestination";
 import ProjectMenu from "@/components/projects/ProjectMenu";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import type { CloudPicker } from "@/hooks/useCloud";
 import { useComposerAccount } from "@/hooks/useComposerAccount";
 import { localOnlyBuild, cloudDialog, managedCloud, openCloudSettings } from "@/lib/workspaceCloud";
@@ -133,21 +133,21 @@ export default function ProjectSelector({
           <PopoverContent data-workspace={workspace ? true : undefined} aria-label="Run on" side="top" align="start" sideOffset={workspace ? 4 : 0} collisionPadding={8}
               className="z-50 max-h-(--available-height) w-[303px] max-w-(--available-width) overflow-y-auto rounded-2xl bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/10 backdrop-blur-xl">
               <h2 className="mx-2 mb-1 border-b border-hairline px-px py-2 text-xs text-muted-foreground">{workspace ? "Machine" : "Run on"}</h2>
-              {!current && <button type="button" className={row} aria-pressed={!inCloud} onClick={() => { managed?.select(false); setOpen(null); }}>
+              {!current && <ButtonBase type="button" className={row} aria-pressed={!inCloud} onClick={() => { managed?.select(false); setOpen(null); }}>
                 <Laptop />{localName}{!inCloud && <Check className="ml-auto" />}
-              </button>}
+              </ButtonBase>}
               {current?.machines.map((machine) => {
                 const active = machine === device && !inCloud;
                 return <div className="flex items-center" key={machine.path}>
-                  <button type="button" className={row} disabled={machine.disabled} aria-pressed={active}
+                  <ButtonBase type="button" className={row} disabled={machine.disabled} aria-pressed={active}
                     onClick={() => { setOpen(null); cloud?.cancel(); managed?.select(false); onSelect(machine.path); }}>
                     <machine.icon /><span className="truncate">{serverOfPath(machine.path) === LOCAL ? localName : machine.name}</span>
                     {active && <Check className="ml-auto" />}
-                  </button>
+                  </ButtonBase>
                   <MachineAction machine={machine} />
                 </div>;
               })}
-              {managedCloud ? plan && (!privateCloud || managed) && <button type="button" className={row} aria-pressed={managed?.active} onClick={() => {
+              {managedCloud ? plan && (!privateCloud || managed) && <ButtonBase type="button" className={row} aria-pressed={managed?.active} onClick={() => {
                 setOpen(null);
                 if (!ready) return openCloudSettings.emit("models");
                 if (managed?.active) return;
@@ -160,7 +160,7 @@ export default function ProjectSelector({
                 cloudDialog.emit({ kind: "task", repo: remote?.startsWith("github.com/") ? remote.slice(11) : undefined });
               }}>
                 <Cloud />Cloud<span className="ml-auto text-muted-foreground">{branch || "Workspace"}</span>{managed?.active && <Check />}
-              </button> : !localOnlyBuild && cloud && <button type="button" className={row} disabled={!current || !local} aria-pressed={!!cloud.state}
+              </ButtonBase> : !localOnlyBuild && cloud && <ButtonBase type="button" className={row} disabled={!current || !local} aria-pressed={!!cloud.state}
                 onClick={() => {
                   setOpen(null);
                   if (value && (!cloud.state || cloud.state.error)) cloud.start(value);
@@ -171,16 +171,16 @@ export default function ProjectSelector({
                     : cloud.state.error ? "Retry setup" : cloud.state.login ? "Check sign-in" : cloud.state.ready ? branch || "Ready" : "Setting up…"}
                 </span>
                 {cloud.state && <Check className="ml-auto" />}
-              </button>}
-              {configuring && <button type="button" className={row} onClick={() => { setOpen(null); configuring.cancel(); }}>
+              </ButtonBase>}
+              {configuring && <ButtonBase type="button" className={row} onClick={() => { setOpen(null); configuring.cancel(); }}>
                 <span className="truncate">Cancel setup for {configuring.repo}</span>
-              </button>}
-              {managed?.privateTask && <button type="button" className={row} onClick={() => { setOpen(null); openCloudSettings.emit("models"); }}>
+              </ButtonBase>}
+              {managed?.privateTask && <ButtonBase type="button" className={row} onClick={() => { setOpen(null); openCloudSettings.emit("models"); }}>
                 <Link2 />Cloud connections
-              </button>}
-              {current?.canLink && <button type="button" className={row} onClick={() => { setOpen(null); setLink(current.project); }}>
+              </ButtonBase>}
+              {current?.canLink && <ButtonBase type="button" className={row} onClick={() => { setOpen(null); setLink(current.project); }}>
                 <Link2 />Link another machine
-              </button>}
+              </ButtonBase>}
               {current && !inCloud && workspace?.controls(() => setOpen(null))}
             </PopoverContent>
         </Popover>

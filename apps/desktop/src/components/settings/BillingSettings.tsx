@@ -5,7 +5,7 @@ import { Dialog, DialogBackdrop, DialogClose, DialogContent as DialogPopup, Dial
 import { PlanGrid, planSizes, PlanUsage } from "@/components/cloud/Plans";
 import { WorkspaceActions } from "@/components/cloud/WorkspaceSetup";
 import { openBilling } from "@/components/cloud/useCloud";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
 import {
   loadOverview, openCloudSettings, request, selectWorkspace, type Overview, type Workspace,
@@ -130,13 +130,13 @@ export default function BillingSettings({ w, overview, plan }: Props) {
               <RefreshCw className={busy ? "animate-spin" : ""} />
             </Button>
           </div>
-          <button type="button" className={row + " w-full cursor-pointer text-left hover:bg-foreground/4"}
+          <ButtonBase type="button" className={row + " w-full cursor-pointer text-left hover:bg-foreground/4"}
             aria-label="Members" onClick={() => openCloudSettings.emit("workspaceMembers")}>
             <span>Members<span className="block text-muted-foreground">
               {number(w.members.length)} active {w.members.length === 1 ? "member" : "members"}
             </span></span>
             <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden />
-          </button>
+          </ButtonBase>
           {plan.concurrentSandboxes != null && !overview.sandbox && !overview.preview &&
             <div className={row}>
               <div>Concurrent machines<p className="text-muted-foreground">Maximum across this workspace</p></div>

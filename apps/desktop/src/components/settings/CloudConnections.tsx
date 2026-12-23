@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Ellipsis, Plus, Search } from "lucide-react";
 import AgentIcon from "@/components/AgentIcon";
 import GitHubIcon from "@/components/GitHubIcon";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -43,7 +43,7 @@ function Picker({ pick, connected }: { pick: (id: CloudProvider) => void; connec
         return ids.length > 0 && <div key={group} className="grid gap-2 [&+div]:mt-2">
           <h3 className="font-medium">{group}</h3>
           <div className="grid gap-2 sm:grid-cols-2">
-            {ids.map((id) => <button type="button" key={id} onClick={() => pick(id)}
+            {ids.map((id) => <ButtonBase type="button" key={id} onClick={() => pick(id)}
               className="flex min-w-0 cursor-pointer items-center gap-3 rounded-lg border border-border bg-foreground/4 p-3 text-left hover:bg-foreground/8">
               <Mark id={id} tile />
               <span className="min-w-0 flex-1">
@@ -51,7 +51,7 @@ function Picker({ pick, connected }: { pick: (id: CloudProvider) => void; connec
                 <span className="block truncate text-muted-foreground">{cloudProviders[id].host}</span>
               </span>
               {connected.includes(id) && <span className="text-xs text-muted-foreground">Manage</span>}
-            </button>)}
+            </ButtonBase>)}
           </div>
         </div>;
       })}

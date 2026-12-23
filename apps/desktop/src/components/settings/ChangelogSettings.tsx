@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ChevronUpGlyph18, CircleArrowUpGlyph18, SparkleGlyph18, WrenchGlyph18 } from "@/components/icons/nucleo";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import Spinner from "@/components/ui/spinner";
 import {
   fetchChangelog,
@@ -42,14 +42,14 @@ function inline(text: string): ReactNode[] {
     const link = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(part);
     if (link)
       return (
-        <button
+        <ButtonBase
           key={i}
           type="button"
           onClick={() => void openUrl(link[2])}
           className="cursor-pointer text-foreground underline underline-offset-4"
         >
           {link[1]}
-        </button>
+        </ButtonBase>
       );
     return part;
   });
@@ -88,14 +88,14 @@ function Item({ item }: { item: ChangelogItem }) {
           ),
         )}
         {item.votes && (
-          <button
+          <ButtonBase
             type="button"
             onClick={() => void openUrl(`${ROADMAP}#${item.votes!.roadmap}`)}
             className="flex w-fit cursor-pointer items-center gap-1 text-ui text-muted-foreground hover:text-foreground"
           >
             <ChevronUpGlyph18 className="size-3.5" aria-hidden />
             {item.votes.count} {item.votes.count === 1 ? "voter" : "voters"} on the roadmap
-          </button>
+          </ButtonBase>
         )}
       </div>
     </li>

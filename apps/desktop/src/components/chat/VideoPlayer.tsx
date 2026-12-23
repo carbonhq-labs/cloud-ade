@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 
 import type { ServerId } from "@/lib/transport";
 import { cn } from "@/lib/utils";
+import { ButtonBase } from "@/components/ui/button";
 import { openVideo, saveRecording, saveVideo, type VideoTarget } from "@/lib/videos";
 
 /// A video that can be kept in Spaces: its path on the server that holds it,
@@ -67,14 +68,14 @@ export default function VideoPlayer({ src, className, save, onFail }: {
         className={cn("block max-h-96 max-w-full cursor-pointer", className)}
       />
       {!playing && (
-        <button
+        <ButtonBase
           type="button"
           aria-label="Play"
           onClick={toggle}
           className="absolute top-1/2 left-1/2 flex size-12 -translate-1/2 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm"
         >
           <Play className="size-5 translate-x-px fill-current" />
-        </button>
+        </ButtonBase>
       )}
       <span
         className={cn(
@@ -82,9 +83,9 @@ export default function VideoPlayer({ src, className, save, onFail }: {
           playing ? "opacity-0 group-hover/video:opacity-100" : "opacity-100",
         )}
       >
-        <button type="button" aria-label={playing ? "Pause" : "Play"} onClick={toggle}>
+        <ButtonBase type="button" aria-label={playing ? "Pause" : "Play"} onClick={toggle}>
           {playing ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}
-        </button>
+        </ButtonBase>
         <input
           type="range"
           aria-label="Seek"
@@ -100,9 +101,9 @@ export default function VideoPlayer({ src, className, save, onFail }: {
         <span className="text-xs tabular-nums">
           {clock(time)} / {clock(duration)}
         </span>
-        <button type="button" aria-label="Full screen" onClick={fullscreen}>
+        <ButtonBase type="button" aria-label="Full screen" onClick={fullscreen}>
           <Maximize className="size-4" />
-        </button>
+        </ButtonBase>
       </span>
     </span>
   );
@@ -143,15 +144,15 @@ export function SaveToSpaces({ sessionId, path, server, recording, className }: 
             <Check className="size-3.5" />
             {saving.existed ? "Already in Spaces" : "Saved to Spaces"}
           </span>
-          <button type="button" className={cn(link, "text-foreground")} onClick={() => openVideo(saving.target, saving.title)}>
+          <ButtonBase type="button" className={cn(link, "text-foreground")} onClick={() => openVideo(saving.target, saving.title)}>
             Open in Spaces
-          </button>
+          </ButtonBase>
         </>
       ) : (
-        <button type="button" className={link} disabled={saving.state === "saving"} onClick={save}>
+        <ButtonBase type="button" className={link} disabled={saving.state === "saving"} onClick={save}>
           {saving.state === "saving" ? <Loader2 className="size-3.5 animate-spin" /> : <Clapperboard className="size-3.5" />}
           {saving.state === "saving" ? "Saving to Spaces…" : saving.state === "failed" ? "Try again" : "Save to Spaces"}
-        </button>
+        </ButtonBase>
       )}
       {saving.state === "failed" && <span role="alert" className="text-xs text-destructive">{saving.error}</span>}
     </span>

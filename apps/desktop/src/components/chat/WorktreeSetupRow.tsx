@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import FileLink from "@/components/chat/FileLink";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { useChatSession } from "@/hooks/useChatSession";
 import { invoke } from "@/lib/transport";
 import { cn } from "@/lib/utils";
@@ -47,14 +47,14 @@ export default function WorktreeSetupRow({ setup }: { setup: Setup }) {
         <span className={cn("shrink-0", running && "shimmer-text")}>{LABELS[setup.step][setup.state]}</span>
         {setup.command && <span className="truncate font-mono text-xs opacity-70">{setup.command}</span>}
         {!running && hasOutput && (
-          <button
+          <ButtonBase
             type="button"
             className="shrink-0 text-xs text-muted-foreground hover:text-foreground"
             onClick={() => setPicked(!open)}
             aria-expanded={open}
           >
             {open ? "Hide output" : "Show output"}
-          </button>
+          </ButtonBase>
         )}
       </p>
       {open && !running && (

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Check, ListFilter, Search, SlidersHorizontal, ChevronRight, Plus } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -46,7 +46,7 @@ export function ThreadList({ detail, threads, projects, busy, stopped, locked, s
     const { sessionId: id, title } = thread;
     return <div key={id} className="managed-row group/managed relative flex items-center rounded-md transition-colors duration-100 hover:bg-foreground/5 focus-within:bg-foreground/5">
       <Tooltip>
-        <TooltipTrigger render={<button className={`flex min-w-0 flex-1 flex-col justify-center gap-0.5 rounded-md px-2 text-left ${compact ? "h-8" : "h-11"}`}
+        <TooltipTrigger render={<ButtonBase className={`flex min-w-0 flex-1 flex-col justify-center gap-0.5 rounded-md px-2 text-left ${compact ? "h-8" : "h-11"}`}
             onClick={() => select(thread)} />}>
             <span className="flex h-5 w-full items-center gap-2">
               <OwnerAvatar />
@@ -96,12 +96,12 @@ export function ThreadList({ detail, threads, projects, busy, stopped, locked, s
     <div className="min-h-0 overflow-auto">
       {groups.filter(g => selected === "All" || g.name === selected).map(({ name, items }) =>
         <section key={name} className="mb-2 flex flex-col gap-0.5">
-          <button aria-expanded={!folded.includes(name)} onClick={() => setFolded(folded.includes(name)
+          <ButtonBase aria-expanded={!folded.includes(name)} onClick={() => setFolded(folded.includes(name)
             ? folded.filter(f => f !== name) : [...folded, name])}
             className="flex h-8 w-full items-center gap-2 rounded-full bg-foreground/4 px-2 text-left text-ui">
             <ChevronRight className={folded.includes(name) ? "size-3" : "size-3 rotate-90"} />
             {name}<span className="text-muted-foreground">{items.length}</span>
-          </button>
+          </ButtonBase>
           {!folded.includes(name) && items.map(row)}
         </section>)}
       {!matches.length && <div className="mt-10 text-center text-ui text-muted-foreground">

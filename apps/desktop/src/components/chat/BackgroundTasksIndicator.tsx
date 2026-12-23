@@ -1,3 +1,4 @@
+import { ButtonBase } from "@/components/ui/button";
 import { ChatActivityMark } from "@/components/chat/WorkingIndicator";
 import SubagentAvatar from "@/components/SubagentAvatar";
 
@@ -25,7 +26,7 @@ export default function BackgroundTasksIndicator({
   onOpen: () => void;
 }) {
   return (
-    <button
+    <ButtonBase
       type="button"
       onClick={onOpen}
       aria-label={`Show ${count} background task${count === 1 ? "" : "s"} in the subagent panel`}
@@ -38,6 +39,6 @@ export default function BackgroundTasksIndicator({
       <span className="shimmer-text text-chat">
         {count} Background Task{count === 1 ? "" : "s"}
       </span>
-    </button>
+    </ButtonBase>
   );
 }

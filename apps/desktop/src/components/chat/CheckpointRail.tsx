@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 
+import { ButtonBase } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
@@ -75,7 +76,7 @@ export default function CheckpointRail({
 
         return (
           <Tooltip key={checkpoint.key}>
-            <TooltipTrigger render={<button
+            <TooltipTrigger render={<ButtonBase
                 type="button"
                 data-active={active}
                 aria-label={`Jump to message ${i + 1}`}

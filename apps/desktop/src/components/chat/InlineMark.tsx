@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 
+import { ButtonBase } from "@/components/ui/button";
 import AtomLink from "@/components/atoms/AtomLink";
 import type { Segment } from "@/lib/highlight";
 import { openLink } from "@/lib/openLink";
@@ -61,7 +62,7 @@ export function inlineMark(segment: Segment, key: number, atom = false): ReactEl
       // The same route a bare URL in the bubble takes, so both ask where to
       // open before leaving the app.
       return (
-        <button
+        <ButtonBase
           key={key}
           type="button"
           title={segment.href}
@@ -69,7 +70,7 @@ export function inlineMark(segment: Segment, key: number, atom = false): ReactEl
           onClick={(e) => segment.href && openLink(segment.href, e)}
         >
           {inner}
-        </button>
+        </ButtonBase>
       );
 
     default:

@@ -33,7 +33,7 @@ const DESCRIPTION = "Sessions keep running in the background.";
 
 type Ref = RefObject<HTMLButtonElement | null>;
 type ActionProps = ComponentProps<typeof AlertDialogAction>;
-/// The two buttons Radix only lets live inside an open dialog, swapped for
+/// The two buttons UI SDK only lets live inside an open dialog, swapped for
 /// plain look-alikes in the static previews.
 type Kit = { quitRef: Ref; Cancel: (p: { children: ReactNode }) => ReactNode; Action: (p: ActionProps) => ReactNode };
 type Body = (kit: Kit) => ReactNode;

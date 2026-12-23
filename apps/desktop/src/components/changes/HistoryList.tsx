@@ -1,3 +1,4 @@
+import { ButtonBase } from "@/components/ui/button";
 import Avatar from "@/components/Avatar";
 import FileList from "@/components/changes/FileList";
 import { useAvatar } from "@/hooks/useAvatar";
@@ -87,13 +88,13 @@ export default function HistoryList({
           deliberately, and pulling in more of it on scroll makes the end of the
           history impossible to reach. */}
       {hasMore && (
-        <button
+        <ButtonBase
           type="button"
           onClick={onLoadMore}
           className="w-full px-3 py-2 text-left text-ui text-muted-foreground hover:text-foreground"
         >
           Load more
-        </button>
+        </ButtonBase>
       )}
     </div>
   );
@@ -116,7 +117,7 @@ function CommitRow({
   const avatar = useAvatar(commit.authorEmail);
 
   return (
-    <button
+    <ButtonBase
       type="button"
       onClick={() => onToggle(commit)}
       className={cn(
@@ -134,6 +135,6 @@ function CommitRow({
         <span>·</span>
         <span className="shrink-0">{relativeTime(commit.authoredAt)}</span>
       </span>
-    </button>
+    </ButtonBase>
   );
 }

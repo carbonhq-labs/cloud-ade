@@ -1,4 +1,5 @@
 import * as React from "react"
+import { renderElement } from "@ui-sdk/react/primitive"
 import { Switch as SwitchPrimitive, SwitchThumb } from "@ui-sdk/react/switch"
 
 import { cn } from "@/lib/utils"
@@ -34,4 +35,18 @@ function Switch({
   )
 }
 
-export { Switch }
+/// A switch with no look of its own, for a row that is one whole.
+function SwitchBase({
+  render,
+  "data-slot": slot,
+  ...props
+}: Omit<React.ComponentProps<typeof SwitchPrimitive>, "className"> & { className?: string; "data-slot"?: string }) {
+  return (
+    <SwitchPrimitive
+      render={(part, state) => renderElement("button", { ...part, "data-slot": slot }, render, state)}
+      {...props}
+    />
+  )
+}
+
+export { Switch, SwitchBase }

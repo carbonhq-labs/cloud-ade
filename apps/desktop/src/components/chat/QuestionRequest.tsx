@@ -1,6 +1,7 @@
 import { Questionnaire as Primitive } from "@shadcn/react/questionnaire";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { TextareaBase } from "@/components/ui/input";
 import {
   Questionnaire,
   QuestionnaireActions,
@@ -233,7 +234,7 @@ export default function QuestionRequest({
               )}
               {question.freeText && !composerId && (
                 <QuestionnaireInput
-                  render={<textarea rows={1} />}
+                  render={<TextareaBase rows={1} />}
                   aria-label="Another answer"
                   placeholder="Type your answer…"
                   disabled={sent}

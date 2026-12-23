@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CircleDashed, Link2, MessageCircle, RotateCcw, Undo2, X } from "lucide-react";
 
 import { CirclePlayOutline12 } from "@/components/icons/nucleo";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { isOwnerActor } from "@/lib/board/owner";
 import type { BoardPost, BoardTask } from "@/lib/board/types";
@@ -69,9 +69,9 @@ function Relations({ ids, tasks, onSelect }: {
                 return (
                     <li key={id}>
                         {task
-                            ? <button type="button" className="board-task-inline board-task-link" onClick={() => onSelect(id)}>
+                            ? <ButtonBase type="button" className="board-task-inline board-task-link" onClick={() => onSelect(id)}>
                                 <TaskStateIcon state={task.state} />{label}
-                            </button>
+                            </ButtonBase>
                             : <span className="board-task-inline"><Link2 aria-hidden className="board-task-icon" />{label}</span>}
                     </li>
                 );

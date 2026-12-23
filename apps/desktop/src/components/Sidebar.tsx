@@ -50,7 +50,7 @@ import CrewAvatar from "@/components/CrewAvatar";
 import PrStateIcon from "@/components/PrStateIcon";
 import UpdateRow from "@/components/UpdateRow";
 import PanelLeftIcon from "@/components/icons/PanelLeftIcon";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { DropdownMenuClass } from "@/components/ui/dropdown-menu";
 import {
   ContextMenu,
@@ -607,11 +607,11 @@ export default function Sidebar({
           group.kind === "folder" && <HeadingRow key={key} label={group.name || "No folder"} />,
           ...shown.map((row, at) => sessionRow(row, at >= group.asideFrom)),
           shown.length < group.rows.length && (
-            <button key={`more ${key}`} type="button"
+            <ButtonBase key={`more ${key}`} type="button"
               onClick={() => setLimits(l => ({ ...l, [key]: shown.length + MORE_STEP }))}
               className="min-h-7 shrink-0 px-2 text-left text-ui text-muted-foreground hover:text-foreground">
               Show more
-            </button>
+            </ButtonBase>
           ),
         ];
       }
@@ -694,13 +694,13 @@ export default function Sidebar({
                   <p className="flex min-h-7 items-center pl-8 text-ui text-muted-foreground/60">No chats yet</p>
                 )}
                 {hidden > 0 && (
-                  <button
+                  <ButtonBase
                     type="button"
                     onClick={() => setLimits((l) => ({ ...l, [key]: shown.length + MORE_STEP }))}
                     className="flex min-h-7 w-full cursor-pointer items-center rounded-md pl-8 text-left text-ui text-muted-foreground/60 hover:text-muted-foreground"
                   >
                     Show more
-                  </button>
+                  </ButtonBase>
                 )}
                 <div aria-hidden className="h-2 shrink-0" />
               </div>
@@ -871,7 +871,7 @@ function HeadingRow({
   }
 
   return (
-    <button
+    <ButtonBase
       type="button"
       onClick={onClick}
       aria-label={`New Thread in ${label}`}
@@ -887,7 +887,7 @@ function HeadingRow({
       {mark}
       {reason}
       <Plus className="ml-auto size-3.5 shrink-0 opacity-0 transition-opacity duration-150 group-hover/heading:opacity-100" />
-    </button>
+    </ButtonBase>
   );
 }
 
@@ -991,14 +991,14 @@ function RowMenu({
 }) {
   const [confirming, setConfirming] = useState(false);
   const menuClass = useContext(DropdownMenuClass);
-  // Radix moves DOM focus onto the sub's own content only once the pointer (or
+  // UI SDK moves DOM focus onto the sub's own content only once the pointer (or
   // an arrow key) actually enters it — hovering the trigger alone opens the
   // submenu but leaves focus behind on the trigger. Reading `open` instead of
   // focus location is what lets a number fire the moment the submenu is drawn,
   // without the cursor ever crossing into it.
   const [forkOpen, setForkOpen] = useState(false);
   // A digit clicks the row rather than calling `onFork` directly, so closing the
-  // menu and restoring focus stay Radix's job — picking by key and picking by
+  // menu and restoring focus stay UI SDK's job — picking by key and picking by
   // mouse then cannot end in different states.
   const forkRefs = useRef<(HTMLDivElement | null)[]>([]);
 
@@ -1038,7 +1038,7 @@ function RowMenu({
           if (!forkOpen) return;
           const picked = forkRefs.current[Number(e.key) - 1];
           if (!picked) return;
-          // Holds the digit back from Radix's own typeahead, which would
+          // Holds the digit back from UI SDK's own typeahead, which would
           // otherwise read it as a search letter and jump focus instead.
           e.preventDefault();
           picked.click();
@@ -1265,7 +1265,7 @@ function sameRow(a: SessionRowProps, b: SessionRowProps): boolean {
   return true;
 }
 
-// Every session event re-renders App, and a row is a dozen Radix parts, so an
+// Every session event re-renders App, and a row is a dozen UI SDK parts, so an
 // unchanged row has to skip its render or the list costs more than the event.
 const SessionRow = memo(SessionRowImpl, sameRow);
 
@@ -1441,7 +1441,7 @@ function SessionRowImpl({
     >
       {/* A button can't nest a button, so the row is a div with a click handler
           and the pin/settle controls are the only real buttons inside it. */}
-      {/* Hover only: Radix also opens on focus, and a click focuses the row,
+      {/* Hover only: UI SDK also opens on focus, and a click focuses the row,
           which brought the card straight back under the pointerdown closing it. */}
       <HoverCardTrigger onFocus={(e) => e.preventDefault()} render={<div
         ref={ref}
@@ -1486,8 +1486,8 @@ function SessionRowImpl({
             "hover:opacity-100 focus-visible:opacity-100 data-open:opacity-100",
           !active && (aside ? "opacity-30" : faded && "opacity-50"),
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
-          // `data-state` is the trigger's, set on this element by
-          // `ContextMenuTrigger asChild` — an open menu holds the row lit, since
+          // `data-open` is the trigger's, set on this element by
+          // `ContextMenuTrigger render` — an open menu holds the row lit, since
           // the cursor is over the menu rather than the row it belongs to. In the
           // inactive branch only: the selected row's fill is already stronger.
           active

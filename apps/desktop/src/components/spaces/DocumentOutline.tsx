@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type CSSProperties, type RefObject } from "react";
 import { ListTree, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import "./document-outline.css";
 
@@ -72,13 +72,13 @@ export default function DocumentOutline({ containerRef, contentKey, open, onOpen
   }}>
     <header><ListTree aria-hidden="true" /><h2 id={titleId}>Outline</h2><Tooltip><TooltipTrigger render={<Button type="button" variant="ghost" size="icon-xs" aria-label="Close outline" onClick={() => onOpenChange(false)} />}><X /></TooltipTrigger><TooltipContent>Close outline</TooltipContent></Tooltip></header>
     {headings.length ? <nav aria-label="Document headings"><ol>{headings.map((heading, index) => <li key={index} style={{ "--outline-depth": Math.min(heading.level - firstLevel, 3) } as CSSProperties}>
-      <button type="button" aria-current={active === heading.element ? "location" : undefined} onClick={() => {
+      <ButtonBase type="button" aria-current={active === heading.element ? "location" : undefined} onClick={() => {
         const container = containerRef.current;
         if (!container || !heading.element.isConnected) return;
         const top = container.scrollTop + heading.element.getBoundingClientRect().top - container.getBoundingClientRect().top - 32;
         container.scrollTo({ top: Math.max(0, top), behavior: "instant" });
         setActive(heading.element);
-      }}>{heading.text}</button>
+      }}>{heading.text}</ButtonBase>
     </li>)}</ol></nav> : <p>Add headings to navigate this document.</p>}
   </aside>;
 }

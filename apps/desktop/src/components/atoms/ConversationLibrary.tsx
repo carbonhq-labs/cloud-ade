@@ -1,6 +1,7 @@
 import { isAbsolutePath } from "@/lib/paths";
 import { useEffect, useMemo, useState } from "react";
 import { FileText, Globe, Image, Video } from "lucide-react";
+import { ButtonBase } from "@/components/ui/button";
 import ImageLightbox, { type LightboxImage } from "@/components/chat/ImageLightbox";
 import { openFile } from "@/lib/openWith";
 import { openLink } from "@/lib/openLink";
@@ -49,7 +50,7 @@ export default function ConversationLibrary({ atom, session: handed, filter, alp
         {matches.map(item => {
           const Icon = icons[item.kind];
           return <li key={item.target}>
-            <button type="button" className="atom-library-row" onClick={event => {
+            <ButtonBase type="button" className="atom-library-row" onClick={event => {
               if (item.kind === "link") openLink(item.target, event);
               else if (item.kind === "file") void openFile(item.target, item.line);
               else setMedia({ src: isAbsolutePath(item.target) ? fileSrc(item.target) : item.target, name: item.label, video: item.kind === "video" });
@@ -57,7 +58,7 @@ export default function ConversationLibrary({ atom, session: handed, filter, alp
               {item.kind === "image" && isAbsolutePath(item.target)
                 ? <img alt="" loading="lazy" src={fileSrc(item.target)} className="size-5 shrink-0 rounded object-cover" />
                 : <Icon className="size-4 shrink-0 text-muted-foreground" />}
-              <span className="truncate" title={item.label}>{item.label}</span></button>
+              <span className="truncate" title={item.label}>{item.label}</span></ButtonBase>
           </li>;
         })}
       </ul> : !error && <p className="atom-panel-empty">{needsHistory && history === null ? "Loading conversation…" : filter ? "No matching conversation items." : "No shared items yet."}</p>}

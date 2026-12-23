@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { ImagePlus, Check, ChevronDown, ExternalLink, MessageSquare, Plus, X } from "lucide-react";
+import { TextareaBase } from "@/components/ui/input";
 import ComposerToolbar from "@/components/composer/ComposerToolbar";
 import { invoke, serverOfPath } from "@/lib/transport";
 import { GENERATION_DISCLOSURE, submitCanvasGeneration } from "@/lib/canvasGeneration";
@@ -274,7 +275,7 @@ export function CanvasComposer({
         <DialogDescription>{GENERATION_DISCLOSURE}</DialogDescription>
       </DialogHeader>
       <label className="grid gap-2 text-sm">Describe your image
-        <textarea className="min-h-28 rounded-md border bg-transparent p-3" value={imagePrompt} onChange={e => setImagePrompt(e.target.value)} disabled={submittingImage} />
+        <TextareaBase className="min-h-28 rounded-md border bg-transparent p-3" value={imagePrompt} onChange={e => setImagePrompt(e.target.value)} disabled={submittingImage} />
       </label>
       {imageError && <p role="alert" className="text-sm text-destructive">{imageError}</p>}
       <div className="flex justify-end"><Button disabled={busy || submittingImage || !imagePrompt.trim()} onClick={() => void generateImage()}>{submittingImage ? "Submitting…" : "Generate image"}</Button></div>

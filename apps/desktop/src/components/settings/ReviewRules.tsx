@@ -3,7 +3,7 @@ import { PlusOutline12, TrashOutline12 } from "@/components/icons/nucleo";
 import { readWorkflow, usePrivateWorkflow } from "@/components/cloud/PrivateWorkflow";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { Input, TextareaBase } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -180,7 +180,7 @@ function RuleDialog({ kind, projects, workspaceRules, onClose, onAdd }: {
         </>}
         {kind === "instruction" && <>
           <label className="rule-label" htmlFor="rule-text">Follow</label>
-          <textarea id="rule-text" rows={4} maxLength={1600} autoFocus value={text} onChange={e => setText(e.target.value)}
+          <TextareaBase id="rule-text" rows={4} maxLength={1600} autoFocus value={text} onChange={e => setText(e.target.value)}
             placeholder="Flag money handled as floating point."
             className="min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-2 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30" />
         </>}

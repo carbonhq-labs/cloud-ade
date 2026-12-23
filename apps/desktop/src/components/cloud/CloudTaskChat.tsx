@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
 import { Atom, Cloud, Pin, Users } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { organization } from "@/lib/taskOptions";
 import {
@@ -88,7 +88,7 @@ export function CloudTaskRows({ w, search, selected, threads }: {
         const pull = m.pull && <span className="shrink-0 text-xs text-muted-foreground">#{m.pull.number} · {m.pull.status}</span>;
         const status = m.activity ? <ThreadActivity state={waiting ? "waiting" : "working"} label={waiting ? "Waiting" : "Working"} />
           : m.state && <span className="shrink-0 text-xs text-muted-foreground">{m.state}</span>;
-        return <button key={m.id} type="button"
+        return <ButtonBase key={m.id} type="button"
           className={cn("relative flex w-full min-w-0 shrink-0 cursor-pointer items-center rounded-md text-left text-sidebar-foreground/80 hover:bg-sidebar-accent/50 focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground",
             detailed ? "min-h-13 py-1.5 pr-2" : "min-h-7 pr-0.5")}
           aria-pressed={m.id === selected} onClick={() => openCloudTask.emit(m.id)}>
@@ -103,7 +103,7 @@ export function CloudTaskRows({ w, search, selected, threads }: {
               {pinned && <Pin className="size-3 shrink-0 text-muted-foreground" aria-label="Pinned" />}
               {title}{pull}{status}
             </span>}
-        </button>;
+        </ButtonBase>;
       })}
     </Fragment>)}
   </section>;

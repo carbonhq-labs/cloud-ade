@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronRight, CloudUpload, Eye, Folder } from "lucide-react";
 import AgentIcon from "@/components/AgentIcon";
 import GitHubIcon from "@/components/GitHubIcon";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { SelectField } from "@/components/ui/select-field";
 import { LOCAL_MACHINE_LOWER as here } from "@/lib/platform";
@@ -61,17 +61,17 @@ function Access({ scope, settings }: { scope: string; settings: Workspace["model
     <section className="settings-section" data-setting="Import history">
       <header><h2>Import history</h2><p>{since ? "Find sessions on " + here + ", then choose which become threads" : "Allow access above to find sessions"}</p></header>
       <div className="settings-card settings-rows">
-        {(Object.keys(agents) as SourceAgent[]).map(agent => <button key={agent} data-setting={agents[agent]}
+        {(Object.keys(agents) as SourceAgent[]).map(agent => <ButtonBase key={agent} data-setting={agents[agent]}
           className="flex w-full items-center gap-3 text-left enabled:hover:bg-foreground/5 disabled:opacity-50"
           disabled={!since || (!!job && !job.done)} onClick={() => open(agent)}>
           <span className={icon}><AgentIcon harness={agent} /></span>
           <span>{agents[agent]}<span className={hint}>Sessions in ~/.{agent === "codex" ? "codex" : "claude"}</span></span>
           <ChevronRight className="ml-auto size-3 text-muted-foreground" />
-        </button>)}
+        </ButtonBase>)}
       </div>
-      {progress && <button className="text-left text-muted-foreground" onClick={() => open("progress")}>
+      {progress && <ButtonBase className="text-left text-muted-foreground" onClick={() => open("progress")}>
         {progress.done ? "Imported " + count(progress.imported) : "Importing threads…"} {progress.error && "· View details"}
-      </button>}
+      </ButtonBase>}
     </section>
     <details><summary className="cursor-pointer px-4 text-muted-foreground">Save a transcript as a local page</summary><TranscriptImport /></details>
     {dialog && <Dialog open onOpenChange={v => { if (!v) close(); }}>
@@ -188,12 +188,12 @@ function Group({ group, selected, toggle }: { group: Batch; selected: Set<string
     <div className="flex items-center gap-2 rounded-md px-2 hover:bg-foreground/5">
       <input type="checkbox" className="size-4 shrink-0" aria-label={group.name} checked={n === group.rows.length}
         ref={el => { if (el) el.indeterminate = n > 0 && n < group.rows.length; }} onChange={e => toggle(group.rows,e.target.checked)} />
-      <button className="flex h-[29px] min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={open} onClick={() => expand(!open)}>
+      <ButtonBase className="flex h-[29px] min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={open} onClick={() => expand(!open)}>
         <Mark group={group} /><span className="truncate">{group.name}</span>
         {!group.repo && <span className="min-w-0 truncate text-muted-foreground">{group.path}{group.rows[0].deleted && " (deleted)"}</span>}
         <span className="ml-auto text-xs text-muted-foreground">{group.rows.length}</span>
         <ChevronRight className={"size-3 shrink-0 text-muted-foreground " + (open ? "rotate-90" : "")} />
-      </button>
+      </ButtonBase>
     </div>
     {open && group.rows.map(r => <label key={r.id} className="flex items-center gap-2 py-1 pl-8 text-xs">
       <input type="checkbox" className="size-4 shrink-0" checked={selected.has(r.id)} onChange={e => toggle([r],e.target.checked)} />

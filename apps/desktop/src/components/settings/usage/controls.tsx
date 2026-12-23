@@ -1,3 +1,4 @@
+import { ButtonBase } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
 import { type Metric } from "./report";
 
@@ -21,7 +22,7 @@ export function Filter<T extends string>({ label, value, values, change }: Choic
 
 export function Segments<T extends string>({ label, value, values, change }: Choice<T>) {
   return <div className="usage-segments" role="group" aria-label={label}>
-    {values.map(name => <button type="button" key={name} onClick={() => change(name)} aria-pressed={name === value}>{name}</button>)}
+    {values.map(name => <ButtonBase type="button" key={name} onClick={() => change(name)} aria-pressed={name === value}>{name}</ButtonBase>)}
   </div>;
 }
 

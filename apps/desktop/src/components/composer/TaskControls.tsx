@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Check, ChevronRight, Database, Folder, FolderPlus, Globe, LockKeyhole, Pin, Plus, Puzzle, SlidersVertical, Tag, Users } from "lucide-react";
+import { InputBase } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuSub, DropdownMenuSubContent,
   DropdownMenuSubTrigger, DropdownMenuItem as Item, DropdownMenuSeparator as Divider } from "@/components/ui/dropdown-menu";
@@ -42,7 +43,7 @@ function Labels({ kind, options, change, w }: { kind: "folders" | "tags"; option
     setQuery("");
   }
   return <Sub icon={folders ? <Folder /> : <Tag />} title={folders ? "Folder" : "Tags"} value={count(folders ? [...selected, ...together] : selected)}>
-    <input className="mx-2 mb-1 h-8 w-[calc(100%-1rem)] border-b border-border outline-none" value={query} maxLength={48}
+    <InputBase className="mx-2 mb-1 h-8 w-[calc(100%-1rem)] border-b border-border outline-none" value={query} maxLength={48}
       placeholder={"Search or create " + (folders ? "folder" : "tag")} aria-label={"Search " + kind}
       onChange={event => setQuery(event.target.value)} onKeyDown={e => {
         if (e.key === "Escape" || e.key.startsWith("Arrow")) return;

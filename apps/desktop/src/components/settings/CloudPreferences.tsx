@@ -2,7 +2,7 @@ import { Check, Copy } from "lucide-react";
 import SignIn from "@/components/cloud/SignIn";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Input, TextareaBase } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { managedCloud, request, signOut, useCloudAccount, type Workspace } from "@/lib/workspaceCloud";
 
@@ -102,7 +102,7 @@ export function Workflow({ w, change }: { w: Workspace; change: (action: string,
       {(["states", "labels"] as const).map(key => <label key={key} data-setting={key === "states" ? "Issue states" : "Labels"} className="grid gap-2">
         {key === "states" ? "Issue states" : "Labels"}
         <span className="text-muted-foreground">{key === "states" ? "Enter one state per line. New issues start in the first state." : "Enter one label per line."}</span>
-        <textarea name={key} rows={4} className="rounded-xl border border-border bg-background px-3 py-2" defaultValue={flow[key].join("\n")} />
+        <TextareaBase name={key} rows={4} className="rounded-xl border border-border bg-background px-3 py-2" defaultValue={flow[key].join("\n")} />
       </label>)}
       <div className="flex items-center gap-2"><span className="mr-auto text-muted-foreground">GitHub and Linear keep their own workflows.</span>
         {w.owner && <Button size="sm">Save</Button>}</div>

@@ -4,7 +4,7 @@ import { CircleDashed, Eye } from "lucide-react";
 import Chat from "@/components/Chat";
 import { usePaneSession, type SessionShape } from "@/lib/sessionStore";
 import CrewAvatar from "@/components/CrewAvatar";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -80,7 +80,7 @@ export default function Crew({
     <div className="flex min-w-0 flex-col">
       {running.map(renderRow)}
       {done.length > 0 && <>
-        <button type="button" aria-expanded={expanded}
+        <ButtonBase type="button" aria-expanded={expanded}
           aria-label={`${expanded ? "Hide" : "Show"} ${done.length} completed crew ${done.length === 1 ? "member" : "members"}`}
           className="flex min-h-8 w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-1 text-left text-xs text-foreground/80 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           onClick={() => {
@@ -91,7 +91,7 @@ export default function Crew({
             {done.slice(0, 3).map((row) => <CrewAvatar key={row.item.sessionId} sessionId={row.item.sessionId} state={crewAvatarState(row)} />)}
           </span>
           <span className="flex-1">{done.length} done</span>
-        </button>
+        </ButtonBase>
         {expanded && done.map(renderRow)}
       </>}
     </div>
@@ -231,7 +231,7 @@ function CrewHeader({
     // thing it offers, and a shown row has nothing to put there.
     <ContextMenu>
     <Tooltip delay={TIP_DELAY}>
-      <TooltipTrigger render={<ContextMenuTrigger disabled={!row.item.hidden} render={<button
+      <TooltipTrigger render={<ContextMenuTrigger disabled={!row.item.hidden} render={<ButtonBase
           type="button"
           onClick={onOpenInMain}
           className={cn(

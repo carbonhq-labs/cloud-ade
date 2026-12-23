@@ -1,4 +1,5 @@
 import { Fragment, useState, type PointerEvent, type ReactNode } from "react";
+import { ButtonBase } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { contribution, type Report } from "./report";
 
@@ -6,7 +7,7 @@ export function Choice<T extends string>({ label, options, value, pick }: {
   label: string; options: T[]; value: T; pick: (v: T) => void;
 }) {
   return <div className="activity-choice" role="group" aria-label={label}>
-    {options.map(o => <button key={o} type="button" aria-pressed={value === o} onClick={() => pick(o)}>{o}</button>)}
+    {options.map(o => <ButtonBase key={o} type="button" aria-pressed={value === o} onClick={() => pick(o)}>{o}</ButtonBase>)}
   </div>;
 }
 

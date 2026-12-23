@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { ChevronLeft } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLinkOutline18 } from "@/components/icons/nucleo";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cloudProviders, type CloudProvider } from "@/lib/cloudAccounts";
 import CommandChip from "./CommandChip";
@@ -49,10 +49,10 @@ export function ConnectionCard({ id, back, cancel, description, busy, error, chi
       className={`${drawer} grid-rows-[auto_1fr] gap-0 p-0`}>
       <DialogHeader className="gap-2 px-5 pt-5">
         <div className="flex items-center gap-2.5 pr-6">
-          <button type="button" disabled={busy} aria-label="Back to connections" onClick={back}
+          <ButtonBase type="button" disabled={busy} aria-label="Back to connections" onClick={back}
             className="-ml-1 cursor-pointer rounded-sm text-muted-foreground hover:text-foreground">
             <ChevronLeft className="size-4" />
-          </button>
+          </ButtonBase>
           <DialogTitle className="text-sm">{cloudProviders[id].title}</DialogTitle>
         </div>
         <DialogDescription>{description}</DialogDescription>
@@ -65,10 +65,10 @@ export function ConnectionCard({ id, back, cancel, description, busy, error, chi
           </p>}
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-4">
-          <button type="button" className="mr-auto inline-flex cursor-pointer items-center gap-1 text-[#405bd7] hover:underline dark:text-[#819aff]"
+          <ButtonBase type="button" className="mr-auto inline-flex cursor-pointer items-center gap-1 text-[#405bd7] hover:underline dark:text-[#819aff]"
             onClick={() => void openUrl(cloudProviders[id].help).catch(() => setHelpFailed(true))}>
             Connection help <ExternalLinkOutline18 className="size-3" />
-          </button>
+          </ButtonBase>
           <Button type="button" variant="outline" size="sm" disabled={busy} onClick={cancel}>Cancel</Button>
           <Button type="submit" size="sm" className="bg-[#435ddd] text-white hover:bg-[#374fc7]" disabled={busy || disabled}>
             {action}

@@ -6,7 +6,7 @@ import HandoffIconPicker from "@/components/settings/HandoffIconPicker";
 import { ConfirmOrKeep } from "@/components/settings/InRowConfirm";
 import { Grip, useRowReorder } from "@/components/settings/rowReorder";
 import { Button } from "@/components/ui/button";
-import { Input, inputClassName } from "@/components/ui/input";
+import { Input, inputClassName, TextareaBase } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { setHandoffConfig, useHandoffConfig } from "@/hooks/useHandoffConfig";
 import { builtinHandoff, labelFromPrompt } from "@/lib/handoff";
@@ -235,7 +235,7 @@ function CustomRow({
             line breaks — an `<input>` strips them and sends different
             instructions. It grows with its text, capped so one long prompt
             cannot push the list off the page. */}
-        <textarea
+        <TextareaBase
           id={promptId}
           rows={1}
           placeholder="commit your changes and push them"

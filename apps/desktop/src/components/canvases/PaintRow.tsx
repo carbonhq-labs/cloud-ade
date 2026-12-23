@@ -1,4 +1,6 @@
 import { forwardRef, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
+import { InputBase } from "@/components/ui/input";
+import { ButtonBase } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { GripVertical, X } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -13,7 +15,7 @@ export const IconButton = forwardRef<HTMLButtonElement, ComponentProps<"button">
   function IconButton({ label, children, className, ...props }, ref) {
     return (
       <Tooltip>
-        <TooltipTrigger render={<button
+        <TooltipTrigger render={<ButtonBase
             ref={ref}
             type="button"
             aria-label={label}
@@ -88,7 +90,7 @@ function ColorText({
     if (localCssValue(v) && CSS.supports("color", v)) onChange(v);
   };
   return (
-    <input
+    <InputBase
       className="cia-hex"
       aria-label={label}
       data-bound={!!bound}
@@ -123,7 +125,7 @@ function PercentInput({
   const set = (n: number) => onChange?.(Math.round(Math.min(100, Math.max(0, n)) * 100) / 100);
   return (
     <label className="cia-percent" data-bound={bound}>
-      <input
+      <InputBase
         aria-label={label}
         inputMode="decimal"
         readOnly={!onChange}
@@ -207,16 +209,16 @@ export function PaintRow({
       <div className="cia-row" data-off={off || undefined}>
         {grip}
         <PopoverAnchor render={<div className="cia-well" />}>
-            <PopoverTrigger render={<button
+            <PopoverTrigger render={<ButtonBase
                 type="button"
                 className="cia-swatch"
                 aria-label={"Edit " + label}
                 style={{ "--paint": paint } as CSSProperties}
               />} />
             {text || !onColor ? (
-              <button type="button" className="cia-text" onClick={() => setShown(true)}>
+              <ButtonBase type="button" className="cia-text" onClick={() => setShown(true)}>
                 {text ?? resolve(color, tokens)}
-              </button>
+              </ButtonBase>
             ) : (
               <ColorText showAlpha={showAlpha} label={label} value={color} tokens={tokens} onChange={onColor} />
             )}
@@ -239,7 +241,7 @@ export function useReorder(count: number, move: (from: number, to: number) => vo
   const handle = (index: number, label: string) =>
     count > 1 && (
       <Tooltip>
-        <TooltipTrigger render={<button
+        <TooltipTrigger render={<ButtonBase
             type="button"
             className="cia-grip"
             aria-label={"Reorder " + label}

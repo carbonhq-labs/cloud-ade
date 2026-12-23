@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Search } from "lucide-react";
 
+import { InputBase } from "@/components/ui/input";
 import GitBranchIcon from "@/components/icons/GitBranchIcon";
 import {
   DropdownMenu,
@@ -46,7 +47,7 @@ export default function BranchSelector({
     <>
       <label className="mx-2 flex h-8 shrink-0 items-center gap-1.5 border-b border-border text-muted-foreground">
         <Search className="size-3.5" />
-        <input
+        <InputBase
           ref={input}
           aria-label="Search branches"
           placeholder="Search branches"

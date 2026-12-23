@@ -1,8 +1,9 @@
 import { useCanvasWindowPart } from "@/lib/canvasWindow";
 import { useEffect, useRef, useState } from "react";
 import { Blocks, ChevronDown, Copy, FileDown, Plus, Search, Trash2, X } from "lucide-react";
+import { InputBase } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { SelectField } from "@/components/ui/select-field";
 import {
@@ -170,9 +171,9 @@ export function CanvasTheme({
       <DropdownMenuTrigger render={empty ? (
           <Button size="sm">Create token</Button>
         ) : (
-          <button className="ce-icon" aria-label="Add token">
+          <ButtonBase className="ce-icon" aria-label="Add token">
             <Plus />
-          </button>
+          </ButtonBase>
         )} />
       <DropdownMenuContent
         align="start"
@@ -220,7 +221,7 @@ export function CanvasTheme({
         {menu(false)}
       </div>
       {search !== null && (
-        <input
+        <InputBase
           autoFocus
           className="ce-search"
           aria-label="Search tokens"
@@ -266,7 +267,7 @@ export function CanvasTheme({
                       open={open === t.id}
                       onOpenChange={(v) => edit((current) => (v ? t.id : current === t.id ? null : current))}
                     >
-                      <PopoverTrigger render={<button
+                      <PopoverTrigger render={<ButtonBase
                           className="ce-row"
                           aria-label={"Edit token " + t.name}
                           aria-pressed={open === t.id} />}>

@@ -1,5 +1,7 @@
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { FileText, Folder, Plus, Presentation, Search, Trash2 } from "lucide-react";
+import { InputBase } from "@/components/ui/input";
+import { ButtonBase } from "@/components/ui/button";
 import ShortcutKeys from "@/components/ShortcutKeys";
 import { FloatingSidebar } from "@/components/layout/AppShell";
 import { useSidebarResize } from "@/components/ResizeHandle";
@@ -199,30 +201,30 @@ export default function SpacesView({ active, projects, visibleProjects, request,
   const listCurrent = (match: boolean) => (!current.page && !current.video && match ? "page" : undefined);
   const sidebar = (
       <aside className="spaces-sidebar" style={widthVar}>
-        <button className="spaces-nav" onClick={nav(() => void create(undefined, view.section === "slides"))} disabled={creating}>
+        <ButtonBase className="spaces-nav" onClick={nav(() => void create(undefined, view.section === "slides"))} disabled={creating}>
           <Plus />{view.section === "slides" ? "New slide deck" : <>New Page<ShortcutKeys ids={["page.new"]} className="ml-auto" /></>}
-        </button>
+        </ButtonBase>
         {searchOpen || view.query
           ? <div className="spaces-nav spaces-search-field group mb-3">
               <Search />
-              <input onFocus={peek ? openSearch : undefined} ref={search} autoFocus={searchOpen && docked} value={view.query} placeholder="Search" aria-label={view.section === "images" ? "Search images" : view.section === "videos" ? "Search videos" : view.section === "linear" ? "Search Linear documents" : view.section === "slides" ? "Search slide decks" : "Search documents"}
+              <InputBase onFocus={peek ? openSearch : undefined} ref={search} autoFocus={searchOpen && docked} value={view.query} placeholder="Search" aria-label={view.section === "images" ? "Search images" : view.section === "videos" ? "Search videos" : view.section === "linear" ? "Search Linear documents" : view.section === "slides" ? "Search slide decks" : "Search documents"}
                 onChange={(e) => changeQuery(e.target.value)}
                 onKeyDown={(e) => { if (e.key !== "Escape") return; e.preventDefault(); closeSearch(); }}
                 onBlur={() => { if (!view.query) setSearchOpen(false); }} />
               {view.query && <Kbd className="hidden group-focus-within:inline-flex">Esc</Kbd>}
               <ShortcutKeys ids={["search"]} className="ml-auto group-focus-within:hidden" />
             </div>
-          : <button className="spaces-nav mb-3" onClick={openSearch}><Search />Search<ShortcutKeys ids={["search"]} className="ml-auto" /></button>}
-        {SECTIONS.map(({ id, label, Icon }) => <button key={id} className="spaces-nav" aria-current={listCurrent(view.section === id && !view.project)} onClick={nav(() => chooseSection(id))}><Icon />{label}</button>)}
+          : <ButtonBase className="spaces-nav mb-3" onClick={openSearch}><Search />Search<ShortcutKeys ids={["search"]} className="ml-auto" /></ButtonBase>}
+        {SECTIONS.map(({ id, label, Icon }) => <ButtonBase key={id} className="spaces-nav" aria-current={listCurrent(view.section === id && !view.project)} onClick={nav(() => chooseSection(id))}><Icon />{label}</ButtonBase>)}
         <div className="spaces-section-label">Recents</div>
-        {recents.map((recent) => <button key={pageKey(recent)} className="spaces-nav" aria-current={current.page && current.page.revision === undefined && pageKey(current.page) === pageKey(recent) ? "page" : undefined} onClick={nav(() => openTab({ id: recent.id, server: recent.server }, recent.title))}>{recent.format === "opf" ? <Presentation /> : <FileText />}<span className="truncate">{recent.title}</span></button>)}
+        {recents.map((recent) => <ButtonBase key={pageKey(recent)} className="spaces-nav" aria-current={current.page && current.page.revision === undefined && pageKey(current.page) === pageKey(recent) ? "page" : undefined} onClick={nav(() => openTab({ id: recent.id, server: recent.server }, recent.title))}>{recent.format === "opf" ? <Presentation /> : <FileText />}<span className="truncate">{recent.title}</span></ButtonBase>)}
         {recents.length === 0 && <p className="px-2 text-xs text-muted-foreground">Your recent Pages appear here.</p>}
         <div className="spaces-section-label">Projects</div>
         <div className="min-h-0 flex-1 overflow-auto">
-          {availableProjects.map((p) => <button key={p.path} className="spaces-nav" aria-current={listCurrent(view.project === p.path)} onClick={nav(() => chooseSection("all", p.path))}><Folder /><span className="truncate">{projectLabel(p)}</span></button>)}
+          {availableProjects.map((p) => <ButtonBase key={p.path} className="spaces-nav" aria-current={listCurrent(view.project === p.path)} onClick={nav(() => chooseSection("all", p.path))}><Folder /><span className="truncate">{projectLabel(p)}</span></ButtonBase>)}
           {availableProjects.length === 0 && <p className="px-2 text-xs text-muted-foreground">Pages can stand on their own.</p>}
         </div>
-        <button className="spaces-nav mt-5" aria-current={listCurrent(view.section === "trash")} onClick={nav(() => chooseSection("trash"))}><Trash2 />Trash</button>
+        <ButtonBase className="spaces-nav mt-5" aria-current={listCurrent(view.section === "trash")} onClick={nav(() => chooseSection("trash"))}><Trash2 />Trash</ButtonBase>
       </aside>
   );
 
@@ -230,7 +232,7 @@ export default function SpacesView({ active, projects, visibleProjects, request,
     <div className="spaces-body">
       <div className="spaces-sidebar-frame" data-open={!sidebarCollapsed} data-motion={motion} inert={sidebarCollapsed || undefined}>{docked && sidebar}{docked && handle}</div>
       <main className="content-backdrop spaces-main library-pane">
-        {createError && <div role="alert" className="spaces-error mt-4">{createError}<button onClick={() => setCreateError(null)}>Dismiss</button></div>}
+        {createError && <div role="alert" className="spaces-error mt-4">{createError}<ButtonBase onClick={() => setCreateError(null)}>Dismiss</ButtonBase></div>}
         {state.tabs.map((tab) => {
           if (!seen.current.has(tab.id)) return null;
           const shown = tab.id === state.active;

@@ -1,3 +1,4 @@
+import { ButtonBase } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverClose, PopoverContent } from "@/components/ui/popover";
 import { useContext, useState, type ComponentProps, type ReactNode } from "react";
 import { ArrowDown, ChevronRight, ChevronUp, Square, X } from "lucide-react";
@@ -18,12 +19,12 @@ export function decisionLabel(ask: PendingAsk) {
 export function DecisionButton({ children, ...props }: ComponentProps<"button"> & { children: string }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  return <button type="button" {...props}
+  return <ButtonBase type="button" {...props}
     onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
     onFocus={event => setFocused(event.currentTarget.matches(":focus-visible"))} onBlur={() => setFocused(false)}>
     <ScrollingTitle title={children} hovered={hovered || focused} reserve={0} fadeOverflow className="flex-auto text-chat leading-normal"/>
     <ChevronRight size={13} className="shrink-0"/>
-  </button>;
+  </ButtonBase>;
 }
 
 export function ConversationActions({ sessionId, agents, busy, onAgent, onLatest, requests, reveal, onStop, children, minimize }: PreviewThreadActionsProps & {
@@ -56,7 +57,7 @@ export function ConversationActions({ sessionId, agents, busy, onAgent, onLatest
     else if (!open) minimize();
   }}>
     <PopoverAnchor render={<div className="thread-action-bar" />}>
-        {onLatest && <button className="thread-chip shrink-0" onClick={onLatest}><ArrowDown size={13}/>Scroll to end</button>}
+        {onLatest && <ButtonBase className="thread-chip shrink-0" onClick={onLatest}><ArrowDown size={13}/>Scroll to end</ButtonBase>}
         {requests.length > 1 ? <DropdownMenu modal={false}>
           <DropdownMenuTrigger className="thread-chip thread-ask">{label}<ChevronUp size={12}/></DropdownMenuTrigger>
           <DropdownMenuContent side="top" className="max-h-72 w-72 overflow-auto rounded-2xl">
@@ -64,11 +65,11 @@ export function ConversationActions({ sessionId, agents, busy, onAgent, onLatest
               <span className="truncate">{decisionLabel(ask)}</span>
             </DropdownMenuItem>)}
           </DropdownMenuContent>
-        </DropdownMenu> : first && <button className="thread-chip thread-ask" onClick={() => reveal(first.key)}>{label}</button>}
+        </DropdownMenu> : first && <ButtonBase className="thread-chip thread-ask" onClick={() => reveal(first.key)}>{label}</ButtonBase>}
         {pr?.state === "OPEN" && pr.checksState === "RUNNING" &&
-          <button className="thread-chip" onClick={() => open(sessionId, "pr")}>
+          <ButtonBase className="thread-chip" onClick={() => open(sessionId, "pr")}>
             <span className="truncate">Waiting on checks for #{pr.number}</span>
-          </button>}
+          </ButtonBase>}
         {count > 0 && <DropdownMenu modal={false}>
           <DropdownMenuTrigger className="thread-chip">
             <ThreadActivity state="background"/><span className="truncate">{count} running</span><ChevronUp className="size-3 shrink-0"/>

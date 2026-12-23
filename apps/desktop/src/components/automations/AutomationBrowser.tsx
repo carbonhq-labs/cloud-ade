@@ -2,6 +2,8 @@ import { useState, type ReactNode, type RefObject } from "react";
 import { ListFilter, Plus, Search, SlidersHorizontal, UserRoundPen, X } from "lucide-react";
 import { sources, templates, type Filters, type Template, type View } from "./templates";
 import { createPortal } from "react-dom";
+import { InputBase } from "@/components/ui/input";
+import { ButtonBase } from "@/components/ui/button";
 import TabStrip from "@/components/layout/TabStrip";
 import { ItemTab } from "@/components/layout/ViewTabs";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -59,7 +61,7 @@ export function AutomationBrowser({ page, state, projects, personal, create, cho
     <header>
       <h1 className="mr-auto">Automations</h1>
       {actions}
-      {search && <input type="search" aria-label="Search automations" autoFocus className="auto-search"
+      {search && <InputBase type="search" aria-label="Search automations" autoFocus className="auto-search"
         placeholder="Search automations and templates" value={filters.query} onChange={e => patch({ query: e.target.value })}
         onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); hideSearch(); } }} />}
       <IconButton label={search ? "Close search" : "Search automations"} onClick={search ? hideSearch : () => setSearch(true)}>
@@ -69,8 +71,8 @@ export function AutomationBrowser({ page, state, projects, personal, create, cho
     </header>
     <div ref={page} className="min-h-0 flex-1 overflow-y-auto scrollbar-overlay p-2">
       <div className="flex flex-wrap items-center gap-1.5">
-        {views.map(view => <button key={view} className="auto-pill" aria-pressed={filters.view === view}
-          onClick={() => patch({ view, source: personal ? filters.source : undefined })}>{view}</button>)}
+        {views.map(view => <ButtonBase key={view} className="auto-pill" aria-pressed={filters.view === view}
+          onClick={() => patch({ view, source: personal ? filters.source : undefined })}>{view}</ButtonBase>)}
         <div className="ml-auto flex gap-1.5">
           <DropdownMenu>
             <DropdownMenuTrigger className="auto-pill" aria-label="Filter automations"><ListFilter /></DropdownMenuTrigger>
@@ -100,22 +102,22 @@ export function AutomationBrowser({ page, state, projects, personal, create, cho
         </div>
       </div>
       <div className="mt-2 flex flex-wrap gap-1.5 empty:hidden">
-        {filters.view === "My automations" && <button className="auto-filter" aria-label="Remove creator filter" onClick={() => patch({ view: "All automations" })}>
+        {filters.view === "My automations" && <ButtonBase className="auto-filter" aria-label="Remove creator filter" onClick={() => patch({ view: "All automations" })}>
           <UserRoundPen /> Creator <span>is</span> Me <X />
-        </button>}
-        {groups.map(({ key, name }) => filters[key] && <button className="auto-filter" key={key} aria-label={"Remove " + name + " filter"}
-          onClick={() => patch({ [key]: undefined })}>{name} <span>is</span> {key === "project" ? projectName(filters[key]) : filters[key]} <X /></button>)}
+        </ButtonBase>}
+        {groups.map(({ key, name }) => filters[key] && <ButtonBase className="auto-filter" key={key} aria-label={"Remove " + name + " filter"}
+          onClick={() => patch({ [key]: undefined })}>{name} <span>is</span> {key === "project" ? projectName(filters[key]) : filters[key]} <X /></ButtonBase>)}
       </div>
       {children}
       {library && shown.length > 0 && <section>
         <h3 className="auto-section">Templates <span className="text-muted-foreground">{shown.length}</span></h3>
-        {shown.map(t => <button key={t.name} disabled={!available(t)} className="auto-row auto-template"
+        {shown.map(t => <ButtonBase key={t.name} disabled={!available(t)} className="auto-row auto-template"
           onClick={() => choose(t)}>
           <Mark source={t.source} /><strong>{t.name}</strong>
           {details && <span className="truncate text-muted-foreground">{t.description}</span>}
           <span className="auto-badge ml-auto"><Mark source={t.source} />{t.source}</span>
           {!available(t) && <span className="auto-badge">{t.source === "Sentry" ? "Coming soon" : "Unavailable"}</span>}
-        </button>)}
+        </ButtonBase>)}
       </section>}
     </div>
   </main>;

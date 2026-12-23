@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Check, ChevronsDownUp, ChevronsUpDown, CornerDownLeft, PanelsTopLeft, SlidersVertical, SwatchBook } from "lucide-react";
+import { ButtonBase } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem as Item, DropdownMenuTrigger,
   DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -18,7 +19,7 @@ export function Tool({ label, selected, onClick, children }: {
   label: string; selected?: boolean; onClick: () => void; children: ReactNode;
 }) {
   return <Tooltip>
-    <TooltipTrigger render={<button className="pull-icon" aria-label={label} aria-pressed={selected} onClick={onClick} />}>{children}</TooltipTrigger>
+    <TooltipTrigger render={<ButtonBase className="pull-icon" aria-label={label} aria-pressed={selected} onClick={onClick} />}>{children}</TooltipTrigger>
     <TooltipContent>{label}</TooltipContent>
   </Tooltip>;
 }

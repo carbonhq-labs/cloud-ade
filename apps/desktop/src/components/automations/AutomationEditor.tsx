@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Clock3, LoaderCircle, Plus, Sparkles, SquarePen, X } from "lucide-react";
 import AgentIcon, { ModelIcon } from "@/components/AgentIcon";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import type { Template } from "./templates";
-import { Input } from "@/components/ui/input";
+import { Input, InputBase, TextareaBase } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { AGENT_NAMES } from "@/components/settings/agentConfig";
 import { useAgentAvailability } from "@/hooks/useAgentAvailability";
@@ -318,9 +318,9 @@ export default function AutomationEditor({
     <form className="auto-page" aria-label={title} onSubmit={submit}>
       <AutomationTab {...{ viewsHost, alignX, page, title }} close={saving ? undefined : onClose} />
       <header>
-        <button className="truncate text-muted-foreground hover:text-foreground" type="button" disabled={saving} onClick={onClose}>
+        <ButtonBase className="truncate text-muted-foreground hover:text-foreground" type="button" disabled={saving} onClick={onClose}>
           Automations
-        </button>
+        </ButtonBase>
         <ChevronRight className="size-3! text-muted-foreground" />
         <h1 className="mr-auto truncate">{title}</h1>
         <Button
@@ -333,14 +333,14 @@ export default function AutomationEditor({
         >
           Cancel
         </Button>
-        <button type="submit" className="auto-pill" disabled={!canSave}>
+        <ButtonBase type="submit" className="auto-pill" disabled={!canSave}>
           {automation ? "Save changes" : "Create automation"}
-        </button>
+        </ButtonBase>
       </header>
       <div ref={page} className="min-h-0 flex-1 overflow-y-auto scrollbar-overlay">
         <div className="mx-auto grid grid-cols-1 max-w-3xl gap-8 px-4 py-8">
           <div className="grid min-w-0 gap-4">
-            <input
+            <InputBase
               aria-label="Automation name"
               autoFocus={!spec.name}
               required
@@ -524,7 +524,7 @@ export default function AutomationEditor({
                 }}
               />
             </h2>
-            <textarea
+            <TextareaBase
               ref={instructions}
               aria-label="Instructions"
               required
@@ -544,7 +544,7 @@ export default function AutomationEditor({
                 {spare && (
                   <>
                     {" "}
-                    <button
+                    <ButtonBase
                       type="button"
                       className="cursor-pointer text-foreground underline underline-offset-2"
                       onClick={() => {
@@ -554,7 +554,7 @@ export default function AutomationEditor({
                       }}
                     >
                       {spare.label}
-                    </button>
+                    </ButtonBase>
                   </>
                 )}
               </span>

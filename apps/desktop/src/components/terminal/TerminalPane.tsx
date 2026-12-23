@@ -1,3 +1,4 @@
+import { ButtonBase } from "@/components/ui/button";
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import { WorkspaceData } from "@/components/workspace/data";
 import PrStateIcon from "@/components/PrStateIcon";
@@ -552,21 +553,21 @@ export default function TerminalPane({
                   kind of tab that is lit; on a tool, it asks which. */}
               {lit?.kind === "browser" ? (
                 <Tooltip>
-                  <TooltipTrigger render={<button type="button" aria-label="New browser tab" onClick={newBrowserTab} className={PLUS} />}>
+                  <TooltipTrigger render={<ButtonBase type="button" aria-label="New browser tab" onClick={newBrowserTab} className={PLUS} />}>
                       <Plus className="size-3.5" />
                     </TooltipTrigger>
                   <TooltipContent side="bottom">New browser tab</TooltipContent>
                 </Tooltip>
               ) : lit?.kind === "terminal" ? (
                 <Tooltip>
-                  <TooltipTrigger render={<button type="button" aria-label="New terminal" disabled={busy} onClick={newTerminal} className={PLUS} />}>
+                  <TooltipTrigger render={<ButtonBase type="button" aria-label="New terminal" disabled={busy} onClick={newTerminal} className={PLUS} />}>
                       <Plus className="size-3.5" />
                     </TooltipTrigger>
                   <TooltipContent side="bottom">New terminal</TooltipContent>
                 </Tooltip>
               ) : (
                 <DropdownMenu>
-                  <DropdownMenuTrigger render={<button type="button" aria-label="Add a tab" className={PLUS} />}>
+                  <DropdownMenuTrigger render={<ButtonBase type="button" aria-label="Add a tab" className={PLUS} />}>
                       <Plus className="size-3.5" />
                     </DropdownMenuTrigger>
                   <DropdownMenuContent align="start" className="w-auto min-w-40">

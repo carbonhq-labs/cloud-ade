@@ -2,6 +2,7 @@ import { useOrganizationBoard } from "./BoardOwner";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 
+import { ButtonBase } from "@/components/ui/button";
 import type { Atom } from "@/components/atoms/types";
 import type { ChannelReaders } from "@/components/automations/BoardFields";
 import { HeaderIconButton } from "@/components/layout/IssueTabs";
@@ -202,12 +203,12 @@ export function BoardChannel({ channel, atoms, threadId, onThread, onLink, onRef
     {dialog}
     {(readError || feed.error) && <div role="alert" className="flex items-center justify-between gap-2 px-4 py-1 text-xs text-destructive">
       {readError || feed.error}
-      <button type="button" className="underline" onClick={() => {
+      <ButtonBase type="button" className="underline" onClick={() => {
         markedChannel.current = undefined;
         markedThread.current = undefined;
         setReadError("");
         refresh();
-      }}>Retry</button>
+      }}>Retry</ButtonBase>
     </div>}
     <BoardChannelView channel={channel} posts={posts} mentions={mentions} firstUnread={unread?.first}
       disabled={Boolean(archived)} notes={notes || undefined}

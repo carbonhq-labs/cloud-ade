@@ -3,7 +3,7 @@ import { ArrowRotateAnticlockwiseOutline18 } from "@/components/icons/nucleo";
 
 import SettingRow from "@/components/settings/SettingRow";
 import { Button } from "@/components/ui/button";
-import { inputClassName } from "@/components/ui/input";
+import { inputClassName, InputBase } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   DEFAULT_FONT_SIZES,
@@ -61,7 +61,7 @@ export default function FontSizeRow({ slot }: { slot: (typeof FONT_SLOTS)[number
             "flex h-7 w-fit cursor-text rounded-full items-center gap-1 px-2.5 text-ui focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50",
           )}
         >
-          <input
+          <InputBase
             id={id}
             inputMode="numeric"
             value={draft ?? value}

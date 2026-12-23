@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Pencil } from "lucide-react";
+import { TextareaBase } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { activeMessageEvents } from "@/lib/messageEdit";
@@ -126,7 +127,7 @@ export function SentMessageInlineEditor() {
       }}
       className="user-bubble flex w-full min-w-0 flex-col gap-3 rounded-xl bg-card p-3 text-card-foreground shadow-(--shadow-card) focus-within:ring-2 focus-within:ring-ring/30">
       <p id={descriptionId} className="sr-only">{busy ? "Sending stops the running turn and replays your revised prompt in this chat." : "Sending replaces the latest turn and replays your revised prompt in this chat."} Editing is blocked if Carbon cannot undo every effect.</p>
-      <textarea ref={input} aria-label="Revised message" aria-describedby={descriptionId} autoFocus
+      <TextareaBase ref={input} aria-label="Revised message" aria-describedby={descriptionId} autoFocus
         rows={3} value={text} disabled={submitting} onChange={(event) => change(event.target.value)}
         className="min-h-20 max-h-[45vh] w-full resize-none bg-transparent text-chat outline-none disabled:opacity-60" />
       {!eligibility && !error && <p role="status" className="text-ui text-muted-foreground">Checking whether this turn can be undone…</p>}

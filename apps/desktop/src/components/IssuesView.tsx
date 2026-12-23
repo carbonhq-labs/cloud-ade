@@ -38,7 +38,7 @@ import { ShapeTriangleFilledGlyph20 } from "@/components/icons/nucleo";
 import IssueStateIcon from "@/components/IssueStateIcon";
 import Segmented from "@/components/Segmented";
 import LinearIcon from "@/components/LinearIcon";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants, ButtonBase } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -402,7 +402,7 @@ export default function IssuesView({
           // Chips rather than a menu, because these are the two questions worth
           // one press: what is mine to do, and what did I ask for. Everything
           // that narrows *within* an answer is behind the control beside them.
-          <button
+          <ButtonBase
             key={scope.value}
             type="button"
             onClick={() => set({ scope: scope.value })}
@@ -414,7 +414,7 @@ export default function IssuesView({
             )}
           >
             {scope.label}
-          </button>
+          </ButtonBase>
         ))}
 
         {tracker === "github" && (
@@ -574,7 +574,7 @@ export default function IssuesView({
                   Choose a repository to see its issues.
                 </p>
                 {filters.teams.map((option) => (
-                  <button
+                  <ButtonBase
                     key={option.id}
                     type="button"
                     onClick={() => set({ teamId: option.id })}
@@ -582,7 +582,7 @@ export default function IssuesView({
                   >
                     <GitHubIcon className="size-3.5 text-muted-foreground" />
                     {option.name}
-                  </button>
+                  </ButtonBase>
                 ))}
               </>
             ) : (
@@ -787,13 +787,13 @@ function Connect({
 
             {error && <p className="text-ui text-destructive">{error}</p>}
 
-            <button
+            <ButtonBase
               type="button"
               className="self-start text-ui text-muted-foreground hover:text-foreground"
               onClick={() => void openUrl(LINEAR_KEYS_URL)}
             >
               Create a key in Linear
-            </button>
+            </ButtonBase>
           </>
         ) : (
           <>
@@ -819,13 +819,13 @@ function Connect({
                 that does not exist on a machine that never had the CLI. */}
             <p className="text-ui text-muted-foreground">
               Run{" "}
-              <button
+              <ButtonBase
                 type="button"
                 className="text-foreground underline underline-offset-2 hover:text-foreground/80"
                 onClick={() => void openUrl(GH_AUTH_URL)}
               >
                 <code>{LOGIN_COMMAND}</code>
-              </button>{" "}
+              </ButtonBase>{" "}
               in a terminal, then check again.
             </p>
 
@@ -863,13 +863,13 @@ function Connect({
             <GitHubIcon className="mt-0.5 size-3.5" />
             <span>
               Or sign in to GitHub with{" "}
-              <button
+              <ButtonBase
                 type="button"
                 className="text-foreground underline underline-offset-2 hover:text-foreground/80"
                 onClick={() => void openUrl(GH_AUTH_URL)}
               >
                 <code>{LOGIN_COMMAND}</code>
-              </button>{" "}
+              </ButtonBase>{" "}
               — Carbon reads GitHub issues through the <code>gh</code> CLI, so there is no key to
               paste.
             </span>
@@ -896,13 +896,13 @@ function Connect({
             This key is what Carbon reads issues with, and what <code>carbon issue comment</code> and{" "}
             <code>carbon issue status</code> write with. The key stays in Carbon. To let the agent
             do anything more, add{" "}
-            <button
+            <ButtonBase
               type="button"
               className="text-foreground underline underline-offset-2 hover:text-foreground/80"
               onClick={() => void openUrl(LINEAR_MCP_URL)}
             >
               Linear's MCP server
-            </button>
+            </ButtonBase>
             .
           </p>
         )}
@@ -943,7 +943,7 @@ function Group({
 
   return (
     <div className="flex flex-col gap-0.5">
-      <button
+      <ButtonBase
         type="button"
         onClick={() => {
           if (collapsed) onFirstOpen?.();
@@ -964,7 +964,7 @@ function Group({
         <IssueStateIcon kind={kind} />
         <span className="font-medium text-foreground">{label}</span>
         {count !== null && <span className="tabular-nums">{count}</span>}
-      </button>
+      </ButtonBase>
 
       {!collapsed && <div>{children}</div>}
     </div>
@@ -1002,7 +1002,7 @@ function RepoMenu({
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<button
+      <DropdownMenuTrigger render={<ButtonBase
           type="button"
           className={cn(
             "flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-ui transition-colors",
@@ -1068,7 +1068,7 @@ function LabelMenu({
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<button
+      <DropdownMenuTrigger render={<ButtonBase
           type="button"
           className={cn(
             "flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-ui transition-colors",

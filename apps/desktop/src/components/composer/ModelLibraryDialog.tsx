@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { RefreshCw, Search } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { SwitchBase } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Dialog,
@@ -127,12 +128,10 @@ export default function ModelLibraryDialog({
                   // itself — a real `Switch` here would be a button inside a
                   // button, which is invalid and gives the row two hit areas
                   // where the reader sees one.
-                  <button
+                  <SwitchBase
                     key={model.id}
-                    type="button"
-                    role="switch"
-                    aria-checked={isStarred}
-                    onClick={() => onStarredChange(toggleStar(starred, model.id))}
+                    checked={isStarred}
+                    onCheckedChange={() => onStarredChange(toggleStar(starred, model.id))}
                     className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-ui hover:bg-accent"
                   >
                     {renderModelLabel(model)}
@@ -154,7 +153,7 @@ export default function ModelLibraryDialog({
                         )}
                       />
                     </span>
-                  </button>
+                  </SwitchBase>
                 );
               })}
             </div>

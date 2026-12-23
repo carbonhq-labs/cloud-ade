@@ -3,7 +3,7 @@ import { ArrowUpRight, Check, GitPullRequest, RefreshCw } from "lucide-react";
 import { DialogTrigger } from "@ui-sdk/react/dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Input, inputClassName } from "@/components/ui/input";
+import { Input, inputClassName, TextareaBase } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { readAgentPreferences, startsDraft } from "@/lib/agentPreferences";
 import { orgDefaults } from "@/lib/prFeedback";
@@ -224,7 +224,7 @@ function PullRequest({ pr, run }: { pr: Delivery; run: Run }) {
         </div>
         <p className="whitespace-pre-wrap">{review.body}</p>
         {open && !pr.hold && reply && reply === review.comment && <>
-          <textarea aria-label={`Reply to ${review.author}`} rows={3} className={`${inputClassName} mt-1 h-auto`} value={body} onChange={e => setBody(e.target.value)} />
+          <TextareaBase aria-label={`Reply to ${review.author}`} rows={3} className={`${inputClassName} mt-1 h-auto`} value={body} onChange={e => setBody(e.target.value)} />
           <Button size="sm" className="justify-self-end" disabled={!body.trim()} onClick={() => {
             run("deliveryReply", { head: pr.head, comment: reply, body: body.trim() });
             setReply(undefined);

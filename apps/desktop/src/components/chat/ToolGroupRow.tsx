@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 
+import { ButtonBase } from "@/components/ui/button";
 import EventRow from "@/components/chat/EventRow";
 import { countChanges, editSides } from "@/lib/diff";
 import { groupLabel, groupVerb } from "@/lib/tools";
@@ -69,7 +70,7 @@ export default function ToolGroupRow({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <button
+      <ButtonBase
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         className="group/group flex w-full items-center gap-2 text-left text-chat text-muted-foreground"
@@ -121,7 +122,7 @@ export default function ToolGroupRow({
             open ? "rotate-90 opacity-100" : "opacity-0 group-hover/group:opacity-100",
           )}
         />
-      </button>
+      </ButtonBase>
 
       {/* Indented so the calls read as belonging to the row above rather than
           as siblings that appeared from nowhere. */}

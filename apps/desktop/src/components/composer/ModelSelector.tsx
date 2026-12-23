@@ -15,7 +15,7 @@ import {
   type StarsByHarness,
   STARS_SEEDED_KEY,
 } from "@/lib/starredModels";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -137,7 +137,7 @@ function ProviderRow({
         />
       )}
       {providers.map((provider) => (
-        <button
+        <ButtonBase
           key={provider.id}
           type="button"
           role="radio"
@@ -152,7 +152,7 @@ function ProviderRow({
           className="relative z-10 flex size-6 items-center justify-center rounded-sm opacity-55 transition-opacity hover:opacity-100 aria-checked:opacity-100"
         >
           <ProviderIcon provider={provider.id} className="size-3.5" />
-        </button>
+        </ButtonBase>
       ))}
     </div>
   );
@@ -238,7 +238,7 @@ export default function ModelSelector({
   onSeedProvider: (provider: string) => void;
   loadingModels: boolean;
 }) {
-  // Controlled so a click on a submenu trigger can close the whole menu; Radix
+  // Controlled so a click on a submenu trigger can close the whole menu; UI SDK
   // otherwise keeps the parent open for the submenu it just opened on hover.
   const [open, setOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -408,7 +408,7 @@ export default function ModelSelector({
 
   const modelRow = (model: Model) =>
     model.efforts.length ? (
-      // One row: hover opens the effort submenu (Radix's own behaviour), click
+      // One row: hover opens the effort submenu (UI SDK's own behaviour), click
       // picks the model and leaves its effort alone. Splitting the two into
       // separate items would give the row two hover states.
       <DropdownMenuSub key={model.id}>
@@ -582,7 +582,7 @@ export default function ModelSelector({
                     (a) => a.harness === agent.id && !a.available,
                   );
                   return (
-                    <button
+                    <ButtonBase
                       key={agent.id}
                       type="button"
                       role="radio"
@@ -610,7 +610,7 @@ export default function ModelSelector({
                           className="absolute -top-px -right-px size-1.5 rounded-full bg-destructive ring-1 ring-surface-well"
                         />
                       )}
-                    </button>
+                    </ButtonBase>
                   );
                 })}
               </div>

@@ -6,9 +6,9 @@ import { DotsOutline12, PenOutline12, PlusOutline12, RefreshClockwiseOutline12, 
 import { ServerPicker } from "@/components/settings/AccountsSettings";
 import { CancelOrConfirm } from "@/components/settings/InRowConfirm";
 import SettingsHeaderAction from "@/components/settings/headerAction";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
+import { Input, TextareaBase } from "@/components/ui/input";
 import Spinner from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -92,7 +92,7 @@ function AgentRow({ agent, server, onToggle, onRemove }: { agent: AcpAgent; serv
           <p className="flex flex-wrap items-center gap-x-2 text-ui"><span className="font-medium">{agent.name}</span><span className="text-muted-foreground">{status}</span></p>
           {agent.description && <p className="line-clamp-2 text-ui text-muted-foreground">{agent.description}</p>}
           {agent.package ? <><p className="break-words text-ui text-muted-foreground">Runs <span className="font-mono">{agent.package}</span> with {agent.runner}.</p><p className="text-ui text-muted-foreground">First launch downloads it if it is not cached.</p></> : agent.executable && <p className="truncate font-mono text-xs text-muted-foreground" title={agent.executable}>{agent.executable}</p>}
-          {!agent.ready && agent.website && <button type="button" className="w-fit cursor-pointer text-ui text-foreground underline-offset-4 hover:underline" onClick={() => void openUrl(agent.website!)}>Get {agent.name}</button>}
+          {!agent.ready && agent.website && <ButtonBase type="button" className="w-fit cursor-pointer text-ui text-foreground underline-offset-4 hover:underline" onClick={() => void openUrl(agent.website!)}>Get {agent.name}</ButtonBase>}
         </div>
         {confirming ? <CancelOrConfirm verb="Remove" autoFocus onCancel={() => setConfirming(false)} onConfirm={() => void run(onRemove)} /> : <div className="flex shrink-0 items-center gap-1">
           <DropdownMenu>
@@ -147,8 +147,8 @@ function CustomAgentForm({ agents, onSave, onCancel }: { agents: AcpAgent[]; onS
       <label className="flex flex-col gap-1 text-ui">ID<Input value={id} onChange={(event) => { setIdEdited(true); setId(event.target.value); }} className="font-mono" placeholder="my-agent" /></label>
       {(collision || (id && !validId)) && <p className="text-ui text-destructive">{collision ? "This ID is already in use. Choose another." : "Use up to 64 lowercase letters, numbers and dashes."}</p>}
       <label className="flex flex-col gap-1 text-ui">Executable<Input value={command} onChange={(event) => setCommand(event.target.value)} placeholder="/path/to/agent" className="font-mono" /></label>
-      <label className="flex flex-col gap-1 text-ui">Arguments <span className="text-muted-foreground">One argument per line. Spaces stay inside the argument.</span><textarea value={argsText} onChange={(event) => setArgsText(event.target.value)} rows={2} className={AREA} placeholder="--acp" /></label>
-      <label className="flex flex-col gap-1 text-ui">Environment <span className="text-muted-foreground">Optional. One KEY=value per line.</span><textarea value={envText} onChange={(event) => setEnvText(event.target.value)} rows={2} className={AREA} /></label>
+      <label className="flex flex-col gap-1 text-ui">Arguments <span className="text-muted-foreground">One argument per line. Spaces stay inside the argument.</span><TextareaBase value={argsText} onChange={(event) => setArgsText(event.target.value)} rows={2} className={AREA} placeholder="--acp" /></label>
+      <label className="flex flex-col gap-1 text-ui">Environment <span className="text-muted-foreground">Optional. One KEY=value per line.</span><TextareaBase value={envText} onChange={(event) => setEnvText(event.target.value)} rows={2} className={AREA} /></label>
       {(error || envError) && <p role="alert" className="text-ui text-destructive">{error ?? envError}</p>}
       <div className="flex justify-end gap-1.5"><Button type="button" variant="ghost" size="sm" disabled={saving} onClick={onCancel}>Cancel</Button><Button type="submit" size="sm" disabled={!valid || saving}>{saving ? "Adding…" : "Add agent"}</Button></div>
     </form>

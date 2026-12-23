@@ -5,7 +5,7 @@ import { Archive, Hash, Search, SlidersHorizontal, Trash2, X } from "lucide-reac
 import AtomAvatar from "@/components/atoms/AtomAvatar";
 import { MsgWriting } from "@/components/icons/nucleo";
 import { HeaderIconButton } from "@/components/layout/IssueTabs";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import Spinner from "@/components/ui/spinner";
@@ -151,14 +151,14 @@ export function BoardChannelView({
                 onWake={!post.settled && !disabled && followers.length && onWake ? () => onWake(post.id) : undefined}
                 onLink={onLink} onReact={disabled ? undefined : onReact}
                 onMakeTask={disabled || post.task ? undefined : () => onMakeTask(post.id)}>
-                {post.replyCount > 0 && <button className="board-replies" type="button" {...OPENS_TAB} onClick={() => onOpenThread(post.id)}>
+                {post.replyCount > 0 && <ButtonBase className="board-replies" type="button" {...OPENS_TAB} onClick={() => onOpenThread(post.id)}>
                   {post.replyAuthors.length ? <span className="board-reply-avatars">
                     {post.replyAuthors.map((author) => <BoardAvatar key={author.id} author={author} mentions={mentions} size={14} />)}
                   </span> : <MsgWriting className="size-3.5" aria-hidden />}
                   <span className="board-link-ink">{post.replyCount} {post.replyCount === 1 ? "reply" : "replies"}</span>
                   {post.lastReplyAt && <span>Last reply {boardTime(post.lastReplyAt)}</span>}
                   {post.unread && <span className="board-unread" aria-label="Unread replies" />}
-                </button>}
+                </ButtonBase>}
                 {wakes.filter((wake) => wake.postId === post.id).map(({ atom }) => <div key={atom.id} className="board-wake" role="status">
                   <AtomAvatar look={atom.look ?? "carbon"} presence="working" size={18} />
                   <Spinner className="size-3" />

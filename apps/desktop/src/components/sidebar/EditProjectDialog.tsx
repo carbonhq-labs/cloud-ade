@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { open as openFolder } from "@tauri-apps/plugin-dialog";
 import { Folder, FolderPlus, X } from "lucide-react";
 import ProjectAppearancePicker from "@/components/settings/ProjectAppearancePicker";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -204,14 +204,14 @@ export default function EditProjectDialog({
                 />
               </div>
             ) : (
-              <button
+              <ButtonBase
                 type="button"
                 onClick={() => void addFolder()}
                 className={cn(row, "w-full cursor-pointer text-left text-ui hover:bg-accent/50")}
               >
                 <FolderPlus className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
                 Add folder
-              </button>
+              </ButtonBase>
             )}
           </div>
           {error && <p className="text-ui text-destructive">{error.replace(/^Error: /, "")}</p>}

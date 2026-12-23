@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Input } from "@/components/ui/input";
+import { Input, InputBase } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import TimezoneField from "./TimezoneField";
 import { Pick } from "./Controls";
@@ -101,7 +101,7 @@ export function ScheduleRow({ value, update }: { value: Schedule; update: (s: Sc
       )}
       <label className="inline-flex items-center gap-1.5">
         <span className="text-muted-foreground">at</span>
-        <input
+        <InputBase
           type="time"
           required
           aria-label="Time"

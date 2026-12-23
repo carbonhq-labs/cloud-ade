@@ -13,6 +13,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem as Item, DropdownMe
 import { DisplayTools, Reviewed, Tool, toggle } from "./PullDisplayTools";
 import { changeDisplay, type Display } from "./pullDisplayState";
 import type { PullProps, PullInfo } from "./PullControls";
+import { ButtonBase } from "@/components/ui/button";
 import { useReviewGuide } from "./PullDetails";
 
 type File = { path: string; added: number; removed: number; raw: string; diff?: FileDiffMetadata };
@@ -148,14 +149,14 @@ export function PullDiff({ cwd, pr, info, guide, displays, heading, toolbar, cop
         <div className="pull-description">
           {diff?.prevName && <p>Renamed from <code>{diff.prevName}</code></p>}
           {diff?.hunks.slice(0, 4).map((h, j) => h.hunkContext && <p key={j}><code>{h.hunkContext}</code></p>)}
-          {threads.map(c => <p key={c.url}><button onClick={() => void openUrl(c.url)}>{c.author} · {c.path}</button> {c.body}</p>)}
+          {threads.map(c => <p key={c.url}><ButtonBase onClick={() => void openUrl(c.url)}>{c.author} · {c.path}</ButtonBase> {c.body}</p>)}
         </div>
       </>}
       <div className="change-box">
         <div className="change-head">
-          <button aria-expanded={expanded} onClick={() => { toggle(d.collapsed, path); refresh(); }}>
+          <ButtonBase aria-expanded={expanded} onClick={() => { toggle(d.collapsed, path); refresh(); }}>
             {expanded ? <ChevronDown/> : <ChevronRight/>}<FileText/><span className="truncate">{path}</span>
-          </button>
+          </ButtonBase>
           {markdown && <Tool label="Rendered preview" selected={preview} onClick={() => mode(false)}><Eye/></Tool>}
           <Tool label="Source diff" selected={!preview} onClick={() => mode(true)}><SquareCode/></Tool>
           <DropdownMenu>
@@ -209,29 +210,29 @@ export function PullDiff({ cwd, pr, info, guide, displays, heading, toolbar, cop
             {chapters ? <>
               <p className="guide-source">Chapters from Carbon’s review of <code>{stored!.sha.slice(0, 7)}</code>{outdated && " · Pushed since"}</p>
               <ol>{chapters.map((c, n) => <li key={n}>
-                <button onClick={() => jump(c.files[0])}>{c.title}</button> <span className="guide-count">{c.files.length} {c.files.length === 1 ? "file" : "files"}</span>
+                <ButtonBase onClick={() => jump(c.files[0])}>{c.title}</ButtonBase> <span className="guide-count">{c.files.length} {c.files.length === 1 ? "file" : "files"}</span>
               </li>)}</ol>
             </> : <ol>{files.map(file => <li className={hidden.has(file) ? "opacity-50" : undefined} key={file.path}>
-              <button onClick={() => jump(file)}><FileText/>{file.path}</button>
+              <ButtonBase onClick={() => jump(file)}><FileText/>{file.path}</ButtonBase>
             </li>)}</ol>}
           </div>
           {!!files.length && <div className="change-box change-summary">
-            <button className="change-head" aria-expanded={d.summaryOpen} onClick={() => { d.summaryOpen = !d.summaryOpen; refresh(); }}>
+            <ButtonBase className="change-head" aria-expanded={d.summaryOpen} onClick={() => { d.summaryOpen = !d.summaryOpen; refresh(); }}>
               {d.summaryOpen ? <ChevronDown/> : <ChevronRight/>}Before / after
               <span className="ml-auto change-add">+{added}</span><span className="change-del">−{removed}</span>
-            </button>
+            </ButtonBase>
             {d.summaryOpen && visible.slice(0, 8).map(file => <div key={file.path}>
-              <button className="change-caption" onClick={() => jump(file)}>{file.path}</button><Lines file={file}/>
+              <ButtonBase className="change-caption" onClick={() => jump(file)}>{file.path}</ButtonBase><Lines file={file}/>
             </div>)}
-            {d.summaryOpen && visible.length > 8 && <button className="change-caption" onClick={() => jump(visible[8])}>
+            {d.summaryOpen && visible.length > 8 && <ButtonBase className="change-caption" onClick={() => jump(visible[8])}>
               {visible.length - 8} more files
-            </button>}
+            </ButtonBase>}
           </div>}
         </> : menu}
         {!current ? <p role="status" className="p-3">Loading diff…</p> : current.error ? <div className="grid justify-items-start gap-2 py-4">
           <p role="alert">Diff unavailable. {current.error}</p>
-          <button className="pull-blue" onClick={reload}>Retry</button>
-          <button onClick={() => void openUrl(oid ? pr.url + "/commits/" + oid : pr.url + "/files")}>View on GitHub <ExternalLink/></button>
+          <ButtonBase className="pull-blue" onClick={reload}>Retry</ButtonBase>
+          <ButtonBase onClick={() => void openUrl(oid ? pr.url + "/commits/" + oid : pr.url + "/files")}>View on GitHub <ExternalLink/></ButtonBase>
         </div> : !files.length && <p className="py-4">No changes</p>}
         <div ref={list}>
           {chapters ? chapters.map((c, n) => <div className="guide-chapter" key={n}>

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Building2, Cpu, Inbox, Search, SlidersVertical } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import Avatar from "@/components/Avatar";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -106,10 +106,10 @@ export default function AuditLog({ w, overview }: { w: Workspace; overview: Over
         <colgroup><col className="w-[58px]" /><col className="w-[150px]" /><col className="w-[150px]" /><col /></colgroup>
         <thead><tr>
           <th aria-sort={ascending ? "ascending" : "descending"}>
-            <button type="button" className="flex h-8 cursor-pointer items-center gap-0.5 hover:text-foreground"
+            <ButtonBase type="button" className="flex h-8 cursor-pointer items-center gap-0.5 hover:text-foreground"
               onClick={() => setFilters({ ...filters, order: ascending ? "newest" : "oldest" })}>
               When<Arrow aria-hidden className="size-3 text-foreground" />
-            </button>
+            </ButtonBase>
           </th>
           <th>Actor</th><th>Action</th><th>Subject</th>
         </tr></thead>

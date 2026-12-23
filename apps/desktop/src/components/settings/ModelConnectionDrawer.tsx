@@ -6,7 +6,7 @@ import {
   siOllama, siOpencode, siOpenrouter, siVercel, type SimpleIcon,
 } from "simple-icons";
 import AgentIcon from "@/components/AgentIcon";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
@@ -82,7 +82,7 @@ function ProviderList({ choose }: { choose: (provider: Provider) => void }) {
         return items.length > 0 && <section key={title}>
           <h3 className="mb-2 font-medium">{title}</h3>
           <div className="grid gap-2 min-[540px]:grid-cols-2">
-            {items.map(p => <button key={p.id} type="button" aria-label={p.name}
+            {items.map(p => <ButtonBase key={p.id} type="button" aria-label={p.name}
               className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-xl border border-border bg-card p-3 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => choose(p)}>
               <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-hairline bg-background" aria-hidden>
@@ -94,7 +94,7 @@ function ProviderList({ choose }: { choose: (provider: Provider) => void }) {
                   {p.id === "neon" ? "neon.tech" : (p.base || p.placeholder)?.split("/")[0] || "Your own base URL"}
                 </span>
               </span>
-            </button>)}
+            </ButtonBase>)}
           </div>
         </section>;
       })}
@@ -219,9 +219,9 @@ function Endpoint({ provider, initial, back, close, check, save, catalog }: Prop
                   <Input type="password" autoComplete="new-password" className={input} value={apiKey} required={!keep}
                     placeholder={keep ? "Keep saved API key" : "API key"} onChange={e => { setKey(e.target.value); resetCheck(); }} />
                 </label>
-                {provider.help && <button type="button" onClick={help} className="inline-flex w-fit cursor-pointer items-center gap-1 text-xs hover:underline">
+                {provider.help && <ButtonBase type="button" onClick={help} className="inline-flex w-fit cursor-pointer items-center gap-1 text-xs hover:underline">
                   Get a key from {provider.name} <ArrowUpRight className="size-3" />
-                </button>}
+                </ButtonBase>}
               </div>
               <div className="grid gap-2">Headers
                 {headers.map((header, i) => <div key={i} className="flex items-center gap-2">
@@ -289,9 +289,9 @@ function Endpoint({ provider, initial, back, close, check, save, catalog }: Prop
       </fieldset>
       <div className="mt-auto flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-4">
         {error && <p role="alert" className="w-full text-destructive wrap-anywhere">{error}</p>}
-        {provider.help && <button type="button" onClick={help} className="mr-auto inline-flex cursor-pointer items-center gap-1 text-primary hover:underline">
+        {provider.help && <ButtonBase type="button" onClick={help} className="mr-auto inline-flex cursor-pointer items-center gap-1 text-primary hover:underline">
           Connection help <ArrowUpRight className="size-3" />
-        </button>}
+        </ButtonBase>}
         <Button type="button" variant="ghost" size="sm" disabled={!!busy} onClick={close}>Cancel</Button>
         <Button type="submit" size="sm" disabled={!!busy || !canSave || manual !== undefined}>
           {busy === "save" ? "Saving…" : initial ? "Save changes" : "Connect"}

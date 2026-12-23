@@ -5,6 +5,7 @@ import type { Change } from "./CanvasTheme";
 import type { PageLayers } from "./pageLayers";
 import type { Document, Layer } from "./document";
 
+import { ButtonBase } from "@/components/ui/button";
 import { selectionPaint, replacePaint } from "./selectionPaint";
 
 const SHOWN = 5;
@@ -82,9 +83,9 @@ export function SelectionColors({
         })}
       </div>
       {entries.length > SHOWN && (
-        <button type="button" className="cia-more" onClick={() => setAll(!all)}>
+        <ButtonBase type="button" className="cia-more" onClick={() => setAll(!all)}>
           {all ? "Show fewer" : `See all ${entries.length} colors`}
-        </button>
+        </ButtonBase>
       )}
     </section>
   );

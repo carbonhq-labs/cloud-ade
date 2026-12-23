@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, ExternalLink, LoaderCircle } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button, ButtonBase } from "@/components/ui/button";
+import { Input, TextareaBase } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SelectField } from "@/components/ui/select-field";
 import { forgetIssues } from "@/hooks/useIssues";
@@ -93,9 +93,9 @@ export default function IssueReview({ sessionId, proposal, review, error: saveEr
     <div className="flex items-start gap-3 rounded-xl bg-card p-4 shadow-(--shadow-card)">
       <Check className="mt-0.5 size-4 shrink-0 text-accent-add" />
       <div className="min-w-0 flex-1"><p className="text-ui font-medium">Issue created</p>
-        <button type="button" onClick={() => openIssue(review.created!)} className="mt-1 flex max-w-full items-center gap-1.5 text-sm text-accent-issue hover:underline">
+        <ButtonBase type="button" onClick={() => openIssue(review.created!)} className="mt-1 flex max-w-full items-center gap-1.5 text-sm text-accent-issue hover:underline">
           <span className="truncate">{review.created.identifier} {review.created.title}</span><ExternalLink className="size-3 shrink-0" />
-        </button>
+        </ButtonBase>
         {!review.linked && <div className="mt-3 flex flex-col items-start gap-2">
           <p className="text-ui text-muted-foreground">The issue is created. Retry to finish linking it to this conversation.</p>
           {(error || saveError) && <p role="alert" className="text-ui text-destructive">{error || saveError}</p>}
@@ -146,7 +146,7 @@ export default function IssueReview({ sessionId, proposal, review, error: saveEr
         <Input aria-label="Issue title" maxLength={256} disabled={locked} value={draft.title} onChange={(e) => edit({ title: e.target.value })} />
       </label>
       <label className="flex flex-col gap-1.5 text-ui text-muted-foreground">Description
-        <textarea aria-label="Issue description" maxLength={60_000} disabled={locked} rows={8} className={`${field} min-h-40 resize-y`} value={draft.description} onChange={(e) => edit({ description: e.target.value })} />
+        <TextareaBase aria-label="Issue description" maxLength={60_000} disabled={locked} rows={8} className={`${field} min-h-40 resize-y`} value={draft.description} onChange={(e) => edit({ description: e.target.value })} />
       </label>
       {(error || saveError) && <div role="alert" className="text-ui text-destructive">{error || saveError}</div>}
       <div className="flex flex-wrap items-center justify-between gap-3">
