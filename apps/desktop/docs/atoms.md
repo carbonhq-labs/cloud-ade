@@ -85,6 +85,13 @@ A routine is a scheduled prompt sent into the Atom's own session, unlike an auto
 
 **A check wakes the Atom only when its output changes.** It is a shell command run in the Atom's folder with a 60s limit, in its own process group so a timeout kills what it started, with the full `binpath::child_path` PATH, since launchd's holds no `gh`. Each pipe keeps its first 64KB and drains the rest. A non-zero exit is a failed run, never output to compare: taken as the baseline, "command not found" read as unchanged forever. The first run records a baseline, shown under the routine, and sends nothing. Later runs compare a SHA-256 of stdout and send the prompt with the new output, cut to 4000 characters, only when the hash moved. Never `DefaultHasher`: the hash is saved, and that one may change between Rust releases. Editing the check clears the baseline, and a run that started on the old command doesn't write its hash over the cleared one.
 
+**`carbon routine` manages an Atom's own routines** (#145, [atoms/routines.rs](../src-tauri/src/atoms/routines.rs)): `new`, `ls`, `edit`, `run`, `pause`, `resume` and `rm`, saving through the same functions as the page, so both follow one set of rules. ATOM.md tells the Atom about it.
+
+- **Who may act.** The caller is the session the kernel places it under, or the one it claims (`target`). An Atom's chat reaches its own routines alone; `--atom` naming another is refused. Any other session is refused, tasks an Atom started included. A caller under no session is a terminal and names one with `--atom`. A process cut loose from its agent's tree with `CARBON_SESSION_ID` cleared reads as a terminal, the edge [orchestration.md](orchestration.md) already accepts.
+- **A check needs `auto` or `bypassPermissions`** (`allow_check`). The server runs it with no permission card, so a narrower chat could otherwise hand over a command it would have had to ask for. The rule reads the routine as it would be saved, so on a narrower chat `new`, `edit`, `run` and `resume` are all refused while there is a check, and `edit --no-check` is allowed. Pause and remove run nothing. The page has no such rule, since the user is the one saving there. On `auto` a check still skips the classifier that would have judged the same command.
+- **A routine is on the clock or on Board, never both.** Naming the other kind moves it: `--board` drops the check, `--schedule` drops the trigger. `--board` is refused while Board is off, where the routine would save and never run.
+- **This machine only**, like the Atoms themselves (`this_machine_only`), so `--machine` is refused.
+
 ## Handoff
 
 Atoms hand work to each other with `carbon session send <session id>`, reading ids from `roster.md`. The receiving Atom sees the sender's name and id and answers the same way. `ATOM.md` limits a request to one hop, since nothing in the server breaks a loop.
@@ -120,6 +127,5 @@ Atoms hand work to each other with `carbon session send <session id>`, reading i
 - PR flow on Board tasks (step 3): an Atom claiming a task, opening a PR and completing the task with its link.
 - Vercel's hosted Board behind the `Board` trait.
 - Opening an Atom's channel to other people from the Atoms page. Carbon then refuses the Atom's posts there until the user allows it per channel.
-- A one-off reminder an Atom sets for itself. It can ask the user to add a routine.
 - Atoms on other machines, and on the iOS app.
 - Group chats of several Atoms, as in Grok Bot.

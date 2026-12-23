@@ -4,6 +4,7 @@
 //! with the window closed. See docs/atoms.md.
 pub(crate) mod asks;
 pub(crate) mod board;
+pub(crate) mod routines;
 pub(crate) mod shared;
 #[cfg(windows)]
 pub(crate) mod windows_fs;
@@ -245,7 +246,7 @@ pub(crate) struct NewFollow {
     mode: BoardFollowMode,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RoutineSpec {
     name: String,
@@ -1126,6 +1127,11 @@ async fn fire(service: &Service, atom_id: &str, routine_id: &str) -> Result<()> 
         .find(|r| r.id == routine_id)
         .cloned()
         .context("That routine no longer exists.")?;
+    fire_snapshot(service, atom_id, &atom.session_id, routine).await
+}
+
+async fn fire_snapshot(service: &Service, atom_id: &str, session_id: &str, routine: Routine) -> Result<()> {
+    let routine_id = &routine.id;
     let result: Result<(Outcome, Option<String>, Option<String>)> = async {
         let mut prompt = routine.spec.prompt.clone();
         let mut new_hash = None;
@@ -1148,7 +1154,7 @@ async fn fire(service: &Service, atom_id: &str, routine_id: &str) -> Result<()> 
             ));
         }
         let occurrence = format!("{routine_id}-{}", Utc::now().timestamp_millis());
-        deliver(&atom.session_id, &prompt, &format!("Routine: {}", routine.spec.name), &format!("atom-routine-{occurrence}")).await?;
+        deliver(session_id, &prompt, &format!("Routine: {}", routine.spec.name), &format!("atom-routine-{occurrence}")).await?;
         Ok((Outcome::Sent, None, new_hash))
     }
     .await;
@@ -1668,27 +1674,29 @@ type Refuse<'a> = &'a (dyn Fn(&str) -> Result<()> + Send + Sync);
 
 /// Adds a routine, or replaces one's spec keeping its check baseline.
 pub(crate) async fn save_routine(atom: String, id: Option<String>, spec: RoutineSpec) -> Result<String, Fail> {
-    let saved = save_routine_in(service()?, &crate::board::archive::refuse_archived, atom, id, spec).await?;
+    save_routine_if_current(atom, id, spec, None).await
+}
+
+async fn save_routine_if_current(atom: String, id: Option<String>, spec: RoutineSpec, expected: Option<&RoutineSpec>) -> Result<String, Fail> {
+    let saved = save_routine_in(service()?, &crate::board::archive::refuse_archived, atom, id, spec, expected).await?;
     board::reconcile();
     Ok(saved)
 }
 
-async fn save_routine_in(service: &Service, refuse: Refuse<'_>, atom: String, id: Option<String>, mut spec: RoutineSpec) -> Result<String, Fail> {
+async fn save_routine_in(service: &Service, refuse: Refuse<'_>, atom: String, id: Option<String>, mut spec: RoutineSpec, expected: Option<&RoutineSpec>) -> Result<String, Fail> {
     if spec.name.trim().is_empty() || spec.prompt.trim().is_empty() {
         return Err(anyhow!("Enter a name and a prompt.").into());
     }
     let now = Utc::now();
-    let next = match spec.board.take() {
-        Some(trigger) => {
-            let trigger = trigger.normalized()?;
-            if trigger.mode == Mode::Worker {
-                return Err(anyhow!("A routine wakes the Atom on messages. Claiming tasks is an automation's worker mode.").into());
-            }
-            spec.board = Some(trigger);
-            None
+    if let Some(trigger) = spec.board.take() {
+        let trigger = trigger.normalized()?;
+        if trigger.mode == Mode::Worker {
+            return Err(anyhow!("A routine wakes the Atom on messages. Claiming tasks is an automation's worker mode.").into());
         }
-        None => Some(spec.schedule.preview(now)?),
-    };
+        spec.board = Some(trigger);
+    }
+    // An unchanged one-shot can be edited after it fired, including to remove its check.
+    let next = |spec: &RoutineSpec| if spec.board.is_some() { Ok(None) } else { spec.schedule.preview(now).map(Some) };
     Ok(service
         .update(|s| {
             if let Some(trigger) = &spec.board {
@@ -1701,11 +1709,12 @@ async fn save_routine_in(service: &Service, refuse: Refuse<'_>, atom: String, id
                     .iter_mut()
                     .find(|r| r.id == id)
                     .context("That routine no longer exists.")?;
+                ensure!(expected.is_none_or(|old| old == &r.spec), "This routine changed. Read it again before editing.");
                 if r.spec.check != spec.check {
                     r.check_hash = None;
                 }
                 if r.spec.schedule != spec.schedule || r.spec.board.is_some() != spec.board.is_some() {
-                    r.next_run = next;
+                    r.next_run = next(&spec)?;
                 }
                 r.spec = spec;
                 r.paused_for = None;
@@ -1714,9 +1723,9 @@ async fn save_routine_in(service: &Service, refuse: Refuse<'_>, atom: String, id
             let id = Uuid::now_v7().to_string();
             a.routines.push(Routine {
                 id: id.clone(),
+                next_run: next(&spec)?,
                 spec,
                 enabled: true,
-                next_run: next,
                 check_hash: None,
                 last: None,
                 paused_for: None,
@@ -1727,10 +1736,17 @@ async fn save_routine_in(service: &Service, refuse: Refuse<'_>, atom: String, id
 }
 
 pub(crate) async fn enable_routine(atom: String, id: String, enabled: bool) -> Result<(), Fail> {
+    enable_routine_as(atom, id, enabled, None).await
+}
+
+async fn enable_routine_as(atom: String, id: String, enabled: bool, mode: Option<crate::events::ApprovalPolicy>) -> Result<(), Fail> {
     let now = Utc::now();
     Ok(service()?
         .update(|s| {
             let r = routine_mut(s, &atom, &id)?;
+            if enabled {
+                routines::allow_check(mode, &r.spec)?;
+            }
             if enabled && !r.enabled && r.spec.board.is_none() {
                 r.next_run = r.spec.schedule.next(now)?;
             }
@@ -1818,17 +1834,23 @@ pub(crate) async fn board_follow_mode(id: String, channel: String, mode: BoardFo
 
 /// Runs a routine now, check included, leaving its schedule alone.
 pub(crate) async fn run_routine(atom: String, id: String) -> Result<(), Fail> {
+    run_routine_as(atom, id, None).await
+}
+
+async fn run_routine_as(atom: String, id: String, mode: Option<crate::events::ApprovalPolicy>) -> Result<(), Fail> {
     let service = service()?;
-    let found = service.atom(&atom).await?;
-    if found.routines.iter().any(|r| r.id == id && r.spec.board.is_some()) {
-        return Err(anyhow!("This routine runs on Board messages.").into());
-    }
     let Some(run) = claim_run(service, &id) else {
         return Err(anyhow!("That routine is already running.").into());
     };
+    let found = service.atom(&atom).await?;
+    let routine = found.routines.into_iter().find(|r| r.id == id).context("That routine no longer exists.")?;
+    if routine.spec.board.is_some() {
+        return Err(anyhow!("This routine runs on Board messages.").into());
+    }
+    routines::allow_check(mode, &routine.spec)?;
     tokio::spawn(async move {
         let _run = run;
-        if let Err(e) = fire(service, &atom, &id).await {
+        if let Err(e) = fire_snapshot(service, &atom, &found.session_id, routine).await {
             eprintln!("[atom routine] {e:#}");
         }
     });
@@ -2000,6 +2022,31 @@ mod tests {
         assert!(crate::board::archive::refuse_archived_in(Some(&b.engine), "atoms/nova").is_err(), "the removal had landed, and its channel with it");
     }
 
+    #[tokio::test]
+    async fn editing_a_spent_reminder_preserves_its_cursor_and_refuses_stale_writes() {
+        let mut state = roster(&[("nova", false)]);
+        let old = RoutineSpec {
+            name: "Reminder".into(),
+            prompt: "Look".into(),
+            schedule: crate::automations::parse_schedule("once 2000-01-01 09:00", "UTC".into()).unwrap(),
+            board: None,
+            check: Some("date".into()),
+        };
+        state.atoms[0].routines.push(Routine {
+            id: "r".into(), spec: old.clone(), enabled: true, next_run: None,
+            check_hash: Some("baseline".into()), last: None, paused_for: None,
+        });
+        let service = store(state);
+        let save = |spec| save_routine_in(service, &|_| Ok(()), "nova".into(), Some("r".into()), spec, Some(&old));
+        save(RoutineSpec { check: None, ..old.clone() }).await.unwrap();
+        let stale = save(RoutineSpec { name: "Renamed".into(), ..old.clone() }).await.unwrap_err();
+        assert!(stale.0.to_string().contains("changed"));
+        let atom = service.atom("nova").await.unwrap();
+        let r = &atom.routines[0];
+        assert!(r.spec.check.is_none() && r.check_hash.is_none() && r.next_run.is_none());
+        assert_eq!(r.spec.name, "Reminder");
+    }
+
     /// A follow and a routine save queued on the store while the channel is archived and
     /// the archive's pass reads the store and finds nothing to stop. Checked before the
     /// lock, both landed after it and left an archived channel with dependents nothing
@@ -2021,7 +2068,7 @@ mod tests {
 
         let held = service.state.lock().await;
         let follow = tokio::spawn(follow_in(service, refuse, "nova".into(), "dev".into(), true));
-        let save = tokio::spawn(save_routine_in(service, refuse, "nova".into(), None, routine()));
+        let save = tokio::spawn(save_routine_in(service, refuse, "nova".into(), None, routine(), None));
         for _ in 0..5 {
             tokio::task::yield_now().await;
         }
@@ -2035,7 +2082,7 @@ mod tests {
 
         b.engine.restore_channel(&b.user(), "dev").unwrap();
         follow_in(service, refuse, "nova".into(), "dev".into(), true).await.unwrap();
-        save_routine_in(service, refuse, "nova".into(), None, routine()).await.unwrap();
+        save_routine_in(service, refuse, "nova".into(), None, routine(), None).await.unwrap();
     }
 
     #[test]

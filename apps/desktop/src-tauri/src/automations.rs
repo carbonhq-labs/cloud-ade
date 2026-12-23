@@ -54,7 +54,7 @@ enum Frequency {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub(crate) struct Schedule {
     frequency: Frequency,
-    timezone: String,
+    pub(crate) timezone: String,
     time: NaiveTime,
     date: Option<NaiveDate>,
     weekday: Option<u32>,
@@ -1524,7 +1524,7 @@ pub(crate) fn parse_schedule(text: &str, timezone: String) -> Result<Schedule> {
         ["weekly", day, time] => {
             let index = WEEKDAYS
                 .iter()
-                .position(|d| day.len() >= 3 && d.starts_with(&day[..3]))
+                .position(|d| day.get(..3).is_some_and(|prefix| d.starts_with(prefix)))
                 .with_context(|| format!("{day:?} is not a weekday."))?;
             schedule.frequency = Frequency::Weekly;
             schedule.weekday = Some(index as u32);
@@ -1592,28 +1592,29 @@ pub(crate) fn local_timezone() -> String {
         .unwrap_or_else(|| "UTC".into())
 }
 
+/// The row `key` names by id, unique id prefix or exact name, so an agent can
+/// name one the way the reader would.
+pub(crate) fn find_named<'a, T>(rows: &'a [T], key: &str, of: impl Fn(&T) -> (&str, &str), noun: &str, hint: &str) -> Result<&'a T> {
+    if let Some(row) = rows.iter().find(|row| of(row).0 == key) {
+        return Ok(row);
+    }
+    let by_prefix: Vec<_> = rows.iter().filter(|row| key.len() >= 4 && of(row).0.starts_with(key)).collect();
+    let by_name: Vec<_> = rows.iter().filter(|row| of(row).1.eq_ignore_ascii_case(key.trim())).collect();
+    match (by_prefix.as_slice(), by_name.as_slice()) {
+        ([one], _) | ([], [one]) => Ok(one),
+        ([], []) => bail!("no {noun} {key:?} — {hint}"),
+        _ => bail!("{key:?} names several {noun}s — use its id"),
+    }
+}
+
+/// What a prompt saved with no name is listed as: its first line.
+pub(crate) fn name_from(prompt: &str) -> String {
+    prompt.trim().lines().next().unwrap_or("").chars().take(60).collect()
+}
+
 impl State {
-    /// An automation by id, unique id prefix or exact name, so an agent can
-    /// name one the way the reader would.
     fn find(&self, key: &str) -> Result<&Automation> {
-        if let Some(a) = self.automations.iter().find(|a| a.id == key) {
-            return Ok(a);
-        }
-        let by_prefix: Vec<_> = self
-            .automations
-            .iter()
-            .filter(|a| key.len() >= 4 && a.id.starts_with(key))
-            .collect();
-        let by_name: Vec<_> = self
-            .automations
-            .iter()
-            .filter(|a| a.spec.name.eq_ignore_ascii_case(key.trim()))
-            .collect();
-        match (by_prefix.as_slice(), by_name.as_slice()) {
-            ([one], _) | ([], [one]) => Ok(one),
-            ([], []) => bail!("no automation {key:?} — `carbon automation ls` lists them"),
-            _ => bail!("{key:?} names several automations — use its id"),
-        }
+        find_named(&self.automations, key, |a| (&a.id, &a.spec.name), "automation", "`carbon automation ls` lists them")
     }
 
     fn view(&self, a: &Automation) -> serde_json::Value {
@@ -1713,9 +1714,7 @@ pub(crate) async fn create_from(change: Change) -> Result<serde_json::Value> {
         .clone()
         .context("an automation needs --schedule, like `every 6h` or `daily 09:00`")?;
     let timezone = change.timezone.clone().unwrap_or_else(local_timezone);
-    let name = change.name.clone().unwrap_or_else(|| {
-        prompt.trim().lines().next().unwrap_or("").chars().take(60).collect()
-    });
+    let name = change.name.clone().unwrap_or_else(|| name_from(&prompt));
     let mut spec = Spec {
         name,
         prompt,
@@ -1890,7 +1889,7 @@ mod tests {
             describe(&parse_schedule("weekly Monday at 9:05", "UTC".into()).unwrap()),
             "weekly mon 09:05"
         );
-        for bad in ["hourly", "every 6", "every six hours", "daily", "weekly 09:00", "once tomorrow 09:00", "every 6h at 09:00"] {
+        for bad in ["hourly", "every 6", "every six hours", "daily", "weekly 09:00", "weekly mié 09:00", "once tomorrow 09:00", "every 6h at 09:00"] {
             assert!(parse_schedule(bad, "UTC".into()).is_err(), "{bad}");
         }
         assert!(local_timezone().parse::<Tz>().is_ok());

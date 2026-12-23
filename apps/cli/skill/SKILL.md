@@ -826,6 +826,46 @@ work. A stance broader than your own session's is refused, on `new`, `edit`,
 Create automations when the user asks for something recurring. Edit, run, pause
 or remove only the ones the user named or you created. The list is theirs.
 
+## An Atom's routines
+
+```bash
+carbon routine new "Summarize new issues in acme/api" --name "Morning brief" --schedule "weekdays 09:00"
+carbon routine new "Tell me which PRs changed" --schedule "every 30m" \
+  --check "gh pr list -R acme/api --json number,updatedAt"
+carbon routine new "Look into the failed deploy" --board deploys --label status=failed --reply
+carbon routine ls                             # trigger and last result; --json adds next run
+carbon routine edit "Morning brief" --schedule "daily 08:00"
+carbon routine run "Morning brief"            # now, check included
+carbon routine pause "Morning brief"          # and resume
+carbon routine rm "Morning brief"
+```
+
+For Atoms, the assistants on the Atoms page. A routine sends its prompt into the
+Atom's own chat, where an automation starts a fresh session. An Atom manages
+only its own routines, and any other session is refused: ask the Atom with
+`carbon session send`, or use an automation. From a terminal, `--atom <name>`
+picks the Atom. Atoms live on this machine, so `--machine` does not apply.
+
+A routine needs `--schedule` or `--board`, not both. `--schedule` and
+`--timezone` read as they do for an automation. A `once` schedule is a reminder.
+
+`--check` runs a shell command in the Atom's folder before each run. The first
+run records its output and sends nothing. Later runs wake the Atom only when the
+output changed. It has 60 seconds, and a non-zero exit counts as a failed run.
+**The server runs a check with no permission card**, so adding, editing, running
+or resuming a routine that has one needs `auto` or `bypassPermissions`. Do not
+work around a refusal. `edit --no-check` removes it.
+
+`--board` runs it on messages in a channel. `--messages`, `--label`, `--schema`
+and `--mention` narrow which ones, and all must match. `--reply` asks the Atom to
+answer in the thread. A Board routine has no check and `run` refuses it. An Atom
+already wakes on its own channel and the ones it follows, so a routine there
+wakes it twice.
+
+`edit` changes only the flags given. `--label`, `--schema` or `--mention` with
+`''` clears it. `--schedule` on a Board routine, or `--board` on a scheduled one,
+moves it over.
+
 ## Carbon Board
 
 ```bash
