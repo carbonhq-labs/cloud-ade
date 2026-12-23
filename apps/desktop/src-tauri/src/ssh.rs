@@ -280,6 +280,7 @@ pub async fn open(target: &Target, stage: impl Fn(Stage)) -> Result<Tunnel, Fail
         command.args(["-L", &format!("127.0.0.1:{port}:127.0.0.1:{REMOTE_PORT}")]);
         Some(port)
     };
+    crate::local_servers::own_files_only(&mut command);
     let mut child = command
         .args(["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ExitOnForwardFailure=yes"])
         .args(["-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"])
@@ -443,7 +444,9 @@ pub async fn forward(target: &Target, remote: u16) -> Result<Forward, String> {
 
 async fn forward_to(target: &Target, host: &str, remote: u16) -> Result<Forward, String> {
     let port = free_port().map_err(|e| format!("no free local port: {e}"))?;
-    let mut child = crate::binpath::command(tool("ssh"))
+    let mut command = crate::binpath::command(tool("ssh"));
+    crate::local_servers::own_files_only(&mut command);
+    let mut child = command
         .args(["-N", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ExitOnForwardFailure=yes"])
         .args(["-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"])
         .args(["-L", &format!("127.0.0.1:{port}:{host}:{remote}")])
@@ -871,7 +874,9 @@ async fn run_remote(target: &Target, script: &str, windows: bool, input: Stdio, 
         debug_assert!(!script.contains(['\'', '\\']), "{script}");
         format!("sh -c '{script}'")
     };
-    let mut child = crate::binpath::command(tool("ssh"))
+    let mut command = crate::binpath::command(tool("ssh"));
+    crate::local_servers::own_files_only(&mut command);
+    let mut child = command
         .args(["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"])
         .args(["-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"])
         .args(target.args())

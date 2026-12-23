@@ -1081,6 +1081,8 @@ async fn run_check(folder: &Path, command: &str) -> Result<String> {
     #[cfg(windows)]
     let (mut child, _job) = crate::local_servers::ProcessTree::spawn(&mut command_line)?;
     #[cfg(not(windows))]
+    crate::local_servers::own_files_only(&mut command_line);
+    #[cfg(not(windows))]
     let mut child = command_line.spawn()?;
     #[cfg(unix)]
     let group = child.id();

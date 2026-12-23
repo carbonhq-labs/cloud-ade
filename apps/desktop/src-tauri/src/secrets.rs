@@ -338,7 +338,7 @@ async fn kept_file_problem(cwd: &Path, path: &Path) -> Option<String> {
             "This file already exists. Choose a new path; Carbon won't replace it.".into(),
         );
     }
-    let ignored = crate::binpath::command("git")
+    let ignored = crate::git::command()
         .arg("check-ignore")
         .arg("--quiet")
         .arg("--")

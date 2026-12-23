@@ -138,6 +138,38 @@ pub(crate) fn kill_pid(pid: u32) {
     windows::kill_pid(pid);
 }
 
+/// Leaves a child that stays around, or starts one that does, only the files it was given. macOS makes a
+/// pipe close-on-exec in a second call, so a child forked between the two inherits
+/// another command's pipe, and whoever reads that one to its end waits for this
+/// child to exit (#126). Linux does it in one call.
+pub(crate) fn own_files_only(command: &mut tokio::process::Command) {
+    #[cfg(target_os = "macos")]
+    // SAFETY: system calls and stack memory alone, all a forked child may use.
+    unsafe {
+        command.pre_exec(|| {
+            const ROOM: usize = 4096;
+            let mut open = [libc::proc_fdinfo { proc_fd: 0, proc_fdtype: 0 }; ROOM];
+            let size = std::mem::size_of_val(&open) as libc::c_int;
+            let filled = libc::proc_pidinfo(libc::getpid(), libc::PROC_PIDLISTFDS, 0, open.as_mut_ptr().cast(), size);
+            let close_on_exec = |fd| {
+                if fd > libc::STDERR_FILENO {
+                    libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+                }
+            };
+            // 0 is a failure, never an empty list: stdio is always open.
+            if (1..size).contains(&filled) {
+                let count = filled as usize / std::mem::size_of::<libc::proc_fdinfo>();
+                open[..count].iter().for_each(|file| close_on_exec(file.proc_fd));
+            } else {
+                (0..libc::getdtablesize()).for_each(close_on_exec);
+            }
+            Ok(())
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = command;
+}
+
 /// Keeps a command's descendants owned even after its original process exits.
 #[derive(Debug)]
 pub(crate) struct ProcessTree {
@@ -152,6 +184,7 @@ impl ProcessTree {
     pub(crate) fn spawn(command: &mut tokio::process::Command) -> std::io::Result<(tokio::process::Child, Self)> {
         #[cfg(unix)]
         {
+            own_files_only(command);
             let child = command.process_group(0).spawn()?;
             let group = Self { pid: child.id() };
             Ok((child, group))
@@ -164,6 +197,7 @@ impl ProcessTree {
     pub(crate) fn spawn_agent(command: &mut tokio::process::Command) -> std::io::Result<(tokio::process::Child, Self)> {
         #[cfg(unix)]
         {
+            own_files_only(command);
             Ok((command.spawn()?, Self { pid: None }))
         }
         #[cfg(windows)]
@@ -812,6 +846,43 @@ fn parse_lsof(text: &str) -> Vec<(u32, String, u16)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn a_child_that_stays_holds_no_pipe_but_its_own() {
+        use std::io::Read;
+        use std::os::fd::AsRawFd;
+        let agent = || {
+            let mut command = tokio::process::Command::new("/bin/sleep");
+            command.arg("30");
+            command
+        };
+        let git = || {
+            let mut command = crate::git::command();
+            command.args(["hash-object", "--stdin"]).stdin(std::process::Stdio::piped());
+            command
+        };
+        // The tree comes along because dropping one kills the child.
+        type Start = fn(&mut tokio::process::Command) -> std::io::Result<(tokio::process::Child, Option<ProcessTree>)>;
+        let starts: [(tokio::process::Command, Start); 3] = [
+            (agent(), |command| ProcessTree::spawn(command).map(|(child, tree)| (child, Some(tree)))),
+            (agent(), |command| ProcessTree::spawn_agent(command).map(|(child, tree)| (child, Some(tree)))),
+            // Git's own daemon would keep whatever git was left holding.
+            (git(), |command| Ok((command.spawn()?, None))),
+        ];
+        for (mut command, start) in starts {
+            let (mut reader, writer) = std::io::pipe().unwrap();
+            // The state a pipe is in between macOS's two calls.
+            assert_eq!(unsafe { libc::fcntl(writer.as_raw_fd(), libc::F_SETFD, 0) }, 0);
+            let (mut child, _tree) = start(command.kill_on_drop(true)).unwrap();
+            drop(writer);
+            let ended = tokio::task::spawn_blocking(move || reader.read(&mut [0]).unwrap());
+            let ended = tokio::time::timeout(std::time::Duration::from_secs(5), ended).await;
+            assert!(child.try_wait().unwrap().is_none(), "still running, so only the pipe can have closed");
+            child.kill().await.unwrap();
+            assert_eq!(ended.expect("the child held the pipe open").unwrap(), 0);
+        }
+    }
 
     #[test]
     fn parses_lsof_machine_format() {

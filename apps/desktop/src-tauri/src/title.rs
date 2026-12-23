@@ -488,6 +488,7 @@ pub(crate) async fn ask_cheap(harness: Harness, prompt: &str, system: &str, dead
 }
 
 async fn ask(mut command: Command, harness: Harness, deadline: Duration, what: &str) -> Result<Reply> {
+    crate::local_servers::own_files_only(&mut command);
     let child = command
         // Closed, not inherited: with the prompt in argv there's nothing to
         // write. Codex is why this is load-bearing rather than tidy — `codex

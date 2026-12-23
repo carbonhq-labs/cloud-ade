@@ -250,6 +250,12 @@ pub struct StatusTracker {
     /// Moves on every turn opening or closing. What Stop's watchdog compares,
     /// so it closes only a turn nothing has moved since the interrupt.
     epoch: u64,
+    /// A new session's first prompt is going out and no slot holds its child yet.
+    /// One that dies here is settled by the creation, once there is a slot to
+    /// settle it through.
+    joining: bool,
+    /// Why the child stopped, once its reader has ended.
+    gone: Option<String>,
 }
 
 impl StatusTracker {
@@ -593,7 +599,8 @@ async fn close_unanswered_stop(
 /// reach here after that — where it would write `completed` over the
 /// replacement's running turn.
 ///
-/// An attached child closes through ingestion so its final diff snapshot is frozen.
+/// An attached child closes through ingestion so its final diff snapshot is frozen,
+/// then leaves its slot, or its pipes stay open until the session's next send.
 /// Startup failures without an attached child retain the emitted-only fallback.
 pub async fn settle_dead_child(
     session_id: &str,
@@ -604,8 +611,11 @@ pub async fn settle_dead_child(
     why: &str,
     app: &Sink,
 ) {
+    // Before the slot is looked at: a creation stores the child, then reads this,
+    // so one of the two always sees the other.
+    status.lock().await.gone = Some(why.to_string());
     let slot = manager().existing(session_id).await;
-    let guard = match &slot {
+    let mut guard = match &slot {
         Some(slot) => Some(slot.lock().await),
         None => None,
     };
@@ -643,6 +653,9 @@ pub async fn settle_dead_child(
             ingest(&ctx, AgentEvent::mint(session_id.into(), harness, seq.fetch_add(1, Relaxed), None, None,
                 closing_turn("process_exited", Some(why))), app).await;
         }
+        if let Some(slot) = guard.as_mut() {
+            drop_exited(slot).await;
+        }
         return;
     }
     let mint = |payload| {
@@ -650,6 +663,9 @@ pub async fn settle_dead_child(
     };
     let next = {
         let mut tracker = status.lock().await;
+        if tracker.joining {
+            return;
+        }
         let mut closing = Vec::new();
         if !tracker.background_task_ids().is_empty() {
             closing.push(mint(AgentEventPayload::BackgroundTasksChanged { tasks: vec![] }));
@@ -672,6 +688,16 @@ pub async fn settle_dead_child(
             app.emit(crate::orchestration::SESSION_CHANGED, &item).ok();
         }
         publish_status(session_id, next, app).await;
+    }
+}
+
+/// Empties a slot whose child has exited. Its stdout closes a moment before the
+/// process does, hence the wait; one still running after it keeps its slot, since
+/// dropping a `Child` does not end it.
+async fn drop_exited(slot: &mut Option<Session>) {
+    let Some(session) = slot.as_mut() else { return };
+    if tokio::time::timeout(std::time::Duration::from_secs(1), session.child.wait()).await.is_ok_and(|exit| exit.is_ok()) {
+        slot.take();
     }
 }
 
@@ -1340,10 +1366,17 @@ impl SessionManager {
             // itself does not exist yet, and its checked-in config is the
             // project's anyway.
             let mcp_servers = crate::mcp_mentions::mentioned(harness, spawn_cwd, prompt).await;
+            let (seq, status, queued) = (session.seq.clone(), session.status.clone(), session.queued.clone());
+            status.lock().await.joining = true;
             if let Err(error) = session
                 .send_msg(prompt, attachment_paths, issues, &mcp_servers, canvas_target, annotations, baseline, from, None, app)
                 .await
             {
+                let gone = {
+                    let mut tracker = status.lock().await;
+                    tracker.joining = false;
+                    tracker.gone.clone()
+                };
                 // Nothing has this session yet — it is inserted below — so
                 // returning here is the last anything can reach that child, and
                 // a `Child` is not reaped on drop. Reachable with the child
@@ -1356,16 +1389,42 @@ impl SessionManager {
                 // no owner left. The same reading `grok::open_session` takes of
                 // an agent left half-started.
                 let _ = session.kill_tree().await;
+                if let Some(why) = gone {
+                    // Settling takes the lock a delegated task's creation holds.
+                    drop(task_creation.take());
+                    settle_dead_child(session_id, harness, &seq, &status, &queued, &why, app).await;
+                }
                 return Err(error);
+            }
+            // The guard goes with the store: settling below takes the same lock.
+            match task_creation.take() {
+                Some(mut guard) => *guard = Some(session),
+                None => *self.slot(session_id).await.lock().await = Some(session),
+            }
+            let gone = {
+                let mut tracker = status.lock().await;
+                // Left standing for a dead child, whose own settling may still be
+                // on its way to closing the turn with nothing to log it through.
+                tracker.joining = tracker.gone.is_some();
+                tracker.gone.clone()
+            };
+            if let Some(why) = gone {
+                settle_dead_child(session_id, harness, &seq, &status, &queued, &why, app).await;
+                // A cancel, settle or delete waiting on the slot can have taken the
+                // child first, and `joining` then kept every settling off its turn.
+                let open = {
+                    let mut tracker = status.lock().await;
+                    tracker.joining = false;
+                    tracker.turn_in_flight()
+                };
+                if open {
+                    settle_dead_child(session_id, harness, &seq, &status, &queued, &why, app).await;
+                }
             }
             // The prompt event is synthesized by `send_msg`, so read the log
             // back rather than returning empty — otherwise the frontend's first
             // render drops the user's own message.
             let events = list_session_events(session_id).await?;
-            match task_creation.as_mut() {
-                Some(guard) => **guard = Some(session),
-                None => *self.slot(session_id).await.lock().await = Some(session),
-            }
 
             // Returned so the frontend learns the resolved worktree name and
             // the backend-truncated title rather than guessing either.
@@ -5052,6 +5111,33 @@ mod tests {
 
         let same = tokio::time::timeout(Duration::from_millis(50), manager.stop_task("busy", "t")).await;
         assert!(same.is_err(), "ran over its own session's send");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_exited_child_leaves_its_slot_and_a_live_one_stays() {
+        let session = |script: &str| {
+            let mut child = tokio::process::Command::new("/bin/sh")
+                .args(["-c", script])
+                .stdin(std::process::Stdio::piped())
+                .kill_on_drop(true)
+                .spawn()
+                .unwrap();
+            let stdin = Transport::Lines(Arc::new(Mutex::new(child.stdin.take().unwrap())));
+            Some(Session {
+                mcp: None, id: "s".into(), child, stdin, harness: Harness::ClaudeCode, model: ModelId::default(),
+                effort: None, permission_mode: ApprovalPolicy::Auto, fast: false, seq: Default::default(),
+                status: Default::default(), pending_permissions: Default::default(), queued: Default::default(),
+            })
+        };
+        // Still on its way out when asked, as a child is when its stdout closes.
+        let mut dying = session("sleep 0.1; exit 3");
+        drop_exited(&mut dying).await;
+        assert!(dying.is_none());
+
+        let mut alive = session("sleep 30");
+        drop_exited(&mut alive).await;
+        assert!(alive.is_some());
     }
 
     #[cfg(windows)]
