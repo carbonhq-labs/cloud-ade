@@ -106,14 +106,16 @@ A settled session moves to the settled view. Its composer is replaced by "Unsett
 
 ### Settle idle sessions on their own
 
-In Settings → Threads, set **Archive idle threads** to a number of days. Carbon then settles a session once nothing has happened in it for that long. Opening a finished session, or unsettling one, starts its days again. The worktree always stays.
+In Settings → Threads, set **Archive idle threads** to a number of days. Carbon then settles a session once nothing has happened in it for that long. Opening a session, or unsettling one, starts its days again. Days before you turned this on do not count. The worktree always stays, but the project's cleanup command runs, as it does whenever you settle.
 
 These are never settled on their own:
 
 - pinned sessions, and finished ones you have not read
-- sessions that are working, or waiting on your answer
-- sessions whose branch has an open pull request
+- sessions that are working, waiting on your answer, or were cut off mid-turn
+- sessions with a message on its way, or part of a delegated task that has not finished
+- sessions whose branch has an open pull request, or that watch one
 - sessions with a crew member that any of these keep
+- crew members whose parent session is still in use, or on another machine
 
 A dev server left running does not keep a session, and stops when the session is settled. Carbon checks every hour, with the app closed too.
 

@@ -111,7 +111,7 @@ export default function ThreadsSettings() {
             options={idleIntervals.map(days)} />
         </SettingRow>
         <SettingRow label="Archive idle threads" asGroup id="thread-idle-archive"
-          description={about("archiveDays", "Stops the agent and its dev servers, and keeps the worktree. Pinned, unread and working threads stay, and so do threads with an open pull request.")}>
+          description={about("archiveDays", "Stops the agent and its dev servers, runs the project’s cleanup command, and keeps the worktree. Pinned, unread and working threads stay, and so do threads with an open pull request.")}>
           <SelectField disabled={off} size="sm" label="Archive idle threads" value={settings.archiveDays}
             options={withSaved(archiveDays.map(days), settings.archiveDays, n => days(n).label)}
             onChange={archiveDays => save({ archiveDays })} />

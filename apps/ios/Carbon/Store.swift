@@ -297,6 +297,8 @@ final class Store {
 
     func open(_ key: SessionKey) async {
         await load(key)
+        // Keeps archiving idle threads off one the reader has just opened.
+        _ = try? await connections[key.server]?.call("mark_session_seen", ["sessionId": .string(key.id)], as: JSON.self)
         if items[key]?.status == "completed" {
             items[key]?.status = "idle"
             _ = try? await connections[key.server]?.call("mark_session_read", ["sessionId": .string(key.id), "read": true], as: JSON.self)

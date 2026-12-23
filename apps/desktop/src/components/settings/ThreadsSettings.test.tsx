@@ -12,7 +12,7 @@ vi.mock("@/lib/servers", async original => ({
   ...await original<typeof import("@/lib/servers")>(), useServers: () => backend.servers,
 }));
 
-const saved: ThreadSettings = { titleInstructions: "", retitle: "never", archiveDays: 0, crewLimit: 0, crewDepth: 2 };
+const saved: ThreadSettings = { titleInstructions: "", retitle: "never", archiveDays: 0, crewLimit: 0, crewDepth: 2, chosen: {} };
 let root: ReturnType<typeof createRoot>;
 let ThreadsSettings: typeof import("./ThreadsSettings").default;
 let sync: typeof import("@/lib/threadSettings").useThreadSettingsSync;
@@ -20,7 +20,7 @@ let sync: typeof import("@/lib/threadSettings").useThreadSettingsSync;
 /// A small copy of each server's file, which is all these commands touch.
 function serve() {
   backend.invoke.mockImplementation(async (cmd: string, args: { settings?: ThreadSettings }, server: string) => {
-    if (cmd === "thread_settings") return backend.held[server] ?? null;
+    if (cmd === "thread_settings") return backend.held[server] ?? saved;
     if (cmd === "set_thread_settings") return backend.held[server] = args.settings;
     return [];
   });
@@ -57,7 +57,7 @@ it("saves each row whole, on top of the ones before it", async () => {
   await pick("Archive idle threads", "After 7 days");
   await pick("Concurrent crew members", "3");
   await pick("Nested crew depth", "1 levelCrew members can’t start their own crew");
-  expect(backend.held.local).toEqual({ ...saved, retitle: "every_turn", archiveDays: 7, crewLimit: 3, crewDepth: 1 });
+  expect(backend.held.local).toEqual({ ...saved, chosen: expect.anything(), retitle: "every_turn", archiveDays: 7, crewLimit: 3, crewDepth: 1 });
 });
 
 it("saves title instructions from the dialog, trimmed", async () => {
@@ -69,7 +69,7 @@ it("saves title instructions from the dialog, trimmed", async () => {
     box.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(async () => button("Save").click());
-  expect(backend.held.local).toEqual({ ...saved, titleInstructions: "Write in French." });
+  expect(backend.held.local).toEqual({ ...saved, chosen: expect.anything(), titleInstructions: "Write in French." });
   expect(document.querySelector("textarea")).toBeNull();
   expect(button("Edit")).toBeTruthy();
 });
@@ -89,12 +89,21 @@ it("shows a saved value the picker does not list", async () => {
   expect(field("Concurrent crew members").textContent).toBe("5");
 });
 
-it("copies the reader's settings to connected servers, and never defaults nobody chose", async () => {
+it("copies picks to connected servers with when each was made, and sends no bare defaults", async () => {
   backend.servers = [{ id: "vps", status: "connected" }, { id: "away", status: "offline" }];
-  backend.held.vps = { ...saved, archiveDays: 30 };
   await act(async () => root.render(<Synced />));
-  expect(backend.held.vps).toEqual({ ...saved, archiveDays: 30 });
+  expect(backend.held.vps).toBeUndefined();
   await pick("Concurrent crew members", "2");
-  expect(backend.held.vps).toEqual({ ...saved, crewLimit: 2 });
+  const sent = backend.held.vps as ThreadSettings;
+  // The server merges by these times, so a row never touched here changes nothing there.
+  expect(sent.crewLimit).toBe(2);
+  expect(Object.keys(sent.chosen)).toEqual(["crewLimit"]);
   expect(backend.held.away).toBeUndefined();
+});
+
+it("stamps a new pick past the last one, even on a clock set back", async () => {
+  backend.held.local = { ...saved, chosen: { crewLimit: "2099-01-01T00:00:00.000Z" } };
+  await act(async () => root.render(<ThreadsSettings />));
+  await pick("Concurrent crew members", "2");
+  expect((backend.held.local as ThreadSettings).chosen.crewLimit).toBe("2099-01-01T00:00:00.001Z");
 });

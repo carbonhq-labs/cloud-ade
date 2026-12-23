@@ -6,7 +6,10 @@
 //! not here**, or this file becomes a second settings store free to disagree
 //! with the first.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -80,10 +83,14 @@ pub struct AppSettings {
     #[serde(default)]
     pub high_refresh_rate: bool,
     /// Settings → Threads. Here because the server titles, archives and starts
-    /// crew members, a headless one included. `None` until the reader changes
-    /// one, so an app holding nothing but defaults overwrites no other server.
+    /// crew members, a headless one included.
     #[serde(default)]
-    pub threads: Option<ThreadSettings>,
+    pub threads: ThreadSettings,
+    /// When archiving idle threads was last turned on here, which is as far back
+    /// as this server counts their days.
+    #[ts(skip)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_archive_since: Option<String>,
 }
 
 /// What Settings → Threads has the server do. Every field reads as before the
@@ -103,32 +110,68 @@ pub struct ThreadSettings {
     pub crew_limit: u32,
     /// How many levels of crew may sit below a thread the reader started.
     pub crew_depth: u32,
+    /// When the reader picked each field, by its name here. A field with no time
+    /// is a default nobody chose. Two devices write to one server, so the newer
+    /// pick of each field stands and neither device erases the other's.
+    pub chosen: BTreeMap<String, String>,
+}
+
+impl ThreadSettings {
+    /// Takes every field `from` picked later than this holds.
+    fn merge(&mut self, from: ThreadSettings) {
+        for (field, at) in from.chosen {
+            if self.chosen.get(&field).is_some_and(|held| *held >= at) {
+                continue;
+            }
+            match field.as_str() {
+                "titleInstructions" => {
+                    self.title_instructions = from.title_instructions.trim().chars().take(TITLE_INSTRUCTIONS_CHARS).collect()
+                }
+                "retitle" => self.retitle = from.retitle.clone(),
+                "archiveDays" => self.archive_days = from.archive_days,
+                "crewLimit" => self.crew_limit = from.crew_limit,
+                "crewDepth" => self.crew_depth = from.crew_depth,
+                // A newer app's field, which this build could not act on anyway.
+                _ => continue,
+            }
+            self.chosen.insert(field, at);
+        }
+    }
 }
 
 impl Default for ThreadSettings {
     fn default() -> Self {
-        Self { title_instructions: String::new(), retitle: "never".into(), archive_days: 0, crew_limit: 0, crew_depth: 2 }
+        Self { title_instructions: String::new(), retitle: "never".into(), archive_days: 0, crew_limit: 0, crew_depth: 2, chosen: BTreeMap::new() }
     }
 }
 
 /// Past this the instructions crowd out the text being titled.
 const TITLE_INSTRUCTIONS_CHARS: usize = 1000;
 
-/// This server's thread settings, the defaults where none were saved.
+/// This server's thread settings.
 pub(crate) async fn threads() -> ThreadSettings {
-    read().await.threads.unwrap_or_default()
+    read().await.threads
 }
 
-/// What was saved here, `None` where nothing ever was.
-pub(crate) async fn thread_settings() -> Result<Option<ThreadSettings>, crate::Fail> {
-    Ok(read().await.threads)
+pub(crate) async fn thread_settings() -> Result<ThreadSettings, crate::Fail> {
+    Ok(threads().await)
 }
 
-/// Saves this server's thread settings whole, answering them as written.
-pub(crate) async fn set_thread_settings(mut settings: ThreadSettings) -> Result<ThreadSettings, crate::Fail> {
-    settings.title_instructions = settings.title_instructions.trim().chars().take(TITLE_INSTRUCTIONS_CHARS).collect();
-    update(|s| s.threads = Some(settings.clone())).await?;
-    Ok(settings)
+/// Merges a device's thread settings into this server's, answering what stands.
+pub(crate) async fn set_thread_settings(settings: ThreadSettings) -> Result<ThreadSettings, crate::Fail> {
+    let mut written = ThreadSettings::default();
+    update(|s| {
+        let was = s.threads.archive_days;
+        s.threads.merge(settings);
+        if s.threads.archive_days == 0 {
+            s.idle_archive_since = None;
+        } else if was == 0 {
+            s.idle_archive_since = Some(chrono::Utc::now().to_rfc3339());
+        }
+        written = s.threads.clone();
+    })
+    .await?;
+    Ok(written)
 }
 
 /// Which pull request news wakes a watching thread. `true` is React.
@@ -232,7 +275,8 @@ impl Default for AppSettings {
             pages_enabled: true,
             pr_feedback: PrFeedback::default(),
             high_refresh_rate: false,
-            threads: None,
+            threads: ThreadSettings::default(),
+            idle_archive_since: None,
         }
     }
 }
@@ -403,7 +447,8 @@ mod tests {
             read_agent_records: Some(true),
             pr_feedback: PrFeedback { bots: true, bot_list: vec!["coderabbitai".into()], ..PrFeedback::default() },
             high_refresh_rate: true,
-            threads: Some(ThreadSettings { archive_days: 7, crew_limit: 3, ..ThreadSettings::default() }),
+            threads: ThreadSettings { archive_days: 7, crew_limit: 3, ..ThreadSettings::default() },
+            idle_archive_since: Some("2026-12-23T10:00:00Z".into()),
         };
 
         write_to(&dir, &off).await.unwrap();
@@ -498,9 +543,33 @@ mod tests {
         let dir = tempdir();
         std::fs::write(path_in(&dir), r#"{"threads":{"retitle":"on_merge","archiveDays":7,"later":1}}"#).unwrap();
 
-        let threads = read_from(&dir).await.unwrap().threads.unwrap();
+        let threads = read_from(&dir).await.unwrap().threads;
         assert_eq!((threads.archive_days, threads.crew_limit, threads.crew_depth), (7, 0, 2));
         assert_eq!(threads.retitle, "on_merge");
+    }
+
+    /// A second Mac changing one row must not reset the rows it never touched.
+    #[test]
+    fn each_field_keeps_its_newest_pick() {
+        let pick = |fields: &[(&str, &str)], settings: ThreadSettings| ThreadSettings {
+            chosen: fields.iter().map(|(field, at)| (field.to_string(), at.to_string())).collect(),
+            ..settings
+        };
+        let mut held = ThreadSettings::default();
+        held.merge(pick(
+            &[("archiveDays", "2026-12-20T10:00:00.000Z"), ("titleInstructions", "2026-12-20T10:00:00.000Z")],
+            ThreadSettings { archive_days: 30, title_instructions: " In French. ".into(), ..Default::default() },
+        ));
+        held.merge(pick(&[("crewLimit", "2026-12-21T10:00:00.000Z")], ThreadSettings { crew_limit: 2, ..Default::default() }));
+        assert_eq!((held.archive_days, held.crew_limit, held.title_instructions.as_str()), (30, 2, "In French."));
+
+        // The first Mac reconnects with an older pick, and a field from a later app.
+        held.merge(pick(
+            &[("crewLimit", "2026-12-19T10:00:00.000Z"), ("later", "2026-12-22T10:00:00.000Z")],
+            ThreadSettings { crew_limit: 8, ..Default::default() },
+        ));
+        assert_eq!(held.crew_limit, 2);
+        assert!(!held.chosen.contains_key("later"));
     }
 
     #[tokio::test]

@@ -398,6 +398,17 @@ pub(super) async fn delegator(child: &str) -> Result<Option<String>> {
         .map(|r| r.summary.parent_session_id.clone()))
 }
 
+/// Both ends of every delegated task with no result yet.
+pub(crate) async fn unfinished_sessions() -> Result<HashSet<String>> {
+    Ok(snapshot()
+        .await?
+        .tasks
+        .values()
+        .filter(|r| r.summary.result.is_none())
+        .flat_map(|r| [r.summary.parent_session_id.clone(), r.summary.child_session_id.clone()])
+        .collect())
+}
+
 /// Recover a missing creation reply from its durable task and the acknowledged session index.
 pub(super) async fn by_operation(operation: &str) -> Result<Option<TaskSummary>> {
     let found = snapshot().await?.tasks.values().find(|r| r.summary.operation_id == operation)

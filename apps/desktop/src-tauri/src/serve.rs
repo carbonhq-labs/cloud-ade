@@ -1681,6 +1681,7 @@ async fn dispatch_core(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<
         set_pr_feedback(feedback: crate::settings::PrFeedback) => crate::settings::set_pr_feedback(feedback).await;
         pr_bots_seen() => crate::pr_watch::bots_seen().await;
         thread_settings() => crate::settings::thread_settings().await;
+        mark_session_seen(session_id: String) => store::mark_seen(&session_id).await.map_err(crate::Fail::from);
         set_thread_settings(settings: crate::settings::ThreadSettings) => crate::settings::set_thread_settings(settings).await;
         get_session_by_id(session_id: String, turns: Option<u32>) => store::get_session_by_id(&session_id, turns).await;
         get_session_page(session_id: String, before: u64, turns: u32) => store::get_session_page(&session_id, before, turns, sink).await;

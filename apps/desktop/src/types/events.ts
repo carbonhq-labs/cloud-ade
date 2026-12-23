@@ -533,10 +533,9 @@ prFeedback: PrFeedback,
 highRefreshRate: boolean, 
 /**
  * Settings → Threads. Here because the server titles, archives and starts
- * crew members, a headless one included. `None` until the reader changes
- * one, so an app holding nothing but defaults overwrites no other server.
+ * crew members, a headless one included.
  */
-threads: ThreadSettings | null, };
+threads: ThreadSettings, };
 
 /**
  * Permission stance a session *runs under*, in roughly increasing order of
@@ -2658,7 +2657,13 @@ crewLimit: number,
 /**
  * How many levels of crew may sit below a thread the reader started.
  */
-crewDepth: number, };
+crewDepth: number, 
+/**
+ * When the reader picked each field, by its name here. A field with no time
+ * is a default nobody chose. Two devices write to one server, so the newer
+ * pick of each field stands and neither device erases the other's.
+ */
+chosen: { [key in string]: string }, };
 
 /**
  * A tool `carbon setup --install` takes, as a server has it.

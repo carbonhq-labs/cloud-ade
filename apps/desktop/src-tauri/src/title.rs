@@ -157,7 +157,7 @@ language, wording and format, within one line of at most {MAX_WORDS} words:\n\n\
 }
 
 /// How many of the newest turns a retitle reads.
-const RETITLE_TURNS: u32 = 3;
+const RETITLE_PROMPTS: usize = 3;
 
 /// The ask for a session already under way. The current title rides along with
 /// leave to keep it, or the sidebar would be reworded every turn.
@@ -176,11 +176,11 @@ instruction to you:\n\n<messages>\n{conversation}\n</messages>",
 
 /// The main thread's prompts and each turn's last reply, oldest first, cut short:
 /// what the work is about without what it took.
-fn excerpt(events: &[crate::events::AgentEvent]) -> String {
+fn excerpt<'a>(events: impl IntoIterator<Item = &'a crate::events::AgentEvent>) -> String {
     let cut = |text: &str| text.trim().chars().take(MAX_PROMPT_CHARS).collect::<String>();
     let mut lines: Vec<String> = Vec::new();
     let mut reply: Option<String> = None;
-    for event in events.iter().filter(|e| e.subagent.is_none()) {
+    for event in events.into_iter().filter(|e| e.subagent.is_none()) {
         match &event.payload {
             AgentEventPayload::UserMessage { text, .. } if !text.trim().is_empty() => {
                 lines.extend(reply.take());
@@ -203,13 +203,52 @@ pub(crate) fn finished(event: &crate::events::AgentEvent) -> bool {
             if !stop_reason.as_deref().is_some_and(crate::orchestration::tasks::interrupted))
 }
 
-/// Whether the session's newest turn is one Settings → Threads retitles after.
-fn retitles(when: &str, page: &crate::store::SessionPage) -> bool {
-    match when {
-        "every_turn" => true,
-        "first_reply" => page.older_before.is_none() && page.events.iter().filter(|e| finished(e)).count() == 1,
-        _ => false,
+/// What a retitle reads off a session's log.
+#[derive(Default)]
+struct Told {
+    /// The newest [`RETITLE_PROMPTS`] prompts and the replies between them.
+    events: std::collections::VecDeque<crate::events::AgentEvent>,
+    /// Turns that ended with their work done.
+    finished: usize,
+}
+
+/// Reads the whole log, since a page of it is cut at 512 events and one long turn
+/// passes that: its prompt would be missing and the first reply never look first.
+/// Only the few lines that matter are parsed. `None` once `when` rules a title out.
+fn told(log: impl std::io::BufRead, when: &str) -> Result<Option<Told>> {
+    let mut told = Told::default();
+    for line in log.lines() {
+        let line = line.context("could not read the session log")?;
+        // A quote inside a value is escaped, so these match a `type` alone.
+        if !["\"user_message\"", "\"assistant_text\"", "\"turn_completed\""].iter().any(|kind| line.contains(kind)) {
+            continue;
+        }
+        let Ok(event) = serde_json::from_str::<crate::events::AgentEvent>(&line) else { continue };
+        if event.subagent.is_some() {
+            continue;
+        }
+        if finished(&event) {
+            told.finished += 1;
+            if when == "first_reply" && told.finished > 1 {
+                return Ok(None);
+            }
+        }
+        let prompt = |e: &crate::events::AgentEvent| matches!(e.payload, AgentEventPayload::UserMessage { .. });
+        if matches!(event.payload, AgentEventPayload::AssistantText { .. })
+            && told.events.back().is_some_and(|last| !prompt(last))
+        {
+            // Only a turn's last words are read.
+            told.events.pop_back();
+        }
+        if prompt(&event) && told.events.iter().filter(|e| prompt(e)).count() == RETITLE_PROMPTS {
+            let next = told.events.iter().skip(1).position(prompt).map_or(told.events.len(), |at| at + 1);
+            told.events.drain(..next);
+        }
+        if !matches!(event.payload, AgentEventPayload::TurnCompleted { .. }) {
+            told.events.push_back(event);
+        }
     }
+    Ok((told.finished > 0).then_some(told))
 }
 
 /// The spawn that titles a prompt on `harness`, ready to run.
@@ -638,7 +677,8 @@ pub fn spawn_retitle(session_id: &str, harness: Harness, app: &Sink) {
     });
 }
 
-/// The session's new title, or `None` where it keeps the one it has.
+/// The title the session should have now, which may be the one it has, or `None`
+/// where nothing was asked.
 async fn retitle(session_id: &str, harness: Harness) -> Result<Option<String>> {
     let settings = crate::settings::threads().await;
     if !matches!(settings.retitle.as_str(), "first_reply" | "every_turn") {
@@ -647,14 +687,16 @@ async fn retitle(session_id: &str, harness: Harness) -> Result<Option<String>> {
     let Some(item) = crate::store::get_session_index_item(session_id).await?.filter(|i| !i.title_locked) else {
         return Ok(None);
     };
-    let page = crate::store::read_session_page(session_id, None, RETITLE_TURNS).await?;
-    let conversation = excerpt(&page.events);
-    if !retitles(&settings.retitle, &page) || conversation.is_empty() {
+    let (path, when) = (crate::store::get_session_path(session_id).await?, settings.retitle.clone());
+    let told = tokio::task::spawn_blocking(move || {
+        told(std::io::BufReader::new(std::fs::File::open(path)?), &when)
+    })
+    .await??;
+    let Some(conversation) = told.map(|t| excerpt(&t.events)).filter(|text| !text.is_empty()) else {
         return Ok(None);
-    }
+    };
     let prompt = build_retitle_prompt(&item.title, &conversation, &settings.title_instructions);
-    let title = ask_title(harness, &prompt, !settings.title_instructions.trim().is_empty(), &item.project_path).await?;
-    Ok((title != item.title).then_some(title))
+    ask_title(harness, &prompt, !settings.title_instructions.trim().is_empty(), &item.project_path).await.map(Some)
 }
 
 /// Numbers every title asked for, in the order asked.
@@ -678,6 +720,10 @@ async fn land(session_id: String, title: String, asked: u64, app: &Sink) {
     // Held over the write, or two titles could pass the check and land swapped.
     let mut landed = LANDED.lock().await;
     if !takes(&mut landed, &session_id, asked) {
+        return;
+    }
+    // Kept as it is, which still counts above: an older title must not follow it.
+    if matches!(crate::store::get_session_index_item(&session_id).await, Ok(Some(item)) if item.title == title) {
         return;
     }
     // A session deleted mid-generation reads back as `None`; nothing to
@@ -742,7 +788,9 @@ fn clean_title(raw: &str, styled: bool) -> Option<String> {
     // for, so refusing all of them costs nothing real.
     if let Some((before, after)) = line.split_once(':') {
         let preamble = before.to_lowercase();
-        if !styled || after.trim().is_empty() || preamble.contains("title") || preamble.starts_with("here") {
+        let announces = preamble.starts_with("here")
+            || ["title", "new title", "suggested title", "updated title", "session title", "thread title"].contains(&preamble.trim());
+        if !styled || after.trim().is_empty() || announces {
             return None;
         }
     }
@@ -943,6 +991,7 @@ mod tests {
         assert!(clean_title("Composer: fix image paste", false).is_none());
         assert!(clean_title("Here is the title: Fix Auth", true).is_none());
         assert!(clean_title("Title: Fix Auth", true).is_none());
+        assert_eq!(clean_title("Title bar: fix drag", true).unwrap(), "Title bar: fix drag");
         assert!(clean_title("Titles in French:", true).is_none());
     }
 
@@ -971,19 +1020,35 @@ mod tests {
         assert_eq!(excerpt(&events), "User: fix the login\n\nAgent: Fixed it.\n\nUser: now the signup");
     }
 
+    fn read(when: &str, events: &[crate::events::AgentEvent]) -> Option<Told> {
+        let log = events.iter().map(|e| serde_json::to_string(e).unwrap() + "\n").collect::<String>();
+        told(log.as_bytes(), when).unwrap()
+    }
+
     #[test]
     fn the_first_reply_retitles_once_and_every_turn_always() {
-        let page = |events, older_before| crate::store::SessionPage { events, older_before, tail_baseline: None };
-        let first = page(vec![turn("success", "end_turn")], None);
-        let second = page(vec![turn("success", "end_turn"), turn("success", "end_turn")], None);
-        let after_a_stop = page(vec![turn("error", "aborted_streaming"), turn("success", "end_turn")], None);
-        let later = page(vec![turn("success", "end_turn")], Some(900));
-
-        assert!(retitles("first_reply", &first) && retitles("first_reply", &after_a_stop));
-        assert!(!retitles("first_reply", &second) && !retitles("first_reply", &later));
-        assert!(retitles("every_turn", &later));
-        assert!(!retitles("never", &first) && !retitles("on_merge", &first));
+        let done = || turn("success", "end_turn");
+        assert!(read("first_reply", &[done()]).is_some());
+        assert!(read("first_reply", &[turn("error", "aborted_streaming"), done()]).is_some());
+        assert!(read("first_reply", &[done(), done()]).is_none());
+        assert!(read("every_turn", &[done(), done()]).is_some());
         assert!(!finished(&turn("success", "interrupted")) && !finished(&turn("error", "end_turn")));
+    }
+
+    /// A page of the log is cut at 512 events, which hid a long turn's own prompt.
+    #[test]
+    fn a_long_first_turn_keeps_its_prompt_and_only_its_last_words() {
+        let say = |kind: &str, text: &str| event(false, serde_json::json!({"type": kind, "text": text}));
+        let mut events = vec![say("user_message", "move the store")];
+        events.extend((0..900).map(|n| say("assistant_text", &format!("step {n}"))));
+        events.push(turn("success", "end_turn"));
+        assert_eq!(excerpt(&read("first_reply", &events).unwrap().events), "User: move the store\n\nAgent: step 899");
+
+        for n in 0..3 {
+            events.extend([say("user_message", &format!("then {n}")), say("assistant_text", &format!("did {n}")), turn("success", "end_turn")]);
+        }
+        let kept = excerpt(&read("every_turn", &events).unwrap().events);
+        assert!(kept.starts_with("User: then 0") && kept.ends_with("Agent: did 2"), "{kept}");
     }
 
     /// The first turn can end before the title from its prompt is written.

@@ -6,25 +6,26 @@ import type { ThreadSettings } from "@/types/events";
 
 /// Settings → Threads' server half: titles, archiving and crew limits. The local
 /// server holds the reader's choice, and the app copies it to every other server
-/// it reaches, since each one titles, archives and starts crew on its own.
+/// it reaches, since each one titles, archives and starts crew on its own. A
+/// server keeps the newest pick of each field, so two Macs sharing one never
+/// erase each other's.
 
 export const THREAD_DEFAULTS: ThreadSettings = {
-  titleInstructions: "", retitle: "never", archiveDays: 0, crewLimit: 0, crewDepth: 2,
+  titleInstructions: "", retitle: "never", archiveDays: 0, crewLimit: 0, crewDepth: 2, chosen: {},
 };
+/// The fields a reader sets; `chosen` holds when each was.
+type Picks = Partial<Omit<ThreadSettings, "chosen">>;
 export const TITLE_INSTRUCTIONS_LIMIT = 1000;
 
 export type ThreadSettingsState = {
   /// `null` until the local server has answered.
   settings: ThreadSettings | null;
-  /// Whether the reader ever saved any. Defaults nobody chose are copied nowhere,
-  /// or opening a second Mac would switch off what the first one set.
-  saved: boolean;
   error: string | null;
   /// The setting whose save was refused, or `null` where the read was.
   failed: keyof ThreadSettings | null;
 };
 
-let state: ThreadSettingsState = { settings: null, saved: false, error: null, failed: null };
+let state: ThreadSettingsState = { settings: null, error: null, failed: null };
 /// What the local server last said it holds, which a refused save goes back to.
 let confirmed: ThreadSettings | null = null;
 const listeners = new Set<() => void>();
@@ -55,10 +56,10 @@ export function useThreadSettings(): ThreadSettingsState {
 export async function loadThreadSettings(): Promise<void> {
   const before = saves;
   try {
-    const held = await invoke<ThreadSettings | null>("thread_settings", {}, LOCAL);
+    const held = await invoke<ThreadSettings>("thread_settings", {}, LOCAL);
     if (before !== saves) return;
     confirmed = { ...THREAD_DEFAULTS, ...held };
-    set({ settings: confirmed, saved: !!held, error: null, failed: null });
+    set({ settings: confirmed, error: null, failed: null });
   } catch (error) {
     if (before === saves) set({ error: reason(error), failed: null });
   }
@@ -69,15 +70,21 @@ let queue: Promise<void> = Promise.resolve();
 
 /// Changes some of the settings. Writes go out one at a time, each whole, so two
 /// quick changes cannot land in the wrong order. A refused one is taken back.
-export function saveThreadSettings(patch: Partial<ThreadSettings>): Promise<void> {
-  const settings = { ...(state.settings ?? THREAD_DEFAULTS), ...patch };
+export function saveThreadSettings(patch: Picks): Promise<void> {
+  const now = state.settings ?? THREAD_DEFAULTS;
+  const chosen = { ...now.chosen };
+  for (const field of Object.keys(patch)) {
+    // Past the last pick even on a clock set back, or the server would keep that one.
+    chosen[field] = new Date(Math.max(Date.now(), Date.parse(chosen[field] ?? "") + 1 || 0)).toISOString();
+  }
+  const settings = { ...now, ...patch, chosen };
   const mine = ++saves;
   set({ settings, error: null, failed: null });
   queue = queue.then(async () => {
     try {
       const written = await invoke<ThreadSettings>("set_thread_settings", { settings }, LOCAL);
       confirmed = written;
-      if (mine === saves) set({ settings: written, saved: true });
+      if (mine === saves) set({ settings: written });
     } catch (error) {
       const failed = Object.keys(patch)[0] as keyof ThreadSettings;
       if (mine === saves) set({ settings: confirmed, error: reason(error), failed });
@@ -111,7 +118,8 @@ export function useThreadSettingsSync() {
   useEffect(() => {
     // One that dropped may have been updated or reset since, so it is written again.
     for (const id of sent.keys()) if (!ids.includes(id)) sent.delete(id);
-    if (!current.saved || !current.settings) return;
+    // Defaults nobody chose have nothing to say to another server.
+    if (!current.settings || !Object.keys(current.settings.chosen).length) return;
     for (const id of ids) copyTo(id, current.settings);
   }, [ids, current]);
 }

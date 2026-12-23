@@ -505,6 +505,11 @@ pub(super) async fn pending_deliveries() -> Result<Arc<Vec<DeliverySummary>>> {
     Ok(inbox.pending.clone())
 }
 
+/// The sessions with mail not yet handed over.
+pub(crate) async fn recipients_waiting() -> Result<Vec<String>> {
+    Ok(pending_deliveries().await?.iter().map(|d| d.session_id.clone()).collect())
+}
+
 /// Reconcile ambiguous submissions before task replay or either worker can dispatch.
 pub(super) async fn recover_startup() -> Result<()> { recover(&root().await?).await }
 

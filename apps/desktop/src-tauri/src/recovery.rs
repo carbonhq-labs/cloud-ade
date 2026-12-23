@@ -228,7 +228,8 @@ async fn acknowledgement_path(session_id: &str, id: &str) -> Result<std::path::P
         .join(format!("{key}.json")))
 }
 
-async fn is_acknowledged(session_id: &str, id: &str) -> bool {
+/// Whether the reader dismissed this interrupted work.
+pub(crate) async fn is_acknowledged(session_id: &str, id: &str) -> bool {
     let result: Result<bool> = async {
         let path = acknowledgement_path(session_id, id).await?;
         match tokio::fs::read(path).await {

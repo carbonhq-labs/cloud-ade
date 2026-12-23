@@ -153,6 +153,12 @@ async fn edit<T>(edit: impl FnOnce(&mut Vec<Watch>) -> T) -> Result<T> {
     Ok(answer)
 }
 
+/// The sessions with a pull request still watched.
+pub(crate) async fn watching() -> Result<Vec<String>> {
+    let _guard = LOCK.lock().await;
+    Ok(load().await?.into_iter().map(|w| w.session_id).collect())
+}
+
 fn stamp(at: DateTime<Utc>) -> String {
     at.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
