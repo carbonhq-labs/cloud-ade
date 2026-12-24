@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The session is the address, as it is for its browser, so an agent can reach
-/// no other session's simulator.
+/// The session is the address, as it is for its browser: whose simulator this is
+/// for, which is not a claim of who is asking.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SimulatorRequest {

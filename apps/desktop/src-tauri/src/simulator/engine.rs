@@ -89,18 +89,11 @@ impl Engine {
             screen: watch::channel((0, 0)).0,
             gone: watch::channel(false).0,
         });
-        tokio::spawn(async move {
-            while let Some(line) = outgoing.recv().await {
-                if stdin.write_all(line.as_bytes()).await.is_err() {
-                    break;
-                }
-            }
-        });
         let (ready, started) = oneshot::channel();
         // Weak: the engine going out of use is what ends the process, by
         // closing its stdin.
         let weak = Arc::downgrade(&engine);
-        tokio::spawn(async move {
+        let reader = tokio::spawn(async move {
             let mut ready = Some(ready);
             let mut out = BufReader::with_capacity(256 * 1024, stdout);
             let mut failure = None;
@@ -160,6 +153,19 @@ impl Engine {
                 engine.waiting.lock().unwrap().clear();
             }
             let _ = child.wait().await;
+        });
+        let reader = reader.abort_handle();
+        tokio::spawn(async move {
+            while let Some(line) = outgoing.recv().await {
+                if stdin.write_all(line.as_bytes()).await.is_err() {
+                    return;
+                }
+            }
+            drop(stdin);
+            // One stuck in Apple's code never reads that its stdin closed. The
+            // reader owns the process, which is killed when it is dropped.
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            reader.abort();
         });
         match tokio::time::timeout(Duration::from_secs(30), started).await {
             Ok(Ok(Ok(()))) => Ok(engine),

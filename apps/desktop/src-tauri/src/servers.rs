@@ -89,8 +89,8 @@ const RESTARTS: [&str; 3] = ["restart_when_idle", "update_server", "restart_now"
 /// call waits forever. So a remote is pinged, and one silent for `SILENCE`
 /// is dropped. The server answers pings from its read loop, which never
 /// blocks on a command.
-const PING: Duration = if cfg!(test) { Duration::from_millis(100) } else { Duration::from_secs(15) };
-const SILENCE: Duration = if cfg!(test) { Duration::from_millis(500) } else { Duration::from_secs(45) };
+pub(crate) const PING: Duration = if cfg!(test) { Duration::from_millis(100) } else { Duration::from_secs(15) };
+pub(crate) const SILENCE: Duration = if cfg!(test) { Duration::from_millis(500) } else { Duration::from_secs(45) };
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, TS)]
 #[ts(export, export_to = "events.ts")]

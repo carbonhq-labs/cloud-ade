@@ -360,8 +360,15 @@ async fn open(owner: &Owner) -> Result<(Arc<Sim>, Arc<Engine>), String> {
     let opening = tokio::spawn(async move {
         let sim = sim(&owner.key);
         let _gate = sim.gate.lock().await;
+        // Asked with the gate held: settling the thread may be what held it.
+        wanted(&owner).await?;
         sim.touch();
         if let Some(engine) = sim.engine() {
+            // Out of the `if`, which would hold the lock `finish_boot` sets through.
+            let (phase, device) = (*sim.phase.borrow(), sim.now().device.clone());
+            if let (SimulatorPhase::Failed, Some(device)) = (phase, device) {
+                finish_boot(&sim, &engine, device.udid);
+            }
             return Ok((sim.clone(), engine));
         }
         match start(&owner, &sim).await {
@@ -373,6 +380,45 @@ async fn open(owner: &Owner) -> Result<(Arc<Sim>, Arc<Engine>), String> {
         }
     });
     opening.await.map_err(|e| e.to_string())?
+}
+
+/// The simulator of an owner for someone to watch. Boots nothing: a viewer
+/// comes back by itself when its video ends, so one that did would undo Shut
+/// down. A new engine is all it starts, on a device whose own had crashed.
+#[cfg(any(feature = "serve", feature = "desktop"))]
+async fn attach(owner: &Owner) -> Result<(Arc<Sim>, Arc<Engine>), String> {
+    const OFF: &str = "The simulator is off.";
+    let sim = sim(&owner.key);
+    let _gate = sim.gate.lock().await;
+    if !matches!(*sim.phase.borrow(), SimulatorPhase::On | SimulatorPhase::Booting) {
+        return Err(OFF.into());
+    }
+    sim.touch();
+    if let Some(engine) = sim.engine() {
+        return Ok((sim.clone(), engine));
+    }
+    let device = sim.now().device.clone().ok_or(OFF)?;
+    if !simctl::list().await?.find(&device.udid).is_some_and(|d| d.booted()) {
+        return Err(OFF.into());
+    }
+    let engine = start(owner, &sim).await.inspect_err(|why| sim.set(SimulatorPhase::Failed, Some(why.clone())))?;
+    Ok((sim.clone(), engine))
+}
+
+/// Refuses a simulator to a thread that was settled or an Atom that was
+/// deleted, whose own was just removed.
+async fn wanted(owner: &Owner) -> Result<(), String> {
+    if let Some(atom) = owner.key.strip_prefix("atom:") {
+        return match atoms_folder().await.is_none_or(|atoms| atoms.join(atom).is_dir()) {
+            true => Ok(()),
+            false => Err("That Atom no longer exists.".into()),
+        };
+    }
+    match crate::store::get_session_index_item(&owner.key).await.map_err(|e| format!("{e:#}"))? {
+        Some(item) if !item.archived => Ok(()),
+        Some(_) => Err("This thread is settled. Bring it back to use its simulator.".into()),
+        None => Err("That thread no longer exists.".into()),
+    }
 }
 
 async fn start(owner: &Owner, sim: &Arc<Sim>) -> Result<Arc<Engine>, String> {
@@ -388,12 +434,25 @@ async fn start(owner: &Owner, sim: &Arc<Sim>) -> Result<Arc<Engine>, String> {
     }
     let device = device.ok_or("The new simulator did not appear in Xcode's list.")?;
     let copy_of = saved().await?.devices.remove(&owner.key).and_then(|made| made.copy_of);
-    sim.now().device = Some(SimulatorDevice {
+    sim.now().device = Some(describe(&listing, &device, copy_of));
+    let started = start_device(sim, &device, &dir).await;
+    if started.is_err() {
+        // Left on, it would be a phone nobody can see or shut down.
+        let _ = simctl(&["shutdown", &device.udid], QUICK).await;
+    }
+    started
+}
+
+fn describe(listing: &Listing, device: &Device, copy_of: Option<String>) -> SimulatorDevice {
+    SimulatorDevice {
         udid: device.udid.clone(),
         model: listing.model(&device.device_type_identifier),
         system: device.runtime.clone(),
         copy_of,
-    });
+    }
+}
+
+async fn start_device(sim: &Arc<Sim>, device: &Device, dir: &std::path::Path) -> Result<Arc<Engine>, String> {
     let booted = device.booted();
     if !booted {
         make_room(&sim.key).await;
@@ -403,40 +462,44 @@ async fn start(owner: &Owner, sim: &Arc<Sim>) -> Result<Arc<Engine>, String> {
         boot(&device.udid).await?;
     }
     // The first try lands while the device is still bringing its screen up.
-    let mut engine = Engine::start(&device.udid, &dir).await;
+    let mut engine = Engine::start(&device.udid, dir).await;
     for _ in 0..5 {
         if engine.is_ok() {
             break;
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
-        engine = Engine::start(&device.udid, &dir).await;
+        engine = Engine::start(&device.udid, dir).await;
     }
     let engine = engine?;
     sim.now().engine = Some(engine.clone());
     if booted {
         sim.set(SimulatorPhase::On, None);
     } else {
-        sim.announce();
-        let (sim, udid) = (sim.clone(), device.udid.clone());
-        let engine = Arc::downgrade(&engine);
-        tokio::spawn(async move {
-            // Answers once the home screen is up.
-            let up = simctl(&["bootstatus", &udid], SLOW).await;
-            let still = engine.upgrade().is_some_and(|engine| engine.alive());
-            if still && *sim.phase.borrow() == SimulatorPhase::Booting {
-                match up {
-                    Ok(_) => sim.set(SimulatorPhase::On, None),
-                    Err(why) => sim.set(SimulatorPhase::Failed, Some(why)),
-                }
-            }
-        });
+        finish_boot(sim, &engine, device.udid.clone());
     }
-    watch_exit(sim.clone(), &engine, device.udid);
+    watch_exit(sim.clone(), &engine, device.udid.clone());
     Ok(engine)
 }
 
+/// Waits for the home screen, then calls the simulator on. Its picture shows
+/// meanwhile. Run again where the last wait gave up on a slow boot.
+fn finish_boot(sim: &Arc<Sim>, engine: &Arc<Engine>, udid: String) {
+    sim.set(SimulatorPhase::Booting, None);
+    let (sim, engine) = (sim.clone(), Arc::downgrade(engine));
+    tokio::spawn(async move {
+        let up = simctl(&["bootstatus", &udid], SLOW).await;
+        let still = engine.upgrade().is_some_and(|engine| engine.alive());
+        if still && *sim.phase.borrow() == SimulatorPhase::Booting {
+            match up {
+                Ok(_) => sim.set(SimulatorPhase::On, None),
+                Err(why) => sim.set(SimulatorPhase::Failed, Some(why)),
+            }
+        }
+    });
+}
+
 /// Notices a simulator shut down from outside, or an engine that crashed: the
-/// next viewer starts another.
+/// next viewer or command starts another.
 fn watch_exit(sim: Arc<Sim>, engine: &Arc<Engine>, udid: String) {
     let mut gone = engine.gone.subscribe();
     let engine = Arc::downgrade(engine);
@@ -580,9 +643,16 @@ async fn sweep() {
     }
     let Ok(listing) = simctl::list().await else { return };
     for (key, made) in &saved.devices {
-        let known = SIMS.lock().unwrap().contains_key(key);
-        if !known && listing.find(&made.udid).is_some_and(|d| d.booted()) {
+        if !listing.find(&made.udid).is_some_and(|d| d.booted()) {
+            continue;
+        }
+        let sim = sim(key);
+        // Held, something is starting or stopping it right now.
+        let Ok(_gate) = sim.gate.try_lock() else { continue };
+        if sim.engine().is_none() && !sim.busy() {
+            run::stop(&sim).await;
             let _ = simctl(&["shutdown", &made.udid], QUICK).await;
+            sim.set(SimulatorPhase::Off, None);
         }
     }
 }
@@ -620,7 +690,9 @@ pub fn forget(session: &str) {
     }
     let session = session.to_string();
     tokio::spawn(async move {
-        if saved().await.is_ok_and(|saved| saved.devices.contains_key(&session)) {
+        // One being made right now is in no record yet, only in memory.
+        let known = SIMS.lock().unwrap().contains_key(&session);
+        if known || saved().await.is_ok_and(|saved| saved.devices.contains_key(&session)) {
             remove(&session).await;
         }
     });
@@ -641,7 +713,24 @@ pub async fn state(session: String) -> Result<SimulatorState, String> {
     if let Err(why) = simctl::developer_dir().await {
         return Ok(SimulatorState { unsupported: Some(why), ..sim.state() });
     }
+    recall(&sim).await;
     Ok(sim.state())
+}
+
+/// Fills in the device a server that has just started has on record and not in
+/// memory. Without it the pane reads as having none, and replaces one with all
+/// its apps without asking.
+async fn recall(sim: &Arc<Sim>) {
+    // Held, whatever holds it is about to say what the device is.
+    let Ok(_gate) = sim.gate.try_lock() else { return };
+    if sim.now().device.is_some() {
+        return;
+    }
+    let Some(made) = saved().await.ok().and_then(|mut saved| saved.devices.remove(&sim.key)) else { return };
+    let Ok(listing) = simctl::list().await else { return };
+    if let Some(device) = listing.find(&made.udid) {
+        sim.now().device = Some(describe(&listing, &device, made.copy_of));
+    }
 }
 
 pub async fn open_session(session: String) -> Result<SimulatorState, String> {

@@ -30,6 +30,8 @@ Every verb takes `--session <id>`, which defaults to the session running the com
 
 A first build can take several minutes, so give `run` a long timeout. If the command is cut off, the build carries on.
 
+A build runs your project's own code, so an agent may `run` only in a session on **Auto** or **Bypass permissions**. In the other permission modes it asks you to press **Run** in the tab.
+
 After the first `run`, Carbon runs the app again at the end of each turn that changed files.
 
 ## Read the screen
@@ -57,5 +59,5 @@ A spot is a ref from the last snapshot, the words on a control, or a point like 
 
 ## Limits
 
-- Each command reaches one session's simulator. Your own simulators are out of reach.
+- Each command reaches one session's simulator, yours unless you pass `--session`. The simulators you made yourself are out of reach.
 - Controls an app draws without accessibility labels do not show in a snapshot. Tap those by point.

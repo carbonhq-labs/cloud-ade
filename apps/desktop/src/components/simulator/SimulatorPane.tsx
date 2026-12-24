@@ -42,7 +42,7 @@ export default function SimulatorPane({ sessionId, active, reveal }: {
   /// Brings this conversation's composer on screen.
   reveal: () => void;
 }) {
-  const { state, error: unreachable, retry } = useSimulator(sessionId);
+  const { state, error: unreachable, connection, retry } = useSimulator(sessionId);
   const [failure, setFailure] = useState<string | null>(null);
   const [dropped, setDropped] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -68,6 +68,7 @@ export default function SimulatorPane({ sessionId, active, reveal }: {
       setDropped(null);
     }
   }, [live]);
+  useEffect(() => setDropped(null), [connection]);
 
   if (!state || state.unsupported) {
     return (
@@ -199,7 +200,7 @@ export default function SimulatorPane({ sessionId, active, reveal }: {
             onSent={() => { closeAsk(); reveal(); }}
             onError={(why) => { closeAsk(); setFailure(why); }} />
         ) : live ? (
-          <SimulatorScreen sessionId={sessionId} orientation={state.orientation} stream={stream} onError={setDropped} />
+          <SimulatorScreen key={connection} sessionId={sessionId} orientation={state.orientation} stream={stream} onError={setDropped} />
         ) : phase === "creating" ? (
           <Blank><Waiting>Making a simulator for this conversation…</Waiting></Blank>
         ) : (

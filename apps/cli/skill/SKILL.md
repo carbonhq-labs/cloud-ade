@@ -1018,8 +1018,9 @@ first, then open it. `--json` on any verb answers as JSON for scripting.
 ## Driving the iOS simulator
 
 On a Mac with Xcode, every session has an iOS simulator of its own, drawn in the
-app beside the chat. The user watches and touches the same screen you act on,
-and no other session's simulator is reachable from here.
+app beside the chat. The user watches and touches the same screen you act on.
+Leave `--session` out: it reaches another session's simulator, which is that
+session's to use.
 
 ```bash
 carbon simulator run                      # build this checkout's app, install it and open it
@@ -1045,6 +1046,10 @@ it starts too. **A first build can take several minutes: give the command a long
 timeout, or run it in the background.** If it is cut off the build carries on,
 and `status` says when the app is up. A failed build prints the compiler's
 errors.
+
+**`run` is refused in the `plan`, `manual` and `dontAsk` modes**, since a build
+runs the project's own code. Ask the user to press **Run** in the Simulator tab
+rather than looking for a way around it. Every other verb still works.
 
 After the first `run`, Carbon runs the app again by itself at the end of each
 turn that changed files. Within a turn, call `run` yourself before checking a

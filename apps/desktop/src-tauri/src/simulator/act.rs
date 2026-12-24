@@ -477,14 +477,18 @@ async fn drag(sim: &Sim, engine: &Engine, from: (f64, f64), to: (f64, f64)) -> R
     Ok(())
 }
 
-/// Types on the simulator's keyboard, or pastes where the text has a character
-/// that keyboard has no key for.
+/// Past this many characters text is pasted: each key takes about 12ms, and a
+/// request to the engine is given 30 seconds.
+const MOST_KEYS: usize = 400;
+
+/// Types on the simulator's keyboard, or pastes where the text is long or has
+/// a character that keyboard has no key for.
 pub async fn type_text(sim: &Sim, engine: &Engine, text: &str) -> Result<(), String> {
     if text.is_empty() {
         return Ok(());
     }
     let udid = sim.now().device.as_ref().map(|d| d.udid.clone()).ok_or("The simulator is off.")?;
-    if let Some(strokes) = keys::strokes(text) {
+    if let Some(strokes) = keys::strokes(text).filter(|strokes| strokes.len() <= MOST_KEYS) {
         if us_keyboard(&udid).await {
             return engine.ask(json!({ "op": "type", "strokes": strokes })).await.map(drop);
         }

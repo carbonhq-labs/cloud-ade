@@ -17,10 +17,6 @@ type Viewer = {
   end: (why: string | null) => void;
 };
 
-/// Rust drops a page's viewers once the webview has loaded another, since a
-/// reload never closes its own.
-const PAGE = crypto.randomUUID();
-
 /// Frames waiting past this mean the decoder is behind: skip to a whole
 /// picture rather than show the past.
 const BEHIND = 8;
@@ -64,7 +60,8 @@ export function watchSimulator(sessionId: string, viewer: Viewer): SimulatorStre
   if (web) {
     const socket = new WebSocket(`${web.url.replace(/\/+$/, "")}/simulator`);
     socket.binaryType = "arraybuffer";
-    socket.onopen = () => socket.send(JSON.stringify({ token: web.token, session: sessionId, video, far: false }));
+    const far = !/^(localhost|127\..*|\[::1\])$/.test(new URL(web.url).hostname);
+    socket.onopen = () => socket.send(JSON.stringify({ token: web.token, session: sessionId, video, far }));
     socket.onmessage = ({ data }) => typeof data === "string" ? notice(JSON.parse(data)) : frame(data);
     socket.onclose = () => finish(null);
     write = (input) => { if (socket.readyState === WebSocket.OPEN) socket.send(input); };
@@ -75,7 +72,7 @@ export function watchSimulator(sessionId: string, viewer: Viewer): SimulatorStre
       message instanceof ArrayBuffer ? frame(message) : notice(message));
     write = (input) => void invoke("simulator_input", { id, input }, LOCAL).catch(() => {});
     cut = () => void invoke("simulator_unwatch", { id }, LOCAL).catch(() => {});
-    invoke("simulator_watch", { id, page: PAGE, server: serverOfSession(sessionId), sessionId, video, frames }, LOCAL)
+    invoke("simulator_watch", { id, server: serverOfSession(sessionId), sessionId, video, frames }, LOCAL)
       .catch((why) => finish(String(why)));
   }
 

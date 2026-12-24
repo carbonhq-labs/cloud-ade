@@ -12,7 +12,6 @@ Each session has a simulator of its own, so two sessions can run two versions of
 ## What you need
 
 - A Mac with Xcode and an iOS simulator installed. For a session on a [remote server](/server), that is the remote Mac, and the picture comes to you.
-- For an Expo or React Native app, its packages installed in the session's checkout.
 - [CocoaPods](https://cocoapods.org) or [XcodeGen](https://github.com/yonaskolb/XcodeGen), only if your project uses it.
 
 ## Run your app
@@ -23,10 +22,10 @@ Each session has a simulator of its own, so two sessions can run two versions of
 | App | What Run does |
 |---|---|
 | Xcode project or workspace | Builds it for the simulator |
-| Expo without native code of its own | Opens it in Expo Go, which Carbon downloads once |
+| Expo without native code of its own | Opens it in Expo Go, which Carbon downloads once per version |
 | Expo with native code, or React Native | Builds the native app and starts Metro |
 
-After the first Run, the app runs again each time the agent finishes a turn that changed files. The square **Stop** button turns that off until your next Run.
+After the first Run, the app runs again each time the agent finishes a turn that changed files, as long as the project is a git repository. The square **Stop** button turns that off until your next Run.
 
 If the build fails, the pane shows the compiler's errors. **Ask to fix** puts them in the composer. **More → Show logs** has the full build log and what the app prints.
 
@@ -44,7 +43,7 @@ Press **Ask**, then click a control or drag over an area, write what you want an
 
 ## Start from a simulator you already use
 
-A new simulator is a clean iPhone. To start with your apps and sign-ins instead, open the device menu and pick one of your own simulators. Carbon copies it, and later sessions in the project start from a copy of the same one. Shut that simulator down first, since Xcode cannot copy one that is running.
+A new simulator is a clean iPhone. To start with your apps and sign-ins instead, press **Start from another simulator** before the first Run and pick one of your own. Later, the device menu at the top of the tab does the same, and replaces the simulator the session has. Carbon copies it, and later sessions in the project start from a copy of the same one. Shut that simulator down first, since Xcode cannot copy one that is running.
 
 Carbon never changes or deletes the simulators you made.
 

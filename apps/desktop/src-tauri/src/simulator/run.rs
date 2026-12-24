@@ -507,7 +507,13 @@ fn step(sim: &Sim, step: &str) {
 
 async fn work(owner: &Owner, sim: &Arc<Sim>, app: &SimulatorApp, after_turn: bool) -> Result<(), String> {
     let tree = crate::git::snapshot_tree(&owner.cwd).await;
-    sim.now().tree = tree;
+    {
+        let mut now = sim.now();
+        // With no git there is nothing to tell a turn that changed files from
+        // one that only talked, so the app is left as it is.
+        now.run.again &= tree.is_some();
+        now.tree = tree;
+    }
     // The device boots while the app builds.
     super::open(owner).await?;
     let udid = sim.now().device.as_ref().map(|d| d.udid.clone()).ok_or("The simulator is off.")?;
@@ -566,6 +572,31 @@ struct Run<'a> {
     xcode: PathBuf,
 }
 
+/// How long one tool may take. A hung build would otherwise hold off every
+/// update of the server for good.
+const LONGEST: Duration = Duration::from_secs(60 * 60);
+
+/// The address and version of the Expo Go for an SDK, as Expo has it now.
+async fn expo_release(sdk: &str) -> Result<(String, String), String> {
+    let versions: Value = crate::http()
+        .get("https://api.expo.dev/v2/versions/latest")
+        .timeout(Duration::from_secs(30))
+        .send()
+        .await
+        .map_err(|_| "Could not reach Expo to find the right Expo Go.")?
+        .json()
+        .await
+        .map_err(|e| e.to_string())?;
+    let release = &versions["data"]["sdkVersions"][format!("{sdk}.0.0")];
+    let (Some(url), Some(version)) = (release["iosClientUrl"].as_str(), release["iosClientVersion"].as_str()) else {
+        return Err(format!("Expo has no Expo Go for SDK {sdk}. Pick this app's own build instead."));
+    };
+    if version.is_empty() || !version.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
+        return Err("Expo answered with a version Carbon does not understand.".into());
+    }
+    Ok((url.to_string(), version.to_string()))
+}
+
 impl Run<'_> {
     /// Runs a tool to its end. Its output goes in the build log, and what it
     /// says went wrong is the error.
@@ -594,7 +625,10 @@ impl Run<'_> {
                 }
             }
         });
-        let status = group.child.wait().await.map_err(|e| e.to_string())?;
+        let status = tokio::time::timeout(LONGEST, group.child.wait())
+            .await
+            .map_err(|_| format!("{program} was still going after an hour, so Carbon stopped it."))?
+            .map_err(|e| e.to_string())?;
         // A daemon the tool left behind can hold its pipes open.
         for reader in readers {
             let _ = tokio::time::timeout(Duration::from_secs(2), reader).await;
@@ -767,34 +801,30 @@ impl Run<'_> {
         let package = up(dir).map(|d| d.join("node_modules/expo/package.json")).find(|p| p.is_file()).ok_or("The expo package is not installed.")?;
         let package: Value = serde_json::from_slice(&std::fs::read(package).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         let sdk = package["version"].as_str().and_then(|v| v.split('.').next()).ok_or("Could not read this app's Expo version.")?;
-        let versions: Value = crate::http()
-            .get("https://api.expo.dev/v2/versions/latest")
-            .timeout(Duration::from_secs(30))
-            .send()
-            .await
-            .map_err(|_| "Could not reach Expo to find the right Expo Go.")?
-            .json()
-            .await
-            .map_err(|e| e.to_string())?;
-        let release = &versions["data"]["sdkVersions"][format!("{sdk}.0.0")];
-        let (Some(url), Some(version)) = (release["iosClientUrl"].as_str(), release["iosClientVersion"].as_str()) else {
-            return Err(format!("Expo has no Expo Go for SDK {sdk}. Pick this app's own build instead."));
-        };
-        if version.is_empty() || !version.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
-            return Err("Expo answered with a version Carbon does not understand.".into());
+        if sdk.is_empty() || !sdk.chars().all(|c| c.is_ascii_digit()) {
+            return Err("Could not read this app's Expo version.".into());
         }
+        let cache = crate::store::app_subdir("expo-go").await.map_err(|e| e.to_string())?;
+        // What Expo last said, for a Mac that is offline.
+        let last = cache.join(format!("sdk-{sdk}.json"));
+        let (url, version) = match expo_release(sdk).await {
+            Ok(release) => {
+                let _ = std::fs::write(&last, serde_json::json!(release).to_string());
+                release
+            }
+            Err(why) => std::fs::read(&last).ok().and_then(|last| serde_json::from_slice(&last).ok()).ok_or(why)?,
+        };
         act::ready(self.owner).await?;
         if let Ok(installed) = simctl(&["get_app_container", &self.udid, EXPO_GO], QUICK).await {
-            if plist(&Path::new(installed.trim()).join("Info.plist"), "CFBundleShortVersionString").await.as_deref() == Some(version) {
+            if plist(&Path::new(installed.trim()).join("Info.plist"), "CFBundleShortVersionString").await.as_deref() == Some(version.as_str()) {
                 return Ok(());
             }
         }
-        let cache = crate::store::app_subdir("expo-go").await.map_err(|e| e.to_string())?;
         let app = cache.join(format!("{version}.app"));
         if !app.join("Info.plist").is_file() {
             step(self.sim, "Downloading Expo Go");
             let partial = cache.join(format!("{version}-{}", uuid::Uuid::new_v4().simple()));
-            let unpacked = self.unpack(url, &partial).await;
+            let unpacked = self.unpack(&url, &partial).await;
             let moved = unpacked.and_then(|()| {
                 let _ = std::fs::remove_dir_all(&app);
                 std::fs::rename(&partial, &app).map_err(|e| e.to_string())
@@ -811,7 +841,8 @@ impl Run<'_> {
         let bytes = async { crate::http().get(url).timeout(Duration::from_secs(600)).send().await?.error_for_status()?.bytes().await };
         let bytes = bytes.await.map_err(|e| format!("Could not download Expo Go: {e}"))?;
         std::fs::create_dir_all(into).map_err(|e| e.to_string())?;
-        let archive = into.with_extension("tar.gz");
+        // Not `with_extension`, which reads the end of the version as one.
+        let archive = PathBuf::from(format!("{}.tar.gz", into.display()));
         std::fs::write(&archive, &bytes).map_err(|e| e.to_string())?;
         let done = self.tool("/usr/bin/tar", &["-xzf", &archive.to_string_lossy(), "-C", &into.to_string_lossy()], into, "").await;
         let _ = std::fs::remove_file(&archive);

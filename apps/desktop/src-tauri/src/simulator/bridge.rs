@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
+use std::time::Instant;
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
@@ -14,8 +15,6 @@ use tokio_tungstenite::tungstenite::Message;
 use super::engine::Video;
 
 struct Watch {
-    /// The page load it belongs to: a reloaded webview never says it left.
-    page: String,
     window: String,
     input: mpsc::UnboundedSender<String>,
 }
@@ -31,7 +30,6 @@ static WATCHES: LazyLock<Mutex<HashMap<String, Watch>>> = LazyLock::new(Mutex::d
 pub fn simulator_watch(
     window: tauri::Window,
     id: String,
-    page: String,
     server: String,
     session_id: String,
     video: Video,
@@ -43,12 +41,10 @@ pub fn simulator_watch(
     let (input, typed) = mpsc::unbounded_channel::<String>();
     {
         let window = window.label().to_string();
-        let mut watches = WATCHES.lock().unwrap();
-        watches.retain(|_, w| w.window != window || w.page == page);
-        watches.insert(id.clone(), Watch { page, window, input });
+        WATCHES.lock().unwrap().insert(id.clone(), Watch { window, input });
     }
     tauri::async_runtime::spawn(async move {
-        let last = match relay(&url, hello, typed, &frames).await {
+        let last = match relay(&url, hello, far, typed, &frames).await {
             Ok(()) => json!({ "closed": true }),
             Err(why) => json!({ "err": why }),
         };
@@ -58,17 +54,34 @@ pub fn simulator_watch(
     Ok(())
 }
 
-/// Passes frames one way and input the other until either end leaves.
+/// Ends a window's viewers as it loads another page: a reloaded one never says
+/// it left, and its video would keep the simulator on.
+pub fn page_left(window: &str) {
+    WATCHES.lock().unwrap().retain(|_, watch| watch.window != window);
+}
+
+/// Passes frames one way and input the other until either end leaves. Over a
+/// network it also asks for a sign of life: a Mac that slept or changed
+/// networks holds a socket that never ends and never speaks again.
 async fn relay(
     url: &str,
     hello: Value,
+    far: bool,
     mut typed: mpsc::UnboundedReceiver<String>,
     frames: &Channel<InvokeResponseBody>,
 ) -> Result<(), String> {
     let (mut socket, size) = super::stream::watch(url, hello).await?;
     let _ = frames.send(InvokeResponseBody::Json(size));
+    let mut ping = tokio::time::interval(crate::servers::PING);
+    let mut heard = Instant::now();
     loop {
         tokio::select! {
+            _ = ping.tick(), if far => {
+                if heard.elapsed() > crate::servers::SILENCE || socket.send(Message::Ping(Default::default())).await.is_err() {
+                    break;
+                }
+                continue;
+            }
             frame = socket.next() => match frame {
                 Some(Ok(Message::Binary(bytes))) => {
                     if frames.send(InvokeResponseBody::Raw(bytes.to_vec())).is_err() {
@@ -87,8 +100,10 @@ async fn relay(
                 if socket.send(Message::text(ask)).await.is_err() {
                     break;
                 }
+                continue;
             }
         }
+        heard = Instant::now();
     }
     let _ = socket.close(None).await;
     Ok(())

@@ -28,8 +28,8 @@ struct Hello {
 
 type Write = SplitSink<WebSocketStream<TcpStream>, Message>;
 
-/// Sends one viewer its video until either side leaves. Opens the simulator
-/// where it is off: a viewer connecting is what "show it" means.
+/// Sends one viewer its video until either side leaves. A simulator that is off
+/// stays off, and one still booting is waited for.
 pub async fn serve(mut write: Write, mut read: SplitStream<WebSocketStream<TcpStream>>, hello: &str, token: &str) -> Result<()> {
     let hello: Hello = match serde_json::from_str::<Hello>(hello) {
         Ok(hello) if crate::serve::same_token(&hello.token, token) => hello,
@@ -39,8 +39,8 @@ pub async fn serve(mut write: Write, mut read: SplitStream<WebSocketStream<TcpSt
         Ok(owner) => owner,
         Err(why) => return refuse(write, &why).await,
     };
-    let (sim, engine) = match super::open(&owner).await {
-        Ok(opened) => opened,
+    let (sim, engine) = match super::attach(&owner).await {
+        Ok(attached) => attached,
         Err(why) => return refuse(write, &why).await,
     };
     let mut viewer = engine.watch(hello.video, hello.far);

@@ -178,17 +178,13 @@ impl Listing {
     }
 
     /// What a project with no pick gets: the newest Pro iPhone, or the newest
-    /// iPhone where there is none, on the newest iOS.
+    /// iPhone where there is none, on the newest iOS that has one.
     pub fn default_device(&self) -> Option<(&DeviceType, &Runtime)> {
-        let system = *self.systems().first()?;
-        let phones: Vec<_> = system
-            .supported_device_types
-            .iter()
-            .filter(|t| t.name.starts_with("iPhone") && self.usable(&t.identifier))
-            .collect();
         let number = |t: &DeviceType| t.name.split(' ').nth(1).and_then(|n| n.parse::<u32>().ok()).unwrap_or(0);
-        let phone = phones.iter().max_by_key(|t| (number(t), t.name.ends_with(" Pro")))?;
-        Some((phone, system))
+        self.systems().into_iter().find_map(|system| {
+            let phones = system.supported_device_types.iter().filter(|t| t.name.starts_with("iPhone") && self.usable(&t.identifier));
+            Some((phones.max_by_key(|t| (number(t), t.name.ends_with(" Pro")))?, system))
+        })
     }
 }
 
@@ -210,6 +206,9 @@ mod tests {
             ],
             "runtimes": [
                 { "name": "iOS 9.3", "identifier": "r.9", "version": "9.3", "isAvailable": true, "platform": "iOS", "supportedDeviceTypes": [] },
+                { "name": "iOS 28.0", "identifier": "r.28", "version": "28.0", "isAvailable": true, "platform": "iOS", "supportedDeviceTypes": [
+                    { "name": "iPhone Duo", "identifier": "t.iPhone-Duo", "productFamily": "iPhone" }
+                ] },
                 { "name": "iOS 27.2", "identifier": "r.27", "version": "27.2", "isAvailable": true, "platform": "iOS", "supportedDeviceTypes": [
                     { "name": "iPhone 18 Pro", "identifier": "t.iPhone-18-Pro", "productFamily": "iPhone" },
                     { "name": "iPhone 18", "identifier": "t.iPhone-18", "productFamily": "iPhone" },
@@ -228,7 +227,7 @@ mod tests {
     }
 
     #[test]
-    fn a_project_with_no_pick_gets_the_newest_pro_iphone() {
+    fn a_project_with_no_pick_gets_the_newest_pro_iphone_the_engine_can_show() {
         let listing = listing();
         let (phone, system) = listing.default_device().unwrap();
         assert_eq!((phone.name.as_str(), system.name.as_str()), ("iPhone 18 Pro", "iOS 27.2"));

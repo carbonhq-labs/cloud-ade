@@ -330,6 +330,8 @@ async fn ceiling_for(request: &Request) -> Result<Option<Ceiling>> {
         Request::Automation(A::Create { parent_session_id, .. }) => parent_session_id.as_deref(),
         Request::Automation(A::Edit { .. } | A::Run { .. } | A::Resume { .. }) => None,
         Request::Routine(routine) => routine.session_id.as_deref(),
+        // Its session is the one whose simulator it is, not a claim of who asks.
+        Request::Simulator(simulator) if builds(simulator) => None,
         _ => return Ok(None),
     };
     let kernel = crate::peer::calling_session(claimed).await;
@@ -581,17 +583,23 @@ pub async fn answer_forward(forward: Forward, app: Sink) -> Response {
                     Request::Automation(request) => automation(request, caller, &app, ceiling).await,
                     Request::StartDraft(start) => start_draft(start, caller, &app, ceiling).await,
                     Request::SendMessage(send) => send_message(send, forward.sender, receipt.as_ref(), &app).await,
-                    // The connection between the machines gives up before a
-                    // first build is done, and the build goes on without it.
-                    Request::Simulator(run) if matches!(run.action, carbon_proto::SimulatorAction::Run { .. }) => {
-                        let built = tokio::time::timeout(std::time::Duration::from_secs(100), crate::simulator::answer(run)).await;
-                        Ok(match built {
+                    // The connection between the machines gives up before a first
+                    // build or a slow boot is done, and both go on without it.
+                    Request::Simulator(mut simulator) => {
+                        check_build(&simulator, ceiling)?;
+                        if let carbon_proto::SimulatorAction::Wait { ms, .. } = &mut simulator.action {
+                            *ms = ms.map(|ms| ms.min(90_000));
+                        }
+                        let builds = builds(&simulator);
+                        let limit = std::time::Duration::from_secs(transcript::FORWARDED_WAIT_SECS);
+                        Ok(match tokio::time::timeout(limit, crate::simulator::answer(simulator)).await {
                             Ok(Ok((output, data))) => Response::Simulator { output, data },
                             Ok(Err(message)) => Response::error(message),
-                            Err(_) => Response::Simulator {
+                            Err(_) if builds => Response::Simulator {
                                 output: "Still building on that Mac. `carbon simulator status` says when it is running.".into(),
                                 data: serde_json::json!({ "building": true }),
                             },
+                            Err(_) => Response::error("That Mac's simulator is still starting. `carbon simulator status` says when it is on."),
                         })
                     }
                     // Keep the full local dispatcher out of every forwarded session-start frame.
@@ -858,7 +866,7 @@ mod elsewhere {
                 | Request::CreateDraft(_)
                 | Request::StartDraft(_)
                 | Request::Automation(A::Create { .. } | A::Edit { .. } | A::Run { .. } | A::Resume { .. })
-        )
+        ) || matches!(request, Request::Simulator(simulator) if builds(simulator))
     }
 
     async fn caller(parent: Option<&SessionIndexItem>) -> Result<Option<Caller>> {
@@ -1128,10 +1136,13 @@ async fn dispatch_inner(
             }
             Ok(response)
         }
-        Request::Simulator(simulator) => Ok(match crate::simulator::answer(simulator).await {
-            Ok((output, data)) => Response::Simulator { output, data },
-            Err(message) => Response::error(message),
-        }),
+        Request::Simulator(simulator) => {
+            check_build(&simulator, ceiling)?;
+            Ok(match crate::simulator::answer(simulator).await {
+                Ok((output, data)) => Response::Simulator { output, data },
+                Err(message) => Response::error(message),
+            })
+        }
         other => on_screen(other).await,
     }
 }
@@ -1867,6 +1878,24 @@ async fn automation(
         A::Remove { id } => automations::act(&id, Verb::Remove, app).await?,
     };
     Ok(Response::Automation { data })
+}
+
+/// Whether a simulator command runs the checkout's own code on the Mac, as a
+/// build does. Everything else happens inside the simulated phone.
+fn builds(simulator: &carbon_proto::SimulatorRequest) -> bool {
+    matches!(simulator.action, carbon_proto::SimulatorAction::Run { .. })
+}
+
+/// Refuses a build to a session whose commands wait for the user: `carbon` is
+/// always allowed, so no card would stand between it and the project's code.
+fn check_build(simulator: &carbon_proto::SimulatorRequest, ceiling: Option<&Ceiling>) -> Result<()> {
+    match ceiling {
+        Some(ceiling) if builds(simulator) && ceiling.mode.rank() < ApprovalPolicy::Auto.rank() => bail!(
+            "This session runs in {} mode, and building an app runs the project's own code, so only the user can start it. Ask them to press Run in the Simulator tab. After that, Carbon runs the app again itself when a turn changes files.",
+            ceiling.mode.as_arg(),
+        ),
+        _ => Ok(()),
+    }
 }
 
 /// Refuses an automation that would run freer than the session creating or editing it.
@@ -2780,6 +2809,18 @@ mod tests {
         assert_eq!(accepted_operation(&task("failed")), None);
         // A plain send never entered the durable inbox and has nothing to key a copy on.
         assert_eq!(accepted_operation(&Response::Sent { queued: false }), None);
+    }
+
+    #[test]
+    fn only_a_session_free_to_run_commands_may_build_an_app() {
+        let ask = |action| carbon_proto::SimulatorRequest { session_id: "s".into(), action };
+        let run = ask(carbon_proto::SimulatorAction::Run { app: None });
+        let may = |mode| check_build(&run, Some(&Ceiling { mode, session_id: "s".into() })).is_ok();
+        assert!(!may(ApprovalPolicy::Plan) && !may(ApprovalPolicy::Manual) && !may(ApprovalPolicy::DontAsk));
+        assert!(may(ApprovalPolicy::Auto) && may(ApprovalPolicy::BypassPermissions));
+        assert!(check_build(&run, None).is_ok(), "a terminal");
+        let plan = Ceiling { mode: ApprovalPolicy::Plan, session_id: "s".into() };
+        assert!(check_build(&ask(carbon_proto::SimulatorAction::Open), Some(&plan)).is_ok());
     }
 
     #[test]

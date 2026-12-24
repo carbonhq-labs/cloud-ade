@@ -1059,6 +1059,11 @@ pub fn run() {
         .manage(transcription::TranscriptionState::default())
         .menu(quit::menu)
         .on_menu_event(quit::on_menu_event)
+        .on_page_load(|webview, load| {
+            if load.event() == tauri::webview::PageLoadEvent::Started {
+                simulator::bridge::page_left(webview.window().label());
+            }
+        })
         .on_window_event(|window, event| {
             // The dialog answers with `confirm_quit`, which exits outright — so
             // this arm never has to let a close through.

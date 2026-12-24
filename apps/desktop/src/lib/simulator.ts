@@ -10,6 +10,8 @@ import type { SimulatorApp, SimulatorBase, SimulatorState, SimulatorStill } from
 const states = new Map<string, SimulatorState>();
 const { emit, subscribe } = channel<void>();
 const watched = new Map<string, number>();
+/// How many times each server has connected.
+const connects = new Map<ServerId, number>();
 let listening = false;
 
 function keep(sessionId: string, state: SimulatorState) {
@@ -33,6 +35,8 @@ function start() {
     }
   });
   void listen("live_state", ({ server }) => {
+    connects.set(server, (connects.get(server) ?? 0) + 1);
+    emit();
     for (const sessionId of watched.keys()) {
       if (serverOfSession(sessionId) === server) void read(sessionId).catch(() => {});
     }
@@ -40,8 +44,11 @@ function start() {
 }
 
 /// A session's simulator, kept current while anything reads it. `error` is why
-/// it could not be asked about at all.
-export function useSimulator(sessionId: string): { state: SimulatorState | null; error: string | null; retry: () => void } {
+/// it could not be asked about at all, and `connection` changes each time its
+/// server comes back, when a video from before is dead whether it says so or not.
+export function useSimulator(sessionId: string): {
+  state: SimulatorState | null; error: string | null; connection: number; retry: () => void;
+} {
   const [error, setError] = useState<string | null>(null);
   const [tries, setTries] = useState(0);
   useEffect(() => {
@@ -58,7 +65,8 @@ export function useSimulator(sessionId: string): { state: SimulatorState | null;
     };
   }, [sessionId, tries]);
   const state = useSyncExternalStore(subscribe, () => states.get(sessionId) ?? null);
-  return { state, error, retry: useCallback(() => setTries((n) => n + 1), []) };
+  const connection = useSyncExternalStore(subscribe, () => connects.get(serverOfSession(sessionId)) ?? 0);
+  return { state, error, connection, retry: useCallback(() => setTries((n) => n + 1), []) };
 }
 
 /// Whether a server can have simulators, which takes a Mac. A server that has
