@@ -2229,6 +2229,177 @@ export default () => {
     ok("flip and ratio survive reopen", layer("Note").style.scale === "-1 1" && layer("Note").lockedRatio === savedRatio);
   });
 
+  // A page's own key events may not write the clipboard, so `execCommand` is stood in for by WebKit's
+  // rule, the stricter one: no copy or cut event unless the page answers `beforecopy` or `beforecut`.
+  // The browser's own part still wants real key presses.
+  await step("clipboard", async () => {
+    const LAYERS = "application/x-carbon-canvas-layers";
+    api().setPage(layer("Wordmark").page);
+    await frame();
+    const board = document.querySelector<HTMLElement>(".cs-board")!;
+    let held = new DataTransfer();
+    const holds = () => held.getData(LAYERS);
+    const native = document.execCommand;
+    document.execCommand = (command: string) => {
+      if (document.body.dispatchEvent(new Event("before" + command, { bubbles: true, cancelable: true }))) return false;
+      const data = new DataTransfer();
+      if (!document.body.dispatchEvent(new ClipboardEvent(command, { clipboardData: data, bubbles: true, cancelable: true }))) held = data;
+      // WebKit answers false even when the event came.
+      return false;
+    };
+    /** Presses ⌘ and a letter, and answers whether the editor took the key from the browser. */
+    const press = async (k: string, code = "Key" + k.toUpperCase()) => {
+      const free = document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: k, code, metaKey: true, bubbles: true, cancelable: true }));
+      await frame();
+      return !free;
+    };
+    const pick = async (...ids: string[]) => {
+      api().select(ids);
+      board.focus();
+      await frame();
+    };
+    const paste = async () => {
+      const was = doc().elements.length;
+      document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: held, bubbles: true, cancelable: true }));
+      return until(() => doc().elements.length > was && !!api().view().selected.length, 2000);
+    };
+    const undo = async () => {
+      api().undo();
+      await frame();
+    };
+    const has = (id: string) => doc().elements.some((l) => l.id === id);
+    const notice = () => [...document.querySelectorAll(".cs-notice")].map((n) => n.textContent).join(" | ");
+    try {
+      const was = doc().elements.length;
+      const id = layer("Wordmark").id;
+      const family = doc().elements.filter((l) => l.id === id || l.parent === id).length;
+      await pick(id);
+      const took = await press("c");
+      ok("⌘C puts the selection on the clipboard as layers, once", took && holds().includes('"carbon":"layers"') && holds().includes("Wordmark"));
+      ok("paste adds the layer with its children, selected", await paste() && doc().elements.length === was + family && api().view().selected[0] !== id,
+        `${was} → ${doc().elements.length}`);
+      await undo();
+      ok("one undo takes a paste back", doc().elements.length === was);
+      await pick(id);
+      held = new DataTransfer();
+      await press("x");
+      ok("⌘X takes the selection off the board and onto the clipboard", !has(id) && holds().includes("Wordmark"));
+      await undo();
+
+      await pick(id);
+      held = new DataTransfer();
+      await press("q", "KeyX");
+      ok("a Q where QWERTY has X cuts nothing", has(id) && !holds());
+      await press("c", "KeyI");
+      ok("a C anywhere on the keyboard copies", holds().includes("Wordmark"));
+
+      held = new DataTransfer();
+      const blob = layer("Blob").id;
+      await pick(blob);
+      api().edit(blob);
+      await frame();
+      board.focus();
+      await press("x");
+      ok("⌘X while editing points leaves the vector", has(blob) && !holds());
+      api().edit(null);
+      await pick(id);
+      api().setTool("Ask");
+      await frame();
+      board.focus();
+      await press("x");
+      ok("⌘X under Ask leaves the layer", has(id) && !holds());
+      api().setTool("select");
+
+      await pick(id);
+      const field = document.querySelector<HTMLInputElement>(".cs-inspector input")!;
+      field.focus();
+      await press("c");
+      ok("⌘C in a text field leaves layers off the clipboard", !holds());
+
+      await pick(id);
+      await press("c");
+      document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: held, bubbles: true, cancelable: true }));
+      const elsewhere = layer("Note").id;
+      api().select([elsewhere]);
+      await until(() => doc().elements.length > was, 2000);
+      await frame();
+      ok("a paste landing after the reader picked another layer leaves that one picked", doc().elements.length === was + family && api().view().selected.join() === elsewhere);
+      await undo();
+
+      const clip = JSON.parse(holds());
+      const [root] = clip.elements;
+      const deep = new DataTransfer();
+      deep.setData(LAYERS, JSON.stringify({ ...clip, elements: Array.from({ length: 102 }, (_, i) => ({ ...root, id: "deep" + i, parent: i ? "deep" + (i - 1) : null })) }));
+      document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: deep, bubbles: true, cancelable: true }));
+      await until(() => notice().includes("100 deep"), 2000);
+      ok("layers nested too deep are refused with a notice", doc().elements.length === was && notice().includes("100 deep"), notice());
+
+      // A grid child sized by its cell, taken out of the grid.
+      api().write((d) => ({ ...d, elements: d.elements.map((l) => l.name === "Icon variants"
+        ? { ...l, style: { ...l.style, width: "480px", display: "grid", gridTemplateColumns: "1fr 1fr 1fr" } }
+        : l.name === "Standard" ? { ...l, style: { ...l.style, width: "100%" } } : l) }));
+      await frame();
+      const width = (elOf("Standard") as HTMLElement).offsetWidth;
+      await pick(layer("Standard").id);
+      await press("c");
+      await pick();
+      await paste();
+      const loose = doc().elements.find((l) => l.id === api().view().selected[0]);
+      ok("a layer that filled its grid keeps its size on the page", width > 0 && loose?.parent === null && loose.style.width === width + "px", `${width} → ${loose?.style.width}`);
+      await undo();
+      await undo();
+
+      const react = { ...newLayer("React", layer("Wordmark").page, null, 900, 240), name: "Component" };
+      api().write((d) => ({ ...d, elements: [...d.elements, react] }));
+      await until(() => !!elOf("Component")?.querySelector("iframe"), 8000);
+      const altDrag = async (name: string) => {
+        const el = elOf(name), at = center(el);
+        pointer(el, "pointerdown", at.x, at.y, { altKey: true });
+        await frame();
+        for (let i = 1; i <= 10; i++) pointer(el, "pointermove", at.x + 8 * i, at.y + 6 * i, { altKey: true });
+        await frame();
+        const still = board.querySelector<HTMLElement>("[aria-hidden=true][inert]");
+        const seen = still && { frames: still.querySelectorAll("iframe").length, text: still.textContent, width: still.offsetWidth };
+        pointer(el, "pointerup", at.x + 80, at.y + 60, { altKey: true });
+        await frame();
+        return seen;
+      };
+      const still = await altDrag("Component");
+      ok("the still copy of a component names it and runs nothing", !!elOf("Component").querySelector("iframe") && still?.frames === 0 && still.text === "React · Component" && still.width === 320, JSON.stringify(still));
+      await undo();
+      await undo();
+
+      const wordmark = layer("Wordmark");
+      const seen = await altDrag("Wordmark");
+      // The poster page has a Wordmark of its own.
+      const copies = doc().elements.filter((l) => l.name === "Wordmark" && l.page === wordmark.page);
+      ok("⌥-drag leaves the original and moves a copy", !!seen && copies.length === 2 && layer("Wordmark").x === wordmark.x && copies.some((l) => l.x !== wordmark.x),
+        copies.map((l) => l.x).join(", "));
+      await undo();
+      ok("one undo takes the ⌥-drag back", doc().elements.length === was);
+
+      await pick(layer("Note").id);
+      await press("c");
+      const kept = holds();
+      await flushCanvasDocument(file);
+      await disk.draft(moved("Note", 1));
+      await until(() => !!document.querySelector("[data-testid=canvas-agent-notice]"));
+      await disk.rest();
+      await until(() => notice().includes("unfinished draft"));
+      await pick(id);
+      await press("x");
+      ok("⌘X over a waiting draft keeps the clipboard and says why", has(id) && holds() === kept && notice().includes("before cutting layers"), notice());
+      const locked = doc().elements.length;
+      document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: held, bubbles: true, cancelable: true }));
+      await until(() => notice().includes("before editing layers"), 2000);
+      await altDrag("Wordmark");
+      ok("a waiting draft takes no paste or ⌥-drag", doc().elements.length === locked && notice().includes("before editing layers"), notice());
+      await disk.drop();
+      await frame();
+    } finally {
+      document.execCommand = native;
+    }
+  });
 
   // CBN-352's measurement, apart from step 9's so it runs alone: `?large=N&only=large-zoom`.
   await step("large-zoom", async () => {
