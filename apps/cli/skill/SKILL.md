@@ -1,6 +1,6 @@
 ---
 name: carbon
-description: Create, list and message Carbon sessions, drive this session's browser, and comment on or move a Linear issue, from the command line. Use when the user asks to work on several things at once — a batch of issues, tickets, or tasks — and each deserves its own agent, its own branch, and its own place in the sidebar; for checking on sessions you started and messaging between them; whenever a page needs looking at or acting on — a dev server, a deployed site, docs — through `carbon browser`, never a headless browser or a browser MCP; and when a Linear issue needs a comment or a status change, including when Linear's MCP server is not signed in.
+description: Create, list and message Carbon sessions, drive this session's browser and iOS simulator, and comment on or move a Linear issue, from the command line. Use when the user asks to work on several things at once — a batch of issues, tickets, or tasks — and each deserves its own agent, its own branch, and its own place in the sidebar; for checking on sessions you started and messaging between them; whenever a page needs looking at or acting on — a dev server, a deployed site, docs — through `carbon browser`, never a headless browser or a browser MCP; whenever an iOS, Expo or React Native app needs building, running or checking on a simulator, through `carbon simulator`; and when a Linear issue needs a comment or a status change, including when Linear's MCP server is not signed in.
 ---
 
 # Carbon sessions
@@ -1015,6 +1015,56 @@ don't rush or pad. Screenshots work while recording.
 they cause. A local dev server is the usual page — start it in the background
 first, then open it. `--json` on any verb answers as JSON for scripting.
 
+## Driving the iOS simulator
+
+On a Mac with Xcode, every session has an iOS simulator of its own, drawn in the
+app beside the chat. The user watches and touches the same screen you act on.
+Leave `--session` out: it reaches another session's simulator, which is that
+session's to use.
+
+```bash
+carbon simulator run                      # build this checkout's app, install it and open it
+carbon simulator apps                     # the apps found here, where there is more than one: run <id>
+carbon simulator snapshot                 # what is on screen, with @refs; --all for unlabelled elements too
+carbon simulator tap "Sign in"            # words on screen, a @ref, or a point: 120,400
+carbon simulator tap @e4 --hold 800       # or --double
+carbon simulator type "Zoé" --into "Name" # taps the field first; without --into, types where the caret is
+carbon simulator press enter              # also: backspace, tab, escape, up/down/left/right, home, lock, app-switcher
+carbon simulator swipe up                 # the way the finger moves, so up shows what is below; --from @e4
+carbon simulator drag @e4 200,300
+carbon simulator wait "Welcome"           # until it is on screen; --ms 20000
+carbon simulator screenshot               # prints the PNG's path; a path of your own must be inside the checkout
+carbon simulator rotate landscape-left    # portrait, landscape-right, upside-down
+carbon simulator logs                     # what the app printed; --build for the last build
+carbon simulator url myapp://settings     # open a link
+carbon simulator launch com.apple.Preferences
+carbon simulator status                   # also: open, close
+```
+
+`run` finds Xcode projects, and Expo and React Native apps, whose Metro server
+it starts too. **A first build can take several minutes: give the command a long
+timeout, or run it in the background.** If it is cut off the build carries on,
+and `status` says when the app is up. A failed build prints the compiler's
+errors.
+
+**`run` is refused in the `plan`, `manual` and `dontAsk` modes**, since a build
+runs the project's own code. Ask the user to press **Run** in the Simulator tab
+rather than looking for a way around it. Every other verb still works.
+
+After the first `run`, Carbon runs the app again by itself at the end of each
+turn that changed files. Within a turn, call `run` yourself before checking a
+change; an Expo or React Native app reloads its JavaScript on save and needs no
+second `run` unless native code changed.
+
+`snapshot` is the way to read a screen: one line per element, with a `@e<n>`
+ref, its role, its words and its frame in points. Refs are re-numbered on every
+snapshot, so take a fresh one after anything that changes the screen. Use a
+screenshot when the look itself is the question; it says how many pixels a
+point takes, for turning a spot in it into one to tap.
+
+Do not use `simctl`, `xcodebuild` or the Simulator app to run the app: they
+reach the user's own devices, and the user would not see the result here.
+
 ## One-use secret hand-offs
 
 Ask for credentials through Carbon's secret card. Never ask the user to paste a secret into chat, a CLI argument, or a question tool.
@@ -1203,6 +1253,9 @@ the cure is safe.
 - **The browser is the session's own.** `carbon browser` reaches the tabs of the
   session running it and nothing else; downloads, file pickers and native
   dialogs are out of reach.
+- **The simulator is the session's own too, and needs a Mac with Xcode.** One
+  iOS device per session, on the machine the session runs on. No Android, and no
+  real iPhone.
 - **Reading is read-only and main-thread only.** `carbon session read` shows
   messages and tool activity, not subagents' own work, and cannot answer a card
   the session is blocked on.

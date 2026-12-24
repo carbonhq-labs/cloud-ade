@@ -1440,7 +1440,7 @@ pub(super) fn emit_shooting(session: &str, tab: i32, shooting: bool, shot: u64) 
 /// elsewhere. The parent was canonicalized a moment earlier; a parent
 /// swapped in that window is the one race left, and it needs write access to
 /// the checkout, which is the agent's own.
-fn write_nofollow(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_nofollow(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true);
@@ -1472,7 +1472,7 @@ fn write_nofollow(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// checkout. `carbon` runs with no consent card and this write truncates, so
 /// an open path would let a page-steered agent overwrite any file the app
 /// can; the parent is canonicalized so a symlink cannot point back out.
-async fn screenshot_path(session: &str, given: &str) -> Result<PathBuf, String> {
+pub(crate) async fn screenshot_path(session: &str, given: &str) -> Result<PathBuf, String> {
     let cwd = crate::store::get_session_index_item(session)
         .await
         .ok()

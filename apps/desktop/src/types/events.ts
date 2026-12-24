@@ -2104,7 +2104,11 @@ restarting: boolean,
 /**
  * The command that wakes it when stopped, run on this Mac.
  */
-wake: string | null, };
+wake: string | null, 
+/**
+ * `macos`, `linux` or `windows`, once it has connected and said.
+ */
+os?: string, };
 
 export type ServerStatus = "connecting" | "connected" | "disconnected" | "waking";
 

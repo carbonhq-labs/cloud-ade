@@ -18,6 +18,24 @@ fn main() {
         println!("cargo:rustc-link-arg=-Wl,-rpath,$ORIGIN");
     }
 
+    #[cfg(target_os = "macos")]
+    simulator_engine();
+
     #[cfg(feature = "desktop")]
     tauri_build::build()
+}
+
+/// The iOS simulator's engine: Objective-C, since all of it is Apple's own
+/// classes called by name. See src/simulator/native/.
+#[cfg(target_os = "macos")]
+fn simulator_engine() {
+    const DIR: &str = "src/simulator/native";
+    println!("cargo:rerun-if-changed={DIR}");
+    cc::Build::new()
+        .files(["engine.m", "input.m", "screen.m", "tree.m"].map(|file| format!("{DIR}/{file}")))
+        .flag("-fobjc-arc")
+        .compile("carbon_simulator_engine");
+    for framework in ["CoreGraphics", "CoreMedia", "CoreVideo", "Foundation", "IOSurface", "ImageIO", "VideoToolbox"] {
+        println!("cargo:rustc-link-lib=framework={framework}");
+    }
 }

@@ -89,8 +89,8 @@ const RESTARTS: [&str; 3] = ["restart_when_idle", "update_server", "restart_now"
 /// call waits forever. So a remote is pinged, and one silent for `SILENCE`
 /// is dropped. The server answers pings from its read loop, which never
 /// blocks on a command.
-const PING: Duration = if cfg!(test) { Duration::from_millis(100) } else { Duration::from_secs(15) };
-const SILENCE: Duration = if cfg!(test) { Duration::from_millis(500) } else { Duration::from_secs(45) };
+pub(crate) const PING: Duration = if cfg!(test) { Duration::from_millis(100) } else { Duration::from_secs(15) };
+pub(crate) const SILENCE: Duration = if cfg!(test) { Duration::from_millis(500) } else { Duration::from_secs(45) };
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, TS)]
 #[ts(export, export_to = "events.ts")]
@@ -135,6 +135,10 @@ pub struct ServerInfo {
     pub restarting: bool,
     /// The command that wakes it when stopped, run on this Mac.
     pub wake: Option<String>,
+    /// `macos`, `linux` or `windows`, once it has connected and said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub os: Option<String>,
 }
 
 type Reply = Result<Value, Value>;
@@ -253,6 +257,7 @@ fn info(conn: &Conn) -> ServerInfo {
         latest: latest(conn),
         restarting: conn.met.as_ref().is_some_and(|w| w.stale),
         wake: conn.saved.wake.clone(),
+        os: conn.met.as_ref().and_then(|w| w.os.clone()),
     }
 }
 
@@ -1714,16 +1719,21 @@ fn studio_client() -> &'static reqwest::Client {
     &CLIENT
 }
 
-/// The `http(s)://` address and token of a connected server, for the routes
-/// it serves beside its socket.
-fn http_base(server: &str) -> Result<(String, String), String> {
-    let (url, token) = conns()
+/// The `ws(s)://` address and token of a connected server.
+pub(crate) fn live(server: &str) -> Result<(String, String), String> {
+    conns()
         .iter()
         .find(|c| c.saved.id == server)
         .ok_or("no such server")?
         .live
         .clone()
-        .ok_or("the server is not connected")?;
+        .ok_or("the server is not connected".into())
+}
+
+/// The `http(s)://` address and token of a connected server, for the routes
+/// it serves beside its socket.
+fn http_base(server: &str) -> Result<(String, String), String> {
+    let (url, token) = live(server)?;
     let base = match url.strip_prefix("wss://") {
         Some(rest) => format!("https://{rest}"),
         None => url.replacen("ws://", "http://", 1),

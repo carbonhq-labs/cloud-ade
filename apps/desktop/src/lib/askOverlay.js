@@ -109,7 +109,7 @@ function mountAsk(surface) {
   root.adoptedStyleSheets = [sheet];
   const cursor = new CSSStyleSheet();
   const pin = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M2 22V12a10 10 0 1 1 10 10Z" fill="${BLUE}" stroke="white" stroke-width="1.5"/></svg>`;
-  const scope = board ? '.cs-board[data-tool="Ask"]' : "html";
+  const scope = board ? ':is(.cs-board[data-tool="Ask"], [data-ask-board])' : "html";
   cursor.replaceSync(`${scope}, ${scope} * { cursor: url("data:image/svg+xml,${encodeURIComponent(pin)}") 2 22, crosshair !important; }`);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, cursor];
 

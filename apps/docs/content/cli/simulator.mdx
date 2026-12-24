@@ -1,0 +1,63 @@
+---
+title: iOS simulator
+description: Run an iOS app on a session's own simulator with carbon simulator, then read the screen, tap, type and take screenshots.
+sidebar:
+  order: 6.5
+---
+
+`carbon simulator` drives the session's [iOS simulator](/using-carbon/simulator), the one drawn in its **Simulator** tab. It is mostly for agents: an agent builds the app it just changed, uses it and looks at the result while you watch. It needs a Mac with Xcode.
+
+```bash
+carbon simulator run
+carbon simulator snapshot
+carbon simulator tap "Sign in"
+```
+
+Every verb takes `--session <id>`, which defaults to the session running the command, and `--json`.
+
+## Run the app
+
+| Verb | What it does |
+|---|---|
+| `run [app]` | Builds the checkout's app, installs it and opens it. Name one where there are several. |
+| `apps` | The apps found in the checkout, with the names `run` takes. |
+| `status` | What the simulator and its app are doing. |
+| `logs [--build] [--lines <n>]` | What the app printed, or the last build's log. |
+| `launch <bundle id>` | Opens an installed app. |
+| `url <url>` | Opens a web page or a deep link. |
+| `open` | Starts the simulator, making one the first time. |
+| `close` | Shuts it down. Its apps and data stay. |
+
+A first build can take several minutes, so give `run` a long timeout. If the command is cut off, the build carries on.
+
+A build runs your project's own code, so an agent may `run` only in a session on **Auto** or **Bypass permissions**. In the other permission modes it asks you to press **Run** in the tab.
+
+After the first `run`, Carbon runs the app again at the end of each turn that changed files.
+
+## Read the screen
+
+| Verb | What it does |
+|---|---|
+| `snapshot [--all]` | Each control and piece of text, one per line, with a ref like `@e4`, its role, its words and its frame in points. `--all` adds unlabelled elements. |
+| `screenshot [path]` | Saves a PNG and prints its path. A path you give must be inside the session's checkout. |
+| `wait <text> [--ms <n>]` | Waits for text to be on screen, for 15 seconds unless you say. |
+
+Refs are numbered fresh on every snapshot, so take a new one after anything that changes the screen.
+
+## Act on it
+
+A spot is a ref from the last snapshot, the words on a control, or a point like `120,400`. Words match the first control that says them, so use a ref where two say the same.
+
+| Verb | What it does |
+|---|---|
+| `tap <spot>` | Taps it. `--double` taps twice, `--hold <ms>` keeps the finger down. |
+| `type <text> [--into <spot>]` | Types into the focused field, or taps a field first. |
+| `press <key>` | `enter`, `backspace`, `escape`, `tab`, an arrow, or a button: `home`, `lock`, `app-switcher`, `volume-up`, `volume-down`. |
+| `swipe up\|down\|left\|right [--from <spot>]` | Moves the finger that way, so `up` shows what is below. |
+| `drag <spot> <spot>` | Drags from one spot to another. |
+| `rotate <way>` | `portrait`, `landscape-left`, `landscape-right` or `upside-down`. |
+
+## Limits
+
+- Each command reaches one session's simulator, yours unless you pass `--session`. The simulators you made yourself are out of reach.
+- Controls an app draws without accessibility labels do not show in a snapshot. Tap those by point.

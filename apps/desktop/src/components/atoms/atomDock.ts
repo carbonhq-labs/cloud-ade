@@ -38,10 +38,10 @@ export function newAtomDock(session: string, open = true): AtomDock {
 /// own, so Changes, PR and Issues are its tasks' alone. Plan stays for a plan
 /// card's View plan, with no button of its own.
 export const ATOM_TOOLS: readonly PanelTab[] = tabOrder({
-  pr: false, docs: true, design: true, issue: false, more: true, plan: true,
+  pr: false, docs: true, design: true, issue: false, more: true, plan: true, simulator: true,
 }).filter((tab) => tab !== "changes");
 
-export const ATOM_TOOL_BUTTONS: readonly AtomPaneTab[] = ["atom", "terminal", "browser", "design", "docs", "more"];
+export const ATOM_TOOL_BUTTONS: readonly AtomPaneTab[] = ["atom", "terminal", "browser", "simulator", "design", "docs", "more"];
 
 export function showAtomTab(dock: AtomDock, tab: AtomPaneTab): AtomDock {
   if (tab === "terminal") return { ...dock, open: true, active: "terminal", terminals: true };
