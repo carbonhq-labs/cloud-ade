@@ -92,9 +92,9 @@ use std::path::PathBuf;
 /// answers like success.
 /// v44 adds `carbon routine`, which an older app cannot parse.
 /// v45 adds `carbon simulator`, which an older app cannot parse.
-/// v46 adds `--page` and `--no-images` on `canvas read`. An older app cannot
+/// v47 adds `--page` and `--no-images` on `canvas read`. An older app cannot
 /// parse either, and a plain read still goes out as v23.
-pub const PROTOCOL_VERSION: u32 = 46;
+pub const PROTOCOL_VERSION: u32 = 47;
 
 /// The version a request needs once the server must hold it under the calling
 /// session's permission ceiling. One name, so a renumber is one edit.
@@ -199,7 +199,7 @@ impl Request {
             | Request::ListShares(_) => 10,
             Request::SetRemoteAccess(_) => 11,
             Request::WriteIssue(_) => 13,
-            Request::Canvas(canvas) if canvas.command.needs_scoped_read() => 46,
+            Request::Canvas(canvas) if canvas.command.needs_scoped_read() => 47,
             Request::Canvas(canvas::CanvasRequest { command: canvas::CanvasCommand::Rename { .. }, .. }) => 32,
             Request::Canvas(canvas) if canvas.command.needs_code_round_trip() => 31,
             Request::Canvas(canvas) if canvas.command.needs_design_verbs() => 29,
@@ -2196,7 +2196,7 @@ mod tests {
             project: ".".into(), folder: String::new(), canvas: None, revision: None,
             command: canvas::CanvasCommand::Read(canvas::ReadOptions { page: None, no_images: true }),
         });
-        assert_eq!(scoped_read.version(), 46);
+        assert_eq!(scoped_read.version(), 47);
         let newest = old
             .iter()
             .chain(&drafts)
@@ -2246,7 +2246,7 @@ mod tests {
         use canvas::{CanvasCommand, ReadOptions};
         let plain = serde_json::to_value(CanvasCommand::Read(ReadOptions::default())).unwrap();
         assert_eq!(plain, serde_json::json!({"group": "read", "args": null}));
-        // What every CLI before v46 sent.
+        // What every CLI before v47 sent.
         let old: CanvasCommand = serde_json::from_str(r#"{"group":"read"}"#).unwrap();
         assert!(matches!(old, CanvasCommand::Read(o) if o == ReadOptions::default()));
         let scoped = CanvasCommand::Read(ReadOptions { page: Some("page-2".into()), no_images: true });

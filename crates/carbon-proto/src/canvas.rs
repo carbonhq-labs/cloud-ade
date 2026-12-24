@@ -53,7 +53,7 @@ pub struct ExportSvg {
 }
 
 /// What a `read` leaves out. A full read crosses as `"args": null`, the one
-/// `read` a server before v46 parses; any other shape needs v46.
+/// `read` a server before v47 parses; any other shape needs v47.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "clap", derive(clap::Args))]
 #[serde(from = "Option<ReadScope>", into = "Option<ReadScope>")]
@@ -986,7 +986,7 @@ impl LayerAction {
 }
 
 impl CanvasCommand {
-    /// Whether this is a page or image-free read, which a server before v46 cannot parse.
+    /// Whether this is a page or image-free read, which a server before v47 cannot parse.
     pub fn needs_scoped_read(&self) -> bool {
         matches!(self, Self::Read(options) if options.is_partial())
     }
