@@ -1862,6 +1862,169 @@ export async function runChecks({
     ok("a video the browser cannot play says so", said);
   });
 
+  await step("react layers", async () => {
+    const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    const page = layer("Home").page;
+    const make = (name: string, x: number, y: number, code: string, hugs = false) => {
+      const l = { ...newLayer("React", page, null, x, y), name, code };
+      l.style = { ...l.style, ...(hugs ? { width: "fit-content", height: "fit-content" } : { width: "160px", height: "100px" }) };
+      return l;
+    };
+    const box = (w: string, h = "40px") => `export default () => <div style={{ width: ${w}, height: "${h}", background: "#2f6bff" }} />;`;
+    // The frame's page is out of this page's reach, so what it can reach comes back as a width.
+    const probe = `const open = (run) => { try { run(); return 1; } catch { return 0; } };
+const reached = [
+  () => { if (self.origin !== "null") return; throw 0; },
+  () => parent.document.title,
+  () => localStorage.length,
+  () => { if (!document.cookie) throw 0; }, // WebKit answers an empty string rather than throwing
+  () => { if (!window.__TAURI_INTERNALS__) throw 0; },
+].map(open);
+export default () => <div style={{ width: reached.reduce((n, r) => n + r, 0) * 100 + 50, height: 30 }} />;`;
+    const made = [
+      make("Hugger", 900, 240, box('"120px"'), true),
+      make("Probe", 900, 320, probe, true),
+      make("Fixed", 1100, 240, box('"100%"', "100%")),
+      make("Uncompiled", 1100, 360, "export default () => <div>;"),
+      make("Crashing", 1100, 480, `export default () => { throw Error("no such list"); };`),
+      make("Late error", 1100, 600, `import { useEffect } from "react";
+export default () => { useEffect(() => { setTimeout(() => { throw Error("late trouble"); }); }, []); return <p>Still here</p>; };`),
+    ];
+    document.cookie = "canvas-check=1";
+    let loads = 0;
+    const loaded = (e: Event) => void (e.target instanceof HTMLIFrameElement && loads++);
+    document.addEventListener("load", loaded, true);
+    const frameOf = (name: string) => elOf(name)?.querySelector("iframe");
+    const running = (name: string) => !!frameOf(name) && !elOf(name).querySelector(".cs-placeholder");
+    try {
+      await disk.edit((d) => ({ ...d, elements: [...d.elements, ...made] }), true);
+      api().fit();
+      await until(() => ["Hugger", "Probe", "Fixed", "Late error"].every(running), 15000);
+      ok("React layers run their components", ["Hugger", "Probe", "Fixed", "Late error"].every(running));
+      await until(() => (elOf("Hugger") as HTMLElement).offsetWidth === 120, 3000);
+      await click(row("Hugger"));
+      const size = () => document.querySelector(".cs-selection")!.getAttribute("data-size");
+      ok("a hugging component sizes its layer and the size badge", size() === "120 Hug × 40 Hug", String(size()));
+      const width = document.querySelector<HTMLInputElement>('.cs-dimensions input[aria-label="W"]')?.value;
+      ok("the inspector reads the component's size", width === "120", String(width));
+      const sizing = document.querySelector<HTMLElement>('[aria-label="width sizing"]')!;
+      ok("the inspector offers Hug", sizing.textContent === "Hug" && !sizing.hasAttribute("disabled"), sizing.textContent ?? "");
+      const reach = (elOf("Probe") as HTMLElement).offsetWidth;
+      ok("the frame reaches nothing of Carbon's", reach === 50, `width ${reach}, 50 when every try is blocked`);
+      const sandbox = [...document.querySelectorAll(".cs-board iframe")].map((f) => f.getAttribute("sandbox"));
+      ok("every frame is sandboxed without its origin", sandbox.length > 0 && sandbox.every((v) => v === "allow-scripts allow-forms"), sandbox.join(" | "));
+      const said = (name: string, part: string) => elOf(name).querySelector(part)?.textContent ?? "";
+      ok("a compile error shows on its layer", said("Uncompiled", ".ce-react-error").startsWith("Line 1"), said("Uncompiled", ".ce-react-error"));
+      await until(() => !!said("Crashing", ".ce-react-error") && !!said("Late error", ".cs-react-note"), 3000);
+      ok("a crash shows on its layer", said("Crashing", ".ce-react-error") === "no such list", said("Crashing", ".ce-react-error"));
+      ok("a later error shows over the running component", said("Late error", ".cs-react-note") === "late trouble" && running("Late error"));
+
+      const before = loads;
+      const drag0 = { ...layer("Fixed") };
+      await drag(elOf("Fixed"), center(elOf("Fixed")), 30, 20);
+      ok("a drag over the component moves its layer", layer("Fixed").x !== drag0.x && selectedNames().join() === "Fixed", `x ${drag0.x}→${layer("Fixed").x}`);
+      const home = api().viewport.get();
+      for (const zoom of [home.zoom * 2, home.zoom / 2, home.zoom]) {
+        api().viewport.setViewport({ ...home, zoom });
+        await pause(250);
+      }
+      // Far enough that the board culls everything, then back.
+      api().viewport.setViewport({ ...home, x: home.x - 20000 });
+      await pause(400);
+      const away = !!frameOf("Fixed") && !elOf("Note");
+      api().viewport.setViewport(home);
+      await pause(400);
+      await disk.edit((d) => ({ ...d, elements: d.elements.map((l) => (l.name === "Note" ? { ...l, y: l.y + 1 } : l)) }), true);
+      await pause(200);
+      ok("a culled page keeps its frames", away);
+      ok("drags, zooms, pans and outside edits reload no frame", loads === before, `${loads - before} loads`);
+
+      const live = () => frameOf("Fixed")?.dataset.live === "true" && !frameOf("Fixed")!.inert;
+      const enter = () => pointer(elOf("Fixed"), "dblclick", center(elOf("Fixed")).x, center(elOf("Fixed")).y);
+      await click(elOf("Fixed"));
+      ok("a selected component takes no input", !live());
+      enter();
+      await frame();
+      ok("a double-click enters the component", live() && document.activeElement === frameOf("Fixed"));
+      key(board, "Escape");
+      await frame();
+      ok("Escape leaves it and keeps the selection", !live() && selectedNames().join() === "Fixed", selectedNames().join());
+      key(board, "Enter");
+      await frame();
+      ok("Enter enters it", live());
+      await click(row("Note"));
+      ok("picking another layer leaves it", !live());
+      await click(elOf("Fixed"));
+      enter();
+      await frame();
+      api().setTool("hand");
+      await frame();
+      ok("the Hand tool leaves it", !live());
+      api().setTool("select");
+
+      const list = make("List", 900, 420, `import { useEffect, useState } from "react";
+export default () => {
+  const [rows, setRows] = useState(2);
+  useEffect(() => { if (rows < 7) { const t = setTimeout(() => setRows(rows + 1), 150); return () => clearTimeout(t); } }, [rows]);
+  return <div style={{ width: 90, height: rows * 40 }} />;
+};`, true);
+      await disk.edit((d) => ({ ...d, elements: [...d.elements, list] }), true);
+      const heights: number[] = [];
+      await until(() => {
+        const h = document.querySelector<HTMLElement>(`[data-layer="${list.id}"]`)?.offsetHeight ?? 0;
+        if (h && running("List") && h !== heights.at(-1)) heights.push(h);
+        return h === 280;
+      }, 8000);
+      ok("a growing list only grows its layer", heights.at(-1) === 280 && heights.every((h, i) => !i || h > heights[i - 1]), heights.join(" → "));
+
+      const outside = document.createElement("textarea");
+      document.body.append(outside);
+      try {
+        await click(elOf("Fixed"));
+        enter();
+        await frame();
+        outside.focus();
+        const reloads = loads;
+        await disk.edit((d) => ({ ...d, elements: d.elements.map((l) => (l.name === "Fixed" ? { ...l, code: l.code + "\n" } : l)) }), true);
+        await until(() => loads > reloads && running("Fixed"), 8000);
+        ok("new code for an entered component leaves the keyboard where the reader types", loads > reloads && document.activeElement === outside);
+      } finally {
+        outside.remove();
+      }
+      await click(elOf("Fixed"));
+      enter();
+      await frame();
+      await click(row("Fixed"));
+      api().remove();
+      await frame();
+      const there = () => doc().elements.some((l) => l.name === "Fixed");
+      const gone = !there();
+      api().undo();
+      await until(there, 3000);
+      await frame();
+      ok("a component deleted while entered comes back not entered", gone && there() && !!elOf("Fixed") && !live());
+
+      // A page of components starts a couple at a time.
+      let most = 0;
+      const watch = new MutationObserver(() => {
+        most = Math.max(most, document.querySelectorAll(".cs-board .cs-placeholder + iframe").length);
+      });
+      watch.observe(board, { childList: true, subtree: true });
+      const many = Array.from({ length: 12 }, (_, i) => make("Tile " + i, 900 + (i % 4) * 170, 760 + Math.floor(i / 4) * 110, box('"100%"', "100%")));
+      await disk.edit((d) => ({ ...d, elements: [...d.elements, ...many] }), true);
+      api().fit();
+      const all = await until(() => many.every((l) => running(l.name)), 20000);
+      watch.disconnect();
+      ok("many components start two at a time", !!all && most > 0 && most <= 2, `${most} at once`);
+    } finally {
+      document.removeEventListener("load", loaded, true);
+      document.cookie = "canvas-check=; max-age=0";
+      await disk.edit((d) => ({ ...d, elements: d.elements.filter((l) => l.kind !== "React") }), true);
+      api().fit();
+      await frame();
+    }
+  });
+
   await step("visual inspector", async () => {
     api().setPage(layer("Home").page);
     const select = async (...names: string[]) => {

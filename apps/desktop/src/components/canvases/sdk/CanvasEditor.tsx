@@ -13,7 +13,7 @@ import { canvasKey, type CanvasFile } from "@/lib/canvasFile";
 import { EmbeddedCanvas, useEditorStatus } from "@/lib/canvasWindow";
 import type { Project } from "@/types/events";
 import { useCanvasDocument, useCanvasSaving, type CanvasSession } from "../useCanvasDocument";
-import { EditorInspector, EditorNav, EditorNotice, EditorRoot, EditorStage, useEditorPages, useEditorState, type CanvasSdkApi } from "./parts";
+import { ComponentsNotice, EditorInspector, EditorNav, EditorNotice, EditorRoot, EditorStage, useEditorPages, useEditorState, type CanvasSdkApi } from "./parts";
 import { EditorTransfer, ImportTool, TransferActions, TransferNotice } from "./Transfer";
 import { useAgentPresence, usePreviewAgent, useSteadyDraft } from "./useAgentPresence";
 import type { Agent } from "./primitive";
@@ -211,6 +211,7 @@ export function CanvasEditor({
     <>
       <EditorNotice />
       <TransferNotice />
+      <ComponentsNotice file={session.file} />
       {waiting ? (
         <WaitingDraft key={waiting} session={session} agent={agent} stale={!draft} />
       ) : draft && (

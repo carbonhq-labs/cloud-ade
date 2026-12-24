@@ -61,6 +61,16 @@ export async function captureBoard(
       image.style.cssText = "display:block;width:100%;height:100%;object-fit:contain";
       video.replaceWith(image);
     });
+    // A React frame's pixels are out of reach by design, and its copy would run the component again.
+    copy.querySelectorAll<HTMLIFrameElement>("iframe").forEach((frame) => {
+      const name = document.createElement("span");
+      name.className = "cs-placeholder";
+      name.textContent = "React · " + frame.title;
+      Object.assign(name.style, { width: frame.style.width, height: frame.style.height });
+      const said = frame.parentElement!.querySelector(":scope > .cs-placeholder, :scope > .ce-react-error");
+      if (said) frame.remove();
+      else frame.replaceWith(name);
+    });
     world.append(copy);
   }
   world.style.transform = `translate(${view.x - rect.x}px, ${view.y - rect.y}px) scale(${view.zoom})`;
@@ -81,7 +91,9 @@ export async function captureBoard(
   document.body.append(surface);
   try {
     const { default: render } = await import("html2canvas-pro");
-    const image = await render(surface, { width, height, scale: 1, logging: false, backgroundColor: null });
+    const image = await render(surface, { width, height, scale: 1, logging: false, backgroundColor: null,
+      // The renderer copies the whole page first, and copying a React frame starts it again.
+      ignoreElements: (el) => el.tagName === "IFRAME" });
     return drawMarkup(image, view, page, rect, pin);
   } finally {
     surface.remove();
