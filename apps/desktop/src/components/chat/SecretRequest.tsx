@@ -281,6 +281,7 @@ function MaskedField({
   const shared = {
     id,
     name: field.id,
+    "data-dictation-field": "secret",
     disabled,
     autoComplete: "off",
     autoCorrect: "off",

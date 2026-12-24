@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { invoke, listen } from "@/lib/transport";
 
+import { cardDictation } from "@/lib/cardDictation";
 import { microphonePermission, noMicrophoneAudio } from "@/lib/microphone";
 import { playDictationSound } from "@/lib/sound";
 import type { DownloadProgress, TranscribeOutcome, TranscriptionStatus } from "@/types/events";
@@ -168,7 +169,7 @@ const LEVEL_MS = 50;
 /// nothing. The first build returned an empty string for all of them, and a
 /// denied microphone — which macOS answers with silence rather than an error —
 /// was indistinguishable from a model that did not work.
-export function useRecorder<T>({
+export function useRecorder({
   target,
   onText,
   onNeedsModel,
@@ -182,8 +183,8 @@ export function useRecorder<T>({
   /// `onText` filed the words under whichever session happened to be selected
   /// when the model finished — words spoken about one task landing in another's
   /// draft, silently.
-  target: T;
-  onText: (text: string, target: T) => void;
+  target: string | null;
+  onText: (text: string, target: string | null) => void;
   onNeedsModel: () => void;
   /// Something the reader has to be told. `null` clears it.
   onMessage: (message: string | null) => void;
@@ -205,8 +206,8 @@ export function useRecorder<T>({
   // The live value, so `start` can take a copy without depending on it.
   const liveTarget = useRef(target);
   liveTarget.current = target;
-  // The copy taken when recording began, which is what `onText` is given.
-  const pinnedTarget = useRef(target);
+  // A retry belongs to the same field even if the reader has moved on.
+  const pinnedTarget = useRef<{ session: string | null; card?: ReturnType<typeof cardDictation> }>({ session: target });
 
   // Claimed synchronously, because `state` only moves once the IPC it is waiting
   // on resolves — so two ⌘D presses inside that gap both read `idle` and both
@@ -241,7 +242,7 @@ export function useRecorder<T>({
     };
   }, [state]);
 
-  const start = useCallback(async (targetOverride?: T) => {
+  const start = useCallback(async (targetOverride?: string) => {
     if (inFlight.current) return;
     inFlight.current = true;
     handlers.current.onMessage(null);
@@ -249,10 +250,11 @@ export function useRecorder<T>({
     // and the IPC below is a real gap — switching sessions inside it pinned the
     // session arrived at rather than the one spoken from, which is the exact bug
     // pinning exists to stop, just through a smaller window.
-    const spokenFrom = targetOverride === undefined ? liveTarget.current : targetOverride;
+    const session = targetOverride ?? liveTarget.current;
+    const card = targetOverride === undefined ? cardDictation(session) : undefined;
 
     try {
-      const refusal = await invoke<{ kind: string } | null>("start_transcription");
+      const refusal = await invoke<{ kind: string } | null>("start_transcription", { secret: !!card?.secret });
 
       if (refusal?.kind === "needsModel") {
         handlers.current.onNeedsModel();
@@ -266,7 +268,7 @@ export function useRecorder<T>({
 
       // Committed only once the mic is actually open, so a refusal leaves the
       // previous recording's target alone.
-      pinnedTarget.current = spokenFrom;
+      pinnedTarget.current = { session, card };
       // And leaves the kept recording on offer, for the same reason. Talking
       // again is the reader answering that offer — but a press that never
       // opened the microphone is not talking again, and clearing it above the
@@ -290,18 +292,22 @@ export function useRecorder<T>({
   /// from the stop that preceded it.
   const apply = useCallback((outcome: TranscribeOutcome) => {
     switch (outcome.kind) {
-      case "text":
+      case "text": {
         // The pair closes here rather than where the microphone did, since the
         // wait between the two is what the reader is listening for the end of.
         // Only on words: the outcomes below say their own piece, and this tone
         // would be claiming something landed.
-        playDictationSound("stop");
         setSavedAudio(null);
-        handlers.current.onText(outcome.value, pinnedTarget.current);
+        const { session, card } = pinnedTarget.current;
+        if (card && !card.insert(outcome.value)) {
+          handlers.current.onMessage("Couldn’t add dictation to the original field. The recording was discarded.");
+          break;
+        }
+        if (!card) handlers.current.onText(outcome.value, session);
+        playDictationSound("stop");
         break;
+      }
       case "needsModel":
-        // The audio is kept, so downloading a model and pressing Retry gets the
-        // words already spoken rather than asking for them a second time.
         setSavedAudio(outcome.value.audioPath);
         handlers.current.onNeedsModel();
         break;
@@ -315,6 +321,10 @@ export function useRecorder<T>({
         handlers.current.onMessage("Nothing was said.");
         break;
       case "failed":
+        if (pinnedTarget.current.card?.secret) {
+          handlers.current.onMessage("Transcription failed. Carbon doesn’t save secret recordings. Please try again.");
+          break;
+        }
         setSavedAudio(outcome.value.audioPath);
         handlers.current.onMessage(
           outcome.value.audioPath

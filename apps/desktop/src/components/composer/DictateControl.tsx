@@ -93,6 +93,7 @@ export default function DictateControl({
               type="button"
               variant="ghost"
               size="icon-sm"
+              data-dictation-control
               onClick={onCancel}
               aria-label="Discard recording"
               className="rounded-full text-muted-foreground"
@@ -115,6 +116,8 @@ export default function DictateControl({
             <Button
               type="button"
               size="icon-sm"
+              data-dictation-control
+              onMouseDown={event => event.preventDefault()}
               onClick={onStop}
               aria-label="Stop and transcribe"
               className="rounded-full"
@@ -138,6 +141,8 @@ export default function DictateControl({
           type="button"
           variant="ghost"
           size="icon-sm"
+          onMouseDown={event => event.preventDefault()}
+          data-dictation-control
           onClick={onStart}
           aria-label="Dictate"
           className="rounded-full text-muted-foreground"
@@ -186,6 +191,7 @@ export default function DictateControl({
           <Button
             type="button"
             size="icon-sm"
+            data-dictation-control
             onClick={onRetry}
             aria-label="Transcribe the recording again"
             className="rounded-full"

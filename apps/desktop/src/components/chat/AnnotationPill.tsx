@@ -164,6 +164,7 @@ function Row({
         <textarea
           // Focused on open: the pencil was the reader asking to type.
           autoFocus
+          data-dictation-field="text"
           rows={2}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}

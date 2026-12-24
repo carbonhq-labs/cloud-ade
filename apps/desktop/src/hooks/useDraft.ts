@@ -51,13 +51,14 @@ export function readDraft(sessionId: string | null): string {
 /// than eating it. The join is skipped where the draft already ends in
 /// whitespace, or a second dictation lands two spaces in.
 export function appendToDraft(sessionId: string | null, text: string) {
-  const trimmed = text.trim();
-  if (!trimmed) return;
-
   const current = readDraft(sessionId);
-  const join = !current || /\s$/.test(current) ? "" : " ";
+  const suffix = dictationSuffix(current, text);
+  if (suffix) writeDraft(sessionId, current + suffix);
+}
 
-  writeDraft(sessionId, current + join + trimmed);
+export function dictationSuffix(current: string, text: string) {
+  const trimmed = text.trim();
+  return trimmed && current && !/\s$/.test(current) ? " " + trimmed : trimmed;
 }
 
 /// Whether a session's draft holds anything, without subscribing to what it
