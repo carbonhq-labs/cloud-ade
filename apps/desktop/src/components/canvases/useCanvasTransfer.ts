@@ -11,6 +11,7 @@ import { canvasBoardMetrics, measureExport } from "./measureExport";
 import { prepareCanvasSave } from "./canvasSave";
 import { exportSvg } from "./svgExport.js";
 import { checkMediaBytes, fitMedia, importMedia, mediaExtensions, mediaType } from "./mediaImport";
+import { LAYERS_TYPE } from "./layerClipboard";
 
 type DropPoint = { x: number; y: number; board: Element };
 
@@ -35,6 +36,7 @@ export function useCanvasTransfer({
   tool,
   select,
   surface,
+  pasteLayers,
 }: {
   root: RefObject<HTMLElement | null>;
   session: CanvasSession;
@@ -47,6 +49,8 @@ export function useCanvasTransfer({
   // Which elements are the board and the layers list, since each editor draws its own. A locked
   // surface takes nothing in, so an agent's preview never gets a layer written under it.
   surface: { board: string; layers: string; locked?: boolean };
+  /** Takes layers copied off a canvas, as the clipboard holds them. */
+  pasteLayers?: (raw: string) => void;
 }) {
   const [notice, setNotice] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -206,7 +210,17 @@ export function useCanvasTransfer({
         )
           return;
         const data = e.clipboardData,
-          media = Array.from(data.files).filter(f => mediaType(f.name, f.type));
+          layers = pasteLayers && data.getData(LAYERS_TYPE);
+        if (layers) {
+          e.preventDefault();
+          try {
+            pasteLayers(layers);
+          } catch (error) {
+            fail(error);
+          }
+          return;
+        }
+        const media = Array.from(data.files).filter(f => mediaType(f.name, f.type));
         if (media.length) {
           e.preventDefault();
           void insert(media).catch(fail);

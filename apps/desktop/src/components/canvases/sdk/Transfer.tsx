@@ -4,11 +4,12 @@ import { ToolbarButton } from "@ui-sdk/react/toolbar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { mediaAccept } from "../mediaImport";
+import { LAYERS_TYPE, readLayers } from "../layerClipboard";
 import type { CanvasSession } from "../useCanvasDocument";
 import { useCanvasTransfer } from "../useCanvasTransfer";
 import { IconAction, Shortcut, useEditorState } from "./parts";
 import { soleLayer } from "./doc";
-import { typing } from "./primitive";
+import { typing, typingAt } from "./primitive";
 
 type Transfer = ReturnType<typeof useCanvasTransfer>;
 const TransferState = createContext<(Transfer & { layer: boolean; locked: boolean }) | null>(null);
@@ -19,9 +20,10 @@ const useTransfer = () => {
 };
 
 /**
- * Files in and layers out, through `useCanvasTransfer`: paste SVG markup or media, drop or
- * pick files (⌘⇧K), copy a layer as SVG (⌘⇧C), export PNG, SVG or PDF. Renders inside EditorRoot,
- * since it reads the selection, and listens on the editor's root for what reaches it there.
+ * Files in and layers out, through `useCanvasTransfer`: copy, cut and paste layers (⌘C, ⌘X, ⌘V),
+ * paste SVG markup or media, drop or pick files (⌘⇧K), copy a layer as SVG (⌘⇧C), export PNG, SVG
+ * or PDF. Renders inside EditorRoot, since it reads the selection, and listens on the editor's root
+ * for what reaches it there.
  */
 export function EditorTransfer({ root, session, children }: { root: RefObject<HTMLElement | null>; session: CanvasSession; children: ReactNode }) {
   const { doc, page, selected, tool, locked, api } = useEditorState();
@@ -40,6 +42,7 @@ export function EditorTransfer({ root, session, children }: { root: RefObject<HT
       api.setTool("select");
     },
     surface: { board: ".cs-board", layers: ".cs-tree", locked },
+    pasteLayers: (raw) => void api.paste(readLayers(raw)),
   });
   const latest = useRef({ transfer, layer, locked });
   latest.current = { transfer, layer, locked };
@@ -50,8 +53,27 @@ export function EditorTransfer({ root, session, children }: { root: RefObject<HT
     const paste = (e: ClipboardEvent) => latest.current.transfer.events.onPaste(e as unknown as React.ClipboardEvent);
     const over = (e: DragEvent) => latest.current.transfer.events.onDragOver(e as unknown as React.DragEvent);
     const drop = (e: DragEvent) => latest.current.transfer.events.onDrop(e as unknown as React.DragEvent);
+    const onLayers = (t: EventTarget | null) => t instanceof Element && el.contains(t) && !!t.closest(".cs-board, .cs-tree") && !typingAt(t);
+    // On `document`: with no text selected, the browser fires copy at `body`, so focus says whose it is.
+    const clip = (e: ClipboardEvent) => {
+      if (!e.clipboardData || !onLayers(document.activeElement)) return;
+      const text = api.copy();
+      if (!text) return;
+      e.clipboardData.setData(LAYERS_TYPE, text);
+      e.preventDefault();
+      if (e.type === "cut") api.remove();
+    };
     const keys = (e: KeyboardEvent) => {
       const { transfer, layer, locked } = latest.current;
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (e.code === "KeyC" || e.code === "KeyX") && onLayers(e.target)) {
+        if (!api.view().selected.length) return;
+        // The command fires the copy event with no text selected, and on Ctrl where ⌘ is the
+        // platform's chord. Taking the key keeps the native copy from writing a second time.
+        document.execCommand(e.code === "KeyC" ? "copy" : "cut");
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey || typing(e)) return;
       if (e.code === "KeyC" && layer) transfer.copy();
       else if (e.code === "KeyK" && !locked) transfer.pick();
@@ -64,13 +86,17 @@ export function EditorTransfer({ root, session, children }: { root: RefObject<HT
     el.addEventListener("dragover", over);
     el.addEventListener("drop", drop);
     el.addEventListener("keydown", keys);
+    document.addEventListener("copy", clip);
+    document.addEventListener("cut", clip);
     return () => {
+      document.removeEventListener("copy", clip);
+      document.removeEventListener("cut", clip);
       el.removeEventListener("paste", paste);
       el.removeEventListener("dragover", over);
       el.removeEventListener("drop", drop);
       el.removeEventListener("keydown", keys);
     };
-  }, [root]);
+  }, [root, api]);
   return (
     <TransferState.Provider value={{ ...transfer, layer: !!layer, locked }}>
       {children}

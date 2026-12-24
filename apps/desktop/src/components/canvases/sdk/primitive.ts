@@ -15,7 +15,8 @@ import {
   type TreeReorderDraft,
   type Viewport,
 } from "@ui-sdk/core";
-import { degrees, type Document, type Layer, type LayerKind } from "@/components/canvases/document";
+import { degrees, duplicateLayer, type Document, type Layer, type LayerKind } from "@/components/canvases/document";
+import { copyLayers, pasteLayers, type Clip } from "@/components/canvases/layerClipboard";
 import { measureSelection, preservesFlow, selectionRoots, wrapLayers } from "@/components/canvases/layerSelection";
 import { pageLayers } from "@/components/canvases/pageLayers";
 import { isShapeTool, shapeGeometry, type ShapeTool } from "@/components/canvases/shapeTools";
@@ -39,6 +40,7 @@ import {
   duplicate,
   inFlow,
   drawnLayer,
+  originOf,
   fitPaths,
   remove,
   reparent,
@@ -184,8 +186,9 @@ const derive = (doc: Document, page: string) => ({
 });
 
 /** The key went to a field, editable text or a playing video's controls, so it is theirs, not the canvas's. */
-export const typing = (event: Event) => {
-  const t = event.target;
+export const typing = (event: Event) => typingAt(event.target);
+/** `typing` for an element with focus, where the event names none: a clipboard event lands on `body`. */
+export const typingAt = (t: EventTarget | null) => {
   return t instanceof HTMLElement && (
     t.isContentEditable ||
     ["INPUT", "TEXTAREA", "SELECT", "VIDEO"].includes(t.tagName) ||
@@ -537,10 +540,11 @@ export const canvasEditor = definePrimitive({
         return el ? [rectIn(el, at)] : [];
       });
     };
-    let control = false, shiftHeld = false;
+    let control = false, shiftHeld = false, altHeld = false;
     const resizeModifiers = (event: PointerEvent) => {
       control = event.ctrlKey;
       shiftHeld = event.shiftKey;
+      altHeld = event.altKey;
     };
     window.addEventListener("pointermove", resizeModifiers, true);
     let proportionalDraft: ResizeDraft | null = null;
@@ -658,18 +662,33 @@ export const canvasEditor = definePrimitive({
       draft: "moving",
       // An auto layout child has no position of its own: a drag drops it where the insertion
       // line was, and an arrow key steps it one place along the flow.
-      set: (value) => {
+      set: (value, details) => {
         let doc = get().doc;
         const all = byId(doc);
-        const free: typeof value = {};
-        for (const [key, at] of Object.entries(value)) {
+        const moved = Object.entries(value).filter(([key, at]) => {
           const l = all.get(key);
-          if (!l || (at.x === l.x && at.y === l.y)) continue;
+          return l && (at.x !== l.x || at.y !== l.y);
+        });
+        // ⌥ held at the drop leaves the layers where they were and moves copies, in the same commit.
+        const copies = new Map<string, string>();
+        if (details.reason === "drag" && (details.event as PointerEvent | undefined)?.altKey)
+          for (const [key] of moved) {
+            const { elements, copies: [copy] } = duplicateLayer(doc, { id: key });
+            doc = { ...doc, elements };
+            copies.set(key, copy.id);
+          }
+        const free: typeof value = {};
+        for (const [key, at] of moved) {
+          const l = all.get(key)!,
+            id = copies.get(key) ?? key;
           if (!inFlow(doc, l)) {
             const delta = localDelta(parentTransform(doc, key), at.x - l.x, at.y - l.y);
-            free[key] = { x: l.x + delta.x, y: l.y + delta.y };
-          } else if (landing?.key === key) doc = reparent(doc, key, landing.parent, landing.index);
-          else {
+            free[id] = { x: l.x + delta.x, y: l.y + delta.y };
+          } else if (landing?.key === key) {
+            // The landing counted siblings without the dragged layer, which a copy leaves in place.
+            const stays = doc.elements.filter((x) => x.parent === l.parent && x.id !== id).findIndex((x) => x.id === key);
+            doc = reparent(doc, id, landing.parent, id !== key && landing.index >= stays ? landing.index + 1 : landing.index);
+          } else {
             const siblings = doc.elements.filter((x) => x.parent === l.parent);
             const step = Math.sign(at.x - l.x + at.y - l.y);
             const index = Math.max(0, Math.min(siblings.length - 1, siblings.indexOf(l) + step));
@@ -677,7 +696,7 @@ export const canvasEditor = definePrimitive({
           }
         }
         landing = null;
-        return commit(withPositions(doc, free));
+        return commit(withPositions(doc, free), copies.size ? { selected: [...copies.values()] } : {});
       },
       group: (key) => (get().selected.includes(key) ? topmost(get().doc, get().selected) : [key]),
       scale: () => get().viewport.zoom,
@@ -835,7 +854,10 @@ export const canvasEditor = definePrimitive({
 
     const onKeyUp = (event: KeyboardEvent) => {
       if (event.key === " ") context.store.set({ panning: false });
-      if (event.key === "Alt") context.store.set({ measuring: false });
+      if (event.key === "Alt") {
+        altHeld = false;
+        context.store.set({ measuring: false });
+      }
     };
     // ⌥ measures wherever focus is, as in Figma, so it is read off the window.
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1024,7 +1046,37 @@ export const canvasEditor = definePrimitive({
     const unsubscribeFolds = context.store.subscribe((_, __, changed) => {
       if (changed.includes("selected")) reveal(get().selected);
     });
+    // ⌥ through a drag leaves a still copy of each dragged layer where it was, since that is where the
+    // drop leaves the original. A clone of the drawn element, kept out of hit tests and the tree.
+    let standIns: HTMLElement[] = [];
+    const unsubscribeStandIns = context.store.subscribe((_, __, changed) => {
+      if (!changed.includes("moving") && !changed.includes("measuring")) return;
+      // The key, or the pointer's own flag where ⌥ went down before the window had focus.
+      const s = get(),
+        want = !!s.moving && (s.measuring || altHeld);
+      if (want === !!standIns.length) return;
+      for (const el of standIns) el.remove();
+      standIns = [];
+      for (const key of want ? s.moving!.keys : []) {
+        const el = element(key),
+          layer = layers().get(key);
+        // A copy in auto layout would take a place in the flow and push its siblings along.
+        if (!el || !layer || inFlow(s.doc, layer)) continue;
+        const copy = el.cloneNode(true) as HTMLElement;
+        for (const node of [copy, ...copy.querySelectorAll("[data-layer]")]) {
+          for (const attr of ["data-layer", "data-selected", "data-drafted", "data-lifted", "id"]) node.removeAttribute(attr);
+        }
+        for (const prop of ["translate", "--move-x", "--move-y"]) copy.style.removeProperty(prop);
+        copy.inert = true;
+        copy.setAttribute("aria-hidden", "true");
+        copy.style.pointerEvents = "none";
+        el.before(copy);
+        standIns.push(copy);
+      }
+    });
     context.onDestroy(() => {
+      unsubscribeStandIns();
+      for (const el of standIns) el.remove();
       unsubscribeDrafts();
       for (const frame of lowering.values()) cancelAnimationFrame(frame);
       cancelAnimationFrame(reliftFrame);
@@ -1309,6 +1361,48 @@ export const canvasEditor = definePrimitive({
         if (!get().selected.length) return;
         const { doc, copies } = duplicate(get().doc, get().selected);
         commit(doc, { selected: copies });
+      },
+      /** The selection as clipboard text, each top-level layer placed where it shows on the page. */
+      copy(): string | undefined {
+        const { doc, selected } = get();
+        if (!selected.length) return;
+        return copyLayers(doc, selected, (id) => {
+          const f = frameOf(id);
+          if (f) return { x: round(f.left), y: round(f.top) };
+          const o = originOf(doc, id),
+            l = layers().get(id)!;
+          return { x: o.x + l.x, y: o.y + l.y };
+        });
+      },
+      /**
+       * Pastes layers into the one selected frame, else beside the selection, else onto the page.
+       * They keep their place on the page while it is in view, and land centred otherwise.
+       */
+      paste(clip: Clip) {
+        const { doc, page, selected, viewport: v } = get();
+        if (frozen()) return false;
+        const all = layers();
+        const chosen = topmost(doc, selected).flatMap((id) => all.get(id) ?? []).filter((l) => l.page === page);
+        // A frame pasted with itself selected goes beside it, not into itself.
+        const into = chosen.length === 1 && chosen[0].kind === "Frame" && !chosen[0].group && !clip.elements.some((l) => l.id === chosen[0].id);
+        let parent = into ? chosen[0].id : (chosen[0]?.parent ?? null);
+        if (parent && locked(parent)) parent = null;
+        let area: Rect | undefined, at = { x: 0, y: 0 };
+        if (parent) {
+          const f = frameOf(parent);
+          if (f) {
+            area = { left: f.left, top: f.top, right: f.left + f.width, bottom: f.top + f.height };
+            at = { x: f.left, y: f.top };
+          } else {
+            const o = originOf(doc, parent), p = all.get(parent)!;
+            at = { x: o.x + p.x, y: o.y + p.y };
+          }
+        } else {
+          const board = context.element("board") as HTMLElement | null | undefined;
+          if (board) area = { left: -v.x / v.zoom, top: -v.y / v.zoom, right: (board.clientWidth - v.x) / v.zoom, bottom: (board.clientHeight - v.y) / v.zoom };
+        }
+        const pasted = pasteLayers(doc, clip, { page, parent, area, origin: at });
+        return commit(pasted.doc, { selected: pasted.ids, editing: null });
       },
       keydown(event: KeyboardEvent) {
         // A handle, a tree row or a layer already took the key; see `innermost`.

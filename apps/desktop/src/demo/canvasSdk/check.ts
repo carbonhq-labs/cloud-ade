@@ -1898,6 +1898,63 @@ export async function runChecks({
     ok("flip and ratio survive reopen", layer("Note").style.scale === "-1 1" && layer("Note").lockedRatio === savedRatio);
   });
 
+  // Synthetic events reach the handlers but carry no user activation, so the keys themselves
+  // (⌘C, Ctrl+V) want a browser driven by real input; see demos.md.
+  await step("clipboard", async () => {
+    api().setPage(layer("Wordmark").page);
+    await frame();
+    const board = document.querySelector<HTMLElement>(".cs-board")!;
+    const clipboard = (type: "copy" | "cut" | "paste", target: EventTarget, data: DataTransfer) =>
+      target.dispatchEvent(new ClipboardEvent(type, { clipboardData: data, bubbles: true, cancelable: true }));
+    const family = (id: string) => doc().elements.filter((l) => l.id === id || l.parent === id).length;
+    const was = doc().elements.length;
+    api().select([layer("Wordmark").id]);
+    board.focus();
+    const copied = new DataTransfer();
+    clipboard("copy", document, copied);
+    const raw = copied.getData("application/x-carbon-canvas-layers");
+    ok("copy puts the selection on the clipboard as layers", raw.includes('"carbon":"layers"') && raw.includes("Wordmark"));
+    clipboard("paste", board, copied);
+    await frame();
+    const pasted = api().view().selected[0];
+    ok("paste adds the layer with its children, selected", doc().elements.length === was + family(layer("Wordmark").id) && pasted !== layer("Wordmark").id,
+      `${was} → ${doc().elements.length}`);
+    api().undo();
+    await frame();
+    ok("one undo takes a paste back", doc().elements.length === was);
+    const id = layer("Wordmark").id;
+    api().select([id]);
+    board.focus();
+    clipboard("cut", document, new DataTransfer());
+    await frame();
+    ok("cut removes the selection", !doc().elements.some((l) => l.id === id));
+    api().undo();
+    await frame();
+    const field = document.querySelector<HTMLInputElement>(".cs-inspector input")!;
+    field.focus();
+    const typed = new DataTransfer();
+    clipboard("copy", document, typed);
+    ok("copy in a text field leaves layers off the clipboard", !typed.types.includes("application/x-carbon-canvas-layers"));
+
+    const wordmark = layer("Wordmark");
+    const at = center(elOf("Wordmark"));
+    const el = elOf("Wordmark");
+    pointer(el, "pointerdown", at.x, at.y, { altKey: true });
+    await frame();
+    for (let i = 1; i <= 10; i++) pointer(el, "pointermove", at.x + 8 * i, at.y + 6 * i, { altKey: true });
+    await frame();
+    const standIn = !!board.querySelector("[aria-hidden=true][inert]");
+    pointer(el, "pointerup", at.x + 80, at.y + 60, { altKey: true });
+    await frame();
+    // The poster page has a Wordmark of its own.
+    const copies = doc().elements.filter((l) => l.name === "Wordmark" && l.page === wordmark.page);
+    ok("⌥-drag leaves the original and moves a copy", copies.length === 2 && layer("Wordmark").x === wordmark.x && copies.some((l) => l.x !== wordmark.x) && standIn,
+      `stand-in ${standIn}, ${copies.map((l) => l.x).join(", ")}`);
+    api().undo();
+    await frame();
+    ok("one undo takes the ⌥-drag back", doc().elements.length === was);
+  });
+
 
   // CBN-352's measurement, apart from step 9's so it runs alone: `?large=N&only=large-zoom`.
   await step("large-zoom", async () => {
