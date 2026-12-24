@@ -288,7 +288,10 @@ function tokenAction(doc, a, input) {
   if (a.op === "list")
     return doc.tokens.filter((t) => t.name.toLowerCase().includes((a.query ?? "").toLowerCase()));
   if (a.op === "import") {
-    const incoming = parseTokens(input, (source) => JSON.parse(globalThis.parseCanvasYaml(source)));
+    // Chromium has no YAML parser, so there the server passes the file's tokens already read.
+    const incoming = globalThis.parseCanvasYaml
+      ? parseTokens(input, (source) => JSON.parse(globalThis.parseCanvasYaml(source)))
+      : JSON.parse(input);
     if (!incoming.length) throw Error("No supported tokens found.");
     const ids = [];
     for (const token of incoming) {

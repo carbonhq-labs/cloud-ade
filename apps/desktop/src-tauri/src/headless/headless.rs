@@ -259,11 +259,32 @@ async fn close_tab(session: &str, id: i32) -> Result<(), String> {
 
 pub(crate) use download::prepare_canvas_renderer;
 
+/// Chromium's DevTools pipe buffers 100 MiB a message and stops reading at a longer one, which
+/// hangs every later call too. A little is left for the envelope.
+const MAX_MESSAGE: usize = (100 << 20) - 4096;
+
 static CANVAS_PROFILE: LazyLock<String> = LazyLock::new(|| uuid::Uuid::new_v4().to_string());
 
-/// Measure a saved Canvas in a blank tab isolated from agent browsing sessions.
-pub(crate) async fn render_canvas(engine: &str, args: Value, size: [u16; 2], capture: Option<&str>) -> Result<String, String> {
+/// Whether the canvas renderer is on disk and runs. Never downloads it.
+pub(crate) async fn canvas_renderer_starts() -> bool {
+    download::on_disk().await && chrome_for(&CANVAS_PROFILE).await.is_ok()
+}
+
+/// Run one of the engine's entry points in a blank tab isolated from agent browsing sessions.
+pub(crate) async fn render_canvas(engine: &str, entry: &str, args: Value, size: [u16; 2], capture: Option<&str>) -> Result<String, String> {
     static RENDER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let expression = format!("CanvasAgent.{entry}(...{args})");
+    // The args are already JSON, so quoting them again only escapes these two.
+    let escapes = expression.bytes().filter(|b| matches!(b, b'"' | b'\\')).count();
+    if expression.len() + escapes > MAX_MESSAGE {
+        let size = |at: usize| args[at].as_str().map_or(0, str::len);
+        let (canvas, file) = (size(0), size(2));
+        return Err(if file > canvas {
+            format!("This file is too large ({} MB) to place on a canvas.", file / 1_000_000)
+        } else {
+            format!("This canvas is too large ({} MB) for canvas commands. Split it into smaller canvases.", canvas / 1_000_000)
+        });
+    }
     let _held = RENDER.lock().await;
     let tab = create_tab(&CANVAS_PROFILE, "about:blank", None).await?;
     touch(tab);
@@ -300,7 +321,7 @@ pub(crate) async fn render_canvas(engine: &str, args: Value, size: [u16; 2], cap
         }
 
         automation::eval(tab, engine).await?;
-        let value = automation::eval(tab, &format!("CanvasAgent.render(...{args})")).await?;
+        let value = automation::eval(tab, &expression).await?;
         if let Some(format) = capture {
             let reply = if format == "pdf" {
                 automation::cdp(tab, "Page.printToPDF", json!({

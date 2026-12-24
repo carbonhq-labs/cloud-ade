@@ -3,7 +3,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use carbon_proto::canvas::{
     CanvasCommand as Cmd, CanvasRequest, CommentAction, EffectAction, LayerAction, TokenAction,
 };
-use rquickjs::{CatchResultExt, Function};
+use rquickjs::{CatchResultExt, CaughtError, Function};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -91,24 +91,52 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
         Cmd::Layer(LayerAction::Duplicate { count, .. }) => Some(*count as usize),
         _ => None,
     };
-    if !needs_renderer(&req.command)
+    let measured = needs_renderer(&req.command);
+    let mut outgrown = false;
+    if !measured
         && duplicate.is_none_or(|n| raw.len().saturating_mul(n + 1) < 1 << 20)
+        && !prefers_chromium(raw.len()).await
     {
         let command = req.command.clone();
-        let source = std::mem::take(&mut input);
-        let (original, output) = tokio::task::spawn_blocking(move || -> Result<_> {
-            let output = evaluate(&raw, &command, &source)?;
-            Ok((raw, output))
+        let (original, source, output) = tokio::task::spawn_blocking(move || {
+            let output = evaluate(&raw, &command, &input);
+            (raw, input, output)
         })
-        .await??;
-        // Below 1 MiB even the escaped two-copy save fits a frame. Larger copies need the editor’s size check.
-        if duplicate.is_none() || output.content.as_ref().is_some_and(|s| s.len() < 1 << 20) {
-            return Ok((original, output));
+        .await?;
+        match output {
+            // Below 1 MiB even the escaped two-copy save fits a frame. Larger copies need the editor’s size check.
+            Ok(output)
+                if duplicate.is_none()
+                    || output.content.as_ref().is_some_and(|s| s.len() < 1 << 20) =>
+            {
+                return Ok((original, output));
+            }
+            Ok(_) => {}
+            Err(error) if error.is::<Outgrown>() => outgrown = true,
+            Err(error) => return Err(error),
         }
-        raw = original;
+        (raw, input) = (original, source);
     }
     #[cfg(any(feature = "serve", feature = "desktop"))]
     {
+        let prepared = crate::headless::prepare_canvas_renderer().await;
+        if outgrown {
+            prepared.map_err(|reason| {
+                anyhow!("This canvas is too large ({} MB) to edit without Chromium, which is unavailable: {reason}", raw.len() / 1_000_000)
+            })?;
+        } else {
+            prepared.map_err(anyhow::Error::msg)?;
+        }
+        if let Cmd::Token(TokenAction::Import { .. }) = &req.command {
+            // Only QuickJS is given a YAML parser, so the file is read there against an empty document.
+            let command = req.command.clone();
+            let read = tokio::task::spawn_blocking(move || {
+                evaluate(r#"{"version":1,"elements":[]}"#, &command, &input)
+            })
+            .await??;
+            let doc: Value = serde_json::from_str(&read.content.context("No supported tokens found.")?)?;
+            input = doc["tokens"].to_string();
+        }
         let size = req.viewport.unwrap_or([1440, 900]);
         let board = req.board_size.unwrap_or(size);
         ensure!(
@@ -139,13 +167,45 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
             }
             _ => None,
         };
-        let output = crate::headless::render_canvas(AGENT, args, size, capture)
+        // `run` is what QuickJS calls: no board, no fonts, the same answer.
+        let entry = if measured || duplicate.is_some() { "render" } else { "run" };
+        let output = crate::headless::render_canvas(AGENT, entry, args, size, capture)
             .await
             .map_err(anyhow::Error::msg)?;
         Ok((raw, serde_json::from_str(&output)?))
     }
     #[cfg(not(any(feature = "serve", feature = "desktop")))]
-    anyhow::bail!("Canvas command requires a server with headless rendering")
+    {
+        ensure!(!outgrown, "This canvas is too large ({} MB) to edit on this server", raw.len() / 1_000_000);
+        anyhow::bail!("Canvas command requires a server with headless rendering")
+    }
+}
+
+/// The document no longer fits QuickJS's memory or time limit.
+#[derive(Debug)]
+struct Outgrown;
+
+impl std::fmt::Display for Outgrown {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("This canvas is too large for the built-in JavaScript engine.")
+    }
+}
+
+impl std::error::Error for Outgrown {}
+
+/// From here Chromium costs a canvas of images some 10 ms an edit and saves one of vectors most of
+/// a second. Below it, starting Chromium would outweigh the gain. Measured in #163.
+const CHROMIUM_FROM: usize = 1 << 20;
+
+/// A document QuickJS can still manage stays there while Chromium is missing or will not start.
+async fn prefers_chromium(bytes: usize) -> bool {
+    #[cfg(any(feature = "serve", feature = "desktop"))]
+    return bytes >= CHROMIUM_FROM && crate::headless::canvas_renderer_starts().await;
+    #[cfg(not(any(feature = "serve", feature = "desktop")))]
+    {
+        let _ = bytes;
+        false
+    }
 }
 
 /// Sucrase recurses once per JSX and expression nesting level, and each JS call costs QuickJS
@@ -197,7 +257,17 @@ fn evaluate_here(raw: &str, command: &Cmd, input: &str) -> Result<Outcome> {
                 .get::<_, Function>("run")?
                 .call((raw, command.as_str(), input))
         };
-        run().catch(&ctx).map_err(|e| anyhow!("{e}"))
+        run().catch(&ctx).map_err(|e| match &e {
+            // Out of memory reaches here as null when not even its error object could be allocated.
+            CaughtError::Value(v) if v.is_null() => Outgrown.into(),
+            CaughtError::Error(rquickjs::Error::Allocation) => Outgrown.into(),
+            CaughtError::Exception(e)
+                if matches!(e.message().as_deref(), Some("out of memory" | "interrupted")) =>
+            {
+                Outgrown.into()
+            }
+            _ => anyhow!("{e}"),
+        })
     })?;
     Ok(serde_json::from_str(&output)?)
 }
@@ -1290,6 +1360,16 @@ mod preview_tests {
         assert!(!cleared.content.unwrap().contains("\"css\""));
         assert!(run(&doc, json!({"op":"css","id":id,"css":"é".repeat(262145)})).is_err());
         assert!(run(&doc, json!({"op":"css","id":id,"css":"","clear":true})).is_err());
+    }
+
+    #[test]
+    fn a_document_past_the_quickjs_limits_is_outgrown() {
+        let raw = format!(r#"{{"version":1,"elements":[{}{{}}]}}"#, "{},".repeat(6_000_000));
+        let error = evaluate(&raw, &Cmd::Read, "").err().unwrap();
+        assert!(error.is::<Outgrown>(), "{error}");
+        // A document's own fault still reads as that, never as a size problem.
+        let error = evaluate(r#"{"version":2}"#, &Cmd::Read, "").err().unwrap();
+        assert!(error.to_string().contains("Unsupported canvas format"), "{error}");
     }
 
     #[test]
