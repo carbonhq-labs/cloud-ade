@@ -1,14 +1,14 @@
 import { questions } from "@/hooks/useQuestionComposer";
 import { dictationSuffix } from "@/hooks/useDraft";
 
-type CardTarget = {
+export type CardTarget = {
   secret: boolean;
   insert: (text: string) => boolean;
 };
 
-/// Capture the destination before the microphone opens, but read its text at delivery.
-export function cardDictation(session: string | null): CardTarget | undefined {
-  const focused = document.activeElement;
+type FieldTarget = CardTarget | { error: string } | undefined;
+
+export function cardField(focused: Element | null): FieldTarget {
   const field = focused?.matches("[data-dictation-field]")
     ? focused
     : focused?.closest(".question-request")?.querySelector("[data-slot=questionnaire-item][data-active] textarea");
@@ -16,6 +16,20 @@ export function cardDictation(session: string | null): CardTarget | undefined {
     return fieldTarget(field);
   }
 
+  if (focused?.closest("[data-secret-request]")) {
+    const id = focused.getAttribute("aria-controls");
+    const input = id && document.getElementById(id);
+    if ((input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement) &&
+        input.dataset.dictationField === "secret") return fieldTarget(input);
+    return { error: "Select a secret field before dictating." };
+  }
+}
+
+/// Capture the destination before the microphone opens, but read its text at delivery.
+export function cardDictation(session: string | null, beforeMic: FieldTarget): FieldTarget {
+  const focused = document.activeElement;
+  const field = focused?.closest("[data-dictation-control]") ? beforeMic : cardField(focused);
+  if (field) return field;
   if (!session) return;
   const key = questions.answerFor(session)?.key;
   if (!key) return;

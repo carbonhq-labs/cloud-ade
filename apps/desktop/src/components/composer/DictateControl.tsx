@@ -192,6 +192,7 @@ export default function DictateControl({
             type="button"
             size="icon-sm"
             data-dictation-control
+            onMouseDown={event => event.preventDefault()}
             onClick={onRetry}
             aria-label="Transcribe the recording again"
             className="rounded-full"

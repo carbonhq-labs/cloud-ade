@@ -448,7 +448,8 @@ pub async fn answer_host(cmd: &str, args: &serde_json::Value) -> Option<Result<s
         if !owns && state.recording.lock().await.is_some() {
             return Some(Err("Carbon is already dictating.".into()));
         }
-        let started = open_recorder(&state, true, false).await;
+        let secret = args["secret"].as_bool().unwrap_or_default();
+        let started = open_recorder(&state, true, secret).await;
         HOST_OWNS.store(owns || matches!(started, Ok(None)), SeqCst);
         return Some(started.and_then(json));
     }

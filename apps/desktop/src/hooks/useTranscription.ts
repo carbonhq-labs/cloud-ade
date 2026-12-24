@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { invoke, listen } from "@/lib/transport";
 
-import { cardDictation } from "@/lib/cardDictation";
+import { cardDictation, cardField, type CardTarget } from "@/lib/cardDictation";
 import { microphonePermission, noMicrophoneAudio } from "@/lib/microphone";
 import { playDictationSound } from "@/lib/sound";
 import type { DownloadProgress, TranscribeOutcome, TranscriptionStatus } from "@/types/events";
@@ -207,7 +207,21 @@ export function useRecorder({
   const liveTarget = useRef(target);
   liveTarget.current = target;
   // A retry belongs to the same field even if the reader has moved on.
-  const pinnedTarget = useRef<{ session: string | null; card?: ReturnType<typeof cardDictation> }>({ session: target });
+  const pinnedTarget = useRef<{ session: string | null; card?: CardTarget }>({ session: target });
+
+  // Keyboard activation moves focus to the mic before its click handler runs.
+  const beforeMic = useRef<ReturnType<typeof cardField>>(undefined);
+  useEffect(() => {
+    const remember = (event: FocusEvent) => {
+      if (!(event.target instanceof Element && event.target.closest("[data-dictation-control]"))) {
+        beforeMic.current = undefined;
+      } else if (event.relatedTarget instanceof Element && !event.relatedTarget.closest("[data-dictation-control]")) {
+        beforeMic.current = cardField(event.relatedTarget);
+      }
+    };
+    document.addEventListener("focusin", remember);
+    return () => document.removeEventListener("focusin", remember);
+  }, []);
 
   // Claimed synchronously, because `state` only moves once the IPC it is waiting
   // on resolves — so two ⌘D presses inside that gap both read `idle` and both
@@ -251,9 +265,12 @@ export function useRecorder({
     // session arrived at rather than the one spoken from, which is the exact bug
     // pinning exists to stop, just through a smaller window.
     const session = targetOverride ?? liveTarget.current;
-    const card = targetOverride === undefined ? cardDictation(session) : undefined;
-
     try {
+      const card = targetOverride === undefined ? cardDictation(session, beforeMic.current) : undefined;
+      if (card && "error" in card) {
+        handlers.current.onMessage(card.error);
+        return;
+      }
       const refusal = await invoke<{ kind: string } | null>("start_transcription", { secret: !!card?.secret });
 
       if (refusal?.kind === "needsModel") {
