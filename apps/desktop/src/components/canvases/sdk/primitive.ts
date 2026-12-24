@@ -15,7 +15,7 @@ import {
   type TreeReorderDraft,
   type Viewport,
 } from "@ui-sdk/core";
-import { degrees, duplicateLayer, type Document, type Layer, type LayerKind } from "@/components/canvases/document";
+import { degrees, duplicateLayer, usesFlow, type Document, type Layer, type LayerKind } from "@/components/canvases/document";
 import { copyLayers, type PasteTarget } from "@/components/canvases/layerClipboard";
 import { measureSelection, preservesFlow, selectionRoots, wrapLayers } from "@/components/canvases/layerSelection";
 import { pageLayers } from "@/components/canvases/pageLayers";
@@ -1089,6 +1089,16 @@ export const canvasEditor = definePrimitive({
         // A copy in auto layout would take a place in the flow and push its siblings along.
         if (!el || !layer || inFlow(s.doc, layer)) continue;
         const copy = el.cloneNode(true) as HTMLElement;
+        // A cloned frame would run its component again, outside the slots and the freeze guard.
+        for (const frame of copy.querySelectorAll<HTMLIFrameElement>("iframe")) {
+          const name = document.createElement("span");
+          name.className = "cs-placeholder";
+          name.textContent = "React · " + frame.title;
+          name.style.width = frame.style.width;
+          name.style.height = frame.style.height;
+          if (frame.previousElementSibling?.classList.contains("cs-placeholder")) frame.remove();
+          else frame.replaceWith(name);
+        }
         for (const node of [copy, ...copy.querySelectorAll("[data-layer]")]) {
           for (const attr of ["data-layer", "data-selected", "data-drafted", "data-lifted", "id"]) node.removeAttribute(attr);
         }
@@ -1337,8 +1347,8 @@ export const canvasEditor = definePrimitive({
       building: () => get().building,
       /** What `carbon canvas view state` reports of the editor. */
       view: () => {
-        const { doc, page, selected, tool, viewport: at } = get();
-        return { doc, page, selected, tool, viewport: at };
+        const { doc, page, selected, editing, tool, viewport: at } = get();
+        return { doc, page, selected, editing, tool, viewport: at };
       },
       /** Selects layers from outside a press: an agent's `view select`, or a host's own list. */
       select: (ids: string[]) => context.store.set({ selected: ids, editing: null }),
@@ -1395,8 +1405,13 @@ export const canvasEditor = definePrimitive({
         const { doc, copies } = duplicate(get().doc, get().selected);
         commit(doc, { selected: copies });
       },
-      /** The selection as clipboard text, each top-level layer placed where it shows on the page. */
-      copy: () => (get().selected.length ? copyLayers(get().doc, get().selected, pageAt) : undefined),
+      /** Whether ⌘C and ⌘X mean the selected layers. While points are edited or Ask is on they don't, as Delete doesn't. */
+      copies: () => get().selected.length > 0 && !get().editing && get().tool !== "Ask",
+      /** The selection as clipboard text, each top-level layer placed and sized as it shows on the page. */
+      copy: () => copyLayers(get().doc, get().selected, (id) => {
+        const { width, height } = frameOf(id) ?? boxOf(layers().get(id)!, measured.get(id));
+        return { ...pageAt(id), width, height };
+      }),
       /**
        * Where a paste goes: into the one selected frame, else beside the selection, else onto the
        * page. `beside` names frames a paste never goes into, such as the one that was copied.
@@ -1409,7 +1424,7 @@ export const canvasEditor = definePrimitive({
         const parent = (into ? first.id : first?.parent) ?? null;
         if (parent) {
           const f = frameOf(parent);
-          return { page, parent, origin: pageAt(parent), area: f && { left: f.left, top: f.top, right: f.left + f.width, bottom: f.top + f.height } };
+          return { page, parent, flow: usesFlow(layers().get(parent)), origin: pageAt(parent), area: f && { left: f.left, top: f.top, right: f.left + f.width, bottom: f.top + f.height } };
         }
         const board = context.element("board") as HTMLElement | null | undefined;
         return { page, parent, origin: { x: 0, y: 0 },

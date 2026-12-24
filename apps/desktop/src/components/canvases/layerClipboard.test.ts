@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newEffect, newLayer, readDocument, type Document } from "./document";
-import { copyLayers, pasteLayers, readLayers, type Clip, type PasteTarget } from "./layerClipboard";
+import { copyLayers, MAX_DEPTH, MAX_LAYERS, pasteLayers, readLayers, type Clip, type PasteTarget } from "./layerClipboard";
 
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
 
@@ -23,7 +23,7 @@ function canvas(): Document {
 }
 const placed = (doc: Document) => (id: string) => {
   const l = doc.elements.find((x) => x.id === id)!;
-  return { x: l.x, y: l.y };
+  return { x: l.x, y: l.y, width: 100, height: 50 };
 };
 const page = (doc: Document) => doc.pages[0].id;
 const paste = (doc: Document, clip: Clip, target: PasteTarget) => {
@@ -70,7 +70,7 @@ describe("layer clipboard", () => {
   it("copies a nested layer where it sits on the page, and pastes it into a frame's coordinates", () => {
     const doc = canvas();
     const [card, label] = doc.elements;
-    const clip = readLayers(copyLayers(doc, [label.id], (id) => (id === label.id ? { x: 110, y: 70 } : placed(doc)(id))));
+    const clip = readLayers(copyLayers(doc, [label.id], (id) => (id === label.id ? { x: 110, y: 70, width: 100, height: 50 } : placed(doc)(id))));
     expect(clip.elements).toHaveLength(1);
     expect(clip.elements[0]).toMatchObject({ parent: null, x: 110, y: 70 });
     const { doc: next, ids } = paste(doc, clip, {
@@ -113,6 +113,35 @@ describe("layer clipboard", () => {
     expect(bad((c) => (c.elements = []))).toThrow();
   });
 
+  it("writes in the size a parent gave a layer once it leaves that parent", () => {
+    const doc = canvas();
+    const [card, label] = doc.elements;
+    label.style = { ...label.style, width: "100%", height: "auto" };
+    const clip = readLayers(copyLayers(doc, [label.id], () => ({ x: 0, y: 0, width: 145, height: 33 })));
+    const styled = (parent: string | null, flow = false) =>
+      pasteLayers(clip, doc.tokens, { page: page(doc), parent, flow, origin: { x: 0, y: 0 } }).layers[0].style;
+    expect(styled(null)).toMatchObject({ width: "145px", height: "33px" });
+    expect(styled("another frame")).toMatchObject({ width: "145px", height: "33px" });
+    expect(styled("another grid", true)).toMatchObject({ width: "100%", height: "auto" });
+    expect(styled(card.id)).toMatchObject({ width: "100%", height: "auto" });
+  });
+
+  it("refuses more layers, or deeper ones, than a canvas can draw, without walking them for long", () => {
+    const nested = (depth: number) => {
+      const doc = canvas();
+      const frames = Array.from({ length: depth }, () => newLayer("Frame", page(doc), null, 0, 0));
+      frames.forEach((l, i) => (l.parent = frames[i - 1]?.id ?? null));
+      const clip = { carbon: "layers", version: 1, pages: [{ id: page(doc), name: "x", background: "#000" }], tokens: [], elements: frames };
+      return JSON.stringify(clip);
+    };
+    expect(readLayers(nested(MAX_DEPTH)).elements).toHaveLength(MAX_DEPTH);
+    expect(() => readLayers(nested(MAX_DEPTH + 1))).toThrow(/nested/);
+    const started = performance.now();
+    expect(() => readLayers(nested(MAX_LAYERS))).toThrow(/nested/);
+    expect(() => readLayers(nested(MAX_LAYERS + 1))).toThrow(/too many/);
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+
   it("refuses a token whose value would leave a canvas that cannot be read again", () => {
     const doc = canvas();
     const stroke = newEffect("Stroke");
@@ -139,10 +168,14 @@ describe("layer clipboard", () => {
     const raw = JSON.parse(copyLayers(doc, [doc.elements[0].id], placed(doc)));
     raw.elements[0].onclick = "alert(1)";
     raw.elements[1].effects[0].extra = true;
+    raw.elements[1].runs = [{ start: 0, end: 1, style: { fontWeight: "700" }, note: "x" }];
+    raw.elements[1].effects[0].stops[0].note = "x";
     raw.tokens[0].note = "x";
     const clip = readLayers(JSON.stringify(raw));
     expect(clip.elements[0]).not.toHaveProperty("onclick");
     expect(clip.elements[1].effects[0]).not.toHaveProperty("extra");
+    expect(clip.elements[1].runs).toEqual([{ start: 0, end: 1, style: { fontWeight: "700" } }]);
+    expect(clip.elements[1].effects[0].stops![0]).not.toHaveProperty("note");
     expect(clip.tokens[0]).not.toHaveProperty("note");
   });
 });
