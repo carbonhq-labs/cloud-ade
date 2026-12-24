@@ -277,16 +277,12 @@ async fn commit(
     raw: String,
     content: String,
 ) -> Result<()> {
-    library::save(
-        key.0.clone(),
-        key.1.clone(),
-        key.2.clone(),
-        raw.clone(),
-        content.clone(),
-        false,
-    )
+    let (step, raw, content) = tokio::task::spawn_blocking(move || {
+        (history::Step::new(&raw, &content), raw, content)
+    })
     .await?;
-    history.record(key, &raw, &content);
+    library::save(key.0.clone(), key.1.clone(), key.2.clone(), raw, content, false).await?;
+    history.record(key, step);
     Ok(())
 }
 
