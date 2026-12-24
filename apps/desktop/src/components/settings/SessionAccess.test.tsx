@@ -12,7 +12,8 @@ import { syncThreads } from "@/lib/threadMoves";
 vi.mock("@/lib/transport", () => ({ invoke: vi.fn(), LOCAL: "local" }));
 vi.mock("@/lib/servers", () => ({useLocalServer: () => ({id:"local",status:"connected",on:true}),useServers: () => []}));
 vi.mock("@/lib/workspaceCloud", () => ({
-  useCloudAccount: () => ({ overview:{user:{id:"me"}}, w:{id:"studio",modelSettings:{routes:[{model:"model",pin:"route"}]}} }),
+  localOnlyBuild: false,
+  useCloudAccount: () => ({ overview:{user:{id:"me"}}, w:{id:"studio",plan:"plus",modelSettings:{routes:[{model:"model",pin:"route"}]}} }),
   transferScope: () => "scope", currentTransferScope: () => "scope", transferThread: vi.fn(),
 }));
 const button = (text: string) => [...document.querySelectorAll("button")].find(b => b.textContent?.startsWith(text))!;
