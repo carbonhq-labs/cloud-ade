@@ -100,8 +100,9 @@ static NEXT_CALL: AtomicI32 = AtomicI32::new(OWN);
 /// fails its own calls and never a successor's.
 static CALLS: LazyLock<Mutex<HashMap<i32, (u64, oneshot::Sender<Result<Value, String>>)>>> =
     LazyLock::new(Default::default);
-/// One launch at a time, so two verbs arriving together start one Chromium.
-static LAUNCH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// One launch at a time, so two verbs arriving together start one Chromium. Holds the last
+/// failure: whoever waited through it takes it, rather than each waiting out a launch of its own.
+static LAUNCH: tokio::sync::Mutex<Option<(String, Instant, String)>> = tokio::sync::Mutex::const_new(None);
 /// This machine's Chromium answered "No usable sandbox" once; see `launch`.
 static NO_SANDBOX: AtomicBool = AtomicBool::new(false);
 
@@ -539,9 +540,13 @@ async fn chrome_for(session: &str) -> Result<(), String> {
     if session.is_empty() || !session.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
         return Err(format!("{session:?} is not a session id"));
     }
-    let _held = LAUNCH.lock().await;
+    let asked = Instant::now();
+    let mut failed = LAUNCH.lock().await;
     if ready() {
         return Ok(());
+    }
+    if let Some((_, _, why)) = failed.as_ref().filter(|(s, at, _)| s == session && *at > asked) {
+        return Err(why.clone());
     }
     let exe = download::binary().await?;
     preflight(&exe).await?;
@@ -557,14 +562,18 @@ async fn chrome_for(session: &str) -> Result<(), String> {
     #[cfg(windows)]
     let root = false;
     let sandboxed = !root && !NO_SANDBOX.load(Ordering::Relaxed);
-    match launch(session, &exe, sandboxed).await {
+    let launched = match launch(session, &exe, sandboxed).await {
         Err(e) if sandboxed && e.contains("No usable sandbox") => {
             eprintln!("[headless] Chromium has no usable sandbox here; running it without one");
             NO_SANDBOX.store(true, Ordering::Relaxed);
             launch(session, &exe, false).await
         }
         other => other,
+    };
+    if let Err(why) = &launched {
+        *failed = Some((session.to_string(), Instant::now(), why.clone()));
     }
+    launched
 }
 
 async fn launch(session: &str, exe: &Path, sandboxed: bool) -> Result<(), String> {
