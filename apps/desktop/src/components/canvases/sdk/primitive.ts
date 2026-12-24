@@ -55,6 +55,7 @@ import {
   type ShownRow,
 } from "./doc";
 import { alignments, distances, shift, snapEdges, snapMove, union, type Line, type Rect } from "./guides";
+import { flipSelection, localResize, parentSigns, snapProportionally } from "./transform";
 import { foldWheel, stepsOf, wheelFrame } from "./wheelFrame";
 import { keepsStacking, MAX_LIFTED, onDevicePixels } from "./liftedDrafts";
 
@@ -534,6 +535,13 @@ export const canvasEditor = definePrimitive({
         return el ? [rectIn(el, at)] : [];
       });
     };
+    let control = false, shiftHeld = false;
+    const resizeModifiers = (event: PointerEvent) => {
+      control = event.ctrlKey;
+      shiftHeld = event.shiftKey;
+    };
+    window.addEventListener("pointermove", resizeModifiers, true);
+    let proportionalDraft: ResizeDraft | null = null;
     function snapped(patch: Partial<State>): Partial<State> {
       if ("moving" in patch) {
         const d = patch.moving;
@@ -570,8 +578,12 @@ export const canvasEditor = definePrimitive({
         const o = snap.origin!;
         const at: Rect = { left: d.box.x + o.x, top: d.box.y + o.y, right: d.box.x + d.box.width + o.x, bottom: d.box.y + d.box.height + o.y };
         const e = snapEdges(at, d.handle, snap.targets, threshold());
-        const box = { x: d.box.x + e.left, y: d.box.y + e.top, width: d.box.width - e.left + e.right, height: d.box.height - e.top + e.bottom };
-        const moved: Rect = { left: at.left + e.left, top: at.top + e.top, right: at.right + e.right, bottom: at.bottom + e.bottom };
+        const proportional = (!control && layers().get(d.key)?.lockedRatio) || shiftHeld;
+        const box = proportional && d.box.width > 0 && d.box.height > 0
+          ? snapProportionally(d.box, d.handle, e)
+          : { x: d.box.x + e.left, y: d.box.y + e.top, width: d.box.width - e.left + e.right, height: d.box.height - e.top + e.bottom };
+        proportionalDraft = proportional ? { ...d, box } : null;
+        const moved: Rect = { left: box.x + o.x, top: box.y + o.y, right: box.x + o.x + box.width, bottom: box.y + o.y + box.height };
         return { ...patch, resizing: { ...d, box }, guides: alignments(moved, snap.targets) };
       }
       return patch;
@@ -651,8 +663,10 @@ export const canvasEditor = definePrimitive({
         for (const [key, at] of Object.entries(value)) {
           const l = all.get(key);
           if (!l || (at.x === l.x && at.y === l.y)) continue;
-          if (!inFlow(doc, l)) free[key] = at;
-          else if (landing?.key === key) doc = reparent(doc, key, landing.parent, landing.index);
+          if (!inFlow(doc, l)) {
+            const signs = parentSigns(doc, key);
+            free[key] = { x: l.x + signs.x * (at.x - l.x), y: l.y + signs.y * (at.y - l.y) };
+          } else if (landing?.key === key) doc = reparent(doc, key, landing.parent, landing.index);
           else {
             const siblings = doc.elements.filter((x) => x.parent === l.parent);
             const step = Math.sign(at.x - l.x + at.y - l.y);
@@ -671,11 +685,19 @@ export const canvasEditor = definePrimitive({
     const resize = createResize(snapping, {
       boxes,
       draft: "resizing",
+      aspect: (key) => control && get().resizing ? undefined : layers().get(key)?.lockedRatio,
       // The SDK hands back every box; writing them all would pin content-sized text to pixels.
-      set: (value) => {
+      set: (value, details) => {
         const now = boxes(get());
         const same = (a: Box, b?: Box) => !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
-        return commit(withBoxes(get().doc, Object.fromEntries(Object.entries(value).filter(([k, b]) => !same(b, now[k])))));
+        // The SDK rounds both axes at drop. Keep the proportional draft to avoid rounding drift.
+        const draft = details.reason === "drag" ? proportionalDraft : null;
+        const changed: Record<string, Box> = {};
+        for (const [k, box] of Object.entries(value)) {
+          const b = draft?.key === k ? draft.box : box;
+          if (now[k] && !same(b, now[k])) changed[k] = localResize(get().doc, k, now[k], b);
+        }
+        return commit(withBoxes(get().doc, changed, details.reason === "drag" && !draft));
       },
       scale: () => get().viewport.zoom,
       disabled: fixed,
@@ -863,13 +885,19 @@ export const canvasEditor = definePrimitive({
       if (s.moving?.keys.includes(key)) [dx, dy] = up
         ? [onDevicePixels(s.moving.dx, s.viewport.zoom, devicePixelRatio), onDevicePixels(s.moving.dy, s.viewport.zoom, devicePixelRatio)]
         : [s.moving.dx, s.moving.dy];
+      if (dx || dy) {
+        const signs = parentSigns(s.doc, key);
+        dx *= signs.x;
+        dy *= signs.y;
+      }
       if (s.resizing?.key === key) {
-        const { box } = s.resizing,
-          l = layers().get(key);
+        const l = layers().get(key);
+        if (!l) return out;
+        const box = localResize(s.doc, key, boxOf(l, measured.get(key)), s.resizing.box);
         out.push(["--resize-width", box.width + "px"], ["--resize-height", box.height + "px"]);
         // Read off the document each time, so an undo or an agent's edit mid-resize moves it too.
         // An auto layout child is placed by its parent, which never reads a resize's corner.
-        if (l && !inFlow(s.doc, l)) {
+        if (!inFlow(s.doc, l)) {
           if (up) [dx, dy] = [dx + box.x - l.x, dy + box.y - l.y];
           else out.push(["--resize-x", box.x + "px"], ["--resize-y", box.y + "px"]);
         }
@@ -1002,6 +1030,7 @@ export const canvasEditor = definePrimitive({
       cancelAnimationFrame(reliftFrame);
       clearTimeout(relifting);
       unsubscribeFolds();
+      window.removeEventListener("pointermove", resizeModifiers, true);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("blur", onBlur);
@@ -1160,7 +1189,9 @@ export const canvasEditor = definePrimitive({
           if (!own || !parent) return;
           const inner = axis === "x" ? parent.clientWidth : parent.clientHeight;
           const [size, cross] = axis === "x" ? [own.w, own.h] : [own.h, own.w];
-          const at = alignedOffset(where, inner, size, cross, degrees(l.style.rotate));
+          const reverse = parentSigns(doc, l.id)[axis] < 0;
+          const place = !reverse || where === "center" ? where : where === "start" ? "end" : "start";
+          const at = alignedOffset(place, inner, size, cross, degrees(l.style.rotate));
           if (at !== l[axis]) commit(update(doc, l.id, (x) => ({ ...x, [axis]: at })));
           return;
         }
@@ -1174,9 +1205,15 @@ export const canvasEditor = definePrimitive({
         for (const { k, r } of rects) {
           const [lo, hi, a, b] = axis === "x" ? [r.left, r.right, u.left, u.right] : [r.top, r.bottom, u.top, u.bottom];
           const d = where === "start" ? a - lo : where === "end" ? b - hi : (a + b) / 2 - (lo + hi) / 2;
-          if (Math.abs(d) >= 0.01) next = update(next, k, (x) => ({ ...x, [axis]: Math.round(x[axis] + d) }));
+          if (Math.abs(d) >= 0.01) next = update(next, k, (x) => ({ ...x, [axis]: Math.round(x[axis] + d * parentSigns(doc, k)[axis]) }));
         }
         if (next !== doc) commit(next);
+      },
+      flip(horizontal: boolean) {
+        const { doc, selected } = get();
+        if (!selected.length || frozen() || selected.some(locked)) return;
+        const at = origin();
+        commit(flipSelection(doc, selected, horizontal, id => rectAt(get(), id) ?? pageBox(byId(doc).get(id)!, at)));
       },
       setFlow(id: string, flow: Flow) {
         commit(switchFlow(get().doc, id, flow, local));
@@ -1287,6 +1324,7 @@ export const canvasEditor = definePrimitive({
         else if (matchesShortcut(event, "mod+z")) this.undo();
         else if (event.key === "Escape" && get().drawing) this.cancelDraw();
         else if (event.key === "Escape" && selected.length) change("selected", [], { reason: "escape-key", event });
+        else if (onLayers && selected.length && (matchesShortcut(event, "shift+h") || matchesShortcut(event, "shift+v"))) this.flip(letter === "h");
         else if (toolKey) this.setTool(toolKey);
         else if (!onLayers) return;
         else if (matchesShortcut(event, "mod+d")) this.duplicate();

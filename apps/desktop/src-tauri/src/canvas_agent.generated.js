@@ -1025,10 +1025,17 @@ var CanvasAgent = (function(exports) {
 		"Backdrop filter",
 		"Text stroke"
 	];
+	var mirrorScales = /* @__PURE__ */ new Set([
+		"-1 1",
+		"1 -1",
+		"-1 -1"
+	]);
 	var styleKeys = /* @__PURE__ */ new Set([
 		"width",
 		"height",
 		"rotate",
+		"scale",
+		"visibility",
 		"opacity",
 		"borderRadius",
 		"borderTopLeftRadius",
@@ -1304,7 +1311,7 @@ var CanvasAgent = (function(exports) {
 			"Vector",
 			"Video",
 			"React"
-		].includes(l.kind) && (l.kind === "React" ? validReactSource(l.code) : l.code === void 0) && (l.css === void 0 || l.kind === "React" && validReactSource(l.css)) && (l.kind === "Video" ? typeof l.video === "string" && /^data:video\/(?:mp4|webm|quicktime);base64,[A-Za-z0-9+/]+={0,2}$/.test(l.video) : l.video === void 0) && (l.poster === void 0 || l.kind === "Video" && typeof l.poster === "string" && embeddedImage.test(l.poster)) && (l.shape === void 0 || l.kind === "Vector" && ["Polygon", "Star"].includes(l.shape?.kind) && Number.isInteger(l.shape.count) && l.shape.count >= 3 && l.shape.count <= 1024) && strings(l.style) && validPath(l, normalized) && Object.entries(l.style).every(([key, value]) => styleKeys.has(key) && localCssValue(value)) && Array.isArray(l.effects) && l.effects.every(validEffect) && unique(l.effects)) || !unique(doc.tokens)) throw Error("This canvas contains unsupported data.");
+		].includes(l.kind) && (l.kind === "React" ? validReactSource(l.code) : l.code === void 0) && (l.css === void 0 || l.kind === "React" && validReactSource(l.css)) && (l.kind === "Video" ? typeof l.video === "string" && /^data:video\/(?:mp4|webm|quicktime);base64,[A-Za-z0-9+/]+={0,2}$/.test(l.video) : l.video === void 0) && (l.poster === void 0 || l.kind === "Video" && typeof l.poster === "string" && embeddedImage.test(l.poster)) && (l.shape === void 0 || l.kind === "Vector" && ["Polygon", "Star"].includes(l.shape?.kind) && Number.isInteger(l.shape.count) && l.shape.count >= 3 && l.shape.count <= 1024) && (l.lockedRatio === void 0 || Number.isFinite(l.lockedRatio) && l.lockedRatio > 0) && strings(l.style) && (l.style.scale === void 0 || !l.path && mirrorScales.has(l.style.scale)) && validPath(l, normalized) && Object.entries(l.style).every(([key, value]) => styleKeys.has(key) && localCssValue(value)) && Array.isArray(l.effects) && l.effects.every(validEffect) && unique(l.effects)) || !unique(doc.tokens)) throw Error("This canvas contains unsupported data.");
 		const layers = new Map(doc.elements.map((l) => [l.id, l]));
 		const pages = new Set(doc.pages.map((p) => p.id));
 		if (doc.dividers !== void 0 && !(Array.isArray(doc.dividers) && unique(doc.dividers) && doc.dividers.every((d, i) => d && validId(d.id) && !pages.has(d.id) && Number.isSafeInteger(d.index) && d.index >= 0 && (!i || d.index > doc.dividers[i - 1].index)))) throw Error("Invalid canvas page dividers.");
@@ -3195,6 +3202,7 @@ var CanvasAgent = (function(exports) {
 			if (typography.has(key)) textStyle[key] = value;
 			else {
 				if (!styleKeys.has(key) || layout.has(key) && layer.kind !== "Frame" && defaults[key] !== value) throw Error("Unsupported property on <" + node.localName + ">: " + css);
+				if (key === "scale" && !mirrorScales.has(value)) throw Error("Scale only supports horizontal and vertical flips.");
 				if (key === "display" && ![
 					"flex",
 					"grid",
@@ -3211,6 +3219,7 @@ var CanvasAgent = (function(exports) {
 		"width",
 		"height",
 		"rotate",
+		"visibility",
 		"opacity",
 		"mixBlendMode",
 		"display",
@@ -3383,6 +3392,7 @@ var CanvasAgent = (function(exports) {
 				for (const key of [
 					"group",
 					"shape",
+					"lockedRatio",
 					"video",
 					"poster",
 					"code",
@@ -4202,8 +4212,10 @@ var CanvasAgent = (function(exports) {
 				paint = "url(#" + id + ")";
 			}
 			const angle = degrees(style.rotate);
+			const [sx, sy] = (style.scale ?? "1 1").split(" ").map(Number);
 			const common = {
-				transform: (layer === root ? "" : `translate(${box.x} ${box.y})`) + (angle ? ` rotate(${angle} ${w / 2} ${h / 2})` : ""),
+				transform: (layer === root ? "" : `translate(${box.x} ${box.y})`) + (angle ? ` rotate(${angle} ${w / 2} ${h / 2})` : "") + (style.scale ? ` translate(${sx < 0 ? w : 0} ${sy < 0 ? h : 0}) scale(${sx} ${sy})` : ""),
+				visibility: style.visibility,
 				opacity: style.opacity
 			};
 			const shadow = effect("Shadow");

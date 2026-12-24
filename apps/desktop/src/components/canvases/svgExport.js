@@ -116,10 +116,13 @@ export function exportSvg(doc, layerId, measured) {
       paint = "url(#" + id + ")";
     }
     const angle = degrees(style.rotate);
+    const [sx, sy] = (style.scale ?? "1 1").split(" ").map(Number);
     const common = {
       transform:
         (layer === root ? "" : `translate(${box.x} ${box.y})`) +
-        (angle ? ` rotate(${angle} ${w / 2} ${h / 2})` : ""),
+        (angle ? ` rotate(${angle} ${w / 2} ${h / 2})` : "") +
+        (style.scale ? ` translate(${sx < 0 ? w : 0} ${sy < 0 ? h : 0}) scale(${sx} ${sy})` : ""),
+      visibility: style.visibility,
       opacity: style.opacity,
     };
     const shadow = effect("Shadow");

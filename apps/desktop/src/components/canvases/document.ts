@@ -21,6 +21,7 @@ export type Layer = {
   parent: string | null;
   kind: LayerKind;
   group?: true;
+  lockedRatio?: number;
   name: string;
   text: string;
   runs?: TextRun[];

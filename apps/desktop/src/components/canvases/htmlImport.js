@@ -1,4 +1,4 @@
-import { embeddedImage, localCssValue, newLayer, pixels, styleKeys } from "./model.js";
+import { embeddedImage, mirrorScales, localCssValue, newLayer, pixels, styleKeys } from "./model.js";
 import { resizePath } from "./vectorPath.js";
 import { importSvg } from "./svgImport.js";
 import { isJsx, jsxToHtml } from "./jsxMarkup.js";
@@ -96,6 +96,7 @@ function applyStyles(node, layer, textStyle, tokenFor) {
     else {
       if (!styleKeys.has(key) || (layout.has(key) && layer.kind !== "Frame" && defaults[key] !== value))
         throw Error("Unsupported property on <" + node.localName + ">: " + css);
+      if (key === "scale" && !mirrorScales.has(value)) throw Error("Scale only supports horizontal and vertical flips.");
       if (key === "display" && !["flex", "grid", "inline-grid", "inline-flex", "block"].includes(value))
         throw Error("Use flex, grid or block for frame display.");
       layer.style[key] = value;
@@ -105,7 +106,7 @@ function applyStyles(node, layer, textStyle, tokenFor) {
 }
 
 // What a kept vector takes from its svg: the box. Its path and paint stay as they were.
-const vectorBox = new Set(["width", "height", "rotate", "opacity", "mixBlendMode", "display", "overflow"]);
+const vectorBox = new Set(["width", "height", "rotate", "visibility", "opacity", "mixBlendMode", "display", "overflow"]);
 
 function placeVector(node, layer) {
   for (const { key, css, value } of declarations(node)) {
@@ -246,7 +247,7 @@ export function importHtml(doc, { page, parent = null, markup, replace = null })
     const layer = newLayer(kind, page, owner, old?.x ?? 0, old?.y ?? 0);
     if (old) {
       layer.id = old.id;
-      for (const key of ["group", "shape", "video", "poster", "code", "css"]) if (old[key] !== undefined) layer[key] = old[key];
+      for (const key of ["group", "shape", "lockedRatio", "video", "poster", "code", "css"]) if (old[key] !== undefined) layer[key] = old[key];
     }
     layers.push(layer);
     const defaultFill = layer.effects.find((e) => e.kind === "Fill");

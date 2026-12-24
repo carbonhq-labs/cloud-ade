@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Droplet, Scan } from "lucide-react";
+import { Blend, ChevronDown, Contrast, Eye, EyeOff, Radius, Scan } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,7 +12,7 @@ import { Field } from "./EditorControls";
 import { EffectsSection, FillSection, StrokeSection } from "./LayerEffects";
 import { IconButton } from "./PaintRow";
 import { SelectionColors } from "./SelectionColors";
-import { editLayer } from "./layerEdit";
+import { editLayer, editLayers } from "./layerEdit";
 import { blendModes, resolve, type Document, type Page, type Layer } from "./document";
 import type { Change } from "./CanvasTheme";
 import type { PageLayers } from "./pageLayers";
@@ -30,7 +30,7 @@ const grouped = new Set(blendGroups.flat());
 const groups = [...blendGroups, blendModes.filter((m: string) => !grouped.has(m))]
   .map((g) => g.filter((m) => blendModes.includes(m)))
   .filter((g) => g.length);
-const corners = [
+export const corners = [
   ["TopLeft", "Top left"],
   ["TopRight", "Top right"],
   ["BottomLeft", "Bottom left"],
@@ -68,6 +68,48 @@ export function InspectorAppearance({
   );
 }
 
+export function VisibilityButton({ layers, change }: { layers: Layer[]; change: Change }) {
+  const hidden = layers.some(l => l.style.visibility === "hidden");
+  return <IconButton label={hidden ? "Show selection" : "Hide selection"} onClick={() => {
+    const ids = new Set(layers.map(l => l.id));
+    change(d => editLayers(d, ids, l => {
+      const style = { ...l.style };
+      if (hidden) delete style.visibility;
+      else style.visibility = "hidden";
+      return { ...l, style };
+    }));
+  }}>
+    {hidden ? <EyeOff /> : <Eye />}
+  </IconButton>;
+}
+
+export function BlendMode({ blend, onChange }: { blend?: string; onChange: (mode: string) => void }) {
+  const label = blend ? title(blend) : "Mixed";
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className="ce-field cia-blend" aria-label={"Blend mode: " + label}>
+          <Blend size={14} /><span>{label}</span><ChevronDown size={13} />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-44">
+        <DropdownMenuRadioGroup value={blend ?? ""} onValueChange={onChange}>
+          {groups.map((group, i) => (
+            <div key={group[0]}>
+              {i > 0 && <DropdownMenuSeparator />}
+              {group.map((mode) => (
+                <DropdownMenuRadioItem key={mode} value={mode}>
+                  {title(mode)}
+                </DropdownMenuRadioItem>
+              ))}
+            </div>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 /** Opacity, corner radius and blend mode alone. */
 export function AppearanceSection({ layer, doc, change }: { layer: Layer; doc: Document; change: Change }) {
   const [split, setSplit] = useState(() => corners.some(([k]) => layer.style["border" + k + "Radius"]));
@@ -89,70 +131,23 @@ export function AppearanceSection({ layer, doc, change }: { layer: Layer; doc: D
     <section className="ce-section cia-section">
       <div className="ce-heading cia-heading">
         <h3>Appearance</h3>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <IconButton
-              label={"Blend mode: " + title(blend)}
-              aria-pressed={blend !== "normal"}
-              className="cia-blend"
-            >
-              <Droplet />
-            </IconButton>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuRadioGroup value={blend} onValueChange={(v) => style("mixBlendMode", v)}>
-              {groups.map((group, i) => (
-                <div key={group[0]}>
-                  {i > 0 && <DropdownMenuSeparator />}
-                  {group.map((mode) => (
-                    <DropdownMenuRadioItem key={mode} value={mode}>
-                      {title(mode)}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </div>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <VisibilityButton layers={[layer]} change={change} />
       </div>
-      <div className="cia-pair" data-single={vector || undefined}>
-        <div className="cia-captioned">
-          <span aria-hidden>Opacity</span>
-          <Field
-            label="Opacity"
-            value={layer.style.opacity ?? "100%"}
-            tokens={doc.tokens}
-            kinds={["Opacity"]}
-            unit="%"
-            valid={(v) => CSS.supports("opacity", v)}
-            onChange={(v) => style("opacity", v)}
-          />
+      <div className="cs-pair">
+        <Field label="Opacity" icon={<Contrast />} value={layer.style.opacity ?? "100%"} tokens={doc.tokens}
+          kinds={["Opacity"]} unit="%" valid={v => CSS.supports("opacity", v)} onChange={v => style("opacity", v)} />
+        <BlendMode blend={blend} onChange={v => style("mixBlendMode", v)} />
+      </div>
+      {!vector && (
+        <div className="cia-pair">
+          <Field label="Corner radius" icon={<Radius />} value={radius === "Mixed" ? "" : radius}
+            placeholder={radius === "Mixed" ? "Mixed" : "0px"} tokens={doc.tokens} kinds={["Radius"]} unit="px"
+            valid={v => CSS.supports("border-radius", v)} onChange={setRadius} />
+          <IconButton label="Individual corners" aria-pressed={split} aria-expanded={split} onClick={() => setSplit(!split)}>
+            <Scan />
+          </IconButton>
         </div>
-        {!vector && (
-          <>
-            <div className="cia-captioned">
-              <span aria-hidden>Corner radius</span>
-              <Field
-                label="Corner radius"
-                value={radius}
-                tokens={doc.tokens}
-                kinds={["Radius"]}
-                unit="px"
-                valid={(v) => CSS.supports("border-radius", v)}
-                onChange={setRadius}
-              />
-            </div>
-            <IconButton
-              label="Individual corners"
-              aria-pressed={split}
-              aria-expanded={split}
-              onClick={() => setSplit(!split)}
-            >
-              <Scan />
-            </IconButton>
-          </>
-        )}
-      </div>
+      )}
       {!vector && split && (
         <div className="cia-corners">
           {corners.map(([key, name]) => (
@@ -192,7 +187,7 @@ export function PageAppearance({ page, doc, change }: { page: Page; doc: Documen
         }
       />
       <Field
-        label="Background opacity"
+        label="Background opacity" icon={<Contrast />}
         unit="%"
         kinds={["Opacity"]}
         tokens={doc.tokens}

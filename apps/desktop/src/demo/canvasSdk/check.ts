@@ -666,6 +666,8 @@ export async function runChecks({
 
     // A range picked in the Typography box styles that range alone.
     await click(row("Card label"));
+    button("Edit text").click();
+    await frame();
     const text = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Text content"]')!;
     text.focus();
     text.setSelectionRange(0, 3);
@@ -1775,6 +1777,83 @@ export async function runChecks({
     const said = await until(() => !!elOf(clip.name).querySelector(".cs-placeholder")?.textContent?.includes("can’t be played"), 3000);
     ok("a video the browser cannot play says so", said);
   });
+
+  await step("visual inspector", async () => {
+    api().setPage(layer("Home").page);
+    const select = async (...names: string[]) => {
+      api().select(names.map(name => layer(name).id));
+      await frame();
+    };
+    const press = async (label: string) => {
+      button(label).click();
+      await frame();
+    };
+    const board = document.querySelector(".cs-board")!;
+    const setDimension = async (label: string, value: string) => {
+      const field = button(label) as HTMLInputElement;
+      field.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.blur();
+      await frame();
+    };
+    await select("Title", "Subtitle");
+    await press("Center text");
+    ok("alignment updates both text layers", ["Title", "Subtitle"].every(n => layer(n).style.textAlign === "center"));
+    await press("Uppercase");
+    ok("case updates both text layers", ["Title", "Subtitle"].every(n => layer(n).style.textTransform === "uppercase"));
+    await select("Row 1", "Row 2");
+    const y = layer("Row 1").y;
+    const fills = () => ["Row 1", "Row 2"].map(n => layer(n).effects.filter(e => e.kind === "Fill").length);
+    const previous = fills();
+    await press("Add fill");
+    ok("adds a fill to both layers", fills().every((n, i) => n === previous[i] + 1));
+    await press("Remove fill");
+    ok("removing the shared fill preserves the originals", fills().every((n, i) => n === previous[i]));
+    await press("Flip vertical");
+    ok("a flip mirrors the selection as one", layer("Row 2").y === y && layer("Row 1").style.scale === "1 -1");
+    key(board, "z", { metaKey: true });
+    await frame();
+    ok("one undo restores the selection", layer("Row 1").y === y && !layer("Row 1").style.scale);
+    await select("Row 1", "Note");
+    await press("Lock aspect ratio");
+    const ratios = [layer("Row 1").lockedRatio!, layer("Note").lockedRatio!];
+    await setDimension("Width", "180");
+    ok("each selected layer keeps its own proportion", ratios[0] !== ratios[1] && ["Row 1", "Note"].every((name, i) => {
+      const { width, height } = layer(name).style;
+      return width === "180px" && Math.abs(180 / parseFloat(height) - ratios[i]) < 0.0001;
+    }));
+    key(board, "z", { metaKey: true });
+    await frame();
+    await press("Unlock aspect ratio");
+    await select("Note");
+    key(board, "H", { shiftKey: true, code: "KeyH" });
+    await frame();
+    ok("Shift H mirrors a free layer", getComputedStyle(elOf("Note")).scale === "-1 1");
+    await press("Lock aspect ratio");
+    const ratio = () => parseFloat(layer("Note").style.width) / parseFloat(layer("Note").style.height);
+    const before = ratio();
+    await setDimension("W", "270");
+    ok("width updates height proportionally", layer("Note").style.width === "270px" && Math.abs(ratio() - before) < 0.0001, JSON.stringify([layer("Note").style.width, layer("Note").style.height]));
+    const se = document.querySelector('.cs-handle[data-resize-handle="se"]')!;
+    await drag(se, center(se), 40, 0);
+    ok("handle preserves proportions", layer("Note").style.width !== "270px" && Math.abs(ratio() - before) < 0.0001);
+    const { x, y: top } = center(se);
+    pointer(se, "pointerdown", x, top);
+    pointer(se, "pointermove", x + 36, top, { ctrlKey: true });
+    pointer(se, "pointerup", x + 36, top, { ctrlKey: true });
+    await frame();
+    ok("Control temporarily releases the lock", Math.abs(ratio() - before) > 0.01 && layer("Note").lockedRatio === ratio());
+    const savedRatio = ratio();
+    await press("Hide selection");
+    ok("hidden layer stays selectable from the inspector", getComputedStyle(elOf("Note")).visibility === "hidden");
+    await press("Show selection");
+    await flushCanvasDocument(file);
+    await reopen();
+    await frame();
+    ok("flip and ratio survive reopen", layer("Note").style.scale === "-1 1" && layer("Note").lockedRatio === savedRatio);
+  });
+
 
   // CBN-352's measurement, apart from step 9's so it runs alone: `?large=N&only=large-zoom`.
   await step("large-zoom", async () => {

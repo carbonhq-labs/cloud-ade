@@ -25,10 +25,13 @@ export const effectTypes = [
   "Backdrop filter",
   "Text stroke",
 ];
+export const mirrorScales = new Set(["-1 1", "1 -1", "-1 -1"]);
 export const styleKeys = new Set([
   "width",
   "height",
   "rotate",
+  "scale",
+  "visibility",
   "opacity",
   "borderRadius",
   "borderTopLeftRadius",
@@ -416,7 +419,9 @@ export function readDocument(raw) {
         (l.poster === undefined || (l.kind === "Video" && typeof l.poster === "string" && embeddedImage.test(l.poster))) &&
         (l.shape === undefined || (l.kind === "Vector" && ["Polygon", "Star"].includes(l.shape?.kind)
           && Number.isInteger(l.shape.count) && l.shape.count >= 3 && l.shape.count <= 1024)) &&
+        (l.lockedRatio === undefined || (Number.isFinite(l.lockedRatio) && l.lockedRatio > 0)) &&
         strings(l.style) &&
+        (l.style.scale === undefined || (!l.path && mirrorScales.has(l.style.scale))) &&
         validPath(l, normalized) &&
         Object.entries(l.style).every(([key, value]) => styleKeys.has(key) && localCssValue(value)) &&
         Array.isArray(l.effects) &&
