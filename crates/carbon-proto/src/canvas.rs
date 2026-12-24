@@ -223,7 +223,7 @@ pub enum CanvasCommand {
     Undo,
     /// Reapply the last undone CLI edit.
     Redo,
-    /// Show layer edits in the open frame before committing them together.
+    /// Show edits on the open board before committing them together.
     Preview {
         /// Owning Carbon session. Defaults to the calling agent.
         #[cfg_attr(feature = "clap", arg(long))]
@@ -282,6 +282,12 @@ pub enum PreviewAction {
     /// Preview a layer effect.
     #[cfg_attr(feature = "clap", command(subcommand))]
     Effect(EffectAction),
+    /// Preview a theme token edit.
+    #[cfg_attr(feature = "clap", command(subcommand))]
+    Token(TokenAction),
+    /// Preview a page edit.
+    #[cfg_attr(feature = "clap", command(subcommand))]
+    Page(PageAction),
     /// Commit all pending preview edits as one undoable change.
     Save,
     /// Discard this session's unsaved preview.
@@ -989,6 +995,11 @@ impl CanvasCommand {
     /// Whether this is a page or image-free read, which a server before v47 cannot parse.
     pub fn needs_scoped_read(&self) -> bool {
         matches!(self, Self::Read(options) if options.is_partial())
+    }
+
+    /// Token and page edits inside a preview, which an app before protocol v46 cannot parse.
+    pub fn needs_preview_theme(&self) -> bool {
+        matches!(self, Self::Preview { action: PreviewAction::Token(_) | PreviewAction::Page(_), .. })
     }
 
     /// Older servers append replacements, read JSX as HTML and cap HTML at 512 KiB.

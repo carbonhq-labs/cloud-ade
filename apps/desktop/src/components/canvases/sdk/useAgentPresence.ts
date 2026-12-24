@@ -67,9 +67,11 @@ export function useSteadyDraft(preview: Document | null): Document | null {
  * Plays an agent's drafts onto the board. Each new draft is compared with the last: what it
  * added arrives as skeletons, the cursor visits what it touched in paint order, and each
  * skeleton fills in as the cursor moves on. When the draft ends, saved or dropped, the agent leaves.
+ * It leaves too when its turn ends with the draft unfinished, and picks up from there if it returns.
  */
-export function useAgentPresence(api: MutableRefObject<CanvasSdkApi | null>, doc: Document | null, draft: Document | null, owner: string | null, agent: Agent | null) {
+export function useAgentPresence(api: MutableRefObject<CanvasSdkApi | null>, doc: Document | null, draft: Document | null, owner: string | null, agent: Agent | null, waiting = false) {
   const seen = useRef<{ owner: string | null; draft: Document } | null>(null);
+  const rested = useRef<{ owner: string | null; draft: Document } | null>(null);
   const playback = useRef<{ visits: Visit[]; index: number }>({ visits: [], index: 0 });
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const frame = useRef(0);
@@ -103,13 +105,14 @@ export function useAgentPresence(api: MutableRefObject<CanvasSdkApi | null>, doc
       if (target) editor.agent.target(target);
     };
 
-    if (!draft || seen.current?.owner !== owner) {
+    if (!draft || waiting || seen.current?.owner !== owner) {
       clearTimeout(timer.current);
       cancelAnimationFrame(frame.current);
       timer.current = undefined;
       frame.current = 0;
       playback.current = { visits: [], index: 0 };
-      if (!draft) {
+      if (!draft || waiting) {
+        rested.current = draft && { owner, draft };
         if (seen.current) {
           editor.agent.done(editor.building());
           leaving.current = setTimeout(() => editor.agent.stop(), 500);
@@ -122,7 +125,9 @@ export function useAgentPresence(api: MutableRefObject<CanvasSdkApi | null>, doc
     clearTimeout(leaving.current);
     if (!seen.current) editor.agent.start(who);
     if (seen.current?.draft === draft) return;
-    const { added, changed } = draftChanges(seen.current?.draft ?? doc, draft);
+    const last = seen.current ?? (rested.current?.owner === owner ? rested.current : null);
+    rested.current = null;
+    const { added, changed } = draftChanges(last?.draft ?? doc, draft);
     seen.current = { draft, owner };
     editor.agent.arrive(added);
     const { visits, index } = playback.current;
@@ -138,7 +143,7 @@ export function useAgentPresence(api: MutableRefObject<CanvasSdkApi | null>, doc
         frame.current = 0;
         visit();
       });
-  }, [api, doc, draft, owner, who]);
+  }, [api, doc, draft, owner, who, waiting]);
 
   useLayoutEffect(() => {
     if (seen.current) api.current?.agent.identify(who);
@@ -154,6 +159,7 @@ export function useAgentPresence(api: MutableRefObject<CanvasSdkApi | null>, doc
       frame.current = 0;
       playback.current = { visits: [], index: 0 };
       seen.current = null;
+      rested.current = null;
       api.current?.agent.stop();
     },
     [api],

@@ -16,6 +16,7 @@ import { useCanvasDocument, useCanvasSaving, type CanvasSession } from "../useCa
 import { ComponentsNotice, EditorInspector, EditorNav, EditorNotice, EditorRoot, EditorStage, useEditorPages, useEditorState, type CanvasSdkApi } from "./parts";
 import { EditorTransfer, ImportTool, TransferActions, TransferNotice } from "./Transfer";
 import { useAgentPresence, usePreviewAgent, useSteadyDraft } from "./useAgentPresence";
+import type { Agent } from "./primitive";
 import { useViewCommands } from "./useViewCommands";
 
 /**
@@ -58,7 +59,7 @@ export function CanvasEditor({
   rememberView?: boolean;
 }) {
   const embedded = useContext(EmbeddedCanvas);
-  const { doc, preview, previewOwner, error, conflict, session } = useCanvasDocument(file);
+  const { doc, preview, previewOwner, waiting, error, conflict, session } = useCanvasDocument(file);
   const target = useContext(CanvasCommentTarget);
   const composer = useContext(CanvasComposerSlot);
   useEditorStatus(canvasKey(file), !!doc, doc ? "" : error);
@@ -74,8 +75,8 @@ export function CanvasEditor({
   const own = useRef<CanvasSdkApi | null>(null);
   const api = apiRef ?? own;
   const draft = useSteadyDraft(doc ? preview : null);
-  const agent = usePreviewAgent(draft ? previewOwner : null, file.project);
-  useAgentPresence(api, doc, draft, previewOwner, agent);
+  const agent = usePreviewAgent(draft || waiting ? previewOwner : null, file.project);
+  useAgentPresence(api, doc, draft, previewOwner, agent, !!waiting);
   const [mode, setMode] = useState<"Design" | "Theme">("Design");
   // Each page's last view, kept on this machine: a huge page must not open fitted, which draws
   // every layer, so it reopens where the reader left it.
@@ -211,7 +212,9 @@ export function CanvasEditor({
       <EditorNotice />
       <TransferNotice />
       <ComponentsNotice file={session.file} />
-      {draft && (
+      {waiting ? (
+        <WaitingDraft key={waiting} session={session} agent={agent} stale={!draft} />
+      ) : draft && (
         <p className="cs-notice" role="status" data-testid="canvas-agent-notice">
           <span className="cs-agent-dot" style={{ background: agent?.color }} />
           {agent?.name || "An agent"} is editing. The canvas unlocks when its edits are saved or dropped.
@@ -296,6 +299,43 @@ export function CanvasEditor({
 /** "Saving…" while a save runs. Its own component, so a save re-renders this label and not the editor. */
 function SaveStatus({ session }: { session: CanvasSession }) {
   return <span aria-live="polite">{useCanvasSaving(session) ? "Saving…" : "Inspector"}</span>;
+}
+
+/** An agent's turn ended before it saved: the draft holds the board until the reader answers. */
+function WaitingDraft({ session, agent, stale }: { session: CanvasSession; agent: Agent | null; stale: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const settle = async (keep: boolean) => {
+    setBusy(true);
+    setError("");
+    try {
+      await session.settleDraft(keep);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="cs-notice" role="status" data-testid="canvas-agent-notice">
+      <span className="cs-agent-dot" style={{ background: agent?.color }} />
+      <span>
+        {agent?.name || "An agent"} left an unfinished draft.
+        {stale && " The canvas has changed since, so it can't be kept."}
+      </span>
+      <span className="flex gap-1">
+        {!stale && (
+          <Button size="sm" disabled={busy} onClick={() => void settle(true)}>
+            Keep
+          </Button>
+        )}
+        <Button size="sm" variant="secondary" disabled={busy} onClick={() => void settle(false)}>
+          Discard
+        </Button>
+      </span>
+      {error && <span role="alert">{error}</span>}
+    </div>
+  );
 }
 
 function RetrySave({ session, conflict }: { session: CanvasSession; conflict: boolean }) {

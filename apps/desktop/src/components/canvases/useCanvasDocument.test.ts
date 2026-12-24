@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke, listen } from "@/lib/transport";
 import * as save from "./canvasSave";
 import { watchDocs } from "@/lib/servers";
@@ -385,4 +385,136 @@ it("ignores a read that an edit, its undo and their saves overtook", async () =>
   expect(session.canTravel(true)).toBe(true);
   await session.synchronize();
   expect(session.get().doc).toBe(doc);
+});
+
+describe("an unfinished draft", () => {
+  const preview = JSON.stringify({ version: 1, pages: [{ id: "page-1", name: "Page 1", background: "blue" }], elements: [] });
+  let draft: { base: string; waiting: string } | null;
+  let settle: (args: Record<string, unknown>) => void;
+  beforeEach(() => {
+    draft = { base: disk, waiting: "left" };
+    settle = (args) => {
+      if (args.waiting !== draft?.waiting) throw Error("The agent has continued this draft.");
+      if (args.keep) disk = preview;
+      draft = null;
+    };
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      if (command === "settle_canvas_draft") return settle(args as Record<string, unknown>);
+      if (command === "save_canvas_document") {
+        if (args?.previous !== disk) throw Error("Canvas changed on disk");
+        return void (disk = String(args.content));
+      }
+      const unchanged = args?.known === createHash("sha256").update(disk).digest("hex");
+      if (!draft || !args?.includeWaiting) return unchanged ? { unchanged } : disk;
+      return { ...(unchanged ? { unchanged } : { content: disk }), owner: "agent", waiting: draft.waiting, ...(draft.base === disk ? { preview } : {}) };
+    });
+  });
+
+  it("is there when the canvas opens and becomes the canvas when kept", async () => {
+    const session = new CanvasSession(file);
+    await session.load();
+    expect(session.get()).toMatchObject({ waiting: "left", previewOwner: "agent" });
+    expect(session.get().preview?.pages[0].background).toBe("blue");
+    await expect(session.importLayers("page-1", null, [])).rejects.toThrow(/Keep or discard/);
+    await session.settleDraft(true);
+    expect(session.get()).toMatchObject({ waiting: null, preview: null, previewOwner: null });
+    expect(session.get().doc?.pages[0].background).toBe("blue");
+  });
+
+  it("takes a Keep back as one undo step, with the reader's own steps behind it", async () => {
+    draft = null;
+    const session = new CanvasSession(file);
+    await session.load();
+    const color = () => session.get().doc?.pages[0].background;
+    session.change(background("red"));
+    await session.flush();
+    draft = { base: disk, waiting: "left" };
+    await session.load(true);
+    await session.settleDraft(true);
+    expect(color()).toBe("blue");
+
+    session.travel(false);
+    expect(color()).toBe("red");
+    await session.flush();
+    expect(session.get().conflict).toBe(false);
+    expect(JSON.parse(disk).pages[0].background).toBe("red");
+    session.travel(false);
+    expect(color()).toBe("#282828");
+    expect(session.canTravel(false)).toBe(false);
+    session.travel(true);
+    session.travel(true);
+    expect(color()).toBe("blue");
+    await session.flush();
+    expect(JSON.parse(disk).pages[0].background).toBe("blue");
+  });
+
+  it("never shows the canvas from before the draft while Keep lands", async () => {
+    const session = new CanvasSession(file);
+    await session.load();
+    const seen = new Set<string>();
+    session.subscribe(() => {
+      const { doc, preview } = session.get();
+      seen.add((preview ?? doc)!.pages[0].background);
+    });
+    await session.settleDraft(true);
+    expect([...seen]).toEqual(["blue"]);
+  });
+
+  it("leaves the saved canvas when discarded", async () => {
+    const session = new CanvasSession(file);
+    await session.load();
+    const { doc } = session.get();
+    await session.settleDraft(false);
+    expect(session.get()).toMatchObject({ waiting: null, preview: null, doc });
+    expect(disk).toBe(original);
+  });
+
+  it("shows what the server has after refusing an answer", async () => {
+    const session = new CanvasSession(file);
+    await session.load();
+    draft!.waiting = "continued";
+    await expect(session.settleDraft(true)).rejects.toThrow(/continued/);
+    expect(session.get().waiting).toBe("continued");
+    expect(disk).toBe(original);
+  });
+
+  it("can only be discarded once the reader has edited the canvas", async () => {
+    const session = new CanvasSession(file);
+    await session.load();
+    draft!.base = "older";
+    await session.load(true);
+    expect(session.get()).toMatchObject({ waiting: "left", preview: null, previewOwner: "agent" });
+    session.change(background("green"));
+    await session.flush();
+    expect(session.get()).toMatchObject({ waiting: "left", preview: null, previewOwner: "agent" });
+    expect(session.get().doc?.pages[0].background).toBe("green");
+  });
+
+  it("goes at once when discarded over an unsaved edit, which is still saved", async () => {
+    draft!.base = "older";
+    const session = new CanvasSession(file);
+    await session.load();
+    session.change(background("green"));
+    await session.settleDraft(false);
+    expect(disk).toBe(original);
+    expect(session.get()).toMatchObject({ waiting: null, previewOwner: null });
+    await session.flush();
+    expect(JSON.parse(disk).pages[0].background).toBe("green");
+  });
+
+  it("goes when discarded during a save conflict, which stays the reader's to resolve", async () => {
+    draft!.base = "older";
+    const session = new CanvasSession(file);
+    await session.load();
+    session.change(background("green"));
+    disk = JSON.stringify(background("red")(session.get().doc!));
+    await session.flush();
+    expect(session.get()).toMatchObject({ conflict: true, waiting: "left" });
+    await session.settleDraft(false);
+    expect(session.get()).toMatchObject({ conflict: true, waiting: null, previewOwner: null });
+    expect(session.get().doc?.pages[0].background).toBe("green");
+    await session.keepMine();
+    expect(session.get()).toMatchObject({ conflict: false, waiting: null });
+    expect(JSON.parse(disk).pages[0].background).toBe("green");
+  });
 });

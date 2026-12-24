@@ -22,27 +22,34 @@ export async function readCanvas(args: CanvasLocation) {
   return decodeCanvas(raw);
 }
 
-type CanvasReply = string | { content?: string; unchanged?: boolean; preview?: string; owner?: string };
+type CanvasReply = string | { content?: string; unchanged?: boolean; preview?: string; owner?: string; waiting?: string };
 
 /**
  * The saved canvas and any draft over it. `content` is null when the file is still at `known`,
  * which spares sending it. A server from before that argument ignores it and sends the file.
  */
 export async function readCanvasWithPreview(args: CanvasLocation, known?: () => Promise<string | undefined>) {
-  if (sharedCanvas(args.projectPath)) return { content: await readCanvas(args), preview: null, owner: null };
+  if (sharedCanvas(args.projectPath)) return { content: await readCanvas(args), preview: null, owner: null, waiting: null };
   const result = await invoke<CanvasReply>("read_canvas_document", {
     ...args,
     gzip: typeof DecompressionStream !== "undefined",
     includePreview: true,
+    includeWaiting: true,
     known: await known?.(),
   });
-  if (typeof result === "string") return { content: await decodeCanvas(result), preview: null, owner: null };
+  if (typeof result === "string") return { content: await decodeCanvas(result), preview: null, owner: null, waiting: null };
   const [content, preview] = await Promise.all([
     result.unchanged ? null : decodeCanvas(result.content!),
     result.preview ? decodeCanvas(result.preview) : null,
   ]);
   // `owner` is the session drafting the preview; a server from before CBN-269 sends none.
-  return { content, preview, owner: result.owner ?? null };
+  // `waiting` names a draft its agent left unfinished. Without a preview, the canvas has changed since.
+  return { content, preview, owner: result.owner ?? null, waiting: result.waiting ?? null };
+}
+
+/** Keeps or discards the unfinished draft `waiting` names. */
+export function settleCanvasDraft({ projectPath, folder, name }: CanvasLocation, waiting: string, keep: boolean) {
+  return invoke<void>("settle_canvas_draft", { projectPath, folder, name, waiting, keep });
 }
 
 function decodeCanvas(raw: string) {
