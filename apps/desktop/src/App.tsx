@@ -1280,7 +1280,7 @@ function App() {
     if (!activeGroup || !selectedSession) return null;
     const paths = new Set(paneColumns.flat().map((i) => i.projectPath));
     return paths.size > 1
-      ? `${projectNameOf(projects, selectedSession.projectPath)} / ${selectedSession.title}`
+      ? [projectNameOf(projects, selectedSession.projectPath), selectedSession.title].filter(Boolean).join(" / ")
       : selectedSession.title;
   })();
 
@@ -3557,7 +3557,7 @@ function App() {
   const viewTitle = shownSession
     ? mainGroup
       ? groupName(mainGroup)
-      : `${projectNameOf(projects, shownSession.projectPath)} / ${shownSession.title}`
+      : [projectNameOf(projects, shownSession.projectPath), shownSession.title].filter(Boolean).join(" / ")
     : "New Thread";
   const summaryCard = shownSession && (
     <PinnedSummary

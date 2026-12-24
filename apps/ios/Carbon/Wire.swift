@@ -184,7 +184,14 @@ struct SessionItem: Decodable, Hashable {
     let parentSessionId: String?
 
     var busy: Bool { status == "in_progress" }
-    var project: String { (projectPath as NSString).lastPathComponent }
+    /// The folder's name, or nil for a thread started without a project: it runs
+    /// in `tasks/<id>`, and that id must never be drawn.
+    var project: String? {
+        let path = projectPath as NSString
+        let parent = (path.deletingLastPathComponent as NSString).lastPathComponent
+        if parent == "tasks", UUID(uuidString: path.lastPathComponent) != nil { return nil }
+        return path.lastPathComponent
+    }
 }
 
 /// One branch's pull request, as `pr_marks` answers it. Only `OPEN` and

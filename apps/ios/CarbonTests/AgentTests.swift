@@ -54,6 +54,12 @@ final class AgentTests: XCTestCase {
         let item = try JSONDecoder().decode(SessionItem.self, from: data)
         XCTAssertEqual(item.harness, "acp:future-agent")
         XCTAssertEqual(item.model, "vendor/model")
+        XCTAssertEqual(item.project, "repo")
+    }
+
+    func testThreadWithoutAProjectNamesNone() throws {
+        let data = Data(#"{"sessionId":"s","harness":"claude_code","cwd":"/r","projectPath":"/Users/me/.carbon/tasks/006be8b5-2e65-4978-a186-16b35adfc400","title":"Task","model":"m","permissionMode":"auto","status":"idle","modified":"2026-11-15T00:00:00Z"}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(SessionItem.self, from: data).project)
     }
 
     func testChecklistUpdatesInPlaceAndSurvivesCollapse() throws {

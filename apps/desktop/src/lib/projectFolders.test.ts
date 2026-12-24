@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { projectOf, shortFolder } from "@/lib/projectFolders";
+import { projectNameOf, projectOf, shortFolder } from "@/lib/projectFolders";
 import { projectAppearance } from "@/lib/projectAppearance";
 import type { Project } from "@/types/events";
 
@@ -44,6 +44,24 @@ describe("projectOf", () => {
     expect(projectOf(projects, "c:/work/carbon/.claude/worktrees/task")).toBe(projects[0]);
     expect(projectOf(projects, String.raw`\\NAS\share\app\src`)).toBe(projects[1]);
     expect(projectOf(projects, String.raw`C:\work\carbon2`)).toBeUndefined();
+  });
+});
+
+describe("projectNameOf", () => {
+  const id = "006be8b5-2e65-4978-a186-16b35adfc400";
+
+  it("names no project for a thread started without one", () => {
+    expect(projectNameOf([], `/Users/me/.carbon/tasks/${id}`)).toBeNull();
+    expect(projectNameOf([], `carbon://box/home/me/.carbon/tasks/${id}`)).toBeNull();
+    expect(projectNameOf([], "C:\\Users\\me\\.carbon\\tasks\\" + id)).toBeNull();
+  });
+
+  it("keeps the name of a project or of a folder no project holds", () => {
+    const named = { ...project("/x/app"), name: "App" };
+    expect(projectNameOf([named], "/x/app/src")).toBe("App");
+    expect(projectNameOf([], "/x/app")).toBe("app");
+    expect(projectNameOf([], "/x/tasks/app")).toBe("app");
+    expect(projectNameOf([], `/x/${id}`)).toBe(id);
   });
 });
 

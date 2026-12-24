@@ -1,7 +1,7 @@
 import { basename } from "@/lib/format";
 import type { MachineProject } from "@/lib/projectMachines";
 import type { Project } from "@/types/events";
-import { relativePath } from "@/lib/paths";
+import { relativePath, splitMachinePath } from "@/lib/paths";
 
 /// The primary folder first, then the extra ones. `folders` is absent on a
 /// project from a server older than multi-folder projects.
@@ -50,8 +50,20 @@ export function projectOf(projects: MachineProject[], path: string): MachineProj
   return best;
 }
 
-/// What to call the project a path sits in: its name, renamed or not, or the
-/// folder's own name where no attached project holds it.
-export function projectNameOf(projects: Project[], path: string): string {
-  return projectOf(projects, path)?.name ?? basename(path);
+/// Whether a path is the folder `send_msg` makes for a thread started without a
+/// project. It is named after the thread's id, so its name must never be drawn.
+export function isTaskFolder(path: string): boolean {
+  return /[\\/]tasks[\\/][\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}[\\/]*$/i.test(splitMachinePath(path).path);
+}
+
+/// What to call a folder no attached project holds: its own name, or null for a
+/// thread without a project.
+export function folderNameOf(path: string): string | null {
+  return isTaskFolder(path) ? null : basename(path);
+}
+
+/// What to call the project a path sits in: its name, renamed or not, or
+/// `folderNameOf` where no attached project holds it.
+export function projectNameOf(projects: MachineProject[], path: string): string | null {
+  return projectOf(projects, path)?.name || folderNameOf(path);
 }

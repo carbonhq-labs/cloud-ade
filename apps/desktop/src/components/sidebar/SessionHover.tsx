@@ -3,9 +3,9 @@ import { LOCAL_MACHINE } from "@/lib/platform";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Folder, Laptop, Server } from "lucide-react";
 import ProfileIcon from "@/components/ProfileIcon";
-import { basename, relativeTime } from "@/lib/format";
+import { relativeTime } from "@/lib/format";
 import { projectAppearance } from "@/lib/projectAppearance";
-import { splitPath } from "@/lib/transport";
+import { folderNameOf } from "@/lib/projectFolders";
 import { cn } from "@/lib/utils";
 import type { Project, SessionIndexItem } from "@/types/events";
 
@@ -27,6 +27,7 @@ export function SessionCard({
   server: string | null;
 }) {
   const labels = organization()[item.sessionId];
+  const projectName = project ? project.name : folderNameOf(item.projectPath);
   return (
     <div className="flex flex-col py-1">
       <div className="flex min-h-7 items-center gap-2 px-3 text-ui">
@@ -41,16 +42,14 @@ export function SessionCard({
         )}
         <span className="ml-auto shrink-0 pl-4 text-muted-foreground">{relativeTime(item.modified)}</span>
       </div>
-      <div className="flex min-h-7 items-center gap-2 px-3 text-ui text-muted-foreground">
+      {projectName && <div className="flex min-h-7 items-center gap-2 px-3 text-ui text-muted-foreground">
         {project ? (
           <ProfileIcon appearance={projectAppearance(project)} className="size-4" />
         ) : (
           <Folder className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
         )}
-        <span className="min-w-0 truncate">
-          {project ? project.name : basename(splitPath(item.projectPath).path)}
-        </span>
-      </div>
+        <span className="min-w-0 truncate">{projectName}</span>
+      </div>}
       {labels && <div className="flex flex-wrap gap-1 px-3 text-xs text-muted-foreground">
         {labels.folders.map(name => <span key={name} className="flex items-center gap-1"><Folder className="size-3" />{name}</span>)}
         {labels.tags.map(name => <span key={"tag-" + name}>#{name}</span>)}
