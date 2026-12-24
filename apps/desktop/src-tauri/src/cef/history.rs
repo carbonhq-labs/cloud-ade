@@ -14,7 +14,8 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::PathBuf;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -209,15 +210,26 @@ pub fn forget(session: &str) {
 }
 
 /// Empties every session's history, keeping their open tabs, for "Clear
-/// browsing data".
-pub fn clear() {
+/// browsing data". An error names a file still there, after the rest went.
+pub fn clear() -> std::io::Result<()> {
     let _held = FLUSHING.lock().unwrap();
     DIRTY.lock().unwrap().clear();
     *HISTORY.lock().unwrap() = None;
-    let Ok(entries) = std::fs::read_dir(super::browser_dir().join(super::automation::SESSIONS)) else { return };
-    for entry in entries.flatten() {
-        let _ = std::fs::remove_file(entry.path().join(FILE));
+    clear_in(&super::browser_dir().join(super::automation::SESSIONS))
+}
+
+fn clear_in(sessions: &Path) -> std::io::Result<()> {
+    let missing_is_fine = |e: std::io::Error| if e.kind() == ErrorKind::NotFound { Ok(()) } else { Err(e) };
+    let entries = match std::fs::read_dir(sessions) {
+        Ok(entries) => entries,
+        Err(e) => return missing_is_fine(e),
+    };
+    let mut cleared = Ok(());
+    for entry in entries {
+        let removed = entry.and_then(|e| std::fs::remove_file(e.path().join(FILE)).or_else(missing_is_fine));
+        cleared = cleared.and(removed);
     }
+    cleared
 }
 
 /// Queues a session's strip for the writer.
@@ -244,6 +256,27 @@ mod tests {
         record(&mut list, "https://a.test/", 3);
         assert_eq!(list.iter().map(|v| v.url.as_str()).collect::<Vec<_>>(), ["https://a.test/", "https://b.test/"]);
         assert_eq!((list[0].visits, list[0].last), (2, 3));
+    }
+
+    #[test]
+    fn a_clear_removes_what_it_can_and_reports_the_rest() {
+        let sessions = std::env::temp_dir().join(format!("carbon-history-{}", uuid::Uuid::new_v4()));
+        assert!(clear_in(&sessions).is_ok(), "nothing kept yet");
+        for id in ["a", "b", "strip-only"] {
+            std::fs::create_dir_all(sessions.join(id)).unwrap();
+        }
+        std::fs::write(sessions.join("b").join(FILE), "[]").unwrap();
+        std::fs::write(sessions.join("strip-only").join(STRIP_FILE), "{}").unwrap();
+        assert!(clear_in(&sessions).is_ok());
+        assert!(!sessions.join("b").join(FILE).exists());
+        assert!(sessions.join("strip-only").join(STRIP_FILE).exists());
+
+        // A directory in the file's place cannot be removed as one.
+        std::fs::create_dir_all(sessions.join("a").join(FILE)).unwrap();
+        std::fs::write(sessions.join("b").join(FILE), "[]").unwrap();
+        assert!(clear_in(&sessions).is_err());
+        assert!(!sessions.join("b").join(FILE).exists());
+        std::fs::remove_dir_all(sessions).unwrap();
     }
 
     #[test]

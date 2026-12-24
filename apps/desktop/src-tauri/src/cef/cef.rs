@@ -939,8 +939,10 @@ fn create_tab(session: &str, url: &str, activate: bool, tab: Option<i32>) -> Res
     let info = child_window_info()?;
     let tab = tab.unwrap_or_else(|| NEXT_TAB.fetch_add(1, Ordering::SeqCst));
     let mut client = CarbonClient::new(session.to_string(), activate, tab, None, url.to_string());
-    let mut context = shared_context()?;
+    // Counted before the context is taken, which is what lets a clear on
+    // another thread see this tab coming (Linux makes its first one on GTK's).
     creation_started();
+    let mut context = shared_context().inspect_err(|_| creation_ended())?;
     let ok = browser_host_create_browser(
         Some(&info),
         Some(&mut client),
@@ -1573,6 +1575,12 @@ wrap_life_span_handler! {
             0
         }
 
+        /// The popup allowed above never became a browser, so nothing else
+        /// will count it out.
+        fn on_before_popup_aborted(&self, _browser: Option<&mut Browser>, _popup_id: ::std::os::raw::c_int) {
+            creation_ended();
+        }
+
         /// Handled here. Left to CEF, a close on a child view is delivered
         /// to the window holding it — Carbon's main window — which raised the
         /// app's own quit prompt for every tab closed. Answering `1` alone is
@@ -1662,8 +1670,9 @@ fn settle(session: &str) {
     publish(session);
 }
 
-/// Signs out of everything and empties every session's history. Open tabs
-/// stay in their strips and load again, signed out, once shown.
+/// Signs out of everything and empties every session's history and the list of
+/// downloads. Open tabs stay in their strips and load again, signed out, once
+/// shown.
 #[tauri::command]
 pub async fn browser_clear_data() -> Result<(), String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -1681,16 +1690,24 @@ pub async fn browser_clear_data() -> Result<(), String> {
 /// The part of a clear that runs on the main thread, where tabs are made, so
 /// none can open on the old profile halfway through.
 fn clear_data() -> Result<(), String> {
-    // Between a create and its browser arriving there is nothing to close
-    // yet, and the tab would come up on the old profile.
-    if CREATING.load(Ordering::SeqCst) > 0 {
-        return Err("A tab is still opening. Try again in a moment.".into());
-    }
     if automation::busy() {
         return Err("An agent is recording or taking a screenshot. Try again when it finishes.".into());
     }
-    profile::rotate()?;
-    let old = CONTEXT.lock().unwrap().take();
+    if downloads::any_active() {
+        return Err("A download is still running. Wait for it to finish or cancel it, then try again.".into());
+    }
+    let old = {
+        // Held from the check to the swap: a tab counts itself in and then
+        // takes the context, so it is either seen here or gets the new one.
+        let mut context = CONTEXT.lock().unwrap();
+        // Between a create and its browser arriving there is nothing to close
+        // yet, and the tab would come up on the old profile.
+        if CREATING.load(Ordering::SeqCst) > 0 {
+            return Err("A tab is still opening. Try again in a moment.".into());
+        }
+        profile::rotate()?;
+        context.take()
+    };
     drop(old);
     let browsers: Vec<Browser> = TABS
         .lock()
@@ -1703,11 +1720,12 @@ fn clear_data() -> Result<(), String> {
             Some(browser)
         })
         .collect();
-    history::clear();
     for host in browsers.iter().filter_map(|b| b.host()) {
         host.close_browser(1);
     }
-    Ok(())
+    automation::forget_closed();
+    let (visits, saved) = (history::clear(), downloads::clear());
+    visits.and(saved).map_err(|e| format!("You’re signed out everywhere, but some history could not be removed: {e}"))
 }
 
 fn update_tab(id: i32, f: impl FnOnce(&mut Tab)) {
@@ -2784,9 +2802,9 @@ pub fn browser_annotate(session_id: String, start: bool) -> Result<(), String> {
 /// Closes every tab a session holds, for settle and delete.
 pub fn close_session(session_id: &str) {
     automation::drop_recording(session_id);
-    history::forget(session_id);
+    let forgotten = session_id.to_string();
     let session_id = session_id.to_string();
-    let _ = on_main(move || {
+    let sent = on_main(move || {
         let (browsers, discarded) = {
             let mut tabs = TABS.lock().unwrap();
             // Discarded tabs have no browser to close and go now; one mid-wake
@@ -2802,6 +2820,9 @@ pub fn close_session(session_id: &str) {
             let browsers: Vec<Browser> = tabs.iter().filter(|t| t.session == session_id).filter_map(|t| t.browser.clone()).collect();
             (browsers, discarded)
         };
+        // After `closing` is set and on the thread pages report from, or one
+        // landing in between would write the history back.
+        history::forget(&session_id);
         for id in discarded {
             annotate::forget(id, &session_id);
         }
@@ -2813,6 +2834,9 @@ pub fn close_session(session_id: &str) {
             host.close_browser(1);
         }
     });
+    if sent.is_err() {
+        history::forget(&forgotten);
+    }
 }
 
 /// The active tab as the pane sees it, for drawing in its place while the

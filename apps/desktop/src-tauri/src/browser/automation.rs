@@ -525,6 +525,21 @@ fn drive(session: &str, tab: i32) {
     DRIVEN.lock().unwrap().insert(session.into(), Driven { tab, url, closed: false });
 }
 
+/// Forgets where each agent's closed tab was, so clearing browsing data
+/// leaves no address for `resolve` to open again. Open tabs keep theirs.
+#[allow(dead_code)] // The app's clear calls it; a server has none.
+pub(super) fn forget_closed() {
+    let sessions: Vec<(String, i32)> = DRIVEN.lock().unwrap().iter().map(|(s, d)| (s.clone(), d.tab)).collect();
+    for (session, tab) in sessions {
+        if tabs_of(&session).iter().any(|t| t.id == tab) {
+            continue;
+        }
+        if let Some(d) = DRIVEN.lock().unwrap().get_mut(&session).filter(|d| d.tab == tab) {
+            d.url.clear();
+        }
+    }
+}
+
 fn closed_by_agent(session: &str, tab: i32) {
     if let Some(d) = DRIVEN.lock().unwrap().get_mut(session).filter(|d| d.tab == tab) {
         d.closed = true;

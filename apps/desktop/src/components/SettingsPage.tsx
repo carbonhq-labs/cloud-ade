@@ -818,7 +818,7 @@ function BrowsingDataRow() {
         error ? (
           <span className="text-destructive">{error}</span>
         ) : asking ? (
-          "This signs you and your agents out of every site and clears history in every session."
+          "This signs you and your agents out of every site and clears history in every session. Downloaded files stay."
         ) : state === "cleared" ? (
           "Browsing data cleared."
         ) : (

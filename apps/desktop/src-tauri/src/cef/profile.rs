@@ -117,14 +117,18 @@ fn migrate_in(root: &Path) {
             continue;
         }
         let new = root.join(automation::SESSIONS).join(&name);
+        let mut moved = true;
         for file in [history::FILE, history::STRIP_FILE] {
             if old.join(file).exists() && !new.join(file).exists() {
-                let _ = std::fs::create_dir_all(&new).and_then(|()| std::fs::rename(old.join(file), new.join(file)));
+                moved &= std::fs::create_dir_all(&new).and_then(|()| std::fs::rename(old.join(file), new.join(file))).is_ok();
             }
         }
-        // `Local State` marks a whole user-data directory, which is the
-        // headless browser's: the server may be running on it right now.
-        if !old.join("Local State").exists() {
+        // A file that would not move is the only copy, so the next launch
+        // tries again. `Preferences` sits at the top of a profile and
+        // `Local State` at the top of a whole user-data directory, which is
+        // the headless browser's: the server may be running on it, or have
+        // made it a moment ago and written neither.
+        if moved && old.join("Preferences").exists() && !old.join("Local State").exists() {
             automation::discard(old);
         }
     }
@@ -191,8 +195,11 @@ mod tests {
             std::fs::create_dir_all(root.join(id)).unwrap();
             std::fs::write(root.join(id).join(history::FILE), "[]").unwrap();
             std::fs::write(root.join(id).join(history::STRIP_FILE), "{}").unwrap();
+            std::fs::write(root.join(id).join("Preferences"), "{}").unwrap();
         }
         std::fs::write(root.join(&headless).join("Local State"), "{}").unwrap();
+        let starting = root.join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(&starting).unwrap();
         std::fs::create_dir_all(root.join("recordings")).unwrap();
         migrate_in(&root);
         for id in [&cef, &headless, &named] {
@@ -201,7 +208,28 @@ mod tests {
         }
         assert!(!root.join(&cef).exists() && !root.join(&named).exists());
         assert!(root.join(&headless).exists(), "the headless browser's own directory stays");
+        assert!(starting.exists(), "a headless browser that has written nothing yet");
         assert!(root.join("recordings").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_profile_whose_files_would_not_move_is_kept() {
+        let root = root();
+        let id = uuid::Uuid::new_v4().to_string();
+        std::fs::create_dir_all(root.join(&id)).unwrap();
+        for file in [history::FILE, "Preferences"] {
+            std::fs::write(root.join(&id).join(file), "[]").unwrap();
+        }
+        // A file where the directory should go, so nothing can be made in it.
+        std::fs::write(root.join(automation::SESSIONS), "").unwrap();
+        migrate_in(&root);
+        assert!(root.join(&id).join(history::FILE).exists());
+
+        std::fs::remove_file(root.join(automation::SESSIONS)).unwrap();
+        migrate_in(&root);
+        assert!(root.join(automation::SESSIONS).join(&id).join(history::FILE).exists());
+        assert!(!root.join(&id).exists());
         std::fs::remove_dir_all(root).unwrap();
     }
 }
