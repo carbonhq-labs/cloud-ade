@@ -134,11 +134,12 @@ it("finds section headings and skips settings unavailable on this machine", asyn
 });
 
 it.each([
-  { localOnly: true, signedIn: false, plan: null },
-  { localOnly: false, signedIn: false, plan: null },
-  { localOnly: false, signedIn: true, plan: null },
-  { localOnly: false, signedIn: true, plan: "plus" },
-])("shows thread moves in Devices and search only with a paid plan ($localOnly, $signedIn, $plan)", async ({ localOnly, signedIn, plan }) => {
+  { localOnly: true, signedIn: false, plan: null, visible: false },
+  { localOnly: true, signedIn: true, plan: "plus", visible: false },
+  { localOnly: false, signedIn: false, plan: null, visible: false },
+  { localOnly: false, signedIn: true, plan: null, visible: false },
+  { localOnly: false, signedIn: true, plan: "plus", visible: true },
+])("gates thread moves in Devices and search ($localOnly, $signedIn, $plan)", async ({ localOnly, signedIn, plan, visible }) => {
   backend.localOnly = localOnly;
   backend.signedIn = signedIn;
   backend.plan = plan;
@@ -147,10 +148,10 @@ it.each([
   expect(title()).toBe("Devices");
   expect(host.querySelector('[aria-label="Add device"]')).toBeTruthy();
   for (const name of ["Moving threads", "Cloud checkpoints"]) {
-    expect(!!host.querySelector(`[data-setting="${name}"]`)).toBe(!!plan);
+    expect(!!host.querySelector(`[data-setting="${name}"]`)).toBe(visible);
     await type(name);
     const results = Array.from(host.querySelectorAll("nav button"), button => button.textContent);
-    expect(results.includes(name)).toBe(!!plan);
+    expect(results.includes(name)).toBe(visible);
   }
 });
 
