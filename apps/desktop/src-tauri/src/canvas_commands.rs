@@ -521,6 +521,7 @@ pub(crate) async fn render_selection(
 
 /// Return a matching saved revision and preview together, including on reconnect.
 /// A preview comes with `owner`, the session drafting it, so the editor can name the agent.
+/// `known` is the revision the editor already holds: a file still at it is not sent again.
 #[cfg(any(feature = "desktop", feature = "serve"))]
 pub(crate) async fn editor_document(
     project: String,
@@ -529,15 +530,25 @@ pub(crate) async fn editor_document(
     archived: bool,
     include_preview: bool,
     gzip: bool,
+    known: Option<String>,
 ) -> Result<Value, crate::Fail> {
     let key = (project, folder, name);
-    let raw = library::read(key.0.clone(), key.1.clone(), key.2.clone(), archived).await?;
+    let mut raw = library::read(key.0.clone(), key.1.clone(), key.2.clone(), archived).await?;
+    let mut unchanged = false;
+    if let Some(known) = known {
+        (raw, unchanged) = tokio::task::spawn_blocking(move || {
+            let same = library::revision(&raw) == known;
+            (raw, same)
+        })
+        .await
+        .context("Canvas read stopped")?;
+    }
     let slot = if include_preview && !archived {
         DRAFTS.lock().await.get(&key).cloned()
     } else {
         None
     };
-    encode_editor_document(raw, slot.as_deref(), gzip).await
+    encode_editor_document(raw, slot.as_deref(), gzip, unchanged).await
 }
 
 /// Only name an owner when its preview still matches the saved revision.
@@ -546,6 +557,7 @@ async fn encode_editor_document(
     raw: String,
     slot: Option<&PreviewSlot>,
     gzip: bool,
+    unchanged: bool,
 ) -> Result<Value, crate::Fail> {
     let preview = slot.and_then(|slot| {
         slot.draft
@@ -554,15 +566,17 @@ async fn encode_editor_document(
             .filter(|draft| draft.base == raw)
             .map(|draft| (draft.content.clone(), &slot.owner))
     });
-    let content = library::encode_wire(raw, gzip).await?;
+    let content = if unchanged { None } else { Some(library::encode_wire(raw, gzip).await?) };
+    let mut reply = match (content, &preview) {
+        (Some(content), None) => return Ok(Value::String(content)),
+        (Some(content), Some(_)) => json!({ "content": content }),
+        (None, _) => json!({ "unchanged": true }),
+    };
     if let Some((preview, owner)) = preview {
-        return Ok(json!({
-            "content": content,
-            "preview": library::encode_wire(preview, gzip).await?,
-            "owner": owner,
-        }));
+        reply["preview"] = library::encode_wire(preview, gzip).await?.into();
+        reply["owner"] = json!(owner);
     }
-    Ok(Value::String(content))
+    Ok(reply)
 }
 
 /// A stopped or finished turn can no longer save its outstanding preview.
@@ -1238,12 +1252,20 @@ mod preview_tests {
             }))),
         };
         assert_eq!(
-            encode_editor_document("saved".into(), Some(&slot), false).await?,
+            encode_editor_document("saved".into(), Some(&slot), false, false).await?,
             json!({"content":"saved","preview":"draft","owner":"session-a"})
         );
         assert_eq!(
-            encode_editor_document("new revision".into(), Some(&slot), false).await?,
+            encode_editor_document("new revision".into(), Some(&slot), false, false).await?,
             json!("new revision")
+        );
+        assert_eq!(
+            encode_editor_document("saved".into(), Some(&slot), false, true).await?,
+            json!({"unchanged":true,"preview":"draft","owner":"session-a"})
+        );
+        assert_eq!(
+            encode_editor_document("saved".into(), None, false, true).await?,
+            json!({"unchanged":true})
         );
         Ok(())
     }
