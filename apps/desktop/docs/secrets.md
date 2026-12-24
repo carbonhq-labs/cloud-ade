@@ -51,6 +51,14 @@ backend. A confirmation timeout may follow a successful external submission;
 the error asks the user to inspect the page. Clients reconcile status after
 an uncertain answer and must not retry a submit blindly.
 
+On a Mac with the app open, a browser card also offers the logins Carbon has
+saved for that origin. Choosing one sends `carbon-saved-login:<id>` in place of
+each value. The app swaps it for the login as it fills, after checking the
+origin again, so the password never passes through the frontend or the server.
+Choosing one is the approval, given for that request alone. A login set to
+Always allow is chosen without a card, and one set to Never is not offered.
+A request for a two-factor code offers the logins that have one.
+
 ## Verify a change
 
 Use [`secret-request.html`](../demo/secret-request.html) for card states and

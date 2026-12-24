@@ -291,6 +291,7 @@ import { usePlan } from "@/lib/plan";
 import { sessionBranch } from "@/lib/pr";
 import { crewAnchor, crewRows, crewSeen, inSidebar, withHiddenAsks } from "@/lib/crew";
 import { atomAskSessions, atomChildAsks, sameChildAsks, uncoveredAsks, type ChildAsk } from "@/lib/atomAsks";
+import { useAgentLogins } from "@/lib/agentLogins";
 import { usePendingSecretSessions } from "@/lib/secrets";
 import { panelMove } from "@/lib/sidebarAuto";
 import { playCelebration, playNotification } from "@/lib/sound";
@@ -987,6 +988,7 @@ function App() {
   if (!sameChildAsks(childAsksRef.current, freshChildAsks)) childAsksRef.current = freshChildAsks;
   const atomChildCards = childAsksRef.current;
   const pendingSecrets = usePendingSecretSessions();
+  useAgentLogins();
   const atomUncovered = useMemo(
     () => atomComposerKey ? uncoveredAsks(atomItems, asksBySession, pendingSecrets, atomChildCards) : undefined,
     [atomComposerKey, atomItems, asksBySession, pendingSecrets, atomChildCards],

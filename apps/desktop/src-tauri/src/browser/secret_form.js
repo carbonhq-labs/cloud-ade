@@ -17,12 +17,17 @@ if (request.action === 'prepare') {
   window.__carbonSecretDocument ??= nonce;
   return {ok:true,document:window.__carbonSecretDocument,url:location.href,form:fingerprint,label:(button.innerText || button.value || button.getAttribute('aria-label') || '').trim().slice(0,160)};
 }
+// A saved login goes in by the kind of field, since the agent named them.
+const isCode = el => el.autocomplete.includes('one-time-code') || /otp|2fa|mfa|two.?factor|code/i.test(`${el.name} ${el.id}`);
+const partOf = el => isCode(el) ? 'code' : el.type === 'password' ? 'password' : 'username';
+const valueOf = (name, el) => request.login ? request.login[partOf(el)] : request.values[name];
+if (fields.some(({name,el}) => !valueOf(name, el)) || (request.login && fields.every(({el}) => partOf(el) === 'username'))) return {ok:false};
 const clear = () => { for (const {el} of fields) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,''); el.dispatchEvent(new Event('input',{bubbles:true})); el.dispatchEvent(new Event('change',{bubbles:true})); } };
 try {
   for (const {name,el} of fields) {
     el.style.webkitTextSecurity = 'disc';
     el.setAttribute('data-carbon-secret','');
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,request.values[name]);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,valueOf(name, el));
     el.dispatchEvent(new Event('input',{bubbles:true}));
     el.dispatchEvent(new Event('change',{bubbles:true}));
   }

@@ -72,6 +72,7 @@ import WindowToolbar from "@/components/layout/WindowToolbar";
 import { SettingsHeaderSlot } from "@/components/settings/headerAction";
 import DevicesSettings from "@/components/settings/DevicesSettings";
 import HandoffSettings from "@/components/settings/HandoffSettings";
+import PasswordsSettings from "@/components/settings/PasswordsSettings";
 import SettingRow from "@/components/settings/SettingRow";
 import MainFontRow from "@/components/settings/MainFontRow";
 import FontSizeRow from "@/components/settings/FontSizeRow";
@@ -217,6 +218,7 @@ export default function SettingsPage({
               <SoundsRow />
               <BrowserRow />
               <BrowsingDataRow />
+              <PasswordsSettings />
             </Section>
         </>,
         personalProfile: <>
@@ -818,7 +820,7 @@ function BrowsingDataRow() {
         error ? (
           <span className="text-destructive">{error}</span>
         ) : asking ? (
-          "This signs you and your agents out of every site and clears history in every session. Downloaded files stay."
+          "This signs you and your agents out of every site and clears history in every session. Downloaded files and saved passwords stay."
         ) : state === "cleared" ? (
           "Browsing data cleared."
         ) : (

@@ -61,6 +61,16 @@ function start() {
   ]);
 }
 
+/// Calls `look` now and on every change to what agents have asked for.
+export function watchSecrets(look: () => void) {
+  void start().then(look);
+  return subscribe(look);
+}
+
+export function allSecretRequests(): SecretHandoff[] {
+  return [...bySession.values()].flat();
+}
+
 export function usePendingSecretSessions() {
   useEffect(() => { void start(); }, []);
   return useSyncExternalStore(subscribe, () => pending);

@@ -48,6 +48,9 @@ pub mod automation;
 mod history;
 #[path = "profile.rs"]
 mod profile;
+#[cfg(target_os = "macos")]
+#[path = "passwords/passwords.rs"]
+pub mod passwords;
 #[path = "annotate.rs"]
 mod annotate;
 #[path = "downloads.rs"]
@@ -921,21 +924,7 @@ fn child_window_info() -> Result<WindowInfo, String> {
 fn create_tab(session: &str, url: &str, activate: bool, tab: Option<i32>) -> Result<i32, String> {
     // The saved tabs go first, so a new one lands after them as it would have.
     restore(session);
-    // Before `ensure_started`, which remembers a failure for the life of the
-    // process: a tab asked for mid-download must wait, not write CEF off.
-    if paths().is_none() {
-        return Err(not_ready_reason());
-    }
-    #[cfg(target_os = "linux")]
-    crate::chromium::check_sandbox(&paths().ok_or_else(not_ready_reason)?.helpers)?;
-    if !ensure_started() {
-        // Not started and nothing remembered: the framework went missing under
-        // us, and the reason is whatever `chromium` says now.
-        if STARTED.lock().unwrap().is_none() {
-            return Err(not_ready_reason());
-        }
-        return Err("Chromium could not start".into());
-    }
+    ensure_ready()?;
     let info = child_window_info()?;
     let tab = tab.unwrap_or_else(|| NEXT_TAB.fetch_add(1, Ordering::SeqCst));
     let mut client = CarbonClient::new(session.to_string(), activate, tab, None, url.to_string());
@@ -957,6 +946,26 @@ fn create_tab(session: &str, url: &str, activate: bool, tab: Option<i32>) -> Res
         creation_ended();
         Err("could not create the browser".into())
     }
+}
+
+/// Starts Chromium if it is not running, or says why it cannot. Main thread.
+fn ensure_ready() -> Result<(), String> {
+    // Before `ensure_started`, which remembers a failure for the life of the
+    // process: a tab asked for mid-download must wait, not write CEF off.
+    if paths().is_none() {
+        return Err(not_ready_reason());
+    }
+    #[cfg(target_os = "linux")]
+    crate::chromium::check_sandbox(&paths().ok_or_else(not_ready_reason)?.helpers)?;
+    if !ensure_started() {
+        // Not started and nothing remembered: the framework went missing under
+        // us, and the reason is whatever `chromium` says now.
+        if STARTED.lock().unwrap().is_none() {
+            return Err(not_ready_reason());
+        }
+        return Err("Chromium could not start".into());
+    }
+    Ok(())
 }
 
 /// The tab on screen: the presented session's active tab, while the pane
@@ -1623,6 +1632,8 @@ wrap_life_span_handler! {
             }
             downloads::close_tab(id);
             automation::forget(id);
+            #[cfg(target_os = "macos")]
+            passwords::forget(id);
             let session = self.session.clone();
             // A discarded tab keeps its entry; only the browser goes.
             let ghost = {
@@ -1909,6 +1920,14 @@ wrap_load_handler! {
                     t.error = None;
                 }
             });
+        }
+
+        /// The page committed. Early, so a sign-in sent before a slow page
+        /// finished loading is still seen.
+        #[cfg(target_os = "macos")]
+        fn on_load_start(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition_type: TransitionType) {
+            let Some(frame) = frame.filter(|f| f.is_main() != 0) else { return };
+            passwords::watch(self.tab, &CefString::from(&frame.url()).to_string());
         }
 
         /// A new main-frame document: the page colour script goes in, and an
@@ -2344,6 +2363,12 @@ fn tab_state(tab: i32) -> Option<(String, String, bool)> {
         .map(|t| (t.url.clone(), t.title.clone(), t.loading))
 }
 
+/// The icon the tab's page declared, unless it is a whole picture inlined.
+#[cfg(target_os = "macos")]
+fn icon_of(tab: i32) -> String {
+    TABS.lock().unwrap().iter().find(|t| t.id == tab).map(|t| t.favicon.clone()).filter(|i| i.len() < 4096).unwrap_or_default()
+}
+
 /// Wakes a discarded tab and waits for its page, so a verb aimed at it acts
 /// on a live one. The wake is asked for again each round: a tab still
 /// closing when the verb arrived is not a ghost yet, and `wake` skips it.
@@ -2426,6 +2451,28 @@ fn relayout() -> Result<(), String> {
 fn emit(event: &str, payload: serde_json::Value) {
     if let Some(app) = APP.get() {
         let _ = app.emit(event, payload);
+    }
+}
+
+/// Whether the tab's page holds a saved password an agent must not read.
+fn holds_password(tab: i32) -> bool {
+    #[cfg(target_os = "macos")]
+    return passwords::holds(tab);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = tab;
+        false
+    }
+}
+
+/// The saved login an approved hand-off named.
+async fn password_for(tab: i32, id: uuid::Uuid, origin: &str) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "macos")]
+    return passwords::hand_off(tab, id, origin.to_string()).await;
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (tab, id, origin);
+        Err("Saved passwords are only on a Mac for now.".into())
     }
 }
 

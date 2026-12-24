@@ -16,7 +16,7 @@
 //! copy for both. See HEADLESS-PLAN.md.
 
 use super::{
-    activate_tab, active_id, awake, browser_dir, close_tab, cover, emit, nav, open_url, reader_tab, relayout,
+    activate_tab, active_id, awake, browser_dir, close_tab, cover, emit, holds_password, nav, open_url, password_for, reader_tab, relayout,
     reusable_tabs, reveal_for_input, send_cdp, set_zoom, tab_state, tabs_of, touch, uncover, TabInfo,
 };
 use base64::Engine;
@@ -341,6 +341,10 @@ pub(super) fn forget(tab: i32) {
     if let Some(m) = CONSOLE.lock().unwrap().as_mut() {
         m.remove(&tab);
     }
+    // Nothing will answer these now, and one with no deadline would wait on.
+    if let Some(m) = PENDING.lock().unwrap().as_mut() {
+        m.retain(|(asked, _), _| *asked != tab);
+    }
     // A recorded tab closing takes its cover with it, but the recording stays until `record stop`, which still hands back what was
     // filmed before the close.
     let closed = RECORDING.lock().unwrap().iter_mut().find(|(_, r)| r.tab == tab).map(|(s, r)| {
@@ -356,16 +360,7 @@ pub(super) fn forget(tab: i32) {
 /// One CDP call on one tab. The backend carries the message and answers
 /// through `answer`, failing it there for a tab that is gone.
 pub(super) async fn cdp(tab: i32, method: &str, params: Value) -> Reply {
-    let id = NEXT_ID.fetch_add(1, AtomicOrdering::Relaxed);
-    let (tx, rx) = oneshot::channel();
-    PENDING.lock().unwrap().get_or_insert_with(HashMap::new).insert((tab, id), tx);
-    let message = json!({ "id": id, "method": method, "params": params });
-    if let Err(e) = send_cdp(tab, id, message) {
-        if let Some(m) = PENDING.lock().unwrap().as_mut() {
-            m.remove(&(tab, id));
-        }
-        return Err(e);
-    }
+    let (id, rx) = ask(tab, method, params)?;
     match tokio::time::timeout(TIMEOUT, rx).await {
         Ok(Ok(reply)) => reply,
         Ok(Err(_)) => Err("the tab closed before answering".into()),
@@ -376,6 +371,28 @@ pub(super) async fn cdp(tab: i32, method: &str, params: Value) -> Reply {
             Err(format!("{method} timed out after {}s", TIMEOUT.as_secs()))
         }
     }
+}
+
+/// The same with no deadline, for a question the page answers when something
+/// happens in it. Leaving the page or closing the tab ends it.
+#[allow(dead_code)] // The app's password watcher asks; a server has none.
+pub(super) async fn cdp_whenever(tab: i32, method: &str, params: Value) -> Reply {
+    let (_, rx) = ask(tab, method, params)?;
+    rx.await.unwrap_or_else(|_| Err("the tab closed before answering".into()))
+}
+
+fn ask(tab: i32, method: &str, params: Value) -> Result<(i32, oneshot::Receiver<Reply>), String> {
+    let id = NEXT_ID.fetch_add(1, AtomicOrdering::Relaxed);
+    let (tx, rx) = oneshot::channel();
+    PENDING.lock().unwrap().get_or_insert_with(HashMap::new).insert((tab, id), tx);
+    let message = json!({ "id": id, "method": method, "params": params });
+    if let Err(e) = send_cdp(tab, id, message) {
+        if let Some(m) = PENDING.lock().unwrap().as_mut() {
+            m.remove(&(tab, id));
+        }
+        return Err(e);
+    }
+    Ok((id, rx))
 }
 
 /// Runs `expression` in the page and answers its value. A thrown error is
@@ -419,6 +436,10 @@ pub async fn secret_handoff(args: Value) -> Reply {
         Some(SecretTab(tab))
     } else { None };
     let nonce = uuid::Uuid::new_v4().to_string();
+    let mut args = args;
+    if let (true, Some(id)) = (submitting, saved_login(&args["values"])) {
+        args["login"] = password_for(tab, id, args["target"]["origin"].as_str().unwrap_or_default()).await?;
+    }
     let script = format!("({SECRET_FORM_JS})({args}, {})", json!(nonce));
     let answer = eval(tab, &script).await.map_err(|_| "The browser hand-off failed. Ask for a new one; it may already have submitted.")?;
     if answer["ok"] != true {
@@ -427,6 +448,17 @@ pub async fn secret_handoff(args: Value) -> Reply {
     if submitting { Ok(json!({ "submitted": true })) }
     else { Ok(json!({ "tab": tab, "document": answer["document"], "url": answer["url"], "form": answer["form"], "label": answer["label"] })) }
 }
+
+/// The saved login the reader chose on the card in place of typing. The card
+/// sends its id under every field, so the password never leaves the app.
+fn saved_login(values: &Value) -> Option<uuid::Uuid> {
+    let mut ids = values.as_object()?.values().map(|v| v.as_str()?.strip_prefix(SAVED_LOGIN)?.parse().ok());
+    let first = ids.next()??;
+    ids.all(|id| id == Some(first)).then_some(first)
+}
+
+/// Spelled the same in the frontend's `passwords.ts`.
+const SAVED_LOGIN: &str = "carbon-saved-login:";
 
 const SECRET_FORM_JS: &str = include_str!("secret_form.js");
 
@@ -798,6 +830,9 @@ pub async fn run(session: &str, action: BrowserAction, frame: bool) -> Answer {
         }
         current(session)
     };
+    if tab.is_some_and(|tab| wakes && holds_password(tab)) {
+        return Err("Carbon filled in a saved password on this page, so it is private until it is sent. Ask the user to finish signing in, then try again.".into());
+    }
     if let Some(tab) = tab {
         // Claimed before the verb runs: a handed-over tab claimed after would
         // be whichever the reader clicked meanwhile.

@@ -20,6 +20,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import BrowserDownloads, { BrowserDownloadNotice } from "@/components/browser/BrowserDownloads";
 import Favicon, { hostOf } from "@/components/browser/Favicon";
 import RecordingNotice from "@/components/browser/RecordingNotice";
+import SigninNotice from "@/components/browser/SigninNotice";
+import VaultButton from "@/components/browser/vault/VaultButton";
 import Spinner from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -440,7 +442,8 @@ function Chrome({
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  className={ROUND_BTN}
+                  // At the narrowest the address needs the room more.
+                  className={cn(ROUND_BTN, !current?.canGoForward && "@max-[360px]:hidden")}
                   aria-label="Forward"
                   disabled={!current?.canGoForward}
                   onClick={() => void navigate(sessionId, "forward")}
@@ -593,9 +596,11 @@ function Chrome({
             hasPage={!!current}
             swap={swap && { label: mode === "panel" ? "Open full view" : "Back to the panel", run: swap }}
           />
+          <VaultButton sessionId={sessionId} tab={current ?? undefined} className={END_BUTTON} />
           <BrowserDownloads className={END_BUTTON} />
         </div>
       </div>
+      <SigninNotice tab={current?.id} />
       <BrowserDownloadNotice sessionId={sessionId} />
       {openError && (
         <p className={cn("px-3 pb-1.5 text-ui text-destructive", current && "bg-card")}>{openError}</p>

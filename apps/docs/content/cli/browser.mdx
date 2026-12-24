@@ -27,6 +27,27 @@ To sign out of everything, open Settings → General and choose **Clear** next t
 
 On a server, and on your Mac while Carbon's window is closed, an agent uses a separate browser that belongs to its session. That one starts signed out and is deleted when you settle the session.
 
+## Passwords
+
+*Mac app only.*
+
+After you sign in to a site, Carbon offers to save the password. When you come back, a row above the page offers to fill it. Carbon fills nothing until you click. Choose **Never** to stop it asking about a site.
+
+The key in the browser's toolbar opens your saved logins. So does **Saved passwords** in Settings → General. You unlock them with Touch ID or your Mac's password, and can then search, copy, edit, add or delete them. They lock again when you quit Carbon, when your Mac sleeps, or after 15 minutes unused. Filling a page never needs an unlock.
+
+A login can also hold:
+
+- **A two-factor code.** Edit the login and paste the site's setup key. Carbon shows the current code and offers to fill it when a site asks.
+- **The service you sign in with.** When you use a button like "Continue with Google", Carbon offers to remember which service and account you used.
+
+Passwords are encrypted, with the key in your Keychain, and **Clear** next to **Browsing data** leaves them alone.
+
+**Import from another browser** copies passwords and sign-ins from Chrome, Arc, Brave, Edge, Vivaldi or Chromium on the same Mac. macOS asks you to allow it. Where a site is signed in on both sides, the imported sign-in wins. Passwords you already saved in Carbon stay as they are.
+
+An agent can't list or read saved passwords with `carbon`. To sign in with one, it uses [`carbon secret browser`](/cli/secrets#browser-login), and you choose the login on the card. **Agent access** on each login changes that: **Ask each time** is the default, **Always allow** signs the agent in without a card while Carbon is open, and **Never** keeps the login off the card. Each login shows when an agent last used it. While a password Carbon filled is still in a page, `carbon browser` refuses to read that tab or act on it.
+
+Carbon doesn't see sign-in forms inside an embedded frame, and it saves only on `https` and `localhost` pages. Passkeys aren't supported.
+
 ## Flags
 
 | Flag | Used by | What it does |

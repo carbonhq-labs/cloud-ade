@@ -359,6 +359,15 @@ async fn uncover(_session: &str, _tab: i32, _shot: u64) {}
 
 fn emit(_event: &str, _payload: Value) {}
 
+/// Passwords are saved in the app's own browser alone.
+fn holds_password(_tab: i32) -> bool {
+    false
+}
+
+async fn password_for(_tab: i32, _id: uuid::Uuid, _origin: &str) -> Result<Value, String> {
+    Err("Saved passwords are only in the browser on your Mac.".into())
+}
+
 // --- The session's Chromium -------------------------------------------------
 
 fn alive(session: &str) -> bool {
