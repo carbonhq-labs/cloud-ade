@@ -52,6 +52,47 @@ pub struct ExportSvg {
     pub out: Option<String>,
 }
 
+/// What a `read` leaves out. A full read crosses as `"args": null`, the one
+/// `read` a server before v46 parses; any other shape needs v46.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "clap", derive(clap::Args))]
+#[serde(from = "Option<ReadScope>", into = "Option<ReadScope>")]
+pub struct ReadOptions {
+    /// Return this page alone: its layers, strokes and comments, plus the canvas tokens. The answer is partial.
+    #[cfg_attr(feature = "clap", arg(long))]
+    pub page: Option<String>,
+    /// Replace embedded images and videos with a note of their type and size. The answer is partial: never write it back.
+    #[cfg_attr(feature = "clap", arg(long))]
+    pub no_images: bool,
+}
+
+impl ReadOptions {
+    /// Whether this read returns less than the whole document.
+    pub fn is_partial(&self) -> bool {
+        self.page.is_some() || self.no_images
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct ReadScope {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    page: Option<String>,
+    #[serde(default)]
+    no_images: bool,
+}
+
+impl From<Option<ReadScope>> for ReadOptions {
+    fn from(scope: Option<ReadScope>) -> Self {
+        scope.map_or_else(Self::default, |s| Self { page: s.page, no_images: s.no_images })
+    }
+}
+
+impl From<ReadOptions> for Option<ReadScope> {
+    fn from(options: ReadOptions) -> Self {
+        options.is_partial().then_some(ReadScope { page: options.page, no_images: options.no_images })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "clap", derive(clap::Subcommand))]
 #[serde(tag = "group", content = "args", rename_all = "kebab-case")]
@@ -176,8 +217,8 @@ pub enum CanvasCommand {
     Archive,
     /// Restore the target canvas to its original folder.
     Restore,
-    /// Read the current document and its revision.
-    Read,
+    /// Read the current document and its revision, or one page of it.
+    Read(ReadOptions),
     /// Undo the latest CLI document edit on this server.
     Undo,
     /// Reapply the last undone CLI edit.
@@ -821,9 +862,9 @@ pub enum ViewAction {
         #[cfg_attr(feature = "clap", arg(long, requires = "width"))]
         height: Option<f64>,
     },
-    /// Select the open board renderer.
+    /// Select the open board renderer. DOM is the only one the editor runs.
     Renderer {
-        #[cfg_attr(feature = "clap", arg(value_parser = ["Graphics", "DOM", "Compare"]))]
+        #[cfg_attr(feature = "clap", arg(value_parser = ["DOM"]))]
         renderer: String,
     },
     /// Search the visible Theme token list.
@@ -945,6 +986,11 @@ impl LayerAction {
 }
 
 impl CanvasCommand {
+    /// Whether this is a page or image-free read, which a server before v46 cannot parse.
+    pub fn needs_scoped_read(&self) -> bool {
+        matches!(self, Self::Read(options) if options.is_partial())
+    }
+
     /// Older servers append replacements, read JSX as HTML and cap HTML at 512 KiB.
     pub fn needs_code_round_trip(&self) -> bool {
         match self {

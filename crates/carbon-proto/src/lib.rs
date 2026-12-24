@@ -92,7 +92,9 @@ use std::path::PathBuf;
 /// answers like success.
 /// v44 adds `carbon routine`, which an older app cannot parse.
 /// v45 adds `carbon simulator`, which an older app cannot parse.
-pub const PROTOCOL_VERSION: u32 = 45;
+/// v46 adds `--page` and `--no-images` on `canvas read`. An older app cannot
+/// parse either, and a plain read still goes out as v23.
+pub const PROTOCOL_VERSION: u32 = 46;
 
 /// The version a request needs once the server must hold it under the calling
 /// session's permission ceiling. One name, so a renumber is one edit.
@@ -197,6 +199,7 @@ impl Request {
             | Request::ListShares(_) => 10,
             Request::SetRemoteAccess(_) => 11,
             Request::WriteIssue(_) => 13,
+            Request::Canvas(canvas) if canvas.command.needs_scoped_read() => 46,
             Request::Canvas(canvas::CanvasRequest { command: canvas::CanvasCommand::Rename { .. }, .. }) => 32,
             Request::Canvas(canvas) if canvas.command.needs_code_round_trip() => 31,
             Request::Canvas(canvas) if canvas.command.needs_design_verbs() => 29,
@@ -2052,7 +2055,7 @@ mod tests {
             assert!(matches!(decoded.request, Request::LookupReceipt(ReceiptLookup { request }) if matches!(*request, Request::CreateSession(_) | Request::SendMessage(_))));
             assert!(wire.contains("lookup_receipt"));
         }
-        let canvas = canvas::CanvasRequest { session_id: None, viewport: None, board_size: None, board_font: None, project: ".".into(), folder: String::new(), canvas: None, revision: None, command: canvas::CanvasCommand::Read };
+        let canvas = canvas::CanvasRequest { session_id: None, viewport: None, board_size: None, board_font: None, project: ".".into(), folder: String::new(), canvas: None, revision: None, command: canvas::CanvasCommand::Read(Default::default()) };
         assert_eq!(Request::Canvas(canvas.clone()).version(), 23);
         let fonts = |used| Request::Canvas(canvas::CanvasRequest {
             command: canvas::CanvasCommand::Fonts { families: if used { vec![] } else { vec!["serif".into()] }, used },
@@ -2188,6 +2191,12 @@ mod tests {
             ..canvas
         });
         assert_eq!(vector.version(), 25);
+        let scoped_read = Request::Canvas(canvas::CanvasRequest {
+            session_id: None, viewport: None, board_size: None, board_font: None,
+            project: ".".into(), folder: String::new(), canvas: None, revision: None,
+            command: canvas::CanvasCommand::Read(canvas::ReadOptions { page: None, no_images: true }),
+        });
+        assert_eq!(scoped_read.version(), 46);
         let newest = old
             .iter()
             .chain(&drafts)
@@ -2225,10 +2234,25 @@ mod tests {
             .chain([&Request::CreateSession(CreateSession { permission_mode: Some("plan".into()), ..Default::default() })])
             .chain([&Request::Simulator(SimulatorRequest { session_id: "s".into(), action: SimulatorAction::Open })])
             .chain([&Request::Routine(RoutineRequest { session_id: None, atom: None, action: RoutineAction::List })])
+            .chain([&scoped_read])
             .map(Request::version)
             .max();
         assert_eq!(newest, Some(PROTOCOL_VERSION));
         assert!(OLDEST_SPOKEN <= PROTOCOL_VERSION);
+    }
+
+    #[test]
+    fn a_plain_canvas_read_keeps_the_shape_older_servers_parse() {
+        use canvas::{CanvasCommand, ReadOptions};
+        let plain = serde_json::to_value(CanvasCommand::Read(ReadOptions::default())).unwrap();
+        assert_eq!(plain, serde_json::json!({"group": "read", "args": null}));
+        // What every CLI before v46 sent.
+        let old: CanvasCommand = serde_json::from_str(r#"{"group":"read"}"#).unwrap();
+        assert!(matches!(old, CanvasCommand::Read(o) if o == ReadOptions::default()));
+        let scoped = CanvasCommand::Read(ReadOptions { page: Some("page-2".into()), no_images: true });
+        let wire = serde_json::to_string(&scoped).unwrap();
+        assert_eq!(wire, r#"{"group":"read","args":{"page":"page-2","no_images":true}}"#);
+        assert!(matches!(serde_json::from_str(&wire).unwrap(), CanvasCommand::Read(o) if o.page.as_deref() == Some("page-2") && o.no_images));
     }
 
     #[test]

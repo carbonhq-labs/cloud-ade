@@ -1,7 +1,8 @@
 use anyhow::{anyhow, ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use carbon_proto::canvas::{
-    CanvasCommand as Cmd, CanvasRequest, CommentAction, EffectAction, LayerAction, TokenAction,
+    CanvasCommand as Cmd, CanvasRequest, CommentAction, EffectAction, LayerAction, ReadOptions,
+    TokenAction,
 };
 use rquickjs::{CatchResultExt, Function};
 use serde::Deserialize;
@@ -399,7 +400,69 @@ async fn document(req: CanvasRequest, sink: &Sink) -> Result<Value> {
             json!({"project": key.0, "folder": key.1, "canvas": key.2}),
         )?;
     }
+    if let Cmd::Read(options) = &req.command {
+        if options.is_partial() {
+            let (data, partial) = scoped_read(result.data, options)?;
+            return Ok(json!({"revision": next, "partial": partial, "data": data}));
+        }
+    }
     Ok(json!({"revision": next, "data": result.data}))
+}
+
+/// Cuts a read down to one page, its embedded media replaced by a note, or both.
+/// The cut drops `version`, so one written over the canvas file fails to load
+/// rather than loading with pages or images gone; the media notes fail the
+/// editor's data-URL check for the same reason.
+fn scoped_read(mut doc: Value, options: &ReadOptions) -> Result<(Value, Value)> {
+    let mut partial = serde_json::Map::new();
+    if let Some(page) = options.page.as_deref() {
+        let pages = doc["pages"].as_array_mut().context("Canvas has no pages")?;
+        ensure!(
+            pages.iter().any(|p| p["id"] == page),
+            "No page {page} in this canvas. Run page list for page IDs."
+        );
+        pages.retain(|p| p["id"] == page);
+        if let Some(layers) = doc["elements"].as_array_mut() {
+            layers.retain(|l| l["page"] == page);
+        }
+        partial.insert("page".into(), json!(page));
+    }
+    let doc_fields = doc.as_object_mut().context("Canvas is not an object")?;
+    doc_fields.remove("version");
+    if options.page.is_some() {
+        doc_fields.remove("dividers");
+    }
+    if options.no_images {
+        let mut omitted = 0;
+        for layer in doc_fields.get_mut("elements").and_then(Value::as_array_mut).into_iter().flatten() {
+            for key in ["video", "poster"] {
+                if let Some(media) = layer.get_mut(key) {
+                    omitted += omit_media(media);
+                }
+            }
+            for effect in layer.get_mut("effects").and_then(Value::as_array_mut).into_iter().flatten() {
+                if let Some(image) = effect.pointer_mut("/fields/image") {
+                    omitted += omit_media(image);
+                }
+            }
+        }
+        partial.insert("omittedMedia".into(), json!(omitted));
+    }
+    Ok((doc, Value::Object(partial)))
+}
+
+/// Replaces a base64 data URL with its type and size. Answers 1 when it did.
+fn omit_media(value: &mut Value) -> usize {
+    let Some((kind, data)) = value
+        .as_str()
+        .and_then(|url| url.strip_prefix("data:"))
+        .and_then(|rest| rest.split_once(";base64,"))
+    else {
+        return 0;
+    };
+    let kb = (data.len() / 4 * 3).div_ceil(1024);
+    *value = json!(format!("omitted {kind}, {kb} KB"));
+    1
 }
 
 struct Draft {
@@ -601,7 +664,7 @@ async fn preview(
             ImportSvg(a) => Cmd::ImportSvg(a),
             Screenshot { id, scale, out } => Cmd::Screenshot { id, scale, out },
             ExportSvg(a) => Cmd::ExportSvg(a),
-            Read => Cmd::Read,
+            Read => Cmd::Read(Default::default()),
             Layer(action) => Cmd::Layer(action),
             Effect(action) => Cmd::Effect(action),
             Cancel => unreachable!(),
@@ -859,7 +922,7 @@ async fn dispatch(req: CanvasRequest, sink: &Sink) -> Result<Value> {
         ensure!(
             matches!(
                 &req.command,
-                Read | Fonts { used: true, .. } | ImportFigma { .. } | ImportSvg(_)
+                Read(_) | Fonts { used: true, .. } | ImportFigma { .. } | ImportSvg(_)
                     | Screenshot { .. }
                     | Export { .. }
                     | ExportSvg(_)
@@ -1074,6 +1137,40 @@ mod preview_tests {
     use super::*;
     use std::sync::{Arc, Mutex as StdMutex};
 
+    #[test]
+    fn a_scoped_read_keeps_one_page_and_can_never_load_as_a_canvas() {
+        let png = "data:image/png;base64,".to_owned() + &"A".repeat(4096);
+        let doc = json!({
+            "version": 1,
+            "pages": [{"id": "p1", "name": "One", "background": "#fff"}, {"id": "p2", "name": "Two", "background": "#fff"}],
+            "dividers": [{"id": "d1", "index": 1}],
+            "tokens": [{"id": "t1", "kind": "Color", "name": "Ink", "value": "#000"}],
+            "elements": [
+                {"id": "a", "page": "p1", "effects": [{"id": "e1", "fields": {"type": "Image", "image": png}}]},
+                {"id": "b", "page": "p2", "effects": [{"id": "e2", "fields": {"type": "Solid", "image": ""}}],
+                 "video": "data:video/mp4;base64,AAAA", "poster": png},
+            ],
+        });
+        let (page, partial) = scoped_read(doc.clone(), &ReadOptions { page: Some("p2".into()), no_images: false }).unwrap();
+        assert_eq!(partial, json!({"page": "p2"}));
+        assert_eq!(page["pages"].as_array().unwrap().len(), 1);
+        assert_eq!(page["elements"].as_array().unwrap().iter().map(|l| &l["id"]).collect::<Vec<_>>(), [&json!("b")]);
+        assert_eq!(page["tokens"], doc["tokens"]);
+        assert!(page.get("version").is_none() && page.get("dividers").is_none());
+        assert_eq!(page["elements"][0]["poster"], json!(png));
+
+        let (lean, partial) = scoped_read(doc, &ReadOptions { page: None, no_images: true }).unwrap();
+        assert_eq!(partial, json!({"omittedMedia": 3}));
+        assert!(lean.get("version").is_none());
+        assert_eq!(lean["elements"].as_array().unwrap().len(), 2);
+        assert_eq!(lean["elements"][0]["effects"][0]["fields"]["image"], "omitted image/png, 3 KB");
+        assert_eq!(lean["elements"][1]["effects"][0]["fields"]["image"], "");
+        assert_eq!(lean["elements"][1]["video"], "omitted video/mp4, 1 KB");
+
+        let missing = scoped_read(json!({"version": 1, "pages": [], "elements": []}), &ReadOptions { page: Some("nope".into()), no_images: false });
+        assert!(missing.unwrap_err().to_string().contains("page list"));
+    }
+
     #[tokio::test]
     async fn failed_agent_command_releases_its_canvas_activity() {
         let events = Arc::new(StdMutex::new(Vec::new()));
@@ -1092,7 +1189,7 @@ mod preview_tests {
             viewport: None,
             board_size: None,
             board_font: None,
-            command: Cmd::Read,
+            command: Cmd::Read(Default::default()),
         };
         assert!(request(req.clone(), &sink).await.is_err());
         req.session_id = None;

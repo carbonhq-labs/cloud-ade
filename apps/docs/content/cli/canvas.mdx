@@ -12,7 +12,7 @@ canvas=$(carbon canvas create | jq -r .name)
 frame=$(carbon canvas --canvas "$canvas" layer add Frame page-1 --name Checkout | jq -r .data.id)
 carbon canvas --canvas "$canvas" layer preset "$frame" "iPhone 16"
 carbon canvas --canvas "$canvas" layer add Text page-1 --parent "$frame" --name Heading
-carbon canvas --canvas "$canvas" read
+carbon canvas --canvas "$canvas" layer tree --page page-1
 ```
 
 Commands print JSON. A document read returns `data` and `revision`. Pass that revision to an edit with `--revision REV` when the edit depends on what you read. A stale revision fails before saving. `undo` and `redo` traverse CLI edits retained by the running server. The server checks the saved content before restoring an edit.
@@ -32,7 +32,9 @@ Commands print JSON. A document read returns `data` and `revision`. Pass that re
 | `stroke` | `list`, `draw`, `erase` |
 | `comment` | `list`, `add`, `edit`, `remove`, `send` |
 
-Use `--folder designs/mobile` to target a nested canvas. `list --archived` finds canvases to restore. Read the document to discover page, layer, effect, stop, and token IDs. `layer style` accepts editor properties such as `fontSize`, `display`, and `padding`. Use an `@TOKEN_ID` value to link a page background, effect color, gradient stop or style. `effect image` loads an image file on the project's machine. `token import DESIGN.md` imports supported YAML and CSS definitions. Add `--source-project PATH` to import from another attached project.
+Use `--folder designs/mobile` to target a nested canvas. `list --archived` finds canvases to restore. Use `page list`, `layer tree`, `layer find`, `layer info` and `token list` to discover page, layer, effect, stop, and token IDs.
+
+A whole `read` of a large canvas returns megabytes, mostly embedded images. `read --page PAGE` returns one page with its layers, strokes and comments, plus the canvas tokens. `read --no-images` replaces each embedded image and video with a note of its type and size. Either answer carries `partial` and leaves out `version`. It is not a document you can write back. `--page` and `--no-images` need protocol v46. `layer style` accepts editor properties such as `fontSize`, `display`, and `padding`. Use an `@TOKEN_ID` value to link a page background, effect color, gradient stop or style. `effect image` loads an image file on the project's machine. `token import DESIGN.md` imports supported YAML and CSS definitions. Add `--source-project PATH` to import from another attached project.
 
 ```bash
 carbon canvas --canvas "$canvas" stroke draw page-1 '[[40,30],[55,45],[80,42]]'
@@ -126,7 +128,7 @@ carbon canvas --canvas "$canvas" comment send "$pin"
 | Panels | `panel`, `width`, `token-search`, `token` |
 | Editor history and saves | `undo`, `redo`, `save`, `reload`, `keep-mine` |
 
-`view annotate "Review this"` adds a screenshot to the active conversation draft. Supply a board-relative point with `--x` and `--y` to annotate a layer, or add `--width` and `--height` to mark a region. `view renderer` accepts `Graphics`, `DOM` or `Compare`. `view toolbar X Y` places the toolbar along its track, with each coordinate between 0 and 1.
+`view annotate "Review this"` adds a screenshot to the active conversation draft. Supply a board-relative point with `--x` and `--y` to annotate a layer, or add `--width` and `--height` to mark a region. `view renderer` accepts `DOM`, the only renderer the editor runs. `view toolbar X Y` places the toolbar along its track, with each coordinate between 0 and 1.
 
 Tool and mode names match the labels in Carbon, including `Pen` and `Theme`. Panel names are `sidebar`, `inspector`, `pages` and `chat`. Use `show` or `hide`. `view zoom 1` sets 100 percent. `view reload` discards unsaved editor changes. `view keep-mine` attempts to save the editor's copy after a conflict.
 
