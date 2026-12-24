@@ -55,7 +55,7 @@ import {
   type ShownRow,
 } from "./doc";
 import { alignments, distances, shift, snapEdges, snapMove, union, type Line, type Rect } from "./guides";
-import { flipSelection, localResize, parentSigns, snapProportionally } from "./transform";
+import { boardAngle, flipSelection, localDelta, localResize, parentTransform, snapProportionally } from "./transform";
 import { foldWheel, stepsOf, wheelFrame } from "./wheelFrame";
 import { keepsStacking, MAX_LIFTED, onDevicePixels } from "./liftedDrafts";
 
@@ -381,7 +381,7 @@ export const canvasEditor = definePrimitive({
       top: (r.top + r.bottom) / 2 - height / 2,
       width,
       height,
-      rotate: degrees(layers().get(key)?.style.rotate),
+      rotate: boardAngle(get().doc, key),
     });
     /** A layer's own box read off the board now, for callers outside the overlays' shared measurement. */
     const frameOf = (key: string): Frame | undefined => {
@@ -528,9 +528,11 @@ export const canvasEditor = definePrimitive({
     // drafts through this store, and both commit from the draft, so a snapped draft is what lands.
     let snap: { targets: Rect[]; moving?: Rect; origin?: Point; flow?: boolean } | null = null;
     const targetsBesides = (keys: string[]) => {
-      const family = subtree(get().doc, keys);
+      const page = onPage();
+      const hidden = page.filter(l => l.style.visibility === "hidden").map(l => l.id);
+      const family = subtree(get().doc, [...keys, ...hidden]);
       const at = origin();
-      return onPage().flatMap((l) => {
+      return page.flatMap((l) => {
         const el = family.has(l.id) ? undefined : element(l.id);
         return el ? [rectIn(el, at)] : [];
       });
@@ -638,7 +640,7 @@ export const canvasEditor = definePrimitive({
       const keys = moved
         ? onPage()
             .filter((l) => {
-              if (l.parent || locked(l.id)) return false;
+              if (l.parent || locked(l.id) || l.style.visibility === "hidden") return false;
               const box = pageBox(l, at);
               return box.left <= b.x && box.top <= b.y && box.right >= a.x && box.bottom >= a.y;
             })
@@ -664,8 +666,8 @@ export const canvasEditor = definePrimitive({
           const l = all.get(key);
           if (!l || (at.x === l.x && at.y === l.y)) continue;
           if (!inFlow(doc, l)) {
-            const signs = parentSigns(doc, key);
-            free[key] = { x: l.x + signs.x * (at.x - l.x), y: l.y + signs.y * (at.y - l.y) };
+            const delta = localDelta(parentTransform(doc, key), at.x - l.x, at.y - l.y);
+            free[key] = { x: l.x + delta.x, y: l.y + delta.y };
           } else if (landing?.key === key) doc = reparent(doc, key, landing.parent, landing.index);
           else {
             const siblings = doc.elements.filter((x) => x.parent === l.parent);
@@ -886,9 +888,7 @@ export const canvasEditor = definePrimitive({
         ? [onDevicePixels(s.moving.dx, s.viewport.zoom, devicePixelRatio), onDevicePixels(s.moving.dy, s.viewport.zoom, devicePixelRatio)]
         : [s.moving.dx, s.moving.dy];
       if (dx || dy) {
-        const signs = parentSigns(s.doc, key);
-        dx *= signs.x;
-        dy *= signs.y;
+        ({ x: dx, y: dy } = localDelta(parentTransform(s.doc, key), dx, dy));
       }
       if (s.resizing?.key === key) {
         const l = layers().get(key);
@@ -1189,7 +1189,7 @@ export const canvasEditor = definePrimitive({
           if (!own || !parent) return;
           const inner = axis === "x" ? parent.clientWidth : parent.clientHeight;
           const [size, cross] = axis === "x" ? [own.w, own.h] : [own.h, own.w];
-          const reverse = parentSigns(doc, l.id)[axis] < 0;
+          const reverse = parentTransform(doc, l.id)[axis] < 0;
           const place = !reverse || where === "center" ? where : where === "start" ? "end" : "start";
           const at = alignedOffset(place, inner, size, cross, degrees(l.style.rotate));
           if (at !== l[axis]) commit(update(doc, l.id, (x) => ({ ...x, [axis]: at })));
@@ -1205,7 +1205,9 @@ export const canvasEditor = definePrimitive({
         for (const { k, r } of rects) {
           const [lo, hi, a, b] = axis === "x" ? [r.left, r.right, u.left, u.right] : [r.top, r.bottom, u.top, u.bottom];
           const d = where === "start" ? a - lo : where === "end" ? b - hi : (a + b) / 2 - (lo + hi) / 2;
-          if (Math.abs(d) >= 0.01) next = update(next, k, (x) => ({ ...x, [axis]: Math.round(x[axis] + d * parentSigns(doc, k)[axis]) }));
+          if (Math.abs(d) < 0.01) continue;
+          const delta = localDelta(parentTransform(doc, k), axis === "x" ? d : 0, axis === "y" ? d : 0);
+          next = update(next, k, l => ({ ...l, x: round(l.x + delta.x), y: round(l.y + delta.y) }));
         }
         if (next !== doc) commit(next);
       },

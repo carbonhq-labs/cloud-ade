@@ -2,7 +2,8 @@ import { expect, it } from "vitest";
 import { boardLayerStyle, newLayer, readDocument, type Document, type Layer } from "../document";
 import { exportSvg } from "../svgExport";
 import { withBoxes } from "./doc";
-import { flipSelection, localResize, parentSigns, snapProportionally, withDimension } from "./transform";
+import { paintBounds } from "./paintBounds";
+import { boardAngle, flipSelection, localResize, parentTransform, snapProportionally, withDimension } from "./transform";
 
 function documentWith(...elements: Layer[]): Document {
   return { version: 1, pages: [{ id: "p", name: "Page", background: "#fff" }], elements, tokens: [] };
@@ -66,7 +67,7 @@ it("maps drags and resize anchors through mirrored frames", () => {
   const child = { ...left, parent: frame.id };
   const doc = documentWith(frame, child);
   const from = { x: 10, y: 20, width: 30, height: 40 };
-  expect(parentSigns(doc, child.id)).toEqual({ x: -1, y: 1 });
+  expect(parentTransform(doc, child.id)).toEqual({ x: -1, y: 1, angle: 0 });
   expect(localResize(doc, child.id, from, { ...from, width: 44 })).toEqual({ ...from, x: -4, width: 44 });
   expect(localResize(doc, child.id, from, { ...from, x: 5, width: 35 })).toEqual({ ...from, width: 35 });
 });
@@ -77,4 +78,41 @@ it("leaves auto layout placement to its frame while reflecting each child's cont
   const doc = documentWith(frame, { ...left, parent: frame.id }, { ...right, parent: frame.id });
   const result = flipSelection(doc, [left.id, right.id], true, boxes);
   expect(result.elements.slice(1).map(l => [l.x, l.style.scale])).toEqual([[10, "-1 1"], [100, "-1 1"]]);
+});
+
+it("mirrors the board positions of siblings in a rotated frame and reverses the edit", () => {
+  const frame = newLayer("Frame", "p", null, 0, 0);
+  frame.style.rotate = "90deg";
+  const a = { ...left, parent: frame.id, x: 20, y: 100 };
+  const b = { ...right, parent: frame.id, x: 20, y: 0 };
+  const ids = [a.id, b.id];
+  const rect = (x: number) => ({ left: x, right: x + 20, top: 20, bottom: 40 });
+  const doc = documentWith(frame, a, b);
+  const next = flipSelection(doc, ids, true, id => rect(id === a.id ? 0 : 100));
+  expect(next.elements.slice(1).map(l => [l.x, l.y])).toEqual([[20, 0], [20, 100]]);
+  expect(boardAngle(next, a.id)).toBe(270);
+  expect(flipSelection(next, ids, true, id => rect(id === a.id ? 100 : 0))).toEqual(doc);
+});
+
+it("accounts for an outer mirror when reflecting a rotated descendant", () => {
+  const frame = newLayer("Frame", "p", null, 0, 0);
+  frame.style.scale = "-1 1";
+  const nested = newLayer("Frame", "p", frame.id, 0, 0);
+  nested.style.rotate = "30deg";
+  const doc = documentWith(frame, nested, { ...left, parent: nested.id });
+  expect(boardAngle(doc, left.id)).toBe(-30);
+  const next = flipSelection(doc, [left.id], false, boxes);
+  expect((boardAngle(next, left.id) + 360) % 360).toBe(30);
+});
+
+it("reflects a child's overflow before rotating the frame for viewport culling", () => {
+  const frame = newLayer("Frame", "p", null, 10, 20);
+  Object.assign(frame.style, { width: "100px", height: "100px", overflow: "visible", scale: "1 -1", rotate: "90deg" });
+  const child = newLayer("Rectangle", "p", frame.id, 20, 150);
+  Object.assign(child.style, { width: "40px", height: "10px" });
+  const bounds = paintBounds(frame, new Map([[frame.id, [child]]]), [])!;
+  expect(bounds.x).toBeCloseTo(10);
+  expect(bounds.y).toBeCloseTo(20);
+  expect(bounds.w).toBeCloseTo(160);
+  expect(bounds.h).toBeCloseTo(100);
 });

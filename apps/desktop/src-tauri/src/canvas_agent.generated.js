@@ -30707,7 +30707,8 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			Object.assign(node.style, style, intrinsicStyle?.(layer), {
 				left: inFlow ? "" : layer.x + "px",
 				top: inFlow ? "" : layer.y + "px",
-				rotate: "none"
+				rotate: "none",
+				scale: "none"
 			});
 			if (layer.kind === "Text") for (const part of segments(layer)) if (!part.style) node.append(part.text);
 			else {
@@ -30742,7 +30743,11 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			if (inspect) {
 				host.style.visibility = "visible";
 				host.style.pointerEvents = "auto";
-				for (const [id, node] of nodes) node.style.rotate = String(boardLayerStyle(layers.get(id), doc.tokens, false).rotate ?? "");
+				for (const [id, node] of nodes) {
+					const style = boardLayerStyle(layers.get(id), doc.tokens, false);
+					node.style.rotate = String(style.rotate ?? "");
+					node.style.scale = String(style.scale ?? "");
+				}
 				inspect(nodes);
 			}
 			return boxes;

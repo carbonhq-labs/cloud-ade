@@ -1,5 +1,6 @@
 import { degrees, resolve, usesFlow, type Layer, type Token } from "../document";
 import { union, type Bounds } from "../pageLayers";
+import { mirrorSigns } from "./transform";
 
 export type Area = { left: number; top: number; right: number; bottom: number };
 
@@ -36,6 +37,11 @@ export function paintBounds(layer: Layer, children: Map<string | null, Layer[]>,
       if (!box) return;
       bounds = union(bounds, box);
     }
+  }
+  if (layer.style.scale) {
+    const signs = mirrorSigns(layer.style.scale);
+    if (signs.x < 0) bounds.x = w - bounds.x - bounds.w;
+    if (signs.y < 0) bounds.y = h - bounds.y - bounds.h;
   }
   const rotate = resolve(layer.style.rotate, tokens);
   if (!rotate || rotate === "none" || rotate === "0deg") return { ...bounds, x: bounds.x + layer.x, y: bounds.y + layer.y };

@@ -1,6 +1,7 @@
 import { clearAnnotations, readAnnotations } from "@/hooks/useAnnotations";
 import { settle } from "@ui-sdk/core/testing";
 import { newEffect, newLayer, type Document, type Layer } from "@/components/canvases/document";
+import { measureExport } from "@/components/canvases/measureExport";
 import { exportCode } from "@/components/canvases/codeExport";
 import { importHtml } from "@/components/canvases/htmlImport";
 import { flushCanvasDocument, openCanvasDocument } from "@/components/canvases/useCanvasDocument";
@@ -518,19 +519,34 @@ export async function runChecks({
   });
 
   await step("culling and pending import", async () => {
+    await flushCanvasDocument(file);
     const original = disk.read();
     const far = Math.max(5000, window.innerWidth * 2);
     const outside = newLayer("Frame", "page-1", null, far, 40);
     outside.style.overflow = "visible";
     const inside = newLayer("Rectangle", outside.page, outside.id, 60 - far, 20);
+    const mirrored = newLayer("Frame", "page-1", null, far, 200);
+    mirrored.style.overflow = "visible";
+    mirrored.style.width = "100px";
+    const overhang = newLayer("Rectangle", mirrored.page, mirrored.id, far - 20, 20);
+    overhang.style.width = "60px";
     const clipped = newLayer("Frame", "page-1", null, far, 440);
     const clippedChild = newLayer("Rectangle", clipped.page, clipped.id, 0, 0);
-    await disk.edit(d => ({ ...d, elements: [...d.elements, outside, inside, clipped, clippedChild] }), true);
+    await disk.edit(d => ({ ...d, elements: [...d.elements, outside, inside, mirrored, overhang, clipped, clippedChild] }), true);
     api().viewport.setViewport({ x: 0, y: 0, zoom: 1 });
     const node = (l: Layer) => document.querySelector<HTMLElement>(`[data-layer="${l.id}"]`);
     ok("overflow artwork draws even when its frame is off screen", await until(() => !!node(inside) &&
       Math.abs(node(inside)!.getBoundingClientRect().left - board.getBoundingClientRect().left - 60) < 1));
     ok("a wholly off-screen clipped frame is culled", !node(clipped));
+    api().select([mirrored.id]);
+    await frame();
+    button("Flip horizontal").click();
+    await frame();
+    await flushCanvasDocument(file);
+    api().select([]);
+    await frame();
+    ok("flipped overflow stays visible after deselecting its off-screen frame", !!node(overhang) &&
+      Math.abs(node(overhang)!.getBoundingClientRect().left - board.getBoundingClientRect().left - 60) < 1);
     api().select([clippedChild.id]);
     ok("a selected descendant keeps its off-screen ancestor mounted", await until(() => !!node(clipped) && !!node(clippedChild)));
 
@@ -1455,17 +1471,18 @@ export async function runChecks({
   });
 
   await step("vector camera", async () => {
+    const board = document.querySelector<HTMLElement>(".cs-board")!;
     // Point handles sit on the path itself, through zoom and pan.
     const blob = elOf("Blob");
     await click(row("Blob"));
     const c = center(blob);
     blob.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: c.x, clientY: c.y }));
     await frame();
-    const drift = () => {
+    const drift = (index = 0) => {
       const svg = elOf("Blob").querySelector("svg")!;
-      const first = editablePaths(layer("Blob").path!.d)[0].points[0];
+      const first = editablePaths(layer("Blob").path!.d)[0].points[index];
       const want = new DOMPoint(first.x, first.y).matrixTransform(svg.getScreenCTM()!);
-      const handle = document.querySelector('[aria-label="Vector controls"] [data-vpoint="0"]');
+      const handle = document.querySelector(`[aria-label="Vector controls"] [data-vpoint="${index}"]`);
       if (!handle) return Infinity;
       const got = center(handle);
       return Math.round(Math.hypot(got.x - want.x, got.y - want.y) * 10) / 10;
@@ -1488,7 +1505,17 @@ export async function runChecks({
     elOf("Blob").dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: center(elOf("Blob")).x, clientY: center(elOf("Blob")).y }));
     await frame();
     const rotated = drift();
+    const parent = layer("Blob").parent;
+    api().write(d => ({ ...d, elements: d.elements.map(l => l.id === parent ? { ...l, style: { ...l.style, scale: "-1 1" } } : l) }));
+    await frame();
+    const mirrored = drift(1);
+    ok("point handles follow a flipped parent", mirrored < 1, mirrored + "px off");
+    const vector = layer("Blob");
+    const box = measureExport(doc(), vector, board, "padding").get(vector.id);
+    ok("export keeps flipped children in local coordinates", box?.x === vector.x && box?.y === vector.y, JSON.stringify(box));
     key(board, "Escape");
+    key(board, "z", { metaKey: true });
+    await frame();
     key(board, "z", { metaKey: true });
     await frame();
     ok("point handles follow zoom, pan and rotation", opened < 1 && zoomed < 1 && panned < 1 && rotated < 1, `opened ${opened}px, zoomed ${zoomed}px, panned ${panned}px, rotated ${rotated}px off, zoom ${v.zoom.toFixed(2)} → ${api().viewport.get().zoom.toFixed(2)}`);
@@ -1815,6 +1842,20 @@ export async function runChecks({
     key(board, "z", { metaKey: true });
     await frame();
     ok("one undo restores the selection", layer("Row 1").y === y && !layer("Row 1").style.scale);
+    await select("Home");
+    await press("Rotate 90° right");
+    await select("Row 1", "Row 2");
+    const a = center(elOf("Row 1")), b = center(elOf("Row 2"));
+    const at = (name: string, expected: At) => {
+      const actual = center(elOf(name));
+      return Math.hypot(expected.x - actual.x, expected.y - actual.y) < 1;
+    };
+    await press("Flip horizontal");
+    ok("flipping across the board respects a rotated parent", at("Row 1", b) && at("Row 2", a));
+    await press("Flip horizontal");
+    ok("a second flip restores both positions", at("Row 1", a) && at("Row 2", b));
+    await select("Home");
+    await setDimension("Rotation", "0");
     await select("Row 1", "Note");
     await press("Lock aspect ratio");
     const ratios = [layer("Row 1").lockedRatio!, layer("Note").lockedRatio!];
@@ -1847,6 +1888,9 @@ export async function runChecks({
     const savedRatio = ratio();
     await press("Hide selection");
     ok("hidden layer stays selectable from the inspector", getComputedStyle(elOf("Note")).visibility === "hidden");
+    await drag(board, center(elOf("Note")), 20, 20);
+    ok("a lasso skips hidden layers", !api().view().selected.includes(layer("Note").id));
+    await click(row("Note"));
     await press("Show selection");
     await flushCanvasDocument(file);
     await reopen();

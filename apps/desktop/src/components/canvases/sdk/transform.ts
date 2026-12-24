@@ -1,22 +1,39 @@
 import { degrees, pixels, resolve, type Document, type Layer } from "../document";
 import { flipVector, rotated, type Axis } from "../layoutModel";
+import { rotate } from "../vectorEdit";
 import { byId, inFlow, topmost, type Box } from "./doc";
 import { union, type Rect } from "./guides";
 
-/** Pointer deltas are in board coordinates. A flipped ancestor reverses the corresponding local axis. */
-export function parentSigns(doc: Document, id: string) {
+export function mirrorSigns(scale: string | undefined) {
+  return { x: scale?.startsWith("-1") ? -1 : 1, y: scale?.endsWith(" -1") ? -1 : 1 };
+}
+
+/** Reduce the ancestors to a rotation after two axis signs, in CSS transform order. */
+export function parentTransform(doc: Document, id: string) {
   const layers = byId(doc);
-  let x = 1, y = 1;
+  let x = 1, y = 1, angle = 0;
   for (let parent = layers.get(id)?.parent; parent; parent = layers.get(parent)?.parent) {
-    const scale = layers.get(parent)?.style.scale;
-    if (scale?.startsWith("-1")) x *= -1;
-    if (scale?.endsWith(" -1")) y *= -1;
+    const style = layers.get(parent)!.style;
+    const { x: sx, y: sy } = mirrorSigns(style.scale);
+    angle = degrees(style.rotate) + sx * sy * angle;
+    x *= sx;
+    y *= sy;
   }
-  return { x, y };
+  return { x, y, angle };
+}
+
+export function localDelta(parent: ReturnType<typeof parentTransform>, x: number, y: number) {
+  const p = parent.angle ? rotate({ x, y }, -parent.angle) : { x, y };
+  return { x: parent.x * p.x, y: parent.y * p.y };
+}
+
+export function boardAngle(doc: Document, id: string) {
+  const parent = parentTransform(doc, id);
+  return parent.angle + parent.x * parent.y * degrees(byId(doc).get(id)?.style.rotate);
 }
 
 export function localResize(doc: Document, id: string, from: Box, box: Box): Box {
-  const signs = parentSigns(doc, id);
+  const signs = parentTransform(doc, id);
   return {
     ...box,
     x: signs.x < 0 ? 2 * from.x - box.x + from.width - box.width : box.x,
@@ -47,12 +64,15 @@ export function flipSelection(doc: Document, selected: string[], horizontal: boo
   const whole = union([...bounds.values()]);
   const elements = doc.elements.map(layer => {
     if (!keys.has(layer.id)) return layer;
+    const parent = parentTransform(doc, layer.id);
     const next = reflected(layer, horizontal);
+    // Reflecting in board space negates the parent's rotation too. Undo it in local space.
+    if (parent.angle) next.style.rotate = rotated(next.style.rotate, -2 * parent.angle * parent.x * parent.y);
     const box = bounds.get(layer.id);
     if (!box || !whole || bounds.size < 2) return next;
     const delta = horizontal ? whole.left + whole.right - box.left - box.right : whole.top + whole.bottom - box.top - box.bottom;
-    const axis = horizontal ? "x" : "y";
-    return { ...next, [axis]: layer[axis] + parentSigns(doc, layer.id)[axis] * Math.round(delta * 100) / 100 };
+    const { x, y } = localDelta(parent, horizontal ? delta : 0, horizontal ? 0 : delta);
+    return { ...next, x: layer.x + Math.round(x * 100) / 100, y: layer.y + Math.round(y * 100) / 100 };
   });
   return { ...doc, elements };
 }

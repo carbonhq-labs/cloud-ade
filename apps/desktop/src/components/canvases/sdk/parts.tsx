@@ -15,6 +15,7 @@ import {
   AlignVerticalSpaceBetween,
   Columns2,
   Rows2,
+  EyeOff,
   FlipHorizontal2,
   FlipVertical2,
   Link2,
@@ -90,6 +91,7 @@ import { changeShapeCount } from "../shapeTools";
 import { editLayers } from "../layerEdit";
 import { IconButton } from "../PaintRow";
 import { withDimension } from "./transform";
+import { layerOrientation } from "../canvasCamera";
 import { ancestorsOf, byId, childrenOf, inFlow, sized, soleLayer, update, type ShownRow } from "./doc";
 import { plainText, selectionIn, withoutFiller } from "./editableText";
 import { editText, segments, spanStyle } from "../textRuns.js";
@@ -492,7 +494,7 @@ function Board({ file }: { file: CanvasFile }) {
             </ControlledVideo.Provider>
           </World>
           <OverlayLayer>
-            {drawn.map((l) => l.kind === "Frame" && !l.group && <FrameName key={l.id} id={l.id} name={l.name} />)}
+            {drawn.map((l) => l.kind === "Frame" && !l.group && l.style.visibility !== "hidden" && <FrameName key={l.id} id={l.id} name={l.name} />)}
             {/* Overlays measure layers after the layers' own live styles apply, which holds while
                 they bind later; remounting them when the layer set changes keeps that order. */}
             <Overlays key={doc.elements.length + page} selected={selected} handles={single} />
@@ -768,17 +770,16 @@ function VideoBody({ layer }: { layer: Layer }) {
     if (!el || !controls) return;
     // A press on the control bar works it rather than dragging the layer. Native, so it stops
     // before the layer's own listeners. The bar is measured in the video's own units, so the
-    // press is taken back through the board's zoom and every rotation above the video.
+    // press is taken back through the board's zoom, rotations and flips.
     const press = (e: PointerEvent) => {
       const r = el.getBoundingClientRect();
       const world = el.closest(".cs-world");
       const zoom = (world && new DOMMatrix(getComputedStyle(world).transform).a) || 1;
-      let turn = 0;
-      for (let n: Element | null = el; n && !n.classList.contains("cs-world"); n = n.parentElement) turn += parseFloat(getComputedStyle(n).rotate) || 0;
-      const a = (-turn * Math.PI) / 180,
-        dx = e.clientX - (r.left + r.width / 2),
-        dy = e.clientY - (r.top + r.height / 2);
-      const y = (dx * Math.sin(a) + dy * Math.cos(a)) / zoom + el.offsetHeight / 2;
+      const offset = layerOrientation(el).inverse().transformPoint({
+        x: e.clientX - (r.left + r.width / 2),
+        y: e.clientY - (r.top + r.height / 2),
+      });
+      const y = offset.y / zoom + el.offsetHeight / 2;
       if (y >= el.offsetHeight - Math.min(el.offsetHeight, 48)) e.stopPropagation();
     };
     el.addEventListener("pointerdown", press);
@@ -990,6 +991,7 @@ function Row({ layer, row }: { layer: Layer; row: ShownRow }) {
           )}
           <Icon width={13} height={13} aria-hidden />
           <span>{layer.name}</span>
+          {layer.style.visibility === "hidden" && <EyeOff className="ml-auto" size={13} aria-label="Hidden" />}
         </>
       ),
     },
