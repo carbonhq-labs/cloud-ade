@@ -19,6 +19,7 @@ export function reactFrameRuntime(): Plugin {
     async load(source) {
       if (source !== resolved) return;
       this.addWatchFile(entry);
+      this.addWatchFile(url("./src/components/canvases/reactHug.ts"));
       const { build } = await import("vite");
       const out = await build({
         configFile: false,
