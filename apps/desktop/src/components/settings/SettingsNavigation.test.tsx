@@ -8,13 +8,14 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { UserProfile } from "@/lib/userProfile";
 import { useIntegrations } from "@/hooks/useIntegrations";
 
-const backend = vi.hoisted(() => ({ status: null as Promise<unknown> | null, signedIn: false, plan: null as string | null, workspace: true, request: vi.fn() }));
+const backend = vi.hoisted(() => ({ status: null as Promise<unknown> | null, localOnly: false, signedIn: false, plan: null as string | null, workspace: true, request: vi.fn() }));
 
 vi.mock("@/lib/workspaceCloud", async original => {
   const cloud = await original<typeof import("@/lib/workspaceCloud")>();
   return {
     ...cloud,
     request: backend.request,
+    get localOnlyBuild() { return backend.localOnly; },
     get managedCloud() { return backend.signedIn; },
     useCloudAccount: () => backend.signedIn ? {
       overview: { user: { name: "Sam Lee", email: "sam@example.test", id: "sam-id" }, hosted: {}, workspaces: [], apiAccess: true },
@@ -63,6 +64,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   backend.status = null;
+  backend.localOnly = false;
   backend.signedIn = false;
   backend.plan = null;
   backend.workspace = true;
@@ -128,6 +130,27 @@ it("finds section headings and skips settings unavailable on this machine", asyn
     await type(name);
     const entries = Array.from(host.querySelectorAll("nav button"), button => button.textContent);
     expect(entries).not.toContain(name);
+  }
+});
+
+it.each([
+  { localOnly: true, signedIn: false, plan: null },
+  { localOnly: false, signedIn: false, plan: null },
+  { localOnly: false, signedIn: true, plan: null },
+  { localOnly: false, signedIn: true, plan: "plus" },
+])("shows thread moves in Devices and search only with a paid plan ($localOnly, $signedIn, $plan)", async ({ localOnly, signedIn, plan }) => {
+  backend.localOnly = localOnly;
+  backend.signedIn = signedIn;
+  backend.plan = plan;
+  await type("Your devices");
+  await press("Enter");
+  expect(title()).toBe("Devices");
+  expect(host.querySelector('[aria-label="Add device"]')).toBeTruthy();
+  for (const name of ["Moving threads", "Cloud checkpoints"]) {
+    expect(!!host.querySelector(`[data-setting="${name}"]`)).toBe(!!plan);
+    await type(name);
+    const results = Array.from(host.querySelectorAll("nav button"), button => button.textContent);
+    expect(results.includes(name)).toBe(!!plan);
   }
 });
 

@@ -6,7 +6,7 @@ import { LOCAL_MACHINE, LOCAL_MACHINE_LOWER } from "@/lib/platform";
 import { useLocalServer, useServers } from "@/lib/servers";
 import { useMoveOptions } from "@/lib/threadMoves";
 import { invoke, LOCAL } from "@/lib/transport";
-import { useCloudAccount, transferScope } from "@/lib/workspaceCloud";
+import { localOnlyBuild, useCloudAccount, transferScope } from "@/lib/workspaceCloud";
 import ServersSettings, { AddServer, Dot, statusOf } from "./ServersSettings";
 
 export default function DevicesSettings({ reveal }: { reveal?: string }) {
@@ -49,7 +49,7 @@ export default function DevicesSettings({ reveal }: { reveal?: string }) {
         })}
       </div>
     </section>
-    <section className="settings-section" data-setting="Moving threads">
+    {!localOnlyBuild && !!w?.plan && <section className="settings-section" data-setting="Moving threads">
       <header><h2>Moving threads</h2><p>How a device thread’s workspace moves between this device and the cloud</p></header>
       <div className="settings-card settings-rows">
         <label className="flex items-center justify-between gap-6" data-setting="Cloud checkpoints">
@@ -63,7 +63,7 @@ export default function DevicesSettings({ reveal }: { reveal?: string }) {
       </div>
       {!w?.modelSettings ? <p className="px-4 text-muted-foreground">Connect a hosted workspace to move threads.</p> :
         message && <p role="status" className="px-4 text-muted-foreground">{message}</p>}
-    </section>
+    </section>}
     {adding && <AddServer onClose={() => add(false)} />}
   </div>;
 }

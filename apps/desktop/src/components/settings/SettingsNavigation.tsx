@@ -37,7 +37,7 @@ export const SETTINGS_TABS = [
   { id: "workspaceProjects", label: "Projects & setup", Icon: FolderGit2, group: "", rows: ["Projects", "New project", "GitHub repository", "Issue sources", "Setup", "Snapshot", "Deleted"] },
   { id: "mcp", label: "MCP & plugins", Icon: Plug, group: "", rows: ["Add server", "Plugins"] },
   { id: "integrations", label: "Integrations", Icon: Blocks, group: "", rows: INTEGRATIONS.map(i => i.label) },
-  { id: "servers", label: "Devices", Icon: MonitorSmartphone, group: "", rows: ["Your devices", "Add server", "Remote access", "Moving threads", "Cloud checkpoints"] },
+  { id: "servers", label: "Devices", Icon: MonitorSmartphone, group: "", rows: ["Your devices", "Add server", "Remote access"] },
   { id: "import", label: "Import", Icon: Import, group: "", rows: ["Session access on this Mac", "Import history", "Claude Code", "Codex"] },
   { id: "instructions", label: "Instructions", Icon: NotebookPen, group: "Agent", rows: ["Organization instructions", "Project instructions", "Personal instructions", "Your project instructions", "Use your instructions in Cloud"] },
   { id: "skills", label: "Skills", Icon: Boxes, group: "Agent", rows: ["Sync personal skills", "Import", "New skill"] },
@@ -109,7 +109,7 @@ export function useVisibleSettingsTabs() {
 }
 
 const HOSTED_ROWS = new Set([
-  "Organization connections", "Members", "When included usage runs out", "Cloud checkpoints",
+  "Organization connections", "Members", "When included usage runs out",
   "Organization instructions", "Project instructions", "Use your instructions in Cloud", "Sync personal skills",
 ]);
 
@@ -148,6 +148,7 @@ function Results({ query, onPick }: { query: string; onPick: PickResult }) {
     if (page.id === "workspaceUsage" && w?.plan) rows.push("Machine minutes", "Plan allowance");
     if (page.id === "workspaceBilling" && w?.plan) rows.push("Machine minutes", "Balance details", "Workspace", "Payment", "Billing activity");
     if (page.id === "workspaceMembers" && !(w?.admin || w?.owner)) rows.length = 0;
+    if (page.id === "servers" && !localOnlyBuild && w?.plan) rows.push("Moving threads", "Cloud checkpoints");
     if (page.id === "servers" && servers.length) {
       rows.push("Connection", "Release", "Release channel");
       if (servers.some(server => !server.id.startsWith("cloud-"))) rows.push("Wake command");
