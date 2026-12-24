@@ -72,6 +72,7 @@ import WindowToolbar from "@/components/layout/WindowToolbar";
 import { SettingsHeaderSlot } from "@/components/settings/headerAction";
 import DevicesSettings from "@/components/settings/DevicesSettings";
 import HandoffSettings from "@/components/settings/HandoffSettings";
+import ExtensionsSettings from "@/components/settings/ExtensionsSettings";
 import PasswordsSettings from "@/components/settings/PasswordsSettings";
 import SettingRow from "@/components/settings/SettingRow";
 import MainFontRow from "@/components/settings/MainFontRow";
@@ -219,6 +220,7 @@ export default function SettingsPage({
               <BrowserRow />
               <BrowsingDataRow />
               <PasswordsSettings />
+              <ExtensionsSettings />
             </Section>
         </>,
         personalProfile: <>

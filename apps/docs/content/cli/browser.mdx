@@ -48,6 +48,27 @@ An agent can't list or read saved passwords with `carbon`. To sign in with one, 
 
 Carbon doesn't see sign-in forms inside an embedded frame, and it saves only on `https` and `localhost` pages. Passkeys aren't supported.
 
+## Extensions
+
+*Mac app only.*
+
+Carbon's browser runs extensions from the Chrome Web Store. Open an extension's page there and press **Add to Carbon** in the row under the address. Carbon shows what it can access before you confirm. It then runs in every session's browser.
+
+The puzzle button in the browser's toolbar lists your extensions. Press one to use it, as you would press its button in Chrome. Settings → General → **Browser extensions** is where you turn one off or remove it.
+
+If you add a password manager, Carbon asks which of the two should save and fill passwords on pages. Pick the extension and Carbon stops offering. Your saved logins stay behind the key button and for agents.
+
+Updates install the next time Carbon opens. If an update asks for more access, it waits until you agree in Settings. **Clear** next to **Browsing data** keeps your extensions and resets what they stored, so you sign in to them again.
+
+An agent can't open an extension's pages or its popup. It does see the pages an extension changes, including a password the extension filled in.
+
+Some things work differently from Chrome:
+
+- An extension that normally sees a site only when you press its button can see every site. The access list says so.
+- An extension can't ask for more access after you add it.
+- Its keyboard shortcuts and right-click menu items don't work.
+- A side panel opens as a tab.
+
 ## Flags
 
 | Flag | Used by | What it does |

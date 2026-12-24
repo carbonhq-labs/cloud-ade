@@ -31,6 +31,8 @@ export type Signin = {
   sessionId: string;
   tab: number;
   origin: string;
+  /// An extension saves and fills, so Carbon does not offer to on the page.
+  quiet?: boolean;
   fields: "none" | "name" | "code" | "password";
   logins: SavedLogin[];
   offer: { id: string; origin: string; username: string; update: boolean; provider: string | null } | null;

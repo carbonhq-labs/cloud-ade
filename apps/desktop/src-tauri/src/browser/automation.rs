@@ -234,13 +234,20 @@ fn film(session: String, tab: i32, shot: u64, mut last: u64) {
 }
 
 const PRIVATE: &str = "Carbon filled in a saved password or code on this page, so it is private until it is sent. Ask the user to finish signing in, then try again.";
+const EXTENSION_PAGE: &str = "This tab shows an extension’s own page, which agents can’t see or use. Open another tab.";
+
+/// Why `open_since` keeps a tab from agents.
+fn private(tab: i32) -> String {
+    let extension = tab_state(tab).is_some_and(|(url, ..)| url.starts_with("chrome-extension:"));
+    if extension { EXTENSION_PAGE } else { PRIVATE }.into()
+}
 
 /// Every picture an agent gets of a page. Judged on both sides of the capture:
 /// a fill can land while one is out.
 async fn picture(tab: i32, params: Value) -> Reply {
-    let before = open_since(tab).ok_or(PRIVATE)?;
+    let before = open_since(tab).ok_or_else(|| private(tab))?;
     let reply = cdp(tab, "Page.captureScreenshot", params).await?;
-    if open_since(tab) == Some(before) { Ok(reply) } else { Err(PRIVATE.into()) }
+    if open_since(tab) == Some(before) { Ok(reply) } else { Err(private(tab)) }
 }
 
 /// One frame of a recorded tab, as base64 JPEG.
@@ -845,8 +852,8 @@ pub async fn run(session: &str, action: BrowserAction, frame: bool) -> Answer {
     };
     let guarded = tab.filter(|_| wakes);
     let since = guarded.and_then(open_since);
-    if guarded.is_some() && since.is_none() {
-        return Err(PRIVATE.into());
+    if let (Some(tab), None) = (guarded, since) {
+        return Err(private(tab));
     }
     if let Some(tab) = tab {
         // Claimed before the verb runs: a handed-over tab claimed after would
@@ -868,8 +875,8 @@ pub async fn run(session: &str, action: BrowserAction, frame: bool) -> Answer {
         let mut answer = perform(session, action).await;
         // Filled while this ran: what it read may be the password. A tab this
         // closed has no count left, and nothing to hide.
-        if guarded.is_some_and(|tab| open_since(tab).is_none_or(|now| Some(now) > since)) {
-            answer = Err(PRIVATE.into());
+        if let Some(tab) = guarded.filter(|tab| open_since(*tab).is_none_or(|now| Some(now) > since)) {
+            answer = Err(private(tab));
         }
         if input {
             let _ = relayout();

@@ -18,6 +18,8 @@ import {
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import BrowserDownloads, { BrowserDownloadNotice } from "@/components/browser/BrowserDownloads";
+import ExtensionNotice from "@/components/browser/extensions/ExtensionNotice";
+import ExtensionsButton from "@/components/browser/extensions/ExtensionsButton";
 import Favicon, { hostOf } from "@/components/browser/Favicon";
 import RecordingNotice from "@/components/browser/RecordingNotice";
 import SigninNotice from "@/components/browser/SigninNotice";
@@ -596,10 +598,12 @@ function Chrome({
             hasPage={!!current}
             swap={swap && { label: mode === "panel" ? "Open full view" : "Back to the panel", run: swap }}
           />
+          <ExtensionsButton sessionId={sessionId} className={END_BUTTON} />
           <VaultButton sessionId={sessionId} tab={current ?? undefined} className={END_BUTTON} />
           <BrowserDownloads className={END_BUTTON} />
         </div>
       </div>
+      <ExtensionNotice url={current?.url} />
       <SigninNotice tab={current?.id} />
       <BrowserDownloadNotice sessionId={sessionId} />
       {openError && (

@@ -23,7 +23,7 @@ export const SETTINGS_TABS = [
     "Desktop app", "Switch to existing tab", "Open preview links in", "Open external links in", "Open files in",
     "Search engine", "Start at login", "Show in menu bar", "Menu bar organization", "Menu bar item",
     "Input", "Enter behavior", "⌘/Ctrl+Enter behavior", "⌥/Alt+Enter behavior", "Microphone",
-    "Workspace", "Auto-hide side tabs outside Chat", "Issue details position", "Sounds", "Browser", "Browsing data", "Saved passwords", "Import from another browser",
+    "Workspace", "Auto-hide side tabs outside Chat", "Issue details position", "Sounds", "Browser", "Browsing data", "Saved passwords", "Import from another browser", "Browser extensions",
   ] },
   { id: "appearance", label: "Appearance", Icon: Paintbrush, group: "",
     rows: ["Appearance", "Theme", "Mode", "Appearance sync", "Colors", "Accent", "Background", "Foreground", "Advanced colors", "Account wallpapers", "Chat text size", "Diff colors", "Hidden in pull requests", "Markdown pages", "Typography", "Main font", ...FONT_SLOTS.map(s => s.label), "Zoom", "Dashboard background", "Background effect", "Diff view", "Markdown view"] },
@@ -110,8 +110,8 @@ export function useVisibleSettingsTabs() {
 }
 
 /// Rows of a build with a browser in it, and of those the Mac's alone.
-const BROWSER_ROWS = new Set(["Browser", "Browsing data", "Saved passwords", "Import from another browser"]);
-const MAC_BROWSER_ROWS = new Set(["Saved passwords", "Import from another browser"]);
+const BROWSER_ROWS = new Set(["Browser", "Browsing data", "Saved passwords", "Import from another browser", "Browser extensions"]);
+const MAC_BROWSER_ROWS = new Set(["Saved passwords", "Import from another browser", "Browser extensions"]);
 const HOSTED_ROWS = new Set([
   "Organization connections", "Members", "When included usage runs out", "Cloud checkpoints",
   "Organization instructions", "Project instructions", "Use your instructions in Cloud", "Sync personal skills",

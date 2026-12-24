@@ -124,7 +124,7 @@ it("finds section headings and skips settings unavailable on this machine", asyn
   await type("typography");
   await press("Enter");
   expect(document.activeElement?.getAttribute("data-setting")).toBe("Typography");
-  for (const name of ["Wake command", "Browser", "Browsing data", "Saved passwords", "Import from another browser"]) {
+  for (const name of ["Wake command", "Browser", "Browsing data", "Saved passwords", "Import from another browser", "Browser extensions"]) {
     await type(name);
     const entries = Array.from(host.querySelectorAll("nav button"), button => button.textContent);
     expect(entries).not.toContain(name);

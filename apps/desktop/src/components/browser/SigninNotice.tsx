@@ -19,7 +19,8 @@ import {
 export default function SigninNotice({ tab }: { tab: number | undefined }) {
   const signin = useSignin(tab);
   const hidden = useLoginsHidden(signin);
-  if (!signin) return null;
+  // An extension fills here instead. The key in the toolbar still does.
+  if (!signin || signin.quiet) return null;
   if (signin.offer) return <SaveRow key={signin.offer.id} tab={signin.tab} offer={signin.offer} />;
   if (hidden || !signin.logins.length) return null;
   return <FillRow key={`${signin.tab} ${signin.origin}`} signin={signin} />;

@@ -192,7 +192,7 @@ async fn hear(tab: i32, heard: Heard) {
 
 /// Offers to keep a sign-in, where there is something to keep.
 async fn judge(tab: i32, held: Held) -> bool {
-    if origin_of(&held.origin).as_deref() != Some(held.origin.as_str()) {
+    if super::extensions::fills_passwords() || origin_of(&held.origin).as_deref() != Some(held.origin.as_str()) {
         return false;
     }
     let Some((held, change)) = quietly(move |v| {
@@ -236,7 +236,9 @@ async fn tell(tab: i32) {
             Some(json!({ "id": id, "origin": site, "username": username, "update": known, "provider": provider }))
         }
     };
-    emit("browser_signin", json!({ "sessionId": session, "tab": tab, "origin": origin, "fields": fields, "logins": logins, "offer": offer }));
+    // The key button still fills. Only the row under the address goes.
+    let quiet = super::extensions::fills_passwords();
+    emit("browser_signin", json!({ "quiet": quiet, "sessionId": session, "tab": tab, "origin": origin, "fields": fields, "logins": logins, "offer": offer }));
 }
 
 #[derive(Deserialize)]

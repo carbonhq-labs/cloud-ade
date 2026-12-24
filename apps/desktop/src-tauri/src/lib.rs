@@ -1291,6 +1291,20 @@ pub fn run() {
             cef::passwords::browser_import_sources,
             #[cfg(all(feature = "cef", target_os = "macos"))]
             cef::passwords::browser_import,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::extensions::browser_extensions,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::extensions::browser_extension_look,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::extensions::browser_extension_add,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::extensions::browser_extension_action,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::extensions::browser_extension_buttons,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::extensions::browser_extension_press,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::extensions::browser_extension_popup,
             #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux", windows)))]
             cef::browser_activate,
             #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux", windows)))]

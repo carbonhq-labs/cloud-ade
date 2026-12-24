@@ -51,6 +51,9 @@ mod profile;
 #[cfg(target_os = "macos")]
 #[path = "passwords/passwords.rs"]
 pub mod passwords;
+#[cfg(target_os = "macos")]
+#[path = "extensions/extensions.rs"]
+pub mod extensions;
 #[path = "annotate.rs"]
 mod annotate;
 #[path = "downloads.rs"]
@@ -69,6 +72,10 @@ static TABS: Mutex<Vec<Tab>> = Mutex::new(Vec::new());
 static ACTIVE: Mutex<Option<HashMap<String, i32>>> = Mutex::new(None);
 /// The shared profile, open from the first tab until quit or a clear.
 static CONTEXT: Mutex<Option<RequestContext>> = Mutex::new(None);
+/// The profile Chromium itself was started on, the only one it can add an
+/// extension to while running. After a clear the shared one is another.
+#[cfg(target_os = "macos")]
+static MAIN: OnceLock<PathBuf> = OnceLock::new();
 /// Long enough for Chromium's closing writes to land.
 const PURGE_AFTER: Duration = Duration::from_secs(5);
 /// Which session is on screen and where. `None` shows nothing.
@@ -344,6 +351,8 @@ fn start() -> Option<bool> {
         unsafe { patch_nsapp(&NSApplication::sharedApplication(mtm)) };
     }
 
+    #[cfg(target_os = "macos")]
+    extensions::prepare(MAIN.get_or_init(profile::dir));
     let settings = Settings {
         no_sandbox: i32::from(cfg!(target_os = "macos")),
         #[cfg(target_os = "macos")]
@@ -365,7 +374,11 @@ fn start() -> Option<bool> {
         // The shared profile must sit directly under this one; CEF refuses
         // otherwise.
         root_cache_path: path_str(&browser_dir()),
+        // Which directory it uses is `--profile-directory`'s to say. This only
+        // makes Chromium keep a main profile on disk at all.
         cache_path: path_str(&browser_dir().join("default")),
+        #[cfg(target_os = "macos")]
+        persist_session_cookies: 1,
         ..Default::default()
     };
     let mut cef_app = CarbonApp::new();
@@ -377,7 +390,10 @@ fn start() -> Option<bool> {
         return Some(false);
     }
     #[cfg(target_os = "macos")]
-    start_pump(app.clone());
+    {
+        start_pump(app.clone());
+        extensions::started();
+    }
     #[cfg(target_os = "linux")]
     linux::READY.store(true, Ordering::Release);
     std::thread::Builder::new()
@@ -594,6 +610,8 @@ fn start_pump(app: AppHandle) {
             loop {
                 let live = CREATING.load(Ordering::SeqCst) > 0
                     || TABS.lock().unwrap().iter().any(|t| t.browser.is_some());
+                #[cfg(target_os = "macos")]
+                let live = live || extensions::popup_live();
                 let net = live.then(|| ran + NET);
                 let wake = match (due, net) {
                     (Some(a), Some(b)) => Some(a.min(b)),
@@ -662,6 +680,17 @@ wrap_app! {
             command_line.append_switch_with_value(Some(&CefString::from("ozone-platform")), Some(&CefString::from("x11")));
             if cfg!(debug_assertions) {
                 command_line.append_switch(Some(&CefString::from("use-mock-keychain")));
+            }
+            #[cfg(target_os = "macos")]
+            {
+                let main = MAIN.get().and_then(|dir| dir.file_name()).map(|name| ("profile-directory", name.to_string_lossy().into_owned()));
+                for (name, value) in main.into_iter().chain(extensions::switches()) {
+                    let name = CefString::from(name);
+                    match value.as_str() {
+                        "" => command_line.append_switch(Some(&name)),
+                        value => command_line.append_switch_with_value(Some(&name), Some(&CefString::from(value))),
+                    }
+                }
             }
         }
     }
@@ -868,7 +897,53 @@ fn publish(session: &str) {
             TabsEvent { session_id: session.to_string(), tabs: tabs_of(session) },
         );
     }
+    #[cfg(target_os = "macos")]
+    extensions::tabs_changed();
     remember(session);
+}
+
+/// A session's tabs as an extension is told of them: a window.
+#[cfg(target_os = "macos")]
+struct ExtensionWindow {
+    session: String,
+    width: i32,
+    height: i32,
+    tabs: Vec<ExtensionTab>,
+}
+
+#[cfg(target_os = "macos")]
+struct ExtensionTab {
+    id: i32,
+    url: String,
+    title: String,
+    icon: String,
+    loading: bool,
+    active: bool,
+}
+
+/// Every session's live tabs, and the session on screen. A discarded tab is
+/// left out: it has no page for an extension to reach.
+#[cfg(target_os = "macos")]
+fn extension_windows() -> (Vec<ExtensionWindow>, Option<String>) {
+    let layout = LAYOUT.lock().unwrap().clone();
+    let (width, height) = layout.as_ref().map_or((1280, 800), |(_, l)| (l.width as i32, l.height as i32));
+    let active = ACTIVE.lock().unwrap().clone().unwrap_or_default();
+    let mut windows: Vec<ExtensionWindow> = Vec::new();
+    for t in TABS.lock().unwrap().iter().filter(|t| t.browser.is_some() && !t.discarded && !t.closing) {
+        let tab = ExtensionTab {
+            id: t.id,
+            url: if t.url.is_empty() { "about:blank".into() } else { t.url.clone() },
+            title: t.title.clone(),
+            icon: t.favicon.clone(),
+            loading: t.loading,
+            active: active.get(&t.session) == Some(&t.id),
+        };
+        match windows.iter_mut().find(|w| w.session == t.session) {
+            Some(window) => window.tabs.push(tab),
+            None => windows.push(ExtensionWindow { session: t.session.clone(), width, height, tabs: vec![tab] }),
+        }
+    }
+    (windows, layout.filter(|(_, l)| l.visible).map(|(session, _)| session))
 }
 
 fn session_of(id: i32) -> Option<String> {
@@ -893,9 +968,14 @@ fn browser_of(id: i32) -> Option<Browser> {
 /// reads as signed out of everything.
 fn shared_context() -> Result<RequestContext, String> {
     let mut guard = CONTEXT.lock().unwrap();
+    let dir = profile::dir();
+    #[cfg(target_os = "macos")]
+    if guard.is_none() && MAIN.get() == Some(&dir) {
+        *guard = request_context_get_global_context();
+    }
     if guard.is_none() {
         let settings = RequestContextSettings {
-            cache_path: path_str(&profile::dir()),
+            cache_path: path_str(&dir),
             // A sign-in cookie with no expiry lasts "until the browser
             // closes", and Carbon restarts for every update.
             persist_session_cookies: 1,
@@ -920,6 +1000,14 @@ fn child_window_info() -> Result<WindowInfo, String> {
     let mut info = WindowInfo::default().set_as_child(parent, &bounds);
     info.hidden = 1;
     Ok(info)
+}
+
+/// An extension popup's view. Off to the side and not hidden, since a hidden
+/// page is never laid out and so never says how large it is. Main thread.
+#[cfg(target_os = "macos")]
+fn popup_window_info(size: Size) -> Result<WindowInfo, String> {
+    let bounds = Rect { x: -20000, y: 0, width: size.width, height: size.height };
+    Ok(WindowInfo { bounds, hidden: 0, ..child_window_info()? })
 }
 
 /// Creates a browser for `session`, as tab `tab` when waking a discarded
@@ -1023,7 +1111,7 @@ fn apply_layout() {
                 view.setFrame(frame);
                 cut_hole(view, layout, parent_height);
             }
-            round_foot(view);
+            round_foot(view, 8.0);
             if let Some(host) = browser.host() {
                 host.notify_move_or_resize_started();
             }
@@ -1051,7 +1139,7 @@ fn apply_layout() {
 /// takes the sheet's radius on the two bottom corners; the top sits under the
 /// URL row and stays square.
 #[cfg(target_os = "macos")]
-fn round_foot(view: &NSView) {
+fn round_foot(view: &NSView, radius: f64) {
     /// `kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner`: the bottom two,
     /// since an `NSView`'s layer has its origin at the bottom.
     const BOTTOM: usize = 1 | 2;
@@ -1061,7 +1149,7 @@ fn round_foot(view: &NSView) {
         if layer.is_null() {
             return;
         }
-        let _: () = msg_send![layer, setCornerRadius: 8.0f64];
+        let _: () = msg_send![layer, setCornerRadius: radius];
         let _: () = msg_send![layer, setMaskedCorners: BOTTOM];
         let _: () = msg_send![layer, setMasksToBounds: Bool::YES];
     }
@@ -1637,7 +1725,10 @@ wrap_life_span_handler! {
             downloads::close_tab(id);
             automation::forget(id);
             #[cfg(target_os = "macos")]
-            passwords::forget(id);
+            {
+                passwords::forget(id);
+                extensions::tab_closed(id);
+            }
             let session = self.session.clone();
             // A discarded tab keeps its entry; only the browser goes.
             let ghost = {
@@ -1724,6 +1815,8 @@ fn clear_data() -> Result<(), String> {
         context.take()
     };
     drop(old);
+    #[cfg(target_os = "macos")]
+    extensions::cleared();
     let browsers: Vec<Browser> = TABS
         .lock()
         .unwrap()
@@ -2461,8 +2554,9 @@ fn emit(event: &str, payload: serde_json::Value) {
 /// `None` while the tab's page holds a saved password or code an agent must
 /// not see. The same answer twice means it held none in between.
 fn open_since(tab: i32) -> Option<u64> {
+    // Nor an extension's own page: a password manager's holds every password.
     #[cfg(target_os = "macos")]
-    return passwords::open_since(tab);
+    return passwords::open_since(tab).filter(|_| !tab_state(tab).is_some_and(|(url, ..)| url.starts_with(EXTENSION)));
     #[cfg(not(target_os = "macos"))]
     {
         let _ = tab;
@@ -2609,7 +2703,14 @@ pub fn browser_layout(
     cuts: Option<Vec<Cut>>,
 ) -> Result<(), String> {
     let cuts = cuts.unwrap_or_default();
-    *LAYOUT.lock().unwrap() = Some((session_id, Layout { x, y, width, height, visible, hole, cuts }));
+    let was = LAYOUT.lock().unwrap().replace((session_id.clone(), Layout { x, y, width, height, visible, hole, cuts }));
+    // Another session on screen is another window in front.
+    #[cfg(target_os = "macos")]
+    if was.is_none_or(|(session, layout)| session != session_id || layout.visible != visible) {
+        extensions::tabs_changed();
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = was;
     on_main(apply_layout)
 }
 
@@ -2638,6 +2739,8 @@ pub(super) fn browser_open(session_id: String, url: String, new_tab: bool, backg
     load(session_id, url, LoadTarget::Reader(tab), !background).map(|_| ())
 }
 
+const EXTENSION: &str = "chrome-extension:";
+
 enum LoadTarget {
     Reader(Option<i32>),
     Agent(automation::OpenTarget),
@@ -2647,6 +2750,9 @@ enum LoadTarget {
 /// browser. `carbon browser` names the agent's tab, which is not the reader's.
 /// A new tab is lit only where `activate` says so, or where none is lit yet.
 fn load(session_id: String, url: String, target: LoadTarget, activate: bool) -> Result<i32, String> {
+    if matches!(target, LoadTarget::Agent(_)) && url.trim_start().to_ascii_lowercase().starts_with(EXTENSION) {
+        return Err("Agents can’t open an extension’s own pages.".into());
+    }
     let (tx, rx) = mpsc::channel();
     on_main(move || {
         let tab = match target {

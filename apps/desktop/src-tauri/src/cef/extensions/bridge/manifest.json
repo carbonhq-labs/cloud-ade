@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Carbon",
+  "version": "1",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuPdawdoYNernh1CZqOhmc6fUoPR6FTe8peRdLobed4Y1BTt4rfV0NjmJNUW8ulVaLUN8pQABsbB41ISLLU8wBzr2rgGIh7+D23Hv112EYZrN070ELV9YwRbyt3tG8wpMVX4K3RCJAPmB1310j72u6zzoR3WHx+Szv9qLqnHXOjLahIT1fwA9apwynS5gzzaMNup6sYS+IMTTHRJE1vsVjUNxawz8J3ICv2AqeT5jnI31zfFWb1CCiWzf0bJFJDBgn+xZ3AjsA+dmSMGBVYBM/lOCsaSwyEpqWVYTeQvmBgvpEO5xffi8XftwvWGNqjCXtZv17fbN7XtkXQcWcA2BYQIDAQAB",
+  "permissions": ["tabs", "debugger", "management", "webNavigation"],
+  "background": { "service_worker": "worker.js" }
+}
