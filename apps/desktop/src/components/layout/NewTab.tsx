@@ -11,6 +11,7 @@ import { DotsOutline18 } from "@/components/icons/nucleo/DotsOutline18";
 import { FilesOutline18 } from "@/components/icons/nucleo/FilesOutline18";
 import { GlobeOutline18 } from "@/components/icons/nucleo/GlobeOutline18";
 import { MagnifierOutline18 } from "@/components/icons/nucleo/MagnifierOutline18";
+import { MobileOutline18 } from "@/components/icons/nucleo/MobileOutline18";
 import { PageOutline18 } from "@/components/icons/nucleo/PageOutline18";
 import { PenNib2Outline18 } from "@/components/icons/nucleo/PenNib2Outline18";
 import { PinTackGlyph18 } from "@/components/icons/nucleo/PinTackGlyph18";
@@ -33,12 +34,12 @@ import type { ShortcutId } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 
 export const NEW_TAB_LABELS: Record<NewTabTool, string> = {
-  changes: "Changes", terminal: "Terminal", browser: "Browser", files: "Files", page: "Page",
+  changes: "Changes", terminal: "Terminal", browser: "Browser", simulator: "Simulator", files: "Files", page: "Page",
   slides: "Slides", design: "Design", docs: "Docs", issue: "Issue", plan: "Plan",
 };
 
 const ICONS: Record<NewTabTool, ComponentType<SVGProps<SVGSVGElement>>> = {
-  changes: SquarePlusMinusOutline18, terminal: TerminalOutline18, browser: GlobeOutline18, files: FilesOutline18,
+  changes: SquarePlusMinusOutline18, terminal: TerminalOutline18, browser: GlobeOutline18, simulator: MobileOutline18, files: FilesOutline18,
   page: PageOutline18, slides: SlideshowOutline18, design: PenNib2Outline18, docs: BookOpenOutline18,
   issue: BullseyeOutline18, plan: CheckListOutline18,
 };

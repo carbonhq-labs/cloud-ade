@@ -5,7 +5,7 @@ import { readLocalStorage, writeLocalStorage } from "@/hooks/useLocalStorage";
 /// Carbon's own tools a New tab can open. Third-party web apps are not here on
 /// purpose: they open by typing their URL.
 export const NEW_TAB_TOOLS = [
-  "changes", "terminal", "browser", "files", "page", "slides", "design", "docs", "issue", "plan",
+  "changes", "terminal", "browser", "simulator", "files", "page", "slides", "design", "docs", "issue", "plan",
 ] as const;
 export type NewTabTool = (typeof NEW_TAB_TOOLS)[number];
 

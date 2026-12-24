@@ -19,7 +19,7 @@ import { IS_MAC } from "@/lib/platform";
 import { useCanvasDesktop } from "@/hooks/useCanvasDesktop";
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
-import { displayPath, invoke, listen, LOCAL, noteSession, serverOfPath } from "@/lib/transport";
+import { displayPath, invoke, listen, LOCAL, noteSession, serverOfPath, serverOfSession } from "@/lib/transport";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ExternalLink, FileDiff, MessageSquare, Minimize2, Plus } from "lucide-react";
 import { SessionToolBody, SessionToolIcon } from "@/components/layout/SessionToolTab";
@@ -75,6 +75,7 @@ const SpacesView = preloadable(() => import("@/components/spaces/SpacesView"));
 const IssuesView = preloadable(() => import("@/components/IssuesView"));
 const IssueTabView = lazy(() => import("@/components/IssueTabView"));
 const PrPanel = lazy(() => import("@/components/PrPanel"));
+const SimulatorPane = lazy(() => import("@/components/simulator/SimulatorPane"));
 const BrowserPane = lazy(() => import("@/components/browser/BrowserPane"));
 import {
   activateTab,
@@ -261,6 +262,7 @@ import { useAgentAvailability, useMissingAgent } from "@/hooks/useAgentAvailabil
 import AgentMissingNotice from "@/components/composer/AgentMissingNotice";
 import ServerOfflineNotice from "@/components/composer/ServerOfflineNotice";
 import TranscriptSkeleton from "@/components/chat/TranscriptSkeleton";
+import { canSimulate, useHasSimulator } from "@/lib/simulator";
 import { serverName, useLocalServer, useServer } from "@/lib/servers";
 import AgentUpdateLine from "@/components/composer/AgentUpdateLine";
 import { useAgentUpdates } from "@/hooks/useAgentUpdates";
@@ -1840,6 +1842,7 @@ function App() {
   // before the panel draws it, and the card's "View plan" button opens it.
   const sessionPlan = usePlan(selectedSessionId);
   const hasPlanTab = sessionPlan !== null;
+  const hasSimulator = useHasSimulator(serverOfSession(selectedSessionId));
 
   const sessionAttachments = useSessionDerived(selectedSession?.sessionId, sessionMedia, similar);
 
@@ -1972,6 +1975,7 @@ function App() {
     issue: hasIssueTab,
     more: hasMoreTab,
     plan: hasPlanTab,
+    simulator: hasSimulator,
   });
 
   useEffect(() => {
@@ -4078,6 +4082,11 @@ function App() {
           prs={orderedPulls} missing={requested && !focused ? { number: requested, clear: () => setRequestedPull(undefined) } : undefined} />,
     docs: <DocsPanel sessionId={selectedSessionId} active={visibleTool("docs")} />,
     plan: <PlanPanel sessionId={selectedSessionId} />,
+    simulator: <SimulatorPane key={shownSession.sessionId} sessionId={shownSession.sessionId} active={visibleTool("simulator")} reveal={() => {
+      if (viewTab === "simulator") revealFloatingComposer();
+      else setViewTab("chat");
+      focusComposerOnMount();
+    }} />,
     issue: <IssuePanel sessionId={selectedSessionId} issues={sessionIssues} onUnlink={unlinkIssue} {...issueData} />,
   };
   // The New tab's tools for the session on screen, or for a new thread, which
@@ -4112,6 +4121,7 @@ function App() {
       }) },
     ] : []),
     { tool: "browser", open: openBrowserFromNewTab },
+    ...(shownSession && hasSimulator ? [{ tool: "simulator" as const, open: fromNewTab(() => expandView("simulator")) }] : []),
     ...(shownSession ? [{ tool: "files" as const, open: fromNewTab(() => setViewTab("files")) }] : []),
     ...(pagesEnabled ? [
       { tool: "page" as const, open: docFromNewTab(false) },
@@ -4289,6 +4299,10 @@ function App() {
       setPendingTab(newTabAtom.sessionId, true);
       atomDocks.change(newTabAtom, (d) => expandAtomTab(d, "browser"));
     } },
+    ...(canSimulate(serverOfPath(newTabAtom.folder)) ? [{ tool: "simulator" as const, open: () => {
+      newTabOnToAtom(newTabAtom.id);
+      atomDocks.change(newTabAtom, (d) => expandAtomTab(d, "simulator"));
+    } }] : []),
     ...newTabDocs,
   ] : [
     { tool: "browser", open: () => { goAtoms(ATOMS_INBOX); setPendingTab(BOARD_TOOL_ROW, true); setBoardToolView("browser"); } },
@@ -4748,7 +4762,7 @@ function App() {
           fullTabs={dock.fullTerminals} controls={terminalControls} expandTerminal={expandTerminal}
           browserSession={browserSessionId} rail={sideRail} contentHost={setSideHost} views={dock.side}
           selectedView={dock.active === "terminal" ? null : dock.active} terminals={dock.terminals}
-          showView={showPanel} expandView={expandView} closeView={closeView}
+          simulator={hasSimulator} showView={showPanel} expandView={expandView} closeView={closeView}
           showTerminal={showTerminal} onTerminalList={(tabs) => {
             changeDock((d) => reconcileTerminals(d, tabs));
             setViewTabs((prev) => {

@@ -1,0 +1,60 @@
+---
+title: iOS simulator
+description: Build your iOS app and use it beside the chat, with a simulator for each session that you and the agent share.
+sidebar:
+  order: 8.5
+---
+
+The **Simulator** tab runs your iOS app beside the chat. You tap, scroll and type on it, the agent uses the same screen, and Apple's Simulator app never opens.
+
+Each session has a simulator of its own, so two sessions can run two versions of one app at once. An Atom keeps one simulator across its chats.
+
+## What you need
+
+- A Mac with Xcode and an iOS simulator installed. For a session on a [remote server](/server), that is the remote Mac, and the picture comes to you.
+- [CocoaPods](https://cocoapods.org) or [XcodeGen](https://github.com/yonaskolb/XcodeGen), only if your project uses it.
+
+## Run your app
+
+1. Open the side panel, press **+** and choose **Simulator**. It is also on the New tab page.
+2. Press **Run**. If the project holds several apps, the arrow beside it runs another one. Carbon makes the simulator, builds the app, installs it and opens it. A first build can take several minutes.
+
+| App | What Run does |
+|---|---|
+| Xcode project or workspace | Builds it for the simulator |
+| Expo without native code of its own | Opens it in Expo Go, which Carbon downloads once per version |
+| Expo with native code, or React Native | Builds the native app and starts Metro |
+
+After the first Run, the app runs again each time the agent finishes a turn that changed files, as long as the project is a git repository. The square **Stop** button turns that off until your next Run.
+
+If the build fails, the pane shows the compiler's errors. **Ask to fix** puts them in the composer. **More → Show logs** has the full build log and what the app prints.
+
+## Use it
+
+- Click to tap, drag to swipe, and scroll with the trackpad or wheel.
+- Hold `⌥` while you drag to pinch.
+- Click a text field, then type or paste.
+- Drag up from the bottom of the screen to go to the home screen, or press **Home**.
+- **Rotate** turns the device. **More** has the app switcher, lock, Siri, the on-screen keyboard and **Shut down**.
+
+## Point at something
+
+Press **Ask**, then click a control or drag over an area, write what you want and press Enter. **Send** puts your notes in the composer, each with a crop of the screen and the name of the control.
+
+## Start from a simulator you already use
+
+A new simulator is a clean iPhone. To start with your apps and sign-ins instead, press **Start from another simulator** before the first Run and pick one of your own. Later, the device menu at the top of the tab does the same, and replaces the simulator the session has. Carbon copies it, and later sessions in the project start from a copy of the same one. Shut that simulator down first, since Xcode cannot copy one that is running.
+
+Carbon never changes or deletes the simulators you made.
+
+## When a simulator stops
+
+- After 15 minutes with nobody using it, it shuts down. Its apps and data stay.
+- Four run at once. Opening another shuts down the one unused for longest.
+- Settling or deleting the session deletes its simulator.
+
+## Limits
+
+- iOS simulators only: no real devices, and no Android.
+- No sound, camera or location controls.
+- Agents drive it with [`carbon simulator`](/cli/simulator).

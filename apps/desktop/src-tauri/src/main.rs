@@ -2,6 +2,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    ade_lib::simulator::engine::run_if_asked();
     #[cfg(all(feature = "cef", target_os = "linux"))]
     if !matches!(std::env::args().nth(1).as_deref(), Some("--serve" | "--mcp-bridge")) {
         // CEF embeds an X11 child; GTK must choose Xwayland before any threads start.

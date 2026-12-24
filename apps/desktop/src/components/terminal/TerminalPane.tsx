@@ -270,6 +270,8 @@ type PaneProps = {
   closeView: (view: PanelTab) => void;
   showTerminal: () => void;
   hide: () => void;
+  /// This session's machine can run an iOS simulator, so + offers one.
+  simulator?: boolean;
   /// A tab pinned ahead of every other, with no close: the Atom page's details.
   /// While lit, its body is portalled into `contentHost` like a tool's.
   lead?: { label: string; icon: ReactNode; active: boolean; pick: () => void; expand?: () => void };
@@ -282,7 +284,7 @@ const noVersion = () => 0;
 export default function TerminalPane({
   sessionId, browserSession, rail, contentHost, terminals, views, selectedView, refresh, previewPullId,
   showView, expandView, closeView, showTerminal, hide, sideOpen, fullHost, fullTabs, fullId, controls, expandTerminal, onTerminalList,
-  openFull, lead,
+  openFull, lead, simulator = false,
 }: PaneProps) {
   // What the pane draws in `contentHost` rather than a shell.
   const preview = useWorkspacePreview();
@@ -583,6 +585,9 @@ export default function TerminalPane({
                       <GlobeFilledIcon className={MARK} />
                       Browser tab
                     </DropdownMenuItem>
+                    {simulator && <DropdownMenuItem onSelect={() => showView("simulator")}>
+                      <SessionToolIcon tab="simulator" className={MARK} />Simulator
+                    </DropdownMenuItem>}
                     <DropdownMenuItem disabled={busy} onSelect={newTerminal}>
                       <TerminalOutline18 className="size-4 shrink-0 text-muted-foreground" />
                       Terminal

@@ -34,7 +34,10 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use flate2::{read::DeflateDecoder, write::DeflateEncoder, Compression};
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{
+    stream::{SplitSink, SplitStream},
+    SinkExt, StreamExt,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -52,6 +55,7 @@ use tokio_tungstenite::tungstenite::{
     http::StatusCode,
     Message,
 };
+use tokio_tungstenite::WebSocketStream;
 
 /// The serve wire's version, checked in the first frame before anything else
 /// is read. Bump it when a change would leave the other side doing the wrong
@@ -233,6 +237,11 @@ pub async fn run(port: u16) -> Result<()> {
         tokio::spawn(crate::tunnel::warm(crate::tunnel::SHARE));
     }
 
+    // A simulator's Metro and builds outlive a server that is only killed, and
+    // launchd reaps no one's children. On Linux systemd stops the whole group.
+    #[cfg(target_os = "macos")]
+    stop_on_signal();
+
     eprintln!(
         "carbon-serve listening on ws://{}, token in {}",
         listener.local_addr()?,
@@ -275,17 +284,7 @@ pub async fn run_desktop() -> Result<()> {
 
     // launchd, and Quit and stop sessions in dev, stop the server with SIGTERM.
     #[cfg(unix)]
-    tokio::spawn(async {
-        use tokio::signal::unix::{signal, SignalKind};
-        let (Ok(mut term), Ok(mut int)) = (signal(SignalKind::terminate()), signal(SignalKind::interrupt())) else {
-            return;
-        };
-        tokio::select! {
-            _ = term.recv() => {}
-            _ = int.recv() => {}
-        }
-        shut_down(0).await;
-    });
+    stop_on_signal();
 
     eprintln!("carbon --serve listening on 127.0.0.1:{port}, home {}", home.display());
     listen(listener, HUB.clone(), sink, token.into(), home.join(carbon_proto::TUNNEL_URL_FILE).into(), true).await
@@ -432,7 +431,14 @@ pub(crate) async fn shut_down(code: i32) -> ! {
     let me = std::process::id();
     let walk = move || tokio::task::spawn_blocking(move || crate::local_servers::descendants(me));
     let mut tree = walk().await.unwrap_or_default();
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(3), crate::session::manager().stop_all()).await;
+    // A restart leaves its simulators on, to be picked up again.
+    let simulators = async {
+        if code == 0 {
+            crate::simulator::stop_all().await;
+        }
+    };
+    let agents = crate::session::manager().stop_all();
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(3), futures_util::future::join(agents, simulators)).await;
     // Again, for whatever a send already under way started meanwhile.
     tree.extend(walk().await.unwrap_or_default());
     // ponytail: a pid that exited in those 3s could be reused; a process
@@ -452,7 +458,27 @@ pub(crate) async fn shut_down(code: i32) -> ! {
     std::process::exit(code)
 }
 
+<<<<<<< HEAD
 /// Removes what deleted and settled sessions' browsers left on disk, the backlog
+=======
+/// Shuts down cleanly on a request to stop, rather than dying where it stands.
+#[cfg(unix)]
+fn stop_on_signal() {
+    tokio::spawn(async {
+        use tokio::signal::unix::{signal, SignalKind};
+        let (Ok(mut term), Ok(mut int)) = (signal(SignalKind::terminate()), signal(SignalKind::interrupt())) else {
+            return;
+        };
+        tokio::select! {
+            _ = term.recv() => {}
+            _ = int.recv() => {}
+        }
+        shut_down(0).await;
+    });
+}
+
+/// Removes the browser profiles of deleted and settled sessions, the backlog
+>>>>>>> origin/main
 /// from before settle removed them itself. Temporary: drop it once releases
 /// that settle without cleaning up are gone (#482).
 ///
@@ -484,6 +510,7 @@ async fn sweep_browser_profiles() {
 /// holds, reset what no child survived, and serve the orchestration socket.
 async fn start_core(sink: Sink) -> Result<PathBuf> {
     crate::worktree_setup::install(sink.clone());
+    crate::simulator::install(sink.clone());
     crate::SERVER.store(true, std::sync::atomic::Ordering::Relaxed);
     // Two processes on one home reset each other's sessions at start, take
     // each other's socket and rewrite one index whole, each over the other.
@@ -653,6 +680,14 @@ pub async fn listen(
                 Some(line) if crate::videos::studio::is_route(&line) => {
                     crate::videos::studio::serve_route(stream, token.clone()).await;
                     Ok(())
+                }
+                Some(line) if line.starts_with("GET /simulator ") => {
+                    let admitted = admit(stream, &tunnel_file).await;
+                    match admitted {
+                        Ok(Some((write, read, hello))) => crate::simulator::stream::serve(write, read, &hello, &token).await,
+                        Ok(None) => Ok(()),
+                        Err(e) => Err(e),
+                    }
                 }
                 Some(_) => connection(stream, sink, hub, &token, &tunnel_file, hosts).await,
                 None => Ok(()),
@@ -1208,15 +1243,12 @@ fn content_type(path: &std::path::Path) -> &'static str {
     }
 }
 
-async fn connection(
-    stream: TcpStream,
-    sink: Sink,
-    hub: Hub,
-    token: &str,
-    tunnel_file: &Path,
-    hosts: bool,
-) -> Result<()> {
-    let admitted = tokio::time::timeout(ADMIT, async {
+type Admitted = (SplitSink<WebSocketStream<TcpStream>, Message>, SplitStream<WebSocketStream<TcpStream>>, String);
+
+/// The WebSocket handshake and the client's first frame, which has yet to be
+/// judged. `None` is a client that left before sending one.
+async fn admit(stream: TcpStream, tunnel_file: &Path) -> Result<Option<Admitted>> {
+    tokio::time::timeout(ADMIT, async {
         let ws = tokio_tungstenite::accept_hdr_async(stream, |req: &Request, resp: Response| {
             match req.headers().get("origin").map(|o| o.to_str().unwrap_or_default()) {
                 Some(origin) if !local_origin(origin) && !tunnel_origin(origin, tunnel_file) => {
@@ -1239,8 +1271,18 @@ async fn connection(
         }
     })
     .await
-    .context("no hello in time")??;
-    let Some((mut write, mut read, hello)) = admitted else {
+    .context("no hello in time")?
+}
+
+async fn connection(
+    stream: TcpStream,
+    sink: Sink,
+    hub: Hub,
+    token: &str,
+    tunnel_file: &Path,
+    hosts: bool,
+) -> Result<()> {
+    let Some((mut write, mut read, hello)) = admit(stream, tunnel_file).await? else {
         return Ok(());
     };
     if let Some(refusal) = judge_hello(&hello, token) {
@@ -1796,6 +1838,16 @@ async fn dispatch_core(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<
         read_chat_file(session_id: String, path: String) => read_chat_file(&session_id, &path).await;
         // Servers listening on *this* machine, which is the one a forwarded
         // port reaches.
+        simulator_state(session_id: String) => crate::simulator::state(session_id).await;
+        simulator_open(session_id: String) => crate::simulator::open_session(session_id).await;
+        simulator_close(session_id: String) => crate::simulator::close_session(session_id).await;
+        simulator_bases(session_id: String) => crate::simulator::bases(session_id).await;
+        simulator_pick_base(session_id: String, base: String) => crate::simulator::pick_base(session_id, base).await;
+        simulator_apps(session_id: String) => crate::simulator::apps(session_id).await;
+        simulator_run(session_id: String, app: Option<String>) => crate::simulator::run_app(session_id, app).await;
+        simulator_stop_run(session_id: String) => crate::simulator::stop_run(session_id).await;
+        simulator_log(session_id: String, build: bool) => crate::simulator::log(session_id, build).await;
+        simulator_still(session_id: String) => crate::simulator::still(session_id).await;
         terminal_open(owner: uuid::Uuid, session_id: String, id: uuid::Uuid, additional: bool) =>
             crate::terminal::open(owner, session_id, id, additional).await;
         terminal_read(owner: uuid::Uuid, session_id: String, id: uuid::Uuid, offset: u64, wait: bool) =>

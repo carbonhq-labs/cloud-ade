@@ -687,6 +687,7 @@ dependencies = [
  "block2",
  "bzip2",
  "carbon-proto",
+ "cc",
  "cef",
  "chrono",
  "chrono-tz",

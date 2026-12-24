@@ -167,6 +167,9 @@ export const APP_COMMANDS = new Set([
   "set_window_fill",
   "track_event",
   "list_servers",
+  "simulator_watch",
+  "simulator_input",
+  "simulator_unwatch",
   "high_refresh_rate",
   "set_high_refresh_rate",
   "session_import_access",
@@ -319,6 +322,7 @@ export const ACTIONS: ReadonlySet<string> = new Set([
   "set_acp_agent_enabled", "set_acp_agent_executable", "set_auto_continue", "set_cloud_login_enabled",
   "set_fx_provider", "set_page_trashed", "set_project_pinned", "set_server_address", "set_server_beta",
   "set_server_on", "set_server_wake", "setup_video_editor", "share_skill", "sign_out_agent",
+  "simulator_close", "simulator_open", "simulator_pick_base", "simulator_run", "simulator_stop_run",
   "start_hosted_codex_login", "start_mcp_login", "steer_queued", "cancel_queued", "stop_share", "stop_task",
   "handoff_session_agent", "switch_session_agent", "trust_host_key", "unlink_issue", "unlink_linear_page", "update_agent",
   "update_agent_in_terminal", "update_issue", "update_server",
@@ -430,6 +434,9 @@ const browser = browserServer();
 
 /** Whether this frontend is a plain browser pointed at a `carbon-serve`, not the app. */
 export const isWebClient = (): boolean => browser !== null;
+
+/** The server a plain browser is pointed at, for what needs a connection of its own. */
+export const webServer = (): Remote | null => browser;
 
 type Pending = { resolve: (value: unknown) => void; reject: (reason: unknown) => void };
 

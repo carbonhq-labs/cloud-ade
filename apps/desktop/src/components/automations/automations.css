@@ -123,3 +123,33 @@
   .auto-badge { font-size: 11px; }
   .auto-pill { padding-inline: 9px; }
 }
+.auto-page fieldset:disabled {
+  pointer-events: none;
+  & :is(button, input):disabled { opacity: 1; -webkit-text-fill-color: currentColor; }
+}
+.auto-runs {
+  & th { color: var(--auto-muted); font-weight: 500; font-size: 12px; }
+  & th, & td { padding-block: 10px; }
+  & td { border-top: 1px solid var(--auto-line); }
+  & :is(th, td) + :is(th, td) { padding-left: 16px; white-space: nowrap; }
+  & td:first-child { min-width: 10rem; }
+  @container automations (width < 640px) {
+    & thead { position: absolute; clip-path: inset(50%); }
+    & tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      padding-block: 10px;
+      &:not(:first-child) { border-top: 1px solid var(--auto-line); }
+    }
+    & td, & td:first-child, & td + td {
+      grid-column: 1;
+      min-width: 0;
+      border: none;
+      padding: 0;
+      white-space: normal;
+    }
+    & td:nth-child(2), & td:nth-child(3) { color: var(--auto-muted); }
+    & td:nth-child(4) { grid-area: 1 / 2 / 4 / 3; }
+  }
+}

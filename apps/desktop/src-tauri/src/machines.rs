@@ -226,16 +226,22 @@ fn tls() -> Result<Connector, String> {
     Ok(Connector::Rustls(config))
 }
 
+/// Opens a socket to a server, saying nothing on it yet.
+pub async fn dial(url: &str) -> Result<Socket, String> {
+    // Only `wss://` reads the roots: This Mac's own server is `ws://`
+    // loopback, on the path every screen waits on at launch.
+    let secure = url.get(..4).is_some_and(|scheme| scheme.eq_ignore_ascii_case("wss:"));
+    let connector = if secure { Some(tls().map_err(|e| format!("could not reach {url}: {e}"))?) } else { None };
+    let (ws, _) = tokio_tungstenite::connect_async_tls_with_config(url, None, false, connector)
+        .await
+        .map_err(|e| format!("could not reach {url}: {e}"))?;
+    Ok(ws)
+}
+
 /// Connects and says `hello`. Answers the admitted socket, or why not.
 pub async fn admit_with(url: &str, hello: Value) -> Result<(Socket, Welcome), String> {
     let attempt = async {
-        // Only `wss://` reads the roots: This Mac's own server is `ws://`
-        // loopback, on the path every screen waits on at launch.
-        let secure = url.get(..4).is_some_and(|scheme| scheme.eq_ignore_ascii_case("wss:"));
-        let connector = if secure { Some(tls().map_err(|e| format!("could not reach {url}: {e}"))?) } else { None };
-        let (mut ws, _) = tokio_tungstenite::connect_async_tls_with_config(url, None, false, connector)
-            .await
-            .map_err(|e| format!("could not reach {url}: {e}"))?;
+        let mut ws = dial(url).await?;
         ws.send(Message::text(hello.to_string()))
             .await
             .map_err(|e| e.to_string())?;

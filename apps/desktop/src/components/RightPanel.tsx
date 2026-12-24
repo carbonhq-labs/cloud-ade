@@ -51,6 +51,7 @@ export function PanelToggle({ onToggle, label = "Toggle panel", expanded }: {
 export const PANEL_TABS = [
   "changes",
   "browser",
+  "simulator",
   "atom",
   "threads",
   "more",
@@ -69,6 +70,7 @@ export const PANEL_LABELS: Record<PanelTab, string> = {
   // empty state is a URL bar, which is a place to start rather than a
   // sentence saying there is nothing.
   browser: "Browser",
+  simulator: "Simulator",
   atom: "Atom",
   threads: "Threads",
   // A catch-all, and named as one on purpose. What is in it — the task list,
@@ -115,6 +117,7 @@ export function tabOrder({
   issue,
   more,
   plan,
+  simulator,
 }: {
   pr: boolean;
   /// At least one markdown file is open in the pane — see
@@ -129,10 +132,14 @@ export function tabOrder({
   /// The agent has put a plan up in this session — see [plan](../lib/plan.ts).
   /// Absent otherwise, for the PR tab's reason: most sessions never plan.
   plan?: boolean;
+  /// The session's machine is a Mac, which is what running one takes. Always
+  /// drawn there, for Browser's reason: its empty state is where Run is.
+  simulator?: boolean;
 }): readonly PanelTab[] {
   // Browser always: with no page open its empty state is a URL bar, the
   // session's recent pages and its local servers — a place to start.
   const tabs: PanelTab[] = pr ? ["pr", "changes", "browser"] : ["changes", "browser"];
+  if (simulator) tabs.push("simulator");
   // After Changes, which is what keeps Issue immediately before More.
   if (design) tabs.push("design");
   if (docs) tabs.push("docs");
