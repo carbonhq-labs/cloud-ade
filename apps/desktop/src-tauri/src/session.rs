@@ -505,6 +505,11 @@ pub async fn publish_status(session_id: &str, status: SessionStatus, app: &Sink)
     if let Err(e) = app.emit("session_status", &event) {
         eprintln!("[status emit err] {e}");
     }
+    // Again, after the turn's end already did: a canvas command that began in between still read
+    // the session as running, and nothing else would release its draft.
+    if status != SessionStatus::InProgress {
+        crate::canvas_commands::rest_previews(session_id).await;
+    }
 }
 
 /// How long Stop waits for Claude Code's own `result` before closing the turn
@@ -626,7 +631,7 @@ pub async fn settle_dead_child(
     if replaced {
         return;
     }
-    crate::canvas_commands::retire_previews(session_id).await;
+    crate::canvas_commands::rest_previews(session_id).await;
 
     let item = match get_session_index_item(session_id).await {
         Ok(Some(item)) => item,
@@ -2706,7 +2711,7 @@ impl SessionManager {
         crate::headless::close_session(session_id);
         crate::share::close_session(session_id);
         crate::simulator::forget(session_id);
-        crate::canvas_commands::retire_previews(session_id).await;
+        crate::canvas_commands::rest_previews(session_id).await;
         // Settled is done with, so its tabs and history go too. The app's
         // logins are every session's and stay. Both, whichever browser made one.
         #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux", windows)))]
@@ -2784,6 +2789,8 @@ impl SessionManager {
                 return Err(e);
             }
         };
+        // As `publish_status` does, for a command that read the row just before it went.
+        crate::canvas_commands::rest_previews(session_id).await;
         let deleted = session_id.to_owned();
         let closed = crate::terminal::close(move |tab| tab.session == deleted).await;
         // After the terminals, which may sit in the tree. The removal drops the
@@ -3216,7 +3223,7 @@ impl Session {
         // the baseline: nothing ran, so the changes panel reads the turn as
         // having changed nothing rather than diffing it against "now".
         if !runs {
-            crate::canvas_commands::retire_previews(&self.id).await;
+            crate::canvas_commands::rest_previews(&self.id).await;
             let closed = AgentEvent::mint(
                 self.id.clone(),
                 self.harness,
@@ -4393,7 +4400,7 @@ async fn ingest_event(ctx: &Ingest<'_>, mut agent_event: AgentEvent, app: &Sink,
     // with its own, fresher snapshot.
     if let AgentEventPayload::TurnCompleted { ref mut head, .. } = agent_event.payload {
         if agent_event.subagent.is_none() {
-            crate::canvas_commands::retire_previews(ctx.session_id).await;
+            crate::canvas_commands::rest_previews(ctx.session_id).await;
         }
         *head = crate::git::snapshot_tree(ctx.session_cwd).await;
         crate::simulator::turn_ended(ctx.session_id, head.clone());

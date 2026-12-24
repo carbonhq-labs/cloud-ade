@@ -259,10 +259,42 @@ async fn close_tab(session: &str, id: i32) -> Result<(), String> {
 
 pub(crate) use download::prepare_canvas_renderer;
 
+/// Chromium's DevTools pipe buffers 100 MiB a message and stops reading at a longer one, which
+/// hangs every later call too. The rest is for the envelope and the other arguments.
+const MAX_ARGS: usize = (100 << 20) - (64 << 10);
+
+/// Whether these strings can be `render_canvas` arguments.
+pub(crate) fn fits_canvas_renderer(args: &[&str]) -> bool {
+    args.iter().map(|s| quoted_twice(s)).sum::<usize>() <= MAX_ARGS
+}
+
+/// A string's length inside a DevTools message: quoted into the expression, then with it again.
+fn quoted_twice(s: &str) -> usize {
+    s.bytes()
+        .map(|b| match b {
+            b'"' | b'\\' => 4,
+            8 | 9 | 10 | 12 | 13 => 3,
+            0..0x20 => 7,
+            _ => 1,
+        })
+        .sum()
+}
+
 static CANVAS_PROFILE: LazyLock<String> = LazyLock::new(|| uuid::Uuid::new_v4().to_string());
 
-/// Measure a saved Canvas in a blank tab isolated from agent browsing sessions.
-pub(crate) async fn render_canvas(engine: &str, args: Value, size: [u16; 2], capture: Option<&str>) -> Result<String, String> {
+/// Whether the canvas renderer is on disk and runs. Never downloads it.
+pub(crate) async fn canvas_renderer_starts() -> bool {
+    download::on_disk().await && chrome_for(&CANVAS_PROFILE).await.is_ok()
+}
+
+/// Start the canvas renderer, downloading it first where it is missing.
+pub(crate) async fn start_canvas_renderer() -> Result<(), String> {
+    prepare_canvas_renderer().await?;
+    chrome_for(&CANVAS_PROFILE).await
+}
+
+/// Run one of the engine's entry points in a blank tab isolated from agent browsing sessions.
+pub(crate) async fn render_canvas(engine: &str, entry: &str, args: Value, size: [u16; 2], capture: Option<&str>) -> Result<String, String> {
     static RENDER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _held = RENDER.lock().await;
     let tab = create_tab(&CANVAS_PROFILE, "about:blank", None).await?;
@@ -300,7 +332,7 @@ pub(crate) async fn render_canvas(engine: &str, args: Value, size: [u16; 2], cap
         }
 
         automation::eval(tab, engine).await?;
-        let value = automation::eval(tab, &format!("CanvasAgent.render(...{args})")).await?;
+        let value = automation::eval(tab, &format!("CanvasAgent.{entry}(...{args})")).await?;
         if let Some(format) = capture {
             let reply = if format == "pdf" {
                 automation::cdp(tab, "Page.printToPDF", json!({
@@ -1049,4 +1081,19 @@ async fn open_does_not_silently_leave_the_recorded_tab() {
     assert_eq!(tabs.as_array().unwrap().len(), 1);
     assert_eq!(tabs[0]["id"], first["id"]);
     assert_eq!(tabs[0]["active"], true);
+}
+
+#[cfg(test)]
+mod canvas_message_tests {
+    use super::*;
+
+    #[test]
+    fn a_canvas_is_measured_as_its_message_carries_it() {
+        let all: String = (0..0x80u8).map(char::from).chain("é🌱".chars()).collect();
+        let twice = json!(json!(all).to_string()).to_string();
+        // Less the outer quotes, and the inner pair with its two escapes.
+        assert_eq!(quoted_twice(&all), twice.len() - 6);
+        assert!(fits_canvas_renderer(&[&"a".repeat(90 << 20), "{}"]));
+        assert!(!fits_canvas_renderer(&[&"a".repeat(90 << 20), &"\"".repeat(3 << 20)]));
+    }
 }
