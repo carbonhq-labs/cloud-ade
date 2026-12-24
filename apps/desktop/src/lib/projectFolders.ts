@@ -2,6 +2,7 @@ import { basename } from "@/lib/format";
 import type { MachineProject } from "@/lib/projectMachines";
 import type { Project } from "@/types/events";
 import { relativePath, splitMachinePath } from "@/lib/paths";
+import { serverOfPath } from "@/lib/transport";
 
 /// The primary folder first, then the extra ones. `folders` is absent on a
 /// project from a server older than multi-folder projects.
@@ -23,13 +24,13 @@ export function shortFolder(path: string): string {
     .replace(/^[a-z]:[\\/]Users[\\/][^\\/]+(?=[\\/]|$)/i, "~");
 }
 
-/// The project a session's path belongs to: the one holding the deepest
+/// The project whose folders hold a session's path: the one with the deepest
 /// folder that contains it. Matching any folder, not only the primary, is what
 /// keeps a session listed under its project after the primary changes. A
 /// folder two projects share belongs to the one whose primary it is, so
 /// borrowing another project's folder never takes its sessions; past that, to
 /// the smaller project path, which is how `extra_folders_in` breaks it too.
-export function projectOf(projects: MachineProject[], path: string): MachineProject | undefined {
+export function projectHolding(projects: MachineProject[], path: string): MachineProject | undefined {
   let best: MachineProject | undefined;
   let depth = -1;
   let primary = false;
@@ -48,6 +49,35 @@ export function projectOf(projects: MachineProject[], path: string): MachineProj
     }
   }
   return best;
+}
+
+/// The project to draw and group a session under: the one holding its folder,
+/// else `namesakeOf`. Where work will run asks `projectHolding`, since a name
+/// alone must never send it to another machine.
+export function projectOf(projects: MachineProject[], path: string): MachineProject | undefined {
+  return projectHolding(projects, path) ?? namesakeOf(projects, path);
+}
+
+/// `projectOf` for a view holding both lists. A Cloud task whose project was
+/// removed is in no merged record, only its own.
+export function projectFor(
+  { machineProjects, projects }: { machineProjects: MachineProject[]; projects: Project[] }, path: string,
+): MachineProject | undefined {
+  return projectOf(machineProjects, path) ?? projectHolding(projects, path);
+}
+
+/// The project a folder never attached on its own machine still belongs to, as
+/// where an agent started a thread there by path. Matched by name, as `cluster`
+/// joins a checkout with no remote, and never where the name is shared, that
+/// machine already holds a checkout, or the folder is known to be another repo.
+function namesakeOf(projects: MachineProject[], path: string): MachineProject | undefined {
+  const name = folderNameOf(path);
+  const named = name ? projects.filter((p) => p.name === name) : [];
+  if (named.length !== 1) return undefined;
+  const [project] = named;
+  const server = serverOfPath(path);
+  if ((project.machines ?? [project]).some((m) => serverOfPath(m.path) === server)) return undefined;
+  return project.strangers?.some((folder) => within(path, folder)) ? undefined : project;
 }
 
 /// Whether a path is a folder Carbon made and named after an id: `tasks/<id>` for

@@ -9,6 +9,8 @@ export type MachineProject = Checkout & {
   machines?: Checkout[];
   lookupFolders?: string[];
   preferredPath?: string;
+  /// Folders of removed projects known to be another repository.
+  strangers?: string[];
 };
 
 export function machinesOf(project: MachineProject) {
@@ -62,6 +64,16 @@ export const remoteOf = (project: MachineProject) => machinesOf(project).find((p
 export function sameProject(a: MachineProject, b: MachineProject): boolean {
   const [first, second] = [remoteOf(a), remoteOf(b)];
   return first && second ? first === second : nameKey(a) === nameKey(b);
+}
+
+/// Tells each project which removed ones were a different repository, so their
+/// threads never join it by name once nothing else says whose they are.
+export function markStrangers(projects: MachineProject[], removed: Project[]): MachineProject[] {
+  return projects.map((project) => {
+    const remote = remoteOf(project);
+    const strangers = remote ? removed.filter((r) => r.remote && r.remote !== remote).flatMap(projectFolders) : [];
+    return strangers.length ? { ...project, strangers } : project;
+  });
 }
 
 /// Whether a checkout linked to `project` would still join it. A link takes the
