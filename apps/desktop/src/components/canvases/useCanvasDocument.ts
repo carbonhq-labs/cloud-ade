@@ -6,6 +6,7 @@ import { listen, qualify, serverOfPath } from "@/lib/transport";
 import { readCanvas, readCanvasWithPreview, sharedCanvas } from "./canvasWire";
 import { checkCanvasImportSize } from "./canvasSave";
 import { CanvasSaveClient } from "./canvasSaveClient";
+import { reuseUnchanged } from "./reuseUnchanged";
 import { duplicateLayer, readDocument, type Document, type Layer } from "./document";
 
 type Snapshot = {
@@ -219,9 +220,10 @@ export class CanvasSession {
       if (before !== this.persisted || this.snapshot.conflict) return;
     } else this.loading = true;
     try {
-      const result = await readCanvasWithPreview(this.args());
+      const writer = this.writer;
+      const result = await readCanvasWithPreview(this.args(), refresh && before && writer ? () => writer.revision() : undefined);
       const raw = result.content;
-      const unchanged = refresh && before && await this.writer?.matches(raw);
+      const unchanged = raw === null || (refresh && before && await this.writer?.matches(raw));
       if (key !== this.key()) return;
       if (
         refresh &&
@@ -234,13 +236,15 @@ export class CanvasSession {
         this.update({ preview, previewOwner, error: "" });
         return;
       }
-      const doc = readDocument(raw);
+      const read = readDocument(raw);
+      const doc = refresh && before ? reuseUnchanged(before, read) : read;
       this.persisted = doc;
       this.writer?.dispose();
       this.writer = new CanvasSaveClient(raw, doc);
       this.chars = raw.length;
-      this.history = [];
-      this.future = [];
+      if (!refresh) this.history = [];
+      else if (before && doc !== before) this.remember(before);
+      if (doc !== before) this.future = [];
       this.group = null;
       this.conflictRevision = null;
       flushSync(() => this.update({ doc, preview, previewOwner, error: "", conflict: false, saving: false }));
@@ -261,6 +265,10 @@ export class CanvasSession {
       if (this.input === input) this.input = null;
     });
   }
+  private remember(doc: Document) {
+    this.history.push(doc);
+    if (this.history.length > 80) this.history.shift();
+  }
   change = (apply: (doc: Document) => Document, group?: string | Element) => {
     const old = this.snapshot.doc;
     if (!old || this.loading || this.discardingDraft) return;
@@ -269,8 +277,7 @@ export class CanvasSession {
     const key = group ?? this.input;
     const now = Date.now();
     if (!key || key !== this.group || now - this.groupedAt > 500) {
-      this.history.push(old);
-      if (this.history.length > 80) this.history.shift();
+      this.remember(old);
     }
     this.group = key;
     this.groupedAt = now;

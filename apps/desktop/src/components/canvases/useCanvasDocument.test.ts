@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke, listen } from "@/lib/transport";
 import * as save from "./canvasSave";
@@ -153,7 +154,7 @@ it("waits for an outstanding read and picks up the next CLI edit before returnin
   disk = JSON.stringify(background("red")(session.get().doc!));
   let answered = false;
   const command = session.synchronize().then(() => { answered = true; });
-  await Promise.resolve();
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
   expect(answered).toBe(false);
   finish(original);
   await Promise.all([pending, command]);
@@ -217,16 +218,14 @@ it("shows successive file edits on the open canvas without a CLI event or refocu
   for (const color of ["blue", "green"]) {
     disk = JSON.stringify(background(color)(session.get().doc!));
     handlers.get("doc_changed")?.({ payload: path, server: "mac" });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(session.get().doc?.pages[0].background).toBe(color);
+    await vi.waitFor(() => expect(session.get().doc?.pages[0].background).toBe(color));
   }
   disk = JSON.stringify(background("red")(session.get().doc!));
   handlers.get("doc_changed")?.({ payload: path + ".other", server: "mac" });
   await vi.advanceTimersByTimeAsync(0);
   expect(session.get().doc?.pages[0].background).toBe("green");
   handlers.get("live_state")?.({ payload: "", server: "mac" });
-  await vi.advanceTimersByTimeAsync(0);
-  expect(session.get().doc?.pages[0].background).toBe("red");
+  await vi.waitFor(() => expect(session.get().doc?.pages[0].background).toBe("red"));
 
   watch.stop();
   await vi.advanceTimersByTimeAsync(0);
@@ -248,4 +247,100 @@ it("keeps the agent preview out of local edits and undo history", async () => {
   expect(session.get().preview).toBeNull();
   await session.flush();
   expect(JSON.parse(disk).pages[0].background).toBe("green");
+});
+
+it("takes an outside change back as one undo step, and keeps the reader's own steps behind it", async () => {
+  const session = new CanvasSession(file);
+  await session.load();
+  const color = () => session.get().doc?.pages[0].background;
+  session.change(background("red"));
+  await session.flush();
+  disk = JSON.stringify(background("blue")(session.get().doc!));
+  await session.load(true);
+  expect(color()).toBe("blue");
+
+  session.travel(false);
+  expect(color()).toBe("red");
+  await session.flush();
+  expect(session.get().conflict).toBe(false);
+  expect(JSON.parse(disk).pages[0].background).toBe("red");
+  session.travel(false);
+  expect(color()).toBe("#282828");
+  expect(session.canTravel(false)).toBe(false);
+
+  session.travel(true);
+  session.travel(true);
+  expect(color()).toBe("blue");
+  expect(session.canTravel(true)).toBe(false);
+  await session.flush();
+  expect(JSON.parse(disk).pages[0].background).toBe("blue");
+});
+
+it("adds no undo step, and drops no redo, when the file is only laid out differently", async () => {
+  const session = new CanvasSession(file);
+  await session.load();
+  session.change(background("red"));
+  await session.flush();
+  session.travel(false);
+  await session.flush();
+  const doc = session.get().doc;
+  disk = JSON.stringify(JSON.parse(disk));
+  await session.load(true);
+  expect(session.get().doc).toBe(doc);
+  expect(session.canTravel(false)).toBe(false);
+  session.travel(true);
+  await session.flush();
+  expect(JSON.parse(disk).pages[0].background).toBe("red");
+});
+
+it("shares the layers an outside change left alone with the undo step before it", async () => {
+  const session = new CanvasSession(file);
+  await session.load();
+  const [a, b, c] = ["a", "b", "c"].map(name => ({ ...newLayer("Text", "page-1", null, 0, 0), name }));
+  session.change(d => ({ ...d, elements: [a, b] }));
+  await session.flush();
+  disk = JSON.stringify({ ...session.get().doc!, elements: [c, a, { ...b, name: "renamed" }] });
+  await session.load(true);
+  const { elements } = session.get().doc!;
+  expect(elements.map(l => l.name)).toEqual(["c", "a", "renamed"]);
+  expect(elements[1]).toBe(a);
+  expect(elements[2].effects).toBe(b.effects);
+});
+
+it("reads a file once it moves past the editor's own save, and not before", async () => {
+  let sent = 0;
+  const save = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command !== "read_canvas_document") return save(command, args);
+    if (args?.known === createHash("sha256").update(disk).digest("hex")) return { unchanged: true };
+    sent++;
+    return disk;
+  });
+  const session = new CanvasSession(file);
+  await session.load();
+  session.change(background("red"));
+  await session.flush();
+  await session.load(true);
+  expect(sent).toBe(1);
+
+  // The watcher reports both saves at once; the one read that follows has to see the second.
+  session.change(background("green"));
+  await session.flush();
+  disk = JSON.stringify(background("blue")(session.get().doc!));
+  await session.load(true);
+  expect(sent).toBe(2);
+  expect(session.get().doc?.pages[0].background).toBe("blue");
+});
+
+it("clears an ended draft without reading the file again", async () => {
+  const session = new CanvasSession(file);
+  await session.load();
+  const preview = JSON.stringify(background("blue")(session.get().doc!));
+  vi.mocked(invoke).mockResolvedValueOnce({ unchanged: true, preview, owner: "agent" });
+  await session.load(true);
+  expect(session.get().preview?.pages[0].background).toBe("blue");
+  expect(session.get().previewOwner).toBe("agent");
+  vi.mocked(invoke).mockResolvedValueOnce({ unchanged: true });
+  await session.load(true);
+  expect(session.get().preview).toBeNull();
 });
