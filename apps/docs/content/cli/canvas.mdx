@@ -72,7 +72,11 @@ React layers export as component wrappers in `data.jsx` with source and CSS in `
 
 Styles map onto the canvas: a `background` of colors, gradients or embedded images becomes fills, and `box-shadow`, `filter`, `backdrop-filter`, `border`, `outline` and `-webkit-text-stroke` become effects. Reuse the token variables shown in the export. Tokens with the same name get distinct aliases, and a fill can bind its color and opacity separately. `position: absolute` with `left` and `top` in pixels places a layer in a frame without auto layout. Text takes `<br>` and styled `<span>` runs. Unsupported declarations fail the whole group.
 
-Commands that read or edit the saved document first flush pending editor saves. A save conflict, error, or timeout stops the command. A closed canvas can still be read or edited. `view selection` lists the selection on the editor's active page.
+Commands that read or edit the saved document first flush pending editor saves. A save conflict, error, or timeout stops the command. A closed canvas can still be read or edited.
+
+On a canvas of 1 MB or more, most commands run in Chromium on the target machine. The largest canvas they take depends on what it holds: about 70 MB of plain layers, or about 100 MB of embedded images and video. Past that, edits are refused, while simple reads such as `page list` can still work. To bring a canvas back under the limit, open it in Carbon and delete layers or images you no longer need.
+
+`view selection` lists the selection on the editor's active page.
 
 ## Add a React component
 
