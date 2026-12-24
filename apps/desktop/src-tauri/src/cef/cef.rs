@@ -9,9 +9,9 @@
 //! from whichever pane is on screen — the Browser tab or the right panel's
 //! Live slot — and every other tab's view is hidden. A tab is a CEF browser
 //! under an id Carbon mints, carried on its client, so the id outlives the
-//! browser: a discarded tab (`sweep`) is a browser closed and made again. A
-//! session's tabs share one `RequestContext` with its own cache path, so
-//! cookies are the session's and survive a discard.
+//! browser: a discarded tab (`sweep`) is a browser closed and made again.
+//! Every session's tabs share one `RequestContext` (`profile`), so a sign-in
+//! holds across sessions, settles and restarts.
 
 // Glob import on purpose: the `wrap_*!` macros name the `Impl*`/`Wrap*`
 // traits unqualified, so this is the one place a glob is load-bearing.
@@ -26,7 +26,7 @@ use objc2_app_kit::{NSApplication, NSEvent, NSEventType, NSView};
 #[cfg(target_os = "macos")]
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Mutex, OnceLock};
@@ -46,6 +46,8 @@ use platform::{apply_layout, browser_holds_focus, child_window_info, paths, reve
 pub mod automation;
 #[path = "history.rs"]
 mod history;
+#[path = "profile.rs"]
+mod profile;
 #[path = "annotate.rs"]
 mod annotate;
 #[path = "downloads.rs"]
@@ -62,14 +64,8 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 static TABS: Mutex<Vec<Tab>> = Mutex::new(Vec::new());
 /// Session → its active tab id.
 static ACTIVE: Mutex<Option<HashMap<String, i32>>> = Mutex::new(None);
-static CONTEXTS: Mutex<Option<HashMap<String, RequestContext>>> = Mutex::new(None);
-/// Sessions settled or deleted while their browsers were still closing, so
-/// the last close removes the profile again (`purge_later`).
-static PURGING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
-/// Sessions whose `purge_later` has not fired yet, by the token of the
-/// newest one, so an older timer cannot spend a newer purge's turn early.
-static PURGE_DUE: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
-static PURGE_TOKEN: AtomicU64 = AtomicU64::new(0);
+/// The shared profile, open from the first tab until quit or a clear.
+static CONTEXT: Mutex<Option<RequestContext>> = Mutex::new(None);
 /// Long enough for Chromium's closing writes to land.
 const PURGE_AFTER: Duration = Duration::from_secs(5);
 /// Which session is on screen and where. `None` shows nothing.
@@ -269,6 +265,10 @@ fn browser_dir() -> PathBuf {
 /// first tab (`ensure_started`) and a reader who never opens one pays nothing.
 pub fn init(app: &AppHandle) {
     let _ = APP.set(app.clone());
+    profile::migrate();
+    // Off the launch: a retired profile can be hundreds of megabytes. The
+    // names are only ever ones no tab opens again.
+    std::thread::spawn(|| profile::purge(true));
     #[cfg(any(windows, target_os = "macos"))]
     crate::chromium::start(app.clone());
 }
@@ -357,7 +357,7 @@ fn start() -> Option<bool> {
         framework_dir_path: path_str(&framework),
         #[cfg(target_os = "macos")]
         main_bundle_path: path_str(&paths.bundle),
-        // Every session's cache path must sit under this one; CEF refuses
+        // The shared profile must sit directly under this one; CEF refuses
         // otherwise.
         root_cache_path: path_str(&browser_dir()),
         cache_path: path_str(&browser_dir().join("default")),
@@ -775,6 +775,40 @@ fn remember(session: &str) {
 pub fn save_now() {
     history::flush();
     downloads::shutdown();
+    flush_cookies(true);
+}
+
+wrap_completion_callback! {
+    struct Flushed {
+        done: mpsc::Sender<()>,
+    }
+
+    impl CompletionCallback {
+        fn on_complete(&self) {
+            let _ = self.done.send(());
+        }
+    }
+}
+
+/// Writes the profile's cookies to disk. Chromium does so on its own every
+/// 30s and at a clean shutdown, and Carbon exits without one: measured, a
+/// sign-in made just before quitting was lost. `wait` is the quit's, bounded, and
+/// drives CEF itself since the event loop that would is already gone.
+fn flush_cookies(wait: bool) {
+    let Some(context) = CONTEXT.lock().unwrap().clone() else { return };
+    let Some(manager) = context.cookie_manager(None) else { return };
+    let (done, written) = mpsc::channel();
+    if manager.flush_store(Some(&mut Flushed::new(done))) == 0 || !wait {
+        return;
+    }
+    let until = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < until {
+        #[cfg(not(target_os = "linux"))]
+        do_message_loop_work();
+        if !matches!(written.recv_timeout(Duration::from_millis(5)), Err(mpsc::RecvTimeoutError::Timeout)) {
+            return;
+        }
+    }
 }
 
 fn tabs_of(session: &str) -> Vec<TabInfo> {
@@ -835,10 +869,10 @@ fn session_of(id: i32) -> Option<String> {
 }
 
 /// The tab's session and the address it is on, for the history record. None
-/// for a closing tab: its session's history was just forgotten, and a late
-/// callback writing to it would load the old list straight back.
+/// for a tab closing or being discarded: its session's history may have just
+/// been forgotten or cleared, and a late callback would write to it again.
 fn history_target(id: i32) -> Option<(String, String)> {
-    TABS.lock().unwrap().iter().find(|t| t.id == id && !t.closing).map(|t| (t.session.clone(), t.url.clone()))
+    TABS.lock().unwrap().iter().find(|t| t.id == id && !t.closing && !t.discarded).map(|t| (t.session.clone(), t.url.clone()))
 }
 
 /// A handle to call CEF on, with the lock already released. None for a tab
@@ -847,24 +881,22 @@ fn browser_of(id: i32) -> Option<Browser> {
     TABS.lock().unwrap().iter().find(|t| t.id == id && !t.discarded).and_then(|t| t.browser.clone())
 }
 
-fn context_for(session: &str) -> Option<RequestContext> {
-    let mut guard = CONTEXTS.lock().unwrap();
-    let map = guard.get_or_insert_with(HashMap::new);
-    if let Some(ctx) = map.get(session) {
-        return Some(ctx.clone());
+/// The profile every tab opens in, made on first use. An error where CEF
+/// refuses it, since a tab given no context lands in the default profile and
+/// reads as signed out of everything.
+fn shared_context() -> Result<RequestContext, String> {
+    let mut guard = CONTEXT.lock().unwrap();
+    if guard.is_none() {
+        let settings = RequestContextSettings {
+            cache_path: path_str(&profile::dir()),
+            // A sign-in cookie with no expiry lasts "until the browser
+            // closes", and Carbon restarts for every update.
+            persist_session_cookies: 1,
+            ..Default::default()
+        };
+        *guard = request_context_create_context(Some(&settings), None);
     }
-    // A direct child of `root_cache_path`, not deeper: Chromium refuses a
-    // profile at `sessions/<id>` ("Cannot create profile at path") and the
-    // tab then silently lands in the shared default profile.
-    let settings = RequestContextSettings {
-        cache_path: path_str(&browser_dir().join(session)),
-        persist_session_cookies: 1,
-        ..Default::default()
-    };
-    let ctx = request_context_create_context(Some(&settings), None)?;
-    PURGE_DUE.lock().unwrap().remove(session);
-    map.insert(session.to_string(), ctx.clone());
-    Some(ctx)
+    guard.clone().ok_or_else(|| "could not open the browser profile".into())
 }
 
 /// A tab's view: a child of the main window, hidden until `apply_layout`
@@ -907,7 +939,7 @@ fn create_tab(session: &str, url: &str, activate: bool, tab: Option<i32>) -> Res
     let info = child_window_info()?;
     let tab = tab.unwrap_or_else(|| NEXT_TAB.fetch_add(1, Ordering::SeqCst));
     let mut client = CarbonClient::new(session.to_string(), activate, tab, None, url.to_string());
-    let mut context = context_for(session);
+    let mut context = shared_context()?;
     creation_started();
     let ok = browser_host_create_browser(
         Some(&info),
@@ -915,7 +947,7 @@ fn create_tab(session: &str, url: &str, activate: bool, tab: Option<i32>) -> Res
         Some(&CefString::from(url)),
         Some(&BrowserSettings::default()),
         None,
-        context.as_mut(),
+        Some(&mut context),
     );
     if ok == 1 {
         Ok(tab)
@@ -1622,43 +1654,60 @@ fn remove_tab(session: &str, id: i32) {
     settle(session);
 }
 
-/// After a tab's browser went: drops the session's profile once no tab of
-/// it has a browser alive or coming, then redraws. The profile is what keeps
-/// a closed session's memory around; the next tab makes a fresh one on the
-/// same cache path, so cookies outlive it.
+/// After a tab's browser went: redraws, and puts what it signed in to on
+/// disk rather than leaving it to Chromium's own timer.
 fn settle(session: &str) {
-    let alive = TABS.lock().unwrap().iter().any(|t| t.session == session && (!t.discarded || t.browser.is_some()));
-    if !alive {
-        if let Some(map) = CONTEXTS.lock().unwrap().as_mut() {
-            map.remove(session);
-        }
-        if PURGING.lock().unwrap().remove(session) {
-            purge_later(session.to_string());
-        }
-    }
+    flush_cookies(false);
     apply_layout();
     publish(session);
 }
 
-/// Removes a settled session's profile a second time, once its browsers are
-/// gone. The server removes it at the settle, but Chromium writes into the
-/// profile as its tabs close — measured: `Preferences`, `Cache` and the
-/// network state came back at the old path — so a directory reappears with
-/// the old site settings in it. Unless the session made a profile again
-/// meanwhile (`context_for` takes it out of `PURGE_DUE`), which makes the
-/// directory its new one — whether or not a tab of it is still open.
-fn purge_later(session: String) {
-    let token = PURGE_TOKEN.fetch_add(1, Ordering::Relaxed);
-    PURGE_DUE.lock().unwrap().insert(session.clone(), token);
-    let _ = std::thread::Builder::new().name("cef-purge".into()).spawn(move || {
+/// Signs out of everything and empties every session's history. Open tabs
+/// stay in their strips and load again, signed out, once shown.
+#[tauri::command]
+pub async fn browser_clear_data() -> Result<(), String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    on_main(move || {
+        let _ = tx.send(clear_data());
+    })?;
+    rx.await.map_err(|_| "Chromium did not answer".to_string())??;
+    std::thread::spawn(|| {
         std::thread::sleep(PURGE_AFTER);
-        let mut due = PURGE_DUE.lock().unwrap();
-        if due.get(&session) == Some(&token) {
-            due.remove(&session);
-            drop(due);
-            automation::delete_profile(&session);
-        }
+        profile::purge(false);
     });
+    Ok(())
+}
+
+/// The part of a clear that runs on the main thread, where tabs are made, so
+/// none can open on the old profile halfway through.
+fn clear_data() -> Result<(), String> {
+    // Between a create and its browser arriving there is nothing to close
+    // yet, and the tab would come up on the old profile.
+    if CREATING.load(Ordering::SeqCst) > 0 {
+        return Err("A tab is still opening. Try again in a moment.".into());
+    }
+    if automation::busy() {
+        return Err("An agent is recording or taking a screenshot. Try again when it finishes.".into());
+    }
+    profile::rotate()?;
+    let old = CONTEXT.lock().unwrap().take();
+    drop(old);
+    let browsers: Vec<Browser> = TABS
+        .lock()
+        .unwrap()
+        .iter_mut()
+        .filter(|t| !t.closing)
+        .filter_map(|t| {
+            let browser = t.browser.clone()?;
+            t.discarded = true;
+            Some(browser)
+        })
+        .collect();
+    history::clear();
+    for host in browsers.iter().filter_map(|b| b.host()) {
+        host.close_browser(1);
+    }
+    Ok(())
 }
 
 fn update_tab(id: i32, f: impl FnOnce(&mut Tab)) {
@@ -2759,8 +2808,6 @@ pub fn close_session(session_id: &str) {
         if browsers.is_empty() {
             set_active(&session_id, None);
             publish(&session_id);
-        } else {
-            PURGING.lock().unwrap().insert(session_id.clone());
         }
         for host in browsers.iter().filter_map(|b| b.host()) {
             host.close_browser(1);

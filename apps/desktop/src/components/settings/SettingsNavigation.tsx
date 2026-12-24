@@ -22,7 +22,7 @@ export const SETTINGS_TABS = [
     "Desktop app", "Switch to existing tab", "Open preview links in", "Open external links in", "Open files in",
     "Search engine", "Start at login", "Show in menu bar", "Menu bar organization", "Menu bar item",
     "Input", "Enter behavior", "⌘/Ctrl+Enter behavior", "⌥/Alt+Enter behavior", "Microphone",
-    "Workspace", "Auto-hide side tabs outside Chat", "Issue details position", "Sounds", "Browser",
+    "Workspace", "Auto-hide side tabs outside Chat", "Issue details position", "Sounds", "Browser", "Browsing data",
   ] },
   { id: "appearance", label: "Appearance", Icon: Paintbrush, group: "",
     rows: ["Appearance", "Theme", "Mode", "Appearance sync", "Colors", "Accent", "Background", "Foreground", "Advanced colors", "Account wallpapers", "Chat text size", "Diff colors", "Hidden in pull requests", "Markdown pages", "Typography", "Main font", ...FONT_SLOTS.map(s => s.label), "Zoom", "Dashboard background", "Background effect", "Diff view", "Markdown view"] },
@@ -124,7 +124,7 @@ function Results({ query, onPick }: { query: string; onPick: PickResult }) {
   const matches = (text: string) => terms.every(term => text.toLowerCase().includes(term));
   const { w, overview } = useCloudAccount(true);
   const results = useVisibleSettingsTabs().flatMap(page => {
-    const rows: string[] = page.rows.filter(row => (!localOnlyBuild || !HOSTED_ROWS.has(row)) && (row !== "Browser" || chromium));
+    const rows: string[] = page.rows.filter(row => (!localOnlyBuild || !HOSTED_ROWS.has(row)) && ((row !== "Browser" && row !== "Browsing data") || chromium));
     if (page.id === "personalProfile" && managedCloud) {
       rows.push("My account");
       if (overview) rows.push("Display name", "Email", "User ID", "Log out");

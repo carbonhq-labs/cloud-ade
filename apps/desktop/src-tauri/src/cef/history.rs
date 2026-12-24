@@ -1,8 +1,9 @@
 //! Each session's browser history: the pages its tabs landed on, newest
 //! first, for the empty state's recent list and the URL bar's suggestions.
 //!
-//! **Kept in the session's own profile directory**, so settling or deleting
-//! the session takes it along with the cookies. **Carbon's record, not
+//! **Kept in a directory of the session's own** (`sessions/<id>`), apart from
+//! the profile every session shares, so settling or deleting the session takes
+//! it and leaves the logins. **Carbon's record, not
 //! Chromium's**: Chromium keeps one in the profile's `History`, but that is
 //! SQLite held under an exclusive lock while the profile is open, so reading
 //! it would cost a new dependency and a file copy per read.
@@ -17,9 +18,9 @@ use std::path::PathBuf;
 use std::sync::{mpsc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const FILE: &str = "carbon-history.json";
+pub(super) const FILE: &str = "carbon-history.json";
 const CAP: usize = 200;
-const STRIP_FILE: &str = "carbon-tabs.json";
+pub(super) const STRIP_FILE: &str = "carbon-tabs.json";
 
 /// A session's tabs as they stood, in strip order.
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -63,8 +64,19 @@ static FLUSHING: Mutex<()> = Mutex::new(());
 /// its title costs one write a second rather than one per title.
 const WRITE_AFTER: Duration = Duration::from_secs(1);
 
+fn dir(session: &str) -> PathBuf {
+    super::browser_dir().join(super::automation::SESSIONS).join(session)
+}
+
 fn path(session: &str) -> PathBuf {
-    super::browser_dir().join(session).join(FILE)
+    dir(session).join(FILE)
+}
+
+fn write(path: PathBuf, bytes: Vec<u8>) {
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(path, bytes);
 }
 
 fn read(session: &str) -> Vec<Visit> {
@@ -101,25 +113,26 @@ fn ping() {
     let _ = tx.send(());
 }
 
-/// No `create_dir_all`: Chromium makes the profile before any page commits,
-/// so a missing directory is a profile settle just removed, and writing
-/// would bring it back. A forgotten session has no list here to write.
-/// Also run at quit, or a tab opened in the last second would not come back.
+/// An empty strip removes the file rather than writing one, or the last tab
+/// closing after a settle would bring the session's directory back. Also run at quit, or a tab opened in the last second would not come back.
 pub fn flush() {
     // Held over the writes too, so the quit's flush waits for one the writer
     // thread already took off the queue rather than finding it empty.
     let _held = FLUSHING.lock().unwrap();
     let strips = std::mem::take(&mut *STRIPS.lock().unwrap());
     for (session, strip) in strips {
-        if let Ok(bytes) = serde_json::to_vec(&strip) {
-            let _ = std::fs::write(super::browser_dir().join(&session).join(STRIP_FILE), bytes);
+        let file = dir(&session).join(STRIP_FILE);
+        if strip.tabs.is_empty() {
+            let _ = std::fs::remove_file(file);
+        } else if let Ok(bytes) = serde_json::to_vec(&strip) {
+            write(file, bytes);
         }
     }
     let dirty = std::mem::take(&mut *DIRTY.lock().unwrap());
     for session in dirty {
         let list = HISTORY.lock().unwrap().as_ref().and_then(|m| m.get(&session).cloned());
         if let Some(bytes) = list.and_then(|l| serde_json::to_vec(&l).ok()) {
-            let _ = std::fs::write(path(&session), bytes);
+            write(path(&session), bytes);
         }
     }
 }
@@ -179,14 +192,31 @@ pub fn list(session: &str) -> Vec<Visit> {
     cached.unwrap_or_else(|| read(session))
 }
 
-/// Drops the in-memory copy and any write pending for it, for a session
-/// whose profile is being removed, or an unsettled session would be handed
-/// the history it was settled with.
+/// Drops the in-memory copy, any write pending for it and the files, for a
+/// session being settled, or an unsettled one would be handed the history it
+/// was settled with. The server removes the files too; this one runs under
+/// the writer's lock, so a write already under way cannot land after it.
 pub fn forget(session: &str) {
+    let _held = FLUSHING.lock().unwrap();
     DIRTY.lock().unwrap().remove(session);
     STRIPS.lock().unwrap().remove(session);
     if let Some(map) = HISTORY.lock().unwrap().as_mut() {
         map.remove(session);
+    }
+    if uuid::Uuid::parse_str(session).is_ok() {
+        let _ = std::fs::remove_dir_all(dir(session));
+    }
+}
+
+/// Empties every session's history, keeping their open tabs, for "Clear
+/// browsing data".
+pub fn clear() {
+    let _held = FLUSHING.lock().unwrap();
+    DIRTY.lock().unwrap().clear();
+    *HISTORY.lock().unwrap() = None;
+    let Ok(entries) = std::fs::read_dir(super::browser_dir().join(super::automation::SESSIONS)) else { return };
+    for entry in entries.flatten() {
+        let _ = std::fs::remove_file(entry.path().join(FILE));
     }
 }
 
@@ -198,7 +228,7 @@ pub fn save_strip(session: &str, strip: Strip) {
 
 /// The strip a session had when it was last written.
 pub fn read_strip(session: &str) -> Option<Strip> {
-    let bytes = std::fs::read(super::browser_dir().join(session).join(STRIP_FILE)).ok()?;
+    let bytes = std::fs::read(dir(session).join(STRIP_FILE)).ok()?;
     serde_json::from_slice(&bytes).ok()
 }
 

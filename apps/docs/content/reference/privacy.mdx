@@ -85,7 +85,7 @@ Besides analytics, Carbon connects to the network for:
 - **The changelog.** Reading what's new from carbonhq.sh.
 - **Downloads you trigger or need:** the Chromium framework for Carbon's browser (from Spotify's CEF build server), dictation models (from Hugging Face).
 - **GitHub and Linear,** when you use pull requests or issues, through `gh` or your Linear key. Importing and linking a Linear document also enables [Page sync](#pages-and-linear-sync).
-- **Websites you open** in the built-in browser, as with any browser. Each session has its own cookies and profile.
+- **Websites you open** in the built-in browser, as with any browser. Sign-ins are kept on this Mac and shared by every session, including its agents, until you clear them in Settings → General → **Browsing data**.
 - **OpenTunnel,** only while [Remote access](/reference/remote-access#remote-access) is on or a [public link](/reference/remote-access#share-a-dev-server) is live.
 
 Dictation in the Mac app runs on your Mac without sending audio to a transcription provider. If you use dictation in Carbon for iPhone, the phone sends the recording to your connected Mac for transcription. The returned text becomes your prompt when you send it to an agent.

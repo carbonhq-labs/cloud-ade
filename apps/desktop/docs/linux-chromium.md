@@ -40,7 +40,7 @@ path. Run the existing frontend browser tests from apps/desktop with
 `pnpm test`. Install a package on both architectures and check X11 and a
 Wayland desktop with Xwayland, including fractional and 2x scaling:
 
-- Open two sessions with separate browser cookies; navigate, switch tabs,
+- Open two sessions and check a sign-in in one holds in the other; navigate, switch tabs,
   reorder, discard and wake a tab, then restart and restore tabs.
 - Open composer and popover overlays over the page; verify clipping and click
   passage. Close the pane and verify composer shortcuts still receive keys.

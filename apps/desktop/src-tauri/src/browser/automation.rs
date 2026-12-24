@@ -140,6 +140,12 @@ pub(super) fn capturing() -> bool {
     CAPTURING.try_lock().is_err()
 }
 
+/// Whether any tab is being photographed or filmed.
+#[allow(dead_code)] // The app's clear reads it; a server has none.
+pub(super) fn busy() -> bool {
+    capturing() || !RECORDING.lock().unwrap().is_empty()
+}
+
 /// The size a recorded tab's view is parked at, off-screen, instead of being
 /// hidden: a hidden view runs no `requestAnimationFrame`, so anything a page
 /// animates from script would film frozen. See `apply_layout`.
@@ -253,6 +259,10 @@ pub fn delete_recordings(session: &str) {
     }
 }
 
+/// Holds a directory per session with what Carbon keeps of its browser in the
+/// app: its open tabs and its history. Never the logins, which are shared.
+pub(super) const SESSIONS: &str = "sessions";
+
 /// What a condemned profile is renamed to before its removal.
 const DISCARDED: &str = ".discarded-";
 
@@ -261,7 +271,7 @@ const DISCARDED: &str = ".discarded-";
 /// session makes again a moment later is a new directory nothing is
 /// deleting. And a profile runs to hundreds of megabytes, which is no
 /// removal to hold the caller on.
-fn discard(dir: std::path::PathBuf) {
+pub(super) fn discard(dir: std::path::PathBuf) {
     let Some(name) = dir.file_name().map(|n| n.to_string_lossy().into_owned()) else { return };
     // Unique, or a second discard of one session collides with a first still
     // being removed, and the rename fails with nothing to say so.
@@ -273,22 +283,30 @@ fn discard(dir: std::path::PathBuf) {
     }
 }
 
-/// Removes a session's browser profile — cookies, cache, history — for settle
-/// and delete. Best effort. Chromium may still hold files open while the
-/// tabs close; unlinking them is fine on macOS and Linux, and a write landing
+/// Removes what a session's browser left on disk, for settle and delete: its
+/// tabs and history in the app, and its whole profile on a server, where the
+/// headless browser still keeps one per session. The app's logins are shared
+/// and stay. Best effort. Chromium may still hold files open while the tabs
+/// close; unlinking them is fine on macOS and Linux, and a write landing
 /// after finds no directory to recreate.
-pub fn delete_profile(session: &str) {
+pub fn delete_session(session: &str) {
     if uuid::Uuid::parse_str(session).is_ok() {
         discard(browser_dir().join(session));
+        discard(browser_dir().join(SESSIONS).join(session));
     }
 }
 
-/// Removes the profile of every session not in `live`, for the launch sweep,
+/// Removes what every session not in `live` left behind, for the launch sweep,
 /// along with any discard a quit interrupted. Only uuid-named directories are
-/// judged, so `default`, `shots` and `recordings` are never touched. Returns
+/// judged, so the shared profile, `shots` and `recordings` are never touched. Returns
 /// once the renames are done, so the caller can start serving.
 pub fn sweep_profiles(live: &std::collections::HashSet<String>) {
-    let Ok(entries) = std::fs::read_dir(browser_dir()) else { return };
+    sweep_in(&browser_dir(), live);
+    sweep_in(&browser_dir().join(SESSIONS), live);
+}
+
+fn sweep_in(dir: &Path, live: &std::collections::HashSet<String>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         if name.starts_with(DISCARDED) {

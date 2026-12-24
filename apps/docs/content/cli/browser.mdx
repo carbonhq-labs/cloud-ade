@@ -17,6 +17,16 @@ carbon browser snapshot -i
 carbon browser click @e4
 ```
 
+## Sign-ins
+
+In the desktop app, every session's browser shares one set of sign-ins. Sign in to a site once and it stays signed in across sessions, after you settle one, and after Carbon restarts. Agents use the same sign-ins, so what an agent does on a site you are signed in to, it does as you.
+
+Sites on `localhost` share cookies too, whatever their port, as in any browser. Two sessions running the same app will see each other's local sign-in.
+
+To sign out of everything, open Settings → General and choose **Clear** next to **Browsing data**. This also clears browser history in every session.
+
+On a server, and on your Mac while Carbon's window is closed, an agent uses a separate browser that belongs to its session. That one starts signed out and is deleted when you settle the session.
+
 ## Flags
 
 | Flag | Used by | What it does |

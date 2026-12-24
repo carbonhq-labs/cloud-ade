@@ -1260,6 +1260,8 @@ pub fn run() {
             #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux", windows)))]
             cef::browser_history,
             #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux", windows)))]
+            cef::browser_clear_data,
+            #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux", windows)))]
             cef::browser_activate,
             #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux", windows)))]
             cef::browser_close,

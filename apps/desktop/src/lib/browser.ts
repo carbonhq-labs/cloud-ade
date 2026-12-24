@@ -587,6 +587,11 @@ export function removeChromium() {
   return invoke("chromium_remove");
 }
 
+/// Signs out of every site and empties every session's browser history.
+export function clearBrowsingData() {
+  return invoke("browser_clear_data");
+}
+
 // --- Local servers -----------------------------------------------------------
 
 /// `share` is the server's public link, where somebody shared it.

@@ -452,7 +452,7 @@ pub(crate) async fn shut_down(code: i32) -> ! {
     std::process::exit(code)
 }
 
-/// Removes the browser profiles of deleted and settled sessions, the backlog
+/// Removes what deleted and settled sessions' browsers left on disk, the backlog
 /// from before settle removed them itself. Temporary: drop it once releases
 /// that settle without cleaning up are gone (#482).
 ///
