@@ -338,7 +338,7 @@ carbon canvas --canvas Demo layer text-range ID 0 5 '{"color":"#df4040","fontSiz
 carbon canvas --canvas Demo layer info ID
 ```
 
-Range edits merge properties with existing styles. Runs accept color, fontFamily, fontWeight, fontStyle, fontSize, letterSpacing, lineHeight, textTransform, textDecoration and WebkitTextStroke as CSS strings. Use backgroundImage with a horizontal two-color gradient such as `linear-gradient(90deg, #123456, #abcdef)`. Both layer info and canvas read include the ranges.
+Range edits merge properties with existing styles. Runs accept color, fontFamily, fontWeight, fontStyle, fontSize, letterSpacing, lineHeight, textTransform, textDecoration and WebkitTextStroke as CSS strings. Use backgroundImage with a horizontal two-color gradient such as `linear-gradient(90deg, #123456, #abcdef)`. `layer info` includes the ranges.
 
 Before styling text, run `carbon canvas --canvas NAME fonts --used` and prefer those families.
 Check each candidate with `carbon canvas fonts "Helvetica Neue" "Carbon Sans Variable" system-ui`.
@@ -367,10 +367,10 @@ Use these compact layer queries rather than `read`: a whole read of a large canv
 
 - `layer tree [ID | --page PAGE] [--depth N]` returns rows in outline order. Depth zero shows roots. Sizes are authored CSS values.
 - `layer find [--name GLOB] [--kind KIND] [--text SUBSTRING] [--page PAGE] [--within ID]` combines case-sensitive filters. Quote name patterns (`*` and `?`). The subtree includes its root. Each match includes its page ID and ancestor path.
-- `layer info ID` returns the full layer, including effects, token references, parent ID and child IDs.
+- `layer info ID` returns the full layer, including effects, token references, parent ID and child IDs. An image, video or React layer can hold megabytes: add `--no-images`, here and on `effect list ID`.
 - `layer list --parent ID` returns summaries of direct children.
 
-When you need the raw document, narrow it. `read --page PAGE` returns one page with its layers, strokes and comments, plus the canvas tokens. `read --no-images` replaces each embedded image and video with a note such as `omitted image/png, 812 KB`; use `fill-image` or `screenshot` to see one. Either answer is partial: it carries `partial` and no `version`. Never write it back to the canvas file.
+When you need every layer, narrow the read. `read --page PAGE` returns `{page, layers, tokens}`: that page with its strokes and comments, its layers and the canvas tokens. `read --no-images` replaces each embedded image and video, and each data URL in a React layer's code or CSS, with a note such as `omitted image/png, 812 KB`. Use `screenshot` to see one. Alone it returns `{pages, layers, tokens}`. Both flags work together, and on `preview read` for your draft. Neither answer is a canvas file, so never write it back. React source with omitted files is incomplete: run `layer info ID` without the flag before editing it.
 
 Wrap sibling elements in one div and write one visual group per call with `canvas layer html PAGE [--parent ID] --file card.html`. It takes HTML or the JSX `export-jsx` writes. Use `--markup STRING` or `-` for stdin. For example, `canvas preview layer html PAGE --markup '<div style="display:flex;gap:12px;padding:8px"><span>Inbox</span><span>3</span></div>'` adds an editable row and returns its layer IDs in document order. Use divs for flex, grid or block frames, plain text, span or p for text, img with an embedded raster data URL for an image fill, and inline SVG for editable vectors. Text takes `<br>` and styled inner spans as runs. Use inline styles and bind a whole property to a named canvas token with `var(--name)`. A background of colors, gradients or embedded images becomes fills; box-shadow, filter, backdrop-filter, border, outline and -webkit-text-stroke become effects; `position: absolute` with pixel `left` and `top` places a layer in a free frame. Unsupported declarations fail the group.
 

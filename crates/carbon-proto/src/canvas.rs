@@ -58,10 +58,11 @@ pub struct ExportSvg {
 #[cfg_attr(feature = "clap", derive(clap::Args))]
 #[serde(from = "Option<ReadScope>", into = "Option<ReadScope>")]
 pub struct ReadOptions {
-    /// Return this page alone: its layers, strokes and comments, plus the canvas tokens. The answer is partial.
+    /// Return one page as `{page, layers, tokens}`. This is not a canvas file: never write it back.
     #[cfg_attr(feature = "clap", arg(long))]
     pub page: Option<String>,
-    /// Replace embedded images and videos with a note of their type and size. The answer is partial: never write it back.
+    /// Replace embedded images, videos and data URLs in React code with a note of their type and
+    /// size. Without --page, returns `{pages, layers, tokens}`. This is not a canvas file: never write it back.
     #[cfg_attr(feature = "clap", arg(long))]
     pub no_images: bool,
 }
@@ -275,7 +276,7 @@ pub enum PreviewAction {
         out: Option<String>,
     },
     /// Read this session's draft, or the saved canvas before its first edit.
-    Read,
+    Read(ReadOptions),
     /// Preview a layer edit and return its layer ID.
     #[cfg_attr(feature = "clap", command(subcommand))]
     Layer(LayerAction),
@@ -551,7 +552,13 @@ pub enum LayerAction {
         within: Option<String>,
     },
     /// Inspect one layer, including its text runs, and its immediate relationships.
-    Info { id: String },
+    Info {
+        id: String,
+        /// Replace embedded images, videos and data URLs in React code with a note of their type and size.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "clap", arg(long))]
+        no_images: bool,
+    },
     /// List layers on a page or directly under a parent.
     List {
         #[cfg_attr(feature = "clap", arg(long))]
@@ -694,7 +701,13 @@ pub enum EffectAction {
         kind: String,
     },
     /// List a layer's effects.
-    List { layer: String },
+    List {
+        layer: String,
+        /// Replace embedded images, videos and data URLs in React code with a note of their type and size.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "clap", arg(long))]
+        no_images: bool,
+    },
     /// Add an effect at the front of the stack.
     Add { layer: String, kind: String },
     /// Set an effect field, including a token reference.
@@ -992,9 +1005,17 @@ impl LayerAction {
 }
 
 impl CanvasCommand {
-    /// Whether this is a page or image-free read, which a server before v47 cannot parse.
-    pub fn needs_scoped_read(&self) -> bool {
-        matches!(self, Self::Read(options) if options.is_partial())
+    /// A read of one page or without media. A server before v47 cannot parse the first and would
+    /// answer `layer info` and `effect list` with the media still in.
+    pub fn needs_partial_read(&self) -> bool {
+        match self {
+            Self::Read(options) | Self::Preview { action: PreviewAction::Read(options), .. } => options.is_partial(),
+            Self::Layer(LayerAction::Info { no_images, .. })
+            | Self::Preview { action: PreviewAction::Layer(LayerAction::Info { no_images, .. }), .. }
+            | Self::Effect(EffectAction::List { no_images, .. })
+            | Self::Preview { action: PreviewAction::Effect(EffectAction::List { no_images, .. }), .. } => *no_images,
+            _ => false,
+        }
     }
 
     /// Token and page edits inside a preview, which an app before protocol v46 cannot parse.

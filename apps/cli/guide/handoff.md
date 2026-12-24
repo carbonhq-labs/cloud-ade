@@ -1,3 +1,3 @@
 ## Handoff
 
-When building code from a canvas, read the saved document. Take text, font properties, token links, paints, padding, gaps, alignment, and sizing modes directly from the layers. Preserve auto layout and hug behavior in code. Use measured bounds when you need resolved dimensions. Never estimate values from a screenshot.
+When building code from a canvas, work one frame at a time. Run `carbon canvas --canvas NAME export-jsx FRAME` for its structure and text, `carbon canvas --canvas NAME styles LAYER` for computed CSS, and `carbon canvas --canvas NAME layer info LAYER --no-images` for token links and sizing modes. Take text, font properties, token links, paints, padding, gaps, alignment, and sizing modes directly from the layers. Preserve auto layout and hug behavior in code. Use `carbon canvas --canvas NAME layer measure LAYER` when you need resolved dimensions. Never estimate values from a screenshot.
