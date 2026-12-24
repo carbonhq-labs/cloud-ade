@@ -61,6 +61,9 @@ export class CanvasSession {
   private refreshAgain = false;
   private history: Document[] = [];
   private future: Document[] = [];
+  /** History entries an outside change followed, rather than one of the reader's edits. */
+  private outside = new WeakSet<Document>();
+  private saves = 0;
   private loading = false;
   private discardingDraft = false;
   private archived = false;
@@ -221,6 +224,7 @@ export class CanvasSession {
     } else this.loading = true;
     try {
       const writer = this.writer;
+      const saves = this.saves;
       const result = await readCanvasWithPreview(this.args(), refresh && before && writer ? () => writer.revision() : undefined);
       const raw = result.content;
       const unchanged = raw === null || (refresh && before && await this.writer?.matches(raw));
@@ -230,6 +234,11 @@ export class CanvasSession {
         (this.loading || this.writing || before !== this.snapshot.doc || before !== this.persisted)
       )
         return;
+      // An edit undone and saved during the read leaves the same document over older content.
+      if (refresh && saves !== this.saves) {
+        this.refreshAgain = true;
+        return;
+      }
       const preview = result.preview ? readDocument(result.preview) : null;
       const previewOwner = preview ? result.owner : null;
       if (unchanged) {
@@ -243,7 +252,10 @@ export class CanvasSession {
       this.writer = new CanvasSaveClient(raw, doc);
       this.chars = raw.length;
       if (!refresh) this.history = [];
-      else if (before && doc !== before) this.remember(before);
+      else if (before && doc !== before) {
+        this.outside.add(before);
+        this.remember(before);
+      }
       if (doc !== before) this.future = [];
       this.group = null;
       this.conflictRevision = null;
@@ -267,7 +279,10 @@ export class CanvasSession {
   }
   private remember(doc: Document) {
     this.history.push(doc);
-    if (this.history.length > 80) this.history.shift();
+    if (this.history.length <= 80) return;
+    // An agent saving a hundred times folds into fewer steps before it costs the reader one.
+    const run = this.history.findIndex((entry, i) => i > 0 && this.outside.has(entry) && this.outside.has(this.history[i - 1]));
+    this.history.splice(Math.max(run, 0), 1);
   }
   change = (apply: (doc: Document) => Document, group?: string | Element) => {
     const old = this.snapshot.doc;
@@ -387,6 +402,7 @@ export class CanvasSession {
           throw err;
         }
         this.persisted = doc;
+        this.saves++;
       }
     } catch (err) {
       const error = String(err);

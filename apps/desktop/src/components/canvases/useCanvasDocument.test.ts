@@ -344,3 +344,45 @@ it("clears an ended draft without reading the file again", async () => {
   await session.load(true);
   expect(session.get().preview).toBeNull();
 });
+
+it("keeps the reader's own steps when an agent saves more often than history is long", async () => {
+  const session = new CanvasSession(file);
+  await session.load();
+  session.change(background("red"));
+  await session.flush();
+  for (let i = 0; i < 100; i++) {
+    disk = JSON.stringify(background("agent " + i)(session.get().doc!));
+    await session.load(true);
+  }
+  const seen: string[] = [];
+  while (session.travel(false)) seen.push(session.get().doc!.pages[0].background);
+  expect(seen).toHaveLength(80);
+  expect(seen[0]).toBe("agent 98");
+  expect(seen.slice(-2)).toEqual(["red", "#282828"]);
+  await session.flush();
+});
+
+it("ignores a read that an edit, its undo and their saves overtook", async () => {
+  const session = new CanvasSession(file);
+  await session.load();
+  let finish!: (raw: string) => void;
+  session.change(background("red"));
+  await session.flush();
+  session.travel(false);
+  await session.flush();
+  const doc = session.get().doc;
+  vi.mocked(invoke).mockImplementationOnce(() => new Promise<string>(resolve => { finish = resolve; }));
+  const reading = session.load(true);
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+  session.travel(true);
+  await session.flush();
+  const stale = disk;
+  session.travel(false);
+  await session.flush();
+  finish(stale);
+  await reading;
+  expect(session.get().doc).toBe(doc);
+  expect(session.canTravel(true)).toBe(true);
+  await session.synchronize();
+  expect(session.get().doc).toBe(doc);
+});
