@@ -307,8 +307,10 @@ export const canvasEditor = definePrimitive({
       if (frozen()) return false;
       doc = fitPaths(doc, get().doc);
       if (context.options().onDocumentChange?.(doc, { base: get().doc, group }) === false) return false;
-      // An edit that lands answers whatever the last refusal said.
-      context.store.set({ ...derive(doc, get().page), notice: "", ...extra });
+      const { editing, page } = get();
+      // An edit that lands answers whatever the last refusal said. A layer it took away is no longer
+      // open, or undo would bring it back already entered.
+      context.store.set({ ...derive(doc, page), notice: "", ...(editing && !byId(doc).has(editing) && { editing: null }), ...extra });
       return true;
     }
     // A document the editor did not ask for: an undo, an agent's edit, a reload. Whatever

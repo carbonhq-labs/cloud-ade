@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { setLeaving } from "@/lib/canvasRuns";
 import { NON_MAC_DESKTOP } from "@/lib/platform";
 import { invoke, listen } from "@/lib/transport";
 
@@ -41,6 +42,9 @@ export default function QuitDialog() {
     const unlisten = listen("quit_requested", () => setOpen(true));
     return () => void unlisten.then((f) => f());
   }, []);
+
+  // From the question on, not the answer: the process dies before a later write would reach the disk.
+  useEffect(() => setLeaving(open), [open]);
 
   // Windows hides the native menu bar and Linux drops it, so its Ctrl+Q
   // accelerator never fires from the webview. Opening here rather than asking

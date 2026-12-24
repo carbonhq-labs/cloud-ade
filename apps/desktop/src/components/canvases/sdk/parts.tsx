@@ -82,7 +82,7 @@ import {
 import { canvasEditor, guideSlots, handles, hugePage, type CanvasEditorOptions, type Tool } from "./primitive";
 import { useRelayout } from "./useRelayout";
 import { captureBoard } from "./captureBoard";
-import { ReactBody, ReactFrameSlots, ReactStandIn } from "./ReactBody";
+import { ReactBody, ReactRuns, ReactStandIn } from "./ReactBody";
 import { createFrameSlots, warmRoots } from "./frameSlots";
 import { createFrameStatuses, FrameStatuses } from "../reactStatus";
 import { clipNeed, idleClipSlack, slackAttribute } from "./frameClip";
@@ -102,7 +102,9 @@ import { TypographySection } from "../InspectorTypography";
 import { CanvasAsk } from "../CanvasAsk";
 import { CanvasMarkup, type Snapshot } from "../CanvasMarkup";
 import { CanvasCommentTarget } from "@/lib/canvasChat";
-import type { CanvasFile } from "@/lib/canvasFile";
+import { canvasKey, type CanvasFile } from "@/lib/canvasFile";
+import { resumeRuns, usePausedRun } from "@/lib/canvasRuns";
+import { Button } from "@/components/ui/button";
 import { InspectorAppearance, PageAppearance } from "../InspectorAppearance";
 import { countLabel, MultiLayerInspector } from "../MultiLayerInspector";
 import { PageList } from "../PageList";
@@ -245,6 +247,23 @@ export function EditorInspector({ actions }: { actions?: ReactNode }) {
 export function EditorNotice() {
   const { notice } = useEditor();
   return notice ? <p className="cs-notice" role="alert">{notice}</p> : null;
+}
+
+/** Says why a canvas opened with its components off, naming the ones to look at first. */
+export function ComponentsNotice({ file }: { file: CanvasFile }) {
+  const { doc } = useEditor();
+  const key = canvasKey(file);
+  const paused = usePausedRun(key);
+  if (!paused || !doc.elements.some((l) => l.kind === "React")) return null;
+  const names = paused.flatMap((id) => byId(doc).get(id)?.name ?? []).map((name) => `“${name}”`);
+  return (
+    <div className="cs-notice" role="alert">
+      {names.length
+        ? `Carbon closed or stopped responding while starting ${names.join(" and ")}. Check the code before you run components again.`
+        : "Carbon closed or stopped responding while this canvas ran components."}
+      <Button size="sm" variant="secondary" onClick={() => resumeRuns(key)}>Run components</Button>
+    </div>
+  );
 }
 
 /** The editor's document, page, selection, tool and lock, for a host acting on them from outside the board. */
@@ -447,14 +466,17 @@ function Board({ file }: { file: CanvasFile }) {
     .filter((l) => l.kind === "React" && l.page === page)
     .map((l) => ancestorsOf(doc, l.id).at(-1) ?? l.id)), [doc, page]);
   const [warm, setWarm] = useState<string[]>([]);
-  const nextWarm = useMemo(() => warmRoots(warm, reactRoots, inView), [warm, reactRoots, inView]);
+  const nextWarm = useMemo(
+    () => warmRoots(warm, reactRoots, inView, (id, limit) => countLayers(children, id, limit)),
+    [warm, reactRoots, inView, children],
+  );
   if (nextWarm !== warm) setWarm(nextWarm);
   const drawn = useMemo(() => {
     const kept = new Set((editing ? [...selected, editing] : selected).map(id => ancestorsOf(doc, id).at(-1) ?? id));
     for (const id of nextWarm) kept.add(id);
     return (children.get(null) ?? []).filter((l) => inView.has(l.id) || kept.has(l.id));
   }, [children, doc, inView, selected, editing, nextWarm]);
-  const frames = useReactFrames(api, board, doc);
+  const frames = useReactFrames(api, board, doc, canvasKey(file));
   const capture = useCallback<Snapshot>((board, view, page, rect, pin) => {
     const left = (rect.x - view.x) / view.zoom, top = (rect.y - view.y) / view.zoom;
     const area = { left, top, right: left + Math.ceil(rect.width) / view.zoom, bottom: top + Math.ceil(rect.height) / view.zoom };
@@ -494,7 +516,7 @@ function Board({ file }: { file: CanvasFile }) {
           <World>
             <ControlledVideo.Provider value={controlledVideo}>
             <FrameStatuses.Provider value={frames.statuses}>
-            <ReactFrameSlots.Provider value={frames.slots}>
+            <ReactRuns.Provider value={frames.runs}>
               {/* A layer of their own, so a change to the overlays above never repaints every layer.
                   `cs-raster` takes that layer over after a zoom; see useCrispLayers. */}
               <div ref={raster} className="cs-raster">
@@ -504,7 +526,7 @@ function Board({ file }: { file: CanvasFile }) {
                 ))}
                 </div>
               </div>
-            </ReactFrameSlots.Provider>
+            </ReactRuns.Provider>
             </FrameStatuses.Provider>
             </ControlledVideo.Provider>
           </World>
@@ -529,8 +551,21 @@ function Board({ file }: { file: CanvasFile }) {
   );
 }
 
+/** The layers in one subtree, or some number past `limit` once there are more than that. */
+function countLayers(children: Map<string | null, Layer[]>, id: string, limit: number) {
+  const ids = [id];
+  for (let i = 0; i < ids.length && ids.length <= limit; i++) for (const child of children.get(ids[i]) ?? []) ids.push(child.id);
+  return ids.length;
+}
+
+/** The React frame holding focus though the reader never entered it, if one does. */
+function strayFrame() {
+  const at = document.activeElement;
+  return at instanceof HTMLIFrameElement && at.closest(".cs-board") && at.dataset.live !== "true" ? at : null;
+}
+
 /** What the board's React frames share: the turns they start in and what each last reported. */
-function useReactFrames(api: Api, board: RefObject<HTMLDivElement | null>, doc: Document) {
+function useReactFrames(api: Api, board: RefObject<HTMLDivElement | null>, doc: Document, canvas: string) {
   const [statuses] = useState(createFrameStatuses);
   const [slots] = useState(createFrameSlots);
   useEffect(() => {
@@ -552,8 +587,8 @@ function useReactFrames(api: Api, board: RefObject<HTMLDivElement | null>, doc: 
       if (e.target instanceof HTMLElement && !(e.target instanceof HTMLIFrameElement)) last = e.target;
     };
     const giveBack = () => {
-      const frame = document.activeElement;
-      if (!(frame instanceof HTMLIFrameElement) || !board.current?.contains(frame) || frame.dataset.live === "true") return;
+      const frame = strayFrame();
+      if (!frame || !board.current?.contains(frame)) return;
       frame.blur();
       // The window's own focus too: without it the field looks focused and the keys go to the frame.
       window.focus();
@@ -570,7 +605,9 @@ function useReactFrames(api: Api, board: RefObject<HTMLDivElement | null>, doc: 
   }, [board]);
   // An edit can bring a waiting layer into view with the camera still.
   useEffect(slots.check, [slots, doc]);
-  return { statuses, slots };
+  const paused = !!usePausedRun(canvas);
+  const runs = useMemo(() => ({ slots, canvas, paused }), [slots, canvas, paused]);
+  return { statuses, runs };
 }
 
 /**
@@ -871,10 +908,17 @@ function TextBody({ layer, editing, api }: { layer: Layer; editing: boolean; api
   const ref = useRef<HTMLSpanElement>(null);
   // The layer as typed so far; the DOM is the browser's while editing, so React stays out of it.
   const typed = useRef<Layer | null>(null);
+  const asked = useRef(false);
   useEffect(() => {
     const el = ref.current;
     if (!editing || !el) return;
     typed.current = layer;
+    // Code that blurs the text reads the document next, so it saves at once; see onBlur.
+    asked.current = false;
+    el.blur = () => {
+      asked.current = true;
+      HTMLElement.prototype.blur.call(el);
+    };
     let before: { start: number; end: number } | undefined;
     let composing = false;
     // React's onBeforeInput is a polyfill that skips deletions, so the native event is read.
@@ -916,6 +960,13 @@ function TextBody({ layer, editing, api }: { layer: Layer; editing: boolean; api
     // The layer is read once, when editing starts; later renders of it must not reset the draft.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing]);
+  const finish = () => {
+    const next = typed.current;
+    typed.current = null;
+    if (next && api && (next.text !== layer.text || next.runs !== layer.runs))
+      api.write((d) => update(d, layer.id, (l) => ({ ...l, text: next.text, runs: next.runs })), layer.id + ":text");
+    api?.leave(layer.id);
+  };
   return (
     <span
       // A fresh element when editing ends, so the spans React draws never meet the browser's edits.
@@ -924,12 +975,14 @@ function TextBody({ layer, editing, api }: { layer: Layer; editing: boolean; api
       className="cs-text"
       contentEditable={editing ? "plaintext-only" : undefined}
       suppressContentEditableWarning
-      onBlur={() => {
-        const next = typed.current;
-        typed.current = null;
-        if (next && api && (next.text !== layer.text || next.runs !== layer.runs))
-          api.write((d) => update(d, layer.id, (l) => ({ ...l, text: next.text, runs: next.runs })), layer.id + ":text");
-        api?.edit(null);
+      onBlur={(e) => {
+        const el = e.currentTarget;
+        if (asked.current || e.relatedTarget || !document.querySelector(".cs-board iframe[inert]")) return finish();
+        // A component nobody entered may have grabbed focus. The board hands it back, so the edit
+        // goes on; which it was shows only once the browser is done moving focus.
+        setTimeout(() => {
+          if (!strayFrame() && !(document.activeElement === el && document.hasFocus())) finish();
+        });
       }}
       onKeyDown={(e) => {
         if (e.key === "Escape") e.currentTarget.blur();

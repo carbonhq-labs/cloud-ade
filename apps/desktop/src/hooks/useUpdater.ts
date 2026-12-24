@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { setLeaving } from "@/lib/canvasRuns";
 import { invoke, listen } from "@/lib/transport";
 
 import { useLocalStorage } from "@/hooks/useLocalStorage";
@@ -172,7 +173,9 @@ export function useUpdater() {
   // where the other way round costs one press of a button that then works.
   const install = useCallback(() => {
     setManual("idle");
+    setLeaving(true);
     return invoke("install_update", { channel: channelRef.current }).catch((e: unknown) => {
+      setLeaving(false);
       console.error("[update install]", e);
       const stage = (e as InstallError | null)?.stage;
       setManual(stage === "relaunch" ? "relaunch_failed" : "install_failed");

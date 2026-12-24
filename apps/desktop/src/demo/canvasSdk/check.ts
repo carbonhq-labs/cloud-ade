@@ -1905,6 +1905,48 @@ export default () => { useEffect(() => { setTimeout(() => { throw Error("late tr
       ok("the Hand tool leaves it", !live());
       api().setTool("select");
 
+      const list = make("List", 900, 420, `import { useEffect, useState } from "react";
+export default () => {
+  const [rows, setRows] = useState(2);
+  useEffect(() => { if (rows < 7) { const t = setTimeout(() => setRows(rows + 1), 150); return () => clearTimeout(t); } }, [rows]);
+  return <div style={{ width: 90, height: rows * 40 }} />;
+};`, true);
+      await disk.edit((d) => ({ ...d, elements: [...d.elements, list] }), true);
+      const heights: number[] = [];
+      await until(() => {
+        const h = (elOf("List") as HTMLElement | null)?.offsetHeight ?? 0;
+        if (running("List") && h !== heights.at(-1)) heights.push(h);
+        return h === 280;
+      }, 8000);
+      ok("a growing list only grows its layer", heights.at(-1) === 280 && heights.every((h, i) => !i || h > heights[i - 1]), heights.join(" → "));
+
+      const outside = document.createElement("textarea");
+      document.body.append(outside);
+      try {
+        await click(elOf("Fixed"));
+        enter();
+        await frame();
+        outside.focus();
+        const reloads = loads;
+        await disk.edit((d) => ({ ...d, elements: d.elements.map((l) => (l.name === "Fixed" ? { ...l, code: l.code + "\n" } : l)) }), true);
+        await until(() => loads > reloads && running("Fixed"), 8000);
+        ok("new code for an entered component leaves the keyboard where the reader types", loads > reloads && document.activeElement === outside);
+      } finally {
+        outside.remove();
+      }
+      await click(elOf("Fixed"));
+      enter();
+      await frame();
+      await click(row("Fixed"));
+      api().remove();
+      await frame();
+      const there = () => doc().elements.some((l) => l.name === "Fixed");
+      const gone = !there();
+      api().undo();
+      await until(there, 3000);
+      await frame();
+      ok("a component deleted while entered comes back not entered", gone && there() && !!elOf("Fixed") && !live());
+
       // A page of components starts a couple at a time.
       let most = 0;
       const watch = new MutationObserver(() => {

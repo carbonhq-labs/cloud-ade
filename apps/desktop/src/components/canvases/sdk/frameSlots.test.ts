@@ -59,7 +59,7 @@ it("waits for the view to rest, and for a layer to come near", () => {
 
 it("keeps lately seen roots, newest first, up to the spare count", () => {
   const roots = new Set(["a", "b", "c", "d"]);
-  const seen = (kept: string[], ...ids: string[]) => warmRoots(kept, roots, new Set(ids), 2);
+  const seen = (kept: string[], ...ids: string[]) => warmRoots(kept, roots, new Set(ids), () => 1, { spare: 2 });
   let kept = seen([], "a", "x");
   expect(kept).toEqual(["a"]);
   expect(seen(kept, "a")).toBe(kept);
@@ -67,5 +67,13 @@ it("keeps lately seen roots, newest first, up to the spare count", () => {
   kept = seen(kept, "c");
   expect(kept).toEqual(["c", "b", "a"]);
   expect(seen(kept, "d")).toEqual(["d", "c", "b"]);
-  expect(warmRoots(["a", "b"], new Set(["b"]), new Set(), 2)).toEqual(["b"]);
+  expect(warmRoots(["a", "b"], new Set(["b"]), new Set(), () => 1)).toEqual(["b"]);
+});
+
+it("keeps no more layers than its limit, but always what is in view", () => {
+  const roots = new Set(["huge", "big", "small", "tiny"]);
+  const layers: Record<string, number> = { huge: 5000, big: 80, small: 30, tiny: 10 };
+  const keep = (...inView: string[]) => warmRoots([...roots], roots, new Set(inView), (id) => layers[id], { layers: 100 });
+  expect(keep()).toEqual(["big", "tiny"]);
+  expect(keep("huge")).toEqual(["huge", "big", "tiny"]);
 });

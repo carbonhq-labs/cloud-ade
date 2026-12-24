@@ -2,7 +2,7 @@ import { useContext, useLayoutEffect, useEffect, useMemo, useRef, useState } fro
 import type { Layer } from "./document";
 import { sizingOf } from "./layoutModel";
 import { compileReact, type CompileError } from "./reactCompile";
-import { frameDocument, isFrameMessage } from "./reactFrameDocument";
+import { frameDocument, isFrameMessage, maxHug } from "./reactFrameDocument";
 import { FrameStatuses, type FrameStatus } from "./reactStatus";
 
 // By element, not by window: moving a frame among its siblings gives it a new window.
@@ -18,9 +18,10 @@ export function describeCompileError(error: CompileError) {
 
 /**
  * Runs a React layer in an opaque-origin frame, so code from a canvas file can
- * reach neither Carbon's IPC nor its storage. Input reaches it only while `live`.
+ * reach neither Carbon's IPC nor its storage. Input reaches it only while `live`, and the keyboard
+ * only where `mayFocus` agrees: the reader can be typing elsewhere by the time a live frame loads.
  */
-export function ReactFrame({ layer, live, exit }: { layer: Layer; live: boolean; exit: () => void }) {
+export function ReactFrame({ layer, live, exit, mayFocus }: { layer: Layer; live: boolean; exit: () => void; mayFocus?: () => boolean }) {
   const statuses = useContext(FrameStatuses);
   const hugWidth = sizingOf(layer, "width", undefined) === "hug";
   const hugHeight = sizingOf(layer, "height", undefined) === "hug";
@@ -34,6 +35,8 @@ export function ReactFrame({ layer, live, exit }: { layer: Layer; live: boolean;
   const [failure, setFailure] = useState<string | null>(null);
   const exitRef = useRef(exit);
   exitRef.current = exit;
+  const mayFocusRef = useRef(mayFocus);
+  mayFocusRef.current = mayFocus;
 
   const report = useRef<{ document: string | null; status: FrameStatus; ready?: boolean; sized?: boolean } | null>(null);
   useLayoutEffect(() => {
@@ -51,7 +54,7 @@ export function ReactFrame({ layer, live, exit }: { layer: Layer; live: boolean;
     publish(current.status);
     /** The component is up, and the layer has the size it asked for where it hugs. */
     function run() {
-      if (current.status.state === "loading" && current.ready && (current.sized || !(hugWidth || hugHeight))) publish({ state: "running" });
+      if (current.status.state === "loading" && current.ready && (current.sized || !(hugWidth || hugHeight))) publish({ ...current.status, state: "running" });
     }
     const source = frame.current;
     const receive = (e: MessageEvent) => {
@@ -62,20 +65,19 @@ export function ReactFrame({ layer, live, exit }: { layer: Layer; live: boolean;
           current.ready = true;
           run();
           break;
-        case "size":
-          setSize((prev) =>
-            prev?.width === message.width && prev.height === message.height
-              ? prev
-              : { width: message.width, height: message.height },
-          );
+        case "size": {
+          const width = Math.min(message.width, maxHug),
+            height = Math.min(message.height, maxHug);
+          setSize((prev) => (prev?.width === width && prev.height === height ? prev : { width, height }));
           current.sized = true;
           run();
           break;
+        }
         case "error": {
           if (current.status.state === "failed") return;
           const text = message.message.slice(0, 2000) || "Unknown error";
           if (message.fatal) setFailure(text);
-          publish(message.fatal ? { state: "failed", error: text } : { state: "running", error: text });
+          publish(message.fatal ? { state: "failed", error: text } : { ...current.status, error: text });
           break;
         }
         case "escape":
@@ -97,7 +99,7 @@ export function ReactFrame({ layer, live, exit }: { layer: Layer; live: boolean;
   useEffect(() => {
     if (!live) return;
     if (!frame.current || failure) exitRef.current();
-    else frame.current.focus();
+    else if (mayFocusRef.current?.() ?? true) frame.current.focus();
   }, [live, srcdoc, failure]);
 
   const hugged = hugWidth || hugHeight;

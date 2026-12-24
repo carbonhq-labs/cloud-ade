@@ -82,10 +82,26 @@ export type FrameSlots = ReturnType<typeof createFrameSlots>;
 /**
  * The top-level layers whose React frames stay mounted: those in view, then up to `spare` that were
  * lately. Unmounting reloads a frame and loses its component's state, so a pan away and back must not.
- * Answers `kept` itself when nothing changed.
+ * The whole top-level layer stays, not its component alone, so the spares share room for `layers`:
+ * `weigh` counts one's, and may stop once past the limit it is given. Answers `kept` itself when
+ * nothing changed.
  */
-export function warmRoots(kept: string[], reactRoots: Set<string>, inView: Set<string>, spare = 8) {
+export function warmRoots(
+  kept: string[],
+  reactRoots: Set<string>,
+  inView: Set<string>,
+  weigh: (id: string, limit: number) => number,
+  { spare = 8, layers = 1000 } = {},
+) {
   const shown = [...reactRoots].filter((id) => inView.has(id));
-  const next = [...shown, ...kept.filter((id) => reactRoots.has(id) && !inView.has(id)).slice(0, spare)];
+  const next = [...shown];
+  for (const id of kept) {
+    if (next.length - shown.length >= spare) break;
+    if (!reactRoots.has(id) || inView.has(id)) continue;
+    const weight = weigh(id, layers);
+    if (weight > layers) continue;
+    layers -= weight;
+    next.push(id);
+  }
   return next.length === kept.length && next.every((id, i) => id === kept[i]) ? kept : next;
 }

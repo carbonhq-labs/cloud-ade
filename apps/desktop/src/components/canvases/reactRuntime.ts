@@ -4,7 +4,7 @@ import * as React from "react";
 import * as ReactDOM from "react-dom";
 import * as ReactDOMClient from "react-dom/client";
 import * as JSXRuntime from "react/jsx-runtime";
-import { createHug } from "./reactHug";
+import { watchHug } from "./reactHug";
 
 type Config = {
   js: string;
@@ -78,40 +78,25 @@ addEventListener("keydown", (e) => {
 
 // A component that focuses itself, as `autoFocus` does, would take the keyboard from whatever the
 // reader is typing in. The call waits until they enter the frame, which is what focuses its window.
+// New code for a component they are in loads into a frame that has the focus already.
 const focus = HTMLElement.prototype.focus;
-let entered = false,
-  wanted: { el: HTMLElement; options?: FocusOptions } | null = null;
+let wanted: { el: HTMLElement; options?: FocusOptions } | null = null;
 HTMLElement.prototype.focus = function (options) {
-  if (entered) focus.call(this, options);
+  if (document.hasFocus()) focus.call(this, options);
   else wanted = { el: this, options };
 };
 window.focus = () => {};
 addEventListener("focus", (e) => {
   if (e.target !== window) return;
-  entered = true;
   if (wanted?.el.isConnected && document.activeElement === document.body) focus.call(wanted.el, wanted.options);
   wanted = null;
 });
-addEventListener("blur", (e) => {
-  if (e.target === window) entered = false;
-});
 
 const root = document.getElementById("root")!;
-let hug = () => {};
-if (config.hug.width || config.hug.height) {
-  const width = createHug(),
-    height = createHug();
-  const measure = () => {
-    const box = root.getBoundingClientRect();
-    post({ type: "size", width: width(Math.ceil(box.width), innerWidth), height: height(Math.ceil(box.height), innerHeight) });
-  };
-  // From the first commit on: the empty root would report itself as the component's size. The timer
-  // is for a hidden window, where no frame comes to run the observer.
-  hug = () => {
-    new ResizeObserver(measure).observe(root);
-    setTimeout(measure, 250);
-  };
-}
+// From the first commit on: the empty root would report itself as the component's size.
+const hug = () => {
+  if (config.hug.width || config.hug.height) watchHug(root, (size) => post({ type: "size", ...size }));
+};
 
 const packages = Object.keys(config.packages);
 import(/* @vite-ignore */ script(config.js))
