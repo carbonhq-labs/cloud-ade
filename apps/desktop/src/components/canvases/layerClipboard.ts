@@ -1,4 +1,4 @@
-import { duplicateLayer, pixels, readDocument, type Document, type Effect, type Layer, type Token } from "./document";
+import { duplicateLayer, pixels, readDocument, uid, type Document, type Effect, type Layer, type Token } from "./document";
 import type { Rect } from "./sdk/guides";
 
 /** Layers on the clipboard, as a custom type so a text field never receives them. */
@@ -119,17 +119,15 @@ const boxOf = (l: Layer): Rect => ({
   bottom: l.y + (pixels(l.style.height) || 0),
 });
 
+/** Where a paste goes. `origin` is where `parent`'s own coordinates start on the page. */
+export type PasteTarget = { page: string; parent: string | null; area?: Rect; origin: { x: number; y: number } };
+
 /**
- * Pastes a clip onto `page` under `parent`, with new ids from `duplicateLayer`, on top of their
- * siblings. Layers keep their place on the page while any of them would show in `area` (the view,
- * or the parent's box); otherwise they land centred in it. `origin` is where `parent`'s own
- * coordinates start on the page.
+ * A clip's layers made ready for a canvas, with new ids from `duplicateLayer`. They keep their
+ * place on the page while any of them would show in `area` (the view, or the parent's box);
+ * otherwise they land centred in it. `ids` are the top-level ones, in the clip's order.
  */
-export function pasteLayers(
-  doc: Document,
-  clip: Clip,
-  { page, parent, area, origin }: { page: string; parent: string | null; area?: Rect; origin: { x: number; y: number } },
-): { doc: Document; ids: string[] } {
+export function pasteLayers(clip: Clip, target: Token[], { page, parent, area, origin }: PasteTarget): { layers: Layer[]; ids: string[] } {
   const roots = clip.elements.filter((l) => l.parent === null);
   // Folded rather than spread: Math.min(...) overflows on a big page.
   const bounds = roots.map(boxOf).reduce((a, b) => ({
@@ -144,18 +142,19 @@ export function pasteLayers(
     dx = (area.left + area.right - bounds.left - bounds.right) / 2;
     dy = (area.top + area.bottom - bounds.top - bounds.bottom) / 2;
   }
-  const tokens = tokenMap(doc.tokens, clip.tokens);
-  const pasted: Layer[] = [];
-  const ids: string[] = [];
-  for (const root of roots) {
-    const { elements, copies: [copy] } = duplicateLayer(clip, { id: root.id });
-    const fresh = new Set(Object.values(copy.idMap));
-    for (const l of elements) {
-      if (!fresh.has(l.id)) continue;
+  // One frame round them all, so many layers are one copy rather than a walk of the clip each.
+  const all: Layer = { ...roots[0], id: uid(), kind: "Frame", effects: [] };
+  const held = clip.elements.map((l) => (l.parent === null ? { ...l, parent: all.id } : l));
+  const { elements, copies: [{ id: allCopy, idMap }] } = duplicateLayer({ ...clip, elements: [all, ...held] }, { id: all.id });
+  const fresh = new Set(Object.values(idMap));
+  const tokens = tokenMap(target, clip.tokens);
+  const layers = elements
+    .filter((l) => fresh.has(l.id) && l.id !== allCopy)
+    .map((l) => {
       const layer = mapValues({ ...l, page }, (v) => tokens.get(v) ?? v);
-      pasted.push(l.id === copy.id ? { ...layer, parent, x: Math.round(l.x + dx - origin.x), y: Math.round(l.y + dy - origin.y) } : layer);
-    }
-    ids.push(copy.id);
-  }
-  return { doc: { ...doc, elements: [...doc.elements, ...pasted] }, ids };
+      return l.parent === allCopy ? { ...layer, parent, x: Math.round(l.x + dx - origin.x), y: Math.round(l.y + dy - origin.y) } : layer;
+    });
+  // A value written in can break a rule its token did not, and a file holding it would not open again.
+  readDocument(JSON.stringify({ version: 1, pages: [{ ...clip.pages[0], id: page }], elements: layers.map((l) => (l.parent === parent ? { ...l, parent: null } : l)) }));
+  return { layers, ids: roots.map((l) => idMap[l.id]) };
 }

@@ -1899,7 +1899,7 @@ export async function runChecks({
   });
 
   // Synthetic events reach the handlers but carry no user activation, so the keys themselves
-  // (⌘C, Ctrl+V) want a browser driven by real input; see demos.md.
+  // (⌘C, Ctrl+V) want a browser driven by real input.
   await step("clipboard", async () => {
     api().setPage(layer("Wordmark").page);
     await frame();
@@ -1915,9 +1915,8 @@ export async function runChecks({
     const raw = copied.getData("application/x-carbon-canvas-layers");
     ok("copy puts the selection on the clipboard as layers", raw.includes('"carbon":"layers"') && raw.includes("Wordmark"));
     clipboard("paste", board, copied);
-    await frame();
-    const pasted = api().view().selected[0];
-    ok("paste adds the layer with its children, selected", doc().elements.length === was + family(layer("Wordmark").id) && pasted !== layer("Wordmark").id,
+    const landed = await until(() => doc().elements.length > was && api().view().selected[0] !== layer("Wordmark").id);
+    ok("paste adds the layer with its children, selected", landed && doc().elements.length === was + family(layer("Wordmark").id),
       `${was} → ${doc().elements.length}`);
     api().undo();
     await frame();
@@ -1954,7 +1953,6 @@ export async function runChecks({
     await frame();
     ok("one undo takes the ⌥-drag back", doc().elements.length === was);
   });
-
 
   // CBN-352's measurement, apart from step 9's so it runs alone: `?large=N&only=large-zoom`.
   await step("large-zoom", async () => {

@@ -4,7 +4,7 @@ import { ToolbarButton } from "@ui-sdk/react/toolbar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { mediaAccept } from "../mediaImport";
-import { LAYERS_TYPE, readLayers } from "../layerClipboard";
+import { LAYERS_TYPE, pasteLayers, readLayers } from "../layerClipboard";
 import type { CanvasSession } from "../useCanvasDocument";
 import { useCanvasTransfer } from "../useCanvasTransfer";
 import { IconAction, Shortcut, useEditorState } from "./parts";
@@ -23,7 +23,7 @@ const useTransfer = () => {
  * Files in and layers out, through `useCanvasTransfer`: copy, cut and paste layers (⌘C, ⌘X, ⌘V),
  * paste SVG markup or media, drop or pick files (⌘⇧K), copy a layer as SVG (⌘⇧C), export PNG, SVG
  * or PDF. Renders inside EditorRoot, since it reads the selection, and listens on the editor's root
- * for what reaches it there.
+ * for what reaches it there, and on the document for layers.
  */
 export function EditorTransfer({ root, session, children }: { root: RefObject<HTMLElement | null>; session: CanvasSession; children: ReactNode }) {
   const { doc, page, selected, tool, locked, api } = useEditorState();
@@ -42,10 +42,22 @@ export function EditorTransfer({ root, session, children }: { root: RefObject<HT
       api.setTool("select");
     },
     surface: { board: ".cs-board", layers: ".cs-tree", locked },
-    pasteLayers: (raw) => void api.paste(readLayers(raw)),
   });
-  const latest = useRef({ transfer, layer, locked });
-  latest.current = { transfer, layer, locked };
+  // What each pasted layer was copied from, so pasting twice puts the second beside the first, not inside it.
+  const pastedFrom = useRef(new Map<string, string>());
+  const placeLayers = async (raw: string) => {
+    const clip = readLayers(raw);
+    const sources = clip.elements.filter((l) => l.parent === null).map((l) => l.id);
+    const copied = new Set(clip.elements.map((l) => l.id));
+    const target = api.pasteTarget((id) => copied.has(id) || copied.has(pastedFrom.current.get(id) ?? ""));
+    const { layers, ids } = pasteLayers(clip, api.view().doc.tokens, target);
+    await session.importLayers(target.page, target.parent, layers);
+    ids.forEach((id, i) => pastedFrom.current.set(id, sources[i]));
+    transfer.say("");
+    if (api.view().page === target.page) api.select(ids);
+  };
+  const latest = useRef({ transfer, layer, locked, placeLayers });
+  latest.current = { transfer, layer, locked, placeLayers };
   useEffect(() => {
     const el = root.current;
     if (!el) return;
@@ -53,15 +65,31 @@ export function EditorTransfer({ root, session, children }: { root: RefObject<HT
     const paste = (e: ClipboardEvent) => latest.current.transfer.events.onPaste(e as unknown as React.ClipboardEvent);
     const over = (e: DragEvent) => latest.current.transfer.events.onDragOver(e as unknown as React.DragEvent);
     const drop = (e: DragEvent) => latest.current.transfer.events.onDrop(e as unknown as React.DragEvent);
-    const onLayers = (t: EventTarget | null) => t instanceof Element && el.contains(t) && !!t.closest(".cs-board, .cs-tree") && !typingAt(t);
-    // On `document`: with no text selected, the browser fires copy at `body`, so focus says whose it is.
+    const board = () => el.querySelector<HTMLElement>(".cs-board");
+    // Clipboard events name `body` when no text is selected, so focus says whose they are.
+    const taken = (t: Element | null) => typingAt(t) || !!t?.closest(".ce-composer, .ce-markup, [role=dialog]");
+    const onLayers = (t: EventTarget | null) => t instanceof Element && el.contains(t) && !!t.closest(".cs-board, .cs-tree") && !taken(t);
     const clip = (e: ClipboardEvent) => {
       if (!e.clipboardData || !onLayers(document.activeElement)) return;
       const text = api.copy();
       if (!text) return;
       e.clipboardData.setData(LAYERS_TYPE, text);
       e.preventDefault();
-      if (e.type === "cut") api.remove();
+      if (e.type !== "cut") return;
+      api.remove();
+      // The row or layer that had focus is gone, and undo and paste want it on the editor.
+      board()?.focus({ preventScroll: true });
+    };
+    // Only a canvas reads this type, so the one on screen takes it wherever focus is but a field:
+    // switching page or canvas leaves focus on the page's button or the tab.
+    const pasteLayer = (e: ClipboardEvent) => {
+      const raw = e.clipboardData?.getData(LAYERS_TYPE);
+      const focus = document.activeElement;
+      const editor = focus?.closest(".cs-app");
+      if (!raw || e.defaultPrevented || taken(focus) || (editor && editor !== el) || !el.checkVisibility()) return;
+      e.preventDefault();
+      void latest.current.placeLayers(raw).then(() => board()?.focus({ preventScroll: true }), (error) =>
+        latest.current.transfer.say(error instanceof Error ? error.message : String(error)));
     };
     const keys = (e: KeyboardEvent) => {
       const { transfer, layer, locked } = latest.current;
@@ -88,9 +116,11 @@ export function EditorTransfer({ root, session, children }: { root: RefObject<HT
     el.addEventListener("keydown", keys);
     document.addEventListener("copy", clip);
     document.addEventListener("cut", clip);
+    document.addEventListener("paste", pasteLayer);
     return () => {
       document.removeEventListener("copy", clip);
       document.removeEventListener("cut", clip);
+      document.removeEventListener("paste", pasteLayer);
       el.removeEventListener("paste", paste);
       el.removeEventListener("dragover", over);
       el.removeEventListener("drop", drop);

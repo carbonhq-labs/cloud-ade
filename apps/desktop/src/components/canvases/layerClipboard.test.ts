@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newEffect, newLayer, readDocument, type Document } from "./document";
-import { copyLayers, pasteLayers, readLayers } from "./layerClipboard";
+import { copyLayers, pasteLayers, readLayers, type Clip, type PasteTarget } from "./layerClipboard";
 
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
 
@@ -26,12 +26,16 @@ const placed = (doc: Document) => (id: string) => {
   return { x: l.x, y: l.y };
 };
 const page = (doc: Document) => doc.pages[0].id;
+const paste = (doc: Document, clip: Clip, target: PasteTarget) => {
+  const { layers, ids } = pasteLayers(clip, doc.tokens, target);
+  return { doc: { ...doc, elements: [...doc.elements, ...layers] }, ids };
+};
 
 describe("layer clipboard", () => {
   it("pastes copies with new ids, keeping children, effects, images and tokens", () => {
     const doc = canvas();
     const clip = readLayers(copyLayers(doc, [doc.elements[0].id], placed(doc)));
-    const { doc: next, ids } = pasteLayers(doc, clip, { page: page(doc), parent: null, origin: { x: 0, y: 0 } });
+    const { doc: next, ids } = paste(doc, clip, { page: page(doc), parent: null, origin: { x: 0, y: 0 } });
     expect(next.elements).toHaveLength(4);
     const copy = next.elements.find((l) => l.id === ids[0])!;
     expect(copy).toMatchObject({ name: "Card", parent: null, x: 100, y: 50, page: page(doc) });
@@ -51,7 +55,7 @@ describe("layer clipboard", () => {
     const doc = canvas();
     const raw = copyLayers(doc, [doc.elements[0].id], placed(doc));
     const target = readDocument('{"version":1,"elements":[]}');
-    const detached = pasteLayers(target, readLayers(raw), { page: page(target), parent: null, origin: { x: 0, y: 0 } }).doc;
+    const detached = paste(target, readLayers(raw), { page: page(target), parent: null, origin: { x: 0, y: 0 } }).doc;
     const label = detached.elements.find((l) => l.parent)!;
     expect(label.effects[0].fields.color).toBe("#112233");
     expect(label.effects[0].stops![0].color).toBe("#112233");
@@ -59,7 +63,7 @@ describe("layer clipboard", () => {
     expect(detached.tokens).toEqual([]);
 
     target.tokens = [{ id: "brand-ink", kind: "Color", name: "Ink", value: "#000" }];
-    const bound = pasteLayers(target, readLayers(raw), { page: page(target), parent: null, origin: { x: 0, y: 0 } }).doc;
+    const bound = paste(target, readLayers(raw), { page: page(target), parent: null, origin: { x: 0, y: 0 } }).doc;
     expect(bound.elements.find((l) => l.parent)!.effects[0].fields.color).toBe("@brand-ink");
   });
 
@@ -69,7 +73,7 @@ describe("layer clipboard", () => {
     const clip = readLayers(copyLayers(doc, [label.id], (id) => (id === label.id ? { x: 110, y: 70 } : placed(doc)(id))));
     expect(clip.elements).toHaveLength(1);
     expect(clip.elements[0]).toMatchObject({ parent: null, x: 110, y: 70 });
-    const { doc: next, ids } = pasteLayers(doc, clip, {
+    const { doc: next, ids } = paste(doc, clip, {
       page: page(doc), parent: card.id, origin: { x: 100, y: 50 }, area: { left: 100, top: 50, right: 475, bottom: 350 },
     });
     expect(next.elements.find((l) => l.id === ids[0])).toMatchObject({ parent: card.id, x: 10, y: 20 });
@@ -79,7 +83,7 @@ describe("layer clipboard", () => {
     const doc = canvas();
     const clip = readLayers(copyLayers(doc, [doc.elements[0].id], placed(doc)));
     const area = { left: 1000, top: 1000, right: 2000, bottom: 1600 };
-    const { doc: next, ids } = pasteLayers(doc, clip, { page: page(doc), parent: null, origin: { x: 0, y: 0 }, area });
+    const { doc: next, ids } = paste(doc, clip, { page: page(doc), parent: null, origin: { x: 0, y: 0 }, area });
     // The frame is 375 × 300, and positions land on whole pixels.
     expect(next.elements.find((l) => l.id === ids[0])).toMatchObject({ x: 1313, y: 1150 });
   });
@@ -107,6 +111,27 @@ describe("layer clipboard", () => {
     expect(bad((c) => (c.elements[0].kind = "Script"))).toThrow();
     expect(bad((c) => (c.elements[1].parent = "elsewhere"))).toThrow();
     expect(bad((c) => (c.elements = []))).toThrow();
+  });
+
+  it("refuses a token whose value would leave a canvas that cannot be read again", () => {
+    const doc = canvas();
+    const stroke = newEffect("Stroke");
+    stroke.fields.color = "@ink";
+    doc.elements[1].effects.push(stroke);
+    doc.tokens[0].value = "";
+    const clip = readLayers(copyLayers(doc, [doc.elements[0].id], placed(doc)));
+    expect(() => pasteLayers(clip, [], { page: "p", parent: null, origin: { x: 0, y: 0 } })).toThrow();
+  });
+
+  it("keeps several layers in order and names them by their copies", () => {
+    const doc = canvas();
+    const note = newLayer("Rectangle", page(doc), null, 5, 6);
+    note.name = "Note";
+    doc.elements.push(note);
+    const clip = readLayers(copyLayers(doc, [note.id, doc.elements[0].id], placed(doc)));
+    const { doc: next, ids } = paste(doc, clip, { page: page(doc), parent: null, origin: { x: 0, y: 0 } });
+    expect(ids.map((id) => next.elements.find((l) => l.id === id)!.name)).toEqual(["Card", "Note"]);
+    expect(next.elements).toHaveLength(6);
   });
 
   it("drops keys the editor does not know", () => {

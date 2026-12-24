@@ -16,7 +16,7 @@ import {
   type Viewport,
 } from "@ui-sdk/core";
 import { degrees, duplicateLayer, type Document, type Layer, type LayerKind } from "@/components/canvases/document";
-import { copyLayers, pasteLayers, type Clip } from "@/components/canvases/layerClipboard";
+import { copyLayers, type PasteTarget } from "@/components/canvases/layerClipboard";
 import { measureSelection, preservesFlow, selectionRoots, wrapLayers } from "@/components/canvases/layerSelection";
 import { pageLayers } from "@/components/canvases/pageLayers";
 import { isShapeTool, shapeGeometry, type ShapeTool } from "@/components/canvases/shapeTools";
@@ -40,7 +40,6 @@ import {
   duplicate,
   inFlow,
   drawnLayer,
-  originOf,
   fitPaths,
   remove,
   reparent,
@@ -393,6 +392,18 @@ export const canvasEditor = definePrimitive({
       return el && r && frameFrom(key, r, el.offsetWidth, el.offsetHeight);
     };
 
+    /**
+     * A layer's corner on the page, off the document so it is exact at any zoom. Only an auto layout
+     * child is measured, since the document does not say where it sits.
+     */
+    const pageAt = (key: string): Point => {
+      const l = layers().get(key)!;
+      const f = inFlow(get().doc, l) ? frameOf(key) : undefined;
+      if (f) return { x: f.left, y: f.top };
+      const from = l.parent ? pageAt(l.parent) : { x: 0, y: 0 };
+      return { x: from.x + l.x, y: from.y + l.y };
+    };
+
     type Look = { rect: Rect; width: number; height: number };
     const look = (key: string, at: Origin): Look | undefined => {
       const el = element(key);
@@ -688,7 +699,7 @@ export const canvasEditor = definePrimitive({
             // The landing counted siblings without the dragged layer, which a copy leaves in place.
             const stays = doc.elements.filter((x) => x.parent === l.parent && x.id !== id).findIndex((x) => x.id === key);
             doc = reparent(doc, id, landing.parent, id !== key && landing.index >= stays ? landing.index + 1 : landing.index);
-          } else {
+          } else if (id === key) {
             const siblings = doc.elements.filter((x) => x.parent === l.parent);
             const step = Math.sign(at.x - l.x + at.y - l.y);
             const index = Math.max(0, Math.min(siblings.length - 1, siblings.indexOf(l) + step));
@@ -1363,46 +1374,24 @@ export const canvasEditor = definePrimitive({
         commit(doc, { selected: copies });
       },
       /** The selection as clipboard text, each top-level layer placed where it shows on the page. */
-      copy(): string | undefined {
-        const { doc, selected } = get();
-        if (!selected.length) return;
-        return copyLayers(doc, selected, (id) => {
-          const f = frameOf(id);
-          if (f) return { x: round(f.left), y: round(f.top) };
-          const o = originOf(doc, id),
-            l = layers().get(id)!;
-          return { x: o.x + l.x, y: o.y + l.y };
-        });
-      },
+      copy: () => (get().selected.length ? copyLayers(get().doc, get().selected, pageAt) : undefined),
       /**
-       * Pastes layers into the one selected frame, else beside the selection, else onto the page.
-       * They keep their place on the page while it is in view, and land centred otherwise.
+       * Where a paste goes: into the one selected frame, else beside the selection, else onto the
+       * page. `beside` names frames a paste never goes into, such as the one that was copied.
        */
-      paste(clip: Clip) {
+      pasteTarget(beside: (id: string) => boolean): PasteTarget {
         const { doc, page, selected, viewport: v } = get();
-        if (frozen()) return false;
-        const all = layers();
-        const chosen = topmost(doc, selected).flatMap((id) => all.get(id) ?? []).filter((l) => l.page === page);
-        // A frame pasted with itself selected goes beside it, not into itself.
-        const into = chosen.length === 1 && chosen[0].kind === "Frame" && !chosen[0].group && !clip.elements.some((l) => l.id === chosen[0].id);
-        let parent = into ? chosen[0].id : (chosen[0]?.parent ?? null);
-        if (parent && locked(parent)) parent = null;
-        let area: Rect | undefined, at = { x: 0, y: 0 };
+        const chosen = topmost(doc, selected);
+        const first = layers().get(chosen[0]);
+        const into = chosen.length === 1 && first?.kind === "Frame" && !first.group && !beside(first.id);
+        const parent = (into ? first.id : first?.parent) ?? null;
         if (parent) {
           const f = frameOf(parent);
-          if (f) {
-            area = { left: f.left, top: f.top, right: f.left + f.width, bottom: f.top + f.height };
-            at = { x: f.left, y: f.top };
-          } else {
-            const o = originOf(doc, parent), p = all.get(parent)!;
-            at = { x: o.x + p.x, y: o.y + p.y };
-          }
-        } else {
-          const board = context.element("board") as HTMLElement | null | undefined;
-          if (board) area = { left: -v.x / v.zoom, top: -v.y / v.zoom, right: (board.clientWidth - v.x) / v.zoom, bottom: (board.clientHeight - v.y) / v.zoom };
+          return { page, parent, origin: pageAt(parent), area: f && { left: f.left, top: f.top, right: f.left + f.width, bottom: f.top + f.height } };
         }
-        const pasted = pasteLayers(doc, clip, { page, parent, area, origin: at });
-        return commit(pasted.doc, { selected: pasted.ids, editing: null });
+        const board = context.element("board") as HTMLElement | null | undefined;
+        return { page, parent, origin: { x: 0, y: 0 },
+          area: board ? { left: -v.x / v.zoom, top: -v.y / v.zoom, right: (board.clientWidth - v.x) / v.zoom, bottom: (board.clientHeight - v.y) / v.zoom } : undefined };
       },
       keydown(event: KeyboardEvent) {
         // A handle, a tree row or a layer already took the key; see `innermost`.
