@@ -305,7 +305,7 @@ import NewAtomDialog from "@/components/atoms/NewAtomDialog";
 import { matchesThread, useThreadView } from "@/hooks/useThreadView";
 import { groupFor, preferredPath } from "@/lib/projectMachines";
 import { newTaskProject } from "@/lib/newTaskProject";
-import { projectNameOf } from "@/lib/projectFolders";
+import { isOwnFolder, projectNameOf } from "@/lib/projectFolders";
 
 /// Commits only with its Suspense siblings, so its layout effect says the lazy
 /// settings page is drawn, before paint.
@@ -4099,7 +4099,8 @@ function App() {
   // Created before the New tab settles, so a refusal leaves it where it was.
   const docFromNewTab = (deck: boolean) => async () => {
     const server = shownSession ? serverOfPath(shownSession.cwd) : LOCAL;
-    const view = await newDocTab(browserSessionId, deck, server, shownSession ? [shownSession.projectPath] : []);
+    const view = await newDocTab(browserSessionId, deck, server,
+      shownSession && !isOwnFolder(shownSession.projectPath) ? [shownSession.projectPath] : []);
     settleNewTab(browserSessionId, viewTab, view);
     setViewTab(view);
   };

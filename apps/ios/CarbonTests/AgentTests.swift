@@ -57,9 +57,18 @@ final class AgentTests: XCTestCase {
         XCTAssertEqual(item.project, "repo")
     }
 
-    func testThreadWithoutAProjectNamesNone() throws {
-        let data = Data(#"{"sessionId":"s","harness":"claude_code","cwd":"/r","projectPath":"/Users/me/.carbon/tasks/006be8b5-2e65-4978-a186-16b35adfc400","title":"Task","model":"m","permissionMode":"auto","status":"idle","modified":"2026-11-15T00:00:00Z"}"#.utf8)
-        XCTAssertNil(try JSONDecoder().decode(SessionItem.self, from: data).project)
+    func testProjectNameHidesFoldersNamedAfterAnId() throws {
+        func project(_ path: String) throws -> String? {
+            let json: [String: Any] = ["sessionId": "s", "harness": "claude_code", "cwd": path, "projectPath": path, "title": "Task",
+                "model": "m", "permissionMode": "auto", "status": "idle", "modified": "2026-11-15T00:00:00Z"]
+            return try JSONDecoder().decode(SessionItem.self, from: JSONSerialization.data(withJSONObject: json)).project
+        }
+        let id = "006be8b5-2e65-4978-a186-16b35adfc400"
+        XCTAssertNil(try project("/Users/me/.carbon/tasks/" + id))
+        XCTAssertNil(try project("/Users/me/.carbon/atoms/" + id))
+        XCTAssertNil(try project(#"C:\Users\me\.carbon\tasks\"# + id))
+        XCTAssertEqual(try project(#"C:\work\carbon"#), "carbon")
+        XCTAssertEqual(try project("/x/tasks/app"), "app")
     }
 
     func testChecklistUpdatesInPlaceAndSurvivesCollapse() throws {

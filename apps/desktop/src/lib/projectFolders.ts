@@ -50,16 +50,16 @@ export function projectOf(projects: MachineProject[], path: string): MachineProj
   return best;
 }
 
-/// Whether a path is the folder `send_msg` makes for a thread started without a
-/// project. It is named after the thread's id, so its name must never be drawn.
-export function isTaskFolder(path: string): boolean {
-  return /[\\/]tasks[\\/][\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}[\\/]*$/i.test(splitMachinePath(path).path);
+/// Whether a path is a folder Carbon made and named after an id: `tasks/<id>` for
+/// a thread without a project, `atoms/<id>` for an Atom. No reader should see it.
+export function isOwnFolder(path: string): boolean {
+  return /[\\/](?:tasks|atoms)[\\/][\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}[\\/]*$/i.test(splitMachinePath(path).path);
 }
 
 /// What to call a folder no attached project holds: its own name, or null for a
-/// thread without a project.
+/// folder Carbon made for a thread or an Atom.
 export function folderNameOf(path: string): string | null {
-  return isTaskFolder(path) ? null : basename(path);
+  return isOwnFolder(path) ? null : basename(path);
 }
 
 /// What to call the project a path sits in: its name, renamed or not, or

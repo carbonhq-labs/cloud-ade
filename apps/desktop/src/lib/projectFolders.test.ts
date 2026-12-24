@@ -56,6 +56,10 @@ describe("projectNameOf", () => {
     expect(projectNameOf([], "C:\\Users\\me\\.carbon\\tasks\\" + id)).toBeNull();
   });
 
+  it("names no project for an Atom's folder", () => {
+    expect(projectNameOf([], `/Users/me/.carbon/atoms/${id}`)).toBeNull();
+  });
+
   it("keeps the name of a project or of a folder no project holds", () => {
     const named = { ...project("/x/app"), name: "App" };
     expect(projectNameOf([named], "/x/app/src")).toBe("App");

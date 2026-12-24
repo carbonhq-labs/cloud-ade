@@ -184,13 +184,14 @@ struct SessionItem: Decodable, Hashable {
     let parentSessionId: String?
 
     var busy: Bool { status == "in_progress" }
-    /// The folder's name, or nil for a thread started without a project: it runs
-    /// in `tasks/<id>`, and that id must never be drawn.
+    /// The folder's name, or nil for one Carbon named after an id: `tasks/<id>`
+    /// for a thread without a project, `atoms/<id>` for an Atom. Split by hand,
+    /// since a Windows server's paths use backslashes.
     var project: String? {
-        let path = projectPath as NSString
-        let parent = (path.deletingLastPathComponent as NSString).lastPathComponent
-        if parent == "tasks", UUID(uuidString: path.lastPathComponent) != nil { return nil }
-        return path.lastPathComponent
+        let parts = projectPath.split { $0 == "/" || $0 == "\\" }
+        guard let name = parts.last else { return projectPath }
+        if ["tasks", "atoms"].contains(parts.dropLast().last), UUID(uuidString: String(name)) != nil { return nil }
+        return String(name)
     }
 }
 
