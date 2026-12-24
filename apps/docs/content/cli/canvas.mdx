@@ -89,9 +89,11 @@ carbon canvas --canvas "$canvas" layer css "$card" --file card.css
 carbon canvas --canvas "$canvas" layer sizing "$card" height hug
 ```
 
-`layer code` reads the file on the machine running the CLI. Pass `-` to read stdin, or `--code` for a short string. Code and CSS each accept up to 512 KiB of UTF-8. A compile error leaves the previous code in place. The result lists the npm packages the code imports.
+`layer code` reads the file on the machine running the CLI. Pass `-` to read stdin, or `--code` for a short string. Code and CSS each accept up to 512 KiB of UTF-8. A compile error leaves the previous code in place. The result lists the npm packages the code imports. A component that fails while it runs shows its error on the layer in the open editor.
 
 Import packages by name, for example `import { motion } from "motion/react"`. They load from esm.sh when the board shows the layer. Pin a version with `name@version`. A layer is one file, so use absolute URLs for external modules or package names for npm. For a dynamic npm import, use a literal such as `import("motion/react")` so Carbon can discover the package. Tailwind classes work without setup. Use a side-effect import such as `import "react-day-picker/style.css"` for a stylesheet. `layer css ID --clear` removes the layer's CSS.
+
+`canvas screenshot` and PNG or PDF export run components offline. They refuse a layer that imports an npm package or a remote stylesheet, so open the canvas in the editor to see one.
 
 The CLI can't run components. `layer measure`, `layer align`, Fixed sizing, switching a frame to Free, and `export-svg` can refuse geometry that depends on a React layer set to Hug contents. Give that React layer explicit dimensions first, for example `layer resize ID 320px 180px`.
 

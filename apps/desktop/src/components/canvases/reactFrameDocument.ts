@@ -3,6 +3,9 @@ import { packageUrl, type Compiled } from "./reactCompile";
 
 export type Hug = { width: boolean; height: boolean };
 
+/** The most a hugging frame may ask for a side, which is also the most a capture takes. */
+export const maxHug = 16_384;
+
 /** What a frame says back. Checked against the sending window before it is trusted. */
 export type FrameMessage =
   | { carbonReact: true; type: "ready" | "escape" }

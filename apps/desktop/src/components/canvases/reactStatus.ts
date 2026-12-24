@@ -2,7 +2,7 @@ import { createContext, useContext, useSyncExternalStore } from "react";
 
 /** What a mounted React layer's frame last reported. The board writes it; the inspector reads it. */
 export type FrameStatus =
-  | { state: "loading" }
+  | { state: "loading"; error?: string }
   | { state: "running"; error?: string }
   | { state: "failed"; error: string };
 
