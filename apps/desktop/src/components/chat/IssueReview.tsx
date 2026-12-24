@@ -143,10 +143,10 @@ export default function IssueReview({ sessionId, proposal, review, error: saveEr
       {optionsError && <div role="alert" className="text-ui text-destructive"><p>{optionsError}</p><p>Connect this tracker on the Issues page.</p><Button variant="ghost" size="sm" onClick={() => setGeneration((n) => n + 1)}>Retry destinations</Button></div>}
       {options && !options.destinations.length && <p className="text-ui text-muted-foreground">{draft.tracker === "github" ? "Attach a project with a GitHub remote to choose its repository." : "No teams are available for this Linear connection."}</p>}
       <label className="flex flex-col gap-1.5 text-ui text-muted-foreground">Title
-        <Input aria-label="Issue title" maxLength={256} disabled={locked} value={draft.title} onChange={(e) => edit({ title: e.target.value })} />
+        <Input data-dictation-field="text" aria-label="Issue title" maxLength={256} disabled={locked} value={draft.title} onChange={(e) => edit({ title: e.target.value })} />
       </label>
       <label className="flex flex-col gap-1.5 text-ui text-muted-foreground">Description
-        <textarea aria-label="Issue description" maxLength={60_000} disabled={locked} rows={8} className={`${field} min-h-40 resize-y`} value={draft.description} onChange={(e) => edit({ description: e.target.value })} />
+        <textarea data-dictation-field="text" aria-label="Issue description" maxLength={60_000} disabled={locked} rows={8} className={`${field} min-h-40 resize-y`} value={draft.description} onChange={(e) => edit({ description: e.target.value })} />
       </label>
       {(error || saveError) && <div role="alert" className="text-ui text-destructive">{error || saveError}</div>}
       <div className="flex flex-wrap items-center justify-between gap-3">

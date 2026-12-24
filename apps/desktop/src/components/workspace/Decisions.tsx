@@ -89,7 +89,9 @@ export function ConversationActions({ sessionId, agents, busy, onAgent, onLatest
       <Popover.Content side="top" sideOffset={-29} collisionPadding={10} aria-label="Needs you"
         className="thread-decision workspace-decision scrollbar-overlay"
         onInteractOutside={event => {
-          if (event.target instanceof Element && event.target.closest("form")?.id === "answer-" + sessionId) event.preventDefault();
+          if (!(event.target instanceof Element)) return;
+          if (event.target.closest("form")?.id === "answer-" + sessionId ||
+              event.target.closest("[data-dictation-control]")) event.preventDefault();
         }}>
         <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
           Needs you
