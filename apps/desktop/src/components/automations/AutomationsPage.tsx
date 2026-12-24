@@ -104,6 +104,8 @@ function AutomationList({
   useEffect(() => {
     if (prefill) { setTemplate(undefined); setEditor("new"); }
   }, [prefill]);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<{ automationId: string; message: string }>();
   const [loadError, setLoadError] = useState("");
   const generation = useRef(0);
   const refresh = useCallback(async () => {
@@ -133,6 +135,19 @@ function AutomationList({
       window.clearTimeout(timer);
     };
   }, [refresh]);
+  async function action(command: string, id: string, extra?: Record<string, unknown>) {
+    if (!selected || busy) return;
+    setBusy(true);
+    setFailure(undefined);
+    try {
+      await invoke(command, { id, ...extra }, server);
+      await refresh();
+    } catch (e) {
+      setFailure({ automationId: selected, message: String(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
   const agents = useEnabledAgents(server);
   const available = agents.filter((h) => honoursMode(h, "manual"));
   const attached = projects.filter((p) => serverOfPath(p.path) === server);
@@ -161,8 +176,9 @@ function AutomationList({
             automation={current}
             runs={inventory.runs.filter((r) => r.automationId === current.id).reverse()}
             server={server}
-            loadError={loadError}
-            refresh={refresh}
+            error={failure?.automationId === current.id ? failure.message : loadError}
+            busy={busy}
+            action={action}
             onEdit={() => setEditor(current)}
             onSession={(id) => onSession(id, server)}
           />
@@ -173,6 +189,9 @@ function AutomationList({
         agents={available}
         onClose={editor && editor !== "new" ? () => setEditor(null) : back}
         onSaved={async (id) => {
+          // A failed refresh must not let Edit reopen the pre-save prompt.
+          setInventory(undefined);
+          setFailure(undefined);
           await refresh();
           if (editor === "new") {
             browser.setFilters({ view: "All automations", query: "" });
@@ -220,9 +239,9 @@ function AutomationList({
           </>
         }
       >
-        {loadError && (
+        {(failure || loadError) && (
           <p role="alert" className="mb-4 text-ui text-destructive">
-            {loadError}
+            {failure?.message || loadError}
           </p>
         )}
         {!automations?.length && !loadError && (
@@ -292,36 +311,23 @@ function AutomationList({
   );
 }
 
-function AutomationDetail({ automation, runs, server, loadError, refresh, onEdit, onSession }: {
+function AutomationDetail({ automation, runs, server, error, busy, action, onEdit, onSession }: {
   automation: Automation;
   runs: Run[];
   server: string;
-  loadError: string;
-  refresh: () => Promise<void>;
+  error: string;
+  busy: boolean;
+  action: (command: string, id: string, extra?: Record<string, unknown>) => Promise<void>;
   onEdit: () => void;
   onSession: (id: string) => void;
 }) {
   const [deleting, setDeleting] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const { spec, enabled, nextRun, board } = automation;
   const overflow = board?.overflow ?? 0;
   const active = runs.some((r) => r.status === "running" || r.status === "needs_approval");
-  async function action(command: string, id: string, extra?: Record<string, unknown>) {
-    setBusy(true);
-    setError("");
-    try {
-      await invoke(command, { id, ...extra }, server);
-      await refresh();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
   return (
     <div className="grid min-w-0 gap-4">
-      {(error || loadError) && <p role="alert" className="text-destructive">{error || loadError}</p>}
+      {error && <p role="alert" className="text-destructive">{error}</p>}
       {spec.board && <p className="text-muted-foreground">{boardNow(automation)}</p>}
       {overflow > 0 && (
         <p role="status" className="text-amber-600 dark:text-amber-400">

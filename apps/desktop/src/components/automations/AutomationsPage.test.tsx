@@ -87,3 +87,35 @@ it("shows only this automation's runs, newest first, and opens the corresponding
   await click("Open thread");
   expect(onSession).toHaveBeenCalledWith("thread", "local");
 });
+
+it("keeps a pending run and its failure visible across a trip to the list", async () => {
+  await open([]);
+  let fail!: (error: Error) => void;
+  vi.mocked(transport.invoke).mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+  await click("Run now");
+  await click("Automations");
+  await click("Dependencies");
+  const runButton = () => [...document.querySelectorAll("button")].find((b) => b.textContent === "Run now")!;
+  expect(runButton().disabled).toBe(true);
+  await act(async () => fail(new Error("Run failed")));
+  expect(runButton().disabled).toBe(false);
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("Run failed");
+});
+
+it("does not offer the old configuration for editing if the read after saving fails", async () => {
+  await open([]);
+  await click("Edit");
+  await act(async () => {
+    const field = document.querySelector("textarea")!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "Check dependencies");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const invoke = vi.mocked(transport.invoke);
+  invoke.mockResolvedValueOnce(automation.id).mockRejectedValueOnce(new Error("Refresh failed"));
+  await click("Save changes");
+  expect(invoke).toHaveBeenCalledWith("save_automation", {
+    id: automation.id, spec: { ...automation.spec, prompt: "Check dependencies" },
+  }, "local");
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("Refresh failed");
+  expect(document.querySelector("textarea")?.value).not.toBe(automation.spec.prompt);
+});
