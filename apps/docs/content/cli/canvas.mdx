@@ -95,7 +95,7 @@ The CLI can't run components. `layer measure`, `layer align`, Fixed sizing, swit
 
 ## Preview a frame before saving
 
-Use the same `layer` and `effect` actions under `preview` to build a frame on the open board. Each command updates the preview in memory. The canvas file changes when you run `preview save`. A save counts as one undo step.
+Use the same `layer`, `effect`, `token` and `page` actions under `preview` to build a frame on the open board. Each command updates the preview in memory. The canvas file changes when you run `preview save`. A save counts as one undo step.
 
 ```bash
 frame=$(carbon canvas --canvas "$canvas" preview layer add Frame page-1 --name Checkout | jq -r .data.id)
@@ -104,7 +104,11 @@ carbon canvas --canvas "$canvas" preview layer text "$heading" "Your order"
 carbon canvas --canvas "$canvas" preview save
 ```
 
-`preview read` returns the draft. `preview cancel` discards it. Each canvas has one preview owner at a time. Carbon supplies the agent's session ID and clears its pending previews when the turn ends. From a terminal, pass `preview --session ID` on each call and finish with save or cancel. If the saved canvas changes during a preview, cancel and rebuild from the latest version.
+`preview read` returns the draft. `preview cancel` discards it. Each canvas has one preview owner at a time. Carbon supplies the agent's session ID. From a terminal, pass `preview --session ID` on each call and finish with save or cancel.
+
+If an agent's turn ends before it saves, the draft stays on the board with **Keep** and **Discard**. **Keep** saves it as one undo step. The same agent can also continue, save or cancel it in a later turn. Another agent can't start a preview until the draft is answered. Without the app open, run `preview --session ID save` or `preview --session ID cancel` with the drafting session's ID.
+
+If the saved canvas changes, the draft can no longer be saved. Cancel it and rebuild from the latest version. Drafts live in the server's memory, so restarting the server or archiving the canvas drops them. A pending update restarts the server soon after the last running turn ends.
 
 ## Control the desktop window
 

@@ -30,8 +30,9 @@ export function useViewCommands({ api, root, focusedField, session, mode, setMod
   useCanvasWindowPart("editor", async ({ command }) => {
     if (command.group !== "view") throw Error("Choose a view command.");
     const a = command.args;
-    const { doc, preview, saving, conflict, error } = session.get();
+    const { doc, preview, waiting, saving, conflict, error } = session.get();
     const editor = doc ? api.current : null;
+    const locked = waiting ? "Keep or discard the unfinished draft on the canvas first." : "The canvas is locked while an agent is editing.";
     if (a.op === "state") {
       const shown = editor?.view();
       return {
@@ -65,7 +66,7 @@ export function useViewCommands({ api, root, focusedField, session, mode, setMod
     }
     if (!editor && a.op !== "reload") throw Error(error || "Canvas is loading.");
     if (preview && (a.op === "undo" || a.op === "redo" || a.op === "keep-mine"))
-      throw Error("The canvas is locked while an agent is editing.");
+      throw Error(locked);
     // A field still holding a typed value commits it on blur, before the command reads the document.
     const blurField = () => {
       const focused = document.activeElement;
@@ -93,7 +94,7 @@ export function useViewCommands({ api, root, focusedField, session, mode, setMod
       case "tool": {
         const match = (Object.keys(toolNames) as Tool[]).find((t) => toolNames[t] === (a.tool === "Comment" ? "Ask" : a.tool));
         if (!match) throw later("The " + a.tool + " tool");
-        if (preview && match !== "select" && match !== "hand") throw Error("The canvas is locked while an agent is editing.");
+        if (preview && match !== "select" && match !== "hand") throw Error(locked);
         editor!.setTool(match);
         if (match === "Ask" && editor!.view().tool !== match) throw Error("Open a canvas conversation first.");
         break;
