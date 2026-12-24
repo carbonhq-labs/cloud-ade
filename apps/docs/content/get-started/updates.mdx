@@ -7,6 +7,15 @@ sidebar:
 
 Carbon checks for a new version at launch. It checks again when you return to the window if six hours have passed since the last successful check. While Carbon stays open, it also checks hourly whether an update check is due. When it finds one, it downloads it in the background. You choose when to restart onto it.
 
+## Updating an older Mac install
+
+If **Carbon → About Carbon** shows **1.0.x** or **0.33.x**, install Carbon once from the [download page](https://carbonhq.sh/download). The release numbers restarted at 0.1.0, so these versions can report **Up to date** even when a newer build is available. The old 1.0.x builds also check the archived `ade` repository.
+
+1. Let any running tasks finish and quit Carbon.
+2. Choose **Download for macOS** and open the disk image.
+3. Drag Carbon into **Applications** and choose **Replace** when macOS asks.
+4. Open Carbon from **Applications**. The new app checks the `cloud-ade` update feeds. Future updates arrive in the app.
+
 ## Install an update
 
 A blue download button appears above usage in the navigation rail. Hover over it to see download progress. Once the download finishes, click the button to restart. Carbon installs the update and opens again.
@@ -15,20 +24,20 @@ While any session is mid-turn, the button waits. It is dimmed, and hovering it s
 
 Sessions survive the restart. The background process that runs them moves onto the new version on its own, once no turn is running.
 
-If the install fails, hover over the download button or open Settings → About to see "Couldn't install the update." If the update installed but Carbon could not reopen itself, it says "Update installed. Quit and open Carbon again."
+If the install fails, hover over the download button or open Settings → Experiments to see "Couldn't install the update." If the update installed but Carbon could not reopen itself, it says "Update installed. Quit and open Carbon again."
 
 ## Check for updates by hand
 
 Two places do the same thing:
 
 - The menu bar: **Carbon → Check for Updates…**
-- Settings → About → **Updates**, with the **Check for updates** button.
+- Settings → Experiments → **Updates**, with the **Check for updates** button.
 
 The answer shows for a few seconds: "Up to date", the download's progress, or "Couldn't check for updates". If a new version is ready, Settings shows **Restart to update** on the same button.
 
 ## Beta updates
 
-Carbon 1.0.0 starts on stable, including when you upgrade from a beta. Turn on **Settings → About → Beta updates** to get early builds. Carbon checks the new channel immediately and remembers your choice. Turning beta updates off keeps your installed version until a newer stable release is available.
+Carbon starts on stable, including when you upgrade from a beta. Turn on **Settings → Experiments → Beta updates** to get early builds. Carbon checks the new channel immediately and remembers your choice. Turning beta updates off keeps your installed version until a newer stable release is available.
 
 ## What's new
 
@@ -51,4 +60,4 @@ For pi and fx, the update waits while one of their sessions is mid-turn. If an u
 ## Limits
 
 - The app does not restart itself onto an update. You click **Restart to update** when it suits you.
-- If you check for updates from the menu while the sidebar is hidden, the answer is drawn nowhere. Use Settings → About instead.
+- If you check for updates from the menu while the sidebar is hidden, the answer is drawn nowhere. Use Settings → Experiments instead.
