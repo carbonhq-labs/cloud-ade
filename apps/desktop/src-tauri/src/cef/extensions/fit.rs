@@ -4,8 +4,8 @@
 use super::access::needs_every_site;
 use super::bridge;
 use serde_json::{json, Value};
-use std::io;
-use std::path::Path;
+use std::io::{self, Write};
+use std::path::{Component, Path};
 
 const SHIM: &str = include_str!("shim.js");
 const SHIM_FILE: &str = "carbon_shim.js";
@@ -20,8 +20,15 @@ pub fn write_shim(dir: &Path) -> io::Result<()> {
 
 /// Fits a freshly unpacked extension in `dir`. The caller writes `manifest`.
 pub fn fit(dir: &Path, manifest: &mut Value) -> io::Result<()> {
+    create(&dir.join(SHIM_FILE), "")?;
     write_shim(dir)?;
-    if let Some(worker) = manifest["background"]["service_worker"].as_str().map(|w| w.trim_start_matches(['/', '.']).to_owned()) {
+    if let Some(worker) = manifest["background"]["service_worker"].as_str().map(str::to_owned) {
+        let worker = worker.strip_prefix("./").unwrap_or(&worker).trim_start_matches('/').to_owned();
+        // It names where Carbon writes next, so it has to be a file of its own.
+        let inside = Path::new(&worker).components().all(|part| matches!(part, Component::Normal(_)));
+        if !inside || !dir.join(&worker).is_file() {
+            return Err(io::Error::other("its background script is missing"));
+        }
         // Beside the one it stands in for: `importScripts` and `fetch` read
         // relative addresses from the worker's own.
         let beside = match worker.rsplit_once('/') {
@@ -33,7 +40,7 @@ pub fn fit(dir: &Path, manifest: &mut Value) -> io::Result<()> {
             Some("module") => format!("import {shim};\nimport {own};\n"),
             _ => format!("importScripts({shim}, {own});\n"),
         };
-        std::fs::write(dir.join(&beside), text)?;
+        create(&dir.join(&beside), &text)?;
         manifest["background"]["service_worker"] = json!(beside);
     }
     // A list of who may write to it, without Carbon's own on it, shuts the
@@ -52,6 +59,11 @@ pub fn fit(dir: &Path, manifest: &mut Value) -> io::Result<()> {
     }
     let sandboxed: Vec<_> = manifest["sandbox"]["pages"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|p| dir.join(p.trim_start_matches('/'))).collect();
     pages(dir, &sandboxed)
+}
+
+/// Never over a file the extension brought.
+fn create(path: &Path, text: &str) -> io::Result<()> {
+    std::fs::File::create_new(path)?.write_all(text.as_bytes())
 }
 
 fn pages(dir: &Path, skip: &[std::path::PathBuf]) -> io::Result<()> {
@@ -97,6 +109,8 @@ mod tests {
         for page in ["popup.html", "js/deep.HTML", "box.html"] {
             std::fs::write(dir.join(page), "<!DOCTYPE html><html><head lang=x><script src=a.js></script></head></html>").unwrap();
         }
+        std::fs::write(dir.join("js/bg.js"), "").unwrap();
+        std::fs::write(dir.join("bg.js"), "").unwrap();
         let mut manifest = json!({
             "background": { "service_worker": "/js/bg.js" },
             "externally_connectable": { "matches": ["https://a.test/*"] },
@@ -115,11 +129,27 @@ mod tests {
         assert!(!read("box.html").contains("carbon_shim"), "a sandboxed page has no extension calls to answer");
         assert!(read(SHIM_FILE).contains(bridge::ID) && !read(SHIM_FILE).contains("%BRIDGE%"));
 
+        assert!(fit(&dir, &mut json!({})).is_err(), "a file of the extension's own is never replaced");
+        std::fs::remove_file(dir.join(SHIM_FILE)).unwrap();
         let mut module = json!({ "background": { "service_worker": "bg.js", "type": "module" } });
         fit(&dir, &mut module).unwrap();
         assert_eq!(read(WORKER_FILE), "import \"/carbon_shim.js\";\nimport \"/bg.js\";\n");
         assert!(module.get("externally_connectable").is_none() && module.get("host_permissions").is_none());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_worker_that_is_no_file_of_its_own_is_refused() {
+        let root = std::env::temp_dir().join(format!("carbon-fit-{}", uuid::Uuid::new_v4()));
+        let dir = root.join("1");
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(root.join("bg.js"), "").unwrap();
+        for worker in ["src/../../bg.js", "../bg.js", "/../bg.js", "src", "gone.js", ""] {
+            let _ = std::fs::remove_file(dir.join(SHIM_FILE));
+            assert!(fit(&dir, &mut json!({ "background": { "service_worker": worker } })).is_err(), "{worker}");
+        }
+        assert!(!root.join(WORKER_FILE).exists() && !dir.join("src").join(WORKER_FILE).exists());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

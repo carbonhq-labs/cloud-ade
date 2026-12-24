@@ -11,6 +11,13 @@ pub struct Access {
     /// Chrome would let it reach only a page its button was pressed on.
     #[serde(default)]
     pressed: bool,
+    /// The manifest's own words, for telling whether an update asks for more.
+    #[serde(default)]
+    hosts: Vec<String>,
+    #[serde(default)]
+    scripts: Vec<String>,
+    #[serde(default)]
+    permissions: Vec<String>,
 }
 
 const EVERY: &str = "*";
@@ -20,12 +27,13 @@ impl Access {
         let strings = |value: &Value| -> Vec<String> {
             value.as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect()
         };
-        let mut patterns = strings(&manifest["host_permissions"]);
-        for script in manifest["content_scripts"].as_array().into_iter().flatten() {
-            patterns.extend(strings(&script["matches"]));
-        }
-        let mut access = Self::default();
-        for pattern in patterns {
+        let mut access = Self {
+            hosts: strings(&manifest["host_permissions"]),
+            scripts: manifest["content_scripts"].as_array().into_iter().flatten().flat_map(|script| strings(&script["matches"])).collect(),
+            permissions: strings(&manifest["permissions"]),
+            ..Self::default()
+        };
+        for pattern in access.hosts.iter().chain(&access.scripts).cloned().collect::<Vec<_>>() {
             match site(&pattern) {
                 Some(site) if !access.sites.contains(&site) => access.sites.push(site),
                 None if pattern.starts_with("file:") => access.add("Read files you open in the browser"),
@@ -41,10 +49,14 @@ impl Access {
         access.pressed = needs_every_site(manifest);
         if access.pressed {
             access.sites = vec![EVERY.into()];
+            access.hosts.push("<all_urls>".into());
         }
-        for permission in strings(&manifest["permissions"]) {
-            if let Some(line) = sentence(&permission) {
-                access.add(line);
+        for permission in access.permissions.clone() {
+            match sentence(&permission) {
+                Some(line) => access.add(line),
+                None if HARMLESS.contains(&permission.as_str()) || QUIET.contains(&permission.as_str()) => {}
+                // Better said badly than not at all.
+                None => access.add(&format!("Use Chrome’s “{permission}” feature")),
             }
         }
         access
@@ -71,14 +83,44 @@ impl Access {
         sites.into_iter().chain(self.can.iter().cloned()).collect()
     }
 
-    /// Whether it asks for anything `old` did not have.
+    /// Whether it asks for anything `old` did not have. Judged on what the
+    /// manifest says and never on the lines above, which fold a lot into one.
     pub fn grew_from(&self, old: &Self) -> bool {
-        let covered = |site: &String| {
-            old.sites.iter().any(|had| had == EVERY || had == site || site.strip_suffix(had.as_str()).is_some_and(|rest| rest.ends_with('.')))
-        };
-        !self.sites.iter().all(covered) || !self.can.iter().all(|line| old.can.contains(line))
+        let within = |pattern: &String, had: &[&[String]]| had.iter().any(|had| had.iter().any(|had| covers(had, pattern)));
+        !self.hosts.iter().all(|p| within(p, &[&old.hosts]))
+            // A right to a site takes in running a script on it, and not the
+            // other way round.
+            || !self.scripts.iter().all(|p| within(p, &[&old.scripts, &old.hosts]))
+            || !self.permissions.iter().all(|p| old.permissions.contains(p) || HARMLESS.contains(&p.as_str()))
     }
 }
+
+/// Whether match pattern `had` takes in everything `wanted` does.
+fn covers(had: &str, wanted: &str) -> bool {
+    if had == wanted {
+        return true;
+    }
+    let parts = |pattern: &str| -> Option<(String, String, String)> {
+        let (scheme, rest) = if pattern == "<all_urls>" { ("*", "*/*") } else { pattern.split_once("://")? };
+        let (host, path) = rest.split_once('/')?;
+        Some((scheme.to_owned(), host.to_lowercase(), path.to_owned()))
+    };
+    let (Some(had), Some(wanted)) = (parts(had), parts(wanted)) else { return false };
+    let scheme = had.0 == wanted.0 || (had.0 == "*" && ["http", "https", "ws", "wss"].contains(&wanted.0.as_str()));
+    let host = had.1 == "*" || had.1 == wanted.1 || had.1.strip_prefix("*.").is_some_and(|base| {
+        let host = wanted.1.strip_prefix("*.").unwrap_or(&wanted.1);
+        host == base || host.strip_suffix(base).is_some_and(|rest| rest.ends_with('.'))
+    });
+    let path = had.2 == wanted.2 || had.2.strip_suffix('*').is_some_and(|start| !start.contains('*') && wanted.2.starts_with(start));
+    scheme && host && path
+}
+
+/// What an update may start using unasked: none of it reaches the reader's
+/// pages, data or Mac.
+const HARMLESS: [&str; 13] = [
+    "activeTab", "alarms", "contextMenus", "declarativeContent", "fontSettings", "gcm", "idle", "offscreen", "scripting", "sidePanel",
+    "storage", "tts", "unlimitedStorage",
+];
 
 /// Whether it lives off `activeTab`, with no right to every site besides.
 pub fn needs_every_site(manifest: &Value) -> bool {
@@ -99,9 +141,17 @@ fn site(pattern: &str) -> Option<String> {
     Some(host.strip_prefix("*.").unwrap_or(host).to_owned()).filter(|h| !h.is_empty())
 }
 
+/// Reaches a little, and Chrome asks nothing for it either. An update that
+/// starts using one still waits for a yes.
+const QUIET: [&str; 13] = [
+    "commands", "declarativeNetRequestFeedback", "dns", "identity", "power", "processes", "search", "sessions", "system.cpu",
+    "system.display", "system.memory", "system.storage", "tabGroups",
+];
+
 /// None for what every extension has and what touches nothing of the reader's.
 fn sentence(permission: &str) -> Option<&'static str> {
     Some(match permission {
+        "cookies" => "Read and change the cookies that keep you signed in, on the sites it can read",
         "debugger" => "Take full control of any tab",
         "nativeMessaging" => "Talk to other apps on this Mac",
         "tabs" | "webNavigation" | "topSites" | "favicon" => "See the address and title of your tabs",
@@ -151,6 +201,7 @@ mod tests {
             assert_eq!(access.lines(), ["Read and change everything on every website"]);
         }
         assert!(Access::of(&json!({ "permissions": ["storage", "alarms"] })).lines().is_empty());
+        assert_eq!(Access::of(&json!({ "permissions": ["newThing"] })).lines(), ["Use Chrome’s “newThing” feature"]);
     }
 
     #[test]
@@ -166,7 +217,17 @@ mod tests {
         let access = |hosts: &[&str], can: &[&str]| Access::of(&json!({ "host_permissions": hosts, "permissions": can }));
         let old = access(&["https://*.example.com/*"], &["tabs"]);
         assert!(!old.grew_from(&old));
-        assert!(!access(&["https://mail.example.com/*"], &["storage", "webNavigation"]).grew_from(&old));
+        assert!(!access(&["https://mail.example.com/a*"], &["storage", "tabs"]).grew_from(&old));
+        // The same line on the card, and more behind it.
+        assert!(access(&["https://*.example.com/*"], &["tabs", "webNavigation"]).grew_from(&old));
+        assert!(access(&["https://*.example.com/*"], &["tabs", "cookies"]).grew_from(&old));
+        let one = access(&["https://a.test/x*"], &[]);
+        for wider in ["*://a.test/x*", "http://a.test/x*", "https://*.a.test/x*", "https://b.a.test/x*", "https://a.test/*", "file:///*"] {
+            assert!(access(&[wider], &[]).grew_from(&one), "{wider}");
+        }
+        assert!(!access(&["https://a.test/xy"], &[]).grew_from(&one));
+        let script = |site: &str| Access::of(&json!({ "content_scripts": [{ "matches": [site] }] }));
+        assert!(!script("https://a.test/x*").grew_from(&one) && one.grew_from(&script("https://a.test/x*")));
         assert!(access(&["https://notexample.com/*"], &[]).grew_from(&old));
         assert!(access(&["<all_urls>"], &[]).grew_from(&old));
         assert!(access(&[], &["debugger"]).grew_from(&old));

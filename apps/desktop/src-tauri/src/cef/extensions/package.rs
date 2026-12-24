@@ -8,7 +8,7 @@ use super::access::Access;
 use super::fit;
 use base64::Engine;
 use ring::digest::{digest, SHA256};
-use ring::signature::{UnparsedPublicKey, ECDSA_P256_SHA256_ASN1, RSA_PKCS1_2048_8192_SHA256};
+use ring::signature::{UnparsedPublicKey, ECDSA_P256_SHA256_ASN1, RSA_PKCS1_1024_8192_SHA256_FOR_LEGACY_USE_ONLY as RSA};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
@@ -25,6 +25,9 @@ const MAX_UNPACKED: u64 = 600 << 20;
 const MAX_FILES: usize = 30_000;
 const MAX_ICON: u64 = 512 << 10;
 
+/// Ends the name of a directory still being unpacked.
+pub const BUILDING: &str = ".tmp";
+
 const BROKEN: &str = "The Web Store sent a damaged package. Try again.";
 const UNSIGNED: &str = "This package isn’t signed by the Chrome Web Store, so Carbon didn’t add it.";
 
@@ -35,7 +38,16 @@ pub fn is_id(id: &str) -> bool {
 /// What an extension is called: the first half of its key's hash, spelled in
 /// a–p.
 pub fn id_of(key: &[u8]) -> String {
-    digest(&SHA256, key).as_ref()[..16].iter().flat_map(|b| [b >> 4, b & 15]).map(|n| char::from(b'a' + n)).collect()
+    spelled(&digest(&SHA256, key).as_ref()[..16])
+}
+
+fn spelled(raw: &[u8]) -> String {
+    raw.iter().flat_map(|b| [b >> 4, b & 15]).map(|n| char::from(b'a' + n)).collect()
+}
+
+/// Names one package for good, so a yes to it is never taken for another.
+pub fn seal(crx: &[u8]) -> String {
+    digest(&SHA256, crx).as_ref().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 pub struct Package<'a> {
@@ -69,6 +81,11 @@ pub fn open<'a>(crx: &'a [u8], id: &str) -> Result<Package<'a>, String> {
         }
     }
     let signed = signed.ok_or(BROKEN)?;
+    // The id its developer signed it for, beside the one its key gives.
+    let declared = fields(signed).and_then(|all| all.into_iter().find(|(field, _)| *field == 1)).map(|(_, raw)| spelled(raw));
+    if declared.as_deref() != Some(id) {
+        return Err(UNSIGNED.into());
+    }
     let mut message = b"CRX3 SignedData\0".to_vec();
     message.extend((signed.len() as u32).to_le_bytes());
     message.extend(signed);
@@ -82,8 +99,10 @@ pub fn open<'a>(crx: &'a [u8], id: &str) -> Result<Package<'a>, String> {
             continue;
         }
         let bits = public_bits(public).ok_or(BROKEN)?;
+        // Extensions from Chrome's first years, LastPass and Tampermonkey among
+        // them, have keys of 1024 bits. The store's own covers the same bytes.
         let checked = if rsa {
-            UnparsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, bits).verify(&message, signature)
+            UnparsedPublicKey::new(&RSA, bits).verify(&message, signature)
         } else {
             UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, bits).verify(&message, signature)
         };
@@ -175,7 +194,8 @@ impl Package<'_> {
         let text = |key: &str| translated(manifest[key].as_str().unwrap_or(""), &messages);
         let page = |value: &Value| value.as_str().filter(|p| !p.is_empty()).map(|p| p.trim_start_matches('/').to_owned());
         Ok(Details {
-            name: Some(text("name")).filter(|n| !n.is_empty()).ok_or(BROKEN)?,
+            // Chrome takes no longer one either.
+            name: Some(text("name").chars().take(75).collect::<String>()).filter(|n| !n.is_empty()).ok_or(BROKEN)?,
             version: page(&manifest["version"]).filter(|v| is_version(v)).ok_or(BROKEN)?,
             description: text("description"),
             icon: icon(&mut archive, &manifest),
@@ -188,7 +208,9 @@ impl Package<'_> {
     /// Writes the files to `to`, which must not exist. Built beside it and
     /// renamed, so half an extension is never found there.
     pub fn unpack(&self, to: &Path) -> Result<(), String> {
-        let building = to.with_extension("tmp");
+        let mut building = to.as_os_str().to_owned();
+        building.push(BUILDING);
+        let building = std::path::PathBuf::from(building);
         let _ = std::fs::remove_dir_all(&building);
         let written = self.write(&building).and_then(|()| std::fs::rename(&building, to).map_err(|e| e.to_string()));
         if written.is_err() {
@@ -216,8 +238,13 @@ impl Package<'_> {
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
+            // Two names one file here, as `bg.js` and `BG.js` are on a Mac,
+            // would run as something nobody looked at.
+            let mut file = std::fs::File::create_new(&path).map_err(|e| match e.kind() {
+                std::io::ErrorKind::AlreadyExists => "two of its files have the same name on this Mac".into(),
+                _ => e.to_string(),
+            })?;
             // Counted as it is written: the size in the archive is its own claim.
-            let mut file = std::fs::File::create(&path).map_err(|e| e.to_string())?;
             let wrote = std::io::copy(&mut (&mut entry).take(left + 1), &mut file).map_err(|e| e.to_string())?;
             left = left.checked_sub(wrote).ok_or("it is too large")?;
         }
@@ -331,8 +358,16 @@ fn messages(archive: &mut Archive, manifest: &Value) -> HashMap<String, String> 
 
 fn translated(text: &str, messages: &HashMap<String, String>) -> String {
     let found = text.strip_prefix("__MSG_").and_then(|t| t.strip_suffix("__")).and_then(|name| messages.get(&name.to_lowercase()));
-    // One line in a card, whatever the extension wrote.
-    found.map_or(text, String::as_str).split_whitespace().collect::<Vec<_>>().join(" ").chars().take(300).collect()
+    // One line in a card, whatever the extension wrote, that reads in the order
+    // it is written.
+    let shown: String = found.map_or(text, String::as_str).chars().filter(|c| c.is_whitespace() || !hidden(*c)).collect();
+    shown.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(300).collect()
+}
+
+/// Draws nothing, or turns the text around it.
+fn hidden(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
 }
 
 fn icon(archive: &mut Archive, manifest: &Value) -> Option<String> {
@@ -461,6 +496,23 @@ pub mod tests {
             assert!(done.is_ok() || std::fs::read_dir(&dir).unwrap().next().is_none(), "{name}");
             std::fs::remove_dir_all(dir).unwrap();
         }
+    }
+
+    #[test]
+    fn files_that_are_one_on_this_mac_are_refused() {
+        let manifest = ("manifest.json", r#"{"name":"x","version":"1","manifest_version":3}"#);
+        let dir = temp();
+        std::fs::write(dir.join("a"), "").unwrap();
+        // A disk that tells the two apart has nothing to refuse.
+        let same = dir.join("A").exists();
+        let done = package(&zipped(&[manifest, ("js/bg.js", "1"), ("js/BG.js", "2")])).unpack(&dir.join("1"));
+        assert_eq!(done.is_err(), same, "{done:?}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_name_reads_the_way_it_is_written() {
+        assert_eq!(translated("Safe\u{202e}gnp.exe\u{200b} \u{7}Tool\n One", &HashMap::new()), "Safegnp.exe Tool One");
     }
 
     #[test]

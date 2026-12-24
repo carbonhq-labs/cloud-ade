@@ -6,7 +6,7 @@
 const POPOUT = 900000;
 const numbers = new Map(); // DevTools target → tab id
 const popouts = new Map(); // tab id → the window it was opened as
-const listening = new Map(); // extension → events it has listeners for
+const listening = new Map(); // extension → what each of its contexts listens for, by context
 const asked = new Map();
 let state = { tabs: [], focused: chrome.windows.WINDOW_ID_NONE };
 let count = 0;
@@ -53,18 +53,20 @@ const reaches = (right, url) => right.hosts.some((pattern) => matches(pattern, u
 
 /** The tab as `id` may see it: its address and title only with a right to them. */
 function seenBy(right, id, tab) {
-  if (right.tabs || reaches(right, tab.url) || tab.url.startsWith(`chrome-extension://${id}/`)) return tab;
+  if (right.tabs || (tab.url && (reaches(right, tab.url) || tab.url.startsWith(`chrome-extension://${id}/`)))) return tab;
   const { url, title, favIconUrl, pendingUrl, ...rest } = tab;
   return rest;
 }
+/** The same, for an answer to `id`. */
+const shownTo = async (id, tab) => tab && seenBy(await rightsOf(id), id, tab);
 
 // One after another, so no extension hears of a tab before it was made.
 let telling = Promise.resolve();
 const tell = (...news) => (telling = telling.then(() => pass(...news)).catch(() => undefined));
 
 async function pass(name, args, { tab, only } = {}) {
-  for (const [id, events] of listening) {
-    if (!events.has(name) || (only && only !== id)) continue;
+  for (const [id, contexts] of listening) {
+    if (![...contexts.values()].some((events) => events.has(name)) || (only && only !== id)) continue;
     let given = args;
     if (tab) {
       const seen = seenBy(await rightsOf(id).catch(() => ({ hosts: [] })), id, tab);
@@ -142,7 +144,7 @@ async function open(id, { url, active = true, popout = false }) {
     popouts.set(number, { id: POPOUT + ++count, type: "popup" });
     Object.assign(tabOf(number) ?? {}, { windowId: popouts.get(number).id, index: 0 });
   }
-  return tabOf(number);
+  return shownTo(id, tabOf(number));
 }
 
 /** Signs in to another site in a tab, as Chrome does in a window of its own. */
@@ -173,9 +175,21 @@ async function signIn(id, { url, interactive }) {
   });
 }
 
+function listen(id, context, events) {
+  if (!listening.has(id)) listening.set(id, new Map());
+  listening.get(id).set(context, new Set(events));
+}
+// A page of an extension's, for as long as it is open.
+chrome.runtime.onConnectExternal.addListener((port) => {
+  const { id } = port.sender;
+  if (!id) return port.disconnect();
+  port.onMessage.addListener(({ events }) => listen(id, port, events));
+  port.onDisconnect.addListener(() => listening.get(id)?.delete(port));
+});
+
 const answers = {
   async listen(id, { events }) {
-    listening.set(id, new Set(events));
+    listen(id, "worker", events);
     return null;
   },
   async tabs(id) {
@@ -190,7 +204,7 @@ const answers = {
   /** Which tab the page asking is in. */
   async here(id, message, { tab }) {
     const known = tab && tabOf(tab.id);
-    return { id: tab?.id, known: !!known, tab: known ?? (tab && { ...tab, windowId: state.focused }) };
+    return { id: tab?.id, known: !!known, tab: await shownTo(id, known ?? (tab && { ...tab, windowId: state.focused })) };
   },
   signIn,
   async close(id, { ids }) {
@@ -208,7 +222,11 @@ const answers = {
   async capture(id, { format, quality }) {
     const tab = current();
     if (!tab) throw new Error("No active web contents to capture.");
-    if (!reaches(await rightsOf(id), tab.url)) throw new Error("Either the '<all_urls>' or 'activeTab' permission is required.");
+    // Every site and nothing less, as in Chrome: by the time the picture is
+    // taken the tab may be on another.
+    if (!(await rightsOf(id)).hosts.includes("<all_urls>") || !matches("<all_urls>", tab.url)) {
+      throw new Error("Either the '<all_urls>' or 'activeTab' permission is required.");
+    }
     const kind = format === "png" ? "png" : "jpeg";
     const { data } = await carbonDoes("capture", { target: targetOf(tab.id), format: kind, ...(kind === "jpeg" && { quality: quality ?? 90 }) });
     return `data:image/${kind};base64,${data}`;

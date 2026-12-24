@@ -7,13 +7,16 @@
 
   const BRIDGE = "%BRIDGE%";
   const roots = [chrome, globalThis.browser].filter((root, i, all) => root?.runtime && all.indexOf(root) === i);
+  // Chromium's own calls, taken before `put` below replaces them where they are.
   const real = {};
-  for (const api of ["tabs", "windows", "action", "sidePanel", "identity", "permissions"]) real[api] = chrome[api];
+  for (const api of ["tabs", "windows", "action", "sidePanel", "identity", "permissions"]) {
+    const own = chrome[api];
+    if (!own) continue;
+    real[api] = {};
+    for (const name in own) if (typeof own[name] === "function") real[api][name] = own[name].bind(own);
+  }
   const send = runtime.sendMessage.bind(runtime);
-  const native = (api, name) => {
-    const f = real[api]?.[name];
-    return f && f.bind(real[api]);
-  };
+  const native = (api, name) => real[api]?.[name];
 
   async function ask(carbon, details, tries = 20) {
     try {
@@ -60,17 +63,31 @@
   Object.defineProperty(globalThis, "carbonShim", { value: async () => (await ask("here")).id ?? null });
 
   // --- Events, which Carbon sends in as messages.
+  const inWorker = typeof document === "undefined";
   const events = new Map();
   let reported = "";
   let reporting;
-  function report() {
+  let line;
+  function report(wait = 0) {
     reporting ??= setTimeout(() => {
       reporting = undefined;
       const heard = [...events].filter(([, event]) => event.hasListeners()).map(([name]) => name).sort();
       if (heard.join() === reported) return;
       reported = heard.join();
-      ask("listen", { events: heard }).catch(() => { reported = ""; });
-    });
+      // The worker's word stands while it sleeps. A page's goes with the page,
+      // which is what a connection of its own tells Carbon.
+      if (inWorker) return void ask("listen", { events: heard }).catch(() => { reported = ""; });
+      if (!line) {
+        line = runtime.connect(BRIDGE);
+        line.onDisconnect.addListener(() => {
+          void runtime.lastError;
+          line = undefined;
+          reported = "";
+          report(1000);
+        });
+      }
+      line.postMessage({ events: heard });
+    }, wait);
   }
   function event(api, name) {
     const listeners = new Map();
@@ -93,7 +110,6 @@
     (tabId === undefined || tabId === id) && (windowId === undefined || windowId === tab.windowId)
     && (!urls || urls.some((pattern) => like(pattern, tab.url))) && (!properties || properties.some((name) => name in changed));
 
-  const inWorker = typeof document === "undefined";
   const outside = runtime.onMessageExternal;
   const hear = outside?.addListener.bind(outside);
   hear?.((message, sender, reply) => {

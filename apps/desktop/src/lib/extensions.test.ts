@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { badgeColor, storeExtension } from "@/lib/extensions";
+import { badgeColor, nextPress, storeExtension } from "@/lib/extensions";
 
 const ID = "nngceckbapebfimnlniiiahkandclblb";
 
@@ -21,4 +21,11 @@ test("nothing else does", () => {
 test("a badge with no colour of its own takes Chromium's", () => {
   expect(badgeColor([0, 0, 0, 0])).toBe("#1a73e8");
   expect(badgeColor([41, 78, 95, 255])).toBe("rgb(41 78 95)");
+});
+
+test("each press is numbered above the last, and above those before a reload", () => {
+  const before = Date.now();
+  const first = nextPress();
+  expect(first).toBeGreaterThanOrEqual(before);
+  expect(nextPress()).toBeGreaterThan(first);
 });

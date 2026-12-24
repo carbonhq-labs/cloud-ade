@@ -11,7 +11,7 @@ use cef::*;
 use objc2_app_kit::NSView;
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 use serde_json::json;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 /// Chrome's own limits.
@@ -22,13 +22,26 @@ const ESCAPE: i32 = 0x1b;
 struct Popup {
     /// Numbered with the tabs, as downloads are filed under one.
     number: i32,
-    extension: String,
+    /// The press it answers.
+    press: u64,
     browser: Option<Browser>,
     view: usize,
     placed: bool,
 }
 
 static OPEN: Mutex<Option<Popup>> = Mutex::new(None);
+/// The latest press, and the latest one the reader or Carbon is done with.
+static PRESSED: AtomicU64 = AtomicU64::new(0);
+static DONE: AtomicU64 = AtomicU64::new(0);
+
+/// Counts a press, before its extension is asked anything.
+pub fn pressed(press: u64) {
+    PRESSED.fetch_max(press, Ordering::SeqCst);
+}
+
+fn wanted(press: u64) -> bool {
+    press >= PRESSED.load(Ordering::SeqCst) && press > DONE.load(Ordering::SeqCst)
+}
 
 /// Whether the pump has a popup to run for.
 pub fn live() -> bool {
@@ -37,21 +50,25 @@ pub fn live() -> bool {
 
 /// Opens `url`, off screen until `place` says where. `session` is where its
 /// links and downloads go.
-pub async fn open(extension: String, url: String, session: String) -> Result<(), String> {
+pub async fn open(press: u64, extension: String, url: String, session: String) -> Result<(), String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
-    on_main(move || drop(tx.send(create(extension, url, session))))?;
+    on_main(move || drop(tx.send(create(press, extension, url, session))))?;
     rx.await.map_err(|_| "Chromium is closing.".to_owned())?
 }
 
-fn create(extension: String, url: String, session: String) -> Result<(), String> {
+fn create(press: u64, extension: String, url: String, session: String) -> Result<(), String> {
+    // The panel has moved on while its extension was asked.
+    if !wanted(press) {
+        return Ok(());
+    }
     shut();
     ensure_ready()?;
     let info = popup_window_info(MAX)?;
     let number = NEXT_TAB.fetch_add(1, Ordering::SeqCst);
     creation_started();
     let mut context = shared_context().inspect_err(|_| creation_ended())?;
-    *OPEN.lock().unwrap() = Some(Popup { number, extension: extension.clone(), browser: None, view: 0, placed: false });
-    let mut client = PopupClient::new(number, extension, session);
+    *OPEN.lock().unwrap() = Some(Popup { number, press, browser: None, view: 0, placed: false });
+    let mut client = PopupClient::new(number, press, extension, session);
     let made = browser_host_create_browser(
         Some(&info),
         Some(&mut client),
@@ -69,11 +86,11 @@ fn create(extension: String, url: String, session: String) -> Result<(), String>
 }
 
 /// Where the panel's slot is, in window points from the top left.
-pub fn place(extension: String, slot: super::Slot) -> Result<(), String> {
+pub fn place(press: u64, slot: super::Slot) -> Result<(), String> {
     on_main(move || {
         let (view, browser) = {
             let mut open = OPEN.lock().unwrap();
-            let Some(popup) = open.as_mut().filter(|p| p.extension == extension && p.view != 0) else { return };
+            let Some(popup) = open.as_mut().filter(|p| p.press == press && p.view != 0) else { return };
             let first = !std::mem::replace(&mut popup.placed, true);
             (popup.view, popup.browser.clone().filter(|_| first))
         };
@@ -89,26 +106,29 @@ pub fn place(extension: String, slot: super::Slot) -> Result<(), String> {
     })
 }
 
-/// The panel let go of it. Named, or a late one would take its successor.
-pub fn close(extension: String) -> Result<(), String> {
+/// The panel let go of the popup of a press, which may have yet to open.
+pub fn close(press: u64) -> Result<(), String> {
+    DONE.fetch_max(press, Ordering::SeqCst);
     on_main(move || {
-        if OPEN.lock().unwrap().as_ref().is_some_and(|p| p.extension == extension) {
+        if OPEN.lock().unwrap().as_ref().is_some_and(|p| p.press <= press) {
             shut();
         }
     })
 }
 
-/// Carbon or the popup itself ends it, which the panel has yet to hear.
+/// Carbon ends whichever is open or on its way.
 pub fn dismiss() {
-    let open = OPEN.lock().unwrap().as_ref().map(|p| p.extension.clone());
-    if let Some(extension) = open {
-        told_closed(&extension);
-        let _ = close(extension);
-    }
+    end(PRESSED.load(Ordering::SeqCst));
 }
 
-fn told_closed(extension: &str) {
-    emit("browser_extension_popup_closed", json!({ "id": extension }));
+/// Ends one the panel still shows.
+fn end(press: u64) {
+    told_closed(press);
+    let _ = close(press);
+}
+
+fn told_closed(press: u64) {
+    emit("browser_extension_popup_closed", json!({ "press": press }));
 }
 
 fn shut() {
@@ -123,7 +143,7 @@ fn shut() {
 }
 
 /// A link out of the popup, which Chrome opens beside it and closes it for.
-fn leave(session: &str, url: String) {
+fn leave(press: u64, session: &str, url: String) {
     if !["https:", "http:", EXTENSION].iter().any(|scheme| url.starts_with(scheme)) {
         return;
     }
@@ -133,7 +153,7 @@ fn leave(session: &str, url: String) {
         if let Err(e) = load(session, url, LoadTarget::Reader(None), true) {
             eprintln!("cef: an extension’s link did not open: {e}");
         }
-        dismiss();
+        end(press);
         tabs::changed();
     });
 }
@@ -141,22 +161,23 @@ fn leave(session: &str, url: String) {
 wrap_client! {
     struct PopupClient {
         number: i32,
+        press: u64,
         extension: String,
         session: String,
     }
 
     impl Client {
         fn life_span_handler(&self) -> Option<LifeSpanHandler> {
-            Some(PopupLife::new(self.number, self.extension.clone(), self.session.clone()))
+            Some(PopupLife::new(self.number, self.press, self.session.clone()))
         }
         fn display_handler(&self) -> Option<DisplayHandler> {
-            Some(PopupDisplay::new(self.extension.clone()))
+            Some(PopupDisplay::new(self.press))
         }
         fn request_handler(&self) -> Option<RequestHandler> {
-            Some(PopupRequests::new(self.extension.clone(), self.session.clone()))
+            Some(PopupRequests::new(self.press, self.extension.clone(), self.session.clone()))
         }
         fn keyboard_handler(&self) -> Option<KeyboardHandler> {
-            Some(PopupKeys::new())
+            Some(PopupKeys::new(self.press))
         }
         fn download_handler(&self) -> Option<DownloadHandler> {
             Some(downloads::CarbonDownload::new(self.session.clone(), self.number))
@@ -167,7 +188,7 @@ wrap_client! {
 wrap_life_span_handler! {
     struct PopupLife {
         number: i32,
-        extension: String,
+        press: u64,
         session: String,
     }
 
@@ -208,7 +229,7 @@ wrap_life_span_handler! {
             _extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut ::std::os::raw::c_int>,
         ) -> ::std::os::raw::c_int {
-            leave(&self.session, target_url.map(CefString::to_string).unwrap_or_default());
+            leave(self.press, &self.session, target_url.map(CefString::to_string).unwrap_or_default());
             1
         }
 
@@ -228,7 +249,7 @@ wrap_life_span_handler! {
             downloads::close_tab(self.number);
             // Still on record: the page closed itself.
             if OPEN.lock().unwrap().take_if(|p| p.number == self.number).is_some() {
-                told_closed(&self.extension);
+                told_closed(self.press);
             }
         }
     }
@@ -236,14 +257,14 @@ wrap_life_span_handler! {
 
 wrap_display_handler! {
     struct PopupDisplay {
-        extension: String,
+        press: u64,
     }
 
     impl DisplayHandler {
         /// The panel makes room and answers with `place`.
         fn on_auto_resize(&self, _browser: Option<&mut Browser>, new_size: Option<&Size>) -> ::std::os::raw::c_int {
             if let Some(size) = new_size {
-                emit("browser_extension_popup_size", json!({ "id": self.extension, "width": size.width, "height": size.height }));
+                emit("browser_extension_popup_size", json!({ "press": self.press, "width": size.width, "height": size.height }));
             }
             1
         }
@@ -252,6 +273,7 @@ wrap_display_handler! {
 
 wrap_request_handler! {
     struct PopupRequests {
+        press: u64,
         extension: String,
         session: String,
     }
@@ -272,7 +294,7 @@ wrap_request_handler! {
             if frame.is_main() == 0 || url.starts_with(&format!("{EXTENSION}//{}/", self.extension)) {
                 return 0;
             }
-            leave(&self.session, url);
+            leave(self.press, &self.session, url);
             1
         }
 
@@ -283,23 +305,43 @@ wrap_request_handler! {
             _error_code: ::std::os::raw::c_int,
             _error_string: Option<&CefString>,
         ) {
-            dismiss();
+            end(self.press);
         }
     }
 }
 
 wrap_keyboard_handler! {
-    struct PopupKeys;
+    struct PopupKeys {
+        press: u64,
+    }
 
     impl KeyboardHandler {
         /// Keys the popup did not take. None goes on to the app's shortcuts,
         /// which act on the tab behind it.
         fn on_key_event(&self, _browser: Option<&mut Browser>, event: Option<&KeyEvent>, os_event: NativeKeyEvent<'_>) -> ::std::os::raw::c_int {
             if event.is_some_and(|e| e.type_ == KeyEventType::RAWKEYDOWN && e.windows_key_code == ESCAPE) {
-                dismiss();
+                end(self.press);
                 return 1;
             }
             has_no_character(os_event) as _
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_late_answer_opens_nothing_over_a_later_press() {
+        pressed(5);
+        assert!(wanted(5));
+        pressed(6);
+        pressed(4);
+        assert!(!wanted(5) && wanted(6));
+        DONE.fetch_max(6, Ordering::SeqCst);
+        assert!(!wanted(6));
+        pressed(7);
+        assert!(wanted(7));
     }
 }

@@ -19,7 +19,7 @@ const icon = (fill: string, path: string) =>
 const EVERY = "Read and change everything on every website";
 const extension = (id: string, name: string, rest: Partial<Extension> = {}): Extension => ({
   id: id.repeat(32), name, description: "", version: "1.0", icon: null, enabled: true, waiting: false,
-  access: [EVERY], asks: null, options: null, fills: null, ...rest,
+  access: [EVERY], asks: null, seal: null, options: null, fills: null, ...rest,
 });
 const BITWARDEN = extension("n", "Bitwarden Password Manager", {
   description: "At home, at work, or on the go, Bitwarden easily secures all your passwords, passkeys, and sensitive information",
@@ -39,7 +39,7 @@ const callbacks = new Map<number, (event: unknown) => void>();
 const listeners = new Map<string, Set<(event: unknown) => void>>();
 const log: string[] = [];
 let next = 1;
-let popup: { id: string; slot: Slot | null } | null = null;
+let popup: { press: number; slot: Slot | null } | null = null;
 let redraw = () => {};
 const tell = (event: string, payload: unknown = {}) => listeners.get(event)?.forEach((hear) => hear({ event, id: 0, payload }));
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -89,12 +89,13 @@ Object.assign(window, {
           }));
         case "browser_extension_press": {
           const size = SIZES[id[0]!] ?? { width: 300, height: 200 };
-          popup = { id, slot: null };
-          setTimeout(() => tell("browser_extension_popup_size", { id, ...size }), 350);
+          const press = args.press as number;
+          popup = { press, slot: null };
+          setTimeout(() => tell("browser_extension_popup_size", { press, ...size }), 350);
           return true;
         }
         case "browser_extension_popup":
-          if (popup?.id === id) popup = args.slot ? { id, slot: args.slot as Slot } : null;
+          if (popup && popup.press === args.press) popup = args.slot ? { ...popup, slot: args.slot as Slot } : null;
           redraw();
           return null;
         default: return null;

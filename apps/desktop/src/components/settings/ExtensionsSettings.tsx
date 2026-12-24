@@ -62,7 +62,7 @@ function ExtensionRow({ extension }: { extension: Extension }) {
           <label htmlFor={id} className="block truncate text-ui font-medium">{extension.name}</label>
           <p className="truncate text-ui text-muted-foreground" title={extension.description}>
             {extension.waiting ? "Starts when Carbon restarts"
-              : extension.fills === "yes" && extension.enabled ? "Saves and fills passwords on pages"
+              : extension.fills === "yes" && extension.enabled ? "Carbon leaves passwords on pages to it"
               : extension.description || `Version ${extension.version}`}
           </p>
         </div>
@@ -74,7 +74,7 @@ function ExtensionRow({ extension }: { extension: Extension }) {
             <DropdownMenuItem onSelect={() => setReading(!reading)}>{reading ? "Hide what it can access" : "See what it can access"}</DropdownMenuItem>
             {extension.fills && (
               <DropdownMenuCheckboxItem checked={extension.fills === "yes"} onCheckedChange={(on) => run({ kind: "fill", on })}>
-                Fill passwords instead of Carbon
+                Stop Carbon’s own password offers
               </DropdownMenuCheckboxItem>
             )}
             <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(true)}>Remove</DropdownMenuItem>
@@ -91,10 +91,10 @@ function ExtensionRow({ extension }: { extension: Extension }) {
       {extension.asks && (
         <div className="flex items-start gap-3 pl-9">
           <div className="min-w-0 flex-1 text-ui">
-            <p>{news.length ? "An update is waiting. It also wants to:" : "An update is waiting. It wants to run on more websites."}</p>
+            <p>{news.length ? "An update is waiting. It also wants to:" : "An update is waiting. It asks for wider access than before."}</p>
             {news.length > 0 && <Access lines={news} className="mt-1" />}
           </div>
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => run({ kind: "agree" })}>Allow</Button>
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => run({ kind: "agree", seal: extension.seal })}>Allow</Button>
         </div>
       )}
       {problem && <p role="alert" className="pl-9 text-ui text-destructive">{problem}</p>}

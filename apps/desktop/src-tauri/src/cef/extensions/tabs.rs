@@ -1,7 +1,7 @@
 //! Tells Carbon's own extension which tabs there are, and does what the other
 //! extensions ask of them through it.
 
-use super::super::{EXTENSION, activate, automation, browser_close, emit, extension_windows, load, LoadTarget};
+use super::super::{EXTENSION, activate, automation, browser_close, emit, extension_windows, load, web_since, LoadTarget};
 use super::{bridge, popup, LOADED};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -188,7 +188,15 @@ async fn answer(asked: &Value) -> Result<Value, String> {
             if asked["quality"].is_number() {
                 wanted["quality"] = asked["quality"].clone();
             }
-            automation::cdp(target()?, "Page.captureScreenshot", wanted).await
+            // The page it asked about may have given way, and no extension
+            // gets a picture of another's page.
+            const GONE: &str = "No active web contents to capture.";
+            let tab = target()?;
+            let front = front();
+            let in_front = extension_windows().0.iter().any(|w| Some(&w.session) == front.as_ref() && w.tabs.iter().any(|t| t.id == tab && t.active));
+            let before = web_since(tab).filter(|_| in_front).ok_or(GONE)?;
+            let taken = automation::cdp(tab, "Page.captureScreenshot", wanted).await?;
+            if web_since(tab) == Some(before) { Ok(taken) } else { Err(GONE.into()) }
         }
         "popup" => {
             emit("browser_extension_popup", json!({ "id": asked["extension"] }));

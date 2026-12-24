@@ -13,6 +13,8 @@ CEF 154.0.34, windowless Alloy tabs, extensions unpacked from the Web Store's ow
 | 1Password 8.12.50 | yes | Popup draws its lock screen. Finds no desktop app until its native messaging file is copied over. Signing in not tested. |
 | React DevTools 8.0.1 | yes | Its hook is in the page. The panel inside Developer Tools not tested: that opens a window. |
 
+Also installed and started, with nothing further tried: Dark Reader, Grammarly, Tampermonkey, Vimium, Google Translate, Honey, AdBlock, Adblock Plus, Loom, MetaMask, and the other password managers Carbon knows (LastPass, Dashlane, NordPass, Proton Pass, Keeper, Enpass, KeePassXC, RoboForm, iCloud Passwords).
+
 | Chromium feature | In an Alloy tab |
 |---|---|
 | Content scripts, `declarativeNetRequest`, `webRequest`, `webNavigation`, storage, `contextMenus.create` | work |
@@ -30,7 +32,7 @@ CEF 154.0.34, windowless Alloy tabs, extensions unpacked from the Web Store's ow
 
 - An **Add to Carbon** button on Web Store pages, with what the extension can access shown before confirming. Settings lists what is installed.
 - One puzzle button in the toolbar with the list. No pins.
-- Installing a password manager asks once which one offers to save and fill. If it is the extension, Carbon's vault stops prompting on pages and stays for the key button and for agents.
+- Installing a password manager asks once whether Carbon should stop its own offers to save and fill. If so, the vault stays for the key button and for agents. Carbon cannot quieten the extension's offers, so it does not claim to.
 
 Taken without asking: agents cannot open an extension's pages, since a password manager's popup is one. Clearing browsing data keeps extensions installed and resets their data, which lives in the profile.
 

@@ -16,7 +16,7 @@
 //! copy for both. See HEADLESS-PLAN.md.
 
 use super::{
-    activate_tab, active_id, awake, browser_dir, close_tab, cover, emit, nav, open_since, open_url, password_for, reader_tab, relayout,
+    activate_tab, active_id, awake, browser_dir, close_tab, cover, emit, nav, on_extension, open_since, open_url, password_for, reader_tab, relayout,
     reusable_tabs, reveal_for_input, send_cdp, set_zoom, tab_state, tabs_of, touch, uncover, TabInfo,
 };
 use base64::Engine;
@@ -237,9 +237,15 @@ const PRIVATE: &str = "Carbon filled in a saved password or code on this page, s
 const EXTENSION_PAGE: &str = "This tab shows an extension’s own page, which agents can’t see or use. Open another tab.";
 
 /// Why `open_since` keeps a tab from agents.
-fn private(tab: i32) -> String {
-    let extension = tab_state(tab).is_some_and(|(url, ..)| url.starts_with("chrome-extension:"));
-    if extension { EXTENSION_PAGE } else { PRIVATE }.into()
+pub(super) fn private(tab: i32) -> String {
+    if on_extension(tab) { EXTENSION_PAGE } else { PRIVATE }.into()
+}
+
+/// A tab's address and title as an agent may know them. An extension's page can
+/// carry an account or a vault's item in either.
+fn known(tab: i32) -> Option<(String, String)> {
+    let (url, title, _) = tab_state(tab)?;
+    Some(if on_extension(tab) { ("chrome-extension:".into(), "An extension’s page".into()) } else { (url, title) })
 }
 
 /// Every picture an agent gets of a page. Judged on both sides of the capture:
@@ -403,7 +409,8 @@ fn ask(tab: i32, method: &str, params: Value) -> Result<(i32, oneshot::Receiver<
     let (tx, rx) = oneshot::channel();
     PENDING.lock().unwrap().get_or_insert_with(HashMap::new).insert((tab, id), tx);
     let message = json!({ "id": id, "method": method, "params": params });
-    if let Err(e) = send_cdp(tab, id, message) {
+    let since = GUARD.try_with(|g| *g).ok().flatten().filter(|(guarded, _)| *guarded == tab).map(|(_, since)| since);
+    if let Err(e) = send_cdp(tab, id, message, since) {
         if let Some(m) = PENDING.lock().unwrap().as_mut() {
             m.remove(&(tab, id));
         }
@@ -447,6 +454,7 @@ pub async fn secret_handoff(args: Value) -> Reply {
         else { args["prepared"]["tab"].as_i64().and_then(|t| i32::try_from(t).ok()).ok_or("The approved tab is unavailable.")? };
     if !tabs_of(session).iter().any(|t| t.id == tab) { return Err("The approved tab closed. Ask for a new hand-off.".into()); }
     awake(tab).await.map_err(|_| "The approved tab is unavailable.")?;
+    if on_extension(tab) { return Err(EXTENSION_PAGE.into()); }
     let submitting = args["action"] == "submit";
     let _private = if submitting {
         if !SECRET_TABS.lock().unwrap().insert(tab) { return Err("A hand-off is already running in this tab.".into()); }
@@ -615,6 +623,10 @@ fn current(session: &str) -> Option<i32> {
 }
 
 fn driven_tab(session: &str) -> Result<i32, String> {
+    // The one `run` judged: another verb may have moved the agent on since.
+    if let Ok(Some((tab, _))) = GUARD.try_with(|g| *g) {
+        return Ok(tab);
+    }
     current(session).ok_or_else(|| {
         "you have no tab open in this session's browser; `carbon browser open <url>` first".to_string()
     })
@@ -693,8 +705,8 @@ async fn resolve(session: &str) -> Result<(), String> {
 }
 
 fn page(tab: i32) -> (String, Value) {
-    match tab_state(tab) {
-        Some((url, title, _)) => {
+    match known(tab) {
+        Some((url, title)) => {
             let text = if title.is_empty() { url.clone() } else { format!("{title} — {url}") };
             (text, json!({ "url": url, "title": title }))
         }
@@ -855,6 +867,7 @@ pub async fn run(session: &str, action: BrowserAction, frame: bool) -> Answer {
     if let (Some(tab), None) = (guarded, since) {
         return Err(private(tab));
     }
+    let guard = guarded.zip(since);
     if let Some(tab) = tab {
         // Claimed before the verb runs: a handed-over tab claimed after would
         // be whichever the reader clicked meanwhile.
@@ -872,7 +885,7 @@ pub async fn run(session: &str, action: BrowserAction, frame: bool) -> Answer {
     let run = NEXT_RUN.fetch_add(1, AtomicOrdering::Relaxed);
     RUN.scope(run, async {
         emit_driven(session, tab, verb.as_deref());
-        let mut answer = perform(session, action).await;
+        let mut answer = GUARD.scope(guard, perform(session, action)).await;
         // Filled while this ran: what it read may be the password. A tab this
         // closed has no count left, and nothing to hide.
         if let Some(tab) = guarded.filter(|tab| open_since(*tab).is_none_or(|now| Some(now) > since)) {
@@ -922,7 +935,7 @@ async fn attach_frame(session: &str, tab: i32, answer: &mut Answer) {
     let Ok(reply) = picture(tab, params).await else { return };
     let Some(shot) = reply["data"].as_str().map(str::to_string) else { return };
     let Ok(Some(jpeg)) = tokio::task::spawn_blocking(move || shrink_frame(&shot)).await else { return };
-    let (url, title, _) = tab_state(tab).unwrap_or_default();
+    let (url, title) = known(tab).unwrap_or_default();
     if !data.is_object() {
         *data = json!({});
     }
@@ -950,6 +963,9 @@ tokio::task_local! {
     /// The `run` a verb is inside, so a mark made deep in `perform` — a tab
     /// it opened — closes with the rest of that verb's.
     static RUN: u64;
+    /// The tab a verb was let near, and `open_since` as it was then. Nothing it
+    /// sends reaches the tab once that has changed.
+    static GUARD: Option<(i32, u64)>;
 }
 
 /// Tells the pane the agent is acting on `tab`, so the strip can mark it and
@@ -1038,7 +1054,10 @@ async fn perform(session: &str, action: BrowserAction) -> Answer {
             };
             let data = tabs
                 .iter()
-                .map(|t| json!({ "id": t.id, "active": Some(t.id) == mine, "url": t.url, "title": t.title, "discarded": t.discarded }))
+                .map(|t| {
+                    let (url, title) = known(t.id).unwrap_or_default();
+                    json!({ "id": t.id, "active": Some(t.id) == mine, "url": url, "title": title, "discarded": t.discarded })
+                })
                 .collect();
             Ok((text, Value::Array(data)))
         }

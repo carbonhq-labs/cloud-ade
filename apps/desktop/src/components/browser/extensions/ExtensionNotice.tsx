@@ -72,7 +72,7 @@ function AddDialog({ extension, onClose }: { extension: Extension; onClose: () =
   const add = () => {
     setBusy(true);
     setProblem(null);
-    void addExtension(extension.id)
+    void addExtension(extension)
       .then(onClose)
       .catch((error: unknown) => {
         setProblem(String(error));
@@ -85,12 +85,14 @@ function AddDialog({ extension, onClose }: { extension: Extension; onClose: () =
         <div className="flex items-center gap-3">
           <ExtensionIcon src={extension.icon} className="size-9" />
           <div className="min-w-0">
-            <DialogTitle className="truncate">Add {extension.name}?</DialogTitle>
+            {/* Whole and on its own, so a name can hide none of itself and turn none of the question. */}
+            <DialogTitle className="wrap-anywhere">Add <bdi>{extension.name}</bdi>?</DialogTitle>
             <DialogDescription>{extension.access.length ? "It will be able to:" : "It asks for no special access."}</DialogDescription>
           </div>
         </div>
         {extension.access.length > 0 && <Access lines={extension.access} className="max-h-56 overflow-y-auto" />}
         <p className="text-ui text-muted-foreground">It runs in every session’s browser, on the accounts you’re signed in to there.</p>
+        <p className="text-ui wrap-anywhere text-muted-foreground">Version {extension.version}, <span className="select-text">{extension.id}</span></p>
         {problem && <p role="alert" className="text-ui text-destructive">{problem}</p>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onClose}>Cancel</Button>
@@ -113,8 +115,8 @@ export function Access({ lines, className }: { lines: string[]; className?: stri
   );
 }
 
-/// Two managers offering on one form would draw over each other, so one steps
-/// back. Asked once, and changed in Settings.
+/// Two managers offering on one form would draw over each other. Carbon can
+/// quieten its own offers alone, so that is what it asks about, once.
 function FillsRow({ extension }: { extension: Extension }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -128,14 +130,14 @@ function FillsRow({ extension }: { extension: Extension }) {
       });
   };
   return (
-    <div role="group" aria-label="Who fills passwords" className={row}>
+    <div role="group" aria-label="Carbon’s password offers" className={row}>
       <KeyRound aria-hidden className={mark} />
-      <span role="status" className="min-w-40 flex-1">Which one should save and fill passwords on pages?</span>
+      <span role="status" className="min-w-40 flex-1">Should Carbon stop offering to save and fill passwords?</span>
       <div className="flex min-w-0 items-center gap-2">
         <Button type="button" size="sm" disabled={busy} className="min-w-0 shrink" onClick={() => pick(true)}>
-          <span className="truncate">{extension.name.split(/ [–—-] | Password Manager/)[0]}</span>
+          <span className="truncate">Leave it to {extension.name.split(/ [–—-] | Password Manager/)[0]}</span>
         </Button>
-        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => pick(false)}>Carbon</Button>
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => pick(false)}>Keep offering</Button>
       </div>
       {problem && <p role="alert" className="basis-full text-destructive">{problem}</p>}
     </div>

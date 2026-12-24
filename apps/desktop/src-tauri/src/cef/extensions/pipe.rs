@@ -11,6 +11,7 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
 use std::os::fd::{FromRawFd, RawFd};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use tokio::sync::oneshot;
@@ -18,17 +19,22 @@ use tokio::sync::oneshot;
 const COMMANDS: RawFd = 3;
 const ANSWERS: RawFd = 4;
 /// Installing a large extension reads all of it.
-const PATIENCE: Duration = Duration::from_secs(20);
+const PATIENCE: Duration = Duration::from_secs(60);
 
-static ENDS: OnceLock<(Mutex<File>, Mutex<Option<File>>)> = OnceLock::new();
+/// Commands Chromium has yet to read, past which it is taken for stuck.
+const WAITING: usize = 256;
+
+/// Our ends, until `listen` takes them.
+static ENDS: OnceLock<Mutex<Option<(File, File)>>> = OnceLock::new();
+static COMMANDS_OUT: OnceLock<SyncSender<Vec<u8>>> = OnceLock::new();
 static OPEN: Mutex<Option<HashMap<u64, oneshot::Sender<Value>>>> = Mutex::new(None);
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
 /// Takes descriptors 3 and 4. Call first thing in `main`. Where this process has
 /// already opened something on them, extensions are off for this run.
 pub fn reserve() {
-    if let Some((commands, answers)) = take(COMMANDS, ANSWERS) {
-        let _ = ENDS.set((Mutex::new(commands), Mutex::new(Some(answers))));
+    if let Some(ends) = take(COMMANDS, ANSWERS) {
+        let _ = ENDS.set(Mutex::new(Some(ends)));
     }
 }
 
@@ -62,7 +68,7 @@ fn take(commands: RawFd, answers: RawFd) -> Option<(File, File)> {
             for fd in ends {
                 libc::close(fd);
             }
-            Some(moved)
+            (!moved.contains(&-1)).then_some(moved)
         };
         let ([read, ours], [answered, write]) = (pair()?, pair()?);
         for (from, to) in [(read, commands), (write, answers)] {
@@ -70,7 +76,9 @@ fn take(commands: RawFd, answers: RawFd) -> Option<(File, File)> {
                 return None;
             }
             libc::close(from);
-            libc::fcntl(to, libc::F_SETFD, libc::FD_CLOEXEC);
+            if libc::fcntl(to, libc::F_SETFD, libc::FD_CLOEXEC) == -1 {
+                return None;
+            }
         }
         Some((File::from_raw_fd(ours), File::from_raw_fd(answered)))
     }
@@ -84,7 +92,8 @@ pub fn reserved() -> bool {
 
 /// Starts listening, once Chromium is up. `heard` gets what it says unasked.
 pub fn listen(heard: impl Fn(Value) + Send + 'static) {
-    let Some(answers) = ENDS.get().and_then(|(_, answers)| answers.lock().unwrap().take()) else { return };
+    let Some((commands, answers)) = ENDS.get().and_then(|ends| ends.lock().unwrap().take()) else { return };
+    let _ = COMMANDS_OUT.set(writer(commands));
     *OPEN.lock().unwrap() = Some(HashMap::new());
     let run = move || {
         for message in BufReader::new(answers).split(0) {
@@ -105,32 +114,52 @@ pub fn listen(heard: impl Fn(Value) + Send + 'static) {
     std::thread::Builder::new().name("cef-pipe".into()).spawn(run).expect("cef pipe thread");
 }
 
+/// An asked question, forgotten when its asker is done with it or gone.
+struct Asked(u64);
+
+impl Drop for Asked {
+    fn drop(&mut self) {
+        if let Some(open) = OPEN.lock().unwrap().as_mut() {
+            open.remove(&self.0);
+        }
+    }
+}
+
 /// Asks Chromium one thing, of `session` where the target is not the browser.
 pub async fn ask(method: &str, params: Value, session: Option<&str>) -> Result<Value, String> {
-    let (ends, _) = ENDS.get().ok_or("Chromium’s extension channel isn’t open.")?;
+    let commands = COMMANDS_OUT.get().ok_or("Chromium isn’t running.")?;
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = oneshot::channel();
     OPEN.lock().unwrap().as_mut().ok_or("Chromium isn’t running.")?.insert(id, tx);
+    let _asked = Asked(id);
     let mut message = json!({ "id": id, "method": method, "params": params });
     if let Some(session) = session {
         message["sessionId"] = json!(session);
     }
     let mut bytes = message.to_string().into_bytes();
     bytes.push(0);
-    // The lock is let go before the wait below.
-    let sent = ends.lock().unwrap().write_all(&bytes);
-    let answer = match sent {
-        Ok(()) => tokio::time::timeout(PATIENCE, rx).await.map_err(|_| "Chromium took too long to answer."),
-        Err(_) => Err("Chromium stopped answering."),
-    };
-    if let Some(open) = OPEN.lock().unwrap().as_mut() {
-        open.remove(&id);
-    }
-    let mut answer = answer?.map_err(|_| "Chromium stopped answering.")?;
+    commands.try_send(bytes).map_err(|_| "Chromium stopped answering.")?;
+    let answer = tokio::time::timeout(PATIENCE, rx).await.map_err(|_| "Chromium took too long to answer.")?;
+    let mut answer = answer.map_err(|_| "Chromium stopped answering.")?;
     match answer["error"]["message"].as_str() {
         Some(error) => Err(error.to_owned()),
         None => Ok(answer["result"].take()),
     }
+}
+
+/// Writes on a thread of its own: a Chromium that stopped reading fills the
+/// pipe, and the write then waits for as long as that lasts.
+fn writer(mut commands: File) -> SyncSender<Vec<u8>> {
+    let (tx, rx) = sync_channel::<Vec<u8>>(WAITING);
+    let run = move || {
+        for bytes in rx {
+            if commands.write_all(&bytes).is_err() {
+                break;
+            }
+        }
+    };
+    std::thread::Builder::new().name("cef-pipe-out".into()).spawn(run).expect("cef pipe thread");
+    tx
 }
 
 #[cfg(test)]
@@ -157,6 +186,16 @@ mod tests {
         assert_eq!(&two, b"hi");
         answered.read_exact(&mut two).unwrap();
         assert_eq!(&two, b"yo");
+    }
+
+    #[test]
+    fn a_reader_that_stopped_holds_nobody_up() {
+        let (_unread, end) = std::io::pipe().unwrap();
+        let out = writer(File::from(std::os::fd::OwnedFd::from(end)));
+        let began = std::time::Instant::now();
+        // More than the pipe and the queue hold between them.
+        let refused = (0..WAITING * 2).any(|_| out.try_send(vec![0; 64 << 10]).is_err());
+        assert!(refused && began.elapsed() < Duration::from_secs(2));
     }
 
     #[test]

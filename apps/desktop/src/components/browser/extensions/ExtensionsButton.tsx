@@ -10,6 +10,7 @@ import { openInBrowser } from "@/lib/browser";
 import {
   badgeColor,
   extensionButtons,
+  nextPress,
   placePopup,
   pressExtension,
   useExtensions,
@@ -21,7 +22,7 @@ import { cn } from "@/lib/utils";
 import { openCloudSettings } from "@/lib/workspaceCloud";
 import { zoomLevel } from "@/lib/zoom";
 
-type Size = { id: string; width: number; height: number };
+type Size = { press: number; width: number; height: number };
 
 /// The puzzle in the browser's toolbar, the list of extensions under it, and
 /// the popup of the one pressed. A Mac's alone.
@@ -29,46 +30,56 @@ export default function ExtensionsButton({ sessionId, className }: { sessionId: 
   const installed = useExtensions();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [pressed, setPressed] = useState<string | null>(null);
+  const [pressed, setPressed] = useState<{ id: string; press: number } | null>(null);
   const [size, setSize] = useState<Size | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
+  // The one whose answers still count: its extension can take a while.
+  const latest = useRef(0);
+
   const press = (id: string) => {
+    const number = (latest.current = nextPress());
     setProblem(null);
     setSize(null);
-    setPressed(id);
-    void pressExtension(id).then((popup) => {
-      if (!popup) setOpen(false);
+    setPressed({ id, press: number });
+    void pressExtension(id, number).then((popup) => {
+      if (!popup && latest.current === number) setOpen(false);
     }).catch((error: unknown) => {
+      if (latest.current !== number) return;
       setPressed(null);
       setProblem(String(error));
     });
   };
+  const back = () => {
+    latest.current = 0;
+    setPressed(null);
+  };
   const change = (next: boolean) => {
     setOpen(next);
-    setPressed(null);
+    back();
     setProblem(null);
   };
 
   // Here and not in `Popup`: StrictMode unmounts a new component once, which
   // closed each popup as it opened.
   useEffect(() => {
-    if (pressed) return () => placePopup(pressed, null);
+    if (pressed) return () => placePopup(pressed.press, null);
   }, [pressed]);
   const pressNow = useRef(press);
   pressNow.current = press;
   useEffect(() => {
     if (!installed) return;
-    const mine = <T extends { id: string }>(event: string, hear: (payload: T) => void) =>
+    const mine = <T,>(event: string, hear: (payload: T) => void) =>
       listen<T>(event, ({ payload, server }) => { if (server === LOCAL) hear(payload); });
     const heard = [
       mine<Size>("browser_extension_popup_size", setSize),
-      mine("browser_extension_popup_closed", ({ id }) => setPressed((now) => {
-        if (now === id) setOpen(false);
-        return now === id ? null : now;
-      })),
+      mine<{ press: number }>("browser_extension_popup_closed", ({ press }) => {
+        if (latest.current !== press) return;
+        setOpen(false);
+        setPressed(null);
+      }),
       // One asking for its own popup gets it in the pane on screen.
-      mine("browser_extension_popup", ({ id }) => {
+      mine<{ id: string }>("browser_extension_popup", ({ id }) => {
         if (!trigger.current?.checkVisibility()) return;
         setOpen(true);
         pressNow.current(id);
@@ -79,7 +90,7 @@ export default function ExtensionsButton({ sessionId, className }: { sessionId: 
 
   if (!installed) return null;
   const running = installed.filter((extension) => extension.enabled && !extension.waiting);
-  const popup = pressed ? installed.find((extension) => extension.id === pressed) : undefined;
+  const popup = pressed ? installed.find((extension) => extension.id === pressed.id) : undefined;
   const visit = (url: string) => {
     change(false);
     void openInBrowser(sessionId, url, true).catch(() => undefined);
@@ -99,9 +110,9 @@ export default function ExtensionsButton({ sessionId, className }: { sessionId: 
       <Popover.Portal>
         <Popover.Content align="end" sideOffset={5} collisionPadding={8} aria-label={popup?.name ?? "Extensions"}
           className="z-[60] flex max-h-(--radix-popover-content-available-height) max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-2xl border border-foreground/15 bg-popover text-popover-foreground shadow-(--shadow-surface) outline-none backdrop-blur-xl">
-          {popup ? (
-            <Popup key={popup.id} id={popup.id} name={popup.name} icon={popup.icon} size={size?.id === popup.id ? size : null}
-              onBack={() => setPressed(null)} />
+          {pressed && popup ? (
+            <Popup key={pressed.press} press={pressed.press} name={popup.name} icon={popup.icon} size={size?.press === pressed.press ? size : null}
+              onBack={back} />
           ) : (
             <List running={running} problem={problem} onPress={press} onVisit={visit}
               onManage={() => {
@@ -173,7 +184,7 @@ function FootButton(props: React.ComponentProps<"button">) {
 
 /// The heading over an extension's popup, and the slot under it. The popup is
 /// a native view Chromium draws, which follows the slot.
-function Popup({ id, name, icon, size, onBack }: { id: string; name: string; icon: string | null; size: Size | null; onBack: () => void }) {
+function Popup({ press, name, icon, size, onBack }: { press: number; name: string; icon: string | null; size: Size | null; onBack: () => void }) {
   const slot = useRef<HTMLDivElement>(null);
   const ready = !!size;
   useEffect(() => {
@@ -197,11 +208,11 @@ function Popup({ id, name, icon, size, onBack }: { id: string; name: string; ico
       seen = text;
       if (!settled || text === sent) return;
       sent = text;
-      placePopup(id, at);
+      placePopup(press, at);
     };
     follow();
     return () => cancelAnimationFrame(frame);
-  }, [id, ready]);
+  }, [press, ready]);
   const z = zoomLevel();
   return (
     <>

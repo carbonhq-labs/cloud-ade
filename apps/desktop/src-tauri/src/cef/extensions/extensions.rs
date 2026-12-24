@@ -49,9 +49,8 @@ static REGISTRY: LazyLock<Registry> = LazyLock::new(|| Registry::at(browser_dir(
 static LAUNCH: OnceLock<Vec<PathBuf>> = OnceLock::new();
 /// Ids Chromium has now, on or off. None until it runs.
 static LOADED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
-/// Since a clear, tabs are on a profile the pipe cannot add to.
-static STRANDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// The package last looked at, so what is added is what the reader saw.
+/// The package last looked at with its `seal`, so what is added is what the
+/// reader saw.
 static LOOKED: Mutex<Option<(String, Vec<u8>)>> = Mutex::new(None);
 /// One install, removal or update at a time.
 static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -107,10 +106,15 @@ pub fn started() {
     });
 }
 
+/// Since a clear, tabs are on a profile the pipe cannot add to.
+fn stranded() -> bool {
+    super::MAIN.get() != Some(&super::profile::dir())
+}
+
 /// Browsing data was cleared: whatever the extensions still hold of it goes
-/// too, and they start afresh with the next launch.
+/// too, and they start afresh with the next launch. After the profile moved,
+/// which is how `load` knows it came too late.
 pub fn cleared() {
-    STRANDED.store(true, std::sync::atomic::Ordering::Relaxed);
     popup::dismiss();
     let Some(loaded) = LOADED.lock().unwrap().as_mut().map(std::mem::take) else { return };
     tauri::async_runtime::spawn(async move {
@@ -140,6 +144,8 @@ pub struct Extension {
     access: Vec<String>,
     /// What an update would be able to do, while it waits to be agreed to.
     asks: Option<Vec<String>>,
+    /// Names the package a yes is about: the one looked at, or that update.
+    seal: Option<String>,
     /// Its settings page.
     options: Option<String>,
     /// For a password manager alone.
@@ -184,7 +190,9 @@ pub fn fills_passwords() -> bool {
 fn note_filler() {
     let running = |id: &str| LOADED.lock().unwrap().as_ref().is_some_and(|loaded| loaded.contains(id));
     let filled = REGISTRY.read().is_ok_and(|all| all.iter().any(|e| e.enabled && e.fills == Some(true) && running(&e.id)));
-    FILLED.store(filled, std::sync::atomic::Ordering::Relaxed);
+    if FILLED.swap(filled, std::sync::atomic::Ordering::Relaxed) != filled {
+        super::passwords::refresh();
+    }
 }
 
 /// The address of one of an extension's pages, given as its manifest does.
@@ -197,10 +205,12 @@ fn page_of(id: &str, path: &str) -> Option<String> {
 impl From<Entry> for Extension {
     fn from(entry: Entry) -> Self {
         let waiting = entry.enabled && LOADED.lock().unwrap().as_ref().is_some_and(|loaded| !loaded.contains(&entry.id));
+        let (asks, seal) = entry.next.filter(|n| !n.agreed).map(|n| (n.entry.access.lines(), n.seal)).unzip();
         Self {
             waiting,
             access: entry.access.lines(),
-            asks: entry.next.filter(|n| !n.agreed).map(|n| n.entry.access.lines()),
+            asks,
+            seal,
             options: entry.options.and_then(|path| page_of(&entry.id, &path)),
             fills: MANAGERS.contains(&entry.id.as_str()).then_some(match entry.fills {
                 None => Fills::Ask,
@@ -233,43 +243,51 @@ pub async fn browser_extension_look(id: String) -> Result<Extension, String> {
         return Err("Extensions are off because another program holds what they need. Quit Carbon, then open it from the Dock.".into());
     }
     let package = store::download(&id).await?;
-    let (package, details) = read(id.clone(), package).await?;
-    *LOOKED.lock().unwrap() = Some((id.clone(), package));
-    Ok(Entry::new(&id, details).into())
+    let (package, seal, details) = read(id.clone(), package).await?;
+    *LOOKED.lock().unwrap() = Some((seal.clone(), package));
+    Ok(Extension { seal: Some(seal), ..Entry::new(&id, details).into() })
 }
 
 /// Checks a package off the async threads: it is hashed and signed whole.
-async fn read(id: String, package: Vec<u8>) -> Result<(Vec<u8>, Details), String> {
+/// Answers with its seal too.
+async fn read(id: String, package: Vec<u8>) -> Result<(Vec<u8>, String, Details), String> {
     let check = move || {
         let details = package::open(&package, &id)?.details()?;
-        Ok((package, details))
+        let seal = package::seal(&package);
+        Ok((package, seal, details))
     };
     tauri::async_runtime::spawn_blocking(check).await.map_err(|e| e.to_string())?
 }
 
-/// Installs what `browser_extension_look` last showed.
+/// Installs the package `browser_extension_look` last showed, which `seal`
+/// names.
 #[tauri::command]
-pub async fn browser_extension_add(id: String) -> Result<(), String> {
+pub async fn browser_extension_add(id: String, seal: String) -> Result<(), String> {
     let _one = BUSY.lock().await;
-    let looked = LOOKED.lock().unwrap().take_if(|(seen, _)| *seen == id);
+    let looked = LOOKED.lock().unwrap().take_if(|(seen, _)| *seen == seal);
     // Added from another pane meanwhile. Unpacking again would take the files
     // from under the one running.
     if REGISTRY.read()?.iter().any(|e| e.id == id) {
         return Ok(());
     }
     let (_, package) = looked.ok_or("Open the extension’s page again, then add it.")?;
-    let (package, details) = read(id.clone(), package).await?;
+    let (package, _, details) = read(id.clone(), package).await?;
     let dir = unpack(id.clone(), details.version.clone(), package).await?;
     let entry = Entry::new(&id, details);
-    if LOADED.lock().unwrap().is_some() && !STRANDED.load(std::sync::atomic::Ordering::Relaxed) {
-        if let Err(e) = load(&id, &dir).await {
-            let _ = std::fs::remove_dir_all(&dir);
-            return Err(format!("Chromium didn’t accept {}: {e}", entry.name));
+    let name = entry.name.clone();
+    // On the list first: one that runs and is on none can't be removed.
+    let mut done = REGISTRY.add(entry);
+    if done.is_ok() && LOADED.lock().unwrap().is_some() && !stranded() {
+        done = load(&id, &dir).await.map_err(|e| format!("Chromium didn’t accept {name}: {e}"));
+        if done.is_err() {
+            REGISTRY.remove(&id)?;
         }
     }
-    REGISTRY.add(entry)?;
+    if done.is_err() {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     changed();
-    Ok(())
+    done
 }
 
 async fn unpack(id: String, version: String, package: Vec<u8>) -> Result<PathBuf, String> {
@@ -284,17 +302,24 @@ async fn unpack(id: String, version: String, package: Vec<u8>) -> Result<PathBuf
     tauri::async_runtime::spawn_blocking(write).await.map_err(|e| e.to_string())?
 }
 
-/// Hands an unpacked extension to the running Chromium.
+/// Hands an unpacked extension to the running Chromium. Where that fails,
+/// Chromium has none of it.
 async fn load(id: &str, dir: &Path) -> Result<(), String> {
-    let answer = pipe::ask("Extensions.loadUnpacked", json!({ "path": dir.to_string_lossy() }), None).await?;
-    if answer["id"].as_str() != Some(id) {
-        return Err("it loaded under another id".into());
-    }
-    if let Some(loaded) = LOADED.lock().unwrap().as_mut() {
-        loaded.insert(id.to_owned());
+    let answer = pipe::ask("Extensions.loadUnpacked", json!({ "path": dir.to_string_lossy() }), None).await;
+    let given = answer.as_ref().ok().and_then(|a| a["id"].as_str()).unwrap_or(id).to_owned();
+    let done = answer.and_then(|_| if given == id { Ok(()) } else { Err("it loaded under another id".into()) });
+    let kept = {
+        let mut loaded = LOADED.lock().unwrap();
+        // Cleared while it loaded: it waits for the next launch, as the rest do.
+        let kept = done.is_ok() && !stranded();
+        loaded.as_mut().filter(|_| kept).map(|loaded| loaded.insert(id.to_owned()));
+        kept
+    };
+    if !kept {
+        let _ = pipe::ask("Extensions.uninstall", json!({ "id": given }), None).await;
     }
     tabs::changed();
-    Ok(())
+    done
 }
 
 #[derive(Deserialize)]
@@ -302,8 +327,8 @@ async fn load(id: &str, dir: &Path) -> Result<(), String> {
 pub enum Action {
     Enable { on: bool },
     Remove,
-    /// The reader accepts what an update asks for.
-    Agree,
+    /// The reader accepts what the update `seal` names asks for.
+    Agree { seal: String },
     /// Whether it fills passwords on pages, rather than Carbon.
     Fill { on: bool },
 }
@@ -315,28 +340,42 @@ pub async fn browser_extension_action(id: String, action: Action) -> Result<(), 
     match action {
         Action::Enable { on } => {
             let entry = REGISTRY.read()?.into_iter().find(|e| e.id == id).ok_or("That extension is gone.")?;
-            match loaded {
-                Some(true) => bridge::set_enabled(&id, on).await?,
-                Some(false) if on && !STRANDED.load(std::sync::atomic::Ordering::Relaxed) => {
-                    load(&id, &REGISTRY.files(&id, &entry.version)).await?;
-                }
-                _ => {}
-            }
             REGISTRY.update(&id, |e| e.enabled = on)?;
+            let done = match loaded {
+                Some(true) => bridge::set_enabled(&id, on).await,
+                Some(false) if on && !stranded() => load(&id, &REGISTRY.files(&id, &entry.version)).await,
+                _ => Ok(()),
+            };
+            if let Err(e) = done {
+                REGISTRY.update(&id, |e| e.enabled = entry.enabled)?;
+                return Err(e);
+            }
         }
         Action::Remove => {
             if loaded == Some(true) {
                 pipe::ask("Extensions.uninstall", json!({ "id": id }), None).await?;
                 LOADED.lock().unwrap().as_mut().map(|loaded| loaded.remove(&id));
+            } else {
+                // Off since the launch, so Chromium has nothing to uninstall.
+                // Added again before the next one, it would find it all here.
+                registry::forget(&super::profile::dir(), &id);
             }
             REGISTRY.remove(&id)?;
         }
         Action::Fill { on } => REGISTRY.fill(&id, on)?,
-        Action::Agree => REGISTRY.update(&id, |e| {
-            if let Some(next) = e.next.as_mut() {
-                next.agreed = true;
+        Action::Agree { seal } => {
+            let mut agreed = false;
+            REGISTRY.update(&id, |e| {
+                if let Some(next) = e.next.as_mut().filter(|n| n.seal == seal) {
+                    next.agreed = true;
+                    agreed = true;
+                }
+            })?;
+            if !agreed {
+                changed();
+                return Err("A newer update came meanwhile. Read what it asks for, then allow it.".into());
             }
-        })?,
+        }
     }
     changed();
     Ok(())
@@ -419,15 +458,18 @@ pub async fn browser_extension_buttons() -> Result<Vec<Button>, String> {
 }
 
 /// Presses an extension's button. True where a popup is on its way, which
-/// tells its size with `browser_extension_popup_size`.
+/// tells its size with `browser_extension_popup_size`. `press` numbers it, each
+/// higher than the last, so an answer that comes late opens nothing over a
+/// later press.
 #[tauri::command]
-pub async fn browser_extension_press(id: String) -> Result<bool, String> {
+pub async fn browser_extension_press(id: String, press: u64) -> Result<bool, String> {
+    popup::pressed(press);
     let entry = running()?.into_iter().find(|e| e.id == id).ok_or("That extension isn’t running.")?;
     let said = button_of(&entry).await;
     let own = |url: &String| url.starts_with(&format!("{EXTENSION}//{id}/"));
     let front = tabs::front();
     if let Some(url) = said.popup.filter(own) {
-        popup::open(id, url, front.unwrap_or_default()).await?;
+        popup::open(press, id, url, front.unwrap_or_default()).await?;
         return Ok(true);
     }
     if let Some(url) = said.panel.filter(own) {
@@ -450,12 +492,13 @@ pub struct Slot {
     radius: f64,
 }
 
-/// Puts the open popup in the panel's slot, or closes it where there is none.
+/// Puts the popup of a press in the panel's slot, or closes it where there is
+/// none.
 #[tauri::command]
-pub fn browser_extension_popup(id: String, slot: Option<Slot>) -> Result<(), String> {
+pub fn browser_extension_popup(press: u64, slot: Option<Slot>) -> Result<(), String> {
     match slot {
-        Some(slot) => popup::place(id, slot),
-        None => popup::close(id),
+        Some(slot) => popup::place(press, slot),
+        None => popup::close(press),
     }
 }
 
@@ -483,16 +526,17 @@ fn latest(entry: &Entry) -> &str {
 }
 
 async fn update(id: &str) -> Result<(), String> {
-    let (package, details) = read(id.to_owned(), store::download(id).await?).await?;
+    let (package, seal, details) = read(id.to_owned(), store::download(id).await?).await?;
     let _one = BUSY.lock().await;
     // Read again: the download took a while, and it may be gone or changed.
     let Some(entry) = REGISTRY.read()?.into_iter().find(|e| e.id == id) else { return Ok(()) };
     if !newer(&details.version, latest(&entry)) {
         return Ok(());
     }
-    let agreed = !details.access.grew_from(&entry.access);
+    let had = |old: &Entry| !details.access.grew_from(&old.access);
+    let agreed = had(&entry) || entry.next.as_ref().is_some_and(|n| n.agreed && had(&n.entry));
     unpack(id.to_owned(), details.version.clone(), package).await?;
-    let next = Next { entry: Box::new(Entry::new(id, details)), agreed };
+    let next = Next { entry: Box::new(Entry::new(id, details)), agreed, seal };
     REGISTRY.update(id, |e| e.next = Some(next))?;
     changed();
     Ok(())

@@ -107,6 +107,16 @@ pub fn watch(tab: i32, url: &str) {
     });
 }
 
+/// Tells every pane again, since who offers on pages changed.
+pub fn refresh() {
+    let tabs: Vec<i32> = PAGES.lock().unwrap().iter().flat_map(|pages| pages.keys().copied()).collect();
+    tauri::async_runtime::spawn(async move {
+        for tab in tabs {
+            tell(tab).await;
+        }
+    });
+}
+
 /// Drops what is held for a tab whose browser closed.
 pub fn forget(tab: i32) {
     if let Some(pages) = PAGES.lock().unwrap().as_mut() {

@@ -107,6 +107,10 @@ struct Tab {
     /// The native view CEF created, as a pointer or HWND. Main thread only.
     view: usize,
     url: String,
+    /// The page that is there now. `url` runs ahead to the one asked for.
+    committed: String,
+    /// How many extension pages it has shown, so a read across one can tell.
+    extension_pages: u64,
     title: String,
     favicon: String,
     /// The colour at the top of the page, as `rgb(r, g, b)`, so the URL row
@@ -766,6 +770,8 @@ fn restore(session: &str) {
                     _devtools: None,
                     view: 0,
                     url: saved.url,
+                    committed: String::new(),
+                    extension_pages: 0,
                     title: saved.title,
                     favicon: saved.favicon,
                     background: None,
@@ -1611,6 +1617,8 @@ wrap_life_span_handler! {
                         browser: Some(browser),
                         _devtools: devtools,
                         view,
+                        committed: url.clone(),
+                        extension_pages: 0,
                         url,
                         title: String::new(),
                         favicon: String::new(),
@@ -1901,7 +1909,17 @@ wrap_display_handler! {
             if let Some((session, _)) = history_target(self.tab) {
                 history::visit(&session, &url);
             }
-            update_tab(self.tab, |t| t.url = url);
+            update_tab(self.tab, |t| {
+                if url.starts_with(EXTENSION) {
+                    t.extension_pages += 1;
+                } else if t.committed.starts_with(EXTENSION) {
+                    // What it called itself is its own until the next page says.
+                    t.title.clear();
+                    t.favicon.clear();
+                }
+                t.committed = url.clone();
+                t.url = url;
+            });
         }
         fn on_title_change(&self, _browser: Option<&mut Browser>, title: Option<&CefString>) {
             let title = title.map(CefString::to_string).unwrap_or_default();
@@ -2439,9 +2457,16 @@ fn observe(browser: &Browser, tab: i32) -> Option<Registration> {
 
 /// CEF hands every browser its own DevTools channel; the reply comes back
 /// through `CarbonDevTools`.
-fn send_cdp(tab: i32, id: i32, message: serde_json::Value) -> Result<(), String> {
+///
+/// With `since`, only while `open_since` still answers that. Checked on the
+/// thread pages change on, so none can slip in between.
+fn send_cdp(tab: i32, id: i32, message: serde_json::Value, since: Option<u64>) -> Result<(), String> {
     let message = message.to_string();
     on_main(move || {
+        if since.is_some() && tab_state(tab).is_some() && open_since(tab) != since {
+            automation::answer(tab, id, Err(automation::private(tab)));
+            return;
+        }
         let sent = browser_of(tab)
             .and_then(|b| b.host())
             .map(|host| host.send_dev_tools_message(Some(message.as_bytes())) == 1)
@@ -2554,13 +2579,32 @@ fn emit(event: &str, payload: serde_json::Value) {
 /// `None` while the tab's page holds a saved password or code an agent must
 /// not see. The same answer twice means it held none in between.
 fn open_since(tab: i32) -> Option<u64> {
-    // Nor an extension's own page: a password manager's holds every password.
     #[cfg(target_os = "macos")]
-    return passwords::open_since(tab).filter(|_| !tab_state(tab).is_some_and(|(url, ..)| url.starts_with(EXTENSION)));
+    return Some(passwords::open_since(tab)? + web_since(tab)?);
     #[cfg(not(target_os = "macos"))]
     {
         let _ = tab;
         Some(0)
+    }
+}
+
+/// `None` while the tab shows an extension's own page: a password manager's
+/// holds every password. The same answer twice means it showed none in between.
+#[cfg(target_os = "macos")]
+fn web_since(tab: i32) -> Option<u64> {
+    let tabs = TABS.lock().unwrap();
+    let Some(t) = tabs.iter().find(|t| t.id == tab) else { return Some(0) };
+    (!t.committed.starts_with(EXTENSION) && !t.url.starts_with(EXTENSION)).then_some(t.extension_pages)
+}
+
+/// Whether a tab shows an extension's own page, or is on its way to one.
+fn on_extension(tab: i32) -> bool {
+    #[cfg(target_os = "macos")]
+    return web_since(tab).is_none();
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = tab;
+        false
     }
 }
 

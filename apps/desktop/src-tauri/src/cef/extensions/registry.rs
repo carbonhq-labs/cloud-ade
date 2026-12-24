@@ -4,7 +4,7 @@
 //! Chromium remembers none of this: every launch hands it the list again.
 
 use super::access::Access;
-use super::package::{is_id, is_version, Details};
+use super::package::{is_id, is_version, Details, BUILDING};
 use super::{bridge, fit};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -40,6 +40,8 @@ pub struct Next {
     pub entry: Box<Entry>,
     /// False while it asks for more than the reader agreed to.
     pub agreed: bool,
+    /// The package's `seal`, which a yes has to name.
+    pub seal: String,
 }
 
 impl Entry {
@@ -51,7 +53,6 @@ impl Entry {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Installed {
-    #[serde(default)]
     pub extensions: Vec<Entry>,
     /// Removed while Chromium held their files. Cleared away at the next launch.
     #[serde(default)]
@@ -80,12 +81,14 @@ impl Registry {
         };
         // An unreadable list is an error, never an empty one: the next write
         // would lose it, and a launch would delete every extension's files.
-        let mut found: Installed = serde_json::from_slice(&bytes).map_err(|e| format!("The list of extensions is damaged: {e}"))?;
-        // Both are joined to paths that are later deleted.
+        let found: Installed = serde_json::from_slice(&bytes).map_err(|e| format!("The list of extensions is damaged: {e}"))?;
+        // Both are joined to paths that are later deleted, and what the list
+        // leaves out is deleted too, so one bad line spoils it whole.
         let sound = |e: &Entry| is_id(&e.id) && is_version(&e.version);
-        found.extensions.retain(|e| sound(e) && e.next.as_ref().is_none_or(|n| n.entry.id == e.id && sound(&n.entry)));
-        found.removed.retain(|id| is_id(id));
-        Ok(found)
+        let mut seen = HashSet::new();
+        let whole = found.extensions.iter().all(|e| sound(e) && seen.insert(&e.id) && e.next.as_ref().is_none_or(|n| n.entry.id == e.id && sound(&n.entry)))
+            && found.removed.iter().all(|id| is_id(id));
+        if whole { Ok(found) } else { Err("The list of extensions is damaged.".into()) }
     }
 
     pub fn read(&self) -> Result<Vec<Entry>, String> {
@@ -178,12 +181,14 @@ impl Registry {
             .flat_map(|e| std::iter::once(&e.version).chain(e.next.as_ref().map(|n| &n.entry.version)).map(|v| self.files(&e.id, v)))
             .collect();
         for id in std::fs::read_dir(&self.dir).into_iter().flatten().flatten() {
-            // Only what is named the way extensions are is anyone's to delete.
-            if !id.file_name().to_str().is_some_and(is_id) {
+            // Only what is named the way extensions are is anyone's to delete,
+            // and never through a link.
+            if !named(&id, is_id) {
                 continue;
             }
-            for version in std::fs::read_dir(id.path()).into_iter().flatten().flatten().filter(|v| !kept.contains(&v.path())) {
-                let _ = std::fs::remove_dir_all(version.path());
+            let version = |name: &str| is_version(name.strip_suffix(BUILDING).unwrap_or(name));
+            for old in std::fs::read_dir(id.path()).into_iter().flatten().flatten().filter(|v| named(v, version) && !kept.contains(&v.path())) {
+                let _ = std::fs::remove_dir_all(old.path());
             }
             // Refuses while a version is left in it.
             let _ = std::fs::remove_dir(id.path());
@@ -191,8 +196,13 @@ impl Registry {
     }
 }
 
-/// Deletes what an extension stored in `profile`.
-fn forget(profile: &Path, id: &str) {
+/// Whether this is a directory, and no link to one, whose name passes.
+fn named(entry: &std::fs::DirEntry, passes: impl Fn(&str) -> bool) -> bool {
+    entry.file_type().is_ok_and(|kind| kind.is_dir()) && entry.file_name().to_str().is_some_and(passes)
+}
+
+/// Deletes what an extension stored in `profile`. Not while Chromium runs it.
+pub fn forget(profile: &Path, id: &str) {
     for kind in ["Local Extension Settings", "Sync Extension Settings", "Managed Extension Settings"] {
         let _ = std::fs::remove_dir_all(profile.join(kind).join(id));
     }
@@ -248,7 +258,7 @@ mod tests {
         assert!(!two.exists(), "a version nothing names");
 
         let two = put(&registry, A, "2");
-        let next = |agreed| Some(Next { entry: Box::new(entry(A, "2")), agreed });
+        let next = |agreed| Some(Next { entry: Box::new(entry(A, "2")), agreed, seal: String::new() });
         registry.update(A, |e| e.next = next(false)).unwrap();
         assert_eq!(registry.launch(&root).unwrap(), [own.clone(), one.clone()]);
         assert!(two.exists(), "still waiting for an answer");
@@ -256,7 +266,7 @@ mod tests {
         assert_eq!(registry.launch(&root).unwrap(), [own.clone(), two.clone()]);
         assert!(!one.exists());
 
-        registry.update(A, |e| e.next = Some(Next { entry: Box::new(entry(A, "3")), agreed: true })).unwrap();
+        registry.update(A, |e| e.next = Some(Next { entry: Box::new(entry(A, "3")), agreed: true, seal: String::new() })).unwrap();
         assert_eq!(registry.launch(&root).unwrap(), [own, two], "an update whose files are gone");
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -306,10 +316,28 @@ mod tests {
         assert!(files.exists());
         assert_eq!(std::fs::read_to_string(registry.dir.join(FILE)).unwrap(), "{ half");
 
-        let mut bad = Installed::default();
-        bad.extensions = vec![entry("../../x", "1"), entry(A, "../1"), entry(A, "1")];
-        std::fs::write(registry.dir.join(FILE), serde_json::to_vec(&bad).unwrap()).unwrap();
-        assert_eq!(registry.read().unwrap(), [entry(A, "1")]);
+        for bad in [vec![entry("../../x", "1")], vec![entry(A, "../1")], vec![entry(A, "1"), entry(A, "1")]] {
+            let bad = Installed { extensions: bad, removed: Vec::new() };
+            std::fs::write(registry.dir.join(FILE), serde_json::to_vec(&bad).unwrap()).unwrap();
+            assert!(registry.launch(&root).is_err());
+        }
+        std::fs::write(registry.dir.join(FILE), "{}").unwrap();
+        assert!(registry.launch(&root).is_err() && files.exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_launch_deletes_only_what_is_its_own() {
+        let (root, registry) = registry();
+        put(&registry, A, "1");
+        registry.add(entry(A, "1")).unwrap();
+        let (elsewhere, notes, half) = (root.join("elsewhere"), registry.dir.join(A).join("notes"), registry.files(A, "2.tmp"));
+        for dir in [&elsewhere.join("1"), &notes, &half] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::os::unix::fs::symlink(&elsewhere, registry.dir.join(B)).unwrap();
+        registry.launch(&root).unwrap();
+        assert!(elsewhere.join("1").exists() && notes.exists() && !half.exists());
         std::fs::remove_dir_all(root).unwrap();
     }
 }

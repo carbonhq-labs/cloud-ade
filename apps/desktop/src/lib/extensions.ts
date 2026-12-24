@@ -18,6 +18,8 @@ export type Extension = {
   access: string[];
   /// The same for an update held until the reader agrees to it.
   asks: string[] | null;
+  /// Names the package a yes is about: the one looked at, or that update.
+  seal: string | null;
   /// Its settings page.
   options: string | null;
   /// For a password manager: whether it, rather than Carbon, saves and fills.
@@ -37,7 +39,7 @@ export type ExtensionButton = {
   options: string | null;
 };
 
-export type ExtensionAction = { kind: "enable" | "fill"; on: boolean } | { kind: "remove" | "agree" };
+export type ExtensionAction = { kind: "enable" | "fill"; on: boolean } | { kind: "remove" } | { kind: "agree"; seal: string | null };
 
 export const WEB_STORE = "https://chromewebstore.google.com/";
 
@@ -70,9 +72,9 @@ export function lookAtExtension(id: string) {
   return invoke<Extension>("browser_extension_look", { id });
 }
 
-/// Installs the one last looked at.
-export function addExtension(id: string) {
-  return invoke<void>("browser_extension_add", { id });
+/// Installs the package that was looked at, and no other.
+export function addExtension({ id, seal }: Extension) {
+  return invoke<void>("browser_extension_add", { id, seal });
 }
 
 export function changeExtension(id: string, action: ExtensionAction) {
@@ -83,17 +85,25 @@ export function extensionButtons() {
   return invoke<ExtensionButton[]>("browser_extension_buttons");
 }
 
+let presses = 0;
+
+/// Numbers a press. Above every one before it, a reload's included, which is
+/// how a late popup is told from the one that was asked for.
+export function nextPress() {
+  return (presses = Math.max(presses + 1, Date.now()));
+}
+
 /// True where a popup is on its way, whose size `browser_extension_popup_size`
 /// tells.
-export function pressExtension(id: string) {
-  return invoke<boolean>("browser_extension_press", { id });
+export function pressExtension(id: string, press: number) {
+  return invoke<boolean>("browser_extension_press", { id, press });
 }
 
 export type Slot = { x: number; y: number; width: number; height: number; radius: number };
 
-/// Puts the open popup in the window at `slot`, or closes it.
-export function placePopup(id: string, slot: Slot | null) {
-  void invoke("browser_extension_popup", { id, slot }).catch(() => undefined);
+/// Puts the popup of a press in the window at `slot`, or closes it.
+export function placePopup(press: number, slot: Slot | null) {
+  void invoke("browser_extension_popup", { press, slot }).catch(() => undefined);
 }
 
 /// The extension a Chrome Web Store page is about.
