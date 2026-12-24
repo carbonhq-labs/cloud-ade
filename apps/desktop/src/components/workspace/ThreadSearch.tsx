@@ -9,7 +9,8 @@ import { useVisibleSettingsTabs } from "@/components/settings/SettingsNavigation
 import { NameDialog } from "@/components/sidebar/ThreadHeader";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { referenceHref } from "@/lib/board/context";
-import { basename, relativeTime } from "@/lib/format";
+import { relativeTime } from "@/lib/format";
+import { folderNameOf } from "@/lib/projectFolders";
 import { useFileSearch } from "@/hooks/useFileSearch";
 import { invoke } from "@/lib/transport";
 import type { SessionIndexItem } from "@/types/events";
@@ -88,7 +89,7 @@ export function ThreadSearch(props: Props) {
 
   for (const thread of threads) {
     const { sessionId: id, title, pinned, branch, projectPath, modified } = thread;
-    items.push({ group: "Threads", label: title, keywords: [basename(projectPath), branch].join(" "),
+    items.push({ group: "Threads", label: title, keywords: [folderNameOf(projectPath), branch].join(" "),
       icon: pinned ? <Pin /> : <MessageSquare />, detail: relativeTime(modified),
       run: () => onOpen(id), newTab: thread.archived ? undefined : () => onOpen(id, "tab") });
   }
@@ -106,9 +107,12 @@ export function ThreadSearch(props: Props) {
   const seen = new Set<string>();
   for (const thread of threads) {
     for (const pr of props.pulls(thread)) {
-      const ref = basename(thread.projectPath) + "#" + pr.number;
-      if (seen.has(ref)) continue;
-      seen.add(ref);
+      const project = folderNameOf(thread.projectPath);
+      const ref = `${project ?? ""}#${pr.number}`;
+      // A bare "#12" says nothing about its repo, so two such threads must not merge.
+      const key = project ? ref : thread.projectPath + ref;
+      if (seen.has(key)) continue;
+      seen.add(key);
       items.push({ group: "Pull requests", label: ref + "  " + pr.title, icon: <GitPullRequest />,
         keywords: "pr " + thread.branch, run: () => {
           props.choosePull?.(thread.sessionId, pr.number);
@@ -128,7 +132,7 @@ export function ThreadSearch(props: Props) {
       const file = item.cwd + "/" + path;
       if (seen.has(file)) continue;
       seen.add(file);
-      items.push({ group: "Files", label: path, detail: item.title, keywords: item.title + " " + basename(item.projectPath),
+      items.push({ group: "Files", label: path, detail: item.title, keywords: [item.title, folderNameOf(item.projectPath)].join(" "),
         icon: <FileText />, run: () => onOpen(item.sessionId, { file }) });
     }
   }

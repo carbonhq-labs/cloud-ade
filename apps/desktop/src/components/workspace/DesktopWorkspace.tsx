@@ -13,8 +13,7 @@ import { ThreadActivity } from "./ThreadActivity";
 import { ThreadHero, WorkspaceIdentity } from "./ThreadHero";
 import { ThreadSearch } from "./ThreadSearch";
 import { ToastStack } from "./ToastStack";
-import { basename } from "@/lib/format";
-import { projectOf } from "@/lib/projectFolders";
+import { folderNameOf, projectNameOf, projectOf } from "@/lib/projectFolders";
 import { sessionBranch } from "@/lib/pr";
 import { serverName } from "@/lib/servers";
 import { LOCAL, serverOfPath } from "@/lib/transport";
@@ -131,14 +130,15 @@ function ThreadPanel({ sessionId, onOpen, onArchive, onDetach, transcript, compo
     searchText={t => {
       const pr = mark(t);
       const pulls = pr ? [pr, ...pr.others ?? []] : [];
-      return [t.branch, basename(t.projectPath), ...t.issues.map(i => i.identifier),
+      return [t.branch, projectNameOf(projects, t.projectPath), ...t.issues.map(i => i.identifier),
         ...pulls.map(p => `#${p.number} ${p.title ?? ""}`)].join(" ");
     }}
     select={t => dock.inspect(t.sessionId)} preview={id => <SessionPreview sessionId={id} />}
     meta={t => {
       const pr = mark(t);
+      const projectName = projectNameOf(projects, t.projectPath);
       return <>
-        <span className="shrink-0">{projectOf(projects, t.projectPath)?.name ?? basename(t.projectPath)}</span>
+        {projectName && <span className="shrink-0">{projectName}</span>}
         {pr && <ThreadPull pr={pr} />}
         <Model item={t} />
         {t.issues[0]?.identifier}
@@ -169,9 +169,9 @@ function Notices({ cards }: ComponentProps<UI["Notices"]>) {
     const thread = items.find(t => t.sessionId === sessionId);
     if (!thread) return card;
     const pr = kind === "pr" && prFor(thread.projectPath, sessionBranch(thread));
-    const project = basename(thread.projectPath);
+    const project = folderNameOf(thread.projectPath);
     const ambiguous = items.some(t => !t.archived && t.title === thread.title && t.projectPath !== thread.projectPath);
-    const source = pr ? project + "#" + pr.number : ambiguous && project;
+    const source = pr ? `${project ?? ""}#${pr.number}` : ambiguous && project;
     return { ...card, context: source && !thread.title.includes(source) ? thread.title + " · " + source : thread.title };
   })} />;
 }
