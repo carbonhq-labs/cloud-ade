@@ -1,7 +1,7 @@
 import { readAnnotations } from "@/hooks/useAnnotations";
 import { attachmentKey, readAttachments } from "@/hooks/useAttachments";
 import { readDraft } from "@/hooks/useDraft";
-import { projectOf } from "./projectFolders";
+import { projectHolding } from "./projectFolders";
 import { preferredPath, type MachineProject } from "./projectMachines";
 
 export function hasPendingTask(path: string | null) {
@@ -14,6 +14,6 @@ export function newTaskProject(
   projects: MachineProject[], current: string | null, session: string | undefined, requested?: string,
 ) {
   if (!requested && hasPendingTask(current)) return current;
-  const group = projectOf(projects, requested ?? session ?? current ?? "");
+  const group = projectHolding(projects, requested ?? session ?? current ?? "");
   return group ? preferredPath(group) : current;
 }

@@ -8,7 +8,7 @@ import { useCloudAccount } from "@/lib/workspaceCloud";
 import { discardCloud, useCloud } from "@/hooks/useCloud";
 import { supportsAgent } from "@/lib/agentPlatform";
 import type { ProjectMark } from "@/lib/projectAppearance";
-import { groupProjects, groupFor, lastSelected, machinesOf, preferredPath, rootsAfterSave } from "@/lib/projectMachines";
+import { groupProjects, groupFor, lastSelected, machinesOf, markStrangers, preferredPath, rootsAfterSave } from "@/lib/projectMachines";
 import { saveProjectMachines, saveProjectMark } from "@/lib/saveProjectMachines";
 import { canvasPath, type CanvasFile } from "@/lib/canvasFile";
 import { displayPath, forgetSessionServer, invoke, listen, LOCAL, noteSession, qualify, serverOfPath, serverOfSession, type ServerId } from "@/lib/transport";
@@ -334,9 +334,13 @@ export function useSessions() {
     const orderedProjects = useMemo(() => orderProjects(projects, projectOrder), [projects, projectOrder]);
     const [recentMachines, setRecentMachines] = useLocalStorage<string[]>("ade.recentProjectMachines", []);
     const [folderRoots, setFolderRoots] = useLocalStorage<Record<string, string>>("ade.projectFolderRoots", {});
+    const mergeProjects = (server: ServerId, list: Project[]) =>
+      setProjects((prev) => mergeFrom(prev, server, list, pathOfProject));
+    const deletedProjects = useDeletedProjects(projects, mergeProjects);
     // `servers` for the names: a fallback machine is the first by name.
-    const machineProjects = useMemo(() => groupProjects(orderedProjects, recentMachines, folderRoots, serverName),
-      [orderedProjects, recentMachines, folderRoots, servers]);
+    const machineProjects = useMemo(() => markStrangers(
+      groupProjects(orderedProjects, recentMachines, folderRoots, serverName), deletedProjects.deleted.map((d) => d.project)),
+      [orderedProjects, recentMachines, folderRoots, servers, deletedProjects.deleted]);
     const pickedProject = useRef(false);
     const [projectPath, setProjectPath] = useState<string | null>(null);
     // Derived from the selected project, not a preference — refetched on switch
@@ -352,9 +356,6 @@ export function useSessions() {
     const [worktreeBase, setWorktreeBase] = useState<string | null>(null);
     const [useWorktree, setUseWorktreeState] = useState(() => prefs.useWorktree);
     const [existingWorktree, setExistingWorktree] = useState<ExistingWorktree | null>(null);
-    const mergeProjects = (server: ServerId, list: Project[]) =>
-      setProjects((prev) => mergeFrom(prev, server, list, pathOfProject));
-    const deletedProjects = useDeletedProjects(projects, mergeProjects);
     const cloud = useCloud(selectedSessionId ? null : projectPath, useWorktree ? worktreeBase ?? branches?.defaultBase ?? null : null, projects, harness,
       mergeProjects);
     // The server the composer talks to: the open session's, else the picked
