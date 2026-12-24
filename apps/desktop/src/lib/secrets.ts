@@ -27,6 +27,8 @@ export type SecretHandoff = {
   /// What a saved login could fill in the form, as Rust read it. Absent from an
   /// older server.
   login?: "password" | "code" | null;
+  /// The form plainly signs in and does nothing else.
+  signsIn?: boolean;
   clientError?: string;
 };
 

@@ -139,6 +139,14 @@ struct Tab {
     closing: bool,
 }
 
+#[cfg(target_os = "macos")]
+impl Tab {
+    /// Whether it shows an extension's own page, or is on its way to or from one.
+    fn on_extension(&self) -> bool {
+        self.committed.starts_with(EXTENSION) || self.url.starts_with(EXTENSION)
+    }
+}
+
 #[derive(Clone)]
 struct Layout {
     x: f64,
@@ -2477,18 +2485,17 @@ fn send_cdp(tab: i32, id: i32, message: serde_json::Value, since: Option<u64>) -
     })
 }
 
+/// A tab's address, title and whether it loads, as an agent may know them. An
+/// extension's page can carry an account or a vault's item in either, so it is
+/// judged and read under one lock, or it could come up in between.
 fn tab_state(tab: i32) -> Option<(String, String, bool)> {
-    TABS.lock()
-        .unwrap()
-        .iter()
-        .find(|t| t.id == tab)
-        .map(|t| (t.url.clone(), t.title.clone(), t.loading))
-}
-
-/// The icon the tab's page declared, unless it is a whole picture inlined.
-#[cfg(target_os = "macos")]
-fn icon_of(tab: i32) -> String {
-    TABS.lock().unwrap().iter().find(|t| t.id == tab).map(|t| t.favicon.clone()).filter(|i| i.len() < 4096).unwrap_or_default()
+    TABS.lock().unwrap().iter().find(|t| t.id == tab).map(|t| {
+        #[cfg(target_os = "macos")]
+        if t.on_extension() {
+            return (EXTENSION.into(), "An extension’s page".into(), t.loading);
+        }
+        (t.url.clone(), t.title.clone(), t.loading)
+    })
 }
 
 /// Wakes a discarded tab and waits for its page, so a verb aimed at it acts
@@ -2594,7 +2601,7 @@ fn open_since(tab: i32) -> Option<u64> {
 fn web_since(tab: i32) -> Option<u64> {
     let tabs = TABS.lock().unwrap();
     let Some(t) = tabs.iter().find(|t| t.id == tab) else { return Some(0) };
-    (!t.committed.starts_with(EXTENSION) && !t.url.starts_with(EXTENSION)).then_some(t.extension_pages)
+    (!t.on_extension()).then_some(t.extension_pages)
 }
 
 /// Whether a tab shows an extension's own page, or is on its way to one.
@@ -2609,12 +2616,12 @@ fn on_extension(tab: i32) -> bool {
 }
 
 /// The part of a saved login an approved hand-off is for.
-async fn password_for(tab: i32, id: uuid::Uuid, origin: &str, kind: &str) -> Result<serde_json::Value, String> {
+async fn password_for(tab: i32, id: uuid::Uuid, origin: &str, kind: &str, alone: bool) -> Result<serde_json::Value, String> {
     #[cfg(target_os = "macos")]
-    return passwords::hand_off(tab, id, origin.to_string(), kind.to_string()).await;
+    return passwords::hand_off(tab, id, origin.to_string(), kind.to_string(), alone).await;
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (tab, id, origin, kind);
+        let _ = (tab, id, origin, kind, alone);
         Err("Saved passwords are only on a Mac for now.".into())
     }
 }

@@ -39,7 +39,8 @@ pub fn pressed(press: u64) {
     PRESSED.fetch_max(press, Ordering::SeqCst);
 }
 
-fn wanted(press: u64) -> bool {
+/// Whether a press is still the last, and not taken back.
+pub fn wanted(press: u64) -> bool {
     press >= PRESSED.load(Ordering::SeqCst) && press > DONE.load(Ordering::SeqCst)
 }
 

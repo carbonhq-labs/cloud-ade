@@ -35,10 +35,27 @@ const agrees = kind => fields.every(({name,el}) => {
   if (partOf(el) === 'password') return !code && !/\bnew\b/i.test(said);
   return partOf(el) !== 'code' || code || !/\bpass(word|phrase|wd)?\b/i.test(said);
 }) ? kind : null;
+// Whether this form plainly signs in and does nothing else, which is all the
+// reader agreed to with Always allow. The same password also confirms deleting
+// an account or paying, so the button has to say it signs in, or the page be a
+// sign-in page, and nothing around it may name another act. What is not clear,
+// another language included, is for the reader.
+const signsIn = () => {
+  const label = spaced(button.innerText || button.value || button.getAttribute('aria-label') || '').trim();
+  const path = url => { try { return spaced(decodeURIComponent(new URL(url, location.href).pathname)); } catch (_) { return ''; } };
+  const paths = `${path(location.href)} | ${path(button.getAttribute('formaction') || form.action)}`;
+  const headings = [...document.querySelectorAll('h1,h2,h3,h4,legend,dialog,[role=dialog],[role=alertdialog],[role=heading]')].filter(el => el.checkVisibility()).map(el => el.innerText);
+  const around = spaced([document.title, ...headings, form.innerText, form.getAttribute('aria-label')].join(' '));
+  const act = /\b(delet\w*|deactivat\w*|eras\w*|wip(e|es|ing)|destroy\w*|remov\w*|clos(e|es|ing) (your |my |this |the )?account|transfer\w*|withdraw\w*|send money|pay|payments?|purchas\w*|buy|checkout|(place|submit) (your |my |the )?order|authori[sz]\w*|approv\w*|grant\w*|revok\w*|disabl\w*|unlink\w*|cancel (your |my |this |the )?(account|subscription|membership|plan|order)|sudo|re ?auth\w*|confirm (your |it s |that |access|identity|password|delet)\w*)\b/i;
+  if (act.test(label) || act.test(paths) || act.test(around) || /\bsettings\b/i.test(paths)) return false;
+  if (/^((sign|log) ?(me )?(in|on)|signin|login|logon)( (to|with|using|securely|now)\b.*)?$/i.test(label)) return true;
+  return /^(continue|next|verify|submit|go|verify code|submit code)$/i.test(label) && /\b(log ?(in|on)|sign ?(in|on)|sessions?|sso)\b/i.test(path(location.href));
+};
 if (request.action === 'prepare') {
   window.__carbonSecretDocument ??= nonce;
-  return {ok:true,document:window.__carbonSecretDocument,url:location.href,form:fingerprint,label:(button.innerText || button.value || button.getAttribute('aria-label') || '').trim().slice(0,160),login:agrees(loginKind())};
+  return {ok:true,document:window.__carbonSecretDocument,url:location.href,form:fingerprint,label:(button.innerText || button.value || button.getAttribute('aria-label') || '').trim().slice(0,160),login:agrees(loginKind()),signsIn:signsIn()};
 }
+if (request.alone && !signsIn()) return {ok:false};
 if (request.login && loginKind() !== prepared.login) return {ok:false};
 const valueOf = (name, el) => request.login ? request.login[partOf(el)] : request.values[name];
 if (fields.some(({name,el}) => !valueOf(name, el))) return {ok:false};
@@ -51,7 +68,7 @@ try {
     el.dispatchEvent(new Event('input',{bubbles:true}));
     el.dispatchEvent(new Event('change',{bubbles:true}));
   }
-  if (location.origin !== target.origin || window.__carbonSecretDocument !== prepared.document || !form.isConnected || !button.isConnected || fields.some(({el})=>!el.isConnected) || JSON.stringify([form.action,form.method,button.getAttribute('formaction'),button.getAttribute('formmethod')]) !== fingerprint || new URL(button.getAttribute('formaction') || form.action,location.href).origin !== target.origin) { clear(); return {ok:false}; }
+  if (location.origin !== target.origin || window.__carbonSecretDocument !== prepared.document || !form.isConnected || !button.isConnected || fields.some(({el})=>!el.isConnected) || JSON.stringify([form.action,form.method,button.getAttribute('formaction'),button.getAttribute('formmethod')]) !== fingerprint || new URL(button.getAttribute('formaction') || form.action,location.href).origin !== target.origin || (request.alone && !signsIn())) { clear(); return {ok:false}; }
   if ((button.getAttribute('formmethod') || form.method).toLowerCase() !== 'post' || !form.reportValidity()) { clear(); return {ok:false}; }
   form.requestSubmit(button);
   return {ok:true};

@@ -40,7 +40,7 @@ const log: string[] = [];
 let redraw = () => {};
 let next = 1;
 const TAB: BrowserTab = { id: 1, url: "https://github.com/login?return_to=/", title: "Sign in to GitHub · GitHub", favicon: "" } as BrowserTab;
-const SIGNIN: Signin = { sessionId: "demo", tab: 1, origin: "https://github.com", fields: "password", logins: logins.filter((l) => l.origin === "https://github.com"), offer: null };
+const SIGNIN: Signin = { sessionId: "demo", tab: 1, origin: "https://github.com", page: 1, fields: "password", logins: logins.filter((l) => l.origin === "https://github.com"), offer: null };
 
 /// The vault locking itself, as before a sleep.
 const lockers = new Set<(event: unknown) => void>();

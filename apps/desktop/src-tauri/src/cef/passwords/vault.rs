@@ -175,6 +175,13 @@ impl From<&Login> for Summary {
     }
 }
 
+/// A saved password as the reader last heard of it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Replaces {
+    pub id: uuid::Uuid,
+    pub edited: u64,
+}
+
 /// What saving a login would do.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -307,14 +314,31 @@ impl Vault {
         if known || self.held.never.iter().any(|o| o == origin) { Change::Nothing } else { Change::New }
     }
 
-    pub fn put(&mut self, origin: &str, username: &str, password: &str, page: &Page, now: u64) -> Result<(), String> {
+    /// Which saved password keeping this one would write over, and as of when.
+    pub fn replaces(&self, origin: &str, username: &str) -> Option<Replaces> {
+        let l = self.held.logins.iter().find(|l| l.origin == origin && l.username == username && l.provider.is_none())?;
+        Some(Replaces { id: l.id, edited: l.edited })
+    }
+
+    /// Keeps a password. `agreed` is the one the reader was told it writes
+    /// over: any other is the only copy there is, so it stays and this is
+    /// `false`.
+    pub fn put(&mut self, origin: &str, username: &str, password: &str, page: &Page, agreed: Option<Replaces>, now: u64) -> Result<bool, String> {
+        let lost = self.replaces(origin, username).filter(|r| Some(*r) != agreed);
+        if lost.is_some_and(|r| self.held.logins.iter().any(|l| l.id == r.id && l.password != password)) {
+            return Ok(false);
+        }
         self.change(|held| {
             let login = put(held, origin, username, password, now);
             login.seen_on(page);
+            true
         })
     }
 
     pub fn put_provider(&mut self, origin: &str, username: &str, provider: &str, page: &Page, now: u64) -> Result<(), String> {
+        if self.held.logins.iter().any(|l| l.origin == origin && l.username == username && l.provider.as_deref() == Some(provider)) {
+            return Ok(());
+        }
         self.change(|held| {
             let mut login = Login::new(origin, username, "", now);
             login.provider = Some(provider.into());
@@ -351,6 +375,10 @@ impl Vault {
                 held.logins.len() - 1
             });
             let login = &mut held.logins[at];
+            // Always was said of the old site and way in. Never holds for any.
+            if (login.origin != origin || login.provider != draft.provider) && login.agents == Agents::Always {
+                login.agents = Agents::Ask;
+            }
             if login.origin != origin {
                 login.icon.clear();
             }
@@ -363,10 +391,6 @@ impl Vault {
             } else if let Some(password) = &draft.password {
                 login.password.zeroize();
                 login.password = password.to_string();
-            }
-            if login.provider != draft.provider {
-                // Always was said of the other way in.
-                login.agents = Agents::Ask;
             }
             login.provider = draft.provider;
             if let Some(setup) = setup {
@@ -400,16 +424,21 @@ impl Vault {
         })
     }
 
-    /// Notes that a login was used, and what the page's icon was.
-    pub fn touch(&mut self, id: uuid::Uuid, by_agent: bool, icon: &str, now: u64) -> Result<(), String> {
+    /// Keeps the icon a login's site has now.
+    pub fn picture(&mut self, id: uuid::Uuid, icon: String) -> Result<(), String> {
+        if !self.held.logins.iter().any(|l| l.id == id && l.icon != icon) {
+            return Ok(());
+        }
+        self.change(|held| held.logins.iter_mut().filter(|l| l.id == id).for_each(|l| l.icon = icon.clone()))
+    }
+
+    /// Notes that a login was used.
+    pub fn touch(&mut self, id: uuid::Uuid, by_agent: bool, now: u64) -> Result<(), String> {
         self.change(|held| {
             if let Some(l) = held.logins.iter_mut().find(|l| l.id == id) {
                 l.used = now;
                 if by_agent {
                     l.agent_used = now;
-                }
-                if !icon.is_empty() {
-                    l.icon = icon.into();
                 }
             }
         })
@@ -523,7 +552,7 @@ pub(super) mod tests {
     #[test]
     fn a_login_comes_back_and_the_file_says_nothing() {
         let (file, keys) = (file(), Memory::default());
-        Vault::open(file.clone(), &keys).unwrap().put(SITE, "ada", "correct horse", &Page::default(), 7).unwrap();
+        Vault::open(file.clone(), &keys).unwrap().put(SITE, "ada", "correct horse", &Page::default(), None, 7).unwrap();
         let bytes = std::fs::read(&file).unwrap();
         for clear in ["ada", "correct horse", "example.com"] {
             assert!(!bytes.windows(clear.len()).any(|w| w == clear.as_bytes()), "{clear} is readable on disk");
@@ -540,7 +569,7 @@ pub(super) mod tests {
     #[test]
     fn a_lost_key_or_a_changed_file_is_refused_and_left_alone() {
         let (file, keys) = (file(), Memory::default());
-        Vault::open(file.clone(), &keys).unwrap().put(SITE, "ada", "pw", &Page::default(), 1).unwrap();
+        Vault::open(file.clone(), &keys).unwrap().put(SITE, "ada", "pw", &Page::default(), None, 1).unwrap();
         let bytes = std::fs::read(&file).unwrap();
         let lost = Memory::default();
         assert!(Vault::open(file.clone(), &lost).is_err());
@@ -557,7 +586,7 @@ pub(super) mod tests {
     fn a_login_is_offered_only_to_the_site_it_was_saved_on() {
         let (file, keys) = (file(), Memory::default());
         let mut vault = Vault::open(file.clone(), &keys).unwrap();
-        vault.put(SITE, "ada", "pw", &Page::default(), 1).unwrap();
+        vault.put(SITE, "ada", "pw", &Page::default(), None, 1).unwrap();
         let id = vault.list()[0].id;
         for other in ["https://evil.example.com", "https://example.com.evil.test", "http://example.com", "https://example.com:8443"] {
             assert!(vault.for_origin(other).is_empty(), "{other}");
@@ -571,12 +600,13 @@ pub(super) mod tests {
         let (file, keys) = (file(), Memory::default());
         let mut vault = Vault::open(file.clone(), &keys).unwrap();
         assert_eq!(vault.judge(SITE, "ada", "one"), Change::New);
-        vault.put(SITE, "ada", "one", &Page::default(), 1).unwrap();
+        vault.put(SITE, "ada", "one", &Page::default(), None, 1).unwrap();
         assert_eq!(vault.judge(SITE, "ada", "one"), Change::Nothing);
         assert_eq!(vault.judge(SITE, "ada", "two"), Change::Update);
         assert_eq!(vault.judge(SITE, "", "one"), Change::Nothing);
         assert_eq!(vault.judge(SITE, "", "two"), Change::New);
-        vault.put(SITE, "ada", "two", &Page::default(), 2).unwrap();
+        let agreed = vault.replaces(SITE, "ada");
+        assert!(vault.put(SITE, "ada", "two", &Page::default(), agreed, 2).unwrap());
         assert_eq!(vault.list().len(), 1);
         vault.never("https://bank.test").unwrap();
         assert_eq!(vault.judge("https://bank.test", "ada", "x"), Change::Nothing);
@@ -586,10 +616,29 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_saved_password_is_replaced_only_by_the_reader_who_was_told() {
+        let (file, keys) = (file(), Memory::default());
+        let mut vault = Vault::open(file.clone(), &keys).unwrap();
+        assert!(vault.put(SITE, "ada", "only copy", &Page::default(), None, 1).unwrap());
+        let told = vault.replaces(SITE, "ada").unwrap();
+        // The username typed into an offer for another, or for none.
+        assert!(!vault.put(SITE, "ada", "other", &Page::default(), None, 2).unwrap());
+        // Told of this one, which was then edited in the vault.
+        vault.edit(draft(Some(told.id), SITE, "ada", Some("newer copy")), 3).unwrap();
+        assert!(!vault.put(SITE, "ada", "other", &Page::default(), Some(told), 4).unwrap());
+        assert_eq!(*vault.password(told.id).unwrap(), "newer copy");
+        assert!(vault.put(SITE, "ada", "newer copy", &Page::default(), None, 5).unwrap(), "the same one is nothing to lose");
+        let agreed = vault.replaces(SITE, "ada");
+        assert!(vault.put(SITE, "ada", "other", &Page::default(), agreed, 6).unwrap());
+        assert_eq!((vault.list().len(), vault.password(told.id).unwrap().as_str()), (1, "other"));
+        std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
+
+    #[test]
     fn an_import_never_replaces_a_login_carbon_has() {
         let (file, keys) = (file(), Memory::default());
         let mut vault = Vault::open(file.clone(), &keys).unwrap();
-        vault.put(SITE, "ada", "newer", &Page::default(), 5).unwrap();
+        vault.put(SITE, "ada", "newer", &Page::default(), None, 5).unwrap();
         let from = |username: &str| Login::new(SITE, username, "older", 1);
         assert_eq!(vault.import(vec![from("ada"), from("grace"), from("grace")]).unwrap(), 1);
         let ada = vault.list().into_iter().find(|l| l.username == "ada").unwrap();
@@ -637,7 +686,7 @@ pub(super) mod tests {
         let (file, keys) = (file(), Memory::default());
         let mut first = Vault::open(file.clone(), &keys).unwrap();
         assert_eq!(Vault::open(file.clone(), &keys).err().unwrap(), BUSY);
-        first.put(SITE, "ada", "pw", &Page::default(), 1).unwrap();
+        first.put(SITE, "ada", "pw", &Page::default(), None, 1).unwrap();
         drop(first);
         assert_eq!(Vault::open(file.clone(), &keys).unwrap().list().len(), 1);
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
@@ -654,6 +703,13 @@ pub(super) mod tests {
         let google = Draft { provider: Some("Google".into()), ..draft(Some(id), SITE, "grace", None) };
         vault.edit(google, 3).unwrap();
         assert_eq!(vault.list()[0].agents, Agents::Ask);
+        let elsewhere = || Draft { provider: Some("Google".into()), ..draft(Some(id), "https://elsewhere.test", "grace", None) };
+        vault.set_agents(id, Agents::Always).unwrap();
+        vault.edit(elsewhere(), 4).unwrap();
+        assert_eq!(vault.list()[0].agents, Agents::Ask, "another site was never allowed");
+        vault.set_agents(id, Agents::Never).unwrap();
+        vault.edit(draft(Some(id), SITE, "grace", Some("pw")), 5).unwrap();
+        assert_eq!(vault.list()[0].agents, Agents::Never, "a no holds wherever it goes");
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 
@@ -661,7 +717,7 @@ pub(super) mod tests {
     fn a_service_and_a_password_are_two_logins() {
         let (file, keys) = (file(), Memory::default());
         let mut vault = Vault::open(file.clone(), &keys).unwrap();
-        vault.put(SITE, "ada", "pw", &Page::default(), 1).unwrap();
+        vault.put(SITE, "ada", "pw", &Page::default(), None, 1).unwrap();
         assert_eq!(vault.judge_provider(SITE, "Google"), Change::New);
         vault.put_provider(SITE, "ada", "Google", &Page::default(), 2).unwrap();
         assert_eq!(vault.judge_provider(SITE, "Google"), Change::Nothing);

@@ -80,6 +80,50 @@ fn write(path: PathBuf, bytes: Vec<u8>) {
     let _ = std::fs::write(path, bytes);
 }
 
+/// Moves a session's files from its old profile to where they are kept now.
+/// Both are there where an older Carbon ran again after the first move: the
+/// visits of each count, and the tabs that were left last. Answers false while
+/// `old` still holds something `new` does not.
+pub(super) fn adopt(old: &Path, new: &Path) -> bool {
+    [FILE, STRIP_FILE].into_iter().all(|file| {
+        let (from, to) = (old.join(file), new.join(file));
+        if !from.exists() {
+            return true;
+        }
+        let visits = |path: &Path| std::fs::read(path).ok().and_then(|b| serde_json::from_slice::<Vec<Visit>>(&b).ok());
+        let wrote = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        let done = match (file == FILE).then(|| visits(&from).zip(visits(&to))).flatten() {
+            Some((theirs, mine)) => serde_json::to_vec(&joined(mine, theirs)).map_err(Into::into).and_then(|bytes| {
+                let temp = to.with_extension("tmp");
+                std::fs::write(&temp, bytes)?;
+                std::fs::rename(temp, &to)
+            }),
+            None if to.exists() && wrote(&to) >= wrote(&from) => Ok(()),
+            None => std::fs::create_dir_all(new).and_then(|()| std::fs::rename(&from, &to)),
+        };
+        done.is_ok()
+    })
+}
+
+/// Two histories of one session as one, the newest visit first.
+fn joined(mut mine: Vec<Visit>, theirs: Vec<Visit>) -> Vec<Visit> {
+    for theirs in theirs {
+        match mine.iter_mut().find(|v| v.url == theirs.url) {
+            Some(v) => {
+                let visits = v.visits.max(theirs.visits);
+                if theirs.last > v.last {
+                    *v = theirs;
+                }
+                v.visits = visits;
+            }
+            None => mine.push(theirs),
+        }
+    }
+    mine.sort_by_key(|v| std::cmp::Reverse(v.last));
+    mine.truncate(CAP);
+    mine
+}
+
 fn read(session: &str) -> Vec<Visit> {
     std::fs::read(path(session)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }

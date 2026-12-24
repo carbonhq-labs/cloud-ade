@@ -66,6 +66,8 @@ pub struct Signin {
     offer: Option<Offer>,
     /// The fill whose password or code is still in the page.
     filled: Option<u64>,
+    /// How many pages this tab has shown, which names the one on screen.
+    pub pages: u64,
     /// How many times a page of this tab has held one.
     fills: u64,
 }
@@ -121,7 +123,8 @@ impl Signin {
 
     /// The icon of the page a sign-in was sent from, which only Rust knows.
     pub fn icon(&mut self, icon: String) {
-        for page in self.held.iter_mut().chain(self.away.iter_mut().map(|(held, _)| held)).map(|held| &mut held.page) {
+        let offered = self.offer.as_mut().map(|offer| &mut offer.held);
+        for page in self.held.iter_mut().chain(self.away.iter_mut().map(|(held, _)| held)).chain(offered).map(|held| &mut held.page) {
             if page.icon.is_empty() {
                 page.icon = icon.clone();
             }
@@ -131,6 +134,7 @@ impl Signin {
     /// A new page is in the tab. What was typed on the last one is kept, since
     /// where it leads is what says whether it worked.
     pub fn moved(&mut self) {
+        self.pages += 1;
         self.origin.clear();
         self.fields = Fields::None;
         self.filled = None;

@@ -241,13 +241,6 @@ pub(super) fn private(tab: i32) -> String {
     if on_extension(tab) { EXTENSION_PAGE } else { PRIVATE }.into()
 }
 
-/// A tab's address and title as an agent may know them. An extension's page can
-/// carry an account or a vault's item in either.
-fn known(tab: i32) -> Option<(String, String)> {
-    let (url, title, _) = tab_state(tab)?;
-    Some(if on_extension(tab) { ("chrome-extension:".into(), "An extension’s page".into()) } else { (url, title) })
-}
-
 /// Every picture an agent gets of a page. Judged on both sides of the capture:
 /// a fill can land while one is out.
 async fn picture(tab: i32, params: Value) -> Reply {
@@ -462,11 +455,13 @@ pub async fn secret_handoff(args: Value) -> Reply {
     } else { None };
     let nonce = uuid::Uuid::new_v4().to_string();
     let mut args = args;
-    if let (true, Some(id)) = (submitting, saved_login(&args["values"])) {
+    if let (true, Some((id, alone))) = (submitting, saved_login(&args["values"])) {
         // What the card offered to fill, as the form was then. The page script
         // checks the form is still for that.
         let kind = args["prepared"]["login"].as_str().ok_or("A saved login can’t fill this form.")?;
-        args["login"] = password_for(tab, id, args["target"]["origin"].as_str().unwrap_or_default(), kind).await?;
+        args["login"] = password_for(tab, id, args["target"]["origin"].as_str().unwrap_or_default(), kind, alone).await?;
+        // Nobody was asked, so the script checks again that it signs in.
+        args["alone"] = json!(alone);
     }
     let script = format!("({SECRET_FORM_JS})({args}, {})", json!(nonce));
     let answer = eval(tab, &script).await.map_err(|_| "The browser hand-off failed. Ask for a new one; it may already have submitted.")?;
@@ -474,19 +469,25 @@ pub async fn secret_handoff(args: Value) -> Reply {
         return Err("The approved page or form changed. Ask for a new hand-off.".into());
     }
     if submitting { Ok(json!({ "submitted": true })) }
-    else { Ok(json!({ "tab": tab, "document": answer["document"], "url": answer["url"], "form": answer["form"], "label": answer["label"], "login": answer["login"] })) }
+    else { Ok(json!({ "tab": tab, "document": answer["document"], "url": answer["url"], "form": answer["form"], "label": answer["label"], "login": answer["login"], "signsIn": answer["signsIn"] })) }
 }
 
-/// The saved login the reader chose on the card in place of typing. The card
-/// sends its id under every field, so the password never leaves the app.
-fn saved_login(values: &Value) -> Option<uuid::Uuid> {
-    let mut ids = values.as_object()?.values().map(|v| v.as_str()?.strip_prefix(SAVED_LOGIN)?.parse().ok());
-    let first = ids.next()??;
-    ids.all(|id| id == Some(first)).then_some(first)
+/// The saved login a hand-off is answered with in place of typing, and whether
+/// the reader's Always answered rather than the reader. Its id comes under
+/// every field, so the password never leaves the app.
+fn saved_login(values: &Value) -> Option<(uuid::Uuid, bool)> {
+    let mut given = values.as_object()?.values().map(|v| {
+        let id = v.as_str()?.strip_prefix(SAVED_LOGIN)?;
+        let alone = id.strip_prefix(ALONE);
+        Some((alone.unwrap_or(id).parse().ok()?, alone.is_some()))
+    });
+    let first = given.next()??;
+    given.all(|login| login == Some(first)).then_some(first)
 }
 
-/// Spelled the same in the frontend's `passwords.ts`.
+/// Both spelled the same in the frontend's `passwords.ts`.
 const SAVED_LOGIN: &str = "carbon-saved-login:";
+const ALONE: &str = "always:";
 
 const SECRET_FORM_JS: &str = include_str!("secret_form.js");
 
@@ -705,8 +706,8 @@ async fn resolve(session: &str) -> Result<(), String> {
 }
 
 fn page(tab: i32) -> (String, Value) {
-    match known(tab) {
-        Some((url, title)) => {
+    match tab_state(tab) {
+        Some((url, title, _)) => {
             let text = if title.is_empty() { url.clone() } else { format!("{title} — {url}") };
             (text, json!({ "url": url, "title": title }))
         }
@@ -862,7 +863,9 @@ pub async fn run(session: &str, action: BrowserAction, frame: bool) -> Answer {
         }
         current(session)
     };
-    let guarded = tab.filter(|_| wakes);
+    // Ending a recording shows an agent nothing: each frame was judged as it
+    // was taken. Refused here, it would run on over a page kept from it.
+    let guarded = tab.filter(|_| wakes && !matches!(action, BrowserAction::RecordStop { .. }));
     let since = guarded.and_then(open_since);
     if let (Some(tab), None) = (guarded, since) {
         return Err(private(tab));
@@ -935,7 +938,7 @@ async fn attach_frame(session: &str, tab: i32, answer: &mut Answer) {
     let Ok(reply) = picture(tab, params).await else { return };
     let Some(shot) = reply["data"].as_str().map(str::to_string) else { return };
     let Ok(Some(jpeg)) = tokio::task::spawn_blocking(move || shrink_frame(&shot)).await else { return };
-    let (url, title) = known(tab).unwrap_or_default();
+    let (url, title, _) = tab_state(tab).unwrap_or_default();
     if !data.is_object() {
         *data = json!({});
     }
@@ -1055,7 +1058,7 @@ async fn perform(session: &str, action: BrowserAction) -> Answer {
             let data = tabs
                 .iter()
                 .map(|t| {
-                    let (url, title) = known(t.id).unwrap_or_default();
+                    let (url, title, _) = tab_state(t.id).unwrap_or_default();
                     json!({ "id": t.id, "active": Some(t.id) == mine, "url": url, "title": title, "discarded": t.discarded })
                 })
                 .collect();
@@ -1289,11 +1292,11 @@ async fn perform(session: &str, action: BrowserAction) -> Answer {
             // recorded goes back to the recording's size rather than the
             // pane's, and resumes once it has repainted there.
             if let Some((_, (rw, rh))) = recorded {
-                let _ = cdp(tab, "Emulation.setDeviceMetricsOverride", metrics(rw, rh)).await;
+                put_back(tab, "Emulation.setDeviceMetricsOverride", metrics(rw, rh)).await;
                 tokio::time::sleep(SETTLE).await;
                 set_paused(session, false);
             } else {
-                let _ = cdp(tab, "Emulation.clearDeviceMetricsOverride", json!({})).await;
+                put_back(tab, "Emulation.clearDeviceMetricsOverride", json!({})).await;
             }
             if let Some(shot) = shot {
                 uncover(session, tab, shot).await;
@@ -1472,11 +1475,17 @@ pub(super) fn annotations_dir(session: &str) -> PathBuf {
     browser_dir().join("annotations").join(session)
 }
 
+/// Gives a page its size back, whatever it shows by now. Outside the guard,
+/// which would leave a page filled in meanwhile at a size nobody asked for.
+async fn put_back(tab: i32, method: &str, size: Value) {
+    let _ = GUARD.scope(None, cdp(tab, method, size)).await;
+}
+
 /// Puts the tab back the way a recording found it: the override off, the
 /// view unparked, and the pane's shutter closed once the page has repainted
 /// at the pane's size, or the reader is handed the recording's layout.
 async fn end_recording(session: &str, tab: i32, shot: u64) {
-    let _ = cdp(tab, "Emulation.clearDeviceMetricsOverride", json!({})).await;
+    put_back(tab, "Emulation.clearDeviceMetricsOverride", json!({})).await;
     let _ = relayout();
     tokio::time::sleep(SETTLE).await;
     emit_recording(session, tab, false);

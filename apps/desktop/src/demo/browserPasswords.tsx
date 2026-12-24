@@ -20,14 +20,14 @@ const ada = login("1", "ada@example.com", { hasCode: true });
 const work = login("2", "ada-work-account-with-a-long-name@analytical-engines.example.com");
 const google = login("3", "ada@example.com", { provider: "Google" });
 
-const offer = (rest: Partial<NonNullable<Signin["offer"]>>) => ({ id: "offer", origin: SITE, username: "ada@example.com", update: false, provider: null, ...rest });
+const offer = (rest: Partial<NonNullable<Signin["offer"]>>) => ({ id: "offer", origin: SITE, username: "ada@example.com", replaces: null, provider: null, ...rest });
 const signin = (tab: number, rest: Partial<Signin>): Signin => ({
-  sessionId: "demo", tab, origin: SITE, fields: "password", logins: [], offer: null, ...rest,
+  sessionId: "demo", tab, origin: SITE, page: 1, fields: "password", logins: [], offer: null, ...rest,
 });
 const TABS: { label: string; width: number; signin: Signin }[] = [
   { label: "Save, 512px", width: 512, signin: signin(1, { offer: offer({}) }) },
   { label: "Save with no username seen, 320px", width: 320, signin: signin(2, { offer: offer({ username: "" }) }) },
-  { label: "Update, 512px", width: 512, signin: signin(3, { offer: offer({ update: true }) }) },
+  { label: "Update, 512px", width: 512, signin: signin(3, { offer: offer({ replaces: { id: "1", edited: 1 } }) }) },
   { label: "Signed in with Google, 512px", width: 512, signin: signin(4, { offer: offer({ provider: "Google", username: "" }) }) },
   { label: "Fill one, 512px", width: 512, signin: signin(5, { logins: [ada] }) },
   { label: "Fill, two accounts, 320px", width: 320, signin: signin(6, { logins: [ada, work] }) },

@@ -1,14 +1,12 @@
 import { useEffect, useState } from "react";
 
-import { useKnownFavicon } from "@/lib/browser";
 import { siteName, type SavedLogin } from "@/lib/passwords";
 import { cn } from "@/lib/utils";
 
-/// A site's icon on a tile, or its first letter. Only an icon the site already
-/// gave Carbon: asking each site for one would tell them all the vault opened.
+/// A site's icon on a tile, or its first letter. Only an icon Carbon keeps the
+/// bytes of: an address would tell every saved site that the vault was opened.
 export default function SiteIcon({ login, className }: { login: SavedLogin; className?: string }) {
-  const known = useKnownFavicon(login.origin);
-  const src = known ?? login.icon;
+  const src = login.icon.startsWith("data:image/") ? login.icon : null;
   const [broken, setBroken] = useState(false);
   useEffect(() => setBroken(false), [src]);
   return (

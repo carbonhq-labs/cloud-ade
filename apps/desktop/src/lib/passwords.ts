@@ -31,19 +31,32 @@ export type Signin = {
   sessionId: string;
   tab: number;
   origin: string;
+  /// Counts the pages the tab has shown, so it names the one on screen.
+  page: number;
   /// An extension saves and fills, so Carbon does not offer to on the page.
   quiet?: boolean;
   fields: "none" | "name" | "code" | "password";
   logins: SavedLogin[];
-  offer: { id: string; origin: string; username: string; update: boolean; provider: string | null } | null;
+  offer: {
+    id: string;
+    origin: string;
+    username: string;
+    /// The password saved for that username already, which keeping this one
+    /// writes over. Sent back with the answer, so no other is.
+    replaces: Replaces | null;
+    provider: string | null;
+  } | null;
 };
+type Replaces = { id: string; edited: number };
 
 export type ImportSource = { browser: string; profile: string; label: string };
 export type Imported = { passwords: number; known: number; cookies: number; skipped: number };
 
 const signins = new Map<number, Signin>();
-/// The site each tab's saved logins were put away for.
+/// What each tab's saved logins were put away for: a whole site, or one step
+/// of one page's sign-in.
 const hidden = new Map<number, string>();
+const stepOf = ({ origin, page, fields }: Signin) => `${origin} ${page} ${fields}`;
 const { emit: notify, subscribe } = channel<void>();
 let listening: Promise<unknown> | undefined;
 
@@ -65,20 +78,26 @@ export function useSignin(tab: number | undefined): Signin | undefined {
   return useSyncExternalStore(subscribe, () => (tab === undefined ? undefined : signins.get(tab)));
 }
 
-/// Whether the reader put this tab's saved logins away, for the site it is on.
-export function useLoginsHidden(signin: Signin | undefined): boolean {
-  return useSyncExternalStore(subscribe, () => !!signin && hidden.get(signin.tab) === signin.origin);
+export function loginsHidden(signin: Signin): boolean {
+  const away = hidden.get(signin.tab);
+  return away === signin.origin || away === stepOf(signin);
 }
 
-export function setLoginsHidden(signin: Signin, hide: boolean) {
-  if (hide) hidden.set(signin.tab, signin.origin);
-  else hidden.delete(signin.tab);
+/// Whether this tab's saved logins were put away for what it shows now.
+export function useLoginsHidden(signin: Signin | undefined): boolean {
+  return useSyncExternalStore(subscribe, () => !!signin && loginsHidden(signin));
+}
+
+/// Puts them away. A login filled in is done with this step alone: the next
+/// may want its password or its code.
+export function hideLogins(signin: Signin, until: "next step" | "another site") {
+  hidden.set(signin.tab, until === "next step" ? stepOf(signin) : signin.origin);
   notify();
 }
 
 /// `offer` names the one on screen when it was answered, never its successor.
 type Answer =
-  | { kind: "save"; offer: string; username: string }
+  | { kind: "save"; offer: string; username: string; replaces: Replaces | null }
   | { kind: "never" | "dismiss"; offer: string }
   | { kind: "fill"; id: string };
 
@@ -100,9 +119,10 @@ export function importBrowser({ browser, profile }: ImportSource) {
 
 /// What every field of a secret card is answered with to use a saved login.
 /// Rust swaps it for the real values once it has checked the site. Spelled the
-/// same as `SAVED_LOGIN` in `automation.rs`.
-export function savedLoginValue(id: string) {
-  return `carbon-saved-login:${id}`;
+/// same as `SAVED_LOGIN` and `ALONE` in `automation.rs`, the second for one
+/// that Always allow answered with nobody asked.
+export function savedLoginValue(id: string, alone = false) {
+  return `carbon-saved-login:${alone ? "always:" : ""}${id}`;
 }
 
 export function siteName(origin: string) {

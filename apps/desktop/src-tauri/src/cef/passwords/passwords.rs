@@ -14,7 +14,7 @@
 //! **Nothing is filled until the reader says so**, unlike Chrome, which fills
 //! as a page loads: here an agent may be reading the same page.
 
-use super::{automation, browser_dir, emit, icon_of, on_main, session_of, shared_context};
+use super::{automation, browser_dir, emit, on_main, session_of, shared_context};
 use cef::*;
 use import::Cookie as Imported;
 use serde::{Deserialize, Serialize};
@@ -26,10 +26,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 use uuid::Uuid;
-use vault::{origin_of, Agents, Change, Draft, Summary, Vault};
+use vault::{origin_of, Agents, Change, Draft, Replaces, Summary, Vault};
 
 #[path = "codes.rs"]
 mod codes;
+#[path = "icon.rs"]
+mod icon;
 #[path = "import.rs"]
 mod import;
 #[path = "keys.rs"]
@@ -187,8 +189,11 @@ async fn hear(tab: i32, heard: Heard) {
     let quiet = sent || matches!(heard, Heard::Name { .. });
     let through = page(tab, |p| p.signin.hear(heard));
     if sent {
-        let icon = icon_of(tab);
-        page(tab, |p| p.signin.icon(icon));
+        // Beside the listening, which a slow icon must not hold up.
+        tauri::async_runtime::spawn(async move {
+            let icon = icon::of(tab).await;
+            page(tab, |p| p.signin.icon(icon));
+        });
     }
     for held in through {
         if judge(tab, held).await {
@@ -227,7 +232,7 @@ async fn judge(tab: i32, held: Held) -> bool {
 /// for the form on screen.
 async fn tell(tab: i32) {
     let Some(session) = session_of(tab) else { return };
-    let (origin, fields) = page(tab, |p| (p.signin.origin.clone(), p.signin.fields));
+    let (origin, fields, seen) = page(tab, |p| (p.signin.origin.clone(), p.signin.fields, p.signin.pages));
     let logins = if fields == Fields::None {
         Vec::new()
     } else {
@@ -241,26 +246,27 @@ async fn tell(tab: i32) {
         None => None,
         Some((id, site, username, provider)) => {
             let (o, u) = (site.clone(), username.clone());
-            let known = provider.is_none()
-                && quietly(move |v| v.for_origin(&o).iter().any(|l| l.username == u && l.provider.is_none())).await.unwrap_or(false);
-            Some(json!({ "id": id, "origin": site, "username": username, "update": known, "provider": provider }))
+            let replaces = if provider.is_some() { None } else { quietly(move |v| v.replaces(&o, &u)).await.flatten() };
+            Some(json!({ "id": id, "origin": site, "username": username, "replaces": replaces, "provider": provider }))
         }
     };
     // The key button still fills. Only the row under the address goes.
     let quiet = super::extensions::fills_passwords();
-    emit("browser_signin", json!({ "quiet": quiet, "sessionId": session, "tab": tab, "origin": origin, "fields": fields, "logins": logins, "offer": offer }));
+    emit("browser_signin", json!({ "quiet": quiet, "sessionId": session, "tab": tab, "origin": origin, "page": seen, "fields": fields, "logins": logins, "offer": offer }));
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Answer {
     /// The first three name the offer they answer.
-    Save { offer: Uuid, username: String },
+    /// `replaces` is the saved password the offer said it would update.
+    Save { offer: Uuid, username: String, replaces: Option<Replaces> },
     Never { offer: Uuid },
     Dismiss { offer: Uuid },
     Fill { id: Uuid },
 }
 
+const ALREADY: &str = "You already have another password saved for this username. Press Update to replace it.";
 const REPLACED: &str = "There is a newer sign-in to look at.";
 
 /// The reader's answer to what the pane offered for a tab.
@@ -271,21 +277,29 @@ pub async fn browser_password_answer(tab: i32, answer: Answer) -> Result<(), Str
         Answer::Dismiss { offer } => {
             page(tab, |p| p.signin.take_offer(offer));
         }
-        Answer::Save { offer, username } => {
-            let offer = page(tab, |p| p.signin.take_offer(offer)).ok_or(REPLACED)?;
+        Answer::Save { offer, username, replaces } => {
+            // Open before the offer is taken, or a Keychain that says no drops it.
+            vault(|_| Ok(())).await?;
+            let mut offer = page(tab, |p| p.signin.take_offer(offer)).ok_or(REPLACED)?;
             let kept = vault(move |v| {
-                let username = username.trim();
+                offer.held.username = username.trim().into();
                 let held = &offer.held;
                 let saved = match &held.provider {
-                    Some(provider) => v.put_provider(&held.origin, username, provider, &held.page, now()),
-                    None => v.put(&held.origin, username, &held.password, &held.page, now()),
+                    Some(provider) => v.put_provider(&held.origin, &held.username, provider, &held.page, now()).map(|()| true),
+                    None => v.put(&held.origin, &held.username, &held.password, &held.page, replaces, now()),
                 };
-                Ok(saved.err().map(|e| (offer, e)))
+                Ok(match saved {
+                    Ok(true) => None,
+                    Ok(false) => Some((offer, ALREADY.into())),
+                    Err(e) => Some((offer, e)),
+                })
             })
             .await?;
-            // Back on offer, or a full disk would lose the only copy.
+            // Back on offer, or a full disk would lose the only copy. Told
+            // anew, since what it would write over may be another by now.
             if let Some((offer, error)) = kept {
                 page(tab, |p| p.signin.put_back(offer));
+                tell(tab).await;
                 return Err(error);
             }
         }
@@ -325,20 +339,30 @@ async fn fill(tab: i32, id: Uuid) -> Result<(), String> {
         page(tab, |p| p.signin.release(fill));
     }
     answer["what"].as_str().ok_or(MOVED)?;
-    let icon = icon_of(tab);
-    vault(move |v| v.touch(id, false, &icon, now())).await
+    keep_icon(tab, id);
+    vault(move |v| v.touch(id, false, now())).await
+}
+
+/// Gives a login used on a tab the icon of the site, beside what waits on it.
+fn keep_icon(tab: i32, id: Uuid) {
+    tauri::async_runtime::spawn(async move {
+        let icon = icon::of(tab).await;
+        if !icon.is_empty() {
+            let _ = vault(move |v| v.picture(id, icon)).await;
+        }
+    });
 }
 
 /// The part of a login an approved hand-off is for, `password` or `code`, on
-/// the origin it was approved on. The page then has a few seconds to send it
-/// before it is taken out again.
-pub async fn hand_off(tab: i32, id: Uuid, origin: String, kind: String) -> Result<serde_json::Value, String> {
-    let icon = icon_of(tab);
+/// the origin it was approved on. `alone` is one nobody was asked about, which
+/// only Always allows. The page then has a few seconds to send it before it is
+/// taken out again.
+pub async fn hand_off(tab: i32, id: Uuid, origin: String, kind: String, alone: bool) -> Result<serde_json::Value, String> {
     let world = page(tab, |p| p.world).ok_or(MOVED)?;
     let (login, code) = vault(move |v| {
-        let found = v.for_fill(id, &origin).filter(|l| l.agents != Agents::Never).map(|l| (l, v.code(id, now())));
+        let found = v.for_fill(id, &origin).filter(|l| l.agents == Agents::Always || (!alone && l.agents == Agents::Ask)).map(|l| (l, v.code(id, now())));
         if found.is_some() {
-            v.touch(id, true, &icon, now())?;
+            v.touch(id, true, now())?;
         }
         Ok(found)
     })
@@ -350,6 +374,7 @@ pub async fn hand_off(tab: i32, id: Uuid, origin: String, kind: String) -> Resul
     } else {
         (json!(login.password), json!({ "username": login.username, "password": login.password }))
     };
+    keep_icon(tab, id);
     let fill = begin(tab, world)?;
     if in_page(tab, world, format!("__carbon.expect({})", json!({ "id": fill, "secret": secret }))).await.is_err() {
         page(tab, |p| p.signin.release(fill));
@@ -551,6 +576,8 @@ pub struct Brought {
 #[tauri::command]
 pub async fn browser_import(browser: String, profile: String) -> Result<Brought, String> {
     let support = support_dir()?;
+    // Reading takes as long as macOS's question is on screen.
+    let profile_was = super::profile::dir();
     let (logins, cookies, unread) = tauri::async_runtime::spawn_blocking(move || {
         let (dir, service, account) = import::locate(&support, &browser, &profile)?;
         let key = import::derive(&keys::safe_storage(&service, account, &browser)?);
@@ -563,7 +590,7 @@ pub async fn browser_import(browser: String, profile: String) -> Result<Brought,
     let found = logins.len();
     let passwords = vault(move |v| v.import(logins)).await?;
     let asked = cookies.len();
-    let cookies = set_cookies(cookies).await?;
+    let cookies = set_cookies(cookies, profile_was).await?;
     Ok(Brought { passwords, known: found - passwords, cookies, skipped: unread + asked - cookies })
 }
 
@@ -579,13 +606,20 @@ wrap_set_cookie_callback! {
     }
 }
 
-/// Puts cookies in the shared profile and answers how many it took.
-async fn set_cookies(cookies: Vec<Imported>) -> Result<usize, String> {
+const CLEARED: &str = "Your browsing data was cleared during the import, so no sign-ins were added. Your passwords were. Import again to add the sign-ins.";
+
+/// Puts cookies in the shared profile and answers how many it took. None once
+/// the reader cleared the profile they were meant for.
+async fn set_cookies(cookies: Vec<Imported>, meant_for: PathBuf) -> Result<usize, String> {
     let (done, mut set) = tokio::sync::mpsc::unbounded_channel();
     let (sent, asked) = tokio::sync::oneshot::channel();
     on_main(move || {
         let _ = sent.send((|| {
             super::ensure_ready()?;
+            // Here, on the thread a clear runs on, so none lands in between.
+            if super::profile::dir() != meant_for {
+                return Err(CLEARED.into());
+            }
             let manager = shared_context()?.cookie_manager(None).ok_or("Chromium has no cookie store")?;
             for cookie in &cookies {
                 let (url, cookie) = for_cef(cookie);

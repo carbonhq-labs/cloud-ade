@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   answerSignin,
-  setLoginsHidden,
+  hideLogins,
   siteName,
   useLoginsHidden,
   useSignin,
@@ -23,7 +23,7 @@ export default function SigninNotice({ tab }: { tab: number | undefined }) {
   if (!signin || signin.quiet) return null;
   if (signin.offer) return <SaveRow key={signin.offer.id} tab={signin.tab} offer={signin.offer} />;
   if (hidden || !signin.logins.length) return null;
-  return <FillRow key={`${signin.tab} ${signin.origin}`} signin={signin} />;
+  return <FillRow key={`${signin.tab} ${signin.origin} ${signin.page} ${signin.fields}`} signin={signin} />;
 }
 
 const row = "flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-card px-3 py-1 text-ui";
@@ -31,6 +31,7 @@ const row = "flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border 
 function SaveRow({ tab, offer }: { tab: number; offer: NonNullable<Signin["offer"]> }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [known] = useState(!!offer.replaces);
   const answer = (given: Parameters<typeof answerSignin>[1]) => {
     setBusy(true);
     setProblem(null);
@@ -40,7 +41,7 @@ function SaveRow({ tab, offer }: { tab: number; offer: NonNullable<Signin["offer
   };
   const save = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    answer({ kind: "save", offer: offer.id, username: String(new FormData(event.currentTarget).get("username") ?? "") });
+    answer({ kind: "save", offer: offer.id, username: String(new FormData(event.currentTarget).get("username") ?? ""), replaces: offer.replaces });
   };
   const site = siteName(offer.origin);
   return (
@@ -48,7 +49,7 @@ function SaveRow({ tab, offer }: { tab: number; offer: NonNullable<Signin["offer
       <KeyRound aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
         <span role="status" className="min-w-0 truncate">
-          {offer.provider ? "Remember " : offer.update ? "Update password for " : "Save password for "}
+          {offer.provider ? "Remember " : offer.replaces ? "Update password for " : "Save password for "}
           <span className="font-medium">{site}</span>
           {offer.provider && ` uses ${offer.provider}`}?
         </span>
@@ -58,14 +59,15 @@ function SaveRow({ tab, offer }: { tab: number; offer: NonNullable<Signin["offer
             aria-label={offer.provider ? "Account" : "Username"}
             placeholder={offer.provider ? `${offer.provider} account` : "Username"}
             defaultValue={offer.username}
-            // A new password for a login already saved is that login's.
-            readOnly={offer.update}
+            // A new password for a login already saved is that login's. One the
+            // reader typed the name of can still be named otherwise.
+            readOnly={known}
             autoComplete="off"
             spellCheck={false}
             className="h-7 min-w-20 flex-1"
           />
-          <Button type="submit" size="sm" disabled={busy}>{offer.update ? "Update" : "Save"}</Button>
-          {!offer.update && (
+          <Button type="submit" size="sm" disabled={busy}>{offer.replaces ? "Update" : "Save"}</Button>
+          {!offer.replaces && (
             <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => answer({ kind: "never", offer: offer.id })}>
               Never
             </Button>
@@ -85,7 +87,7 @@ function FillRow({ signin }: { signin: Signin }) {
   const fill = (login: SavedLogin) => {
     setProblem(null);
     void answerSignin(signin.tab, { kind: "fill", id: login.id })
-      .then(() => setLoginsHidden(signin, true))
+      .then(() => hideLogins(signin, "next step"))
       .catch((error: unknown) => setProblem(String(error)));
   };
   const services = signin.logins.filter((login) => login.provider);
@@ -106,7 +108,7 @@ function FillRow({ signin }: { signin: Signin }) {
           </span>
         ))}
       </div>
-      <Button type="button" variant="ghost" size="icon-xs" aria-label="Hide saved passwords" onClick={() => setLoginsHidden(signin, true)}>
+      <Button type="button" variant="ghost" size="icon-xs" aria-label="Hide saved passwords" onClick={() => hideLogins(signin, "another site")}>
         <X />
       </Button>
       {problem && <p role="alert" className="basis-full text-destructive">{problem}</p>}

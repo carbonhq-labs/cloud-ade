@@ -6,7 +6,7 @@ const script = readFileSync(new URL("../../src-tauri/src/browser/secret_form.js"
 
 function page() {
   const form = {
-    action: "https://example.com/login", method: "post", isConnected: true,
+    action: "https://example.com/login", method: "post", isConnected: true, innerText: "", getAttribute: () => null,
     reportValidity: () => true,
     requestSubmit: () => { submissions.push(input.value); },
   };
@@ -45,18 +45,22 @@ function page() {
   const target = { origin: "https://example.com", fields: [{ name: "PASSWORD", selector: "#password" }], submit: "button" };
   const globals = {
     window, location: { origin: target.origin, protocol: "https:", href: `${target.origin}/login` },
-    document: { querySelectorAll: (selector: string) => selector === "#password" ? [input] : [button] },
+    document: { title: "Sign in", querySelectorAll: (selector: string) => selector === "#password" ? [input] : selector === "button" ? [button] : [] },
     HTMLInputElement: Input, HTMLButtonElement: Button, URL, Event,
   };
   const run = (request: object, nonce: string) => runInNewContext(`(${script})(request, nonce)`, { ...globals, request: { sessionId: "session", target, ...request }, nonce });
   return { run, form, input, submissions, globals };
 }
 
+/// What the button says and what the page around the form does.
+type Around = { button?: string; path?: string; action?: string; title?: string; heading?: string; text?: string };
+
 type Drawn = { type?: string; name?: string; autocomplete?: string; label?: string };
 
 /// A form of these inputs, with the agent asking for the first `asked.length`.
-function form(asked: [name: string, label?: string][], inputs: Drawn[]) {
-  const form = { action: "https://a.test/login", method: "post", isConnected: true, reportValidity: () => true, requestSubmit: () => undefined };
+function form(asked: [name: string, label?: string][], inputs: Drawn[], around: Around = {}) {
+  const { button: says = "Go", path = "/login", action = "/login", title = "", heading = "", text = "" } = around;
+  const form = { action: `https://a.test${action}`, method: "post", isConnected: true, innerText: text, getAttribute: () => null, reportValidity: () => true, requestSubmit: () => undefined };
   class Input {
     type = "text"; name = ""; id = ""; autocomplete = ""; placeholder = ""; labels: { innerText: string }[] = [];
     form = form; disabled = false; readOnly = false; isConnected = true; style = {}; value = "";
@@ -71,19 +75,19 @@ function form(asked: [name: string, label?: string][], inputs: Drawn[]) {
     dispatchEvent() {}
   }
   Object.defineProperty(Input.prototype, "value", { set(value) { this.typed = value; }, get() { return this.typed; } });
-  class Button { type = "submit"; form = form; isConnected = true; innerText = "Go"; checkVisibility() { return true; } getAttribute() { return null; } }
+  class Button { type = "submit"; form = form; isConnected = true; innerText = says; checkVisibility() { return true; } getAttribute() { return null; } }
   const drawn = inputs.map((input) => new Input(input));
   for (const input of drawn) delete (input as { value?: string }).value;
   const button = new Button();
   const target = { origin: "https://a.test", fields: asked.map(([name], i) => ({ name, selector: `#${i}` })), submit: "button" };
   const globals = {
-    window: {}, location: { origin: target.origin, protocol: "https:", href: "https://a.test/login" },
-    document: { querySelectorAll: (selector: string) =>
-      selector === "button" ? [button] : selector === "input[type=password]" ? drawn.filter((el) => el.type === "password") : [drawn[Number(selector.slice(1))]] },
+    window: {}, location: { origin: target.origin, protocol: "https:", href: `https://a.test${path}` },
+    document: { title, querySelectorAll: (selector: string) =>
+      selector === "button" ? [button] : selector.startsWith("h1,") ? (heading ? [{ innerText: heading, checkVisibility: () => true }] : []) : selector === "input[type=password]" ? drawn.filter((el) => el.type === "password") : [drawn[Number(selector.slice(1))]] },
     HTMLInputElement: Input, HTMLButtonElement: Button, URL, Event,
   };
   const run = (request: object) => runInNewContext(`(${script})(request, "n")`, { ...globals, request: { target, asked: asked.map(([name, label = ""]) => ({ name, label })), ...request } });
-  return { run, drawn: drawn as unknown as { typed?: string; name: string; type: string }[], login: () => run({ action: "prepare" }).login };
+  return { run, drawn: drawn as unknown as { typed?: string; name: string; type: string }[], button, login: () => run({ action: "prepare" }).login, signsIn: () => run({ action: "prepare" }).signsIn };
 }
 
 const USER = { name: "user" };
@@ -125,6 +129,40 @@ describe("what a saved login may fill", () => {
     expect(f.drawn.map((el) => el.typed)).toEqual(["ada", "synthetic"]);
     f.drawn[1].name = "otp";
     expect(f.run({ action: "submit", prepared, login }).ok).toBe(false);
+  });
+});
+
+describe("what Always allow may answer", () => {
+  const signsIn = (around: Around, asked: [string][] = [["PASSWORD"]], inputs: Drawn[] = [PASSWORD]) => form(asked, inputs, around).signsIn();
+
+  it("takes a form that says it signs in, or a plain step of a sign-in page", () => {
+    for (const button of ["Sign in", "Log In", "LOGIN", "Sign in to Example", "Log in securely"]) expect([button, signsIn({ button, path: "/", action: "/x" })]).toEqual([button, true]);
+    for (const path of ["/login", "/sign-in/password", "/users/sign_in", "/sessions/two-factor"]) expect([path, signsIn({ button: "Continue", path, action: "/next" })]).toEqual([path, true]);
+    expect(signsIn({ button: "Verify", path: "/sessions/two-factor", text: "Authentication code Forgot password? Reset it" }, [["OTP"]], [OTP])).toBe(true);
+  });
+
+  it("leaves a password that confirms something else to the reader", () => {
+    const other: Around[] = [
+      { button: "Delete account" }, { button: "Confirm" }, { button: "Transfer ownership" }, { button: "Pay now" }, { button: "" },
+      { button: "Continue", path: "/account" }, { button: "Continue", path: "/login", action: "/account/delete" },
+      { button: "Continue", heading: "Delete your account" }, { button: "Sign in", heading: "Delete your account" },
+      { button: "Sign in", text: "Sign in to authorize Example to use your account" }, { button: "Sign in", path: "/sudo" },
+      { button: "Log in", title: "Close your account" }, { button: "Verify", path: "/settings/sessions" },
+      { button: "Sign in and cancel subscription" }, { button: "Anmelden" },
+    ];
+    for (const around of other) expect([around, signsIn(around)]).toEqual([around, false]);
+  });
+
+  it("looks again as it submits, for one nobody was asked about", () => {
+    const f = form([["PASSWORD"]], [PASSWORD], { button: "Sign in" });
+    const prepared = f.run({ action: "prepare" });
+    const login = { username: "ada", password: "synthetic" };
+    f.button.innerText = "Delete account";
+    expect(f.run({ action: "submit", prepared, login, alone: true }).ok).toBe(false);
+    expect(f.drawn[0].typed).toBeUndefined();
+    expect(f.run({ action: "submit", prepared, login }).ok).toBe(true);
+    f.button.innerText = "Sign in";
+    expect(f.run({ action: "submit", prepared, login, alone: true }).ok).toBe(true);
   });
 });
 

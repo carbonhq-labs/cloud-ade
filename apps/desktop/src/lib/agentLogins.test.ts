@@ -19,8 +19,15 @@ describe("logins agents use on their own", () => {
   });
 
   it("goes ahead with one standing login and asks between two", () => {
-    expect(standing([login("ada"), login("bot", { agents: "always" })])?.id).toBe("bot");
-    expect(standing([login("ada")])).toBeNull();
-    expect(standing([login("a", { agents: "always" }), login("b", { agents: "always" })])).toBeNull();
+    const signIn = { login: "password", signsIn: true } as const;
+    expect(standing(signIn, [login("ada"), login("bot", { agents: "always" })])?.id).toBe("bot");
+    expect(standing(signIn, [login("ada")])).toBeNull();
+    expect(standing(signIn, [login("a", { agents: "always" }), login("b", { agents: "always" })])).toBeNull();
+  });
+
+  it("asks about a form that may do more than sign in", () => {
+    const bot = [login("bot", { agents: "always" })];
+    expect(standing({ login: "password", signsIn: false }, bot)).toBeNull();
+    expect(standing({ login: "password" }, bot)).toBeNull();
   });
 });

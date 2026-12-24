@@ -368,7 +368,7 @@ fn on_extension(_tab: i32) -> bool {
     false
 }
 
-async fn password_for(_tab: i32, _id: uuid::Uuid, _origin: &str, _kind: &str) -> Result<Value, String> {
+async fn password_for(_tab: i32, _id: uuid::Uuid, _origin: &str, _kind: &str, _alone: bool) -> Result<Value, String> {
     Err("Saved passwords are only in the browser on your Mac.".into())
 }
 

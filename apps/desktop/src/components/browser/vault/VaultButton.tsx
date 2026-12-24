@@ -6,7 +6,7 @@ import VaultPanel from "@/components/browser/vault/VaultPanel";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { openInBrowser, type BrowserTab } from "@/lib/browser";
-import { answerSignin, setLoginsHidden, useSignin } from "@/lib/passwords";
+import { answerSignin, hideLogins, useSignin } from "@/lib/passwords";
 import { IS_MAC } from "@/lib/platform";
 
 function originOf(url: string) {
@@ -40,7 +40,7 @@ export default function VaultButton({ sessionId, tab, className }: { sessionId: 
             className="h-full overflow-hidden rounded-[calc(var(--radius-2xl)-1px)]"
             page={tab && { url: tab.url, title: tab.title, origin: originOf(tab.url), signin }}
             onFill={tab && ((login) => answerSignin(tab.id, { kind: "fill", id: login.id }).then(() => {
-              if (signin) setLoginsHidden(signin, true);
+              if (signin) hideLogins(signin, "next step");
               setOpen(false);
             }))}
             onOpen={(url) => {

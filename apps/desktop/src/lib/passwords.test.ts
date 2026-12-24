@@ -1,13 +1,26 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { describeImport, savedLoginValue, siteName } from "./passwords";
+import { describeImport, hideLogins, loginsHidden, savedLoginValue, siteName, type Signin } from "./passwords";
 
 describe("saved passwords", () => {
   it("spells the saved-login marker as Rust does", () => {
     const rust = readFileSync(new URL("../../src-tauri/src/browser/automation.rs", import.meta.url), "utf8");
     const prefix = /const SAVED_LOGIN: &str = "([^"]+)"/.exec(rust)?.[1];
     expect(savedLoginValue("x")).toBe(`${prefix}x`);
+    const alone = /const ALONE: &str = "([^"]+)"/.exec(rust)?.[1];
+    expect(savedLoginValue("x", true)).toBe(`${prefix}${alone}x`);
+  });
+
+  it("puts logins away for a step, or for a site", () => {
+    const name: Signin = { sessionId: "s", tab: 1, origin: "https://a.test", page: 3, fields: "name", logins: [], offer: null };
+    hideLogins(name, "next step");
+    expect(loginsHidden(name)).toBe(true);
+    expect(loginsHidden({ ...name, fields: "password" })).toBe(false);
+    expect(loginsHidden({ ...name, page: 4 })).toBe(false);
+    hideLogins(name, "another site");
+    expect(loginsHidden({ ...name, page: 4, fields: "code" })).toBe(true);
+    expect(loginsHidden({ ...name, origin: "https://b.test" })).toBe(false);
   });
 
   it("names a site without its scheme and keeps a port", () => {

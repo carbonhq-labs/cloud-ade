@@ -32,9 +32,12 @@ export function fitting(request: Pick<SecretHandoff, "login">, logins: readonly 
   return logins.filter((login) => login.agents !== "never" && (code ? login.hasCode : !login.provider));
 }
 
-/// The one login agents may always use here. Two is a choice for the reader.
-export function standing(logins: readonly SavedLogin[]): SavedLogin | null {
-  const always = logins.filter((login) => login.agents === "always");
+/// The one login to answer a request with unasked. Two is a choice for the
+/// reader, and so is a form that may do more than sign in: the same password
+/// confirms deleting an account.
+export function standing(request: Pick<SecretHandoff, "login" | "signsIn">, logins: readonly SavedLogin[]): SavedLogin | null {
+  if (!request.signsIn) return null;
+  const always = fitting(request, logins).filter((login) => login.agents === "always");
   return always.length === 1 ? always[0] : null;
 }
 
@@ -46,10 +49,10 @@ async function consider(request: SecretHandoff, origin: string) {
       savedPasswords(origin),
       new Promise<SavedLogin[]>((done) => setTimeout(() => done([]), 2000)),
     ]);
-    const login = standing(fitting(request, logins));
+    const login = standing(request, logins);
     if (!login) return;
     answered.set(request.id, origin);
-    await submitSecret(request, Object.fromEntries(request.fields.map(({ name }) => [name, savedLoginValue(login.id)])), false);
+    await submitSecret(request, Object.fromEntries(request.fields.map(({ name }) => [name, savedLoginValue(login.id, true)])), false);
   } catch {
     // The card is the way on.
   } finally {
@@ -63,7 +66,7 @@ function look() {
     if (site && request.state === "failed") failed.add(site);
     if (request.state !== "pending" || tried.has(request.id) || request.target.kind !== "browser") continue;
     // Another machine's agent drives a browser there.
-    if (serverOfSession(request.sessionId) !== LOCAL || failed.has(request.target.origin) || !request.login) continue;
+    if (serverOfSession(request.sessionId) !== LOCAL || failed.has(request.target.origin) || !request.login || !request.signsIn) continue;
     tried.add(request.id);
     void consider(request, request.target.origin);
   }

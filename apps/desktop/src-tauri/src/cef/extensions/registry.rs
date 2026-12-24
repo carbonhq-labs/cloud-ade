@@ -54,7 +54,7 @@ impl Entry {
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Installed {
     pub extensions: Vec<Entry>,
-    /// Removed while Chromium held their files. Cleared away at the next launch.
+    /// Whose data in the profile may still be there, until `forgotten`.
     #[serde(default)]
     removed: Vec<String>,
 }
@@ -87,7 +87,8 @@ impl Registry {
         let sound = |e: &Entry| is_id(&e.id) && is_version(&e.version);
         let mut seen = HashSet::new();
         let whole = found.extensions.iter().all(|e| sound(e) && seen.insert(&e.id) && e.next.as_ref().is_none_or(|n| n.entry.id == e.id && sound(&n.entry)))
-            && found.removed.iter().all(|id| is_id(id));
+            // On both lists, its data would be deleted from under it.
+            && found.removed.iter().all(|id| is_id(id) && !found.extensions.iter().any(|e| e.id == *id));
         if whole { Ok(found) } else { Err("The list of extensions is damaged.".into()) }
     }
 
@@ -142,8 +143,21 @@ impl Registry {
     pub fn remove(&self, id: &str) -> Result<(), String> {
         self.change(|all| {
             all.extensions.retain(|e| e.id != id);
-            all.removed.push(id.into());
+            if !all.removed.iter().any(|gone| gone == id) {
+                all.removed.push(id.into());
+            }
         })
+    }
+
+    /// Removed, with data that may still be there.
+    pub fn leaving(&self) -> Result<Vec<String>, String> {
+        let _held = self.lock.lock().unwrap();
+        Ok(self.load()?.removed)
+    }
+
+    /// Nothing of a removed one is left.
+    pub fn forgotten(&self, id: &str) -> Result<(), String> {
+        self.change(|all| all.removed.retain(|gone| gone != id))
     }
 
     /// Readies everything for a launch, before Chromium starts: takes up the
@@ -159,8 +173,9 @@ impl Registry {
                 *entry = Entry { enabled: entry.enabled, fills: entry.fills, next: None, ..*next.entry };
             }
         }
-        for id in std::mem::take(&mut installed.removed) {
-            forget(profile, &id);
+        // The rest of what they stored takes a running Chromium (`clean`).
+        for id in &installed.removed {
+            forget(profile, id);
         }
         self.save(&installed)?;
         self.sweep(&installed);
@@ -201,7 +216,8 @@ fn named(entry: &std::fs::DirEntry, passes: impl Fn(&str) -> bool) -> bool {
     entry.file_type().is_ok_and(|kind| kind.is_dir()) && entry.file_name().to_str().is_some_and(passes)
 }
 
-/// Deletes what an extension stored in `profile`. Not while Chromium runs it.
+/// Deletes what an extension stored in files of its own in `profile`. Not while
+/// Chromium runs it.
 pub fn forget(profile: &Path, id: &str) {
     for kind in ["Local Extension Settings", "Sync Extension Settings", "Managed Extension Settings"] {
         let _ = std::fs::remove_dir_all(profile.join(kind).join(id));
@@ -304,6 +320,9 @@ mod tests {
         registry.remove(A).unwrap();
         registry.launch(&root).unwrap();
         assert!(!mine.exists() && other.exists() && !registry.dir.join(A).exists());
+        assert_eq!(registry.leaving().unwrap(), [A], "until Chromium has cleared the rest");
+        registry.forgotten(A).unwrap();
+        assert!(registry.leaving().unwrap().is_empty());
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -316,8 +335,14 @@ mod tests {
         assert!(files.exists());
         assert_eq!(std::fs::read_to_string(registry.dir.join(FILE)).unwrap(), "{ half");
 
-        for bad in [vec![entry("../../x", "1")], vec![entry(A, "../1")], vec![entry(A, "1"), entry(A, "1")]] {
-            let bad = Installed { extensions: bad, removed: Vec::new() };
+        let bad = [
+            (vec![entry("../../x", "1")], vec![]),
+            (vec![entry(A, "../1")], vec![]),
+            (vec![entry(A, "1"), entry(A, "1")], vec![]),
+            (vec![entry(A, "1")], vec![A.to_owned()]),
+        ];
+        for (extensions, removed) in bad {
+            let bad = Installed { extensions, removed };
             std::fs::write(registry.dir.join(FILE), serde_json::to_vec(&bad).unwrap()).unwrap();
             assert!(registry.launch(&root).is_err());
         }

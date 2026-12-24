@@ -90,12 +90,12 @@ pub fn started() {
     }
     pipe::listen(tabs::heard);
     // Off the paths it was given: one whose files are missing was not.
-    let given = LAUNCH.get().into_iter().flatten().filter_map(|dir| dir.parent()?.file_name()?.to_str().map(str::to_owned));
-    *LOADED.lock().unwrap() = Some(given.filter(|id| package::is_id(id)).collect());
+    *LOADED.lock().unwrap() = Some(LAUNCH.get().into_iter().flatten().filter_map(|dir| id_in(dir)).map(str::to_owned).collect());
     note_filler();
     // Nobody hears of tabs until it is up, and it sleeps unless spoken to.
     tabs::changed();
     tauri::async_runtime::spawn(async {
+        settle().await;
         tokio::time::sleep(CHECK_AFTER).await;
         loop {
             if let Err(e) = update_all().await {
@@ -104,6 +104,69 @@ pub fn started() {
             tokio::time::sleep(CHECK_EVERY).await;
         }
     });
+}
+
+/// The extension whose files these are. None for Carbon's own.
+fn id_in(dir: &Path) -> Option<&str> {
+    dir.parent()?.file_name()?.to_str().filter(|id| package::is_id(id))
+}
+
+/// Makes Chromium run what the list says. One turned off, removed or added
+/// while Chromium started was changed on the list alone, after it had been read.
+async fn settle() {
+    let _one = BUSY.lock().await;
+    let Ok(listed) = REGISTRY.read() else { return };
+    let loaded = LOADED.lock().unwrap().clone().unwrap_or_default();
+    for id in &loaded {
+        let done = match listed.iter().find(|e| e.id == *id) {
+            None => uninstall(id).await,
+            Some(entry) if !entry.enabled => bridge::set_enabled(id, false).await,
+            Some(_) => Ok(()),
+        };
+        if let Err(e) = done {
+            eprintln!("cef: extension {id} runs though it is off: {e}");
+        }
+    }
+    let on_disk = |e: &&Entry| REGISTRY.files(&e.id, &e.version).join("manifest.json").is_file();
+    for entry in listed.iter().filter(|e| e.enabled && !loaded.contains(&e.id)).filter(on_disk) {
+        if !stranded() {
+            let _ = load(&entry.id, &REGISTRY.files(&entry.id, &entry.version)).await;
+        }
+    }
+    for id in REGISTRY.leaving().unwrap_or_default() {
+        clean(&id).await;
+    }
+    changed();
+}
+
+/// Takes one out of the running Chromium, which deletes what it stored too.
+async fn uninstall(id: &str) -> Result<(), String> {
+    let ask = || pipe::ask("Extensions.uninstall", json!({ "id": id }), None);
+    let launched = LAUNCH.get().into_iter().flatten().find(|dir| id_in(dir).is_some_and(|given| given == id));
+    if let (Err(e), dir) = (ask().await, launched) {
+        // Chromium uninstalls none it was started with, until the same files
+        // are loaded over it. Off first, so it does not run again for that.
+        let dir = dir.ok_or(e)?;
+        bridge::set_enabled(id, false).await?;
+        pipe::ask("Extensions.loadUnpacked", json!({ "path": dir.to_string_lossy() }), None).await?;
+        ask().await?;
+    }
+    LOADED.lock().unwrap().as_mut().map(|loaded| loaded.remove(id));
+    Ok(())
+}
+
+/// Deletes what a removed extension that is not running stored. What fails is
+/// tried again at the next launch, as the list still names it.
+async fn clean(id: &str) {
+    // A cleared profile holds nothing of it, and the old one is deleted whole.
+    if LOADED.lock().unwrap().is_none() || stranded() {
+        return;
+    }
+    registry::forget(&super::profile::dir(), id);
+    match bridge::forget(id).await {
+        Ok(()) => drop(REGISTRY.forgotten(id)),
+        Err(e) => eprintln!("cef: could not clear what extension {id} stored: {e}"),
+    }
 }
 
 /// Since a clear, tabs are on a profile the pipe cannot add to.
@@ -119,7 +182,9 @@ pub fn cleared() {
     let Some(loaded) = LOADED.lock().unwrap().as_mut().map(std::mem::take) else { return };
     tauri::async_runtime::spawn(async move {
         for id in loaded {
-            let _ = pipe::ask("Extensions.uninstall", json!({ "id": id }), None).await;
+            if let Err(e) = uninstall(&id).await {
+                eprintln!("cef: extension {id} runs on after a clear: {e}");
+            }
         }
         changed();
     });
@@ -272,6 +337,10 @@ pub async fn browser_extension_add(id: String, seal: String) -> Result<(), Strin
     }
     let (_, package) = looked.ok_or("Open the extension’s page again, then add it.")?;
     let (package, _, details) = read(id.clone(), package).await?;
+    // Removed before, and what it stored could not be cleared then.
+    if REGISTRY.leaving()?.contains(&id) {
+        clean(&id).await;
+    }
     let dir = unpack(id.clone(), details.version.clone(), package).await?;
     let entry = Entry::new(&id, details);
     let name = entry.name.clone();
@@ -353,14 +422,10 @@ pub async fn browser_extension_action(id: String, action: Action) -> Result<(), 
         }
         Action::Remove => {
             if loaded == Some(true) {
-                pipe::ask("Extensions.uninstall", json!({ "id": id }), None).await?;
-                LOADED.lock().unwrap().as_mut().map(|loaded| loaded.remove(&id));
-            } else {
-                // Off since the launch, so Chromium has nothing to uninstall.
-                // Added again before the next one, it would find it all here.
-                registry::forget(&super::profile::dir(), &id);
+                uninstall(&id).await?;
             }
             REGISTRY.remove(&id)?;
+            clean(&id).await;
         }
         Action::Fill { on } => REGISTRY.fill(&id, on)?,
         Action::Agree { seal } => {
@@ -464,10 +529,15 @@ pub async fn browser_extension_buttons() -> Result<Vec<Button>, String> {
 #[tauri::command]
 pub async fn browser_extension_press(id: String, press: u64) -> Result<bool, String> {
     popup::pressed(press);
+    // Its worker is waited on for a while. Meant for what was on screen then.
+    let front = tabs::front();
+    let still = |front: &Option<String>| popup::wanted(press) && tabs::front() == *front;
     let entry = running()?.into_iter().find(|e| e.id == id).ok_or("That extension isn’t running.")?;
     let said = button_of(&entry).await;
     let own = |url: &String| url.starts_with(&format!("{EXTENSION}//{id}/"));
-    let front = tabs::front();
+    if !still(&front) {
+        return Ok(false);
+    }
     if let Some(url) = said.popup.filter(own) {
         popup::open(press, id, url, front.unwrap_or_default()).await?;
         return Ok(true);

@@ -251,6 +251,10 @@ for (const event of [chrome.management.onUninstalled, chrome.management.onInstal
 
 globalThis.carbon = {
   setEnabled: (id, on) => chrome.management.setEnabled(id, on),
+  forget: (id) => chrome.browsingData.remove(
+    { origins: [`chrome-extension://${id}`], originTypes: { extension: true } },
+    { cacheStorage: true, fileSystems: true, indexedDB: true, localStorage: true, serviceWorkers: true },
+  ),
   tabs: (windows) => (placing = placing.catch(() => undefined).then(() => place(windows))),
   answer(id, value, error) {
     const waiting = asked.get(id);

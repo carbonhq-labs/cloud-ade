@@ -9,8 +9,9 @@
 
 use super::{automation, browser_dir, history};
 use serde::{Deserialize, Serialize};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
 const FILE: &str = "carbon-profile.json";
 const FIRST: &str = "profile-main";
@@ -32,15 +33,36 @@ fn ours(name: &str) -> bool {
     name.strip_prefix("profile-").is_some_and(|rest| rest == "main" || uuid::Uuid::parse_str(rest).is_ok())
 }
 
-fn read(root: &Path) -> Profiles {
-    let mut found = std::fs::read(root.join(FILE))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Profiles>(&bytes).ok())
-        .filter(|p| ours(&p.current))
-        .unwrap_or(Profiles { current: FIRST.into(), retired: Vec::new() });
-    found.retired.retain(|name| ours(name) && *name != found.current);
-    found
+/// Only a missing file means the first profile. Going back to that one over a
+/// file that can't be read could bring back what a clear took away, so a
+/// damaged one is set aside for a profile of its own, and none is deleted.
+fn read(root: &Path) -> std::io::Result<Profiles> {
+    let bytes = match std::fs::read(root.join(FILE)) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Profiles { current: FIRST.into(), retired: Vec::new() }),
+        Err(e) => return Err(e),
+    };
+    match serde_json::from_slice::<Profiles>(&bytes).ok().filter(|p| ours(&p.current)) {
+        Some(mut found) => {
+            found.retired.retain(|name| ours(name) && *name != found.current);
+            Ok(found)
+        }
+        None => {
+            eprintln!("cef: {FILE} is damaged, so the browser starts on a new profile");
+            std::fs::copy(root.join(FILE), root.join(format!("{FILE}.damaged")))?;
+            let fresh = Profiles { current: fresh(), retired: Vec::new() };
+            write(root, &fresh)?;
+            Ok(fresh)
+        }
+    }
 }
+
+fn fresh() -> String {
+    format!("profile-{}", uuid::Uuid::new_v4())
+}
+
+/// The profile while the file can't be read, one for as long as Carbon runs.
+static SPARE: LazyLock<String> = LazyLock::new(fresh);
 
 fn write(root: &Path, profiles: &Profiles) -> std::io::Result<()> {
     std::fs::create_dir_all(root)?;
@@ -55,7 +77,7 @@ fn write(root: &Path, profiles: &Profiles) -> std::io::Result<()> {
 pub fn dir() -> PathBuf {
     let _held = LOCK.lock().unwrap();
     let root = browser_dir();
-    root.join(read(&root).current)
+    root.join(read(&root).map_or_else(|_| SPARE.clone(), |p| p.current))
 }
 
 /// Retires the current profile and names a new one. The old directory is
@@ -66,8 +88,8 @@ pub fn rotate() -> Result<(), String> {
 }
 
 fn rotate_in(root: &Path) -> std::io::Result<()> {
-    let mut profiles = read(root);
-    let old = std::mem::replace(&mut profiles.current, format!("profile-{}", uuid::Uuid::new_v4()));
+    let mut profiles = read(root)?;
+    let old = std::mem::replace(&mut profiles.current, fresh());
     profiles.retired.push(old);
     write(root, &profiles)
 }
@@ -85,7 +107,8 @@ pub fn purge(last: bool) {
 fn purge_in(root: &Path, last: bool) {
     let retired = {
         let _held = LOCK.lock().unwrap();
-        read(root).retired
+        let Ok(profiles) = read(root) else { return };
+        profiles.retired
     };
     for name in &retired {
         let _ = std::fs::remove_dir_all(root.join(name));
@@ -93,7 +116,7 @@ fn purge_in(root: &Path, last: bool) {
     if last && !retired.is_empty() {
         let _held = LOCK.lock().unwrap();
         // Read again, since a clear may have retired another meanwhile.
-        let mut profiles = read(root);
+        let Ok(mut profiles) = read(root) else { return };
         profiles.retired.retain(|name| !retired.contains(name) || root.join(name).exists());
         let _ = write(root, &profiles);
     }
@@ -117,13 +140,8 @@ fn migrate_in(root: &Path) {
             continue;
         }
         let new = root.join(automation::SESSIONS).join(&name);
-        let mut moved = true;
-        for file in [history::FILE, history::STRIP_FILE] {
-            if old.join(file).exists() && !new.join(file).exists() {
-                moved &= std::fs::create_dir_all(&new).and_then(|()| std::fs::rename(old.join(file), new.join(file))).is_ok();
-            }
-        }
-        // A file that would not move is the only copy, so the next launch
+        let moved = history::adopt(&old, &new);
+        // One that would not move is the only copy, so the next launch
         // tries again. `Preferences` sits at the top of a profile and
         // `Local State` at the top of a whole user-data directory, which is
         // the headless browser's: the server may be running on it, or have
@@ -147,13 +165,13 @@ mod tests {
     #[test]
     fn a_clear_moves_on_and_removes_only_what_it_retired() {
         let root = root();
-        let first = read(&root).current;
+        let first = read(&root).unwrap().current;
         assert_eq!(first, FIRST);
         for name in [first.as_str(), "profile-other", "recordings"] {
             std::fs::create_dir_all(root.join(name)).unwrap();
         }
         rotate_in(&root).unwrap();
-        let next = read(&root);
+        let next = read(&root).unwrap();
         assert_ne!(next.current, first);
         assert_eq!(next.retired, [first.clone()]);
 
@@ -164,7 +182,7 @@ mod tests {
         std::fs::create_dir_all(root.join(&first)).unwrap();
         purge_in(&root, true);
         assert!(!root.join(&first).exists());
-        assert_eq!(read(&root), Profiles { current: next.current.clone(), retired: vec![] });
+        assert_eq!(read(&root).unwrap(), Profiles { current: next.current.clone(), retired: vec![] });
         for kept in [next.current.as_str(), "profile-other", "recordings"] {
             assert!(root.join(kept).exists(), "{kept}");
         }
@@ -180,9 +198,28 @@ mod tests {
             r#"{"current":"profile-main","retired":["../x","recordings","profile-../x","profile-main",""]}"#,
         )
         .unwrap();
-        assert_eq!(read(&root).retired, Vec::<String>::new());
-        std::fs::write(root.join(FILE), r#"{"current":"../../elsewhere"}"#).unwrap();
-        assert_eq!(read(&root).current, FIRST);
+        assert_eq!(read(&root).unwrap().retired, Vec::<String>::new());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_file_never_brings_back_the_first_profile() {
+        let root = root();
+        std::fs::create_dir_all(root.join(FIRST)).unwrap();
+        for damaged in [r#"{"current":"../../elsewhere"}"#, r#"{"current":"prof"#, ""] {
+            std::fs::write(root.join(FILE), damaged).unwrap();
+            let now = read(&root).unwrap().current;
+            assert!(ours(&now) && now != FIRST);
+            assert_eq!(read(&root).unwrap().current, now, "the same from then on");
+            assert_eq!(std::fs::read_to_string(root.join(format!("{FILE}.damaged"))).unwrap(), damaged);
+        }
+        purge_in(&root, true);
+        assert!(root.join(FIRST).exists());
+
+        // There and not to be read: nothing is decided, and nothing cleared.
+        std::fs::remove_file(root.join(FILE)).unwrap();
+        std::fs::create_dir(root.join(FILE)).unwrap();
+        assert!(read(&root).is_err() && rotate_in(&root).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -210,6 +247,31 @@ mod tests {
         assert!(root.join(&headless).exists(), "the headless browser's own directory stays");
         assert!(starting.exists(), "a headless browser that has written nothing yet");
         assert!(root.join("recordings").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn two_copies_of_a_history_become_one() {
+        let root = root();
+        let id = uuid::Uuid::new_v4().to_string();
+        let (old, new) = (root.join(&id), root.join(automation::SESSIONS).join(&id));
+        let write = |dir: &Path, file: &str, text: &str| {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join(file), text).unwrap();
+        };
+        write(&new, history::FILE, r#"[{"url":"https://a.test/","title":"A","visits":2,"last":5},{"url":"https://b.test/","visits":1,"last":3}]"#);
+        write(&new, history::STRIP_FILE, r#"{"tabs":[{"url":"https://b.test/"}]}"#);
+        // An older Carbon was run again, and went on with its own.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        write(&old, history::FILE, r#"[{"url":"https://c.test/","visits":1,"last":9},{"url":"https://a.test/","title":"A now","visits":4,"last":8}]"#);
+        write(&old, history::STRIP_FILE, r#"{"tabs":[{"url":"https://c.test/"}]}"#);
+        write(&old, "Preferences", "{}");
+        migrate_in(&root);
+        let visits: Vec<history::Visit> = serde_json::from_slice(&std::fs::read(new.join(history::FILE)).unwrap()).unwrap();
+        let seen: Vec<_> = visits.iter().map(|v| (v.url.as_str(), v.title.as_str(), v.visits, v.last)).collect();
+        assert_eq!(seen, [("https://c.test/", "", 1, 9), ("https://a.test/", "A now", 4, 8), ("https://b.test/", "", 1, 3)]);
+        assert!(std::fs::read_to_string(new.join(history::STRIP_FILE)).unwrap().contains("c.test"), "the tabs left last");
+        assert!(!old.exists());
         std::fs::remove_dir_all(root).unwrap();
     }
 

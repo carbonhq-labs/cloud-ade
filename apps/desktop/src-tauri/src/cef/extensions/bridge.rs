@@ -92,6 +92,12 @@ pub async fn set_enabled(id: &str, on: bool) -> Result<(), String> {
     run(format!("carbon.setEnabled({}, {on})", json!(id))).await.map(drop)
 }
 
+/// Deletes what an extension that is not running stored as a site would, which
+/// lies in files it shares with every site.
+pub async fn forget(id: &str) -> Result<(), String> {
+    run(format!("carbon.forget({})", json!(id))).await.map(drop)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

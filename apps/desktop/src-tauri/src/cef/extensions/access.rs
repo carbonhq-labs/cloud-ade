@@ -15,9 +15,37 @@ pub struct Access {
     #[serde(default)]
     hosts: Vec<String>,
     #[serde(default)]
-    scripts: Vec<String>,
+    scripts: Vec<Script>,
     #[serde(default)]
     permissions: Vec<String>,
+}
+
+/// Where one content script runs, in the manifest's own words. Its exceptions
+/// count: a script that drops one reaches a page it did not.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Script {
+    matches: Vec<String>,
+    exclude_matches: Vec<String>,
+    include_globs: Vec<String>,
+    exclude_globs: Vec<String>,
+    match_about_blank: bool,
+    match_origin_as_fallback: bool,
+    all_frames: bool,
+}
+
+impl Script {
+    /// Whether this one ran wherever `wanted` does at a site it `matches`.
+    /// What can't be told apart word for word counts as no.
+    fn takes_in(&self, wanted: &Self) -> bool {
+        let kept = |mine: &[String], theirs: &[String]| mine.iter().all(|p| theirs.contains(p));
+        kept(&self.exclude_matches, &wanted.exclude_matches)
+            && kept(&self.exclude_globs, &wanted.exclude_globs)
+            && (self.include_globs.is_empty() || (!wanted.include_globs.is_empty() && kept(&wanted.include_globs, &self.include_globs)))
+            && (self.match_about_blank || !wanted.match_about_blank)
+            && (self.match_origin_as_fallback || !wanted.match_origin_as_fallback)
+            && (self.all_frames || !wanted.all_frames)
+    }
 }
 
 const EVERY: &str = "*";
@@ -29,11 +57,27 @@ impl Access {
         };
         let mut access = Self {
             hosts: strings(&manifest["host_permissions"]),
-            scripts: manifest["content_scripts"].as_array().into_iter().flatten().flat_map(|script| strings(&script["matches"])).collect(),
+            scripts: manifest["content_scripts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|script| {
+                    let (list, on) = (|key: &str| strings(&script[key]), |key: &str| script[key] == true);
+                    Script {
+                        matches: list("matches"),
+                        exclude_matches: list("exclude_matches"),
+                        include_globs: list("include_globs"),
+                        exclude_globs: list("exclude_globs"),
+                        match_about_blank: on("match_about_blank"),
+                        match_origin_as_fallback: on("match_origin_as_fallback"),
+                        all_frames: on("all_frames"),
+                    }
+                })
+                .collect(),
             permissions: strings(&manifest["permissions"]),
             ..Self::default()
         };
-        for pattern in access.hosts.iter().chain(&access.scripts).cloned().collect::<Vec<_>>() {
+        for pattern in access.hosts.iter().chain(access.scripts.iter().flat_map(|s| &s.matches)).cloned().collect::<Vec<_>>() {
             match site(&pattern) {
                 Some(site) if !access.sites.contains(&site) => access.sites.push(site),
                 None if pattern.starts_with("file:") => access.add("Read files you open in the browser"),
@@ -86,11 +130,12 @@ impl Access {
     /// Whether it asks for anything `old` did not have. Judged on what the
     /// manifest says and never on the lines above, which fold a lot into one.
     pub fn grew_from(&self, old: &Self) -> bool {
-        let within = |pattern: &String, had: &[&[String]]| had.iter().any(|had| had.iter().any(|had| covers(had, pattern)));
-        !self.hosts.iter().all(|p| within(p, &[&old.hosts]))
-            // A right to a site takes in running a script on it, and not the
-            // other way round.
-            || !self.scripts.iter().all(|p| within(p, &[&old.scripts, &old.hosts]))
+        let within = |pattern: &String, had: &[String]| had.iter().any(|had| covers(had, pattern));
+        // A right to a site takes in running a script on it, and not the other
+        // way round.
+        let ran = |script: &Script, at: &String| within(at, &old.hosts) || old.scripts.iter().any(|had| within(at, &had.matches) && had.takes_in(script));
+        !self.hosts.iter().all(|p| within(p, &old.hosts))
+            || !self.scripts.iter().all(|script| script.matches.iter().all(|p| ran(script, p)))
             || !self.permissions.iter().all(|p| old.permissions.contains(p) || HARMLESS.contains(&p.as_str()))
     }
 }
@@ -99,6 +144,10 @@ impl Access {
 fn covers(had: &str, wanted: &str) -> bool {
     if had == wanted {
         return true;
+    }
+    // Alone among them it also allows picturing any tab.
+    if wanted == "<all_urls>" {
+        return false;
     }
     let parts = |pattern: &str| -> Option<(String, String, String)> {
         let (scheme, rest) = if pattern == "<all_urls>" { ("*", "*/*") } else { pattern.split_once("://")? };
@@ -232,5 +281,31 @@ mod tests {
         assert!(access(&["<all_urls>"], &[]).grew_from(&old));
         assert!(access(&[], &["debugger"]).grew_from(&old));
         assert!(!access(&["https://a.test/*"], &[]).grew_from(&access(&["<all_urls>"], &[])));
+        // Every site either way on the card, and pictures of tabs only here.
+        assert!(access(&["<all_urls>"], &[]).grew_from(&access(&["*://*/*"], &[])));
+        assert!(!access(&["*://*/*"], &[]).grew_from(&access(&["<all_urls>"], &[])));
+    }
+
+    #[test]
+    fn a_script_that_drops_an_exception_asks_for_more() {
+        let script = |rest: Value| {
+            let mut script = json!({ "matches": ["https://*.a.test/*"], "exclude_matches": ["https://bank.a.test/*"], "exclude_globs": ["*pay*"], "include_globs": ["*x*", "*y*"] });
+            script.as_object_mut().unwrap().extend(rest.as_object().unwrap().clone());
+            Access::of(&json!({ "content_scripts": [script] }))
+        };
+        let old = script(json!({}));
+        let grew = [
+            json!({ "exclude_matches": [] }), json!({ "exclude_matches": ["https://bank.a.test/x*"] }), json!({ "exclude_globs": [] }),
+            json!({ "include_globs": [] }), json!({ "include_globs": ["*x*", "*z*"] }), json!({ "match_about_blank": true }),
+            json!({ "match_origin_as_fallback": true }), json!({ "all_frames": true }),
+        ];
+        for more in grew {
+            assert!(script(more.clone()).grew_from(&old), "{more}");
+        }
+        for less in [json!({}), json!({ "include_globs": ["*x*"] }), json!({ "matches": ["https://b.a.test/*"], "exclude_globs": ["*pay*", "*z*"] })] {
+            assert!(!script(less.clone()).grew_from(&old), "{less}");
+        }
+        let right = Access::of(&json!({ "host_permissions": ["https://*.a.test/*"] }));
+        assert!(!script(json!({ "exclude_matches": [] })).grew_from(&right), "it may run there already");
     }
 }
