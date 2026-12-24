@@ -90,8 +90,9 @@ use std::path::PathBuf;
 /// ceiling carried with a forwarded create, draft start or automation. An
 /// older app ignores both and runs the session at the inherited mode, which
 /// answers like success.
-/// v44 adds `carbon simulator`, which an older app cannot parse.
-pub const PROTOCOL_VERSION: u32 = 44;
+/// v44 adds `carbon routine`, which an older app cannot parse.
+/// v45 adds `carbon simulator`, which an older app cannot parse.
+pub const PROTOCOL_VERSION: u32 = 45;
 
 /// The version a request needs once the server must hold it under the calling
 /// session's permission ceiling. One name, so a renumber is one edit.
@@ -154,11 +155,12 @@ impl Request {
             Request::ReadSession(_) | Request::WaitSession(_) => 41,
             Request::CreateSession(create) if create.permission_mode.is_some() => PERMISSION_CEILING,
             Request::Automation(_) => 30,
+            Request::Routine(_) => 44,
             Request::Discover(_) => 20,
             Request::CreateSession(create) if create.configuration => 20,
             Request::Recovery(_) => 21,
             Request::Question(_) => 42,
-            Request::Simulator(_) => 44,
+            Request::Simulator(_) => 45,
             Request::WorktreeSetup(_) => 39,
             Request::Task(TaskRequest::Adopt { .. }) => 38,
             Request::Task(_) => 19,
@@ -224,6 +226,7 @@ impl Request {
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum Request {
     Automation(AutomationRequest),
+    Routine(RoutineRequest),
     Discover(DiscoveryRequest),
     Recovery(RecoveryRequest),
     Task(TaskRequest),
@@ -452,6 +455,55 @@ pub struct AutomationFields {
     pub timezone: Option<String>,
     #[serde(default)]
     pub permission_mode: Option<String>,
+}
+
+/// `carbon routine`. Acts on the calling Atom's own routines, or from a
+/// terminal on the one `atom` names.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineRequest {
+    #[serde(default)]
+    pub session_id: Option<String>,
+    /// An Atom's id, an id prefix or its name.
+    #[serde(default)]
+    pub atom: Option<String>,
+    #[serde(flatten)]
+    pub action: RoutineAction,
+}
+
+/// A routine is named by its id, an id prefix or its exact name.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub enum RoutineAction {
+    List,
+    Create { fields: RoutineFields },
+    /// Only the fields given change.
+    Edit { id: String, fields: RoutineFields },
+    Run { id: String },
+    Pause { id: String },
+    Resume { id: String },
+    Remove { id: String },
+}
+
+/// What `new` and `edit` set. An empty `check`, `labels` entry, `schema` or
+/// `mention` clears the one saved.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RoutineFields {
+    pub name: Option<String>,
+    pub prompt: Option<String>,
+    /// As typed, like [`AutomationFields::schedule`].
+    pub schedule: Option<String>,
+    pub timezone: Option<String>,
+    pub check: Option<String>,
+    /// The Board channel whose messages run it, in place of a schedule.
+    pub board: Option<String>,
+    /// `any`, `threads` or `replies`.
+    pub messages: Option<String>,
+    pub labels: Option<Vec<String>>,
+    pub schema: Option<String>,
+    pub mention: Option<String>,
+    pub reply: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1445,6 +1497,8 @@ pub enum Response {
     Questions { data: serde_json::Value },
     /// One automation for a verb that names one, `{ "automations": [...] }` for `list`.
     Automation { data: serde_json::Value },
+    /// One routine for a verb that names one, `{ "routines": [...] }` for `list`.
+    Routine { data: serde_json::Value },
     Task { task: TaskSummary },
     Transcript { page: TranscriptPage },
     Waited { wait: SessionWaited },
@@ -2170,10 +2224,29 @@ mod tests {
             .chain([&Request::Question(QuestionRequest::List { session_id: "child".into(), from_session_id: None })])
             .chain([&Request::CreateSession(CreateSession { permission_mode: Some("plan".into()), ..Default::default() })])
             .chain([&Request::Simulator(SimulatorRequest { session_id: "s".into(), action: SimulatorAction::Open })])
+            .chain([&Request::Routine(RoutineRequest { session_id: None, atom: None, action: RoutineAction::List })])
             .map(Request::version)
             .max();
         assert_eq!(newest, Some(PROTOCOL_VERSION));
         assert!(OLDEST_SPOKEN <= PROTOCOL_VERSION);
+    }
+
+    #[test]
+    fn a_routine_goes_out_as_v44_with_its_action_beside_its_caller() {
+        let edit = Request::Routine(RoutineRequest {
+            session_id: Some("atom-chat".into()),
+            atom: None,
+            action: RoutineAction::Edit {
+                id: "Morning brief".into(),
+                fields: RoutineFields { schedule: Some("daily 08:00".into()), check: Some(String::new()), ..Default::default() },
+            },
+        });
+        let line: serde_json::Value = serde_json::from_str(&encode_line(&Envelope::new(edit)).unwrap()).unwrap();
+        assert_eq!((&line["v"], &line["cmd"], &line["action"]), (&44.into(), &"routine".into(), &"edit".into()));
+        assert_eq!(line["sessionId"], "atom-chat");
+        let back: Envelope = serde_json::from_value(line).unwrap();
+        let Request::Routine(RoutineRequest { action: RoutineAction::Edit { fields, .. }, .. }) = back.request else { panic!("another request") };
+        assert_eq!((fields.schedule.as_deref(), fields.check.as_deref(), fields.board), (Some("daily 08:00"), Some(""), None));
     }
 
     #[test]

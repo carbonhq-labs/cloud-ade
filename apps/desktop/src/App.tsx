@@ -269,6 +269,8 @@ import { useAgentUpdates } from "@/hooks/useAgentUpdates";
 import LoginExpiredNotice from "@/components/composer/LoginExpiredNotice";
 import AutoContinueNotice from "@/components/composer/AutoContinueNotice";
 import RecoveryNotice from "@/components/composer/RecoveryNotice";
+import AgentHandoffDialog from "@/components/composer/AgentHandoffDialog";
+import { handoffMode, type AgentHandoffChoice, type AgentHandoffRequest, type HandoffReason } from "@/lib/agentHandoff";
 import type { AgentEvent, Attachment, ChangeSet, Harness, IssueQuery, IssueRef, PromptDelivery, SessionIndexItem, SessionSnapshot, WorktreeDisposition } from "@/types/events";
 import { useSlashCommands } from "@/hooks/useSlashCommands";
 import { useMcpMentions } from "@/hooks/useMcpMentions";
@@ -636,7 +638,8 @@ function App() {
   // been handed the cure for that one. Held by event id rather than by session:
   // a second failure mints a new id, so the notice comes back on its own
   // without anything having to clear a flag.
-  const authTurn = useSessionDerived(selectedSession?.sessionId, authFailedTurn);
+  const authTurn = useSessionDerived(selectedSession?.sessionId, (events, session) =>
+    session ? authFailedTurn(events, session.harness) : null);
   const [loginHandled, setLoginHandled] = useState<string | null>(null);
   // `useAgentAvailability` rather than `useMissingAgent`: that one answers only
   // for a CLI that is absent, and this agent's CLI ran well enough to report
@@ -646,6 +649,28 @@ function App() {
     authTurn && authTurn !== loginHandled
       ? (agents?.find((agent) => agent.harness === harness) ?? null)
       : null;
+
+  const [agentHandoff, setAgentHandoff] = useState<AgentHandoffRequest | null>(null);
+  const handoffBlocked = !selectedSession || selectedSession.archived || !!selectedSession.forkFrom ||
+    !!offlineServer || !!sendHeld || busy || !!queuedMessages.length || !!backgroundTasks.length;
+  const recoveryMode = selectedSession ? handoffMode(selectedSession.permissionMode, permissionMode) : permissionMode;
+  const openAgentHandoff = (reason: HandoffReason) => {
+    if (!selectedSession || handoffBlocked) return;
+    setAgentHandoff({ source: selectedSession, server: activeServer, mode: recoveryMode, reason });
+  };
+  const continueWithAgent = (choice: AgentHandoffChoice) => {
+    const request = agentHandoff;
+    if (!request || handoffBlocked || selectedSession?.sessionId !== request.source.sessionId ||
+      selectedSession.harness !== request.source.harness || activeServer !== request.server || recoveryMode !== request.mode ||
+      (request.reason.kind === "login" && request.reason.id !== authTurn)) {
+      setError("This conversation has changed. Open the handoff again.");
+      return;
+    }
+    const generation = navGen.current;
+    setError(null);
+    void switchAgent(request.source, choice.harness, request.mode, { ...choice, reason: request.reason })
+      .catch(error => { if (generation === navGen.current) setError(String(error)); });
+  };
 
   const [collapsed, setCollapsed] = useLocalStorage("ade.sidebarCollapsed", false);
   // The Browser view takes the right pane with it and gives it back on the way
@@ -3751,6 +3776,8 @@ function App() {
             server={activeServer}
             cwd={selectedSession.cwd}
             onHandled={() => setLoginHandled(authTurn)}
+            onHandoff={() => openAgentHandoff({ kind: "login", id: authTurn })}
+            handoffBlocked={handoffBlocked}
           />
         ) : null
       }
@@ -3767,7 +3794,8 @@ function App() {
         {managedTask && task.launch && <div className="mb-2 px-2">
           <MachineSetupLaunch key={`${composerKey}:${task.overview?.user.id}:${task.launch.w.id}:${task.launch.project}:${task.project?.setupVersion}`} {...task.launch} />
         </div>}
-        {selectedSessionId && <RecoveryNotice key={`${activeServer}:${selectedSessionId}`} sessionId={selectedSessionId} server={activeServer} busy={busy} />}
+        {selectedSessionId && <RecoveryNotice key={`${activeServer}:${selectedSessionId}`} sessionId={selectedSessionId} server={activeServer} busy={busy}
+          onHandoff={item => openAgentHandoff({ kind: "interruption", id: item.id })} handoffBlocked={handoffBlocked} />}
         {selectedItem?.continueAt && (
           <AutoContinueNotice
             at={selectedItem.continueAt}
@@ -4497,6 +4525,8 @@ function App() {
         setAtomSource(undefined);
         setCreatedAtom(atomId);
       }} />}
+    {agentHandoff && <AgentHandoffDialog key={agentHandoff.source.sessionId} session={agentHandoff.source} server={agentHandoff.server} mode={agentHandoff.mode}
+      onClose={() => setAgentHandoff(null)} onContinue={continueWithAgent} />}
     {atomsOpen && !settingsOpen && creatingBoardChannel && <CreateBoardChannelDialog key={boardScope} organization={organization?.name} onClose={() => setCreatingBoardChannel(false)}
       onCreate={async (path) => {
         const channel = await invoke<BoardChannelData>("board_create_channel", { path }, LOCAL);

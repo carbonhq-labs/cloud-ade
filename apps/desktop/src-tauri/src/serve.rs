@@ -1696,7 +1696,9 @@ async fn dispatch_core(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<
         managed_install(cwd: String, checkpoint: crate::continuation::managed::Checkpoint, operation: String) => crate::continuation::managed::install_cloud(&cwd, checkpoint, operation, sink).await.map_err(crate::Fail::from);
         managed_outcome(operation: String) => crate::continuation::managed::outcome(operation).await.map_err(crate::Fail::from);
         switch_session_agent(session_id: String, pick: crate::session::AgentPick) =>
-            crate::session::manager().switch_agent(&session_id, pick, &sink).await.map_err(crate::Fail::from);
+            crate::session::manager().switch_agent(&session_id, pick, None, &sink).await.map_err(crate::Fail::from);
+        handoff_session_agent(session_id: String, pick: crate::session::AgentPick, continuation: crate::recovery::Handoff) =>
+            crate::session::manager().switch_agent(&session_id, pick, Some(continuation), &sink).await.map_err(crate::Fail::from);
         fork_session(session_id: String, fork_id: String, worktree: bool) =>
             crate::fork_session(&session_id, &fork_id, worktree).await;
         link_session_canvas(session_id: String, path: String) => crate::session_canvases::link_open_file(session_id, path, &sink).await;

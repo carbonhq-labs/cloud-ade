@@ -113,6 +113,7 @@ const QUALIFIED = new Set([
   "fork_session",
   "restore_continuation",
   "switch_session_agent",
+  "handoff_session_agent",
   "send_msg",
   "read_file",
 ]);
@@ -322,7 +323,7 @@ export const ACTIONS: ReadonlySet<string> = new Set([
   "set_server_on", "set_server_wake", "setup_video_editor", "share_skill", "sign_out_agent",
   "simulator_close", "simulator_open", "simulator_pick_base", "simulator_run", "simulator_stop_run",
   "start_hosted_codex_login", "start_mcp_login", "steer_queued", "cancel_queued", "stop_share", "stop_task",
-  "switch_session_agent", "trust_host_key", "unlink_issue", "unlink_linear_page", "update_agent",
+  "handoff_session_agent", "switch_session_agent", "trust_host_key", "unlink_issue", "unlink_linear_page", "update_agent",
   "update_agent_in_terminal", "update_issue", "update_server",
 ]);
 

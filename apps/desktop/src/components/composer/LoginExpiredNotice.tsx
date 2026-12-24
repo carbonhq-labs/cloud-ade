@@ -11,7 +11,7 @@ import type { AgentAvailability } from "@/types/events";
 const FAILED_MS = 4000;
 
 /// Why the composer will not send when the agent's login has run out, and the
-/// two ways through it.
+/// available recovery actions.
 ///
 /// Frame, placement and the buttons-right row are [AgentMissingNotice]'s, and
 /// deliberately so: both say "nothing can be attempted yet, here is the cure",
@@ -22,7 +22,7 @@ const FAILED_MS = 4000;
 /// never work is the whole complaint this answers, so the slot's own gate is
 /// the feature rather than a side effect.
 ///
-/// **Either button clears it, because nothing else can.** No signal comes back
+/// **The login buttons clear it.** No signal comes back
 /// from a terminal — the reader logs in over there and the app never hears —
 /// so the acknowledgement has to be theirs. Both buttons mean "I am dealing
 /// with this", so both count. If they were not, the next turn fails on auth
@@ -45,11 +45,15 @@ export default function LoginExpiredNotice({
   server,
   cwd,
   onHandled,
+  onHandoff,
+  handoffBlocked,
 }: {
   agent: AgentAvailability;
   server: ServerId;
   cwd: string;
   onHandled: () => void;
+  onHandoff?: () => void;
+  handoffBlocked?: boolean;
 }) {
   const [copied, copyText] = useCopied();
   const [error, setError] = useState<string | null>(null);
@@ -80,7 +84,7 @@ export default function LoginExpiredNotice({
   };
 
   return (
-    <div className="mb-2 flex items-center gap-3 rounded-xl border border-border/60 px-3 py-2">
+    <div className="mb-2 flex flex-wrap items-center gap-3 rounded-xl border border-border/60 px-3 py-2">
       {/* The one notice in this slot that takes a mark. Its sibling
           [AgentMissingNotice] spends a whole sentence on the consequence and
           needs none; this line is four words, so the glyph carries what they
@@ -92,7 +96,7 @@ export default function LoginExpiredNotice({
           buttons answering it, and at that width the glyph read as a third
           item rather than as part of the sentence. `gap-2` is what [Notice]
           already sets an icon against a sentence at. */}
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+      <div className="flex min-w-0 flex-1 basis-40 items-center gap-2">
         <KeyRound className="size-3.5 shrink-0 text-muted-foreground" />
         {/* The hint sits under the sentence, not in the Log in button's
             tooltip. pi's command opens a TUI rather than starting a login, so
@@ -110,7 +114,8 @@ export default function LoginExpiredNotice({
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {onHandoff && <Button variant="ghost" size="sm" disabled={handoffBlocked} onClick={onHandoff}>Continue with another agent</Button>}
         <Button variant="ghost" size="sm" onClick={() => void copy()}>
           {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
           {copied ? "Copied" : "Copy command"}

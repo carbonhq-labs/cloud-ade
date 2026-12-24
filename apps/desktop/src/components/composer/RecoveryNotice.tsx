@@ -3,10 +3,12 @@ import { Button } from "@/components/ui/button";
 import { invoke, listen, type ServerId } from "@/lib/transport";
 import type { RecoveryItem } from "@/types/events";
 
-export default function RecoveryNotice({ sessionId, server, busy }: {
+export default function RecoveryNotice({ sessionId, server, busy, onHandoff, handoffBlocked }: {
   sessionId: string;
   server: ServerId;
   busy: boolean;
+  onHandoff?: (item: RecoveryItem) => void;
+  handoffBlocked?: boolean;
 }) {
   const [items, setItems] = useState<RecoveryItem[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
@@ -73,11 +75,15 @@ export default function RecoveryNotice({ sessionId, server, busy }: {
     {items.map((item) => <div key={`${item.kind}-${item.id}`} className="space-y-1">
       <p className="font-medium">Work interrupted</p>
       <p className="text-muted-foreground">{item.reason}</p>
-      <div className="flex items-start gap-2">
+      <div className="flex flex-wrap items-start gap-2">
         {(item.action === "resume" || item.action === "retry") && <Button
           size="sm" variant="secondary" disabled={busy || sending !== null}
           onClick={() => void recover(item)}
         >{sending === item.id ? "Sending…" : item.action === "resume" ? "Resume" : "Retry"}</Button>}
+        {item.kind === "session" && item.action === "resume" && onHandoff && <Button
+          size="sm" variant="secondary" disabled={busy || handoffBlocked || sending !== null}
+          onClick={() => onHandoff(item)}
+        >Continue with another agent</Button>}
         <details className="min-w-0 flex-1">
           <summary className="cursor-pointer py-1.5 text-muted-foreground">Inspect</summary>
           <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted/40 p-3 font-mono text-xs">{JSON.stringify(item.details, null, 2)}</pre>

@@ -298,14 +298,24 @@ async fn tree(engine: &Engine) -> Result<Value, String> {
     }
 }
 
+/// Restarts the process in the device that answers for its screen. Asked too
+/// soon after a boot, it hangs and stays hung, for a new engine as well.
+async fn unstick(sim: &Sim) {
+    let Some(udid) = sim.now().device.as_ref().map(|d| d.udid.clone()) else { return };
+    let _ = simctl(&["spawn", &udid, "launchctl", "stop", "com.apple.CoreSimulator.bridge"], Duration::from_secs(10)).await;
+}
+
 /// Reads the screen and keeps what it names, so `@e12` means this one.
 async fn look(sim: &Sim, engine: &Engine, all: bool) -> Result<Shot, String> {
+    let started = std::time::Instant::now();
+    let mut healed = false;
     let mut read = tree(engine).await;
     // Neither an app that has only just opened nor a home screen on its first
     // boot has any accessibility yet.
-    for _ in 0..15 {
-        if read.is_ok() {
-            break;
+    while read.is_err() && started.elapsed() < Duration::from_secs(40) {
+        if !healed && started.elapsed() > Duration::from_secs(8) {
+            healed = true;
+            unstick(sim).await;
         }
         tokio::time::sleep(Duration::from_millis(700)).await;
         read = tree(engine).await;

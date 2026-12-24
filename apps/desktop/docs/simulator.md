@@ -12,6 +12,7 @@
 - **A touch that starts at the foot carries the phone's physical edge**, or iOS scrolls the app instead of going Home. The codes are 1 top, 2 left, 3 bottom, 4 right, so the foot is 3 upright and 4 or 2 sideways. Measured; Apple documents none of it.
 - **Xcode 26 dropped the Home button's own message.** Home opens SpringBoard, and on SpringBoard swipes back to its first page.
 - Text goes in as key strokes where a US keyboard has them, and through the pasteboard otherwise. The first key also makes the simulator use its hardware keyboard, so the software one hides; More → Show or hide the keyboard brings it back.
+- **The screen reader hangs if asked too soon after a boot**, later than `bootstatus` says the phone is up, and a new engine does not cure it. `look` restarts `com.apple.CoreSimulator.bridge` in the phone after 8 seconds without an answer.
 
 **After an Xcode update, check on a real one**: the picture, a tap, typing, rotate, the Home swipe held each way, `snapshot`. The private names are looked up at run time, so a change shows up as an error or as nothing happening, never at compile time.
 
@@ -48,6 +49,6 @@
 
 ## The command
 
-`carbon simulator` is `Request::Simulator` in [simulator.rs](../../../crates/carbon-proto/src/simulator.rs), from protocol 44; [act.rs](../src-tauri/src/simulator/act.rs) answers it. `snapshot` reads the accessibility tree into numbered refs. A tap by words tries a whole label before part of one and takes the first, so two controls that say the same need a ref. Every harness's instructions carry an iOS simulator section, and so does the skill: change the grammar and change all of them.
+`carbon simulator` is `Request::Simulator` in [simulator.rs](../../../crates/carbon-proto/src/simulator.rs), from protocol 45; [act.rs](../src-tauri/src/simulator/act.rs) answers it. `snapshot` reads the accessibility tree into numbered refs. A tap by words tries a whole label before part of one and takes the first, so two controls that say the same need a ref. Every harness's instructions carry an iOS simulator section, and so does the skill: change the grammar and change all of them.
 
 [simulator.html](../demo/simulator.html) mounts the pane in every state, faked or on a real scratch server; see [demos](demos.md).

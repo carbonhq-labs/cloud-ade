@@ -37,6 +37,10 @@ In **Activity → Routines**, choose **Create a routine**. Give it a name and a 
 
 Use **Run now** to try the prompt or the switch to pause future runs. The optional **Only when this changes** field runs a shell command in the Atom's folder and wakes it when the output changes. Use a read-only command for that check. Routines can run after you close the Mac app, but the background Carbon server must still be running.
 
+You can also ask the Atom for one in its chat. For example: “Every weekday at 9, summarize new issues in this project.” It adds the routine with [`carbon routine`](/cli/routines), and you can change it under **Activity → Routines**.
+
+An Atom can add an **Only when this changes** command only when its chat runs in **Auto** or **Bypass permissions**, because that command runs without asking you.
+
 ## Follow a delegated task
 
 Ask the Atom to start work in an attached project. For example: “Start a separate task in this project to review the release notes. Ask me before editing.” Open the task in **Activity → Tasks** to see its own chat and work. You can switch between the task and the Atom in tabs. Each Atom keeps the tabs and view you left open, and open tabs survive an app restart.

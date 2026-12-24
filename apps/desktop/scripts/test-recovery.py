@@ -19,8 +19,13 @@ for directory in ['bin', 'sessions', 'repo', 'claude/projects/fixture']:
 for args in [['init', '-q'], ['config', 'user.name', 'Fixture'], ['config', 'user.email', 'fixture@example.test'], ['commit', '--allow-empty', '-qm', 'fixture']]:
     subprocess.run(['git', '-C', str(home / 'repo'), *args], check=True)
 ids = {name: str(uuid.uuid4()) for name in ['active', 'approval', 'parent', 'child', 'unread', 'queued', 'uncertain', 'retry', 'fx']}
+handoff = '--handoff' in sys.argv
+if handoff:
+    ids.update({name: str(uuid.uuid4()) for name in ['login', 'expired', 'uncertain-login', 'handoff']})
 rows = [dict(sessionId=id, harness='claude_code', cwd=str(home / 'repo'), projectPath=str(home / 'repo'), branch='main', worktreeName=None, title=name, titleLocked=True, model='sonnet', effort='high', permissionMode='plan', fast=False, status='completed' if name == 'unread' else 'idle', created='2026-11-16T12:00:00Z', modified='2026-11-16T12:00:00Z', archived=False, pinned=False) for name, id in ids.items()]
 for item in rows:
+    if handoff and item['sessionId'] == ids['handoff']:
+        item['status'] = 'in_progress'
     if item['sessionId'] == ids['fx']:
         item.update(harness='fx', model='', effort=None, threadId=ids['fx'])
 (home / 'sessions/index.json').write_text(json.dumps(rows))
@@ -124,6 +129,71 @@ def delivery_state(name, id):
     return request(v=18, cmd='delivery_status', sessionId=ids[name], messageId=id)['delivery']['state']
 
 
+def test_handoff():
+    def switch(name, kind, event_id, mode='plan', requested='plan'):
+        pick = {'from': 'claude_code', 'harness': 'pi', 'model': '', 'permissionMode': mode, 'fast': False, 'options': {}}
+        continuation = dict(kind=kind, id=event_id, mode=requested, allowAccess=False)
+        return ws('handoff_session_agent', dict(sessionId=ids[name], pick=pick, continuation=continuation))
+
+    def ask(name):
+        return next((a['payload'] for a in ws('live_state', {})['ok']['asks'] if a['sessionId'] == ids[name]), None)
+
+    for name in ['login', 'expired', 'uncertain-login', 'handoff']:
+        kind = 'interruption' if name == 'handoff' else 'login'
+        path = home / 'sessions' / (ids[name] + '.jsonl')
+        if kind == 'login':
+            event_id = str(uuid.uuid4())
+            event = dict(id=event_id, sessionId=ids[name], harness='claude_code', seq=0, ts=row(name)['created'],
+                         payload=dict(type='turn_completed', status='error', authFailed=True))
+            path.write_text(json.dumps(event) + '\n')
+            assert 'Plan mode' in switch(name, kind, event_id, 'bypassPermissions')['err']
+            assert 'Plan mode' in switch(name, kind, event_id, 'bypassPermissions', 'bypassPermissions')['err']
+            assert 'err' in switch(name, kind, 'outdated')
+        else:
+            event_id = next(item['id'] for item in recovery(name) if item['action'] == 'resume')
+        operation = ('login-' if kind == 'login' else 'resume-') + event_id
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            future = pool.submit(switch, name, kind, event_id)
+            question = wait_for(lambda: ask(name) if not future.done() else future.result(), 8)
+            assert 'questions' in question, question
+            if name == 'expired':
+                event.update(id=str(uuid.uuid4()), seq=1, payload=dict(type='turn_completed', status='success'))
+                with path.open('a') as log:
+                    log.write(json.dumps(event) + '\n')
+            if name == 'uncertain-login':
+                message = str(uuid.uuid4())
+                summary = dict(messageId=message, requestId=message, sessionId=ids[name], state='uncertain',
+                               acceptedAt=row(name)['created'], detail='Delivery interrupted')
+                delivery_path(message).write_text(json.dumps(dict(version=1, summary=summary, prompt='Do not replay')))
+                assert recovery(name)[0]['action'] == 'inspect'
+            choice = question['questions'][0]
+            answer = ws('answer_questions', dict(sessionId=ids[name], requestId=question['requestId'],
+                        answers={choice['question']: choice['options'][0]['label']}))
+            assert 'ok' in answer, answer
+            result = future.result(timeout=12)
+        if name in ['expired', 'uncertain-login']:
+            expected = 'login failure has changed' if name == 'expired' else 'Recovery has changed'
+            assert expected in result['err'], result
+            assert not delivery_path(operation).exists()
+            continue
+        assert result['ok']['harness'] == 'pi' and result['ok']['permissionMode'] == 'plan', result
+        wait_for(lambda: delivery_state(name, operation) == 'submitted')
+        assert 'err' in switch(name, kind, event_id)
+        assert row(name)['permissionMode'] == 'plan'
+    prompts = [json.loads(line) for line in (home / 'pi-prompts').read_text().splitlines()]
+    assert len(prompts) == 2, prompts
+    for args, prompt in prompts:
+        tools = set(args[args.index('--tools') + 1].split(','))
+        assert tools - {'mcp__carbon_progress__update_checklist'} == {'read', 'grep', 'find', 'ls'}, tools
+        assert 'Continue the interrupted work.' in prompt['message']
+    print('PASS login and interruption handoff, pi startup questions, Plan mode, stale and duplicate rejection', flush=True)
+
+
+if handoff:
+    (home / 'bin/pi').write_text(f'#!{sys.executable}\n' + fixture.with_name('task-pi.py').read_text())
+    (home / 'bin/pi').chmod(0o755)
+    env['CARBON_HANDOFF_LOG'] = str(home / 'pi-prompts')
+
 if damage in ['partial', 'unknown']:
     rows[0]['status'] = 'in_progress'
     (home / 'sessions/index.json').write_text(json.dumps(rows))
@@ -140,6 +210,9 @@ if damage in ['registry', 'registry-record', 'registry-version']:
 
 try:
     start()
+    if handoff:
+        test_handoff()
+        sys.exit(0)
     if damage:
         assert request(v=6, cmd='list_sessions', all=True)['status'] == 'listed'
         assert ws('list_work_recovery', {}).get('err') is None

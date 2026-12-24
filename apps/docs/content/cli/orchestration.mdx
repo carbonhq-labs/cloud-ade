@@ -143,6 +143,7 @@ Answer those cards in the crew, or open the session. To have children run withou
 - `carbon session new --permission-mode` broader than the calling session's. A narrower one is fine, like `plan` for a reviewer.
 - `carbon draft start` on a draft saved in a broader mode.
 - `carbon automation new`, `edit`, `run` or `resume` on a broader mode. From a `plan` session, a new automation defaults to `plan`.
+- `carbon routine new`, `edit`, `run` or `resume` on a [routine with a check](/cli/routines#wake-only-when-something-changed), unless the Atom runs in `auto` or `bypassPermissions`.
 
 Messages are not limited. Any session can use `carbon session send` to reach any other, whatever modes the two run in. The receiving session works under its own mode, so a message to a freer session can lead to work the sender could not do itself.
 

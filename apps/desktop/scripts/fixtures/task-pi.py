@@ -18,6 +18,9 @@ for line in sys.stdin:
     elif command == 'extension_ui_response':
         emit(dict(type='response', id=handshake['id'], command='get_state', success=True, data={}))
     elif command == 'prompt':
+        if os.environ.get('CARBON_HANDOFF_LOG'):
+            with open(os.environ['CARBON_HANDOFF_LOG'], 'a') as log:
+                print(json.dumps([sys.argv, request]), file=log)
         emit(dict(type='response', id=request['id'], command=command, success=True))
         emit(dict(type='agent_start'))
         emit(dict(type='message_start', message=dict(role='assistant')))
