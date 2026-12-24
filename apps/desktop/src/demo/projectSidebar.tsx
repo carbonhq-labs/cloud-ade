@@ -83,6 +83,7 @@ const ITEMS: SessionIndexItem[] = [
   chat("Story generator prompt", PROJECTS[3].path, 45),
   chat("Quiz engine", PROJECTS[4].path, 600),
   chat("Scratch notes", "/Users/me/Downloads/scratch", 30),
+  chat("No project: boost home wifi", "/Users/me/.carbon/tasks/006be8b5-2e65-4978-a186-16b35adfc400", 4),
 ];
 const parent = ITEMS[0].sessionId;
 ITEMS.push(chat("Reviewer: browser downloads", carbon, 2, { parentSessionId: parent }));

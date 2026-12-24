@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Draft } from "@/hooks/useDrafts";
 import type { Project, SessionIndexItem } from "@/types/events";
-import { projectFolders, projectOf } from "./projectFolders";
-import { byMachineName, canLinkTo, groupProjects, machinesOf, preferredPath, projectFoldersOn, relativeFolder, resolveFolder, rootsAfterSave, sameProject, sharedProject } from "./projectMachines";
+import { projectFolders, projectFor, projectHolding, projectOf } from "./projectFolders";
+import { byMachineName, canLinkTo, groupProjects, machinesOf, markStrangers, preferredPath, projectFoldersOn, relativeFolder, resolveFolder, rootsAfterSave, sameProject, sharedProject } from "./projectMachines";
 import { linkProjectMachine, saveProjectMachines, saveProjectMark } from "./saveProjectMachines";
 import { draftRuns, sessionGroups } from "./sessionGroups";
 import { orderProjects } from "./space";
@@ -59,6 +59,32 @@ it("gives a thread in a folder never attached on its machine the project of that
   const twins = groupProjects([{ ...app, remote: "github.com/a/app" }, { ...box, name: "app", remote: "github.com/b/app" }]);
   expect(twins).toHaveLength(2);
   expect(projectOf(twins, loose)).toBeUndefined();
+});
+
+it("keeps a removed project's threads out of another repository of the same name", () => {
+  const app = { ...mac, name: "app", remote: "github.com/a/app" };
+  const removed = { ...app, path: qualify("/srv/app", "boat"), folders: [], remote: "github.com/b/app" };
+  const join = (gone: Project) => projectOf(markStrangers([app], [gone]), gone.path)?.path;
+  expect(join(removed)).toBeUndefined();
+  expect(join({ ...removed, remote: app.remote })).toBe(app.path);
+  expect(join({ ...removed, remote: null })).toBe(app.path);
+});
+
+it("lists an unattached folder's threads and drafts under the project of its name", () => {
+  const app = { ...mac, name: "app" };
+  const projectPath = qualify("/home/user/app", "boat");
+  const groups = sessionGroups([{ sessionId: "1", projectPath, modified: "2026-01-01" } as SessionIndexItem], [app]);
+  expect(groups.map((g) => g.kind)).toEqual(["project"]);
+  expect(draftRuns([{ projectPath, created: "2026-01-01" } as Draft], [app])[0].project).toBe(app);
+  // Where work runs is never picked by name.
+  expect(projectHolding([app], projectPath)).toBeUndefined();
+});
+
+it("still names a Cloud task whose project was removed", () => {
+  const task = { ...mac, name: "app", folders: [], path: qualify("/home/user/carbon-task", "cloud-1") };
+  const machineProjects = groupProjects([task]);
+  expect(machineProjects).toEqual([]);
+  expect(projectFor({ machineProjects, projects: [task] }, task.path)).toBe(task);
 });
 
 it("prefers the last machine used for this project over another project's pick or a newer selection", () => {

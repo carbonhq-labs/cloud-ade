@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { PreviewHomeRowProps } from "@/components/WorkspacePreview";
 import { RowAge, ThreadContent, ThreadPull } from "@/components/sidebar/ThreadContent";
 import { prStateLabel } from "@/components/PrStateIcon";
-import { basename } from "@/lib/format";
+import { folderNameOf } from "@/lib/projectFolders";
 import { serverOfPath } from "@/lib/transport";
 import type { Project } from "@/types/events";
 import { ThreadActivity } from "./ThreadActivity";
@@ -13,7 +13,7 @@ export function WorkspaceHomeRow({ kind, session, status, asking, pr, onClick, p
   machineIcon: ReactNode;
 }) {
   const { sessionId, projectPath, modified } = session;
-  const name = project?.name || basename(projectPath);
+  const name = project?.name || folderNameOf(projectPath);
   const pull = pr && <ThreadPull pr={pr} />;
   const checks = pr?.state === "OPEN" && pr.checksState === "RUNNING" ? "Checks running"
     : pr?.state === "OPEN" && pr.checksState === "FAILING" ? "Checks failing"
@@ -24,7 +24,7 @@ export function WorkspaceHomeRow({ kind, session, status, asking, pr, onClick, p
       {(asking || status === "completed") && <span role="img" aria-label={asking ? "Waiting for you" : "Unread"}
         className={`absolute left-0.5 h-1.5 w-0.5 rounded-full ${asking ? "bg-accent-command" : "bg-accent-add"}`} />}
       <ThreadContent name={name} project={project}
-        preview={kind === "pr" && checks ? `${name} · ${checks}` : undefined}
+        preview={kind === "pr" && checks ? [name, checks].filter(Boolean).join(" · ") : undefined}
         harness={session.harness} server={serverOfPath(session.cwd)} machine={machine}
         machineIcon={machineIcon}
         pinned={kind === "thread" && session.pinned}
