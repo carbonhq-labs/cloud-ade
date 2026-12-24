@@ -84,7 +84,18 @@ export async function checkCanvasImportSize(doc: Document, location: import("./c
   }
 }
 
-export async function prepareCanvasSave(previous: string, content: string): Promise<CanvasSavePayload> {
+/** The server's name for this exact file content, or nothing where the page has no crypto. */
+export async function canvasRevision(raw: string) {
+  if (!globalThis.crypto?.subtle) return undefined;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function prepareCanvasSave(
+  previous: string,
+  content: string,
+  revision = () => canvasRevision(previous),
+): Promise<CanvasSavePayload> {
   if (
     previous.length + content.length < 1 << 20 ||
     typeof CompressionStream === "undefined" ||
@@ -92,14 +103,14 @@ export async function prepareCanvasSave(previous: string, content: string): Prom
   )
     return { previous, content };
   const [digest, data] = await Promise.all([
-    crypto.subtle.digest("SHA-256", new TextEncoder().encode(previous)),
+    revision(),
     new Response(new Blob([content]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer(),
   ]);
   const bytes = new Uint8Array(data);
   let binary = "";
   for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
   return {
-    previous: Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join(""),
+    previous: digest!,
     content: btoa(binary),
     gzip: true,
   };
@@ -118,31 +129,41 @@ export type CanvasSaveRequest =
   | { type: "commit" }
   | { type: "previous"; raw: string }
   | { type: "matches"; raw: string }
+  | { type: "revision" }
   | { type: "plain" };
-export type CanvasSaveReply = CanvasSavePayload | boolean | undefined;
+export type CanvasSaveReply = CanvasSavePayload | string | boolean | undefined;
 
 export class CanvasSaveState {
   private doc!: Document;
   private previous = "";
   private content = "";
+  private revision?: Promise<string | undefined>;
+  // Asked for after each save and again by the next one, so one hash serves both.
+  private previousRevision = () => (this.revision ??= canvasRevision(this.previous));
+  private setPrevious(raw: string) {
+    this.previous = raw;
+    this.revision = undefined;
+  }
   async request(request: CanvasSaveRequest): Promise<CanvasSaveReply> {
     switch (request.type) {
       case "reset":
         this.doc = readDocument(request.raw);
-        this.previous = request.raw;
+        this.setPrevious(request.raw);
         return;
       case "prepare":
         this.doc = applyCanvasPatch(this.doc, request.patch);
         this.content = canvasContent(this.doc);
-        return prepareCanvasSave(this.previous, this.content);
+        return prepareCanvasSave(this.previous, this.content, this.previousRevision);
       case "commit":
-        this.previous = this.content;
+        this.setPrevious(this.content);
         return;
       case "previous":
-        this.previous = request.raw;
+        this.setPrevious(request.raw);
         return;
       case "matches":
         return this.previous === request.raw;
+      case "revision":
+        return this.previousRevision();
       case "plain":
         return { previous: this.previous, content: this.content };
     }

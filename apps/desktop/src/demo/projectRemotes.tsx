@@ -89,6 +89,9 @@ const ITEMS: SessionIndexItem[] = [
   chat("Port the blog theme", siteNiisan, 70),
   chat("Weekly notes", notesMac, 120),
   chat("Reading list", notesBoat, 400),
+  // Folders no project was attached for, as `carbon session new --machine` leaves them.
+  chat("Sort the meeting notes", record("niisan", "C:\\Users\\Mengde\\notes", "", null), 8),
+  chat("Try a second site checkout", record("boat2", "/tmp/site", "", null), 90),
 ];
 const STATUS: { [id: string]: SessionStatus } = { s1: "in_progress", s2: "in_progress", s5: "completed" };
 
@@ -97,6 +100,7 @@ const CASES = [
   ["boat asleep", "Its two chats stay listed and fade. Wake it from the picker to watch them come back."],
   ["site", "Same name, different remotes: two projects, the second marked -niisan."],
   ["notes", "No remote on either machine: merged by name, as today."],
+  ["never attached", "A thread in niisan's notes folder joins notes by name. boat2's site folder could be either site, so it stays under Other."],
 ] as const;
 
 // What the composer remembers as the last machine used for ade.
