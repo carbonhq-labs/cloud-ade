@@ -2,6 +2,7 @@ import type { Document } from "./document";
 import {
   canvasContent,
   canvasPatch,
+  canvasRevision,
   inflateCanvasGzip,
   prepareCanvasSave,
   type CanvasSavePayload,
@@ -118,6 +119,12 @@ export class CanvasSaveClient {
       await this.fallback();
       return raw === this.previous;
     }
+  }
+  /** What this client believes is on disk, or nothing where that takes a full read to tell. */
+  async revision(): Promise<string | undefined> {
+    await this.ready;
+    if (!this.worker) return canvasRevision(this.previous);
+    return this.request({ type: "revision" }).then((reply) => reply as string | undefined, () => undefined);
   }
   async rebase(raw: string) {
     await this.ready;

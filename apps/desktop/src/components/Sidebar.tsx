@@ -31,7 +31,7 @@ import { ScrollingTitle, SessionCard } from "@/components/sidebar/SessionHover";
 import { useWarmHoverCard } from "@/hooks/useWarmHoverCard";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { byMachineName, machinesOf, sharedProject } from "@/lib/projectMachines";
-import { projectOf } from "@/lib/projectFolders";
+import { folderNameOf, projectOf } from "@/lib/projectFolders";
 import { useDragReorder } from "@/hooks/useDragReorder";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import {
@@ -75,7 +75,7 @@ import { burstConfetti } from "@/lib/confetti";
 import { crewAvatarState } from "@/lib/crewAvatars";
 import type { ManualCheck } from "@/hooks/useUpdater";
 import { startSessionDrag, type DropTarget } from "@/lib/dragSession";
-import { basename, isToday, relativeTime } from "@/lib/format";
+import { isToday, relativeTime } from "@/lib/format";
 import { groupName, type SplitGroup } from "@/lib/groups";
 import { sessionBranch } from "@/lib/pr";
 import { serverConnected, serverName, useServers } from "@/lib/servers";
@@ -1399,7 +1399,7 @@ function SessionRowImpl({
           : "row-reached:[mask-image:linear-gradient(to_left,transparent_30px,black_44px)]")} />
   );
   const checksRunning = marksLive && pr?.checksState === "RUNNING";
-  const projectName = project?.name || basename(readablePath(item.projectPath)) || "Other";
+  const projectName = project?.name || folderNameOf(item.projectPath);
 
   return (
     <HoverCard.Root open={card.open} onOpenChange={card.onOpenChange} openDelay={0} closeDelay={100}>

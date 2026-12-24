@@ -74,7 +74,8 @@ export function PinnedSummaryToggle({ open, onToggle, popover, onOpenChange, bou
 
 type Props = {
   sessionId: string;
-  project: string;
+  /// `null` for a thread without a project.
+  project: string | null;
   cwd: string;
   environment: string;
   branch: string | null;
@@ -329,7 +330,7 @@ export default function PinnedSummary({
         setMenuOpen(true);
       }}>
       <div className="flex min-w-0 items-center justify-between gap-2 px-4 pt-3 pb-1">
-        <span className="truncate text-xs text-muted-foreground" title={project}>{project}</span>
+        <span className="truncate text-xs text-muted-foreground" title={project ?? undefined}>{project}</span>
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-xs" aria-label="Summary options" className="text-muted-foreground">
