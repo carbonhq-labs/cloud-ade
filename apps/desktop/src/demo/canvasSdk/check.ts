@@ -2060,8 +2060,13 @@ export default () => {
       api().edit(null);
       await frame();
     };
-    let loads = 0;
-    const loaded = (e: Event) => void (e.target instanceof HTMLIFrameElement && loads++);
+    let loads = 0,
+      keptLoads = 0;
+    const loaded = (e: Event) => {
+      if (!(e.target instanceof HTMLIFrameElement)) return;
+      loads++;
+      if (e.target === frameOf(kept)) keptLoads++;
+    };
     document.addEventListener("load", loaded, true);
     try {
       await disk.edit((d) => ({ ...d, elements: [...d.elements, kept] }), true);
@@ -2095,9 +2100,9 @@ export default () => {
       }
       await until(() => running(kept), 15000);
       ok("a component takes input before a draft", await enters(kept) && document.activeElement === frameOf(kept));
-      let before = loads;
+      let before = keptLoads;
       await disk.draft(add);
-      ok("a draft takes the component's input away, running on", await until(() => !live(kept)) && running(kept) && loads === before, `${loads - before} loads`);
+      ok("a draft takes the component's input away, running on", await until(() => !live(kept)) && running(kept) && keptLoads === before, `${keptLoads - before} loads`);
       await until(() => running(added), 15000);
       ok("no component takes input during a draft", running(added) && !(await enters(kept)) && !(await enters(added)));
       await disk.rest();
