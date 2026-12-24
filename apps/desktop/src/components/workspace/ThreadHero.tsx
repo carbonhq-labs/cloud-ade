@@ -200,7 +200,7 @@ function AtomRow({ atom, selected, onSelect }: Pick<PreviewHeroProps, "selected"
         onClick={() => onSelect(atom.sessionId)}>
         <span className="relative grid size-8 shrink-0 place-items-center overflow-hidden rounded-[5px]">
           <AtomAvatar look={atom.look} size={32} presence={active ? "working" : "idle"} />
-          <span className="absolute right-0 bottom-0 rounded-tl bg-background p-px"><AgentIcon harness={atom.harness} className="size-2.5" /></span>
+          <AgentIcon harness={atom.harness} className="absolute right-px bottom-px size-2.5" />
         </span>
         <span className="grid min-w-0 flex-1 gap-0.5">
           <span className="flex items-center justify-between gap-2 text-sm leading-5 text-foreground/80">
