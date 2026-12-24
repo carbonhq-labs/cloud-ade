@@ -187,29 +187,29 @@ function PendingForm({
 
   return (
     <form ref={formRef} onSubmit={submit} autoComplete="off" className="ph-no-capture mt-3 flex flex-col gap-3">
-      {!!request.saved?.length && (
-        <div role="group" aria-label="Saved passwords" className="flex max-w-md flex-wrap items-center gap-1.5">
-          {request.saved.map((login) => (
-            <Button
-              key={login.id}
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-7 max-w-full"
-              disabled={sent !== null || expired}
-              onClick={() => {
-                setSent("submit");
-                formRef.current?.reset();
-                setFilled({});
-                onSubmit(Object.fromEntries(fields.map((field) => [field.id, savedLoginValue(login.id)])), { keepFile: false });
-              }}
-            >
-              <span className="truncate">{login.label}</span>
-            </Button>
-          ))}
-        </div>
-      )}
       <div className="flex max-w-md flex-col gap-2.5">
+        {!!request.saved?.length && (
+          <div role="group" aria-label="Saved passwords" className="flex flex-wrap items-center gap-1.5">
+            {request.saved.map((login) => (
+              <Button
+                key={login.id}
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 max-w-full"
+                disabled={sent !== null || expired}
+                onClick={() => {
+                  setSent("submit");
+                  formRef.current?.reset();
+                  setFilled({});
+                  onSubmit(Object.fromEntries(fields.map((field) => [field.id, savedLoginValue(login.id)])), { keepFile: false });
+                }}
+              >
+                <span className="truncate">{login.label}</span>
+              </Button>
+            ))}
+          </div>
+        )}
         {fields.map((field) => (
           <MaskedField
             key={field.id}
