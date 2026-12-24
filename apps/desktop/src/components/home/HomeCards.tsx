@@ -17,7 +17,8 @@ import Orb from "@/components/Orb";
 import PrStateIcon from "@/components/PrStateIcon";
 import { useSubscriptionUsage } from "@/hooks/useSubscriptionUsage";
 import { useTokenActivity } from "@/hooks/useTokenActivity";
-import { basename, relativeTime } from "@/lib/format";
+import { relativeTime } from "@/lib/format";
+import { folderNameOf } from "@/lib/projectFolders";
 import {
   buildHeatmap,
   buildWeekStats,
@@ -126,7 +127,7 @@ export default function HomeCards({
                       />
                     }
                     title={session.title}
-                    meta={`${basename(session.projectPath)} · ${relativeTime(session.modified)}`}
+                    meta={[folderNameOf(session.projectPath), relativeTime(session.modified)].filter(Boolean).join(" · ")}
                   />}
                 </li>
               ))}
@@ -158,7 +159,7 @@ export default function HomeCards({
                       onClick={() => onOpenSession(session.sessionId)}
                       mark={<PrStateIcon pr={pr} strokeWidth={1.5} />}
                       title={session.title}
-                      meta={[`#${pr.number}`, basename(session.projectPath), checksLabel(pr)]
+                      meta={[`#${pr.number}`, folderNameOf(session.projectPath), checksLabel(pr)]
                         .filter(Boolean)
                         .join(" · ")}
                     />}

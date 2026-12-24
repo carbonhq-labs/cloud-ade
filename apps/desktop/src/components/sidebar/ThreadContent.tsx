@@ -65,7 +65,8 @@ function ProjectBadge({ name, project }: { name: string; project?: Project | nul
 export function ThreadContent({
   name, project, preview, harness, server, machine, machineIcon, pinned, title, status, pull,
 }: {
-  name: string;
+  /// `null` for a thread without a project, which draws neither badge nor name.
+  name: string | null;
   preview?: string;
   project?: Project | null;
   harness?: Harness;
@@ -86,7 +87,7 @@ export function ThreadContent({
         {status}
       </span>
       <span className="flex h-4 items-center gap-1.5 text-xs leading-4 text-muted-foreground/75">
-        <ProjectBadge name={name} project={project} />
+        {name && <ProjectBadge name={name} project={project} />}
         <span className="min-w-0 flex-1 truncate">{preview || name}</span>
         {harness && (
           <span role="img" aria-label={AGENT_NAMES[harness] ?? acpLabel(harness, server)}

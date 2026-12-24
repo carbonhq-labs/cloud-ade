@@ -2,6 +2,7 @@ import { createContext } from "react";
 import type { Atom } from "../atoms/types";
 import type { Project, PullRequest, SessionIndexItem as Thread, SessionStatus } from "@/types/events";
 import type { BranchMark } from "@/lib/pr";
+import type { MachineProject } from "@/lib/projectMachines";
 
 type Data = {
   drafts: import("@/hooks/useDrafts").Draft[];
@@ -10,7 +11,10 @@ type Data = {
   projectPath: string | null;
   items: Thread[];
   atoms: Atom[];
+  /// One record per checkout, for looking a path up exactly.
   projects: Project[];
+  /// One record per project, whose name and icon every machine's threads share.
+  machineProjects: MachineProject[];
   status: Record<string, SessionStatus>;
   prFor: (path: string, branch: string | null) => BranchMark | undefined;
   pullOwner: string | null;

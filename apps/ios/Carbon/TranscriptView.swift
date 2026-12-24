@@ -98,7 +98,7 @@ struct TranscriptView: View {
                 .font(Theme.Font.headline)
                 .foregroundStyle(Theme.text)
                 .lineLimit(1)
-            if let item {
+            if let item, item.project != nil || item.branch != nil {
                 Text([item.project, item.branch].compactMap { $0 }.joined(separator: " · "))
                     .font(Theme.Font.micro)
                     .foregroundStyle(Theme.tertiary)
