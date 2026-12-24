@@ -458,9 +458,6 @@ pub(crate) async fn shut_down(code: i32) -> ! {
     std::process::exit(code)
 }
 
-<<<<<<< HEAD
-/// Removes what deleted and settled sessions' browsers left on disk, the backlog
-=======
 /// Shuts down cleanly on a request to stop, rather than dying where it stands.
 #[cfg(unix)]
 fn stop_on_signal() {
@@ -477,8 +474,7 @@ fn stop_on_signal() {
     });
 }
 
-/// Removes the browser profiles of deleted and settled sessions, the backlog
->>>>>>> origin/main
+/// Removes what deleted and settled sessions' browsers left on disk, the backlog
 /// from before settle removed them itself. Temporary: drop it once releases
 /// that settle without cleaning up are gone (#482).
 ///
