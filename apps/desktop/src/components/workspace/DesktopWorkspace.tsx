@@ -62,7 +62,7 @@ function Model({ item }: { item: Thread }) {
 }
 
 function SessionPreview({ sessionId, jumpSlot }: ComponentProps<UI["SessionPreview"]>) {
-  const { items, atoms, projects, prFor, status, prefetch } = useData();
+  const { items, atoms, machineProjects, prFor, status, prefetch } = useData();
   const item = items.find(t => t.sessionId === sessionId);
   const warm = useEffectEvent(() => prefetch(sessionId));
   const listed = !!item;
@@ -90,7 +90,7 @@ function SessionPreview({ sessionId, jumpSlot }: ComponentProps<UI["SessionPrevi
     });
   });
   const server = item ? serverOfPath(item.cwd) : LOCAL;
-  return <SessionCard thread={item} atom={atom} project={item ? projectOf(projects, item.projectPath) ?? undefined : undefined}
+  return <SessionCard thread={item} atom={atom} project={item ? projectOf(machineProjects, item.projectPath) ?? undefined : undefined}
     code={item?.branch} jumpSlot={jumpSlot} model={item && <Model item={item} />}
     machine={{ icon: <Machine sessionId={sessionId} display="icon" />, name: server === LOCAL ? "Local" : server.startsWith("cloud-") ? "Cloud" : serverName(server) }}
     agents={agents} pulls={pulls} busy={t => (status[t.sessionId] ?? t.status) === "in_progress"}>
@@ -110,7 +110,7 @@ function SearchMenu(props: PreviewSearchProps) {
 }
 
 function ThreadPanel({ sessionId, onOpen, onArchive, onDetach, transcript, composer, onStart, onStop }: ComponentProps<UI["ThreadPanel"]>) {
-  const { items, status, error, prFor, projects } = useData();
+  const { items, status, error, prFor, machineProjects } = useData();
   const dock = useContext(WorkspacePreview)!.threadDock;
   const [focus, setFocus] = useState<string>();
   const active = dock.active(sessionId);
@@ -127,7 +127,7 @@ function ThreadPanel({ sessionId, onOpen, onArchive, onDetach, transcript, compo
       }
     })}
   </>;
-  return <ThreadList detail={detail} threads={list} projects={projects} busy={busy} start={onStart} startLabel="Draft a thread request"
+  return <ThreadList detail={detail} threads={list} projects={machineProjects} busy={busy} start={onStart} startLabel="Draft a thread request"
     searchText={t => {
       const pr = mark(t);
       const pulls = pr ? [pr, ...pr.others ?? []] : [];
@@ -138,7 +138,7 @@ function ThreadPanel({ sessionId, onOpen, onArchive, onDetach, transcript, compo
     meta={t => {
       const pr = mark(t);
       return <>
-        <span className="shrink-0">{projectOf(projects, t.projectPath)?.name ?? basename(t.projectPath)}</span>
+        <span className="shrink-0">{projectOf(machineProjects, t.projectPath)?.name ?? basename(t.projectPath)}</span>
         {pr && <ThreadPull pr={pr} />}
         <Model item={t} />
         {t.issues[0]?.identifier}
@@ -227,6 +227,6 @@ export function useDesktopWorkspace(atoms: Atom[] | undefined, items: Thread[]) 
 
 function HomeRow(props: PreviewHomeRowProps) {
   const { session } = props;
-  return <WorkspaceHomeRow {...props} project={projectOf(useData().projects, session.projectPath)}
+  return <WorkspaceHomeRow {...props} project={projectOf(useData().machineProjects, session.projectPath)}
     machine={serverName(serverOfPath(session.cwd))} machineIcon={<Machine sessionId={session.sessionId} display="icon" />} />;
 }

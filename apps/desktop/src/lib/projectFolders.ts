@@ -1,6 +1,7 @@
 import { basename } from "@/lib/format";
 import type { MachineProject } from "@/lib/projectMachines";
 import type { Project } from "@/types/events";
+import { displayPath, serverOfPath } from "@/lib/transport";
 import { relativePath } from "@/lib/paths";
 
 /// The primary folder first, then the extra ones. `folders` is absent on a
@@ -29,6 +30,7 @@ export function shortFolder(path: string): string {
 /// folder two projects share belongs to the one whose primary it is, so
 /// borrowing another project's folder never takes its sessions; past that, to
 /// the smaller project path, which is how `extra_folders_in` breaks it too.
+/// A folder no project holds falls to `namesakeOf`.
 export function projectOf(projects: MachineProject[], path: string): MachineProject | undefined {
   let best: MachineProject | undefined;
   let depth = -1;
@@ -47,7 +49,20 @@ export function projectOf(projects: MachineProject[], path: string): MachineProj
       }
     }
   }
-  return best;
+  return best ?? namesakeOf(projects, path);
+}
+
+/// The project a folder never attached on its own machine still belongs to, as
+/// where an agent started a thread there by path. Matched by name, as `cluster`
+/// joins a checkout with no remote, and never where the name is shared or that
+/// machine already holds a checkout of its own.
+function namesakeOf(projects: MachineProject[], path: string): MachineProject | undefined {
+  const name = basename(displayPath(path));
+  const named = projects.filter((p) => p.name === name);
+  if (!name || named.length !== 1) return undefined;
+  const server = serverOfPath(path);
+  const [project] = named;
+  return (project.machines ?? [project]).some((m) => serverOfPath(m.path) === server) ? undefined : project;
 }
 
 /// What to call the project a path sits in: its name, renamed or not, or the

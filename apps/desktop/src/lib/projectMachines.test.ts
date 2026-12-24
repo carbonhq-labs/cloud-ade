@@ -45,6 +45,22 @@ it("groups only unambiguous exact names regardless of legacy profile tags", () =
   expect(projectOf([group], onBox("/srv/repo2"))).toBeUndefined();
 });
 
+it("gives a thread in a folder never attached on its machine the project of that name", () => {
+  const app = { ...mac, name: "app", icon: "rocket" };
+  const loose = qualify("/home/user/app", "boat");
+  const projects = groupProjects([app, { ...box, name: "app", icon: null }]);
+  expect(projectOf(projects, loose)).toBe(projects[0]);
+  expect(projectOf(projects, loose)?.icon).toBe("rocket");
+  expect(projectOf(projects, qualify("/home/user/other", "boat"))).toBeUndefined();
+  // The machine has its own checkout, so this folder is something else.
+  expect(projectOf(projects, onBox("/tmp/app"))).toBeUndefined();
+  expect(projectOf(projects, "/tmp/app")).toBeUndefined();
+  // Two projects of one name leave no telling which.
+  const twins = groupProjects([{ ...app, remote: "github.com/a/app" }, { ...box, name: "app", remote: "github.com/b/app" }]);
+  expect(twins).toHaveLength(2);
+  expect(projectOf(twins, loose)).toBeUndefined();
+});
+
 it("prefers the last machine used for this project over another project's pick or a newer selection", () => {
   expect(preferredPath(group)).toBe(mac.path);
   expect(preferredPath(groupProjects([mac, box], ["/other", box.path, mac.path])[0])).toBe(box.path);
