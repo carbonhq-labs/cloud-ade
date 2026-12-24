@@ -12,7 +12,7 @@
 //! the same thread, so a quit — an update's relaunch included — reopens on
 //! the tabs it left rather than on an empty pane.
 
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -82,27 +82,48 @@ fn write(path: PathBuf, bytes: Vec<u8>) {
 
 /// Moves a session's files from its old profile to where they are kept now.
 /// Both are there where an older Carbon ran again after the first move: the
-/// visits of each count, and the tabs that were left last. Answers false while
-/// `old` still holds something `new` does not.
+/// visits of each count, and the tabs that were left last. None stays in
+/// `old`, whose directory may have to: the next launch would bring back what
+/// was cleared since. Answers false where one did.
 pub(super) fn adopt(old: &Path, new: &Path) -> bool {
-    [FILE, STRIP_FILE].into_iter().all(|file| {
-        let (from, to) = (old.join(file), new.join(file));
-        if !from.exists() {
-            return true;
+    let (visits, strip) = (
+        take::<Vec<Visit>>(&old.join(FILE), &new.join(FILE), |mine, theirs, _| joined(mine, theirs)),
+        take::<Strip>(&old.join(STRIP_FILE), &new.join(STRIP_FILE), |mine, theirs, newer| if newer { theirs } else { mine }),
+    );
+    visits.and(strip).is_ok()
+}
+
+/// Moves one file, made one with what is there by `both`, which is told
+/// whether the second was written last. A damaged one is set aside, and never
+/// takes the place of one that can be read.
+fn take<T: Serialize + DeserializeOwned>(from: &Path, to: &Path, both: impl FnOnce(T, T, bool) -> T) -> std::io::Result<()> {
+    // None where there is no file, and an error where it can't be told.
+    let kept = |path: &Path| match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(serde_json::from_slice::<T>(&bytes).ok())),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    };
+    let Some(theirs) = kept(from)? else { return Ok(()) };
+    if let Some(dir) = to.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let Some(theirs) = theirs else { return std::fs::rename(from, damaged(to)) };
+    match kept(to)? {
+        Some(Some(mine)) => {
+            let newer = std::fs::metadata(from)?.modified()? > std::fs::metadata(to)?.modified()?;
+            let temp = to.with_extension("tmp");
+            std::fs::write(&temp, serde_json::to_vec(&both(mine, theirs, newer))?)?;
+            std::fs::rename(temp, to)?;
+            return std::fs::remove_file(from);
         }
-        let visits = |path: &Path| std::fs::read(path).ok().and_then(|b| serde_json::from_slice::<Vec<Visit>>(&b).ok());
-        let wrote = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
-        let done = match (file == FILE).then(|| visits(&from).zip(visits(&to))).flatten() {
-            Some((theirs, mine)) => serde_json::to_vec(&joined(mine, theirs)).map_err(Into::into).and_then(|bytes| {
-                let temp = to.with_extension("tmp");
-                std::fs::write(&temp, bytes)?;
-                std::fs::rename(temp, &to)
-            }),
-            None if to.exists() && wrote(&to) >= wrote(&from) => Ok(()),
-            None => std::fs::create_dir_all(new).and_then(|()| std::fs::rename(&from, &to)),
-        };
-        done.is_ok()
-    })
+        Some(None) => std::fs::rename(to, damaged(to))?,
+        None => {}
+    }
+    std::fs::rename(from, to)
+}
+
+fn damaged(path: &Path) -> PathBuf {
+    path.with_extension("damaged")
 }
 
 /// Two histories of one session as one, the newest visit first.
@@ -259,18 +280,21 @@ pub fn clear() -> std::io::Result<()> {
     let _held = FLUSHING.lock().unwrap();
     DIRTY.lock().unwrap().clear();
     *HISTORY.lock().unwrap() = None;
-    clear_in(&super::browser_dir().join(super::automation::SESSIONS))
+    let root = super::browser_dir();
+    // Also what `adopt` has yet to move out of a session's old profile.
+    clear_in(&root.join(super::automation::SESSIONS)).and(clear_in(&root))
 }
 
 fn clear_in(sessions: &Path) -> std::io::Result<()> {
-    let missing_is_fine = |e: std::io::Error| if e.kind() == ErrorKind::NotFound { Ok(()) } else { Err(e) };
+    let missing_is_fine = |e: std::io::Error| if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) { Ok(()) } else { Err(e) };
     let entries = match std::fs::read_dir(sessions) {
         Ok(entries) => entries,
         Err(e) => return missing_is_fine(e),
     };
     let mut cleared = Ok(());
     for entry in entries {
-        let removed = entry.and_then(|e| std::fs::remove_file(e.path().join(FILE)).or_else(missing_is_fine));
+        let gone = |path: PathBuf| std::fs::remove_file(path).or_else(missing_is_fine);
+        let removed = entry.map(|e| e.path().join(FILE)).and_then(|file| gone(damaged(&file)).and(gone(file)));
         cleared = cleared.and(removed);
     }
     cleared
@@ -310,8 +334,11 @@ mod tests {
             std::fs::create_dir_all(sessions.join(id)).unwrap();
         }
         std::fs::write(sessions.join("b").join(FILE), "[]").unwrap();
+        std::fs::write(damaged(&sessions.join("a").join(FILE)), "[{").unwrap();
         std::fs::write(sessions.join("strip-only").join(STRIP_FILE), "{}").unwrap();
+        std::fs::write(sessions.join("a file beside them"), "").unwrap();
         assert!(clear_in(&sessions).is_ok());
+        assert!(!damaged(&sessions.join("a").join(FILE)).exists());
         assert!(!sessions.join("b").join(FILE).exists());
         assert!(sessions.join("strip-only").join(STRIP_FILE).exists());
 

@@ -262,14 +262,14 @@ globalThis.carbon = {
     if (error) waiting?.reject(new Error(error));
     else waiting?.resolve(value);
   },
-  /** The button pressed, where the extension has no popup to show. */
-  async click(id) {
-    const tab = current();
+  /** The button pressed on a tab, where the extension has no popup to show. */
+  async click(id, target) {
+    const tab = tabOf(numbers.get(target));
     if (tab) await tell("action.onClicked", [tab], { tab, only: id });
   },
-  /** What the extension's button looks like on the tab in front. */
-  async button(id) {
-    const said = await chrome.runtime.sendMessage(id, { carbon: "button", tab: current()?.id });
+  /** What the extension's button looks like on a tab. */
+  async button(id, target) {
+    const said = await chrome.runtime.sendMessage(id, { carbon: "button", tab: numbers.get(target) });
     return said ?? null;
   },
 };

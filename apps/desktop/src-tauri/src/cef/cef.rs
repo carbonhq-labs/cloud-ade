@@ -364,7 +364,7 @@ fn start() -> Option<bool> {
     }
 
     #[cfg(target_os = "macos")]
-    extensions::prepare(MAIN.get_or_init(profile::dir));
+    let starting = extensions::prepare(MAIN.get_or_init(profile::dir));
     let settings = Settings {
         no_sandbox: i32::from(cfg!(target_os = "macos")),
         #[cfg(target_os = "macos")]
@@ -404,7 +404,7 @@ fn start() -> Option<bool> {
     #[cfg(target_os = "macos")]
     {
         start_pump(app.clone());
-        extensions::started();
+        extensions::started(starting);
     }
     #[cfg(target_os = "linux")]
     linux::READY.store(true, Ordering::Release);

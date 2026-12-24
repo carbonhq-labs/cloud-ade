@@ -231,7 +231,7 @@ mod tests {
         for id in [&cef, &headless, &named] {
             std::fs::create_dir_all(root.join(id)).unwrap();
             std::fs::write(root.join(id).join(history::FILE), "[]").unwrap();
-            std::fs::write(root.join(id).join(history::STRIP_FILE), "{}").unwrap();
+            std::fs::write(root.join(id).join(history::STRIP_FILE), r#"{"tabs":[]}"#).unwrap();
             std::fs::write(root.join(id).join("Preferences"), "{}").unwrap();
         }
         std::fs::write(root.join(&headless).join("Local State"), "{}").unwrap();
@@ -273,6 +273,56 @@ mod tests {
         assert!(std::fs::read_to_string(new.join(history::STRIP_FILE)).unwrap().contains("c.test"), "the tabs left last");
         assert!(!old.exists());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn what_was_cleared_does_not_come_back_at_the_next_launch() {
+        let root = root();
+        let id = uuid::Uuid::new_v4().to_string();
+        let (old, new) = (root.join(&id), root.join(automation::SESSIONS).join(&id));
+        for (dir, site) in [(&old, "a"), (&new, "b")] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join(history::FILE), format!(r#"[{{"url":"https://{site}.test/","visits":1,"last":1}}]"#)).unwrap();
+            std::fs::write(dir.join(history::STRIP_FILE), format!(r#"{{"tabs":[{{"url":"https://{site}.test/"}}]}}"#)).unwrap();
+        }
+        // Shared with the headless browser, so the directory itself stays.
+        std::fs::write(old.join("Local State"), "{}").unwrap();
+        migrate_in(&root);
+        let visits: Vec<history::Visit> = serde_json::from_slice(&std::fs::read(new.join(history::FILE)).unwrap()).unwrap();
+        assert_eq!(visits.len(), 2);
+        assert!(!old.join(history::FILE).exists() && !old.join(history::STRIP_FILE).exists());
+        std::fs::remove_file(new.join(history::FILE)).unwrap();
+        migrate_in(&root);
+        assert!(old.exists() && !new.join(history::FILE).exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_copy_never_replaces_one_that_can_be_read() {
+        let (visit, strip) = (r#"[{"url":"https://a.test/","visits":1,"last":1}]"#, r#"{"tabs":[{"url":"https://a.test/"}]}"#);
+        for old_is_damaged in [true, false] {
+            let root = root();
+            let id = uuid::Uuid::new_v4().to_string();
+            let (old, new) = (root.join(&id), root.join(automation::SESSIONS).join(&id));
+            let write = |dir: &Path, broken: bool| {
+                std::fs::create_dir_all(dir).unwrap();
+                for (file, text) in [(history::FILE, visit), (history::STRIP_FILE, strip)] {
+                    std::fs::write(dir.join(file), if broken { &text[..9] } else { text }).unwrap();
+                }
+            };
+            // The damaged one is written last.
+            let (sound, broken) = if old_is_damaged { (&new, &old) } else { (&old, &new) };
+            write(sound, false);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            write(broken, true);
+            std::fs::write(old.join("Preferences"), "{}").unwrap();
+            migrate_in(&root);
+            assert_eq!(std::fs::read_to_string(new.join(history::FILE)).unwrap(), visit);
+            assert_eq!(std::fs::read_to_string(new.join(history::STRIP_FILE)).unwrap(), strip);
+            assert_eq!(std::fs::read_to_string(new.join("carbon-history.damaged")).unwrap(), visit[..9]);
+            assert!(!old.exists());
+            std::fs::remove_dir_all(root).unwrap();
+        }
     }
 
     #[test]

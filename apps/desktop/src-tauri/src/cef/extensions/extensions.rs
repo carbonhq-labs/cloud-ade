@@ -55,17 +55,31 @@ static LOOKED: Mutex<Option<(String, Vec<u8>)>> = Mutex::new(None);
 /// One install, removal or update at a time.
 static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Readies the list for this launch. Before Chromium starts.
-pub fn prepare(profile: &Path) {
+/// Held while Chromium starts.
+pub type Starting = tokio::sync::MutexGuard<'static, ()>;
+
+/// Waits for a change under way. The app's main thread runs inside a runtime,
+/// where a bare `blocking_lock` panics.
+fn hold() -> Starting {
+    tokio::task::block_in_place(|| BUSY.blocking_lock())
+}
+
+/// Readies the list for this launch, before Chromium starts. Nothing on it can
+/// change until `started` lets go of the answer: one turned off or removed
+/// meanwhile would run on the pages Carbon opens with. Main thread, which
+/// nobody who holds `BUSY` before then waits for.
+pub fn prepare(profile: &Path) -> Starting {
+    let starting = hold();
     if !pipe::reserved() {
         eprintln!("cef: descriptors 3 and 4 were taken, so extensions are off");
-        return;
+        return starting;
     }
     hosts::link(&browser_dir());
     match REGISTRY.launch(profile) {
         Ok(dirs) => drop(LAUNCH.set(dirs)),
         Err(e) => eprintln!("cef: {e}"),
     }
+    starting
 }
 
 /// The switches extensions need, as name and value.
@@ -84,7 +98,7 @@ pub fn switches() -> Vec<(&'static str, String)> {
 }
 
 /// Chromium is up.
-pub fn started() {
+pub fn started(starting: Starting) {
     if !pipe::reserved() {
         return;
     }
@@ -94,8 +108,10 @@ pub fn started() {
     note_filler();
     // Nobody hears of tabs until it is up, and it sleeps unless spoken to.
     tabs::changed();
-    tauri::async_runtime::spawn(async {
+    tauri::async_runtime::spawn(async move {
         settle().await;
+        drop(starting);
+        changed();
         tokio::time::sleep(CHECK_AFTER).await;
         loop {
             if let Err(e) = update_all().await {
@@ -111,32 +127,18 @@ fn id_in(dir: &Path) -> Option<&str> {
     dir.parent()?.file_name()?.to_str().filter(|id| package::is_id(id))
 }
 
-/// Makes Chromium run what the list says. One turned off, removed or added
-/// while Chromium started was changed on the list alone, after it had been read.
+/// Clears what those removed earlier stored, where it could not be done then.
 async fn settle() {
-    let _one = BUSY.lock().await;
-    let Ok(listed) = REGISTRY.read() else { return };
-    let loaded = LOADED.lock().unwrap().clone().unwrap_or_default();
-    for id in &loaded {
-        let done = match listed.iter().find(|e| e.id == *id) {
-            None => uninstall(id).await,
-            Some(entry) if !entry.enabled => bridge::set_enabled(id, false).await,
-            Some(_) => Ok(()),
-        };
-        if let Err(e) = done {
-            eprintln!("cef: extension {id} runs though it is off: {e}");
-        }
-    }
-    let on_disk = |e: &&Entry| REGISTRY.files(&e.id, &e.version).join("manifest.json").is_file();
-    for entry in listed.iter().filter(|e| e.enabled && !loaded.contains(&e.id)).filter(on_disk) {
-        if !stranded() {
-            let _ = load(&entry.id, &REGISTRY.files(&entry.id, &entry.version)).await;
-        }
-    }
     for id in REGISTRY.leaving().unwrap_or_default() {
-        clean(&id).await;
+        note_uncleared(&id, clean(&id).await);
     }
-    changed();
+}
+
+/// Tried again at the next launch, as the list still names it.
+fn note_uncleared(id: &str, cleaned: Result<(), String>) {
+    if let Err(e) = cleaned {
+        eprintln!("cef: could not clear what extension {id} stored: {e}");
+    }
 }
 
 /// Takes one out of the running Chromium, which deletes what it stored too.
@@ -155,18 +157,21 @@ async fn uninstall(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Deletes what a removed extension that is not running stored. What fails is
-/// tried again at the next launch, as the list still names it.
-async fn clean(id: &str) {
+/// Deletes what a removed extension stored. Until that worked the list goes on
+/// naming it, and it can't be added again.
+async fn clean(id: &str) -> Result<(), String> {
+    match LOADED.lock().unwrap().as_ref() {
+        None => return Err("the browser hasn’t started".into()),
+        Some(loaded) if loaded.contains(id) => return Err("it is still running".into()),
+        Some(_) => {}
+    }
     // A cleared profile holds nothing of it, and the old one is deleted whole.
-    if LOADED.lock().unwrap().is_none() || stranded() {
-        return;
+    if stranded() {
+        return Ok(());
     }
-    registry::forget(&super::profile::dir(), id);
-    match bridge::forget(id).await {
-        Ok(()) => drop(REGISTRY.forgotten(id)),
-        Err(e) => eprintln!("cef: could not clear what extension {id} stored: {e}"),
-    }
+    registry::forget(&super::profile::dir(), id).map_err(|e| e.to_string())?;
+    bridge::forget(id).await?;
+    REGISTRY.forgotten(id)
 }
 
 /// Since a clear, tabs are on a profile the pipe cannot add to.
@@ -329,18 +334,18 @@ async fn read(id: String, package: Vec<u8>) -> Result<(Vec<u8>, String, Details)
 #[tauri::command]
 pub async fn browser_extension_add(id: String, seal: String) -> Result<(), String> {
     let _one = BUSY.lock().await;
-    let looked = LOOKED.lock().unwrap().take_if(|(seen, _)| *seen == seal);
     // Added from another pane meanwhile. Unpacking again would take the files
     // from under the one running.
     if REGISTRY.read()?.iter().any(|e| e.id == id) {
         return Ok(());
     }
+    // Before its package is taken, so adding it can be tried again.
+    if REGISTRY.leaving()?.contains(&id) {
+        clean(&id).await.map_err(|e| format!("Carbon couldn’t clear what it stored before you removed it: {e}. Restart Carbon, then add it again."))?;
+    }
+    let looked = LOOKED.lock().unwrap().take_if(|(seen, _)| *seen == seal);
     let (_, package) = looked.ok_or("Open the extension’s page again, then add it.")?;
     let (package, _, details) = read(id.clone(), package).await?;
-    // Removed before, and what it stored could not be cleared then.
-    if REGISTRY.leaving()?.contains(&id) {
-        clean(&id).await;
-    }
     let dir = unpack(id.clone(), details.version.clone(), package).await?;
     let entry = Entry::new(&id, details);
     let name = entry.name.clone();
@@ -374,6 +379,10 @@ async fn unpack(id: String, version: String, package: Vec<u8>) -> Result<PathBuf
 /// Hands an unpacked extension to the running Chromium. Where that fails,
 /// Chromium has none of it.
 async fn load(id: &str, dir: &Path) -> Result<(), String> {
+    // As at a launch: Carbon's own is there for it to ask, and the shim is
+    // this build's, which one turned off then did not get.
+    bridge::run("true".into()).await?;
+    fit::write_shim(dir).map_err(|e| format!("Carbon couldn’t ready its files: {e}"))?;
     let answer = pipe::ask("Extensions.loadUnpacked", json!({ "path": dir.to_string_lossy() }), None).await;
     let given = answer.as_ref().ok().and_then(|a| a["id"].as_str()).unwrap_or(id).to_owned();
     let done = answer.and_then(|_| if given == id { Ok(()) } else { Err("it loaded under another id".into()) });
@@ -425,7 +434,7 @@ pub async fn browser_extension_action(id: String, action: Action) -> Result<(), 
                 uninstall(&id).await?;
             }
             REGISTRY.remove(&id)?;
-            clean(&id).await;
+            note_uncleared(&id, clean(&id).await);
         }
         Action::Fill { on } => REGISTRY.fill(&id, on)?,
         Action::Agree { seal } => {
@@ -475,9 +484,10 @@ struct Said {
     enabled: bool,
 }
 
-/// Asks its worker, or reads the manifest where it has none.
-async fn button_of(entry: &Entry) -> Said {
-    let asked = bridge::run(format!("carbon.button({})", json!(entry.id)));
+/// Asks its worker about the tab `target` names, or reads the manifest where
+/// it has none.
+async fn button_of(entry: &Entry, target: &Option<String>) -> Said {
+    let asked = bridge::run(format!("carbon.button({}, {})", json!(entry.id), json!(target)));
     let said = tokio::time::timeout(Duration::from_secs(2), asked).await;
     let said = said.ok().and_then(Result::ok).and_then(|said| serde_json::from_value(said).ok());
     said.unwrap_or_else(|| Said {
@@ -496,11 +506,14 @@ fn running() -> Result<Vec<Entry>, String> {
 /// The running extensions' buttons, by name.
 #[tauri::command]
 pub async fn browser_extension_buttons() -> Result<Vec<Button>, String> {
-    let asked: Vec<_> = running()?
+    let running = running()?;
+    let target = tabs::name_of(tabs::in_front().1).await;
+    let asked: Vec<_> = running
         .into_iter()
         .map(|entry| {
+            let target = target.clone();
             tauri::async_runtime::spawn(async move {
-                let said = button_of(&entry).await;
+                let said = button_of(&entry, &target).await;
                 Button {
                     enabled: said.enabled && (said.acts || said.popup.is_some() || said.panel.is_some()),
                     title: said.title.filter(|title| *title != entry.name),
@@ -529,15 +542,16 @@ pub async fn browser_extension_buttons() -> Result<Vec<Button>, String> {
 #[tauri::command]
 pub async fn browser_extension_press(id: String, press: u64) -> Result<bool, String> {
     popup::pressed(press);
-    // Its worker is waited on for a while. Meant for what was on screen then.
-    let front = tabs::front();
-    let still = |front: &Option<String>| popup::wanted(press) && tabs::front() == *front;
+    // Its worker is waited on for a while. Meant for the tab on screen now.
+    let pressed_on = tabs::in_front();
+    let target = tabs::name_of(pressed_on.1).await;
     let entry = running()?.into_iter().find(|e| e.id == id).ok_or("That extension isn’t running.")?;
-    let said = button_of(&entry).await;
+    let said = button_of(&entry, &target).await;
     let own = |url: &String| url.starts_with(&format!("{EXTENSION}//{id}/"));
-    if !still(&front) {
+    if !popup::wanted(press) || tabs::in_front() != pressed_on {
         return Ok(false);
     }
+    let front = pressed_on.0;
     if let Some(url) = said.popup.filter(own) {
         popup::open(press, id, url, front.unwrap_or_default()).await?;
         return Ok(true);
@@ -549,7 +563,7 @@ pub async fn browser_extension_press(id: String, press: u64) -> Result<bool, Str
         tauri::async_runtime::spawn_blocking(open).await.map_err(|e| e.to_string())??;
         return Ok(false);
     }
-    bridge::run(format!("carbon.click({})", json!(id))).await.map(|_| false)
+    bridge::run(format!("carbon.click({}, {})", json!(id), json!(target))).await.map(|_| false)
 }
 
 /// Where the popup goes, in window points from the top left.
@@ -610,4 +624,25 @@ async fn update(id: &str) -> Result<(), String> {
     REGISTRY.update(id, |e| e.next = Some(next))?;
     changed();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_launch_waits_for_a_change_from_inside_the_apps_runtime() {
+        crate::runtime::build().block_on(async {
+            let change = BUSY.lock().await;
+            let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let seen = done.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                seen.store(true, std::sync::atomic::Ordering::SeqCst);
+                drop(change);
+            });
+            drop(hold());
+            assert!(done.load(std::sync::atomic::Ordering::SeqCst));
+        });
+    }
 }

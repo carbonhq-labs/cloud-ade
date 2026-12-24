@@ -173,9 +173,9 @@ impl Registry {
                 *entry = Entry { enabled: entry.enabled, fills: entry.fills, next: None, ..*next.entry };
             }
         }
-        // The rest of what they stored takes a running Chromium (`clean`).
+        // All of it, and what fails here, goes once Chromium runs (`clean`).
         for id in &installed.removed {
-            forget(profile, id);
+            let _ = forget(profile, id);
         }
         self.save(&installed)?;
         self.sweep(&installed);
@@ -217,14 +217,16 @@ fn named(entry: &std::fs::DirEntry, passes: impl Fn(&str) -> bool) -> bool {
 }
 
 /// Deletes what an extension stored in files of its own in `profile`. Not while
-/// Chromium runs it.
-pub fn forget(profile: &Path, id: &str) {
-    for kind in ["Local Extension Settings", "Sync Extension Settings", "Managed Extension Settings"] {
-        let _ = std::fs::remove_dir_all(profile.join(kind).join(id));
-    }
-    for kind in ["leveldb", "blob"] {
-        let _ = std::fs::remove_dir_all(profile.join("IndexedDB").join(format!("chrome-extension_{id}_0.indexeddb.{kind}")));
-    }
+/// Chromium runs it. An error names one still there, after the rest went.
+pub fn forget(profile: &Path, id: &str) -> std::io::Result<()> {
+    let settings = ["Local Extension Settings", "Sync Extension Settings", "Managed Extension Settings"].map(|kind| profile.join(kind).join(id));
+    let databases = ["leveldb", "blob"].map(|kind| profile.join("IndexedDB").join(format!("chrome-extension_{id}_0.indexeddb.{kind}")));
+    settings.iter().chain(&databases).fold(Ok(()), |done, dir| {
+        done.and(match std::fs::remove_dir_all(dir) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        })
+    })
 }
 
 #[cfg(test)]
@@ -321,6 +323,11 @@ mod tests {
         registry.launch(&root).unwrap();
         assert!(!mine.exists() && other.exists() && !registry.dir.join(A).exists());
         assert_eq!(registry.leaving().unwrap(), [A], "until Chromium has cleared the rest");
+        std::fs::create_dir_all(mine.parent().unwrap()).unwrap();
+        std::fs::write(&mine, "in its place, and not to be removed as one").unwrap();
+        std::fs::create_dir_all(root.join("IndexedDB").join(format!("chrome-extension_{A}_0.indexeddb.blob"))).unwrap();
+        assert!(forget(&root, A).is_err());
+        assert!(std::fs::read_dir(root.join("IndexedDB")).unwrap().next().is_none(), "the rest went");
         registry.forgotten(A).unwrap();
         assert!(registry.leaving().unwrap().is_empty());
         std::fs::remove_dir_all(root).unwrap();

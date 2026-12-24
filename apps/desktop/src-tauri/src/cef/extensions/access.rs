@@ -1,6 +1,6 @@
 //! What an extension may do, in the words its prompt and Settings use.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -14,7 +14,7 @@ pub struct Access {
     /// The manifest's own words, for telling whether an update asks for more.
     #[serde(default)]
     hosts: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "scripts")]
     scripts: Vec<Script>,
     #[serde(default)]
     permissions: Vec<String>,
@@ -32,6 +32,19 @@ struct Script {
     match_about_blank: bool,
     match_origin_as_fallback: bool,
     all_frames: bool,
+}
+
+/// An early build kept a script's sites alone. What it left out is not known,
+/// so those are dropped and the next update that has one waits for a yes.
+fn scripts<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<Script>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Kept {
+        Whole(Script),
+        Site(#[allow(dead_code)] String),
+    }
+    let kept = Vec::<Kept>::deserialize(from)?;
+    Ok(kept.into_iter().filter_map(|k| if let Kept::Whole(script) = k { Some(script) } else { None }).collect())
 }
 
 impl Script {
@@ -305,6 +318,11 @@ mod tests {
         for less in [json!({}), json!({ "include_globs": ["*x*"] }), json!({ "matches": ["https://b.a.test/*"], "exclude_globs": ["*pay*", "*z*"] })] {
             assert!(!script(less.clone()).grew_from(&old), "{less}");
         }
+        assert_eq!(serde_json::from_value::<Access>(serde_json::to_value(&old).unwrap()).unwrap(), old);
+        let mut early = serde_json::to_value(&old).unwrap();
+        early["scripts"] = json!(["https://*.a.test/*"]);
+        let early: Access = serde_json::from_value(early).unwrap();
+        assert!(old.grew_from(&early) && early.lines() == old.lines(), "kept by a build that knew less");
         let right = Access::of(&json!({ "host_permissions": ["https://*.a.test/*"] }));
         assert!(!script(json!({ "exclude_matches": [] })).grew_from(&right), "it may run there already");
     }

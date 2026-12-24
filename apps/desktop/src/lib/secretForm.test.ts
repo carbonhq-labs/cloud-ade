@@ -53,13 +53,13 @@ function page() {
 }
 
 /// What the button says and what the page around the form does.
-type Around = { button?: string; path?: string; action?: string; title?: string; heading?: string; text?: string };
+type Around = { button?: string; path?: string; action?: string; title?: string; heading?: string; text?: string; method?: string };
 
 type Drawn = { type?: string; name?: string; autocomplete?: string; label?: string };
 
 /// A form of these inputs, with the agent asking for the first `asked.length`.
 function form(asked: [name: string, label?: string][], inputs: Drawn[], around: Around = {}) {
-  const { button: says = "Go", path = "/login", action = "/login", title = "", heading = "", text = "" } = around;
+  const { button: says = "Go", path = "/login", action = "/login", title = "", heading = "", text = "", method } = around;
   const form = { action: `https://a.test${action}`, method: "post", isConnected: true, innerText: text, getAttribute: () => null, reportValidity: () => true, requestSubmit: () => undefined };
   class Input {
     type = "text"; name = ""; id = ""; autocomplete = ""; placeholder = ""; labels: { innerText: string }[] = [];
@@ -83,7 +83,7 @@ function form(asked: [name: string, label?: string][], inputs: Drawn[], around: 
   const globals = {
     window: {}, location: { origin: target.origin, protocol: "https:", href: `https://a.test${path}` },
     document: { title, querySelectorAll: (selector: string) =>
-      selector === "button" ? [button] : selector.startsWith("h1,") ? (heading ? [{ innerText: heading, checkVisibility: () => true }] : []) : selector === "input[type=password]" ? drawn.filter((el) => el.type === "password") : [drawn[Number(selector.slice(1))]] },
+      selector === "button" ? [button] : selector.startsWith("h1,") ? (heading ? [{ innerText: heading, checkVisibility: () => true }] : []) : selector === "input[name=_method]" ? (method ? [{ form, value: method }] : []) : selector === "input[type=password]" ? drawn.filter((el) => el.type === "password") : [drawn[Number(selector.slice(1))]] },
     HTMLInputElement: Input, HTMLButtonElement: Button, URL, Event,
   };
   const run = (request: object) => runInNewContext(`(${script})(request, "n")`, { ...globals, request: { target, asked: asked.map(([name, label = ""]) => ({ name, label })), ...request } });
@@ -135,10 +135,15 @@ describe("what a saved login may fill", () => {
 describe("what Always allow may answer", () => {
   const signsIn = (around: Around, asked: [string][] = [["PASSWORD"]], inputs: Drawn[] = [PASSWORD]) => form(asked, inputs, around).signsIn();
 
-  it("takes a form that says it signs in, or a plain step of a sign-in page", () => {
-    for (const button of ["Sign in", "Log In", "LOGIN", "Sign in to Example", "Log in securely"]) expect([button, signsIn({ button, path: "/", action: "/x" })]).toEqual([button, true]);
-    for (const path of ["/login", "/sign-in/password", "/users/sign_in", "/sessions/two-factor"]) expect([path, signsIn({ button: "Continue", path, action: "/next" })]).toEqual([path, true]);
-    expect(signsIn({ button: "Verify", path: "/sessions/two-factor", text: "Authentication code Forgot password? Reset it" }, [["OTP"]], [OTP])).toBe(true);
+  it("takes a form that signs in at both ends", () => {
+    for (const button of ["Sign in", "Log In", "LOGIN", "Continue", "Log in securely", "Sign in with password"]) expect([button, signsIn({ button })]).toEqual([button, true]);
+    const ways = [
+      ["/login", "/session"], ["/login", "/sessions"], ["/sign-in/password", "/sign-in/password"], ["/users/sign_in", "/users/sign_in"], ["/wp-login.php", "/wp-login.php"],
+      ["/v3/signin/challenge/pwd", "/v3/signin/challenge/pwd"], ["/acme/signIn", "/api/v1/authenticate"], ["/sessions/new", "/sessions"], ["/login", "/login?next=/projects"],
+    ];
+    for (const [path, action] of ways) expect([path, action, signsIn({ button: "Continue", path, action })]).toEqual([path, action, true]);
+    expect(signsIn({ button: "Verify", path: "/sessions/two-factor/app", action: "/sessions/two-factor", text: "Authentication code Forgot password? Reset it" }, [["OTP"]], [OTP])).toBe(true);
+    expect(signsIn({ method: "post" })).toBe(true);
   });
 
   it("leaves a password that confirms something else to the reader", () => {
@@ -149,6 +154,15 @@ describe("what Always allow may answer", () => {
       { button: "Sign in", text: "Sign in to authorize Example to use your account" }, { button: "Sign in", path: "/sudo" },
       { button: "Log in", title: "Close your account" }, { button: "Verify", path: "/settings/sessions" },
       { button: "Sign in and cancel subscription" }, { button: "Anmelden" },
+      { button: "Sign in to change your email", heading: "Change email address", path: "/account/email", action: "/account/email/change" },
+      { button: "Sign in to change your email" }, { button: "Sign in", path: "/account/email", action: "/account/email/change" },
+      { button: "Sign in", heading: "Change email address" }, { button: "Sign in", path: "/", action: "/x" },
+      { button: "Continue", heading: "Sign out of all other sessions", path: "/account/sessions", action: "/account/sessions/end-all" },
+      { button: "Continue", path: "/account/sessions/verify", action: "/account/sessions" }, { button: "Continue", path: "/sessions", action: "/sessions" },
+      { button: "Sign in", action: "/sessions/end-all" }, { button: "Sign in", action: "/login/email/change" }, { button: "Sign in", action: "/login?action=delete_account" },
+      { button: "Sign in", action: "/session?_method=delete" }, { button: "Sign in", action: "/session", method: "delete" },
+      { button: "Sign in", heading: "Keep me on this device, log out elsewhere" }, { button: "Sign in", action: "/%E0%A4%A" },
+      { button: "Continue", path: "/settings/sign-in", action: "/settings/sign-in" }, { button: "Sign in", path: "/login#/account/delete" },
     ];
     for (const around of other) expect([around, signsIn(around)]).toEqual([around, false]);
   });

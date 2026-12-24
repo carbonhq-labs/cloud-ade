@@ -37,19 +37,34 @@ const agrees = kind => fields.every(({name,el}) => {
 }) ? kind : null;
 // Whether this form plainly signs in and does nothing else, which is all the
 // reader agreed to with Always allow. The same password also confirms deleting
-// an account or paying, so the button has to say it signs in, or the page be a
-// sign-in page, and nothing around it may name another act. What is not clear,
-// another language included, is for the reader.
+// an account or changing its email, and such a form can say "Sign in to …" too,
+// so each part has to be one known from signing in: the button's whole label,
+// the page's address and the one it posts to. Nothing around may name another
+// act. What is not clear, another language included, is for the reader.
 const signsIn = () => {
   const label = spaced(button.innerText || button.value || button.getAttribute('aria-label') || '').trim();
-  const path = url => { try { return spaced(decodeURIComponent(new URL(url, location.href).pathname)); } catch (_) { return ''; } };
-  const paths = `${path(location.href)} | ${path(button.getAttribute('formaction') || form.action)}`;
+  if (!/^(((sign|log) ?(me )?(in|on)|signin|login|logon)( (now|securely|to (your |my )?account|with (your |my |a )?(e ?mail|password)))?|continue|next|verify|submit|go|(verify|submit) code)$/i.test(label)) return false;
+  const act = /\b(delet\w*|deactivat\w*|eras\w*|wip(e|es|ing)|destroy\w*|remov\w*|clos(e|es|ing) (your |my |this |the )?account|transfer\w*|withdraw\w*|send money|pay|payments?|purchas\w*|buy|checkout|(place|submit) (your |my |the )?order|authori[sz]\w*|approv\w*|grant\w*|revok\w*|disabl\w*|unlink\w*|cancel (your |my |this |the )?(account|subscription|membership|plan|order)|sudo|re ?auth\w*|confirm (your |it s |that |access|identity|password|delet)\w*|(sign|log)(ing|ging)? ?(me |you )?out|(chang|updat)(e|es|ing) (your |my |this |the )?(e ?mail|pass\w*|phone|mobile|number|address|user ?name|name|account|details|security|plan))\b/i;
+  const page = new URL(location.href), to = new URL(button.getAttribute('formaction') || form.action, location.href);
   const headings = [...document.querySelectorAll('h1,h2,h3,h4,legend,dialog,[role=dialog],[role=alertdialog],[role=heading]')].filter(el => el.checkVisibility()).map(el => el.innerText);
-  const around = spaced([document.title, ...headings, form.innerText, form.getAttribute('aria-label')].join(' '));
-  const act = /\b(delet\w*|deactivat\w*|eras\w*|wip(e|es|ing)|destroy\w*|remov\w*|clos(e|es|ing) (your |my |this |the )?account|transfer\w*|withdraw\w*|send money|pay|payments?|purchas\w*|buy|checkout|(place|submit) (your |my |the )?order|authori[sz]\w*|approv\w*|grant\w*|revok\w*|disabl\w*|unlink\w*|cancel (your |my |this |the )?(account|subscription|membership|plan|order)|sudo|re ?auth\w*|confirm (your |it s |that |access|identity|password|delet)\w*)\b/i;
-  if (act.test(label) || act.test(paths) || act.test(around) || /\bsettings\b/i.test(paths)) return false;
-  if (/^((sign|log) ?(me )?(in|on)|signin|login|logon)( (to|with|using|securely|now)\b.*)?$/i.test(label)) return true;
-  return /^(continue|next|verify|submit|go|verify code|submit code)$/i.test(label) && /\b(log ?(in|on)|sign ?(in|on)|sessions?|sso)\b/i.test(path(location.href));
+  let named;
+  try { named = [document.title, ...headings, form.innerText, form.getAttribute('aria-label') ?? '', decodeURIComponent(page.pathname + page.hash), decodeURIComponent(to.pathname + to.search)]; } catch (_) { return false; }
+  if (named.some(text => act.test(spaced(text)))) return false;
+  // Rails and others send another verb in a field: the address that signs in signs out with it.
+  const verbs = [...document.querySelectorAll('input[name=_method]')].filter(el => el.form === form).map(el => el.value);
+  if (to.searchParams.has('_method') || verbs.some(verb => verb.toLowerCase() !== 'post')) return false;
+  // The last part that names signing in, with nothing but its own steps after it.
+  const signsInAt = (url, posted) => {
+    const parts = decodeURIComponent(url.pathname).split('/').map(part => spaced(part.replace(/\.(php|aspx?|html?|jsp|do|cgi)$/i, '')).trim().toLowerCase()).filter(Boolean);
+    const door = /^((wp )?(log ?(in|on)|sign ?(in|on))|sso|authenticate)$/, session = /^(user )?sessions?$/;
+    const at = parts.findLastIndex(part => door.test(part) || session.test(part));
+    const steps = parts.slice(at + 1);
+    // A settings page about signing in is not one that does.
+    if (at < 0 || parts.slice(0, at).some(part => /\b(settings?|security|preferences|profile)\b/.test(part)) || !steps.every(part => /^(new|pass ?word|pwd|challenge|identifier|user ?name|user|e ?mail|verify|verification|otp|totp|mfa|2 ?fa|two ?factor|factor (one|two)|app|code|v ?\d+|submit|callback)$/.test(part))) return false;
+    // A page called sessions lists them as often as it starts one.
+    return door.test(parts[at]) || ((posted || steps.length > 0) && parts.slice(0, at).every(part => /^(users?|admin|auth|api|v ?\d+)$/.test(part)));
+  };
+  return signsInAt(page, false) && signsInAt(to, true);
 };
 if (request.action === 'prepare') {
   window.__carbonSecretDocument ??= nonce;

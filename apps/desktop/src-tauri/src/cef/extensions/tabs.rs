@@ -35,6 +35,19 @@ pub fn front() -> Option<String> {
     shown.or_else(|| FRONT.lock().unwrap().clone()).or_else(|| all.into_iter().next().map(|w| w.session))
 }
 
+/// The session in front, and the tab it shows.
+pub fn in_front() -> (Option<String>, Option<i32>) {
+    let session = front();
+    let window = extension_windows().0.into_iter().find(|w| Some(&w.session) == session.as_ref());
+    let tab = window.and_then(|w| w.tabs.into_iter().find(|t| t.active)).map(|t| t.id);
+    (session, tab)
+}
+
+/// The name Carbon's extension knows a tab by.
+pub async fn name_of(tab: Option<i32>) -> Option<String> {
+    target_of(tab?).await
+}
+
 /// Something about the tabs changed. Costs nothing with no extension installed.
 pub fn changed() {
     if !any() || WAITING.swap(true, Ordering::AcqRel) {
