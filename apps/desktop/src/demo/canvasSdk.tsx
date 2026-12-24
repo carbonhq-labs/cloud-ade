@@ -6,6 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import DemoThemeBar from "@/demo/ThemeBar";
 import { CanvasEditor } from "@/components/canvases/sdk/CanvasEditor";
 import type { CanvasSdkApi } from "@/components/canvases/sdk/parts";
+import { canvasKey } from "@/lib/canvasFile";
 import { openCanvasDocument, useCanvasDocument, useCanvasSaving } from "@/components/canvases/useCanvasDocument";
 import { useAnnotations } from "@/hooks/useAnnotations";
 import DraftAnnotationPill from "@/components/composer/DraftAnnotationPill";
@@ -120,6 +121,8 @@ if (large) {
   }
   stored.content = JSON.stringify(big);
 }
+// `?paused` opens as if this canvas had frozen Carbon last time, so its components wait for the reader.
+if (new URLSearchParams(location.search).has("paused")) localStorage.setItem("canvas-components-running:" + canvasKey(file), "[]");
 const agentSession = "demo-claude";
 const told = () => openCanvasDocument(file).load(true);
 const disk: Disk = {
