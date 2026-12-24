@@ -7,7 +7,7 @@ use rquickjs::{CatchResultExt, Function};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
     path::PathBuf,
     sync::{Arc, LazyLock, Weak},
     time::{Duration, Instant},
@@ -22,17 +22,12 @@ use crate::{
 
 #[path = "canvas_fonts.rs"]
 mod fonts;
+#[path = "canvas_history.rs"]
+mod history;
 
 type CanvasKey = (String, String, String);
 
-struct Edit {
-    key: CanvasKey,
-    before: String,
-    after: String,
-    undone: bool,
-}
-
-static HISTORY: Mutex<VecDeque<Edit>> = Mutex::const_new(VecDeque::new());
+static HISTORY: LazyLock<Mutex<history::Histories>> = LazyLock::new(Default::default);
 
 /// Serialize commands on one document while other canvases render or decode media.
 async fn lock_document(key: &CanvasKey) -> OwnedMutexGuard<()> {
@@ -277,7 +272,7 @@ fn changed(sink: &Sink, req: &CanvasRequest) -> Result<()> {
 }
 
 async fn commit(
-    history: &mut VecDeque<Edit>,
+    history: &mut history::Histories,
     key: &CanvasKey,
     raw: String,
     content: String,
@@ -291,27 +286,8 @@ async fn commit(
         false,
     )
     .await?;
-    history.retain(|e| &e.key != key || !e.undone);
-    history.push_back(Edit {
-        key: key.clone(),
-        before: raw,
-        after: content,
-        undone: false,
-    });
-    trim_history(history, 64 << 20);
+    history.record(key, &raw, &content);
     Ok(())
-}
-
-fn trim_history(history: &mut VecDeque<Edit>, budget: usize) {
-    let mut bytes = history
-        .iter()
-        .map(|e| e.before.len() + e.after.len())
-        .sum::<usize>();
-    while history.len() > 1 && (history.len() > 80 || bytes > budget) {
-        if let Some(e) = history.pop_front() {
-            bytes -= e.before.len() + e.after.len();
-        }
-    }
 }
 
 /// The editor must finish its debounced save before the agent reads the file.
@@ -369,21 +345,10 @@ async fn document(req: CanvasRequest, sink: &Sink) -> Result<Value> {
     let redo = matches!(req.command, Cmd::Redo);
     if redo || matches!(req.command, Cmd::Undo) {
         let mut history = HISTORY.lock().await;
-        let entry = if redo {
-            history.iter_mut().find(|e| e.key == key && e.undone)
-        } else {
-            history.iter_mut().rev().find(|e| e.key == key && !e.undone)
-        }
-        .context("No matching CLI edit in this server's undo history")?;
-        let (expected, content) = if redo {
-            (&entry.before, &entry.after)
-        } else {
-            (&entry.after, &entry.before)
-        };
-        ensure!(expected == &raw, "Canvas has changed since this edit");
-        let revision = revision(content);
-        library::save(key.0, key.1, key.2, raw, content.clone(), false).await?;
-        entry.undone = !redo;
+        let content = history.preview(&key, &raw, redo)?;
+        let revision = revision(&content);
+        library::save(key.0.clone(), key.1.clone(), key.2.clone(), raw, content, false).await?;
+        history.advance(&key, redo);
         changed(sink, &req)?;
         return Ok(json!({"revision": revision}));
     }
@@ -673,6 +638,9 @@ pub(crate) async fn change_library(
         Action::Restore { .. } => new.archived = false,
         _ => unreachable!(),
     }
+    // Command edits only reach live canvases, so archive and restore leave no history to carry.
+    let moved_to = (!old.archived && !new.archived)
+        .then(|| (new.project.clone(), new.folder.clone(), new.name.clone()));
     let result = library::change(project, action).await?;
     match crate::store::relocate_linked_canvases(|link| (*link == old).then(|| new.clone())).await {
         Ok(items) => {
@@ -682,7 +650,7 @@ pub(crate) async fn change_library(
         }
         Err(err) => eprintln!("[move session canvas link] {err}"),
     }
-    history.retain(|edit| edit.key != key);
+    history.relocate(&key, moved_to);
     let slot = DRAFTS.lock().await.remove(&key);
     drop(history);
     if let Some(slot) = slot {
@@ -715,7 +683,18 @@ pub(crate) async fn remove_folder(
     let moved = |key: &CanvasKey| {
         key.0 == project && destinations.contains_key(&(key.1.as_str(), key.2.as_str()))
     };
-    history.retain(|edit| !moved(&edit.key));
+    history.relocate_all(
+        removal
+            .canvases
+            .iter()
+            .map(|c| {
+                let at = |path: &library::CanvasPath| {
+                    (project.clone(), path.folder.clone(), path.name.clone())
+                };
+                (at(&c.from), at(&c.to))
+            })
+            .collect(),
+    );
     drafts.retain(|key, slot| {
         if !moved(key) {
             return true;
@@ -1180,20 +1159,6 @@ mod preview_tests {
                 .await
                 .is_err()
         );
-    }
-
-    #[test]
-    fn an_oversize_edit_can_still_be_undone() {
-        let edit = |name: &str| Edit {
-            key: Default::default(),
-            before: String::new(),
-            after: name.into(),
-            undone: false,
-        };
-        let mut history = VecDeque::from([edit("previous"), edit("large import")]);
-        trim_history(&mut history, 4);
-        assert_eq!(history.len(), 1);
-        assert_eq!(history[0].after, "large import");
     }
 
     #[test]
