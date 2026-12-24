@@ -24,6 +24,7 @@ explains how to build that site.
 | PRs and issue trackers | [Pull requests](pull-requests.md), [issues](issues.md) |
 | Document workspace | [Spaces and Pages](pages.md) |
 | Embedded browser and recordings | [Browser](browser.md) |
+| iOS simulator: engine, devices, Run, `carbon simulator` | [Simulator](simulator.md) |
 | Dictation | [Transcription](transcription.md) |
 | Preferences, account limits and telemetry | [Settings](settings.md), [subscription usage](subscription-usage.md), [analytics](analytics.md) |
 | Release and updater work | [Releases](releases.md) |

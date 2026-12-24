@@ -24,6 +24,7 @@ mod question;
 mod video;
 mod recovery;
 mod machine;
+mod simulator;
 mod setup;
 #[cfg(windows)]
 mod windows;
@@ -117,6 +118,10 @@ enum Command {
     Video(video::VideoCommand),
     /// Drive this session's browser: open pages, read them, click and type.
     Browser(BrowserCommand),
+    /// Drive this session's iOS simulator: run the app, read its screen, tap
+    /// and type.
+    #[command(arg_required_else_help = true)]
+    Simulator(simulator::SimulatorCommand),
     /// Publish one of this session's dev servers as a public link, list the
     /// live ones, or stop one.
     #[command(arg_required_else_help = true, args_conflicts_with_subcommands = true)]
@@ -558,12 +563,13 @@ fn run() -> Result<(), String> {
                 | Command::Pages(_)
                 | Command::Secret(_)
                 | Command::Browser(_)
+                | Command::Simulator(_)
                 | Command::Share(_)
                 | Command::New(_)
                 | Command::Ls(_)
                 | Command::Send(_)
         ) {
-            return Err("--machine takes harness, model, session, task, draft, automation, issue, pages, secret, browser and share commands".into());
+            return Err("--machine takes harness, model, session, task, draft, automation, issue, pages, secret, browser, simulator and share commands".into());
         }
         let _ = MACHINE.set(machine);
     }
@@ -598,6 +604,7 @@ fn run() -> Result<(), String> {
         Command::Secret(command) => secret::run(command),
         Command::Video(command) => video::run(command),
         Command::Browser(args) => browser(args),
+        Command::Simulator(args) => simulator::run(args),
         Command::Share(args) => share(args),
         Command::Machine(command) => machine::run(command),
         Command::Server(command) => setup::server(command),

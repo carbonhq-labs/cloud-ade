@@ -146,6 +146,8 @@ pub mod session;
 pub mod worktree_removal;
 pub mod worktree_setup;
 pub mod share;
+#[path = "simulator/simulator.rs"]
+pub mod simulator;
 pub mod tunnel;
 #[cfg(any(feature = "serve", feature = "desktop"))]
 pub mod ssh;
@@ -1181,6 +1183,9 @@ pub fn run() {
             // lists these names again to tell the two apart, and a test holds
             // the two lists together.
             servers::list_servers,
+            simulator::bridge::simulator_watch,
+            simulator::bridge::simulator_input,
+            simulator::bridge::simulator_unwatch,
             app_activation::app_active,
             analytics::track_event,
             window_fill::set_window_fill,

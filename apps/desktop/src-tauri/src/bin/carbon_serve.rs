@@ -4,6 +4,8 @@
 const DEFAULT_PORT: u16 = carbon_proto::SERVE_PORT;
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    ade_lib::simulator::engine::run_if_asked();
     ade_lib::runtime::build().block_on(run());
 }
 

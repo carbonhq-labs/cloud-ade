@@ -10,7 +10,9 @@
 //! connect. No tokio and no tauri, so the CLI links none of either.
 
 mod discovery;
+mod simulator;
 pub use discovery::*;
+pub use simulator::*;
 
 #[cfg(windows)]
 pub mod windows;
@@ -88,7 +90,8 @@ use std::path::PathBuf;
 /// ceiling carried with a forwarded create, draft start or automation. An
 /// older app ignores both and runs the session at the inherited mode, which
 /// answers like success.
-pub const PROTOCOL_VERSION: u32 = 43;
+/// v44 adds `carbon simulator`, which an older app cannot parse.
+pub const PROTOCOL_VERSION: u32 = 44;
 
 /// The version a request needs once the server must hold it under the calling
 /// session's permission ceiling. One name, so a renumber is one edit.
@@ -155,6 +158,7 @@ impl Request {
             Request::CreateSession(create) if create.configuration => 20,
             Request::Recovery(_) => 21,
             Request::Question(_) => 42,
+            Request::Simulator(_) => 44,
             Request::WorktreeSetup(_) => 39,
             Request::Task(TaskRequest::Adopt { .. }) => 38,
             Request::Task(_) => 19,
@@ -234,6 +238,7 @@ pub enum Request {
     SendMessage(SendMessage),
     LinkIssues(LinkIssues),
     Browser(BrowserRequest),
+    Simulator(SimulatorRequest),
     CreateDraft(CreateDraft),
     ListDrafts(ListSessions),
     RemoveDraft(DraftId),
@@ -1525,6 +1530,11 @@ pub enum Response {
         output: String,
         data: serde_json::Value,
     },
+    /// What a simulator action answers, as text and as data.
+    Simulator {
+        output: String,
+        data: serde_json::Value,
+    },
     /// The session's live links after the change, whichever verb asked.
     Shared {
         shares: Vec<SharedPort>,
@@ -2159,6 +2169,7 @@ mod tests {
             .chain([&Request::ReadSession(ReadSession::default()), &Request::WaitSession(WaitSession::default())])
             .chain([&Request::Question(QuestionRequest::List { session_id: "child".into(), from_session_id: None })])
             .chain([&Request::CreateSession(CreateSession { permission_mode: Some("plan".into()), ..Default::default() })])
+            .chain([&Request::Simulator(SimulatorRequest { session_id: "s".into(), action: SimulatorAction::Open })])
             .map(Request::version)
             .max();
         assert_eq!(newest, Some(PROTOCOL_VERSION));

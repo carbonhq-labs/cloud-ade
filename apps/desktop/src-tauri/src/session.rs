@@ -960,6 +960,7 @@ impl SessionManager {
         if SENDS.load(SeqCst) == 0
             && !crate::terminal::has_running()
             && !crate::worktree_setup::any_running()
+            && !crate::simulator::any_working()
             && !self.any_turn_in_flight().await
         {
             return true;
@@ -2696,6 +2697,7 @@ impl SessionManager {
         #[cfg(any(feature = "serve", feature = "desktop"))]
         crate::headless::close_session(session_id);
         crate::share::close_session(session_id);
+        crate::simulator::forget(session_id);
         crate::canvas_commands::retire_previews(session_id).await;
         // Settled is done with, so the profile goes too: an unsettled session's
         // browser starts signed out. Both, whichever browser made one.
@@ -4386,6 +4388,7 @@ async fn ingest_event(ctx: &Ingest<'_>, mut agent_event: AgentEvent, app: &Sink,
             crate::canvas_commands::retire_previews(ctx.session_id).await;
         }
         *head = crate::git::snapshot_tree(ctx.session_cwd).await;
+        crate::simulator::turn_ended(ctx.session_id, head.clone());
     }
 
     // Here for the same reason: only the session layer knows which session's

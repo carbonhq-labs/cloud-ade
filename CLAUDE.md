@@ -366,6 +366,7 @@ Detail per subsystem lives in [apps/desktop/docs/](apps/desktop/docs/). **Read t
 - [orchestration.md](apps/desktop/docs/orchestration.md) — `carbon` CLI: socket, protocol versions, install/update, creating and relaying sessions, skills.
 - [sidebar-and-crew.md](apps/desktop/docs/sidebar-and-crew.md) — Sidebar stages and nesting; the crew column beside a fan-out.
 - [browser.md](apps/desktop/docs/browser.md) — CEF browser: download, profiles, tabs, discard, `carbon browser`, recording.
+- [simulator.md](apps/desktop/docs/simulator.md) — iOS simulator: private-API engine process, devices per thread, Run and re-run, video socket, `carbon simulator`.
 - [forking.md](apps/desktop/docs/forking.md) — Lazy forks per harness, worktree forks, name resolution, log repointing.
 - [releases.md](apps/desktop/docs/releases.md) — App updater, channels, manifests, R2, relaunch; changelog feed.
 - [settings.md](apps/desktop/docs/settings.md) — Settings page, shortcuts registry, Accounts tab, ⌘W, theme rules.

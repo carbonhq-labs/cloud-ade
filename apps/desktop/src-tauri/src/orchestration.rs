@@ -375,6 +375,7 @@ fn session_named(request: &Request) -> Option<&str> {
         Request::SetAside(r) => Some(&r.session_id),
         Request::Share(r) => Some(&r.session_id),
         Request::Browser(r) => Some(&r.session_id),
+        Request::Simulator(r) => Some(&r.session_id),
         Request::Secret(carbon_proto::SecretRequest::Create { session_id, .. }
             | carbon_proto::SecretRequest::Status { session_id, .. }
             | carbon_proto::SecretRequest::Cancel { session_id, .. }) => Some(session_id),
@@ -572,6 +573,19 @@ pub async fn answer_forward(forward: Forward, app: Sink) -> Response {
                     Request::Automation(request) => automation(request, caller, &app, ceiling).await,
                     Request::StartDraft(start) => start_draft(start, caller, &app, ceiling).await,
                     Request::SendMessage(send) => send_message(send, forward.sender, receipt.as_ref(), &app).await,
+                    // The connection between the machines gives up before a
+                    // first build is done, and the build goes on without it.
+                    Request::Simulator(run) if matches!(run.action, carbon_proto::SimulatorAction::Run { .. }) => {
+                        let built = tokio::time::timeout(std::time::Duration::from_secs(100), crate::simulator::answer(run)).await;
+                        Ok(match built {
+                            Ok(Ok((output, data))) => Response::Simulator { output, data },
+                            Ok(Err(message)) => Response::error(message),
+                            Err(_) => Response::Simulator {
+                                output: "Still building on that Mac. `carbon simulator status` says when it is running.".into(),
+                                data: serde_json::json!({ "building": true }),
+                            },
+                        })
+                    }
                     // Keep the full local dispatcher out of every forwarded session-start frame.
                     other => Box::pin(dispatch_inner(other, None, &app, None)).await,
                 }
@@ -1102,6 +1116,10 @@ async fn dispatch_inner(
             }
             Ok(response)
         }
+        Request::Simulator(simulator) => Ok(match crate::simulator::answer(simulator).await {
+            Ok((output, data)) => Response::Simulator { output, data },
+            Err(message) => Response::error(message),
+        }),
         other => on_screen(other).await,
     }
 }

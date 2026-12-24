@@ -65,6 +65,10 @@ and any other connection failure names its own reason.
 
 This session has its own browser in the app. Use `carbon browser` to open a page, read it (`snapshot`, `text`), act on it (`click`, `type`, `press`) and screenshot it; the `carbon` skill lists every verb. Reach for it to look at a dev server, a deployed page or a docs site; never for a headless browser, a browser MCP or a browser CLI of your own.
 
+# iOS simulator
+
+On a Mac, this session has its own iOS simulator, shown in the app beside the chat. Use `carbon simulator run` to build this checkout's app and open it there, then read the screen (`snapshot`), use it (`tap`, `type`, `swipe`) and look at it (`screenshot`); the `carbon` skill lists every verb. A first build can take minutes, so give the command a long timeout. Reach for it to check a change to an iOS, Expo or React Native app; never for `simctl` or the Simulator app, which reach the user's own devices.
+
 # Issues
 
 When this session creates a Linear issue, or works on one, link it: `carbon issue link DRA-53 --title "<title>" --url "<url>"`. It links to this session; there is no need to name one. If `carbon` answers that `<SESSION_ID>` is required, it is out of date: run `carbon update` and retry.

@@ -2,10 +2,11 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Atom, BookOpen, CircleDot, FileDiff, GitPullRequest, Globe, ListChecks, MessagesSquare } from "lucide-react";
 import { PenNib2Outline18 } from "@/components/icons/nucleo";
+import { MobileOutline18 } from "@/components/icons/nucleo/MobileOutline18";
 import { DotsOutline18 } from "@/components/icons/nucleo/DotsOutline18";
 import type { PanelTab } from "@/components/RightPanel";
 
-const icons = { atom: Atom, threads: MessagesSquare, design: PenNib2Outline18, changes: FileDiff, browser: Globe, docs: BookOpen, pr: GitPullRequest, more: DotsOutline18, plan: ListChecks, issue: CircleDot };
+const icons = { atom: Atom, threads: MessagesSquare, design: PenNib2Outline18, changes: FileDiff, browser: Globe, simulator: MobileOutline18, docs: BookOpen, pr: GitPullRequest, more: DotsOutline18, plan: ListChecks, issue: CircleDot };
 
 export function SessionToolIcon({ tab, className = "size-3.5 shrink-0" }: { tab: PanelTab; className?: string }) {
   const Icon = icons[tab];

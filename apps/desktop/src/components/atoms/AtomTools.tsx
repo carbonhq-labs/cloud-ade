@@ -17,8 +17,10 @@ import type { PaneState } from "@/hooks/useSessions";
 import { Button } from "@/components/ui/button";
 import type { TerminalControls } from "@/components/terminal/TerminalPane";
 import { activateTab, closeBlankTab, closeTab, navigate, openInBrowser, setPendingTab, useBlankTabs, useBrowserTabs } from "@/lib/browser";
+import { focusComposerOnMount, revealFloatingComposer } from "@/lib/composerFocus";
 import { isDocView } from "@/lib/docTabs";
 import { newDocTab } from "@/lib/newDoc";
+import { useHasSimulator } from "@/lib/simulator";
 import { serverOfPath } from "@/lib/transport";
 import { EmbeddedCanvas } from "@/lib/canvasWindow";
 import { isTerminalView, terminalLabel, terminalView } from "@/lib/sessionDock";
@@ -36,6 +38,7 @@ import type { Atom } from "./types";
 const TerminalPane = lazy(() => import("@/components/terminal/TerminalPane"));
 const DocsPanel = lazy(() => import("@/components/DocsPanel"));
 const BrowserPane = lazy(() => import("@/components/browser/BrowserPane"));
+const SimulatorPane = lazy(() => import("@/components/simulator/SimulatorPane"));
 const CanvasEditor = lazy(() => import("@/components/canvases/sdk/CanvasEditor").then(m => ({ default: m.CanvasEditor })));
 
 const NO_EVENTS: AgentEvent[] = [];
@@ -52,9 +55,10 @@ export function AtomToolButtons({ atom, dock, onDock, onOpenTerminal }: {
   onDock: (update: (dock: AtomDock) => AtomDock) => void;
   onOpenTerminal?: () => void;
 }) {
+  const hasSimulator = useHasSimulator(serverOfPath(atom.folder));
   return (
     <div role="group" aria-label="Atom tools" className="ml-auto flex shrink-0 items-center gap-0.5">
-      {ATOM_TOOL_BUTTONS.map((tab) => (
+      {ATOM_TOOL_BUTTONS.filter((tab) => tab !== "simulator" || hasSimulator).map((tab) => (
         <HeaderIconButton key={tab} label={atomTabLabel(tab)}
           expanded={(dock.open && dock.active === tab) || dock.main === tab || (tab === "terminal" && isTerminalView(dock.main))}
           shortcut={tab === "terminal" ? "terminal.toggle" : undefined}
@@ -112,6 +116,7 @@ export default function AtomTools({
   openFullTerminal?: () => void;
 }) {
   const sessionId = atom.sessionId;
+  const hasSimulator = useHasSimulator(serverOfPath(atom.folder));
   const session = usePaneSession(pane.session);
   const events = session?.events ?? NO_EVENTS;
   const open = visible && dock.open;
@@ -195,6 +200,11 @@ export default function AtomTools({
       case "browser":
         return <BrowserPane sessionId={sessionId} active={shown("browser")}
           mode={dock.full.includes("browser") ? "full" : "panel"} />;
+      case "simulator":
+        return <SimulatorPane key={sessionId} sessionId={sessionId} active={shown("simulator")} reveal={() => {
+          revealFloatingComposer();
+          focusComposerOnMount();
+        }} />;
       case "docs":
         return docs.length ? <DocsPanel sessionId={sessionId} active={shown("docs")} /> : <Empty>No documents open.</Empty>;
       case "plan":
@@ -243,6 +253,7 @@ export default function AtomTools({
       setPendingTab(sessionId, true);
       onDock((d) => expandAtomTab(d, "browser"));
     }) },
+    ...(hasSimulator ? [{ tool: "simulator" as const, open: fromNewTab(() => expandTool("simulator")) }] : []),
     ...(pages ? [
       { tool: "page" as const, open: docFromNewTab(false) },
       { tool: "slides" as const, open: docFromNewTab(true) },
@@ -267,6 +278,7 @@ export default function AtomTools({
           selectedView={selectedView}
           refresh={refresh(dock.active)}
           showView={openTool}
+          simulator={hasSimulator}
           closeView={closeTool}
           expandView={expandTool}
           showTerminal={() => onDock((d) => showAtomTab(d, "terminal"))}
