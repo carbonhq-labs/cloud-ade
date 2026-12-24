@@ -92,7 +92,8 @@ use std::path::PathBuf;
 /// answers like success.
 /// v44 adds `carbon routine`, which an older app cannot parse.
 /// v45 adds `carbon simulator`, which an older app cannot parse.
-pub const PROTOCOL_VERSION: u32 = 45;
+/// v46 adds token and page edits to `canvas preview`, which an older app cannot parse.
+pub const PROTOCOL_VERSION: u32 = 46;
 
 /// The version a request needs once the server must hold it under the calling
 /// session's permission ceiling. One name, so a renumber is one edit.
@@ -197,6 +198,7 @@ impl Request {
             | Request::ListShares(_) => 10,
             Request::SetRemoteAccess(_) => 11,
             Request::WriteIssue(_) => 13,
+            Request::Canvas(canvas) if canvas.command.needs_preview_theme() => 46,
             Request::Canvas(canvas::CanvasRequest { command: canvas::CanvasCommand::Rename { .. }, .. }) => 32,
             Request::Canvas(canvas) if canvas.command.needs_code_round_trip() => 31,
             Request::Canvas(canvas) if canvas.command.needs_design_verbs() => 29,
@@ -2145,6 +2147,11 @@ mod tests {
         assert_eq!(version(canvas::CanvasCommand::View(canvas::ViewAction::Selection)).version(), 31);
         let rename = version(canvas::CanvasCommand::Rename { name: "Home".into() });
         assert_eq!(rename.version(), 32);
+        let preview_of = |action| version(canvas::CanvasCommand::Preview { session: None, action });
+        let preview_token = preview_of(canvas::PreviewAction::Token(canvas::TokenAction::List { query: None }));
+        assert_eq!(preview_token.version(), 46);
+        // The saved form of a page move is v29; inside a preview no app before v46 reads it.
+        assert_eq!(preview_of(canvas::PreviewAction::Page(canvas::PageAction::Icon { id: "page".into(), icon: "flag".into() })).version(), 46);
         assert_eq!(version(canvas::CanvasCommand::Layer(style("width", "100px"))).version(), 23);
         assert_eq!(version(canvas::CanvasCommand::Preview { session: None,
             action: canvas::PreviewAction::Layer(style("width=100px", "height=80px")) }).version(), 29);
@@ -2203,7 +2210,7 @@ mod tests {
             .chain([&preview, &svg, &vector, &measure, &react, &generate, &saved_duplicate, &info, &page_icon, &html, &lookup, &styles, &threads, &screenshot, &persist])
             .chain([&Request::Discover(DiscoveryRequest::Harnesses)])
             .chain([&Request::Automation(AutomationRequest::List)])
-            .chain([&replace, &rename])
+            .chain([&replace, &rename, &preview_token])
             .chain([&Request::Video(VideoRequest::Save { path: "/tmp/a.mp4".into(), session_id: None })])
             .chain([&Request::Board(BoardRequest { session_id: None, action: BoardAction::Whoami })])
             .chain([&Request::Board(BoardRequest {

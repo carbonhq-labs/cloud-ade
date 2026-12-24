@@ -4,6 +4,7 @@ import * as React from "react";
 import * as ReactDOM from "react-dom";
 import * as ReactDOMClient from "react-dom/client";
 import * as JSXRuntime from "react/jsx-runtime";
+import { watchHug } from "./reactHug";
 
 type Config = {
   js: string;
@@ -61,31 +62,41 @@ if (config.css) {
   document.head.append(style);
 }
 
-addEventListener("error", (e) => post({ type: "error", message: describe(e.error ?? e.message) }));
+addEventListener("error", (e) => {
+  // The browser's note that a size settles next frame, which a hugging layer causes as it grows.
+  if (!e.error && e.message.startsWith("ResizeObserver loop")) return;
+  post({ type: "error", message: describe(e.error ?? e.message) });
+});
 addEventListener("unhandledrejection", (e) => post({ type: "error", message: describe(e.reason) }));
 // Bubble phase, so a component that handles Escape itself (a menu, a dialog) keeps it.
 addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !e.defaultPrevented) post({ type: "escape" });
+  // WebKit goes back a page on a Backspace outside a field, which would take all of Carbon with it.
+  const at = e.composedPath()[0];
+  if (e.key === "Backspace" && !(at instanceof HTMLElement && (at.isContentEditable || at.matches("input, textarea, select")))) e.preventDefault();
+});
+
+// A component that focuses itself, as `autoFocus` does, would take the keyboard from whatever the
+// reader is typing in. The call waits until they enter the frame, which is what focuses its window.
+// New code for a component they are in loads into a frame that has the focus already.
+const focus = HTMLElement.prototype.focus;
+let wanted: { el: HTMLElement; options?: FocusOptions } | null = null;
+HTMLElement.prototype.focus = function (options) {
+  if (document.hasFocus()) focus.call(this, options);
+  else wanted = { el: this, options };
+};
+window.focus = () => {};
+addEventListener("focus", (e) => {
+  if (e.target !== window) return;
+  if (wanted?.el.isConnected && document.activeElement === document.body) focus.call(wanted.el, wanted.options);
+  wanted = null;
 });
 
 const root = document.getElementById("root")!;
-if (config.hug.width || config.hug.height) {
-  let previousViewport = { width: innerWidth, height: innerHeight };
-  let requested = { width: innerWidth, height: innerHeight };
-  new ResizeObserver(() => {
-    const box = root.getBoundingClientRect();
-    // A component sized in viewport units can grow every time its own Hug request lands.
-    const viewport = { width: innerWidth, height: innerHeight };
-    const next = { width: Math.ceil(box.width), height: Math.ceil(box.height) };
-    for (const axis of ["width", "height"] as const) {
-      if (config.hug[axis] && viewport[axis] !== previousViewport[axis] && viewport[axis] === requested[axis])
-        next[axis] = requested[axis];
-    }
-    previousViewport = viewport;
-    requested = next;
-    post({ type: "size", ...next });
-  }).observe(root);
-}
+// From the first commit on: the empty root would report itself as the component's size.
+const hug = () => {
+  if (config.hug.width || config.hug.height) watchHug(root, (size) => post({ type: "size", ...size }));
+};
 
 const packages = Object.keys(config.packages);
 import(/* @vite-ignore */ script(config.js))
@@ -100,7 +111,10 @@ import(/* @vite-ignore */ script(config.js))
       throw Error("The default export is not a React component.");
     // Ready on the first commit, not a frame: WebKit runs no frames while the window is hidden.
     function Ready() {
-      React.useLayoutEffect(() => post({ type: "ready" }), []);
+      React.useLayoutEffect(() => {
+        post({ type: "ready" });
+        hug();
+      }, []);
       return React.createElement(Component);
     }
     ReactDOMClient.createRoot(root, {

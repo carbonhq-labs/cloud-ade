@@ -100,6 +100,8 @@ export type Disk = {
   draft(apply: (doc: Document) => Document, owner?: string): Promise<void>;
   commit(): Promise<void>;
   drop(): Promise<void>;
+  /** The agent's turn ends with its draft unsaved. */
+  rest(): Promise<void>;
 };
 
 /**
@@ -1025,6 +1027,61 @@ export async function runChecks({
     await view({ op: "undo" });
     ok("the board takes edits again after cancel", posterLayer(disk.read(), "Title").x === title.x);
   });
+  await step("unfinished draft", async () => {
+    const notice = () => document.querySelector<HTMLElement>("[data-testid=canvas-agent-notice]");
+    const says = (text: string) => until(() => !!notice()?.textContent?.includes(text));
+    const choose = async (label: string) => click([...notice()!.querySelectorAll("button")].find((b) => b.textContent === label)!);
+    const choices = () => [...(notice()?.querySelectorAll("button") ?? [])].map((b) => b.textContent).join();
+    const pages = () => [...document.querySelectorAll(".ce-page-name")].map((l) => l.textContent).join();
+    const before = disk.read();
+    const extend = (name: string) => (d: Document): Document => ({
+      ...d,
+      pages: [...d.pages, { id: "draft-" + name, name, background: "#ffffff" }],
+      tokens: [...d.tokens, { id: "token-" + name, kind: "Color", name, value: "#ff3366" }],
+    });
+    const added = newLayer("Rectangle", api().view().page, null, 60, 60);
+
+    await disk.draft(extend("Kept"));
+    await disk.draft((d) => ({ ...d, elements: [...d.elements, added] }));
+    ok("a draft being edited offers no choice", await says("Claude is editing") && choices() === "");
+    await until(() => shown(".cs-agent-cursor").length > 0);
+    await disk.rest();
+    ok("a draft left unfinished offers Keep and Discard", await says("Claude left an unfinished draft") && choices() === "Keep,Discard", notice()?.textContent ?? "");
+    ok("the agent leaves the board and its layers finish", await until(() => !shown(".cs-agent-cursor").length && !document.querySelector(".cs-layer[data-building]")));
+    ok("the draft stays on the board, locked and unsaved", pages().includes("Kept") && off(button("Frame")) && JSON.stringify(disk.read()) === JSON.stringify(before));
+    ok("commands say what unlocks it", (await refused({ op: "undo" })).includes("Keep or discard"));
+    await reopen();
+    ok("reopening the canvas finds the draft waiting", await says("unfinished draft") && pages().includes("Kept"));
+
+    await disk.draft(extend("More"));
+    ok("the agent can pick its draft up again", await says("Claude is editing") && choices() === "" && pages().includes("Kept") && pages().includes("More"));
+    await disk.rest();
+    await says("unfinished draft");
+    await choose("Keep");
+    ok("Keep saves the draft", await until(() => !notice()) && disk.read().tokens.some((t) => t.name === "More") && disk.read().elements.some((l) => l.id === added.id));
+    ok("the board takes edits after Keep", !off(button("Frame")) && pages().includes("More"));
+
+    await view({ op: "undo" });
+    ok("one undo takes the Keep back", await until(() => !pages().includes("Kept") && !pages().includes("More") && !disk.read().elements.some((l) => l.id === added.id)));
+    await view({ op: "redo" });
+    ok("and redo brings it back", await until(() => pages().includes("Kept") && pages().includes("More") && disk.read().elements.some((l) => l.id === added.id)));
+
+    const kept = JSON.stringify(disk.read());
+    await disk.draft(extend("Dropped"));
+    await disk.rest();
+    await says("unfinished draft");
+    await choose("Discard");
+    ok("Discard puts the saved canvas back", await until(() => !notice()) && !pages().includes("Dropped") && JSON.stringify(disk.read()) === kept);
+
+    await disk.draft(extend("Late"));
+    await disk.rest();
+    await says("unfinished draft");
+    await disk.edit((d) => ({ ...d, tokens: d.tokens.map((t) => ({ ...t, value: "#112233" })) }), true);
+    ok("a canvas changed since can only discard the draft", await says("can't be kept") && choices() === "Discard" && !pages().includes("Late") && !off(button("Frame")));
+    await choose("Discard");
+    await until(() => !notice());
+    await disk.edit(() => before, true);
+  });
   await step("Ask and comments", async () => {
     await view({ op: "page", id: "page-2" });
     await frame();
@@ -1803,6 +1860,280 @@ export async function runChecks({
     api().write((d) => ({ ...d, elements: d.elements.map((l) => (l.id === clip.id ? { ...l, video: "data:video/mp4;base64,AAAA" } : l)) }));
     const said = await until(() => !!elOf(clip.name).querySelector(".cs-placeholder")?.textContent?.includes("can’t be played"), 3000);
     ok("a video the browser cannot play says so", said);
+  });
+
+  await step("react layers", async () => {
+    const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    const page = layer("Home").page;
+    const make = (name: string, x: number, y: number, code: string, hugs = false) => {
+      const l = { ...newLayer("React", page, null, x, y), name, code };
+      l.style = { ...l.style, ...(hugs ? { width: "fit-content", height: "fit-content" } : { width: "160px", height: "100px" }) };
+      return l;
+    };
+    const box = (w: string, h = "40px") => `export default () => <div style={{ width: ${w}, height: "${h}", background: "#2f6bff" }} />;`;
+    // The frame's page is out of this page's reach, so what it can reach comes back as a width.
+    const probe = `const open = (run) => { try { run(); return 1; } catch { return 0; } };
+const reached = [
+  () => { if (self.origin !== "null") return; throw 0; },
+  () => parent.document.title,
+  () => localStorage.length,
+  () => { if (!document.cookie) throw 0; }, // WebKit answers an empty string rather than throwing
+  () => { if (!window.__TAURI_INTERNALS__) throw 0; },
+].map(open);
+export default () => <div style={{ width: reached.reduce((n, r) => n + r, 0) * 100 + 50, height: 30 }} />;`;
+    const made = [
+      make("Hugger", 900, 240, box('"120px"'), true),
+      make("Probe", 900, 320, probe, true),
+      make("Fixed", 1100, 240, box('"100%"', "100%")),
+      make("Uncompiled", 1100, 360, "export default () => <div>;"),
+      make("Crashing", 1100, 480, `export default () => { throw Error("no such list"); };`),
+      make("Late error", 1100, 600, `import { useEffect } from "react";
+export default () => { useEffect(() => { setTimeout(() => { throw Error("late trouble"); }); }, []); return <p>Still here</p>; };`),
+    ];
+    document.cookie = "canvas-check=1";
+    let loads = 0;
+    const loaded = (e: Event) => void (e.target instanceof HTMLIFrameElement && loads++);
+    document.addEventListener("load", loaded, true);
+    const frameOf = (name: string) => elOf(name)?.querySelector("iframe");
+    const running = (name: string) => !!frameOf(name) && !elOf(name).querySelector(".cs-placeholder");
+    try {
+      await disk.edit((d) => ({ ...d, elements: [...d.elements, ...made] }), true);
+      api().fit();
+      await until(() => ["Hugger", "Probe", "Fixed", "Late error"].every(running), 15000);
+      ok("React layers run their components", ["Hugger", "Probe", "Fixed", "Late error"].every(running));
+      await until(() => (elOf("Hugger") as HTMLElement).offsetWidth === 120, 3000);
+      await click(row("Hugger"));
+      const size = () => document.querySelector(".cs-selection")!.getAttribute("data-size");
+      ok("a hugging component sizes its layer and the size badge", size() === "120 Hug × 40 Hug", String(size()));
+      const width = document.querySelector<HTMLInputElement>('.cs-dimensions input[aria-label="W"]')?.value;
+      ok("the inspector reads the component's size", width === "120", String(width));
+      const sizing = document.querySelector<HTMLElement>('[aria-label="width sizing"]')!;
+      ok("the inspector offers Hug", sizing.textContent === "Hug" && !sizing.hasAttribute("disabled"), sizing.textContent ?? "");
+      const reach = (elOf("Probe") as HTMLElement).offsetWidth;
+      ok("the frame reaches nothing of Carbon's", reach === 50, `width ${reach}, 50 when every try is blocked`);
+      const sandbox = [...document.querySelectorAll(".cs-board iframe")].map((f) => f.getAttribute("sandbox"));
+      ok("every frame is sandboxed without its origin", sandbox.length > 0 && sandbox.every((v) => v === "allow-scripts allow-forms"), sandbox.join(" | "));
+      const said = (name: string, part: string) => elOf(name).querySelector(part)?.textContent ?? "";
+      ok("a compile error shows on its layer", said("Uncompiled", ".ce-react-error").startsWith("Line 1"), said("Uncompiled", ".ce-react-error"));
+      await until(() => !!said("Crashing", ".ce-react-error") && !!said("Late error", ".cs-react-note"), 3000);
+      ok("a crash shows on its layer", said("Crashing", ".ce-react-error") === "no such list", said("Crashing", ".ce-react-error"));
+      ok("a later error shows over the running component", said("Late error", ".cs-react-note") === "late trouble" && running("Late error"));
+
+      const before = loads;
+      const drag0 = { ...layer("Fixed") };
+      await drag(elOf("Fixed"), center(elOf("Fixed")), 30, 20);
+      ok("a drag over the component moves its layer", layer("Fixed").x !== drag0.x && selectedNames().join() === "Fixed", `x ${drag0.x}→${layer("Fixed").x}`);
+      const home = api().viewport.get();
+      for (const zoom of [home.zoom * 2, home.zoom / 2, home.zoom]) {
+        api().viewport.setViewport({ ...home, zoom });
+        await pause(250);
+      }
+      // Far enough that the board culls everything, then back.
+      api().viewport.setViewport({ ...home, x: home.x - 20000 });
+      await pause(400);
+      const away = !!frameOf("Fixed") && !elOf("Note");
+      api().viewport.setViewport(home);
+      await pause(400);
+      await disk.edit((d) => ({ ...d, elements: d.elements.map((l) => (l.name === "Note" ? { ...l, y: l.y + 1 } : l)) }), true);
+      await pause(200);
+      ok("a culled page keeps its frames", away);
+      ok("drags, zooms, pans and outside edits reload no frame", loads === before, `${loads - before} loads`);
+
+      const live = () => frameOf("Fixed")?.dataset.live === "true" && !frameOf("Fixed")!.inert;
+      const enter = () => pointer(elOf("Fixed"), "dblclick", center(elOf("Fixed")).x, center(elOf("Fixed")).y);
+      await click(elOf("Fixed"));
+      ok("a selected component takes no input", !live());
+      enter();
+      await frame();
+      ok("a double-click enters the component", live() && document.activeElement === frameOf("Fixed"));
+      key(board, "Escape");
+      await frame();
+      ok("Escape leaves it and keeps the selection", !live() && selectedNames().join() === "Fixed", selectedNames().join());
+      key(board, "Enter");
+      await frame();
+      ok("Enter enters it", live());
+      await click(row("Note"));
+      ok("picking another layer leaves it", !live());
+      await click(elOf("Fixed"));
+      enter();
+      await frame();
+      api().setTool("hand");
+      await frame();
+      ok("the Hand tool leaves it", !live());
+      api().setTool("select");
+
+      const list = make("List", 900, 420, `import { useEffect, useState } from "react";
+export default () => {
+  const [rows, setRows] = useState(2);
+  useEffect(() => { if (rows < 7) { const t = setTimeout(() => setRows(rows + 1), 150); return () => clearTimeout(t); } }, [rows]);
+  return <div style={{ width: 90, height: rows * 40 }} />;
+};`, true);
+      await disk.edit((d) => ({ ...d, elements: [...d.elements, list] }), true);
+      const heights: number[] = [];
+      await until(() => {
+        const h = document.querySelector<HTMLElement>(`[data-layer="${list.id}"]`)?.offsetHeight ?? 0;
+        if (h && running("List") && h !== heights.at(-1)) heights.push(h);
+        return h === 280;
+      }, 8000);
+      ok("a growing list only grows its layer", heights.at(-1) === 280 && heights.every((h, i) => !i || h > heights[i - 1]), heights.join(" → "));
+
+      const outside = document.createElement("textarea");
+      document.body.append(outside);
+      try {
+        await click(elOf("Fixed"));
+        enter();
+        await frame();
+        outside.focus();
+        const reloads = loads;
+        await disk.edit((d) => ({ ...d, elements: d.elements.map((l) => (l.name === "Fixed" ? { ...l, code: l.code + "\n" } : l)) }), true);
+        await until(() => loads > reloads && running("Fixed"), 8000);
+        ok("new code for an entered component leaves the keyboard where the reader types", loads > reloads && document.activeElement === outside);
+      } finally {
+        outside.remove();
+      }
+      await click(elOf("Fixed"));
+      enter();
+      await frame();
+      await click(row("Fixed"));
+      api().remove();
+      await frame();
+      const there = () => doc().elements.some((l) => l.name === "Fixed");
+      const gone = !there();
+      api().undo();
+      await until(there, 3000);
+      await frame();
+      ok("a component deleted while entered comes back not entered", gone && there() && !!elOf("Fixed") && !live());
+
+      // A page of components starts a couple at a time.
+      let most = 0;
+      const watch = new MutationObserver(() => {
+        most = Math.max(most, document.querySelectorAll(".cs-board .cs-placeholder + iframe").length);
+      });
+      watch.observe(board, { childList: true, subtree: true });
+      const many = Array.from({ length: 12 }, (_, i) => make("Tile " + i, 900 + (i % 4) * 170, 760 + Math.floor(i / 4) * 110, box('"100%"', "100%")));
+      await disk.edit((d) => ({ ...d, elements: [...d.elements, ...many] }), true);
+      api().fit();
+      const all = await until(() => many.every((l) => running(l.name)), 20000);
+      watch.disconnect();
+      ok("many components start two at a time", !!all && most > 0 && most <= 2, `${most} at once`);
+    } finally {
+      document.removeEventListener("load", loaded, true);
+      document.cookie = "canvas-check=; max-age=0";
+      await disk.edit((d) => ({ ...d, elements: d.elements.filter((l) => l.kind !== "React") }), true);
+      api().fit();
+      await frame();
+    }
+  });
+
+  await step("react layers in an unfinished draft", async () => {
+    const paused = new URLSearchParams(location.search).has("paused");
+    const page = layer("Home").page;
+    const make = (name: string, y: number, color: string) => {
+      const l = { ...newLayer("React", page, null, 900, y), name, code: `export default () => <button style={{ width: "100%", height: "100%", background: "${color}" }} />;` };
+      l.style = { ...l.style, width: "160px", height: "100px" };
+      return l;
+    };
+    const kept = make("Saved card", 240, "#2f6bff"), added = make("Drafted card", 380, "#ff3366");
+    const add = (d: Document) => ({ ...d, elements: [...d.elements, added] });
+    const recode = (d: Document) => ({ ...d, elements: d.elements.map((l) => (l.id === kept.id ? { ...l, code: l.code + "\n" } : l)) });
+    const at = (l: Layer) => document.querySelector<HTMLElement>(`[data-layer="${l.id}"]`);
+    const frameOf = (l: Layer) => at(l)?.querySelector("iframe");
+    const running = (l: Layer) => !!frameOf(l) && !at(l)!.querySelector(".cs-placeholder");
+    const live = (l: Layer) => !!frameOf(l) && (frameOf(l)!.dataset.live === "true" || !frameOf(l)!.inert || document.activeElement === frameOf(l));
+    const notices = () => [...document.querySelectorAll<HTMLElement>(".cs-notice")].map((n) => n.textContent).join(" ");
+    const press = async (label: string) => click([...document.querySelectorAll<HTMLElement>(".cs-notice button")].find((b) => b.textContent === label)!);
+    const left = () => until(() => notices().includes("left an unfinished draft"));
+    const answered = () => until(() => !notices().includes("unfinished draft"));
+    /** Tries every way in, and says whether one of them worked. */
+    const enters = async (l: Layer) => {
+      await click(at(l)!);
+      pointer(at(l)!, "dblclick", center(at(l)!).x, center(at(l)!).y);
+      await frame();
+      if (live(l)) return true;
+      key(board, "Enter");
+      await frame();
+      api().edit(l.id);
+      await frame();
+      return live(l);
+    };
+    const leave = async () => {
+      api().edit(null);
+      await frame();
+    };
+    let loads = 0,
+      keptLoads = 0;
+    const loaded = (e: Event) => {
+      if (!(e.target instanceof HTMLIFrameElement)) return;
+      loads++;
+      if (e.target === frameOf(kept)) keptLoads++;
+    };
+    document.addEventListener("load", loaded, true);
+    try {
+      await disk.edit((d) => ({ ...d, elements: [...d.elements, kept] }), true);
+      api().setPage(page);
+      await until(() => !!at(kept));
+      api().fit();
+      if (paused) {
+        ok("paused components wait for the reader", await until(() => notices().includes("Run components")) && !frameOf(kept));
+        await disk.draft(add);
+        await disk.rest();
+        ok("both notices show", await left() && notices().includes("Run components"), notices());
+        ok("a draft runs no paused component", !frameOf(kept) && !frameOf(added) && !(await enters(added)));
+        await press("Keep");
+        ok("Keep saves a component that never ran", await answered() && disk.read().elements.some((l) => l.id === added.id) && !frameOf(added) && notices().includes("Run components"));
+        await disk.draft((d) => ({ ...d, elements: d.elements.filter((l) => l.kind !== "React") }));
+        await disk.rest();
+        await left();
+        ok("the notice goes with the draft's last component", !at(kept) && !notices().includes("Run components"));
+        await press("Discard");
+        ok("Discard brings paused components back paused", await answered() && !!at(kept) && !!at(added) && !frameOf(kept) && notices().includes("Run components"));
+        await disk.draft(recode);
+        await disk.rest();
+        await left();
+        await press("Run components");
+        ok("components can run while the draft waits, and still take no input",
+          await until(() => running(kept) && running(added), 15000) && notices().includes("left an unfinished draft") && !(await enters(kept)));
+        await press("Discard");
+        ok("they run on once it is discarded", await answered() && await until(() => running(kept) && running(added), 15000) && await enters(kept));
+        await leave();
+        return;
+      }
+      await until(() => running(kept), 15000);
+      ok("a component takes input before a draft", await enters(kept) && document.activeElement === frameOf(kept));
+      let before = keptLoads;
+      await disk.draft(add);
+      ok("a draft takes the component's input away, running on", await until(() => !live(kept)) && running(kept) && keptLoads === before, `${keptLoads - before} loads`);
+      await until(() => running(added), 15000);
+      ok("no component takes input during a draft", running(added) && !(await enters(kept)) && !(await enters(added)));
+      await disk.rest();
+      ok("nor while the draft waits", await left() && !(await enters(kept)) && !(await enters(added)));
+      before = loads;
+      await press("Keep");
+      ok("Keep saves the draft's component and reloads none", await answered() && disk.read().elements.some((l) => l.id === added.id) && running(kept) && running(added) && loads === before, `${loads - before} loads`);
+      ok("a kept component takes input", await enters(added));
+      await leave();
+
+      await disk.draft(recode);
+      await until(() => loads > before && running(kept), 15000);
+      await disk.rest();
+      await left();
+      before = loads;
+      await press("Discard");
+      ok("Discard puts the saved component back", await answered() && await until(() => loads === before + 1 && running(kept), 15000) && disk.read().elements.some((l) => l.id === kept.id && l.code === kept.code), `${loads - before} loads`);
+      ok("and it takes input again", await enters(kept));
+      await leave();
+      await disk.draft((d) => ({ ...d, elements: d.elements.filter((l) => l.kind !== "React") }));
+      await disk.rest();
+      await left();
+      await press("Discard");
+      ok("Discard brings back components the draft removed", await answered() && await until(() => running(kept) && running(added), 15000));
+    } finally {
+      document.removeEventListener("load", loaded, true);
+      await disk.drop();
+      await disk.edit((d) => ({ ...d, elements: d.elements.filter((l) => l.kind !== "React") }), true);
+      api().fit();
+      await frame();
+    }
   });
 
   await step("visual inspector", async () => {

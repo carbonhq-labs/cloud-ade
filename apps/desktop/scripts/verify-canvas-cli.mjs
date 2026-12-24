@@ -238,6 +238,21 @@ try {
   run(["preview", "layer", "rename", frame, "Unsaved"]);
   run(["preview", "cancel"]);
   assert.deepEqual(run(["read"]), beforePreview);
+  const draftToken = id("preview", "token", "add", "Color", "draft-accent", "#445566");
+  const draftPage = id("preview", "page", "add", "Draft page");
+  const draftBox = id("preview", "layer", "add", "Rectangle", draftPage);
+  const draftRadius = id("preview", "token", "add", "Radius", "draft-radius", "12px");
+  run(["preview", "token", "apply", draftRadius, draftBox, "borderRadius"]);
+  run(["preview", "token", "set", draftToken, "#665544"]);
+  run(["preview", "page", "rename", draftPage, "Drafted"]);
+  assert(run(["preview", "page", "list"]).data.some(p => p.name === "Drafted"));
+  assert.deepEqual(run(["read"]), beforePreview);
+  run(["preview", "save"]);
+  const themed = run(["read"]).data;
+  assert.equal(themed.tokens.find(t => t.id === draftToken).value, "#665544");
+  assert.equal(themed.pages.find(p => p.id === draftPage).name, "Drafted");
+  run(["undo"]);
+  assert.deepEqual(run(["read"]), beforePreview);
   run(["preview", "layer", "rename", frame, "Agent"]);
   run(["layer", "rename", frame, "User"]);
   run(["preview", "save"], /changed during preview/i);
@@ -438,7 +453,9 @@ try {
   run(["preview", "layer", "rename", frame, "Before move"]);
   run(["move", "designs"]);
   run(["preview", "save"], /unavailable|No such file/i);
-  run(["--folder", "designs", "preview", "save"], /no pending preview/i);
+  // No turn is running to end this draft, so it waits for an answer and follows its canvas.
+  run(["--folder", "designs", "preview", "save"]);
+  assert.equal(run(["--folder", "designs", "layer", "info", frame]).data.name, "Before move");
   run(["--folder", "designs", "archive"]);
   assert.equal(run(["list", "--archived"]).canvases[0].name, canvas);
   run(["--folder", "designs", "restore"]);

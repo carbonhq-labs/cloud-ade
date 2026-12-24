@@ -321,6 +321,33 @@ button.cs-fold:hover { color: var(--foreground); }
   color: var(--muted-foreground);
   border: 1px dashed var(--border);
 }
+/* The frame's page is light whatever Carbon's theme; a scheme that differs from it paints an opaque
+   white behind a component meant to be see-through. */
+.ce-react-frame { display: block; border: 0; color-scheme: light; }
+.ce-react-frame[hidden] { display: none; }
+/* Until the reader enters it, a press, a drag or a wheel over the component belongs to its layer. */
+.ce-react-frame:not([data-live="true"]) { pointer-events: none; }
+.cs-placeholder + .ce-react-frame { position: absolute; inset: 0; }
+.ce-react-error,
+.cs-react-note {
+  padding: 8px 10px;
+  overflow: hidden;
+  color: #b42318;
+  background: #fef3f2;
+  font: 12px/1.45 var(--font-mono, ui-monospace, monospace);
+  letter-spacing: 0;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ce-react-error[data-hug="false"] { position: absolute; inset: 0; }
+.ce-react-error[data-hug="true"] { width: max-content; max-width: 320px; }
+.cs-react-note {
+  position: absolute;
+  inset: auto 0 0;
+  max-height: 50%;
+  pointer-events: none;
+}
 
 .cs-world,
 .cs-overlays {
@@ -609,6 +636,9 @@ button.cs-fold:hover { color: var(--foreground); }
 .cs-layer[data-building] > .cs-text,
 .cs-layer[data-building] > .cs-placeholder,
 .cs-layer[data-building] > .cs-video,
+.cs-layer[data-building] > .ce-react-frame,
+.cs-layer[data-building] > .ce-react-error,
+.cs-layer[data-building] > .cs-react-note,
 .cs-layer[data-building] > .cs-vector { visibility: hidden; }
 /* A frame still filling up keeps its children visible: a faint wash under a dashed edge. */
 .cs-layer[data-building][data-kind="Frame"] {
