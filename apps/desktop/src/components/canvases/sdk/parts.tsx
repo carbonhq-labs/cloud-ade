@@ -82,6 +82,9 @@ import {
 import { canvasEditor, guideSlots, handles, hugePage, type CanvasEditorOptions, type Tool } from "./primitive";
 import { useRelayout } from "./useRelayout";
 import { captureBoard } from "./captureBoard";
+import { ReactBody, ReactFrameSlots, ReactStandIn } from "./ReactBody";
+import { createFrameSlots, warmRoots } from "./frameSlots";
+import { createFrameStatuses, FrameStatuses } from "../reactStatus";
 import { clipNeed, idleClipSlack, slackAttribute } from "./frameClip";
 import { intersects, paintBounds } from "./paintBounds";
 import { nextArea, type DrawnArea } from "./drawnArea";
@@ -440,10 +443,18 @@ function Board({ file }: { file: CanvasFile }) {
   const inView = useMemo(() => new Set(area
     ? roots.filter(({ bounds }) => intersects(bounds, area)).map(({ layer }) => layer.id)
     : []), [roots, area]);
+  const reactRoots = useMemo(() => new Set(doc.elements
+    .filter((l) => l.kind === "React" && l.page === page)
+    .map((l) => ancestorsOf(doc, l.id).at(-1) ?? l.id)), [doc, page]);
+  const [warm, setWarm] = useState<string[]>([]);
+  const nextWarm = useMemo(() => warmRoots(warm, reactRoots, inView), [warm, reactRoots, inView]);
+  if (nextWarm !== warm) setWarm(nextWarm);
   const drawn = useMemo(() => {
     const kept = new Set((editing ? [...selected, editing] : selected).map(id => ancestorsOf(doc, id).at(-1) ?? id));
+    for (const id of nextWarm) kept.add(id);
     return (children.get(null) ?? []).filter((l) => inView.has(l.id) || kept.has(l.id));
-  }, [children, doc, inView, selected, editing]);
+  }, [children, doc, inView, selected, editing, nextWarm]);
+  const frames = useReactFrames(api, board, doc);
   const capture = useCallback<Snapshot>((board, view, page, rect, pin) => {
     const left = (rect.x - view.x) / view.zoom, top = (rect.y - view.y) / view.zoom;
     const area = { left, top, right: left + Math.ceil(rect.width) / view.zoom, bottom: top + Math.ceil(rect.height) / view.zoom };
@@ -482,6 +493,8 @@ function Board({ file }: { file: CanvasFile }) {
         <>
           <World>
             <ControlledVideo.Provider value={controlledVideo}>
+            <FrameStatuses.Provider value={frames.statuses}>
+            <ReactFrameSlots.Provider value={frames.slots}>
               {/* A layer of their own, so a change to the overlays above never repaints every layer.
                   `cs-raster` takes that layer over after a zoom; see useCrispLayers. */}
               <div ref={raster} className="cs-raster">
@@ -491,6 +504,8 @@ function Board({ file }: { file: CanvasFile }) {
                 ))}
                 </div>
               </div>
+            </ReactFrameSlots.Provider>
+            </FrameStatuses.Provider>
             </ControlledVideo.Provider>
           </World>
           <OverlayLayer>
@@ -512,6 +527,50 @@ function Board({ file }: { file: CanvasFile }) {
     },
     "div",
   );
+}
+
+/** What the board's React frames share: the turns they start in and what each last reported. */
+function useReactFrames(api: Api, board: RefObject<HTMLDivElement | null>, doc: Document) {
+  const [statuses] = useState(createFrameStatuses);
+  const [slots] = useState(createFrameSlots);
+  useEffect(() => {
+    slots.open();
+    const off = api.camera.subscribe(() => slots.hold(200));
+    const resize = new ResizeObserver(slots.check);
+    if (board.current) resize.observe(board.current);
+    return () => {
+      off();
+      resize.disconnect();
+      slots.close();
+    };
+  }, [api, board, slots]);
+  // Chromium lets a component focus itself once the page has had a click, inert frame or not, so an
+  // agent's new code could take the keyboard mid-sentence. It goes back unless the reader entered.
+  useEffect(() => {
+    let last: HTMLElement | null = null;
+    const remember = (e: FocusEvent) => {
+      if (e.target instanceof HTMLElement && !(e.target instanceof HTMLIFrameElement)) last = e.target;
+    };
+    const giveBack = () => {
+      const frame = document.activeElement;
+      if (!(frame instanceof HTMLIFrameElement) || !board.current?.contains(frame) || frame.dataset.live === "true") return;
+      frame.blur();
+      // The window's own focus too: without it the field looks focused and the keys go to the frame.
+      window.focus();
+      if (last?.isConnected) last.focus({ preventScroll: true });
+    };
+    // Once the browser is done moving focus, or its own move lands last.
+    const taken = () => void setTimeout(giveBack);
+    document.addEventListener("focusin", remember);
+    window.addEventListener("blur", taken);
+    return () => {
+      document.removeEventListener("focusin", remember);
+      window.removeEventListener("blur", taken);
+    };
+  }, [board]);
+  // An edit can bring a waiting layer into view with the camera still.
+  useEffect(slots.check, [slots, doc]);
+  return { statuses, slots };
 }
 
 /**
@@ -734,7 +793,9 @@ export const LayerNode = memo(function LayerNode({
       <>
         {layer.kind === "Text" && <TextBody layer={layer} editing={editing === layer.id} api={api} />}
         {layer.kind === "Vector" && layer.path && <VectorShape layer={layer} tokens={doc.tokens} className="cs-vector" />}
-        {layer.kind === "React" && <span className="cs-placeholder">React · {layer.name}</span>}
+        {layer.kind === "React" && (api
+          ? <ReactBody layer={layer} live={editing === layer.id} api={api} />
+          : <ReactStandIn name={layer.name} />)}
         {layer.kind === "Video" && (api
           ? <VideoBody key={layer.video} layer={layer} />
           : layer.poster && <img className="cs-video" src={layer.poster} alt="" />)}
@@ -1003,8 +1064,13 @@ function Row({ layer, row }: { layer: Layer; row: ShownRow }) {
 function useRendered(api: Api, id: string, doc: Document) {
   const [size, setSize] = useState<{ w: number; h: number }>();
   useLayoutEffect(() => {
-    const s = api.size(id);
-    setSize(s && { w: s.w, h: s.h });
+    const read = () => {
+      const s = api.size(id);
+      setSize((was) => (was?.w === s?.w && was?.h === s?.h ? was : s && { w: s.w, h: s.h }));
+    };
+    read();
+    // A React layer's size arrives from its frame, well after the edit that asked for it.
+    return api.onLayout(read);
   }, [api, id, doc]);
   return size;
 }
@@ -1331,7 +1397,7 @@ function LayoutSection({ doc, layer, api, ratio }: { doc: Document; layer: Layer
   const parent = layer.parent ? byId(doc).get(layer.parent) : undefined;
   const parentFlow = parent ? flowOf(parent.style) : undefined;
   const auto = frame && flow !== "free";
-  const can = (mode: Sizing) => mode === "fixed" || (mode === "hug" ? auto || layer.kind === "Text" : parentFlow === "grid");
+  const can = (mode: Sizing) => mode === "fixed" || (mode === "hug" ? auto || layer.kind === "Text" || layer.kind === "React" : parentFlow === "grid");
   const sizing = (axis: Axis) => (
     <Size
       axis={axis}

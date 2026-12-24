@@ -147,6 +147,9 @@ const frameCss = (f: Frame) =>
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
+/** Whether a double-click or Enter goes into the layer: to its text, or to the component it runs. */
+const opens = (layer: Layer | undefined) => layer?.kind === "Text" || layer?.kind === "React";
+
 /** Blurs the text layer being edited, which is what saves it: clearing `editing` alone throws the typing away. */
 function blurEditing(from: Element, editing: string) {
   const active = from.ownerDocument.activeElement;
@@ -331,6 +334,11 @@ export const canvasEditor = definePrimitive({
     });
     const layers = () => byId(get().doc);
     const label = (key: string) => layers().get(key)?.name;
+    /** The React layer whose component has the pointer and the keyboard, if one does. */
+    const enteredReact = () => {
+      const { editing } = get();
+      return editing && layers().get(editing)?.kind === "React" ? editing : null;
+    };
     /** A layer an agent is still building takes no edits from the reader. */
     const locked = (key: string) => get().building.includes(key);
     /** No edit lands while the owner has the document locked; `commit` is where every one of them passes. */
@@ -1022,7 +1030,12 @@ export const canvasEditor = definePrimitive({
     });
     // A layer selected anywhere, on the board or by an agent, opens its parents so its row shows.
     const unsubscribeFolds = context.store.subscribe((_, __, changed) => {
-      if (changed.includes("selected")) reveal(get().selected);
+      if (!changed.includes("selected")) return;
+      reveal(get().selected);
+      // Picking another layer leaves the component, however it was picked.
+      const { selected } = get(),
+        entered = enteredReact();
+      if (entered && !selected.includes(entered)) context.store.set({ editing: null });
     });
     context.onDestroy(() => {
       unsubscribeDrafts();
@@ -1145,6 +1158,10 @@ export const canvasEditor = definePrimitive({
       followLasso: (event: PointerEvent, done: boolean) => lassoTo(event, done),
       cancelLasso: () => context.store.set({ lasso: null }),
       relayout,
+      /** Hears the board draw again or a layer change size. */
+      onLayout: (notify: () => void) => context.store.subscribe((_, __, changed) => {
+        if (changed.includes("layout")) notify();
+      }),
       /** Has the overlays measure again when anything in the world scrolls; scroll does not bubble, so it is caught on the way down. */
       followScroll(world: Element) {
         world.addEventListener("scroll", relayoutSoon, { capture: true, passive: true });
@@ -1262,7 +1279,8 @@ export const canvasEditor = definePrimitive({
       select: (ids: string[]) => context.store.set({ selected: ids, editing: null }),
       setTool(tool: Tool) {
         if (tool === "Ask" && !context.options().canAsk) return;
-        if (!frozen() || tool === "select" || tool === "hand") context.store.set({ tool });
+        if (!frozen() || tool === "select" || tool === "hand")
+          context.store.set({ tool, ...(tool !== "select" && enteredReact() && { editing: null }) });
       },
       setPage(page: string) {
         context.store.set({ ...derive(get().doc, page), page, selected: [], editing: null, hovered: null });
@@ -1271,6 +1289,8 @@ export const canvasEditor = definePrimitive({
       },
       setHovered: (hovered: string | null) => context.store.set({ hovered }),
       edit: (editing: string | null) => context.store.set({ editing: frozen() ? null : editing }),
+      /** Stops editing this layer, or does nothing where another has been opened since. */
+      leave: (key: string) => void (get().editing === key && context.store.set({ editing: null })),
       /** Inspector writes. Typing into one field joins one undo step. */
       write(apply: (doc: Document) => Document, group?: string) {
         const doc = get().doc,
@@ -1325,6 +1345,7 @@ export const canvasEditor = definePrimitive({
         if (matchesShortcut(event, "mod+shift+z")) this.redo();
         else if (matchesShortcut(event, "mod+z")) this.undo();
         else if (event.key === "Escape" && get().drawing) this.cancelDraw();
+        else if (event.key === "Escape" && enteredReact()) this.edit(null);
         else if (event.key === "Escape" && selected.length) change("selected", [], { reason: "escape-key", event });
         else if (onLayers && selected.length && (matchesShortcut(event, "shift+h") || matchesShortcut(event, "shift+v"))) this.flip(letter === "h");
         else if (toolKey) this.setTool(toolKey);
@@ -1336,7 +1357,7 @@ export const canvasEditor = definePrimitive({
         else if (matchesShortcut(event, "mod+a")) selection.toggleAll({ reason: "list-navigation", event });
         else if (event.key === "Backspace" || event.key === "Delete") this.remove();
         else if (event.key === " " && !event.repeat) context.store.set({ panning: true });
-        else if (event.key === "Enter" && selected.length === 1 && layers().get(selected[0])?.kind === "Text") this.edit(selected[0]);
+        else if (event.key === "Enter" && selected.length === 1 && opens(layers().get(selected[0]))) this.edit(selected[0]);
         else if (event.key.startsWith("Arrow") && !event.altKey && selected.length) {
           const step = event.shiftKey ? 10 : 1;
           const [dx, dy] = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key]!;
@@ -1420,7 +1441,7 @@ export const canvasEditor = definePrimitive({
         },
         dblclick: (event, { api, store }) => {
           const layer = (event.target as Element).closest<HTMLElement>("[data-layer]");
-          if (layer && byId(store.get().doc).get(layer.dataset.layer!)?.kind === "Text") api.edit(layer.dataset.layer!);
+          if (layer && opens(byId(store.get().doc).get(layer.dataset.layer!))) api.edit(layer.dataset.layer!);
         },
         pointerover: (event, { api, store }) => {
           const key = (event.target as Element).closest("[data-layer]")?.getAttribute("data-layer") ?? null;

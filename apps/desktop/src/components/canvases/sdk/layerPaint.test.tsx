@@ -51,3 +51,11 @@ it("draws a frame whose clip cuts nothing unclipped, and marks it for gestures",
   expect(spills.el(frame.id).hasAttribute("data-idle-clip")).toBe(false);
   await spills.unmount();
 });
+
+it("draws a React layer in a still as its name, and starts no frame", async () => {
+  const react = { ...newLayer("React", "p", null, 0, 0), name: "Counter" };
+  const still = await draw([react], null);
+  expect(still.el(react.id).textContent).toBe("React · Counter");
+  expect(still.el(react.id).querySelector("iframe")).toBeNull();
+  await still.unmount();
+});

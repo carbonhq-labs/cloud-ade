@@ -31,11 +31,13 @@ Create a Vector layer from SVG path data with `layer add Vector PAGE --path "M0 
 
 A React layer runs a live component on the board. Ask the agent in a canvas conversation to add one. It writes the component through the canvas CLI.
 
-Click a React layer to select, move or resize it like any other layer. To use the component, double-click it or select it and press **Enter**. Press **Escape** or click outside it to go back to editing.
+Click a React layer to select, move or resize it like any other layer. To use the component, double-click it or select it and press **Enter**. Press **Escape** or click outside it to go back to editing. Until you go in, clicks, drags and scrolling over the component work the canvas.
 
 The component can import browser-compatible npm packages by name. Packages load from esm.sh, so they need a network connection. React itself is built in and works offline. Tailwind classes work without setup, and so do CSS imports from npm such as `import "react-day-picker/style.css"`.
 
-Set **W** or **H** to **Hug contents** to size the layer to the component. The **Component** section of the inspector shows whether it is running, its errors and its source.
+Set **W** or **H** to **Hug** in the inspector to size the layer to the component. If the code doesn't compile or the component crashes, the layer shows the error. An error that leaves it running shows along the bottom of the layer.
+
+On a page with many components, they start a couple at a time, and each layer shows its name until its component is ready. Library previews and Ask screenshots show the name instead of the component.
 
 Each component runs in an isolated frame. It cannot reach Carbon, your files, or other canvases. SVG export keeps a React layer's box and fill, but not the component.
 
