@@ -1914,8 +1914,8 @@ export default () => {
       await disk.edit((d) => ({ ...d, elements: [...d.elements, list] }), true);
       const heights: number[] = [];
       await until(() => {
-        const h = (elOf("List") as HTMLElement | null)?.offsetHeight ?? 0;
-        if (running("List") && h !== heights.at(-1)) heights.push(h);
+        const h = document.querySelector<HTMLElement>(`[data-layer="${list.id}"]`)?.offsetHeight ?? 0;
+        if (h && running("List") && h !== heights.at(-1)) heights.push(h);
         return h === 280;
       }, 8000);
       ok("a growing list only grows its layer", heights.at(-1) === 280 && heights.every((h, i) => !i || h > heights[i - 1]), heights.join(" → "));
