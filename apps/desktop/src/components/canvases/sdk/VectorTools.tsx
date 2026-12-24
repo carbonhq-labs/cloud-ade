@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useRef, type RefObject } from "react";
 import { VectorEdit } from "../vectorEditState";
 import type { Document, Layer } from "@/components/canvases/document";
 import { VectorOverlay, type Tool as BoardTool, type VectorControls } from "../VectorOverlay";
-import { rotate, sub } from "../vectorEdit";
+import { layerOrientation } from "../canvasCamera";
 import type { CanvasSdkApi } from "./parts";
 import { typing, type Tool } from "./primitive";
 import { soleLayer } from "./doc";
@@ -54,23 +54,22 @@ export function VectorTools({
       const id = (target as Element | null)?.closest?.("[data-layer]")?.getAttribute("data-layer");
       return id ? latest.current.doc.elements.find((l) => l.id === id) : undefined;
     };
-    // `controls.down` wants the press in its parent's own units.
     const down = (e: PointerEvent) => {
       if (latest.current.locked || e.button !== 0) return;
-      const world = api.viewport.toCanvas(e.clientX, e.clientY);
+      const { tool, pointEditing } = latest.current;
+      if (!pointEditing && tool !== "Pen" && tool !== "Pencil") return;
       const hit = layerAt(e.target);
       const parent = hit?.kind === "Frame" ? hit : latest.current.doc.elements.find((l) => l.id === hit?.parent);
-      let local = world,
-        angle = 0;
+      const transform = new DOMMatrix();
       const frame = parent && api.frameOf(parent.id);
       const parentEl = parent && el.querySelector<HTMLElement>(`[data-layer="${CSS.escape(parent.id)}"]`);
       if (frame && parentEl) {
-        angle = frame.rotate;
-        const offset = rotate(sub(world, { x: frame.left + frame.width / 2, y: frame.top + frame.height / 2 }), -angle);
-        local = { x: offset.x + frame.width / 2 - parentEl.clientLeft, y: offset.y + frame.height / 2 - parentEl.clientTop };
+        transform.translateSelf(frame.left + frame.width / 2, frame.top + frame.height / 2)
+          .multiplySelf(layerOrientation(parentEl))
+          .translateSelf(parentEl.clientLeft - frame.width / 2, parentEl.clientTop - frame.height / 2);
       }
       const event = e as unknown as Parameters<VectorControls["down"]>[0];
-      if (controls.current?.down(event, world, local, parent?.id ?? null, angle, hit)) {
+      if (controls.current?.down(event, parent?.id ?? null, transform, hit)) {
         e.stopPropagation();
         e.preventDefault();
       }
@@ -114,6 +113,7 @@ export function VectorTools({
       key={"vector:" + page}
       controls={controls}
       camera={api.camera}
+      elements={doc.elements}
       tool={boardTool(tool)}
       setTool={(t) => api.setTool(sdkTool(t))}
       selected={layer}

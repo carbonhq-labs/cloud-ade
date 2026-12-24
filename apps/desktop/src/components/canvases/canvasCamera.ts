@@ -2,6 +2,18 @@ export type View = { x: number; y: number; zoom: number };
 
 export const initialView: View = { x: 32, y: 40, zoom: 1 };
 
+/** CSS rotates and reflects each layer inside its parent's coordinate system. */
+export function layerOrientation(el: Element) {
+  const matrix = new DOMMatrix();
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    if (!node.hasAttribute("data-layer")) continue;
+    const style = getComputedStyle(node);
+    const [x, y = x] = style.scale === "none" ? [1] : style.scale.split(" ").map(Number);
+    matrix.preMultiplySelf(new DOMMatrix().rotate(parseFloat(style.rotate) || 0).scale(x, y));
+  }
+  return matrix;
+}
+
 export function zoomAt(view: View, next: number, x: number, y: number): View {
   const zoom = Math.min(8, Math.max(0.05, next)),
     ratio = zoom / view.zoom;

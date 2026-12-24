@@ -434,31 +434,36 @@ button.cs-fold:hover { color: var(--foreground); }
 }
 .cs-inspector { display: flex; flex-direction: column; }
 .cs-input {
-  width: 100%;
-  padding: 4px 6px;
-  border: 1px solid var(--border);
+  min-width: 0;
+  flex: 1;
+  padding: 4px;
   border-radius: var(--radius-sm);
-  background: var(--background);
-  color: inherit;
-  font: inherit;
-  resize: vertical;
+  font-weight: 550;
 }
+.cs-input:hover { box-shadow: inset 0 0 0 1px var(--hairline); }
 .cs-num {
   display: flex;
   align-items: center;
-  height: 26px;
-  border: 1px solid var(--border);
+  min-width: 0;
+  height: 28px;
   border-radius: var(--radius-sm);
-  background: var(--background);
+  background: var(--muted);
 }
-.cs-num:focus-within { border-color: var(--ring); }
+.cs-num:focus-within { outline: 2px solid var(--ring); outline-offset: -1px; }
 .cs-num-label {
-  width: 22px;
-  text-align: center;
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 100%;
+  flex-shrink: 0;
   color: var(--muted-foreground);
   cursor: ew-resize;
   user-select: none;
+  font-size: 11px;
 }
+.cs-num-label svg, .ce-field-icon svg { width: 14px; height: 14px; }
+.cs-transform { display: flex; justify-content: space-around; align-items: center; height: 28px; }
+.cs-transform .cs-icon-action { width: 30%; height: 26px; }
 .cs-num-input {
   width: 0;
   min-width: 0;
@@ -476,13 +481,15 @@ button.cs-fold:hover { color: var(--foreground); }
 .cs-head { flex-direction: column; }
 .cs-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .cs-label { font-size: 11px; color: var(--muted-foreground); }
-.cs-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: start; }
-.cs-pair.cs-top { grid-template-columns: auto 1fr; gap: 10px; }
+.cs-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; align-items: center; }
+.cs-pair.cs-dimensions { grid-template-columns: repeat(2, minmax(0, 1fr)) 24px; gap: 5px; }
+.cs-pair.cs-top { align-items: start; }
 .cs-stack { display: flex; flex-direction: column; gap: 8px; }
 .cs-seg {
   display: flex;
-  height: 26px;
-  padding: 1px;
+  height: 28px;
+  padding: 2px;
+  gap: 2px;
   border-radius: var(--radius-sm);
   background: var(--muted);
 }
@@ -496,23 +503,32 @@ button.cs-fold:hover { color: var(--foreground); }
 }
 .cs-icon:hover:not(:disabled) { background: var(--background); }
 .cs-icon:disabled { opacity: 0.35; }
-.cs-icon[aria-pressed="true"] { background: var(--background); box-shadow: 0 0 0 1px var(--border); }
+.cs-inspector :is(.cs-icon, .ce-icon)[aria-pressed="true"] {
+  color: var(--accent-mention);
+  background: color-mix(in srgb, var(--ring) 15%, var(--background));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ring) 26%, transparent);
+}
+.cs-inspector .ce-icon[aria-pressed="mixed"] { outline: 1px dashed var(--muted-foreground); }
+.cs-inspector :is(.cs-icon, .cs-icon-action, .ce-icon, .cs-cell, .cs-mode, .cia-blend, .cs-input):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -1px;
+}
 .cs-num:has(:disabled) { opacity: 0.5; }
 .cs-num-suffix { padding-right: 6px; color: var(--muted-foreground); }
 
 .cs-size { display: flex; min-width: 0; }
 .cs-size .cs-num { flex: 1; min-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .cs-mode {
-  height: 26px;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-left: 0;
+  height: 28px;
+  padding: 0 5px;
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  background: var(--background);
+  background: var(--muted);
   color: var(--muted-foreground);
   font-size: 11px;
 }
-.cs-mode:disabled { opacity: 0.6; }
+.cs-mode:hover { color: var(--foreground); }
+.cs-mode:disabled { display: none; }
+.cs-size:has(.cs-mode:disabled) .cs-num { border-radius: var(--radius-sm); }
 .cs-menu {
   z-index: 50;
   min-width: 88px;
@@ -530,7 +546,7 @@ button.cs-fold:hover { color: var(--foreground); }
 /* The 3×3 pad: dots, with bars on the chosen cell drawn along the flow, as Figma does. */
 .cs-pad {
   display: grid;
-  grid-template-columns: repeat(3, 20px);
+  grid-template-columns: repeat(3, 1fr);
   grid-template-rows: repeat(3, 20px);
   padding: 4px;
   border-radius: var(--radius-sm);
@@ -552,13 +568,13 @@ button.cs-fold:hover { color: var(--foreground); }
   width: 10px;
   height: 3px;
   border-radius: 1px;
-  background: #0d99ff;
-  box-shadow: 0 -4px 0 #0d99ff, 0 4px 0 #0d99ff;
+  background: var(--ring);
+  box-shadow: 0 -4px 0 var(--ring), 0 4px 0 var(--ring);
 }
 .cs-pad[data-flow="horizontal"] .cs-cell[aria-pressed="true"]::after {
   width: 3px;
   height: 10px;
-  box-shadow: -4px 0 0 #0d99ff, 4px 0 0 #0d99ff;
+  box-shadow: -4px 0 var(--ring), 4px 0 var(--ring);
 }
 
 .cs-check { display: flex; align-items: center; gap: 8px; cursor: default; }

@@ -223,6 +223,15 @@
 .ce-field > span {
   flex-shrink: 0;
 }
+.ce-field-icon {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  font-size: 11px;
+}
+.ce-field:has(.ce-field-icon) { gap: 4px; min-height: 28px; }
+.ce-field:has(.ce-field-icon) input { font-variant-numeric: tabular-nums; }
+.ce-oblique { transform: skew(-15deg); }
 .ce-field input:not([type="color"]) {
   min-width: 0;
   width: 100%;

@@ -212,13 +212,11 @@
 }
 
 /* Fields a caption, icon or corner glyph already names drop their inline label. */
-.cia-bare,
-.cia-captioned {
+.cia-bare {
   position: relative;
   min-width: 0;
 }
-.cia-bare .ce-field > span:first-child,
-.cia-captioned .ce-field > span:first-child {
+.cia-bare .ce-field > span:first-child {
   display: none;
 }
 .cia-bare[data-icon] .ce-field {
@@ -243,27 +241,19 @@
 
 .cia-pair {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 24px;
-  align-items: end;
+  grid-template-columns: minmax(0, 1fr) 24px;
+  align-items: center;
   gap: 5px;
 }
-.cia-pair[data-single] {
-  grid-template-columns: minmax(0, 1fr);
-}
-.cia-pair > .ce-icon {
-  margin-bottom: 1px;
-}
-.cia-captioned {
-  display: grid;
-  gap: 4px;
-}
-.cia-captioned > span {
-  color: var(--muted-foreground);
-  font-size: 11px;
+.cia-blend svg { flex-shrink: 0; }
+.cia-blend span {
+  flex: 1;
+  min-width: 0;
+  color: var(--foreground);
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
   white-space: nowrap;
-}
-.cia-blend[aria-pressed="true"] {
-  color: var(--accent-mention);
 }
 .cia-corners {
   display: grid;
@@ -343,9 +333,11 @@
   background: var(--muted);
 }
 .cia-seg button {
+  display: grid;
+  place-items: center;
   flex: 1;
   min-width: 0;
-  height: 22px;
+  height: 24px;
   border-radius: calc(var(--radius-md) - 2px);
   color: var(--muted-foreground);
   font-size: 11px;

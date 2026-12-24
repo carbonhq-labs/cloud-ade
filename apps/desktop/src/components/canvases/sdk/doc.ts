@@ -135,16 +135,19 @@ export function withPositions(doc: Document, positions: Record<string, Point>): 
   };
 }
 
-export function withBoxes(doc: Document, boxes: Record<string, Box>): Document {
+export function withBoxes(doc: Document, boxes: Record<string, Box>, rebaseRatio = false): Document {
   return {
     ...doc,
     elements: doc.elements.map((l) => {
       const b = boxes[l.id];
       if (!b) return l;
-      const width = Math.round(b.width) + "px",
-        height = Math.round(b.height) + "px";
+      const precise = l.lockedRatio && !rebaseRatio;
+      const w = precise ? Number(b.width.toPrecision(10)) : Math.max(1, Math.round(b.width));
+      const h = precise ? Number(b.height.toPrecision(10)) : Math.max(1, Math.round(b.height));
+      const width = w + "px", height = h + "px";
       if (b.x === l.x && b.y === l.y && width === l.style.width && height === l.style.height) return l;
-      return { ...l, x: Math.round(b.x), y: Math.round(b.y), style: { ...l.style, width, height } };
+      return { ...l, x: Math.round(b.x), y: Math.round(b.y), style: { ...l.style, width, height },
+        ...(l.lockedRatio && rebaseRatio ? { lockedRatio: w / h } : {}) };
     }),
   };
 }

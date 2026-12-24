@@ -1,6 +1,7 @@
 import { effectKinds, fillTypes, filterUnit, percentValue, reorder, strokeKinds, strokeStyles } from "./effectOrder";
 import { validDash, pixels } from "./model.js";
-import { Aperture, Eye, EyeOff, Layers, Minus, MoreHorizontal, Plus, SlidersHorizontal } from "lucide-react";
+import { SelectField } from "@/components/ui/select-field";
+import { Aperture, ChevronDown, Eye, EyeOff, Layers, Minus, MoreHorizontal, Plus, SlidersHorizontal } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { Popover } from "radix-ui";
 import {
@@ -29,7 +30,7 @@ type Update = (fn: (layer: Layer) => Layer) => void;
 type Apply = (values: Record<string, string>) => void;
 type Modify = (fn: (e: Effect) => Effect) => void;
 
-function Heading({ title, empty, children }: { title: string; empty: boolean; children?: ReactNode }) {
+export function Heading({ title, empty, children }: { title: string; empty: boolean; children?: ReactNode }) {
   return (
     <div className="ce-heading cia-heading" data-empty={empty || undefined}>
       <h3>{title}</h3>
@@ -38,7 +39,7 @@ function Heading({ title, empty, children }: { title: string; empty: boolean; ch
   );
 }
 
-function AddMenu({
+export function AddMenu({
   label,
   items,
   onAdd,
@@ -85,6 +86,27 @@ function RowButtons({ e, name, modify, remove }: { e: Effect; name: string; modi
         <Minus />
       </IconButton>
     </>
+  );
+}
+
+export function StrokeStyle({ value, onChange }: { value?: string; onChange: (style: string) => void }) {
+  const sample = (style: string) => <span aria-hidden style={{ display: "block", width: 21, borderTop: "3px " + style + " currentColor" }} />;
+  const common = strokeStyles.slice(0, 4);
+  return (
+    <div className="cs-field">
+      <span className="cs-label">Style{!value && " · Mixed"}</span>
+      <div className="cia-seg" role="group" aria-label="Stroke pattern">
+        {common.map(style => (
+          <IconButton key={style} label={style + " stroke"} aria-pressed={value === style} onClick={() => onChange(style)}>
+            {sample(style)}
+          </IconButton>
+        ))}
+        <SelectField label="More stroke styles" value={value ?? null} onChange={onChange}
+          options={strokeStyles.map(style => ({ value: style, label: style }))}
+          renderIcon={sample} size="icon-xs" variant="ghost"
+          triggerContent={value && !common.includes(value) ? sample(value) : <ChevronDown size={14} />} />
+      </div>
+    </div>
   );
 }
 
@@ -303,7 +325,7 @@ function StrokeDetails({ e, tokens, apply }: { e: Effect; tokens: Token[]; apply
         </>
       )}
       {(e.kind === "Border" || e.kind === "Outline") && (
-        <Choice label="Style" value={f.style} options={strokeStyles} onChange={(style) => apply({ style })} />
+        <StrokeStyle value={f.style ?? "solid"} onChange={(style) => apply({ style })} />
       )}
       {e.kind === "Border" && (
         <Segments
@@ -608,21 +630,27 @@ function WeightIcon() {
   );
 }
 
+export function strokeOptions(layers: Layer[]) {
+  if (layers.some(l => l.path) && layers.some(l => !l.path)) return [];
+  const has = (kind: string) => layers.some(l => l.effects.some(e => e.kind === kind));
+  const items: { kind: EffectKind; name: string; disabled?: boolean }[] = layers.every(l => l.path)
+    ? [{ kind: "Stroke", name: "Stroke" }]
+    : [
+        { kind: "Border", name: "Border" },
+        { kind: "Outline", name: "Outline", disabled: has("Outline") },
+        ...(layers.every(l => l.kind === "Text")
+          ? [{ kind: "Text stroke" as EffectKind, name: "Text stroke", disabled: has("Text stroke") }]
+          : []),
+      ];
+  return items;
+}
+
 /** Border, Outline and Text stroke on a box, Stroke on a vector — each its own row, never converted. */
 export function StrokeSection({ layer, update, tokens }: SectionProps) {
   const vector = !!layer.path;
   const kinds = strokeKinds(layer);
   const { list, drag, tools, add } = useGroup(layer, update, kinds);
-  const has = (kind: string) => list.some((e) => e.kind === kind);
-  const items: { kind: EffectKind; name: string; disabled?: boolean }[] = vector
-    ? [{ kind: "Stroke", name: "Stroke" }]
-    : [
-        { kind: "Border", name: "Border" },
-        { kind: "Outline", name: "Outline", disabled: has("Outline") },
-        ...(layer.kind === "Text"
-          ? [{ kind: "Text stroke" as EffectKind, name: "Text stroke", disabled: has("Text stroke") }]
-          : []),
-      ];
+  const items = strokeOptions([layer]);
   return (
     <section className="ce-section cia-section">
       <Heading title="Stroke" empty={!list.length}>
@@ -706,17 +734,22 @@ function EffectItem({
   );
 }
 
-/** Shadows and filters in one list; every setting but the type sits in the row's popover. */
-export function EffectsSection({ layer, update, tokens }: SectionProps) {
-  const vector = !!layer.path;
-  const kinds = effectKinds(layer);
-  const { list, drag, tools, add } = useGroup(layer, update, kinds);
+export function effectOptions(vector: boolean) {
   const items: { kind: EffectKind; name: string }[] = [
     { kind: "Shadow", name: "Drop shadow" },
     ...(vector ? [] : [{ kind: "Inner shadow" as EffectKind, name: "Inner shadow" }]),
     { kind: "Filter", name: "Layer filter" },
     { kind: "Backdrop filter", name: "Backdrop filter" },
   ];
+  return items;
+}
+
+/** Shadows and filters in one list; every setting but the type sits in the row's popover. */
+export function EffectsSection({ layer, update, tokens }: SectionProps) {
+  const vector = !!layer.path;
+  const kinds = effectKinds(layer);
+  const { list, drag, tools, add } = useGroup(layer, update, kinds);
+  const items = effectOptions(vector);
   return (
     <section className="ce-section cia-section">
       <Heading title="Effects" empty={!list.length}>

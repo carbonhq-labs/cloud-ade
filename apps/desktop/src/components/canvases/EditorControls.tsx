@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { Link2 } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { ChevronDown, Link2 } from "lucide-react";
 import { Kbd } from "@/components/ui/kbd";
 import { SelectField } from "@/components/ui/select-field";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -80,6 +80,8 @@ export function Field({
   kinds = [],
   unit = "",
   placeholder,
+  icon,
+  presets,
   onDetachMixed,
   allowEmpty = false,
   valid,
@@ -91,6 +93,8 @@ export function Field({
   kinds?: TokenKind[];
   unit?: string;
   placeholder?: string;
+  icon?: ReactNode;
+  presets?: { value: string; label: string }[];
   onDetachMixed?: () => void;
   allowEmpty?: boolean;
   valid?: (value: string) => boolean;
@@ -100,9 +104,47 @@ export function Field({
   const eligible = tokens.filter((t) => kinds.includes(t.kind));
   const color = kinds.includes("Color");
   const actual = resolve(value, tokens);
+  const start = useRef<number | null>(null);
+  const number = icon && !bound && !presets ? /^(-?(?:\d+\.?\d*|\.\d+))(px|%|deg)?$/.exec(value) : null;
+  const opacity = kinds.includes("Opacity");
+  function commit(text: string) {
+    let v = text.trim();
+    if (opacity) v = normalizeToken("Opacity", v);
+    else if (unit && /^-?(?:\d+\.?\d*|\.\d+)$/.test(v)) v += unit;
+    if (color && /^[0-9a-f]{3,4}$|^[0-9a-f]{6}(?:[0-9a-f]{2})?$/i.test(v)) v = "#" + v;
+    if ((v || allowEmpty) && (!valid || (localCssValue(v) && valid(v)))) onChange(v);
+  }
+  function offset(delta: number) {
+    if (!number) return value;
+    const step = kinds.includes("Letter spacing") || (kinds.includes("Line height") && !number[2]) ? 0.1 : 1;
+    const base = opacity && !number[2] ? Number(number[1]) * 100 : Number(number[1]);
+    const n = Math.round((base + delta * step) * 100) / 100;
+    return opacity ? Math.max(0, Math.min(100, n)) + "%" : n + (number[2] ?? "");
+  }
   return (
     <div className="ce-field">
-      <span>{label}</span>
+      {icon ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className={cn("ce-field-icon", number && "cursor-ew-resize touch-none select-none")} aria-hidden
+              onPointerDown={e => {
+                if (!number || e.button !== 0 || !e.isPrimary) return;
+                e.preventDefault();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                start.current = e.clientX;
+              }}
+              onPointerMove={e => {
+                if (start.current !== null && e.isPrimary) setDraft(offset(e.clientX - start.current));
+              }}
+              onPointerUp={e => {
+                if (start.current !== null && e.isPrimary && start.current !== e.clientX) commit(offset(e.clientX - start.current));
+              }}
+              onLostPointerCapture={() => { start.current = null; setDraft(null); }}
+            >{icon}</span>
+          </TooltipTrigger>
+          <TooltipContent>{label}{number && " · Drag to adjust"}</TooltipContent>
+        </Tooltip>
+      ) : <span>{label}</span>}
       {color && (
         <label className="ce-swatch" style={{ backgroundColor: actual }}>
           <input
@@ -116,18 +158,22 @@ export function Field({
       <input
         aria-label={label}
         placeholder={placeholder}
-        value={draft ?? (bound ? bound.name : value)}
+        value={draft ?? (bound ? bound.name : presets?.find(p => p.value === value)?.label ?? value)}
+        onFocus={e => {
+          if (presets && !bound) setDraft(value);
+          e.currentTarget.select();
+        }}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => {
-          if (draft === null) return;
-          let v = draft.trim();
-          if (kinds.includes("Opacity")) v = normalizeToken("Opacity", v);
-          else if (unit && /^-?(?:\d+\.?\d*|\.\d+)$/.test(v)) v += unit;
-          if (color && /^[0-9a-f]{3,4}$|^[0-9a-f]{6}(?:[0-9a-f]{2})?$/i.test(v)) v = "#" + v;
-          if ((v || allowEmpty) && (!valid || (localCssValue(v) && valid(v)))) onChange(v);
+          if (draft !== null && draft !== value) commit(draft);
           setDraft(null);
         }}
         onKeyDown={(e) => {
+          if (number && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+            e.preventDefault();
+            setDraft(null);
+            commit(offset((e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1)));
+          }
           if (e.key === "Enter") e.currentTarget.blur();
           if (e.key === "Escape") {
             e.stopPropagation();
@@ -136,6 +182,18 @@ export function Field({
           }
         }}
       />
+      {presets && (
+        <SelectField
+          label={`Choose ${label.toLowerCase()}`}
+          value={value}
+          options={presets}
+          onChange={onChange}
+          variant="ghost"
+          size="icon-xs"
+          className="size-[18px] justify-center p-0"
+          triggerContent={<ChevronDown aria-hidden className="size-3.5" />}
+        />
+      )}
       {!!eligible.length && (
         <SelectField
           label={`Bind ${label} to token`}

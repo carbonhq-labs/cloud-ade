@@ -1,10 +1,17 @@
+import { useState, type ReactNode } from "react";
+import { AlignHorizontalSpaceBetween, Contrast, Minus, Radius, Scan, SquareDashed } from "lucide-react";
+import { IconButton } from "./PaintRow";
+import { BlendMode, corners, VisibilityButton } from "./InspectorAppearance";
+import { TypographySection } from "./InspectorTypography";
+import { withDimension } from "./sdk/transform";
 import { changeShapeCount } from "./shapeTools";
-import { blendModes, filterDefaults, pixels, resolve, validDash, type Effect, type Document, type Layer, type TokenKind, usesFlow } from "./document";
+import { filterDefaults, newEffect, pixels, resolve, validDash, type Effect, type EffectKind, type Document, type Layer, type TokenKind, usesFlow } from "./document";
 import { Choice, Field } from "./EditorControls";
 import type { Change } from "./CanvasTheme";
 import type { PageLayers } from "./pageLayers";
 import { editLayers } from "./layerEdit";
-import { fillTypes, filterUnit, percentValue, strokeStyles } from "./effectOrder";
+import { AddMenu, Heading, StrokeStyle, effectOptions, strokeOptions } from "./LayerEffects";
+import { fillTypes, filterUnit, percentValue } from "./effectOrder";
 import { SelectionColors } from "./SelectionColors";
 
 export const countLabel = (kind: "Polygon" | "Star") => (kind === "Star" ? "Points" : "Sides");
@@ -15,26 +22,28 @@ function commonValue(layers: Layer[], read: (layer: Layer) => string) {
 }
 
 /** Several selected layers, mixed values marked. The host draws the heading with the count and its actions. */
-export function MultiLayerInspector({ doc, layers, ids, tree, change }: {
-  doc: Document; layers: Layer[]; ids: ReadonlySet<string>; tree: PageLayers; change: Change;
+export function MultiLayerInspector({ doc, layers, ids, tree, change, ratio }: {
+  doc: Document; layers: Layer[]; ids: ReadonlySet<string>; tree: PageLayers; change: Change; ratio: ReactNode;
 }) {
   const update = (apply: (layer: Layer) => Layer) => change(d => editLayers(d, ids, apply));
   const vectors = layers.some(l => l.path);
-  const corners = ["TopLeft", "TopRight", "BottomLeft", "BottomRight"].map(side => "border" + side + "Radius");
-  const style = (key: string, label: string, kinds: TokenKind[] = [], unit = "", fallback = "") => {
+  const cornerKeys = corners.map(([side]) => "border" + side + "Radius");
+  const [split, setSplit] = useState(() => layers.some(l => cornerKeys.some(key => key in l.style)));
+  const style = (key: string, label: string, kinds: TokenKind[] = [], unit = "", fallback = "", icon?: ReactNode) => {
     const dimension = key === "width" || key === "height";
-    const value = commonValue(layers, l => l.style[key] ?? fallback);
-    const mixedCorners = key === "borderRadius" && layers.some(l => corners.some(k => k in l.style && l.style[k] !== value));
+    const value = commonValue(layers, l => l.style[key] ?? (cornerKeys.includes(key) ? l.style.borderRadius : undefined) ?? fallback);
+    const mixedCorners = key === "borderRadius" && layers.some(l => cornerKeys.some(k => k in l.style && l.style[k] !== value));
     function setStyle(l: Layer, v: string) {
+      if (key === "width" || key === "height") return withDimension(l, key, v, doc.tokens);
       const style = { ...l.style, [key]: v };
-      if (key === "borderRadius") for (const corner of corners) delete style[corner];
+      if (key === "borderRadius") for (const corner of cornerKeys) delete style[corner];
       return { ...l, style };
     }
-    const keys = key === "borderRadius" ? [key, ...corners] : [key];
+    const keys = key === "borderRadius" ? [key, ...cornerKeys] : [key];
     const mixedBinding = (mixedCorners || value === undefined) && layers.some(l => keys.some(k => l.style[k]?.startsWith("@")));
-    return <Field key={key} label={label} value={mixedCorners ? "" : value ?? ""}
+    return <Field key={key} label={label} icon={icon} value={mixedCorners ? "" : value ?? ""}
       placeholder={mixedCorners || value === undefined ? "Mixed" : undefined} kinds={kinds} tokens={doc.tokens} unit={unit}
-      valid={v => dimension && vectors ? pixels(v) > 0 : CSS.supports(key.replace(/[A-Z]/g, c => "-" + c.toLowerCase()), v)}
+      valid={v => dimension && (vectors || layers.some(l => l.lockedRatio)) ? pixels(v) > 0 : CSS.supports(key.replace(/[A-Z]/g, c => "-" + c.toLowerCase()), v)}
       onChange={v => update(l => setStyle(l, v))}
       onDetachMixed={mixedBinding ? () => update(l => {
         const style = { ...l.style };
@@ -47,7 +56,7 @@ export function MultiLayerInspector({ doc, layers, ids, tree, change }: {
     return <Choice label={label} value={value ?? ""} options={options} mixed={value === undefined}
       onChange={v => update(l => ({ ...l, style: { ...l.style, [key]: v } }))} />;
   };
-  function effectControls(effect: Effect, index: number) {
+  function effectControls(effect: Effect) {
     const active = (l: Layer) => l.effects.filter(e => e.enabled && e.kind === effect.kind);
     const slot = active(layers[0]).findIndex(e => e.id === effect.id);
     if (slot < 0 || !layers.every(l => active(l)[slot])) return;
@@ -97,8 +106,13 @@ export function MultiLayerInspector({ doc, layers, ids, tree, change }: {
     const filter = effect.kind === "Filter" || effect.kind === "Backdrop filter";
     const gradients = fill && effects.every(e => ["Linear", "Radial", "Conic"].includes(e.fields.type));
     const filterType = effects.every(e => e.fields.type === effect.fields.type) ? effect.fields.type : undefined;
-    return <section className="ce-section" key={index}>
-      <h3>{effect.kind}{active(layers[0]).length > 1 ? " " + (slot + 1) : ""}</h3>
+    const remove = () => update(l => ({ ...l, effects: l.effects.filter(e => e.id !== targets.get(l.id)) }));
+    const name = (fill ? filterType ?? "Mixed" : effect.kind) + (active(layers[0]).length > 1 ? " " + (slot + 1) : "");
+    return <div className="cs-stack" key={effect.id}>
+      <div className="ce-heading">
+        <span className="cs-label mr-auto">{name}</span>
+        <IconButton label={"Remove " + (fill ? "fill" : name.toLowerCase())} onClick={remove}><Minus /></IconButton>
+      </div>
       {fill && effectChoice("type", "Fill type", fillTypes, "Solid")}
       {(!fill || effects.every(e => e.fields.type !== "Image")) && field("color", effect.kind + " color", "color", ["Color"])}
       {fill && field("opacity", "Fill opacity", "opacity", ["Opacity"], "%", "100%")}
@@ -118,8 +132,9 @@ export function MultiLayerInspector({ doc, layers, ids, tree, change }: {
         {effectChoice("join", "Join", ["miter", "round", "bevel"], "miter")}
         {field("dash", "Dash", "stroke-dasharray")}
       </>}
-      {(effect.kind === "Outline" || effect.kind === "Border") && effectChoice("style", "Style",
-        strokeStyles, "solid")}
+      {(effect.kind === "Outline" || effect.kind === "Border") && (
+        <StrokeStyle value={commonValue(layers, l => active(l)[slot].fields.style ?? "solid")} onChange={style => patch({ style })} />
+      )}
       {effect.kind === "Border" && effectChoice("sides", "Sides", ["All", "Top", "Right", "Bottom", "Left"], "All")}
       {effect.kind === "Outline" && field("offset", "Outline offset", "outline-offset", [], "px")}
       {filter && <>
@@ -130,51 +145,58 @@ export function MultiLayerInspector({ doc, layers, ids, tree, change }: {
         {field("x", "Shadow X", "left", [], "px")}{field("y", "Shadow Y", "top", [], "px")}
         {field("blur", "Blur", "width", [], "px")}{!vectors && field("spread", "Spread", "left", [], "px")}
       </div>}
+    </div>;
+  }
+  const add = (kind: EffectKind) => update(l => ({ ...l, effects: [newEffect(kind), ...l.effects] }));
+  function paints(title: string, label: string, items: { kind: EffectKind; name: string; disabled?: boolean }[]) {
+    if (!items.length) return null;
+    const rows = layers[0].effects.filter(e => items.some(item => item.kind === e.kind)).map(effectControls).filter(Boolean);
+    return <section className="ce-section cia-section">
+      <Heading title={title} empty={!rows.length}><AddMenu label={label} items={items} onAdd={add} /></Heading>
+      {rows}
     </section>;
   }
   const shape = layers[0].shape?.kind;
   return <>
     <section className="ce-section">
       <h3>Layout</h3>
-      <div className="ce-grid">
-        {layers.every(l => !l.parent || !usesFlow(tree.byId.get(l.parent))) && (["x", "y"] as const).map(axis => {
-          const value = commonValue(layers, l => String(l[axis]));
-          return <Field key={axis} label={axis.toUpperCase()} value={value ?? ""} placeholder="Mixed"
-            valid={v => Number.isFinite(Number(v))} onChange={v => update(l => ({ ...l, [axis]: Number(v) }))} />;
-        })}
-        {style("width", "Width", vectors ? [] : ["Container", "Spacing", "Breakpoint"], "px")}
-        {style("height", "Height", vectors ? [] : ["Container", "Spacing"], "px")}
-        {style("rotate", "Rotation", [], "deg", "0deg")}
+      <div className="cs-pair cs-dimensions">
+        {style("width", "Width", vectors ? [] : ["Container", "Spacing", "Breakpoint"], "px", "", "W")}
+        {style("height", "Height", vectors ? [] : ["Container", "Spacing"], "px", "", "H")}
+        {ratio}
       </div>
       {layers.every(l => l.kind === "Frame") && choice("overflow", "Overflow", ["hidden", "visible", "clip", "auto", "scroll"])}
       {layers.every(l => usesFlow(l)) && <>
-        {style("gap", "Gap", ["Spacing"], "px")}
-        {style("padding", "Padding", ["Spacing"], "px")}
+        <div className="cs-pair">
+          {style("gap", "Gap", ["Spacing"], "px", "", <AlignHorizontalSpaceBetween />)}
+          {style("padding", "Padding", ["Spacing"], "px", "", <SquareDashed />)}
+        </div>
       </>}
     </section>
+    {layers.every(l => l.kind === "Text") && <TypographySection layers={layers} doc={doc} change={change} />}
     <section className="ce-section">
-      <h3>Appearance</h3>
-      {style("opacity", "Opacity", ["Opacity"], "%", "100%")}
-      {!vectors && style("borderRadius", "Corner radius", ["Radius"], "px", "0px")}
-      {choice("mixBlendMode", "Blend mode", blendModes)}
+      <div className="ce-heading"><h3>Appearance</h3><VisibilityButton layers={layers} change={change} /></div>
+      <div className="cs-pair">
+        {style("opacity", "Opacity", ["Opacity"], "%", "100%", <Contrast />)}
+        <BlendMode blend={commonValue(layers, l => l.style.mixBlendMode ?? "normal")}
+          onChange={mixBlendMode => update(l => ({ ...l, style: { ...l.style, mixBlendMode } }))} />
+      </div>
+      {!vectors && <div className="cia-pair">
+        {style("borderRadius", "Corner radius", ["Radius"], "px", "0px", <Radius />)}
+        <IconButton label="Individual corners" aria-pressed={split} aria-expanded={split} onClick={() => setSplit(!split)}><Scan /></IconButton>
+      </div>}
+      {!vectors && split && <div className="cia-corners">
+        {corners.map(([side, name]) => <div key={side} className="cia-bare" data-corner={side}>
+          {style("border" + side + "Radius", name + " radius", ["Radius"], "px", "0px")}
+        </div>)}
+      </div>}
       {shape && layers.every(l => l.shape?.kind === shape) && <Field label={countLabel(shape)}
         value={commonValue(layers, l => String(l.shape!.count)) ?? ""} placeholder="Mixed"
         valid={v => /^\d+$/.test(v) && +v >= 3 && +v <= 1024} onChange={v => update(l => changeShapeCount(l, +v))} />}
     </section>
-    {layers.every(l => l.kind === "Text") && <section className="ce-section"><h3>Typography</h3>
-      {style("fontFamily", "Family", ["Font family"])}
-      <div className="ce-grid">
-        {style("fontSize", "Size", ["Font size"], "px")}
-        {style("fontWeight", "Weight", ["Font weight"])}
-        {style("lineHeight", "Line height", ["Line height"])}
-        {style("letterSpacing", "Tracking", ["Letter spacing"], "px")}
-      </div>
-      {choice("textAlign", "Align", ["left", "center", "right", "justify"])}
-      {choice("fontStyle", "Style", ["normal", "italic", "oblique"])}
-      {choice("textDecoration", "Decoration", ["none", "underline", "line-through", "overline"])}
-      {choice("textTransform", "Case", ["none", "uppercase", "lowercase", "capitalize"])}
-    </section>}
-    {layers[0].effects.map(effectControls)}
+    {paints("Fill", "Add fill", [{ kind: "Fill", name: "Fill" }])}
+    {paints("Stroke", "Add stroke", strokeOptions(layers))}
+    {paints("Effects", "Add effect", effectOptions(vectors))}
     <SelectionColors layer={layers} tree={tree} doc={doc} change={change} />
   </>;
 }

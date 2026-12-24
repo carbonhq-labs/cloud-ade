@@ -11,6 +11,16 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenu
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import {
   AlignCenterHorizontal,
+  AlignHorizontalSpaceBetween,
+  AlignVerticalSpaceBetween,
+  Columns2,
+  Rows2,
+  EyeOff,
+  FlipHorizontal2,
+  FlipVertical2,
+  Link2,
+  Unlink,
+  Radius,
   AlignCenterVertical,
   AlignEndHorizontal,
   AlignEndVertical,
@@ -60,6 +70,8 @@ import {
   flowOf,
   gridColumns,
   padValue,
+  paddingPatch,
+  rotated,
   sides,
   sizingOf,
   type Axis,
@@ -76,6 +88,10 @@ import { nextArea, type DrawnArea } from "./drawnArea";
 import { drawsAlike } from "./layerMemo";
 import { VectorTools } from "./VectorTools";
 import { changeShapeCount } from "../shapeTools";
+import { editLayers } from "../layerEdit";
+import { IconButton } from "../PaintRow";
+import { withDimension } from "./transform";
+import { layerOrientation } from "../canvasCamera";
 import { ancestorsOf, byId, childrenOf, inFlow, sized, soleLayer, update, type ShownRow } from "./doc";
 import { plainText, selectionIn, withoutFiller } from "./editableText";
 import { editText, segments, spanStyle } from "../textRuns.js";
@@ -478,7 +494,7 @@ function Board({ file }: { file: CanvasFile }) {
             </ControlledVideo.Provider>
           </World>
           <OverlayLayer>
-            {drawn.map((l) => l.kind === "Frame" && !l.group && <FrameName key={l.id} id={l.id} name={l.name} />)}
+            {drawn.map((l) => l.kind === "Frame" && !l.group && l.style.visibility !== "hidden" && <FrameName key={l.id} id={l.id} name={l.name} />)}
             {/* Overlays measure layers after the layers' own live styles apply, which holds while
                 they bind later; remounting them when the layer set changes keeps that order. */}
             <Overlays key={doc.elements.length + page} selected={selected} handles={single} />
@@ -754,17 +770,16 @@ function VideoBody({ layer }: { layer: Layer }) {
     if (!el || !controls) return;
     // A press on the control bar works it rather than dragging the layer. Native, so it stops
     // before the layer's own listeners. The bar is measured in the video's own units, so the
-    // press is taken back through the board's zoom and every rotation above the video.
+    // press is taken back through the board's zoom, rotations and flips.
     const press = (e: PointerEvent) => {
       const r = el.getBoundingClientRect();
       const world = el.closest(".cs-world");
       const zoom = (world && new DOMMatrix(getComputedStyle(world).transform).a) || 1;
-      let turn = 0;
-      for (let n: Element | null = el; n && !n.classList.contains("cs-world"); n = n.parentElement) turn += parseFloat(getComputedStyle(n).rotate) || 0;
-      const a = (-turn * Math.PI) / 180,
-        dx = e.clientX - (r.left + r.width / 2),
-        dy = e.clientY - (r.top + r.height / 2);
-      const y = (dx * Math.sin(a) + dy * Math.cos(a)) / zoom + el.offsetHeight / 2;
+      const offset = layerOrientation(el).inverse().transformPoint({
+        x: e.clientX - (r.left + r.width / 2),
+        y: e.clientY - (r.top + r.height / 2),
+      });
+      const y = offset.y / zoom + el.offsetHeight / 2;
       if (y >= el.offsetHeight - Math.min(el.offsetHeight, 48)) e.stopPropagation();
     };
     el.addEventListener("pointerdown", press);
@@ -976,6 +991,7 @@ function Row({ layer, row }: { layer: Layer; row: ShownRow }) {
           )}
           <Icon width={13} height={13} aria-hidden />
           <span>{layer.name}</span>
+          {layer.style.visibility === "hidden" && <EyeOff className="ml-auto" size={13} aria-label="Hidden" />}
         </>
       ),
     },
@@ -1003,21 +1019,15 @@ function Inspector({ doc, page, selected, editing, api, actions }: { doc: Docume
   const many = selected.length > 1;
   const layer = layers.get(selected[0]);
   if (!layer) return null;
+  const targets = selected.flatMap(id => layers.get(id) ?? []);
+  const ratio = <RatioLock layers={targets} api={api} />;
   return (
     <>
       <section className="cs-section cs-head">
         <div className="cs-section-head">
-          <h2>{many ? `${selected.length} layers` : layer.group ? "Group" : (layer.shape?.kind ?? layer.kind)}</h2>
+          {many ? <h2>{selected.length} layers</h2> : <LayerName layer={layer} api={api} />}
           <span className="cs-actions">{many ? <WrapActions api={api} /> : actions}</span>
         </div>
-        {!many && (
-          <input
-            className="cs-input"
-            aria-label="Name"
-            value={layer.name}
-            onChange={(e) => api.write((d) => update(d, layer.id, (l) => ({ ...l, name: e.target.value })), `${layer.id}:name`)}
-          />
-        )}
         {!many && layer.shape && (
           <Field label={countLabel(layer.shape.kind)}>
             <Num
@@ -1034,19 +1044,51 @@ function Inspector({ doc, page, selected, editing, api, actions }: { doc: Docume
         <VectorPointSection layer={layer} api={api} />
       ) : (
         <>
-          <PositionSection doc={doc} selected={selected} api={api} />
-          {!many && <LayoutSection key={layer.id} doc={doc} layer={layer} api={api} />}
+          <PositionSection key={"position:" + selected.join()} doc={doc} layers={targets} api={api} />
+          {!many && <LayoutSection key={layer.id} doc={doc} layer={layer} api={api} ratio={ratio} />}
         </>
       )}
-      {!many && layer.kind === "Text" && <TypographySection key={"type:" + layer.id} layer={layer} doc={doc} change={api.write} />}
+      {!many && layer.kind === "Text" && <TypographySection key={"type:" + selected.join()} layers={targets} doc={doc} change={api.write} />}
       {many ? (
-        <MultiLayerInspector key={selected.join()} doc={doc} tree={tree} layers={selected.flatMap((id) => layers.get(id) ?? [])}
+        <MultiLayerInspector key={selected.join()} doc={doc} tree={tree} layers={targets} ratio={ratio}
           ids={new Set(selected)} change={api.write} />
       ) : (
         <InspectorAppearance key={"paint:" + layer.id} tree={tree} doc={doc} layer={layer} change={api.write} />
       )}
     </>
   );
+}
+
+function LayerName({ layer, api }: { layer: Layer; api: Api }) {
+  const Icon = layer.group ? Group : glyph[layer.kind];
+  return <>
+    <Icon size={15} />
+    <input className="cs-input" aria-label="Name" value={layer.name}
+      onChange={e => api.write(d => update(d, layer.id, l => ({ ...l, name: e.target.value })), `${layer.id}:name`)} />
+    <span className="cs-label">{layer.group ? "Group" : layer.shape?.kind ?? layer.kind}</span>
+  </>;
+}
+
+function RatioLock({ layers, api }: { layers: Layer[]; api: Api }) {
+  const locked = layers.every(l => l.lockedRatio);
+  const mixed = !locked && layers.some(l => l.lockedRatio);
+  const toggle = () => {
+    const ids = new Set(layers.map(l => l.id));
+    api.write(d => editLayers(d, ids, l => {
+      if (locked) {
+        const next = { ...l };
+        delete next.lockedRatio;
+        return next;
+      }
+      const size = api.size(l.id);
+      const w = pixels(resolve(l.style.width, d.tokens)) || size?.w;
+      const h = pixels(resolve(l.style.height, d.tokens)) || size?.h;
+      return w && h && Number.isFinite(w / h) && w / h > 0 ? { ...l, lockedRatio: w / h } : l;
+    }));
+  };
+  return <IconButton label={locked ? "Unlock aspect ratio" : "Lock aspect ratio"} aria-pressed={mixed ? "mixed" : locked} onClick={toggle}>
+    {locked ? <Link2 /> : <Unlink />}
+  </IconButton>;
 }
 
 function WrapActions({ api }: { api: Api }) {
@@ -1108,32 +1150,30 @@ const alignY: { place: Place; label: string; Icon: LucideIcon }[] = [
   { place: "end", label: "Align bottom", Icon: AlignEndHorizontal },
 ];
 
-function PositionSection({ doc, selected, api }: { doc: Document; selected: string[]; api: Api }) {
-  const layers = byId(doc);
-  const free = selected.filter((k) => !inFlow(doc, layers.get(k)!));
-  const layer = layers.get(selected[0])!;
-  // Figma aligns one layer inside its frame and several to each other; auto layout places its own.
-  const why =
-    selected.length === 1
-      ? !layer.parent
-        ? "Align works inside a frame"
-        : free.length === 0
-          ? "Auto layout places this layer"
-          : undefined
-      : free.length < 2
-        ? "Auto layout places these layers"
-        : undefined;
+function PositionSection({ doc, layers, api }: { doc: Document; layers: Layer[]; api: Api }) {
+  const one = layers.length === 1;
+  const free = layers.filter(l => !inFlow(doc, l));
+  const why = one && !layers[0].parent ? "Align works inside a frame"
+    : free.length < (one ? 1 : 2) ? "Auto layout places these layers" : undefined;
   const group = (axis: "x" | "y", items: typeof alignX) => (
     <ToolbarGroup className="cs-seg">
       {items.map(({ place, label, Icon }) => (
-        <ToolbarButton key={place} className="cs-icon" aria-label={label} title={why ?? label} disabled={!!why} onClick={() => api.align(axis, place)}>
-          <Icon size={15} />
-        </ToolbarButton>
+        <Tooltip key={place}>
+          <TooltipTrigger asChild>
+            <ToolbarButton className="cs-icon" aria-label={label} disabled={!!why} onClick={() => api.align(axis, place)}>
+              <Icon size={15} />
+            </ToolbarButton>
+          </TooltipTrigger>
+          <TooltipContent>{why ?? label}</TooltipContent>
+        </Tooltip>
       ))}
     </ToolbarGroup>
   );
-  const one = selected.length === 1;
-  const flowChild = one && inFlow(doc, layer);
+  const change = (fn: (l: Layer) => Layer) => api.write(d => editLayers(d, new Set(layers.map(l => l.id)), fn));
+  const value = (read: (l: Layer) => number) => {
+    const first = read(layers[0]);
+    return layers.every(l => read(l) === first) ? first : NaN;
+  };
   return (
     <Section title="Position">
       <Field label="Alignment">
@@ -1142,26 +1182,21 @@ function PositionSection({ doc, selected, api }: { doc: Document; selected: stri
           {group("y", alignY)}
         </Toolbar>
       </Field>
-      {one && (
-        <>
-          <Field label="Position">
-            <div className="cs-pair">
-              <Num label="X" value={layer.x} disabled={flowChild} onCommit={(x) => api.write((d) => update(d, layer.id, (l) => ({ ...l, x })))} />
-              <Num label="Y" value={layer.y} disabled={flowChild} onCommit={(y) => api.write((d) => update(d, layer.id, (l) => ({ ...l, y })))} />
-            </div>
-          </Field>
-          <Field label="Rotation">
-            <div className="cs-pair">
-              <Num label="∠" value={degrees(layer.style.rotate)} suffix="°" onCommit={(r) => api.setStyle(layer.id, { rotate: r + "deg" })} />
-              <Toolbar className="cs-seg" aria-label="Rotate">
-                <ToolbarButton className="cs-icon" aria-label="Rotate 90° right" onClick={() => api.rotate(layer.id, 90)}>
-                  <RotateCw size={15} />
-                </ToolbarButton>
-              </Toolbar>
-            </div>
-          </Field>
-        </>
-      )}
+      {(one || free.length === layers.length) && <div className="cs-pair">
+        {(["x", "y"] as const).map(axis => <Num key={axis} label={axis.toUpperCase()} value={value(l => l[axis])}
+          disabled={!free.length} onCommit={n => change(l => ({ ...l, [axis]: n }))} />)}
+      </div>}
+      <div className="cs-pair">
+        <Num label="Rotation" icon="∠" value={value(l => degrees(l.style.rotate))} suffix="°"
+          onCommit={r => change(l => ({ ...l, style: { ...l.style, rotate: r + "deg" } }))} />
+        <div className="cs-transform" role="group" aria-label="Rotation and reflection">
+          <IconAction label="Rotate 90° right" onClick={() => change(l => ({ ...l, style: { ...l.style, rotate: rotated(l.style.rotate, 90) } }))}>
+            <RotateCw size={15} />
+          </IconAction>
+          <IconAction label="Flip horizontal" shortcut="⇧H" onClick={() => api.flip(true)}><FlipHorizontal2 size={15} /></IconAction>
+          <IconAction label="Flip vertical" shortcut="⇧V" onClick={() => api.flip(false)}><FlipVertical2 size={15} /></IconAction>
+        </div>
+      </div>
     </Section>
   );
 }
@@ -1264,7 +1299,7 @@ function VectorPointSection({ layer, api }: { layer: Layer; api: Api }) {
       </Field>
       <Field label="Corner radius">
         <Num
-          label="◜"
+          label="Point radius" icon={<Radius />}
           value={common(corners.map((i) => net.vertices[i].radius ?? 0))}
           min={0}
           onCommit={(r) =>
@@ -1289,7 +1324,7 @@ const flows = [
 ] satisfies { flow: Flow; label: string; Icon: unknown }[];
 const places: Place[] = ["start", "center", "end"];
 
-function LayoutSection({ doc, layer, api }: { doc: Document; layer: Layer; api: Api }) {
+function LayoutSection({ doc, layer, api, ratio }: { doc: Document; layer: Layer; api: Api; ratio: ReactNode }) {
   const rendered = useRendered(api, layer.id, doc);
   const flow = flowOf(layer.style);
   const frame = layer.kind === "Frame";
@@ -1300,34 +1335,36 @@ function LayoutSection({ doc, layer, api }: { doc: Document; layer: Layer; api: 
   const sizing = (axis: Axis) => (
     <Size
       axis={axis}
-      value={axis === "width" ? rendered?.w : rendered?.h}
+      value={pixels(resolve(layer.style[axis], doc.tokens)) || (axis === "width" ? rendered?.w : rendered?.h)}
       mode={sizingOf(layer, axis, parentFlow)}
       modes={(["fixed", "hug", "fill"] as Sizing[]).filter(can)}
-      onValue={(v) => api.setStyle(layer.id, { [axis]: v + "px" })}
+      onValue={v => api.write(d => update(d, layer.id, l => withDimension(l, axis, v + "px", d.tokens)))}
       onMode={(m) => api.setSizing(layer.id, axis, m)}
     />
   );
   const pad = padValue(layer.style, flow);
-  const [top, right, , left] = sides(layer.style.padding, doc.tokens).map(pixels);
+  const [top, right, bottom, left] = sides(layer.style.padding, doc.tokens).map(v => pixels(resolve(v, doc.tokens)));
   return (
     <Section title={auto ? "Auto layout" : "Layout"}>
       {frame && (
         <Field label="Flow">
           <ToggleGroup className="cs-seg cs-flow" value={[flow]} onValueChange={(v) => v[0] && api.setFlow(layer.id, v[0] as Flow)} aria-label="Flow">
             {flows.map(({ flow: f, label, Icon }) => (
-              <Toggle key={f} value={f} className="cs-icon" aria-label={label} title={label}>
-                <Icon width={15} height={15} />
-              </Toggle>
+              <Tooltip key={f}>
+                <TooltipTrigger asChild>
+                  <Toggle value={f} className="cs-icon" aria-label={label}><Icon width={15} height={15} /></Toggle>
+                </TooltipTrigger>
+                <TooltipContent>{label}</TooltipContent>
+              </Tooltip>
             ))}
           </ToggleGroup>
         </Field>
       )}
-      <Field label="Resizing">
-        <div className="cs-pair">
-          {sizing("width")}
-          {sizing("height")}
-        </div>
-      </Field>
+      <div className="cs-pair cs-dimensions">
+        {sizing("width")}
+        {sizing("height")}
+        {ratio}
+      </div>
       {auto && (
         <>
           <div className="cs-pair cs-top">
@@ -1349,19 +1386,21 @@ function LayoutSection({ doc, layer, api }: { doc: Document; layer: Layer; api: 
             </Field>
             <div className="cs-stack">
               <Field label="Gap">
-                <Num label="↔" value={pixels(layer.style.gap) || 0} min={0} onCommit={(g) => api.setStyle(layer.id, { gap: g + "px" }, `${layer.id}:gap`)} />
+                <Num label="Gap" icon={flow === "vertical" ? <AlignVerticalSpaceBetween /> : <AlignHorizontalSpaceBetween />} value={pixels(resolve(layer.style.gap, doc.tokens)) || 0} min={0} onCommit={(g) => api.setStyle(layer.id, { gap: g + "px" }, `${layer.id}:gap`)} />
               </Field>
               {flow === "grid" && (
                 <Field label="Columns">
-                  <Num label="#" value={gridColumns(layer.style) ?? 3} min={1} max={64} onCommit={(n) => api.setStyle(layer.id, { gridTemplateColumns: columnsValue(n) })} />
+                  <Num label="Columns" icon="#" value={gridColumns(layer.style) ?? 3} min={1} max={64} onCommit={(n) => api.setStyle(layer.id, { gridTemplateColumns: columnsValue(n) })} />
                 </Field>
               )}
             </div>
           </div>
           <Field label="Padding">
             <div className="cs-pair">
-              <Num label="H" value={left === right ? left : 0} min={0} onCommit={(h) => api.setStyle(layer.id, { padding: `${top}px ${h}px` })} />
-              <Num label="V" value={top} min={0} onCommit={(v) => api.setStyle(layer.id, { padding: `${v}px ${left}px` })} />
+              <Num label="Horizontal padding" icon={<Columns2 />} value={left === right ? left : NaN} min={0}
+                onCommit={h => api.setStyle(layer.id, paddingPatch(layer.style, doc.tokens, [1, 3], h + "px"))} />
+              <Num label="Vertical padding" icon={<Rows2 />} value={top === bottom ? top : NaN} min={0}
+                onCommit={v => api.setStyle(layer.id, paddingPatch(layer.style, doc.tokens, [0, 2], v + "px"))} />
             </div>
           </Field>
         </>
@@ -1424,6 +1463,7 @@ function Size({
 
 function Num({
   label,
+  icon,
   value,
   min,
   max,
@@ -1432,6 +1472,7 @@ function Num({
   onCommit,
 }: {
   label: string;
+  icon?: ReactNode;
   value: number;
   min?: number;
   max?: number;
@@ -1442,8 +1483,13 @@ function Num({
   const shown = Number.isFinite(value) ? Math.round(value * 100) / 100 : null;
   return (
     <NumberInput className="cs-num" value={shown} min={min} max={max} disabled={disabled} onValueCommit={(v) => v !== null && v !== shown && onCommit(v)}>
-      <NumberInputScrubArea className="cs-num-label">{label}</NumberInputScrubArea>
-      <NumberInputControl className="cs-num-input" aria-label={label} />
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <NumberInputScrubArea className="cs-num-label">{icon ?? label}</NumberInputScrubArea>
+        </TooltipTrigger>
+        <TooltipContent>{label} · Drag to adjust</TooltipContent>
+      </Tooltip>
+      <NumberInputControl className="cs-num-input" aria-label={label} placeholder="Mixed" />
       {suffix && <span className="cs-num-suffix">{suffix}</span>}
     </NumberInput>
   );
