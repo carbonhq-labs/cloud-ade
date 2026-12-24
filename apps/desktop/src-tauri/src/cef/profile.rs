@@ -131,7 +131,7 @@ pub fn migrate() {
 
 fn migrate_in(root: &Path) {
     let Ok(entries) = std::fs::read_dir(root) else { return };
-    for entry in entries.flatten() {
+    for entry in entries.flatten().filter(history::own_dir) {
         let name = entry.file_name().to_string_lossy().into_owned();
         let old = entry.path();
         // Views with a browser of their own, the Board's among them, are not
@@ -238,7 +238,14 @@ mod tests {
         let starting = root.join(uuid::Uuid::new_v4().to_string());
         std::fs::create_dir_all(&starting).unwrap();
         std::fs::create_dir_all(root.join("recordings")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("elsewhere"), root.join(uuid::Uuid::new_v4().to_string())).unwrap();
+        std::fs::create_dir_all(root.join("elsewhere/inside")).unwrap();
+        std::fs::write(root.join("elsewhere/Preferences"), "{}").unwrap();
         migrate_in(&root);
+        assert!(root.join("elsewhere/Preferences").exists());
+        #[cfg(unix)]
+        assert_eq!(std::fs::read_dir(&root).unwrap().flatten().filter(|e| e.file_type().unwrap().is_symlink()).count(), 1, "a link is left alone");
         for id in [&cef, &headless, &named] {
             let kept = root.join(automation::SESSIONS).join(id);
             assert!(kept.join(history::FILE).exists() && kept.join(history::STRIP_FILE).exists());

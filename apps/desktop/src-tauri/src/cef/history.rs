@@ -285,14 +285,20 @@ pub fn clear() -> std::io::Result<()> {
     clear_in(&root.join(super::automation::SESSIONS)).and(clear_in(&root))
 }
 
+/// Whether this is a directory and no link to one.
+pub(super) fn own_dir(entry: &std::fs::DirEntry) -> bool {
+    entry.file_type().is_ok_and(|kind| kind.is_dir())
+}
+
 fn clear_in(sessions: &Path) -> std::io::Result<()> {
-    let missing_is_fine = |e: std::io::Error| if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) { Ok(()) } else { Err(e) };
+    let missing_is_fine = |e: std::io::Error| if e.kind() == ErrorKind::NotFound { Ok(()) } else { Err(e) };
     let entries = match std::fs::read_dir(sessions) {
         Ok(entries) => entries,
         Err(e) => return missing_is_fine(e),
     };
     let mut cleared = Ok(());
-    for entry in entries {
+    // Not through a link: what it leads to is not Carbon's.
+    for entry in entries.filter(|e| e.as_ref().map_or(true, own_dir)) {
         let gone = |path: PathBuf| std::fs::remove_file(path).or_else(missing_is_fine);
         let removed = entry.map(|e| e.path().join(FILE)).and_then(|file| gone(damaged(&file)).and(gone(file)));
         cleared = cleared.and(removed);
@@ -337,8 +343,15 @@ mod tests {
         std::fs::write(damaged(&sessions.join("a").join(FILE)), "[{").unwrap();
         std::fs::write(sessions.join("strip-only").join(STRIP_FILE), "{}").unwrap();
         std::fs::write(sessions.join("a file beside them"), "").unwrap();
+        let elsewhere = std::env::temp_dir().join(format!("carbon-elsewhere-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join(FILE), "[]").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&elsewhere, sessions.join("link")).unwrap();
         assert!(clear_in(&sessions).is_ok());
         assert!(!damaged(&sessions.join("a").join(FILE)).exists());
+        assert!(elsewhere.join(FILE).exists(), "not through a link");
+        std::fs::remove_dir_all(elsewhere).unwrap();
         assert!(!sessions.join("b").join(FILE).exists());
         assert!(sessions.join("strip-only").join(STRIP_FILE).exists());
 

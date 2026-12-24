@@ -53,13 +53,13 @@ function page() {
 }
 
 /// What the button says and what the page around the form does.
-type Around = { button?: string; path?: string; action?: string; title?: string; heading?: string; text?: string; method?: string };
+type Around = { button?: string; path?: string; action?: string; title?: string; heading?: string; text?: string; sends?: Record<string, string>; named?: { name: string; value: string } };
 
 type Drawn = { type?: string; name?: string; autocomplete?: string; label?: string };
 
 /// A form of these inputs, with the agent asking for the first `asked.length`.
 function form(asked: [name: string, label?: string][], inputs: Drawn[], around: Around = {}) {
-  const { button: says = "Go", path = "/login", action = "/login", title = "", heading = "", text = "", method } = around;
+  const { button: says = "Go", path = "/login", action = "/login", title = "", heading = "", text = "", sends = {}, named = { name: "", value: "" } } = around;
   const form = { action: `https://a.test${action}`, method: "post", isConnected: true, innerText: text, getAttribute: () => null, reportValidity: () => true, requestSubmit: () => undefined };
   class Input {
     type = "text"; name = ""; id = ""; autocomplete = ""; placeholder = ""; labels: { innerText: string }[] = [];
@@ -78,13 +78,22 @@ function form(asked: [name: string, label?: string][], inputs: Drawn[], around: 
   class Button { type = "submit"; form = form; isConnected = true; innerText = says; checkVisibility() { return true; } getAttribute() { return null; } }
   const drawn = inputs.map((input) => new Input(input));
   for (const input of drawn) delete (input as { value?: string }).value;
-  const button = new Button();
+  const button = Object.assign(new Button(), named);
   const target = { origin: "https://a.test", fields: asked.map(([name], i) => ({ name, selector: `#${i}` })), submit: "button" };
   const globals = {
     window: {}, location: { origin: target.origin, protocol: "https:", href: `https://a.test${path}` },
     document: { title, querySelectorAll: (selector: string) =>
-      selector === "button" ? [button] : selector.startsWith("h1,") ? (heading ? [{ innerText: heading, checkVisibility: () => true }] : []) : selector === "input[name=_method]" ? (method ? [{ form, value: method }] : []) : selector === "input[type=password]" ? drawn.filter((el) => el.type === "password") : [drawn[Number(selector.slice(1))]] },
+      selector === "button" ? [button] : selector.startsWith("h1,") ? (heading ? [{ innerText: heading, checkVisibility: () => true }] : []) : selector === "input[type=password]" ? drawn.filter((el) => el.type === "password") : [drawn[Number(selector.slice(1))]] },
     HTMLInputElement: Input, HTMLButtonElement: Button, URL, Event,
+    // As a browser counts it: the button pressed is sent too, where it has a name.
+    FormData: class extends Array<[string, string]> {
+      constructor(_: unknown, by: { name: string; value: string }) {
+        super();
+        for (const input of drawn) if (input.name) this.push([input.name, input.value ?? ""]);
+        this.push(...Object.entries(sends));
+        if (by.name) this.push([by.name, by.value]);
+      }
+    },
   };
   const run = (request: object) => runInNewContext(`(${script})(request, "n")`, { ...globals, request: { target, asked: asked.map(([name, label = ""]) => ({ name, label })), ...request } });
   return { run, drawn: drawn as unknown as { typed?: string; name: string; type: string }[], button, login: () => run({ action: "prepare" }).login, signsIn: () => run({ action: "prepare" }).signsIn };
@@ -143,7 +152,7 @@ describe("what Always allow may answer", () => {
     ];
     for (const [path, action] of ways) expect([path, action, signsIn({ button: "Continue", path, action })]).toEqual([path, action, true]);
     expect(signsIn({ button: "Verify", path: "/sessions/two-factor/app", action: "/sessions/two-factor", text: "Authentication code Forgot password? Reset it" }, [["OTP"]], [OTP])).toBe(true);
-    expect(signsIn({ method: "post" })).toBe(true);
+    expect(signsIn({ named: { name: "commit", value: "Log in" }, sends: { csrf: "q8Zk2", remember: "1", locale: "en" } })).toBe(true);
   });
 
   it("leaves a password that confirms something else to the reader", () => {
@@ -160,7 +169,9 @@ describe("what Always allow may answer", () => {
       { button: "Continue", heading: "Sign out of all other sessions", path: "/account/sessions", action: "/account/sessions/end-all" },
       { button: "Continue", path: "/account/sessions/verify", action: "/account/sessions" }, { button: "Continue", path: "/sessions", action: "/sessions" },
       { button: "Sign in", action: "/sessions/end-all" }, { button: "Sign in", action: "/login/email/change" }, { button: "Sign in", action: "/login?action=delete_account" },
-      { button: "Sign in", action: "/session?_method=delete" }, { button: "Sign in", action: "/session", method: "delete" },
+      { button: "Sign in", action: "/session?_method=delete" }, { button: "Continue", action: "/session", sends: { _method: "delete" } },
+      { button: "Continue", action: "/session", named: { name: "_method", value: "delete" } }, { button: "Continue", action: "/session", named: { name: "do", value: "revoke_all" } },
+      { button: "Sign in", sends: { "X-HTTP-Method-Override": "PUT" } }, { button: "Sign in", sends: { intent: "delete-account" } },
       { button: "Sign in", heading: "Keep me on this device, log out elsewhere" }, { button: "Sign in", action: "/%E0%A4%A" },
       { button: "Continue", path: "/settings/sign-in", action: "/settings/sign-in" }, { button: "Sign in", path: "/login#/account/delete" },
     ];

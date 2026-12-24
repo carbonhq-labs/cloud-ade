@@ -47,12 +47,14 @@ const signsIn = () => {
   const act = /\b(delet\w*|deactivat\w*|eras\w*|wip(e|es|ing)|destroy\w*|remov\w*|clos(e|es|ing) (your |my |this |the )?account|transfer\w*|withdraw\w*|send money|pay|payments?|purchas\w*|buy|checkout|(place|submit) (your |my |the )?order|authori[sz]\w*|approv\w*|grant\w*|revok\w*|disabl\w*|unlink\w*|cancel (your |my |this |the )?(account|subscription|membership|plan|order)|sudo|re ?auth\w*|confirm (your |it s |that |access|identity|password|delet)\w*|(sign|log)(ing|ging)? ?(me |you )?out|(chang|updat)(e|es|ing) (your |my |this |the )?(e ?mail|pass\w*|phone|mobile|number|address|user ?name|name|account|details|security|plan))\b/i;
   const page = new URL(location.href), to = new URL(button.getAttribute('formaction') || form.action, location.href);
   const headings = [...document.querySelectorAll('h1,h2,h3,h4,legend,dialog,[role=dialog],[role=alertdialog],[role=heading]')].filter(el => el.checkVisibility()).map(el => el.innerText);
-  let named;
-  try { named = [document.title, ...headings, form.innerText, form.getAttribute('aria-label') ?? '', decodeURIComponent(page.pathname + page.hash), decodeURIComponent(to.pathname + to.search)]; } catch (_) { return false; }
+  let sent, named;
+  // What the form sends besides what is filled, the button's own name and value
+  // with it: one address can sign in, or out, by what a field says.
+  try { sent = [...new FormData(form, button)].filter(([name]) => !fields.some(({el}) => el.name === name)); } catch (_) { return false; }
+  try { named = [...sent.flat().map(String), document.title, ...headings, form.innerText, form.getAttribute('aria-label') ?? '', decodeURIComponent(page.pathname + page.hash), decodeURIComponent(to.pathname + to.search)]; } catch (_) { return false; }
   if (named.some(text => act.test(spaced(text)))) return false;
-  // Rails and others send another verb in a field: the address that signs in signs out with it.
-  const verbs = [...document.querySelectorAll('input[name=_method]')].filter(el => el.form === form).map(el => el.value);
-  if (to.searchParams.has('_method') || verbs.some(verb => verb.toLowerCase() !== 'post')) return false;
+  // Rails and others take another verb than POST from a field, whatever it is.
+  if ([...sent.map(([name]) => name), ...to.searchParams.keys()].some(name => /^(_method|_?http_?method|x[-_]http[-_]method.*)$/i.test(name))) return false;
   // The last part that names signing in, with nothing but its own steps after it.
   const signsInAt = (url, posted) => {
     const parts = decodeURIComponent(url.pathname).split('/').map(part => spaced(part.replace(/\.(php|aspx?|html?|jsp|do|cgi)$/i, '')).trim().toLowerCase()).filter(Boolean);
