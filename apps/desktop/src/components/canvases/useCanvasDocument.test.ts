@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke, listen } from "@/lib/transport";
 import * as save from "./canvasSave";
 import { watchDocs } from "@/lib/servers";
@@ -248,4 +248,65 @@ it("keeps the agent preview out of local edits and undo history", async () => {
   expect(session.get().preview).toBeNull();
   await session.flush();
   expect(JSON.parse(disk).pages[0].background).toBe("green");
+});
+
+describe("an unfinished draft", () => {
+  const preview = JSON.stringify({ version: 1, pages: [{ id: "page-1", name: "Page 1", background: "blue" }], elements: [] });
+  let draft: { base: string; waiting: string } | null;
+  let settle: (args: Record<string, unknown>) => void;
+  beforeEach(() => {
+    draft = { base: disk, waiting: "left" };
+    settle = (args) => {
+      if (args.waiting !== draft?.waiting) throw Error("The agent has continued this draft.");
+      if (args.keep) disk = preview;
+      draft = null;
+    };
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      if (command === "settle_canvas_draft") return settle(args as Record<string, unknown>);
+      if (command === "save_canvas_document") return void (disk = String((args as Record<string, unknown>).content));
+      if (!draft || !(args as Record<string, unknown>).includeWaiting) return disk;
+      return { content: disk, owner: "agent", waiting: draft.waiting, ...(draft.base === disk ? { preview } : {}) };
+    });
+  });
+
+  it("is there when the canvas opens and becomes the canvas when kept", async () => {
+    const session = new CanvasSession(file);
+    await session.load();
+    expect(session.get()).toMatchObject({ waiting: "left", previewOwner: "agent" });
+    expect(session.get().preview?.pages[0].background).toBe("blue");
+    await expect(session.importLayers("page-1", null, [])).rejects.toThrow(/Keep or discard/);
+    await session.settleDraft(true);
+    expect(session.get()).toMatchObject({ waiting: null, preview: null, previewOwner: null });
+    expect(session.get().doc?.pages[0].background).toBe("blue");
+  });
+
+  it("leaves the saved canvas when discarded", async () => {
+    const session = new CanvasSession(file);
+    await session.load();
+    const { doc } = session.get();
+    await session.settleDraft(false);
+    expect(session.get()).toMatchObject({ waiting: null, preview: null, doc });
+    expect(disk).toBe(original);
+  });
+
+  it("shows what the server has after refusing an answer", async () => {
+    const session = new CanvasSession(file);
+    await session.load();
+    draft!.waiting = "continued";
+    await expect(session.settleDraft(true)).rejects.toThrow(/continued/);
+    expect(session.get().waiting).toBe("continued");
+    expect(disk).toBe(original);
+  });
+
+  it("can only be discarded once the reader has edited the canvas", async () => {
+    const session = new CanvasSession(file);
+    await session.load();
+    draft!.base = "older";
+    await session.load(true);
+    expect(session.get()).toMatchObject({ waiting: "left", preview: null, previewOwner: "agent" });
+    session.change(background("green"));
+    await session.flush();
+    expect(session.get()).toMatchObject({ waiting: "left", preview: null, previewOwner: "agent" });
+    expect(session.get().doc?.pages[0].background).toBe("green");
+  });
 });

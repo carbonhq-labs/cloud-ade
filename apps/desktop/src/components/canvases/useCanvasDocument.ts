@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { watchDocs } from "@/lib/servers";
 import { canvasKey, canvasPath, type CanvasFile } from "@/lib/canvasFile";
 import { listen, qualify, serverOfPath } from "@/lib/transport";
-import { readCanvas, readCanvasWithPreview, sharedCanvas } from "./canvasWire";
+import { readCanvas, readCanvasWithPreview, settleCanvasDraft, sharedCanvas } from "./canvasWire";
 import { checkCanvasImportSize } from "./canvasSave";
 import { CanvasSaveClient } from "./canvasSaveClient";
 import { duplicateLayer, readDocument, type Document, type Layer } from "./document";
@@ -13,6 +13,8 @@ type Snapshot = {
   preview: Document | null;
   /** The session drafting `preview`, where the server says. */
   previewOwner: string | null;
+  /** An unfinished draft its agent left for the reader. Without a `preview`, the canvas has changed since and it can only be discarded. */
+  waiting: string | null;
   error: string;
   saving: boolean;
   conflict: boolean;
@@ -46,7 +48,7 @@ const watchedCanvases = new Map<symbol, string>();
 const updateCanvasWatch = () => watchDocs("canvas", [...new Set(watchedCanvases.values())]);
 
 export class CanvasSession {
-  private snapshot: Snapshot = { doc: null, preview: null, previewOwner: null, error: "", saving: false, conflict: false };
+  private snapshot: Snapshot = { doc: null, preview: null, previewOwner: null, waiting: null, error: "", saving: false, conflict: false };
   private listeners = new Set<() => void>();
   private writer: CanvasSaveClient | null = null;
   private persisted: Document | null = null;
@@ -229,9 +231,9 @@ export class CanvasSession {
       )
         return;
       const preview = result.preview ? readDocument(result.preview) : null;
-      const previewOwner = preview ? result.owner : null;
+      const { owner: previewOwner, waiting } = result;
       if (unchanged) {
-        this.update({ preview, previewOwner, error: "" });
+        this.update({ preview, previewOwner, waiting, error: "" });
         return;
       }
       const doc = readDocument(raw);
@@ -243,11 +245,21 @@ export class CanvasSession {
       this.future = [];
       this.group = null;
       this.conflictRevision = null;
-      flushSync(() => this.update({ doc, preview, previewOwner, error: "", conflict: false, saving: false }));
+      flushSync(() => this.update({ doc, preview, previewOwner, waiting, error: "", conflict: false, saving: false }));
     } catch (err) {
       if (key === this.key() && (!refresh || before === this.snapshot.doc)) this.update({ error: String(err) });
     } finally {
       if (!refresh) this.loading = false;
+    }
+  }
+  /** Answers the draft on the board. The read after it shows what the server has, refused or not. */
+  async settleDraft(keep: boolean) {
+    const { waiting } = this.snapshot;
+    if (!waiting) return;
+    try {
+      await settleCanvasDraft(this.args(), waiting, keep);
+    } finally {
+      await this.load(true);
     }
   }
   private refreshIfQueued() {
@@ -292,16 +304,20 @@ export class CanvasSession {
       return { elements, value: copies[0].id };
     });
   }
+  private refuseDuringDraft() {
+    if (!this.snapshot.preview) return;
+    throw Error(this.snapshot.waiting ? "Keep or discard the unfinished draft before editing layers." : "Wait for the canvas preview to finish before editing layers.");
+  }
   private async checkedLayerEdit<T>(edit: (doc: Document) => { elements: Layer[]; value: T }) {
     for (;;) {
       const doc = this.snapshot.doc;
-      if (this.snapshot.preview) throw Error("Wait for the canvas preview to finish before editing layers.");
+      this.refuseDuringDraft();
       if (this.loading || this.discardingDraft || !doc || !this.writer) throw Error("Reopen the canvas to edit its layers.");
       const { elements, value } = edit(doc);
       const next = { ...doc, elements };
       await checkCanvasImportSize(next, this.args());
       if (this.snapshot.doc !== doc) continue;
-      if (this.snapshot.preview) throw Error("Wait for the canvas preview to finish before editing layers.");
+      this.refuseDuringDraft();
       if (this.loading || this.discardingDraft || !this.writer) throw Error("Reopen the canvas to edit its layers.");
       this.change(() => next);
       return value;
@@ -322,7 +338,7 @@ export class CanvasSession {
   }
   private replace(doc: Document) {
     clearTimeout(this.timer);
-    this.update({ doc, preview: null, previewOwner: null, saving: !this.snapshot.conflict });
+    this.update({ doc, preview: null, previewOwner: this.snapshot.waiting && this.snapshot.previewOwner, saving: !this.snapshot.conflict });
     if (!this.snapshot.conflict) this.timer = setTimeout(() => void this.flush(), 250);
   }
   async keepMine() {

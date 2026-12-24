@@ -100,6 +100,8 @@ export type Disk = {
   draft(apply: (doc: Document) => Document, owner?: string): Promise<void>;
   commit(): Promise<void>;
   drop(): Promise<void>;
+  /** The agent's turn ends with its draft unsaved. */
+  rest(): Promise<void>;
 };
 
 /**
@@ -1024,6 +1026,56 @@ export async function runChecks({
     ok("a dropped preview restores the saved layer", !!row("Subtitle") && !document.querySelector("[data-testid=canvas-agent-notice]"));
     await view({ op: "undo" });
     ok("the board takes edits again after cancel", posterLayer(disk.read(), "Title").x === title.x);
+  });
+  await step("unfinished draft", async () => {
+    const notice = () => document.querySelector<HTMLElement>("[data-testid=canvas-agent-notice]");
+    const says = (text: string) => until(() => !!notice()?.textContent?.includes(text));
+    const choose = async (label: string) => click([...notice()!.querySelectorAll("button")].find((b) => b.textContent === label)!);
+    const choices = () => [...(notice()?.querySelectorAll("button") ?? [])].map((b) => b.textContent).join();
+    const pages = () => [...document.querySelectorAll(".ce-page-name")].map((l) => l.textContent).join();
+    const before = disk.read();
+    const extend = (name: string) => (d: Document): Document => ({
+      ...d,
+      pages: [...d.pages, { id: "draft-" + name, name, background: "#ffffff" }],
+      tokens: [...d.tokens, { id: "token-" + name, kind: "Color", name, value: "#ff3366" }],
+    });
+    const added = newLayer("Rectangle", api().view().page, null, 60, 60);
+
+    await disk.draft(extend("Kept"));
+    await disk.draft((d) => ({ ...d, elements: [...d.elements, added] }));
+    ok("a draft being edited offers no choice", await says("Claude is editing") && choices() === "");
+    await until(() => shown(".cs-agent-cursor").length > 0);
+    await disk.rest();
+    ok("a draft left unfinished offers Keep and Discard", await says("Claude left an unfinished draft") && choices() === "Keep,Discard", notice()?.textContent ?? "");
+    ok("the agent leaves the board and its layers finish", await until(() => !shown(".cs-agent-cursor").length && !document.querySelector(".cs-layer[data-building]")));
+    ok("the draft stays on the board, locked and unsaved", pages().includes("Kept") && off(button("Frame")) && JSON.stringify(disk.read()) === JSON.stringify(before));
+    ok("commands say what unlocks it", (await refused({ op: "undo" })).includes("Keep or discard"));
+    await reopen();
+    ok("reopening the canvas finds the draft waiting", await says("unfinished draft") && pages().includes("Kept"));
+
+    await disk.draft(extend("More"));
+    ok("the agent can pick its draft up again", await says("Claude is editing") && choices() === "" && pages().includes("Kept") && pages().includes("More"));
+    await disk.rest();
+    await says("unfinished draft");
+    await choose("Keep");
+    ok("Keep saves the draft", await until(() => !notice()) && disk.read().tokens.some((t) => t.name === "More") && disk.read().elements.some((l) => l.id === added.id));
+    ok("the board takes edits after Keep", !off(button("Frame")) && pages().includes("More"));
+
+    const kept = JSON.stringify(disk.read());
+    await disk.draft(extend("Dropped"));
+    await disk.rest();
+    await says("unfinished draft");
+    await choose("Discard");
+    ok("Discard puts the saved canvas back", await until(() => !notice()) && !pages().includes("Dropped") && JSON.stringify(disk.read()) === kept);
+
+    await disk.draft(extend("Late"));
+    await disk.rest();
+    await says("unfinished draft");
+    await disk.edit((d) => ({ ...d, tokens: d.tokens.map((t) => ({ ...t, value: "#112233" })) }), true);
+    ok("a canvas changed since can only discard the draft", await says("can't be kept") && choices() === "Discard" && !pages().includes("Late") && !off(button("Frame")));
+    await choose("Discard");
+    await until(() => !notice());
+    await disk.edit(() => before, true);
   });
   await step("Ask and comments", async () => {
     await view({ op: "page", id: "page-2" });

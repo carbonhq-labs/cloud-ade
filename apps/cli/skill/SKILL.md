@@ -390,7 +390,9 @@ After each meaningful section, run `canvas screenshot LAYER` (or `canvas preview
 Use `canvas export LAYER --format png --scale 2 --out cover.png` or `canvas export FRAME1 FRAME2 --format pdf --out deck.pdf`. PDF pages follow argument order, one per layer, each the layer's size in points: a 1080×1350 frame prints on a 1080×1350 pt page at `--scale 1`. Each export supports up to 256 pages, 100,000 layer renders and 256 megapixels in total. Use `canvas export --page PAGE_ID --format pdf --out page.pdf` for every top-level layer on a page in document order.
 
 
-When editing a frame for a user, build it in view with `preview layer` and `preview effect`. Each command updates the open board. Use the returned IDs for subsequent edits. `preview read` includes your unsaved layers. Finish with `preview save` to commit the edits together or `preview cancel` to discard them. All Carbon harnesses supply the session ID. Ending the turn discards pending edits.
+When editing a frame for a user, build it in view with `preview layer`, `preview effect`, `preview token` and `preview page`. Each command updates the open board. Use the returned IDs for subsequent edits. `preview read` includes your unsaved layers. Finish with `preview save` to commit the edits together or `preview cancel` to discard them. All Carbon harnesses supply the session ID.
+
+Save or cancel before you end your turn. A draft you leave stays on the board, locked, until the user chooses Keep or Discard. You can continue it in a later turn with any `preview` command, `preview save` or `preview cancel`. If `preview save` finds no draft, the user has already answered: read the canvas again. A direct edit to the saved canvas means the draft can no longer be saved, so make token and page changes through `preview` while you have one. If another agent's draft is waiting, ask the user to answer it. Never cancel it yourself.
 
 Use the `page`, `layer`, `effect`, `token`, `stroke` and `comment` subcommands for document edits. Use `--help` on a group to discover its actions. Headless edits work on the target machine, including with `--machine`.
 

@@ -101,7 +101,7 @@ const file = { project: "/Users/demo/carbon", folder: "", name: "Demo" };
 const projects = [{ name: "Demo", path: file.project, folders: [], icon: null, color: null, pinned: false, space: null, lastSelected: "", remote: null }];
 // `draft` is an agent's preview, kept beside the file as the server keeps it: the document with
 // its unsaved edits, and the content it was drafted on.
-const stored = { content: JSON.stringify(doc), saves: 0, draft: null as { base: string; content: string; owner: string } | null };
+const stored = { content: JSON.stringify(doc), saves: 0, draft: null as { base: string; content: string; owner: string; waiting?: string } | null };
 let threadCrop = "";
 // `?load=/abs/path.canvas.json` starts the faked file from a real canvas, to reproduce what a reader sees.
 const load = new URLSearchParams(location.search).get("load");
@@ -148,6 +148,10 @@ const disk: Disk = {
     stored.draft = null;
     await told();
   },
+  async rest() {
+    if (stored.draft) stored.draft.waiting = crypto.randomUUID();
+    await told();
+  },
 };
 (window as unknown as { __TAURI_EVENT_PLUGIN_INTERNALS__: unknown }).__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
 (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
@@ -156,10 +160,19 @@ const disk: Disk = {
     const wrapped = outer === "server_invoke";
     const cmd = wrapped ? (outerArgs.cmd as string) : outer;
     const args = (wrapped ? outerArgs.args : outerArgs) as Record<string, unknown>;
-    if (cmd === "read_canvas_document")
-      return args.includePreview && stored.draft?.base === stored.content
-        ? { content: stored.content, preview: stored.draft.content, owner: stored.draft.owner }
+    if (cmd === "read_canvas_document") {
+      const { draft } = stored;
+      const fits = draft?.base === stored.content;
+      return args.includePreview && draft && (fits || draft.waiting)
+        ? { content: stored.content, preview: fits ? draft.content : undefined, owner: draft.owner, waiting: draft.waiting }
         : stored.content;
+    }
+    if (cmd === "settle_canvas_draft") {
+      if (!stored.draft || stored.draft.waiting !== args.waiting) throw Error("The agent has continued this draft. Look at it again.");
+      if (args.keep) stored.content = stored.draft.content;
+      stored.draft = null;
+      return null;
+    }
     // Who owns the draft: the editor names the agent from this session's harness.
     if (cmd === "list_session_index_items") return [{ sessionId: agentSession, harness: "claude_code" }, { sessionId: "demo-codex", harness: "codex" }];
     if (cmd === "save_canvas_document") {
@@ -250,6 +263,16 @@ function Demo() {
             }}
           >
             {building ? "Claude is building…" : "Agent builds the poster"}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={async () => {
+              await disk.draft((d) => ({ ...d, elements: d.elements.map((l) => (l.name === "Title" ? { ...l, text: "Good evening" } : l)) }));
+              await disk.rest();
+            }}
+          >
+            Leave a draft
           </Button>
           <Button
             size="sm"
