@@ -328,6 +328,8 @@ unless the user asks.
 
 Before editing, read `carbon canvas guide` once per session. Revisit a section with `carbon canvas guide [workflow|styles|handoff|review]`.
 
+The workflow in short: orient with `layer tree` and `screenshot`, build one group at a time with `preview layer html`, check each with `preview screenshot`, then `preview save`. Don't read whole canvases.
+
 Keep mixed typography on one Text layer. Pass a plain string and optional sorted, non-overlapping runs. Offsets count UTF-16 code units, start inclusive and end exclusive. Gaps inherit the layer style. Setting text without runs clears inline styles.
 
 ```sh
@@ -336,7 +338,7 @@ carbon canvas --canvas Demo layer text-range ID 0 5 '{"color":"#df4040","fontSiz
 carbon canvas --canvas Demo layer info ID
 ```
 
-Range edits merge properties with existing styles. Runs accept color, fontFamily, fontWeight, fontStyle, fontSize, letterSpacing, lineHeight, textTransform, textDecoration and WebkitTextStroke as CSS strings. Use backgroundImage with a horizontal two-color gradient such as `linear-gradient(90deg, #123456, #abcdef)`. Both layer info and canvas read include the ranges.
+Range edits merge properties with existing styles. Runs accept color, fontFamily, fontWeight, fontStyle, fontSize, letterSpacing, lineHeight, textTransform, textDecoration and WebkitTextStroke as CSS strings. Use backgroundImage with a horizontal two-color gradient such as `linear-gradient(90deg, #123456, #abcdef)`. `layer info` includes the ranges.
 
 Before styling text, run `carbon canvas --canvas NAME fonts --used` and prefer those families.
 Check each candidate with `carbon canvas fonts "Helvetica Neue" "Carbon Sans Variable" system-ui`.
@@ -361,12 +363,14 @@ layout fallbacks, unsupported paints and effects, and unavailable variables.
 
 Use `carbon canvas projects` to find attached project paths. Inside an attached project, `carbon canvas list` lists its library. Use `--project PATH` and `--folder FOLDER` to target another location. `create` returns a name. Pass it back with `--canvas NAME`. `rename NEW_NAME` renames the target canvas; use the new name after it. Document reads and edits return JSON with a revision. Pass `--revision REV` when an edit depends on a previous read.
 
-On large canvases, prefer compact layer queries over `read`. All four work under `canvas preview layer` to include unsaved edits.
+Use these compact layer queries rather than `read`: a whole read of a large canvas returns megabytes. All four work under `canvas preview layer` to include unsaved edits.
 
 - `layer tree [ID | --page PAGE] [--depth N]` returns rows in outline order. Depth zero shows roots. Sizes are authored CSS values.
 - `layer find [--name GLOB] [--kind KIND] [--text SUBSTRING] [--page PAGE] [--within ID]` combines case-sensitive filters. Quote name patterns (`*` and `?`). The subtree includes its root. Each match includes its page ID and ancestor path.
-- `layer info ID` returns the full layer, including effects, token references, parent ID and child IDs.
+- `layer info ID` returns the full layer, including effects, token references, parent ID and child IDs. An image, video or React layer can hold megabytes: add `--no-images`, here and on `effect list ID`.
 - `layer list --parent ID` returns summaries of direct children.
+
+When you need every layer, narrow the read. `read --page PAGE` returns `{page, layers, tokens}`: that page with its strokes and comments, its layers and the canvas tokens. `read --no-images` replaces each embedded image and video, and each data URL in a React layer's code or CSS, with a note such as `omitted image/png, 812 KB`. Use `screenshot` to see one. Alone it returns `{pages, layers, tokens}`. Both flags work together, and on `preview read` for your draft. Neither answer is a canvas file, so never write it back. React source with omitted files is incomplete: run `layer info ID` without the flag before editing it.
 
 Wrap sibling elements in one div and write one visual group per call with `canvas layer html PAGE [--parent ID] --file card.html`. It takes HTML or the JSX `export-jsx` writes. Use `--markup STRING` or `-` for stdin. For example, `canvas preview layer html PAGE --markup '<div style="display:flex;gap:12px;padding:8px"><span>Inbox</span><span>3</span></div>'` adds an editable row and returns its layer IDs in document order. Use divs for flex, grid or block frames, plain text, span or p for text, img with an embedded raster data URL for an image fill, and inline SVG for editable vectors. Text takes `<br>` and styled inner spans as runs. Use inline styles and bind a whole property to a named canvas token with `var(--name)`. A background of colors, gradients or embedded images becomes fills; box-shadow, filter, backdrop-filter, border, outline and -webkit-text-stroke become effects; `position: absolute` with pixel `left` and `top` places a layer in a free frame. Unsupported declarations fail the group.
 
@@ -390,9 +394,9 @@ After each meaningful section, run `canvas screenshot LAYER` (or `canvas preview
 Use `canvas export LAYER --format png --scale 2 --out cover.png` or `canvas export FRAME1 FRAME2 --format pdf --out deck.pdf`. PDF pages follow argument order, one per layer, each the layer's size in points: a 1080×1350 frame prints on a 1080×1350 pt page at `--scale 1`. Each export supports up to 256 pages, 100,000 layer renders and 256 megapixels in total. Use `canvas export --page PAGE_ID --format pdf --out page.pdf` for every top-level layer on a page in document order.
 
 
-When editing a frame for a user, build it in view with `preview layer`, `preview effect`, `preview token` and `preview page`. Each command updates the open board. Use the returned IDs for subsequent edits. `preview read` includes your unsaved layers. Finish with `preview save` to commit the edits together or `preview cancel` to discard them. All Carbon harnesses supply the session ID.
+When editing a frame for a user, build it in view with `preview layer`, `preview effect`, `preview token` and `preview page`. Each command updates the open board. Use the returned IDs for subsequent edits. Check each section with `preview screenshot LAYER` and `preview layer tree LAYER`, which include your unsaved layers. Finish with `preview save` to commit the edits together or `preview cancel` to discard them. All Carbon harnesses supply the session ID.
 
-Save or cancel before you end your turn. A draft you leave stays on the board, locked, until the user chooses Keep or Discard. You can continue it in a later turn with any `preview` command, `preview save` or `preview cancel`. If `preview save` finds no draft, the user has already answered: read the canvas again. A direct edit to the saved canvas means the draft can no longer be saved, so make token and page changes through `preview` while you have one. If another agent's draft is waiting, ask the user to answer it. Cancel it only if they tell you to.
+Save or cancel before you end your turn. A draft you leave stays on the board, locked, until the user chooses Keep or Discard. You can continue it in a later turn with any `preview` command, `preview save` or `preview cancel`. If `preview save` finds no draft, the user has already answered: run `layer tree` again to see what the canvas holds now. A direct edit to the saved canvas means the draft can no longer be saved, so make token and page changes through `preview` while you have one. If another agent's draft is waiting, ask the user to answer it. Cancel it only if they tell you to.
 
 Use the `page`, `layer`, `effect`, `token`, `stroke` and `comment` subcommands for document edits. Use `--help` on a group to discover its actions. Headless edits work on the target machine, including with `--machine`.
 

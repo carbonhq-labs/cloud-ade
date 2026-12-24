@@ -9,6 +9,13 @@ describe("project canvas documents", () => {
     expect(doc.pages).toHaveLength(1);
     expect(readDocument(JSON.stringify(doc))).toEqual(doc);
   });
+  it("refuses a partial CLI read written over the file, even with its version put back", () => {
+    const { pages, tokens } = readDocument(legacy);
+    const layers = [newLayer("Frame", pages[0].id, null, 0, 0)];
+    expect(readDocument(JSON.stringify({ version: 1, pages, tokens, elements: layers })).elements).toHaveLength(1);
+    for (const part of [{ page: pages[0], layers, tokens }, { pages, layers, tokens }])
+      expect(() => readDocument(JSON.stringify({ version: 1, ...part }))).toThrow("Unsupported canvas format");
+  });
   it("round trips page markup and rejects a stroke with malformed coordinates", () => {
     const doc = readDocument(legacy);
     doc.pages[0].strokes = [{ id: "stroke", points: [[-4.5, 22], [17, 30]] }];
