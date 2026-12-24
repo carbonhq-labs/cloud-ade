@@ -189,6 +189,7 @@ export function useCanvasTransfer({
   }, [root, surface.board]);
   return {
     notice,
+    say: setNotice,
     input,
     files: (list: File[]) => void insert(list).catch(fail),
     pick: () => void pick().catch(fail),
