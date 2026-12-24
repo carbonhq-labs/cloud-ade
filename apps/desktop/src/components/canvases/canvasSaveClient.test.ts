@@ -410,7 +410,7 @@ it("keeps the worker alive through a queued refresh after the last tab closes", 
   const firstRead = session.load(true);
   void session.load(true);
   close();
-  await tick();
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
   expect(SaveWorker.instances[0].terminated).toBe(false);
   finish(disk);
   await firstRead;
@@ -456,4 +456,35 @@ it("publishes an edit and the end of its save, and nothing for the save starting
   close();
   expect(seen.map((s) => s.saving)).toEqual([true, false]);
   expect(seen[0].doc).toBe(seen[1].doc);
+});
+
+it("reads nothing back after its own gzip save, and hashes each saved revision once", async () => {
+  disk = original + " ".repeat(1 << 20);
+  const sha = (raw: string) => createHash("sha256").update(raw).digest("hex");
+  let sent = 0;
+  const plain = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command !== "read_canvas_document") return plain(command, args);
+    if (args?.known === sha(disk)) return { unchanged: true };
+    sent++;
+    return disk;
+  });
+  const session = new CanvasSession(file);
+  await session.load();
+  // Large enough that the save after this one is compressed too.
+  session.change((doc) => ({ ...doc, elements: [{ ...newLayer("Text", "page-1", null, 0, 0), text: "é".repeat(1 << 20) }] }));
+  await session.flush();
+  const digest = vi.spyOn(crypto.subtle, "digest");
+  try {
+    const doc = session.get().doc;
+    await session.load(true);
+    expect(session.get().doc).toBe(doc);
+    expect(sent).toBe(1);
+    session.change(background("green"));
+    await session.flush();
+    expect(invoke).toHaveBeenLastCalledWith("save_canvas_document_gzip", expect.anything());
+    expect(digest).toHaveBeenCalledTimes(1);
+  } finally {
+    digest.mockRestore();
+  }
 });

@@ -459,6 +459,7 @@ pub(crate) async fn render_selection(
 
 /// Return a matching saved revision and preview together, including on reconnect.
 /// A preview comes with `owner`, the session drafting it, so the editor can name the agent.
+/// `known` is the revision the editor already holds: a file still at it is not sent again.
 #[cfg(any(feature = "desktop", feature = "serve"))]
 pub(crate) async fn editor_document(
     project: String,
@@ -468,15 +469,25 @@ pub(crate) async fn editor_document(
     include_preview: bool,
     include_waiting: bool,
     gzip: bool,
+    known: Option<String>,
 ) -> Result<Value, crate::Fail> {
     let key = (project, folder, name);
-    let raw = library::read(key.0.clone(), key.1.clone(), key.2.clone(), archived).await?;
+    let mut raw = library::read(key.0.clone(), key.1.clone(), key.2.clone(), archived).await?;
+    let mut unchanged = false;
+    if let Some(known) = known {
+        (raw, unchanged) = tokio::task::spawn_blocking(move || {
+            let same = library::revision(&raw) == known;
+            (raw, same)
+        })
+        .await
+        .context("Canvas read stopped")?;
+    }
     let slot = if include_preview && !archived {
         DRAFTS.lock().await.get(&key).cloned()
     } else {
         None
     };
-    encode_editor_document(raw, slot.as_deref(), include_waiting, gzip).await
+    encode_editor_document(raw, slot.as_deref(), include_waiting, gzip, unchanged).await
 }
 
 /// Only send a preview that still matches the saved revision. A waiting one that no longer does
@@ -488,23 +499,29 @@ async fn encode_editor_document(
     slot: Option<&PreviewSlot>,
     include_waiting: bool,
     gzip: bool,
+    unchanged: bool,
 ) -> Result<Value, crate::Fail> {
     let draft = slot.and_then(|slot| slot.draft.borrow().clone().map(|draft| (draft, &slot.owner)));
     let shown = draft.filter(|(draft, _)| match draft.waiting {
         Some(_) => include_waiting,
         None => draft.base == raw,
     });
-    let Some((draft, owner)) = shown else {
-        return Ok(Value::String(library::encode_wire(raw, gzip).await?));
+    let shown = shown.map(|(draft, owner)| (draft.base == raw, draft, owner));
+    let content = if unchanged { None } else { Some(library::encode_wire(raw, gzip).await?) };
+    let mut reply = match (content, &shown) {
+        (Some(content), None) => return Ok(Value::String(content)),
+        (Some(content), Some(_)) => json!({ "content": content }),
+        (None, _) => json!({ "unchanged": true }),
     };
-    let mut reply = json!({"owner": owner});
-    if draft.base == raw {
-        reply["preview"] = library::encode_wire(draft.content.clone(), gzip).await?.into();
+    if let Some((fits, draft, owner)) = shown {
+        reply["owner"] = json!(owner);
+        if fits {
+            reply["preview"] = library::encode_wire(draft.content.clone(), gzip).await?.into();
+        }
+        if let Some(waiting) = &draft.waiting {
+            reply["waiting"] = json!(waiting);
+        }
     }
-    if let Some(waiting) = &draft.waiting {
-        reply["waiting"] = json!(waiting);
-    }
-    reply["content"] = library::encode_wire(raw, gzip).await?.into();
     Ok(reply)
 }
 
@@ -1251,11 +1268,19 @@ mod preview_tests {
         let slot = drafting("session-a", "saved", "draft", None, &Sink::new(|_, _| {}));
         for include_waiting in [false, true] {
             assert_eq!(
-                encode_editor_document("saved".into(), Some(&slot), include_waiting, false).await?,
+                encode_editor_document("saved".into(), Some(&slot), include_waiting, false, false).await?,
                 json!({"content":"saved","preview":"draft","owner":"session-a"})
             );
             assert_eq!(
-                encode_editor_document("new revision".into(), Some(&slot), include_waiting, false).await?,
+                encode_editor_document("saved".into(), Some(&slot), include_waiting, false, true).await?,
+                json!({"unchanged":true,"preview":"draft","owner":"session-a"})
+            );
+            assert_eq!(
+                encode_editor_document("saved".into(), None, include_waiting, false, true).await?,
+                json!({"unchanged":true})
+            );
+            assert_eq!(
+                encode_editor_document("new revision".into(), Some(&slot), include_waiting, false, false).await?,
                 json!("new revision")
             );
         }
@@ -1266,16 +1291,26 @@ mod preview_tests {
     #[tokio::test]
     async fn a_waiting_draft_reaches_only_an_app_that_can_end_it() -> anyhow::Result<()> {
         let slot = drafting("session-a", "saved", "draft", Some("left"), &Sink::new(|_, _| {}));
-        let read = |raw: &str, include_waiting| encode_editor_document(raw.to_owned(), Some(&slot), include_waiting, false);
+        let read = |raw: &str, include_waiting, unchanged| encode_editor_document(raw.to_owned(), Some(&slot), include_waiting, false, unchanged);
         assert_eq!(
-            read("saved", true).await?,
+            read("saved", true, false).await?,
             json!({"content":"saved","preview":"draft","owner":"session-a","waiting":"left"})
         );
         assert_eq!(
-            read("new revision", true).await?,
+            read("new revision", true, false).await?,
             json!({"content":"new revision","owner":"session-a","waiting":"left"})
         );
-        assert_eq!(read("saved", false).await?, json!("saved"));
+        assert_eq!(read("saved", false, false).await?, json!("saved"));
+        // A file the editor already holds is not sent again, and its draft still is.
+        assert_eq!(
+            read("saved", true, true).await?,
+            json!({"unchanged":true,"preview":"draft","owner":"session-a","waiting":"left"})
+        );
+        assert_eq!(
+            read("new revision", true, true).await?,
+            json!({"unchanged":true,"owner":"session-a","waiting":"left"})
+        );
+        assert_eq!(read("saved", false, true).await?, json!({"unchanged":true}));
         Ok(())
     }
 
@@ -1527,7 +1562,7 @@ mod preview_tests {
         let token = |name: &str| json!({"op":"token","args":{"op":"add","kind":"Color","name":name,"value":"#112233"}});
         let save = || json!({"op":"save"});
         let shown = |canvas: &str| {
-            let read = editor_document(project.clone(), String::new(), canvas.to_owned(), false, true, true, false);
+            let read = editor_document(project.clone(), String::new(), canvas.to_owned(), false, true, true, false, None);
             async move { read.await.map_err(|_| anyhow!("Could not read the canvas")) }
         };
         let waiting = |canvas: &str| {
