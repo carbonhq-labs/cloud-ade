@@ -36,3 +36,8 @@ it("preserves a file-only or annotation-only task", () => {
   restoreAnnotations(tray, [{ id: "pin" } as PendingAnnotation]);
   expect(newTaskProject(projects, box, "/other")).toBe(box);
 });
+
+it("never moves a fresh task to another machine because a folder shares a project's name", () => {
+  const remoteOnly = groupProjects([{ ...local, name: "app", path: box }, { ...local, name: "Other", path: "/other" }]);
+  expect(newTaskProject(remoteOnly, "/other", "/tmp/app")).toBe("/other");
+});

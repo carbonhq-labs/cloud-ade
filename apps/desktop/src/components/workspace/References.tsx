@@ -10,6 +10,7 @@ import { taskPreferences } from "@/lib/taskPreferences";
 import { activateTab, useBrowserTabs } from "@/lib/browser";
 import { canvasPath } from "@/lib/canvasFile";
 import { basename } from "@/lib/format";
+import { folderNameOf } from "@/lib/projectFolders";
 import { openIssue } from "@/lib/issue";
 import { safeLinkUrl } from "@/lib/linkMark";
 import { linkUsesSystem, openLink } from "@/lib/openLink";
@@ -97,7 +98,7 @@ function Link(props: ComponentProps<"a">) {
       const pull = pr ?? (mark?.number === number ? mark : mark?.others?.find(p => p.number === number));
       if (!pull) return [];
       const slug = pr?.url.match(/^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/pull\//)?.[1] ?? slugFor(t.projectPath);
-      const name = basename(slug || t.projectPath);
+      const name = (slug ? basename(slug) : folderNameOf(t.projectPath)) ?? "";
       if (qualifier && qualifier !== name.toLowerCase() && qualifier !== slug?.toLowerCase()) return [];
       return [{ t, pull, pr, name }];
     });
@@ -143,7 +144,7 @@ export function ThreadPullSummary({ text }: { text: string }) {
   if (!mark) return null;
   const pull = (data.pullOwner === sessionId && data.pulls.find(p => p.number === mark.number)) || mark;
   const slug = githubSlug(data.projects.find(p => p.path === thread.projectPath)?.remote);
-  const repo = basename(slug || thread.projectPath);
+  const repo = (slug ? basename(slug) : folderNameOf(thread.projectPath)) ?? "";
   const name = repo + "#" + pull.number;
   const mentions = text.match(/(?:[\w.-]+\/)?[\w.-]+#\d+|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/gi);
   if (!mentions?.some(value => value.toLowerCase() === name.toLowerCase() ||

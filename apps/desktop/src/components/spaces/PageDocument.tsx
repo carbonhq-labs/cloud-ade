@@ -1,6 +1,6 @@
 import { useMarkdownView } from "@/lib/viewPreferences";
 import { ShareCopy } from "@/components/cloud/SharedItems";
-import { pathBasename } from "@/lib/paths";
+import { folderNameOf } from "@/lib/projectFolders";
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, Code2, Eye, FileText, Folder, History, Loader2, Link2, ListTree, MessageSquarePlus, MoreHorizontal, PanelTop, Presentation, Paperclip, SlidersHorizontal, Star, Trash2, Undo2, type LucideIcon } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -187,7 +187,10 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
   };
   const status = draft.saving ? "Saving…" : draft.conflict ? "Draft kept" : isDirty ? "Unsaved changes" : "Saved";
   const projectOptions = [...new Map([
-    ...draft.projectPaths.map((path) => ({ path, name: pathBasename(path) || path })),
+    ...draft.projectPaths.flatMap((path) => {
+      const name = folderNameOf(path);
+      return name === null ? [] : [{ path, name }];
+    }),
     ...projects.filter((project) => serverOfPath(project.path) === page.server),
   ].map((project) => [project.path, project])).values()];
 
