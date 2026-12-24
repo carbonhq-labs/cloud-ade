@@ -5,6 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { RowAge } from "@/components/sidebar/ThreadContent";
+import { projectOf } from "@/lib/projectFolders";
 import type { Project, SessionIndexItem as Thread } from "@/types/events";
 import { ThreadActivity } from "./ThreadActivity";
 import { OwnerAvatar } from "./SessionCard";
@@ -37,7 +38,7 @@ export function ThreadList({ detail, threads, projects, busy, stopped, locked, s
   const [folded, setFolded] = useState<string[]>([]);
   if (detail) return <>{detail}</>;
   const term = query?.trim().toLowerCase();
-  const matches = threads.filter(t => (!project || t.projectPath === project) &&
+  const matches = threads.filter(t => (!project || projectOf(projects, t.projectPath)?.path === project) &&
     (!term || [t.title, searchText(t)]
       .join(" ").toLowerCase().includes(term)));
   const groups = ["Working", "Ready", "Stopped"].map(name => ({

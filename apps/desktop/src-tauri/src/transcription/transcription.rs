@@ -106,12 +106,16 @@ pub enum TranscribeOutcome {
     },
 }
 
+struct ActiveRecording {
+    mic: Recording,
+    live: Live,
+    secret: bool,
+}
+
 /// Recorder and loaded model, held for the process.
 #[derive(Default)]
 pub struct TranscriptionState {
-    recording: Mutex<Option<Recording>>,
-    /// The recording's live decode, beside it for its whole life.
-    live: Mutex<Option<Live>>,
+    recording: Mutex<Option<ActiveRecording>>,
     engine: Engine,
     /// What [`stop_on_sleep`] made of a recording it closed, waiting for that
     /// client's stop: the window's first, the server's second. One each, so a
@@ -332,18 +336,20 @@ pub enum StartRefusal {
 #[tauri::command]
 pub async fn start_transcription(
     state: State<'_, TranscriptionState>,
+    secret: Option<bool>,
 ) -> Result<Option<StartRefusal>, String> {
     let _starting = state.starting.lock().await;
     if HOST_OWNS.load(std::sync::atomic::Ordering::SeqCst) && state.recording.lock().await.is_some() {
         return Err("Another client is dictating. Stop dictation there first.".into());
     }
-    open_recorder(&state, false).await
+    open_recorder(&state, false, secret.unwrap_or_default()).await
 }
 
 /// Clear an earlier interruption only for the client starting this recording.
 async fn open_recorder(
     state: &TranscriptionState,
     host: bool,
+    secret: bool,
 ) -> Result<Option<StartRefusal>, String> {
     use std::sync::atomic::Ordering::SeqCst;
     let sleeps = SLEEPS.load(SeqCst);
@@ -379,8 +385,7 @@ async fn open_recorder(
     if SLEEPS.load(SeqCst) != sleeps {
         return Err("The computer went to sleep.".into());
     }
-    *slot = Some(recording);
-    *state.live.lock().await = Some(live);
+    *slot = Some(ActiveRecording { mic: recording, live, secret });
     // Armed before the slot opens: a stop or sleep taking the recording then
     // restores after this ticket and voids it, where armed later it would mute
     // a machine whose microphone had already closed.
@@ -443,7 +448,8 @@ pub async fn answer_host(cmd: &str, args: &serde_json::Value) -> Option<Result<s
         if !owns && state.recording.lock().await.is_some() {
             return Some(Err("Carbon is already dictating.".into()));
         }
-        let started = open_recorder(&state, true).await;
+        let secret = args["secret"].as_bool().unwrap_or_default();
+        let started = open_recorder(&state, true, secret).await;
         HOST_OWNS.store(owns || matches!(started, Ok(None)), SeqCst);
         return Some(started.and_then(json));
     }
@@ -556,20 +562,19 @@ async fn finish_recording(
         return Ok(outcome);
     }
     let recording = state.recording.lock().await.take();
-    let live = state.live.lock().await.take();
 
     // Not `Text("")`, which the frontend takes as success: it plays the closing
     // tone and appends nothing, which is the one shape every other outcome here
     // exists to prevent. Unreachable through the UI, since stop is only drawn
     // while recording — but the command is public and this is the honest answer.
-    let Some(recording) = recording else {
+    let Some(ActiveRecording { mic, live, secret }) = recording else {
         // Nothing was recording, but something may still be muted — a stop
         // arriving twice must not leave the speakers off.
         restore_other_audio().await;
         return Ok(TranscribeOutcome::Empty);
     };
 
-    let captured = recording.finish().map_err(|e| e.to_string());
+    let captured = mic.finish().map_err(|e| e.to_string());
 
     // The moment the microphone closes, not once the model has finished:
     // transcribing takes seconds and there is nothing left to keep out of.
@@ -581,29 +586,24 @@ async fn finish_recording(
     };
 
     // Sent before the save, so the worker finalizes while the file is written.
-    let heard = live.map(|live| live.finish(unpulled));
+    let pending = live.finish(unpulled);
+    let saved = save_for_retry(&audio, secret).await;
+    let heard = pending.heard().await;
+    Ok(transcribe_audio(&state, audio, saved, heard, "app").await)
+}
 
-    // Parked before the model is even resolved, at any length. The samples used
-    // to travel into the engine by value, so a failed run took them with it and
-    // the only cure left was saying the whole thing again.
-    //
-    // Best effort: a recording that cannot be written is worth a line in the log
-    // and carrying on, since the alternative is a full disk taking down a
-    // dictation that would otherwise have worked perfectly.
-    let saved = match recordings::save(&audio).await {
+/// A secret must stay in memory even if transcription fails or the machine sleeps.
+async fn save_for_retry(audio: &[f32], secret: bool) -> Option<PathBuf> {
+    if secret {
+        return None;
+    }
+    match recordings::save(audio).await {
         Ok(path) => Some(path),
         Err(e) => {
             eprintln!("[recording save err] {e:#}");
             None
         }
-    };
-
-    let heard = match heard {
-        Some(pending) => pending.heard().await,
-        None => None,
-    };
-
-    Ok(transcribe_audio(&state, audio, saved, heard, "app").await)
+    }
 }
 
 /// Runs a saved recording through the model again.
@@ -655,14 +655,13 @@ pub async fn transcription_level(state: State<'_, TranscriptionState>) -> Result
         .lock()
         .await
         .as_ref()
-        .map_or(0.0, |r| r.level()))
+        .map_or(0.0, |r| r.mic.level()))
 }
 
 /// Drops a recording without transcribing it.
 #[tauri::command]
 pub async fn cancel_transcription(state: State<'_, TranscriptionState>) -> Result<(), String> {
     state.recording.lock().await.take();
-    state.live.lock().await.take();
     restore_other_audio().await;
 
     Ok(())
@@ -706,9 +705,10 @@ fn suspend(app: &AppHandle) {
     // bare `blocking_lock` here panics, quitting the app on every sleep (#624).
     tokio::task::block_in_place(|| {
         let state = app.state::<TranscriptionState>();
-        let Some(recording) = state.recording.blocking_lock().take() else { return };
-        let tap = recording.close();
-        let live = state.live.blocking_lock().take();
+        let Some(ActiveRecording { mic, live, secret }) = state.recording.blocking_lock().take() else {
+            return;
+        };
+        let tap = mic.close();
         let host = HOST_OWNS.load(SeqCst);
         // Held while the task is spawned, so a stop the event prompts cannot
         // look before the outcome is in the slot.
@@ -720,9 +720,8 @@ fn suspend(app: &AppHandle) {
             let outcome = match tauri::async_runtime::spawn_blocking(move || tap.take()).await {
                 Ok(Ok((Some(audio), _))) => TranscribeOutcome::Failed {
                     message: "the computer went to sleep".into(),
-                    audio_path: recordings::save(&audio)
+                    audio_path: save_for_retry(&audio, secret)
                         .await
-                        .ok()
                         .map(|p| p.to_string_lossy().into_owned()),
                 },
                 Ok(Ok((None, _))) => TranscribeOutcome::NoAudio,
@@ -782,11 +781,10 @@ fn interrupt_on_sleep(app: &AppHandle) {
     use tauri::{Emitter, Manager};
     SLEEPS.fetch_add(1, SeqCst);
     let state = app.state::<TranscriptionState>();
-    let Some(recording) = state.recording.blocking_lock().take() else {
+    let Some(ActiveRecording { mic, live, secret }) = state.recording.blocking_lock().take() else {
         return;
     };
-    let tap = recording.close();
-    let live = state.live.blocking_lock().take();
+    let tap = mic.close();
     let host = HOST_OWNS.load(SeqCst);
     // Held while the task is spawned, so a stop the event prompts cannot
     // look before the outcome is in the slot.
@@ -798,9 +796,8 @@ fn interrupt_on_sleep(app: &AppHandle) {
         let outcome = match tauri::async_runtime::spawn_blocking(move || tap.take()).await {
             Ok(Ok((Some(audio), _))) => TranscribeOutcome::Failed {
                 message: "the computer went to sleep".into(),
-                audio_path: recordings::save(&audio)
+                audio_path: save_for_retry(&audio, secret)
                     .await
-                    .ok()
                     .map(|p| p.to_string_lossy().into_owned()),
             },
             Ok(Ok((None, _))) => TranscribeOutcome::NoAudio,
@@ -877,6 +874,11 @@ mod bench {
     use std::time::Instant;
 
     use super::*;
+
+    #[tokio::test]
+    async fn secret_audio_has_no_retry_file() {
+        assert!(save_for_retry(&[0.5; 160], true).await.is_none());
+    }
 
     /// Stop-to-text by stage, on a real model and a WAV clip. Needs a model on
     /// disk, so ignored; run with

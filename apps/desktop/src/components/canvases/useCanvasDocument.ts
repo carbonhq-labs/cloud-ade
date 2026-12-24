@@ -6,6 +6,7 @@ import { listen, qualify, serverOfPath } from "@/lib/transport";
 import { readCanvas, readCanvasWithPreview, sharedCanvas } from "./canvasWire";
 import { checkCanvasImportSize } from "./canvasSave";
 import { CanvasSaveClient } from "./canvasSaveClient";
+import { reuseUnchanged } from "./reuseUnchanged";
 import { duplicateLayer, readDocument, type Document, type Layer } from "./document";
 
 type Snapshot = {
@@ -60,6 +61,9 @@ export class CanvasSession {
   private refreshAgain = false;
   private history: Document[] = [];
   private future: Document[] = [];
+  /** History entries an outside change followed, rather than one of the reader's edits. */
+  private outside = new WeakSet<Document>();
+  private saves = 0;
   private loading = false;
   private discardingDraft = false;
   private archived = false;
@@ -219,28 +223,40 @@ export class CanvasSession {
       if (before !== this.persisted || this.snapshot.conflict) return;
     } else this.loading = true;
     try {
-      const result = await readCanvasWithPreview(this.args());
+      const writer = this.writer;
+      const saves = this.saves;
+      const result = await readCanvasWithPreview(this.args(), refresh && before && writer ? () => writer.revision() : undefined);
       const raw = result.content;
-      const unchanged = refresh && before && await this.writer?.matches(raw);
+      const unchanged = raw === null || (refresh && before && await this.writer?.matches(raw));
       if (key !== this.key()) return;
       if (
         refresh &&
         (this.loading || this.writing || before !== this.snapshot.doc || before !== this.persisted)
       )
         return;
+      // An edit undone and saved during the read leaves the same document over older content.
+      if (refresh && saves !== this.saves) {
+        this.refreshAgain = true;
+        return;
+      }
       const preview = result.preview ? readDocument(result.preview) : null;
       const previewOwner = preview ? result.owner : null;
       if (unchanged) {
         this.update({ preview, previewOwner, error: "" });
         return;
       }
-      const doc = readDocument(raw);
+      const read = readDocument(raw);
+      const doc = refresh && before ? reuseUnchanged(before, read) : read;
       this.persisted = doc;
       this.writer?.dispose();
       this.writer = new CanvasSaveClient(raw, doc);
       this.chars = raw.length;
-      this.history = [];
-      this.future = [];
+      if (!refresh) this.history = [];
+      else if (before && doc !== before) {
+        this.outside.add(before);
+        this.remember(before);
+      }
+      if (doc !== before) this.future = [];
       this.group = null;
       this.conflictRevision = null;
       flushSync(() => this.update({ doc, preview, previewOwner, error: "", conflict: false, saving: false }));
@@ -261,6 +277,13 @@ export class CanvasSession {
       if (this.input === input) this.input = null;
     });
   }
+  private remember(doc: Document) {
+    this.history.push(doc);
+    if (this.history.length <= 80) return;
+    // An agent saving a hundred times folds into fewer steps before it costs the reader one.
+    const run = this.history.findIndex((entry, i) => i > 0 && this.outside.has(entry) && this.outside.has(this.history[i - 1]));
+    this.history.splice(Math.max(run, 0), 1);
+  }
   change = (apply: (doc: Document) => Document, group?: string | Element) => {
     const old = this.snapshot.doc;
     if (!old || this.loading || this.discardingDraft) return;
@@ -269,8 +292,7 @@ export class CanvasSession {
     const key = group ?? this.input;
     const now = Date.now();
     if (!key || key !== this.group || now - this.groupedAt > 500) {
-      this.history.push(old);
-      if (this.history.length > 80) this.history.shift();
+      this.remember(old);
     }
     this.group = key;
     this.groupedAt = now;
@@ -380,6 +402,7 @@ export class CanvasSession {
           throw err;
         }
         this.persisted = doc;
+        this.saves++;
       }
     } catch (err) {
       const error = String(err);

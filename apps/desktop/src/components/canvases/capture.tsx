@@ -111,7 +111,7 @@ export async function prepare(doc: Document, board: HTMLElement, group: string, 
         content = children.get(layer.id)?.filter(l => needed.has(l.id) || inFlow).map(l => layout(l, inFlow));
       }
       return <div key={layer.id} ref={el => { if (el && onPath) measured.set(layer.id, el); }}
-        style={{ ...boardLayerStyle(layer, doc.tokens, flow), rotate: "none" }}>{content}</div>;
+        style={{ ...boardLayerStyle(layer, doc.tokens, flow), rotate: "none", scale: "none" }}>{content}</div>;
     }
     const roots = new Set(paths.filter(p => p.length > 1).map(p => p[0]));
     const mounted = await mount(board, Array.from(roots, root => layout(root, false)), pending);
@@ -147,7 +147,8 @@ export async function prepare(doc: Document, board: HTMLElement, group: string, 
       else body = children.get(layer.id)?.map(child => paint(child, usesFlow(layer)));
       return <div key={layer.id} data-layer={layer.id} style={{ ...boardLayerStyle(layer, doc.tokens, flow), ...printedText(layer), ...fixed }}>{body}</div>;
     }
-    let tree = paint(selected, false, { ...(path.length > 1 && boxes.get(selected.id)), visibility: "visible" });
+    const hidden = path.some(l => l.style.visibility === "hidden");
+    let tree = paint(selected, false, { ...(path.length > 1 && boxes.get(selected.id)), visibility: hidden ? "hidden" : "visible" });
     for (const ancestor of path.slice(0, -1).reverse()) {
       countNode();
       tree = <div data-layer={ancestor.id} style={{ ...boardLayerStyle(ancestor, doc.tokens, false), ...boxes.get(ancestor.id) }}>{tree}</div>;

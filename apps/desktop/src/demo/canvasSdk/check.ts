@@ -1,6 +1,7 @@
 import { clearAnnotations, readAnnotations } from "@/hooks/useAnnotations";
 import { settle } from "@ui-sdk/core/testing";
 import { newEffect, newLayer, type Document, type Layer } from "@/components/canvases/document";
+import { measureExport } from "@/components/canvases/measureExport";
 import { exportCode } from "@/components/canvases/codeExport";
 import { importHtml } from "@/components/canvases/htmlImport";
 import { flushCanvasDocument, openCanvasDocument } from "@/components/canvases/useCanvasDocument";
@@ -518,19 +519,34 @@ export async function runChecks({
   });
 
   await step("culling and pending import", async () => {
+    await flushCanvasDocument(file);
     const original = disk.read();
     const far = Math.max(5000, window.innerWidth * 2);
     const outside = newLayer("Frame", "page-1", null, far, 40);
     outside.style.overflow = "visible";
     const inside = newLayer("Rectangle", outside.page, outside.id, 60 - far, 20);
+    const mirrored = newLayer("Frame", "page-1", null, far, 200);
+    mirrored.style.overflow = "visible";
+    mirrored.style.width = "100px";
+    const overhang = newLayer("Rectangle", mirrored.page, mirrored.id, far - 20, 20);
+    overhang.style.width = "60px";
     const clipped = newLayer("Frame", "page-1", null, far, 440);
     const clippedChild = newLayer("Rectangle", clipped.page, clipped.id, 0, 0);
-    await disk.edit(d => ({ ...d, elements: [...d.elements, outside, inside, clipped, clippedChild] }), true);
+    await disk.edit(d => ({ ...d, elements: [...d.elements, outside, inside, mirrored, overhang, clipped, clippedChild] }), true);
     api().viewport.setViewport({ x: 0, y: 0, zoom: 1 });
     const node = (l: Layer) => document.querySelector<HTMLElement>(`[data-layer="${l.id}"]`);
     ok("overflow artwork draws even when its frame is off screen", await until(() => !!node(inside) &&
       Math.abs(node(inside)!.getBoundingClientRect().left - board.getBoundingClientRect().left - 60) < 1));
     ok("a wholly off-screen clipped frame is culled", !node(clipped));
+    api().select([mirrored.id]);
+    await frame();
+    button("Flip horizontal").click();
+    await frame();
+    await flushCanvasDocument(file);
+    api().select([]);
+    await frame();
+    ok("flipped overflow stays visible after deselecting its off-screen frame", !!node(overhang) &&
+      Math.abs(node(overhang)!.getBoundingClientRect().left - board.getBoundingClientRect().left - 60) < 1);
     api().select([clippedChild.id]);
     ok("a selected descendant keeps its off-screen ancestor mounted", await until(() => !!node(clipped) && !!node(clippedChild)));
 
@@ -666,6 +682,8 @@ export async function runChecks({
 
     // A range picked in the Typography box styles that range alone.
     await click(row("Card label"));
+    button("Edit text").click();
+    await frame();
     const text = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Text content"]')!;
     text.focus();
     text.setSelectionRange(0, 3);
@@ -1453,17 +1471,18 @@ export async function runChecks({
   });
 
   await step("vector camera", async () => {
+    const board = document.querySelector<HTMLElement>(".cs-board")!;
     // Point handles sit on the path itself, through zoom and pan.
     const blob = elOf("Blob");
     await click(row("Blob"));
     const c = center(blob);
     blob.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: c.x, clientY: c.y }));
     await frame();
-    const drift = () => {
+    const drift = (index = 0) => {
       const svg = elOf("Blob").querySelector("svg")!;
-      const first = editablePaths(layer("Blob").path!.d)[0].points[0];
+      const first = editablePaths(layer("Blob").path!.d)[0].points[index];
       const want = new DOMPoint(first.x, first.y).matrixTransform(svg.getScreenCTM()!);
-      const handle = document.querySelector('[aria-label="Vector controls"] [data-vpoint="0"]');
+      const handle = document.querySelector(`[aria-label="Vector controls"] [data-vpoint="${index}"]`);
       if (!handle) return Infinity;
       const got = center(handle);
       return Math.round(Math.hypot(got.x - want.x, got.y - want.y) * 10) / 10;
@@ -1486,7 +1505,17 @@ export async function runChecks({
     elOf("Blob").dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: center(elOf("Blob")).x, clientY: center(elOf("Blob")).y }));
     await frame();
     const rotated = drift();
+    const parent = layer("Blob").parent;
+    api().write(d => ({ ...d, elements: d.elements.map(l => l.id === parent ? { ...l, style: { ...l.style, scale: "-1 1" } } : l) }));
+    await frame();
+    const mirrored = drift(1);
+    ok("point handles follow a flipped parent", mirrored < 1, mirrored + "px off");
+    const vector = layer("Blob");
+    const box = measureExport(doc(), vector, board, "padding").get(vector.id);
+    ok("export keeps flipped children in local coordinates", box?.x === vector.x && box?.y === vector.y, JSON.stringify(box));
     key(board, "Escape");
+    key(board, "z", { metaKey: true });
+    await frame();
     key(board, "z", { metaKey: true });
     await frame();
     ok("point handles follow zoom, pan and rotation", opened < 1 && zoomed < 1 && panned < 1 && rotated < 1, `opened ${opened}px, zoomed ${zoomed}px, panned ${panned}px, rotated ${rotated}px off, zoom ${v.zoom.toFixed(2)} → ${api().viewport.get().zoom.toFixed(2)}`);
@@ -1775,6 +1804,100 @@ export async function runChecks({
     const said = await until(() => !!elOf(clip.name).querySelector(".cs-placeholder")?.textContent?.includes("can’t be played"), 3000);
     ok("a video the browser cannot play says so", said);
   });
+
+  await step("visual inspector", async () => {
+    api().setPage(layer("Home").page);
+    const select = async (...names: string[]) => {
+      api().select(names.map(name => layer(name).id));
+      await frame();
+    };
+    const press = async (label: string) => {
+      button(label).click();
+      await frame();
+    };
+    const board = document.querySelector(".cs-board")!;
+    const setDimension = async (label: string, value: string) => {
+      const field = button(label) as HTMLInputElement;
+      field.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.blur();
+      await frame();
+    };
+    await select("Title", "Subtitle");
+    await press("Center text");
+    ok("alignment updates both text layers", ["Title", "Subtitle"].every(n => layer(n).style.textAlign === "center"));
+    await press("Uppercase");
+    ok("case updates both text layers", ["Title", "Subtitle"].every(n => layer(n).style.textTransform === "uppercase"));
+    await select("Row 1", "Row 2");
+    const y = layer("Row 1").y;
+    const fills = () => ["Row 1", "Row 2"].map(n => layer(n).effects.filter(e => e.kind === "Fill").length);
+    const previous = fills();
+    await press("Add fill");
+    ok("adds a fill to both layers", fills().every((n, i) => n === previous[i] + 1));
+    await press("Remove fill");
+    ok("removing the shared fill preserves the originals", fills().every((n, i) => n === previous[i]));
+    await press("Flip vertical");
+    ok("a flip mirrors the selection as one", layer("Row 2").y === y && layer("Row 1").style.scale === "1 -1");
+    key(board, "z", { metaKey: true });
+    await frame();
+    ok("one undo restores the selection", layer("Row 1").y === y && !layer("Row 1").style.scale);
+    await select("Home");
+    await press("Rotate 90° right");
+    await select("Row 1", "Row 2");
+    const a = center(elOf("Row 1")), b = center(elOf("Row 2"));
+    const at = (name: string, expected: At) => {
+      const actual = center(elOf(name));
+      return Math.hypot(expected.x - actual.x, expected.y - actual.y) < 1;
+    };
+    await press("Flip horizontal");
+    ok("flipping across the board respects a rotated parent", at("Row 1", b) && at("Row 2", a));
+    await press("Flip horizontal");
+    ok("a second flip restores both positions", at("Row 1", a) && at("Row 2", b));
+    await select("Home");
+    await setDimension("Rotation", "0");
+    await select("Row 1", "Note");
+    await press("Lock aspect ratio");
+    const ratios = [layer("Row 1").lockedRatio!, layer("Note").lockedRatio!];
+    await setDimension("Width", "180");
+    ok("each selected layer keeps its own proportion", ratios[0] !== ratios[1] && ["Row 1", "Note"].every((name, i) => {
+      const { width, height } = layer(name).style;
+      return width === "180px" && Math.abs(180 / parseFloat(height) - ratios[i]) < 0.0001;
+    }));
+    key(board, "z", { metaKey: true });
+    await frame();
+    await press("Unlock aspect ratio");
+    await select("Note");
+    key(board, "H", { shiftKey: true, code: "KeyH" });
+    await frame();
+    ok("Shift H mirrors a free layer", getComputedStyle(elOf("Note")).scale === "-1 1");
+    await press("Lock aspect ratio");
+    const ratio = () => parseFloat(layer("Note").style.width) / parseFloat(layer("Note").style.height);
+    const before = ratio();
+    await setDimension("W", "270");
+    ok("width updates height proportionally", layer("Note").style.width === "270px" && Math.abs(ratio() - before) < 0.0001, JSON.stringify([layer("Note").style.width, layer("Note").style.height]));
+    const se = document.querySelector('.cs-handle[data-resize-handle="se"]')!;
+    await drag(se, center(se), 40, 0);
+    ok("handle preserves proportions", layer("Note").style.width !== "270px" && Math.abs(ratio() - before) < 0.0001);
+    const { x, y: top } = center(se);
+    pointer(se, "pointerdown", x, top);
+    pointer(se, "pointermove", x + 36, top, { ctrlKey: true });
+    pointer(se, "pointerup", x + 36, top, { ctrlKey: true });
+    await frame();
+    ok("Control temporarily releases the lock", Math.abs(ratio() - before) > 0.01 && layer("Note").lockedRatio === ratio());
+    const savedRatio = ratio();
+    await press("Hide selection");
+    ok("hidden layer stays selectable from the inspector", getComputedStyle(elOf("Note")).visibility === "hidden");
+    await drag(board, center(elOf("Note")), 20, 20);
+    ok("a lasso skips hidden layers", !api().view().selected.includes(layer("Note").id));
+    await click(row("Note"));
+    await press("Show selection");
+    await flushCanvasDocument(file);
+    await reopen();
+    await frame();
+    ok("flip and ratio survive reopen", layer("Note").style.scale === "-1 1" && layer("Note").lockedRatio === savedRatio);
+  });
+
 
   // CBN-352's measurement, apart from step 9's so it runs alone: `?large=N&only=large-zoom`.
   await step("large-zoom", async () => {

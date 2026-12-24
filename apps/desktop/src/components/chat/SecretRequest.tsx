@@ -186,7 +186,7 @@ function PendingForm({
   };
 
   return (
-    <form ref={formRef} onSubmit={submit} autoComplete="off" className="ph-no-capture mt-3 flex flex-col gap-3">
+    <form ref={formRef} data-secret-request onSubmit={submit} autoComplete="off" className="ph-no-capture mt-3 flex flex-col gap-3">
       <div className="flex max-w-md flex-col gap-2.5">
         {!!request.saved?.length && (
           <div role="group" aria-label="Saved passwords" className="flex flex-wrap items-center gap-1.5">
@@ -306,6 +306,7 @@ function MaskedField({
   const shared = {
     id,
     name: field.id,
+    "data-dictation-field": "secret",
     disabled,
     autoComplete: "off",
     autoCorrect: "off",
@@ -357,9 +358,13 @@ function MaskedField({
               variant="ghost"
               disabled={disabled}
               aria-label={revealed ? `Hide ${field.label}` : `Show ${field.label}`}
+              aria-controls={id}
               aria-pressed={revealed}
               className="absolute top-1 right-1 text-muted-foreground"
-              onClick={() => setRevealed((r) => !r)}
+              onClick={event => {
+                setRevealed(r => !r);
+                if (event.detail) document.getElementById(id)?.focus();
+              }}
             >
               {revealed ? <EyeOff /> : <Eye />}
             </Button>

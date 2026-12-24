@@ -42,12 +42,13 @@ export default function AnnotationPill({
   side?: "top" | "bottom";
   align?: "start" | "end";
 }) {
+  const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   if (!items.length) return null;
   const count = `${items.length} annotation${items.length === 1 ? "" : "s"}`;
 
   return (
-    <HoverCard.Root openDelay={120} closeDelay={150} onOpenChange={(open) => !open && setEditing(null)}>
+    <HoverCard.Root open={open || editing !== null} onOpenChange={setOpen} openDelay={120} closeDelay={150}>
       <div className="group/pill relative inline-flex w-fit">
         <HoverCard.Trigger asChild>
           <button
@@ -164,6 +165,7 @@ function Row({
         <textarea
           // Focused on open: the pencil was the reader asking to type.
           autoFocus
+          data-dictation-field="text"
           rows={2}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}

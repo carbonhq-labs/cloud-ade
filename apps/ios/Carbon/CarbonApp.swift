@@ -236,10 +236,12 @@ struct SessionRow: View {
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
                 }
-                Text(subtitle)
-                    .font(Theme.Font.meta)
-                    .foregroundStyle(Theme.secondary)
-                    .lineLimit(1)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(Theme.Font.meta)
+                        .foregroundStyle(Theme.secondary)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: Theme.Space.s)
             slot(pr)
@@ -273,6 +275,6 @@ struct SessionRow: View {
     }
 
     private var subtitle: String {
-        showServer ? "\(item.project) · \(store.name(of: key.server))" : item.project
+        [item.project, showServer ? store.name(of: key.server) : nil].compactMap { $0 }.joined(separator: " · ")
     }
 }

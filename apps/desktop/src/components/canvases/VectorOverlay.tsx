@@ -12,10 +12,10 @@ import {
 } from "react";
 import { type Layer } from "./document";
 import type { CanvasSession } from "./useCanvasDocument";
-import { initialView, type CanvasCamera } from "./canvasCamera";
+import { initialView, layerOrientation, type CanvasCamera } from "./canvasCamera";
 import type { ShapeTool } from "./shapeTools";
 import { pathBounds, serializePath, type Point, type Subpath } from "./vectorPath";
-import { anchor, drawnVector, length, networkLayer, rotate, snap, sub } from "./vectorEdit";
+import { anchor, drawnVector, length, networkLayer, snap, sub } from "./vectorEdit";
 import { placeAnchor, shapeAnchor } from "./penTool";
 import { pencilFit } from "./pencilFit";
 import {
@@ -48,7 +48,7 @@ export type Tool = "Select" | "Hand" | "Pen" | "Pencil" | "Ask" | ShapeTool | "F
 
 type Event = PE<HTMLDivElement>;
 export type VectorControls = {
-  down(e: Event, world: Point, local: Point, parent: string | null, angle: number, hit?: Layer): boolean;
+  down(e: Event, parent: string | null, transform: DOMMatrix, hit?: Layer): boolean;
   move(e: Event): void;
   up(e: Event): void;
   cancel(pointer: number): void;
@@ -60,8 +60,7 @@ type Draft = {
   paths: Subpath[];
   index: number;
   parent: string | null;
-  origin: Point;
-  angle: number;
+  transform: DOMMatrix;
   pencil: boolean;
 };
 type Gesture = {
@@ -117,6 +116,7 @@ function inPolygon(poly: Point[], p: Point) {
 export function VectorOverlay({
   controls,
   camera,
+  elements,
   tool,
   setTool,
   selected,
@@ -131,6 +131,7 @@ export function VectorOverlay({
   camera: Pick<CanvasCamera, "get" | "subscribe">;
   tool: Tool;
   setTool: (tool: Tool) => void;
+  elements: Layer[];
   selected?: Layer;
   select: (id: string | null) => void;
   session: Pick<CanvasSession, "change">;
@@ -163,7 +164,7 @@ export function VectorOverlay({
 
   useLayoutEffect(() => {
     if (editing) paint();
-  }, [selected, editing, view]);
+  }, [elements, selected, editing, view]);
   /** The layer the preview is drawn on, and what its paths held before. */
   const previewed = useRef<{ id: string; paths: SVGPathElement[]; was: (string | null)[] } | null>(null);
   useLayoutEffect(() => {
@@ -203,9 +204,6 @@ export function VectorOverlay({
     if (el && graphic && selected?.path) {
       // Built from the drawn box, not getScreenCTM: WebKit leaves CSS transforms on HTML
       // ancestors out of that, and the board zooms with one, so handles sat at 100%.
-      let turn = 0;
-      for (let n: Element | null = el; n && n !== board; n = n.parentElement)
-        if (n.hasAttribute("data-layer")) turn += parseFloat(getComputedStyle(n).rotate) || 0;
       const r = graphic.getBoundingClientRect(),
         b = box();
       // The box on screen is the rotated one; its centre is not, and the size comes from layout.
@@ -213,16 +211,12 @@ export function VectorOverlay({
         sy = (z * (graphic.clientHeight || el.clientHeight)) / selected.path.height;
       return new DOMMatrix()
         .translate(r.left + r.width / 2 - b.left, r.top + r.height / 2 - b.top)
-        .rotate(turn)
+        .multiply(layerOrientation(el))
         .scale(sx, sy)
         .translate(-selected.path.width / 2, -selected.path.height / 2);
     }
-    const g = draft.current;
-    return new DOMMatrix()
-      .translate(view.x, view.y)
-      .scale(z)
-      .translate(g?.origin.x ?? 0, g?.origin.y ?? 0)
-      .rotate(g?.angle ?? 0);
+    const matrix = new DOMMatrix().translate(view.x, view.y).scale(z);
+    return draft.current ? matrix.multiply(draft.current.transform) : matrix;
   }
   const local = (e: { clientX: number; clientY: number }) => {
     const r = box();
@@ -348,7 +342,7 @@ export function VectorOverlay({
     paint();
   }
   useImperativeHandle(controls, () => ({
-    down(e, world, position, parent, angle, hit) {
+    down(e, parent, transform, hit) {
       if (gesture.current) return true;
       const drawingTool = tool === "Pen" || tool === "Pencil";
       if (!editing && !drawingTool) return false;
@@ -367,8 +361,7 @@ export function VectorOverlay({
           paths: [{ points: [], closed: false }],
           index: 0,
           parent,
-          origin: sub(world, rotate(position, angle)),
-          angle,
+          transform,
           pencil: tool === "Pencil",
         });
         const p = local(e);
@@ -620,8 +613,7 @@ export function VectorOverlay({
               x: e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0,
               y: e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0,
             };
-          const m = frame();
-          const delta = rotate(screenDelta, (-Math.atan2(m.b, m.a) * 180) / Math.PI);
+          const delta = frame().inverse().transformPoint({ x: screenDelta.x * z, y: screenDelta.y * z, w: 0 });
           const ids = moving(net);
           if (ids.size) {
             const next = structuredClone(net);

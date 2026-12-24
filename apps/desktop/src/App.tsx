@@ -306,7 +306,7 @@ import NewAtomDialog from "@/components/atoms/NewAtomDialog";
 import { matchesThread, useThreadView } from "@/hooks/useThreadView";
 import { groupFor, preferredPath } from "@/lib/projectMachines";
 import { newTaskProject } from "@/lib/newTaskProject";
-import { projectNameOf } from "@/lib/projectFolders";
+import { isOwnFolder, projectNameOf } from "@/lib/projectFolders";
 
 /// Commits only with its Suspense siblings, so its layout effect says the lazy
 /// settings page is drawn, before paint.
@@ -1282,7 +1282,7 @@ function App() {
     if (!activeGroup || !selectedSession) return null;
     const paths = new Set(paneColumns.flat().map((i) => i.projectPath));
     return paths.size > 1
-      ? `${projectNameOf(projects, selectedSession.projectPath)} / ${selectedSession.title}`
+      ? [projectNameOf(projects, selectedSession.projectPath), selectedSession.title].filter(Boolean).join(" / ")
       : selectedSession.title;
   })();
 
@@ -3559,7 +3559,7 @@ function App() {
   const viewTitle = shownSession
     ? mainGroup
       ? groupName(mainGroup)
-      : `${projectNameOf(projects, shownSession.projectPath)} / ${shownSession.title}`
+      : [projectNameOf(projects, shownSession.projectPath), shownSession.title].filter(Boolean).join(" / ")
     : "New Thread";
   const summaryCard = shownSession && (
     <PinnedSummary
@@ -4101,7 +4101,8 @@ function App() {
   // Created before the New tab settles, so a refusal leaves it where it was.
   const docFromNewTab = (deck: boolean) => async () => {
     const server = shownSession ? serverOfPath(shownSession.cwd) : LOCAL;
-    const view = await newDocTab(browserSessionId, deck, server, shownSession ? [shownSession.projectPath] : []);
+    const view = await newDocTab(browserSessionId, deck, server,
+      shownSession && !isOwnFolder(shownSession.projectPath) ? [shownSession.projectPath] : []);
     settleNewTab(browserSessionId, viewTab, view);
     setViewTab(view);
   };
@@ -4501,7 +4502,7 @@ function App() {
     <AppearanceSync owner={cloudOverview?.user.id ?? ""} />
     <DiffWorkerPool pair={codeThemePair} enabled={!demoUI}>
     <WorkspacePreview value={previewUI}>
-    <WorkspaceData value={{ items: workspaceItems, prefetch: id => void ensureLoaded(id, false), drafts, projectPath, atoms: atoms.inventory?.atoms ?? [], projects, status: statusBySession,
+    <WorkspaceData value={{ items: workspaceItems, prefetch: id => void ensureLoaded(id, false), drafts, projectPath, atoms: atoms.inventory?.atoms ?? [], projects, machineProjects, status: statusBySession,
       modelLabel: item => canvasModelFor(serverOfPath(item.cwd), item).model?.label ?? item.model,
       prFor: prMarks.prFor, pullOwner, pulls: requested && !focused ? [] : orderedPulls, selected: selectedSessionId, files: changesData.changes?.files.map(f => f.path) ?? [], error: setError }}>
     <PreviewNavigation value={openPreviewThread}>

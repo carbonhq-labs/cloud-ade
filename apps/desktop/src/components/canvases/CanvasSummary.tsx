@@ -27,7 +27,7 @@ export function CanvasSummary({ sessionId, draft, item, pane, project, projectNa
   pane: PaneState;
   /// The canvas's project, where a draft conversation will run.
   project: string;
-  projectName: string;
+  projectName: string | null;
   environment: string;
   harness: Harness;
   ensureLoaded: (sessionId: string) => unknown;
@@ -49,7 +49,7 @@ function LiveSummary({ sessionId, item, pane, projectName, environment, ensureLo
   sessionId: string;
   item: SessionIndexItem;
   pane: PaneState;
-  projectName: string;
+  projectName: string | null;
   environment: string;
   ensureLoaded: (sessionId: string) => unknown;
   onOpen: (tab: Tab) => void;

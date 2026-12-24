@@ -9,7 +9,7 @@ import { RowAge } from "@/components/sidebar/ThreadContent";
 import { modCaps, registryHolder, useMods } from "@/lib/digitChords";
 import { organization } from "@/lib/taskOptions";
 import { readUserProfile } from "@/lib/userProfile";
-import { basename } from "@/lib/format";
+import { folderNameOf } from "@/lib/projectFolders";
 import type { PrMark, Project, SessionIndexItem as Thread } from "@/types/events";
 import { ThreadActivity } from "./ThreadActivity";
 
@@ -50,6 +50,7 @@ export function SessionCard({ thread, atom, project, model, code, machine, jumpS
   if (!sessionId) return null;
   const working = thread && busy(thread);
   const labels = organization()[sessionId];
+  const projectName = thread && (project?.name || folderNameOf(thread.projectPath));
   return <div className="managed-preview scrollbar-overlay grid w-96 max-w-[calc(100vw-2rem)] grid-cols-1 gap-1 overflow-y-auto rounded-2xl border bg-popover px-4 py-3 text-xs leading-4 shadow-lg">
     <div className="flex items-center gap-1.5">
       <OwnerAvatar />
@@ -62,8 +63,8 @@ export function SessionCard({ thread, atom, project, model, code, machine, jumpS
     <div className="managed-title text-ui leading-5 wrap-anywhere">{atom?.name ?? thread?.title}</div>
     {atom?.role && <div className="text-muted-foreground wrap-anywhere">{atom.role}</div>}
     {thread && <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <span className="inline-flex min-w-0 items-center gap-1"><Inbox className="size-3 shrink-0" />
-        <span className="truncate">{project?.name || basename(thread.projectPath)}</span></span>
+      {projectName && <span className="inline-flex min-w-0 items-center gap-1"><Inbox className="size-3 shrink-0" />
+        <span className="truncate">{projectName}</span></span>}
       <span className="inline-flex items-center gap-1">{machine.icon}{machine.name}</span>
       {model}
     </div>}

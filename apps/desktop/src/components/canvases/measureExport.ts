@@ -49,6 +49,7 @@ export function measureExport(doc: Document, selected: Layer | Layer[], board: H
       left: inFlow ? "" : layer.x + "px",
       top: inFlow ? "" : layer.y + "px",
       rotate: "none",
+      scale: "none",
     });
     if (layer.kind === "Text") {
       for (const part of segments(layer)) {
@@ -88,7 +89,9 @@ export function measureExport(doc: Document, selected: Layer | Layer[], board: H
       host.style.visibility = "visible";
       host.style.pointerEvents = "auto";
       for (const [id, node] of nodes) {
-        node.style.rotate = String(boardLayerStyle(layers.get(id)!, doc.tokens, false).rotate ?? "");
+        const style = boardLayerStyle(layers.get(id)!, doc.tokens, false);
+        node.style.rotate = String(style.rotate ?? "");
+        node.style.scale = String(style.scale ?? "");
       }
       inspect(nodes);
     }
