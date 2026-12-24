@@ -313,6 +313,11 @@ pub(super) fn log(tab: i32, error: bool, text: String) {
 }
 
 pub(super) fn forget(tab: i32) {
+    // Nothing can answer a call on a page that is gone. Dropping the sender fails it now rather
+    // than at its timeout, which held every canvas render in flight 30s after a crash.
+    if let Some(m) = PENDING.lock().unwrap().as_mut() {
+        m.retain(|&(t, _), _| t != tab);
+    }
     // The page it ended on, not the one the agent's last verb saw: a redirect
     // or the reader may have moved it since, and this is where it is found again.
     if let Some((url, _, _)) = tab_state(tab) {

@@ -37,7 +37,7 @@ use std::sync::{mpsc, Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 #[cfg(unix)]
 use tokio::io::AsyncReadExt;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, Semaphore};
 
 #[cfg(windows)]
 #[path = "windows.rs"]
@@ -75,6 +75,8 @@ struct Chrome {
     /// Minted per launch, so a reader outliving its process cannot touch the
     /// next one's tabs.
     generation: u64,
+    /// Set up by `launch`, which closes every page it finds: a tab opened sooner would be lost.
+    ready: bool,
     out: mpsc::Sender<Vec<u8>>,
     _child: Child,
     /// Last driven, for the discard.
@@ -261,16 +263,34 @@ pub(crate) use download::prepare_canvas_renderer;
 
 static CANVAS_PROFILE: LazyLock<String> = LazyLock::new(|| uuid::Uuid::new_v4().to_string());
 
+/// Canvases rendered at once, each in a tab of the one warm Chromium. This bounds its memory;
+/// `lock_document` is what keeps one canvas's commands in order.
+const CANVAS_SLOTS: u32 = 3;
+/// Every further 16 MiB of document takes another slot, since a renderer's memory grows with it.
+const CANVAS_SLOT_BYTES: usize = 16 << 20;
+static CANVAS_RENDERS: Semaphore = Semaphore::const_new(CANVAS_SLOTS as usize);
+
+fn canvas_slots(args: &Value) -> u32 {
+    let bytes: usize = args.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::len).sum();
+    u32::try_from(1 + bytes / CANVAS_SLOT_BYTES).unwrap_or(u32::MAX).min(CANVAS_SLOTS)
+}
+
 /// Measure a saved Canvas in a blank tab isolated from agent browsing sessions.
 pub(crate) async fn render_canvas(engine: &str, args: Value, size: [u16; 2], capture: Option<&str>) -> Result<String, String> {
-    static RENDER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let _held = RENDER.lock().await;
+    let _slots = CANVAS_RENDERS.acquire_many(canvas_slots(&args)).await.map_err(|e| e.to_string())?;
     let tab = create_tab(&CANVAS_PROFILE, "about:blank", None).await?;
     touch(tab);
     let result = async {
         tokio::time::timeout(TIMEOUT, async {
-            while !live(tab) { tokio::time::sleep(Duration::from_millis(10)).await; }
-        }).await.map_err(|_| "Canvas renderer did not attach")?;
+            while !live(tab) {
+                // Chromium exited first, so this tab never attaches.
+                if tab_state(tab).is_none_or(|(_, _, loading)| !loading) {
+                    return Err("Chromium exited before the canvas opened");
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Ok(())
+        }).await.map_err(|_| "Canvas renderer did not attach")??;
         automation::cdp(tab, "Emulation.setDeviceMetricsOverride", json!({
             "width": size[0], "height": size[1], "deviceScaleFactor": 1, "mobile": false,
         })).await?;
@@ -479,7 +499,8 @@ fn remove_tab(session: &str, id: i32) {
 
 /// The session's Chromium, launched if it is not running.
 async fn chrome_for(session: &str) -> Result<(), String> {
-    if alive(session) {
+    let ready = || CHROMES.lock().unwrap().get(session).is_some_and(|c| c.ready);
+    if ready() {
         return Ok(());
     }
     // The id names the profile directory.
@@ -487,7 +508,7 @@ async fn chrome_for(session: &str) -> Result<(), String> {
         return Err(format!("{session:?} is not a session id"));
     }
     let _held = LAUNCH.lock().await;
-    if alive(session) {
+    if ready() {
         return Ok(());
     }
     let exe = download::binary().await?;
@@ -553,7 +574,7 @@ async fn launch(session: &str, exe: &Path, sandboxed: bool) -> Result<(), String
     }
     CHROMES.lock().unwrap().insert(
         session.to_string(),
-        Chrome { generation, out, _child: child, seen: Instant::now(), creating: VecDeque::new() },
+        Chrome { generation, ready: false, out, _child: child, seen: Instant::now(), creating: VecDeque::new() },
     );
 
     let ready = async {
@@ -588,6 +609,9 @@ async fn launch(session: &str, exe: &Path, sandboxed: bool) -> Result<(), String
             .map(str::to_string)
             .unwrap_or(e);
         return Err(format!("Chromium did not start: {why}"));
+    }
+    if let Some(chrome) = CHROMES.lock().unwrap().get_mut(session) {
+        chrome.ready = true;
     }
     Ok(())
 }
@@ -917,6 +941,13 @@ fn start_sweep() {
                 if recording || automation::driving(&session) {
                     continue;
                 }
+                // Held through the close, so no render starts on a Chromium about to go.
+                let _unused = if session == *CANVAS_PROFILE {
+                    let Ok(all) = CANVAS_RENDERS.try_acquire_many(CANVAS_SLOTS) else { continue };
+                    Some(all)
+                } else {
+                    None
+                };
                 eprintln!("[headless] closing Chromium for {session}, unused for {}m", DISCARD_AFTER.as_secs() / 60);
                 CHROMES.lock().unwrap().remove(&session);
                 discard_tabs(&session);
@@ -935,6 +966,42 @@ pub fn close_session(session: &str) {
         automation::forget(id);
     }
     set_active(session, None);
+}
+
+#[cfg(test)]
+#[test]
+fn a_larger_canvas_takes_more_of_the_renderer() {
+    let slots = |bytes: usize| canvas_slots(&json!(["x".repeat(bytes), "{}", "", [1440, 900]]));
+    assert_eq!([1 << 10, 10 << 20, 16 << 20, 64 << 20].map(slots), [1, 1, 2, CANVAS_SLOTS]);
+}
+
+#[cfg(all(test, unix))]
+#[tokio::test]
+async fn chromium_exiting_fails_every_call_in_flight() {
+    let session = uuid::Uuid::now_v7().to_string();
+    let (out, _written) = mpsc::channel();
+    let child = tokio::process::Command::new("sleep").arg("60").kill_on_drop(true).spawn().unwrap();
+    CHROMES.lock().unwrap().insert(
+        session.clone(),
+        Chrome { generation: 0, ready: true, out, _child: child, seen: Instant::now(), creating: VecDeque::new() },
+    );
+    let ids = [0, 1].map(|_| NEXT_TAB.fetch_add(1, Ordering::SeqCst));
+    TABS.lock().unwrap().extend(ids.map(|id| Tab {
+        id,
+        session: session.clone(),
+        target: Some(format!("target-{id}")),
+        cdp: Some(format!("cdp-{id}")),
+        url: String::new(),
+        title: String::new(),
+        loading: false,
+    }));
+    let answers = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(automation::eval(ids[0], "1"), automation::eval(ids[1], "1"), async { gone(&session, 0) })
+    })
+    .await
+    .expect("a call outlived its Chromium");
+    assert!(answers.0.is_err() && answers.1.is_err());
+    close_session(&session);
 }
 
 #[cfg(test)]
