@@ -505,6 +505,11 @@ pub async fn publish_status(session_id: &str, status: SessionStatus, app: &Sink)
     if let Err(e) = app.emit("session_status", &event) {
         eprintln!("[status emit err] {e}");
     }
+    // Again, after the turn's end already did: a canvas command that began in between still read
+    // the session as running, and nothing else would release its draft.
+    if status != SessionStatus::InProgress {
+        crate::canvas_commands::rest_previews(session_id).await;
+    }
 }
 
 /// How long Stop waits for Claude Code's own `result` before closing the turn
@@ -2784,6 +2789,8 @@ impl SessionManager {
                 return Err(e);
             }
         };
+        // As `publish_status` does, for a command that read the row just before it went.
+        crate::canvas_commands::rest_previews(session_id).await;
         let deleted = session_id.to_owned();
         let closed = crate::terminal::close(move |tab| tab.session == deleted).await;
         // After the terminals, which may sit in the tree. The removal drops the

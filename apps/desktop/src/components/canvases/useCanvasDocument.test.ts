@@ -400,9 +400,13 @@ describe("an unfinished draft", () => {
     };
     vi.mocked(invoke).mockImplementation(async (command, args) => {
       if (command === "settle_canvas_draft") return settle(args as Record<string, unknown>);
-      if (command === "save_canvas_document") return void (disk = String((args as Record<string, unknown>).content));
-      if (!draft || !(args as Record<string, unknown>).includeWaiting) return disk;
-      return { content: disk, owner: "agent", waiting: draft.waiting, ...(draft.base === disk ? { preview } : {}) };
+      if (command === "save_canvas_document") {
+        if (args?.previous !== disk) throw Error("Canvas changed on disk");
+        return void (disk = String(args.content));
+      }
+      const unchanged = args?.known === createHash("sha256").update(disk).digest("hex");
+      if (!draft || !args?.includeWaiting) return unchanged ? { unchanged } : disk;
+      return { ...(unchanged ? { unchanged } : { content: disk }), owner: "agent", waiting: draft.waiting, ...(draft.base === disk ? { preview } : {}) };
     });
   });
 
@@ -415,6 +419,45 @@ describe("an unfinished draft", () => {
     await session.settleDraft(true);
     expect(session.get()).toMatchObject({ waiting: null, preview: null, previewOwner: null });
     expect(session.get().doc?.pages[0].background).toBe("blue");
+  });
+
+  it("takes a Keep back as one undo step, with the reader's own steps behind it", async () => {
+    draft = null;
+    const session = new CanvasSession(file);
+    await session.load();
+    const color = () => session.get().doc?.pages[0].background;
+    session.change(background("red"));
+    await session.flush();
+    draft = { base: disk, waiting: "left" };
+    await session.load(true);
+    await session.settleDraft(true);
+    expect(color()).toBe("blue");
+
+    session.travel(false);
+    expect(color()).toBe("red");
+    await session.flush();
+    expect(session.get().conflict).toBe(false);
+    expect(JSON.parse(disk).pages[0].background).toBe("red");
+    session.travel(false);
+    expect(color()).toBe("#282828");
+    expect(session.canTravel(false)).toBe(false);
+    session.travel(true);
+    session.travel(true);
+    expect(color()).toBe("blue");
+    await session.flush();
+    expect(JSON.parse(disk).pages[0].background).toBe("blue");
+  });
+
+  it("never shows the canvas from before the draft while Keep lands", async () => {
+    const session = new CanvasSession(file);
+    await session.load();
+    const seen = new Set<string>();
+    session.subscribe(() => {
+      const { doc, preview } = session.get();
+      seen.add((preview ?? doc)!.pages[0].background);
+    });
+    await session.settleDraft(true);
+    expect([...seen]).toEqual(["blue"]);
   });
 
   it("leaves the saved canvas when discarded", async () => {
@@ -445,5 +488,33 @@ describe("an unfinished draft", () => {
     await session.flush();
     expect(session.get()).toMatchObject({ waiting: "left", preview: null, previewOwner: "agent" });
     expect(session.get().doc?.pages[0].background).toBe("green");
+  });
+
+  it("goes at once when discarded over an unsaved edit, which is still saved", async () => {
+    draft!.base = "older";
+    const session = new CanvasSession(file);
+    await session.load();
+    session.change(background("green"));
+    await session.settleDraft(false);
+    expect(disk).toBe(original);
+    expect(session.get()).toMatchObject({ waiting: null, previewOwner: null });
+    await session.flush();
+    expect(JSON.parse(disk).pages[0].background).toBe("green");
+  });
+
+  it("goes when discarded during a save conflict, which stays the reader's to resolve", async () => {
+    draft!.base = "older";
+    const session = new CanvasSession(file);
+    await session.load();
+    session.change(background("green"));
+    disk = JSON.stringify(background("red")(session.get().doc!));
+    await session.flush();
+    expect(session.get()).toMatchObject({ conflict: true, waiting: "left" });
+    await session.settleDraft(false);
+    expect(session.get()).toMatchObject({ conflict: true, waiting: null, previewOwner: null });
+    expect(session.get().doc?.pages[0].background).toBe("green");
+    await session.keepMine();
+    expect(session.get()).toMatchObject({ conflict: false, waiting: null });
+    expect(JSON.parse(disk).pages[0].background).toBe("green");
   });
 });

@@ -276,7 +276,11 @@ export class CanvasSession {
       await settleCanvasDraft(this.args(), waiting, keep);
     } finally {
       await this.load(true);
+      while (this.reading) await this.reading;
     }
+    // That read is skipped over an unsaved edit or a conflict, which would leave the answered
+    // draft on the board. Cleared after it, or Keep would show the canvas from before the draft.
+    if (this.snapshot.waiting === waiting) this.update({ preview: null, previewOwner: null, waiting: null });
   }
   private refreshIfQueued() {
     if (!this.refreshAgain) return;

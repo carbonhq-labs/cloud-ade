@@ -1061,6 +1061,11 @@ export async function runChecks({
     ok("Keep saves the draft", await until(() => !notice()) && disk.read().tokens.some((t) => t.name === "More") && disk.read().elements.some((l) => l.id === added.id));
     ok("the board takes edits after Keep", !off(button("Frame")) && pages().includes("More"));
 
+    await view({ op: "undo" });
+    ok("one undo takes the Keep back", await until(() => !pages().includes("Kept") && !pages().includes("More") && !disk.read().elements.some((l) => l.id === added.id)));
+    await view({ op: "redo" });
+    ok("and redo brings it back", await until(() => pages().includes("Kept") && pages().includes("More") && disk.read().elements.some((l) => l.id === added.id)));
+
     const kept = JSON.stringify(disk.read());
     await disk.draft(extend("Dropped"));
     await disk.rest();

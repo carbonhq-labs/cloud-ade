@@ -584,7 +584,8 @@ async fn claim(key: &CanvasKey, owner: &str, sink: &Sink) -> Result<Arc<PreviewS
         let saved = library::read(key.0.clone(), key.1.clone(), key.2.clone(), false).await?;
         ensure!(
             draft.base != saved,
-            "Another agent's unfinished draft is waiting on this canvas. Ask the user to choose Keep or Discard on the board, then try again."
+            "Another agent's unfinished draft is waiting on this canvas. Ask the user to choose Keep or Discard on the board, then try again. A board without those buttons needs a newer Carbon app: ask the user to update it. If they would rather drop the draft now, run `carbon canvas preview --session {} cancel` with the same canvas options.",
+            slot.owner
         );
         remove_slot(&slot).await;
         slot.draft.send_replace(None);
@@ -1529,15 +1530,26 @@ mod preview_tests {
         DRAFTS.lock().await.retain(|key, _| key.0 != "preview-test");
     }
 
-    #[cfg(any(feature = "desktop", feature = "serve"))]
+    /// Runs itself again in a process of its own, since the data directory is read once per process.
+    #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
     #[tokio::test]
-    #[ignore = "sets CARBON_HOME for the whole process; run it alone"]
     async fn an_unfinished_draft_waits_for_the_reader_or_its_agent() -> Result<()> {
         use crate::events::ApprovalPolicy;
         use crate::store::{self, SessionIndexItem, SessionStatus};
-        let base = std::env::temp_dir().join(format!("carbon-drafts-{}", uuid::Uuid::now_v7()));
-        std::fs::create_dir_all(base.join("project"))?;
-        std::env::set_var("CARBON_HOME", base.join("home"));
+        let Some(base) = std::env::var_os("CARBON_DRAFT_TEST_HOME").map(std::path::PathBuf::from) else {
+            let base = std::env::temp_dir().join(format!("carbon-drafts-{}", uuid::Uuid::now_v7()));
+            std::fs::create_dir_all(base.join("project"))?;
+            let run = std::process::Command::new(std::env::current_exe()?)
+                .args(["--exact", "canvas_commands::preview_tests::an_unfinished_draft_waits_for_the_reader_or_its_agent"])
+                .env("HOME", &base)
+                .env("CARBON_HOME", base.join("home"))
+                .env("CARBON_DRAFT_TEST_HOME", &base)
+                .output()?;
+            std::fs::remove_dir_all(&base)?;
+            let said = String::from_utf8_lossy(&run.stdout);
+            assert!(run.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&run.stderr));
+            return Ok(());
+        };
         let project = std::fs::canonicalize(base.join("project"))?.to_string_lossy().into_owned();
         crate::projects::add_project(&project).await?;
         let sink = Sink::new(|_, _| {});
@@ -1548,9 +1560,14 @@ mod preview_tests {
             )).await?;
         }
         let start = |id: &'static str| store::set_session_status(id, SessionStatus::InProgress);
-        let end = |id: &'static str| async move {
-            rest_previews(id).await;
-            store::set_session_status(id, SessionStatus::Completed).await
+        // A turn's end in the session layer's order: drafts, then the git snapshot, then the status.
+        let end = |id: &'static str, snapshot: u64| {
+            let sink = &sink;
+            async move {
+                rest_previews(id).await;
+                tokio::time::sleep(Duration::from_millis(snapshot)).await;
+                crate::session::publish_status(id, SessionStatus::Completed, sink).await;
+            }
         };
         let run = |canvas: &str, command: Value| {
             let req: CanvasRequest = serde_json::from_value(json!({
@@ -1584,7 +1601,7 @@ mod preview_tests {
         assert_eq!(waiting(canvas).await?, None);
         let refused = preview(canvas, "agent-b", token("other")).await.unwrap_err().to_string();
         assert!(refused.contains("Another agent is previewing"), "{refused}");
-        end("agent-a").await?;
+        end("agent-a", 0).await;
         assert_eq!(raw(canvas), empty);
         let left = waiting(canvas).await?.expect("the turn left its draft");
         let draft = shown(canvas).await?["preview"].as_str().unwrap().to_owned();
@@ -1593,6 +1610,7 @@ mod preview_tests {
         start("agent-b").await?;
         let refused = preview(canvas, "agent-b", token("other")).await.unwrap_err().to_string();
         assert!(refused.contains("Ask the user to choose Keep or Discard"), "{refused}");
+        assert!(refused.contains("--session agent-a cancel"), "{refused}");
 
         // The same agent picks it up by reading it, which takes the reader's buttons away.
         start("agent-a").await?;
@@ -1602,7 +1620,7 @@ mod preview_tests {
         let refused = answer(canvas, &left, true).await.unwrap_err().to_string();
         assert!(refused.contains("continued this draft"), "{refused}");
         preview(canvas, "agent-a", token("second")).await?;
-        end("agent-a").await?;
+        end("agent-a", 0).await;
         let again = waiting(canvas).await?.unwrap();
         assert_ne!(again, left);
 
@@ -1617,23 +1635,39 @@ mod preview_tests {
         // Discard touches no file and frees the canvas.
         start("agent-a").await?;
         preview(canvas, "agent-a", token("dropped")).await?;
-        end("agent-a").await?;
+        end("agent-a", 0).await;
         answer(canvas, &waiting(canvas).await?.unwrap(), false).await?;
         assert_eq!(shown(canvas).await?, json!(empty));
         let refused = preview(canvas, "agent-a", save()).await.unwrap_err().to_string();
         assert!(refused.contains("may have kept or discarded it"), "{refused}");
 
+        // A command that fits between the turn's end and its status still reads a running turn.
+        start("agent-a").await?;
+        rest_previews("agent-a").await;
+        preview(canvas, "agent-a", token("between")).await?;
+        assert_eq!(waiting(canvas).await?, None);
+        crate::session::publish_status("agent-a", SessionStatus::Completed, &sink).await;
+        answer(canvas, &waiting(canvas).await?.expect("the board stayed locked"), false).await?;
+        // And wherever the status lands inside one, its draft ends up waiting.
+        for snapshot in (0..250).step_by(25) {
+            start("agent-a").await?;
+            let (_, drafted) = tokio::join!(end("agent-a", snapshot), preview(canvas, "agent-a", token("racing")));
+            drafted?;
+            let left = waiting(canvas).await?.unwrap_or_else(|| panic!("a status {snapshot}ms in left the board locked"));
+            answer(canvas, &left, false).await?;
+        }
+
         // The agent can also save it itself in a later turn.
         start("agent-a").await?;
         preview(canvas, "agent-a", token("later")).await?;
-        end("agent-a").await?;
+        end("agent-a", 0).await;
         start("agent-a").await?;
         preview(canvas, "agent-a", save()).await?;
         assert!(raw(canvas).contains("later"));
 
         // A changed file cannot take the draft: Keep says so, and another agent may start over.
         preview(canvas, "agent-a", token("late")).await?;
-        end("agent-a").await?;
+        end("agent-a", 0).await;
         run(canvas, json!({"group":"token","args":{"op":"add","kind":"Color","name":"direct","value":"#445566"}})).await?;
         let stale = shown(canvas).await?;
         assert!(stale.get("preview").is_none());
@@ -1647,7 +1681,7 @@ mod preview_tests {
         // Renamed, then its session settled and deleted: the draft stays the reader's to answer.
         start("agent-a").await?;
         preview(canvas, "agent-a", token("orphan")).await?;
-        end("agent-a").await?;
+        end("agent-a", 0).await;
         run(canvas, json!({"group":"rename","args":{"name":"Shop"}})).await?;
         crate::session::manager().settle("agent-a").await?;
         crate::session::manager().delete("agent-a").await?;
@@ -1663,7 +1697,6 @@ mod preview_tests {
         assert!(waiting("Shop").await?.is_some());
         run("Shop", json!({"group":"archive"})).await?;
         assert!(DRAFTS.lock().await.is_empty());
-        std::fs::remove_dir_all(&base)?;
         Ok(())
     }
 }
