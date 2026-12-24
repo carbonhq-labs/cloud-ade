@@ -20,7 +20,7 @@ const ada = login("1", "ada@example.com", { hasCode: true });
 const work = login("2", "ada-work-account-with-a-long-name@analytical-engines.example.com");
 const google = login("3", "ada@example.com", { provider: "Google" });
 
-const offer = (rest: Partial<NonNullable<Signin["offer"]>>) => ({ origin: SITE, username: "ada@example.com", update: false, provider: null, ...rest });
+const offer = (rest: Partial<NonNullable<Signin["offer"]>>) => ({ id: "offer", origin: SITE, username: "ada@example.com", update: false, provider: null, ...rest });
 const signin = (tab: number, rest: Partial<Signin>): Signin => ({
   sessionId: "demo", tab, origin: SITE, fields: "password", logins: [], offer: null, ...rest,
 });

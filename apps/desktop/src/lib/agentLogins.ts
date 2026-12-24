@@ -24,19 +24,11 @@ function setChecking(id: string, on: boolean) {
   emit();
 }
 
-/// What the fields an agent named are for, by what it called them. `null`
-/// where they do not read as a sign-in, which is then for the reader alone.
-export function loginAskedFor({ target, fields }: Pick<SecretHandoff, "target" | "fields">): "password" | "code" | null {
-  if (target.kind !== "browser" || !fields.length || fields.length > 2) return null;
-  const said = fields.map(({ name, label }) => `${name} ${label} ${target.fields.find((f) => f.name === name)?.selector ?? ""}`);
-  if (said.some((text) => /pass(word|phrase|wd)?/i.test(text) && !/one.?time/i.test(text))) return "password";
-  return fields.length === 1 && /otp|2fa|mfa|two.?factor|one.?time|code/i.test(said[0]) ? "code" : null;
-}
-
 /// The saved logins that could answer a request, which are the ones its card
 /// offers. Those the reader kept from agents are not among them.
-export function fitting(request: Pick<SecretHandoff, "target" | "fields">, logins: readonly SavedLogin[]): SavedLogin[] {
-  const code = loginAskedFor(request) === "code";
+export function fitting(request: Pick<SecretHandoff, "login">, logins: readonly SavedLogin[]): SavedLogin[] {
+  if (!request.login) return [];
+  const code = request.login === "code";
   return logins.filter((login) => login.agents !== "never" && (code ? login.hasCode : !login.provider));
 }
 
@@ -71,7 +63,7 @@ function look() {
     if (site && request.state === "failed") failed.add(site);
     if (request.state !== "pending" || tried.has(request.id) || request.target.kind !== "browser") continue;
     // Another machine's agent drives a browser there.
-    if (serverOfSession(request.sessionId) !== LOCAL || failed.has(request.target.origin) || !loginAskedFor(request)) continue;
+    if (serverOfSession(request.sessionId) !== LOCAL || failed.has(request.target.origin) || !request.login) continue;
     tried.add(request.id);
     void consider(request, request.target.origin);
   }

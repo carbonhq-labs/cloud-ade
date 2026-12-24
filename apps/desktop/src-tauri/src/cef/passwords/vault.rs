@@ -7,6 +7,9 @@
 //! **A missing key never makes a new one over an existing file.** That is a
 //! Keychain that refused or was reset, and writing under a fresh key would
 //! turn a locked list into a lost one.
+//!
+//! **One Carbon holds the vault at a time.** The whole list is kept in memory
+//! and written whole, so a second one would undo what the first saved.
 
 use super::codes::{self, Code};
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
@@ -20,6 +23,8 @@ use zeroize::{Zeroize, Zeroizing};
 const MAGIC: &[u8] = b"CARBONPW1";
 const NONCE: usize = 12;
 const LOCKED: &str = "Couldn’t unlock your saved passwords. Check that Carbon can use your Mac Keychain.";
+
+pub const BUSY: &str = "Another copy of Carbon has your saved passwords open. Quit it, then try again.";
 
 /// Whether agents may sign in with a login.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -190,11 +195,15 @@ pub struct Vault {
     file: PathBuf,
     key: LessSafeKey,
     held: Logins,
+    /// Held as long as the list in memory is, and let go with the process.
+    _lock: std::fs::File,
 }
 
 impl Vault {
     /// Opens the vault, making it and its key on first use.
     pub fn open(file: PathBuf, keys: &dyn KeyStore) -> Result<Self, String> {
+        // Before the key too, or two first launches would each make one.
+        let lock = lock(&file)?;
         let sealed = match std::fs::read(&file) {
             Ok(bytes) => Some(bytes),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -215,7 +224,7 @@ impl Vault {
             Some(bytes) => unseal(&key, bytes)?,
             None => Logins::default(),
         };
-        Ok(Self { file, key, held })
+        Ok(Self { file, key, held, _lock: lock })
     }
 
     fn save(&self) -> Result<(), String> {
@@ -355,6 +364,10 @@ impl Vault {
                 login.password.zeroize();
                 login.password = password.to_string();
             }
+            if login.provider != draft.provider {
+                // Always was said of the other way in.
+                login.agents = Agents::Ask;
+            }
             login.provider = draft.provider;
             if let Some(setup) = setup {
                 login.setup.zeroize();
@@ -437,6 +450,20 @@ fn put<'a>(held: &'a mut Logins, origin: &str, username: &str, password: &str, n
     }
     login.used = now;
     login
+}
+
+fn lock(file: &Path) -> Result<std::fs::File, String> {
+    let failed = |e: std::io::Error| format!("Couldn’t read your saved passwords: {e}");
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(failed)?;
+    }
+    let lock = std::fs::OpenOptions::new()
+        .write(true).create(true).truncate(false).mode(0o600).open(file.with_extension("lock")).map_err(failed)?;
+    match lock.try_lock() {
+        Ok(()) => Ok(lock),
+        Err(std::fs::TryLockError::WouldBlock) => Err(BUSY.into()),
+        Err(std::fs::TryLockError::Error(e)) => Err(failed(e)),
+    }
 }
 
 fn unseal(key: &LessSafeKey, bytes: Vec<u8>) -> Result<Logins, String> {
@@ -602,6 +629,31 @@ pub(super) mod tests {
             assert!(vault.edit(draft(None, url, "grace", password), 9).is_err(), "{url}");
         }
         assert_eq!(vault.list().len(), 1);
+        std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_second_copy_waits_rather_than_overwrite_the_first() {
+        let (file, keys) = (file(), Memory::default());
+        let mut first = Vault::open(file.clone(), &keys).unwrap();
+        assert_eq!(Vault::open(file.clone(), &keys).err().unwrap(), BUSY);
+        first.put(SITE, "ada", "pw", &Page::default(), 1).unwrap();
+        drop(first);
+        assert_eq!(Vault::open(file.clone(), &keys).unwrap().list().len(), 1);
+        std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn always_allow_ends_when_the_way_in_changes() {
+        let (file, keys) = (file(), Memory::default());
+        let mut vault = Vault::open(file.clone(), &keys).unwrap();
+        let id = vault.edit(draft(None, SITE, "ada", Some("pw")), 1).unwrap();
+        vault.set_agents(id, Agents::Always).unwrap();
+        vault.edit(draft(Some(id), SITE, "grace", None), 2).unwrap();
+        assert_eq!(vault.list()[0].agents, Agents::Always, "a new name is the same way in");
+        let google = Draft { provider: Some("Google".into()), ..draft(Some(id), SITE, "grace", None) };
+        vault.edit(google, 3).unwrap();
+        assert_eq!(vault.list()[0].agents, Agents::Ask);
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 

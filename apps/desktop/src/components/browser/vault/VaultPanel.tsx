@@ -11,12 +11,12 @@ import Spinner from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { siteName, type SavedLogin, type Signin } from "@/lib/passwords";
 import { cn } from "@/lib/utils";
-import { arrange, loginAccount, loginName, readVault, unlockVault, vaultAction, type Kind, type Order, type Vault } from "@/lib/vault";
+import { arrange, loginAccount, loginName, onVaultLocked, readVault, unlockVault, vaultAction, type Kind, type Order, type Vault } from "@/lib/vault";
 
 const KINDS: Record<Kind, string> = { all: "All logins", passwords: "Passwords", providers: "Sign in with", never: "Never saved" };
 const ORDERS: Record<Order, string> = { recent: "Last used", name: "Name" };
 
-/// How often an open panel checks whether the vault locked itself.
+/// How often an open panel says whether the reader is still at it.
 const CHECK_EVERY = 20_000;
 
 export type VaultPage = { url: string; title: string; origin: string | null; signin?: Signin };
@@ -34,8 +34,18 @@ export default function VaultPanel({ page, onFill, onOpen, className }: {
   const [problem, setProblem] = useState<string | null>(null);
   const used = useRef(false);
 
-  const load = useCallback((active: boolean) =>
-    readVault(active).then(setVault).catch((error: unknown) => setProblem(String(error))), []);
+  /// A reply to a question asked before the vault locked says nothing of now.
+  const asked = useRef(0);
+  const load = useCallback((active: boolean) => {
+    const at = ++asked.current;
+    return readVault(active)
+      .then((read) => { if (at === asked.current) setVault(read); })
+      .catch((error: unknown) => setProblem(String(error)));
+  }, []);
+  useEffect(() => onVaultLocked(() => {
+    asked.current += 1;
+    setVault({ open: false, logins: [], never: [] });
+  }), []);
   useEffect(() => {
     void load(true);
     const check = setInterval(() => {
@@ -139,8 +149,12 @@ function Unlocked({ vault, page, run, reload, onFill, onOpen }: {
   const chosen = vault.logins.find((login) => login.id === picked);
   // Wide, the first login stands in until one is picked. Narrow has one pane,
   // so there it is the list until then.
-  const login = chosen ?? listed[0];
-  const detailOpen = !!editing || !!chosen;
+  // The one being edited, whatever the list is narrowed to meanwhile: Save
+  // writes to it.
+  const edited = editing && vault.logins.find((login) => login.id === editing);
+  const editorOpen = editing === "new" || !!edited;
+  const login = edited || chosen || listed[0];
+  const detailOpen = editorOpen || !!chosen;
 
   const remove = (ids: string[]) => void run(vaultAction({ kind: "remove", ids })).then((ok) => {
     if (!ok) return;
@@ -289,10 +303,10 @@ function Unlocked({ vault, page, run, reload, onFill, onOpen }: {
         )}
       </div>
       <div className={cn("m-1.5 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl bg-foreground/3 ring-1 ring-foreground/6 ring-inset @max-[30rem]:col-start-1 @max-[30rem]:row-start-1", !detailOpen && "@max-[30rem]:hidden")}>
-        {editing ? (
+        {editorOpen ? (
           <LoginEditor
             key={editing}
-            login={editing === "new" ? null : chosen ?? login ?? null}
+            login={edited || null}
             site={page?.origin ? { url: page.url.split(/[?#]/)[0], title: page.title } : undefined}
             onCancel={() => setEditing(null)}
             onSaved={(id) => void reload().then(() => { setEditing(null); setFind(""); setPicked(id); })}

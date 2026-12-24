@@ -16,7 +16,7 @@
 //! copy for both. See HEADLESS-PLAN.md.
 
 use super::{
-    activate_tab, active_id, awake, browser_dir, close_tab, cover, emit, holds_password, nav, open_url, password_for, reader_tab, relayout,
+    activate_tab, active_id, awake, browser_dir, close_tab, cover, emit, nav, open_since, open_url, password_for, reader_tab, relayout,
     reusable_tabs, reveal_for_input, send_cdp, set_zoom, tab_state, tabs_of, touch, uncover, TabInfo,
 };
 use base64::Engine;
@@ -233,9 +233,19 @@ fn film(session: String, tab: i32, shot: u64, mut last: u64) {
     });
 }
 
+const PRIVATE: &str = "Carbon filled in a saved password or code on this page, so it is private until it is sent. Ask the user to finish signing in, then try again.";
+
+/// Every picture an agent gets of a page. Judged on both sides of the capture:
+/// a fill can land while one is out.
+async fn picture(tab: i32, params: Value) -> Reply {
+    let before = open_since(tab).ok_or(PRIVATE)?;
+    let reply = cdp(tab, "Page.captureScreenshot", params).await?;
+    if open_since(tab) == Some(before) { Ok(reply) } else { Err(PRIVATE.into()) }
+}
+
 /// One frame of a recorded tab, as base64 JPEG.
 async fn grab(tab: i32) -> Result<String, String> {
-    let mut reply = cdp(tab, "Page.captureScreenshot", json!({ "format": "jpeg", "quality": 90 })).await?;
+    let mut reply = picture(tab, json!({ "format": "jpeg", "quality": 90 })).await?;
     match reply["data"].take() {
         Value::String(data) => Ok(data),
         _ => Err("no image came back".into()),
@@ -321,7 +331,7 @@ fn sweep_in(dir: &Path, live: &std::collections::HashSet<String>) {
 
 /// Called from `on_console_message` for every line a page logs.
 pub(super) fn log(tab: i32, error: bool, text: String) {
-    if SECRET_TABS.lock().unwrap().contains(&tab) { return; }
+    if SECRET_TABS.lock().unwrap().contains(&tab) || open_since(tab).is_none() { return; }
     let mut guard = CONSOLE.lock().unwrap();
     let lines = guard.get_or_insert_with(HashMap::new).entry(tab).or_default();
     if lines.len() >= MAX_CONSOLE {
@@ -438,7 +448,10 @@ pub async fn secret_handoff(args: Value) -> Reply {
     let nonce = uuid::Uuid::new_v4().to_string();
     let mut args = args;
     if let (true, Some(id)) = (submitting, saved_login(&args["values"])) {
-        args["login"] = password_for(tab, id, args["target"]["origin"].as_str().unwrap_or_default()).await?;
+        // What the card offered to fill, as the form was then. The page script
+        // checks the form is still for that.
+        let kind = args["prepared"]["login"].as_str().ok_or("A saved login can’t fill this form.")?;
+        args["login"] = password_for(tab, id, args["target"]["origin"].as_str().unwrap_or_default(), kind).await?;
     }
     let script = format!("({SECRET_FORM_JS})({args}, {})", json!(nonce));
     let answer = eval(tab, &script).await.map_err(|_| "The browser hand-off failed. Ask for a new one; it may already have submitted.")?;
@@ -446,7 +459,7 @@ pub async fn secret_handoff(args: Value) -> Reply {
         return Err("The approved page or form changed. Ask for a new hand-off.".into());
     }
     if submitting { Ok(json!({ "submitted": true })) }
-    else { Ok(json!({ "tab": tab, "document": answer["document"], "url": answer["url"], "form": answer["form"], "label": answer["label"] })) }
+    else { Ok(json!({ "tab": tab, "document": answer["document"], "url": answer["url"], "form": answer["form"], "label": answer["label"], "login": answer["login"] })) }
 }
 
 /// The saved login the reader chose on the card in place of typing. The card
@@ -830,8 +843,10 @@ pub async fn run(session: &str, action: BrowserAction, frame: bool) -> Answer {
         }
         current(session)
     };
-    if tab.is_some_and(|tab| wakes && holds_password(tab)) {
-        return Err("Carbon filled in a saved password on this page, so it is private until it is sent. Ask the user to finish signing in, then try again.".into());
+    let guarded = tab.filter(|_| wakes);
+    let since = guarded.and_then(open_since);
+    if guarded.is_some() && since.is_none() {
+        return Err(PRIVATE.into());
     }
     if let Some(tab) = tab {
         // Claimed before the verb runs: a handed-over tab claimed after would
@@ -851,6 +866,11 @@ pub async fn run(session: &str, action: BrowserAction, frame: bool) -> Answer {
     RUN.scope(run, async {
         emit_driven(session, tab, verb.as_deref());
         let mut answer = perform(session, action).await;
+        // Filled while this ran: what it read may be the password. A tab this
+        // closed has no count left, and nothing to hide.
+        if guarded.is_some_and(|tab| open_since(tab).is_none_or(|now| Some(now) > since)) {
+            answer = Err(PRIVATE.into());
+        }
         if input {
             let _ = relayout();
         }
@@ -892,7 +912,7 @@ async fn attach_frame(session: &str, tab: i32, answer: &mut Answer) {
         return;
     }
     let params = json!({ "format": "jpeg", "quality": 80, "optimizeForSpeed": true });
-    let Ok(reply) = cdp(tab, "Page.captureScreenshot", params).await else { return };
+    let Ok(reply) = picture(tab, params).await else { return };
     let Some(shot) = reply["data"].as_str().map(str::to_string) else { return };
     let Ok(Some(jpeg)) = tokio::task::spawn_blocking(move || shrink_frame(&shot)).await else { return };
     let (url, title, _) = tab_state(tab).unwrap_or_default();
@@ -1466,7 +1486,7 @@ async fn capture(tab: i32, w: u32, h: u32, full: bool) -> Result<Vec<u8>, String
         params["captureBeyondViewport"] = json!(true);
         params["clip"] = json!({ "x": 0, "y": 0, "width": size["w"], "height": size["h"], "scale": 1 });
     }
-    let reply = cdp(tab, "Page.captureScreenshot", params).await?;
+    let reply = picture(tab, params).await?;
     let data = reply["data"].as_str().ok_or("no image came back")?;
     base64::engine::general_purpose::STANDARD
         .decode(data)

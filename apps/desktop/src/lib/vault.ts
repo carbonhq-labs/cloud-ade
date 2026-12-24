@@ -1,11 +1,17 @@
 import { siteName, type AgentAccess, type SavedLogin } from "@/lib/passwords";
-import { invoke } from "@/lib/transport";
+import { invoke, listen, LOCAL } from "@/lib/transport";
 
 export type Vault = { open: boolean; logins: SavedLogin[]; never: string[] };
 
 /// `used` says the reader is at it, which keeps it from locking itself.
 export function readVault(used: boolean) {
   return invoke<Vault>("browser_vault", { used });
+}
+
+/// Calls back the moment the vault locks: by hand, by time or before a sleep.
+export function onVaultLocked(locked: () => void) {
+  const stop = listen("browser_vault_locked", ({ server }) => { if (server === LOCAL) locked(); });
+  return () => void stop.then((unlisten) => unlisten()).catch(() => undefined);
 }
 
 export function unlockVault() {

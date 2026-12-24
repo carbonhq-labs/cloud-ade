@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useState } from "react";
 import SecretRequest, { type SecretRequestView } from "@/components/chat/SecretRequest";
-import { fitting, loginAskedFor, useCheckingLogins } from "@/lib/agentLogins";
+import { fitting, useCheckingLogins } from "@/lib/agentLogins";
 import { savedPasswords, type SavedLogin } from "@/lib/passwords";
 import { IS_MAC } from "@/lib/platform";
 import { LOCAL, serverOfSession } from "@/lib/transport";
@@ -74,7 +74,7 @@ function Card({ request, autoFocus }: { request: SecretHandoff; autoFocus: boole
   const saved = useSavedLogins(request);
   return (
     <SecretRequest
-      request={{ ...secretView(request), saved: saved.map(({ id, username }) => ({ id, label: `Use saved ${loginAskedFor(request) === "code" ? "code" : "password"}${username && ` for ${username}`}` })) }}
+      request={{ ...secretView(request), saved: saved.map(({ id, username }) => ({ id, label: `Use saved ${request.login === "code" ? "code" : "password"}${username && ` for ${username}`}` })) }}
       autoFocus={autoFocus}
       onSubmit={(values, { keepFile }) => submitSecret(request, values, keepFile)}
       onDeny={() => { void denySecret(request); }}

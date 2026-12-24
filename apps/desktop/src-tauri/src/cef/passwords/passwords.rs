@@ -70,7 +70,8 @@ async fn vault<R: Send + 'static>(f: impl FnOnce(&mut Vault) -> Result<R, String
         if held.is_none() {
             let dir = browser_dir();
             let opened = Vault::open(dir.join("carbon-passwords.bin"), &*keys::store(&dir));
-            LOCKED.store(opened.is_err(), Ordering::Relaxed);
+            // Another Carbon having it passes by itself.
+            LOCKED.store(opened.as_ref().is_err_and(|e| e != vault::BUSY), Ordering::Relaxed);
             *held = Some(opened?);
         }
         f(held.as_mut().unwrap())
@@ -113,10 +114,36 @@ pub fn forget(tab: i32) {
     }
 }
 
-/// Whether a password Carbon filled is still in the tab's page, where an agent
-/// reading it would see the value.
-pub fn holds(tab: i32) -> bool {
-    PAGES.lock().unwrap().as_ref().and_then(|p| p.get(&tab)).is_some_and(|p| p.signin.filled)
+/// `None` while what Carbon filled is still in the tab's page, where an agent
+/// reading or picturing it would get the value. Two equal answers mean it was
+/// never there in between.
+pub fn open_since(tab: i32) -> Option<u64> {
+    PAGES.lock().unwrap().as_ref().and_then(|p| p.get(&tab)).map_or(Some(0), |p| p.signin.open_since())
+}
+
+/// Clears up after an import the last quit cut short, and locks the vault
+/// before the Mac sleeps, so waking never shows what was on screen.
+pub fn init() {
+    use objc2_app_kit::{NSWorkspace, NSWorkspaceWillSleepNotification};
+    std::thread::spawn(|| std::fs::remove_dir_all(import_dir()));
+    let block = block2::RcBlock::new(|_: std::ptr::NonNull<objc2_foundation::NSNotification>| lock());
+    let center = NSWorkspace::sharedWorkspace().notificationCenter();
+    // SAFETY: AppKit's own name, no object filter, and the posting thread.
+    let observer = unsafe {
+        center.addObserverForName_object_queue_usingBlock(Some(NSWorkspaceWillSleepNotification), None, None, &block)
+    };
+    std::mem::forget(observer);
+}
+
+/// Takes back what must not outlive the app. Threads end with the process and
+/// run no destructor, so what they would have cleaned up is done here.
+pub fn quit() {
+    keys::clear_copied();
+    let _ = std::fs::remove_dir_all(import_dir());
+}
+
+fn import_dir() -> PathBuf {
+    browser_dir().join("importing")
 }
 
 /// Listens to one page until it is left, which ends the question it holds.
@@ -136,6 +163,8 @@ async fn follow(tab: i32) -> Result<(), String> {
         let next = json!({ "contextId": world, "expression": "__carbon.next()", "awaitPromise": true, "returnByValue": true });
         let mut reply = automation::cdp_whenever(tab, "Runtime.evaluate", next).await?;
         match serde_json::from_value(reply["result"]["value"].take()) {
+            // The last page's word on what it holds says nothing of this one.
+            Ok(Heard::Fields { .. }) if page(tab, |p| p.world) != Some(world) => {}
             Ok(heard) => hear(tab, heard).await,
             // Null: a newer listener took over.
             Err(_) => return Ok(()),
@@ -179,7 +208,7 @@ async fn judge(tab: i32, held: Held) -> bool {
     };
     let offered = change != Change::Nothing && session_of(tab).is_some();
     if offered {
-        page(tab, |p| p.signin.offer = Some(held));
+        page(tab, |p| p.signin.put_up(held));
     }
     offered
 }
@@ -197,14 +226,14 @@ async fn tell(tab: i32) {
         logins.retain(|l| fields != Fields::Code || l.has_code);
         logins
     };
-    let offered = page(tab, |p| p.signin.offer.as_ref().map(|o| (o.origin.clone(), o.username.clone(), o.provider.clone())));
+    let offered = page(tab, |p| p.signin.offered().map(|o| (o.id, o.held.origin.clone(), o.held.username.clone(), o.held.provider.clone())));
     let offer = match offered {
         None => None,
-        Some((site, username, provider)) => {
+        Some((id, site, username, provider)) => {
             let (o, u) = (site.clone(), username.clone());
             let known = provider.is_none()
                 && quietly(move |v| v.for_origin(&o).iter().any(|l| l.username == u && l.provider.is_none())).await.unwrap_or(false);
-            Some(json!({ "origin": site, "username": username, "update": known, "provider": provider }))
+            Some(json!({ "id": id, "origin": site, "username": username, "update": known, "provider": provider }))
         }
     };
     emit("browser_signin", json!({ "sessionId": session, "tab": tab, "origin": origin, "fields": fields, "logins": logins, "offer": offer }));
@@ -213,73 +242,87 @@ async fn tell(tab: i32) {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Answer {
-    Save { username: String },
-    Never,
-    Dismiss,
+    /// The first three name the offer they answer.
+    Save { offer: Uuid, username: String },
+    Never { offer: Uuid },
+    Dismiss { offer: Uuid },
     Fill { id: Uuid },
 }
+
+const REPLACED: &str = "There is a newer sign-in to look at.";
 
 /// The reader's answer to what the pane offered for a tab.
 #[tauri::command]
 pub async fn browser_password_answer(tab: i32, answer: Answer) -> Result<(), String> {
     match answer {
         Answer::Fill { id } => fill(tab, id).await?,
-        Answer::Dismiss => page(tab, |p| p.signin.offer = None),
-        Answer::Save { username } => {
-            let Some(held) = page(tab, |p| p.signin.offer.take()) else { return Ok(()) };
+        Answer::Dismiss { offer } => {
+            page(tab, |p| p.signin.take_offer(offer));
+        }
+        Answer::Save { offer, username } => {
+            let offer = page(tab, |p| p.signin.take_offer(offer)).ok_or(REPLACED)?;
             let kept = vault(move |v| {
                 let username = username.trim();
+                let held = &offer.held;
                 let saved = match &held.provider {
                     Some(provider) => v.put_provider(&held.origin, username, provider, &held.page, now()),
                     None => v.put(&held.origin, username, &held.password, &held.page, now()),
                 };
-                Ok(saved.err().map(|e| (held, e)))
+                Ok(saved.err().map(|e| (offer, e)))
             })
             .await?;
             // Back on offer, or a full disk would lose the only copy.
-            if let Some((held, error)) = kept {
-                page(tab, |p| p.signin.offer = Some(held));
+            if let Some((offer, error)) = kept {
+                page(tab, |p| p.signin.put_back(offer));
                 return Err(error);
             }
         }
-        Answer::Never => {
-            let Some(held) = page(tab, |p| p.signin.offer.take()) else { return Ok(()) };
-            vault(move |v| v.never(&held.origin)).await?;
+        Answer::Never { offer } => {
+            let offer = page(tab, |p| p.signin.take_offer(offer)).ok_or(REPLACED)?;
+            vault(move |v| v.never(&offer.held.origin)).await?;
         }
     }
     tell(tab).await;
     Ok(())
 }
 
+const MOVED: &str = "That page changed. Try again.";
+
+/// Makes the page private and names the fill, unless it is no longer the page
+/// that was looked at.
+fn begin(tab: i32, world: i64) -> Result<u64, String> {
+    page(tab, |p| (p.world == Some(world)).then(|| p.signin.begin())).ok_or_else(|| MOVED.into())
+}
+
+async fn in_page(tab: i32, world: i64, script: String) -> Result<serde_json::Value, String> {
+    let ask = json!({ "contextId": world, "expression": script, "awaitPromise": true, "returnByValue": true });
+    Ok(automation::cdp(tab, "Runtime.evaluate", ask).await?["result"]["value"].take())
+}
+
 async fn fill(tab: i32, id: Uuid) -> Result<(), String> {
-    const MOVED: &str = "That page changed. Try again.";
     let (world, origin) = page(tab, |p| (p.world, p.signin.origin.clone()));
     let world = world.ok_or(MOVED)?;
     let (login, code) = vault(move |v| Ok(v.for_fill(id, &origin).map(|l| (l, v.code(id, now()))))).await?.ok_or(MOVED)?;
+    // Before anything is put there, so no agent's verb lands in between.
+    let fill = begin(tab, world)?;
     let given = json!({
-        "origin": login.origin, "username": login.username, "password": login.password, "code": code.map(|c| c.code),
+        "id": fill, "origin": login.origin, "username": login.username, "password": login.password, "code": code.map(|c| c.code),
     });
-    // Set first, so no agent's verb lands between the fill and its reply.
-    page(tab, |p| p.signin.filled = true);
-    let filled = automation::cdp(
-        tab,
-        "Runtime.evaluate",
-        json!({ "contextId": world, "expression": format!("__carbon.fill({given})"), "returnByValue": true }),
-    )
-    .await
-    .ok()
-    .and_then(|r| r["result"]["value"].as_str().map(str::to_string));
-    // Said again, in case the page was still reporting the empty field.
-    page(tab, |p| p.signin.filled = filled.as_deref() == Some("password"));
-    filled.ok_or(MOVED)?;
+    let answer = in_page(tab, world, format!("__carbon.fill({given})")).await.map_err(|_| MOVED)?;
+    if answer["held"] == false {
+        page(tab, |p| p.signin.release(fill));
+    }
+    answer["what"].as_str().ok_or(MOVED)?;
     let icon = icon_of(tab);
     vault(move |v| v.touch(id, false, &icon, now())).await
 }
 
-/// The login an approved hand-off named, for the origin it was approved on.
-/// The page then has a few seconds to send it before it is taken out again.
-pub async fn hand_off(tab: i32, id: Uuid, origin: String) -> Result<serde_json::Value, String> {
+/// The part of a login an approved hand-off is for, `password` or `code`, on
+/// the origin it was approved on. The page then has a few seconds to send it
+/// before it is taken out again.
+pub async fn hand_off(tab: i32, id: Uuid, origin: String, kind: String) -> Result<serde_json::Value, String> {
     let icon = icon_of(tab);
+    let world = page(tab, |p| p.world).ok_or(MOVED)?;
     let (login, code) = vault(move |v| {
         let found = v.for_fill(id, &origin).filter(|l| l.agents != Agents::Never).map(|l| (l, v.code(id, now())));
         if found.is_some() {
@@ -289,18 +332,31 @@ pub async fn hand_off(tab: i32, id: Uuid, origin: String) -> Result<serde_json::
     })
     .await?
     .ok_or("That saved login isn’t for this site, or agents may not use it.")?;
-    page(tab, |p| p.signin.filled = true);
+    let (secret, given) = if kind == "code" {
+        let code = code.ok_or("That saved login has no two-factor code.")?.code;
+        (json!(code), json!({ "code": code }))
+    } else {
+        (json!(login.password), json!({ "username": login.username, "password": login.password }))
+    };
+    let fill = begin(tab, world)?;
+    if in_page(tab, world, format!("__carbon.expect({})", json!({ "id": fill, "secret": secret }))).await.is_err() {
+        page(tab, |p| p.signin.release(fill));
+        return Err(MOVED.into());
+    }
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(5)).await;
-        if holds(tab) {
-            if let Some(world) = page(tab, |p| p.world) {
-                let clear = json!({ "contextId": world, "expression": "__carbon.clear()" });
-                let _ = automation::cdp(tab, "Runtime.evaluate", clear).await;
+        // Private until it is seen to be gone. A page that keeps putting it
+        // back stays private until it is left.
+        for wait in [5, 1, 2, 4, 8] {
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+            if !page(tab, |p| p.signin.holds(fill)) {
+                return;
             }
-            page(tab, |p| p.signin.filled = false);
+            if in_page(tab, world, format!("__carbon.clear({fill})")).await.is_ok_and(|held| held == false) {
+                return page(tab, |p| p.signin.release(fill));
+            }
         }
     });
-    Ok(json!({ "username": login.username, "password": login.password, "code": code.map(|c| c.code) }))
+    Ok(given)
 }
 
 /// When the vault was last unlocked or used, on a clock that stops while the
@@ -323,6 +379,32 @@ fn unlocked(used: bool) -> bool {
         *open = Some((Instant::now(), SystemTime::now()));
     }
     still
+}
+
+/// Locks the vault and has the pane put away whatever it shows of it.
+fn lock() {
+    *OPEN.lock().unwrap() = None;
+    emit("browser_vault_locked", json!({}));
+}
+
+/// Says so the moment an open vault locks itself, by time or by sleep.
+fn watch_lock() {
+    static WATCHING: AtomicBool = AtomicBool::new(false);
+    if WATCHING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    tauri::async_runtime::spawn(async {
+        while unlocked(false) {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        WATCHING.store(false, Ordering::Release);
+        // Unlocked again in this very moment: that one needs a watcher too.
+        if unlocked(false) {
+            watch_lock();
+        } else {
+            emit("browser_vault_locked", json!({}));
+        }
+    });
 }
 
 /// The logins saved for one site, for the card where an agent asks to sign in.
@@ -352,6 +434,7 @@ pub async fn browser_vault(used: bool) -> Result<Contents, String> {
 pub async fn browser_vault_unlock() -> Result<(), String> {
     keys::confirm_owner("open your saved passwords").await?;
     *OPEN.lock().unwrap() = Some((Instant::now(), SystemTime::now()));
+    watch_lock();
     Ok(())
 }
 
@@ -399,7 +482,7 @@ pub enum Action {
 #[tauri::command]
 pub async fn browser_vault_action(action: Action) -> Result<(), String> {
     if matches!(action, Action::Lock) {
-        *OPEN.lock().unwrap() = None;
+        lock();
         return Ok(());
     }
     if !unlocked(true) {
@@ -459,8 +542,8 @@ pub async fn browser_import(browser: String, profile: String) -> Result<Brought,
     let (logins, cookies, unread) = tauri::async_runtime::spawn_blocking(move || {
         let (dir, service, account) = import::locate(&support, &browser, &profile)?;
         let key = import::derive(&keys::safe_storage(&service, account, &browser)?);
-        let (logins, a) = import::logins(&dir, &key, now())?;
-        let (cookies, b) = import::cookies(&dir, &key)?;
+        let (logins, a) = import::logins(&dir, &import_dir(), &key, now())?;
+        let (cookies, b) = import::cookies(&dir, &import_dir(), &key)?;
         Ok::<_, String>((logins, cookies, a + b))
     })
     .await

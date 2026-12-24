@@ -152,13 +152,14 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
     digits.chunks(2).map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()).collect()
 }
 
-/// A private copy of one database, removed when dropped.
+/// A private copy of one database, removed when dropped. In a directory that
+/// is cleared at quit and at launch, for a quit in the middle.
 struct Copied(PathBuf);
 
 impl Copied {
-    fn of(file: &Path) -> std::io::Result<Self> {
-        let dir = std::env::temp_dir().join(format!("carbon-import-{}", uuid::Uuid::new_v4()));
-        std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    fn of(file: &Path, scratch: &Path) -> std::io::Result<Self> {
+        let dir = scratch.join(uuid::Uuid::new_v4().to_string());
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
         let copied = Self(dir);
         std::fs::copy(file, copied.0.join("db"))?;
         // What the other browser wrote but has not folded in yet.
@@ -195,17 +196,17 @@ impl Drop for Copied {
     }
 }
 
-fn copy(profile: &Path, file: &str) -> Result<Option<Copied>, String> {
+fn copy(profile: &Path, scratch: &Path, file: &str) -> Result<Option<Copied>, String> {
     let file = profile.join(file);
     if !file.exists() {
         return Ok(None);
     }
-    Copied::of(&file).map(Some).map_err(|e| format!("Couldn’t read that browser’s data: {e}"))
+    Copied::of(&file, scratch).map(Some).map_err(|e| format!("Couldn’t read that browser’s data: {e}"))
 }
 
 /// The logins it saved, for pages Carbon would save one on, and how many it
 /// could not read. `now` is when they came to Carbon.
-pub fn logins(profile: &Path, key: &[u8; 16], now: u64) -> Result<(Vec<Login>, usize), String> {
+pub fn logins(profile: &Path, scratch: &Path, key: &[u8; 16], now: u64) -> Result<(Vec<Login>, usize), String> {
     #[derive(Deserialize)]
     struct Row {
         url: String,
@@ -213,7 +214,7 @@ pub fn logins(profile: &Path, key: &[u8; 16], now: u64) -> Result<(Vec<Login>, u
         sealed: String,
         used: i64,
     }
-    let Some(db) = copy(profile, "Login Data")? else { return Ok((Vec::new(), 0)) };
+    let Some(db) = copy(profile, scratch, "Login Data")? else { return Ok((Vec::new(), 0)) };
     let rows: Vec<Row> = db.rows(
         "SELECT origin_url AS url, username_value AS username, hex(password_value) AS sealed, date_last_used AS used \
          FROM logins WHERE blacklisted_by_user = 0 AND scheme = 0 AND length(password_value) > 0 ORDER BY date_last_used DESC",
@@ -244,7 +245,7 @@ fn unix_ms(chromium: i64) -> u64 {
 
 /// Its cookies, and how many it could not read. Partitioned ones are left:
 /// they belong to a site embedded in another, and CEF cannot set them.
-pub fn cookies(profile: &Path, key: &[u8; 16]) -> Result<(Vec<Cookie>, usize), String> {
+pub fn cookies(profile: &Path, scratch: &Path, key: &[u8; 16]) -> Result<(Vec<Cookie>, usize), String> {
     #[derive(Deserialize)]
     struct Row {
         domain: String,
@@ -257,7 +258,7 @@ pub fn cookies(profile: &Path, key: &[u8; 16]) -> Result<(Vec<Cookie>, usize), S
         http_only: i64,
         same_site: i32,
     }
-    let Some(db) = copy(profile, "Cookies")? else { return Ok((Vec::new(), 0)) };
+    let Some(db) = copy(profile, scratch, "Cookies")? else { return Ok((Vec::new(), 0)) };
     let rows: Vec<Row> = db.rows(
         "SELECT host_key AS domain, name, value AS plain, hex(encrypted_value) AS sealed, path, expires_utc AS expires, \
          is_secure AS secure, is_httponly AS http_only, samesite AS same_site FROM cookies WHERE top_frame_site_key = ''",
@@ -348,22 +349,23 @@ mod tests {
         let (profile, service, account) = locate(&support, "Chrome", "Profile 1").unwrap();
         assert_eq!((service.as_str(), account), ("Chrome Safe Storage", "Chrome"));
 
-        let key = derive(SECRET);
-        let (found, skipped) = logins(&profile, &key, 7).unwrap();
+        let (key, scratch) = (derive(SECRET), support.join("importing"));
+        let (found, skipped) = logins(&profile, &scratch, &key, 7).unwrap();
         let mut seen: Vec<_> = found.iter().map(|l| (l.origin.as_str(), l.username.as_str(), l.password.as_str())).collect();
         seen.sort();
         assert_eq!(seen, [("https://example.com", "ada", "correct horse"), ("https://example.com", "odd", "quote\" 'é\n")]);
         assert_eq!(skipped, 1, "the broken row is counted, not dropped in silence");
         assert_eq!(found[0].used, 1_755_526_400_000);
 
-        let (found, skipped) = cookies(&profile, &key).unwrap();
+        let (found, skipped) = cookies(&profile, &scratch, &key).unwrap();
         let seen: Vec<_> = found.iter().map(|c| (c.name.as_str(), c.value.as_str(), c.http_only, c.same_site)).collect();
         assert_eq!(seen, [("bound", "new", true, 1), ("unbound", "old", false, -1)]);
         assert_eq!(skipped, 0);
 
         // The wrong key reads nothing rather than handing back noise.
-        let (found, skipped) = logins(&profile, &derive(b"wrong"), 7).unwrap();
+        let (found, skipped) = logins(&profile, &scratch, &derive(b"wrong"), 7).unwrap();
         assert_eq!((found.len(), skipped), (0, 3));
+        assert_eq!(std::fs::read_dir(&scratch).unwrap().count(), 0, "no copy is left behind");
         std::fs::remove_dir_all(support).unwrap();
     }
 

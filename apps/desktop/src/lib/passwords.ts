@@ -33,7 +33,7 @@ export type Signin = {
   origin: string;
   fields: "none" | "name" | "code" | "password";
   logins: SavedLogin[];
-  offer: { origin: string; username: string; update: boolean; provider: string | null } | null;
+  offer: { id: string; origin: string; username: string; update: boolean; provider: string | null } | null;
 };
 
 export type ImportSource = { browser: string; profile: string; label: string };
@@ -74,7 +74,11 @@ export function setLoginsHidden(signin: Signin, hide: boolean) {
   notify();
 }
 
-type Answer = { kind: "save"; username: string } | { kind: "never" } | { kind: "dismiss" } | { kind: "fill"; id: string };
+/// `offer` names the one on screen when it was answered, never its successor.
+type Answer =
+  | { kind: "save"; offer: string; username: string }
+  | { kind: "never" | "dismiss"; offer: string }
+  | { kind: "fill"; id: string };
 
 export function answerSignin(tab: number, answer: Answer) {
   return invoke<void>("browser_password_answer", { tab, answer });

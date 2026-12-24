@@ -20,10 +20,7 @@ export default function SigninNotice({ tab }: { tab: number | undefined }) {
   const signin = useSignin(tab);
   const hidden = useLoginsHidden(signin);
   if (!signin) return null;
-  if (signin.offer) {
-    const { origin, username, provider } = signin.offer;
-    return <SaveRow key={`${signin.tab} ${origin} ${username} ${provider}`} tab={signin.tab} offer={signin.offer} />;
-  }
+  if (signin.offer) return <SaveRow key={signin.offer.id} tab={signin.tab} offer={signin.offer} />;
   if (hidden || !signin.logins.length) return null;
   return <FillRow key={`${signin.tab} ${signin.origin}`} signin={signin} />;
 }
@@ -42,7 +39,7 @@ function SaveRow({ tab, offer }: { tab: number; offer: NonNullable<Signin["offer
   };
   const save = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    answer({ kind: "save", username: String(new FormData(event.currentTarget).get("username") ?? "") });
+    answer({ kind: "save", offer: offer.id, username: String(new FormData(event.currentTarget).get("username") ?? "") });
   };
   const site = siteName(offer.origin);
   return (
@@ -68,13 +65,13 @@ function SaveRow({ tab, offer }: { tab: number; offer: NonNullable<Signin["offer
           />
           <Button type="submit" size="sm" disabled={busy}>{offer.update ? "Update" : "Save"}</Button>
           {!offer.update && (
-            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => answer({ kind: "never" })}>
+            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => answer({ kind: "never", offer: offer.id })}>
               Never
             </Button>
           )}
         </div>
       </div>
-      <Button type="button" variant="ghost" size="icon-xs" aria-label="Not now" disabled={busy} onClick={() => answer({ kind: "dismiss" })}>
+      <Button type="button" variant="ghost" size="icon-xs" aria-label="Not now" disabled={busy} onClick={() => answer({ kind: "dismiss", offer: offer.id })}>
         <X />
       </Button>
       {problem && <p role="alert" className="basis-full text-destructive">{problem}</p>}

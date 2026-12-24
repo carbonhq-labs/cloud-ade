@@ -57,7 +57,8 @@ each value. The app swaps it for the login as it fills, after checking the
 origin again, so the password never passes through the frontend or the server.
 Choosing one is the approval, given for that request alone. A login set to
 Always allow is chosen without a card, and one set to Never is not offered.
-A request for a two-factor code offers the logins that have one.
+The form decides whether a password or a two-factor code is asked for, and only
+that part is filled. A form that is unclear about it offers no login.
 
 ## Verify a change
 

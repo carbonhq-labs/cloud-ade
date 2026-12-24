@@ -24,6 +24,9 @@ export type SecretHandoff = {
   keepFile: boolean;
   keepBlocked: string | null;
   submitLabel: string | null;
+  /// What a saved login could fill in the form, as Rust read it. Absent from an
+  /// older server.
+  login?: "password" | "code" | null;
   clientError?: string;
 };
 

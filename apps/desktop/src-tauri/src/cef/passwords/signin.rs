@@ -15,7 +15,8 @@ pub enum Heard {
     Provider { origin: String, url: String, title: String, provider: String },
     /// The username step of a sign-in that asks for the password next.
     Name { origin: String, username: String },
-    Fields { origin: String, fields: Fields, filled: bool },
+    /// `filled` while what Carbon put in the page, last by `fill`, is there.
+    Fields { origin: String, fields: Fields, fill: u64, filled: bool },
     /// No password field for a second: the sign-in went through. `door` where
     /// the page still offers to sign in with a service.
     Gone { origin: String, door: bool },
@@ -43,6 +44,12 @@ pub struct Held {
     pub page: Page,
 }
 
+/// A sign-in on offer, named so an answer never lands on the one after it.
+pub struct Offer {
+    pub id: uuid::Uuid,
+    pub held: Held,
+}
+
 /// How long a pressed "Continue with Google" waits to come back signed in.
 const AWAY_FOR: Duration = Duration::from_secs(600);
 
@@ -56,9 +63,11 @@ pub struct Signin {
     /// A service pressed, until its site is back without its sign-in page.
     away: Option<(Held, Instant)>,
     /// Waiting for the reader to say whether to keep it.
-    pub offer: Option<Held>,
-    /// Carbon put a saved password in the page and it is still there.
-    pub filled: bool,
+    offer: Option<Offer>,
+    /// The fill whose password or code is still in the page.
+    filled: Option<u64>,
+    /// How many times a page of this tab has held one.
+    fills: u64,
 }
 
 impl Signin {
@@ -83,10 +92,15 @@ impl Signin {
                 self.away = Some((held, Instant::now()));
             }
             Heard::Name { origin, username } => self.named = Some((origin, username)),
-            Heard::Fields { origin, fields, filled } => {
+            Heard::Fields { origin, fields, fill, filled } => {
                 self.origin = origin;
                 self.fields = fields;
-                self.filled &= filled;
+                if !filled {
+                    self.filled.take_if(|of| *of == fill);
+                } else if self.filled.is_none() {
+                    self.fills += 1;
+                    self.filled = Some(fill);
+                }
             }
             Heard::Gone { origin, door } => {
                 let mut through: Vec<Held> = self.held.take().into_iter().collect();
@@ -119,7 +133,47 @@ impl Signin {
     pub fn moved(&mut self) {
         self.origin.clear();
         self.fields = Fields::None;
-        self.filled = false;
+        self.filled = None;
+    }
+
+    /// Carbon is about to fill. The page is private from here until this fill
+    /// is known to be out of it.
+    pub fn begin(&mut self) -> u64 {
+        self.fills += 1;
+        self.filled = Some(self.fills);
+        self.fills
+    }
+
+    pub fn holds(&self, fill: u64) -> bool {
+        self.filled == Some(fill)
+    }
+
+    pub fn release(&mut self, fill: u64) {
+        self.filled.take_if(|of| *of == fill);
+    }
+
+    /// `None` while a page holds what Carbon filled. Two equal answers mean it
+    /// held nothing in between either.
+    pub fn open_since(&self) -> Option<u64> {
+        self.filled.is_none().then_some(self.fills)
+    }
+
+    pub fn offered(&self) -> Option<&Offer> {
+        self.offer.as_ref()
+    }
+
+    pub fn put_up(&mut self, held: Held) {
+        self.offer = Some(Offer { id: uuid::Uuid::new_v4(), held });
+    }
+
+    /// The offer an answer names, unless another took its place.
+    pub fn take_offer(&mut self, id: uuid::Uuid) -> Option<Offer> {
+        self.offer.take_if(|offer| offer.id == id)
+    }
+
+    /// Back after a save failed, unless there is a newer one.
+    pub fn put_back(&mut self, offer: Offer) {
+        self.offer.get_or_insert(offer);
     }
 }
 
@@ -188,14 +242,42 @@ mod tests {
 
     #[test]
     fn a_filled_password_counts_until_it_leaves_the_page() {
-        let mut tab = Signin { filled: true, ..Default::default() };
-        let fields = |filled| Heard::Fields { origin: SITE.into(), fields: Fields::Password, filled };
-        tab.hear(fields(true));
-        assert!(tab.filled);
-        tab.hear(fields(false));
-        assert!(!tab.filled);
-        tab.hear(fields(true));
-        assert!(!tab.filled, "one the reader typed is theirs");
+        let mut tab = Signin::default();
+        let fields = |fill, filled| Heard::Fields { origin: SITE.into(), fields: Fields::Password, fill, filled };
+        let before = tab.open_since();
+        let first = tab.begin();
+        assert_eq!(tab.open_since(), None);
+        tab.hear(fields(0, false));
+        assert!(tab.holds(first), "the page had not heard of this fill yet");
+        tab.hear(fields(first, true));
+        let second = tab.begin();
+        tab.hear(fields(first, false));
+        tab.release(first);
+        assert!(tab.holds(second), "a fill ends its own privacy alone");
+        tab.hear(fields(second, false));
+        assert!(tab.open_since().is_some_and(|now| Some(now) != before), "a capture across it can tell");
+        tab.moved();
+        tab.hear(fields(first, true));
+        assert_eq!(tab.open_since(), None, "back on a page that still has it");
+        tab.hear(fields(first, false));
+        assert!(tab.open_since().is_some());
+    }
+
+    #[test]
+    fn an_answer_is_for_the_offer_it_was_shown() {
+        let held = |origin: &str| Held {
+            origin: origin.into(), username: "ada".into(), password: Zeroizing::default(), provider: None, page: Page::default(),
+        };
+        let mut tab = Signin::default();
+        tab.put_up(held(SITE));
+        let first = tab.offered().unwrap().id;
+        tab.put_up(held("https://other.test"));
+        assert!(tab.take_offer(first).is_none());
+        let second = tab.offered().unwrap().id;
+        let taken = tab.take_offer(second).unwrap();
+        tab.put_up(held(SITE));
+        tab.put_back(taken);
+        assert_eq!(tab.offered().unwrap().held.origin, SITE);
     }
 
     #[test]
@@ -203,10 +285,10 @@ mod tests {
         let parse = |json: &str| serde_json::from_str::<Heard>(json).is_ok();
         assert!(parse(r#"{"origin":"https://a.test","kind":"submit","url":"https://a.test/","title":"A","username":"a","password":"b"}"#));
         assert!(parse(r#"{"origin":"https://a.test","kind":"name","username":"a"}"#));
-        assert!(parse(r#"{"origin":"https://a.test","kind":"fields","fields":"password","filled":true}"#));
+        assert!(parse(r#"{"origin":"https://a.test","kind":"fields","fields":"password","fill":1,"filled":true}"#));
         assert!(parse(r#"{"origin":"https://a.test","kind":"gone","door":false}"#));
         assert!(parse(r#"{"origin":"https://a.test","kind":"provider","url":"https://a.test/","title":"A","provider":"Google"}"#));
-        assert!(parse(r#"{"origin":"https://a.test","kind":"fields","fields":"code","filled":false}"#));
+        assert!(parse(r#"{"origin":"https://a.test","kind":"fields","fields":"code","fill":0,"filled":false}"#));
         assert!(parse(r#"{"origin":"https://a.test","kind":"refused"}"#));
     }
 }

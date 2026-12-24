@@ -274,6 +274,8 @@ pub fn init(app: &AppHandle) {
     std::thread::spawn(|| profile::purge(true));
     #[cfg(any(windows, target_os = "macos"))]
     crate::chromium::start(app.clone());
+    #[cfg(target_os = "macos")]
+    passwords::init();
 }
 
 static STARTED: Mutex<Option<bool>> = Mutex::new(None);
@@ -776,6 +778,8 @@ fn remember(session: &str) {
 
 /// Writes every strip and history list still waiting, for the quit.
 pub fn save_now() {
+    #[cfg(target_os = "macos")]
+    passwords::quit();
     history::flush();
     downloads::shutdown();
     flush_cookies(true);
@@ -2454,24 +2458,25 @@ fn emit(event: &str, payload: serde_json::Value) {
     }
 }
 
-/// Whether the tab's page holds a saved password an agent must not read.
-fn holds_password(tab: i32) -> bool {
+/// `None` while the tab's page holds a saved password or code an agent must
+/// not see. The same answer twice means it held none in between.
+fn open_since(tab: i32) -> Option<u64> {
     #[cfg(target_os = "macos")]
-    return passwords::holds(tab);
+    return passwords::open_since(tab);
     #[cfg(not(target_os = "macos"))]
     {
         let _ = tab;
-        false
+        Some(0)
     }
 }
 
-/// The saved login an approved hand-off named.
-async fn password_for(tab: i32, id: uuid::Uuid, origin: &str) -> Result<serde_json::Value, String> {
+/// The part of a saved login an approved hand-off is for.
+async fn password_for(tab: i32, id: uuid::Uuid, origin: &str, kind: &str) -> Result<serde_json::Value, String> {
     #[cfg(target_os = "macos")]
-    return passwords::hand_off(tab, id, origin.to_string()).await;
+    return passwords::hand_off(tab, id, origin.to_string(), kind.to_string()).await;
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (tab, id, origin);
+        let _ = (tab, id, origin, kind);
         Err("Saved passwords are only on a Mac for now.".into())
     }
 }

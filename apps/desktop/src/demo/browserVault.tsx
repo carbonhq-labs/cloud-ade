@@ -42,6 +42,13 @@ let next = 1;
 const TAB: BrowserTab = { id: 1, url: "https://github.com/login?return_to=/", title: "Sign in to GitHub · GitHub", favicon: "" } as BrowserTab;
 const SIGNIN: Signin = { sessionId: "demo", tab: 1, origin: "https://github.com", fields: "password", logins: logins.filter((l) => l.origin === "https://github.com"), offer: null };
 
+/// The vault locking itself, as before a sleep.
+const lockers = new Set<(event: unknown) => void>();
+function lock() {
+  open = false;
+  for (const tell of lockers) tell({ event: "browser_vault_locked", id: 0, payload: {} });
+}
+
 Object.assign(window, {
   __TAURI_INTERNALS__: {
     transformCallback: (cb: (event: unknown) => void) => (callbacks.set(next, cb), next++),
@@ -57,6 +64,7 @@ Object.assign(window, {
             const send = callbacks.get(args.handler as number);
             setTimeout(() => send?.({ event: "browser_signin", id: 0, payload: SIGNIN }));
           }
+          if (args.event === "browser_vault_locked") lockers.add(callbacks.get(args.handler as number)!);
           return args.handler;
         case "chromium_status":
           return { state: "ready", version: "demo", sizeBytes: 0 };
@@ -76,7 +84,7 @@ Object.assign(window, {
         case "browser_vault_reveal":
           return "not-a-real-password-1234";
         case "browser_vault_action":
-          if (action?.kind === "lock") open = false;
+          if (action?.kind === "lock") lock();
           if (action?.kind === "remove") logins = logins.filter((l) => !action.ids?.includes(l.id));
           if (action?.kind === "agents") logins = logins.map((l) => (l.id === action.id ? { ...l, agents: action.agents! } : l));
           if (action?.kind === "allow") never = never.filter((o) => o !== action.origin);
@@ -140,6 +148,7 @@ function Demo() {
             </section>
           ))}
         </div>
+        <button type="button" className="self-start rounded-lg bg-foreground/7 px-3 py-1 text-ui" onClick={lock}>Mac sleeps</button>
         <div className="max-w-2xl"><PasswordsSettings /></div>
         <Log />
       </div>

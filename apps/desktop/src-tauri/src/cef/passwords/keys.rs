@@ -98,6 +98,9 @@ fn ask_owner(reason: &str) -> tokio::sync::oneshot::Receiver<bool> {
 /// How long a copied password stays on the clipboard.
 const CLIPBOARD_FOR: std::time::Duration = std::time::Duration::from_secs(90);
 
+/// The clipboard's count after the last copy, until that copy is taken off.
+static COPIED: std::sync::Mutex<Option<isize>> = std::sync::Mutex::new(None);
+
 /// Puts a password on the clipboard, marked so clipboard managers skip it, and
 /// takes it off again unless something else was copied since.
 pub fn copy(password: &str) {
@@ -109,14 +112,24 @@ pub fn copy(password: &str) {
         let changes: isize = msg_send![&board, changeCount];
         changes
     };
+    *COPIED.lock().unwrap() = Some(changes);
     std::thread::spawn(move || {
         std::thread::sleep(CLIPBOARD_FOR);
-        unsafe {
-            let board: Retained<AnyObject> = msg_send![class!(NSPasteboard), generalPasteboard];
-            let now: isize = msg_send![&board, changeCount];
-            if now == changes {
-                let _: isize = msg_send![&board, clearContents];
-            }
+        // A later copy has a wait of its own.
+        if *COPIED.lock().unwrap() == Some(changes) {
+            clear_copied();
         }
     });
+}
+
+/// Takes the last copy off the clipboard, unless something else was copied since.
+pub fn clear_copied() {
+    let Some(changes) = COPIED.lock().unwrap().take() else { return };
+    unsafe {
+        let board: Retained<AnyObject> = msg_send![class!(NSPasteboard), generalPasteboard];
+        let now: isize = msg_send![&board, changeCount];
+        if now == changes {
+            let _: isize = msg_send![&board, clearContents];
+        }
+    }
 }

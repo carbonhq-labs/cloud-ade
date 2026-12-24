@@ -127,9 +127,9 @@ export default function LoginDetail({ login, run, onBack, onOpen, onFill, onEdit
           </Row>
         </Section>
 
-        {!login.provider && (
+        {(!login.provider || login.hasCode) && (
           <Section title="Agent access" note={login.agentUsed ? `Last used by an agent ${onDay(login.agentUsed)}` : "Never used by an agent"}>
-            <Row label="Agents signing in with this" action={
+            <Row label={login.provider ? "Agents using this code" : "Agents signing in with this"} action={
               <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
                   <Button type="button" variant="outline" size="sm">Change<ChevronDown /></Button>
