@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Clock3, LoaderCircle, Plus, Sparkles, SquarePen, X } from "lucide-react";
 import AgentIcon, { ModelIcon } from "@/components/AgentIcon";
 import { Button } from "@/components/ui/button";
+import { automationStatus } from "./filters";
 import type { Template } from "./templates";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
@@ -156,6 +157,8 @@ export default function AutomationEditor({
   projects,
   agents,
   template,
+  detail,
+  onBack,
   onClose,
   onSaved,
 }: {
@@ -163,6 +166,8 @@ export default function AutomationEditor({
   alignX: number;
   automation: Automation | null;
   template?: Template;
+  detail?: ReactNode;
+  onBack?: () => void;
   /// "Automate this session": fields taken from the session, and the prompt drafted from it.
   prefill?: Prefill | null;
   server: string;
@@ -173,7 +178,7 @@ export default function AutomationEditor({
 }) {
   const availability = useAgentAvailability(server);
   const missing = (h: Harness) => availability?.some((agent) => agent.harness === h && !agent.available);
-  const [spec, setSpec] = useState<Spec>(
+  const [draftSpec, setSpec] = useState<Spec>(
     () =>
       automation?.spec ?? {
         name: template?.name ?? "",
@@ -188,9 +193,12 @@ export default function AutomationEditor({
         ...prefill?.spec,
       },
   );
+  const readOnly = !!detail;
+  const spec = readOnly && automation ? automation.spec : draftSpec;
   const page = useRef<HTMLDivElement>(null);
   const instructions = useRef<HTMLTextAreaElement>(null);
-  const [extra, setExtra] = useState(!!spec.effort || spec.stance !== "manual");
+  const hasOptions = !!spec.effort || spec.stance !== "manual";
+  const [extra, setExtra] = useState(hasOptions);
   const [drafting, setDrafting] = useState(!!prefill);
   const [draftNote, setDraftNote] = useState("");
   /// A draft that landed after the reader had typed, offered rather than written over their text.
@@ -260,7 +268,7 @@ export default function AutomationEditor({
     };
   }, [spec.harness, server]);
   useEffect(() => {
-    if (board) return;
+    if (board || readOnly) return;
     let current = true;
     const timeout = window.setTimeout(() => {
       void invoke<string>("preview_automation", { schedule }, server).then(
@@ -276,7 +284,7 @@ export default function AutomationEditor({
       current = false;
       window.clearTimeout(timeout);
     };
-  }, [schedule, server, board]);
+  }, [schedule, server, board, readOnly]);
   const unchanged = automation && JSON.stringify(schedule) === JSON.stringify(automation.spec.schedule);
   const finished = unchanged && schedule.frequency === "once" && !automation.nextRun;
   const next = !finished && preview?.schedule === schedule ? preview.at : null;
@@ -286,6 +294,16 @@ export default function AutomationEditor({
     !automation.enabled &&
     automation.nextRun &&
     new Date(automation.nextRun).getTime() <= Date.now();
+  function scheduleNote() {
+    if (readOnly && automation) {
+      if (!automation.enabled) return "Paused";
+      return automation.nextRun ? "Next run · " + stamp(automation.nextRun, schedule.timezone) : "Schedule finished";
+    }
+    if (next) return (automation && !automation.enabled ? "When resumed · " : "Next run · ") + stamp(next, schedule.timezone);
+    if (finished) return "Schedule finished";
+    if (expiredWhilePaused) return "The scheduled time has passed. Resuming will mark this run as skipped.";
+    return (preview?.schedule === schedule && preview.error) || "Checking schedule…";
+  }
   const valid = board
     ? readers.connected === true &&
       !!board.channel.trim() &&
@@ -298,8 +316,8 @@ export default function AutomationEditor({
   const efforts = spec.effort && !offeredEfforts.includes(spec.effort) ? [...offeredEfforts, spec.effort] : offeredEfforts;
   const projectAvailable = projects.some((p) => displayPath(p.path) === spec.project);
   const agentAvailable = agents.includes(spec.harness) && !missing(spec.harness);
-  const title = automation ? "Edit automation" : prefill ? "Automate this session" : "New automation";
-  const canSave = valid && !saving && agentAvailable && projectAvailable && !!spec.name.trim() && !!spec.prompt.trim();
+  const title = readOnly ? spec.name : automation ? "Edit automation" : prefill ? "Automate this session" : "New automation";
+  const canSave = !readOnly && valid && !saving && agentAvailable && projectAvailable && !!spec.name.trim() && !!spec.prompt.trim();
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!canSave) return;
@@ -314,42 +332,50 @@ export default function AutomationEditor({
       setSaving(false);
     }
   }
+  const Page = readOnly ? "main" : "form";
   return (
-    <form className="auto-page" aria-label={title} onSubmit={submit}>
+    <Page className="auto-page" aria-label={title} onSubmit={readOnly ? undefined : submit}>
       <AutomationTab {...{ viewsHost, alignX, page, title }} close={saving ? undefined : onClose} />
       <header>
-        <button className="truncate text-muted-foreground hover:text-foreground" type="button" disabled={saving} onClick={onClose}>
+        <button className="truncate text-muted-foreground hover:text-foreground" type="button" disabled={saving} onClick={onBack ?? onClose}>
           Automations
         </button>
         <ChevronRight className="size-3! text-muted-foreground" />
-        <h1 className="mr-auto truncate">{title}</h1>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="rounded-full text-muted-foreground"
-          disabled={saving}
-          onClick={onClose}
-        >
-          Cancel
-        </Button>
-        <button type="submit" className="auto-pill" disabled={!canSave}>
-          {automation ? "Save changes" : "Create automation"}
-        </button>
+        <h1 className="mr-auto min-w-0 flex-1 truncate">{title}</h1>
+        {readOnly && automation ? (
+          <span className="auto-badge">{automationStatus(automation)}</span>
+        ) : (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="rounded-full text-muted-foreground"
+              disabled={saving}
+              onClick={onClose}
+            >
+              Cancel
+            </Button>
+            <button type="submit" className="auto-pill" disabled={!canSave}>
+              {automation ? "Save changes" : "Create automation"}
+            </button>
+          </>
+        )}
       </header>
       <div ref={page} className="min-h-0 flex-1 overflow-y-auto scrollbar-overlay">
         <div className="mx-auto grid grid-cols-1 max-w-3xl gap-8 px-4 py-8">
           <div className="grid min-w-0 gap-4">
             <input
               aria-label="Automation name"
-              autoFocus={!spec.name}
+              readOnly={readOnly}
+              autoFocus={!spec.name && !readOnly}
               required
               placeholder="Automation name"
               className="auto-title"
               value={spec.name}
               onChange={(e) => update({ name: e.target.value })}
             />
-            <div className="flex flex-wrap items-center gap-1.5">
+            <fieldset disabled={readOnly} className="flex min-w-0 flex-wrap items-center gap-1.5">
               <span className="auto-pill">
                 <SquarePen />
                 New thread each run
@@ -409,15 +435,17 @@ export default function AutomationEditor({
                   ]}
                 />
               )}
-              <IconButton label={extra ? "Hide run options" : "More run options"} onClick={() => setExtra(!extra)}>
-                {extra ? <X /> : <Plus />}
-              </IconButton>
-            </div>
+              {!readOnly && (
+                <IconButton label={extra ? "Hide run options" : "More run options"} onClick={() => setExtra(!extra)}>
+                  {extra ? <X /> : <Plus />}
+                </IconButton>
+              )}
+            </fieldset>
             {modelError && <p role="alert">{modelError}</p>}
             {!projectAvailable && <p role="alert">Choose an attached project to run this automation.</p>}
             {!agentAvailable && <p role="alert">Choose an installed agent with manual approvals.</p>}
-            {extra && (
-              <div className="flex flex-wrap gap-1.5">
+            {(readOnly ? hasOptions : extra) && (
+              <fieldset disabled={readOnly} className="flex min-w-0 flex-wrap gap-1.5">
                 {efforts.length > 0 && (
                   <SelectField<Effort | "">
                     className="auto-pill"
@@ -436,7 +464,7 @@ export default function AutomationEditor({
                   onChange={(stance) => update({ stance })}
                   options={offered.map(({ id: value, label }) => ({ value, label }))}
                 />
-              </div>
+              </fieldset>
             )}
             {spec.stance === "manual" && !spec.board && (
               <p className="text-ui text-muted-foreground">A run stops at its first approval card and waits for you.</p>
@@ -458,7 +486,7 @@ export default function AutomationEditor({
             <h2>
               Triggers <span>One trigger per automation</span>
             </h2>
-            <div className="auto-surface grid min-w-0 grid-cols-1 gap-3 px-4 py-3">
+            <fieldset disabled={readOnly} className="auto-surface grid min-w-0 grid-cols-1 gap-3 px-4 py-3">
               <div className="auto-trigger flex min-w-0 flex-wrap items-center gap-1.5">
                 <Pick
                   compact
@@ -478,10 +506,11 @@ export default function AutomationEditor({
                   <Mark source={board ? "Board" : "Schedule"} />
                   {board ? "Board messages" : "On a schedule"}
                 </Pick>
-                {!board && <ScheduleRow value={schedule} update={(schedule) => update({ schedule })} />}
+                {!board && <ScheduleRow key={readOnly ? schedule.every : null} value={schedule} update={(schedule) => update({ schedule })} />}
               </div>
               {board ? (
                 <BoardFields
+                  key={readOnly ? JSON.stringify(board.labels) : null}
                   trigger={board}
                   readers={readers}
                   allow={allow}
@@ -490,42 +519,37 @@ export default function AutomationEditor({
                   onChange={(patch) => update({ board: { ...board, ...patch } })}
                 />
               ) : (
-                <>
-                  <p aria-live="polite" className="flex items-center gap-2 text-ui text-muted-foreground">
-                    <Clock3 className="size-4 shrink-0" />
-                    {next
-                      ? (automation && !automation.enabled ? "When resumed · " : "Next run · ") + stamp(next, schedule.timezone)
-                      : finished
-                        ? "Schedule finished"
-                        : expiredWhilePaused
-                          ? "The scheduled time has passed. Resuming will mark this run as skipped."
-                          : (preview?.schedule === schedule && preview.error) || "Checking schedule…"}
-                  </p>
-                </>
+                <p aria-live="polite" className="flex items-center gap-2 text-ui text-muted-foreground">
+                  <Clock3 className="size-4 shrink-0" />
+                  {scheduleNote()}
+                </p>
               )}
-            </div>
+            </fieldset>
           </section>
           <section className="grid min-w-0 grid-cols-1 gap-2">
             <h2>
               Instructions
-              <SkillPicker
-                key={JSON.stringify([server, spec.project, spec.harness])}
-                server={server}
-                spec={spec}
-                insert={(name) => {
-                  const field = instructions.current!;
-                  const start = field.selectionStart;
-                  const token = "/" + name + " ";
-                  update({ prompt: spec.prompt.slice(0, start) + token + spec.prompt.slice(field.selectionEnd) });
-                  requestAnimationFrame(() => {
-                    field.focus();
-                    field.setSelectionRange(start + token.length, start + token.length);
-                  });
-                }}
-              />
+              {!readOnly && (
+                <SkillPicker
+                  key={JSON.stringify([server, spec.project, spec.harness])}
+                  server={server}
+                  spec={spec}
+                  insert={(name) => {
+                    const field = instructions.current!;
+                    const start = field.selectionStart;
+                    const token = "/" + name + " ";
+                    update({ prompt: spec.prompt.slice(0, start) + token + spec.prompt.slice(field.selectionEnd) });
+                    requestAnimationFrame(() => {
+                      field.focus();
+                      field.setSelectionRange(start + token.length, start + token.length);
+                    });
+                  }}
+                />
+              )}
             </h2>
             <textarea
               ref={instructions}
+              readOnly={readOnly}
               aria-label="Instructions"
               required
               rows={4}
@@ -565,8 +589,9 @@ export default function AutomationEditor({
               {error}
             </p>
           )}
+          {detail}
         </div>
       </div>
-    </form>
+    </Page>
   );
 }
