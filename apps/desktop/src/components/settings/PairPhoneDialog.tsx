@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import CommandChip from "@/components/settings/CommandChip";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,44 +11,71 @@ import {
 } from "@/components/ui/dialog";
 import Spinner from "@/components/ui/spinner";
 import { LOCAL_MACHINE, LOCAL_MACHINE_LOWER } from "@/lib/platform";
+import { useLocalServer } from "@/lib/servers";
 import { invoke, listen, LOCAL } from "@/lib/transport";
 import type { RemoteAccess } from "@/types/events";
 
 /// This machine's Remote access as its server last said, `null` until it has.
+/// `current` is false from a dropped connection until the server has said again.
 export function useRemoteAccess() {
   const [remote, setRemote] = useState<RemoteAccess | null>(null);
+  const [current, setCurrent] = useState(false);
   const [unread, setUnread] = useState<string | null>(null);
   const [reads, setReads] = useState(0);
+  const local = useLocalServer();
+  const lost = !!local && local.status !== "connected";
 
   useEffect(() => {
+    if (lost) {
+      setCurrent(false);
+      return;
+    }
     let live = true;
-    // An event landing during the read is newer than the read's answer.
-    let heard = false;
-    let unlisten: (() => void) | undefined;
-    void listen<RemoteAccess>("remote_access_changed", ({ payload, server }) => {
-      if (server !== LOCAL) return;
-      heard = true;
-      setRemote(payload);
+    // Bumped by an event and by a later read, both newer than a read still out.
+    let newest = 0;
+    const offs: (() => void)[] = [];
+    const heard = (now: RemoteAccess) => {
+      setRemote(now);
+      setCurrent(true);
       setUnread(null);
-    })
-      .then(async (off) => {
-        if (!live) return off();
-        unlisten = off;
+    };
+    const read = async () => {
+      const ask = ++newest;
+      try {
         const now = await invoke<RemoteAccess>("get_remote_access", {}, LOCAL);
-        if (live && !heard) setRemote(now);
-      })
-      .catch((e) => live && !heard && setUnread(String(e)));
+        if (live && ask === newest) heard(now);
+      } catch (e) {
+        if (live && ask === newest) setUnread(String(e));
+      }
+    };
+    const on = async <T,>(event: string, handle: (payload: T) => void) => {
+      const off = await listen<T>(event, ({ payload, server }) => {
+        if (server === LOCAL) handle(payload);
+      });
+      if (live) offs.push(off);
+      else off();
+    };
+    void Promise.all([
+      on<RemoteAccess>("remote_access_changed", (now) => {
+        newest++;
+        heard(now);
+      }),
+      // A change made while the connection was down is never sent again.
+      on("live_state", () => void read()),
+    ]).then(() => {
+      if (live) void read();
+    });
     return () => {
       live = false;
-      unlisten?.();
+      for (const off of offs) off();
     };
-  }, [reads]);
+  }, [reads, lost]);
 
   const reread = () => {
     setUnread(null);
     setReads((n) => n + 1);
   };
-  return { remote, unread, reread };
+  return { remote, current, lost, unread, reread };
 }
 
 /// Pairs an iPhone with this machine: turns Remote access on if the reader
@@ -55,7 +83,7 @@ export function useRemoteAccess() {
 /// callers mount this only while it is open, which takes the code off the page
 /// the moment it closes, with no closing animation to outlive it.
 export default function PairPhoneDialog({ onClose }: { onClose: () => void }) {
-  const { remote, unread, reread } = useRemoteAccess();
+  const { remote, current, lost, unread, reread } = useRemoteAccess();
   const [turningOn, setTurningOn] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const [svg, setSvg] = useState<string | null>(null);
@@ -63,13 +91,16 @@ export default function PairPhoneDialog({ onClose }: { onClose: () => void }) {
   const [asks, setAsks] = useState(0);
   // Radix hands focus back to a `DialogTrigger`, which a dialog mounted open has none of.
   const [opener] = useState(() => document.activeElement as HTMLElement | null);
-  const address = remote?.on ? remote.address : null;
+  const address = current && !lost && remote?.on ? remote.address : null;
 
   useEffect(() => {
-    if (remote?.on) setTurningOn(false);
+    if (!remote?.on) return;
+    setTurningOn(false);
+    setRefused(null);
   }, [remote]);
 
-  // Keyed on the address, so a code goes as soon as Remote access does.
+  // Keyed on the address, so a code goes as soon as Remote access or the
+  // connection does, and a new one is asked for once it is back.
   useEffect(() => {
     if (!address) return;
     let live = true;
@@ -92,18 +123,36 @@ export default function PairPhoneDialog({ onClose }: { onClose: () => void }) {
     });
   };
 
-  const down = remote?.on && !address ? remote.error : null;
-  const problem = turningOn ? null : (refused ?? unread ?? down ?? noCode);
-  const retry = () => {
-    if (refused || down) turnOn();
-    else if (unread) reread();
-    else setAsks((n) => n + 1);
-  };
+  // Only the app's own server hands out a code; a `carbon-serve` started by
+  // hand answers `unknown command`.
+  const standalone = !!unread?.includes("unknown command");
+  let failure: { why: string; retry: () => void } | null = null;
+  if (lost || turningOn) failure = null;
+  // Ahead of the rest: trying those again restarts Remote access, dropping
+  // every device it already serves.
+  else if (address) failure = noCode ? { why: noCode, retry: () => setAsks((n) => n + 1) } : null;
+  else if (refused) failure = { why: refused, retry: turnOn };
+  else if (unread && !standalone) failure = { why: unread, retry: reread };
+  else if (current && remote?.on && remote.error) failure = { why: remote.error, retry: turnOn };
+  const off = current && !lost && !turningOn && !failure && !remote?.on;
+
+  // One region drawn all along, so each step is announced, the code included.
+  const ready = !!address && !failure && !!svg;
+  let status: string | null = null;
+  if (lost) status = `The connection to ${LOCAL_MACHINE_LOWER}'s Carbon server is lost. Waiting for it to come back.`;
+  else if (failure || off || standalone) status = null;
+  else if (ready) status = remote?.error ?? "The QR code is ready to scan.";
+  else if (address) status = "Getting the QR code…";
+  else if (current || turningOn) status = "Starting Remote access. The first time takes about 30 seconds.";
+  else status = "Checking Remote access…";
+  // The code says the rest itself.
+  const quiet = !status || (!!address && !(ready && remote?.error));
 
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
       <DialogContent
-        className="max-w-80"
+        // Taller than the smallest window, 480px, once the code is up.
+        className="max-h-[90dvh] max-w-80 overflow-y-auto"
         onCloseAutoFocus={(e) => {
           e.preventDefault();
           opener?.focus();
@@ -115,12 +164,23 @@ export default function PairPhoneDialog({ onClose }: { onClose: () => void }) {
             Follow and steer {LOCAL_MACHINE_LOWER}'s sessions from Carbon for iOS, while {LOCAL_MACHINE_LOWER} is awake.
           </DialogDescription>
         </DialogHeader>
-        {problem ? (
+        <p role="status" className={quiet ? "sr-only" : "flex items-center gap-2 text-ui text-muted-foreground"}>
+          {!quiet && !ready && <Spinner className="size-3.5 shrink-0" />}
+          <span className="min-w-0 break-words">{status}</span>
+        </p>
+        {standalone && !lost && !address ? (
           <>
-            <p role="alert" className="text-ui break-words text-destructive">{problem}</p>
-            <Button variant="secondary" className="justify-self-end" onClick={retry}>Try again</Button>
+            <p role="alert" className="text-ui">
+              {LOCAL_MACHINE} runs a standalone Carbon server, which shows its QR code in the terminal. Run this there:
+            </p>
+            <CommandChip command="carbon server pair" />
           </>
-        ) : remote && !remote.on && !turningOn ? (
+        ) : failure ? (
+          <>
+            <p role="alert" className="text-ui break-words text-destructive">{failure.why}</p>
+            <Button variant="secondary" className="justify-self-end" onClick={failure.retry}>Try again</Button>
+          </>
+        ) : off ? (
           <>
             <p className="text-ui">
               This needs Remote access, which is off. It gives {LOCAL_MACHINE_LOWER} a public address that only devices with its
@@ -128,7 +188,7 @@ export default function PairPhoneDialog({ onClose }: { onClose: () => void }) {
             </p>
             <Button className="justify-self-end" onClick={turnOn}>Turn on Remote access</Button>
           </>
-        ) : address ? (
+        ) : address && (
           <>
             {/* White under the code whatever the theme: a scanner reads dark on light. */}
             <div className="flex aspect-square min-w-0 items-center justify-center rounded-lg bg-white p-3">
@@ -138,7 +198,6 @@ export default function PairPhoneDialog({ onClose }: { onClose: () => void }) {
                 <Spinner className="size-4 text-black/40" />
               )}
             </div>
-            {remote?.error && <p role="status" className="text-ui break-words text-muted-foreground">{remote.error}</p>}
             <ol className="flex list-decimal flex-col gap-1 pl-4 text-ui">
               <li>
                 In Carbon on your iPhone, tap <b className="font-medium">Scan QR code</b>. If the app already has a server, it's in Settings.
@@ -151,11 +210,6 @@ export default function PairPhoneDialog({ onClose }: { onClose: () => void }) {
               Anyone who scans this code can use {LOCAL_MACHINE_LOWER}. Keep it private.
             </p>
           </>
-        ) : (
-          <p role="status" className="flex items-center gap-2 text-ui text-muted-foreground">
-            <Spinner className="size-3.5 shrink-0" />
-            {remote || turningOn ? "Starting Remote access. The first time takes about 30 seconds." : "Checking Remote access…"}
-          </p>
         )}
       </DialogContent>
     </Dialog>

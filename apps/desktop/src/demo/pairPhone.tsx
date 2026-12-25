@@ -18,6 +18,8 @@ const STATES = {
   refused: "Turning on refused",
   nocode: "No code",
   down: "Server down",
+  lost: "Connection lost",
+  standalone: "Standalone server",
 } as const;
 type State = keyof typeof STATES;
 
@@ -28,21 +30,34 @@ const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const asked = new URLSearchParams(location.search).get("state") ?? "";
 let state: State = asked in STATES ? (asked as State) : "off";
 let remote: RemoteAccess;
+let connected = true;
+let dropped = false;
 
 function enter(next: State) {
   state = next;
+  dropped = false;
   remote = {
     on: !["off", "refused"].includes(next),
-    address: ["ready", "reconnecting", "nocode"].includes(next) ? ADDRESS : null,
+    address: ["ready", "reconnecting", "nocode", "lost"].includes(next) ? ADDRESS : null,
     error: next === "failed" ? WHY : next === "reconnecting" ? "Reconnecting to the relay: connection reset" : null,
   };
   void emit("remote_access_changed", remote);
+  connected = true;
+  void emit("local_server_changed", localServer());
+}
+
+/// Drops this machine's server, or brings it back, under an open dialog.
+function drop() {
+  connected = !connected;
+  void emit("local_server_changed", localServer());
 }
 
 const announce = (next: RemoteAccess) => {
   remote = next;
   void emit("remote_access_changed", next);
 };
+
+const localServer = () => ({ ...local, status: connected ? "connected" : "disconnected" });
 
 const local = {
   id: "local", name: "This Mac", named: true, url: "ws://127.0.0.1:7317", ssh: null, on: true, status: "connected", stage: null,
@@ -54,10 +69,11 @@ mockIPC(
     const request = payload as { cmd: string; args: Record<string, unknown> };
     const { cmd, args } = command === "server_invoke" ? request : { cmd: command, args: (payload ?? {}) as Record<string, unknown> };
     switch (cmd) {
-      case "local_server": return local;
+      case "local_server": return localServer();
       case "list_servers": return [{ ...local, id: "vps", name: "vps", ssh: "ssh root@203.0.113.7" }];
       case "local_machine_name": return "Sam's MacBook Pro";
       case "get_remote_access":
+        if (state === "standalone") throw "unknown command get_remote_access";
         if (state === "down") throw "The server on this Mac is not running.";
         return remote;
       case "set_remote_access":
@@ -73,6 +89,11 @@ mockIPC(
       case "remote_access_token": return "9f2c1d7a5be04e6c8d3f7a1b2c4e6f8091a2b3c4d5e6f708192a3b4c5d6e7f80";
       case "remote_access_qr":
         await later(200);
+        // The code is up for two seconds, then the connection drops for three.
+        if (state === "lost" && !dropped) {
+          dropped = true;
+          void later(2000).then(drop).then(() => later(3000)).then(drop);
+        }
         if (state === "nocode") throw "Remote access has no address yet";
         return code;
       default: return null;

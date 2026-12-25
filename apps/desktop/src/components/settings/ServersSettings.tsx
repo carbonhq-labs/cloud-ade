@@ -797,6 +797,7 @@ function MacPane() {
   const server = useLocalServer();
   const enter = useEnter();
   const remote = useRemoteAccess().remote ?? { on: false, address: null, error: null };
+  const [pairing, setPairing] = useState(false);
 
   const setOn = (on: boolean) => void invoke("set_remote_access", { on }, LOCAL).catch(console.error);
   const starting = remote.on && !remote.address && !remote.error;
@@ -834,20 +835,22 @@ function MacPane() {
         </div>
         {remote.on && remote.address && (
           <div className={cn("flex flex-col gap-1.5 pt-1", enter)}>
-            <RemoteStrip address={remote.address} />
+            <RemoteStrip address={remote.address} onPair={() => setPairing(true)} />
             <p className="text-ui text-muted-foreground">
               Paste the address and token into Add server on another Mac, or scan the code from the iPhone.
             </p>
           </div>
         )}
       </Section>
+      {/* Outside the strip, which goes with the address: the dialog stays to say why. */}
+      {pairing && <PairPhoneDialog onClose={() => setPairing(false)} />}
     </>
   );
 }
 
 /// Both halves of Add server's form, and the phone's QR. The token is fetched
 /// on Copy alone and never held here.
-function RemoteStrip({ address }: { address: string }) {
+function RemoteStrip({ address, onPair }: { address: string; onPair: () => void }) {
   const [copied, copy] = useCopied<"address" | "token">();
   return (
     <div className="flex h-8 w-full min-w-0 items-center rounded-md border border-border dark:border-input">
@@ -865,7 +868,9 @@ function RemoteStrip({ address }: { address: string }) {
         }
       />
       <span aria-hidden className="h-full w-px bg-border dark:bg-input" />
-      <PairButton />
+      <button type="button" aria-label="Pair an iPhone" onClick={onPair} className={STRIP_ICON}>
+        <QrcodeOutline18 className="size-3.5" />
+      </button>
     </div>
   );
 }
@@ -884,20 +889,6 @@ function CopyIcon({ label, done, onClick }: { label: string; done: boolean; onCl
         <CopyOutline18 aria-hidden className={cn("size-3.5", SWAP, done ? HIDDEN : SHOWN)} />
       </span>
     </button>
-  );
-}
-
-/// The phone's way in, from the address it goes with. Devices offers the same
-/// dialog on its first screen.
-function PairButton() {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button type="button" aria-label="Pair an iPhone" onClick={() => setOpen(true)} className={STRIP_ICON}>
-        <QrcodeOutline18 className="size-3.5" />
-      </button>
-      {open && <PairPhoneDialog onClose={() => setOpen(false)} />}
-    </>
   );
 }
 
