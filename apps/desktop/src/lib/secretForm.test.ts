@@ -46,7 +46,7 @@ function page() {
   const globals = {
     window, location: { origin: target.origin, protocol: "https:", href: `${target.origin}/login` },
     document: { title: "Sign in", body: form, getElementById: () => null, querySelectorAll: (selector: string) => selector === "#password" ? [input] : selector === "button" ? [button] : [] },
-    HTMLInputElement: Input, HTMLButtonElement: Button, URL, Event,
+    HTMLInputElement: Input, HTMLButtonElement: Button, URL, Event, getComputedStyle: () => ({ content: "none" }),
   };
   const run = (request: object, nonce: string) => runInNewContext(`(${script})(request, nonce)`, { ...globals, request: { sessionId: "session", target, ...request }, nonce });
   return { run, form, input, submissions, globals };
@@ -62,7 +62,7 @@ function form(asked: [name: string, label?: string][], inputs: Drawn[], around: 
   const { button: says = "Go", path = "/login", action = "/login", title = "", heading = "", text = "", sends = {}, named = { name: "", value: "" } } = around;
   const form = { action: `https://a.test${action}`, method: "post", isConnected: true, innerText: "", getAttribute: () => null, reportValidity: () => true, requestSubmit: () => undefined };
   class Input {
-    type = "text"; name = ""; id = ""; autocomplete = ""; placeholder = ""; labels: { innerText: string; textContent: string }[] = []; describedBy = "";
+    localName = "input"; type = "text"; name = ""; id = ""; autocomplete = ""; placeholder = ""; labels: { innerText: string; textContent: string }[] = []; describedBy = "";
     form = form; disabled = false; readOnly = false; isConnected = true; style = {}; value = "";
     constructor(drawn: Drawn) {
       const { label, ...rest } = drawn;
@@ -75,16 +75,16 @@ function form(asked: [name: string, label?: string][], inputs: Drawn[], around: 
     dispatchEvent() {}
   }
   Object.defineProperty(Input.prototype, "value", { set(value) { this.typed = value; }, get() { return this.typed; } });
-  class Button { type = "submit"; form = form; isConnected = true; innerText = says; checkVisibility() { return true; } getAttribute() { return null; } }
+  class Button { localName = "button"; type = "submit"; form = form; isConnected = true; innerText = says; checkVisibility() { return true; } getAttribute() { return null; } }
   const drawn = inputs.map((input) => new Input(input));
   for (const input of drawn) delete (input as { value?: string }).value;
   const button = Object.assign(new Button(), named);
   const target = { origin: "https://a.test", fields: asked.map(([name], i) => ({ name, selector: `#${i}` })), submit: "button" };
   const globals = {
-    window: {}, location: { origin: target.origin, protocol: "https:", href: `https://a.test${path}` },
+    window: {}, location: { origin: target.origin, protocol: "https:", hostname: "a.test", href: `https://a.test${path}` },
     document: { title, body: { innerText: `${heading}\n${text}` }, getElementById: (id: string) => id === "hint" ? { textContent: drawn[0].describedBy } : null, querySelectorAll: (selector: string) =>
-      selector === "button" ? [button] : selector === "input[type=password]" ? drawn.filter((el) => el.type === "password") : [drawn[Number(selector.slice(1))]] },
-    HTMLInputElement: Input, HTMLButtonElement: Button, URL, Event,
+      selector === "button" ? [button] : selector === "*" ? [...drawn, button] : selector === "input[type=password]" ? drawn.filter((el) => el.type === "password") : [drawn[Number(selector.slice(1))]] },
+    HTMLInputElement: Input, HTMLButtonElement: Button, URL, Event, getComputedStyle: () => ({ content: "none" }),
     // As a browser counts it: the button pressed is sent too, where it has a name.
     FormData: class extends Array<[string, string]> {
       constructor(_: unknown, by: { name: string; value: string }) {
@@ -151,7 +151,7 @@ describe("what Always allow may answer", () => {
       ["/v3/signin/challenge/pwd", "/v3/signin/challenge/pwd"], ["/acme/signIn", "/api/v1/authenticate"], ["/sessions/new", "/sessions"], ["/login", "/login?next=/projects"],
     ];
     for (const [path, action] of ways) expect([path, action, signsIn({ button: "Continue", path, action })]).toEqual([path, action, true]);
-    expect(signsIn({ button: "Verify", path: "/sessions/two-factor/app", action: "/sessions/two-factor", text: "Authentication code Forgot password? Reset it" }, [["OTP"]], [OTP])).toBe(true);
+    expect(signsIn({ button: "Verify", path: "/sessions/two-factor/app", action: "/sessions/two-factor", text: "Authentication code Forgot password?" }, [["OTP"]], [OTP])).toBe(true);
     expect(signsIn({ named: { name: "commit", value: "Log in" }, sends: { csrf: "q8Zk2", remember: "1", locale: "en" } })).toBe(true);
   });
 
@@ -194,7 +194,7 @@ describe("what Always allow may answer", () => {
     const around = { button: "Continue", path: "/login", action: "/session" };
     expect(signsIn({ ...around, text: warning })).toBe(false);
     for (const said of [{ label: warning }, { describedBy: warning }, { label: warning.slice(0, 39) }, { label: warning.slice(0, 41) }]) expect([said, signsIn(around, [["PASSWORD"]], [{ ...PASSWORD, ...said }])]).toEqual([said, false]);
-    const plain = "Your password, the one you chose when you joined us";
+    const plain = "Enter the password you use to sign in to your account";
     expect(signsIn({ ...around, text: "Welcome back" }, [["PASSWORD"]], [{ ...PASSWORD, label: plain, describedBy: plain }])).toBe(true);
   });
 

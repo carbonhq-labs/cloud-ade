@@ -35,30 +35,81 @@ const agrees = kind => fields.every(({name,el}) => {
   if (partOf(el) === 'password') return !code && !/\bnew\b/i.test(said);
   return partOf(el) !== 'code' || code || !/\bpass(word|phrase|wd)?\b/i.test(said);
 }) ? kind : null;
+// The words of a sign-in page. A list of other acts would miss the next one,
+// and every other language, so what the page says has to be all from here. A
+// word that could name another act stays out, and is known in a phrase alone.
+const WORDS = new Set(`2fa a about account accounts address again am an and another any apple are as at authentication authenticator authy available back bitbucket browser by can cant
+  code company conditions contact content continue cookie cookies correct digit docs documentation does doesnt dont each email emails english enter
+  facebook factor faq faster fields for forgot forgotten from github gitlab google guidelines have having hello help here hi home how i id identifier if
+  in incorrect into invalid is it language legal linkedin log logged logging login logo logon main me microsoft mobile my name navigation no not of okta
+  on one only or our page passcode passkey passphrase password passwords please policies policy press privacy problem problems protected provider
+  recaptcha remember required saml secure securely see service session show sign signed signin signing site slack sso statement status step still submit
+  terms that the their then this time to token too trouble try twitter two use user username using verification verify via visible we welcome what with
+  work x yet you your`.split(/\s+/));
+const PHRASES = /\b(do not (share|sell)( or (share|sell))? my personal information|your privacy choices|manage cookies|cookie (preferences|settings)|(reset|recover) (your |my |the )?password|(magic|sign ?in|log ?in) link|remember this (device|computer)|all rights reserved|by (signing|logging) in|you agree to|(send|resend|get)( me)?( a| the)?( new)? code|report a (bug|vulnerability)|new to|(create|make)( an?)?( new)? account|sign up|authenticat(or|ion) app|security key|phone number|keep me|skip to( main)? content|toggle (password|navigation)|contact support|contact \w+ support|(use|enter) (a |your )?recovery code|more options)\b/gi;
+const known = text => {
+  const plain = String(text).normalize('NFKC').replace(/['’]/g, '');
+  if (/\p{Sc}|(?![©®™])\p{Extended_Pictographic}/u.test(plain)) return false;
+  const rest = plain.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, ' ').replace(/\s+/g, ' ').replace(PHRASES, ' ');
+  return (rest.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).every(word => /^\d+$/.test(word) || WORDS.has(word) || location.hostname.split(/[.-]/).includes(word));
+};
+// Takes up room with nothing in it to say why: a closed shadow root, which
+// can't be asked for. Width says little, being 0 in a tab that is off screen,
+// and less than 6px is no line of text.
+const hollow = el => {
+  if (!/-|^(article|aside|blockquote|div|footer|h[1-6]|header|main|nav|p|section|span)$/.test(el.localName) || el.innerText?.trim() || [...el.children].some(child => child.checkVisibility())) return false;
+  const box = getComputedStyle(el), px = name => parseFloat(box[name]) || 0;
+  if (box.display === 'inline') return el.offsetWidth > 1;
+  return el.offsetHeight - px('paddingTop') - px('paddingBottom') - px('borderTopWidth') - px('borderBottomWidth') > 5 && (el.localName.includes('-') || String(el.computedStyleMap().get('height')) === 'auto');
+};
+// All the page puts in front of the reader, or null where some of it can't be
+// read from here: a frame, a shadow root, a picture that says nothing of itself.
+const shownBy = (form, button) => {
+  const filled = fields.map(({el}) => el), texts = [document.title, document.body.innerText];
+  for (const el of document.querySelectorAll('*')) {
+    if (!el.checkVisibility()) continue;
+    const kind = el.localName;
+    if (el.shadowRoot || /^(iframe|frame|object|embed|canvas|video)$/.test(kind) || (kind === 'img' && el.getAttribute('alt') === null)) return null;
+    if (kind === 'img' || el.type === 'image') texts.push(el.getAttribute('alt') ?? '');
+    if (kind === 'text') texts.push(el.textContent);
+    if (/^(input|textarea)$/.test(kind)) texts.push(el.placeholder, filled.includes(el) || /^(password|checkbox|radio|hidden)$/.test(el.type) ? '' : el.value);
+    if (kind === 'select') texts.push(...[...el.selectedOptions].map(option => option.textContent));
+    const styled = ['::before', '::after'].flatMap(at => [...getComputedStyle(el, at).content.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(found => found[1]));
+    texts.push(...styled);
+    if (!styled.length && hollow(el)) return null;
+  }
+  // And what is tied to the form by id, which can be hidden.
+  for (const el of [form, button, ...filled]) {
+    texts.push(...['aria-label', 'aria-description', 'title'].map(name => el.getAttribute(name) ?? ''), ...[...(el.labels ?? [])].map(label => label.textContent));
+    for (const id of ['aria-labelledby', 'aria-describedby'].flatMap(name => (el.getAttribute(name) ?? '').split(/\s+/).filter(Boolean))) {
+      const said = document.getElementById(id);
+      if (said && !filled.includes(said)) texts.push(said.textContent, said.value ?? '');
+    }
+  }
+  return texts;
+};
 // Whether this form plainly signs in and does nothing else, which is all the
 // reader agreed to with Always allow. The same password also confirms deleting
 // an account or changing its email, and such a form can say "Sign in to …" too,
 // so each part has to be one known from signing in: the button's whole label,
-// the page's address and the one it posts to. Nothing around may name another
-// act. What is not clear, another language included, is for the reader.
+// all the page shows, its address and the one it posts to. What is not clear,
+// another language included, is for the reader.
 const signsIn = () => {
   const label = spaced(button.innerText || button.value || button.getAttribute('aria-label') || '').trim();
   if (!/^(((sign|log) ?(me )?(in|on)|signin|login|logon)( (now|securely|to (your |my )?account|with (your |my |a )?(e ?mail|password)))?|continue|next|verify|submit|go|(verify|submit) code)$/i.test(label)) return false;
   const act = /\b(delet\w*|deactivat\w*|eras\w*|wip(e|es|ing)|destroy\w*|remov\w*|clos(e|es|ing) (your |my |this |the )?account|transfer\w*|withdraw\w*|send money|pay|payments?|purchas\w*|buy|checkout|(place|submit) (your |my |the )?order|authori[sz]\w*|approv\w*|grant\w*|revok\w*|disabl\w*|unlink\w*|cancel (your |my |this |the )?(account|subscription|membership|plan|order)|sudo|re ?auth\w*|confirm (your |it s |that |access|identity|password|delet)\w*|(sign|log)(ing|ging)? ?(me |you )?out|(chang|updat)(e|es|ing) (your |my |this |the )?(e ?mail|pass\w*|phone|mobile|number|address|user ?name|name|account|details|security|plan))\b/i;
   const page = new URL(location.href), to = new URL(button.getAttribute('formaction') || form.action, location.href);
-  // A warning can stand anywhere on the page, or be tied to the form by id and
-  // hidden. A sign-in page has little else on it, so all of it is read.
-  const saidOf = el => [...['aria-label', 'aria-description', 'title'].map(name => el.getAttribute(name) ?? ''), ...[...(el.labels ?? [])].map(label => label.textContent),
-    ...['aria-labelledby', 'aria-describedby'].flatMap(name => (el.getAttribute(name) ?? '').split(/\s+/).filter(Boolean)).map(id => document.getElementById(id)?.textContent ?? '')];
-  let sent, named;
+  let sent, shown, named;
   // All the form sends, the button's own name and value with it: one address can
   // sign in, or out, by what a field says. Of what is filled only the value is
   // passed over, and one more entry under its name can't be told from it.
   try { sent = [...new FormData(form, button)]; } catch (_) { return false; }
   const filled = name => fields.filter(({el}) => el.name === name).length;
   if (fields.some(({el}) => sent.filter(([name]) => name === el.name).length > filled(el.name))) return false;
-  try { named = [...sent.map(([name]) => name), ...sent.filter(([name]) => !filled(name)).map(([, value]) => String(value)), ...fields.map(({el}) => wordsOf(el)), ...[form, button, ...fields.map(({el}) => el)].flatMap(saidOf), document.title, document.body.innerText, decodeURIComponent(page.pathname + page.hash), decodeURIComponent(to.pathname + to.search)]; } catch (_) { return false; }
-  if (named.some(text => act.test(spaced(text)))) return false;
+  try { shown = shownBy(form, button); } catch (_) { return false; }
+  if (!shown?.every(known)) return false;
+  try { named = [...sent.map(([name]) => name), ...sent.filter(([name]) => !filled(name)).map(([, value]) => String(value)), ...fields.map(({el}) => wordsOf(el)), ...shown, decodeURIComponent(page.pathname + page.hash), decodeURIComponent(to.pathname + to.search)]; } catch (_) { return false; }
+  if (named.some(text => act.test(spaced(text)) || /[^\x00-\x7f]/.test(text.replace(/[^\p{L}]/gu, '')))) return false;
   // Rails and others take another verb than POST from a field, whatever it is.
   if ([...sent.map(([name]) => name), ...to.searchParams.keys()].some(name => /^(_method|_?http_?method|x[-_]http[-_]method.*)$/i.test(name))) return false;
   // The last part that names signing in, with nothing but its own steps after it.
