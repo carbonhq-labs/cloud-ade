@@ -286,7 +286,7 @@ After explicit billing approval only, run `node check-setup-boat.mjs --bill-boat
 
 ## Shared work
 
-- Workspace Spaces and Design folders contain shared pages and canvases. Use Share a copy on an existing local page or canvas to publish a snapshot. Local attachments stay local. Shared pages reject stale writes. Shared canvases merge independent changes by layer ID and field. Incompatible edits report a conflict. The editor checks for changes every 1.5 seconds.
+- Workspace Spaces and Design folders contain shared pages and canvases. Use Share a copy on an existing local page or canvas to publish a snapshot. Local attachments stay local. Shared pages reject stale writes. Shared canvases merge independent changes by layer ID and field. Incompatible edits report a conflict. The editor checks for changes every 1.5 seconds. Each check sends the revision it holds and downloads the document only when that has moved.
 - Shared canvases support documents up to 8 MB and exclude executable React layers. On the machine service, multiple authorized Atoms can propose edits to the same canvas. An agent request must fit the 16,000-character prompt including the document. Replies have 90 seconds to arrive.
 - Under Projects, the owner selects GitHub repositories and Linear teams. Only source identifiers and names are shared. All issues reads and edits each external tracker with the current member's own account. Workspace issues and assignments live in Carbon.
 
