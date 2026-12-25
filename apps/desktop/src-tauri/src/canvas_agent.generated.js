@@ -31609,7 +31609,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			});
 		};
 		const next = placed();
-		const shifts = shiftsAs(doc, l, parent);
+		const shifts = leavingShifts(doc, l, parent);
 		if (!lay || !(hugs(sized, doc) || shifts)) return next;
 		const after = lay(next);
 		if (width && Math.abs(after.width - width) > .02) sized = {
@@ -31625,7 +31625,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	}
 	var hugs = (l, doc) => !(pixels(resolve(l.style.width, doc.tokens)) >= 0);
 	/** Taking a layer out of an auto layout closes the gap it leaves, which can move the frame it goes to. */
-	var shiftsAs = (doc, l, parent) => !!parent && inFlow(doc, l) && [parent, ...ancestorsOf(doc, parent)].some((id) => inFlow(doc, byId(doc).get(id)));
+	var leavingShifts = (doc, l, parent) => !!parent && inFlow(doc, l) && [parent, ...ancestorsOf(doc, parent)].some((id) => inFlow(doc, byId(doc).get(id)));
 	var unknown = {
 		x: NaN,
 		y: NaN,

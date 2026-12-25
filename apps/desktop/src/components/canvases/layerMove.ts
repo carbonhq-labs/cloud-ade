@@ -113,7 +113,7 @@ export function movedInto(doc: Document, key: string, parent: string | null, ind
     return reparent(doc, key, parent, index, { ...sized, x: hundredths(centre.x - width / 2), y: hundredths(centre.y - height / 2) });
   };
   const next = placed();
-  const shifts = shiftsAs(doc, l, parent);
+  const shifts = leavingShifts(doc, l, parent);
   if (!lay || !(hugs(sized, doc) || shifts)) return next;
   const after = lay(next);
   // A width that hugs wraps to the room its parent gives, so it is written down where that differs.
@@ -126,7 +126,7 @@ export function movedInto(doc: Document, key: string, parent: string | null, ind
 const hugs = (l: Layer, doc: Document) => !(pixels(resolve(l.style.width, doc.tokens)) >= 0);
 
 /** Taking a layer out of an auto layout closes the gap it leaves, which can move the frame it goes to. */
-const shiftsAs = (doc: Document, l: Layer, parent: string | null) =>
+const leavingShifts = (doc: Document, l: Layer, parent: string | null) =>
   !!parent && inFlow(doc, l) && [parent, ...ancestorsOf(doc, parent)].some((id) => inFlow(doc, byId(doc).get(id)!));
 
 const unknown = { x: NaN, y: NaN, width: NaN, height: NaN };
