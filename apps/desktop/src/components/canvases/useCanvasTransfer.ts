@@ -45,8 +45,9 @@ export function useCanvasTransfer({
   tool: string;
   select: (id: string) => void;
   // Which elements are the board and the layers list, since each editor draws its own. A locked
-  // surface takes nothing in, so an agent's preview never gets a layer written under it.
-  surface: { board: string; layers: string; locked?: boolean };
+  // surface takes nothing in, so an agent's preview never gets a layer written under it. A frame's
+  // children start inside its border, which `borderOf` measures.
+  surface: { board: string; layers: string; locked?: boolean; borderOf: (frame: string) => { t: number; r: number; b: number; l: number } };
 }) {
   const [notice, setNotice] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -70,6 +71,7 @@ export function useCanvasTransfer({
     const batch = await Promise.all(sources.map(source => typeof source === "string"
       ? importSvg(source, { page, parent: parent?.id })
       : importMedia(source, page, parent?.id ?? null)));
+    const border = parent && surface.borderOf(parent.id);
     batch.forEach((data, i) => {
       const frame = data.layers[0];
       const availableW = parent ? parentElement?.clientWidth || parseFloat(parent.style.width) : board.width / view.zoom;
@@ -82,8 +84,8 @@ export function useCanvasTransfer({
         frame[axis] = point
           ? (point[axis] - board[start] - view[axis]) / view.zoom
           : (parent
-              ? (parseFloat(parentElement ? getComputedStyle(parentElement)[size] : parent.style[size]) ||
-                  0) / 2
+              ? ((parseFloat(parentElement ? getComputedStyle(parentElement)[size] : parent.style[size]) ||
+                  0) - (axis === "x" ? border!.l + border!.r : border!.t + border!.b)) / 2
               : (board[size] / 2 - view[axis]) / view.zoom) -
             parseFloat(frame.style[size]) / 2;
         frame[axis] += i * 16;

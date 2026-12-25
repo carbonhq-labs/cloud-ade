@@ -64,9 +64,11 @@ export function VectorTools({
       const frame = parent && api.frameOf(parent.id);
       const parentEl = parent && el.querySelector<HTMLElement>(`[data-layer="${CSS.escape(parent.id)}"]`);
       if (frame && parentEl) {
+        // `clientLeft` rounds a border to whole pixels.
+        const { l, t } = api.borderOf(parent.id);
         transform.translateSelf(frame.left + frame.width / 2, frame.top + frame.height / 2)
           .multiplySelf(layerOrientation(parentEl))
-          .translateSelf(parentEl.clientLeft - frame.width / 2, parentEl.clientTop - frame.height / 2);
+          .translateSelf(l - frame.width / 2, t - frame.height / 2);
       }
       const event = e as unknown as Parameters<VectorControls["down"]>[0];
       if (controls.current?.down(event, parent?.id ?? null, transform, hit)) {
