@@ -43,10 +43,11 @@ export function wrapLayers(doc: Document, layers: Layer[], boxes: Map<string, Bo
     for (const key of ["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "textAlign"]) delete wrapper.style[key];
     wrapper.style.width = Math.max(1, bounds.w) + "px";
     wrapper.style.height = Math.max(1, bounds.h) + "px";
-    if (kind === "Group") {
-      wrapper.group = true;
-      wrapper.style.overflow = "visible";
-    }
+    if (kind === "Group") wrapper.group = true;
+    // A clip would cut off shadows and overflowing content.
+    wrapper.style.overflow = "visible";
+    // Any `rotate`, 0deg too, would keep a layer from blending with what is behind the wrapper.
+    if (set.some(l => (resolve(l.style.mixBlendMode, doc.tokens) || "normal") !== "normal")) delete wrapper.style.rotate;
     before.set(set[0].id, wrapper);
     for (const l of set) {
       const b = boxes.get(l.id)!;
@@ -84,14 +85,20 @@ export function wrapSelection(doc: Document, page: string, ids: string[], board:
     if (value) sizes.set(id, { ...style, [key]: value });
     return !!value;
   };
+  const inFlow = roots.some(l => l.parent && usesFlow(tree.byId.get(l.parent)));
   for (;;) {
     const wrapped = wrapLayers(doc, roots, boxes, kind, sizes);
-    const differs = changedLayers(wrapped.doc, roots, tree, drawn, board, onHug);
+    let differs = changedLayers(wrapped.doc, roots, tree, drawn, board, onHug);
+    if (!differs && inFlow && sizes.size) {
+      // A grid that hugs is sized by a child's percentage, so without it the layers would move once taken back out.
+      const out = doc.elements.map(l => sizes.has(l.id) ? { ...l, style: { ...l.style, ...sizes.get(l.id) } } : l);
+      if (changedLayers({ ...doc, elements: out }, roots, tree, drawn, board, onHug)) differs = new Map();
+    }
     if (!differs) return wrapped;
     let again = false;
     for (const [id, keys] of differs) again = keys.some(key => write(id, key)) || again;
     if (again) continue;
-    throw Error(roots.some(l => l.parent && usesFlow(tree.byId.get(l.parent)))
+    throw Error(inFlow
       ? "Wrapping would move layers in this auto layout. Select adjacent layers or switch the parent to Free."
       : "Wrapping would move or resize these layers. Give them fixed sizes first.");
   }
@@ -162,7 +169,8 @@ function changedLayers(next: Document, selected: Layer[], tree: PageLayers, draw
   let any = false;
   for (const [id, a] of drawn) {
     const b = after.get(id)!;
-    const parent = chosen.has(id) ? after.get(layers.get(id)!.parent!)! : { x: 0, y: 0 };
+    const wrapper = layers.get(id)!.parent;
+    const parent = wrapper && !tree.byId.has(wrapper) ? after.get(wrapper)! : { x: 0, y: 0 };
     const near = (from: number, to: number) => Math.abs(from - to) < 0.05;
     const [width, height] = [near(a.w, b.w), near(a.h, b.h)];
     if (width && height && near(a.x, b.x + parent.x) && near(a.y, b.y + parent.y)) continue;
