@@ -1,7 +1,7 @@
 import { clearAnnotations, readAnnotations } from "@/hooks/useAnnotations";
 import { settle } from "@ui-sdk/core/testing";
-import { newEffect, newLayer, readDocument, type Document, type Layer } from "@/components/canvases/document";
-import { measureExport } from "@/components/canvases/measureExport";
+import { canvasContent, newEffect, newLayer, readDocument, type Document, type Layer } from "@/components/canvases/document";
+import { canvasBoardMetrics, measureExport } from "@/components/canvases/measureExport";
 import { layerOrientation } from "@/components/canvases/canvasCamera";
 import { exportCode } from "@/components/canvases/codeExport";
 import { importHtml } from "@/components/canvases/htmlImport";
@@ -2677,8 +2677,7 @@ export default () => {
     outer.effects.push(border);
     const nested = make("Frame", "Mirrored", outer, 120, 90, { width: "240.5px", height: "200px", rotate: "20deg", scale: "-1 1", overflow: "visible" });
     const row = make("Frame", "Turned row", outer, 10, 300, { width: "fit-content", height: "fit-content", display: "flex", flexDirection: "row", gap: "7px", scale: "1 -1" });
-    const other = make("Frame", "Other", null, 1250, 150, { width: "380px", height: "340px", rotate: "-50deg", scale: "1 -1", overflow: "visible" });
-    const hook = { d: "M0 0 L60 0 L60 20 L20 20 L20 50 L0 50 Z", width: 60, height: 50, fillRule: "nonzero" as const };
+    const other = make("Frame", "Other", null, 1250, 150, { width: "380px", height: "340px", rotate: "-50deg", scale: "1 -1", overflow: "visible" });    const hook = { d: "M0 0 L60 0 L60 20 L20 20 L20 50 L0 50 Z", width: 60, height: 50, fillRule: "nonzero" as const };
     const parts = [
       make("Rectangle", "Plain", outer, 20, 20),
       make("Rectangle", "Tilted", nested, 15, 25, { width: "90px", height: "33px", rotate: "10deg" }),
@@ -2865,6 +2864,28 @@ export default () => {
       return done && find(id).parent === into;
     };
 
+    // @ts-expect-error Plain JS with no declarations: what the server runs for `carbon canvas`.
+    const agent = await import("@/components/canvases/agentCommands.js");
+    let measuredMoves = 0;
+    /** Makes the same moves with `layer parent`, as the server does: off the file, and on a headless board where that is not enough. */
+    const command = async (...moves: [id: string, into: string | null][]) => {
+      const raw = canvasContent(doc()), { boardSize, boardFont } = canvasBoardMetrics(document.querySelector(".cs-board"));
+      const edits = moves.map(([id, parent]) => ({ command: { group: "layer", args: { op: "parent", id, parent } } }));
+      const args = [raw, JSON.stringify(edits.length === 1 ? edits[0].command : { group: "batch", args: { edits } }), edits.length === 1 ? "" : JSON.stringify(edits.map(() => ""))];
+      let reply = JSON.parse(agent.run(...args));
+      if (reply.measure) {
+        measuredMoves++;
+        const kept = new Set<Element>([...document.head.children, ...document.body.children]);
+        reply = JSON.parse(await agent.render(...args, boardSize, undefined, boardFont));
+        for (const el of [...document.head.children, ...document.body.children]) if (!kept.has(el)) el.remove();
+      }
+      if (!reply.content) throw Error(reply.failed?.message ?? "no edit");
+      api().write((d) => ({ ...d, elements: (JSON.parse(reply.content) as Document).elements }));
+      await frame();
+      await frame();
+      return find(moves.at(-1)![0]).parent === moves.at(-1)![1];
+    };
+
     const hook = { d: "M0 0 L60 0 L60 20 L20 20 L20 50 L0 50 Z", width: 60, height: 50, fillRule: "nonzero" as const };
     const outer = bordered(make("Frame", "Turned", null, 120, 1200, { width: "420px", height: "360px", rotate: "30deg", overflow: "hidden" }), "6px", "Left");
     const nested = make("Frame", "Mirrored", outer, 120, 90, { width: "240.5px", height: "200px", rotate: "20deg", scale: "-1 1", overflow: "hidden" });
@@ -2906,6 +2927,10 @@ export default () => {
       api().undo();
       await frame();
       ok("and one undo takes it back", doc() === start || JSON.stringify(doc()) === JSON.stringify(start));
+      const asked = await command([l.id, into?.id ?? null]), far = off(before, corners(l.id));
+      ok(`and so does \`layer parent\`, ${what}`, asked && far < limit, `off by ${far.toFixed(3)}px, ${find(l.id).style.width} wide`);
+      api().undo();
+      await frame();
     }
     await move(tilted.id, line.id);
     const order = doc().elements.filter((l) => l.parent === line.id).map((l) => l.name).join();
@@ -3024,7 +3049,8 @@ export default () => {
 
     const collapsed = (l: Layer, c: Corners) => !l.path && Math.min(off([c[0]], [c[1]]), off([c[0]], [c[2]])) < 1;
     const cases = Number(ask.get("cases")) || 60, bad: string[] = [];
-    let worst = 0, inLines = 0, absent = 0;
+    let worst = 0, inLines = 0, absent = 0, asked = 0, chained = 0, worstAsked = 0;
+    measuredMoves = 0;
     for (let n = 0; n < cases; n++) {
       const frames: Layer[] = [], all: Layer[] = [];
       for (let i = 0; i < 7; i++) {
@@ -3071,7 +3097,32 @@ export default () => {
       api().undo();
       await frame();
       if (JSON.stringify(doc()) !== JSON.stringify(before)) bad.push(`${n}: undo`);
+
+      asked++;
+      const lands = await command([l.id, into]), at = corners(l.id);
+      if (flows(into)) {
+        const h = heading(now), k = heading(at), turn = Math.abs(((h.angle - k.angle + 540) % 360) - 180);
+        if (!lands || doc().elements.filter((x) => x.parent === into).at(-1)!.id !== l.id || (!l.path && !collapsed(l, now) && !collapsed(l, at) && (turn > 0.05 || h.side !== k.side))) bad.push(`${n}: ${l.name} into a line by command`);
+      } else {
+        const by = off(drawn, at);
+        worstAsked = Math.max(worstAsked, by);
+        if (!lands || by >= limit) bad.push(`${n}: ${l.name} (${l.kind}, ${l.style.width}) ${by.toFixed(2)}px by command`);
+      }
+      api().undo();
+      await frame();
+      // Three moves in one batch, each from where the last one left the layer.
+      const open = [null, ...frames.filter((f) => f.id !== l.id && !within(f.id) && !flows(f.id)).map((f) => f.id)];
+      const way = [one(open), one(open), one(open)].filter((id, i, all) => id !== (i ? all[i - 1] : l.parent));
+      if (way.length < 2) continue;
+      chained++;
+      const there = await command(...way.map((id): [string, string | null] => [l.id, id])), by = off(drawn, corners(l.id));
+      worstAsked = Math.max(worstAsked, by);
+      // Each stop is measured afresh, with the browser's own rounding in it.
+      if (!there || by >= limit * way.length) bad.push(`${n}: ${l.name} (${l.kind}, ${l.style.width}) ${by.toFixed(2)}px over ${way.length} moves by command`);
+      api().undo();
+      await frame();
     }
+    ok(`\`layer parent\` makes the same moves, ${asked} alone and ${chained} in batches of several`, asked > 0 && !bad.some((b) => b.endsWith("by command")), `worst ${worstAsked.toFixed(3)}px; ${measuredMoves} needed a browser`);
     ok(`${cases} moves over random nested frames stay put, ${inLines} of them into auto layout and ${absent} not drawn`, !bad.length && (absent > 0 || cases < 30), `worst ${worst.toFixed(3)}px; ${bad.length} wrong ${bad.slice(0, 12).join("; ")}`);
     api().write(() => was);
     await frame();

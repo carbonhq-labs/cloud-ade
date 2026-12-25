@@ -1852,6 +1852,39 @@ mod preview_tests {
     }
 
     #[test]
+    fn a_move_to_another_parent_leaves_quickjs_only_when_the_file_cannot_say_where() {
+        let layer = |id: &str, kind: &str, x: i32, width: &str| json!({"id":id, "page":"page-1", "parent":null, "name":id,
+            "kind":kind, "text":"", "x":x, "y":0, "style":{"width":width, "height":"80px"}, "effects":[]});
+        let raw = json!({"version":1, "elements":[
+            layer("frame", "Frame", 100, "300px"), layer("box", "Rectangle", 150, "40px"), layer("words", "Text", 150, "fit-content"),
+        ]}).to_string();
+        let parent = |id: &str, more: Value| {
+            let mut args = json!({"op":"parent", "id":id, "parent":"frame"});
+            args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            serde_json::from_value::<Cmd>(json!({"group":"layer", "args":args})).unwrap()
+        };
+        let left = |output: Outcome, at: usize| serde_json::from_str::<Value>(&output.content.unwrap()).unwrap()["elements"][at]["x"].clone();
+
+        let fixed = parent("box", json!({}));
+        assert!(may_need_renderer(&fixed) && !needs_renderer(&fixed));
+        let moved = evaluate(&raw, &fixed, "").unwrap();
+        assert!(!moved.measure);
+        assert_eq!(left(moved, 1), 50);
+
+        let hugs = parent("words", json!({}));
+        let output = evaluate(&raw, &hugs, "").unwrap();
+        assert!(output.measure && output.content.is_none());
+        let batch: Cmd = serde_json::from_value(json!({"group":"batch", "args":{"edits":[{"command":fixed}, {"command":hugs}]}})).unwrap();
+        assert!(may_need_renderer(&batch));
+        let output = evaluate(&raw, &batch, r#"["",""]"#).unwrap();
+        assert!(output.measure && output.failed.is_none() && output.content.is_none());
+
+        let given = parent("words", json!({"x":-3, "y":4}));
+        assert!(!may_need_renderer(&given));
+        assert_eq!(left(evaluate(&raw, &given, "").unwrap(), 1), -3);
+    }
+
+    #[test]
     fn transfers_svg_in_quickjs() {
         let cmd = serde_json::from_value(json!({"group":"import-svg","args":{"page":"page-1","x":0,"y":0,"markup":"<svg><path d='M0 0h24'/></svg>"}})).unwrap();
         let imported = evaluate(r#"{"version":1,"elements":[]}"#, &cmd, "").unwrap();
