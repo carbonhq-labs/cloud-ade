@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type FormEvent, type MutableRefObject, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type FormEvent, type MutableRefObject, type ReactNode } from "react";
 import Segmented from "@/components/Segmented";
 import type { Viewport } from "@ui-sdk/core";
 import { CanvasTheme } from "../CanvasTheme";
@@ -12,11 +12,13 @@ import { CanvasCommentTarget, CanvasComposerSlot, CanvasInspectorSlot } from "@/
 import { canvasKey, type CanvasFile } from "@/lib/canvasFile";
 import { EmbeddedCanvas, useEditorStatus } from "@/lib/canvasWindow";
 import type { Project } from "@/types/events";
+import type { Document } from "../document";
+import { holdsLayer, type DraftLock } from "../draftLock";
 import { useCanvasDocument, useCanvasSaving, type CanvasSession } from "../useCanvasDocument";
 import { ComponentsNotice, EditorInspector, EditorNav, EditorNotice, EditorRoot, EditorStage, useEditorPages, useEditorState, type CanvasSdkApi } from "./parts";
 import { EditorTransfer, ImportTool, TransferActions, TransferNotice } from "./Transfer";
 import { LayerMenu } from "./LayerMenu";
-import { useAgentPresence, usePreviewAgent, useSteadyDraft } from "./useAgentPresence";
+import { useAgentPresence, usePreviewAgent } from "./useAgentPresence";
 import type { Agent } from "./primitive";
 import { useViewCommands } from "./useViewCommands";
 
@@ -71,13 +73,32 @@ export function CanvasEditor({
     if (!embedded) root.current?.focus({ preventScroll: true });
   }, [!!doc, embedded]);
 
-  // An agent's draft is what the board shows while it lasts, and nothing of the reader's lands
-  // on it: the server refuses a draft whose file moved, so an edit here would end the agent's work.
+  // An agent's draft is what the board shows while it lasts. What it drafts is held, and the
+  // reader's edits elsewhere go on their own document and the draft both. A server that ends a
+  // draft when its file moves gives no lock, so there the whole canvas is held.
   const own = useRef<CanvasSdkApi | null>(null);
   const api = apiRef ?? own;
-  const draft = useSteadyDraft(doc ? preview : null);
+  const draft = doc ? preview : null;
+  const lock = session.lock();
+  const frozen = !!draft && !lock;
+  const themeLocked = frozen || !!lock?.tokens.size;
   const agent = usePreviewAgent(draft || waiting ? previewOwner : null, file.project);
   useAgentPresence(api, doc, draft, previewOwner, agent, !!waiting);
+  useLayoutEffect(() => {
+    session.typingIn = (lock, saved, next) => {
+      const at = document.activeElement;
+      const typed = at instanceof HTMLElement && (at.isContentEditable || at.matches("input, textarea")) && (root.current?.contains(at) || at === focused.current);
+      const shown = api.current?.view();
+      if (!typed || !shown) return;
+      const { editing, selected, page } = shown;
+      const taken = (id: string) => holdsLayer(lock, saved, id) || holdsLayer(lock, next, id);
+      const layers = editing ? [editing] : selected;
+      if (lock.tokens.size || (layers.length ? layers.some(taken) : lock.pages.has(page))) return () => at.blur();
+    };
+    return () => {
+      session.typingIn = undefined;
+    };
+  }, [api, session]);
   const [mode, setMode] = useState<"Design" | "Theme">("Design");
   // Each page's last view, kept on this machine: a huge page must not open fitted, which draws
   // every layer, so it reopens where the reader left it.
@@ -216,18 +237,11 @@ export function CanvasEditor({
       {waiting ? (
         <WaitingDraft key={waiting} session={session} agent={agent} stale={!draft} />
       ) : draft && (
-        <p className="cs-notice" role="status" data-testid="canvas-agent-notice">
-          <span className="cs-agent-dot" style={{ background: agent?.color }} />
-          {agent?.name || "An agent"} is editing. The canvas unlocks when its edits are saved or dropped.
-        </p>
+        <ActiveDraft session={session} agent={agent} held={lock && heldName(lock, draft)} />
       )}
       {repairs.length > 0 && (
         <div className="cs-notice" role="status" data-testid="canvas-repaired">
-          <span>
-            This canvas was damaged, and Carbon repaired it to open it. {repairs.slice(0, 4).join(" ")}
-            {repairs.length > 4 && ` There were ${repairs.length - 4} more repairs.`} The file changes only when you edit
-            it, and undoing your edits puts the damaged version back.
-          </span>
+          <span>This canvas was damaged, and Carbon repaired it to open it. {repairs.join(" ")}</span>
           <Button size="sm" variant="secondary" onClick={() => session.dismiss("repairs")}>Dismiss</Button>
         </div>
       )}
@@ -266,24 +280,22 @@ export function CanvasEditor({
       {...frame}
       apiRef={api}
       document={draft ?? doc}
-      locked={!!draft}
+      locked={frozen}
+      lock={lock}
       canAsk={!!target}
       view={rememberView ? (page) => views[page] : undefined}
       openLayers={openLayers}
       onOpenLayersChange={keepOpenLayers}
       // The session's document can move under the editor, on an agent's edit or another window's.
       // An edit made from the older one is refused, and the editor then shows what the session has.
-      onDocumentChange={(next, { base, group }) => {
-        session.change((current) => (current === base ? next : current), group);
-        return session.get().doc === next;
-      }}
+      onDocumentChange={(next, { base, group }) => session.edit(next, base, group)}
       onUndo={() => void session.travel(false)}
       onRedo={() => void session.travel(true)}
     >
       <EditorTransfer root={root} session={session}>
       {nav(mode === "Theme" ? (
-        <div className="cs-theme" inert={!!draft} key={draft ? "locked" : "editable"}>
-          <CanvasTheme readOnly={!!draft} doc={draft ?? doc} project={file.project} projects={projects}
+        <div className="cs-theme" inert={themeLocked} key={themeLocked ? "locked" : "editable"}>
+          <CanvasTheme readOnly={themeLocked} doc={draft ?? doc} project={file.project} projects={projects}
             change={apply => api.current?.write(apply)} />
         </div>
       ) : <LayerMenu><div className="contents"><EditorNav /></div></LayerMenu>)}
@@ -320,21 +332,54 @@ function SaveStatus({ session }: { session: CanvasSession }) {
   return <span aria-live="polite">{useCanvasSaving(session) ? "Saving…" : "Inspector"}</span>;
 }
 
-/** An agent's turn ended before it saved: the draft holds the board until the reader answers. */
-function WaitingDraft({ session, agent, stale }: { session: CanvasSession; agent: Agent | null; stale: boolean }) {
+/** What the draft works in, by name where it is one frame. */
+function heldName({ roots }: DraftLock, draft: Document) {
+  const layers = draft.elements.filter((l) => roots.has(l.id));
+  return layers.length === 1 ? ` “${layers[0].name}”` : layers.length ? ` ${layers.length} layers` : "";
+}
+
+/** Runs one answer to a draft at a time, and keeps what the server said against it. */
+function useDraftAnswer() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const settle = async (keep: boolean) => {
+  const answer = async (send: () => Promise<void>) => {
     setBusy(true);
     setError("");
     try {
-      await session.settleDraft(keep);
+      await send();
     } catch (err) {
       setError(String(err));
     } finally {
       setBusy(false);
     }
   };
+  return { busy, error, answer };
+}
+
+/** An agent is drafting. `held` names what it holds, or is null where an older server locks it all and can't stop it. */
+function ActiveDraft({ session, agent, held }: { session: CanvasSession; agent: Agent | null; held: string | null }) {
+  const { busy, error, answer } = useDraftAnswer();
+  return (
+    <div className="cs-notice" role="status" data-testid="canvas-agent-notice">
+      <span className="cs-agent-dot" style={{ background: agent?.color }} />
+      <span className="min-w-0 flex-1">
+        {agent?.name || "An agent"} is editing{held ?? ""}.{" "}
+        {held === null ? "The canvas unlocks when its edits are saved or dropped." : "You can edit everything else."}
+      </span>
+      {held !== null && (
+        <Button size="sm" variant="secondary" disabled={busy} onClick={() => void answer(() => session.stopDraft())}>
+          Stop
+        </Button>
+      )}
+      {error && <span role="alert">{error}</span>}
+    </div>
+  );
+}
+
+/** An agent's turn ended before it saved, or the reader stopped it: the draft holds its frames until the reader answers. */
+function WaitingDraft({ session, agent, stale }: { session: CanvasSession; agent: Agent | null; stale: boolean }) {
+  const { busy, error, answer } = useDraftAnswer();
+  const settle = (keep: boolean) => answer(() => session.settleDraft(keep));
   return (
     <div className="cs-notice" role="status" data-testid="canvas-agent-notice">
       <span className="cs-agent-dot" style={{ background: agent?.color }} />

@@ -1,6 +1,7 @@
 import type { MutableRefObject, RefObject } from "react";
 import { useCanvasWindowPart } from "@/lib/canvasWindow";
 import { canvasBoardMetrics } from "../measureExport";
+import { HELD } from "../draftLock";
 import type { CanvasSession } from "../useCanvasDocument";
 import type { CanvasSdkApi } from "./parts";
 import type { Tool } from "./primitive";
@@ -65,7 +66,8 @@ export function useViewCommands({ api, root, focusedField, session, mode, setMod
       };
     }
     if (!editor && a.op !== "reload") throw Error(error || "Canvas is loading.");
-    if (preview && (a.op === "undo" || a.op === "redo" || a.op === "keep-mine"))
+    const frozen = !!preview && !session.lock();
+    if (frozen && (a.op === "undo" || a.op === "redo" || a.op === "keep-mine"))
       throw Error(locked);
     // A field still holding a typed value commits it on blur, before the command reads the document.
     const blurField = () => {
@@ -94,7 +96,7 @@ export function useViewCommands({ api, root, focusedField, session, mode, setMod
       case "tool": {
         const match = (Object.keys(toolNames) as Tool[]).find((t) => toolNames[t] === (a.tool === "Comment" ? "Ask" : a.tool));
         if (!match) throw later("The " + a.tool + " tool");
-        if (preview && match !== "select" && match !== "hand") throw Error(locked);
+        if (frozen && match !== "select" && match !== "hand") throw Error(locked);
         editor!.setTool(match);
         if (match === "Ask" && editor!.view().tool !== match) throw Error("Open a canvas conversation first.");
         break;
@@ -116,7 +118,7 @@ export function useViewCommands({ api, root, focusedField, session, mode, setMod
         throw later("Hiding the pages list");
       case "undo":
       case "redo":
-        if (!session.travel(a.op === "redo")) throw Error("No editor history in that direction.");
+        if (!session.travel(a.op === "redo")) throw Error(session.stepHeld(a.op === "redo") ? HELD : "No editor history in that direction.");
         await session.flush();
         break;
       case "reload":

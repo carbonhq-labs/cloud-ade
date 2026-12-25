@@ -111,6 +111,8 @@ export type Disk = {
   draft(apply: (doc: Document) => Document, owner?: string): Promise<void>;
   commit(): Promise<void>;
   drop(): Promise<void>;
+  /** Whether the server can put a draft onto a canvas that changed under it. Off, it is one from before #175. */
+  merges: boolean;
   /** The agent's turn ends with its draft unsaved. */
   rest(): Promise<void>;
 };
@@ -682,6 +684,7 @@ export async function runChecks({
     const importResult = session.importLayers("page-1", null, [pending]).then(() => "", String);
     try {
       if (!held) throw Error("The import did not wait for size validation.");
+      disk.merges = false;
       await disk.draft(d => ({ ...d, pages: d.pages.map(p => ({ ...p, name: p.name + " preview" })) }));
       if (!await until(() => !!session.get().preview)) throw Error("The preview did not open.");
       release();
@@ -694,6 +697,7 @@ export async function runChecks({
       release();
       await importResult;
       await disk.drop();
+      disk.merges = true;
       await disk.edit(() => original, true);
       api().fit();
     }
@@ -1108,10 +1112,10 @@ export async function runChecks({
     key(board, "Backspace");
     key(board, "f");
     const undo = await refused({ op: "undo" });
-    const text = await refused({ op: "tool", tool: "Text" });
-    const toolsOff = off(button("Frame")) && !off(button("Hand")) && api().view().tool === "select";
-    ok("the board selects and refuses edits during a preview",
-      picked && api().view().doc.elements.some((l) => l.id === title.id) && toolsOff && undo.includes("locked") && text.includes("locked"));
+    ok("the board selects in a drafted frame and refuses to change it",
+      picked && api().view().doc.elements.some((l) => l.id === title.id) && undo.includes("locked"), undo);
+    ok("the drawing tools stay for the rest of the canvas", !off(button("Frame")) && api().view().tool === "Frame");
+    api().setTool("select");
 
     await view({ op: "pan", x: 17, y: 29 });
     const pan = api().view().viewport;
@@ -1152,18 +1156,17 @@ export async function runChecks({
 
     await disk.draft(extend("Kept"));
     await disk.draft((d) => ({ ...d, elements: [...d.elements, added] }));
-    ok("a draft being edited offers no choice", await says("Claude is editing") && choices() === "");
+    ok("a draft being edited offers only Stop", await says("Claude is editing") && choices() === "Stop");
     await until(() => shown(".cs-agent-cursor").length > 0);
     await disk.rest();
     ok("a draft left unfinished offers Keep and Discard", await says("Claude left an unfinished draft") && choices() === "Keep,Discard", notice()?.textContent ?? "");
     ok("the agent leaves the board and its layers finish", await until(() => !shown(".cs-agent-cursor").length && !document.querySelector(".cs-layer[data-building]")));
-    ok("the draft stays on the board, locked and unsaved", pages().includes("Kept") && off(button("Frame")) && JSON.stringify(disk.read()) === JSON.stringify(before));
-    ok("commands say what unlocks it", (await refused({ op: "undo" })).includes("Keep or discard"));
+    ok("the draft stays on the board, locked and unsaved", pages().includes("Kept") && api().holds([added.id]) && JSON.stringify(disk.read()) === JSON.stringify(before));
     await reopen();
     ok("reopening the canvas finds the draft waiting", await says("unfinished draft") && pages().includes("Kept"));
 
     await disk.draft(extend("More"));
-    ok("the agent can pick its draft up again", await says("Claude is editing") && choices() === "" && pages().includes("Kept") && pages().includes("More"));
+    ok("the agent can pick its draft up again", await says("Claude is editing") && choices() === "Stop" && pages().includes("Kept") && pages().includes("More"));
     await disk.rest();
     await says("unfinished draft");
     await choose("Keep");
@@ -1182,14 +1185,170 @@ export async function runChecks({
     await choose("Discard");
     ok("Discard puts the saved canvas back", await until(() => !notice()) && !pages().includes("Dropped") && JSON.stringify(disk.read()) === kept);
 
+    disk.merges = false;
     await disk.draft(extend("Late"));
     await disk.rest();
     await says("unfinished draft");
+    ok("a server that can't merge has the whole canvas locked, and says what unlocks it",
+      off(button("Frame")) && (await refused({ op: "undo" })).includes("Keep or discard"));
     await disk.edit((d) => ({ ...d, tokens: d.tokens.map((t) => ({ ...t, value: "#112233" })) }), true);
     ok("a canvas changed since can only discard the draft", await says("can't be kept") && choices() === "Discard" && !pages().includes("Late") && !off(button("Frame")));
     await choose("Discard");
     await until(() => !notice());
+    disk.merges = true;
     await disk.edit(() => before, true);
+  });
+  await step("edits beside a draft", async () => {
+    const notice = () => document.querySelector<HTMLElement>("[data-testid=canvas-agent-notice]");
+    const says = (text: string) => until(() => !!notice()?.textContent?.includes(text));
+    const choose = async (label: string) => click([...notice()!.querySelectorAll("button")].find((b) => b.textContent === label)!);
+    const board = document.querySelector(".cs-board")!;
+    const on = (name: string) => api().view().doc.elements.find((l) => l.name === name)!;
+    // The poster page has a Title too.
+    const titleId = layer("Title").id;
+    const retitle = (text: string) => (d: Document): Document => ({ ...d, elements: d.elements.map((l) => (l.id === titleId ? { ...l, text } : l)) });
+    const settled = () => until(() => openCanvasDocument(file).get().doc !== null && !openCanvasDocument(file).get().saving);
+    api().setPage("page-1");
+    await frame();
+    await view({ op: "save" });
+    const before = disk.read();
+    const title = onDisk("Title").text;
+    try {
+      await disk.draft(retitle("Drafted"));
+      ok("the notice names the frame and offers Stop", await says("Claude is editing “Home”") && !!notice()!.querySelector("button"), notice()?.textContent ?? "");
+
+      const card = on("Card");
+      await drag(elOf("Card"), center(elOf("Card")), 40, 0);
+      await click(row("Card"));
+      const inert = !!document.querySelector(".cs-inspector-body[inert]");
+      key(board, "Backspace");
+      await frame();
+      ok("the drafted frame takes no drag or delete", on("Card")?.x === card.x && inert && document.querySelector(".cs-inspector")!.textContent!.includes("locked until"));
+      const held = JSON.stringify(on("Card"));
+      api().toggleHidden();
+      api().flip(true);
+      api().reorder("front");
+      ok("nor a hide, flip or restack", JSON.stringify(on("Card")) === held && api().view().doc.elements.filter((l) => l.parent === on("Home").id).at(-1)!.name !== "Card");
+      await click(row("Card"));
+      key(board, "Enter");
+      api().edit(on("Card label").id);
+      ok("and opens no text", api().view().editing === null);
+
+      const x = on("Note").x;
+      await drag(elOf("Note"), center(elOf("Note")), 60, 0);
+      ok("a layer outside it drags as ever", on("Note").x > x && !document.querySelector(".cs-inspector-body[inert]") && !document.querySelector(".cs-inspector")!.textContent!.includes("locked until"), `x ${x} → ${on("Note").x}`);
+      ok("the file gets the edit and not the draft", await until(() => onDisk("Note").x === on("Note").x) && onDisk("Title").text === title && on("Title").text === "Drafted");
+
+      await disk.draft(retitle("Drafted more"));
+      ok("the agent drafts on over the edit", await until(() => on("Title").text === "Drafted more") && on("Note").x > x && onDisk("Note").x > x);
+      const edited = on("Note").x;
+
+      await view({ op: "page", id: "page-2" });
+      await frame();
+      const count = disk.read().elements.length;
+      key(board, "r");
+      const r = board.getBoundingClientRect();
+      await drag(board, { x: r.left + 260, y: r.top + 260 }, 90, 60);
+      ok("another page takes a new layer", await until(() => disk.read().elements.length === count + 1) && disk.read().elements.at(-1)!.page === "page-2");
+      await view({ op: "undo" });
+      ok("undo takes it back and leaves the draft", await until(() => disk.read().elements.length === count) && on("Title").text === "Drafted more");
+      await view({ op: "page", id: "page-1" });
+      await frame();
+
+      // The agent saves while an edit is still on its way to the file.
+      await click(elOf("Note"));
+      key(board, "ArrowRight");
+      await disk.commit();
+      ok("the agent's save and an edit in flight go together",
+        await until(() => !notice() && onDisk("Note").x === edited + 1 && onDisk("Title").text === "Drafted more") && !openCanvasDocument(file).get().conflict,
+        `Note ${onDisk("Note").x} (want ${edited + 1}), Title ${onDisk("Title").text}`);
+      await settled();
+
+      await disk.draft(retitle("Halfway"));
+      await says("Claude is editing");
+      await choose("Stop");
+      ok("Stop ends the drafting and offers Keep and Discard", await says("left an unfinished draft") && await until(() => !shown(".cs-agent-cursor").length));
+      ok("the agent can't draft on", (await disk.draft(retitle("Again")).then(() => "", String)).includes("stopped"));
+      await click(elOf("Note"));
+      key(board, "ArrowRight");
+      await frame();
+      await choose("Keep");
+      ok("Keep saves the draft with an edit made beside it", await until(() => !notice() && onDisk("Title").text === "Halfway" && onDisk("Note").x === edited + 2),
+        `Note ${onDisk("Note").x} (want ${edited + 2}), Title ${onDisk("Title").text}`);
+      await disk.rest();
+
+      await disk.draft(retitle("Dropped"));
+      await says("Claude is editing");
+      await choose("Stop");
+      await says("left an unfinished draft");
+      await choose("Discard");
+      ok("Stop then Discard brings the frame back, unlocked", await until(() => !notice() && on("Title").text === "Halfway") && !api().holds([on("Card").id]));
+    } finally {
+      await disk.rest();
+      await disk.drop();
+      await settled();
+      await disk.edit(() => before, true);
+      await frame();
+    }
+  });
+  await step("typing beside a draft", async () => {
+    const notice = () => document.querySelector<HTMLElement>("[data-testid=canvas-agent-notice]");
+    const board = document.querySelector(".cs-board")!;
+    const session = openCanvasDocument(file);
+    const change = (name: string, patch: Partial<Layer>) => (d: Document): Document => ({ ...d, elements: d.elements.map((l) => (l.id === layer(name).id ? { ...l, ...patch } : l)) });
+    const type = async (name: string, text: string) => {
+      api().select([layer(name).id]);
+      api().edit(layer(name).id);
+      await until(() => (document.activeElement as HTMLElement | null)?.isContentEditable === true);
+      document.execCommand("insertText", false, text);
+    };
+    // What a reader typing on would press next, wherever the focus is by then.
+    const typeOn = async () => {
+      for (let i = 0; i < 3; i++) {
+        key(document.activeElement ?? document.body, "Backspace");
+        await frame();
+      }
+    };
+    const choose = async (label: string) => {
+      const button = [...notice()!.querySelectorAll("button")].find((b) => b.textContent === label)!;
+      pointer(button, "pointerdown", center(button).x, center(button).y);
+      (document.activeElement as HTMLElement).blur();
+      button.focus();
+      button.click();
+      await until(() => ![...(notice()?.querySelectorAll("button") ?? [])].some((b) => b.textContent === label));
+    };
+    api().setPage("page-1");
+    await frame();
+    await view({ op: "save" });
+    const before = disk.read();
+    const count = before.elements.length;
+    try {
+      await type("Card label", "Typed over");
+      await disk.draft(change("Card", { x: 60 }));
+      await typeOn();
+      ok("typing cut short by a draft is saved", await until(() => onDisk("Card label").text === "Typed over") && await until(() => !!session.lock()?.roots.has(layer("Home").id)), onDisk("Card label").text);
+      ok("and the next Backspace deletes no layer", doc().elements.length === count && !board.hasAttribute("data-focus-given") && api().view().editing === null);
+      for (const answer of ["Stop", "Keep"]) {
+        await type("Note text", "Before " + answer);
+        await choose(answer);
+        await typeOn();
+        ok(`typing cut short by ${answer} is saved, and Backspace deletes no layer`, await until(() => onDisk("Note text").text === "Before " + answer) && doc().elements.length === count && !session.get().conflict, onDisk("Note text").text);
+      }
+      await disk.rest();
+      await disk.draft(change("Card", { x: 70 }));
+      await disk.rest();
+      await until(() => !!notice()?.textContent?.includes("unfinished"));
+      await type("Note text", "Before Discard");
+      await choose("Discard");
+      await typeOn();
+      ok("typing cut short by Discard is saved, and Backspace deletes no layer", await until(() => onDisk("Note text").text === "Before Discard") && doc().elements.length === count && onDisk("Card").x === 60, `${onDisk("Note text").text}, Card ${onDisk("Card").x}`);
+    } finally {
+      await disk.rest();
+      await disk.drop();
+      await until(() => !session.get().saving);
+      await disk.edit(() => before, true);
+      await frame();
+    }
   });
   await step("Ask and comments", async () => {
     await view({ op: "page", id: "page-2" });
@@ -1253,12 +1412,17 @@ export async function runChecks({
     await view({ op: "pan", x: 16, y: 22 });
     await disk.draft(d => ({ ...d, pages: d.pages.map(p => p.id === "page-2" ? { ...p, name: "Scratch preview" } : p) }));
     await until(() => !!document.querySelector("[data-testid=canvas-agent-notice]"));
+    ok("a draft of one page's settings holds its comments and leaves Ask", !!board.querySelector("input[aria-label='Reply to thread']:disabled") && !off(button("Ask")));
+    disk.merges = false;
+    await openCanvasDocument(file).load(true);
+    await until(() => off(button("Ask")));
     ok("an agent preview locks replies and resolving", !!board.querySelector("input[aria-label='Reply to thread']:disabled") &&
       !!board.querySelector(".ce-thread-status:disabled") && off(button("Ask")));
     const lockedAnnotation = await Promise.resolve().then(() => canvasWindowPart("ask", { ...file, canvas: file.name,
       command: { group: "view", args: { op: "annotate", x: 0, y: 0, width: 10, height: 10, note: "Locked" } } })).then(() => "", String);
     ok("view annotate respects the preview lock", lockedAnnotation.includes("locked") && !readAnnotations("demo-canvas").length);
     await disk.drop();
+    disk.merges = true;
     await frame();
     pin()!.click();
     await frame();
@@ -1439,9 +1603,14 @@ export async function runChecks({
     await until(() => !!document.querySelector("[data-testid=canvas-agent-notice]"));
     await view({ op: "mode", mode: "Theme" });
     const refusedToken = await Promise.resolve().then(() => theme({ op: "token", id: token.id })).then(() => "", String);
-    ok("preview closes paint popovers and locks token editing", !document.querySelector(".cia-pop") &&
+    ok("a draft of a token locks the Theme panel", !!document.querySelector(".cs-theme[inert]") && refusedToken.includes("locked"), refusedToken);
+    disk.merges = false;
+    await openCanvasDocument(file).load(true);
+    await until(() => !document.querySelector(".cia-pop"));
+    ok("a preview that locks the canvas closes paint popovers and locks token editing", !document.querySelector(".cia-pop") &&
       !!document.querySelector(".cs-theme[inert]") && refusedToken.includes("locked"), refusedToken);
     await disk.drop();
+    disk.merges = true;
     await view({ op: "mode", mode: "Design" });
     await reopen();
     await frame();
@@ -1574,6 +1743,7 @@ export async function runChecks({
 
     // A preview opens over a saved file; unsaved edits would be the reader's, not the agent's base.
     await view({ op: "save" });
+    disk.merges = false;
     await disk.draft(moved("Note", 1));
     const shown = await until(() => !!document.querySelector("[data-testid=canvas-agent-notice]"));
     const locked = doc().elements.length;
@@ -1591,6 +1761,7 @@ export async function runChecks({
       `notice ${shown}, ${locked} → ${doc().elements.length}`);
     ok("a preview still switches pages", switched);
     await disk.drop();
+    disk.merges = true;
     await frame();
 
     await click(button("Choose icon for Plans"));
@@ -1851,11 +2022,13 @@ export async function runChecks({
     const edited = pen && layer(pen.name).path!.d;
 
     await view({ op: "save" });
+    disk.merges = false;
     await disk.draft(moved("Note", 1));
     await until(() => !!document.querySelector("[data-testid=canvas-agent-notice]"));
     key(board, "p");
     ok("a preview keeps the drawing tools off", api().view().tool === "select" && off(button("Shapes tools")));
     await disk.drop();
+    disk.merges = true;
     await reopen();
     await frame();
     const saved = disk.read().elements.filter((l) => l.page === "vectors").map((l) => l.name);
@@ -2328,6 +2501,8 @@ export default () => {
       if (e.target === frameOf(kept)) keptLoads++;
     };
     document.addEventListener("load", loaded, true);
+    // Every component locks where the whole canvas does; beside a merging draft only the drafted ones do.
+    disk.merges = false;
     try {
       await disk.edit((d) => ({ ...d, elements: [...d.elements, kept] }), true);
       api().setPage(page);
@@ -2361,6 +2536,13 @@ export default () => {
       await until(() => running(kept), 15000);
       ok("a component takes input before a draft", await enters(kept) && document.activeElement === frameOf(kept));
       let before = keptLoads;
+      disk.merges = true;
+      await disk.draft(add);
+      await until(() => running(added), 15000);
+      ok("beside a draft a component keeps its input, and a drafted one takes none", await enters(kept) && !(await enters(added)));
+      await disk.drop();
+      disk.merges = false;
+      await enters(kept);
       await disk.draft(add);
       ok("a draft takes the component's input away, running on", await until(() => !live(kept)) && running(kept) && keptLoads === before, `${keptLoads - before} loads`);
       await until(() => running(added), 15000);
@@ -2390,6 +2572,7 @@ export default () => {
     } finally {
       document.removeEventListener("load", loaded, true);
       await disk.drop();
+      disk.merges = true;
       await disk.edit((d) => ({ ...d, elements: d.elements.filter((l) => l.kind !== "React") }), true);
       api().fit();
       await frame();
@@ -2642,6 +2825,7 @@ export default () => {
       await press("c");
       const kept = holds();
       await flushCanvasDocument(file);
+      disk.merges = false;
       await disk.draft(moved("Note", 1));
       await until(() => !!document.querySelector("[data-testid=canvas-agent-notice]"));
       await disk.rest();
@@ -2655,6 +2839,7 @@ export default () => {
       await altDrag("Wordmark");
       ok("a waiting draft takes no paste or ⌥-drag", doc().elements.length === locked && notice().includes("before editing layers"), notice());
       await disk.drop();
+      disk.merges = true;
       await frame();
     } finally {
       document.execCommand = native;
@@ -3297,10 +3482,10 @@ export default () => {
       ok("empty board opens no menu", !(await menu(board)) && selectedNames().join() === "Detail");
 
       await flushCanvasDocument(file);
-      await disk.draft(moved("Note", 1));
+      await disk.draft(moved("Card", 1));
       await until(() => !!document.querySelector("[data-testid=canvas-agent-notice]"));
       await menu(elOf("Card"));
-      ok("under an agent's draft only Copy is on", items().filter((i) => !i.hasAttribute("data-disabled")).map((i) => i.childNodes[1].textContent).join() === "Copy");
+      ok("in a frame an agent is drafting only Copy is on", items().filter((i) => !i.hasAttribute("data-disabled")).map((i) => i.childNodes[1].textContent).join() === "Copy");
       key(document.activeElement!, "Escape");
       await gone();
       const drafted = inHome().join();
@@ -3350,7 +3535,9 @@ export default () => {
     await cutShort("selects another layer", () => view({ op: "select", id: layer("Card").id }));
     await cutShort("saves", () => view({ op: "save" }));
     await cutShort("drafts and saves", async () => {
-      await disk.draft((d) => ({ ...d, elements: d.elements.map((l) => (l.name === "Note" ? { ...l, x: l.x + 1 } : l)) }));
+      // The text's own frame: a draft anywhere else leaves the typing alone.
+      const { id } = layer("Card");
+      await disk.draft((d) => ({ ...d, elements: d.elements.map((l) => (l.id === id ? { ...l, x: l.x + 1 } : l)) }));
       await frame();
       await disk.commit();
     });

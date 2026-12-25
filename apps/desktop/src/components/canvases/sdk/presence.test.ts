@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { newLayer, type Document, type Layer } from "../document";
-import { arrivalPlan, draftChanges } from "./presence";
+import { arrivalPlan, draftChanges, onlyDrafted } from "./presence";
 
 const layer = (id: string, parent: string | null = null, kind: Layer["kind"] = "Rectangle") => ({
   ...newLayer(kind, "page", parent, 0, 0),
@@ -72,4 +72,12 @@ it("finishes on the most recent edit when an earlier target changes again", () =
   const doc = document([layer("a"), layer("b")]);
   const pending = arrivalPlan(doc, [], ["a", "b"]);
   expect(arrivalPlan(doc, [], ["a"], pending).map((v) => v.id)).toEqual(["b", "a"]);
+});
+
+it("never sends the agent's cursor to what the reader changed beside its draft", () => {
+  const at = (id: string, x = 0) => ({ ...newLayer("Frame", "page-1", null, x, 0), id, effects: [] });
+  const before = document([at("agent", 1), at("reader")]);
+  const after = document([at("agent", 2), at("reader", 9), at("reader-new"), at("agent-new")]);
+  const saved = document([at("agent"), at("reader", 9), at("reader-new")]);
+  expect(onlyDrafted(draftChanges(before, after), saved, after)).toEqual({ added: ["agent-new"], changed: ["agent"] });
 });

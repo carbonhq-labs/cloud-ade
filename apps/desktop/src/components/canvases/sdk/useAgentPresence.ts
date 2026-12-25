@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
 import { acpLabel, findAcpAgent, isAcp, loadAcpAgents } from "@/lib/acpAgents";
 import { invoke, serverOfPath } from "@/lib/transport";
 import type { Harness, SessionIndexItem } from "@/types/events";
 import type { Document } from "../document";
 import type { CanvasSdkApi } from "./parts";
-import { arrivalPlan, draftChanges, type Visit } from "./presence";
+import { arrivalPlan, draftChanges, onlyDrafted, type Visit } from "./presence";
 import type { Agent } from "./primitive";
 
 /** A cursor's name wants to be short, so these are the agents' first names, not `Harness::label`. */
@@ -46,21 +46,6 @@ export function usePreviewAgent(owner: string | null, project: string): Agent | 
   }, [owner, server]);
   if (!owner) return null;
   return identity?.owner === owner ? identity.agent : LOOKING;
-}
-
-/**
- * The same draft object for as long as the draft says the same thing. The session parses a
- * preview afresh on every read, and it reads on every window focus; handed on as it comes,
- * each read would look like a new document to the editor.
- */
-export function useSteadyDraft(preview: Document | null): Document | null {
-  const kept = useRef<{ raw: string; doc: Document } | null>(null);
-  return useMemo(() => {
-    if (!preview) return (kept.current = null);
-    const raw = JSON.stringify(preview);
-    if (kept.current?.raw !== raw) kept.current = { raw, doc: preview };
-    return kept.current.doc;
-  }, [preview]);
 }
 
 /**
@@ -127,7 +112,7 @@ export function useAgentPresence(api: MutableRefObject<CanvasSdkApi | null>, doc
     if (seen.current?.draft === draft) return;
     const last = seen.current ?? (rested.current?.owner === owner ? rested.current : null);
     rested.current = null;
-    const { added, changed } = draftChanges(last?.draft ?? doc, draft);
+    const { added, changed } = onlyDrafted(draftChanges(last?.draft ?? doc, draft), doc, draft);
     seen.current = { draft, owner };
     editor.agent.arrive(added);
     const { visits, index } = playback.current;

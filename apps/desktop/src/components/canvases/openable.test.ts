@@ -197,6 +197,13 @@ describe("the commands", () => {
     expect(failed.content).toBeUndefined();
   });
 
+  it("put a draft onto a damaged canvas, whichever of the two it was made on", () => {
+    const { doc } = openDocument(twice);
+    const draft = canvasContent({ ...doc, elements: doc.elements.map((l) => (l.id === "title" ? { ...l, name: "Drafted" } : l)) });
+    for (const [base, saved] of [[twice, twice], [twice, canvasContent(doc)], [canvasContent(doc), twice]])
+      expect(JSON.parse(agent.merge(base, draft, saved)).content).toBe(draft);
+  });
+
   it("say nothing of repairs on a sound canvas, and refuse a bad edit with the same message", () => {
     const raw = text(layer("Rectangle", "r", null), layer("Text", "t", null));
     expect(run(raw, "read", {})).not.toHaveProperty("repaired");
