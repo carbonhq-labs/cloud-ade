@@ -98,6 +98,12 @@ fn binary_in(version_dir: &Path, zip: &Zip) -> PathBuf {
     version_dir.join(zip.root()).join(if zip.platform.starts_with("win") { "chrome-headless-shell.exe" } else { "chrome-headless-shell" })
 }
 
+/// Where a server on `home` looks for the binary, for a test to put a fake one there.
+#[cfg(all(test, unix))]
+pub(super) fn binary_under(home: &Path) -> PathBuf {
+    binary_in(&home.join("chromium").join(VERSION), zip().expect("a platform Chrome for Testing ships"))
+}
+
 /// The binary, if it is on disk; otherwise a download is started (or a
 /// failed one woken) and the answer is the sentence the agent reads.
 pub async fn binary() -> Result<PathBuf, String> {
