@@ -218,8 +218,7 @@ describe.each(["worker", "no worker"])("a draft sent step by step, with %s", (ki
     drafts(set("price", { text: "Two" }));
     reads = [];
     await session.load(true);
-    // The restarted server holds no step from the version the editor names, so the draft comes whole.
-    expect(reads.map((read) => read.sent)).toEqual(["whole"]);
+    expect(reads.map((read) => read.sent)).toEqual(["steps"]);
     expect(text(board(session))).toBe(draft!.content);
   });
 

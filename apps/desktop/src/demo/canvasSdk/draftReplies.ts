@@ -40,8 +40,8 @@ function changeOf(old: string, next: string, offset: number): TextChange {
 export class DraftReplies {
   private steps: { from: string; to: string; changes: TextChange[] }[] = [];
   private last = "";
-  /** `whole` plays a server that has forgotten its steps, as one that restarted has. */
   constructor(private wire: (text: string) => Promise<string> = async (text) => text) {}
+  /** Plays a server that restarted. */
   forget() {
     this.steps = [];
     this.last = "";
@@ -53,11 +53,12 @@ export class DraftReplies {
     this.last = draft;
     const held = args.knownDraft as string | undefined;
     if (!held) return { preview: await this.wire(draft) };
-    const send = async (patches: TextChange[][]) => ({ steps: { from: held, to, patches: await this.wire(JSON.stringify(patches)) } });
+    const send = async (patches: TextChange[][], from = held) => ({ steps: { from, to, patches: await this.wire(JSON.stringify(patches)) } });
     if (held === to) return send([]);
     const at = this.steps.map((step) => step.from).lastIndexOf(held);
     if (at >= 0) return send(this.steps.slice(at).map((step) => step.changes));
-    if (held === (await revisionOf(saved))) return send([textChanges(saved, draft)]);
+    const under = await revisionOf(saved);
+    if (args.known === under) return send([textChanges(saved, draft)], under);
     return { preview: await this.wire(draft) };
   }
 }

@@ -57,7 +57,8 @@ impl Steps {
     }
 
     /// The reply for an editor holding the draft at `held`, or nothing where it needs the whole one.
-    /// `saved` is the canvas under the draft, for an editor that holds that too.
+    /// `saved` is the canvas under the draft, where the editor holds that too: the changes start there
+    /// for a version these steps do not know, as after a restart.
     #[cfg(any(feature = "desktop", feature = "serve"))]
     pub(super) async fn reply(
         &self,
@@ -67,19 +68,20 @@ impl Steps {
         gzip: bool,
     ) -> Result<Option<serde_json::Value>, crate::Fail> {
         use serde_json::json;
-        let patches = match (self.since(&held), saved) {
-            (Some(steps), _) => json!(steps).to_string(),
+        let (from, patches) = match (self.since(&held), saved) {
+            (Some(steps), _) => (held, json!(steps).to_string()),
             (None, Some(saved)) => {
                 let (before, after) = (saved.to_owned(), content.to_owned());
-                let changes = tokio::task::spawn_blocking(move || text_changes(&before, &after)).await.map_err(anyhow::Error::from)?;
-                json!([changes]).to_string()
+                tokio::task::spawn_blocking(move || (revision(&before), json!([text_changes(&before, &after)]).to_string()))
+                    .await
+                    .map_err(anyhow::Error::from)?
             }
             (None, None) => return Ok(None),
         };
         if patches.len() >= content.len() {
             return Ok(None);
         }
-        Ok(Some(json!({ "from": held, "to": self.revision, "patches": crate::canvas_library::encode_wire(patches, gzip).await? })))
+        Ok(Some(json!({ "from": from, "to": self.revision, "patches": crate::canvas_library::encode_wire(patches, gzip).await? })))
     }
 }
 
@@ -182,7 +184,7 @@ pub(super) mod tests {
             async move {
                 let reply = steps.reply(held.clone(), saved, &second, false).await?;
                 Ok::<_, crate::Fail>(reply.map(|reply| {
-                    assert_eq!(reply["from"], held.as_str());
+                    assert_eq!(reply["from"], saved.map_or(held, revision).as_str());
                     assert_eq!(reply["to"], revision(&second).as_str());
                     serde_json::from_str::<Vec<Vec<TextChange>>>(reply["patches"].as_str().unwrap()).unwrap()
                 }))
@@ -196,7 +198,9 @@ pub(super) mod tests {
         }
         // A canvas that moved to where no step began is still one the editor holds.
         let moved = canvas(&[(0, "a"), (1, "b"), (2, "moved")]);
-        assert_eq!(run(&moved, sent(revision(&moved), Some(&moved)).await?.unwrap()), second);
+        for held in [moved.as_str(), "a version from before a restart"] {
+            assert_eq!(run(&moved, sent(revision(held), Some(&moved)).await?.unwrap()), second);
+        }
         assert_eq!(sent(revision("another draft"), None).await?, None);
         Ok(())
     }
