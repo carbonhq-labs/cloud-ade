@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
-import { expect, it } from "vitest";
+import { applyAttrs, attrs, bind } from "@ui-sdk/core/renderer";
+import { expect, it, vi } from "vitest";
 import { run, render } from "./agentCommands.js";
 import { newLayer, readDocument } from "./document";
 import { reparent } from "./sdk/doc";
+import { canvasEditor } from "./sdk/primitive";
 import { flipSelection } from "./sdk/transform";
 
 const page = "page-1";
@@ -117,4 +119,37 @@ it("refuses a wrap that needs the size of a React layer which hugs, and allows o
   react.style.height = "fit-content";
   await expect(wrap(documentWith(layer("a"), react), "group", "a", "r")).rejects.toThrow(/only the open board can measure/);
   expect((await wrap(documentWith(layer("a"), layer("b"), react), "group", "a", "b")).data.ids).toHaveLength(1);
+});
+
+it("gives what the editor's own Group, Frame and Flip give", async () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  const at = (id, kind, parent, x, y) => { const l = layer(id, kind, parent, x, y); Object.assign(l.style, { width: "40px", height: "20px" }); return l; };
+  const doc = readDocument(raw(documentWith(layer("f", "Frame"), at("a", "Rectangle", "f", 10, 20), at("b", "Text", "f", 70, 5), at("c", "Rectangle", "f", 200, 5))));
+  doc.elements[2].style.rotate = "30deg";
+  const edited = (ids, act) => {
+    let shown;
+    const editor = canvasEditor({ id: "board", document: doc, onDocumentChange: next => void (shown = next) });
+    const [root, board] = [document.createElement("div"), document.createElement("div")];
+    root.append(board);
+    document.body.append(root);
+    const unbind = [["root", root], ["board", board]].map(([slot, el]) => {
+      const part = editor.part(slot, {});
+      applyAttrs(el, attrs(part));
+      return bind(part, el);
+    });
+    editor.api.select(ids);
+    act(editor.api);
+    expect(editor.get().notice).toBe("");
+    for (const off of unbind) off();
+    editor.destroy();
+    root.remove();
+    return shown;
+  };
+  // Each wrapper gets a fresh ID.
+  const named = next => JSON.parse(JSON.stringify(next).replaceAll(next.elements.find(l => !doc.elements.some(o => o.id === l.id))?.id, "wrapper"));
+  expect(named((await wrap(doc, "group", "a", "b")).doc)).toEqual(named(edited(["a", "b"], api => api.wrap("Group"))));
+  expect(named((await wrap(doc, "frame", "a", "b")).doc)).toEqual(named(edited(["a", "b"], api => api.wrap("Frame"))));
+  for (const id of ["f", "b"]) for (const direction of ["horizontal", "vertical"])
+    expect(edit(doc, { op: "flip", id, direction }).doc).toEqual(edited([id], api => api.flip(direction === "horizontal")));
+  vi.unstubAllGlobals();
 });
