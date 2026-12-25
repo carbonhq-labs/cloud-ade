@@ -2861,6 +2861,48 @@ export default () => {
     }
   });
 
+  await step("keys stay on the board", async () => {
+    const typed = async (k: string, init: KeyboardEventInit = {}) => {
+      key(document.activeElement!, k, init);
+      await frame();
+    };
+    const titleX = () => layer("Title").x;
+    const nudged = async () => {
+      const x = titleX();
+      await typed("ArrowRight");
+      return titleX() === x + 1;
+    };
+    const editing = async () => {
+      api().select([layer("Title").id]);
+      api().edit(layer("Title").id);
+      await frame();
+      return (document.activeElement as HTMLElement).isContentEditable;
+    };
+    ok("Escape out of a text leaves the keys on it", (await editing()) && (await typed("Escape"), await nudged()), document.activeElement?.className);
+    ok("so does an agent selecting it", (await editing()) && (api().select([layer("Title").id]), await frame(), await nudged()), document.activeElement?.className);
+
+    api().select([layer("Row 1").id, layer("Row 2").id]);
+    (elOf("Row 1") as HTMLElement).focus({ preventScroll: true });
+    await typed("g", { metaKey: true, code: "KeyG" });
+    const group = layer("Row 1").parent!;
+    await typed("ArrowRight");
+    ok("⌘G on a clicked layer leaves the keys on the group", doc().elements.find((l) => l.id === group)?.name === "Group" && document.activeElement === board, document.activeElement?.className);
+    await typed("z", { metaKey: true });
+    await typed("z", { metaKey: true });
+    ok("and ⌘Z twice takes both back", layer("Row 1").parent === layer("Home").id);
+
+    await editing();
+    const name = document.querySelector<HTMLInputElement>(".cs-inspector input")!;
+    name.focus();
+    await frame();
+    await disk.edit((d) => ({ ...d, elements: d.elements.map((l) => (l.name === "Note" ? { ...l, x: l.x + 1 } : l)) }), true);
+    await frame();
+    ok("a field in the inspector keeps its focus", document.activeElement === name, document.activeElement?.className);
+    name.blur();
+    await frame();
+    ok("and a field left with Enter hands the board nothing", document.activeElement === document.body, document.activeElement?.className);
+  });
+
   // CBN-352's measurement, apart from step 9's so it runs alone: `?large=N&only=large-zoom`.
   await step("large-zoom", async () => {
     const n = doc().elements.filter((l) => l.page === "page-large").length;

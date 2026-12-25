@@ -80,6 +80,7 @@ import {
   type Sizing,
 } from "@/components/canvases/layoutModel";
 import { canvasEditor, guideSlots, handles, hugePage, type CanvasEditorOptions, type Tool } from "./primitive";
+import { keepBoardFocus } from "./boardFocus";
 import { useRelayout } from "./useRelayout";
 import { captureBoard } from "./captureBoard";
 import { ReactBody, ReactRuns, ReactStandIn } from "./ReactBody";
@@ -451,6 +452,7 @@ function Board({ file }: { file: CanvasFile }) {
     layer, bounds: paintBounds(layer, children, doc.tokens),
   })), [children, doc.tokens]);
   const board = useRef<HTMLDivElement>(null);
+  useEffect(() => keepBoardFocus(board.current!), []);
   const area = useDrawnArea(api, board);
   const raster = useRef<HTMLDivElement>(null);
   const layers = useRef<HTMLDivElement>(null);
