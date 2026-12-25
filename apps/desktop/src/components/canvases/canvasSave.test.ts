@@ -1,10 +1,9 @@
 import { createHash, randomBytes, webcrypto } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { afterEach, expect, it, vi } from "vitest";
-import { newLayer, readDocument, type Document } from "./document";
+import { canvasContent, newLayer, readDocument, type Document } from "./document";
 import {
   applyCanvasPatch,
-  canvasContent,
   checkCanvasImportSize,
   canvasPatch,
   prepareCanvasSave,
