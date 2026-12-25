@@ -869,6 +869,16 @@ export const canvasEditor = definePrimitive({
       else if (!get().selected.includes(key)) selection.choose(key, details);
     }
 
+    /**
+     * Puts focus on the board before an edit hides or drops the layer or row that has it. Focus would
+     * fall to the page there, and the canvas would hear no key until the next click.
+     */
+    function keepFocus() {
+      const board = context.element("board") as HTMLElement | null | undefined;
+      const active = document.activeElement;
+      if (board && !frozen() && [board, context.element("tree")].some((el) => el?.contains(active))) board.focus({ preventScroll: true });
+    }
+
     /** The layer a board press on `key` picks; `deep`, as ⌘ asks, picks `key` itself. */
     const pick = (key: string, deep = false) => (deep ? key : pickAt(get().doc, get().selected, key));
 
@@ -1462,7 +1472,9 @@ export const canvasEditor = definePrimitive({
       undo: () => void (frozen() || context.options().onUndo?.()),
       redo: () => void (frozen() || context.options().onRedo?.()),
       remove() {
-        if (get().selected.length) commit(remove(get().doc, get().selected), { selected: [] });
+        if (!get().selected.length) return;
+        keepFocus();
+        commit(remove(get().doc, get().selected), { selected: [] });
       },
       /**
        * Wraps the selection in a new group or frame, measured off the board so layers that hug or
@@ -1500,13 +1512,22 @@ export const canvasEditor = definePrimitive({
       },
       /** Hides the selection, or shows it when any of it is hidden. */
       toggleHidden() {
-        const { doc, selected } = get();
-        if (selected.length && !selected.some(locked)) commit(toggleHidden(doc, new Set(selected)));
+        const { selected } = get();
+        if (!selected.length || selected.some(locked)) return;
+        // A hidden layer can't hold focus; its row can.
+        if (context.element("board")?.contains(document.activeElement)) keepFocus();
+        commit(toggleHidden(get().doc, new Set(selected)));
       },
-      /** Picks the layer a right-click landed on, as a plain click would. False where no menu opens. */
-      pickForMenu(key: string) {
+      /** A drag, a lasso or a drawing is under way. */
+      dragging() {
+        const { moving, resizing, lasso, drawing, reordering } = get();
+        return !!(moving || resizing || lasso || drawing || reordering);
+      },
+      /** Picks what a plain click on `pressed` would, on the board or in the layers list. False where no menu opens. */
+      pickForMenu(pressed: string, onBoard = false) {
         const { tool, editing } = get();
         const board = context.element("board");
+        const key = onBoard && editing !== pressed ? pick(pressed) : pressed;
         if ((tool !== "select" && tool !== "hand") || editing === key || locked(key)) return false;
         if (editing && board) blurEditing(board, editing);
         if (editing) context.store.set({ editing: null });

@@ -2649,7 +2649,7 @@ export default () => {
     /** Right-clicks as a mouse does, press first, and answers whether the menu came up. */
     const menu = async (el: Element, extra: PointerEventInit = {}) => {
       const { x, y } = center(el);
-      for (const type of ["pointerdown", "mousedown", "contextmenu", "pointerup", "mouseup"]) pointer(el, type, x, y, { button: 2, ...extra });
+      for (const type of ["pointerdown", "mousedown", "contextmenu", "pointerup", "mouseup"]) pointer(el, type, x, y, { button: 2, buttons: 2, ...extra });
       await frame();
       return !!document.querySelector("[role=menu]");
     };
@@ -2728,6 +2728,39 @@ export default () => {
         ok(`${name} restacks in one undo step`, landed === there && inHome().join() === was.join(), `${at} → ${landed}`);
       }
 
+      // The keys go to the layer a click focuses, never to the board: the edit takes that focus away.
+      const typed = async (k: string, init: KeyboardEventInit = {}) => {
+        key(document.activeElement!, k, { metaKey: true, ...init });
+        await frame();
+      };
+      const focused = async (name: string) => {
+        await click(board);
+        await click(elOf(name));
+        (elOf(name) as HTMLElement).focus({ preventScroll: true });
+      };
+      const hiddenNow = () => layer("Card").style.visibility === "hidden";
+      await focused("Card");
+      await typed("h", { shiftKey: true, code: "KeyH" });
+      const hides = hiddenNow();
+      await typed("h", { shiftKey: true, code: "KeyH" });
+      const shows = !hiddenNow();
+      await typed("h", { shiftKey: true, code: "KeyH" });
+      await typed("z");
+      ok("⇧⌘H on a clicked layer leaves the keys working", hides && shows && !hiddenNow());
+      await undo();
+      await undo();
+      await focused("Card");
+      await typed("]", { metaKey: false, code: "BracketRight" });
+      await typed("]", { metaKey: false, code: "BracketRight" });
+      ok("] twice on a clicked layer steps twice", inHome().indexOf("Card") === at + 2, inHome().join(", "));
+      await undo();
+      await undo();
+      await focused("Card");
+      await typed("Delete", { metaKey: false });
+      const dropped = !layer("Card");
+      await typed("z");
+      ok("⌘Z straight after Delete on a clicked layer brings it back", dropped && inHome().join() === was.join());
+
       const count = doc().elements.length;
       await menu(elOf("Card"));
       await choose("Duplicate");
@@ -2755,6 +2788,21 @@ export default () => {
       await menu(elOf("Row 2"));
       ok("a right-click inside a selection keeps all of it", selectedNames().join() === "Row 1,Row 2", selectedNames().join(", "));
       await choose("Group");
+      const group = layer("Row 1").parent!;
+      await click(board);
+      await menu(elOf("Row 1"));
+      ok("a right-click inside a group picks the group", api().view().selected.join() === group, selectedNames().join(", "));
+      key(document.activeElement!, "Escape");
+      await gone();
+      await openAll();
+      await menu(row("Row 1"));
+      ok("a right-click on its row picks the row's layer", selectedNames().join() === "Row 1", selectedNames().join(", "));
+      key(document.activeElement!, "Escape");
+      await gone();
+      await menu(elOf("Row 2"));
+      ok("a right-click beside a nested selection picks its neighbour", selectedNames().join() === "Row 2", selectedNames().join(", "));
+      key(document.activeElement!, "Escape");
+      await gone();
       const grouped = !!doc().elements.find((l) => l.group && l.id === layer("Row 1").parent && l.id === layer("Row 2").parent);
       await undo();
       ok("Group wraps them in one undo step", grouped && layer("Row 1").parent === layer("Home").id);
@@ -2787,6 +2835,13 @@ export default () => {
       ok("a frame's name opens the menu on its frame", (await menu(name)) && selectedNames().join() === "Detail", selectedNames().join(", "));
       key(document.activeElement!, "Escape");
       await gone();
+      const drop = await hold(elOf("Card"), center(elOf("Card")), 40, 30);
+      const during = await menu(elOf("Row 1"), { buttons: 3 });
+      await drop();
+      ok("a right-click during a drag opens no menu, and the drag lands", !during && layer("Card").x !== 24, `x ${layer("Card").x}`);
+      await undo();
+      api().select([layer("Detail").id]);
+      await frame();
       ok("empty board opens no menu", !(await menu(board)) && selectedNames().join() === "Detail");
 
       await flushCanvasDocument(file);

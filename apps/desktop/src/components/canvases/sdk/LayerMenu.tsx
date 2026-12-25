@@ -23,10 +23,18 @@ export function LayerMenu({ children }: { children: ReactElement }) {
   // The trigger also opens on a long press of a pen, which picked no layer.
   const picked = useRef(false);
   const from = useRef<{ row: HTMLElement | null; board: HTMLElement | null }>(null);
+  // A right-click elsewhere moves an open menu. A new one each time takes focus; the old one, moved, does not.
+  const [opening, setOpening] = useState(0);
+  const up = useRef(false);
   const pick = (event: MouseEvent) => {
+    // With the left button still down a drag would go on under the menu, the webview's own included.
+    if (api.dragging() || (event.button === 2 && event.buttons & 1)) {
+      event.preventDefault();
+      return event.stopPropagation();
+    }
     const target = event.target as Element;
     const key = layerAt(target, selected);
-    picked.current = !!key && api.pickForMenu(key);
+    picked.current = !!key && api.pickForMenu(key, !target.closest("[data-row]"));
     if (!picked.current) return event.stopPropagation();
     from.current = {
       row: target.closest<HTMLElement>("[data-row]"),
@@ -37,14 +45,17 @@ export function LayerMenu({ children }: { children: ReactElement }) {
     <ContextMenu
       open={open}
       onOpenChange={(next) => {
-        setOpen(next && picked.current);
+        up.current = next && picked.current;
         picked.current = false;
+        setOpen(up.current);
+        if (up.current) setOpening((n) => n + 1);
       }}
     >
       <ContextMenuTrigger asChild onContextMenuCapture={pick}>
         {children}
       </ContextMenuTrigger>
       <ContextMenuContent
+        key={opening}
         className="w-52"
         aria-label="Layer"
         // React bubbles these to the editor's root, where Escape clears the selection and letters pick tools.
@@ -52,6 +63,7 @@ export function LayerMenu({ children }: { children: ReactElement }) {
         // Undo and the layer keys answer from the board or a row, and a row may have gone with its layer.
         onCloseAutoFocus={(e) => {
           e.preventDefault();
+          if (up.current) return;
           const { row, board } = from.current ?? {};
           (row?.isConnected ? row : board)?.focus({ preventScroll: true });
         }}
