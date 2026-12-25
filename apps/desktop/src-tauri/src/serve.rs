@@ -1829,6 +1829,8 @@ async fn dispatch_core(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<
         save_canvas_document_gzip(project_path: String, folder: String, name: String, previous: String, content: String, archived: Option<bool>) => crate::canvas_commands::save_editor_document(project_path, folder, name, previous, content, true, archived.unwrap_or(false)).await;
         save_canvas_document(project_path: String, folder: String, name: String, previous: String, content: String, archived: Option<bool>) => crate::canvas_commands::save_editor_document(project_path, folder, name, previous, content, false, archived.unwrap_or(false)).await;
         settle_canvas_draft(project_path: String, folder: String, name: String, waiting: String, keep: bool) => crate::canvas_commands::settle_draft(project_path, folder, name, waiting, keep, &sink).await.map_err(crate::Fail::from);
+        // The server an agent runs on, about the drafts it left here with `--machine`.
+        canvas_owner_working(session_id: String, working: bool) => ok(crate::canvas_drafting::told(&session_id, working).await);
         stop_canvas_draft(project_path: String, folder: String, name: String) => crate::canvas_commands::stop_draft(project_path, folder, name).await.map_err(crate::Fail::from);
         change_canvas_library(project_path: String, action: crate::canvas_library::Action) => crate::canvas_commands::change_library(project_path, action, &sink).await;
         remove_canvas_folder(project_path: String, folder: String) => crate::canvas_commands::remove_folder(project_path, folder, &sink).await;

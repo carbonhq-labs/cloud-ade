@@ -35,7 +35,7 @@ pub(super) struct Note {
     folder: String,
     name: String,
     pub(super) owner: String,
-    /// Names what the draft holds, so an answer to one its agent has since continued is refused.
+    /// Names the draft as the reader saw it, so an answer to one its agent has since continued is refused.
     pub(super) token: String,
     /// The saved canvas `content` was last put onto. The two only ever change together.
     pub(super) base: Text,
