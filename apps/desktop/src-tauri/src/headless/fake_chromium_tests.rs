@@ -338,7 +338,8 @@ async fn a_frozen_chromium_is_closed_with_its_tabs_and_a_busy_page_is_not() {
 async fn a_tab_asked_for_during_a_cold_start_opens_after_it() {
     let session = uuid::Uuid::now_v7().to_string();
     let (_running, written) = chromium(&session, false);
-    let launching = LAUNCH.lock().await;
+    let starting = start_of(&session);
+    let launching = starting.lock().await;
     let owner = session.clone();
     let tab = tokio::spawn(async move { create_tab(&owner, "about:blank", None).await });
     turn(100).await;
@@ -386,13 +387,13 @@ fn starts(exe: &Path) -> usize {
 }
 
 /// Notes its flags in `flags`, then answers a request for cookies with the file called `cookies`, or
-/// never while there is none.
+/// never while there is none. With one called `locks`, only the check on a copy gets an answer.
 #[cfg(target_os = "linux")]
 const ASKED_FOR_COOKIES: &str = r#"here=$(dirname "$0"); echo "$*" >> "$here/flags"
 while IFS= read -r -d '' call <&3; do
   id=${call#*\"id\":}; id=${id%%[,\}]*}
   case $call in
-    *getCookies*) [ -e "$here/cookies" ] && printf '{"id":%s,"result":%s}\0' "$id" "$(cat "$here/cookies")" >&4;;
+    *getCookies*) [ -e "$here/cookies" ] && { [[ $* == *carbon-cookie-check* ]] || [ ! -e "$here/locks" ]; } && printf '{"id":%s,"result":%s}\0' "$id" "$(cat "$here/cookies")" >&4;;
     *) printf '{"id":%s,"result":{"targetInfos":[]}}\0' "$id" >&4;;
   esac
 done
@@ -445,6 +446,7 @@ async fn a_profile_keeps_the_key_its_cookies_were_saved_with() {
     std::fs::write(exe.with_file_name("cookies"), r#"{"cookies":[{"name":"builtin","domain":"one.test"}]}"#).unwrap();
     let why = chrome_for(&session).await.unwrap_err();
     assert!(why.contains("can't open now") && why.contains("new Carbon session"), "{why}");
+    assert!(why.contains(&format!("move {} away: that signs it out", file.display())), "{why}");
     untouched(&flags());
 
     std::fs::write(exe.with_file_name("cookies"), r#"{"cookies":[{"name":"keyring","domain":"two.test"}]}"#).unwrap();
@@ -455,8 +457,57 @@ async fn a_profile_keeps_the_key_its_cookies_were_saved_with() {
 
     std::fs::write(&file, "not a cookie file").unwrap();
     let why = chrome_for(&session).await.unwrap_err();
-    assert!(why.contains("can't tell") && why.contains("left as they are"), "{why}");
+    assert!(why.contains("can't tell") && why.contains("left as they were") && why.contains("away: that signs it out"), "{why}");
     assert!(flags().is_empty());
+
+    // Moved away as the refusals say. A check killed halfway left its copy, and Chromium its journal.
+    std::fs::rename(&file, file.with_extension("old")).unwrap();
+    std::fs::write(profile.join("Default/Cookies-journal"), include_bytes!("fixtures/cookies.db-journal")).unwrap();
+    std::fs::create_dir_all(profile.join("carbon-cookie-check/Default")).unwrap();
+    chrome_for(&session).await.unwrap();
+    close_session(&session);
+    let said = flags();
+    assert!(said.len() == 1 && said[0].contains(BUILT_IN), "{said:?}");
+    assert!(!profile.join("carbon-cookie-check").exists());
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_session_waiting_for_the_keyring_holds_up_no_other() {
+    let Some(exe) = with_chromium("a_session_waiting_for_the_keyring_holds_up_no_other", ASKED_FOR_COOKIES) else { return };
+    let sealed = || {
+        let session = uuid::Uuid::now_v7().to_string();
+        let default = browser_dir().join(&session).join("Default");
+        std::fs::create_dir_all(&default).unwrap();
+        std::fs::write(default.join("Cookies"), include_bytes!("fixtures/cookies.db")).unwrap();
+        session
+    };
+    let waiting = |session: String| tokio::spawn(async move { chrome_for(&session).await });
+    let others_start = async || {
+        let asked = Instant::now();
+        let fresh = uuid::Uuid::now_v7().to_string();
+        let (canvas, new) = tokio::join!(start_canvas_renderer(), chrome_for(&fresh));
+        canvas.and(new).unwrap();
+        assert!(asked.elapsed() < Duration::from_secs(5), "{:?}", asked.elapsed());
+        close_session(&CANVAS_PROFILE);
+        close_session(&fresh);
+    };
+
+    // At the check, then with the check passed and the keyring locked before the real start.
+    for passed in [false, true] {
+        if passed {
+            std::fs::write(exe.with_file_name("cookies"), r#"{"cookies":[{"name":"keyring","domain":"two.test"}]}"#).unwrap();
+            std::fs::write(exe.with_file_name("locks"), "").unwrap();
+        }
+        let held = [sealed(), sealed()].map(waiting);
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        others_start().await;
+        assert!(held.iter().all(|h| !h.is_finished()));
+        for held in held {
+            let why = held.await.unwrap().unwrap_err();
+            assert!(why.contains("keyring is locked"), "{why}");
+        }
+    }
 }
 
 const BROKEN: &str = "sleep 0.5\necho 'FATAL: broken' >&2\nexit 1\n";

@@ -111,9 +111,13 @@ static NEXT_CALL: AtomicI32 = AtomicI32::new(OWN);
 /// fails its own calls and never a successor's.
 static CALLS: LazyLock<Mutex<HashMap<i32, (u64, oneshot::Sender<Result<Value, String>>)>>> =
     LazyLock::new(Default::default);
-/// One launch at a time, so two verbs arriving together start one Chromium. Holds the last
-/// failure: whoever waited through it takes it, rather than each waiting out a launch of its own.
-static LAUNCH: tokio::sync::Mutex<Option<(String, Instant, String)>> = tokio::sync::Mutex::const_new(None);
+/// One launch at a time.
+static LAUNCH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Held by a session while its Chromium is got ready, so two verbs arriving together start one, and a
+/// wait for the keyring holds up no other session. Each keeps its last failure: whoever waited through
+/// it takes it, rather than waiting out one of its own.
+static STARTS: LazyLock<Mutex<HashMap<String, Starting>>> = LazyLock::new(Default::default);
+type Starting = Arc<tokio::sync::Mutex<Option<(Instant, String)>>>;
 /// The canvas renderer's last failed start, so each command does not wait out another. Kept until any
 /// Chromium starts. Agent browsers never read it: whoever mends one should not be told an old failure.
 static CANVAS_DOWN: Mutex<Option<Down>> = Mutex::new(None);
@@ -693,6 +697,13 @@ fn remove_tab(session: &str, id: i32) {
     }
 }
 
+fn start_of(session: &str) -> Starting {
+    let mut starts = STARTS.lock().unwrap();
+    // A failure is for those waiting, and they hold it.
+    starts.retain(|_, s| Arc::strong_count(s) > 1);
+    starts.entry(session.to_string()).or_default().clone()
+}
+
 /// The session's Chromium, launched if it is not running.
 async fn chrome_for(session: &str) -> Result<(), String> {
     let ready = || CHROMES.lock().unwrap().get(session).is_some_and(|c| c.ready);
@@ -710,11 +721,12 @@ async fn chrome_for(session: &str) -> Result<(), String> {
             return Err(why);
         }
     }
-    let mut failed = LAUNCH.lock().await;
+    let starting = start_of(session);
+    let mut failed = starting.lock().await;
     if ready() {
         return Ok(());
     }
-    if let Some((_, _, why)) = failed.as_ref().filter(|(s, at, _)| s == session && *at > asked) {
+    if let Some((_, why)) = failed.as_ref().filter(|(at, _)| *at > asked) {
         return Err(why.clone());
     }
     let exe = download::binary().await?;
@@ -722,27 +734,52 @@ async fn chrome_for(session: &str) -> Result<(), String> {
     start_sweep();
     let profile = browser_dir().join(if canvas { "canvas-renderer" } else { session });
     std::fs::create_dir_all(&profile).map_err(|e| format!("could not create {}: {e}", profile.display()))?;
-    let binary = installed(&exe);
-    let asked = tokio::time::Instant::now();
-    let launched = async {
-        let key = if canvas { CookieKey::built_in() } else { cookie_key(&exe, &profile).await? };
-        start(session, &exe, &profile, key).await
-    }
-    .await;
-    let mut down = CANVAS_DOWN.lock().unwrap();
-    match &launched {
-        Ok(()) => *down = None,
+    let key = if canvas { Ok(CookieKey::built_in()) } else { cookie_key(&exe, &profile).await };
+    let key = match key {
+        Ok(key) => key,
         Err(why) => {
-            *failed = Some((session.to_string(), Instant::now(), why.clone()));
-            if canvas {
+            *failed = Some((Instant::now(), why.clone()));
+            return Err(why);
+        }
+    };
+    let mut launched = {
+        let _one = LAUNCH.lock().await;
+        let binary = installed(&exe);
+        let asked = tokio::time::Instant::now();
+        let launched = start(session, &exe, &profile, key).await;
+        let mut down = CANVAS_DOWN.lock().unwrap();
+        match &launched {
+            Ok(()) => *down = None,
+            Err(why) if canvas => {
                 let again = asked.elapsed() >= TIMEOUT || down.as_ref().is_some_and(|d| d.binary == binary);
                 let wait = if again { RETRY_LATER } else { RETRY_SOON };
                 *down = Some(Down { at: Instant::now(), wait, binary, why: why.clone() });
             }
+            Err(_) => {}
         }
+        launched
+    };
+    if launched.is_ok() && key == CookieKey::Keyring {
+        launched = take_key(session).await;
     }
-    drop(down);
+    if let Err(why) = &launched {
+        *failed = Some((Instant::now(), why.clone()));
+    }
     launched
+}
+
+/// Has Chromium ask for the keyring's key now: on its own it asks on its first page, and the keyring
+/// may lock before. No other verb uses it until then.
+async fn take_key(session: &str) -> Result<(), String> {
+    let read = call(session, None, "Storage.getCookies", json!({}));
+    let read = tokio::time::timeout(KEYRING_WAIT, read).await.unwrap_or_else(|_| Err(keyring_locked()));
+    let mut chromes = CHROMES.lock().unwrap();
+    if let Err(why) = read {
+        chromes.remove(session);
+        return Err(why);
+    }
+    chromes.get_mut(session).ok_or("Chromium exited")?.ready = true;
+    Ok(())
 }
 
 /// The key a profile's cookies are saved with.
@@ -768,8 +805,33 @@ fn keyring_locked() -> String {
     format!(
         "This session's browser has logins saved with this machine's desktop keyring, and the keyring is locked or not \
          answering. No page was opened, and the logins are kept. Unlock the keyring on this machine, then run the command \
-         again. {NEW_SESSION}"
+         again. With GNOME Keyring and no screen, run this there in bash and type the keyring's password: {UNLOCK} \
+         {NEW_SESSION}"
     )
+}
+
+/// The daemon already running takes no password without `--replace`, nor one with a line end.
+const UNLOCK: &str = r#"`read -rs p; printf %s "$p" | gnome-keyring-daemon --replace --unlock`."#;
+
+fn giving_up(profile: &Path) -> String {
+    format!(
+        "To give up this session's saved logins instead, move {} away: that signs it out everywhere, and its browser opens \
+         pages again.",
+        profile.join("Default/Cookies").display()
+    )
+}
+
+/// The Chromium that tries the keyring, and the copy it reads. Both go however the check ends.
+struct Check<'a> {
+    session: String,
+    profile: &'a Path,
+}
+
+impl Drop for Check<'_> {
+    fn drop(&mut self) {
+        CHROMES.lock().unwrap().remove(&self.session);
+        let _ = std::fs::remove_dir_all(cookies::copied(self.profile));
+    }
 }
 
 /// Decided by the cookies already there, never by the desktop of the day, so a profile keeps its key.
@@ -778,25 +840,24 @@ async fn cookie_key(exe: &Path, profile: &Path) -> Result<CookieKey, String> {
     if !cfg!(target_os = "linux") {
         return Ok(CookieKey::Default);
     }
+    // What a check that was killed left.
+    let _ = std::fs::remove_dir_all(cookies::copied(profile));
     let sealed = cookies::sealed(profile).map_err(|why| {
         format!(
-            "Carbon can't tell how the logins in {} were saved: {why}. No page was opened, and they were left as they are. {NEW_SESSION}",
-            profile.display()
+            "Carbon can't tell how the logins in {} were saved: {why}. No page was opened, and they were left as they were. \
+             {NEW_SESSION} {}",
+            profile.display(),
+            giving_up(profile)
         )
     })?;
     if sealed.is_empty() {
         return Ok(CookieKey::BuiltIn);
     }
+    let check = Check { session: uuid::Uuid::new_v4().to_string(), profile };
     let copy = cookies::copy(profile).map_err(|e| format!("could not check the saved logins in {}: {e}", profile.display()))?;
-    let check = uuid::Uuid::new_v4().to_string();
-    let read = async {
-        start(&check, exe, &copy, CookieKey::Default).await?;
-        tokio::time::timeout(KEYRING_WAIT, call(&check, None, "Storage.getCookies", json!({}))).await.map_err(|_| keyring_locked())?
-    }
-    .await;
-    CHROMES.lock().unwrap().remove(&check);
-    let _ = std::fs::remove_dir_all(&copy);
-    let read = read?;
+    start(&check.session, exe, &copy, CookieKey::Default).await?;
+    let read = call(&check.session, None, "Storage.getCookies", json!({}));
+    let read = tokio::time::timeout(KEYRING_WAIT, read).await.map_err(|_| keyring_locked())??;
     let kept = read["cookies"].as_array().into_iter().flatten().any(|c| {
         sealed.iter().any(|s| c["name"] == s.name.as_str() && c["domain"] == s.host.as_str())
     });
@@ -805,8 +866,9 @@ async fn cookie_key(exe: &Path, profile: &Path) -> Result<CookieKey, String> {
     }
     Err(format!(
         "This session's browser has logins saved with a desktop keyring that Chromium can't open now. No page was opened, \
-         since that would delete them. Start this server where the keyring runs and is unlocked, as it was when they were \
-         saved, then run the command again. {NEW_SESSION}"
+         since that would delete them. Start this server where that keyring runs and is unlocked, then run the command \
+         again. If the keyring was reset since, nothing can read them any more. {NEW_SESSION} {}",
+        giving_up(profile)
     ))
 }
 
@@ -923,16 +985,8 @@ async fn launch(session: &str, exe: &Path, profile: &Path, sandboxed: bool, key:
             .unwrap_or(e);
         return Err(format!("Chromium did not start: {why}"));
     }
-    // Takes the key while it is there: Chromium asks on its first page, and the keyring may lock before.
-    if key == CookieKey::Keyring {
-        let read = call(session, None, "Storage.getCookies", json!({}));
-        if tokio::time::timeout(KEYRING_WAIT, read).await.is_err() {
-            CHROMES.lock().unwrap().remove(session);
-            return Err(keyring_locked());
-        }
-    }
     if let Some(chrome) = CHROMES.lock().unwrap().get_mut(session) {
-        chrome.ready = true;
+        chrome.ready = key != CookieKey::Keyring;
     }
     Ok(())
 }

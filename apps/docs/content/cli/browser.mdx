@@ -203,7 +203,7 @@ The pane shows a notice over the recorded page. You can switch tabs and take scr
 
 With the Mac app open, commands use its built-in browser. With no browser host connected, the server uses its own Chromium with no window. On Linux it needs the system libraries Chromium uses, and `record` needs ffmpeg. `carbon server install` offers both as **Browser for agents** and **ffmpeg**. See [Servers](/cli/servers).
 
-On Linux, a session's browser may hold logins that an earlier version of Carbon saved with the desktop keyring. While that keyring is locked or not running, `carbon browser` opens no page in that session and says why, so the logins are kept. Unlock the keyring, or use a new session, which doesn't need it.
+On Linux, a session's browser may hold logins that an earlier version of Carbon saved with the desktop keyring. While that keyring is locked or not running, `carbon browser` opens no page in that session and says why, so the logins are kept. Unlock the keyring, or use a new session, which doesn't need it. The message also names the file to move away if you'd rather give those logins up.
 
 Screenshots and recordings land in the same folders, under `~/.carbon/browser` on the server.
 
