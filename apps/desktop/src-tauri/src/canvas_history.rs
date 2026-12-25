@@ -149,12 +149,13 @@ impl Lines {
     }
 }
 
-/// Byte ranges of the lines that differ between two texts.
+/// Byte ranges of the lines that differ between two texts. A comma ends a line here too: a saved layer is
+/// one line of the file, and an image inside it must stay out of a step that changes only what surrounds it.
 fn changed_lines(old: &str, new: &str) -> Vec<(Range<usize>, Range<usize>)> {
     let mut ids = HashMap::new();
     let mut number = |text| {
         let (mut lines, mut offsets) = (Vec::new(), vec![0]);
-        for line in str::split_inclusive(text, '\n') {
+        for line in str::split_inclusive(text, ['\n', ',']) {
             let next = ids.len();
             lines.push(*ids.entry(line).or_insert(next));
             offsets.push(offsets[offsets.len() - 1] + line.len());
@@ -547,6 +548,22 @@ mod tests {
                 "{ \"id\": \"last\" }",
                 "{ \"id\": \"last\", \"é\": 1 },\n    {}",
             );
+        let step = Step::new(&before, &after);
+        assert!(step.cost() < 2 << 10, "{} bytes kept", step.cost());
+        assert!(step.apply(&after, false).unwrap() == before);
+        assert!(step.apply(&before, true).unwrap() == after);
+    }
+
+    #[test]
+    fn a_photo_between_two_changes_is_not_kept() {
+        let photo = "iVBORw0K".repeat(64 << 10);
+        let file = |x: usize, opacity: usize| {
+            let layer = |id: &str| {
+                format!("    {{\"id\":\"{id}\",\"x\":{x},\"image\":\"{photo}{id}\",\"opacity\":\"{opacity}%\"}}")
+            };
+            format!("{{\n  \"elements\": [\n{},\n{}\n  ]\n}}\n", layer("a"), layer("b"))
+        };
+        let (before, after) = (file(1, 100), file(25, 5));
         let step = Step::new(&before, &after);
         assert!(step.cost() < 2 << 10, "{} bytes kept", step.cost());
         assert!(step.apply(&after, false).unwrap() == before);
