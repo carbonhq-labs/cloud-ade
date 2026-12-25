@@ -30,7 +30,7 @@ export type ViewAction =
   | { op: "select"; id: string | null }
   | { op: "toolbar"; x: number; y: number }
   | { op: "annotate"; note: string; x: number | null; y: number | null; width: number | null; height: number | null }
-  | { op: "renderer"; renderer: "Graphics" | "DOM" | "Compare" }
+  | { op: "renderer"; renderer: "DOM" }
   | { op: "tool"; tool: string }
   | { op: "mode"; mode: string }
   | { op: "pan"; x: number; y: number }

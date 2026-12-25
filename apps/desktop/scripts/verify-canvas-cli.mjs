@@ -305,6 +305,53 @@ try {
   assert.match(run(["styles", frame]).data[frame].width, /px$/);
 
   assert.equal(run(["effect", "list", frame]).data[0].fields.image, "data:image/png;base64," + file.toString("base64"));
+
+  const embedded = "data:image/png;base64," + file.toString("base64");
+  const reactCard = id("layer", "add", "React", page, "--parent", frame);
+  run(["layer", "code", reactCard, "--code", `export default () => <img src="${embedded}" />`]);
+  run(["layer", "css", reactCard, "--css", `.card { background: url(${embedded}) }`]);
+  const whole = run(["read"]);
+  const onePage = run(["read", "--page", page]);
+  assert.equal(onePage.revision, whole.revision);
+  assert.deepEqual(onePage.partial, { page });
+  assert.deepEqual(onePage.data, {
+    page: whole.data.pages.find(p => p.id === page),
+    layers: whole.data.elements.filter(l => l.page === page),
+    tokens: whole.data.tokens,
+  });
+  run(["read", "--page", "missing"], /No page missing.*page list/);
+  const lean = run(["read", "--no-images"]);
+  assert.deepEqual(lean.partial, { omittedMedia: 3 });
+  assert.deepEqual(Object.keys(lean.data).filter(key => key !== "dividers").sort(), ["layers", "pages", "tokens"]);
+  assert.doesNotMatch(JSON.stringify(lean), /data:image/);
+  assert.deepEqual(run(["read", "--page", page, "--no-images"]).partial, { page, omittedMedia: 3 });
+  assert.equal(run(["effect", "list", frame, "--no-images"]).data[0].fields.image, "omitted image/png, 1 KB");
+  const leanCard = run(["layer", "info", reactCard, "--no-images"]);
+  assert.deepEqual(leanCard.partial, { omittedMedia: 2 });
+  assert.match(leanCard.data.code, /this code is incomplete/);
+  assert.equal(run(["layer", "info", reactCard]).data.code, `export default () => <img src="${embedded}" />`);
+  run(["layer", "code", reactCard, "--code", leanCard.data.code], /embedded files are missing/);
+  run(["layer", "css", reactCard, "--css", leanCard.data.css], /embedded files are missing/);
+  assert.equal(run(["read"]).revision, whole.revision);
+
+  run(["preview", "layer", "rename", reactCard, "Drafted card"]);
+  const draftPart = run(["preview", "read", "--page", page, "--no-images"]);
+  assert.equal(draftPart.data.layers.find(l => l.id === reactCard).name, "Drafted card");
+  assert.deepEqual(draftPart.partial, { page, omittedMedia: 3 });
+  assert.equal(run(["preview", "layer", "info", reactCard, "--no-images"]).partial.omittedMedia, 2);
+  assert.equal(run(["preview", "effect", "list", frame, "--no-images"]).partial.omittedMedia, 1);
+  run(["preview", "cancel"]);
+
+  // Written over the file, even with its version put back, a partial read never becomes the canvas.
+  const canvasFile = path.join(project, "canvases", canvas + ".canvas.json");
+  const onDisk = await readFile(canvasFile);
+  for (const part of [onePage.data, lean.data, { version: 1, ...onePage.data }, { version: 1, ...lean.data }]) {
+    await writeFile(canvasFile, JSON.stringify(part));
+    run(["read"], /Unsupported canvas format/);
+    run(["layer", "add", "Frame", page], /Unsupported canvas format/);
+  }
+  await writeFile(canvasFile, onDisk);
+  run(["--revision", onePage.revision, "layer", "remove", reactCard]);
   run(["effect", "set", frame, effect, "type", "Linear"]);
   const stop = id("effect", "add-stop", frame, effect, "#abc", "50%");
   const earlier = id("effect", "add-stop", frame, effect, "#fff", "20%");
