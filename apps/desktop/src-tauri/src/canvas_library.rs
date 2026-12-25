@@ -33,6 +33,11 @@ impl Library {
         self.canvases.into_iter().filter(|c| !c.archived).map(|c| (c.folder, c.name))
     }
 
+    /// Every canvas as its folder and name, spelled as they are on disk, and whether it is archived.
+    pub(crate) fn places(self) -> impl Iterator<Item = (String, String, bool)> {
+        self.canvases.into_iter().map(|c| (c.folder, c.name, c.archived))
+    }
+
     /// Search the chosen folder and its descendants using the names shown in the library.
     pub(crate) fn matching(mut self, archived: bool, folder: &str, query: &str) -> Self {
         let needle = query.to_lowercase();
@@ -639,6 +644,7 @@ pub(crate) async fn save_gzip(
     previous: String,
     content: String,
     archived: bool,
+    noting: impl FnOnce(&Path, &str) -> Result<()> + Send + 'static,
 ) -> Result<(), crate::Fail> {
     let project = document_root(project_path).await?;
     Ok(tokio::task::spawn_blocking(move || -> Result<()> {
@@ -651,6 +657,7 @@ pub(crate) async fn save_gzip(
             |disk| revision(disk) == previous,
             &raw,
             archived,
+            noting,
         )
     })
     .await
@@ -658,6 +665,7 @@ pub(crate) async fn save_gzip(
 }
 
 /// Compare the last read under the same lock as archive and move.
+#[cfg(test)]
 fn save_document(
     project: &Path,
     folder: &str,
@@ -673,9 +681,12 @@ fn save_document(
         |disk| disk == previous,
         content,
         archived,
+        |_, _| Ok(()),
     )
 }
 
+/// `noting` hears of the file about to become the canvas, and what it holds, once nothing but the
+/// rename is left. The file stays the same one through it. An error there leaves the canvas as it was.
 fn save_checked(
     project: &Path,
     folder: &str,
@@ -683,6 +694,7 @@ fn save_checked(
     matches: impl FnOnce(&str) -> bool,
     content: &str,
     archived: bool,
+    noting: impl FnOnce(&Path, &str) -> Result<()>,
 ) -> Result<()> {
     let _checkout = lock_library(&directory(project, "canvases", false)?)?;
     let path = document_path(project, folder, name, archived)?;
@@ -704,12 +716,13 @@ fn save_checked(
         file.set_permissions(path.metadata()?.permissions())?;
         file.write_all(content.as_bytes())?;
         drop(file);
-        fs::rename(&tmp, &path)
+        noting(&tmp, content)?;
+        Ok(fs::rename(&tmp, &path)?)
     })();
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
     }
-    Ok(result?)
+    result
 }
 
 /// Replace a canvas only while its source revision is still current.
@@ -720,11 +733,12 @@ pub(crate) async fn save(
     previous: String,
     content: String,
     archived: bool,
+    noting: impl FnOnce(&Path, &str) -> Result<()> + Send + 'static,
 ) -> Result<(), crate::Fail> {
     let project = document_root(project_path).await?;
     Ok(tokio::task::spawn_blocking(move || {
         let _guard = WRITES.blocking_lock();
-        save_document(&project, &folder, &name, &previous, &content, archived)
+        save_checked(&project, &folder, &name, |disk| disk == previous, &content, archived, noting)
     })
     .await
     .context("Canvas save stopped")??)

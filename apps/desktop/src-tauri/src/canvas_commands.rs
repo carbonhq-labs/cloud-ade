@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, LazyLock, Weak},
     time::{Duration, Instant},
 };
@@ -524,9 +524,31 @@ async fn commit(
         ensure!(!by_agent || !stopped(key, &slot.owner), DRAFT_STOPPED);
         ensure!(holds(key, slot).await, "Canvas preview ended. Read it again.");
     }
-    library::save(key.0.clone(), key.1.clone(), key.2.clone(), raw, content, false).await?;
+    let noting = match draft {
+        Some(Saving { slot, .. }) => noting(Some(slot.clone()), true),
+        None => noting(DRAFTS.lock().await.get(key).cloned(), false),
+    };
+    library::save(key.0.clone(), key.1.clone(), key.2.clone(), raw, content, false, noting).await?;
     history.record(key, step);
     Ok(history)
+}
+
+/// Tell the draft on a canvas of a save of it, so that it still knows the canvas wherever a kill lands.
+/// Keep fails where that cannot be written, or the draft could come back. An edit is saved regardless.
+fn noting(slot: Option<Arc<PreviewSlot>>, keep: bool) -> impl FnOnce(&Path, &str) -> Result<()> + Send + 'static {
+    move |file, content| {
+        let Some(slot) = slot.filter(|slot| slot.held().is_some()) else {
+            ensure!(!keep, "Canvas preview ended. Read it again.");
+            return Ok(());
+        };
+        let revision = revision(content);
+        match slot.renote(|note| note.saving(file, &revision, keep)) {
+            Ok(noted) => ensure!(noted || !keep, "Canvas preview ended. Read it again."),
+            Err(err) if keep => return Err(err),
+            Err(err) => eprintln!("[note canvas save] {err:#}"),
+        }
+        Ok(())
+    }
 }
 
 /// The editor must finish its debounced save before the agent reads the file.
@@ -586,7 +608,8 @@ async fn document(req: CanvasRequest, sink: &Sink) -> Result<Value> {
         let mut history = HISTORY.lock().await;
         let content = history.preview(&key, &raw, redo)?;
         let revision = revision(&content);
-        library::save(key.0.clone(), key.1.clone(), key.2.clone(), raw, content, false).await?;
+        let noting = noting(DRAFTS.lock().await.get(&key).cloned(), false);
+        library::save(key.0.clone(), key.1.clone(), key.2.clone(), raw, content, false, noting).await?;
         history.advance(&key, redo);
         changed(sink, &req)?;
         return Ok(json!({"revision": revision}));
@@ -1031,7 +1054,10 @@ impl PreviewSlot {
                     _ => files.write_text(&saved).map(|base| (base, true)),
                 })
                 .await??;
-                let note = drafts::Note::new(key, &self.owner, base.clone(), content.clone());
+                let mut note = drafts::Note::new(key, &self.owner, base.clone(), content.clone());
+                if let Some(was) = &was {
+                    note.follow(&was.note);
+                }
                 let swapped = async {
                     let slots = DRAFTS.lock().await;
                     ensure!(!stopped(key, &self.owner), DRAFT_STOPPED);
@@ -1079,7 +1105,9 @@ impl PreviewSlot {
             let base = if moved_on { Some(files.read_text(&note.base)?) } else { None };
             anyhow::Ok((base, files.read_text(&note.content)?, saved))
         })
-        .await??;
+        .await?
+        // A disk that fails now may answer later, so nobody may take the draft for one past merging.
+        .map_err(|err| MergeLater(format!("{err:#}")))?;
         let Some(base) = base else { return Ok(content) };
         let merged = merge_draft(base, content, saved.clone()).await?;
         // One being kept is on its way out, and must still name the canvas it was made on.
@@ -1347,16 +1375,12 @@ async fn save_draft(key: &CanvasKey, saving: Saving<'_>, sink: &Sink) -> Result<
         let draft = slot.draft_on(&saved).await
             .map_err(|err| unmergeable(err, "The canvas has changed since this draft and the two can't be merged, so it can't be kept."))?
             .context("Canvas preview ended. Read it again.")?;
-        // Said before the save, or a server that died right after it would offer the draft again.
-        let mark = |keeping| slot.renote(|note| {
-            note.look();
-            note.keeping = keeping;
-        });
-        ensure!(mark(true)?, "Canvas preview ended. Read it again.");
         match commit(key, saved, draft.content.clone(), Some(saving)).await {
             Ok(history) => break (history, draft.content),
             Err(err) => {
-                mark(false)?;
+                if slot.held().is_some_and(|held| held.note.keeping) {
+                    slot.renote(|note| note.keeping = false)?;
+                }
                 // The reader edits beside the draft, so their save can land between the read and this one.
                 if tries == 3 || (by_agent && stopped(key, &slot.owner)) {
                     return Err(err);
@@ -1365,6 +1389,7 @@ async fn save_draft(key: &CanvasKey, saving: Saving<'_>, sink: &Sink) -> Result<
             }
         }
     };
+    forget_older(key, slot).await;
     end(slot);
     sink.emit(
         "canvas_changed",
@@ -1393,11 +1418,23 @@ pub(crate) async fn settle_draft(
     if keep {
         save_draft(&key, Saving { slot: &slot, by_agent: false }, sink).await?;
     } else {
+        forget_older(&key, &slot).await;
         slot.end()?;
         preview_changed(&key, sink)?;
     }
     remove_slot(&slot).await;
     Ok(())
+}
+
+/// Let an answer to a draft be the answer to any older one of its canvas still on disk, which
+/// would otherwise come up at the next start.
+async fn forget_older(key: &CanvasKey, slot: &PreviewSlot) {
+    let live = DRAFTS.lock().await.values().map(|slot| slot.files.id.clone()).collect();
+    let (dir, key) = (slot.files.dir.clone(), key.clone());
+    let forgotten = tokio::task::spawn_blocking(move || drafts::forget_older(&dir, &key, &live)).await;
+    if let Ok(Err(err)) = forgotten {
+        eprintln!("[remove older canvas drafts] {err:#}");
+    }
 }
 
 /// Offer the drafts an earlier server left, waiting or cut off mid-turn, each on its own canvas.
@@ -1437,14 +1474,13 @@ async fn restore(left: drafts::Left, sink: &Sink) -> Result<()> {
     .await?;
     let drafts::Found::At(key) = found? else { return Ok(()) };
     let mut drafts = DRAFTS.lock().await;
-    // Newest first, so an older draft of the same canvas is left out.
+    // Newest first, and the newer one says all there is to answer.
     if drafts.contains_key(&key) {
-        left.expire();
+        left.remove();
         return Ok(());
     }
     let mut note = left.note?;
-    note.place(&key);
-    note.keeping = false;
+    note.settle(&key);
     let slot = PreviewSlot::new(note.owner.clone(), sink.clone(), left.files);
     if let Err(err) = slot.files.write_note(&note) {
         eprintln!("[restore canvas draft] {err:#}");
@@ -1454,33 +1490,18 @@ async fn restore(left: drafts::Left, sink: &Sink) -> Result<()> {
     preview_changed(&key, sink)
 }
 
-/// Put a small canvas's draft onto each save of it. A blank canvas has nothing in it to be told
-/// by after a restart, so its draft must not still name the blank one once it has something.
-async fn follow_save(key: &CanvasKey) {
-    let slot = DRAFTS.lock().await.get(key).cloned();
-    let Some(slot) = slot.filter(|slot| slot.held().is_some_and(|held| held.note.base.bytes < 1 << 10)) else { return };
-    if let Ok(saved) = library::read(key.0.clone(), key.1.clone(), key.2.clone(), false).await {
-        if slot.held().is_some_and(|held| held.note.base.revision != revision(&saved)) {
-            let _ = slot.draft_on(&saved).await;
-        }
-    }
-}
-
 /// Save what the editor sends, compressed or not.
 #[cfg(any(feature = "desktop", feature = "serve"))]
 pub(crate) async fn save_editor_document(
     project: String, folder: String, name: String, previous: String, content: String, gzip: bool, archived: bool,
 ) -> Result<(), crate::Fail> {
     let key = (project.clone(), folder.clone(), name.clone());
+    let slot = DRAFTS.lock().await.get(&key).filter(|_| !archived).cloned();
     if gzip {
-        library::save_gzip(project, folder, name, previous, content, archived).await?;
+        library::save_gzip(project, folder, name, previous, content, archived, noting(slot, false)).await
     } else {
-        library::save(project, folder, name, previous, content, archived).await?;
+        library::save(project, folder, name, previous, content, archived, noting(slot, false)).await
     }
-    if !archived {
-        follow_save(&key).await;
-    }
-    Ok(())
 }
 
 /// Take a draft along when its canvas moves. Only a waiting or stopped one: an agent still drafting
@@ -1534,6 +1555,7 @@ async fn preview(
     ensure!(holds(&key, &slot).await, "Canvas preview ended. Read it again.");
     let result = async {
         if matches!(action, Cancel) {
+            forget_older(&key, &slot).await;
             if slot.end()? {
                 preview_changed(&key, sink)?;
             }
@@ -1780,9 +1802,6 @@ pub(crate) async fn request(req: CanvasRequest, sink: &Sink) -> Result<Value> {
             .map(|file| CanvasActivity::start(file, sink));
         dispatch(req, sink).await?
     };
-    if let Some(file) = &target {
-        follow_save(&(file.project.clone(), file.folder.clone(), file.name.clone())).await;
-    }
     if let Some(owner) = owner {
         let link = if create {
             value["name"].as_str().map(|name| CanvasLink {
@@ -3281,6 +3300,21 @@ mod preview_tests {
                 .map_err(|_| anyhow!("Could not read the canvas"))
         }
 
+        /// The board saves what the reader did, compressed as it sends a large canvas.
+        async fn edit(&self, canvas: &str, content: &str, gzip: bool) -> Result<()> {
+            let raw = self.raw(canvas);
+            let (previous, content) = if gzip {
+                let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+                std::io::Write::write_all(&mut encoder, content.as_bytes())?;
+                (revision(&raw), STANDARD.encode(encoder.finish()?))
+            } else {
+                (raw, content.to_owned())
+            };
+            save_editor_document(self.project.clone(), String::new(), canvas.into(), previous, content, gzip, false)
+                .await
+                .map_err(|_| anyhow!("Could not save"))
+        }
+
         /// The draft on a canvas, with the reader's buttons beside it.
         async fn offered(&self, folder: &str, canvas: &str) -> Option<String> {
             let shown = self.shown(folder, canvas).await.unwrap();
@@ -3501,8 +3535,7 @@ mod preview_tests {
         at.clear().await;
         // The reader's own save replaces the file too, and the draft follows it.
         at.draft("Blank", "beside the reader").await?;
-        save_editor_document(at.project.clone(), String::new(), "Blank".into(), blank.into(), shop.clone(), false, false)
-            .await.map_err(|_| anyhow!("Could not save"))?;
+        at.edit("Blank", &shop, false).await?;
         at.restart().await;
         assert!(has(&at.offered("", "Blank").await.unwrap(), &["beside the reader", "shop"]));
         at.clear().await;
@@ -3528,11 +3561,15 @@ mod preview_tests {
                 at.draft(name, "kept").await?;
                 let slot = DRAFTS.lock().await.values().next().unwrap().clone();
                 let draft = slot.draft_on(&saved).await?.unwrap().content;
-                assert!(slot.renote(|note| { note.look(); note.keeping = true; })?);
+                let noting = noting(Some(slot), true);
                 if save {
-                    library::save(at.project.clone(), String::new(), name.into(), saved.clone(), draft, false).await
+                    library::save(at.project.clone(), String::new(), name.into(), saved.clone(), draft, false, noting).await
                         .map_err(|_| anyhow!("Could not save"))?;
+                } else {
+                    std::fs::write(base.join("unsaved"), &draft)?;
+                    noting(&base.join("unsaved"), &draft)?;
                 }
+                assert!(std::fs::read_to_string(&at.notes()[0])?.contains("\"keeping\":true"));
                 Ok(())
             };
             killed_at(false).await?;
@@ -3540,10 +3577,11 @@ mod preview_tests {
             assert!(has(&at.offered("", name).await.unwrap(), &["kept"]), "{name}");
             at.answer("", name, false).await?;
             // Killed after the save, whatever becomes of the canvas before the next start.
-            for after in ["nothing", "edited", "put back"] {
+            for after in ["nothing", "edited", "edited on the board", "put back"] {
                 killed_at(true).await?;
                 match after {
                     "edited" => std::fs::write(at.path(name), at.raw(name).replace("\"kept\"", "\"renamed\""))?,
+                    "edited on the board" => at.edit(name, &at.raw(name).replace("\"kept\"", "\"renamed\""), false).await?,
                     "put back" => {
                         std::fs::write(base.join("new"), &saved)?;
                         std::fs::rename(base.join("new"), at.path(name))?;
@@ -3565,14 +3603,185 @@ mod preview_tests {
         let keep = settle_draft(at.project.clone(), String::new(), "Home".into(), waiting, true, &at.sink);
         let (kept, ()) = tokio::join!(keep, async {
             tokio::time::sleep(Duration::from_millis(500)).await;
-            let note = std::fs::read_to_string(&at.notes()[0]).unwrap();
-            assert!(note.contains("\"keeping\":true"), "said on disk before the save: {note}");
             std::fs::write(at.path("Home"), "{}").unwrap();
             drop(held);
         });
         assert!(kept.is_err());
         let slot = DRAFTS.lock().await.values().next().unwrap().clone();
         assert!(slot.waiting().is_some() && !slot.held().unwrap().note.keeping);
+        Ok(())
+    }
+
+    #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
+    #[tokio::test]
+    async fn a_copy_never_takes_the_draft_of_its_original() -> Result<()> {
+        use std::fs;
+        let Some(base) = in_own_home("a_copy_never_takes_the_draft_of_its_original")? else { return Ok(()) };
+        let at = Restarts::new(&base).await?;
+        at.canvas("Home", Some("home")).await?;
+        let home = at.raw("Home");
+        for copy in [home.clone(), home.replace("#112233", "#445566")] {
+            at.draft("Home", "drafted").await?;
+            fs::rename(at.path("Home"), at.path("Original"))?;
+            fs::write(at.path("Home"), &copy)?;
+            at.restart().await;
+            assert!(at.offered("", "Home").await.is_none());
+            assert!(has(&at.offered("", "Original").await.unwrap(), &["drafted"]));
+            at.answer("", "Original", false).await?;
+            fs::rename(at.path("Original"), at.path("Home"))?;
+        }
+        // Nor while the original is put away.
+        at.draft("Home", "drafted").await?;
+        fs::create_dir_all(format!("{}/canvases/.archive", at.project))?;
+        fs::rename(at.path("Home"), at.path(".archive/Home"))?;
+        fs::write(at.path("Home"), &home)?;
+        at.restart().await;
+        assert!(at.offered("", "Home").await.is_none());
+        fs::rename(at.path(".archive/Home"), at.path("Home"))?;
+        at.restart().await;
+        assert!(at.offered("", "Home").await.is_some());
+
+        // A new spelling is where the board looks, on a disk that answers to the old one as well.
+        fs::rename(at.path("Home"), base.join("spelling"))?;
+        fs::rename(base.join("spelling"), at.path("home"))?;
+        at.restart().await;
+        let names: Vec<_> = DRAFTS.lock().await.keys().map(|key| key.2.clone()).collect();
+        assert_eq!(names, ["home"]);
+        // Saved by an editor on the way, so that only the name is left to go by.
+        fs::write(base.join("new"), &home)?;
+        fs::rename(base.join("new"), at.path("home"))?;
+        at.restart().await;
+        assert!(at.offered("", "home").await.is_some());
+        Ok(())
+    }
+
+    #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
+    #[tokio::test]
+    async fn an_edit_beside_a_draft_never_hides_it() -> Result<()> {
+        use std::fs;
+        let Some(base) = in_own_home("an_edit_beside_a_draft_never_hides_it")? else { return Ok(()) };
+        let at = Restarts::new(&base).await?;
+        let frame = |id: &str| json!({"id": id, "page": "page-1", "parent": null, "name": id, "kind": "Frame", "text": "", "x": 0, "y": 0, "style": {}, "effects": []});
+        let canvas = |elements: Vec<Value>, comment: Option<&str>| {
+            let comments: Vec<_> = comment.iter().map(|text| json!({"id": "pin", "x": 0, "y": 0, "text": text, "author": "Reader", "createdAt": 0, "resolved": false, "replies": []})).collect();
+            json!({"version": 1, "pages": [{"id": "page-1", "name": "Long name ".repeat(150), "background": "#fff", "comments": comments}], "elements": elements}).to_string()
+        };
+        at.canvas("Home", None).await?;
+        let small = at.raw("Home");
+        // Nothing reads the draft between the reader's save and the end of the server.
+        let cases = [
+            ("blank", small, canvas(vec![frame("a")], None)),
+            ("blank and long", canvas(vec![], None), canvas(vec![frame("a")], None)),
+            ("only comments", canvas(vec![], Some("one")), canvas(vec![], None)),
+            ("only frame replaced", canvas(vec![frame("a")], None), canvas(vec![frame("b")], None)),
+        ];
+        for (how, before, after) in &cases {
+            for gzip in [false, true] {
+                fs::write(at.path("Home"), before)?;
+                at.draft("Home", "drafted").await?;
+                at.edit("Home", after, gzip).await?;
+                at.restart().await;
+                let offered = at.offered("", "Home").await.unwrap_or_else(|| panic!("{how}, gzip {gzip}"));
+                assert!(has(&offered, &["drafted"]), "{how}");
+                assert_eq!(at.raw("Home"), *after);
+                at.clear().await;
+            }
+        }
+        // The same of undo and redo.
+        for redo in [false, true] {
+            fs::write(at.path("Home"), &cases[1].1)?;
+            at.direct("Home", "undone").await?;
+            if redo {
+                at.run("", "Home", json!({"group":"undo"})).await?;
+            }
+            at.draft("Home", "drafted").await?;
+            at.run("", "Home", json!({"group": if redo { "redo" } else { "undo" }})).await?;
+            at.restart().await;
+            assert!(at.offered("", "Home").await.is_some_and(|draft| has(&draft, &["drafted"])), "redo {redo}");
+            at.clear().await;
+        }
+        // Git brings a comment's edit as a new file, which its id still tells.
+        fs::write(at.path("Home"), &cases[2].1)?;
+        at.draft("Home", "drafted").await?;
+        fs::write(base.join("new"), canvas(vec![], Some("reworded")))?;
+        fs::rename(base.join("new"), at.path("Home"))?;
+        at.restart().await;
+        assert!(has(&at.offered("", "Home").await.unwrap(), &["drafted", "reworded"]));
+        Ok(())
+    }
+
+    #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
+    #[tokio::test]
+    async fn a_keep_cut_off_by_the_readers_edit_leaves_its_draft() -> Result<()> {
+        let Some(base) = in_own_home("a_keep_cut_off_by_the_readers_edit_leaves_its_draft")? else { return Ok(()) };
+        let at = Restarts::new(&base).await?;
+        for (name, holds) in [("Blank", None), ("Home", Some("home"))] {
+            at.canvas(name, holds).await?;
+            at.canvas("Other", Some("edited")).await?;
+            at.draft(name, "kept").await?;
+            // Keep is as far as it gets before the save, and the edit is saved in between.
+            let held = HISTORY.lock().await;
+            assert!(tokio::time::timeout(Duration::from_millis(700), at.answer("", name, true)).await.is_err());
+            at.edit(name, &at.raw("Other"), false).await?;
+            drop(held);
+            at.restart().await;
+            assert!(has(&at.offered("", name).await.expect(name), &["kept", "edited"]), "{name}");
+            at.clear().await;
+            std::fs::remove_file(at.path("Other"))?;
+        }
+        Ok(())
+    }
+
+    #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
+    #[tokio::test]
+    async fn a_draft_that_cannot_be_read_now_is_not_another_agents_to_take() -> Result<()> {
+        let Some(base) = in_own_home("a_draft_that_cannot_be_read_now_is_not_another_agents_to_take")? else { return Ok(()) };
+        let at = Restarts::new(&base).await?;
+        at.canvas("Home", Some("home")).await?;
+        at.draft("Home", "drafted").await?;
+        let texts: Vec<_> = at.files().into_iter().filter(|file| !at.notes().contains(file)).collect();
+        for text in texts {
+            std::fs::rename(&text, base.join("away"))?;
+            // On a canvas that moved on, or the base would never be read.
+            at.edit("Home", &at.raw("Home").replace("#112233", "#445566"), false).await?;
+            let action = json!({"op":"token","args":Restarts::token("other")});
+            let taken = at.run("", "Home", json!({"group":"preview","args":{"session":"agent-b","action":action}})).await;
+            assert!(taken.unwrap_err().to_string().contains("Keep or Discard"));
+            std::fs::rename(base.join("away"), &text)?;
+            std::fs::write(at.path("Home"), at.raw("Home").replace("#445566", "#112233"))?;
+            assert!(has(&at.offered("", "Home").await.unwrap(), &["drafted"]));
+        }
+        Ok(())
+    }
+
+    #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
+    #[tokio::test]
+    async fn an_answer_ends_older_drafts_of_its_canvas_too() -> Result<()> {
+        let Some(base) = in_own_home("an_answer_ends_older_drafts_of_its_canvas_too")? else { return Ok(()) };
+        let at = Restarts::new(&base).await?;
+        at.canvas("Home", Some("home")).await?;
+        at.canvas("Shop", Some("shop")).await?;
+        for how in ["keep", "discard", "save", "cancel"] {
+            for name in ["Home", "Shop"] {
+                at.draft(name, "older").await?;
+                std::fs::rename(at.path(name), base.join(format!("away {name}")))?;
+            }
+            at.restart().await;
+            for name in ["Home", "Shop"] {
+                std::fs::rename(base.join(format!("away {name}")), at.path(name))?;
+            }
+            // The canvases are back, with their drafts still to be offered at the next start.
+            at.draft("Home", how).await?;
+            assert_eq!(at.notes().len(), 3);
+            match how {
+                "keep" | "discard" => at.answer("", "Home", how == "keep").await?,
+                _ => { at.run("", "Home", json!({"group":"preview","args":{"session":"agent","action":{"op":how}}})).await?; }
+            }
+            at.restart().await;
+            assert!(at.offered("", "Home").await.is_none(), "{how}");
+            assert!(has(&at.offered("", "Shop").await.unwrap(), &["older"]), "{how}: another canvas's draft is not answered");
+            at.clear().await;
+        }
         Ok(())
     }
 
@@ -3618,19 +3827,13 @@ mod preview_tests {
         }
         at.restart().await;
         assert_eq!(at.files().len(), 6);
-        // Of two drafts stored for one canvas, the newer is offered, and the older goes in time.
+        // Of two drafts stored for one canvas, the newer is offered and the older goes.
         DRAFTS.lock().await.clear();
-        let older = at.notes();
         at.draft("Shop", "newer").await?;
+        assert_eq!(at.files().len(), 9);
         at.restart().await;
         assert!(has(&at.offered("", "Shop").await.unwrap(), &["newer"]));
-        assert_eq!(at.files().len(), 9);
-        for note in &older {
-            fs::File::open(note)?.set_modified(std::time::SystemTime::now() - Duration::from_secs(31 * 86400))?;
-        }
-        at.restart().await;
         assert_eq!(at.files().len(), 6);
-        assert!(has(&at.offered("", "Home").await.unwrap(), &["sound"]), "one offered at each start never gets old");
         // A directory that cannot be read is a start without drafts.
         fs::remove_dir_all(&at.dir)?;
         fs::write(&at.dir, "")?;
