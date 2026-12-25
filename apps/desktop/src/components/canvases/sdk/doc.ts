@@ -44,21 +44,53 @@ export function placeOfRow(rows: readonly Row[], key: string) {
   return { parent: from ? rows[from - 1].key : undefined, level: depth + 1, position: beside.findIndex((r) => r.key === key) + 1, total: beside.length };
 }
 
-/** A drag's rows with the `moving` block taken out to the nearest layer that may hold it. */
-export function underFrames(rows: Row[], moving: readonly string[], holds: (key: string) => boolean): Row[] {
+/**
+ * A drag's rows with the `moving` block taken out to the nearest layer that may hold it. Out from
+ * between the rows of one that may not, it goes above or below them all: the way `up` says it is
+ * going, or the nearer side where only a pointer says.
+ */
+export function underFrames(rows: Row[], moving: readonly string[], holds: (key: string) => boolean, up?: boolean): Row[] {
   const at = rows.findIndex((r) => r.key === moving[0]);
-  let depth = rows[at].depth;
+  let depth = rows[at].depth,
+    out = at;
   for (let i = at - 1; i >= 0 && depth > 0; i--) {
     if (rows[i].depth >= depth) continue;
     if (holds(rows[i].key)) break;
     depth = rows[i].depth;
+    out = i;
   }
   const by = rows[at].depth - depth;
-  return by ? rows.map((r, i) => (i >= at && i < at + moving.length ? { ...r, depth: r.depth - by } : r)) : rows;
+  if (!by) return rows;
+  const after = at + moving.length;
+  let end = after;
+  while (end < rows.length && rows[end].depth > depth) end++;
+  const block = rows.slice(at, after).map((r) => ({ ...r, depth: r.depth - by }));
+  const above = at - out - 1,
+    below = end - after;
+  return below && (up ?? above < below)
+    ? [...rows.slice(0, out), ...block, ...rows.slice(out, at), ...rows.slice(after)]
+    : [...rows.slice(0, at), ...rows.slice(after, end), ...block, ...rows.slice(end)];
 }
 
-/** A row as the layers panel draws it: whether it has children to fold, and whether they show. */
-export type ShownRow = Row & { parent: boolean; open: boolean };
+/** A row as the layers panel draws it: whether it has children to fold, and whether they show. `around` is a frame a search keeps for what it holds. */
+export type ShownRow = Row & { parent: boolean; open: boolean; around?: boolean };
+
+/** The rows a search leaves: every layer whose name holds `query`, and the frames round each. Nothing folds in a search. */
+export function foundRows(doc: Document, rows: readonly Row[], query: string): ShownRow[] {
+  const layers = byId(doc),
+    wanted = query.trim().toLowerCase();
+  const out: ShownRow[] = [];
+  // Read upwards, so a match is met before the frames round it: the next row above that is less deep, each time.
+  let inside = 0;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    const found = !!layers.get(r.key)?.name.toLowerCase().includes(wanted);
+    if (!found && r.depth >= inside) continue;
+    inside = r.depth;
+    out.push({ ...r, parent: false, open: false, ...(!found && { around: true }) });
+  }
+  return out.reverse();
+}
 
 /**
  * The rows left showing once closed layers hide what is under them. `moving` is the block a drag
@@ -105,6 +137,13 @@ export function ancestorsOf(doc: Document, id: string): string[] {
   const out: string[] = [];
   for (let parent = layers.get(id)?.parent; parent; parent = layers.get(parent)?.parent) out.push(parent);
   return out;
+}
+
+/** Whether a layer is locked, itself or with a frame round it. */
+export function isLocked(doc: Document, id: string) {
+  const layers = byId(doc);
+  for (let l = layers.get(id); l; l = layers.get(l.parent ?? "")) if (l.locked) return true;
+  return false;
 }
 
 /** Drops keys whose ancestor is also listed, so a frame and its child never move twice. */
@@ -293,9 +332,12 @@ export function reparent(doc: Document, id: string, parent: string | null, index
   return { ...doc, elements: [...rest.slice(0, at), ...moving, ...rest.slice(at)] };
 }
 
-/** The topmost frame on the page holding a point, which a new layer made there goes into. `turnedBack` undoes a frame's turn on the point. */
+/**
+ * The topmost frame on the page holding a point, which a new layer made there goes into. A locked
+ * or hidden one takes none. `turnedBack` undoes a frame's turn on the point.
+ */
 function hostAt(doc: Document, page: string, point: Point, turnedBack?: (frame: Layer, at: Point) => Point) {
-  const frames = doc.elements.filter((l) => l.page === page && l.kind === "Frame" && !l.parent);
+  const frames = doc.elements.filter((l) => l.page === page && l.kind === "Frame" && !l.parent && !l.locked && l.style.visibility !== "hidden");
   return [...frames].reverse().find((f) => {
     const b = boxOf(f), at = turnedBack ? turnedBack(f, point) : point;
     return at.x >= b.x && at.y >= b.y && at.x <= b.x + b.width && at.y <= b.y + b.height;

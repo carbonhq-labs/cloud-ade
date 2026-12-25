@@ -8,7 +8,7 @@ export const LAYERS_TYPE = "application/x-carbon-canvas-layers";
 const PAGE = "clipboard";
 // The canvas document's own limit; a clipboard can hold no more than a file could.
 const MAX_BYTES = 256 * 1024 * 1024;
-const LAYER_KEYS = ["id", "page", "parent", "kind", "group", "lockedRatio", "name", "text", "runs", "x", "y", "style",
+const LAYER_KEYS = ["id", "page", "parent", "kind", "group", "lockedRatio", "locked", "name", "text", "runs", "x", "y", "style",
   "shape", "video", "poster", "code", "css", "path", "effects"] as const;
 const EFFECT_KEYS = ["id", "kind", "enabled", "fields", "stops"] as const;
 const PATH_KEYS = ["d", "width", "height", "fillRule", "network"] as const;
@@ -140,6 +140,8 @@ export function readLayers(raw: string): Clip {
     tokens: doc.tokens.map((t) => pick(t, ["id", "kind", "name", "value"])),
     elements: doc.elements.map((l) => {
       const layer = pick(l, LAYER_KEYS);
+      // A pasted layer is there to be placed; what it holds keeps its locks.
+      if (l.parent === null) delete layer.locked;
       layer.effects = l.effects.map((e) => ({ ...pick(e, EFFECT_KEYS), ...(e.stops && { stops: e.stops.map((s) => pick(s, ["id", "color", "at"])) }) }));
       if (l.runs) layer.runs = l.runs.map((run) => pick(run, ["start", "end", "style"]));
       if (l.path) layer.path = pick(l.path, PATH_KEYS);

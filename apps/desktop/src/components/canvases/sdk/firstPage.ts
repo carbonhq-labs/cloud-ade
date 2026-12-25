@@ -1,9 +1,10 @@
-import { readDocument, type Document } from "../document";
+import type { Document } from "../document";
+import { openDocument } from "../openable";
 
 /// The saved canvas with only its first page's layers: all a dashboard card draws. Layers name
 /// nothing beyond their parent, which shares their page, so the rest can go.
 export function firstPage(raw: string): Document {
-  const doc = readDocument(raw);
+  const { doc } = openDocument(raw);
   const page = doc.pages[0]?.id;
   return { ...doc, elements: doc.elements.filter((l) => l.page === page) };
 }

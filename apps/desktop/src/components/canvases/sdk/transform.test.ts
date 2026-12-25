@@ -116,3 +116,12 @@ it("reflects a child's overflow before rotating the frame for viewport culling",
   expect(bounds.w).toBeCloseTo(160);
   expect(bounds.h).toBeCloseTo(100);
 });
+
+it("reads a rotate of none as no turn, and a flip leaves it", () => {
+  const [plain, none] = [left, { ...left, style: { ...left.style, rotate: "none" } }];
+  const read = (l: Layer) => [boardAngle(documentWith(l), l.id), exportSvg(documentWith(l), l.id), paintBounds(l, new Map(), []), parentTransform(documentWith(l, { ...right, parent: l.id }), right.id)];
+  expect(read(none)).toEqual(read(plain));
+  expect(readDocument(JSON.stringify(documentWith(none))).elements[0].style.rotate).toBe("none");
+  const once = flipSelection(documentWith(none), [none.id], true, boxes);
+  expect(flipSelection(once, [none.id], true, boxes).elements).toEqual([none]);
+});

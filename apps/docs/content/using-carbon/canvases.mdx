@@ -7,13 +7,21 @@ sidebar:
 
 Choose **Design** below **Home** in the left rail, then **New canvas**. Pick an attached project. Carbon saves each canvas under that project’s `canvases/` directory as a `.canvas.json` file.
 
-The file works with Git. A changed layer is one line in a diff, with the layer’s id on the line above. Two branches that edit different layers merge, even when the layers are neighbours. Branches that change the same layer conflict. After merging branches that both reordered layers, open the canvas to check the result: Git can repeat a layer that both moved, and Carbon won’t open that file until you remove one copy.
+The file works with Git. A changed layer is one line in a diff, with the layer’s id on the line above. Two branches that edit different layers merge, even when the layers are neighbours. Branches that change the same layer conflict. After merging branches that both reordered layers, open the canvas to check the result. Git can repeat a layer that both moved. Carbon opens the file with one copy and says which when the copies are the same. When they differ, it may not open the file until you remove one.
 
 Open a canvas from the library. Use the floating toolbar at the top to add a frame (**F**), rectangle (**R**) or text (**T**). Choose **Select** (**V**), then click a layer on the canvas or in **Layers** to edit it in the inspector. Edits save automatically. Drag the toolbar by its grip to move it. Use the chevrons for navigation, shapes and drawing tools. Each group shows its last-used tool. Click its icon to use that tool again.
 
 A click selects the outermost layer inside a frame, so dragging a card by its text moves the whole card. Double-click to go one level deeper, or **⌘-click** (**Ctrl-click** on Windows and Linux) to select the deepest layer at once. Once you are inside a card, a click on a layer beside the selected one selects that layer. Double-click a selected text layer to edit it. **Escape** selects the parent, then clears the selection. In **Layers**, **⌘-click** selects a range.
 
 Press **]** or **[** to move the selected layer forward or back, and **⌘]** or **⌘[** to send it to the front or the back. **⇧⌘H** hides it, and shows it again. Right-click a layer on the board or in **Layers** for these, along with copy, duplicate, group and delete. On Windows and Linux, use **Ctrl** in place of **⌘**.
+
+Select several layers and drag a handle to scale them together inside their shared box. Hold **Shift** to keep its proportions. With three or more layers of one free frame, or of the page, **Distribute** in the inspector leaves equal gaps between them, to the pixel, across (**⌃⌥H**) or down (**⌃⌥V**).
+
+Point at a row in **Layers** and press its lock, or press **⇧⌘L**, to lock a layer and everything inside it. A press on the board then goes to whatever lies under it, and shortcuts don’t move, change or delete it. **⇧⌘H** still hides it. Right-click it on the board to unlock it, or select it in **Layers** to unlock it or change it in the inspector. An agent sees that a layer is locked, and can still edit it.
+
+Double-click a name in **Layers**, or press **⌘R** with one layer selected, to rename it. **Enter** keeps the name and **Escape** leaves the old one. Press the magnifier above the list to search it by name. The frames around each match stay in view, and **Escape** brings the whole list back.
+
+Press **⇧2** to fill the view with the selected layers. The percentage at the end of the toolbar opens a menu with zoom in, zoom out, fit, set sizes and zoom to selection.
 
 Open **Shapes** for Rectangle (**R**), Line (**L**), Arrow (**Shift+L**), Ellipse (**O**), Polygon and Star. Click for a default size or drag to draw. Arrows point toward the end of the drag. Polygon starts with three sides and Star with five points. Change **Sides** or **Points** in the inspector.
 
@@ -28,6 +36,8 @@ Double-click a vector or select it and press **Enter** to edit its points. One n
 Choose **Ask** (**C**) to give feedback. Click a layer, drag over an area, or use **Take a screenshot** for the visible board. Write a note for each selection. **Send** adds the batch to the active conversation’s draft. Review the annotations in the composer and send the message when ready.
 
 Press **⌘Z** to undo and **⇧⌘Z** to redo. A change saved from outside the editor, by an agent or another window, is one step you can undo like your own.
+
+Carbon refuses an edit that would leave a canvas it could not open again, and says why. Earlier versions could save such a canvas when you dragged a row in the layers list. Carbon repairs that damage when it opens the canvas and tells you what it changed. The file on disk changes only when you edit the canvas, and undoing your edits puts the damaged version back.
 
 Open **Theme** to create reusable tokens or import supported token definitions from a project’s `DESIGN.md`. Apply a token in the inspector to keep linked layers in sync when its value changes.
 
@@ -61,7 +71,7 @@ When an agent creates a canvas, **Design** appears beside the other session tool
 
 To open another linked canvas, choose its name under **Design canvases** in the pinned summary. Edits save to the same project file you see in the Design workspace.
 
-While an agent drafts on a canvas, the board shows its work and locks the frame it is drafting in. You can edit every other frame and page, and both your edits and the draft are kept. Choose **Stop** to end the drafting. If the agent stops before saving, or you stop it, its draft stays on the board. Choose **Keep** to save it as one change, which **⌘Z** takes back, or **Discard** to return to the saved canvas. You can also ask the same agent to continue. The draft stays if you close the canvas or settle the conversation. It is lost if Carbon's server restarts. An update waiting to install restarts the server soon after the last running turn ends, so answer a draft before you update.
+While an agent drafts on a canvas, the board shows its work and locks the frame it is drafting in. You can edit every other frame and page, and both your edits and the draft are kept. Choose **Stop** to end the drafting. If the agent stops before saving, or you stop it, its draft stays on the board. If Carbon can't tell that the agent has stopped, for example because it runs on another machine that has disconnected, this can take two minutes, and **Stop** ends the wait. Choose **Keep** to save it as one change, which **⌘Z** takes back, or **Discard** to return to the saved canvas. You can also ask the same agent to continue. The draft stays if you close the canvas or settle the conversation. It is lost if Carbon's server restarts. An update waiting to install restarts the server soon after the last running turn ends, so answer a draft before you update.
 
 ## Place images, videos and SVGs
 
