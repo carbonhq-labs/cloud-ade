@@ -4,6 +4,7 @@ import legacySansFaces from "@fontsource-variable/geist/index.css?inline";
 import monoFaces from "@fontsource-variable/geist-mono/index.css?inline";
 import { boardLayerStyle, degrees, duplicateLayer, editedContent, localCssValue, readDocument, usesFlow } from "./document";
 import { checkCanvasImportSize } from "./canvasSave";
+import { isLayerDamage, openDocument } from "./openable";
 import { execute } from "./documentCommands";
 import { alignedOffset, columnsValue, flipVector, flowOf, gapPatch, paddingPatch, padPatch, rotated, sizingOf, switchFlow, withSizing } from "./layoutModel";
 import { changeShapeCount, isShapeTool, newShape } from "./shapeTools";
@@ -321,11 +322,41 @@ function apply(raw, command, input, board, parsed) {
   return result(raw, doc, { id: layer.id });
 }
 
-export function run(raw, command, input) {
+function runSound(raw, command, input) {
   return apply(raw, command, input, null);
 }
 
-export async function render(raw, command, input, size, location, font) {
+/**
+ * What a command does to a canvas the layers list damaged: the same as to its repaired version, with
+ * the repairs in its reply. A sound canvas never gets here, so it is read once, and an edit refused
+ * for the same reason is thrown again.
+ */
+function retry(error, raw, attempt) {
+  if (!isLayerDamage(error)) throw error;
+  const { doc, repairs } = openDocument(raw);
+  if (!repairs.length) throw error;
+  const said = reply => typeof reply === "string" ? '{"repaired":' + JSON.stringify(repairs) + "," + reply.slice(1) : reply;
+  const reply = attempt(JSON.stringify(doc));
+  return reply instanceof Promise ? reply.then(said) : said(reply);
+}
+
+export function run(raw, ...rest) {
+  try {
+    return runSound(raw, ...rest);
+  } catch (error) {
+    return retry(error, raw, sound => runSound(sound, ...rest));
+  }
+}
+
+export async function render(raw, ...rest) {
+  try {
+    return await renderSound(raw, ...rest);
+  } catch (error) {
+    return retry(error, raw, sound => renderSound(sound, ...rest));
+  }
+}
+
+async function renderSound(raw, command, input, size, location, font) {
   const doc = readDocument(raw);
   const { group, args } = JSON.parse(command);
   if (group === "layer" && args.op === "duplicate") {

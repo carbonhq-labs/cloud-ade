@@ -1,4 +1,5 @@
 import type { Document } from "./document";
+import { checkOpens } from "./openable";
 import {
   canvasContent,
   canvasPatch,
@@ -149,12 +150,14 @@ export class CanvasSaveClient {
     this.canSeedFromPrevious = false;
     this.backup = raw;
   }
-  async save(args: CanvasLocation, doc: Document): Promise<void> {
+  /** Saves `doc`, or `raw` where given, the damaged file `doc` was repaired from. */
+  async save(args: CanvasLocation, doc: Document, raw?: string): Promise<void> {
     if (!this.worker && !this.disabled && this.canSeedFromPrevious && needsWorker(doc, this.previous.length)) this.startWorker();
     await this.ready;
     if (this.failure) await this.fallback();
     if (!this.worker) {
-      const content = canvasContent(doc);
+      if (raw === undefined) checkOpens(doc);
+      const content = raw ?? canvasContent(doc);
       const reply = await saveCanvas(args, await prepareCanvasSave(this.previous, content), async () => ({
         previous: this.previous,
         content,
@@ -167,7 +170,7 @@ export class CanvasSaveClient {
       return;
     }
     const patch = canvasPatch(this.mirrored, doc);
-    const preparing = this.request({ type: "prepare", patch });
+    const preparing = this.request({ type: "prepare", patch, raw });
     // The worker has applied the patch even if encoding or the disk write later fails.
     this.mirrored = doc;
     let payload: CanvasSavePayload;
@@ -176,7 +179,7 @@ export class CanvasSaveClient {
     } catch (error) {
       if (!this.failure) throw error;
       await this.fallback();
-      return this.save(args, doc);
+      return this.save(args, doc, raw);
     }
     this.saved(await saveCanvas(args, payload, () => this.request({ type: "plain" }) as Promise<CanvasSavePayload>));
     this.backup = payload;

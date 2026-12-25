@@ -50,6 +50,8 @@ async fn lock_document(key: &CanvasKey) -> OwnedMutexGuard<()> {
 struct Outcome {
     data: Value,
     content: Option<String>,
+    /// What was repaired in a damaged canvas before the command ran on it, a sentence each.
+    repaired: Option<Value>,
 }
 
 const AGENT: &str = include_str!("canvas_agent.generated.js");
@@ -449,7 +451,16 @@ async fn document(req: CanvasRequest, sink: &Sink) -> Result<Value> {
             json!({"project": key.0, "folder": key.1, "canvas": key.2}),
         )?;
     }
-    answer(&req.command, next, result.data)
+    Ok(with_repairs(answer(&req.command, next, result.data)?, result.repaired))
+}
+
+/// Tell the agent what was repaired in the canvas it read. An edit saves the repaired version, and
+/// undoing that edit puts the damaged file back.
+fn with_repairs(mut reply: Value, repaired: Option<Value>) -> Value {
+    if let Some(repaired) = repaired {
+        reply["repaired"] = repaired;
+    }
+    reply
 }
 
 /// Wraps a command's answer, leaving out what a partial read asked to.
@@ -925,7 +936,7 @@ async fn preview(
             slot.draft.send_modify(|draft| wait_for_reader(draft, false));
             preview_changed(&key, sink)?;
         }
-        answer(&req.command, next, result.data)
+        Ok(with_repairs(answer(&req.command, next, result.data)?, result.repaired))
     }
     .await;
     if slot.draft.borrow().is_none() {

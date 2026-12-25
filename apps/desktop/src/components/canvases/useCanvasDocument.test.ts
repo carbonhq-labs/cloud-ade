@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke, listen } from "@/lib/transport";
 import * as save from "./canvasSave";
 import { watchDocs } from "@/lib/servers";
 import { CanvasSession, openCanvasDocument, relocateCanvasDocument } from "./useCanvasDocument";
-import { newLayer, type Document } from "./document";
+import { newLayer, readDocument, type Document } from "./document";
+import { openDocument } from "./openable";
 
 vi.mock("@/lib/transport", async (original) => ({
   ...await original<typeof import("@/lib/transport")>(),
@@ -385,6 +387,68 @@ it("ignores a read that an edit, its undo and their saves overtook", async () =>
   expect(session.canTravel(true)).toBe(true);
   await session.synchronize();
   expect(session.get().doc).toBe(doc);
+});
+
+describe("a canvas the layers list damaged", () => {
+  const damaged = readFileSync(new URL("./fixtures/damaged/frame-stored-twice.canvas.json", import.meta.url), "utf8");
+  const rename = (d: Document): Document => ({ ...d, elements: d.elements.map((l) => (l.id === "title" ? { ...l, name: "Renamed" } : l)) });
+
+  // Past 512 KB the save goes through the worker, where there is one, and here through its fallback.
+  it.each([["small", damaged], ["large", damaged + " ".repeat(1 << 19)]])("changes on disk only with an edit, and undo puts the exact file back: %s", async (_, raw) => {
+    disk = raw;
+    const session = new CanvasSession(file);
+    await session.load();
+    expect(session.get()).toMatchObject({ error: "", repairs: [expect.stringContaining("“Header” was stored twice"), expect.stringContaining("“Dot”")] });
+    await session.flush();
+    expect(disk).toBe(raw);
+    session.change(rename);
+    await session.flush();
+    expect(readDocument(disk).elements.map((l) => l.id)).toEqual(["side", "header", "dot", "title"]);
+    session.travel(false);
+    await session.flush();
+    expect(disk).toBe(raw);
+    session.travel(true);
+    await session.flush();
+    expect(readDocument(disk).elements[3].name).toBe("Renamed");
+    expect(session.get().error).toBe("");
+    session.dismissNotices();
+    expect(session.get().repairs).toEqual([]);
+  });
+
+  it("says undo brings back a layer that another window's save lost, and it does", async () => {
+    const icon = newLayer("Frame", "page-1", "header", 10, 12);
+    const { doc } = openDocument(damaged);
+    disk = JSON.stringify({ ...doc, elements: [...doc.elements.map((l) => (l.id === "dot" ? { ...l, parent: "icon" } : l)), { ...icon, id: "icon", name: "Icon" }] });
+    const session = new CanvasSession(file);
+    await session.load();
+    expect(session.get().repairs).toEqual([]);
+    disk = damaged;
+    await session.load(true);
+    expect(session.get().repairs.at(-1)).toBe("Undo brings back “Icon”.");
+    session.travel(false);
+    await session.flush();
+    expect(readDocument(disk).elements.map((l) => l.id)).toContain("icon");
+  });
+
+  it("is not made by an edit: the canvas and the file stay at the last good version", async () => {
+    const session = new CanvasSession(file);
+    await session.load();
+    const box = newLayer("Rectangle", "page-1", null, 0, 0), label = newLayer("Text", "page-1", null, 0, 0);
+    session.change((d) => ({ ...d, elements: [box, label] }));
+    await session.flush();
+    const good = session.get().doc, saved = disk;
+    session.change((d) => ({ ...d, elements: [box, { ...label, parent: box.id }] }));
+    await session.flush();
+    expect(session.get()).toMatchObject({ error: "", refused: expect.stringContaining("Invalid layer hierarchy.") });
+    expect(session.get().doc).toBe(good);
+    expect(disk).toBe(saved);
+    await expect(session.importLayers("page-1", null, [box])).rejects.toThrow("Duplicate canvas identifiers.");
+    expect(session.get().doc).toBe(good);
+    session.change(background("red"));
+    expect(session.get().refused).toBe("");
+    await session.flush();
+    expect(JSON.parse(disk).pages[0].background).toBe("red");
+  });
 });
 
 describe("an unfinished draft", () => {

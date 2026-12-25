@@ -324,7 +324,7 @@ export function editedContent(raw, doc) {
   checkDocument({ ...JSON.parse(JSON.stringify(rest)), elements }, changed);
   return JSON.stringify(doc, null, 2) + "\n";
 }
-function checkDocument(doc, unchecked = doc?.elements) {
+export function checkDocument(doc, unchecked = doc?.elements) {
   if (doc?.version !== 1 || !Array.isArray(doc.elements)) throw Error("Unsupported canvas format.");
   doc.pages ??= [
     {

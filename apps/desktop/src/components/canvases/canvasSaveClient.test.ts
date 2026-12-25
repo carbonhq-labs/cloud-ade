@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@/lib/transport";
 import { CanvasSession, openCanvasDocument, releaseParkedCanvases } from "./useCanvasDocument";
 import { canvasContent, CanvasSaveState, type CanvasSaveRequest } from "./canvasSave";
+import { CanvasSaveClient } from "./canvasSaveClient";
 import { newLayer, readDocument, type Document } from "./document";
 
 vi.mock("@/lib/transport", () => ({ invoke: vi.fn() }));
@@ -487,4 +489,31 @@ it("reads nothing back after its own gzip save, and hashes each saved revision o
   } finally {
     digest.mockRestore();
   }
+});
+
+it("puts a damaged file back through the worker, and never writes one that cannot be opened", async () => {
+  const damaged = readFileSync(new URL("./fixtures/damaged/frame-stored-twice.canvas.json", import.meta.url), "utf8") + " ".repeat(1 << 19);
+  disk = damaged;
+  const session = new CanvasSession(file);
+  await session.load();
+  session.change(background("red"));
+  await session.flush();
+  const saved = disk;
+  expect(readDocument(saved).pages[0].background).toBe("red");
+  session.travel(false);
+  await session.flush();
+  expect(disk).toBe(damaged);
+  expect(SaveWorker.instances).toHaveLength(1);
+  expect(SaveWorker.instances[0].terminated).toBe(false);
+
+  const doc = readDocument(saved);
+  disk = saved + " ".repeat(1 << 19);
+  const client = new CanvasSaveClient(disk, doc);
+  const bad = { ...doc, elements: [...doc.elements, doc.elements[0]] };
+  const args = { projectPath: "/studio", folder: "", name: "worker", archived: false };
+  // Refused by the worker first, then by the fallback, however often it is retried.
+  for (let i = 0; i < 2; i++) await expect(client.save(args, bad)).rejects.toThrow("Duplicate canvas identifiers.");
+  expect(disk).toBe(saved + " ".repeat(1 << 19));
+  await client.save(args, background("blue")(doc));
+  expect(readDocument(disk).pages[0].background).toBe("blue");
 });

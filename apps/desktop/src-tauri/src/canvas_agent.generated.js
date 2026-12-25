@@ -1713,7 +1713,7 @@ var CanvasAgent = (function(exports) {
 	var hex = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
 	function color$1(value, opacity) {
 		let s = (value ?? "black").trim().toLowerCase();
-		s = Object.hasOwn(named, s) ? named[s] : s;
+		s = Object.hasOwn(named$1, s) ? named$1[s] : s;
 		if (s === "transparent") s = "#00000000";
 		if (/^#[\da-f]{3,4}$/.test(s)) s = "#" + [...s.slice(1)].map((c) => c + c).join("");
 		if (/^rgba?\(/.test(s)) {
@@ -1729,7 +1729,7 @@ var CanvasAgent = (function(exports) {
 		const alpha = hex(parseInt(s.slice(7) || "ff", 16) * fraction(opacity));
 		return s.slice(0, 7) + (alpha === "ff" ? "" : alpha);
 	}
-	var named = {
+	var named$1 = {
 		aliceblue: "#f0f8ff",
 		antiquewhite: "#faebd7",
 		aqua: "#00ffff",
@@ -3544,6 +3544,112 @@ var CanvasAgent = (function(exports) {
 			};
 		}
 		return layer;
+	}
+	//#endregion
+	//#region src/components/canvases/openable.ts
+	var DAMAGE = ["Duplicate canvas identifiers.", "Invalid layer hierarchy."];
+	var isLayerDamage = (error) => error instanceof Error && DAMAGE.includes(error.message);
+	/**
+	* A saved canvas, repaired where the layers list damaged it (#223), and what was repaired. Any other
+	* file reads as `readDocument` reads it, and is refused with the same error.
+	*/
+	function openDocument(raw) {
+		try {
+			return {
+				doc: readDocument(raw),
+				repairs: []
+			};
+		} catch (error) {
+			const repaired = isLayerDamage(error) && repair(JSON.parse(raw));
+			if (!repaired) throw error;
+			try {
+				return {
+					doc: readDocument(JSON.stringify(repaired.doc)),
+					repairs: repaired.repairs
+				};
+			} catch {
+				throw error;
+			}
+		}
+	}
+	var named = (layer) => `“${layer.name}”`;
+	var withoutPlace = (layer) => JSON.stringify({
+		...layer,
+		parent: null,
+		x: 0,
+		y: 0
+	});
+	/** Undoes what a drag in the layers list did wrong. Null where the file shows other damage. */
+	function repair(doc) {
+		const repairs = [];
+		const ids = new Set(doc.elements.map((l) => l.id));
+		const layers = /* @__PURE__ */ new Map();
+		const twice = /* @__PURE__ */ new Set();
+		for (const layer of doc.elements) {
+			const moved = layers.get(layer.id);
+			if (!moved) {
+				layers.set(layer.id, layer);
+				continue;
+			}
+			if (moved.kind !== "Frame" || layer.kind !== "Frame" || moved.page !== layer.page) return null;
+			if (!twice.has(moved)) repairs.push(`${named(moved)} was stored twice, over a layer inside it that is no longer in the file.`);
+			twice.add(moved);
+			if (withoutPlace(moved) === withoutPlace(layer)) continue;
+			let n = 2;
+			while (ids.has(`${layer.id}-${n}`)) n++;
+			const id = `${layer.id}-${n}`;
+			ids.add(id);
+			layers.set(id, {
+				...layer,
+				id
+			});
+			repairs.push(`The two copies of ${named(moved)} differ, so both are kept.`);
+		}
+		const beside = /* @__PURE__ */ new Map();
+		const kept = [];
+		for (const layer of layers.values()) {
+			let { x, y, parent } = layer;
+			const passed = /* @__PURE__ */ new Set();
+			let holder = parent === null ? void 0 : layers.get(parent);
+			const direct = holder;
+			while (holder && holder.kind !== "Frame") {
+				if (passed.has(holder) || holder.page !== layer.page) return null;
+				passed.add(holder);
+				x += holder.x;
+				y += holder.y;
+				parent = holder.parent;
+				holder = parent === null ? void 0 : layers.get(parent);
+			}
+			if (parent !== null && !holder) {
+				if (!twice.size) return null;
+				const homes = [...twice].filter((frame) => frame.page === layer.page);
+				const home = homes.length === 1 ? homes[0] : null;
+				parent = home?.id ?? null;
+				if (!passed.size) repairs.push(`${named(layer)} was inside the missing layer and is now ${home ? "in " + named(home) : "on the page"}.`);
+			}
+			const placed = parent === layer.parent ? layer : {
+				...layer,
+				parent,
+				x,
+				y
+			};
+			if (!direct || !passed.size) {
+				kept.push(placed);
+				continue;
+			}
+			repairs.push(`${named(layer)} was inside ${named(direct)}, which is not a frame, and is now in front of it.`);
+			const list = beside.get(direct.id);
+			if (list) list.push(placed);
+			else beside.set(direct.id, [placed]);
+		}
+		const withBeside = (layer) => [layer, ...(beside.get(layer.id) ?? []).flatMap(withBeside)];
+		return {
+			doc: {
+				...doc,
+				elements: kept.flatMap(withBeside)
+			},
+			repairs
+		};
 	}
 	//#endregion
 	//#region src/components/canvases/canvasSave.ts
@@ -31593,10 +31699,37 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		}
 		return result(raw, doc, { id: layer.id });
 	}
-	function run(raw, command, input) {
+	function runSound(raw, command, input) {
 		return apply(raw, command, input, null);
 	}
-	async function render(raw, command, input, size, location, font) {
+	/**
+	* What a command does to a canvas the layers list damaged: the same as to its repaired version, with
+	* the repairs in its reply. A sound canvas never gets here, so it is read once, and an edit refused
+	* for the same reason is thrown again.
+	*/
+	function retry(error, raw, attempt) {
+		if (!isLayerDamage(error)) throw error;
+		const { doc, repairs } = openDocument(raw);
+		if (!repairs.length) throw error;
+		const said = (reply) => typeof reply === "string" ? "{\"repaired\":" + JSON.stringify(repairs) + "," + reply.slice(1) : reply;
+		const reply = attempt(JSON.stringify(doc));
+		return reply instanceof Promise ? reply.then(said) : said(reply);
+	}
+	function run(raw, ...rest) {
+		try {
+			return runSound(raw, ...rest);
+		} catch (error) {
+			return retry(error, raw, (sound) => runSound(sound, ...rest));
+		}
+	}
+	async function render(raw, ...rest) {
+		try {
+			return await renderSound(raw, ...rest);
+		} catch (error) {
+			return retry(error, raw, (sound) => renderSound(sound, ...rest));
+		}
+	}
+	async function renderSound(raw, command, input, size, location, font) {
 		const doc = readDocument(raw);
 		const { group, args } = JSON.parse(command);
 		if (group === "layer" && args.op === "duplicate") {

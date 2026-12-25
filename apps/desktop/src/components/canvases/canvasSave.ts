@@ -1,6 +1,6 @@
 import { editedSlot } from "./layerEdit";
-import { readDocument } from "./model.js";
-import type { Document } from "./document";
+import { checkOpens, openDocument } from "./openable";
+import type { Document, Layer } from "./document";
 
 export type CanvasSavePayload = { previous: string; content: string; gzip?: boolean };
 export type CanvasPatch = {
@@ -125,7 +125,8 @@ export async function inflateCanvasGzip(base64: string) {
 
 export type CanvasSaveRequest =
   | { type: "reset"; raw: string }
-  | { type: "prepare"; patch: CanvasPatch }
+  /** `raw` is saved in place of the document's own text, to put a damaged file back as it was. */
+  | { type: "prepare"; patch: CanvasPatch; raw?: string }
   | { type: "commit" }
   | { type: "previous"; raw: string }
   | { type: "matches"; raw: string }
@@ -147,12 +148,17 @@ export class CanvasSaveState {
   async request(request: CanvasSaveRequest): Promise<CanvasSaveReply> {
     switch (request.type) {
       case "reset":
-        this.doc = readDocument(request.raw);
+        this.doc = openDocument(request.raw).doc;
         this.setPrevious(request.raw);
         return;
       case "prepare":
         this.doc = applyCanvasPatch(this.doc, request.patch);
-        this.content = canvasContent(this.doc);
+        if (request.raw === undefined) {
+          // Throwing ends this worker, so what failed is never part of a later patch's sound document.
+          const edited = request.patch.arrays.find(([key]) => key === "elements")?.[1].entries ?? [];
+          checkOpens(this.doc, edited.map(([, layer]) => layer as Layer));
+        }
+        this.content = request.raw ?? canvasContent(this.doc);
         return prepareCanvasSave(this.previous, this.content, this.previousRevision);
       case "commit":
         this.setPrevious(this.content);

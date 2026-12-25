@@ -60,7 +60,7 @@ export function CanvasEditor({
   rememberView?: boolean;
 }) {
   const embedded = useContext(EmbeddedCanvas);
-  const { doc, preview, previewOwner, waiting, error, conflict, session } = useCanvasDocument(file);
+  const { doc, preview, previewOwner, waiting, error, conflict, repairs, refused, session } = useCanvasDocument(file);
   const target = useContext(CanvasCommentTarget);
   const composer = useContext(CanvasComposerSlot);
   useEditorStatus(canvasKey(file), !!doc, doc ? "" : error);
@@ -221,6 +221,17 @@ export function CanvasEditor({
           {agent?.name || "An agent"} is editing. The canvas unlocks when its edits are saved or dropped.
         </p>
       )}
+      {repairs.length > 0 && (
+        <div className="cs-notice" role="status" data-testid="canvas-repaired">
+          <span>
+            This canvas was damaged, and Carbon repaired it to open it. {repairs.slice(0, 4).join(" ")}
+            {repairs.length > 4 && ` There were ${repairs.length - 4} more repairs.`} The file changes only when you edit
+            it, and undoing your edits puts the damaged version back.
+          </span>
+          <Button size="sm" variant="secondary" onClick={() => session.dismissNotices()}>Dismiss</Button>
+        </div>
+      )}
+      {refused && <p className="cs-notice" role="alert">{refused}</p>}
       {libraryError && (
         <p className="cs-notice" role="alert">
           {libraryError}
