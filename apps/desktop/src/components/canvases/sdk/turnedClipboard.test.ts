@@ -2,7 +2,7 @@
 import { expect, it } from "vitest";
 import { newEffect, newLayer, readDocument, type Document, type Layer } from "../document";
 import { pasteLayers, readLayers } from "../layerClipboard";
-import { byId, rowsOf, subtree } from "./doc";
+import { byId, drawnLayer, rowsOf, subtree } from "./doc";
 import { canvasEditor } from "./primitive";
 
 // Nothing is drawn here, as for a layer culled off screen, so every place comes off the document.
@@ -213,4 +213,63 @@ it("works out each parent once, however many layers it holds", () => {
   api.copy();
   destroy();
   expect(frames.map((f) => reads.get(f.id))).toEqual(frames.map(() => 1));
+});
+
+/** Draws with a tool from one page point to another, as a drag on the board does, and answers the new layer. */
+function drawn(tool: "Rectangle" | "Frame" | "Text" | "Line" | "Arrow" | "Ellipse", from: number[], to: number[], document = doc) {
+  const { api, destroy } = canvasEditor({ id: "drawn", document });
+  const event = ([x, y]: number[]) => ({ clientX: x, clientY: y, pointerId: 1 }) as PointerEvent;
+  api.setTool(tool);
+  api.startDrawing(event(from), window.document.createElement("div"));
+  api.followDrawing(event(to), true);
+  const next = api.view().doc;
+  destroy();
+  return { doc: next, layer: next.elements.at(-1)! };
+}
+const bounds = (points: number[][]) => [Math.min, Math.max].flatMap((end) => [0, 1].map((axis) => end(...points.map((p) => p[axis]))));
+
+const mirrored = { ...outer, id: "Mirrored", name: "Mirrored", style: { ...outer.style, scale: "-1 1", rotate: "200deg" } };
+const bare = { ...outer, id: "Bare", name: "Turned, no border", effects: [] };
+const flipped = { ...bare, id: "Flipped", name: "Flipped, no border", style: { ...outer.style, scale: "-1 1", rotate: "0deg" } };
+const part = { ...card, id: "Part", name: "Part", effects: [border("1.5px")] };
+// Both ends are inside each frame as the page shows it.
+for (const [frame, from, to] of [[card, [720, 520], [790, 560]], [part, [720, 520], [790, 560]], [outer, [480, 240], [540, 270]], [mirrored, [480, 240], [540, 270]], [bare, [480, 240], [540, 270]], [flipped, [480, 240], [540, 270]]] as const) {
+  it(`draws where the pointer went in the frame "${frame.name}"`, () => {
+    const only = { ...doc, elements: [frame] };
+    for (const [a, b] of [[from, to], [to, from]]) {
+      for (const tool of ["Rectangle", "Frame", "Text", "Ellipse"] as const) {
+        const { doc: next, layer } = drawn(tool, [...a], [...b], only);
+        expect(layer.parent).toBe(frame.id);
+        expect(off([bounds(corners(next, layer.id)).slice(0, 2), bounds(corners(next, layer.id)).slice(2)], [[...from], [...to]])).toBeLessThan(0.03);
+      }
+      const line = drawn("Line", [...a], [...b], only);
+      expect(off(corners(line.doc, line.layer.id), [[...a], [...b]])).toBeLessThan(0.03);
+    }
+  });
+}
+
+it("draws into a turned frame where the page shows it, not where its unturned box is", () => {
+  for (const effects of [outer.effects, []]) {
+    const only = { ...doc, elements: [{ ...outer, effects, style: { ...outer.style, width: "400px", height: "40px", rotate: "90deg" } }] };
+    // The box is 300 to 700 across and 100 to 140 down; turned, 480 to 520 across and -80 to 320 down.
+    expect(drawn("Rectangle", [490, 200], [510, 260], only).layer.parent).toBe(outer.id);
+    expect(drawn("Rectangle", [320, 110], [360, 130], only).layer).toMatchObject({ parent: null, x: 320, y: 110 });
+  }
+});
+
+it("keeps every digit of what is drawn in a frame with no border and no turn", () => {
+  const only = { ...doc, elements: [{ ...plain, x: 700.3 }] };
+  const { layer } = drawn("Arrow", [740, 80], [803, 83], only);
+  expect(layer.parent).toBe(plain.id);
+  // An arrow's head reaches past its line by a long fraction, which rounding would cut.
+  expect(layer.y).not.toBe(Math.round(layer.y * 100) / 100);
+  expect(layer).toEqual({ ...drawnLayer(only, "p", "Arrow", { x: 740, y: 80 }, { x: 63, y: 3 }), id: layer.id, effects: layer.effects });
+});
+
+it("draws past a hidden frame into what shows under it", () => {
+  const hidden = { ...card, id: "Hidden", style: { ...card.style, visibility: "hidden" } };
+  for (const tool of ["Rectangle", "Ellipse"] as const) {
+    expect(drawn(tool, [720, 520], [790, 560], { ...doc, elements: [card, hidden] }).layer.parent).toBe(card.id);
+    expect(drawn(tool, [720, 520], [790, 560], { ...doc, elements: [hidden] }).layer.parent).toBeNull();
+  }
 });

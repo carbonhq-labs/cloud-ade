@@ -739,6 +739,7 @@ async fn a_draft_and_the_edit_under_it_both_survive_a_merge_whose_chromium_fails
             let case = format!("{route}, {fault:?} at step {step}");
             let [drafted, edited] = at(&raw());
             preview(json!({ "op": "layer", "args": nudge("drafted") })).await.unwrap();
+            crate::canvas_commands::rest_previews("agent").await;
             let waiting = read().await["waiting"].as_str().unwrap().to_owned();
             run(json!({ "group": "layer", "args": nudge("edited") })).await.unwrap();
             let both = [drafted + 1, edited + 1];

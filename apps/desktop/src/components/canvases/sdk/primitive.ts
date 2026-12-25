@@ -16,8 +16,8 @@ import {
   type TreeReorderDraft,
   type Viewport,
 } from "@ui-sdk/core";
-import { degrees, duplicateLayer, usesFlow, type Document, type Layer, type LayerKind } from "@/components/canvases/document";
-import { copyLayers, type PasteTarget } from "@/components/canvases/layerClipboard";
+import { degrees, duplicateLayer, pixels, usesFlow, type Document, type Layer, type LayerKind } from "@/components/canvases/document";
+import { copyLayers, placeIn, type PasteTarget } from "@/components/canvases/layerClipboard";
 import { toggleHidden, toggleLocked } from "@/components/canvases/layerEdit";
 import { insideOf as insideOfIn, layouts, movedInto, pageAt as pageAtIn, type Inside, type Look as DrawnLook } from "@/components/canvases/layerMove";
 import { rotatedBounds, wrapSelection } from "@/components/canvases/layerSelection";
@@ -66,7 +66,7 @@ import {
   type ShownRow,
 } from "./doc";
 import { alignments, distances, shift, snapEdges, snapMove, union, type Line, type Rect } from "./guides";
-import { boardAngle, flipSelection, localDelta, localResize, parentTransform, snapProportionally } from "./transform";
+import { boardAngle, flipSelection, insideTransform, localDelta, localResize, parentTransform, snapProportionally, turns } from "./transform";
 import { SHARED, scaledBox, shareBox, spread, withShared, type Shared } from "./sharedResize";
 import { focusBoard } from "./boardFocus";
 import { borders } from "./frameClip";
@@ -1057,9 +1057,33 @@ export const canvasEditor = definePrimitive({
       if (over) hoverPicked();
     };
 
+    const bordered = (key: string) => Object.values(borderOf(key)).some((width) => width > 0);
+    /** A point on the page as a turned frame's own box has it, about the centre it turns on. */
+    const turnedBack = (frame: Layer, at: Point): Point => {
+      const turn = insideTransform(get().doc, frame.id);
+      if (!turns(turn)) return at;
+      const { width, height } = sizeOf(frame.id), x = frame.x + width / 2, y = frame.y + height / 2;
+      const from = localDelta(turn, at.x - x, at.y - y);
+      return { x: x + from.x, y: y + from.y };
+    };
+    /**
+     * A layer `drawnLayer` made, put inside its frame's border and turned against the frame, so it
+     * shows where it was drawn. A frame with neither keeps `drawnLayer`'s numbers to the last digit.
+     */
+    const underPointer = (layer: Layer): Layer => {
+      const frame = layer.parent && layers().get(layer.parent);
+      if (!frame || (!bordered(frame.id) && !turns(insideTransform(get().doc, frame.id)))) return layer;
+      const { doc } = get(), inside = insideOf(frame.id), onPage = { ...layer, parent: null, x: frame.x + layer.x, y: frame.y + layer.y };
+      const board = context.element("board") as HTMLElement | null | undefined;
+      // A text is as high as its words, which only a layout says, and it turns about its centre.
+      const shown = inside.turn && board && !(pixels(layer.style.height) > 0) ? layouts(layer.id, null, board, (l) => sizeOf(l.id))({ ...doc, elements: [...doc.elements, onPage] }) : undefined;
+      const placed = placeIn(inside, onPage, shown);
+      return { ...placed, parent: frame.id, x: round(placed.x), y: round(placed.y) };
+    };
+
     /** Ends a drag made with a drawing tool: a drag sizes the layer, a click places the default size. */
     function finishDrawing(d: Drawing) {
-      const layer = drawnLayer(get().doc, get().page, d.tool, d.start, dragged(d, get().viewport.zoom));
+      const layer = underPointer(drawnLayer(get().doc, get().page, d.tool, d.start, dragged(d, get().viewport.zoom), turnedBack));
       if (!commit({ ...get().doc, elements: [...get().doc.elements, layer] }, { selected: [layer.id], tool: "select", drawing: null })) {
         context.store.set({ drawing: null });
         return;
@@ -1450,6 +1474,7 @@ export const canvasEditor = definePrimitive({
       focusBoard: giveFocus,
       open,
       frameOf,
+      borderOf,
       /**
        * A frame's box for its name. Boxes are in canvas units, so only these fields move one; a pan,
        * zoom or hover reuses the last, and a page of frames measures nothing per pan step.
