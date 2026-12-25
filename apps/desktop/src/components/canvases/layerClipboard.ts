@@ -1,5 +1,7 @@
-import { duplicateLayer, pixels, readDocument, resolve, uid, type Document, type Effect, type Layer, type Token } from "./document";
+import { degrees, duplicateLayer, pixels, readDocument, resolve, uid, type Document, type Effect, type Layer, type Token } from "./document";
+import { rotatedBounds } from "./layerSelection";
 import type { Rect } from "./sdk/guides";
+import { localDelta, turnedIn, turnedOut, type Turn } from "./sdk/transform";
 
 /** Layers on the clipboard, as a custom type so a text field never receives them. */
 export const LAYERS_TYPE = "application/x-carbon-canvas-layers";
@@ -14,8 +16,11 @@ const PATH_KEYS = ["d", "width", "height", "fillRule", "network"] as const;
 export const MAX_DEPTH = 100;
 export const MAX_LAYERS = 20_000;
 
-/** Where a top-level layer came from, and the size it showed there, which a size in % says nothing about. */
-type Source = { parent: string | null; width: number; height: number };
+/**
+ * Where a top-level layer came from, and the size it showed there, which a size in % says nothing
+ * about. `turned` says a rotated or flipped frame held it, so its place is not on whole pixels.
+ */
+type Source = { parent: string | null; width: number; height: number; turned?: true };
 /** Layers copied off one canvas: a one-page document whose top-level layers sit where they were on their page. */
 export type Clip = Document & { carbon: "layers"; from: Record<string, Source> };
 
@@ -55,10 +60,11 @@ function mapValues(layer: Layer, map: (value: string) => string): Layer {
 
 /**
  * The layers `ids` name, with their children, effects, images and the tokens they use, as clipboard
- * text. `at` says where each top-level layer sits on its page and how big it shows; the document's
- * own position is relative to a parent, and an auto layout child's is not drawn at all.
+ * text. `at` says where each top-level layer sits on its page, before its own rotation, how big it
+ * shows, and how the frames round it turn it; the document's own position is relative to a parent,
+ * and an auto layout child's is not drawn at all.
  */
-export function copyLayers(doc: Document, ids: string[], at: (id: string) => { x: number; y: number; width: number; height: number }): string {
+export function copyLayers(doc: Document, ids: string[], at: (id: string) => { x: number; y: number; width: number; height: number; turn?: Turn }): string {
   const chosen = new Set(ids);
   const all = new Map(doc.elements.map((l) => [l.id, l]));
   const ancestors = (l: Layer) => {
@@ -80,9 +86,9 @@ export function copyLayers(doc: Document, ids: string[], at: (id: string) => { x
     .map((l) => {
       mapValues(l, note);
       if (!roots.has(l.id)) return { ...l, page: PAGE };
-      const { x, y, width, height } = at(l.id);
-      from[l.id] = { parent: l.parent, width, height };
-      return { ...l, page: PAGE, parent: null, x, y };
+      const { x, y, width, height, turn } = at(l.id);
+      from[l.id] = { parent: l.parent, width, height, ...(turn && { turned: true }) };
+      return { ...(turn ? turnedOut(l, turn) : l), page: PAGE, parent: null, x, y };
     });
   checkShape(elements);
   const clip: Clip = {
@@ -123,7 +129,7 @@ export function readLayers(raw: string): Clip {
   for (const l of doc.elements) {
     const source = l.parent === null && doc.from && Object.hasOwn(doc.from, l.id) ? doc.from[l.id] : null;
     if (source && size(source.width) && size(source.height))
-      from[l.id] = { parent: typeof source.parent === "string" ? source.parent : null, width: source.width, height: source.height };
+      from[l.id] = { parent: typeof source.parent === "string" ? source.parent : null, width: source.width, height: source.height, ...(source.turned === true && { turned: true }) };
   }
   return {
     carbon: "layers",
@@ -156,15 +162,33 @@ function tokenMap(target: Token[], copied: Token[]) {
   return map;
 }
 
-const boxOf = (l: Layer, shown?: Source): Rect => ({
-  left: l.x,
-  top: l.y,
-  right: l.x + (pixels(l.style.width) || shown?.width || 0),
-  bottom: l.y + (pixels(l.style.height) || shown?.height || 0),
+const sizeOf = (l: Layer, shown?: Source) => ({
+  w: pixels(l.style.width) || shown?.width || 0,
+  h: pixels(l.style.height) || shown?.height || 0,
 });
 
-/** Where a paste goes. `origin` is where `parent`'s own coordinates start on the page; `flow` says it is an auto layout. */
-export type PasteTarget = { page: string; parent: string | null; flow?: boolean; area?: Rect; origin: { x: number; y: number } };
+/** The box a layer covers, its own rotation included. */
+const boxOf = (l: Layer, shown?: Source): Rect => {
+  const { x, y, w, h } = rotatedBounds({ x: l.x, y: l.y, ...sizeOf(l, shown) }, degrees(l.style.rotate));
+  return { left: x, top: y, right: x + w, bottom: y + h };
+};
+
+/**
+ * Where a paste goes. `origin` is where `parent`'s own coordinates start on the page, and `turn`
+ * how it and the frames round it turn what they hold; `flow` says it is an auto layout. `area` is
+ * the view, or the parent's box from `origin` as if nothing turned it.
+ */
+export type PasteTarget = { page: string; parent: string | null; flow?: boolean; area?: Rect; origin: { x: number; y: number }; turn?: Turn };
+
+const hundredths = (n: number) => Math.round(n * 100) / 100;
+
+/** A layer on the page, in the coordinates of the frame `target` names and drawn the same there. */
+function placeIn({ origin, turn }: PasteTarget, l: Layer, shown?: Source): Layer {
+  if (!turn) return { ...l, x: l.x - origin.x, y: l.y - origin.y };
+  const { w, h } = sizeOf(l, shown);
+  const centre = localDelta(turn, l.x + w / 2 - origin.x, l.y + h / 2 - origin.y);
+  return { ...turnedIn(l, turn), x: centre.x - w / 2, y: centre.y - h / 2 };
+}
 
 /**
  * A size its parent gave the layer, `100%` or a stretched `auto`, written as the pixels it showed.
@@ -174,7 +198,7 @@ function ownSize(l: Layer, shown: Source, tokens: Token[]): Layer {
   const style = { ...l.style };
   for (const axis of ["width", "height"] as const) {
     const value = resolve(style[axis], tokens) || "auto";
-    if (value === "auto" || value.includes("%")) style[axis] = Math.max(1, Math.round(shown[axis])) + "px";
+    if (value === "auto" || value.includes("%")) style[axis] = Math.max(1, shown.turned ? hundredths(shown[axis]) : Math.round(shown[axis])) + "px";
   }
   return { ...l, style };
 }
@@ -184,10 +208,12 @@ function ownSize(l: Layer, shown: Source, tokens: Token[]): Layer {
  * place on the page while any of them would show in `area` (the view, or the parent's box);
  * otherwise they land centred in it. `ids` are the top-level ones, in the clip's order.
  */
-export function pasteLayers(clip: Clip, target: Token[], { page, parent, flow, area, origin }: PasteTarget): { layers: Layer[]; ids: string[] } {
+export function pasteLayers(clip: Clip, target: Token[], into: PasteTarget): { layers: Layer[]; ids: string[] } {
+  const { page, parent, flow, origin, turn } = into;
+  const area = into.area && { left: into.area.left - origin.x, top: into.area.top - origin.y, right: into.area.right - origin.x, bottom: into.area.bottom - origin.y };
   const roots = clip.elements.filter((l) => l.parent === null).map((l) => {
     const shown = clip.from[l.id];
-    return shown && !flow && shown.parent !== parent ? ownSize(l, shown, clip.tokens) : l;
+    return placeIn(into, shown && !flow && shown.parent !== parent ? ownSize(l, shown, clip.tokens) : l, shown);
   });
   const ready = new Map(roots.map((l) => [l.id, l]));
   // Folded rather than spread: Math.min(...) overflows on a big page.
@@ -208,12 +234,15 @@ export function pasteLayers(clip: Clip, target: Token[], { page, parent, flow, a
   const held = clip.elements.map((l) => (l.parent === null ? { ...ready.get(l.id)!, parent: all.id } : l));
   const { elements, copies: [{ id: allCopy, idMap }] } = duplicateLayer({ ...clip, elements: [all, ...held] }, { id: all.id });
   const fresh = new Set(Object.values(idMap));
+  // A turned layer moves by up to half a pixel each way on whole ones, and out of line with its neighbours.
+  const exact = new Set(roots.filter((l) => turn || clip.from[l.id]?.turned).map((l) => idMap[l.id]));
   const tokens = tokenMap(target, clip.tokens);
   const layers = elements
     .filter((l) => fresh.has(l.id) && l.id !== allCopy)
     .map((l) => {
       const layer = mapValues({ ...l, page }, (v) => tokens.get(v) ?? v);
-      return l.parent === allCopy ? { ...layer, parent, x: Math.round(l.x + dx - origin.x), y: Math.round(l.y + dy - origin.y) } : layer;
+      const round = exact.has(l.id) ? hundredths : Math.round;
+      return l.parent === allCopy ? { ...layer, parent, x: round(l.x + dx), y: round(l.y + dy) } : layer;
     });
   // A value written in can break a rule its token did not, and a file holding it would not open again.
   readDocument(JSON.stringify({ version: 1, pages: [{ ...clip.pages[0], id: page }], elements: layers.map((l) => (l.parent === parent ? { ...l, parent: null } : l)) }));

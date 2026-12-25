@@ -88,6 +88,18 @@ describe("layer clipboard", () => {
     expect(next.elements.find((l) => l.id === ids[0])).toMatchObject({ x: 1313, y: 1150 });
   });
 
+  it("keeps a layer in place when only its turned box reaches the area", () => {
+    const doc = canvas();
+    const bar = newLayer("Rectangle", page(doc), null, 0, 200);
+    bar.style = { ...bar.style, width: "400px", height: "20px", rotate: "90deg" };
+    doc.elements = [bar];
+    const clip = readLayers(copyLayers(doc, [bar.id], () => ({ x: 0, y: 200, width: 400, height: 20 })));
+    // Upright, it spans 190–210 across and 10–410 down.
+    const at = (area: PasteTarget["area"]) => pasteLayers(clip, [], { page: page(doc), parent: null, origin: { x: 0, y: 0 }, area }).layers[0];
+    expect(at({ left: 150, top: 0, right: 250, bottom: 100 })).toMatchObject({ x: 0, y: 200 });
+    expect(at({ left: 0, top: 150, right: 100, bottom: 250 })).toMatchObject({ x: -150, y: 190 });
+  });
+
   it("keeps a copied frame and its child together when both are selected", () => {
     const doc = canvas();
     const clip = readLayers(copyLayers(doc, doc.elements.map((l) => l.id), placed(doc)));
