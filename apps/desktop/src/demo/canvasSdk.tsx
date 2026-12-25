@@ -284,8 +284,14 @@ function Demo() {
             disabled={building}
             onClick={async () => {
               setBuilding(true);
-              await agentBuildsPoster(api.current!, disk);
-              setBuilding(false);
+              try {
+                await agentBuildsPoster(api.current!, disk);
+              } catch (error) {
+                if (!stored.stopped.size) throw error;
+                await disk.rest();
+              } finally {
+                setBuilding(false);
+              }
             }}
           >
             {building ? "Claude is building…" : "Agent builds the poster"}
