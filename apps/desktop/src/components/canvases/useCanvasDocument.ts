@@ -297,6 +297,11 @@ export class CanvasSession {
       if (result.draft && "whole" in result.draft) {
         drafted = await (opened ?? writer!).draft(result.draft);
         if (overtaken()) return;
+      } else if (drafted && opened) {
+        // Handed over, or the next read would be sent the draft again.
+        const text = await writer!.draftText();
+        if (text !== null) drafted = (await opened.draft({ whole: text })) ?? drafted;
+        if (overtaken()) return;
       } else if (!result.draft) writer?.forgetDraft();
       landed = true;
       // Sharing what it can with the board's last one: a draft that says the same thing stays the same object.

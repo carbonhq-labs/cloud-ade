@@ -231,12 +231,17 @@ describe.each(["worker", "no worker"])("a draft sent step by step, with %s", (ki
     disk = canvasContent(set("note", { x: 77 })(readDocument(disk)));
     reads = [];
     await session.load(true);
-    expect(reads.map((read) => read.sent)).toEqual(["steps"]);
+    expect(reads.map((read) => [read.sent, read.canvas])).toEqual([["steps", true]]);
     expect(text(board(session))).toBe(draft!.content);
-    drafts(set("price", { text: "Two" }));
+    const shown = session.get();
     reads = [];
+    onReply = (reply) => void expect(reply.steps).toMatchObject({ patches: "[]" });
     await session.load(true);
-    expect(reads.map((read) => [read.sent, read.canvas])).toEqual([["steps", false]]);
+    onReply = undefined;
+    expect(session.get()).toBe(shown);
+    drafts(set("price", { text: "Two" }));
+    await session.load(true);
+    expect(reads.map((read) => [read.sent, read.canvas])).toEqual(Array(2).fill(["steps", false]));
     expect(text(board(session))).toBe(draft!.content);
   });
 

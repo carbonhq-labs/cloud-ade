@@ -207,6 +207,11 @@ export class CanvasSaveClient {
     if (reply.revision) this.drafted = { doc, revision: reply.revision };
     return doc;
   }
+  /** The exact text of the draft held, for the client that takes over when the canvas under it is saved anew. */
+  async draftText(): Promise<string | null> {
+    if (!this.worker) return this.text.text();
+    return this.request({ type: "draftText" }).then((reply) => reply as string | null, () => null);
+  }
   /** Lets go of a draft that has ended, or that must next come whole. */
   forgetDraft() {
     if (!this.drafted) return;

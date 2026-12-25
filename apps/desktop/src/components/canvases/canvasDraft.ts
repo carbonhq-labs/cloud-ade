@@ -108,6 +108,10 @@ export class DraftText {
     this.held = undefined;
   }
 
+  text() {
+    return this.held ? new TextDecoder().decode(this.held.bytes) : null;
+  }
+
   async take(sent: SentDraft, saved: Saved): Promise<DraftReply> {
     const { held } = this;
     this.held = undefined;

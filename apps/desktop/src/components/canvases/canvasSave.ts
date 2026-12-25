@@ -134,8 +134,9 @@ export type CanvasSaveRequest =
   | { type: "revision" }
   | { type: "plain" }
   | { type: "draft"; sent: SentDraft }
+  | { type: "draftText" }
   | { type: "forgetDraft" };
-export type CanvasSaveReply = CanvasSavePayload | DraftReply | string | boolean | undefined;
+export type CanvasSaveReply = CanvasSavePayload | DraftReply | string | boolean | null | undefined;
 
 export class CanvasSaveState {
   private doc!: Document;
@@ -178,6 +179,8 @@ export class CanvasSaveState {
         return { previous: this.previous, content: this.content };
       case "draft":
         return this.draft.take(request.sent, { raw: this.previous, revision: this.previousRevision, doc: this.doc });
+      case "draftText":
+        return this.draft.text();
       case "forgetDraft":
         this.draft.forget();
         return;
