@@ -52,6 +52,48 @@ pub struct ExportSvg {
     pub out: Option<String>,
 }
 
+/// What a `read` leaves out. A full read crosses as `"args": null`, the one
+/// `read` a server before v47 parses; any other shape needs v47.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "clap", derive(clap::Args))]
+#[serde(from = "Option<ReadScope>", into = "Option<ReadScope>")]
+pub struct ReadOptions {
+    /// Return one page as `{page, layers, tokens}`. This is not a canvas file: never write it back.
+    #[cfg_attr(feature = "clap", arg(long))]
+    pub page: Option<String>,
+    /// Replace embedded images, videos and data URLs in React code with a note of their type and
+    /// size. Without --page, returns `{pages, layers, tokens}`. This is not a canvas file: never write it back.
+    #[cfg_attr(feature = "clap", arg(long))]
+    pub no_images: bool,
+}
+
+impl ReadOptions {
+    /// Whether this read returns less than the whole document.
+    pub fn is_partial(&self) -> bool {
+        self.page.is_some() || self.no_images
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct ReadScope {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    page: Option<String>,
+    #[serde(default)]
+    no_images: bool,
+}
+
+impl From<Option<ReadScope>> for ReadOptions {
+    fn from(scope: Option<ReadScope>) -> Self {
+        scope.map_or_else(Self::default, |s| Self { page: s.page, no_images: s.no_images })
+    }
+}
+
+impl From<ReadOptions> for Option<ReadScope> {
+    fn from(options: ReadOptions) -> Self {
+        options.is_partial().then_some(ReadScope { page: options.page, no_images: options.no_images })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "clap", derive(clap::Subcommand))]
 #[serde(tag = "group", content = "args", rename_all = "kebab-case")]
@@ -176,8 +218,8 @@ pub enum CanvasCommand {
     Archive,
     /// Restore the target canvas to its original folder.
     Restore,
-    /// Read the current document and its revision.
-    Read,
+    /// Read the current document and its revision, or one page of it.
+    Read(ReadOptions),
     /// Undo the latest CLI document edit on this server.
     Undo,
     /// Reapply the last undone CLI edit.
@@ -234,7 +276,7 @@ pub enum PreviewAction {
         out: Option<String>,
     },
     /// Read this session's draft, or the saved canvas before its first edit.
-    Read,
+    Read(ReadOptions),
     /// Preview a layer edit and return its layer ID.
     #[cfg_attr(feature = "clap", command(subcommand))]
     Layer(LayerAction),
@@ -510,7 +552,13 @@ pub enum LayerAction {
         within: Option<String>,
     },
     /// Inspect one layer, including its text runs, and its immediate relationships.
-    Info { id: String },
+    Info {
+        id: String,
+        /// Replace embedded images, videos and data URLs in React code with a note of their type and size.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "clap", arg(long))]
+        no_images: bool,
+    },
     /// List layers on a page or directly under a parent.
     List {
         #[cfg_attr(feature = "clap", arg(long))]
@@ -653,7 +701,13 @@ pub enum EffectAction {
         kind: String,
     },
     /// List a layer's effects.
-    List { layer: String },
+    List {
+        layer: String,
+        /// Replace embedded images, videos and data URLs in React code with a note of their type and size.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "clap", arg(long))]
+        no_images: bool,
+    },
     /// Add an effect at the front of the stack.
     Add { layer: String, kind: String },
     /// Set an effect field, including a token reference.
@@ -827,9 +881,9 @@ pub enum ViewAction {
         #[cfg_attr(feature = "clap", arg(long, requires = "width"))]
         height: Option<f64>,
     },
-    /// Select the open board renderer.
+    /// Select the open board renderer. DOM is the only one the editor runs.
     Renderer {
-        #[cfg_attr(feature = "clap", arg(value_parser = ["Graphics", "DOM", "Compare"]))]
+        #[cfg_attr(feature = "clap", arg(value_parser = ["DOM"]))]
         renderer: String,
     },
     /// Search the visible Theme token list.
@@ -951,6 +1005,19 @@ impl LayerAction {
 }
 
 impl CanvasCommand {
+    /// A read of one page or without media. A server before v47 cannot parse the first and would
+    /// answer `layer info` and `effect list` with the media still in.
+    pub fn needs_partial_read(&self) -> bool {
+        match self {
+            Self::Read(options) | Self::Preview { action: PreviewAction::Read(options), .. } => options.is_partial(),
+            Self::Layer(LayerAction::Info { no_images, .. })
+            | Self::Preview { action: PreviewAction::Layer(LayerAction::Info { no_images, .. }), .. }
+            | Self::Effect(EffectAction::List { no_images, .. })
+            | Self::Preview { action: PreviewAction::Effect(EffectAction::List { no_images, .. }), .. } => *no_images,
+            _ => false,
+        }
+    }
+
     /// Token and page edits inside a preview, which an app before protocol v46 cannot parse.
     pub fn needs_preview_theme(&self) -> bool {
         matches!(self, Self::Preview { action: PreviewAction::Token(_) | PreviewAction::Page(_), .. })

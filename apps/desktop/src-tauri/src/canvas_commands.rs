@@ -1,7 +1,8 @@
 use anyhow::{anyhow, ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use carbon_proto::canvas::{
-    CanvasCommand as Cmd, CanvasRequest, CommentAction, EffectAction, LayerAction, TokenAction,
+    CanvasCommand as Cmd, CanvasRequest, CommentAction, EffectAction, LayerAction, ReadOptions,
+    TokenAction,
 };
 use rquickjs::{CatchResultExt, CaughtError, Function};
 use serde::Deserialize;
@@ -300,6 +301,11 @@ async fn source(req: &CanvasRequest) -> Result<String> {
             .map_err(anyhow::Error::msg)?;
     }
     match &req.command {
+        Cmd::Layer(LayerAction::Code { code: Some(text), .. } | LayerAction::Css { css: Some(text), .. })
+            if text.contains(OMITTED_FROM_CODE) =>
+        {
+            anyhow::bail!("This source came from a read with --no-images, so its embedded files are missing. Run layer info without it, and edit that.")
+        }
         Cmd::Comment(_) => Ok(req.session_id.clone().unwrap_or_else(|| "user".into())),
         Cmd::ImportFigma { url, .. } => figma::source(url).await,
         Cmd::Token(TokenAction::Import {
@@ -475,7 +481,135 @@ async fn document(req: CanvasRequest, sink: &Sink) -> Result<Value> {
             json!({"project": key.0, "folder": key.1, "canvas": key.2}),
         )?;
     }
-    Ok(json!({"revision": next, "data": result.data}))
+    answer(&req.command, next, result.data)
+}
+
+/// Wraps a command's answer, leaving out what a partial read asked to.
+fn answer(command: &Cmd, revision: String, data: Value) -> Result<Value> {
+    let no_images = matches!(
+        command,
+        Cmd::Read(ReadOptions { no_images: true, .. })
+            | Cmd::Layer(LayerAction::Info { no_images: true, .. })
+            | Cmd::Effect(EffectAction::List { no_images: true, .. })
+    );
+    let mut partial = serde_json::Map::new();
+    let mut data = match command {
+        Cmd::Read(options) if options.is_partial() => {
+            if let Some(page) = &options.page {
+                partial.insert("page".into(), json!(page));
+            }
+            partial_document(data, options.page.as_deref())?
+        }
+        _ => data,
+    };
+    if no_images {
+        partial.insert("omittedMedia".into(), json!(omit_media(&mut data)));
+    }
+    if partial.is_empty() {
+        return Ok(json!({"revision": revision, "data": data}));
+    }
+    Ok(json!({"revision": revision, "partial": partial, "data": data}))
+}
+
+/// Layers go under `layers`, never `elements`: every version refuses a canvas file without
+/// `elements`, so a partial read written over one cannot load with the rest gone.
+fn partial_document(mut doc: Value, page: Option<&str>) -> Result<Value> {
+    let mut layers = doc["elements"].take();
+    let Some(page) = page else {
+        let mut read = json!({"pages": doc["pages"].take(), "layers": layers, "tokens": doc["tokens"].take()});
+        if doc["dividers"].is_array() {
+            read["dividers"] = doc["dividers"].take();
+        }
+        return Ok(read);
+    };
+    let found = doc["pages"]
+        .as_array_mut()
+        .and_then(|pages| pages.iter_mut().find(|p| p["id"] == page))
+        .with_context(|| format!("No page {page} in this canvas. Run page list for page IDs."))?
+        .take();
+    if let Some(layers) = layers.as_array_mut() {
+        layers.retain(|l| l["page"] == page);
+    }
+    Ok(json!({"page": found, "layers": layers, "tokens": doc["tokens"].take()}))
+}
+
+/// Ends every note left in React source, so `source` can refuse it on the way back.
+const OMITTED_FROM_CODE: &str = ": this code is incomplete]";
+
+/// Replaces embedded media with its type and size, and counts what it replaced. By key, since a
+/// layer's text may hold a data URL as words.
+fn omit_media(value: &mut Value) -> usize {
+    match value {
+        Value::Array(items) => items.iter_mut().map(omit_media).sum(),
+        Value::Object(fields) => fields
+            .iter_mut()
+            .map(|(key, value)| match (key.as_str(), value) {
+                ("image" | "video" | "poster", Value::String(url)) => match data_url(url, 0) {
+                    Some(media) => {
+                        *url = format!("omitted {}, {} KB", media.kind, media.kilobytes);
+                        1
+                    }
+                    None => 0,
+                },
+                ("code" | "css", Value::String(source)) => omit_media_in_code(source),
+                (_, value) => omit_media(value),
+            })
+            .sum(),
+        _ => 0,
+    }
+}
+
+fn omit_media_in_code(source: &mut String) -> usize {
+    let (mut kept, mut copied, mut from, mut omitted) = (String::new(), 0, 0, 0);
+    while let Some(found) = source[from..].find("data:") {
+        let start = from + found;
+        let Some(media) = data_url(source, start) else {
+            from = start + "data:".len();
+            continue;
+        };
+        kept.push_str(&source[copied..start]);
+        kept.push_str(&format!("[omitted {}, {} KB{OMITTED_FROM_CODE}", media.kind, media.kilobytes));
+        (copied, from) = (media.end, media.end);
+        omitted += 1;
+    }
+    if omitted > 0 {
+        kept.push_str(&source[copied..]);
+        *source = kept;
+    }
+    omitted
+}
+
+struct DataUrl {
+    kind: String,
+    kilobytes: usize,
+    end: usize,
+}
+
+/// Reads the data URL at `start`. One without base64 may hold any character, so it needs the quote
+/// or bracket that opened it to say where it ends. A payload the code computes is left alone.
+fn data_url(source: &str, start: usize) -> Option<DataUrl> {
+    let head = start + source[start..].starts_with("data:").then_some("data:".len())?;
+    let length = source[head..].find(|c: char| !(c.is_ascii_alphanumeric() || "/+.-;=_".contains(c)))?;
+    let header = &source[head..head + length];
+    let body = source[head + length..].strip_prefix(',')?;
+    let kind = header.split(';').next().filter(|kind| kind.contains('/'))?;
+    let (payload, bytes) = if header.ends_with(";base64") {
+        let end = body.find(|c: char| !(c.is_ascii_alphanumeric() || "+/=_-%".contains(c))).unwrap_or(body.len());
+        (&body[..end], end / 4 * 3)
+    } else {
+        ["image/", "video/", "audio/", "font/"].iter().any(|family| kind.starts_with(family)).then_some(())?;
+        let open = source[..start].chars().next_back().filter(|c| "\"'`(".contains(*c))?;
+        let close = if open == '(' { ')' } else { open };
+        let escapes = |text: &str| text.len() - text.trim_end_matches('\\').len();
+        let escaped = escapes(&source[..start - 1]) % 2 == 1;
+        let end = body.match_indices(close).map(|(at, _)| at).find(|at| (escapes(&body[..*at]) % 2 == 1) == escaped)?;
+        let payload = if escaped { &body[..end - 1] } else { &body[..end] };
+        (payload, payload.len())
+    };
+    if payload.is_empty() || payload.contains("${") {
+        return None;
+    }
+    Some(DataUrl { kind: kind.into(), kilobytes: bytes.div_ceil(1024), end: head + length + 1 + payload.len() })
 }
 
 #[derive(Clone)]
@@ -793,7 +927,7 @@ async fn preview(
             ImportSvg(a) => Cmd::ImportSvg(a),
             Screenshot { id, scale, out } => Cmd::Screenshot { id, scale, out },
             ExportSvg(a) => Cmd::ExportSvg(a),
-            Read => Cmd::Read,
+            Read(options) => Cmd::Read(options),
             Layer(action) => Cmd::Layer(action),
             Effect(action) => Cmd::Effect(action),
             Token(action) => Cmd::Token(action),
@@ -825,7 +959,7 @@ async fn preview(
             slot.draft.send_modify(|draft| wait_for_reader(draft, false));
             preview_changed(&key, sink)?;
         }
-        Ok(json!({"revision": next, "data": result.data}))
+        answer(&req.command, next, result.data)
     }
     .await;
     if slot.draft.borrow().is_none() {
@@ -1057,7 +1191,7 @@ async fn dispatch(req: CanvasRequest, sink: &Sink) -> Result<Value> {
         ensure!(
             matches!(
                 &req.command,
-                Read | Fonts { used: true, .. } | ImportFigma { .. } | ImportSvg(_)
+                Read(_) | Fonts { used: true, .. } | ImportFigma { .. } | ImportSvg(_)
                     | Screenshot { .. }
                     | Export { .. }
                     | ExportSvg(_)
@@ -1272,6 +1406,128 @@ mod preview_tests {
     use super::*;
     use std::sync::{Arc, Mutex as StdMutex};
 
+    fn two_pages() -> Value {
+        let png = "data:image/png;base64,".to_owned() + &"A".repeat(4096);
+        json!({
+            "version": 1,
+            "pages": [{"id": "p1", "name": "One", "background": "#fff"}, {"id": "p2", "name": "Two", "background": "#fff"}],
+            "dividers": [{"id": "d1", "index": 1}],
+            "tokens": [{"id": "t1", "kind": "Color", "name": "Ink", "value": "#000"}],
+            "elements": [
+                {"id": "a", "page": "p1", "parent": null, "name": "Photo", "kind": "Rectangle", "text": "", "x": 0, "y": 0, "style": {},
+                 "effects": [{"id": "e1", "kind": "Fill", "enabled": true, "fields": {"type": "Image", "image": png}}]},
+                {"id": "b", "page": "p2", "parent": null, "name": "Clip", "kind": "Video", "text": "", "x": 0, "y": 0, "style": {},
+                 "effects": [{"id": "e2", "kind": "Fill", "enabled": true, "fields": {"type": "Solid", "image": ""}}],
+                 "video": "data:video/mp4;base64,AAAA", "poster": png},
+                {"id": "c", "page": "p2", "parent": null, "name": "Card", "kind": "React", "text": "", "x": 0, "y": 0, "style": {}, "effects": [],
+                 "code": format!("export default () => <img src=\"{png}\" />"), "css": format!(".a {{ background: url({png}) }}")},
+                {"id": "d", "page": "p1", "parent": null, "name": "Words", "kind": "Text", "text": "data:image/png;base64,AAAA", "x": 0, "y": 0, "style": {}, "effects": []},
+            ],
+        })
+    }
+
+    fn read(page: Option<&str>, no_images: bool) -> Cmd {
+        Cmd::Read(ReadOptions { page: page.map(str::to_owned), no_images })
+    }
+
+    #[test]
+    fn a_partial_read_never_loads_as_a_canvas_even_with_its_version_back() {
+        let doc = two_pages();
+        evaluate(&doc.to_string(), &read(None, false), "").expect("the whole document loads");
+        for command in [read(Some("p2"), false), read(None, true), read(Some("p2"), true)] {
+            let mut data = answer(&command, "r".into(), doc.clone()).unwrap()["data"].take();
+            assert!(data.get("elements").is_none() && data.get("version").is_none());
+            data["version"] = json!(1);
+            let error = evaluate(&data.to_string(), &read(None, false), "").err().expect("a partial read must not load");
+            assert!(error.to_string().contains("Unsupported canvas format"), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_page_read_keeps_that_page_and_the_tokens() {
+        let doc = two_pages();
+        assert_eq!(answer(&read(None, false), "r".into(), doc.clone()).unwrap(), json!({"revision": "r", "data": doc}));
+        let page = answer(&read(Some("p2"), false), "r".into(), doc.clone()).unwrap();
+        assert_eq!(page["partial"], json!({"page": "p2"}));
+        assert_eq!(page["data"], json!({"page": doc["pages"][1], "layers": [doc["elements"][1], doc["elements"][2]], "tokens": doc["tokens"]}));
+        let missing = answer(&read(Some("nope"), false), "r".into(), doc).unwrap_err();
+        assert!(missing.to_string().contains("page list"));
+    }
+
+    #[test]
+    fn no_images_leaves_out_media_wherever_it_sits() {
+        let doc = two_pages();
+        let lean = answer(&read(None, true), "r".into(), doc.clone()).unwrap();
+        assert_eq!(lean["partial"], json!({"omittedMedia": 5}));
+        let data = &lean["data"];
+        assert_eq!(data["pages"], doc["pages"]);
+        assert_eq!(data["dividers"], doc["dividers"]);
+        assert_eq!(data["layers"][0]["effects"][0]["fields"]["image"], "omitted image/png, 3 KB");
+        assert_eq!(data["layers"][1]["effects"][0]["fields"]["image"], "");
+        assert_eq!(data["layers"][1]["video"], "omitted video/mp4, 1 KB");
+        assert_eq!(data["layers"][2]["code"], "export default () => <img src=\"[omitted image/png, 3 KB: this code is incomplete]\" />");
+        assert_eq!(data["layers"][2]["css"], ".a { background: url([omitted image/png, 3 KB: this code is incomplete]) }");
+        assert_eq!(data["layers"][3], doc["elements"][3], "text that spells a data URL is words");
+
+        let info = |no_images| Cmd::Layer(LayerAction::Info { id: "a".into(), no_images });
+        let list = |no_images| Cmd::Effect(EffectAction::List { layer: "a".into(), no_images });
+        let effects = &doc["elements"][0]["effects"];
+        assert_eq!(answer(&info(false), "r".into(), doc["elements"][0].clone()).unwrap(), json!({"revision": "r", "data": doc["elements"][0]}));
+        assert_eq!(answer(&list(false), "r".into(), effects.clone()).unwrap(), json!({"revision": "r", "data": effects}));
+        for (command, data, image) in [
+            (info(true), &doc["elements"][0], "/data/effects/0/fields/image"),
+            (list(true), effects, "/data/0/fields/image"),
+        ] {
+            let lean = answer(&command, "r".into(), data.clone()).unwrap();
+            assert_eq!(lean["partial"], json!({"omittedMedia": 1}));
+            assert_eq!(lean.pointer(image).unwrap(), "omitted image/png, 3 KB");
+        }
+    }
+
+    #[test]
+    fn data_urls_in_code_end_where_their_quotes_do() {
+        let omitted = |source: &str| {
+            let mut source = source.to_owned();
+            (omit_media_in_code(&mut source), source)
+        };
+        let note = "[omitted image/svg+xml, 1 KB: this code is incomplete]";
+        for (before, after) in [
+            (r#"a="data:image/svg+xml,<svg fill='red'/>"; b()"#, format!(r#"a="{note}"; b()"#)),
+            (r#"a="url(\"data:image/svg+xml;utf8,<svg/>\")"; b()"#, format!(r#"a="url(\"{note}\")"; b()"#)),
+            ("a { b: url(data:image/svg+xml,%3Csvg/%3E) } é", format!("a {{ b: url({note}) }} é")),
+            ("['data:image/svg+xml;base64,AAAA','data:image/svg+xml;base64,AAAA']", format!("['{note}','{note}']")),
+        ] {
+            assert_eq!(omitted(before), (before.matches("data:").count(), after));
+        }
+        for code in [
+            "({ data:image/total, rest })",
+            "`data:image/png;base64,${bytes}`",
+            "`data:image/svg+xml,<svg>${body}</svg>`",
+            r#"import("data:text/javascript,export default 1")"#,
+            r#"x.startsWith("data:image/")"#,
+            "const data: string = ''",
+        ] {
+            assert_eq!(omitted(code), (0, code.to_owned()));
+        }
+    }
+
+    #[tokio::test]
+    async fn source_with_its_media_left_out_is_refused_on_the_way_back() {
+        let mut layer = json!({"code": "<img src='data:image/png;base64,AAAA' />"});
+        assert_eq!(omit_media(&mut layer), 1);
+        let text = layer["code"].as_str().map(str::to_owned);
+        for command in [
+            LayerAction::Code { id: "a".into(), code: text.clone(), file: None, stdin: None },
+            LayerAction::Css { id: "a".into(), css: text, file: None, stdin: None, clear: false },
+        ] {
+            let req = CanvasRequest {
+                session_id: None, project: String::new(), folder: String::new(), canvas: None, revision: None,
+                viewport: None, board_size: None, board_font: None, command: Cmd::Layer(command),
+            };
+            assert!(source(&req).await.unwrap_err().to_string().contains("--no-images"));
+        }
+    }
+
     #[tokio::test]
     async fn failed_agent_command_releases_its_canvas_activity() {
         let events = Arc::new(StdMutex::new(Vec::new()));
@@ -1290,7 +1546,7 @@ mod preview_tests {
             viewport: None,
             board_size: None,
             board_font: None,
-            command: Cmd::Read,
+            command: Cmd::Read(Default::default()),
         };
         assert!(request(req.clone(), &sink).await.is_err());
         req.session_id = None;
@@ -1535,17 +1791,17 @@ mod preview_tests {
     #[test]
     fn a_document_past_the_quickjs_limits_is_outgrown() {
         let raw = format!(r#"{{"version":1,"elements":[{}{{}}]}}"#, "{},".repeat(6_000_000));
-        let error = evaluate(&raw, &Cmd::Read, "").err().unwrap();
+        let error = evaluate(&raw, &Cmd::Read(Default::default()), "").err().unwrap();
         assert!(error.is::<Outgrown>(), "{error}");
         // One long embedded image runs out inside its validating regexp, with a message of its own.
         let layer = json!({"id":"photo", "page":"page-1", "parent":null, "name":"Photo", "kind":"Rectangle",
             "text":"", "x":0, "y":0, "style":{}, "effects":[{"id":"fill", "kind":"Fill", "enabled":true,
             "fields":{"image":format!("data:image/png;base64,{}", "iVBORw0K".repeat(10 << 17))}}]});
         let raw = json!({"version":1, "elements":[layer]}).to_string();
-        let error = evaluate(&raw, &Cmd::Read, "").err().unwrap();
+        let error = evaluate(&raw, &Cmd::Read(Default::default()), "").err().unwrap();
         assert!(error.is::<Outgrown>(), "{error}");
         // A document's own fault still reads as that, never as a size problem.
-        let error = evaluate(r#"{"version":2}"#, &Cmd::Read, "").err().unwrap();
+        let error = evaluate(r#"{"version":2}"#, &Cmd::Read(Default::default()), "").err().unwrap();
         assert!(error.to_string().contains("Unsupported canvas format"), "{error}");
     }
 
@@ -1841,7 +2097,7 @@ pub(crate) async fn generate_image(
     }
     let location = json!({"project":project,"folder":folder,"canvas":canvas});
     let placement = json!({"layer":layer,"fill":fill});
-    let task = format!("The user explicitly requests one generated image and acknowledges a normal task with this agent's usual tools and project permissions. This is not restricted to image tools. Use your actual image-generation tool and current model. Install nothing, request no keys, and do not use an API-key fallback. If the tool or account cannot generate, report the exact failure and stop. Image description: {}\nCanvas location: {}. Target: {}. Read this canvas to find the active page ID. After the tool returns a PNG, run carbon canvas with that project, folder and canvas, then store-generated --file TOOL_OUTPUT_PATH --page PAGE_ID (and --layer/--fill when specified). Carbon must save the bytes and place the image; do not write directly to .carbon/canvas-media or substitute another placement command. A submitted task is not a saved image. Report success only after store-generated returns saved:true. Do not generate additional images without another explicit request.", json!(prompt), location, placement);
+    let task = format!("The user explicitly requests one generated image and acknowledges a normal task with this agent's usual tools and project permissions. This is not restricted to image tools. Use your actual image-generation tool and current model. Install nothing, request no keys, and do not use an API-key fallback. If the tool or account cannot generate, report the exact failure and stop. Image description: {}\nCanvas location: {}. Target: {}. Run carbon canvas with that project, folder and canvas, then view state: its page field is the active page ID. After the tool returns a PNG, run carbon canvas with that project, folder and canvas, then store-generated --file TOOL_OUTPUT_PATH --page PAGE_ID (and --layer/--fill when specified). Carbon must save the bytes and place the image; do not write directly to .carbon/canvas-media or substitute another placement command. A submitted task is not a saved image. Report success only after store-generated returns saved:true. Do not generate additional images without another explicit request.", json!(prompt), location, placement);
     Ok(json!({"status":"ready", "prompt":task}))
 }
 
