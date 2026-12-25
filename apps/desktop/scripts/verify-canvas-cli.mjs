@@ -417,7 +417,10 @@ try {
   // A column that hugs keeps hugging, or its child in % would get a height to fill and push the next one down.
   const hugging = run(["preview", "layer", "html", page, "--markup", '<div style="width:300px;height:200px">' +
     '<div style="display:flex;flex-direction:column;width:100px"><div style="width:40px;height:50%"></div><div style="width:40px;height:40px"></div></div>' +
-    '<div style="position:absolute;left:150px;top:0px;width:20px;height:20px"></div></div>']).data.ids;
+    '<div style="width:20px;height:20px"></div></div>']).data.ids;
+  run(["preview", "layer", "flow", hugging[0], "free"]);
+  run(["preview", "layer", "move", hugging[4], "150", "0"]);
+  assert.equal(measured(hugging[2]).height, 0);
   const drawnAt = hugging.slice(1).map(measured);
   const [around] = run(["preview", "layer", "group", hugging[1], hugging[4]]).data.ids;
   assert.deepEqual(hugging.slice(1).map(measured), drawnAt);
