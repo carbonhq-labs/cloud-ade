@@ -2138,8 +2138,10 @@ export async function runChecks({
     await frame();
     ok("a video survives reopen", disk.read().elements.find((l) => l.id === clip.id)?.video === clip.video);
     // An agent's new video stays under its skeleton until the agent's cursor has reached it.
-    await disk.draft((d) => ({ ...d, elements: [...d.elements, { ...d.elements.find((l) => l.id === clip.id)!, id: "agent-clip", name: "Agent clip", x: 40 }] }));
+    // Its page is up first: the cursor passes over a layer the board has not drawn yet.
     api().setPage("videos");
+    await frame();
+    await disk.draft((d) => ({ ...d, elements: [...d.elements, { ...d.elements.find((l) => l.id === clip.id)!, id: "agent-clip", name: "Agent clip", x: 40 }] }));
     await until(() => !!document.querySelector('[data-layer="agent-clip"][data-building]'), 3000);
     const building = document.querySelector<HTMLElement>('[data-layer="agent-clip"][data-building] > .cs-video');
     ok("a video an agent is still building stays hidden", !!building && getComputedStyle(building).visibility === "hidden", building ? getComputedStyle(building).visibility : "no skeleton");
