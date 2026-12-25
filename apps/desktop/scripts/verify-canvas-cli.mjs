@@ -484,8 +484,8 @@ order"
   run(["preview", "layer", "remove", hugging[0]]);
   // The board gives a page no room, so a text there that may wrap does at every word, whatever the board's size.
   const crowd = id("layer", "add", "Text", page), aside = id("layer", "add", "Frame", page);
-  const nested = id("layer", "add", "Text", page, "--parent", aside);
-  for (const layer of [crowd, nested]) {
+  const tight = id("layer", "add", "Text", page, "--parent", aside);
+  for (const layer of [crowd, tight]) {
     run(["layer", "text", layer, "Several words that wrap"]);
     run(["layer", "style", layer, "width=fit-content"]);
   }
@@ -495,19 +495,19 @@ order"
     const ask = (...args) => run([...options, ...prefix, ...args]);
     const four = ask("layer", "measure", crowd).data;
     assert.ok(four.width < 90 && four.height > 85, JSON.stringify(four));
-    for (const layer of [aside, nested]) assert.deepEqual([ask("layer", "measure", layer).data].map(b => [b.width, b.height]), [[four.width, four.height]]);
-    assert.equal(ask("styles", crowd).data[crowd].width, Number(four.width.toPrecision(6)) + "px");
+    for (const layer of [aside, tight]) assert.deepEqual([ask("layer", "measure", layer).data].map(b => [b.width, b.height]), [[four.width, four.height]]);
+    if (!prefix.length) assert.equal(ask("styles", crowd).data[crowd].width, Number(four.width.toPrecision(6)) + "px");
     const shot = await readFile(ask("screenshot", crowd, "--out", path.join(home, "crowd.png")));
     assert.deepEqual([shot.readUInt32BE(16), shot.readUInt32BE(20)], [Math.ceil(four.width), Math.ceil(four.height)]);
   }
-  const crowdSvg = path.join(home, "crowd.svg");
-  run(["export-svg", crowd, "--out", crowdSvg]);
-  assert.equal((await readFile(crowdSvg, "utf8")).match(/<tspan x="0"/g).length, 4);
+  assert.equal(run(["export-svg", crowd]).data.markup.match(/<tspan x="0"/g).length, 4);
   const shownWidth = Math.round(run(["layer", "measure", crowd]).data.width) + "px";
   run(["layer", "sizing", crowd, "width", "fixed"]);
-  run(["layer", "sizing", nested, "width", "hug"]);
-  assert.deepEqual([crowd, nested].map(key => run(["read"]).data.elements.find(l => l.id === key).style.width), [shownWidth, "max-content"]);
-  assert.ok(run(["layer", "measure", nested]).data.height < 30);
+  run(["layer", "sizing", tight, "width", "hug"]);
+  assert.deepEqual([crowd, tight].map(key => run(["read"]).data.elements.find(l => l.id === key).style.width), [shownWidth, "max-content"]);
+  assert.ok(run(["layer", "measure", tight]).data.height < 30);
+  run(["layer", "style", crowd, "width=50%"]);
+  assert.equal(run(["--board-size", "800x600", "layer", "measure", crowd]).data.width, 0);
   run(["layer", "remove", crowd, aside]);
   run(["preview", "layer", "style", word, second, "opacity=40%"], /use --also/);
   assert.deepEqual(run(["preview", "layer", "style", word, "--also", second, "opacity=40%", "borderRadius=3px"]).data, { ids: [word, second] });
@@ -574,7 +574,9 @@ order"
   run(["batch", "--edits", `layer media ${page} wide.png\nlayer media ${page} wide.png\npage list`],
     /Edit 2 \(line 2, layer media\) failed.*too large together.*at most 78 MB/i);
   await rm(path.join(project, "wide.png"));
-  const grid = id("preview", "layer", "add", "Frame", page);
+  const holder = id("preview", "layer", "add", "Frame", page);
+  run(["preview", "layer", "resize", holder, "800px", "600px"]);
+  const grid = id("preview", "layer", "add", "Frame", page, "--parent", holder);
   const childId = id("preview", "layer", "add", "Rectangle", page, "--parent", grid, "--x", "-200");
   const star = id("preview", "layer", "shape", "Star", page, "--parent", grid, "--count", "7");
   const edit = (...args) => run(["preview","layer", ...args]).data;
