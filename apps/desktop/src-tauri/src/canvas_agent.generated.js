@@ -823,6 +823,12 @@ var CanvasAgent = (function(exports) {
 		}
 		return result.join(" ");
 	}
+	var saved = "(?:0|-?(?:[1-9]\\d{0,11}(?:\\.\\d{0,2}[1-9])?|0\\.\\d{0,2}[1-9]))";
+	var savedPath = new RegExp(`^M${saved} ${saved}(?: [ML]${saved} ${saved}| C${saved}(?: ${saved}){5}| Z(?= M|$))*$`);
+	/** Whether `normalizePath` would return `d` as it is, told without rebuilding it where it can be. */
+	function isNormalizedPath(d) {
+		return typeof d === "string" && d.length <= 5e5 && savedPath.test(d) || normalizePath(d) === d;
+	}
 	function parsePath(d) {
 		const paths = [];
 		let sub, last;
@@ -1288,10 +1294,30 @@ var CanvasAgent = (function(exports) {
 	function validPath(l, normalized) {
 		if (l.kind !== "Vector") return !Object.hasOwn(l, "path");
 		const p = l.path;
-		return p && [p.width, p.height].every((n) => Number.isFinite(n) && n > 0) && pixels(l.style.width) === p.width && pixels(l.style.height) === p.height && ["nonzero", "evenodd"].includes(p.fillRule) && (normalized.has(p.d) || normalizePath(p.d) === p.d && !!normalized.add(p.d));
+		return p && [p.width, p.height].every((n) => Number.isFinite(n) && n > 0) && pixels(l.style.width) === p.width && pixels(l.style.height) === p.height && ["nonzero", "evenodd"].includes(p.fillRule) && (normalized.has(p.d) || isNormalizedPath(p.d) && !!normalized.add(p.d));
 	}
 	function readDocument(raw) {
-		const doc = JSON.parse(raw);
+		return checkDocument(JSON.parse(raw));
+	}
+	/**
+	* The text of a document edited from `raw`, which `readDocument` has already accepted. Checks the
+	* layers whose saved text the edit changed, and the pages, tokens, ids and parents of them all.
+	*/
+	function editedContent(raw, doc) {
+		const before = new Map(JSON.parse(raw).elements.map((l) => [l.id, l]));
+		const changed = [];
+		for (const layer of doc.elements) {
+			const text = JSON.stringify(layer);
+			if (text !== JSON.stringify(before.get(layer.id))) changed.push(JSON.parse(text));
+		}
+		const { elements, ...rest } = doc;
+		checkDocument({
+			...JSON.parse(JSON.stringify(rest)),
+			elements
+		}, changed);
+		return JSON.stringify(doc, null, 2) + "\n";
+	}
+	function checkDocument(doc, unchecked = doc?.elements) {
 		if (doc?.version !== 1 || !Array.isArray(doc.elements)) throw Error("Unsupported canvas format.");
 		doc.pages ??= [{
 			id: "page-1",
@@ -1304,7 +1330,7 @@ var CanvasAgent = (function(exports) {
 		const unique = (items) => new Set(items.map((i) => i.id)).size === items.length;
 		const normalized = /* @__PURE__ */ new Set();
 		const validEffect = (e) => e && validId(e.id) && effectTypes.includes(e.kind) && typeof e.enabled === "boolean" && strings(e.fields) && (e.kind !== "Stroke" || validStroke(e.fields)) && Object.entries(e.fields).every(([key, value]) => key === "image" ? !value || embeddedImage.test(value) : localCssValue(value)) && (e.stops === void 0 || Array.isArray(e.stops) && e.stops.every((s) => s && validId(s.id) && typeof s.color === "string" && typeof s.at === "string" && localCssValue(s.color) && localCssValue(s.at)) && unique(e.stops));
-		if (!Array.isArray(doc.pages) || !doc.pages.length || !Array.isArray(doc.tokens) || !doc.pages.every((p) => p && validId(p.id) && (p.icon === void 0 || pageIcons.includes(p.icon)) && typeof p.name === "string" && typeof p.background === "string" && localCssValue(p.background) && (p.strokes === void 0 || Array.isArray(p.strokes) && p.strokes.every((s) => s && validId(s.id) && Array.isArray(s.points) && s.points.length > 0 && s.points.every((pt) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite))) && unique(p.strokes)) && (p.comments === void 0 || Array.isArray(p.comments) && p.comments.every((c) => c && validId(c.id) && Number.isFinite(c.x) && Number.isFinite(c.y) && typeof c.text === "string" && (c.status === void 0 || ["open", "resolved"].includes(c.status)) && (c.author == null || typeof c.author === "string") && (c.timestamp == null || typeof c.timestamp === "string") && (c.replies === void 0 || Array.isArray(c.replies) && c.replies.every((r) => r && typeof r.text === "string" && typeof r.author === "string" && typeof r.timestamp === "string"))) && unique(p.comments)) && (p.opacity === void 0 || typeof p.opacity === "string" && localCssValue(p.opacity))) || !doc.tokens.every((t) => t && validId(t.id) && Object.hasOwn(tokenDefaults, t.kind) && typeof t.value === "string" && localCssValue(t.value) && typeof t.name === "string") || !doc.elements.every((l) => l && validId(l.id) && (l.parent === null || validId(l.parent)) && typeof l.name === "string" && typeof l.text === "string" && (l.group === void 0 || l.group === true && l.kind === "Frame") && (l.runs === void 0 || l.kind === "Text" && validRuns(l.text, l.runs)) && Number.isFinite(l.x) && Number.isFinite(l.y) && [
+		if (!Array.isArray(doc.pages) || !doc.pages.length || !Array.isArray(doc.tokens) || !doc.pages.every((p) => p && validId(p.id) && (p.icon === void 0 || pageIcons.includes(p.icon)) && typeof p.name === "string" && typeof p.background === "string" && localCssValue(p.background) && (p.strokes === void 0 || Array.isArray(p.strokes) && p.strokes.every((s) => s && validId(s.id) && Array.isArray(s.points) && s.points.length > 0 && s.points.every((pt) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite))) && unique(p.strokes)) && (p.comments === void 0 || Array.isArray(p.comments) && p.comments.every((c) => c && validId(c.id) && Number.isFinite(c.x) && Number.isFinite(c.y) && typeof c.text === "string" && (c.status === void 0 || ["open", "resolved"].includes(c.status)) && (c.author == null || typeof c.author === "string") && (c.timestamp == null || typeof c.timestamp === "string") && (c.replies === void 0 || Array.isArray(c.replies) && c.replies.every((r) => r && typeof r.text === "string" && typeof r.author === "string" && typeof r.timestamp === "string"))) && unique(p.comments)) && (p.opacity === void 0 || typeof p.opacity === "string" && localCssValue(p.opacity))) || !doc.tokens.every((t) => t && validId(t.id) && Object.hasOwn(tokenDefaults, t.kind) && typeof t.value === "string" && localCssValue(t.value) && typeof t.name === "string") || !unchecked.every((l) => l && validId(l.id) && (l.parent === null || validId(l.parent)) && typeof l.name === "string" && typeof l.text === "string" && (l.group === void 0 || l.group === true && l.kind === "Frame") && (l.runs === void 0 || l.kind === "Text" && validRuns(l.text, l.runs)) && Number.isFinite(l.x) && Number.isFinite(l.y) && [
 			"Frame",
 			"Rectangle",
 			"Text",
@@ -30075,11 +30101,9 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			default: throw Error("Unknown document action.");
 		}
 		if (args.op === "list" || args.op === "presets" || group === "comment" && args.op === "show") return JSON.stringify({ data });
-		const content = JSON.stringify(doc, null, 2) + "\n";
-		readDocument(content);
 		return JSON.stringify({
 			data,
-			content
+			content: editedContent(raw, doc)
 		});
 	}
 	var HUG = [
@@ -31163,12 +31187,10 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	function requireValue(ok, message) {
 		if (!ok) throw Error(message);
 	}
-	function result(doc, data) {
-		const content = JSON.stringify(doc, null, 2) + "\n";
-		readDocument(content);
+	function result(raw, doc, data) {
 		return JSON.stringify({
 			data,
-			content
+			content: editedContent(raw, doc)
 		});
 	}
 	function selected(doc, id) {
@@ -31191,7 +31213,8 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		requireValue(Number.isInteger(count) && count >= 3 && count <= 1024, "Choose a count from 3 to 1024.");
 		return changeShapeCount(layer, count);
 	}
-	function draw(doc, a) {
+	function draw(raw, a) {
+		const doc = readDocument(raw);
 		let layer;
 		if (a.op === "shape") {
 			requireValue(isShapeTool(a.kind), "Unknown shape.");
@@ -31217,7 +31240,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			layer = drawnVector(a.page, a.parent, [path], 0, true);
 		}
 		doc.elements.push(layer);
-		return result(doc, { id: layer.id });
+		return result(raw, doc, { id: layer.id });
 	}
 	function editPoint(doc, layer, paths, a) {
 		const path = paths[a.subpath], p = path?.points[a.index];
@@ -31264,7 +31287,8 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		requireValue(next, "Choose a paint with a color.");
 		return next;
 	}
-	function effectEdit(doc, a) {
+	function effectEdit(raw, a) {
+		const doc = readDocument(raw);
 		const layer = selected(doc, a.layer);
 		const effect = layer.effects.find((e) => e.id === a.id);
 		requireValue(effect, "Unknown effect.");
@@ -31288,7 +31312,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			requireValue(Number.isInteger(a.index) && rows[a.index], "Section index is out of range.");
 			layer.effects = reorder(layer.effects, kinds, rows.indexOf(effect), a.index);
 		}
-		return result(doc, { id: effect.id });
+		return result(raw, doc, { id: effect.id });
 	}
 	/**
 	* The headless board can't run components, so a React layer that hugs its content
@@ -31349,13 +31373,13 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			});
 			return JSON.stringify({ data: styles });
 		}
-		if (group === "effect" && ["opacity", "reorder"].includes(a.op)) return effectEdit(readDocument(raw), a);
+		if (group === "effect" && ["opacity", "reorder"].includes(a.op)) return effectEdit(raw, a);
 		if (group !== "layer" && !(group === "export-svg" && board)) return execute(raw, command, input);
 		if ([
 			"shape",
 			"pen",
 			"pencil"
-		].includes(a.op)) return draw(readDocument(raw), a);
+		].includes(a.op)) return draw(raw, a);
 		if (group !== "export-svg" && ![
 			"measure",
 			"points",
@@ -31567,7 +31591,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				break;
 			}
 		}
-		return result(doc, { id: layer.id });
+		return result(raw, doc, { id: layer.id });
 	}
 	function run(raw, command, input) {
 		return apply(raw, command, input, null);
@@ -31579,7 +31603,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			const { elements, copies } = duplicateLayer(doc, args);
 			doc.elements = elements;
 			await checkCanvasImportSize(doc, location, true);
-			return result(doc, { copies });
+			return result(raw, doc, { copies });
 		}
 		const fonts = document.createElement("style");
 		fonts.textContent = carbon_sans_default + geist_default + geist_mono_default;
@@ -31609,7 +31633,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		if (group === "layer" && args.op === "html") {
 			const ids = importHtml(doc, args);
 			await checkCanvasImportSize(doc, location, true);
-			return result(doc, { ids });
+			return result(raw, doc, { ids });
 		}
 		if (group === "layer" && args.op === "media") {
 			const bytes = Uint8Array.fromBase64(input);
@@ -31623,7 +31647,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			layer.y = args.y ?? (height - parseFloat(layer.style.height)) / 2;
 			doc.elements.push(...layers);
 			await checkCanvasImportSize(doc, location, true);
-			return result(doc, {
+			return result(raw, doc, {
 				id: root,
 				layers: layers.map((l) => l.id),
 				dropped

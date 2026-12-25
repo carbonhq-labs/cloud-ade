@@ -1,5 +1,5 @@
 import { validRuns } from "./textRuns.js";
-import { normalizePath } from "./vectorPath.js";
+import { isNormalizedPath } from "./vectorPath.js";
 
 export const tokenDefaults = {
   Color: "#1612f3",
@@ -302,11 +302,29 @@ function validPath(l, normalized) {
     pixels(l.style.width) === p.width &&
     pixels(l.style.height) === p.height &&
     ["nonzero", "evenodd"].includes(p.fillRule) &&
-    (normalized.has(p.d) || (normalizePath(p.d) === p.d && !!normalized.add(p.d)))
+    (normalized.has(p.d) || (isNormalizedPath(p.d) && !!normalized.add(p.d)))
   );
 }
 export function readDocument(raw) {
-  const doc = JSON.parse(raw);
+  return checkDocument(JSON.parse(raw));
+}
+/**
+ * The text of a document edited from `raw`, which `readDocument` has already accepted. Checks the
+ * layers whose saved text the edit changed, and the pages, tokens, ids and parents of them all.
+ */
+export function editedContent(raw, doc) {
+  const before = new Map(JSON.parse(raw).elements.map((l) => [l.id, l]));
+  const changed = [];
+  for (const layer of doc.elements) {
+    const text = JSON.stringify(layer);
+    // Read back from its text, which drops undefined and turns NaN into null.
+    if (text !== JSON.stringify(before.get(layer.id))) changed.push(JSON.parse(text));
+  }
+  const { elements, ...rest } = doc;
+  checkDocument({ ...JSON.parse(JSON.stringify(rest)), elements }, changed);
+  return JSON.stringify(doc, null, 2) + "\n";
+}
+function checkDocument(doc, unchecked = doc?.elements) {
   if (doc?.version !== 1 || !Array.isArray(doc.elements)) throw Error("Unsupported canvas format.");
   doc.pages ??= [
     {
@@ -397,7 +415,7 @@ export function readDocument(raw) {
         localCssValue(t.value) &&
         typeof t.name === "string",
     ) ||
-    !doc.elements.every(
+    !unchecked.every(
       (l) =>
         l &&
         validId(l.id) &&
