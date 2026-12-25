@@ -2116,6 +2116,12 @@ export default () => {
       await pause(2500);
       ok("with the view still, none stops or starts", loads() === before && settled());
 
+      const picked = off.at(-1)!;
+      pointer(drawn(picked.name), "dblclick", center(drawn(picked.name)).x, center(drawn(picked.name)).y);
+      ok("a double-click runs one that waits, in the room of another", await until(() => runs(picked.name), 8000) && count() === limit && drawn(picked.name).querySelector("iframe")!.dataset.live === "true", picked.name);
+      key(board, "Escape");
+      await frame();
+
       const waiting = off[0];
       api().viewport.setViewport({ x: b.width / 2 - waiting.x - 80, y: b.height / 2 - waiting.y - 50, zoom: 2 });
       ok("one waiting starts when the others leave the view", await until(() => runs(waiting.name), 8000), waiting.name);
