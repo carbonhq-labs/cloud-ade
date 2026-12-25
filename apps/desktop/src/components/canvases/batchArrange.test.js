@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render, run } from "./agentCommands.js";
-import { newLayer } from "./document";
+import { canvasContent, newLayer } from "./document";
 
 const layer = (id, kind = "Rectangle", parent = null) => ({ ...newLayer(kind, "page-1", parent, 0, 0), id });
-const file = elements => JSON.stringify({ version: 1, pages: [{ id: "page-1", name: "Page", background: "#fff" }], tokens: [], elements });
+const file = elements => canvasContent({ version: 1, pages: [{ id: "page-1", name: "Page", background: "#fff" }], tokens: [], elements });
 const send = async (raw, command, input = "") => JSON.parse(await render(raw, JSON.stringify(command), input, [800, 600]));
 const edit = (args, name, group = "layer") => ({ name, command: { group, args } });
 
@@ -41,7 +41,7 @@ const batches = {
   ],
   "takes a group apart": [
     edit({ op: "group", ids: ["a", "b"] }, "group"), edit({ op: "parent", id: "a", parent: null }),
-    edit({ op: "parent", id: "b", parent: null }), edit({ op: "remove", id: "{group}" }),
+    edit({ op: "parent", id: "b", parent: null }), edit({ op: "remove", id: "{group}" }), edit({ op: "rename", id: "a", name: "Free" }),
   ],
   "frames across parents": [edit({ op: "frame", ids: ["a", "b", "c", "d"] }, "frames"), edit({ op: "remove", id: "{frames.ids.1}" })],
   "flips twice and moves on": [
