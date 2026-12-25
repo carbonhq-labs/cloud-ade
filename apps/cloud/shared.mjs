@@ -2,7 +2,7 @@ import { workflow } from "./settings.mjs";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual as same } from "node:util";
 import { setTimeout as wait } from "node:timers/promises";
-import { readDocument, newLayer } from "../desktop/src/components/canvases/model.js";
+import { canvasContent, readDocument, newLayer } from "../desktop/src/components/canvases/model.js";
 import { field, requireThat, Refusal } from "./plans.mjs";
 import { now } from "./store.mjs";
 
@@ -73,7 +73,7 @@ export async function shared(store, fleet) {
     const incoming = canvas(content);
     let next = content;
     if (row.body !== previous) {
-      next = JSON.stringify(merge(canvas(previous), incoming, canvas(row.body)), null, 2) + "\n";
+      next = canvasContent(merge(canvas(previous), incoming, canvas(row.body)));
       try { canvas(next); } catch { conflict(); }
     }
     requireThat(Buffer.byteLength(next) <= 8 * 1024 * 1024, "Shared canvases can contain up to 8 MB.");
@@ -114,7 +114,7 @@ export async function shared(store, fleet) {
       doc.elements = [...layers.values()];
       return store.atomic(async () => {
         store.paid(await store.access(w.id, user.id, false, true));
-        return save(w, row.id, row.body, JSON.stringify(doc, null, 2) + "\n");
+        return save(w, row.id, row.body, canvasContent(doc));
       });
     }
     throw new Refusal(409, "No canvas edit was received. Check the Atom’s reply.");
@@ -167,7 +167,7 @@ export async function shared(store, fleet) {
     if (flow) requireThat(flow.states.includes(state), "Invalid issue status.");
     let body = data.body ?? "";
     if (kind === "canvas") {
-      body = old?.body ?? JSON.stringify(canvas(body || '{"version":1,"elements":[]}'), null, 2) + "\n";
+      body = old?.body ?? canvasContent(canvas(body || '{"version":1,"elements":[]}'));
     }
     requireThat(typeof body === "string" && Buffer.byteLength(body) <= (kind === "canvas" ? 8 * 1024 * 1024 : 256 * 1024), "Document too large.");
     const id = old?.id ?? randomUUID();
