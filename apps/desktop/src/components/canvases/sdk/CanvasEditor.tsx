@@ -62,7 +62,7 @@ export function CanvasEditor({
   rememberView?: boolean;
 }) {
   const embedded = useContext(EmbeddedCanvas);
-  const { doc, preview, previewOwner, waiting, error, conflict, session } = useCanvasDocument(file);
+  const { doc, preview, previewOwner, waiting, error, conflict, repairs, refused, session } = useCanvasDocument(file);
   const target = useContext(CanvasCommentTarget);
   const composer = useContext(CanvasComposerSlot);
   useEditorStatus(canvasKey(file), !!doc, doc ? "" : error);
@@ -238,6 +238,18 @@ export function CanvasEditor({
         <WaitingDraft key={waiting} session={session} agent={agent} stale={!draft} />
       ) : draft && (
         <ActiveDraft session={session} agent={agent} held={lock && heldName(lock, draft)} />
+      )}
+      {repairs.length > 0 && (
+        <div className="cs-notice" role="status" data-testid="canvas-repaired">
+          <span>This canvas was damaged, and Carbon repaired it to open it. {repairs.join(" ")}</span>
+          <Button size="sm" variant="secondary" onClick={() => session.dismiss("repairs")}>Dismiss</Button>
+        </div>
+      )}
+      {refused && (
+        <div className="cs-notice" role="alert" data-testid="canvas-refused">
+          {refused}
+          <Button size="sm" variant="secondary" onClick={() => session.dismiss("refused")}>Dismiss</Button>
+        </div>
       )}
       {libraryError && (
         <p className="cs-notice" role="alert">

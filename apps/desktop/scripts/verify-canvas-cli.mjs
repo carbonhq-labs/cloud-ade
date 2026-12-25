@@ -499,6 +499,19 @@ order"
   assert.ok(Math.abs(wrapped.x + inner.x - before[1].x) < 0.1 && Math.abs(inner.width - 30) < 0.1);
   const [framed] = run(["preview", "layer", "frame", third, fourth]).data.ids;
   assert.equal(draft().find(l => l.id === framed).group, undefined);
+  // A column that hugs keeps hugging, or its child in % would get a height to fill and push the next one down.
+  const hugging = run(["preview", "layer", "html", page, "--markup", '<div style="width:300px;height:200px">' +
+    '<div style="display:flex;flex-direction:column;width:100px"><div style="width:40px;height:50%"></div><div style="width:40px;height:40px"></div></div>' +
+    '<div style="width:20px;height:20px"></div></div>']).data.ids;
+  run(["preview", "layer", "flow", hugging[0], "free"]);
+  run(["preview", "layer", "move", hugging[4], "150", "0"]);
+  assert.equal(measured(hugging[2]).height, 0);
+  const drawnAt = hugging.slice(1).map(measured);
+  const [around] = run(["preview", "layer", "group", hugging[1], hugging[4]]).data.ids;
+  assert.deepEqual(hugging.slice(1).map(measured), drawnAt);
+  assert.equal(draft().find(l => l.id === hugging[1]).style.height, "fit-content");
+  assert.deepEqual([measured(around).width, measured(around).height], [170, 40]);
+  run(["preview", "layer", "remove", hugging[0]]);
   run(["preview", "layer", "style", word, second, "opacity=40%"], /use --also/);
   assert.deepEqual(run(["preview", "layer", "style", word, "--also", second, "opacity=40%", "borderRadius=3px"]).data, { ids: [word, second] });
   run(["preview", "layer", "flip", row, "horizontal"]);

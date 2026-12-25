@@ -6,6 +6,7 @@ import type { FileBody } from "@/types/events";
 import type { CanvasSession } from "./useCanvasDocument";
 import type { CanvasCamera } from "./canvasCamera";
 import type { Layer, Document } from "./document";
+import { isLocked } from "./sdk/doc";
 import { importSvg } from "./svgImport.js";
 import { canvasBoardMetrics, measureExport } from "./measureExport";
 import { prepareCanvasSave } from "./canvasSave";
@@ -45,8 +46,9 @@ export function useCanvasTransfer({
   tool: string;
   select: (id: string) => void;
   // Which elements are the board and the layers list, since each editor draws its own. A locked
-  // surface takes nothing in, so an agent's preview never gets a layer written under it.
-  surface: { board: string; layers: string; locked?: boolean };
+  // surface takes nothing in, so an agent's preview never gets a layer written under it. A layer it
+  // `holds` takes nothing in either, and what is pasted lands beside it.
+  surface: { board: string; layers: string; locked?: boolean; holds?: (id: string) => boolean };
 }) {
   const [notice, setNotice] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -62,7 +64,7 @@ export function useCanvasTransfer({
     const board = (point?.board ?? root.current?.querySelector(surface.board))?.getBoundingClientRect();
     if (!page || !board || !sources.length || surface.locked) return;
     const view = camera.latest(),
-      parent = !point && selected?.kind === "Frame" ? selected : undefined;
+      parent = !point && selected?.kind === "Frame" && !(doc && isLocked(doc, selected.id)) && !surface.holds?.(selected.id) ? selected : undefined;
     const parentElement =
       parent && root.current?.querySelector<HTMLElement>(`[data-layer="${CSS.escape(parent.id)}"]`);
     checkMediaBytes(sources.reduce((total, source) => total +

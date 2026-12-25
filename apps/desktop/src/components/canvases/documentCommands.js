@@ -1,4 +1,4 @@
-import { layerStructure } from "./layerStructure.js";
+import { layerStructure, lockedIn, withLocks } from "./layerStructure.js";
 import { validRuns, styleRange } from "./textRuns.js";
 import { importFigma } from "./figmaImport.js";
 import { importSvg } from "./svgImport.js";
@@ -479,5 +479,8 @@ export function reply(raw, { doc, data = null, failed }) {
 }
 
 export function execute(raw, command, input) {
-  return reply(raw, edit(readDocument(raw), JSON.parse(command), input));
+  const doc = readDocument(raw);
+  command = JSON.parse(command);
+  const locked = lockedIn(doc, command);
+  return reply(raw, withLocks(locked, edit(doc, command, input)));
 }

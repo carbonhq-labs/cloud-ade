@@ -1,6 +1,7 @@
 import { pixels, resolve, usesFlow, type Document, type Layer } from "./document";
 import { ownSize } from "./layerClipboard";
 import { measureExport } from "./measureExport";
+import { parseColor } from "./paintColor";
 import { ancestorsOf, byId, inFlow, reparent, type Box, type Point } from "./sdk/doc";
 import { borders, sides, type Sides } from "./sdk/frameClip";
 import { boardDelta, insideTransform, localDelta, parentTransform, turnBetween, turnedOut, turns, type Turn } from "./sdk/transform";
@@ -129,15 +130,19 @@ const hugs = (l: Layer, doc: Document) => !(pixels(resolve(l.style.width, doc.to
 const leavingShifts = (doc: Document, l: Layer, parent: string | null) =>
   !!parent && inFlow(doc, l) && [parent, ...ancestorsOf(doc, parent)].some((id) => inFlow(doc, byId(doc).get(id)!));
 
+const borderStyles = new Set(["none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"]);
 const unknown = { x: NaN, y: NaN, width: NaN, height: NaN };
 
 /** Looks at the document alone. What only a browser can say is NaN, which carries into every place that depends on it. */
 function written(doc: Document): Look {
   const value = (key: string, name: "width" | "height" | "padding") => resolve(byId(doc).get(key)!.style[name], doc.tokens);
-  // The browser rounds part of a pixel by the screen it draws on.
+  // The browser draws no border at all where CSS refuses its style or color, and rounds part of a pixel by the screen it draws on.
   const border = (key: string) => {
-    const b = borders(byId(doc).get(key)!.effects, doc.tokens);
-    return b && Object.values(b).every(Number.isInteger) ? b : { t: NaN, r: NaN, b: NaN, l: NaN };
+    const { effects } = byId(doc).get(key)!;
+    const sound = effects.every(({ enabled, kind, fields }) => !enabled || kind !== "Border" ||
+      (borderStyles.has(resolve(fields.style, doc.tokens)) && parseColor(resolve(fields.color, doc.tokens))));
+    const b = sound ? borders(effects, doc.tokens) : null;
+    return b && Object.values(b).every((n) => Number.isInteger(n) && n >= 0) ? b : { t: NaN, r: NaN, b: NaN, l: NaN };
   };
   return {
     border,

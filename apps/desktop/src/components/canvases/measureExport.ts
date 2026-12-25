@@ -55,15 +55,19 @@ export function measureExport(doc: Document, selected: Layer | Layer[], board: H
       scale: "none",
     });
     if (layer.kind === "Text") {
+      // As the board's own text: at least a character wide, and with the empty line a trailing break makes.
+      const text = asDrawn ? node.appendChild(document.createElement("span")) : node;
+      if (asDrawn) Object.assign(text.style, { display: "block", minWidth: "1ch" });
       for (const part of segments(layer)) {
-        if (!part.style) node.append(part.text);
+        if (!part.style) text.append(part.text);
         else {
           const span = document.createElement("span");
           Object.assign(span.style, spanStyle(part.style));
           span.textContent = part.text;
-          node.append(span);
+          text.append(span);
         }
       }
+      if (asDrawn && layer.text.endsWith("\n")) text.append(document.createElement("br"));
     }
     parent.append(node);
     nodes.set(layer.id, node);

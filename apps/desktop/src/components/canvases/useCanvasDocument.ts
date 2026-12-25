@@ -8,8 +8,9 @@ import { checkCanvasImportSize } from "./canvasSave";
 import { CanvasSaveClient } from "./canvasSaveClient";
 import { crossesLock, draftLock, HELD, type DraftLock } from "./draftLock";
 import { mergeDraft, mergeEdits } from "./draftMerge";
+import { editRefusal, openDocument } from "./openable";
 import { reuseUnchanged } from "./reuseUnchanged";
-import { duplicateLayer, readDocument, type Document, type Layer } from "./document";
+import { duplicateLayer, type Document, type Layer } from "./document";
 
 type Snapshot = {
   doc: Document | null;
@@ -23,7 +24,12 @@ type Snapshot = {
   error: string;
   saving: boolean;
   conflict: boolean;
+  /** What was repaired to open the file, and where the layers it lost can still be had, a sentence each. */
+  repairs: readonly string[];
+  /** Why the last edit was turned down. The document is still the one before it. */
+  refused: string;
 };
+const NONE: readonly string[] = [];
 const open = new Map<string, CanvasSession>();
 
 /// Canvases no editor shows any more, oldest first, kept parsed with their save worker: switching
@@ -49,11 +55,26 @@ export function releaseParkedCanvases() {
   while (parked.length) parked.shift()!.drop();
 }
 
+/** Says that undo brings back the layers `doc` lost from `before`, the document the canvas showed until then. */
+function undoHolds(before: Document, doc: Document) {
+  const ids = new Set(doc.elements.map((l) => l.id));
+  const lost = before.elements.filter((l) => !ids.has(l.id));
+  if (!lost.length) return [];
+  return [`Undo brings back ${lost.length > 3 ? lost.length + " layers" : lost.map((l) => `“${l.name}”`).join(", ")}.`];
+}
+
+/** The notice for `repairs`: the first few, then what is true of the file now. */
+function said(repairs: string[], ...after: string[]): readonly string[] {
+  if (!repairs.length) return NONE;
+  const more = repairs.length > 4 ? [`There were ${repairs.length - 4} more repairs.`] : [];
+  return [...repairs.slice(0, 4), ...more, ...after];
+}
+
 const watchedCanvases = new Map<symbol, string>();
 const updateCanvasWatch = () => watchDocs("canvas", [...new Set(watchedCanvases.values())]);
 
 export class CanvasSession {
-  private snapshot: Snapshot = { doc: null, preview: null, previewOwner: null, waiting: null, merges: false, error: "", saving: false, conflict: false };
+  private snapshot: Snapshot = { doc: null, preview: null, previewOwner: null, waiting: null, merges: false, error: "", saving: false, conflict: false, repairs: NONE, refused: "" };
   private listeners = new Set<() => void>();
   private writer: CanvasSaveClient | null = null;
   private persisted: Document | null = null;
@@ -72,6 +93,8 @@ export class CanvasSession {
   private future: Document[] = [];
   /** History entries an outside change followed, rather than one of the reader's edits. */
   private outside = new WeakSet<Document>();
+  /** The damaged file each repaired document was read from. Undoing back to one saves that file again. */
+  private damaged = new WeakMap<Document, string>();
   private saves = 0;
   private loading = false;
   private discardingDraft = false;
@@ -100,7 +123,11 @@ export class CanvasSession {
     return () => {
       this.listeners.delete(fn);
       queueMicrotask(() => {
-        if (!this.listeners.size && this.timer) void this.flush();
+        if (!this.listeners.size) {
+          if (this.timer) void this.flush();
+          // The turned-down edit is over once its editor closes; what was repaired still holds.
+          this.update({ refused: "" });
+        }
         this.release();
       });
     };
@@ -253,7 +280,7 @@ export class CanvasSession {
         this.refreshAgain = true;
         return;
       }
-      const drafted = result.preview ? readDocument(result.preview) : null;
+      const drafted = result.preview ? openDocument(result.preview).doc : null;
       // Sharing what it can with the board's last one: a draft that says the same thing stays the same object.
       const draftOver = (doc: Document | null) => drafted && reuseUnchanged(this.snapshot.preview ?? doc ?? drafted, drafted);
       const { owner: previewOwner, waiting, merges } = result;
@@ -264,8 +291,11 @@ export class CanvasSession {
         this.update({ preview: draftOver(before), previewOwner, waiting, merges, error: "" });
         return;
       }
-      const read = readDocument(raw);
+      const { doc: read, repairs } = openDocument(raw);
       const doc = refresh && before ? reuseUnchanged(before, read) : read;
+      this.holdDamage(doc, raw, repairs);
+      const repaired = said(repairs, ...(refresh && before ? undoHolds(before, doc) : []),
+        "The file changes only when you edit it, and undoing your edits puts the damaged version back.");
       this.persisted = doc;
       this.writer?.dispose();
       this.writer = new CanvasSaveClient(raw, doc, result.sharedRevision);
@@ -282,10 +312,10 @@ export class CanvasSession {
       if (end) {
         // The typing goes onto the file as it is now, still under the draft that left it free.
         const preview = this.carried(doc);
-        flushSync(() => this.update({ doc, preview }));
+        flushSync(() => this.update({ doc, preview, repairs: repaired }));
         if (this.saveTyping(end)) return;
       }
-      flushSync(() => this.update({ doc, preview: draftOver(doc), previewOwner, waiting, merges, error: "", conflict: false, saving: false }));
+      flushSync(() => this.update({ doc, preview: draftOver(doc), previewOwner, waiting, merges, error: "", conflict: false, saving: false, repairs: repaired, refused: "" }));
     } catch (err) {
       if (key === this.key() && (!refresh || before === this.snapshot.doc)) this.update({ error: String(err) });
     } finally {
@@ -307,6 +337,14 @@ export class CanvasSession {
     // That read is skipped over an unsaved edit or a conflict, which would leave the answered
     // draft on the board. Cleared after it, or Keep would show the canvas from before the draft.
     if (this.snapshot.waiting === waiting) this.update({ preview: null, previewOwner: null, waiting: null });
+  }
+  /** Set or cleared on every read: `doc` may be the one already open, over a file repaired since. */
+  private holdDamage(doc: Document, raw: string, repairs: readonly string[]) {
+    if (repairs.length) this.damaged.set(doc, raw);
+    else this.damaged.delete(doc);
+  }
+  dismiss(notice: "repairs" | "refused") {
+    this.update(notice === "repairs" ? { repairs: NONE } : { refused: "" });
   }
   /** Stops the agent drafting on the board. The draft then waits for `settleDraft`. */
   async stopDraft() {
@@ -374,6 +412,8 @@ export class CanvasSession {
     if (!old || this.loading || this.discardingDraft) return;
     const doc = apply(old);
     if (old === doc) return;
+    const refused = editRefusal(old, doc);
+    if (refused) return this.update({ refused });
     const key = group ?? this.input;
     const now = Date.now();
     if (!key || key !== this.group || now - this.groupedAt > 500) {
@@ -415,6 +455,8 @@ export class CanvasSession {
       this.refuseDuringDraft();
       if (this.snapshot.doc !== saved || this.snapshot.preview !== preview) continue;
       if (this.loading || this.discardingDraft || !this.writer) throw Error("Reopen the canvas to edit its layers.");
+      const refused = editRefusal(doc, next);
+      if (refused) throw Error(refused);
       if (!this.edit(next, doc)) throw Error(HELD);
       return value;
     }
@@ -451,7 +493,7 @@ export class CanvasSession {
     clearTimeout(this.timer);
     const { waiting, previewOwner, conflict } = this.snapshot;
     const preview = this.lock() ? (shown ?? this.carried(doc)) : null;
-    this.update({ doc, preview, previewOwner: preview || waiting ? previewOwner : null, saving: !conflict });
+    this.update({ doc, preview, previewOwner: preview || waiting ? previewOwner : null, saving: !conflict, refused: "" });
     if (!this.snapshot.conflict) this.timer = setTimeout(() => void this.flush(), 250);
   }
   async keepMine() {
@@ -510,17 +552,22 @@ export class CanvasSession {
     await this.writer.rebase(raw);
     // Read after the last wait, so an edit made meanwhile is in the merge.
     const { doc } = this.snapshot;
-    const theirs = reuseUnchanged(base, readDocument(raw));
+    const { doc: read, repairs } = openDocument(raw);
+    const theirs = reuseUnchanged(base, read);
+    this.holdDamage(theirs, raw, repairs);
     const merged = doc && mergeEdits(base, doc, theirs);
-    if (!merged) return false;
+    // Not saved where it could not be opened again: the reader is asked instead.
+    if (!merged || editRefusal(theirs, merged)) return false;
     const preview = this.carried(merged);
+    // Undo from here steps back over somebody else's save, so it must not bring old damage with it.
+    this.damaged.delete(doc);
     this.outside.add(doc);
     this.remember(doc);
     this.future = [];
     this.group = null;
     this.persisted = theirs;
     this.missedRead = true;
-    this.update({ doc: merged, preview });
+    this.update({ doc: merged, preview, repairs: said(repairs, "Your edit saves the repaired version.") });
     return true;
   }
   private async saveChanges() {
@@ -530,7 +577,7 @@ export class CanvasSession {
         const doc = this.snapshot.doc;
         const key = this.key();
         try {
-          await this.writer!.save(this.args(), doc);
+          await this.writer!.save(this.args(), doc, this.damaged.get(doc));
         } catch (err) {
           if (key !== this.key()) continue;
           if (String(err).includes("Canvas changed on disk") && (await this.takeSavedDraft())) continue;

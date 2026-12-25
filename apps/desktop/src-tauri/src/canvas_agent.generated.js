@@ -396,7 +396,7 @@ var CanvasAgent = (function(exports) {
 	}
 	//#endregion
 	//#region src/components/canvases/vectorNetwork.js
-	var near = 1e-6;
+	var near$1 = 1e-6;
 	var add$1 = (a, b) => ({
 		x: a.x + b.x,
 		y: a.y + b.y
@@ -517,8 +517,8 @@ var CanvasAgent = (function(exports) {
 			const v = a.to, r = V[v].radius;
 			if (!b || !r || deg[v] !== 2) continue;
 			const ca = curves[i], cb = curves[(i + 1) % n];
-			const toIn = sub$1(len(sub$1(ca.c[2], V[v])) > near ? ca.c[2] : ca.c[1], V[v]), toOut = sub$1(len(sub$1(cb.c[1], V[v])) > near ? cb.c[1] : cb.c[2], V[v]);
-			if (len(toIn) < near || len(toOut) < near) continue;
+			const toIn = sub$1(len(sub$1(ca.c[2], V[v])) > near$1 ? ca.c[2] : ca.c[1], V[v]), toOut = sub$1(len(sub$1(cb.c[1], V[v])) > near$1 ? cb.c[1] : cb.c[2], V[v]);
+			if (len(toIn) < near$1 || len(toOut) < near$1) continue;
 			const theta = Math.acos(Math.max(-1, Math.min(1, dot$1(unit$1(toIn), unit$1(toOut)))));
 			if (theta < .001 || theta > Math.PI - .001) continue;
 			const chord = (c) => len(sub$1(c.c[3], c.c[0]));
@@ -1349,7 +1349,7 @@ var CanvasAgent = (function(exports) {
 			"Vector",
 			"Video",
 			"React"
-		].includes(l.kind) && (l.kind === "React" ? validReactSource(l.code) : l.code === void 0) && (l.css === void 0 || l.kind === "React" && validReactSource(l.css)) && (l.kind === "Video" ? typeof l.video === "string" && /^data:video\/(?:mp4|webm|quicktime);base64,[A-Za-z0-9+/]+={0,2}$/.test(l.video) : l.video === void 0) && (l.poster === void 0 || l.kind === "Video" && typeof l.poster === "string" && embeddedImage.test(l.poster)) && (l.shape === void 0 || l.kind === "Vector" && ["Polygon", "Star"].includes(l.shape?.kind) && Number.isInteger(l.shape.count) && l.shape.count >= 3 && l.shape.count <= 1024) && (l.lockedRatio === void 0 || Number.isFinite(l.lockedRatio) && l.lockedRatio > 0) && strings(l.style) && (l.style.scale === void 0 || !l.path && mirrorScales.has(l.style.scale)) && validPath(l, normalized) && Object.entries(l.style).every(([key, value]) => styleKeys.has(key) && localCssValue(value)) && Array.isArray(l.effects) && l.effects.every(validEffect) && unique(l.effects)) || !unique(doc.tokens)) throw Error("This canvas contains unsupported data.");
+		].includes(l.kind) && (l.kind === "React" ? validReactSource(l.code) : l.code === void 0) && (l.css === void 0 || l.kind === "React" && validReactSource(l.css)) && (l.kind === "Video" ? typeof l.video === "string" && /^data:video\/(?:mp4|webm|quicktime);base64,[A-Za-z0-9+/]+={0,2}$/.test(l.video) : l.video === void 0) && (l.poster === void 0 || l.kind === "Video" && typeof l.poster === "string" && embeddedImage.test(l.poster)) && (l.shape === void 0 || l.kind === "Vector" && ["Polygon", "Star"].includes(l.shape?.kind) && Number.isInteger(l.shape.count) && l.shape.count >= 3 && l.shape.count <= 1024) && (l.locked === void 0 || typeof l.locked === "boolean") && (l.lockedRatio === void 0 || Number.isFinite(l.lockedRatio) && l.lockedRatio > 0) && strings(l.style) && (l.style.scale === void 0 || !l.path && mirrorScales.has(l.style.scale)) && validPath(l, normalized) && Object.entries(l.style).every(([key, value]) => styleKeys.has(key) && localCssValue(value)) && Array.isArray(l.effects) && l.effects.every(validEffect) && unique(l.effects)) || !unique(doc.tokens)) throw Error("This canvas contains unsupported data.");
 		const layers = new Map(doc.elements.map((l) => [l.id, l]));
 		const pages = new Set(doc.pages.map((p) => p.id));
 		if (doc.dividers !== void 0 && !(Array.isArray(doc.dividers) && unique(doc.dividers) && doc.dividers.every((d, i) => d && validId(d.id) && !pages.has(d.id) && Number.isSafeInteger(d.index) && d.index >= 0 && (!i || d.index > doc.dividers[i - 1].index)))) throw Error("Invalid canvas page dividers.");
@@ -1759,7 +1759,7 @@ var CanvasAgent = (function(exports) {
 	var hex = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
 	function color$1(value, opacity) {
 		let s = (value ?? "black").trim().toLowerCase();
-		s = Object.hasOwn(named, s) ? named[s] : s;
+		s = Object.hasOwn(named$1, s) ? named$1[s] : s;
 		if (s === "transparent") s = "#00000000";
 		if (/^#[\da-f]{3,4}$/.test(s)) s = "#" + [...s.slice(1)].map((c) => c + c).join("");
 		if (/^rgba?\(/.test(s)) {
@@ -1775,7 +1775,7 @@ var CanvasAgent = (function(exports) {
 		const alpha = hex(parseInt(s.slice(7) || "ff", 16) * fraction(opacity));
 		return s.slice(0, 7) + (alpha === "ff" ? "" : alpha);
 	}
-	var named = {
+	var named$1 = {
 		aliceblue: "#f0f8ff",
 		antiquewhite: "#faebd7",
 		aqua: "#00ffff",
@@ -2828,7 +2828,7 @@ var CanvasAgent = (function(exports) {
 		"justifyItems"
 	]);
 	var lengthPattern = /^-?(?:\d*\.)?\d+(?:px|em|rem|%|pt|vw|vh)?$/i;
-	var borderStyles = /* @__PURE__ */ new Set([
+	var borderStyles$1 = /* @__PURE__ */ new Set([
 		"none",
 		"hidden",
 		"dotted",
@@ -3072,7 +3072,7 @@ var CanvasAgent = (function(exports) {
 		function line(value, kind, extra = {}) {
 			const effect = newEffect(kind);
 			const parts = splitTop(value, " ");
-			const width = parts.find((p) => isLength(p)), style = parts.find((p) => borderStyles.has(p.toLowerCase()));
+			const width = parts.find((p) => isLength(p)), style = parts.find((p) => borderStyles$1.has(p.toLowerCase()));
 			const rest = parts.filter((p) => p !== width && p !== style);
 			Object.assign(effect.fields, {
 				width: field(width ?? "1px"),
@@ -3465,6 +3465,7 @@ var CanvasAgent = (function(exports) {
 					"group",
 					"shape",
 					"lockedRatio",
+					"locked",
 					"video",
 					"poster",
 					"code",
@@ -3590,6 +3591,206 @@ var CanvasAgent = (function(exports) {
 			};
 		}
 		return layer;
+	}
+	//#endregion
+	//#region src/components/canvases/openable.ts
+	var TWICE = "Duplicate canvas identifiers.";
+	var DAMAGE = [
+		TWICE,
+		"Invalid layer hierarchy.",
+		"This canvas contains unsupported data."
+	];
+	/** Whether the layers list may be behind a refused read. Only `openDocument` can tell. */
+	var maybeLayerDamage = (error) => error instanceof Error && DAMAGE.includes(error.message);
+	/**
+	* A saved canvas, repaired where the layers list damaged it (#223), and what was repaired. Any other
+	* file reads as `readDocument` reads it, and is refused with the same error.
+	*/
+	function openDocument(raw) {
+		try {
+			return {
+				doc: readDocument(raw),
+				repairs: []
+			};
+		} catch (error) {
+			if (!maybeLayerDamage(error)) throw error;
+			try {
+				const repaired = repair(JSON.parse(raw));
+				if (repaired) return {
+					doc: readDocument(JSON.stringify(repaired.doc)),
+					repairs: repaired.repairs
+				};
+			} catch {}
+			throw error;
+		}
+	}
+	var named = (layer) => `“${layer.name}”`;
+	/** What a copy looks like: all but its place, and the effect ids an ⌥ drag draws anew. */
+	var look = (layer) => JSON.stringify({
+		...layer,
+		parent: void 0,
+		x: void 0,
+		y: void 0
+	}, (key, value) => key === "effects" || key === "stops" ? value.map((item) => ({
+		...item,
+		id: ""
+	})) : value);
+	var unplaced = (layer) => layer.parent === void 0;
+	var minted = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+	/**
+	* Whether two layers with one id are copies the layers list left, rather than two layers or two
+	* edits of one. It moved a copy without shifting it on the page, and a rename or a move went to both.
+	*/
+	function sameLayer(a, b) {
+		if (a.kind !== b.kind || a.page !== b.page || a.name !== b.name || a.group !== b.group) return false;
+		if (unplaced(a) || unplaced(b)) return minted.test(a.id);
+		const together = a.parent === b.parent;
+		if (together && Math.hypot(a.x - b.x, a.y - b.y) > .01) return false;
+		if (!a.effects.length && !b.effects.length) return true;
+		return a.effects.some((e) => b.effects.some((o) => o.id === e.id)) || minted.test(a.id) && (together || look(a) === look(b));
+	}
+	/** Undoes what the layers list did wrong. Null where the file shows other damage. */
+	function repair(doc) {
+		if (doc.elements.some(unplaced)) {
+			const placed = {
+				...doc,
+				elements: doc.elements.map((l) => unplaced(l) ? {
+					...l,
+					parent: null
+				} : l)
+			};
+			try {
+				checkDocument(placed);
+				return null;
+			} catch (error) {
+				if (!(error instanceof Error) || error.message !== TWICE) return null;
+			}
+		}
+		const copies = /* @__PURE__ */ new Map();
+		doc.elements.forEach((layer, i) => {
+			const seen = copies.get(layer.id);
+			if (!seen) copies.set(layer.id, {
+				all: [layer],
+				first: i,
+				last: i
+			});
+			else {
+				seen.all.push(layer);
+				seen.last = i;
+			}
+		});
+		const under = /* @__PURE__ */ new Map();
+		for (const { id, parent } of doc.elements) {
+			const list = under.get(parent);
+			if (list) list.push(id);
+			else under.set(parent, [id]);
+		}
+		const drawn = /* @__PURE__ */ new Set([null]);
+		for (const id of drawn) for (const child of under.get(id) ?? []) drawn.add(child);
+		const doubled = [...copies.values()].filter(({ all }) => all.length > 1 && all[0].kind === "Frame");
+		const layers = /* @__PURE__ */ new Map();
+		const apart = /* @__PURE__ */ new Map();
+		for (const [id, { all }] of copies) {
+			let kept = all.at(-1);
+			const text = JSON.stringify(kept);
+			const others = all.filter((copy) => copy !== kept && JSON.stringify(copy) !== text);
+			if (others.length && !doubled.length) return null;
+			if (!others.every((copy) => sameLayer(copy, kept))) return null;
+			if (!drawn.has(kept.parent)) {
+				const placed = others.filter((copy) => drawn.has(copy.parent)).at(-1) ?? [...others, kept].filter((copy) => !unplaced(copy)).at(-1);
+				if (!placed) return null;
+				kept = {
+					...kept,
+					parent: placed.parent,
+					x: placed.x,
+					y: placed.y
+				};
+			}
+			layers.set(id, kept);
+			apart.set(id, others);
+		}
+		const children = /* @__PURE__ */ new Map();
+		for (const layer of layers.values()) {
+			const list = children.get(layer.parent);
+			if (list) list.push(layer);
+			else children.set(layer.parent, [layer]);
+		}
+		const repairs = [];
+		const holderOf = (id) => id === null ? "on the page" : layers.has(id) ? "in " + named(layers.get(id)) : "in a layer that is gone from the file";
+		for (const [id, { all }] of copies) {
+			if (all.length === 1) continue;
+			const kept = layers.get(id), others = apart.get(id);
+			const within = kept.parent !== null && copies.get(kept.parent);
+			if (!others.length && within && within.all.length > 1) continue;
+			const holders = new Set([...all.filter((copy) => !unplaced(copy)), kept].map((copy) => copy.parent));
+			const held = children.get(id)?.some((l) => copies.get(l.id).all.length > 1);
+			const times = all.length === 2 ? "twice" : all.length + " times";
+			const where = holders.size > 1 ? `, ${[...holders].map(holderOf).join(" and ")}` : held ? ", with layers inside it" : "";
+			const differs = others.some((copy) => look(copy) !== look(kept));
+			repairs.push(`${named(kept)} was in the file ${times}${where}. The copy ${holders.size > 1 || all.some(unplaced) ? holderOf(kept.parent) : "in front"} is kept${differs ? ", with the look of the last one" : ""}.`);
+		}
+		/** The doubled frame whose layers are stored round place `i`, for one whose own parent is gone. */
+		const spans = doubled.map(({ all: [frame] }) => {
+			const inside = /* @__PURE__ */ new Set([frame.id]);
+			let from = Infinity, to = 0;
+			for (const id of inside) {
+				from = Math.min(from, copies.get(id).first);
+				to = Math.max(to, copies.get(id).last);
+				for (const l of children.get(id) ?? []) inside.add(l.id);
+			}
+			return {
+				frame,
+				from,
+				to
+			};
+		}).sort((a, b) => a.to - a.from - (b.to - b.from));
+		const frameAround = (i, page) => spans.find((s) => s.frame.page === page && s.from < i && i < s.to)?.frame.id ?? null;
+		const beside = /* @__PURE__ */ new Map();
+		const kept = [];
+		for (const [i, { id }] of doc.elements.entries()) {
+			if (copies.get(id).last !== i) continue;
+			const layer = layers.get(id);
+			let { x, y, parent } = layer;
+			const passed = /* @__PURE__ */ new Set();
+			let holder = parent === null ? void 0 : layers.get(parent);
+			const direct = holder;
+			while (holder && holder.kind !== "Frame") {
+				if (passed.has(holder) || holder.page !== layer.page) return null;
+				passed.add(holder);
+				x += holder.x;
+				y += holder.y;
+				parent = holder.parent;
+				holder = parent === null ? void 0 : layers.get(parent);
+			}
+			if (parent !== null && !holder) {
+				if (!doubled.length) return null;
+				parent = frameAround(i, layer.page);
+				if (!passed.size) repairs.push(`${named(layer)} was inside a layer that is gone from the file, and is now ${holderOf(parent)}.`);
+			}
+			const placed = parent === layer.parent ? layer : {
+				...layer,
+				parent,
+				x,
+				y
+			};
+			if (!direct || !passed.size) {
+				kept.push(placed);
+				continue;
+			}
+			repairs.push(`${named(layer)} was inside ${named(direct)}, which is not a frame, and is now in front of it.`);
+			const list = beside.get(direct.id);
+			if (list) list.push(placed);
+			else beside.set(direct.id, [placed]);
+		}
+		if (doubled.length) repairs.push("An older version of Carbon could lose a layer when it saved a frame twice, so one may be missing.");
+		const withBeside = (layer) => [layer, ...(beside.get(layer.id) ?? []).flatMap(withBeside)];
+		return {
+			doc: {
+				...doc,
+				elements: kept.flatMap(withBeside)
+			},
+			repairs
+		};
 	}
 	async function checkCanvasImportSize(doc, location, compressedSave = typeof CompressionStream !== "undefined" && !!globalThis.crypto?.subtle) {
 		const blob = new Blob([canvasContent(doc)]);
@@ -3739,6 +3940,43 @@ var CanvasAgent = (function(exports) {
 		while (glob[j] === "*") j++;
 		return j === glob.length;
 	}
+	function isLocked(layers, layer) {
+		for (let l = layer; l; l = layers.get(l.parent)) if (l.locked) return true;
+		return false;
+	}
+	var editsLayers = /* @__PURE__ */ new Set([
+		"layer",
+		"effect",
+		"token",
+		"import-svg",
+		"import-figma"
+	]);
+	/**
+	* The layers a command names that the user locked, or that sit in a locked frame. Read before the
+	* edit, which may remove one. The edit goes through.
+	*/
+	function lockedIn(doc, { group, args: a }) {
+		if (!editsLayers.has(group)) return [];
+		const layers = new Map(doc.elements.map((layer) => [layer.id, layer]));
+		return [.../* @__PURE__ */ new Set([
+			a.id,
+			...a.ids ?? [],
+			...a.also ?? [],
+			a.layer,
+			a.parent,
+			a.replace
+		])].filter((id) => isLocked(layers, layers.get(id)));
+	}
+	/** An edit's outcome with the locked layers it named. */
+	function withLocks(locked, outcome) {
+		return outcome.doc && locked.length ? {
+			...outcome,
+			data: {
+				...outcome.data,
+				locked
+			}
+		} : outcome;
+	}
 	function layerStructure(doc, a) {
 		const layers = /* @__PURE__ */ new Map(), children = /* @__PURE__ */ new Map();
 		for (const layer of doc.elements) {
@@ -3752,6 +3990,7 @@ var CanvasAgent = (function(exports) {
 			return layer;
 		};
 		const direct = (id) => children.get(id) ?? [];
+		const lock = (layer) => isLocked(layers, layer) ? { locked: true } : {};
 		function summary(layer) {
 			const { id, name, kind, style } = layer;
 			const result = {
@@ -3760,7 +3999,8 @@ var CanvasAgent = (function(exports) {
 				kind,
 				width: style.width,
 				height: style.height,
-				childCount: direct(id).length
+				childCount: direct(id).length,
+				...lock(layer)
 			};
 			if (kind === "Text") result.text = Array.from((layer.text ?? "").slice(0, 160)).slice(0, 80).join("");
 			return result;
@@ -3770,6 +4010,7 @@ var CanvasAgent = (function(exports) {
 			const layer = get(a.id);
 			return {
 				...layer,
+				...lock(layer),
 				parent: layer.parent ?? null,
 				children: direct(layer.id).map((child) => child.id)
 			};
@@ -30682,10 +30923,23 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		const target = place === "start" ? 0 : place === "center" ? (parent - extent) / 2 : parent - extent;
 		return Math.round(target + extent / 2 - size / 2);
 	}
-	/** Adds a quarter turn (or any angle) and folds the result into 0–360deg. */
+	/** Adds a quarter turn (or any angle) and folds the result into 0–360deg. `none` stays so until there is an angle. */
 	function rotated(value, by) {
 		const n = ((degrees$1(value) + by) % 360 + 360) % 360;
+		if (!n && value === "none") return value;
 		return Number(n.toFixed(2)) + "deg";
+	}
+	/**
+	* Whether something in the layer blends with what is behind it. Any `rotate` on a frame round the
+	* layer, 0deg too, makes that frame a stacking context and cuts the blend off, where `none` does not.
+	*/
+	function blendsOut(layer, tokens) {
+		return (resolve(layer.style.mixBlendMode, tokens) || "normal") !== "normal" || (resolve(layer.style.rotate, tokens) || "none") === "none";
+	}
+	/** The `rotate` to write for a layer turned to `value`: a group back at 0 lets the layers in it blend out again. */
+	function turnedTo(doc, layer, value) {
+		if (degrees$1(value) % 360) return value;
+		return layer.style.rotate === "none" || layer.group && doc.elements.some((l) => l.parent === layer.id && blendsOut(l, doc.tokens)) ? "none" : value;
 	}
 	/**
 	* Switches a frame's flow, keeping document order, which is the flow's order and the layer tree's.
@@ -31336,12 +31590,20 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				rotate: "none",
 				scale: "none"
 			});
-			if (layer.kind === "Text") for (const part of segments(layer)) if (!part.style) node.append(part.text);
-			else {
-				const span = document.createElement("span");
-				Object.assign(span.style, spanStyle(part.style));
-				span.textContent = part.text;
-				node.append(span);
+			if (layer.kind === "Text") {
+				const text = asDrawn ? node.appendChild(document.createElement("span")) : node;
+				if (asDrawn) Object.assign(text.style, {
+					display: "block",
+					minWidth: "1ch"
+				});
+				for (const part of segments(layer)) if (!part.style) text.append(part.text);
+				else {
+					const span = document.createElement("span");
+					Object.assign(span.style, spanStyle(part.style));
+					span.textContent = part.text;
+					text.append(span);
+				}
+				if (asDrawn && layer.text.endsWith("\n")) text.append(document.createElement("br"));
 			}
 			parent.append(node);
 			nodes.set(layer.id, node);
@@ -31401,7 +31663,8 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			h
 		};
 	}
-	function wrapLayers(doc, layers, boxes, kind) {
+	/** Layers keep the sizing they have, except for what `sizes` writes over it. */
+	function wrapLayers(doc, layers, boxes, kind, sizes = /* @__PURE__ */ new Map()) {
 		const siblings = /* @__PURE__ */ new Map();
 		const ids = new Set(layers.map((l) => l.id));
 		for (const layer of doc.elements) {
@@ -31429,24 +31692,21 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			]) delete wrapper.style[key];
 			wrapper.style.width = Math.max(1, bounds.w) + "px";
 			wrapper.style.height = Math.max(1, bounds.h) + "px";
-			if (kind === "Group") {
-				wrapper.group = true;
-				wrapper.style.overflow = "visible";
-			}
+			if (kind === "Group") wrapper.group = true;
+			wrapper.style.overflow = "visible";
+			if (set.some((l) => blendsOut(l, doc.tokens))) wrapper.style.rotate = "none";
 			before.set(set[0].id, wrapper);
 			for (const l of set) {
 				const b = boxes.get(l.id);
-				const style = { ...l.style };
-				for (const [axis, size] of [["width", b.w], ["height", b.h]]) {
-					const original = resolve(style[axis], doc.tokens);
-					if (!(sizingOf(l, axis, void 0) === "hug" && (l.kind === "React" || l.kind === "Text" && axis === "height")) && (!original?.endsWith("px") || Math.abs(parseFloat(original) - size) > .02)) style[axis] = size + "px";
-				}
 				children.set(l.id, {
 					...l,
 					parent: wrapper.id,
 					x: b.x - bounds.x,
 					y: b.y - bounds.y,
-					style
+					style: {
+						...l.style,
+						...sizes.get(l.id)
+					}
 				});
 			}
 		}
@@ -31463,37 +31723,83 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			ids: [...before.values()].map((l) => l.id)
 		};
 	}
-	/** Wraps layers of one page in a new group or frame, or throws where that would move auto layout children. */
+	/** Whether an auto layout stretches the layer to a width of its own choosing, which a wrapper would not. */
+	function stretched(layer, parent, tokens) {
+		const flow = parent && usesFlow(parent) ? flowOf(parent.style) : "free";
+		if (layer.kind === "React" || flow === "free" || flow === "horizontal" || (resolve(layer.style.width, tokens) || "auto") !== "auto") return false;
+		return [
+			"",
+			"normal",
+			"stretch"
+		].includes(resolve(parent.style[flow === "grid" ? "justifyItems" : "alignItems"], tokens) ?? "");
+	}
+	/**
+	* Wraps layers of one page in a new group or frame, or throws where that would move or resize a layer.
+	* A layer keeps the sizing it was given where that draws the same inside the wrapper. Where it does
+	* not, the size it shows is written down.
+	*/
 	function wrapSelection(doc, page, ids, board, kind, onHug) {
 		const tree = pageLayers(doc.elements, page);
 		const roots = selectionRoots(ids.map((id) => tree.byId.get(id)).filter(Boolean), tree);
-		const boxes = measureSelection(doc, roots, tree, board, onHug);
-		const wrapped = wrapLayers(doc, roots, boxes, kind);
-		if (!preservesFlow(wrapped.doc, roots, tree, board, boxes, onHug)) throw Error("Wrapping would move layers in this auto layout. Select adjacent layers or switch the parent to Free.");
-		return wrapped;
-	}
-	/** A React layer that hugs is sized off the board's running copy. A board with none passes `onHug`, which throws where that size matters. */
-	function measureSelection(doc, layers, tree, board, onHug) {
-		const boxes = /* @__PURE__ */ new Map();
-		const roots = /* @__PURE__ */ new Set();
-		for (let layer of layers) {
-			const w = pixels(resolve(layer.style.width, doc.tokens));
-			const h = pixels(resolve(layer.style.height, doc.tokens));
-			const parent = layer.parent ? tree.byId.get(layer.parent) : void 0;
-			if (Number.isFinite(w) && Number.isFinite(h) && !usesFlow(parent) && !usesFlow(layer)) {
-				boxes.set(layer.id, {
-					x: layer.x,
-					y: layer.y,
-					w,
-					h
-				});
-				continue;
+		const { boxes, drawn, paddings } = measureSelection(doc, roots, tree, board, onHug);
+		const sizes = /* @__PURE__ */ new Map();
+		/** Writes one more way to keep a size down, or answers false once none is left. */
+		const write = (id, key) => {
+			const style = sizes.get(id) ?? {};
+			const box = boxes.get(id);
+			const shown = key === "padding" ? joinSides(paddings.get(id).split(" "), []) : (key === "width" ? box.w : box.h) + "px";
+			const value = style[key] === void 0 ? shown : key !== "padding" && style[key] !== "fit-content" ? "fit-content" : void 0;
+			if (value) sizes.set(id, {
+				...style,
+				[key]: value
+			});
+			return !!value;
+		};
+		/** Writes down each size the wrapper changed. One that hugs may only be following another, so it waits for that. */
+		const settle = (id, change) => {
+			const hugs = (axis) => sizingOf({
+				...tree.byId.get(id),
+				style: { [axis]: resolve(tree.byId.get(id).style[axis], doc.tokens) ?? "" }
+			}, axis, void 0) === "hug";
+			let wrote = !!change.padding && write(id, "padding");
+			for (const axis of ["width", "height"]) if (change[axis] && !(wrote && hugs(axis))) wrote = write(id, axis) || wrote;
+			if (!change.inside || change.padding || change.width || change.height) return wrote;
+			return write(id, "height") || write(id, "width");
+		};
+		for (const l of roots) if (drawn.has(l.id) && stretched(l, tree.byId.get(l.parent ?? ""), doc.tokens)) write(l.id, "width");
+		const inFlow = roots.some((l) => l.parent && usesFlow(tree.byId.get(l.parent)));
+		for (;;) {
+			const wrapped = wrapLayers(doc, roots, boxes, kind, sizes);
+			let differs = changedLayers(wrapped.doc, roots, tree, drawn, paddings, board, onHug);
+			if (!differs && inFlow && sizes.size) {
+				const out = doc.elements.map((l) => sizes.has(l.id) ? {
+					...l,
+					style: {
+						...l.style,
+						...sizes.get(l.id)
+					}
+				} : l);
+				if (changedLayers({
+					...doc,
+					elements: out
+				}, roots, tree, drawn, paddings, board, onHug)) differs = /* @__PURE__ */ new Map();
 			}
-			while (layer.parent) layer = tree.byId.get(layer.parent);
-			roots.add(layer);
+			if (!differs) return wrapped;
+			let again = false;
+			for (const [id, change] of differs) again = settle(id, change) || again;
+			if (again) continue;
+			throw Error(inFlow ? "Wrapping would move layers in this auto layout. Select adjacent layers or switch the parent to Free." : "Wrapping would move or resize these layers. Give them fixed sizes first.");
 		}
-		if (!roots.size) return boxes;
-		const measured = measureExport(doc, [...roots], board, "padding", void 0, (layer) => {
+	}
+	/**
+	* Every layer of the page-level layers holding `layers`, laid out as the board draws them. A React
+	* layer that hugs is sized off the board's running copy. A board with none passes `onHug`, which
+	* throws where that size matters.
+	*/
+	function drawnBoxes(doc, layers, board, onHug, inspect) {
+		const boxes = /* @__PURE__ */ new Map();
+		if (!layers.length) return boxes;
+		const measured = measureExport(doc, layers, board, "padding", inspect, (layer) => {
 			if (layer.kind !== "React") return;
 			const style = {};
 			for (const axis of ["width", "height"]) {
@@ -31507,39 +31813,99 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				style[axis] = axis === "width" ? el.offsetWidth + "px" : el.offsetHeight + "px";
 			}
 			return style;
-		});
-		const rootLayers = new Map([...roots].map((l) => [l.id, l]));
+		}, true);
+		const byId = new Map(doc.elements.map((l) => [l.id, l]));
 		for (const [id, b] of measured) {
-			const root = rootLayers.get(id);
+			const l = byId.get(id);
 			boxes.set(id, {
-				x: root?.x ?? b.x,
-				y: root?.y ?? b.y,
+				x: l.parent ? b.x : l.x,
+				y: l.parent ? b.y : l.y,
 				w: b.width,
 				h: b.height
 			});
 		}
 		return boxes;
 	}
-	function preservesFlow(next, layers, tree, board, before, onHug) {
-		const parents = /* @__PURE__ */ new Map();
-		for (const layer of layers) {
-			const parent = layer.parent && tree.byId.get(layer.parent);
-			if (parent && usesFlow(parent)) parents.set(parent.id, parent);
+	/** The selected layers' boxes, every box a wrap must leave alone, and paddings in percent as the pixels they show. */
+	function measureSelection(doc, layers, tree, board, onHug) {
+		const boxes = /* @__PURE__ */ new Map();
+		const roots = /* @__PURE__ */ new Set();
+		const relative = layers.filter((l) => resolve(l.style.padding, doc.tokens)?.includes("%"));
+		for (let layer of layers) {
+			const w = pixels(resolve(layer.style.width, doc.tokens));
+			const h = pixels(resolve(layer.style.height, doc.tokens));
+			const parent = layer.parent ? tree.byId.get(layer.parent) : void 0;
+			if (Number.isFinite(w) && Number.isFinite(h) && !usesFlow(parent) && !usesFlow(layer) && !relative.includes(layer)) {
+				boxes.set(layer.id, {
+					x: layer.x,
+					y: layer.y,
+					w,
+					h
+				});
+				continue;
+			}
+			while (layer.parent) layer = tree.byId.get(layer.parent);
+			roots.add(layer);
 		}
-		if (!parents.size) return true;
-		const after = measureSelection(next, [...parents.values()], tree, board, onHug);
-		const same = (a, b) => a && b && Math.abs(a.x - b.x) < .1 && Math.abs(a.y - b.y) < .1 && Math.abs(a.w - b.w) < .1 && Math.abs(a.h - b.h) < .1;
-		for (const parent of parents.values()) if (!same(before.get(parent.id), after.get(parent.id))) return false;
-		for (const child of next.elements) {
-			if (!child.parent || !parents.has(child.parent)) continue;
-			if (!same(before.get(child.id) ?? {
-				x: child.x,
-				y: child.y,
-				w: pixels(child.style.width),
-				h: pixels(child.style.height)
-			}, after.get(child.id))) return false;
+		const paddings = new Map(relative.map((l) => [l.id, ""]));
+		const drawn = drawnBoxes(doc, [...roots], board, onHug, readPaddings(paddings));
+		for (const { id } of layers) if (drawn.has(id)) boxes.set(id, drawn.get(id));
+		return {
+			boxes,
+			drawn,
+			paddings
+		};
+	}
+	/** Fills in the padding each listed layer shows, all four sides in pixels. */
+	function readPaddings(paddings) {
+		if (!paddings.size) return;
+		return (nodes) => {
+			for (const id of paddings.keys()) {
+				const css = getComputedStyle(nodes.get(id));
+				paddings.set(id, [
+					css.paddingTop,
+					css.paddingRight,
+					css.paddingBottom,
+					css.paddingLeft
+				].join(" "));
+			}
+		};
+	}
+	var near = (a, b) => Math.abs(a - b) < .05;
+	/** What `next` draws differently, by the selected layer to put right, or undefined where nothing changed. */
+	function changedLayers(next, selected, tree, drawn, paddings, board, onHug) {
+		const tops = [...drawn.keys()].map((id) => tree.byId.get(id)).filter((l) => !l.parent);
+		const layers = new Map(next.elements.map((l) => [l.id, l]));
+		const padded = new Map(paddings);
+		const after = drawnBoxes(next, tops.map((l) => layers.get(l.id)), board, onHug, readPaddings(padded));
+		const chosen = new Set(selected.map((l) => l.id));
+		const changed = /* @__PURE__ */ new Map();
+		let any = false;
+		for (const [id, a] of drawn) {
+			const b = after.get(id);
+			const wrapper = layers.get(id).parent;
+			const parent = wrapper && !tree.byId.has(wrapper) ? after.get(wrapper) : {
+				x: 0,
+				y: 0
+			};
+			const width = !near(a.w, b.w), height = !near(a.h, b.h);
+			if (!width && !height && near(a.x, b.x + parent.x) && near(a.y, b.y + parent.y)) continue;
+			any = true;
+			let owner = id;
+			while (owner && !chosen.has(owner)) owner = tree.byId.get(owner).parent;
+			if (owner) changed.set(owner, {
+				...changed.get(owner),
+				...owner === id ? {
+					width,
+					height
+				} : { inside: true }
+			});
 		}
-		return true;
+		for (const [id, change] of changed) {
+			const sides = padded.get(id)?.split(" ").map(parseFloat);
+			if (sides && !paddings.get(id).split(" ").every((side, i) => near(parseFloat(side), sides[i]))) change.padding = true;
+		}
+		return any ? changed : void 0;
 	}
 	//#endregion
 	//#region src/components/canvases/sdk/guides.ts
@@ -31603,7 +31969,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		if (layer.path) return flipVector(layer, horizontal);
 		const style = {
 			...layer.style,
-			rotate: rotated("0deg", -degrees$1(layer.style.rotate))
+			rotate: rotated(layer.style.rotate, -2 * degrees$1(layer.style.rotate))
 		};
 		const scale = (layer.style.scale ?? "1 1").split(" ").map(Number);
 		scale[horizontal ? 0 : 1] *= -1;
@@ -31683,6 +32049,65 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			...l,
 			style
 		};
+	}
+	//#endregion
+	//#region src/components/canvases/paintColor.ts
+	var parsed = /* @__PURE__ */ new Map();
+	var context;
+	/** Reads any CSS color into channels, through a 2D context for anything that is not hex. */
+	function parseColor(value) {
+		const v = value?.trim();
+		if (!v) return null;
+		const hit = parsed.get(v);
+		if (hit !== void 0) return hit;
+		let out = null;
+		const short = /^#([\da-f])([\da-f])([\da-f])([\da-f])?$/i.exec(v);
+		const long = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})([\da-f]{2})?$/i.exec(v);
+		if (short || long) {
+			const parts = (short ? short.slice(1).map((p) => p && p + p) : long.slice(1)).map((p) => p ? parseInt(p, 16) : 255);
+			out = {
+				r: parts[0],
+				g: parts[1],
+				b: parts[2],
+				a: parts[3] / 255
+			};
+		} else if (typeof document !== "undefined" && CSS.supports("color", v)) {
+			context ??= document.createElement("canvas").getContext("2d");
+			if (context) {
+				context.fillStyle = "#000";
+				context.fillStyle = v;
+				const s = String(context.fillStyle);
+				const rgba = /^rgba?\(([^)]+)\)$/.exec(s);
+				if (s.startsWith("#")) out = parseColor(s);
+				else if (rgba) {
+					const [r, g, b, a = "1"] = rgba[1].split(",").map((p) => p.trim());
+					out = {
+						r: +r,
+						g: +g,
+						b: +b,
+						a: +a
+					};
+				}
+			}
+		}
+		if (parsed.size > 500) parsed.clear();
+		parsed.set(v, out);
+		return out;
+	}
+	var byte = (n) => Math.round(Math.min(255, Math.max(0, n))).toString(16).padStart(2, "0");
+	/** Writes channels as `#rrggbb`, adding the alpha byte only when it is not opaque. */
+	function toHex(c, alpha = c.a) {
+		return "#" + byte(c.r) + byte(c.g) + byte(c.b) + (alpha >= 1 ? "" : byte(alpha * 255));
+	}
+	/** One spelling per color, so `#FFF` and `#ffffffff` group together. */
+	function colorKey(value) {
+		const c = parseColor(value);
+		return c ? toHex(c) : value.trim().toLowerCase();
+	}
+	/** The same color at a new alpha, or null for one that cannot be read. */
+	function withAlpha(value, tokens, percent) {
+		const c = parseColor(resolve(value, tokens));
+		return c ? toHex(c, percent / 100) : null;
 	}
 	//#endregion
 	//#region src/components/canvases/sdk/frameClip.ts
@@ -31890,6 +32315,18 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	var hugs = (l, doc) => !(pixels(resolve(l.style.width, doc.tokens)) >= 0);
 	/** Taking a layer out of an auto layout closes the gap it leaves, which can move the frame it goes to. */
 	var leavingShifts = (doc, l, parent) => !!parent && inFlow(doc, l) && [parent, ...ancestorsOf(doc, parent)].some((id) => inFlow(doc, byId$1(doc).get(id)));
+	var borderStyles = /* @__PURE__ */ new Set([
+		"none",
+		"hidden",
+		"dotted",
+		"dashed",
+		"solid",
+		"double",
+		"groove",
+		"ridge",
+		"inset",
+		"outset"
+	]);
 	var unknown = {
 		x: NaN,
 		y: NaN,
@@ -31900,8 +32337,9 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	function written(doc) {
 		const value = (key, name) => resolve(byId$1(doc).get(key).style[name], doc.tokens);
 		const border = (key) => {
-			const b = borders(byId$1(doc).get(key).effects, doc.tokens);
-			return b && Object.values(b).every(Number.isInteger) ? b : {
+			const { effects } = byId$1(doc).get(key);
+			const b = effects.every(({ enabled, kind, fields }) => !enabled || kind !== "Border" || borderStyles.has(resolve(fields.style, doc.tokens)) && parseColor(resolve(fields.color, doc.tokens))) ? borders(effects, doc.tokens) : null;
+			return b && Object.values(b).every((n) => Number.isInteger(n) && n >= 0) ? b : {
 				t: NaN,
 				r: NaN,
 				b: NaN,
@@ -32202,65 +32640,6 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		layer.style.height = Math.max(1, Math.round(height * scale)) + "px";
 	}
 	//#endregion
-	//#region src/components/canvases/paintColor.ts
-	var parsed = /* @__PURE__ */ new Map();
-	var context;
-	/** Reads any CSS color into channels, through a 2D context for anything that is not hex. */
-	function parseColor(value) {
-		const v = value?.trim();
-		if (!v) return null;
-		const hit = parsed.get(v);
-		if (hit !== void 0) return hit;
-		let out = null;
-		const short = /^#([\da-f])([\da-f])([\da-f])([\da-f])?$/i.exec(v);
-		const long = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})([\da-f]{2})?$/i.exec(v);
-		if (short || long) {
-			const parts = (short ? short.slice(1).map((p) => p && p + p) : long.slice(1)).map((p) => p ? parseInt(p, 16) : 255);
-			out = {
-				r: parts[0],
-				g: parts[1],
-				b: parts[2],
-				a: parts[3] / 255
-			};
-		} else if (typeof document !== "undefined" && CSS.supports("color", v)) {
-			context ??= document.createElement("canvas").getContext("2d");
-			if (context) {
-				context.fillStyle = "#000";
-				context.fillStyle = v;
-				const s = String(context.fillStyle);
-				const rgba = /^rgba?\(([^)]+)\)$/.exec(s);
-				if (s.startsWith("#")) out = parseColor(s);
-				else if (rgba) {
-					const [r, g, b, a = "1"] = rgba[1].split(",").map((p) => p.trim());
-					out = {
-						r: +r,
-						g: +g,
-						b: +b,
-						a: +a
-					};
-				}
-			}
-		}
-		if (parsed.size > 500) parsed.clear();
-		parsed.set(v, out);
-		return out;
-	}
-	var byte = (n) => Math.round(Math.min(255, Math.max(0, n))).toString(16).padStart(2, "0");
-	/** Writes channels as `#rrggbb`, adding the alpha byte only when it is not opaque. */
-	function toHex(c, alpha = c.a) {
-		return "#" + byte(c.r) + byte(c.g) + byte(c.b) + (alpha >= 1 ? "" : byte(alpha * 255));
-	}
-	/** One spelling per color, so `#FFF` and `#ffffffff` group together. */
-	function colorKey(value) {
-		const c = parseColor(value);
-		return c ? toHex(c) : value.trim().toLowerCase();
-	}
-	/** The same color at a new alpha, or null for one that cannot be read. */
-	function withAlpha(value, tokens, percent) {
-		const c = parseColor(resolve(value, tokens));
-		return c ? toHex(c, percent / 100) : null;
-	}
-	//#endregion
 	//#region src/components/canvases/selectionPaint.ts
 	function paintKeys(effect) {
 		if (!effect.enabled || !effect.fields.color) return [];
@@ -32360,7 +32739,11 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	}
 	/** A draft put onto the canvas that was saved under it, by the same rules the editor follows. */
 	function merge(base, draft, saved) {
-		return reply(saved, { doc: mergeDraft(readDocument(base), readDocument(draft), readDocument(saved)) });
+		return reply(saved, { doc: mergeDraft(...[
+			base,
+			draft,
+			saved
+		].map((raw) => openDocument(raw).doc)) });
 	}
 	function selected(doc, id) {
 		const layer = doc.elements.find((l) => l.id === id);
@@ -32492,9 +32875,15 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	* measures as nothing. Refuse when one could change the answer, rather than report zero.
 	*/
 	function validateMeasurement(doc, requested, exporting) {
-		const hugs = (l) => l.kind === "React" && ["width", "height"].some((axis) => sizingOf(l, axis) === "hug");
+		const layers = new Map(doc.elements.map((l) => [l.id, l]));
+		const size = (l, axis) => resolve(l.style[axis], doc.tokens) ?? "";
+		const open = (l, axis) => sizingOf({ style: { [axis]: size(l, axis) } }, axis) === "hug" || shares(l, axis);
+		const shares = (l, axis) => {
+			const parent = size(l, axis).includes("%") && layers.get(l.parent);
+			return !!parent && usesFlow(parent) && open(parent, axis);
+		};
+		const hugs = (l) => l.kind === "React" && ["width", "height"].some((axis) => open(l, axis));
 		if (doc.elements.some(hugs)) {
-			const layers = new Map(doc.elements.map((l) => [l.id, l]));
 			const children = /* @__PURE__ */ new Map();
 			for (const l of doc.elements) {
 				if (!children.has(l.parent)) children.set(l.parent, []);
@@ -32506,7 +32895,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			for (const l of exported) for (const child of children.get(l.id) ?? []) exported.add(child);
 			for (const l of exported) pending.add(l);
 			for (const l of pending) {
-				if (hugs(l)) throw Error(`"${l.name}" is a React layer that hugs its content, which only the open board can measure. Give it a fixed size with layer resize first.`);
+				if (hugs(l)) throw Error(`"${l.name}" is a React layer that ${["width", "height"].some((axis) => shares(l, axis)) ? "is sized in % of a frame that hugs" : "hugs its content"}, which only the open board can measure. Give it a fixed size with layer resize first.`);
 				if (usesFlow(l)) for (const child of children.get(l.id) ?? []) pending.add(child);
 			}
 		}
@@ -32671,7 +33060,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				doc = fitPaths(flipSelection(doc, [layer.id], a.direction === "horizontal", () => void 0), doc);
 				break;
 			case "rotate":
-				style({ rotate: rotated(layer.style.rotate, a.angle) });
+				style({ rotate: turnedTo(doc, layer, rotated(layer.style.rotate, a.angle)) });
 				break;
 			case "align": {
 				requireValue(parent && !usesFlow(parent), "Alignment requires a parent frame in Free layout.");
@@ -32819,28 +33208,20 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			data: { id: layer.id }
 		};
 	}
-	/** Answers `measure` alone where an edit needs the board, for the server to ask `render` instead. */
-	function run(raw, command, input) {
-		try {
-			return runHere(raw, JSON.parse(command), input);
-		} catch (error) {
-			if (error instanceof NeedsBoard) return JSON.stringify({
-				data: null,
-				measure: true
-			});
-			throw error;
-		}
-	}
-	function runHere(raw, command, input) {
+	function runSound(raw, command, input) {
 		const doc = readDocument(raw);
-		if (command.group !== "batch") return reply(raw, apply(doc, command, input, null));
+		command = JSON.parse(command);
+		const one = (doc, command, input) => {
+			return withLocks(lockedIn(doc, command), apply(doc, command, input, null));
+		};
+		if (command.group !== "batch") return reply(raw, one(doc, command, input));
 		const edits = batch(doc, command.args, JSON.parse(input));
 		let step = edits.next();
 		while (!step.done) {
 			const { doc, command, input } = step.value;
 			let outcome;
 			try {
-				outcome = apply(doc, command, input, null);
+				outcome = one(doc, command, input);
 			} catch (error) {
 				if (error instanceof NeedsBoard) throw error;
 				step = edits.throw(error);
@@ -32882,6 +33263,9 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		return step.value;
 	}
 	async function renderEdit(doc, command, input, board) {
+		return withLocks(lockedIn(doc, command), await renderOne(doc, command, input, board));
+	}
+	async function renderOne(doc, command, input, board) {
 		const { group, args } = command;
 		if (["styles", "export-svg"].includes(group) || [
 			"measure",
@@ -32918,7 +33302,46 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		}
 		return apply(doc, command, input, board);
 	}
-	async function render(raw, command, input, size, location, font) {
+	/**
+	* What a command does to a canvas the layers list damaged: the same as to its repaired version, with
+	* the repairs in its reply. A sound canvas never gets here, so it is read once, and an edit refused
+	* for the same reason is thrown again.
+	*/
+	function retry(error, raw, attempt) {
+		if (!maybeLayerDamage(error)) throw error;
+		const { doc, repairs } = openDocument(raw);
+		if (!repairs.length) throw error;
+		const said = (reply) => typeof reply === "string" ? "{\"repaired\":" + JSON.stringify(repairs) + "," + reply.slice(1) : {
+			...reply,
+			repaired: repairs
+		};
+		const reply = attempt(JSON.stringify(doc));
+		return reply instanceof Promise ? reply.then(said) : said(reply);
+	}
+	/** Answers `measure` alone where an edit needs the board, for the server to ask `render` instead. */
+	function run(raw, ...rest) {
+		try {
+			try {
+				return runSound(raw, ...rest);
+			} catch (error) {
+				return retry(error, raw, (sound) => runSound(sound, ...rest));
+			}
+		} catch (error) {
+			if (error instanceof NeedsBoard) return JSON.stringify({
+				data: null,
+				measure: true
+			});
+			throw error;
+		}
+	}
+	async function render(raw, ...rest) {
+		try {
+			return await renderSound(raw, ...rest);
+		} catch (error) {
+			return retry(error, raw, (sound) => renderSound(sound, ...rest));
+		}
+	}
+	async function renderSound(raw, command, input, size, location, font) {
 		const doc = readDocument(raw);
 		command = JSON.parse(command);
 		const { group, args } = command;

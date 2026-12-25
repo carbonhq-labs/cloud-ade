@@ -2,11 +2,13 @@ import { importHtml } from "./htmlImport.js";
 import sansFaces from "../../assets/fonts/carbon-sans.css?inline";
 import legacySansFaces from "@fontsource-variable/geist/index.css?inline";
 import monoFaces from "@fontsource-variable/geist-mono/index.css?inline";
-import { boardLayerStyle, degrees, localCssValue, readDocument, usesFlow } from "./document";
+import { boardLayerStyle, degrees, localCssValue, readDocument, resolve, usesFlow } from "./document";
 import { checkCanvasImportSize } from "./canvasSave";
+import { maybeLayerDamage, openDocument } from "./openable";
 import { batch } from "./batch.js";
 import { edit, reply } from "./documentCommands";
-import { alignedOffset, columnsValue, flowOf, gapPatch, paddingPatch, padPatch, rotated, sizingOf, switchFlow, withSizing } from "./layoutModel";
+import { lockedIn, withLocks } from "./layerStructure.js";
+import { alignedOffset, columnsValue, flowOf, gapPatch, paddingPatch, padPatch, rotated, sizingOf, switchFlow, turnedTo, withSizing } from "./layoutModel";
 import { changeShapeCount, isShapeTool, newShape } from "./shapeTools";
 import { pencilFit } from "./pencilFit";
 import { dragHandle, drawnVector, editablePaths, editedLayer, split, sub, togglePoint, translate } from "./vectorEdit";
@@ -30,7 +32,7 @@ function requireValue(ok, message) {
 
 /** A draft put onto the canvas that was saved under it, by the same rules the editor follows. */
 export function merge(base, draft, saved) {
-  return reply(saved, { doc: mergeDraft(readDocument(base), readDocument(draft), readDocument(saved)) });
+  return reply(saved, { doc: mergeDraft(...[base, draft, saved].map(raw => openDocument(raw).doc)) });
 }
 
 function selected(doc, id) {
@@ -144,9 +146,16 @@ function effectEdit(doc, a) {
  * measures as nothing. Refuse when one could change the answer, rather than report zero.
  */
 function validateMeasurement(doc, requested, exporting) {
-  const hugs = l => l.kind === "React" && ["width", "height"].some(axis => sizingOf(l, axis) === "hug");
+  const layers = new Map(doc.elements.map(l => [l.id, l]));
+  const size = (l, axis) => resolve(l.style[axis], doc.tokens) ?? "";
+  // A percentage of an auto layout that hugs leaves the layer its content's size too.
+  const open = (l, axis) => sizingOf({ style: { [axis]: size(l, axis) } }, axis) === "hug" || shares(l, axis);
+  const shares = (l, axis) => {
+    const parent = size(l, axis).includes("%") && layers.get(l.parent);
+    return !!parent && usesFlow(parent) && open(parent, axis);
+  };
+  const hugs = l => l.kind === "React" && ["width", "height"].some(axis => open(l, axis));
   if (doc.elements.some(hugs)) {
-    const layers = new Map(doc.elements.map(l => [l.id, l]));
     const children = new Map();
     for (const l of doc.elements) {
       if (!children.has(l.parent)) children.set(l.parent, []);
@@ -161,7 +170,7 @@ function validateMeasurement(doc, requested, exporting) {
     for (const l of exported) for (const child of children.get(l.id) ?? []) exported.add(child);
     for (const l of exported) pending.add(l);
     for (const l of pending) {
-      if (hugs(l)) throw Error(`"${l.name}" is a React layer that hugs its content, which only the open board can measure. Give it a fixed size with layer resize first.`);
+      if (hugs(l)) throw Error(`"${l.name}" is a React layer that ${["width", "height"].some(axis => shares(l, axis)) ? "is sized in % of a frame that hugs" : "hugs its content"}, which only the open board can measure. Give it a fixed size with layer resize first.`);
       if (usesFlow(l)) for (const child of children.get(l.id) ?? []) pending.add(child);
     }
   }
@@ -278,7 +287,7 @@ function apply(doc, command, input, board) {
       // One layer turns about its own center, so no box is needed.
       doc = fitPaths(flipSelection(doc, [layer.id], a.direction === "horizontal", () => undefined), doc);
       break;
-    case "rotate": style({ rotate: rotated(layer.style.rotate, a.angle) }); break;
+    case "rotate": style({ rotate: turnedTo(doc, layer, rotated(layer.style.rotate, a.angle)) }); break;
     case "align": {
       requireValue(parent && !usesFlow(parent), "Alignment requires a parent frame in Free layout.");
       const boxes = measure(), own = boxes.get(layer.id), inner = boxes.get(parent.id);
@@ -365,26 +374,21 @@ function apply(doc, command, input, board) {
   return { doc, data: { id: layer.id } };
 }
 
-/** Answers `measure` alone where an edit needs the board, for the server to ask `render` instead. */
-export function run(raw, command, input) {
-  try {
-    return runHere(raw, JSON.parse(command), input);
-  } catch (error) {
-    if (error instanceof NeedsBoard) return JSON.stringify({ data: null, measure: true });
-    throw error;
-  }
-}
-
-function runHere(raw, command, input) {
+function runSound(raw, command, input) {
   const doc = readDocument(raw);
-  if (command.group !== "batch") return reply(raw, apply(doc, command, input, null));
+  command = JSON.parse(command);
+  const one = (doc, command, input) => {
+    const locked = lockedIn(doc, command);
+    return withLocks(locked, apply(doc, command, input, null));
+  };
+  if (command.group !== "batch") return reply(raw, one(doc, command, input));
   const edits = batch(doc, command.args, JSON.parse(input));
   let step = edits.next();
   while (!step.done) {
     const { doc, command, input } = step.value;
     let outcome;
     try {
-      outcome = apply(doc, command, input, null);
+      outcome = one(doc, command, input);
     } catch (error) {
       if (error instanceof NeedsBoard) throw error;
       step = edits.throw(error);
@@ -425,6 +429,11 @@ async function renderBatch(doc, args, inputs, board, location) {
 }
 
 async function renderEdit(doc, command, input, board) {
+  const locked = lockedIn(doc, command);
+  return withLocks(locked, await renderOne(doc, command, input, board));
+}
+
+async function renderOne(doc, command, input, board) {
   const { group, args } = command;
   // measureExport reads synchronously, so its first layout must already have the app's webfonts.
   const geometry = ["styles", "export-svg"].includes(group) || ["measure", "align", "sizing", "flow", "media", "group", "frame"].includes(args.op) || (args.op === "parent" && args.x == null);
@@ -447,7 +456,43 @@ async function renderEdit(doc, command, input, board) {
   return apply(doc, command, input, board);
 }
 
-export async function render(raw, command, input, size, location, font) {
+/**
+ * What a command does to a canvas the layers list damaged: the same as to its repaired version, with
+ * the repairs in its reply. A sound canvas never gets here, so it is read once, and an edit refused
+ * for the same reason is thrown again.
+ */
+function retry(error, raw, attempt) {
+  if (!maybeLayerDamage(error)) throw error;
+  const { doc, repairs } = openDocument(raw);
+  if (!repairs.length) throw error;
+  const said = reply => typeof reply === "string" ? '{"repaired":' + JSON.stringify(repairs) + "," + reply.slice(1) : { ...reply, repaired: repairs };
+  const reply = attempt(JSON.stringify(doc));
+  return reply instanceof Promise ? reply.then(said) : said(reply);
+}
+
+/** Answers `measure` alone where an edit needs the board, for the server to ask `render` instead. */
+export function run(raw, ...rest) {
+  try {
+    try {
+      return runSound(raw, ...rest);
+    } catch (error) {
+      return retry(error, raw, sound => runSound(sound, ...rest));
+    }
+  } catch (error) {
+    if (error instanceof NeedsBoard) return JSON.stringify({ data: null, measure: true });
+    throw error;
+  }
+}
+
+export async function render(raw, ...rest) {
+  try {
+    return await renderSound(raw, ...rest);
+  } catch (error) {
+    return retry(error, raw, sound => renderSound(sound, ...rest));
+  }
+}
+
+async function renderSound(raw, command, input, size, location, font) {
   const doc = readDocument(raw);
   command = JSON.parse(command);
   const { group, args } = command;

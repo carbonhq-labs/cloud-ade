@@ -86,6 +86,15 @@ it("leaves to Chromium what the file does not say", () => {
   expect(asks(bordered(frame, "0.4em"), rect)).toBe(true);
   // Which part of 1.5px a screen draws depends on the screen.
   expect(asks(bordered(frame, "1.5px"), rect)).toBe(true);
+  // CSS refuses these, and then the browser draws no border.
+  const drawn = fields => {
+    const l = bordered(frame, "6px");
+    Object.assign(l.effects.at(-1).fields, fields);
+    return asks(l, rect);
+  };
+  expect(drawn({})).toBe(false);
+  expect(drawn({ color: "#123456", style: "dashed" })).toBe(false);
+  expect([{ color: "nope" }, { style: "wavy" }, { width: "-6px" }].map(drawn)).toEqual([true, true, true]);
   const turned = { ...frame, style: { ...frame.style, rotate: "30deg" } };
   expect(asks(turned, rect)).toBe(false);
   expect(asks(turned, text({ width: "90px", height: "fit-content" }))).toBe(true);
@@ -160,4 +169,22 @@ it("asks for a fixed size where a component decides how much room it takes", asy
   const send = command => render(file([layer("frame", "Frame", null, 0, 0), card]), JSON.stringify(command), "", [800, 600]);
   await expect(send(parent("card", "frame"))).rejects.toThrow(/only the open board can measure/);
   expect(JSON.parse(await send(parent("card", "frame", { x: 1, y: 2 }))).content).toContain('"x":1,"y":2');
+});
+
+it.each([
+  ["a row that hugs", { height: "fit-content" }, {}, true],
+  ["a share of one that hugs", { height: "100%" }, { display: "flex", height: "auto" }, true],
+  ["a share of a fixed one", { height: "100%" }, { display: "flex", height: "90px" }, false],
+  ["a fixed row", { height: "60px" }, {}, false],
+  ["a frame in free layout", { display: "block", height: "fit-content" }, {}, false],
+])("refuses to measure beside a component that takes a share of %s, only where its content counts", async (_, row, outer, refused) => {
+  const elements = [
+    layer("outer", "Frame", null, 0, 0, { width: "400px", ...outer }), layer("row", "Frame", "outer", 0, 0, { display: "flex", width: "300px", ...row }),
+    layer("card", "React", "row", 0, 0, { width: "50px", height: "100%" }), layer("beside", "Rectangle", "row", 0, 0, box),
+  ];
+  // Free layout says where the layer is, so only a turn asks for the board there.
+  if (row.display) elements[3].style.width = "fit-content";
+  const send = render(file(elements), JSON.stringify(parent("beside", null)), "", [800, 600]);
+  if (refused) await expect(send).rejects.toThrow(/"card" is a React layer that is sized in % of a frame that hugs, which only the open board can measure/);
+  else expect(JSON.parse(await send).content).toBeTruthy();
 });

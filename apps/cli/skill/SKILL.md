@@ -368,6 +368,7 @@ Use these compact layer queries rather than `read`: a whole read of a large canv
 - `layer tree [ID | --page PAGE] [--depth N]` returns rows in outline order. Depth zero shows roots. Sizes are authored CSS values.
 - `layer find [--name GLOB] [--kind KIND] [--text SUBSTRING] [--page PAGE] [--within ID]` combines case-sensitive filters. Quote name patterns (`*` and `?`). The subtree includes its root. Each match includes its page ID and ancestor path.
 - `layer info ID` returns the full layer, including effects, token references, parent ID and child IDs. An image, video or React layer can hold megabytes: add `--no-images`, here and on `effect list ID`.
+- `locked: true` in `layer tree`, `find`, `list --parent` and `layer info` means the user locked that layer, or a frame around it, against edits on the board. Your commands still change it and leave it locked, so change one only when the user's request covers it. An edit's reply lists the locked layers it named in `locked`: `{"id":"a","locked":["a"]}`.
 - `layer list --parent ID` returns summaries of direct children.
 
 When you need every layer, narrow the read. `read --page PAGE` returns `{page, layers, tokens}`: that page with its strokes and comments, its layers and the canvas tokens. `read --no-images` replaces each embedded image and video, and each data URL in a React layer's code or CSS, with a note such as `omitted image/png, 812 KB`. Use `screenshot` to see one. Alone it returns `{pages, layers, tokens}`. Both flags work together, and on `preview read` for your draft. Neither answer is a canvas file, so never write it back. React source with omitted files is incomplete: run `layer info ID` without the flag before editing it.
@@ -382,7 +383,7 @@ Restack with `layer order ID forward|backward|front|back`, or place a layer with
 
 Change a layer's parent with `layer parent ID FRAME`, or `layer parent ID` for the page. The layer stays where it is on the board and looks the same, in front of the layers already there. In an auto-layout frame it goes last in the flow; `layer order` moves it from there. To place it yourself, add `--x X --y Y`, its position in the new parent. Requires v51.
 
-Use `layer group A B` or `layer frame A B` to wrap two or more layers of one page. It returns `ids`, one wrapper per parent. In auto layout, choose neighbors: most wraps that would move other layers are refused. A child sized in percent can still shift when its frame hugs its content, so check with `screenshot`.
+Use `layer group A B` or `layer frame A B` to wrap two or more layers of one page. It returns `ids`, one wrapper per parent. Every layer stays in place, and a size that hugs or is in percent becomes pixels only where it would draw differently. In auto layout, choose neighbors: a wrap that would move a layer is refused and changes nothing.
 
 Send several edits in one command with `canvas batch -`, `--file edits.txt` or `--edits STRING`, one per line, each written as after `carbon canvas`. It takes page, layer, effect, token and import-svg lines, also as `canvas preview batch`. `card = layer add Frame PAGE` lets later lines write `{card}` for that ID. The batch saves once and undoes as one step. If one line fails, none apply and the error names it. Run `canvas batch --help` for an example. Requires v50.
 

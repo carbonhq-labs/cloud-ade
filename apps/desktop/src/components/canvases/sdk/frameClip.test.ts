@@ -184,3 +184,10 @@ describe("clipNeed", () => {
     }
   });
 });
+
+it("reads a child's rotate of none as no turn", () => {
+  const f = frame(), child = box(f, 20, 20, 160, 60);
+  const plain = slack(f, child);
+  expect(plain).toBeGreaterThan(0);
+  expect(slack(f, { ...child, style: { ...child.style, rotate: "none" } })).toBe(plain);
+});

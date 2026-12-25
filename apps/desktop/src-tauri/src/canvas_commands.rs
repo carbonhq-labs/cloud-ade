@@ -21,6 +21,9 @@ use crate::{
     sink::Sink,
 };
 
+#[cfg(any(feature = "serve", feature = "desktop"))]
+use crate::headless::Unrendered;
+
 #[path = "canvas_fonts.rs"]
 mod fonts;
 #[path = "canvas_history.rs"]
@@ -50,6 +53,8 @@ async fn lock_document(key: &CanvasKey) -> OwnedMutexGuard<()> {
 struct Outcome {
     data: Value,
     content: Option<String>,
+    /// What was repaired in a damaged canvas before the command ran on it, a sentence each.
+    repaired: Option<Value>,
     failed: Option<FailedEdit>,
     /// QuickJS met an edit that only Chromium can measure, and changed nothing.
     #[serde(default)]
@@ -134,12 +139,7 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
         && duplicate.is_none_or(|n| raw.len().saturating_mul(n + 1) < 1 << 20)
         && !prefers_chromium(&raw, &input).await
     {
-        let command = req.command.clone();
-        let (original, source, output) = tokio::task::spawn_blocking(move || {
-            let output = evaluate(&raw, &command, &input);
-            (raw, input, output)
-        })
-        .await?;
+        let (original, source, output) = in_quickjs(raw, &req.command, input).await?;
         match output {
             Ok(output) if output.measure => unmeasured = true,
             // Below 1 MiB even the escaped two-copy save fits a frame. Larger copies need the editor’s size check.
@@ -158,10 +158,16 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
     }
     #[cfg(any(feature = "serve", feature = "desktop"))]
     {
+        // QuickJS reads a token file itself, so a second run there needs it as it came.
+        let mut given = None;
         match &req.command {
-            command @ Cmd::Token(TokenAction::Import { .. }) => input = read_tokens(command, input).await?,
+            command @ Cmd::Token(TokenAction::Import { .. }) => {
+                given = Some(input.clone());
+                input = read_tokens(command, input).await?;
+            }
             Cmd::Batch(batch) if batch.edits.iter().any(|edit| matches!(edit.command, Cmd::Token(TokenAction::Import { .. }))) => {
                 let mut inputs: Vec<String> = serde_json::from_str(&input)?;
+                given = Some(input);
                 for (index, edit) in batch.edits.iter().enumerate() {
                     if matches!(edit.command, Cmd::Token(TokenAction::Import { .. })) {
                         let file = std::mem::take(&mut inputs[index]);
@@ -182,14 +188,6 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
             );
             ensure!(input.len() <= raw.len(), "This file is too large ({} MB) to place on a canvas.", megabytes(&input));
             anyhow::bail!("This canvas is too large ({} MB) for this command. Open it in Carbon and delete layers or images you no longer need.", megabytes(&raw));
-        }
-        if unmeasured {
-            crate::headless::prepare_canvas_renderer().await.map_err(anyhow::Error::msg)?;
-        }
-        if let Err(reason) = crate::headless::start_canvas_renderer().await {
-            ensure!(!outgrown || !batch, "This batch takes too long or too much memory without Chromium, which is unavailable: {reason} None of its edits were applied. Split it into smaller ones.");
-            ensure!(!outgrown, "This canvas is too large ({} MB) to use without Chromium, which is unavailable: {reason}", raw.len() / 1_000_000);
-            anyhow::bail!(reason);
         }
         let size = req.viewport.unwrap_or([1440, 900]);
         let board = req.board_size.unwrap_or(size);
@@ -222,11 +220,37 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
             _ => None,
         };
         // `run` is what QuickJS calls: no board, no fonts, the same answer.
-        let entry = if measured || duplicate.is_some() || may_need_renderer(&req.command) { "render" } else { "run" };
-        let output = crate::headless::render_canvas(AGENT, entry, args, size, capture)
-            .await
-            .map_err(|why| if batch && why.starts_with("Runtime.evaluate timed out") { anyhow!(BATCH_TOO_LONG) } else { anyhow!(why) })?;
-        Ok((raw, whole(&req.command, serde_json::from_str(&output)?)?))
+        let portable = !measured && !unmeasured && duplicate.is_none();
+        let entry = if portable && !may_need_renderer(&req.command) { "run" } else { "render" };
+        let rendered = match crate::headless::start_canvas_renderer().await {
+            Ok(()) => crate::headless::render_canvas(AGENT, entry, &args, size, capture).await,
+            Err(reason) => Err(Unrendered::Lost(reason)),
+        };
+        drop(args);
+        let unrendered = match rendered {
+            Ok(output) => return Ok((raw, whole(&req.command, serde_json::from_str(&output)?)?)),
+            Err(Unrendered::Refused(error)) => anyhow::bail!(error),
+            Err(unrendered) => unrendered,
+        };
+        // Saving is the caller's, after this returns, so a second run cannot apply an edit twice.
+        if portable && !outgrown {
+            let (original, _, output) = in_quickjs(raw, &req.command, given.unwrap_or(input)).await?;
+            match output {
+                Err(error) if error.is::<Outgrown>() => outgrown = true,
+                // Answered as done, the edit would be lost without a word.
+                Ok(output) if output.measure => {}
+                output => return Ok((original, whole(&req.command, output?)?)),
+            }
+            raw = original;
+        }
+        let positioned = !measured && may_need_renderer(&req.command);
+        match unrendered {
+            Unrendered::TimedOut(_) if batch => anyhow::bail!(BATCH_TOO_LONG),
+            Unrendered::Lost(reason) if outgrown && batch => anyhow::bail!("This batch takes too long or too much memory without Chromium, which is unavailable: {reason} None of its edits were applied. Split it into smaller ones."),
+            Unrendered::Lost(reason) if outgrown => anyhow::bail!("This canvas is too large ({} MB) to use without Chromium, which is unavailable: {reason}", raw.len() / 1_000_000),
+            Unrendered::Lost(reason) if positioned => anyhow::bail!("{reason} To move a layer without Chromium, give layer parent its new position with --x and --y."),
+            Unrendered::Lost(reason) | Unrendered::TimedOut(reason) | Unrendered::Refused(reason) => anyhow::bail!(reason),
+        }
     }
     #[cfg(not(any(feature = "serve", feature = "desktop")))]
     {
@@ -293,6 +317,16 @@ async fn prefers_chromium(raw: &str, input: &str) -> bool {
 /// Sucrase recurses once per JSX and expression nesting level, and each JS call costs QuickJS
 /// kilobytes of native stack, so a modest React layer overflowed a pool thread's default.
 const EVAL_STACK: usize = 64 << 20;
+
+/// `evaluate` off the async threads, handing back what it was given.
+async fn in_quickjs(raw: String, command: &Cmd, input: String) -> Result<(String, String, Result<Outcome>)> {
+    let command = command.clone();
+    Ok(tokio::task::spawn_blocking(move || {
+        let output = evaluate(&raw, &command, &input);
+        (raw, input, output)
+    })
+    .await?)
+}
 
 /// Run the same document validator, layer defaults and token resolver as the editor.
 fn evaluate(raw: &str, command: &Cmd, input: &str) -> Result<Outcome> {
@@ -584,7 +618,16 @@ async fn document(req: CanvasRequest, sink: &Sink) -> Result<Value> {
             json!({"project": key.0, "folder": key.1, "canvas": key.2}),
         )?;
     }
-    answer(&req.command, next, result.data)
+    Ok(with_repairs(answer(&req.command, next, result.data)?, result.repaired))
+}
+
+/// Tell the agent what was repaired in the canvas it read. An edit saves the repaired version, and
+/// undoing that edit puts the damaged file back.
+fn with_repairs(mut reply: Value, repaired: Option<Value>) -> Value {
+    if let Some(repaired) = repaired {
+        reply["repaired"] = repaired;
+    }
+    reply
 }
 
 fn leaves_out_media(command: &Cmd) -> bool {
@@ -765,53 +808,101 @@ impl Embedded {
     }
 }
 
+/// Why a draft could not be put onto its canvas this time, where nothing says it never can. Whoever
+/// meets it must leave the draft be.
+#[derive(Debug)]
+struct MergeLater(String);
+
+impl std::fmt::Display for MergeLater {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for MergeLater {}
+
+/// Says what a merge that can never work means here, and passes on one that may work later.
+fn unmergeable(error: anyhow::Error, meaning: &'static str) -> anyhow::Error {
+    if error.is::<MergeLater>() { error } else { error.context(meaning) }
+}
+
 /// Put what a draft changed onto the canvas that was saved under it. The rules live in
 /// `draftMerge.ts`, which the editor follows too, so the board shows what this will save.
 async fn merge_draft(base: String, draft: String, saved: String) -> Result<String> {
     let (embedded, docs) = tokio::task::spawn_blocking(move || {
         let mut embedded = Embedded(HashMap::new());
-        let docs = [base, draft, saved].map(|doc| embedded.take(&doc));
-        (embedded, docs)
+        let docs = [base, draft, saved].map(|doc| Value::String(embedded.take(&doc)));
+        (embedded, Arc::new(Value::from(docs.to_vec())))
     })
     .await?;
-    let larger = docs.iter().map(String::len).max().unwrap_or(0);
-    let output = if larger >= CHROMIUM_FROM && merge_fits_chromium(&docs).await {
-        merge_in_chromium(&docs).await?
-    } else {
-        let (docs, output) = tokio::task::spawn_blocking(move || {
-            let output = call_agent("merge", [&docs[0], &docs[1], &docs[2]]);
-            (docs, output)
-        })
-        .await?;
-        match output {
-            Err(error) if error.is::<Outgrown>() && merge_fits_chromium(&docs).await => merge_in_chromium(&docs).await?,
-            output => output?,
-        }
-    };
+    let output = merge_docs(docs).await?;
     let merged = output.content.context("The merge returned no canvas")?;
     Ok(tokio::task::spawn_blocking(move || embedded.restore(&merged)).await?)
 }
 
-#[cfg(any(feature = "serve", feature = "desktop"))]
-async fn merge_fits_chromium(docs: &[String; 3]) -> bool {
-    crate::headless::fits_canvas_renderer(&[&docs[0], &docs[1], &docs[2]]) && crate::headless::canvas_renderer_starts().await
+fn texts(docs: &Value) -> [&str; 3] {
+    [0, 1, 2].map(|at| docs[at].as_str().unwrap_or_default())
+}
+
+/// Each engine gets the documents once at most. Nothing is saved here, so the second may start over.
+async fn merge_docs(docs: Arc<Value>) -> Result<Outcome> {
+    let large = texts(&docs).iter().any(|doc| doc.len() >= CHROMIUM_FROM);
+    let mut lost = None;
+    if large && merge_fits_chromium(&docs) && merge_starts_chromium().await {
+        match merge_in_chromium(&docs).await? {
+            Ok(output) => return Ok(output),
+            Err(reason) => lost = Some(reason),
+        }
+    }
+    let read = docs.clone();
+    let output = tokio::task::spawn_blocking(move || call_agent("merge", texts(&read))).await?;
+    match output {
+        Err(error) if error.is::<Outgrown>() && merge_fits_chromium(&docs) => {
+            if lost.is_none() && merge_starts_chromium().await {
+                match merge_in_chromium(&docs).await? {
+                    Ok(output) => return Ok(output),
+                    Err(reason) => lost = Some(reason),
+                }
+            }
+            let unavailable = || "This canvas is too large to merge with its draft while Chromium is unavailable. Nothing was saved, so you can try again.".into();
+            Err(MergeLater(lost.unwrap_or_else(unavailable)).into())
+        }
+        output => output,
+    }
 }
 
 #[cfg(any(feature = "serve", feature = "desktop"))]
-async fn merge_in_chromium(docs: &[String; 3]) -> Result<Outcome> {
-    let output = crate::headless::render_canvas(AGENT, "merge", json!(docs), [1440, 900], None)
-        .await
-        .map_err(anyhow::Error::msg)?;
-    Ok(serde_json::from_str(&output)?)
+fn merge_fits_chromium(docs: &Value) -> bool {
+    crate::headless::fits_canvas_renderer(&texts(docs))
+}
+
+#[cfg(any(feature = "serve", feature = "desktop"))]
+async fn merge_starts_chromium() -> bool {
+    crate::headless::canvas_renderer_starts().await
+}
+
+/// The inner error is Chromium's own failure, which says nothing about the documents.
+#[cfg(any(feature = "serve", feature = "desktop"))]
+async fn merge_in_chromium(docs: &Value) -> Result<Result<Outcome, String>> {
+    match crate::headless::render_canvas(AGENT, "merge", docs, [1440, 900], None).await {
+        Ok(output) => Ok(Ok(serde_json::from_str(&output)?)),
+        Err(Unrendered::Refused(error)) => Err(anyhow!(error)),
+        Err(Unrendered::Lost(reason) | Unrendered::TimedOut(reason)) => Ok(Err(reason)),
+    }
 }
 
 #[cfg(not(any(feature = "serve", feature = "desktop")))]
-async fn merge_fits_chromium(_: &[String; 3]) -> bool {
+fn merge_fits_chromium(_: &Value) -> bool {
     false
 }
 
 #[cfg(not(any(feature = "serve", feature = "desktop")))]
-async fn merge_in_chromium(_: &[String; 3]) -> Result<Outcome> {
+async fn merge_starts_chromium() -> bool {
+    false
+}
+
+#[cfg(not(any(feature = "serve", feature = "desktop")))]
+async fn merge_in_chromium(_: &Value) -> Result<Result<Outcome, String>> {
     anyhow::bail!("Merging this canvas needs a server with headless rendering")
 }
 
@@ -1073,7 +1164,7 @@ async fn claim(key: &CanvasKey, owner: &str, sink: &Sink) -> Result<Arc<PreviewS
         waiting().context("Another agent is previewing this canvas")?;
         let saved = library::read(key.0.clone(), key.1.clone(), key.2.clone(), false).await?;
         ensure!(
-            slot.draft_on(&saved).await.is_err(),
+            slot.draft_on(&saved).await.is_err_and(|err| !err.is::<MergeLater>()),
             "Another agent's unfinished draft is waiting on this canvas. Ask the user to choose Keep or Discard on the board, then try again. A board without those buttons needs a newer Carbon app: ask the user to update it. If they would rather drop the draft now, run `carbon canvas preview --session {} cancel` with the same canvas options.",
             slot.owner
         );
@@ -1109,7 +1200,7 @@ async fn save_draft(key: &CanvasKey, saving: Saving<'_>, sink: &Sink) -> Result<
     let (_history, content) = loop {
         let saved = library::read(key.0.clone(), key.1.clone(), key.2.clone(), false).await?;
         let draft = slot.draft_on(&saved).await
-            .context("The canvas has changed since this draft and the two can't be merged, so it can't be kept.")?
+            .map_err(|err| unmergeable(err, "The canvas has changed since this draft and the two can't be merged, so it can't be kept."))?
             .context("Canvas preview ended. Read it again.")?;
         match commit(key, saved, draft.content.clone(), Some(saving)).await {
             Ok(history) => break (history, draft.content.clone()),
@@ -1196,7 +1287,7 @@ async fn preview(
         }
 
         let saved = library::read(key.0.clone(), key.1.clone(), key.2.clone(), false).await?;
-        let current_draft = slot.draft_on(&saved).await.context(DRAFT_STALE)?;
+        let current_draft = slot.draft_on(&saved).await.map_err(|err| unmergeable(err, DRAFT_STALE))?;
         let draft = current_draft.as_deref();
         let raw = draft.map_or(&saved, |d| &d.content);
         let current = revision(raw);
@@ -1247,7 +1338,7 @@ async fn preview(
             slot.draft.send_modify(|draft| wait_for_reader(draft, false));
             preview_changed(&key, sink)?;
         }
-        answer(&req.command, next, result.data)
+        Ok(with_repairs(answer(&req.command, next, result.data)?, result.repaired))
     }
     .await;
     if slot.draft.borrow().is_none() {
@@ -1990,6 +2081,35 @@ mod preview_tests {
         Ok(())
     }
 
+    /// Past QuickJS with no Chromium to turn to, which is no fault of the draft's.
+    #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
+    #[tokio::test]
+    async fn a_draft_no_engine_can_merge_yet_is_not_another_agents_to_take() -> Result<()> {
+        let Some(base) = in_own_home("a_draft_no_engine_can_merge_yet_is_not_another_agents_to_take")? else {
+            return Ok(());
+        };
+        let project = std::fs::canonicalize(base.join("project"))?.to_string_lossy().into_owned();
+        crate::projects::add_project(&project).await?;
+        std::fs::create_dir_all(base.join("project/canvases"))?;
+        let sink = Sink::new(|_, _| {});
+        let huge = |version: u32| format!(r#"{{"version":{version},"elements":[{}{{}}]}}"#, "{},".repeat(6_000_000));
+        for (name, saved, draft, taken) in [("Huge", huge(1), huge(1) + "\n", false), ("Broken", "{}".into(), "nonsense".into(), true)] {
+            let key = (project.clone(), String::new(), name.to_owned());
+            std::fs::write(base.join(format!("project/canvases/{name}.canvas.json")), &saved)?;
+            DRAFTS.lock().await.insert(key.clone(), Arc::new(drafting("agent-a", &(saved.clone() + "\n\n"), &draft, Some("left"), &sink)));
+            let claimed = claim(&key, "agent-b", &sink).await;
+            assert_eq!(claimed.is_ok(), taken, "{name}");
+            let kept = DRAFTS.lock().await[&key].clone();
+            assert_eq!(kept.draft.borrow().as_ref().is_some_and(|kept| kept.content == draft), !taken, "{name}");
+            if !taken {
+                let said = settle_draft(project.clone(), String::new(), name.into(), "left".into(), true, &sink).await.unwrap_err().to_string();
+                assert!(said.contains("while Chromium is unavailable") && said.contains("try again"), "{said}");
+                assert_eq!(kept.draft.borrow().as_ref().unwrap().content, draft);
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn used_fonts_resolve_tokens_and_skip_non_text_defaults() {
         let layer = |id, kind, family, parent: Option<&str>| json!({
@@ -2422,6 +2542,78 @@ mod preview_tests {
         run(&gone, json!({"group":"restore"})).await?;
         assert!(run(&gone, json!({"group":"redo"})).await.is_err());
         assert_eq!(raw(&gone), empty);
+        Ok(())
+    }
+
+    #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_canvas_the_layers_list_damaged_opens_repaired_and_undo_puts_it_back() -> Result<()> {
+        let Some(base) = in_own_home("a_canvas_the_layers_list_damaged_opens_repaired_and_undo_puts_it_back")? else {
+            return Ok(());
+        };
+        let project = std::fs::canonicalize(base.join("project"))?.to_string_lossy().into_owned();
+        crate::projects::add_project(&project).await?;
+        let sink = Sink::new(|_, _| {});
+        let run = |canvas: &str, command: Value| {
+            let req: CanvasRequest = serde_json::from_value(json!({
+                "project": project, "folder": "", "canvas": canvas, "revision": null, "command": command,
+            })).unwrap();
+            request(req, &sink)
+        };
+        for (damaged, id, other) in [
+            (include_str!("../../src/components/canvases/fixtures/damaged/dropped-on-rectangle.canvas.json"), "label", "over"),
+            (include_str!("../../src/components/canvases/fixtures/damaged/frame-stored-twice.canvas.json"), "header", "side"),
+        ] {
+            let name = run("", json!({"group":"create"})).await?["name"].as_str().unwrap().to_owned();
+            let path = format!("{project}/canvases/{name}.canvas.json");
+            // An agent's own step from before the damage. Its undo no longer fits the file.
+            run(&name, json!({"group":"token","args":{"op":"add","kind":"Color","name":"ink","value":"#112233"}})).await?;
+            std::fs::write(&path, damaged)?;
+            assert!(run(&name, json!({"group":"undo"})).await.is_err());
+
+            let read = run(&name, json!({"group":"read"})).await?;
+            assert!(!read["repaired"].as_array().unwrap().is_empty(), "{read}");
+            assert_eq!(read["revision"], json!(revision(damaged)));
+            assert_eq!(std::fs::read_to_string(&path)?, damaged, "reading changed the file");
+
+            let refused = json!({"group":"layer","args":{"op":"parent","id":id,"parent":id}});
+            assert!(run(&name, refused).await.is_err());
+            assert_eq!(std::fs::read_to_string(&path)?, damaged, "a refused edit changed the file");
+
+            let rename = json!({"group":"layer","args":{"op":"rename","id":id,"name":"Renamed"}});
+            assert!(run(&name, rename).await?["repaired"].is_array());
+            let sound = run(&name, json!({"group":"read"})).await?;
+            assert!(sound.get("repaired").is_none(), "{sound}");
+            run(&name, json!({"group":"undo"})).await?;
+            assert_eq!(std::fs::read_to_string(&path)?, damaged);
+
+            // A draft made on the damaged file, then one whose file is damaged under it.
+            let preview = |action: Value| json!({"group":"preview","args":{"session":"agent","action":action}});
+            let rename = |id: &str, name: &str| json!({"op":"layer","args":{"op":"rename","id":id,"name":name}});
+            let named = |raw: &str, id: &str| {
+                let doc: Value = serde_json::from_str(raw).unwrap();
+                let found: Vec<_> = doc["elements"].as_array().unwrap().iter().filter(|l| l["id"] == id).map(|l| l["name"].clone()).collect();
+                found
+            };
+            assert!(run(&name, preview(rename(id, "Drafted"))).await?["repaired"].is_array());
+            assert_eq!(std::fs::read_to_string(&path)?, damaged, "a draft changed the file");
+            run(&name, json!({"group":"layer","args":{"op":"rename","id":other,"name":"Mine"}})).await?;
+            let beside = std::fs::read_to_string(&path)?;
+            run(&name, preview(json!({"op":"save"}))).await?;
+            let both = std::fs::read_to_string(&path)?;
+            assert_eq!((named(&both, id), named(&both, other)), (vec![json!("Drafted")], vec![json!("Mine")]));
+            assert!(run(&name, json!({"group":"read"})).await?.get("repaired").is_none());
+            run(&name, json!({"group":"undo"})).await?;
+            assert_eq!(std::fs::read_to_string(&path)?, beside);
+
+            run(&name, preview(rename(id, "Again"))).await?;
+            std::fs::write(&path, damaged)?;
+            run(&name, preview(json!({"op":"save"}))).await?;
+            assert_eq!(named(&std::fs::read_to_string(&path)?, id), vec![json!("Again")]);
+            assert!(run(&name, json!({"group":"read"})).await?.get("repaired").is_none());
+            run(&name, json!({"group":"undo"})).await?;
+            assert_eq!(std::fs::read_to_string(&path)?, damaged);
+        }
         Ok(())
     }
 

@@ -42,7 +42,7 @@ export function EditorTransfer({ root, session, children }: { root: RefObject<HT
       api.select([id]);
       api.setTool("select");
     },
-    surface: { board: ".cs-board", layers: ".cs-tree", locked },
+    surface: { board: ".cs-board", layers: ".cs-tree", locked, holds: (id) => api.holds([id]) },
   });
   const board = () => root.current?.querySelector<HTMLElement>(".cs-board");
   // What each pasted layer was copied from, so pasting twice puts the second beside the first, not inside it.

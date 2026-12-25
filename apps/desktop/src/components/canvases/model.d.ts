@@ -43,6 +43,7 @@ export function duplicateLayer(doc: Document, options: {
 }): { elements: Layer[]; copies: { id: string; idMap: Record<string, string>; effectIds: Record<string, Record<string, string>>; stopIds: Record<string, Record<string, Record<string, string>>> }[] };
 export function newLayer(kind: LayerKind, page: string, parent: string | null, x: number, y: number): Layer;
 export function readDocument(raw: string): Document;
+export function checkDocument(doc: Document, unchecked?: readonly Layer[]): Document;
 export function canvasContent(doc: Document): string;
 export function savedContent(previous: string, doc: Document): string;
 export function editedContent(raw: string, doc: Document): string;
