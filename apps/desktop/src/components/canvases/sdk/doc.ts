@@ -75,19 +75,6 @@ export function byId(doc: Document): ReadonlyMap<string, Layer> {
   return index;
 }
 
-/** Where a layer's parent puts its origin, in page coordinates. Flow children are skipped: the browser places them. */
-export function originOf(doc: Document, id: string): Point {
-  const layers = byId(doc);
-  let x = 0,
-    y = 0;
-  for (let parent = layers.get(id)?.parent; parent; parent = layers.get(parent)?.parent) {
-    const layer = layers.get(parent)!;
-    x += layer.x;
-    y += layer.y;
-  }
-  return { x, y };
-}
-
 export function ancestorsOf(doc: Document, id: string): string[] {
   const layers = byId(doc);
   const out: string[] = [];
@@ -268,24 +255,13 @@ function restacked(siblings: Layer[], chosen: (l: Layer) => boolean, to: Order) 
   return out;
 }
 
-/**
- * Moves a layer under a new parent at `index` among its siblings. Keeps it where it
- * was on the page, since the tree changes nesting, not position.
- */
-export function reparent(doc: Document, id: string, parent: string | null, index: number): Document {
-  const layer = byId(doc).get(id)!;
-  const before = originOf(doc, id);
+/** Moves a layer under `parent` at `index` among its siblings. `placed` is the layer as it reads there, which only the board can say. */
+export function reparent(doc: Document, id: string, parent: string | null, index: number, placed = byId(doc).get(id)!): Document {
   const family = subtree(doc, [id]);
   const moving = doc.elements.filter((l) => family.has(l.id));
   const rest = doc.elements.filter((l) => !family.has(l.id));
-  const probe = { ...doc, elements: rest };
-  const after = parent ? (() => {
-    const o = originOf(probe, parent);
-    const p = byId(probe).get(parent)!;
-    return { x: o.x + p.x, y: o.y + p.y };
-  })() : { x: 0, y: 0 };
-  moving[0] = { ...layer, parent, x: layer.x + before.x - after.x, y: layer.y + before.y - after.y };
-  const siblings = rest.filter((l) => l.page === layer.page && l.parent === parent);
+  moving[0] = { ...placed, parent };
+  const siblings = rest.filter((l) => l.page === placed.page && l.parent === parent);
   // Paint order only counts among siblings, so landing beside them is enough.
   const last = siblings.at(-1);
   const at = index < siblings.length ? rest.indexOf(siblings[index]) : last ? rest.indexOf(last) + 1 : rest.length;

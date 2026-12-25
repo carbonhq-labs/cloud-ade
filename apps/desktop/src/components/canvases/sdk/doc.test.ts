@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { newLayer, type Document, type Layer } from "../document";
-import { boxOf, drawnLayer, duplicate, originOf, place, remove, reorder, reparent, rowsOf, shownRows, topmost, withBoxes, withPositions } from "./doc";
+import { boxOf, drawnLayer, duplicate, place, remove, reorder, reparent, rowsOf, shownRows, topmost, withBoxes, withPositions } from "./doc";
 
 const named = (layer: Layer, name: string) => ({ ...layer, name });
 const frame = named(newLayer("Frame", "p", null, 100, 50), "frame");
@@ -37,18 +37,17 @@ it("hides what sits under a closed layer, and keeps a carried block showing insi
   expect(shownRows(carried, new Set(), [inner.id, leaf.id]).map((r) => r.key)).toEqual([frame.id, inner.id, loose.id]);
 });
 
-it("adds up ancestors for a layer's origin and drops keys an ancestor already carries", () => {
-  expect(originOf(doc, leaf.id)).toEqual({ x: 120, y: 60 });
+it("drops keys an ancestor already carries", () => {
   expect(topmost(doc, [leaf.id, frame.id, loose.id])).toEqual([frame.id, loose.id]);
 });
 
-it("keeps a layer where it was on the page when it changes parent", () => {
-  const out = reparent(doc, leaf.id, null, 0);
+it("moves a layer among its new siblings, as it is told to read there", () => {
+  const out = reparent(doc, leaf.id, null, 0, { ...leaf, x: 125, y: 65 });
   expect(find(out, "leaf")).toMatchObject({ parent: null, x: 125, y: 65 });
   expect(names(out)).toBe("leaf,frame,inner,loose,text,other page");
 
   const into = reparent(doc, loose.id, inner.id, 1);
-  expect(find(into, "loose")).toMatchObject({ parent: inner.id, x: 280, y: 240 });
+  expect(find(into, "loose")).toMatchObject({ parent: inner.id, x: 400, y: 300 });
   expect(names(into)).toBe("frame,inner,leaf,loose,text,other page");
 });
 

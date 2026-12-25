@@ -194,7 +194,7 @@ function placeIn({ origin, turn }: PasteTarget, l: Layer, shown?: Source): Layer
  * A size its parent gave the layer, `100%` or a stretched `auto`, written as the pixels it showed.
  * With no such parent it would draw at nothing.
  */
-function ownSize(l: Layer, shown: Source, tokens: Token[]): Layer {
+export function ownSize(l: Layer, shown: Pick<Source, "width" | "height" | "turned">, tokens: Token[]): Layer {
   const style = { ...l.style };
   for (const axis of ["width", "height"] as const) {
     const value = resolve(style[axis], tokens) || "auto";

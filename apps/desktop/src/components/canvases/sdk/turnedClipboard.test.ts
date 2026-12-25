@@ -2,7 +2,7 @@
 import { expect, it } from "vitest";
 import { newEffect, newLayer, type Document, type Layer } from "../document";
 import { pasteLayers, readLayers } from "../layerClipboard";
-import { byId } from "./doc";
+import { byId, rowsOf, subtree } from "./doc";
 import { canvasEditor } from "./primitive";
 
 // Nothing is drawn here, as for a layer culled off screen, so every place comes off the document.
@@ -90,4 +90,33 @@ it("pastes beside the copied layer with the same coordinates, angle and path", (
 it("leaves a vector's path alone where its frames flip it both ways", () => {
   const next = copyPaste([shapes[5].id], []);
   expect(byId(next.doc).get(next.pasted[0])!.path!.d).toBe(shapes[5].path!.d);
+});
+
+/** Moves a row to be the first child of `into`, or the last layer on the page, as a drop in the layers list does. */
+function dropRow(id: string, into: string | null) {
+  const edits: Document[] = [];
+  const { api, destroy } = canvasEditor({ id: "rows", document: doc, onDocumentChange: (next) => void edits.push(next) });
+  const rows = rowsOf(doc, "p"), family = subtree(doc, [id]), rest = rows.filter((r) => !family.has(r.key));
+  const at = rest.findIndex((r) => r.key === into);
+  expect(api.tree.move(id, into ? rest[at + 1]?.key ?? null : null, into ? rest[at].depth + 1 : 0)).toBe(true);
+  destroy();
+  // One edit is one undo step.
+  expect(edits.length).toBe(1);
+  expect(byId(edits[0]).get(id)!.parent).toBe(into);
+  return edits[0];
+}
+
+const plain = make("Frame", "Straight", null, 700, 40, { width: "200px", height: "200px" });
+doc.elements.push(plain);
+for (const shape of [...shapes, inner, plain]) {
+  it(`keeps "${shape.name}" in place when its row moves to another parent`, () => {
+    const targets = [null, outer.id, inner.id, other.id, plain.id].filter((t) => t !== shape.parent && !(t && subtree(doc, [shape.id]).has(t)));
+    for (const into of targets) expect(off(corners(doc, shape.id), corners(dropRow(shape.id, into), shape.id))).toBeLessThan(0.03);
+  });
+}
+
+it("takes on the turn between its two parents and no more", () => {
+  const next = byId(dropRow(shapes[4].id, inner.id)).get(shapes[4].id)!, back = byId(dropRow(shapes[0].id, null)).get(shapes[0].id)!;
+  expect([next.style.rotate, next.style.scale]).toEqual(["353deg", "1 -1"]);
+  expect([back.style.rotate, back.style.scale]).toEqual(["30deg", undefined]);
 });

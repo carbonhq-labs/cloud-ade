@@ -16,9 +16,10 @@ import {
   type Viewport,
 } from "@ui-sdk/core";
 import { degrees, duplicateLayer, usesFlow, type Document, type Layer, type LayerKind } from "@/components/canvases/document";
-import { copyLayers, type PasteTarget } from "@/components/canvases/layerClipboard";
+import { copyLayers, ownSize, type PasteTarget } from "@/components/canvases/layerClipboard";
 import { toggleHidden } from "@/components/canvases/layerEdit";
 import { measureSelection, preservesFlow, selectionRoots, wrapLayers } from "@/components/canvases/layerSelection";
+import { measureExport } from "@/components/canvases/measureExport";
 import { pageLayers } from "@/components/canvases/pageLayers";
 import { isShapeTool, shapeGeometry, type ShapeTool } from "@/components/canvases/shapeTools";
 import { IS_MAC } from "@/lib/platform";
@@ -60,7 +61,7 @@ import {
   type ShownRow,
 } from "./doc";
 import { alignments, distances, shift, snapEdges, snapMove, union, type Line, type Rect } from "./guides";
-import { boardAngle, boardDelta, flipSelection, insideTransform, localDelta, localResize, parentTransform, snapProportionally, turns, type Turn } from "./transform";
+import { boardAngle, boardDelta, flipSelection, insideTransform, localDelta, localResize, parentTransform, snapProportionally, turnBetween, turnedOut, turns, type Turn } from "./transform";
 import { borders } from "./frameClip";
 import { deeperAt, parentsOf, pickAt } from "./pick";
 import { foldWheel, stepsOf, wheelFrame } from "./wheelFrame";
@@ -461,6 +462,58 @@ export const canvasEditor = definePrimitive({
       return { origin: { x: at.x + width / 2 + corner.x, y: at.y + height / 2 + corner.y }, turn };
     };
 
+    /** Where a frame's children start on the page once auto layout has run, and how wide a layer is, in a document not drawn yet. */
+    const laidOut = (doc: Document, frame: string | null, key: string, board: HTMLElement) => {
+      let start: Point = { x: 0, y: 0 };
+      // The page gives a layer that hugs no room at all; at its right edge the copy gives none either.
+      doc = { ...doc, elements: doc.elements.map((l) => (l.parent ? l : { ...l, x: board.clientWidth })) };
+      const all = byId(doc);
+      const sizes = measureExport(doc, [key, ...(frame ? [frame] : [])].map((id) => all.get(id)!), board, "border", (drawn) => {
+        if (!frame) return;
+        const mark = document.createElement("div");
+        Object.assign(mark.style, { position: "absolute", left: "0", top: "0" });
+        drawn.get(frame)!.append(mark);
+        start = mark.getBoundingClientRect();
+      }, (l) => {
+        // The copy runs no component, so one that hugs its content has no size there.
+        if (l.kind !== "React") return;
+        const { width, height } = sizeOf(l.id);
+        return { width: width + "px", height: height + "px" };
+      });
+      return { start, width: sizes.get(key)!.width };
+    };
+    /** The document with a layer moved to another parent and drawn the same there. An auto layout places it, so there only its angle and flip hold. */
+    const movedInto = (key: string, parent: string | null, index: number): Document => {
+      const { doc } = get(),
+        l = layers().get(key)!;
+      if (l.parent === parent) return reparent(doc, key, parent, index);
+      const { width, height } = sizeOf(key),
+        at = pageAt(key),
+        to = insideTransform(doc, parent),
+        origin = parent ? insideOf(parent).origin : { x: 0, y: 0 };
+      const flow = !!parent && usesFlow(layers().get(parent));
+      const turn = turnBetween(parentTransform(doc, key), to);
+      const drawn = turns(turn) ? turnedOut(l, turn) : l;
+      let sized = flow ? drawn : ownSize(drawn, { width, height, turned: true }, doc.tokens);
+      const placed = (dx = 0, dy = 0) => {
+        const centre = localDelta(to, at.x + width / 2 - origin.x - dx, at.y + height / 2 - origin.y - dy);
+        const hundredths = (n: number) => Math.round(n * 100) / 100;
+        return reparent(doc, key, parent, index, { ...sized, x: hundredths(centre.x - width / 2), y: hundredths(centre.y - height / 2) });
+      };
+      const next = placed();
+      const board = context.element("board") as HTMLElement | null | undefined;
+      const hugs = sizingOf(sized, "width", undefined) === "hug";
+      // Taking a layer out of an auto layout closes the gap it leaves, which can move the frame it goes to.
+      const shifts = !!parent && inFlow(doc, l) && [parent, ...ancestorsOf(doc, parent)].some((id) => inFlow(doc, layers().get(id)!));
+      if (flow || !board || !(hugs || shifts)) return next;
+      const after = laidOut(next, parent, key, board);
+      // A width that hugs wraps to the room its parent gives, so it is written down where that differs.
+      if (Math.abs(after.width - width) > 0.02) sized = { ...sized, style: { ...sized.style, width: Math.ceil(width * 100) / 100 + "px" } };
+      if (!shifts) return placed();
+      const { start } = laidOut(doc, parent, key, board);
+      return placed(after.start.x - start.x, after.start.y - start.y);
+    };
+
     type Look = { rect: Rect; width: number; height: number };
     const look = (key: string, at: Origin): Look | undefined => {
       const el = element(key);
@@ -796,7 +849,7 @@ export const canvasEditor = definePrimitive({
       key: "rows",
       draft: "reordering",
       // A layer dropped into a closed frame opens it, so the reader sees where it went.
-      set: (_rows, { key, parent, index }) => commit(reparent(get().doc, key, parent, index)) && (reveal([key]), true),
+      set: (_rows, { key, parent, index }) => commit(movedInto(key, parent, index)) && (reveal([key]), true),
       indent: () => 14,
       preview: true,
       disabled: fixed,
