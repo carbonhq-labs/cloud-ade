@@ -294,11 +294,20 @@ pub(super) fn own_dir(entry: &std::fs::DirEntry) -> bool {
 /// A session's folder that is a link is read through and never cleared through,
 /// so its history is still there and the reader has to hear of it.
 fn left_behind_links(sessions: &Path) -> std::io::Result<()> {
-    let linked = std::fs::read_dir(sessions).into_iter().flatten().flatten().filter(|e| !own_dir(e)).map(|e| e.path());
-    match linked.into_iter().find(|path| [path.join(FILE), damaged(&path.join(FILE))].iter().any(|f| f.exists())) {
-        Some(path) => Err(std::io::Error::other(format!("{} is a link to another folder", path.display()))),
-        None => Ok(()),
+    for entry in std::fs::read_dir(sessions).into_iter().flatten().flatten() {
+        if entry.file_type().is_ok_and(|kind| !kind.is_symlink()) {
+            continue;
+        }
+        let path = entry.path();
+        for file in [path.join(FILE), damaged(&path.join(FILE))] {
+            // Not being able to look is no sign of nothing there.
+            let there = file.try_exists().or_else(|e| if e.kind() == ErrorKind::NotADirectory { Ok(false) } else { Err(e) })?;
+            if there {
+                return Err(std::io::Error::other(format!("{} is a link to another folder", path.display())));
+            }
+        }
     }
+    Ok(())
 }
 
 fn clear_in(sessions: &Path) -> std::io::Result<()> {
@@ -364,6 +373,17 @@ mod tests {
         assert!(elsewhere.join(FILE).exists(), "not through a link");
         #[cfg(unix)]
         assert!(left_behind_links(&sessions).unwrap_err().to_string().contains("is a link"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let allow = |mode| std::fs::set_permissions(&elsewhere, std::fs::Permissions::from_mode(mode)).unwrap();
+            allow(0o000);
+            let unseen = left_behind_links(&sessions);
+            allow(0o755);
+            assert!(unseen.is_err(), "a folder it cannot look in may hold some");
+            std::os::unix::fs::symlink(sessions.join("a file beside them"), sessions.join("link to a file")).unwrap();
+            std::os::unix::fs::symlink(sessions.join("nowhere"), sessions.join("link to nothing")).unwrap();
+        }
         std::fs::remove_file(elsewhere.join(FILE)).unwrap();
         assert!(left_behind_links(&sessions).is_ok());
         std::fs::remove_dir_all(elsewhere).unwrap();

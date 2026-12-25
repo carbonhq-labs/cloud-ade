@@ -46,7 +46,10 @@ const signsIn = () => {
   if (!/^(((sign|log) ?(me )?(in|on)|signin|login|logon)( (now|securely|to (your |my )?account|with (your |my |a )?(e ?mail|password)))?|continue|next|verify|submit|go|(verify|submit) code)$/i.test(label)) return false;
   const act = /\b(delet\w*|deactivat\w*|eras\w*|wip(e|es|ing)|destroy\w*|remov\w*|clos(e|es|ing) (your |my |this |the )?account|transfer\w*|withdraw\w*|send money|pay|payments?|purchas\w*|buy|checkout|(place|submit) (your |my |the )?order|authori[sz]\w*|approv\w*|grant\w*|revok\w*|disabl\w*|unlink\w*|cancel (your |my |this |the )?(account|subscription|membership|plan|order)|sudo|re ?auth\w*|confirm (your |it s |that |access|identity|password|delet)\w*|(sign|log)(ing|ging)? ?(me |you )?out|(chang|updat)(e|es|ing) (your |my |this |the )?(e ?mail|pass\w*|phone|mobile|number|address|user ?name|name|account|details|security|plan))\b/i;
   const page = new URL(location.href), to = new URL(button.getAttribute('formaction') || form.action, location.href);
-  const headings = [...document.querySelectorAll('h1,h2,h3,h4,legend,dialog,[role=dialog],[role=alertdialog],[role=heading]')].filter(el => el.checkVisibility()).map(el => el.innerText);
+  // A warning can stand anywhere on the page, or be tied to the form by id and
+  // hidden. A sign-in page has little else on it, so all of it is read.
+  const saidOf = el => [...['aria-label', 'aria-description', 'title'].map(name => el.getAttribute(name) ?? ''), ...[...(el.labels ?? [])].map(label => label.textContent),
+    ...['aria-labelledby', 'aria-describedby'].flatMap(name => (el.getAttribute(name) ?? '').split(/\s+/).filter(Boolean)).map(id => document.getElementById(id)?.textContent ?? '')];
   let sent, named;
   // All the form sends, the button's own name and value with it: one address can
   // sign in, or out, by what a field says. Of what is filled only the value is
@@ -54,7 +57,7 @@ const signsIn = () => {
   try { sent = [...new FormData(form, button)]; } catch (_) { return false; }
   const filled = name => fields.filter(({el}) => el.name === name).length;
   if (fields.some(({el}) => sent.filter(([name]) => name === el.name).length > filled(el.name))) return false;
-  try { named = [...sent.map(([name]) => name), ...sent.filter(([name]) => !filled(name)).map(([, value]) => String(value)), ...fields.map(({el}) => wordsOf(el)), document.title, ...headings, form.innerText, form.getAttribute('aria-label') ?? '', decodeURIComponent(page.pathname + page.hash), decodeURIComponent(to.pathname + to.search)]; } catch (_) { return false; }
+  try { named = [...sent.map(([name]) => name), ...sent.filter(([name]) => !filled(name)).map(([, value]) => String(value)), ...fields.map(({el}) => wordsOf(el)), ...[form, button, ...fields.map(({el}) => el)].flatMap(saidOf), document.title, document.body.innerText, decodeURIComponent(page.pathname + page.hash), decodeURIComponent(to.pathname + to.search)]; } catch (_) { return false; }
   if (named.some(text => act.test(spaced(text)))) return false;
   // Rails and others take another verb than POST from a field, whatever it is.
   if ([...sent.map(([name]) => name), ...to.searchParams.keys()].some(name => /^(_method|_?http_?method|x[-_]http[-_]method.*)$/i.test(name))) return false;

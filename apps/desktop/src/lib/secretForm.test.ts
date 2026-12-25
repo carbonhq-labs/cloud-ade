@@ -45,7 +45,7 @@ function page() {
   const target = { origin: "https://example.com", fields: [{ name: "PASSWORD", selector: "#password" }], submit: "button" };
   const globals = {
     window, location: { origin: target.origin, protocol: "https:", href: `${target.origin}/login` },
-    document: { title: "Sign in", querySelectorAll: (selector: string) => selector === "#password" ? [input] : selector === "button" ? [button] : [] },
+    document: { title: "Sign in", body: form, getElementById: () => null, querySelectorAll: (selector: string) => selector === "#password" ? [input] : selector === "button" ? [button] : [] },
     HTMLInputElement: Input, HTMLButtonElement: Button, URL, Event,
   };
   const run = (request: object, nonce: string) => runInNewContext(`(${script})(request, nonce)`, { ...globals, request: { sessionId: "session", target, ...request }, nonce });
@@ -55,22 +55,22 @@ function page() {
 /// What the button says and what the page around the form does.
 type Around = { button?: string; path?: string; action?: string; title?: string; heading?: string; text?: string; sends?: Record<string, string>; named?: { name: string; value: string } };
 
-type Drawn = { type?: string; name?: string; autocomplete?: string; label?: string; placeholder?: string };
+type Drawn = { type?: string; name?: string; autocomplete?: string; label?: string; placeholder?: string; describedBy?: string };
 
 /// A form of these inputs, with the agent asking for the first `asked.length`.
 function form(asked: [name: string, label?: string][], inputs: Drawn[], around: Around = {}) {
   const { button: says = "Go", path = "/login", action = "/login", title = "", heading = "", text = "", sends = {}, named = { name: "", value: "" } } = around;
-  const form = { action: `https://a.test${action}`, method: "post", isConnected: true, innerText: text, getAttribute: () => null, reportValidity: () => true, requestSubmit: () => undefined };
+  const form = { action: `https://a.test${action}`, method: "post", isConnected: true, innerText: "", getAttribute: () => null, reportValidity: () => true, requestSubmit: () => undefined };
   class Input {
-    type = "text"; name = ""; id = ""; autocomplete = ""; placeholder = ""; labels: { innerText: string }[] = [];
+    type = "text"; name = ""; id = ""; autocomplete = ""; placeholder = ""; labels: { innerText: string; textContent: string }[] = []; describedBy = "";
     form = form; disabled = false; readOnly = false; isConnected = true; style = {}; value = "";
     constructor(drawn: Drawn) {
       const { label, ...rest } = drawn;
       Object.assign(this, rest);
-      if (label) this.labels = [{ innerText: label }];
+      if (label) this.labels = [{ innerText: label, textContent: label }];
     }
     checkVisibility() { return true; }
-    getAttribute() { return null; }
+    getAttribute(name: string) { return name === "aria-describedby" && this.describedBy ? "hint missing" : null; }
     setAttribute() {}
     dispatchEvent() {}
   }
@@ -82,8 +82,8 @@ function form(asked: [name: string, label?: string][], inputs: Drawn[], around: 
   const target = { origin: "https://a.test", fields: asked.map(([name], i) => ({ name, selector: `#${i}` })), submit: "button" };
   const globals = {
     window: {}, location: { origin: target.origin, protocol: "https:", href: `https://a.test${path}` },
-    document: { title, querySelectorAll: (selector: string) =>
-      selector === "button" ? [button] : selector.startsWith("h1,") ? (heading ? [{ innerText: heading, checkVisibility: () => true }] : []) : selector === "input[type=password]" ? drawn.filter((el) => el.type === "password") : [drawn[Number(selector.slice(1))]] },
+    document: { title, body: { innerText: `${heading}\n${text}` }, getElementById: (id: string) => id === "hint" ? { textContent: drawn[0].describedBy } : null, querySelectorAll: (selector: string) =>
+      selector === "button" ? [button] : selector === "input[type=password]" ? drawn.filter((el) => el.type === "password") : [drawn[Number(selector.slice(1))]] },
     HTMLInputElement: Input, HTMLButtonElement: Button, URL, Event,
     // As a browser counts it: the button pressed is sent too, where it has a name.
     FormData: class extends Array<[string, string]> {
@@ -187,6 +187,15 @@ describe("what Always allow may answer", () => {
     const prepared = f.run({ action: "prepare" });
     expect(prepared.signsIn).toBe(true);
     expect(f.run({ action: "submit", prepared, login: { username: "ada", password: "delete account pay _method" }, alone: true }).ok).toBe(true);
+  });
+
+  it("reads all that is said about the form, however long and wherever it stands", () => {
+    const warning = "Enter your password below to delete your account permanently";
+    const around = { button: "Continue", path: "/login", action: "/session" };
+    expect(signsIn({ ...around, text: warning })).toBe(false);
+    for (const said of [{ label: warning }, { describedBy: warning }, { label: warning.slice(0, 39) }, { label: warning.slice(0, 41) }]) expect([said, signsIn(around, [["PASSWORD"]], [{ ...PASSWORD, ...said }])]).toEqual([said, false]);
+    const plain = "Your password, the one you chose when you joined us";
+    expect(signsIn({ ...around, text: "Welcome back" }, [["PASSWORD"]], [{ ...PASSWORD, label: plain, describedBy: plain }])).toBe(true);
   });
 
   it("looks again as it submits, for one nobody was asked about", () => {
