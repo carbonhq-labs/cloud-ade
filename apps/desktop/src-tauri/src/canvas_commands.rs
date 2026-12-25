@@ -21,12 +21,12 @@ use crate::{
     sink::Sink,
 };
 
-#[path = "canvas_drafts.rs"]
-mod drafts;
 #[path = "canvas_fonts.rs"]
 mod fonts;
 #[path = "canvas_history.rs"]
 mod history;
+#[path = "canvas_drafts.rs"]
+mod drafts;
 
 type CanvasKey = (String, String, String);
 
