@@ -1,6 +1,6 @@
 import { clearAnnotations, readAnnotations } from "@/hooks/useAnnotations";
 import { settle } from "@ui-sdk/core/testing";
-import { newEffect, newLayer, type Document, type Layer } from "@/components/canvases/document";
+import { newEffect, newLayer, usesFlow, type Document, type Layer } from "@/components/canvases/document";
 import { measureExport } from "@/components/canvases/measureExport";
 import { layerOrientation } from "@/components/canvases/canvasCamera";
 import { exportCode } from "@/components/canvases/codeExport";
@@ -1635,6 +1635,160 @@ export async function runChecks({
     ok("pages and imports survive reopen", saved.pages.map((p) => p.name).join(", ") === "Screens, Poster, Scratch, Plans" &&
       saved.pages.find((p) => p.name === "Plans")?.icon === "flag" && saved.elements.some((l) => JSON.stringify(l).includes("data:image/png")) &&
       doc().pages.map((p) => p.name).join(", ") === "Screens, Poster, Scratch, Plans", saved.pages.map((p) => p.name + (p.icon ? ` (${p.icon})` : "")).join(", "));
+  });
+
+  // Where the browser draws a layer comes off marks put in its corners, never off the editor's own sums.
+  await step("wrap keeps place", async () => {
+    const page = layer("Home").page, was = doc();
+    api().setPage(page);
+    // A seeded run, so a failure comes back; `?cases=N&seed=N` runs more of them.
+    const ask = new URLSearchParams(location.search);
+    let seed = Number(ask.get("seed")) || 219;
+    const random = () => ((seed = (seed * 48271) % 2147483647), seed / 2147483647);
+    const one = <T,>(from: readonly T[]) => from[Math.floor(random() * from.length)];
+    const between = (from: number, to: number) => Math.round(from + random() * (to - from));
+    const make = (kind: Layer["kind"], name: string, parent: Layer | null, x: number, y: number, style: Record<string, string> = {}, more: Partial<Layer> = {}) => {
+      const l = { ...newLayer(kind, page, parent?.id ?? null, x, y), name, ...more };
+      l.style = { ...l.style, ...style };
+      return l;
+    };
+    const near = { x: 100, y: -1080 * 0.83, zoom: 0.83 }, away = { x: 100, y: 40_000, zoom: 0.83 };
+    const look = async (view: typeof near) => {
+      api().select([]);
+      api().viewport.setViewport(view);
+      await frame();
+    };
+    const put = async (layers: Layer[]) => {
+      api().select([]);
+      api().write((d) => ({ ...d, elements: [...was.elements, ...layers] }));
+      await look(near);
+    };
+    type Corners = { x: number; y: number }[];
+    const corners = async (ids: string[]) => {
+      // The board draws layers back a moment after the view returns to them.
+      await until(() => ids.every((id) => document.querySelector(`.cs-board [data-layer="${id}"]`)));
+      const world = document.querySelector(".cs-world")!.getBoundingClientRect(), z = zoom();
+      const els = ids.map((id) => document.querySelector<HTMLElement>(`.cs-board [data-layer="${id}"]`)!);
+      const marked = els.map((el) => {
+        const css = getComputedStyle(el), edge = (far: number, before: string, after: string) => (far ? `calc(100% + ${after})` : `-${before}`);
+        return [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => {
+          const mark = document.createElement("i");
+          Object.assign(mark.style, { position: "absolute", width: "0", height: "0", left: edge(x, css.borderLeftWidth, css.borderRightWidth), top: edge(y, css.borderTopWidth, css.borderBottomWidth) });
+          return mark;
+        });
+      });
+      marked.forEach((marks, i) => els[i].append(...marks));
+      const at = marked.map((marks) => marks.map((m) => m.getBoundingClientRect()).map((r) => ({ x: (r.x - world.x) / z, y: (r.y - world.y) / z })));
+      marked.flat().forEach((m) => m.remove());
+      return at;
+    };
+    const off = (a: Corners[], b: Corners[]) => Math.max(...a.flatMap((c, i) => c.map((p, k) => Math.hypot(p.x - b[i][k].x, p.y - b[i][k].y))));
+    // WebKit places boxes on whole pixels inside a turned frame, so a layer there shows up to 0.7px off.
+    const limit = / Chrome\//.test(navigator.userAgent) ? 0.1 : 1;
+    const find = (id: string) => doc().elements.find((l) => l.id === id)!;
+    /** Carbon has no Ungroup yet, so this takes the layers out of their wrappers as one would. */
+    const ungrouped = (d: Document, wrappers: string[]): Document => {
+      const gone = new Map(d.elements.filter((l) => wrappers.includes(l.id)).map((l) => [l.id, l]));
+      return { ...d, elements: d.elements.filter((l) => !gone.has(l.id)).map((l) => {
+        const w = l.parent ? gone.get(l.parent) : undefined;
+        return w ? { ...l, parent: w.parent, x: l.x + w.x, y: l.y + w.y } : l;
+      }) };
+    };
+    /** Wraps, compares every layer, takes it apart again, and undoes it all. */
+    const wrap = async (all: Layer[], picked: Layer[], kind: "Group" | "Frame", hidden = false) => {
+      const ids = all.map((l) => l.id), start = doc(), text = JSON.stringify(start), before = await corners(ids);
+      if (hidden) await look(away);
+      const absent = hidden && picked.some((l) => !document.querySelector(`.cs-board [data-layer="${l.id}"]`));
+      api().select(picked.map((l) => l.id));
+      api().wrap(kind);
+      await frame();
+      const notice = document.querySelector(".cs-notice[role=alert]")?.textContent ?? "";
+      if (doc() === start) return { refused: notice, absent, moved: 0, apart: 0, undone: true, styles: new Map<string, Layer["style"]>() };
+      const wrappers = [...api().view().selected], styles = new Map(doc().elements.map((l) => [l.id, l.style]));
+      if (hidden) await look(near);
+      const moved = off(before, await corners(ids));
+      api().undo();
+      await frame();
+      const undone = JSON.stringify(doc()) === text;
+      api().redo();
+      api().write((d) => ungrouped(d, wrappers));
+      await frame();
+      return { refused: "", absent, moved, apart: off(before, await corners(ids)), undone, styles };
+    };
+
+    const words = { text: "Enough words to wrap to several lines" }, box = { width: "20px", height: "20px" };
+    const cases: [string, () => Layer[], (written: Map<string, Layer["style"]>, all: Layer[]) => boolean][] = [
+      ["a text that hugs on the page, where the board gives it no room", () => [
+        make("Text", "Hugs", null, 100, 1300, { width: "fit-content" }, words), make("Rectangle", "Beside", null, 400, 1300, box)],
+        (s, [a]) => s.get(a.id)!.width.endsWith("px") && s.get(a.id)!.height === "fit-content"],
+      ["a frame that hugs a wrapping text", () => {
+        const f = make("Frame", "Hugs", null, 100, 1300, { width: "fit-content", height: "fit-content", display: "flex", flexDirection: "row" });
+        return [f, make("Rectangle", "Beside", null, 400, 1300, box), make("Text", "Words", f, 0, 0, { width: "fit-content" }, words)];
+      }, (s, [a]) => s.get(a.id)!.height === "fit-content"],
+      ["a frame that hugs around a height in %", () => {
+        const f = make("Frame", "Column", null, 100, 1300, { width: "100px", height: "fit-content", display: "flex" });
+        return [f, make("Rectangle", "Beside", null, 400, 1300, box), make("Rectangle", "Half", f, 0, 0, { width: "40px", height: "50%" }), make("Rectangle", "Whole", f, 0, 0, { width: "40px", height: "40px" })];
+      }, (s, [a]) => s.get(a.id)!.height === "fit-content"],
+      ["layers as wide as their parent, which stay so", () => {
+        const f = make("Frame", "Parent", null, 100, 1300, { width: "300px", height: "200px" });
+        return [make("Rectangle", "Top", f, 0, 10, { width: "100%", height: "30px" }), make("Rectangle", "Bottom", f, 0, 60, { width: "100%", height: "30px" }), f];
+      }, (s, [a, b]) => s.get(a.id)!.width === "100%" && s.get(b.id)!.width === "100%"],
+      ["children sized and padded in %", () => {
+        const f = make("Frame", "Parent", null, 100, 1300, { width: "300px", height: "200px" });
+        const inner = make("Frame", "Padded", f, 10, 10, { width: "50%", height: "25%", padding: "5%", display: "flex" });
+        return [inner, make("Rectangle", "Low", f, 20, 120, box), f, make("Rectangle", "Inside", inner, 0, 0, box)];
+      }, (s, [a]) => s.get(a.id)!.width === "150px" && s.get(a.id)!.padding === "15px"],
+    ];
+    for (const [what, layers, keeps] of cases) for (const kind of ["Group", "Frame"] as const) {
+      const all = layers();
+      // The parent goes first in the document, whatever the case lists first.
+      await put([...all].sort((a, b) => Number(!!a.parent) - Number(!!b.parent)));
+      const r = await wrap(all, all.slice(0, 2), kind);
+      ok(`${kind} keeps ${what}`, !r.refused && r.moved < limit && keeps(r.styles, all), r.refused || `off by ${r.moved.toFixed(3)}px`);
+      ok("one undo takes it back, and so does taking the layers out", r.undone && r.apart < limit, `off by ${r.apart.toFixed(3)}px`);
+    }
+
+    const count = Number(ask.get("cases")) || 60, bad: string[] = [];
+    let worst = 0, wrapped = 0, refused = 0, absent = 0;
+    for (let n = 0; n < count; n++) {
+      const frames: Layer[] = [], all: Layer[] = [];
+      for (let i = 0; i < 6; i++) {
+        const parent = i < 2 ? null : one(frames), flow = random() < 0.55, angle = random() < 0.25 ? between(1, 359) : 0;
+        const l = make("Frame", "F" + i, parent, between(-40, 160) + (parent ? 0 : 200), between(0, 200) + (parent ? 0 : 1100), {
+          width: flow && random() < 0.65 ? one(["fit-content", "max-content", "auto"]) : parent && random() < 0.25 ? one(["60%", "100%"]) : between(90, 320) + one(["px", ".5px"]),
+          height: flow && random() < 0.65 ? one(["fit-content", "auto"]) : parent && random() < 0.15 ? one(["50%", "100%"]) : between(60, 260) + "px",
+          rotate: angle + "deg", overflow: one(["hidden", "visible"]), ...(random() < 0.15 && { scale: one(["-1 1", "1 -1"]) }), padding: one(["0px", between(1, 14) + "px", ...(random() < 0.2 ? ["5%"] : [])]),
+          ...(flow && { display: one(["flex", "flex", "grid"]), flexDirection: one(["row", "column"]), gap: between(0, 12) + "px", alignItems: one(["flex-start", "center", "stretch"]), ...(random() < 0.2 && { flexWrap: "wrap" }) }),
+        });
+        if (random() < 0.35) {
+          const border = newEffect("Border");
+          l.effects = [...l.effects, { ...border, fields: { ...border.fields, width: between(1, 9) + "px", sides: one(["All", "Left", "Top"]) } }];
+        }
+        frames.push(l);
+        all.push(l);
+      }
+      for (let i = 0; i < 11; i++) {
+        const text = random() < 0.45, parent = random() < 0.15 ? null : one(frames);
+        all.push(make(text ? "Text" : "Rectangle", "L" + i, parent, between(0, 150) + (parent ? 0 : 200), between(0, 150) + (parent ? 0 : 1100), {
+          rotate: random() < 0.2 ? between(1, 359) + "deg" : "0deg", width: text ? one(["max-content", "fit-content", "fit-content", "90px", "50%"]) : one(["50%", between(20, 90) + "px", between(20, 90) + "px"]),
+          ...(!text && { height: one(["100%", between(20, 90) + "px", between(20, 90) + "px"]) }),
+        }, text ? { text: one(["Some words to hold", words.text]) } : {}));
+      }
+      await put(all);
+      const parents = [null, ...frames.map((f) => f.id)].map((id) => all.filter((l) => l.parent === id)).filter((kids) => kids.length > 1);
+      const kids = one(parents), size = Math.min(kids.length, between(2, 4)), first = between(0, kids.length - size);
+      // Every third one is wrapped off screen, where the board leaves out what it can.
+      const r = await wrap(all, kids.slice(first, first + size), n % 2 ? "Group" : "Frame", n % 3 === 0);
+      if (r.absent) absent++;
+      if (r.refused) refused++;
+      else wrapped++;
+      worst = Math.max(worst, r.moved, r.apart);
+      if (r.moved >= limit || r.apart >= limit || !r.undone || (!r.styles.size && !r.refused)) bad.push(`${n}: ${r.moved.toFixed(2)}px, ungrouped ${r.apart.toFixed(2)}px${r.undone ? "" : ", undo"}`);
+      if (r.refused && !(kids[0].parent && usesFlow(find(kids[0].parent)))) bad.push(`${n}: refused outside auto layout`);
+    }
+    ok(`${wrapped} random wraps leave every layer in place, ${refused} were refused and ${absent} not drawn`, !bad.length && wrapped > 0 && (absent > 0 || count < 30), `worst ${worst.toFixed(3)}px; ${bad.length} wrong ${bad.slice(0, 12).join("; ")}`);
+    api().write(() => was);
+    await look(near);
   });
 
   await step("vector camera", async () => {

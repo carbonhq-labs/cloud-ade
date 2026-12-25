@@ -380,7 +380,7 @@ Apply several edits at one revision with `layer style ID width=240px height=80px
 
 Restack with `layer order ID forward|backward|front|back`, or place a layer with `--before SIBLING` or `--after SIBLING`. `layer tree` and `layer list` show siblings from back to front, so `--after` puts a layer in front of its sibling. In an auto-layout frame the same order is the flow, so `--before` moves a layer ahead. `layer order` stays within one parent. Use `layer parent` to change parents.
 
-Use `layer group A B` or `layer frame A B` to wrap two or more layers of one page. It returns `ids`, one wrapper per parent. In auto layout, choose neighbors: most wraps that would move other layers are refused. A child sized in percent can still shift when its frame hugs its content, so check with `screenshot`.
+Use `layer group A B` or `layer frame A B` to wrap two or more layers of one page. It returns `ids`, one wrapper per parent. Every layer stays in place, and a size that hugs or is in percent becomes pixels only where it would draw differently. In auto layout, choose neighbors: a wrap that would move a layer is refused and changes nothing.
 
 Use `canvas import-svg PAGE --file PATH`, `--markup STRING`, or `-` for stdin to import editable shapes. Use `canvas export-svg LAYER --out PATH` to save locally, or omit `--out` for JSON markup. Both commands also work under `canvas preview`.
 
