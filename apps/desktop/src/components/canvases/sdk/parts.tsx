@@ -1014,7 +1014,7 @@ function TextBody({ layer, editing, api }: { layer: Layer; editing: boolean; api
         });
       }}
       onKeyDown={(e) => {
-        if (e.key === "Escape") e.currentTarget.blur();
+        if (e.key === "Escape" && !e.nativeEvent.isComposing) e.currentTarget.blur();
       }}
     >
       {layer.runs?.length ? segments(layer).map((s) => <span key={s.start} style={spanStyle(s.style)}>{s.text}</span>) : layer.text}

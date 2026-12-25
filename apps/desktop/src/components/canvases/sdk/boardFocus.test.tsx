@@ -85,6 +85,59 @@ it("hears the next key after Escape out of a text", async () => {
   expect(has("title")).toBe(false);
 });
 
+it("keeps the text selected while its Escape is held", async () => {
+  await editTitle();
+  await press("Escape");
+  for (let i = 0; i < 3; i++) await press("Escape", { repeat: true });
+  expect(api.current!.view().selected).toEqual(["title"]);
+  await press("Escape");
+  expect(api.current!.view().selected).toEqual([]);
+});
+
+it("goes on editing after the Escape that closes an input method", async () => {
+  await editTitle();
+  const text = document.activeElement;
+  await press("Escape", { isComposing: true });
+  expect(api.current!.view().editing).toBe("title");
+  expect(document.activeElement).toBe(text);
+});
+
+it.each<[string, () => void]>([
+  ["selects another layer", () => api.current!.select(["card"])],
+  ["selects the text", () => api.current!.select(["title"])],
+  ["saves, which blurs it", () => (document.activeElement as HTMLElement).blur()],
+  ["deletes it", () => change({ ...doc, elements: doc.elements.filter((l) => l.id !== "title") })],
+  ["switches the page", () => api.current!.setPage("q")],
+])("gives the board no keys from a text cut short when an agent %s", async (_, act) => {
+  await editTitle();
+  await after(act);
+  const { length } = doc.elements;
+  expect(document.activeElement).toBe(document.body);
+  await press("Backspace");
+  expect(doc.elements).toHaveLength(length);
+});
+
+it("marks focus the reader was given, so only a board tabbed to draws its ring", async () => {
+  await editTitle();
+  await press("Escape");
+  expect(document.activeElement).toBe(board());
+  expect(board().hasAttribute("data-focus-given")).toBe(true);
+  await after(() => row("card").focus());
+  await after(() => board().focus());
+  expect(board().hasAttribute("data-focus-given")).toBe(false);
+});
+
+it("leaves Tab its place in the list when Collapse all turns itself off", async () => {
+  await pick("card", "note");
+  await press("g", { code: "KeyG", metaKey: true });
+  await after(() => api.current!.fold(api.current!.view().selected[0], true));
+  const collapse = document.querySelector<HTMLButtonElement>('[aria-label="Collapse all"]')!;
+  await after(() => collapse.focus());
+  // Turned off with focus on it, a browser blurs it; happy-dom does not.
+  await after(() => (collapse.click(), collapse.blur()));
+  expect(document.activeElement).toBe(document.body);
+});
+
 it("hears the next key after ⌘G on a clicked layer", async () => {
   await pick("card", "note");
   await press("g", { code: "KeyG", metaKey: true });

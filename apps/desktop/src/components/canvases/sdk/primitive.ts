@@ -1561,7 +1561,10 @@ export const canvasEditor = definePrimitive({
         else if (matchesShortcut(event, "mod+z")) this.undo();
         else if (event.key === "Escape" && get().drawing) this.cancelDraw();
         else if (event.key === "Escape" && enteredReact()) this.edit(null);
-        else if (event.key === "Escape" && selected.length) change("selected", parentsOf(get().doc, selected), { reason: "escape-key", event });
+        else if (event.key === "Escape" && selected.length) {
+          // Held down, the Escape that ended a text would go on to clear the selection.
+          if (!event.repeat) change("selected", parentsOf(get().doc, selected), { reason: "escape-key", event });
+        }
         else if (onLayers && selected.length && (matchesShortcut(event, "shift+h") || matchesShortcut(event, "shift+v"))) this.flip(letter === "h");
         else if (toolKey) this.setTool(toolKey);
         else if (!onLayers) return;
