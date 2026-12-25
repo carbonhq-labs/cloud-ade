@@ -83,6 +83,11 @@ export function turnedIn(layer: Layer, { x, y, angle }: Turn): Layer {
   return half || (x > 0 && y > 0) ? next : reflected(next, x < 0);
 }
 
+/** The turn that takes a layer from the children of a frame turning them by `from` to one turning them by `to`, drawn the same. */
+export function turnBetween(from: Turn, to: Turn): Turn {
+  return { x: from.x * to.x, y: from.y * to.y, angle: to.x * to.y * (from.angle - to.angle) };
+}
+
 /** Mirror the selection about its rendered center. Flow controls its children's positions. */
 export function flipSelection(doc: Document, selected: string[], horizontal: boolean, rect: (id: string) => Rect | undefined): Document {
   const keys = new Set(topmost(doc, selected));
