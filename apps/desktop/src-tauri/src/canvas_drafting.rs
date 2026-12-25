@@ -125,6 +125,11 @@ pub(crate) async fn drafting(owner: &str) -> bool {
     lock_owners().get(owner).is_some_and(|owner| owner.quiet_at.is_some()) || at_work(owner).await
 }
 
+/// Whether `owner` only counts as drafting for what it does without a turn.
+pub(crate) fn past_its_turn(owner: &str) -> bool {
+    lock_owners().get(owner).is_some_and(|owner| owner.agents || owner.quiet_at.is_some())
+}
+
 /// A sign of an owner that may have nothing here to say when it is done.
 pub(crate) async fn seen(owner: &str) {
     if !at_work(owner).await {
@@ -228,7 +233,7 @@ mod telling {
                 stop.as_mut().enable();
                 let working = drafting(&key.1).await;
                 if working && told.elapsed() < RENEW {
-                    let _ = tokio::time::timeout(RENEW - told.elapsed(), stop).await;
+                    let _ = tokio::time::timeout_at(told + RENEW, stop).await;
                     continue;
                 }
                 let commands = TELLING.lock().unwrap()[&key];

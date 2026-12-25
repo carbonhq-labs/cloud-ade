@@ -1165,8 +1165,9 @@ pub(crate) async fn settle_draft(
     Ok(())
 }
 
-/// Take a draft along when its canvas moves. Only a waiting or stopped one: an agent still drafting
-/// names the old place in its next command. Before `move_stops`, which says where to look for a stop.
+/// Take a draft along when its canvas moves, but not one an agent makes in its turn: that names the
+/// old place in its next command. Without a turn the agent may be done, and this all that is left.
+/// Before `move_stops`, which says where to look for a stop.
 fn move_draft(
     drafts: &mut HashMap<CanvasKey, Arc<PreviewSlot>>,
     slot: Arc<PreviewSlot>,
@@ -1174,7 +1175,7 @@ fn move_draft(
     to: Option<CanvasKey>,
 ) {
     let waiting = slot.draft.borrow().as_ref().is_some_and(|draft| draft.waiting.is_some());
-    if let Some(to) = to.filter(|_| waiting || stopped(from, &slot.owner)) {
+    if let Some(to) = to.filter(|_| waiting || stopped(from, &slot.owner) || drafting::past_its_turn(&slot.owner)) {
         let _ = preview_changed(&to, &slot.sink);
         drafts.insert(to, slot);
     } else if slot.draft.send_replace(None).is_some() {
@@ -2830,6 +2831,14 @@ mod preview_tests {
         assert_eq!(waiting().await, None);
         quiet(1.3).await;
         assert!(waiting().await.is_some_and(|again| again != left));
+        discard().await?;
+
+        // Moved before it went quiet, it comes along and still ends with the buttons.
+        draft("elsewhere").await?;
+        run(canvas, json!({"group":"rename","args":{"name":"Moved"}})).await?;
+        run("Moved", json!({"group":"rename","args":{"name":canvas}})).await?;
+        assert_eq!(waiting().await, None);
+        quiet(1.3).await;
         discard().await?;
 
         // Stop shows the buttons at once and outlasts an agent that keeps trying, but not for ever.
