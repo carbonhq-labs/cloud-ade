@@ -1228,11 +1228,6 @@ export async function runChecks({
       api().flip(true);
       api().reorder("front");
       ok("nor a hide, flip or restack", JSON.stringify(on("Card")) === held && api().view().doc.elements.filter((l) => l.parent === on("Home").id).at(-1)!.name !== "Card");
-      pointer(elOf("Card"), "contextmenu", center(elOf("Card")).x, center(elOf("Card")).y, { button: 2 });
-      const item = (label: string) => [...document.querySelectorAll("[role=menuitem]")].find((i) => i.textContent?.startsWith(label));
-      ok("its menu offers Copy and no change", await until(() => !!item("Delete")) && item("Delete")!.hasAttribute("data-disabled") && !item("Copy")!.hasAttribute("data-disabled"));
-      key(document.activeElement ?? document.body, "Escape");
-      await until(() => !item("Delete"));
       await click(row("Card"));
       key(board, "Enter");
       api().edit(on("Card label").id);
@@ -2976,10 +2971,10 @@ export default () => {
       ok("empty board opens no menu", !(await menu(board)) && selectedNames().join() === "Detail");
 
       await flushCanvasDocument(file);
-      await disk.draft(moved("Note", 1));
+      await disk.draft(moved("Card", 1));
       await until(() => !!document.querySelector("[data-testid=canvas-agent-notice]"));
       await menu(elOf("Card"));
-      ok("under an agent's draft only Copy is on", items().filter((i) => !i.hasAttribute("data-disabled")).map((i) => i.childNodes[1].textContent).join() === "Copy");
+      ok("in a frame an agent is drafting only Copy is on", items().filter((i) => !i.hasAttribute("data-disabled")).map((i) => i.childNodes[1].textContent).join() === "Copy");
       key(document.activeElement!, "Escape");
       await gone();
       const drafted = inHome().join();
