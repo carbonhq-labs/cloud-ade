@@ -1315,16 +1315,27 @@ var CanvasAgent = (function(exports) {
 			...JSON.parse(JSON.stringify(rest)),
 			elements
 		}, changed);
-		return JSON.stringify(doc, null, 2) + "\n";
+		return changed.length ? canvasContent(doc) : savedContent(raw, doc);
 	}
-	function checkDocument(doc, unchecked = doc?.elements) {
-		if (doc?.version !== 1 || !Array.isArray(doc.elements)) throw Error("Unsupported canvas format.");
+	function addPages(doc) {
 		doc.pages ??= [{
 			id: "page-1",
 			name: "Page 1",
 			background: "#282828"
 		}];
 		doc.tokens ??= [];
+	}
+	function addPinFields(doc) {
+		for (const page of doc.pages) for (const pin of page.comments ?? []) {
+			pin.status ??= "open";
+			pin.replies ??= [];
+			pin.author ??= null;
+			pin.timestamp ??= null;
+		}
+	}
+	function checkDocument(doc, unchecked = doc?.elements) {
+		if (doc?.version !== 1 || !Array.isArray(doc.elements)) throw Error("Unsupported canvas format.");
+		addPages(doc);
 		const validId = (id) => typeof id === "string" && id.length > 0;
 		const strings = (record) => record != null && typeof record === "object" && !Array.isArray(record) && Object.values(record).every((v) => typeof v === "string");
 		const unique = (items) => new Set(items.map((i) => i.id)).size === items.length;
@@ -1353,13 +1364,47 @@ var CanvasAgent = (function(exports) {
 				parent = container.parent;
 			}
 		}
-		for (const page of doc.pages) for (const pin of page.comments ?? []) {
-			pin.status ??= "open";
-			pin.replies ??= [];
-			pin.author ??= null;
-			pin.timestamp ??= null;
-		}
+		addPinFields(doc);
 		return doc;
+	}
+	/**
+	* One item of a saved list. Its id has a line of its own, and so does its closing brace, so Git can
+	* merge edits of two neighbours: it needs an unchanged line between them.
+	*/
+	function savedItem(item) {
+		if (typeof item?.id !== "string") return JSON.stringify(item) ?? "null";
+		const rest = JSON.stringify({
+			...item,
+			id: void 0
+		}).slice(1, -1);
+		return "{\"id\":" + JSON.stringify(item.id) + (rest && ",\n" + rest) + "\n}";
+	}
+	/** The saved form of a canvas. A comma leads the item after it, so adding a last layer leaves the one before alone. */
+	function canvasContent(doc) {
+		return "{\n" + Object.entries(doc).filter(([, value]) => value !== void 0).map(([key, value]) => {
+			const text = Array.isArray(value) && value.length ? "[\n" + value.map(savedItem).join("\n,") + "\n  ]" : JSON.stringify(value);
+			return "  " + JSON.stringify(key) + ": " + text;
+		}).join(",\n") + "\n}\n";
+	}
+	/** Whether a file is in another layout than `canvasContent` writes. Strings hold no raw line break, so only layout can match. */
+	function olderLayout(raw) {
+		return !raw.startsWith("{\n  \"") || !raw.endsWith("\n}\n") || raw.includes("\n   ") || raw.includes("\n	") || raw.includes("\r");
+	}
+	/**
+	* What saving `doc` over `previous` writes. A file in an older layout keeps its own bytes while it
+	* holds the same document, so only a real edit converts it.
+	*/
+	function savedContent(previous, doc) {
+		const content = canvasContent(doc);
+		if (!olderLayout(previous)) return content;
+		try {
+			const was = JSON.parse(previous);
+			addPages(was);
+			addPinFields(was);
+			return canvasContent(was) === content ? previous : content;
+		} catch {
+			return content;
+		}
 	}
 	var pageIcons = [
 		"flag",
@@ -3546,11 +3591,6 @@ var CanvasAgent = (function(exports) {
 		}
 		return layer;
 	}
-	//#endregion
-	//#region src/components/canvases/canvasSave.ts
-	function canvasContent(doc) {
-		return JSON.stringify(doc, null, 2) + "\n";
-	}
 	async function checkCanvasImportSize(doc, location, compressedSave = typeof CompressionStream !== "undefined" && !!globalThis.crypto?.subtle) {
 		const blob = new Blob([canvasContent(doc)]);
 		const frameLimit = 16 << 20;
@@ -3601,6 +3641,26 @@ var CanvasAgent = (function(exports) {
 		while (glob[j] === "*") j++;
 		return j === glob.length;
 	}
+	function isLocked(layers, layer) {
+		for (let l = layer; l; l = layers.get(l.parent)) if (l.locked) return true;
+		return false;
+	}
+	/**
+	* What an edit's reply says of locks: `locked` lists the layers its arguments name that the user
+	* locked, or that sit in a locked frame. Read before the edit, which may remove one. The edit goes through.
+	*/
+	function lockNote(doc, a) {
+		const layers = new Map(doc.elements.map((layer) => [layer.id, layer]));
+		const locked = [.../* @__PURE__ */ new Set([
+			a.id,
+			...a.ids ?? [],
+			...a.also ?? [],
+			a.layer,
+			a.parent,
+			a.replace
+		])].filter((id) => isLocked(layers, layers.get(id)));
+		return locked.length ? { locked } : {};
+	}
 	function layerStructure(doc, a) {
 		const layers = /* @__PURE__ */ new Map(), children = /* @__PURE__ */ new Map();
 		for (const layer of doc.elements) {
@@ -3614,9 +3674,7 @@ var CanvasAgent = (function(exports) {
 			return layer;
 		};
 		const direct = (id) => children.get(id) ?? [];
-		const lock = (layer) => {
-			for (let l = layer; l; l = layers.get(l.parent)) if (l.locked) return { locked: true };
-		};
+		const lock = (layer) => isLocked(layers, layer) ? { locked: true } : {};
 		function summary(layer) {
 			const { id, name, kind, style } = layer;
 			const result = {
@@ -30270,6 +30328,11 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	function execute(raw, command, input) {
 		const doc = readDocument(raw);
 		const { group, args } = JSON.parse(command);
+		const locks = [
+			"layer",
+			"effect",
+			"token"
+		].includes(group) ? lockNote(doc, args) : {};
 		let data;
 		switch (group) {
 			case "export-svg": return JSON.stringify({ data: { markup: exportSvg(doc, args.id) } });
@@ -30341,7 +30404,10 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		}
 		if (args.op === "list" || args.op === "presets" || group === "comment" && args.op === "show") return JSON.stringify({ data });
 		return JSON.stringify({
-			data,
+			data: {
+				...data,
+				...locks
+			},
 			content: editedContent(raw, doc)
 		});
 	}
@@ -31605,9 +31671,12 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	function requireValue(ok, message) {
 		if (!ok) throw Error(message);
 	}
-	function result(raw, doc, data) {
+	function result(raw, doc, data, locks) {
 		return JSON.stringify({
-			data,
+			data: {
+				...data,
+				...locks
+			},
 			content: editedContent(raw, doc)
 		});
 	}
@@ -31632,7 +31701,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		return changeShapeCount(layer, count);
 	}
 	function draw(raw, a) {
-		const doc = readDocument(raw);
+		const doc = readDocument(raw), locks = lockNote(doc, a);
 		let layer;
 		if (a.op === "shape") {
 			requireValue(isShapeTool(a.kind), "Unknown shape.");
@@ -31658,7 +31727,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			layer = drawnVector(a.page, a.parent, [path], 0, true);
 		}
 		doc.elements.push(layer);
-		return result(raw, doc, { id: layer.id });
+		return result(raw, doc, { id: layer.id }, locks);
 	}
 	function editPoint(doc, layer, paths, a) {
 		const path = paths[a.subpath], p = path?.points[a.index];
@@ -31730,7 +31799,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			requireValue(Number.isInteger(a.index) && rows[a.index], "Section index is out of range.");
 			layer.effects = reorder(layer.effects, kinds, rows.indexOf(effect), a.index);
 		}
-		return result(raw, doc, { id: effect.id });
+		return result(raw, doc, { id: effect.id }, lockNote(doc, a));
 	}
 	/**
 	* The headless board can't run components, so a React layer that hugs its content
@@ -31767,7 +31836,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		requireValue(layers.length > 1, "Choose two or more layers.");
 		requireValue(layers.every((l) => l.page === layers[0].page), "Choose layers on one page.");
 		const wrapped = wrapSelection(doc, layers[0].page, ids, board, a.op === "group" ? "Group" : "Frame", () => validateMeasurement(doc, layers, false));
-		return result(raw, fitPaths(wrapped.doc, doc), { ids: wrapped.ids });
+		return result(raw, fitPaths(wrapped.doc, doc), { ids: wrapped.ids }, lockNote(doc, a));
 	}
 	function apply(raw, command, input, board, parsed) {
 		const { group, args: a } = JSON.parse(command);
@@ -31828,6 +31897,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			"replace-color"
 		].includes(a.op)) return execute(raw, command, input);
 		let doc = parsed ?? readDocument(raw);
+		const locks = lockNote(doc, a);
 		const layer = selected(doc, a.id), parent = doc.elements.find((l) => l.id === layer.parent);
 		const update = (fn) => {
 			doc = editLayer(doc, layer, fn);
@@ -32019,7 +32089,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				break;
 			}
 		}
-		return result(raw, doc, { id: layer.id });
+		return result(raw, doc, { id: layer.id }, locks);
 	}
 	function run(raw, command, input) {
 		return apply(raw, command, input, null);
@@ -32027,11 +32097,12 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	async function render(raw, command, input, size, location, font) {
 		const doc = readDocument(raw);
 		const { group, args } = JSON.parse(command);
+		const locks = lockNote(doc, args);
 		if (group === "layer" && args.op === "duplicate") {
 			const { elements, copies } = duplicateLayer(doc, args);
 			doc.elements = elements;
 			await checkCanvasImportSize(doc, location, true);
-			return result(raw, doc, { copies });
+			return result(raw, doc, { copies }, locks);
 		}
 		const fonts = document.createElement("style");
 		fonts.textContent = carbon_sans_default + geist_default + geist_mono_default;
@@ -32063,7 +32134,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		if (group === "layer" && args.op === "html") {
 			const ids = importHtml(doc, args);
 			await checkCanvasImportSize(doc, location, true);
-			return result(raw, doc, { ids });
+			return result(raw, doc, { ids }, locks);
 		}
 		if (group === "layer" && args.op === "media") {
 			const bytes = Uint8Array.fromBase64(input);
@@ -32081,7 +32152,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				id: root,
 				layers: layers.map((l) => l.id),
 				dropped
-			});
+			}, locks);
 		}
 		return apply(raw, command, input, board, doc);
 	}

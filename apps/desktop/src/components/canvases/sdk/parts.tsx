@@ -83,6 +83,7 @@ import {
   type Sizing,
 } from "@/components/canvases/layoutModel";
 import { canvasEditor, guideSlots, handles, hugePage, spreadable, type CanvasEditorOptions, type Tool } from "./primitive";
+import { keepBoardFocus } from "./boardFocus";
 import { useRelayout } from "./useRelayout";
 import { captureBoard } from "./captureBoard";
 import { compiledLayer } from "../reactCompile";
@@ -514,6 +515,7 @@ function Board({ file }: { file: CanvasFile }) {
   // Over the whole page, so a layer culled and drawn again comes back to the place it had.
   const steady = useSteadyOrder(children.get(null) ?? noLayers, doc, null, true);
   const board = useRef<HTMLDivElement>(null);
+  useEffect(() => keepBoardFocus(board.current!), []);
   const area = useDrawnArea(api, board);
   const raster = useRef<HTMLDivElement>(null);
   const layers = useRef<HTMLDivElement>(null);
@@ -1069,7 +1071,7 @@ function TextBody({ layer, editing, api }: { layer: Layer; editing: boolean; api
         });
       }}
       onKeyDown={(e) => {
-        if (e.key === "Escape") e.currentTarget.blur();
+        if (e.key === "Escape" && !e.nativeEvent.isComposing) e.currentTarget.blur();
       }}
     >
       {layer.runs?.length ? segments(layer).map((s) => <span key={s.start} style={spanStyle(s.style)}>{s.text}</span>) : layer.text}

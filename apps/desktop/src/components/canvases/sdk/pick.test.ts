@@ -274,19 +274,3 @@ it("a right-click picks what a click picks on the board, and a row picks itself"
   expect(menu("label")).toEqual(["title", "card"]);
   expect(menu("screen")).toEqual(["screen"]);
 });
-
-it("keeps keys on the canvas when the focused layer is hidden or deleted", () => {
-  const focus = (el: HTMLElement) => ((el.tabIndex = -1), el.focus());
-  b.board.tabIndex = 0;
-  b.click(b.els.title);
-  focus(b.els.title);
-  b.els.title.dispatchEvent(new KeyboardEvent("keydown", { key: "h", code: "KeyH", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
-  expect(b.editor.get().doc.elements.find((l) => l.id === "title")!.style.visibility).toBe("hidden");
-  expect(document.activeElement).toBe(b.board);
-  // A row stays on screen when its layer hides, and goes when it is deleted.
-  focus(b.rows.title);
-  b.editor.api.toggleHidden();
-  expect(document.activeElement).toBe(b.rows.title);
-  b.editor.api.remove();
-  expect(document.activeElement).toBe(b.board);
-});

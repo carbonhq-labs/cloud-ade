@@ -63,6 +63,7 @@ import {
 import { alignments, distances, shift, snapEdges, snapMove, union, type Line, type Rect } from "./guides";
 import { boardAngle, boardDelta, flipSelection, insideTransform, localDelta, localResize, parentTransform, snapProportionally, turns, type Turn } from "./transform";
 import { SHARED, scaledBox, shareBox, spread, withShared, type Shared } from "./sharedResize";
+import { focusBoard } from "./boardFocus";
 import { borders } from "./frameClip";
 import { deeperAt, parentsOf, pickAt } from "./pick";
 import { foldWheel, stepsOf, wheelFrame } from "./wheelFrame";
@@ -260,6 +261,9 @@ const toolKeys: Record<string, Tool> = {
 
 /** A press that opens the right-click menu, so it neither picks nor drags: ⌃-click is one on a Mac. */
 const menuPress = (event: PointerEvent) => event.button === 2 || (IS_MAC && event.button === 0 && event.ctrlKey);
+/** ⌘, or Ctrl off a Mac, picks the deepest layer. On a Mac ⌃ opens the menu, which picks the outer one. */
+const deepKey = (key: string) => key === "Meta" || (!IS_MAC && key === "Control");
+const deepPress = (event: PointerEvent) => event.metaKey || (!IS_MAC && event.ctrlKey);
 
 /**
  * The stacking `]` and `[` ask for. Read by the key's place too, since many layouts have no bracket
@@ -937,16 +941,6 @@ export const canvasEditor = definePrimitive({
       else if (!get().selected.includes(key)) selection.choose(key, details);
     }
 
-    /**
-     * Puts focus on the board before an edit hides or drops the layer or row that has it. Focus would
-     * fall to the page there, and the canvas would hear no key until the next click.
-     */
-    function keepFocus() {
-      const board = context.element("board") as HTMLElement | null | undefined;
-      const active = document.activeElement;
-      if (board && !frozen() && [board, context.element("tree")].some((el) => el?.contains(active))) board.focus({ preventScroll: true });
-    }
-
     /** The layer a board press on `key` picks; `deep`, as ⌘ asks, picks `key` itself. */
     const pick = (key: string, deep = false) => (deep ? key : pickAt(get().doc, get().selected, key));
 
@@ -1002,7 +996,10 @@ export const canvasEditor = definePrimitive({
       viewport.fit(bounds, { padding: 64, maxZoom: 1 });
     }
 
-    const focusBoard = () => (context.element("board") as HTMLElement | null | undefined)?.focus({ preventScroll: true });
+    const giveFocus = () => {
+      const board = context.element("board") as HTMLElement | null | undefined;
+      if (board) focusBoard(board);
+    };
 
     /** Fills the view with the selection, however small: Figma's ⇧2. */
     function zoomToSelection() {
@@ -1029,12 +1026,12 @@ export const canvasEditor = definePrimitive({
         altHeld = false;
         context.store.set({ measuring: false });
       }
-      if (event.key === "Meta" || event.key === "Control") holdDeep(false);
+      if (deepKey(event.key)) holdDeep(false);
     };
     // ⌥ measures wherever focus is, as in Figma, so it is read off the window.
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Alt") context.store.set({ measuring: true });
-      if (event.key === "Meta" || event.key === "Control") holdDeep(true);
+      if (deepKey(event.key)) holdDeep(true);
     };
     const onBlur = () => {
       context.store.set({ measuring: false, panning: false });
@@ -1320,11 +1317,11 @@ export const canvasEditor = definePrimitive({
       /** Hears which layer is under the pointer, or none, and outlines the one a press would pick. */
       hover(event: PointerEvent, key: string | null) {
         over = key;
-        deepHeld = event.metaKey || event.ctrlKey;
+        deepHeld = deepPress(event);
         hoverPicked();
       },
       /** Reads ⌘ off a pointer move: a key let go while another window had focus is never heard here. */
-      readDeep: (event: PointerEvent) => holdDeep(event.metaKey || event.ctrlKey),
+      readDeep: (event: PointerEvent) => holdDeep(deepPress(event)),
       /** A double-click: selects one level deeper, or opens the pressed layer once it is the selected one. */
       enter(event: MouseEvent, key: string) {
         const { doc, selected, tool } = get();
@@ -1350,7 +1347,7 @@ export const canvasEditor = definePrimitive({
       cancelDraw: () => context.store.set({ drawing: null }),
       fit,
       zoomToSelection,
-      focusBoard,
+      focusBoard: giveFocus,
       open,
       frameOf,
       /**
@@ -1564,7 +1561,7 @@ export const canvasEditor = definePrimitive({
       /** Filters the layers list by name; null closes its field, and the keys go back to the board. */
       search(query: string | null) {
         context.store.set({ query });
-        if (query === null) focusBoard();
+        if (query === null) giveFocus();
       },
       /** Whether the layers list is on screen; a canvas beside a chat has none. */
       listed: () => !!context.element("tree"),
@@ -1590,7 +1587,7 @@ export const canvasEditor = definePrimitive({
         if (!back) return;
         const held = from?.isConnected && [context.element("board"), context.element("tree")].some((el) => el?.contains(from));
         if (held) (from as HTMLElement).focus({ preventScroll: true });
-        else focusBoard();
+        else giveFocus();
       },
       edit: (editing: string | null) => context.store.set({ editing: frozen() || (editing && pinned(editing)) ? null : editing }),
       /** Stops editing this layer, or does nothing where another has been opened since. */
@@ -1607,7 +1604,6 @@ export const canvasEditor = definePrimitive({
       remove() {
         const free = unpinned();
         if (!free.length) return;
-        keepFocus();
         commit(remove(get().doc, free), { selected: get().selected.filter((key) => !free.includes(key)) });
       },
       /**
@@ -1643,8 +1639,6 @@ export const canvasEditor = definePrimitive({
       toggleHidden() {
         const { selected } = get();
         if (!selected.length || selected.some(locked)) return;
-        // A hidden layer can't hold focus; its row can.
-        if (context.element("board")?.contains(document.activeElement)) keepFocus();
         commit(toggleHidden(get().doc, new Set(selected)));
       },
       /** Locks these layers, or unlocks them when all of them are. One locked with its frame waits for the frame. */
@@ -1716,7 +1710,10 @@ export const canvasEditor = definePrimitive({
         else if (matchesShortcut(event, "mod+z")) this.undo();
         else if (event.key === "Escape" && get().drawing) this.cancelDraw();
         else if (event.key === "Escape" && enteredReact()) this.edit(null);
-        else if (event.key === "Escape" && selected.length) change("selected", parentsOf(get().doc, selected), { reason: "escape-key", event });
+        else if (event.key === "Escape" && selected.length) {
+          // Held down, the Escape that ended a text would go on to clear the selection.
+          if (!event.repeat) change("selected", parentsOf(get().doc, selected), { reason: "escape-key", event });
+        }
         else if (onLayers && selected.length && (matchesShortcut(event, "shift+h") || matchesShortcut(event, "shift+v"))) unpinned().length === selected.length && this.flip(letter === "h");
         else if (toolKey) this.setTool(toolKey);
         // By the key's place too: ⇧2 types another character on most layouts, and a 2 on a French one.
