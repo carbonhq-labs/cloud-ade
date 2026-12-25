@@ -29,7 +29,7 @@ function requireValue(ok, message) {
 
 /** A draft put onto the canvas that was saved under it, by the same rules the editor follows. */
 export function merge(base, draft, saved) {
-  return reply(saved, { doc: mergeDraft(readDocument(base), readDocument(draft), readDocument(saved)), data: null });
+  return reply(saved, { doc: mergeDraft(readDocument(base), readDocument(draft), readDocument(saved)) });
 }
 
 function selected(doc, id) {

@@ -32011,10 +32011,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	}
 	/** A draft put onto the canvas that was saved under it, by the same rules the editor follows. */
 	function merge(base, draft, saved) {
-		return reply(saved, {
-			doc: mergeDraft(readDocument(base), readDocument(draft), readDocument(saved)),
-			data: null
-		});
+		return reply(saved, { doc: mergeDraft(readDocument(base), readDocument(draft), readDocument(saved)) });
 	}
 	function selected(doc, id) {
 		const layer = doc.elements.find((l) => l.id === id);

@@ -2592,19 +2592,38 @@ mod preview_tests {
         assert!(both(&raw(canvas), &["mine", "unread"]));
         assert_eq!(saved["revision"], revision(&raw(canvas)));
 
+        // A batch drafts beside the reader's edits too, on the draft as merged with them.
+        let batch = |names: [&str; 2]| json!({"op":"batch","args":{"edits": names.map(|name| json!({
+            "command": {"group":"token","args":{"op":"add","kind":"Color","name":name,"value":"#112233"}},
+        }))}});
+        preview(canvas, "agent-a", token("before the batch")).await?;
+        direct("under the batch").await?;
+        preview(canvas, "agent-a", batch(["batched one", "batched two"])).await?;
+        direct("after the batch").await?;
+        let edited = raw(canvas);
+        assert!(!both(&edited, &["batched one"]) && !both(&edited, &["before the batch"]));
+        let all = ["before the batch", "under the batch", "batched one", "batched two", "after the batch"];
+        assert!(both(shown(canvas).await?["preview"].as_str().unwrap(), &all));
+        preview(canvas, "agent-a", save()).await?;
+        assert!(both(&raw(canvas), &all));
+        run(canvas, json!({"group":"undo"})).await?;
+        assert_eq!(raw(canvas), edited, "the draft is one step, over the reader's edits");
+
         // Stop leaves the draft to the reader and refuses the agent, even once it is answered.
         let stop = |canvas: &str| stop_draft(project.clone(), String::new(), canvas.to_owned());
         preview(canvas, "agent-a", token("halted")).await?;
         stop(canvas).await?;
         let left = waiting(canvas).await?.expect("a stopped draft waits for the reader");
-        for command in [token("more"), json!({"op":"read"}), save(), json!({"op":"cancel"})] {
+        for command in [token("more"), batch(["more", "still more"]), json!({"op":"read"}), save(), json!({"op":"cancel"})] {
             let refused = preview(canvas, "agent-a", command).await.unwrap_err().to_string();
             assert!(refused.contains("The user stopped this draft"), "{refused}");
         }
         assert_eq!(waiting(canvas).await?, Some(left.clone()));
         answer(canvas, &left, false).await?;
-        assert!(preview(canvas, "agent-a", token("again")).await.is_err());
-        assert!(!raw(canvas).contains("halted"));
+        for command in [token("again"), batch(["again", "and again"])] {
+            assert!(preview(canvas, "agent-a", command).await.is_err());
+        }
+        assert!(waiting(canvas).await?.is_none() && !raw(canvas).contains("halted"));
         assert!(stop(canvas).await.is_err(), "nothing is left to stop");
         // The next turn drafts as before.
         end("agent-a", 0).await;
