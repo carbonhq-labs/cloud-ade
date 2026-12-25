@@ -218,3 +218,49 @@ it("works out each parent once, however many layers it holds", () => {
   destroy();
   expect(frames.map((f) => reads.get(f.id))).toEqual(frames.map(() => 1));
 });
+
+/** Draws with a tool from one page point to another, as a drag on the board does, and answers the new layer. */
+function drawn(tool: "Rectangle" | "Frame" | "Text" | "Line" | "Ellipse", from: number[], to: number[], document = doc) {
+  const { api, destroy } = canvasEditor({ id: "drawn", document });
+  const event = ([x, y]: number[]) => ({ clientX: x, clientY: y, pointerId: 1 }) as PointerEvent;
+  api.setTool(tool);
+  api.startDrawing(event(from), window.document.createElement("div"));
+  api.followDrawing(event(to), true);
+  const next = api.view().doc;
+  destroy();
+  return { doc: next, layer: next.elements.at(-1)! };
+}
+const bounds = (points: number[][]) => [Math.min, Math.max].flatMap((end) => [0, 1].map((axis) => end(...points.map((p) => p[axis]))));
+
+const mirrored = { ...outer, id: "Mirrored", name: "Mirrored", style: { ...outer.style, scale: "-1 1", rotate: "200deg" } };
+const part = { ...card, id: "Part", name: "Part", effects: [border("1.5px")] };
+// Both ends are inside each frame as the page shows it.
+for (const [frame, from, to] of [[card, [720, 520], [790, 560]], [part, [720, 520], [790, 560]], [outer, [480, 240], [540, 270]], [mirrored, [480, 240], [540, 270]]] as const) {
+  it(`draws where the pointer went in the bordered frame "${frame.name}"`, () => {
+    const only = { ...doc, elements: [frame] };
+    for (const [a, b] of [[from, to], [to, from]]) {
+      for (const tool of ["Rectangle", "Frame", "Text", "Ellipse"] as const) {
+        const { doc: next, layer } = drawn(tool, [...a], [...b], only);
+        expect(layer.parent).toBe(frame.id);
+        expect(off([bounds(corners(next, layer.id)).slice(0, 2), bounds(corners(next, layer.id)).slice(2)], [[...from], [...to]])).toBeLessThan(0.03);
+      }
+      const line = drawn("Line", [...a], [...b], only);
+      expect(off(corners(line.doc, line.layer.id), [[...a], [...b]])).toBeLessThan(0.03);
+    }
+  });
+}
+
+it("draws into a turned frame with a border where the page shows it, not where its unturned box is", () => {
+  const only = { ...doc, elements: [{ ...outer, style: { ...outer.style, width: "400px", height: "40px", rotate: "90deg" } }] };
+  // The box is 300 to 700 across and 100 to 140 down; turned, 480 to 520 across and -80 to 320 down.
+  expect(drawn("Rectangle", [490, 200], [510, 260], only).layer.parent).toBe(outer.id);
+  expect(drawn("Rectangle", [320, 110], [360, 130], only).layer).toMatchObject({ parent: null, x: 320, y: 110 });
+});
+
+it("gives a layer drawn in a frame with no border the numbers it always had, turned or not", () => {
+  for (const style of [{}, { rotate: "30deg" }, { scale: "-1 1" }] as Record<string, string>[]) {
+    const { layer } = drawn("Rectangle", [340, 160], [400, 190], { ...doc, elements: [{ ...outer, effects: [], style: { ...outer.style, ...style } }] });
+    expect(layer).toMatchObject({ parent: outer.id, x: 40, y: 60, style: expect.objectContaining({ width: "60px", height: "30px", rotate: "0deg" }) });
+    expect(layer.style.scale).toBeUndefined();
+  }
+});

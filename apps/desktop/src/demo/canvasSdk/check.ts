@@ -1958,6 +1958,13 @@ export async function runChecks({
         if (!(by < limit)) wrong.push(`${what} ${by.toFixed(2)}px`);
       };
       const added = () => doc().elements.find((l) => l.id === api().view().selected[0] && !all.has(l.id));
+      /** Picks Pen or Pencil, whose overlay hears of it a render later. */
+      const picked = async (tool: "Pen" | "Pencil") => {
+        api().setTool(tool);
+        await until(() => board.getAttribute("data-tool") === tool);
+        await nextFrame();
+        await frame();
+      };
       /** A path's own points, or a box's corners from the top left as the page shows them. */
       const seen = (l: Layer): Spot[] => {
         if (l.path) return drawnAt(l.id, editablePaths(l.path.d).flatMap((p) => p.points).map((p): Spot => [p.x / l.path!.width, p.y / l.path!.height]));
@@ -1995,8 +2002,7 @@ export async function runChecks({
         }
 
       await fresh();
-      api().setTool("Pen");
-      await frame();
+      await picked("Pen");
       const clicks: Spot[] = [from, to, [180, 212]];
       for (const spot of clicks) await drag(target(spot), { x: b.left + spot[0], y: b.top + spot[1] }, 0, 0);
       key(board, "Enter");
@@ -2005,8 +2011,7 @@ export async function runChecks({
       check("Pen", clicks.map(onPage), pen ? seen(pen) : []);
       if (pen && pen.parent !== inFrame) wrong.push("Pen missed the frame");
       await fresh();
-      api().setTool("Pencil");
-      await frame();
+      await picked("Pencil");
       await drag(target(from), { x: b.left + from[0], y: b.top + from[1] }, 80, 52);
       const pencil = added(), ends = pencil ? seen(pencil) : [];
       check("Pencil", [from, to].map(onPage), ends.length ? [ends[0], ends.at(-1)!] : []);
