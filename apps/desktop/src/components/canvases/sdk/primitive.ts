@@ -9,16 +9,18 @@ import {
   definePrimitive,
   live,
   matchesShortcut,
+  treeReorderMessage,
   type MoveDraft,
   type ResizeDraft,
   type ResizeHandle,
   type TreeReorderDraft,
   type Viewport,
 } from "@ui-sdk/core";
-import { degrees, duplicateLayer, usesFlow, type Document, type Layer, type LayerKind } from "@/components/canvases/document";
-import { copyLayers, type PasteTarget } from "@/components/canvases/layerClipboard";
+import { degrees, duplicateLayer, pixels, resolve, usesFlow, type Document, type Layer, type LayerKind } from "@/components/canvases/document";
+import { copyLayers, ownSize, type PasteTarget } from "@/components/canvases/layerClipboard";
 import { toggleHidden } from "@/components/canvases/layerEdit";
 import { wrapSelection } from "@/components/canvases/layerSelection";
+import { measureExport } from "@/components/canvases/measureExport";
 import { isShapeTool, shapeGeometry, type ShapeTool } from "@/components/canvases/shapeTools";
 import { IS_MAC } from "@/lib/platform";
 import {
@@ -45,10 +47,12 @@ import {
   remove,
   reorder,
   reparent,
+  placeOfRow,
   rowsOf,
   shownRows,
   subtree,
   topmost,
+  underFrames,
   update,
   withBoxes,
   withPositions,
@@ -59,7 +63,7 @@ import {
   type ShownRow,
 } from "./doc";
 import { alignments, distances, shift, snapEdges, snapMove, union, type Line, type Rect } from "./guides";
-import { boardAngle, boardDelta, flipSelection, insideTransform, localDelta, localResize, parentTransform, snapProportionally, turns, type Turn } from "./transform";
+import { boardAngle, boardDelta, flipSelection, insideTransform, localDelta, localResize, parentTransform, snapProportionally, turnBetween, turnedOut, turns, type Turn } from "./transform";
 import { borders } from "./frameClip";
 import { deeperAt, parentsOf, pickAt } from "./pick";
 import { foldWheel, stepsOf, wheelFrame } from "./wheelFrame";
@@ -76,6 +80,8 @@ const isDrawTool = (tool: Tool): tool is DrawTool => isShapeTool(tool) || tool =
 type Lasso = { left: number; top: number; right: number; bottom: number; start: Point; base: string[]; keys: string[]; moved: boolean; pointer: number };
 /** A drag making a new layer, in canvas units. */
 type Drawing = { tool: DrawTool; start: Point; end: Point; pointer: number };
+/** Where a frame's children start on the page, and how it and the frames round it turn them. `fine` says a border there is part of a pixel wide. */
+type Inside = { origin: Point; turn?: Turn; fine?: true };
 
 /**
  * The document is the owner's, never the editor's: an agent or another window can change the
@@ -245,6 +251,9 @@ const toolKeys: Record<string, Tool> = {
 
 /** A press that opens the right-click menu, so it neither picks nor drags: ⌃-click is one on a Mac. */
 const menuPress = (event: PointerEvent) => event.button === 2 || (IS_MAC && event.button === 0 && event.ctrlKey);
+/** ⌘, or Ctrl off a Mac, picks the deepest layer. On a Mac ⌃ opens the menu, which picks the outer one. */
+const deepKey = (key: string) => key === "Meta" || (!IS_MAC && key === "Control");
+const deepPress = (event: PointerEvent) => event.metaKey || (!IS_MAC && event.ctrlKey);
 
 /**
  * The stacking `]` and `[` ask for. Read by the key's place too, since many layouts have no bracket
@@ -430,11 +439,20 @@ export const canvasEditor = definePrimitive({
         b = boxOf(layers().get(key)!, measured.get(key));
       return { width: parseFloat(css?.width ?? "") || b.width, height: parseFloat(css?.height ?? "") || b.height };
     };
+    /** A frame's border widths. Read off the board where it is drawn, which resolves any unit and rounds as the browser does. */
+    const borderOf = (key: string) => {
+      const el = element(key),
+        css = el && getComputedStyle(el);
+      if (!css) return borders(layers().get(key)!.effects, get().doc.tokens) ?? { t: 0, r: 0, b: 0, l: 0 };
+      const [t, r, b, l] = [css.borderTopWidth, css.borderRightWidth, css.borderBottomWidth, css.borderLeftWidth].map((w) => parseFloat(w) || 0);
+      return { t, r, b, l };
+    };
     /**
      * The corner of a layer's `frameOf` box, off the document so it is exact at any zoom. Only an
-     * auto layout child is measured, since the document does not say where it sits.
+     * auto layout child is measured, since the document does not say where it sits. `seen` keeps
+     * each parent's answer, for a caller asking about many layers at once.
      */
-    const pageAt = (key: string): Point => {
+    const pageAt = (key: string, seen = new Map<string, Inside>()): Point => {
       const l = layers().get(key)!;
       const f = inFlow(get().doc, l) ? frameOf(key) : undefined;
       if (f) {
@@ -442,22 +460,98 @@ export const canvasEditor = definePrimitive({
         return { x: f.left + (f.width - width) / 2, y: f.top + (f.height - height) / 2 };
       }
       if (!l.parent) return { x: l.x, y: l.y };
-      const { origin: from, turn } = insideOf(l.parent);
+      const { origin: from, turn } = insideOf(l.parent, seen);
       if (!turn) return { x: from.x + l.x, y: from.y + l.y };
       const { width, height } = sizeOf(key);
       const centre = boardDelta(turn, l.x + width / 2, l.y + height / 2);
       return { x: from.x + centre.x - width / 2, y: from.y + centre.y - height / 2 };
     };
-    /** Where a frame's children start on the page, and how it and the frames round it turn them, if they do. */
-    const insideOf = (key: string): { origin: Point; turn?: Turn } => {
+    /**
+     * Where a frame's children start on the page, inside its border, and how it and the frames
+     * round it turn them, if they do.
+     */
+    const insideOf = (key: string, seen = new Map<string, Inside>()): Inside => {
+      const known = seen.get(key);
+      if (known) return known;
+      const at = pageAt(key, seen),
+        { parent } = layers().get(key)!,
+        turn = insideTransform(get().doc, key),
+        border = borderOf(key);
+      const inside: Inside = { origin: { x: at.x + border.l, y: at.y + border.t } };
+      if (turns(turn)) {
+        const { width, height } = sizeOf(key);
+        const corner = boardDelta(turn, border.l - width / 2, border.t - height / 2);
+        inside.origin = { x: at.x + width / 2 + corner.x, y: at.y + height / 2 + corner.y };
+        inside.turn = turn;
+      }
+      if (border.l % 1 || border.t % 1 || (parent && insideOf(parent, seen).fine)) inside.fine = true;
+      seen.set(key, inside);
+      return inside;
+    };
+
+    /**
+     * A layer's size and `pageAt`, and `insideOf(frame).origin`, off a copy laid out for the purpose:
+     * for a document not drawn yet, and for layers the board leaves out because they are off screen.
+     */
+    const laidOut = (doc: Document, key: string, frame: string | null, board: HTMLElement) => {
+      // The page gives a layer that hugs no room at all; at its right edge the copy gives none either.
+      const copy = { ...doc, elements: doc.elements.map((l) => (l.parent ? l : { ...l, x: board.clientWidth })) };
+      const all = byId(copy);
+      let at: Point = { x: 0, y: 0 },
+        start: Point = { x: 0, y: 0 };
+      const sizes = measureExport(copy, [key, ...(frame ? [frame] : [])].map((id) => all.get(id)!), board, "border", (drawn) => {
+        const onPage = (id: string, r: DOMRect): Point => {
+          const root = rootOf(doc, id),
+            host = drawn.get(root)!.parentElement!.getBoundingClientRect();
+          return { x: (r.left + r.right) / 2 - host.left - board.clientWidth + byId(doc).get(root)!.x, y: (r.top + r.bottom) / 2 - host.top };
+        };
+        at = onPage(key, drawn.get(key)!.getBoundingClientRect());
+        if (!frame) return;
+        const mark = document.createElement("div");
+        Object.assign(mark.style, { position: "absolute", left: "0", top: "0" });
+        drawn.get(frame)!.append(mark);
+        start = onPage(frame, mark.getBoundingClientRect());
+      }, (l) => {
+        // The copy runs no component, so one that hugs its content has no size there.
+        if (l.kind !== "React") return;
+        const { width, height } = sizeOf(l.id);
+        return { ...(width && { width: width + "px" }), ...(height && { height: height + "px" }) };
+      });
+      const { width, height } = sizes.get(key)!;
+      return { at: { x: at.x - width / 2, y: at.y - height / 2 }, width, height, start };
+    };
+    /** The document with a layer moved to another parent and drawn the same there. An auto layout places it, so there only its angle and flip hold. */
+    const movedInto = (key: string, parent: string | null, index: number): Document => {
       const { doc } = get(),
-        at = pageAt(key),
-        turn = insideTransform(doc, key);
-      if (!turns(turn)) return { origin: at };
-      const { width, height } = sizeOf(key),
-        border = borders(layers().get(key)!.effects, doc.tokens);
-      const corner = boardDelta(turn, (border?.l ?? 0) - width / 2, (border?.t ?? 0) - height / 2);
-      return { origin: { x: at.x + width / 2 + corner.x, y: at.y + height / 2 + corner.y }, turn };
+        l = layers().get(key)!;
+      if (l.parent === parent) return reparent(doc, key, parent, index);
+      const board = context.element("board") as HTMLElement | null | undefined;
+      const now = board && (!element(key) || (parent && !element(parent))) ? laidOut(doc, key, parent, board) : undefined;
+      const { width, height } = element(key) || !now ? sizeOf(key) : now,
+        at = element(key) || !now ? pageAt(key) : now.at,
+        to = insideTransform(doc, parent),
+        origin = !parent ? { x: 0, y: 0 } : element(parent) || !now ? insideOf(parent).origin : now.start;
+      const flow = !!parent && usesFlow(layers().get(parent));
+      const turn = turnBetween(parentTransform(doc, key), to);
+      const drawn = turns(turn) ? turnedOut(l, turn) : l;
+      // A layer that shows nothing, or a component not drawn yet, has no size to write down and keeps its own.
+      let sized = flow || !width || !height ? drawn : ownSize(drawn, { width, height, turned: true }, doc.tokens);
+      const placed = (dx = 0, dy = 0) => {
+        const centre = localDelta(to, at.x + width / 2 - origin.x - dx, at.y + height / 2 - origin.y - dy);
+        const hundredths = (n: number) => Math.round(n * 100) / 100;
+        return reparent(doc, key, parent, index, { ...sized, x: hundredths(centre.x - width / 2), y: hundredths(centre.y - height / 2) });
+      };
+      const next = placed();
+      const hugs = !(pixels(resolve(sized.style.width, doc.tokens)) >= 0);
+      // Taking a layer out of an auto layout closes the gap it leaves, which can move the frame it goes to.
+      const shifts = !!parent && inFlow(doc, l) && [parent, ...ancestorsOf(doc, parent)].some((id) => inFlow(doc, layers().get(id)!));
+      if (flow || !board || !(hugs || shifts)) return next;
+      const after = laidOut(next, key, parent, board);
+      // A width that hugs wraps to the room its parent gives, so it is written down where that differs.
+      if (width && Math.abs(after.width - width) > 0.02) sized = { ...sized, style: { ...sized.style, width: Math.ceil(width * 100) / 100 + "px" } };
+      if (!shifts) return placed();
+      const { start } = now ?? laidOut(doc, key, parent, board);
+      return placed(after.start.x - start.x, after.start.y - start.y);
     };
 
     type Look = { rect: Rect; width: number; height: number };
@@ -791,15 +885,37 @@ export const canvasEditor = definePrimitive({
       disabled: fixed,
       label,
     });
-    const tree = createTreeReorder(context, {
+    const holds = (key: string) => layers().get(key)?.kind === "Frame";
+    // Only a frame holds layers, and a file where anything else does won't open again. The SDK lets a
+    // row go under any other, so its draft is put right on the way into the store.
+    let stayed = false;
+    const nesting = {
+      store: { ...context.store, set: (patch: Partial<State>) => {
+        const draft = patch.reordering, now = get().reordering;
+        if (!draft) return context.store.set(patch);
+        const rows = underFrames(draft.rows, draft.keys, holds);
+        stayed = !!now && rows.length === now.rows.length && rows.every((r, i) => r.key === now.rows[i].key && r.depth === now.rows[i].depth);
+        if (!stayed) context.store.set({ ...patch, reordering: { ...draft, rows } });
+      } } as typeof context.store,
+      onDestroy: context.onDestroy,
+    };
+    const tree = createTreeReorder(nesting, {
       key: "rows",
       draft: "reordering",
       // A layer dropped into a closed frame opens it, so the reader sees where it went.
-      set: (_rows, { key, parent, index }) => commit(reparent(get().doc, key, parent, index)) && (reveal([key]), true),
+      set: (_rows, { key, parent, index }) => (!parent || (holds(parent) && !subtree(get().doc, [key]).has(parent))) && commit(movedInto(key, parent, index)) && (reveal([key]), true),
       indent: () => 14,
       preview: true,
       disabled: fixed,
       label,
+      // The SDK words a step from the rows it asked for, not from where they were put right to.
+      message: (said) => {
+        const draft = get().reordering;
+        if (said.type !== "move" || !draft) return treeReorderMessage(said);
+        if (stayed) return "";
+        const place = placeOfRow(draft.rows, draft.key);
+        return treeReorderMessage({ ...said, ...place, parent: place.parent && label(place.parent) });
+      },
     });
 
     /**
@@ -866,16 +982,6 @@ export const canvasEditor = definePrimitive({
       if (event.shiftKey) selection.toggle(key, details);
       else if (!onBoard && (event.metaKey || event.ctrlKey)) selection.extend(key, { ...details, from: get().selected.at(-1) ?? null });
       else if (!get().selected.includes(key)) selection.choose(key, details);
-    }
-
-    /**
-     * Puts focus on the board before an edit hides or drops the layer or row that has it. Focus would
-     * fall to the page there, and the canvas would hear no key until the next click.
-     */
-    function keepFocus() {
-      const board = context.element("board") as HTMLElement | null | undefined;
-      const active = document.activeElement;
-      if (board && !frozen() && [board, context.element("tree")].some((el) => el?.contains(active))) board.focus({ preventScroll: true });
     }
 
     /** The layer a board press on `key` picks; `deep`, as ⌘ asks, picks `key` itself. */
@@ -952,12 +1058,12 @@ export const canvasEditor = definePrimitive({
         altHeld = false;
         context.store.set({ measuring: false });
       }
-      if (event.key === "Meta" || event.key === "Control") holdDeep(false);
+      if (deepKey(event.key)) holdDeep(false);
     };
     // ⌥ measures wherever focus is, as in Figma, so it is read off the window.
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Alt") context.store.set({ measuring: true });
-      if (event.key === "Meta" || event.key === "Control") holdDeep(true);
+      if (deepKey(event.key)) holdDeep(true);
     };
     const onBlur = () => {
       context.store.set({ measuring: false, panning: false });
@@ -1234,11 +1340,11 @@ export const canvasEditor = definePrimitive({
       /** Hears which layer is under the pointer, or none, and outlines the one a press would pick. */
       hover(event: PointerEvent, key: string | null) {
         over = key;
-        deepHeld = event.metaKey || event.ctrlKey;
+        deepHeld = deepPress(event);
         hoverPicked();
       },
       /** Reads ⌘ off a pointer move: a key let go while another window had focus is never heard here. */
-      readDeep: (event: PointerEvent) => holdDeep(event.metaKey || event.ctrlKey),
+      readDeep: (event: PointerEvent) => holdDeep(deepPress(event)),
       /** A double-click: selects one level deeper, or opens the pressed layer once it is the selected one. */
       enter(event: MouseEvent, key: string) {
         const { doc, selected, tool } = get();
@@ -1472,7 +1578,6 @@ export const canvasEditor = definePrimitive({
       redo: () => void (frozen() || context.options().onRedo?.()),
       remove() {
         if (!get().selected.length) return;
-        keepFocus();
         commit(remove(get().doc, get().selected), { selected: [] });
       },
       /**
@@ -1507,8 +1612,6 @@ export const canvasEditor = definePrimitive({
       toggleHidden() {
         const { selected } = get();
         if (!selected.length || selected.some(locked)) return;
-        // A hidden layer can't hold focus; its row can.
-        if (context.element("board")?.contains(document.activeElement)) keepFocus();
         commit(toggleHidden(get().doc, new Set(selected)));
       },
       /** A drag, a lasso or a drawing is under way. */
@@ -1531,10 +1634,14 @@ export const canvasEditor = definePrimitive({
       /** Whether ⌘C and ⌘X mean the selected layers. While points are edited or Ask is on they don't, as Delete doesn't. */
       copies: () => get().selected.length > 0 && !get().editing && get().tool !== "Ask",
       /** The selection as clipboard text, each top-level layer placed and sized as it shows on the page. */
-      copy: () => copyLayers(get().doc, get().selected, (id) => {
-        const turn = parentTransform(get().doc, id);
-        return { ...pageAt(id), ...sizeOf(id), ...(turns(turn) && { turn }) };
-      }),
+      copy: () => {
+        const seen = new Map<string, Inside>();
+        return copyLayers(get().doc, get().selected, (id) => {
+          const { parent } = layers().get(id)!;
+          const { turn, fine } = parent ? insideOf(parent, seen) : ({} as Partial<Inside>);
+          return { ...pageAt(id, seen), ...sizeOf(id), turn, fine };
+        });
+      },
       /**
        * Where a paste goes: into the one selected frame, else beside the selection, else onto the
        * page. `beside` names frames a paste never goes into, such as the one that was copied.
@@ -1547,8 +1654,9 @@ export const canvasEditor = definePrimitive({
         const parent = (into ? first.id : first?.parent) ?? null;
         if (parent) {
           const f = frameOf(parent);
-          const inside = insideOf(parent), { x, y } = inside.origin;
-          return { page, parent, flow: usesFlow(layers().get(parent)), ...inside, area: f && { left: x, top: y, right: x + f.width, bottom: y + f.height } };
+          const inside = insideOf(parent), { x, y } = inside.origin, { t, r, b, l } = borderOf(parent);
+          return { page, parent, flow: usesFlow(layers().get(parent)), ...inside,
+            area: f && { left: x, top: y, right: x + f.width - l - r, bottom: y + f.height - t - b } };
         }
         const board = context.element("board") as HTMLElement | null | undefined;
         return { page, parent, origin: { x: 0, y: 0 },
@@ -1571,7 +1679,10 @@ export const canvasEditor = definePrimitive({
         else if (matchesShortcut(event, "mod+z")) this.undo();
         else if (event.key === "Escape" && get().drawing) this.cancelDraw();
         else if (event.key === "Escape" && enteredReact()) this.edit(null);
-        else if (event.key === "Escape" && selected.length) change("selected", parentsOf(get().doc, selected), { reason: "escape-key", event });
+        else if (event.key === "Escape" && selected.length) {
+          // Held down, the Escape that ended a text would go on to clear the selection.
+          if (!event.repeat) change("selected", parentsOf(get().doc, selected), { reason: "escape-key", event });
+        }
         else if (onLayers && selected.length && (matchesShortcut(event, "shift+h") || matchesShortcut(event, "shift+v"))) this.flip(letter === "h");
         else if (toolKey) this.setTool(toolKey);
         else if (!onLayers) return;

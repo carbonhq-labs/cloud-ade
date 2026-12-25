@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
-import { canvasContent, canvasPatch, CanvasSaveState } from "./canvasSave";
-import { newLayer, readDocument, type Document, type Layer, type LayerKind } from "./document";
+import { canvasPatch, CanvasSaveState } from "./canvasSave";
+import { canvasContent, newLayer, readDocument, type Document, type Layer, type LayerKind } from "./document";
 import { editRefusal, openDocument } from "./openable";
 
 /**

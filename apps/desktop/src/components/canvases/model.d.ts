@@ -43,6 +43,8 @@ export function duplicateLayer(doc: Document, options: {
 export function newLayer(kind: LayerKind, page: string, parent: string | null, x: number, y: number): Layer;
 export function readDocument(raw: string): Document;
 export function checkDocument(doc: Document, unchecked?: readonly Layer[]): Document;
+export function canvasContent(doc: Document): string;
+export function savedContent(previous: string, doc: Document): string;
 export function editedContent(raw: string, doc: Document): string;
 export function resolve(value: string, tokens: Token[]): string;
 export function percent(value: string): string;

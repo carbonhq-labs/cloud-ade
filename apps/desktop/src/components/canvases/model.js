@@ -322,10 +322,9 @@ export function editedContent(raw, doc) {
   }
   const { elements, ...rest } = doc;
   checkDocument({ ...JSON.parse(JSON.stringify(rest)), elements }, changed);
-  return JSON.stringify(doc, null, 2) + "\n";
+  return changed.length ? canvasContent(doc) : savedContent(raw, doc);
 }
-export function checkDocument(doc, unchecked = doc?.elements) {
-  if (doc?.version !== 1 || !Array.isArray(doc.elements)) throw Error("Unsupported canvas format.");
+function addPages(doc) {
   doc.pages ??= [
     {
       id: "page-1",
@@ -334,6 +333,21 @@ export function checkDocument(doc, unchecked = doc?.elements) {
     },
   ];
   doc.tokens ??= [];
+}
+function addPinFields(doc) {
+  for (const page of doc.pages) {
+    for (const pin of page.comments ?? []) {
+      pin.status ??= "open";
+      pin.replies ??= [];
+      pin.author ??= null;
+      pin.timestamp ??= null;
+    }
+  }
+}
+/** Throws unless the document is sound. Of the layers, only `unchecked` are looked into one by one. */
+export function checkDocument(doc, unchecked = doc?.elements) {
+  if (doc?.version !== 1 || !Array.isArray(doc.elements)) throw Error("Unsupported canvas format.");
+  addPages(doc);
   const validId = (id) => typeof id === "string" && id.length > 0;
   const strings = (record) =>
     record != null &&
@@ -469,16 +483,53 @@ export function checkDocument(doc, unchecked = doc?.elements) {
       parent = container.parent;
     }
   }
-  for (const page of doc.pages) {
-    for (const pin of page.comments ?? []) {
-      pin.status ??= "open";
-      pin.replies ??= [];
-      pin.author ??= null;
-      pin.timestamp ??= null;
-    }
-  }
+  addPinFields(doc);
   return doc;
 }
+/**
+ * One item of a saved list. Its id has a line of its own, and so does its closing brace, so Git can
+ * merge edits of two neighbours: it needs an unchanged line between them.
+ */
+function savedItem(item) {
+  if (typeof item?.id !== "string") return JSON.stringify(item) ?? "null";
+  const rest = JSON.stringify({ ...item, id: undefined }).slice(1, -1);
+  return '{"id":' + JSON.stringify(item.id) + (rest && ",\n" + rest) + "\n}";
+}
+
+/** The saved form of a canvas. A comma leads the item after it, so adding a last layer leaves the one before alone. */
+export function canvasContent(doc) {
+  const fields = Object.entries(doc).filter(([, value]) => value !== undefined).map(([key, value]) => {
+    const text = Array.isArray(value) && value.length
+      ? "[\n" + value.map(savedItem).join("\n,") + "\n  ]"
+      : JSON.stringify(value);
+    return "  " + JSON.stringify(key) + ": " + text;
+  });
+  return "{\n" + fields.join(",\n") + "\n}\n";
+}
+
+/** Whether a file is in another layout than `canvasContent` writes. Strings hold no raw line break, so only layout can match. */
+function olderLayout(raw) {
+  return !raw.startsWith('{\n  "') || !raw.endsWith("\n}\n") || raw.includes("\n   ") || raw.includes("\n\t") || raw.includes("\r");
+}
+
+/**
+ * What saving `doc` over `previous` writes. A file in an older layout keeps its own bytes while it
+ * holds the same document, so only a real edit converts it.
+ */
+export function savedContent(previous, doc) {
+  const content = canvasContent(doc);
+  if (!olderLayout(previous)) return content;
+  try {
+    const was = JSON.parse(previous);
+    addPages(was);
+    addPinFields(was);
+    return canvasContent(was) === content ? previous : content;
+  } catch {
+    // Keep mine can save over a file that is no canvas any more.
+    return content;
+  }
+}
+
 export const pageIcons = ["flag", "globe", "pen"];
 
 export function pageEntries(doc) {

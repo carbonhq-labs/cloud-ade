@@ -1,7 +1,6 @@
-import type { Document } from "./document";
+import { savedContent, type Document } from "./document";
 import { checkOpens } from "./openable";
 import {
-  canvasContent,
   canvasPatch,
   canvasRevision,
   inflateCanvasGzip,
@@ -157,7 +156,7 @@ export class CanvasSaveClient {
     if (this.failure) await this.fallback();
     if (!this.worker) {
       if (raw === undefined) checkOpens(doc);
-      const content = raw ?? canvasContent(doc);
+      const content = raw ?? savedContent(this.previous, doc);
       const reply = await saveCanvas(args, await prepareCanvasSave(this.previous, content), async () => ({
         previous: this.previous,
         content,

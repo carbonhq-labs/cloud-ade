@@ -1,4 +1,5 @@
 import { editedSlot } from "./layerEdit";
+import { canvasContent, savedContent } from "./model.js";
 import { checkOpens, openDocument } from "./openable";
 import type { Document, Layer } from "./document";
 
@@ -45,10 +46,6 @@ export function applyCanvasPatch(doc: Document, patch: CanvasPatch): Document {
       return [key, value];
     }),
   ) as Document;
-}
-
-export function canvasContent(doc: Document) {
-  return JSON.stringify(doc, null, 2) + "\n";
 }
 
 export const maxCanvasBytes = 256 << 20;
@@ -158,7 +155,7 @@ export class CanvasSaveState {
           const edited = request.patch.arrays.find(([key]) => key === "elements")?.[1].entries ?? [];
           checkOpens(this.doc, edited.map(([, layer]) => layer as Layer));
         }
-        this.content = request.raw ?? canvasContent(this.doc);
+        this.content = request.raw ?? savedContent(this.previous, this.doc);
         return prepareCanvasSave(this.previous, this.content, this.previousRevision);
       case "commit":
         this.setPrevious(this.content);
