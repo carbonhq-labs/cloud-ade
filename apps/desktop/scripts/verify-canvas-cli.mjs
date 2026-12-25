@@ -548,9 +548,13 @@ try {
   // No turn is running to end this draft, so it waits for an answer and follows its canvas.
   run(["--folder", "designs", "preview", "save"]);
   assert.equal(run(["--folder", "designs", "layer", "info", frame]).data.name, "Before move");
+  const beforeUndo = run(["--folder", "designs", "read"]).revision;
+  assert.notEqual(run(["--folder", "designs", "undo"]).revision, beforeUndo);
+  assert.equal(run(["--folder", "designs", "redo"]).revision, beforeUndo);
   run(["--folder", "designs", "archive"]);
   assert.equal(run(["list", "--archived"]).canvases[0].name, canvas);
   run(["--folder", "designs", "restore"]);
+  run(["--folder", "designs", "undo"], /No matching CLI edit/i);
   assert.equal(run(["--folder", "designs", "read"]).data.elements.length, 2);
   console.log(count + " Canvas CLI calls passed on an isolated server.");
 } finally {

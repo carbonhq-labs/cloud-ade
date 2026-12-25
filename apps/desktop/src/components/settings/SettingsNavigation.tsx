@@ -38,7 +38,7 @@ export const SETTINGS_TABS = [
   { id: "workspaceProjects", label: "Projects & setup", Icon: FolderGit2, group: "", rows: ["Projects", "New project", "GitHub repository", "Issue sources", "Setup", "Snapshot", "Deleted"] },
   { id: "mcp", label: "MCP & plugins", Icon: Plug, group: "", rows: ["Add server", "Plugins"] },
   { id: "integrations", label: "Integrations", Icon: Blocks, group: "", rows: INTEGRATIONS.map(i => i.label) },
-  { id: "servers", label: "Devices", Icon: MonitorSmartphone, group: "", rows: ["Your devices", "Add server", "Remote access"] },
+  { id: "servers", label: "Devices", Icon: MonitorSmartphone, group: "", rows: ["Your devices", "Add server", "Pair an iPhone", "Remote access"] },
   { id: "import", label: "Import", Icon: Import, group: "", rows: ["Session access on this Mac", "Import history", "Claude Code", "Codex"] },
   { id: "instructions", label: "Instructions", Icon: NotebookPen, group: "Agent", rows: ["Organization instructions", "Project instructions", "Personal instructions", "Your project instructions", "Use your instructions in Cloud"] },
   { id: "skills", label: "Skills", Icon: Boxes, group: "Agent", rows: ["Sync personal skills", "Import", "New skill"] },

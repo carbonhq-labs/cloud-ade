@@ -595,6 +595,31 @@ test("shared pages, issues and folders are scoped to active members and preserve
   await guest.call("sharedRead", { workspace, id }, 403);
 });
 
+test("a shared canvas still at the reader's revision is answered without its document", async t => {
+  const { owner, workspace, pay, account, join } = await setup(t);
+  await pay();
+  const guest = await account("viewer");
+  const { id } = await owner.call("sharedWrite", { workspace, kind: "canvas", title: "Canvas" });
+  await guest.call("sharedRead", { workspace, id, known: 1 }, 403);
+  await join(guest);
+  // An app from before the check sends no revision and always gets the document.
+  const { body: previous, revision } = await guest.call("sharedRead", { workspace, id });
+  assert.equal(typeof previous, "string");
+  assert.deepEqual(await guest.call("sharedRead", { workspace, id, known: revision }), { unchanged: true, revision });
+  const doc = JSON.parse(previous);
+  doc.pages[0].name = "Cover";
+  const saved = await owner.call("canvasSave", { workspace, id, previous, content: JSON.stringify(doc) });
+  assert.equal(saved.revision, revision + 1);
+  const changed = await guest.call("sharedRead", { workspace, id, known: revision });
+  assert.equal(changed.revision, saved.revision);
+  assert.equal(JSON.parse(changed.body).pages[0].name, "Cover");
+  assert.deepEqual(await owner.call("sharedRead", { workspace, id, known: saved.revision }), { unchanged: true, revision: saved.revision });
+  await owner.call("sharedDelete", { workspace, id, revision: saved.revision });
+  await guest.call("sharedRead", { workspace, id, known: saved.revision }, 404);
+  await owner.call("remove", { workspace, member: guest.id });
+  await guest.call("sharedRead", { workspace, id, known: saved.revision }, 403);
+});
+
 test("two people and two independent Cloud Atoms edit one canvas, conflicting writes never silently win", async t => {
   const { owner, workspace, pay, account, join } = await setup(t, await local());
   await pay();

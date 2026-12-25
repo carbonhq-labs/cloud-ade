@@ -15,7 +15,7 @@ carbon canvas --canvas "$canvas" layer add Text page-1 --parent "$frame" --name 
 carbon canvas --canvas "$canvas" layer tree --page page-1
 ```
 
-Commands print JSON. A document read returns `data` and `revision`. Pass that revision to an edit with `--revision REV` when the edit depends on what you read. A stale revision fails before saving. `undo` and `redo` traverse CLI edits retained by the running server. The server checks the saved content before restoring an edit.
+Commands print JSON. A document read returns `data` and `revision`. Pass that revision to an edit with `--revision REV` when the edit depends on what you read. A stale revision fails before saving. `undo` and `redo` traverse CLI edits retained by the running server. The server checks the saved content before restoring an edit. Each canvas has its own history of up to 100 edits, fewer when they are large. Renaming or moving a canvas keeps its history. Archiving clears it.
 
 | Command | Actions |
 | --- | --- |
