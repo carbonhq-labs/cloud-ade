@@ -43,6 +43,8 @@ export class CanvasSaveClient {
   constructor(
     private previous: string,
     private mirrored: Document,
+    /** The shared service's number for `previous`. Missing, the next read takes the whole canvas. */
+    public sharedRevision?: number,
   ) {
     this.backup = previous;
     if (needsWorker(mirrored, previous.length)) this.startWorker();
@@ -125,7 +127,13 @@ export class CanvasSaveClient {
     if (!this.worker) return canvasRevision(this.previous);
     return this.request({ type: "revision" }).then((reply) => reply as string | undefined, () => undefined);
   }
+  /** A save landing right on top of `previous` merged nobody else's edits, so the service holds exactly what was sent. */
+  private saved(reply: unknown) {
+    const revision = (reply as { revision?: number } | null | undefined)?.revision;
+    this.sharedRevision = this.sharedRevision !== undefined && revision === this.sharedRevision + 1 ? revision : undefined;
+  }
   async rebase(raw: string) {
+    this.sharedRevision = undefined;
     await this.ready;
     if (this.failure) await this.fallback();
     try {
@@ -146,10 +154,11 @@ export class CanvasSaveClient {
     if (this.failure) await this.fallback();
     if (!this.worker) {
       const content = savedContent(this.previous, doc);
-      await saveCanvas(args, await prepareCanvasSave(this.previous, content), async () => ({
+      const reply = await saveCanvas(args, await prepareCanvasSave(this.previous, content), async () => ({
         previous: this.previous,
         content,
       }));
+      this.saved(reply);
       this.previous = content;
       this.backup = content;
       this.mirrored = doc;
@@ -168,7 +177,7 @@ export class CanvasSaveClient {
       await this.fallback();
       return this.save(args, doc);
     }
-    await saveCanvas(args, payload, () => this.request({ type: "plain" }) as Promise<CanvasSavePayload>);
+    this.saved(await saveCanvas(args, payload, () => this.request({ type: "plain" }) as Promise<CanvasSavePayload>));
     this.backup = payload;
     try {
       await this.request({ type: "commit" });

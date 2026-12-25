@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { newLayer, type Document, type Layer } from "../document";
-import { boxOf, drawnLayer, duplicate, originOf, place, remove, reparent, rowsOf, shownRows, topmost, withBoxes, withPositions } from "./doc";
+import { boxOf, drawnLayer, duplicate, originOf, place, remove, reorder, reparent, rowsOf, shownRows, topmost, withBoxes, withPositions } from "./doc";
 
 const named = (layer: Layer, name: string) => ({ ...layer, name });
 const frame = named(newLayer("Frame", "p", null, 100, 50), "frame");
@@ -96,4 +96,48 @@ it("draws a dragged box from whichever corner the drag ended at, and a shape as 
   const ellipse = drawnLayer(doc, "p", "Ellipse", { x: 130, y: 70 }, { x: 40, y: 20 });
   expect(ellipse).toMatchObject({ kind: "Vector", parent: frame.id, x: 30, y: 20, name: "Ellipse 1" });
   expect(ellipse.path).toMatchObject({ width: 40, height: 20 });
+});
+
+const stack = (letters: string): Document => ({
+  ...doc,
+  elements: [...letters].map((name) => ({ ...newLayer("Rectangle", "p", null, 0, 0), id: name, name })),
+});
+
+it("steps a layer past one sibling, and to either end", () => {
+  const abcd = stack("abcd");
+  expect(names(reorder(abcd, ["b"], "forward"))).toBe("a,c,b,d");
+  expect(names(reorder(abcd, ["b"], "backward"))).toBe("b,a,c,d");
+  expect(names(reorder(abcd, ["b"], "front"))).toBe("a,c,d,b");
+  expect(names(reorder(abcd, ["c"], "back"))).toBe("c,a,b,d");
+});
+
+it("restacks several layers together in their own order, however they were picked", () => {
+  const abcde = stack("abcde");
+  expect(names(reorder(abcde, ["d", "a"], "forward"))).toBe("b,a,c,e,d");
+  expect(names(reorder(abcde, ["b", "a"], "forward"))).toBe("c,a,b,d,e");
+  expect(names(reorder(abcde, ["e", "d"], "forward"))).toBe("a,b,c,d,e");
+  expect(names(reorder(abcde, ["e", "b"], "backward"))).toBe("b,a,c,e,d");
+  expect(names(reorder(abcde, ["c", "a"], "front"))).toBe("b,d,e,a,c");
+  expect(names(reorder(abcde, ["e", "c"], "back"))).toBe("c,e,a,b,d");
+});
+
+it("answers the same document when a layer has nowhere to go, so no undo step is made", () => {
+  const abc = stack("abc");
+  expect(reorder(abc, ["c"], "forward")).toBe(abc);
+  expect(reorder(abc, ["c"], "front")).toBe(abc);
+  expect(reorder(abc, ["a"], "backward")).toBe(abc);
+  expect(reorder(abc, ["a", "b", "c"], "back")).toBe(abc);
+  expect(reorder(abc, [], "front")).toBe(abc);
+});
+
+it("restacks inside each parent, taking children along and leaving other pages alone", () => {
+  expect(names(reorder(doc, [frame.id], "front"))).toBe("loose,text,frame,inner,leaf,other page");
+  // A child picked with its frame moves with the frame, not inside it.
+  expect(names(reorder(doc, [frame.id, inner.id], "forward"))).toBe("loose,frame,inner,leaf,text,other page");
+  const sibling = named(newLayer("Rectangle", "p", frame.id, 0, 0), "sibling");
+  const mixed = { ...doc, elements: [...doc.elements, sibling] };
+  const next = reorder(mixed, [inner.id, loose.id], "front");
+  expect(rowsOf(next, "p").map((r) => next.elements.find((l) => l.id === r.key)!.name))
+    .toEqual(["frame", "sibling", "inner", "leaf", "text", "loose"]);
+  expect(find(next, "inner")).toBe(inner);
 });

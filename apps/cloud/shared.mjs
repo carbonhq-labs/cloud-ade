@@ -120,6 +120,10 @@ export async function shared(store, fleet) {
     throw new Refusal(409, "No canvas edit was received. Check the Atom’s reply.");
   }
   async function dispatch(action, w, user, data) {
+    if (action === "sharedRead" && data.known !== undefined) {
+      const saved = await one("SELECT revision FROM shared_items WHERE workspace=? AND id=?", w.id, field(data.id, "item"));
+      if (saved?.revision === data.known) return { unchanged: true, revision: saved.revision };
+    }
     if (action === "sharedList" || action === "sharedRead") {
       const rows = action === "sharedList"
         ? await all(`SELECT id,creator,kind,parent,title,state,assignee,revision,updated
