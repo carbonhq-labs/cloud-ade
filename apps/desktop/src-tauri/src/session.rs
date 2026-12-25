@@ -2712,12 +2712,12 @@ impl SessionManager {
         crate::share::close_session(session_id);
         crate::simulator::forget(session_id);
         crate::canvas_commands::rest_previews(session_id).await;
-        // Settled is done with, so the profile goes too: an unsettled session's
-        // browser starts signed out. Both, whichever browser made one.
+        // Settled is done with, so its tabs and history go too. The app's
+        // logins are every session's and stay. Both, whichever browser made one.
         #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux", windows)))]
-        crate::cef::automation::delete_profile(session_id);
+        crate::cef::automation::delete_session(session_id);
         #[cfg(any(feature = "serve", feature = "desktop"))]
-        crate::headless::automation::delete_profile(session_id);
+        crate::headless::automation::delete_session(session_id);
         crate::worktree_setup::stop(session_id).await;
         killed
     }
