@@ -4,8 +4,8 @@ const surface = ".cs-board, .cs-tree, .cs-toolbar";
 /**
  * Keeps the keyboard on the canvas. When what had focus there goes away or stops taking it, focus
  * falls to the page, where the canvas hears no key until the next click; the board takes it instead.
- * A pressed tool gives it back too.
- * Focus that sat anywhere else, or that a press moved off the canvas, is left alone.
+ * It takes it back from a pressed tool too. Focus that sat anywhere else, or that a press moved off
+ * the canvas, is left alone.
  */
 export function keepBoardFocus(board: HTMLElement) {
   const root = board.closest(".ce-editor") ?? board;
