@@ -93,7 +93,10 @@ use std::path::PathBuf;
 /// v44 adds `carbon routine`, which an older app cannot parse.
 /// v45 adds `carbon simulator`, which an older app cannot parse.
 /// v46 adds token and page edits to `canvas preview`, which an older app cannot parse.
-pub const PROTOCOL_VERSION: u32 = 46;
+/// v47 adds `--page` and `--no-images` on `canvas read`, and `--no-images` on `layer info` and
+/// `effect list`. An older app cannot parse the first two and would ignore the rest. Plain reads
+/// keep the version they had.
+pub const PROTOCOL_VERSION: u32 = 47;
 
 /// The version a request needs once the server must hold it under the calling
 /// session's permission ceiling. One name, so a renumber is one edit.
@@ -198,6 +201,7 @@ impl Request {
             | Request::ListShares(_) => 10,
             Request::SetRemoteAccess(_) => 11,
             Request::WriteIssue(_) => 13,
+            Request::Canvas(canvas) if canvas.command.needs_partial_read() => 47,
             Request::Canvas(canvas) if canvas.command.needs_preview_theme() => 46,
             Request::Canvas(canvas::CanvasRequest { command: canvas::CanvasCommand::Rename { .. }, .. }) => 32,
             Request::Canvas(canvas) if canvas.command.needs_code_round_trip() => 31,
@@ -2054,7 +2058,7 @@ mod tests {
             assert!(matches!(decoded.request, Request::LookupReceipt(ReceiptLookup { request }) if matches!(*request, Request::CreateSession(_) | Request::SendMessage(_))));
             assert!(wire.contains("lookup_receipt"));
         }
-        let canvas = canvas::CanvasRequest { session_id: None, viewport: None, board_size: None, board_font: None, project: ".".into(), folder: String::new(), canvas: None, revision: None, command: canvas::CanvasCommand::Read };
+        let canvas = canvas::CanvasRequest { session_id: None, viewport: None, board_size: None, board_font: None, project: ".".into(), folder: String::new(), canvas: None, revision: None, command: canvas::CanvasCommand::Read(Default::default()) };
         assert_eq!(Request::Canvas(canvas.clone()).version(), 23);
         let fonts = |used| Request::Canvas(canvas::CanvasRequest {
             command: canvas::CanvasCommand::Fonts { families: if used { vec![] } else { vec!["serif".into()] }, used },
@@ -2111,7 +2115,7 @@ mod tests {
         });
         assert_eq!(preview_duplicate.version(), 29);
         let info = Request::Canvas(canvas::CanvasRequest {
-            command: canvas::CanvasCommand::Layer(canvas::LayerAction::Info { id: "layer".into() }),
+            command: canvas::CanvasCommand::Layer(canvas::LayerAction::Info { id: "layer".into(), no_images: false }),
             ..canvas.clone()
         });
         assert_eq!(info.version(), 29);
@@ -2195,6 +2199,12 @@ mod tests {
             ..canvas
         });
         assert_eq!(vector.version(), 25);
+        let scoped_read = Request::Canvas(canvas::CanvasRequest {
+            session_id: None, viewport: None, board_size: None, board_font: None,
+            project: ".".into(), folder: String::new(), canvas: None, revision: None,
+            command: canvas::CanvasCommand::Read(canvas::ReadOptions { page: None, no_images: true }),
+        });
+        assert_eq!(scoped_read.version(), 47);
         let newest = old
             .iter()
             .chain(&drafts)
@@ -2232,10 +2242,46 @@ mod tests {
             .chain([&Request::CreateSession(CreateSession { permission_mode: Some("plan".into()), ..Default::default() })])
             .chain([&Request::Simulator(SimulatorRequest { session_id: "s".into(), action: SimulatorAction::Open })])
             .chain([&Request::Routine(RoutineRequest { session_id: None, atom: None, action: RoutineAction::List })])
+            .chain([&scoped_read])
             .map(Request::version)
             .max();
         assert_eq!(newest, Some(PROTOCOL_VERSION));
         assert!(OLDEST_SPOKEN <= PROTOCOL_VERSION);
+    }
+
+    #[test]
+    fn a_plain_canvas_read_keeps_the_shape_older_servers_parse() {
+        use canvas::{CanvasCommand, ReadOptions};
+        let plain = serde_json::to_value(CanvasCommand::Read(ReadOptions::default())).unwrap();
+        assert_eq!(plain, serde_json::json!({"group": "read", "args": null}));
+        // What every CLI before v47 sent.
+        let old: CanvasCommand = serde_json::from_str(r#"{"group":"read"}"#).unwrap();
+        assert!(matches!(old, CanvasCommand::Read(o) if o == ReadOptions::default()));
+        let scoped = CanvasCommand::Read(ReadOptions { page: Some("page-2".into()), no_images: true });
+        let wire = serde_json::to_string(&scoped).unwrap();
+        assert_eq!(wire, r#"{"group":"read","args":{"page":"page-2","no_images":true}}"#);
+        assert!(matches!(serde_json::from_str(&wire).unwrap(), CanvasCommand::Read(o) if o.page.as_deref() == Some("page-2") && o.no_images));
+
+        // The same shapes inside a preview, and on the two reads that ignore an absent flag.
+        let old: canvas::PreviewAction = serde_json::from_str(r#"{"op":"read"}"#).unwrap();
+        assert!(matches!(old, canvas::PreviewAction::Read(o) if o == ReadOptions::default()));
+        let old: canvas::EffectAction = serde_json::from_str(r#"{"op":"list","layer":"l"}"#).unwrap();
+        assert_eq!(serde_json::to_string(&old).unwrap(), r#"{"op":"list","layer":"l"}"#);
+        let version = |command| Request::Canvas(canvas::CanvasRequest {
+            session_id: None, viewport: None, board_size: None, board_font: None,
+            project: ".".into(), folder: String::new(), canvas: None, revision: None, command,
+        }).version();
+        let preview = |action| CanvasCommand::Preview { session: None, action };
+        let lean = ReadOptions { page: None, no_images: true };
+        assert_eq!(version(CanvasCommand::Effect(old.clone())), 23);
+        assert_eq!(version(preview(canvas::PreviewAction::Read(ReadOptions::default()))), 24);
+        for command in [
+            preview(canvas::PreviewAction::Read(lean)),
+            CanvasCommand::Effect(canvas::EffectAction::List { layer: "l".into(), no_images: true }),
+            preview(canvas::PreviewAction::Effect(canvas::EffectAction::List { layer: "l".into(), no_images: true })),
+        ] {
+            assert_eq!(version(command), 47);
+        }
     }
 
     #[test]
@@ -2402,7 +2448,8 @@ mod tests {
             (LayerAction::StyledText { id: id.clone(), text: "Hello".into(), runs: "[]".into() }, 29, 29),
             (text(Some("[]".into())), 29, 29),
             (LayerAction::TextRange { id: id.clone(), start: 0, end: 5, style: "{}".into() }, 29, 29),
-            (LayerAction::Info { id: id.clone() }, 29, 29),
+            (LayerAction::Info { id: id.clone(), no_images: false }, 29, 29),
+            (LayerAction::Info { id: id.clone(), no_images: true }, 47, 47),
         ] {
             for (command, version) in [
                 (CanvasCommand::Layer(action.clone()), floor),
