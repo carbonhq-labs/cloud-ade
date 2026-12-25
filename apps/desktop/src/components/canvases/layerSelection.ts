@@ -1,5 +1,5 @@
 import { degrees, newLayer, pixels, resolve, usesFlow, type Document, type Layer } from "./document";
-import { union, type Bounds, type PageLayers } from "./pageLayers";
+import { pageLayers, union, type Bounds, type PageLayers } from "./pageLayers";
 import { sizingOf } from "./layoutModel";
 import { measureExport } from "./measureExport";
 
@@ -66,7 +66,19 @@ export function wrapLayers(doc: Document, layers: Layer[], boxes: Map<string, Bo
   return { doc: { ...doc, elements }, ids: [...before.values()].map(l => l.id) };
 }
 
-export function measureSelection(doc: Document, layers: Layer[], tree: PageLayers, board: HTMLElement) {
+/** Wraps layers of one page in a new group or frame, or throws where that would move auto layout children. */
+export function wrapSelection(doc: Document, page: string, ids: string[], board: HTMLElement, kind: "Group" | "Frame", onHug?: (layer: Layer) => void) {
+  const tree = pageLayers(doc.elements, page);
+  const roots = selectionRoots(ids.map(id => tree.byId.get(id)!).filter(Boolean), tree);
+  const boxes = measureSelection(doc, roots, tree, board, onHug);
+  const wrapped = wrapLayers(doc, roots, boxes, kind);
+  if (!preservesFlow(wrapped.doc, roots, tree, board, boxes, onHug))
+    throw Error("Wrapping would move layers in this auto layout. Select adjacent layers or switch the parent to Free.");
+  return wrapped;
+}
+
+/** A React layer that hugs is sized off the board's running copy. A board with none passes `onHug`, which throws where that size matters. */
+export function measureSelection(doc: Document, layers: Layer[], tree: PageLayers, board: HTMLElement, onHug?: (layer: Layer) => void) {
   const boxes = new Map<string, Bounds>();
   const roots = new Set<Layer>();
   for (let layer of layers) {
@@ -86,6 +98,10 @@ export function measureSelection(doc: Document, layers: Layer[], tree: PageLayer
     const style: Partial<CSSStyleDeclaration> = {};
     for (const axis of ["width", "height"] as const) {
       if (sizingOf(layer, axis, undefined) !== "hug") continue;
+      if (onHug) {
+        onHug(layer);
+        continue;
+      }
       const el = board.querySelector<HTMLElement>('[data-layer="' + CSS.escape(layer.id) + '"]');
       if (!el) throw Error("Bring the React layer into view so its content can be measured.");
       style[axis] = axis === "width" ? el.offsetWidth + "px" : el.offsetHeight + "px";
@@ -100,14 +116,14 @@ export function measureSelection(doc: Document, layers: Layer[], tree: PageLayer
   return boxes;
 }
 
-export function preservesFlow(next: Document, layers: Layer[], tree: PageLayers, board: HTMLElement, before: Map<string, Bounds>) {
+export function preservesFlow(next: Document, layers: Layer[], tree: PageLayers, board: HTMLElement, before: Map<string, Bounds>, onHug?: (layer: Layer) => void) {
   const parents = new Map<string, Layer>();
   for (const layer of layers) {
     const parent = layer.parent && tree.byId.get(layer.parent);
     if (parent && usesFlow(parent)) parents.set(parent.id, parent);
   }
   if (!parents.size) return true;
-  const after = measureSelection(next, [...parents.values()], tree, board);
+  const after = measureSelection(next, [...parents.values()], tree, board, onHug);
   const same = (a: Bounds | undefined, b: Bounds | undefined) => a && b &&
     Math.abs(a.x - b.x) < 0.1 && Math.abs(a.y - b.y) < 0.1 &&
     Math.abs(a.w - b.w) < 0.1 && Math.abs(a.h - b.h) < 0.1;

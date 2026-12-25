@@ -41,6 +41,34 @@ function subtree(doc, root) {
   return ids;
 }
 
+/**
+ * Moves a layer among its siblings, back to front. Paint order counts among siblings alone, so the
+ * layer lands beside one, with its children in the same block.
+ */
+function restacked(doc, layer, a) {
+  const siblings = doc.elements.filter(l => l.page === layer.page && l.parent === layer.parent);
+  const from = siblings.indexOf(layer);
+  const beside = a.before ?? a.after;
+  let to;
+  if (beside != null) {
+    const at = siblings.indexOf(item(doc.elements, beside));
+    if (at < 0 || at === from) throw Error("Choose a sibling: another layer on the same page with the same parent.");
+    to = at - (from < at ? 1 : 0) + (a.before == null ? 1 : 0);
+  } else {
+    to = new Map([["back", 0], ["backward", Math.max(from - 1, 0)],
+      ["forward", Math.min(from + 1, siblings.length - 1)], ["front", siblings.length - 1]]).get(a.to);
+    if (to == null) throw Error("Choose forward, backward, front, back or a sibling.");
+  }
+  if (to === from) return doc.elements;
+  siblings.splice(from, 1);
+  const family = subtree(doc, layer.id);
+  const moving = doc.elements.filter(l => family.has(l.id));
+  const rest = doc.elements.filter(l => !family.has(l.id));
+  const at = to < siblings.length ? rest.indexOf(siblings[to]) : rest.indexOf(siblings.at(-1)) + 1;
+  rest.splice(at, 0, ...moving);
+  return rest;
+}
+
 function pageAction(doc, a) {
   if (a.op === "list") return pageEntries(doc).map(entry => {
     if (!entry.page) return entry;
@@ -124,7 +152,11 @@ function layerAction(doc, a) {
     return { copies };
   }
   const l = item(doc.elements, a.id);
+  const targets = new Set([l, ...(a.also ?? []).map(id => item(doc.elements, id))]);
   switch (a.op) {
+    case "order":
+      doc.elements = restacked(doc, l, a);
+      break;
     case "rename":
       l.name = a.name;
       break;
@@ -196,16 +228,18 @@ function layerAction(doc, a) {
         if (a.value == null || a.pairs?.length) throw Error("Use PROPERTY VALUE or PROPERTY=VALUE pairs.");
         entries = [[a.property, a.value]];
       }
-      for (const [key, value] of entries) {
-        if (!styleKeys.has(key)) throw Error("Unsupported style property: " + key);
-        l.style[key] = value;
+      for (const target of targets) {
+        for (const [key, value] of entries) {
+          if (!styleKeys.has(key)) throw Error("Unsupported style property: " + key);
+          target.style[key] = value;
+        }
+        if (target.path && entries.some(([key]) => key === "width" || key === "height"))
+          target.path = resizePath(target.path, pixels(target.style.width), pixels(target.style.height));
       }
-      if (l.path && entries.some(([key]) => key === "width" || key === "height"))
-        l.path = resizePath(l.path, pixels(l.style.width), pixels(l.style.height));
       break;
     }
     case "remove": {
-      const ids = subtree(doc, l.id);
+      const ids = new Set(Array.from(targets, target => [...subtree(doc, target.id)]).flat());
       doc.elements = doc.elements.filter((layer) => !ids.has(layer.id));
       break;
     }
@@ -215,6 +249,7 @@ function layerAction(doc, a) {
   if (l.path && a.op === "resize") {
     l.path = resizePath(l.path, pixels(l.style.width), pixels(l.style.height));
   }
+  if (a.also?.length) return { ids: Array.from(targets, target => target.id) };
   return { id: l.id };
 }
 

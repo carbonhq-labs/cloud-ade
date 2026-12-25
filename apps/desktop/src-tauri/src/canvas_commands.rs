@@ -80,6 +80,8 @@ fn needs_renderer(command: &Cmd) -> bool {
                     | LayerAction::ReplaceColor { .. }
                     | LayerAction::Colors { .. }
                     | LayerAction::ColorOpacity { .. }
+                    | LayerAction::Group { .. }
+                    | LayerAction::Frame { .. }
             ) || matches!(a, LayerAction::Sizing { mode, .. } if mode == "fixed")
                 || matches!(a, LayerAction::Flow { mode, .. } if mode == "free")
         }
@@ -1711,6 +1713,32 @@ mod preview_tests {
         assert_eq!(layer["path"]["width"], 20);
         assert_eq!(layer["path"]["height"], 30);
         assert_eq!(layer["style"]["opacity"], "50%");
+    }
+
+    #[test]
+    fn restacks_flips_and_removes_several_layers_in_quickjs() {
+        let run = |doc: &str, args: Value| {
+            let cmd = serde_json::from_value(json!({"group":"layer","args":args})).unwrap();
+            assert!(!needs_renderer(&cmd));
+            evaluate(doc, &cmd, "").unwrap()
+        };
+        let mut doc = String::from(r#"{"version":1,"elements":[]}"#);
+        let ids: Vec<Value> = ["Text", "Frame", "Rectangle"].iter().map(|kind| {
+            let added = run(&doc, json!({"op":"add","kind":kind,"page":"page-1"}));
+            doc = added.content.unwrap();
+            added.data["id"].clone()
+        }).collect();
+        let layers = |content: Option<String>| serde_json::from_str::<Value>(&content.unwrap()).unwrap()["elements"].as_array().unwrap().clone();
+        let order = layers(run(&doc, json!({"op":"order","id":ids[0],"to":"front"})).content);
+        assert_eq!(order.iter().map(|l| &l["id"]).collect::<Vec<_>>(), [&ids[1], &ids[2], &ids[0]]);
+        for index in 0..3 {
+            let flipped = layers(run(&doc, json!({"op":"flip","id":ids[index],"direction":"horizontal"})).content);
+            assert_eq!(flipped[index]["style"]["scale"], "-1 1");
+        }
+        let left = layers(run(&doc, json!({"op":"remove","id":ids[0],"also":[ids[2]]})).content);
+        assert_eq!(left.iter().map(|l| &l["id"]).collect::<Vec<_>>(), [&ids[1]]);
+        let group = serde_json::from_value(json!({"group":"layer","args":{"op":"group","ids":[ids[0], ids[1]]}})).unwrap();
+        assert!(needs_renderer(&group));
     }
 
     #[test]

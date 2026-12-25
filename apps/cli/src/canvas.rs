@@ -487,6 +487,48 @@ mod tests {
     }
 
     #[test]
+    fn layer_edits_take_one_place_and_several_layers() {
+        use carbon_proto::canvas::{CanvasCommand, LayerAction, PreviewAction};
+        let parse = |preview: bool, line: &str| {
+            #[derive(Parser)]
+            struct Cli {
+                #[command(flatten)]
+                canvas: super::CanvasArgs,
+            }
+            let head = if preview { "canvas preview layer " } else { "canvas layer " };
+            Cli::try_parse_from(format!("{head}{line}").split(' ')).map(|cli| match cli.canvas.command {
+                super::CanvasCliCommand::Document(
+                    CanvasCommand::Layer(action) | CanvasCommand::Preview { action: PreviewAction::Layer(action), .. },
+                ) => serde_json::to_value(action).unwrap(),
+                _ => panic!("{line}"),
+            })
+        };
+        for preview in [false, true] {
+            for (line, wire) in [
+                ("order a front", serde_json::json!({"op": "order", "id": "a", "to": "front", "before": null, "after": null})),
+                ("order a --before b", serde_json::json!({"op": "order", "id": "a", "to": null, "before": "b", "after": null})),
+                ("group a b c", serde_json::json!({"op": "group", "ids": ["a", "b", "c"]})),
+                ("frame a b", serde_json::json!({"op": "frame", "ids": ["a", "b"]})),
+                ("remove a", serde_json::json!({"op": "remove", "id": "a"})),
+                ("remove a b c", serde_json::json!({"op": "remove", "id": "a", "also": ["b", "c"]})),
+                ("style a width 1px", serde_json::json!({"op": "style", "id": "a", "property": "width", "value": "1px"})),
+                ("style a --also b --also c width=1px height=2px gap=3px", serde_json::json!({
+                    "op": "style", "id": "a", "property": "width=1px", "value": "height=2px", "pairs": ["gap=3px"], "also": ["b", "c"],
+                })),
+            ] {
+                assert_eq!(parse(preview, line).unwrap(), wire, "{line}");
+            }
+            for line in ["order a", "order a sideways", "order a front --after b", "order a --before b --after c", "group a", "frame a"] {
+                assert!(parse(preview, line).is_err(), "{line}");
+            }
+        }
+        // What a CLI before v49 sends still reads as one layer.
+        for old in [r#"{"op":"remove","id":"a"}"#, r#"{"op":"style","id":"a","property":"gap","value":"1px"}"#] {
+            assert_eq!(serde_json::to_string(&serde_json::from_str::<LayerAction>(old).unwrap()).unwrap(), old);
+        }
+    }
+
+    #[test]
     fn fonts_accepts_names_or_used() {
         let parses = |args: &[&str]| crate::Cli::try_parse_from(args).is_ok();
         assert!(parses(&["carbon", "canvas", "fonts", "Helvetica Neue", "serif"]));
