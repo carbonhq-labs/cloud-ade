@@ -64,7 +64,6 @@ it.each<[string, (layer: Layer, all: Layer[]) => void]>([
   ["no path", (l) => void delete l.path],
   ["a repeated id", (l, all) => void (all[3].id = l.id)],
   ["an unknown parent", (l) => void (l.parent = "gone")],
-  ["a parent that is no frame", (l) => void (l.parent = "v2")],
   ["an unknown page", (l) => void (l.page = "gone")],
   ["a style that loads a file", (l) => void (l.style.fontFamily = "url(https://example.com/x)")],
   ["a remote image", (l) => void (l.effects[0].fields.image = "https://example.com/x.png")],

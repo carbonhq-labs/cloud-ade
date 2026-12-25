@@ -1,0 +1,248 @@
+{
+  "version": 1,
+  "elements": [
+    {
+      "id": "side",
+      "page": "page-1",
+      "parent": null,
+      "kind": "Frame",
+      "name": "Side",
+      "text": "",
+      "x": 500,
+      "y": 80,
+      "effects": [
+        {
+          "id": "ecc778c6-c045-4e14-b115-0ba1e52058cc",
+          "kind": "Fill",
+          "enabled": true,
+          "fields": {
+            "type": "Solid",
+            "opacity": "100%",
+            "color": "#ffffff",
+            "end": "#666666",
+            "angle": "90deg",
+            "image": "",
+            "fit": "cover"
+          }
+        }
+      ],
+      "style": {
+        "width": "375px",
+        "height": "300px",
+        "rotate": "0deg",
+        "opacity": "100%",
+        "borderRadius": "0px",
+        "mixBlendMode": "normal",
+        "overflow": "hidden",
+        "display": "block",
+        "flexDirection": "column",
+        "alignItems": "flex-start",
+        "justifyContent": "flex-start",
+        "gap": "0px",
+        "padding": "0px",
+        "fontFamily": "system-ui",
+        "fontSize": "16px",
+        "fontWeight": "400",
+        "lineHeight": "1.4",
+        "letterSpacing": "0px",
+        "textAlign": "left"
+      }
+    },
+    {
+      "id": "header",
+      "page": "page-1",
+      "parent": "side",
+      "kind": "Frame",
+      "name": "Header",
+      "text": "",
+      "x": -400,
+      "y": 0,
+      "effects": [
+        {
+          "id": "dad11632-9531-4c1e-b9e9-82934ac66f07",
+          "kind": "Fill",
+          "enabled": true,
+          "fields": {
+            "type": "Solid",
+            "opacity": "100%",
+            "color": "#ffffff",
+            "end": "#666666",
+            "angle": "90deg",
+            "image": "",
+            "fit": "cover"
+          }
+        }
+      ],
+      "style": {
+        "width": "375px",
+        "height": "300px",
+        "rotate": "0deg",
+        "opacity": "100%",
+        "borderRadius": "0px",
+        "mixBlendMode": "normal",
+        "overflow": "hidden",
+        "display": "block",
+        "flexDirection": "column",
+        "alignItems": "flex-start",
+        "justifyContent": "flex-start",
+        "gap": "0px",
+        "padding": "0px",
+        "fontFamily": "system-ui",
+        "fontSize": "16px",
+        "fontWeight": "400",
+        "lineHeight": "1.4",
+        "letterSpacing": "0px",
+        "textAlign": "left"
+      }
+    },
+    {
+      "id": "dot",
+      "page": "page-1",
+      "parent": "icon",
+      "kind": "Rectangle",
+      "name": "Dot",
+      "text": "",
+      "x": 2,
+      "y": 3,
+      "effects": [
+        {
+          "id": "ced1cf85-e130-40e0-abad-a9176dd9c781",
+          "kind": "Fill",
+          "enabled": true,
+          "fields": {
+            "type": "Solid",
+            "opacity": "100%",
+            "color": "#b9b9be",
+            "end": "#666666",
+            "angle": "90deg",
+            "image": "",
+            "fit": "cover"
+          }
+        }
+      ],
+      "style": {
+        "width": "120px",
+        "height": "80px",
+        "rotate": "0deg",
+        "opacity": "100%",
+        "borderRadius": "0px",
+        "mixBlendMode": "normal",
+        "overflow": "visible",
+        "display": "block",
+        "flexDirection": "column",
+        "alignItems": "flex-start",
+        "justifyContent": "flex-start",
+        "gap": "0px",
+        "padding": "0px",
+        "fontFamily": "system-ui",
+        "fontSize": "16px",
+        "fontWeight": "400",
+        "lineHeight": "1.4",
+        "letterSpacing": "0px",
+        "textAlign": "left"
+      }
+    },
+    {
+      "id": "header",
+      "page": "page-1",
+      "parent": null,
+      "kind": "Frame",
+      "name": "Header",
+      "text": "",
+      "x": 100,
+      "y": 80,
+      "effects": [
+        {
+          "id": "dad11632-9531-4c1e-b9e9-82934ac66f07",
+          "kind": "Fill",
+          "enabled": true,
+          "fields": {
+            "type": "Solid",
+            "opacity": "100%",
+            "color": "#ffffff",
+            "end": "#666666",
+            "angle": "90deg",
+            "image": "",
+            "fit": "cover"
+          }
+        }
+      ],
+      "style": {
+        "width": "375px",
+        "height": "300px",
+        "rotate": "0deg",
+        "opacity": "100%",
+        "borderRadius": "0px",
+        "mixBlendMode": "normal",
+        "overflow": "hidden",
+        "display": "block",
+        "flexDirection": "column",
+        "alignItems": "flex-start",
+        "justifyContent": "flex-start",
+        "gap": "0px",
+        "padding": "0px",
+        "fontFamily": "system-ui",
+        "fontSize": "16px",
+        "fontWeight": "400",
+        "lineHeight": "1.4",
+        "letterSpacing": "0px",
+        "textAlign": "left"
+      }
+    },
+    {
+      "id": "title",
+      "page": "page-1",
+      "parent": "header",
+      "kind": "Text",
+      "name": "Title",
+      "text": "Text",
+      "x": 8,
+      "y": 8,
+      "effects": [
+        {
+          "id": "6a458fe9-e00c-4f51-b088-8a0c0fb1b177",
+          "kind": "Fill",
+          "enabled": true,
+          "fields": {
+            "type": "Solid",
+            "opacity": "100%",
+            "color": "#202020",
+            "end": "#666666",
+            "angle": "90deg",
+            "image": "",
+            "fit": "cover"
+          }
+        }
+      ],
+      "style": {
+        "width": "120px",
+        "height": "fit-content",
+        "rotate": "0deg",
+        "opacity": "100%",
+        "borderRadius": "0px",
+        "mixBlendMode": "normal",
+        "overflow": "visible",
+        "display": "block",
+        "flexDirection": "column",
+        "alignItems": "flex-start",
+        "justifyContent": "flex-start",
+        "gap": "0px",
+        "padding": "0px",
+        "fontFamily": "system-ui",
+        "fontSize": "16px",
+        "fontWeight": "400",
+        "lineHeight": "1.4",
+        "letterSpacing": "0px",
+        "textAlign": "left"
+      }
+    }
+  ],
+  "pages": [
+    {
+      "id": "page-1",
+      "name": "Page 1",
+      "background": "#282828"
+    }
+  ],
+  "tokens": []
+}
