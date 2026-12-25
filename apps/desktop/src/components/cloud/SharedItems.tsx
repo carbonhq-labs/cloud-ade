@@ -48,7 +48,11 @@ export function CopyDialog() {
         const { readCanvas } = await import("@/components/canvases/canvasWire");
         const { flushCanvasDocument } = await import("@/components/canvases/useCanvasDocument");
         await flushCanvasDocument(file);
-        const body = await readCanvas({ projectPath: file.project, folder: file.folder, name: file.name, archived: false });
+        const { openDocument } = await import("@/components/canvases/openable");
+        const raw = await readCanvas({ projectPath: file.project, folder: file.folder, name: file.name, archived: false });
+        // The service takes sound canvases alone, so a damaged one is shared as the editor shows it.
+        const { doc, repairs } = openDocument(raw);
+        const body = repairs.length ? JSON.stringify(doc) : raw;
         requireCanvasAccess(user, workspace);
         await request("sharedWrite", { workspace, kind: "canvas", title: file.name, body });
       }

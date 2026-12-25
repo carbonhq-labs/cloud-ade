@@ -1,6 +1,7 @@
 import { editedSlot } from "./layerEdit";
-import { canvasContent, readDocument, savedContent } from "./model.js";
-import type { Document } from "./document";
+import { canvasContent, savedContent } from "./model.js";
+import { checkOpens, openDocument } from "./openable";
+import type { Document, Layer } from "./document";
 import { DraftText, type DraftReply, type SentDraft } from "./canvasDraft";
 
 export type CanvasSavePayload = { previous: string; content: string; gzip?: boolean };
@@ -125,7 +126,8 @@ export async function inflateCanvasGzip(base64: string) {
 
 export type CanvasSaveRequest =
   | { type: "reset"; raw: string }
-  | { type: "prepare"; patch: CanvasPatch }
+  /** `raw` is saved in place of the document's own text, to put a damaged file back as it was. */
+  | { type: "prepare"; patch: CanvasPatch; raw?: string }
   | { type: "commit" }
   | { type: "previous"; raw: string }
   | { type: "matches"; raw: string }
@@ -150,12 +152,17 @@ export class CanvasSaveState {
   async request(request: CanvasSaveRequest): Promise<CanvasSaveReply> {
     switch (request.type) {
       case "reset":
-        this.doc = readDocument(request.raw);
+        this.doc = openDocument(request.raw).doc;
         this.setPrevious(request.raw);
         return;
       case "prepare":
         this.doc = applyCanvasPatch(this.doc, request.patch);
-        this.content = savedContent(this.previous, this.doc);
+        if (request.raw === undefined) {
+          // A throw ends this worker, so no later patch builds on a document that failed here.
+          const edited = (name: string) => (request.patch.arrays.find(([key]) => key === name)?.[1].entries ?? []).map(([, item]) => item);
+          checkOpens(this.doc, edited("elements") as Layer[], edited("pages") as Document["pages"]);
+        }
+        this.content = request.raw ?? savedContent(this.previous, this.doc);
         return prepareCanvasSave(this.previous, this.content, this.previousRevision);
       case "commit":
         this.setPrevious(this.content);

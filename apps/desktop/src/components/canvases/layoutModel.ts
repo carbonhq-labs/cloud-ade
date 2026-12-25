@@ -174,10 +174,26 @@ export function alignedOffset(place: Place, parent: number, size: number, cross:
   return Math.round(target + extent / 2 - size / 2);
 }
 
-/** Adds a quarter turn (or any angle) and folds the result into 0–360deg. */
+/** Adds a quarter turn (or any angle) and folds the result into 0–360deg. `none` stays so until there is an angle. */
 export function rotated(value: string | undefined, by: number) {
   const n = (((degrees(value) + by) % 360) + 360) % 360;
+  if (!n && value === "none") return value;
   return Number(n.toFixed(2)) + "deg";
+}
+
+/**
+ * Whether something in the layer blends with what is behind it. Any `rotate` on a frame round the
+ * layer, 0deg too, makes that frame a stacking context and cuts the blend off, where `none` does not.
+ */
+export function blendsOut(layer: Layer, tokens: Token[]) {
+  return (resolve(layer.style.mixBlendMode, tokens) || "normal") !== "normal" || (resolve(layer.style.rotate, tokens) || "none") === "none";
+}
+
+/** The `rotate` to write for a layer turned to `value`: a group back at 0 lets the layers in it blend out again. */
+export function turnedTo(doc: Document, layer: Layer, value: string) {
+  if (degrees(value) % 360) return value;
+  const through = layer.style.rotate === "none" || (layer.group && doc.elements.some((l) => l.parent === layer.id && blendsOut(l, doc.tokens)));
+  return through ? "none" : value;
 }
 
 /**

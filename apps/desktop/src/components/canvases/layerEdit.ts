@@ -44,6 +44,12 @@ export function toggleHidden(doc: Document, ids: ReadonlySet<string>): Document 
   });
 }
 
+/** Unlocks the layers when every one of them is locked, else locks them all. */
+export function toggleLocked(doc: Document, ids: ReadonlySet<string>): Document {
+  const lock = doc.elements.some((l) => ids.has(l.id) && !l.locked);
+  return editLayers(doc, ids, ({ locked: _, ...l }) => (lock ? { ...l, locked: true } : l));
+}
+
 export function editLayers(doc: Document, ids: ReadonlySet<string>, update: (layer: Layer) => Layer): Document {
   const elements = doc.elements.map(layer => ids.has(layer.id) ? updatedLayer(layer, update) : layer);
   return { ...doc, elements };

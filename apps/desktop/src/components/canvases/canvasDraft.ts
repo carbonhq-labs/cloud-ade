@@ -1,6 +1,7 @@
 import { canvasRevision, inflateCanvasGzip } from "./canvasSave";
 import { reuseUnchanged } from "./reuseUnchanged";
-import { readDocument, type Document } from "./document";
+import { openDocument } from "./openable";
+import type { Document } from "./document";
 
 /** A draft as the server sends it: whole, or as what changed since the version at `from`. Large text comes gzipped. */
 export type SentDraft = { whole: string } | { from: string; to: string; patches: string };
@@ -116,7 +117,7 @@ export class DraftText {
       const revision = bytes && (await canvasRevision(bytes));
       if (!bytes || (!whole && revision !== sent.to)) return { stale: true };
       const before = held?.doc ?? saved.doc;
-      const doc = reuseUnchanged(before, readDocument(new TextDecoder().decode(bytes)));
+      const doc = reuseUnchanged(before, openDocument(new TextDecoder().decode(bytes)).doc);
       if (revision) this.held = { bytes, revision, doc };
       return { over: held?.revision ?? null, patch: documentPatch(before, doc), revision: revision || undefined };
     } catch (error) {

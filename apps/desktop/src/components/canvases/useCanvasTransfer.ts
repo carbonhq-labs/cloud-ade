@@ -6,6 +6,7 @@ import type { FileBody } from "@/types/events";
 import type { CanvasSession } from "./useCanvasDocument";
 import type { CanvasCamera } from "./canvasCamera";
 import type { Layer, Document } from "./document";
+import { isLocked } from "./sdk/doc";
 import { importSvg } from "./svgImport.js";
 import { canvasBoardMetrics, measureExport } from "./measureExport";
 import { prepareCanvasSave } from "./canvasSave";
@@ -45,8 +46,10 @@ export function useCanvasTransfer({
   tool: string;
   select: (id: string) => void;
   // Which elements are the board and the layers list, since each editor draws its own. A locked
-  // surface takes nothing in, so an agent's preview never gets a layer written under it.
-  surface: { board: string; layers: string; locked?: boolean };
+  // surface takes nothing in, so an agent's preview never gets a layer written under it. A layer it
+  // `holds` takes nothing in either, and what is pasted lands beside it. A frame's children start
+  // inside its border, which `borderOf` measures.
+  surface: { board: string; layers: string; locked?: boolean; holds?: (id: string) => boolean; borderOf: (frame: string) => { t: number; r: number; b: number; l: number } };
 }) {
   const [notice, setNotice] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -62,9 +65,10 @@ export function useCanvasTransfer({
     const board = (point?.board ?? root.current?.querySelector(surface.board))?.getBoundingClientRect();
     if (!page || !board || !sources.length || surface.locked) return;
     const view = camera.latest(),
-      parent = !point && selected?.kind === "Frame" ? selected : undefined;
+      parent = !point && selected?.kind === "Frame" && !(doc && isLocked(doc, selected.id)) && !surface.holds?.(selected.id) ? selected : undefined;
     const parentElement =
       parent && root.current?.querySelector<HTMLElement>(`[data-layer="${CSS.escape(parent.id)}"]`);
+    const border = parent && surface.borderOf(parent.id);
     checkMediaBytes(sources.reduce((total, source) => total +
       (typeof source === "string" || mediaType(source.name, source.type) === "image/svg+xml" ? 0 : source.size), 0));
     const batch = await Promise.all(sources.map(source => typeof source === "string"
@@ -82,8 +86,8 @@ export function useCanvasTransfer({
         frame[axis] = point
           ? (point[axis] - board[start] - view[axis]) / view.zoom
           : (parent
-              ? (parseFloat(parentElement ? getComputedStyle(parentElement)[size] : parent.style[size]) ||
-                  0) / 2
+              ? ((parseFloat(parentElement ? getComputedStyle(parentElement)[size] : parent.style[size]) ||
+                  0) - (axis === "x" ? border!.l + border!.r : border!.t + border!.b)) / 2
               : (board[size] / 2 - view[axis]) / view.zoom) -
             parseFloat(frame.style[size]) / 2;
         frame[axis] += i * 16;

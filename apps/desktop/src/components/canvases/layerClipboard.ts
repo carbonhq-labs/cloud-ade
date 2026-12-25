@@ -8,7 +8,7 @@ export const LAYERS_TYPE = "application/x-carbon-canvas-layers";
 const PAGE = "clipboard";
 // The canvas document's own limit; a clipboard can hold no more than a file could.
 const MAX_BYTES = 256 * 1024 * 1024;
-const LAYER_KEYS = ["id", "page", "parent", "kind", "group", "lockedRatio", "name", "text", "runs", "x", "y", "style",
+const LAYER_KEYS = ["id", "page", "parent", "kind", "group", "lockedRatio", "locked", "name", "text", "runs", "x", "y", "style",
   "shape", "video", "poster", "code", "css", "path", "effects"] as const;
 const EFFECT_KEYS = ["id", "kind", "enabled", "fields", "stops"] as const;
 const PATH_KEYS = ["d", "width", "height", "fillRule", "network"] as const;
@@ -140,6 +140,8 @@ export function readLayers(raw: string): Clip {
     tokens: doc.tokens.map((t) => pick(t, ["id", "kind", "name", "value"])),
     elements: doc.elements.map((l) => {
       const layer = pick(l, LAYER_KEYS);
+      // A pasted layer is there to be placed; what it holds keeps its locks.
+      if (l.parent === null) delete layer.locked;
       layer.effects = l.effects.map((e) => ({ ...pick(e, EFFECT_KEYS), ...(e.stops && { stops: e.stops.map((s) => pick(s, ["id", "color", "at"])) }) }));
       if (l.runs) layer.runs = l.runs.map((run) => pick(run, ["start", "end", "style"]));
       if (l.path) layer.path = pick(l.path, PATH_KEYS);
@@ -164,7 +166,7 @@ function tokenMap(target: Token[], copied: Token[]) {
   return map;
 }
 
-const sizeOf = (l: Layer, shown?: Source) => ({
+const sizeOf = (l: Layer, shown?: Pick<Source, "width" | "height">) => ({
   w: pixels(l.style.width) || shown?.width || 0,
   h: pixels(l.style.height) || shown?.height || 0,
 });
@@ -185,8 +187,8 @@ export type PasteTarget = { page: string; parent: string | null; flow?: boolean;
 
 const hundredths = (n: number) => Math.round(n * 100) / 100;
 
-/** A layer on the page, in the coordinates of the frame `target` names and drawn the same there. */
-function placeIn({ origin, turn }: PasteTarget, l: Layer, shown?: Source): Layer {
+/** A layer on the page, in the coordinates of a frame whose children start at `origin` turned by `turn`, and drawn the same there. */
+export function placeIn({ origin, turn }: Pick<PasteTarget, "origin" | "turn">, l: Layer, shown?: Pick<Source, "width" | "height">): Layer {
   if (!turn) return { ...l, x: l.x - origin.x, y: l.y - origin.y };
   const { w, h } = sizeOf(l, shown);
   const centre = localDelta(turn, l.x + w / 2 - origin.x, l.y + h / 2 - origin.y);

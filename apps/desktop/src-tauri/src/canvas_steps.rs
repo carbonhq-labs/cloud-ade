@@ -30,17 +30,21 @@ pub(super) struct Steps {
 }
 
 impl Steps {
-    /// The steps of a draft that takes `content` from `before`, which was at `known` where that is known.
+    /// A version nothing is known to lead to: the canvas a draft starts from, or a draft found on disk.
+    pub(super) fn at(revision: String) -> Self {
+        Steps { revision, steps: VecDeque::new() }
+    }
+
+    /// Go on to `content`, at `revision`, from `before`, the text of the version these end on.
     /// Reads both texts whole, so call it off the async threads.
-    pub(super) fn next(known: Option<&Steps>, before: &str, content: &str) -> Self {
-        let from = known.map_or_else(|| revision(before), |steps| steps.revision.clone());
-        let mut steps = known.map(|steps| steps.steps.clone()).unwrap_or_default();
-        steps.push_back(Arc::new(Step { from, changes: text_changes(before, content) }));
+    pub(super) fn then(&self, before: &str, content: &str, revision: String) -> Self {
+        let mut steps = self.steps.clone();
+        steps.push_back(Arc::new(Step { from: self.revision.clone(), changes: text_changes(before, content) }));
         let mut kept: usize = steps.iter().map(|step| step.cost()).sum();
         while kept > KEPT_BYTES || steps.len() > KEPT_STEPS {
             kept -= steps.pop_front().map_or(0, |step| step.cost());
         }
-        Steps { revision: revision(content), steps }
+        Steps { revision, steps }
     }
 
     /// The way from the version at `held`, empty where that is the newest. The last match, since an undo brings a version back.
@@ -50,10 +54,6 @@ impl Steps {
         }
         let at = self.steps.iter().rposition(|step| step.from == held)?;
         Some(self.steps.range(at..).map(|step| step.changes.as_slice()).collect())
-    }
-
-    pub(super) fn revision(&self) -> &str {
-        &self.revision
     }
 
     /// The reply for an editor holding the draft at `held`, or nothing where it needs the whole one.
@@ -88,6 +88,17 @@ impl Steps {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+
+    /// The draft an editor makes of `held` with the steps of a reply, as `canvasDraft.ts` does.
+    #[cfg(any(feature = "desktop", feature = "serve"))]
+    pub(in super::super) fn caught_up_by(reply: &serde_json::Value, held: &[&str]) -> String {
+        let steps = &reply["steps"];
+        let from = held.iter().find(|text| steps["from"] == revision(text).as_str()).expect("a version the editor holds");
+        let patches: Vec<Vec<TextChange>> = serde_json::from_str(steps["patches"].as_str().unwrap()).unwrap();
+        let text = patches.iter().fold(from.to_string(), |text, changes| apply(&text, changes));
+        assert_eq!(steps["to"], revision(&text).as_str());
+        text
+    }
 
     fn apply(text: &str, changes: &[TextChange]) -> String {
         let (mut out, mut read) = (String::new(), 0);
@@ -127,7 +138,7 @@ pub(super) mod tests {
         };
         let mut layers: Vec<_> = (0..60).map(|id| (id, "a")).collect();
         let saved = canvas(&layers);
-        let (mut versions, mut steps) = (vec![saved], None);
+        let (mut versions, mut steps) = (vec![saved.clone()], Steps::at(revision(&saved)));
         for made in 60..140 {
             for _ in 0..=random(3) {
                 match random(5) {
@@ -144,10 +155,9 @@ pub(super) mod tests {
                 }
             }
             let next = canvas(&layers);
-            steps = Some(Steps::next(steps.as_ref(), versions.last().unwrap(), &next));
+            steps = steps.then(versions.last().unwrap(), &next, revision(&next));
             versions.push(next);
         }
-        let steps = steps.unwrap();
         for held in &versions {
             assert_eq!(caught_up(&steps, held).as_ref(), versions.last());
         }
@@ -157,15 +167,15 @@ pub(super) mod tests {
     #[test]
     fn a_long_or_heavy_draft_keeps_only_its_newest_steps() {
         let versions: Vec<_> = (0..KEPT_STEPS + 5).map(|n| canvas(&[(n, "a")])).collect();
-        let mut steps = Steps::next(None, &versions[0], &versions[1]);
-        for pair in versions.windows(2).skip(1) {
-            steps = Steps::next(Some(&steps), &pair[0], &pair[1]);
+        let mut steps = Steps::at(revision(&versions[0]));
+        for pair in versions.windows(2) {
+            steps = steps.then(&pair[0], &pair[1], revision(&pair[1]));
         }
         assert_eq!(caught_up(&steps, &versions[0]), None);
         assert_eq!(caught_up(&steps, &versions[5]).as_ref(), versions.last());
         let last = versions.last().unwrap();
         let heavy = canvas(&[(0, &"x".repeat(KEPT_BYTES + 1))]);
-        let after = Steps::next(Some(&steps), last, &heavy);
+        let after = steps.then(last, &heavy, revision(&heavy));
         assert!(after.steps.is_empty());
         assert_eq!(after.since(&revision(&heavy)), Some(Vec::new()));
         assert_eq!(after.since(&revision(last)), None);
@@ -177,8 +187,7 @@ pub(super) mod tests {
         let saved = canvas(&[(0, "a"), (1, "b"), (2, "c")]);
         let first = canvas(&[(0, "a"), (1, "drafted"), (2, "c")]);
         let second = canvas(&[(0, "é"), (1, "drafted"), (2, "c"), (3, "new")]);
-        let steps = Steps::next(None, &saved, &first);
-        let steps = Steps::next(Some(&steps), &first, &second);
+        let steps = Steps::at(revision(&saved)).then(&saved, &first, revision(&first)).then(&first, &second, revision(&second));
         let sent = |held: String, saved| {
             let (steps, second) = (steps.clone(), second.clone());
             async move {
@@ -216,12 +225,12 @@ pub(super) mod tests {
             canvas(&[(5, "new"), (0, "a"), (1, "cafè 🍵"), (2, "c"), (3, "d"), (4, "🍵")]),
             canvas(&[(5, "new"), (4, "🍵"), (1, "cafè 🍵"), (2, "c"), (3, "d")]),
         ];
-        let (mut held, mut steps, mut replies) = (saved.clone(), None, Vec::new());
+        let (mut held, mut steps, mut replies) = (saved.clone(), Steps::at(revision(&saved)), Vec::new());
         for draft in &drafts {
-            let next = Steps::next(steps.as_ref(), &held, draft);
-            let reply = next.reply(revision(&held), None, draft, false).await.map_err(|_| anyhow::anyhow!("no reply"))?;
+            steps = steps.then(&held, draft, revision(draft));
+            let reply = steps.reply(revision(&held), None, draft, false).await.map_err(|_| anyhow::anyhow!("no reply"))?;
             replies.push(reply.unwrap());
-            (held, steps) = (draft.clone(), Some(next));
+            held = draft.clone();
         }
         let written = format!("{:#}\n", serde_json::json!({ "saved": saved, "drafts": drafts, "replies": replies }));
         if FIXTURE != written {
