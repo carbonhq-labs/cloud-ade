@@ -1742,6 +1742,12 @@ export async function runChecks({
         return [inner, make("Rectangle", "Low", f, 20, 120, box), f, make("Rectangle", "Inside", inner, 0, 0, box)];
       }, (s, [a]) => s.get(a.id)!.width === "150px" && s.get(a.id)!.padding === "15px"],
     ];
+    const column = (name: string, first: string, second: string, flexDirection: string) => (): Layer[] => {
+      const f = make("Frame", name, null, 100, 1300, { width: "fit-content", height: "fit-content", display: "flex", flexDirection });
+      return [make("Text", "First", f, 0, 0, { width: "fit-content" }, { text: first }), make("Text", "Second", f, 0, 0, { width: "fit-content" }, { text: second }), f, make("Rectangle", "Next", f, 0, 0, box)];
+    };
+    const hug = (s: Map<string, Layer["style"]>, [a, b]: Layer[]) => [a, b].every((l) => s.get(l.id)!.width === "fit-content" && s.get(l.id)!.height === "fit-content");
+    cases.push(["a text that ends in a line break", column("Column", "Heading", "Ends in Enter\n", "column"), hug], ["texts narrower than a character", column("Row", "|", "l", "row"), hug]);
     for (const [what, layers, keeps] of cases) for (const kind of ["Group", "Frame"] as const) {
       const all = layers();
       // The parent goes first in the document, whatever the case lists first.
@@ -1775,7 +1781,7 @@ export async function runChecks({
         all.push(make(text ? "Text" : "Rectangle", "L" + i, parent, between(0, 150) + (parent ? 0 : 200), between(0, 150) + (parent ? 0 : 1100), {
           rotate: random() < 0.2 ? between(1, 359) + "deg" : "0deg", width: text ? one(["max-content", "fit-content", "fit-content", "90px", "50%"]) : one(["50%", between(20, 90) + "px", between(20, 90) + "px"]),
           ...(!text && { height: one(["100%", between(20, 90) + "px", between(20, 90) + "px"]) }),
-        }, text ? { text: one(["Some words to hold", words.text]) } : {}));
+        }, text ? { text: one(["Some words to hold", words.text, "Ends in Enter\n", "l"]) } : {}));
       }
       await put(all);
       const parents = [null, ...frames.map((f) => f.id)].map((id) => all.filter((l) => l.parent === id)).filter((kids) => kids.length > 1);

@@ -28,6 +28,7 @@ import {
   flowOf,
   padPatch,
   rotated,
+  turnedTo,
   sizingOf,
   switchFlow,
   withSizing,
@@ -494,16 +495,13 @@ export const canvasEditor = definePrimitive({
      * for a document not drawn yet, and for layers the board leaves out because they are off screen.
      */
     const laidOut = (doc: Document, key: string, frame: string | null, board: HTMLElement) => {
-      // The page gives a layer that hugs no room at all; at its right edge the copy gives none either.
-      const copy = { ...doc, elements: doc.elements.map((l) => (l.parent ? l : { ...l, x: board.clientWidth })) };
-      const all = byId(copy);
+      const all = byId(doc);
       let at: Point = { x: 0, y: 0 },
         start: Point = { x: 0, y: 0 };
-      const sizes = measureExport(copy, [key, ...(frame ? [frame] : [])].map((id) => all.get(id)!), board, "border", (drawn) => {
+      const sizes = measureExport(doc, [key, ...(frame ? [frame] : [])].map((id) => all.get(id)!), board, "border", (drawn) => {
         const onPage = (id: string, r: DOMRect): Point => {
-          const root = rootOf(doc, id),
-            host = drawn.get(root)!.parentElement!.getBoundingClientRect();
-          return { x: (r.left + r.right) / 2 - host.left - board.clientWidth + byId(doc).get(root)!.x, y: (r.top + r.bottom) / 2 - host.top };
+          const page = drawn.get(rootOf(doc, id))!.parentElement!.getBoundingClientRect();
+          return { x: (r.left + r.right) / 2 - page.left, y: (r.top + r.bottom) / 2 - page.top };
         };
         at = onPage(key, drawn.get(key)!.getBoundingClientRect());
         if (!frame) return;
@@ -516,7 +514,7 @@ export const canvasEditor = definePrimitive({
         if (l.kind !== "React") return;
         const { width, height } = sizeOf(l.id);
         return { ...(width && { width: width + "px" }), ...(height && { height: height + "px" }) };
-      });
+      }, true);
       const { width, height } = sizes.get(key)!;
       return { at: { x: at.x - width / 2, y: at.y - height / 2 }, width, height, start };
     };
@@ -1524,7 +1522,7 @@ export const canvasEditor = definePrimitive({
         commit(update(get().doc, id, (l) => ({ ...l, style: { ...l.style, ...patch } })), {}, group);
       },
       rotate(id: string, by: number) {
-        commit(update(get().doc, id, (l) => ({ ...l, style: { ...l.style, rotate: rotated(l.style.rotate, by) } })));
+        commit(update(get().doc, id, (l) => ({ ...l, style: { ...l.style, rotate: turnedTo(get().doc, l, rotated(l.style.rotate, by)) } })));
       },
       /**
        * How an agent's presence is drawn. The layers themselves arrive in the document, from its

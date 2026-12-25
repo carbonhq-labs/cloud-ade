@@ -6,12 +6,13 @@ import { selectionRoots, wrapLayers, wrapSelection } from "./layerSelection";
 
 // No browser lays anything out here, so each test says what size a layer draws at.
 type Drawn = { x: number; y: number; width: number; height: number };
-const layout = vi.hoisted(() => ({ draw: (_l: Layer, _doc: Document): Drawn => ({ x: 0, y: 0, width: 0, height: 0 }) }));
+const layout = vi.hoisted(() => ({ runs: 0, draw: (_l: Layer, _doc: Document): Drawn => ({ x: 0, y: 0, width: 0, height: 0 }) }));
 vi.mock("./measureExport", () => ({
-  measureExport: (doc: Document) => new Map(doc.elements.map(l => [l.id, layout.draw(l, doc)])),
+  measureExport: (doc: Document) => ++layout.runs && new Map(doc.elements.map(l => [l.id, layout.draw(l, doc)])),
 }));
 const px = (value: string, otherwise: number) => value.endsWith("px") ? parseFloat(value) : otherwise;
 beforeEach(() => {
+  layout.runs = 0;
   layout.draw = (l) => ({ x: l.x, y: l.y, width: px(l.style.width, 0), height: px(l.style.height, 0) });
 });
 
@@ -122,5 +123,32 @@ it.each(["Group", "Frame"] as const)("neither clips nor isolates what a %s holds
   const a = sized("Rectangle", null, 0, "20px", "20px"), b = sized("Rectangle", null, 50, "20px", "20px");
   expect(wrap(documentWith(a, b), [a, b], kind).wrapper.style).toMatchObject({ overflow: "visible", rotate: "0deg" });
   b.style.mixBlendMode = "multiply";
-  expect(wrap(documentWith(a, b), [a, b], kind).wrapper.style.rotate).toBeUndefined();
+  expect(wrap(documentWith(a, b), [a, b], kind).wrapper.style.rotate).toBe("none");
+  // One wrapper inside another lets the blend out of both.
+  const blended = sized("Frame", null, 0, "50px", "50px");
+  blended.style.rotate = "none";
+  expect(wrap(documentWith(a, blended), [a, blended], kind).wrapper.style.rotate).toBe("none");
+});
+
+it("writes down a width that only the auto layout held", () => {
+  const column = sized("Frame", null, 0, "240px", "100px"), a = sized("Text", column, 0, "auto", "20px"), b = sized("Rectangle", column, 0, "20px", "20px");
+  Object.assign(column.style, { display: "flex", flexDirection: "column", alignItems: "stretch" });
+  // Its words fill the line today, so hugging would draw the same.
+  layout.draw = l => ({ x: l.x, y: l.y, width: px(l.style.width, 240), height: px(l.style.height, 20) });
+  expect(wrap(documentWith(column, a, b), [a, b]).find(a).style.width).toBe("240px");
+  column.style.alignItems = "center";
+  expect(wrap(documentWith(column, a, b), [a, b]).find(a).style.width).toBe("auto");
+});
+
+it("writes every size that differs after one look", () => {
+  const parent = sized("Frame", null, 0, "200px", "100px"), a = sized("Rectangle", parent, 0, "50%", "50%"), b = sized("Text", parent, 0, "25%", "fit-content");
+  layout.draw = l => {
+    const held = l.parent === parent.id || !l.parent, share = l.id === a.id ? (held ? 100 : 60) : held ? 50 : 30;
+    // A text is taller where it is narrower, so its height comes right with its width.
+    return { x: l.x, y: l.y, width: px(l.style.width, share), height: px(l.style.height, l.id === b.id && l.style.width.endsWith("px") ? 50 : held ? 50 : 30) };
+  };
+  const { find } = wrap(documentWith(parent, a, b), [a, b]);
+  expect([find(a).style.width, find(a).style.height]).toEqual(["100px", "50px"]);
+  expect([find(b).style.width, find(b).style.height]).toEqual(["50px", "fit-content"]);
+  expect(layout.runs).toBe(3);
 });

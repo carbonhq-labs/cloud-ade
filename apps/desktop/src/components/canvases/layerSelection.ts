@@ -1,6 +1,6 @@
-import { degrees, newLayer, pixels, resolve, usesFlow, type Document, type Layer } from "./document";
+import { degrees, newLayer, pixels, resolve, usesFlow, type Document, type Layer, type Token } from "./document";
 import { pageLayers, union, type Bounds, type PageLayers } from "./pageLayers";
-import { sizingOf } from "./layoutModel";
+import { blendsOut, flowOf, joinSides, sizingOf } from "./layoutModel";
 import { measureExport } from "./measureExport";
 
 export function selectionRoots(layers: Layer[], tree: PageLayers) {
@@ -46,8 +46,7 @@ export function wrapLayers(doc: Document, layers: Layer[], boxes: Map<string, Bo
     if (kind === "Group") wrapper.group = true;
     // A clip would cut off shadows and overflowing content.
     wrapper.style.overflow = "visible";
-    // Any `rotate`, 0deg too, would keep a layer from blending with what is behind the wrapper.
-    if (set.some(l => (resolve(l.style.mixBlendMode, doc.tokens) || "normal") !== "normal")) delete wrapper.style.rotate;
+    if (set.some(l => blendsOut(l, doc.tokens))) wrapper.style.rotate = "none";
     before.set(set[0].id, wrapper);
     for (const l of set) {
       const b = boxes.get(l.id)!;
@@ -64,6 +63,15 @@ export function wrapLayers(doc: Document, layers: Layer[], boxes: Map<string, Bo
 
 type Size = "width" | "height" | "padding";
 type OnHug = (layer: Layer) => void;
+/** What a wrap changed about a selected layer; `inside` is something it holds. */
+type Change = { [K in Size | "inside"]?: boolean };
+
+/** Whether an auto layout stretches the layer to a width of its own choosing, which a wrapper would not. */
+function stretched(layer: Layer, parent: Layer | undefined, tokens: Token[]) {
+  const flow = parent && usesFlow(parent) ? flowOf(parent.style) : "free";
+  if (layer.kind === "React" || flow === "free" || flow === "horizontal" || (resolve(layer.style.width, tokens) || "auto") !== "auto") return false;
+  return ["", "normal", "stretch"].includes(resolve(parent!.style[flow === "grid" ? "justifyItems" : "alignItems"], tokens) ?? "");
+}
 
 /**
  * Wraps layers of one page in a new group or frame, or throws where that would move or resize a layer.
@@ -79,24 +87,35 @@ export function wrapSelection(doc: Document, page: string, ids: string[], board:
   const write = (id: string, key: Size) => {
     const style = sizes.get(id) ?? {};
     const box = boxes.get(id)!;
-    const shown = key === "padding" ? paddings.get(id) : (key === "width" ? box.w : box.h) + "px";
+    const shown = key === "padding" ? joinSides(paddings.get(id)!.split(" "), []) : (key === "width" ? box.w : box.h) + "px";
     // A percentage of a parent that hugs means the layer hugs too, and pixels would give its own children a size to fill.
     const value = style[key] === undefined ? shown : key !== "padding" && style[key] !== "fit-content" ? "fit-content" : undefined;
     if (value) sizes.set(id, { ...style, [key]: value });
     return !!value;
   };
+  /** Writes down each size the wrapper changed. One that hugs may only be following another, so it waits for that. */
+  const settle = (id: string, change: Change) => {
+    const hugs = (axis: "width" | "height") => sizingOf({ ...tree.byId.get(id)!, style: { [axis]: resolve(tree.byId.get(id)!.style[axis], doc.tokens) ?? "" } }, axis, undefined) === "hug";
+    let wrote = !!change.padding && write(id, "padding");
+    for (const axis of ["width", "height"] as const)
+      if (change[axis] && !(wrote && hugs(axis))) wrote = write(id, axis) || wrote;
+    if (!change.inside || change.padding || change.width || change.height) return wrote;
+    return write(id, "height") || write(id, "width");
+  };
+  // Shorter words would let go of a width that only the layout held, so it is written even where it draws the same.
+  for (const l of roots) if (drawn.has(l.id) && stretched(l, tree.byId.get(l.parent ?? ""), doc.tokens)) write(l.id, "width");
   const inFlow = roots.some(l => l.parent && usesFlow(tree.byId.get(l.parent)));
   for (;;) {
     const wrapped = wrapLayers(doc, roots, boxes, kind, sizes);
-    let differs = changedLayers(wrapped.doc, roots, tree, drawn, board, onHug);
+    let differs = changedLayers(wrapped.doc, roots, tree, drawn, paddings, board, onHug);
     if (!differs && inFlow && sizes.size) {
       // A grid that hugs is sized by a child's percentage, so without it the layers would move once taken back out.
       const out = doc.elements.map(l => sizes.has(l.id) ? { ...l, style: { ...l.style, ...sizes.get(l.id) } } : l);
-      if (changedLayers({ ...doc, elements: out }, roots, tree, drawn, board, onHug)) differs = new Map();
+      if (changedLayers({ ...doc, elements: out }, roots, tree, drawn, paddings, board, onHug)) differs = new Map();
     }
     if (!differs) return wrapped;
     let again = false;
-    for (const [id, keys] of differs) again = keys.some(key => write(id, key)) || again;
+    for (const [id, change] of differs) again = settle(id, change) || again;
     if (again) continue;
     throw Error(inFlow
       ? "Wrapping would move layers in this auto layout. Select adjacent layers or switch the parent to Free."
@@ -151,39 +170,48 @@ function measureSelection(doc: Document, layers: Layer[], tree: PageLayers, boar
     while (layer.parent) layer = tree.byId.get(layer.parent)!;
     roots.add(layer);
   }
-  const paddings = new Map<string, string>();
-  const drawn = drawnBoxes(doc, [...roots], board, onHug, relative.length ? nodes => {
-    for (const { id } of relative) paddings.set(id, getComputedStyle(nodes.get(id)!).padding);
-  } : undefined);
+  const paddings = new Map(relative.map(l => [l.id, ""]));
+  const drawn = drawnBoxes(doc, [...roots], board, onHug, readPaddings(paddings));
   for (const { id } of layers) if (drawn.has(id)) boxes.set(id, drawn.get(id)!);
   return { boxes, drawn, paddings };
 }
 
-/** The selected layers to write a size down for, each with the sizes to try in turn, or undefined where nothing changed. */
-function changedLayers(next: Document, selected: Layer[], tree: PageLayers, drawn: Map<string, Bounds>, board: HTMLElement, onHug?: OnHug) {
+/** Fills in the padding each listed layer shows, all four sides in pixels. */
+function readPaddings(paddings: Map<string, string>) {
+  if (!paddings.size) return;
+  return (nodes: Map<string, HTMLElement>) => {
+    for (const id of paddings.keys()) {
+      const css = getComputedStyle(nodes.get(id)!);
+      paddings.set(id, [css.paddingTop, css.paddingRight, css.paddingBottom, css.paddingLeft].join(" "));
+    }
+  };
+}
+
+const near = (a: number, b: number) => Math.abs(a - b) < 0.05;
+
+/** What `next` draws differently, by the selected layer to put right, or undefined where nothing changed. */
+function changedLayers(next: Document, selected: Layer[], tree: PageLayers, drawn: Map<string, Bounds>, paddings: Map<string, string>, board: HTMLElement, onHug?: OnHug) {
   const tops = [...drawn.keys()].map(id => tree.byId.get(id)!).filter(l => !l.parent);
   const layers = new Map(next.elements.map(l => [l.id, l]));
-  const after = drawnBoxes(next, tops.map(l => layers.get(l.id)!), board, onHug);
+  const padded = new Map(paddings);
+  const after = drawnBoxes(next, tops.map(l => layers.get(l.id)!), board, onHug, readPaddings(padded));
   const chosen = new Set(selected.map(l => l.id));
-  const changed = new Map<string, Size[]>();
+  const changed = new Map<string, Change>();
   let any = false;
   for (const [id, a] of drawn) {
     const b = after.get(id)!;
     const wrapper = layers.get(id)!.parent;
     const parent = wrapper && !tree.byId.has(wrapper) ? after.get(wrapper)! : { x: 0, y: 0 };
-    const near = (from: number, to: number) => Math.abs(from - to) < 0.1;
-    const [width, height] = [near(a.w, b.w), near(a.h, b.h)];
-    if (width && height && near(a.x, b.x + parent.x) && near(a.y, b.y + parent.y)) continue;
+    const width = !near(a.w, b.w), height = !near(a.h, b.h);
+    if (!width && !height && near(a.x, b.x + parent.x) && near(a.y, b.y + parent.y)) continue;
     any = true;
-    if (chosen.has(id)) {
-      if (!width) changed.set(id, ["padding", "width"]);
-      else if (!height) changed.set(id, ["padding", "height"]);
-      continue;
-    }
     let owner: string | null = id;
     while (owner && !chosen.has(owner)) owner = tree.byId.get(owner)!.parent;
-    // Layers come before what they hold, so a layer whose own size changed is already listed.
-    if (owner && !changed.has(owner)) changed.set(owner, ["padding", "height", "width"]);
+    if (owner) changed.set(owner, { ...changed.get(owner), ...(owner === id ? { width, height } : { inside: true }) });
+  }
+  for (const [id, change] of changed) {
+    const sides = padded.get(id)?.split(" ").map(parseFloat);
+    if (sides && !paddings.get(id)!.split(" ").every((side, i) => near(parseFloat(side), sides[i]))) change.padding = true;
   }
   return any ? changed : undefined;
 }
