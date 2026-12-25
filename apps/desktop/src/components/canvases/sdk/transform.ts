@@ -4,15 +4,23 @@ import { rotate } from "../vectorEdit";
 import { byId, inFlow, topmost, type Box } from "./doc";
 import { union, type Rect } from "./guides";
 
+/** How a frame turns what it holds: two axis signs, then a rotation in degrees. */
+export type Turn = { x: number; y: number; angle: number };
+
 export function mirrorSigns(scale: string | undefined) {
   return { x: scale?.startsWith("-1") ? -1 : 1, y: scale?.endsWith(" -1") ? -1 : 1 };
 }
 
 /** Reduce the ancestors to a rotation after two axis signs, in CSS transform order. */
 export function parentTransform(doc: Document, id: string) {
+  return insideTransform(doc, byId(doc).get(id)?.parent);
+}
+
+/** What `parentTransform` answers for the children of `frame`, which may have none yet. */
+export function insideTransform(doc: Document, frame: string | null | undefined): Turn {
   const layers = byId(doc);
   let x = 1, y = 1, angle = 0;
-  for (let parent = layers.get(id)?.parent; parent; parent = layers.get(parent)?.parent) {
+  for (let parent = frame; parent; parent = layers.get(parent)?.parent) {
     const style = layers.get(parent)!.style;
     const { x: sx, y: sy } = mirrorSigns(style.scale);
     angle = degrees(style.rotate) + sx * sy * angle;
@@ -26,6 +34,13 @@ export function localDelta(parent: ReturnType<typeof parentTransform>, x: number
   const p = parent.angle ? rotate({ x, y }, -parent.angle) : { x, y };
   return { x: parent.x * p.x, y: parent.y * p.y };
 }
+
+/** `localDelta` the other way: a step inside a frame, as the page shows it. */
+export function boardDelta(parent: Turn, x: number, y: number) {
+  return rotate({ x: parent.x * x, y: parent.y * y }, parent.angle);
+}
+
+export const turns = (t: Turn) => t.x < 0 || t.y < 0 || t.angle % 360 !== 0;
 
 export function boardAngle(doc: Document, id: string) {
   const parent = parentTransform(doc, id);
@@ -49,6 +64,23 @@ function reflected(layer: Layer, horizontal: boolean) {
   if (scale.every(n => n === 1)) delete style.scale;
   else style.scale = scale.join(" ");
   return { ...layer, style };
+}
+
+/**
+ * A layer from a frame that turns it by `turn`, drawn the same with no such frame round it. Both
+ * signs at once are half a turn, which leaves a vector's path as it was.
+ */
+export function turnedOut(layer: Layer, { x, y, angle }: Turn): Layer {
+  const half = x < 0 && y < 0;
+  const next = half || (x > 0 && y > 0) ? layer : reflected(layer, x < 0);
+  return { ...next, style: { ...next.style, rotate: rotated(next.style.rotate, angle + (half ? 180 : 0)) } };
+}
+
+/** `turnedOut` the other way: a layer on the page, drawn the same inside a frame that turns it. */
+export function turnedIn(layer: Layer, { x, y, angle }: Turn): Layer {
+  const half = x < 0 && y < 0;
+  const next = { ...layer, style: { ...layer.style, rotate: rotated(layer.style.rotate, -angle - (half ? 180 : 0)) } };
+  return half || (x > 0 && y > 0) ? next : reflected(next, x < 0);
 }
 
 /** Mirror the selection about its rendered center. Flow controls its children's positions. */

@@ -2,6 +2,7 @@ import { clearAnnotations, readAnnotations } from "@/hooks/useAnnotations";
 import { settle } from "@ui-sdk/core/testing";
 import { newEffect, newLayer, type Document, type Layer } from "@/components/canvases/document";
 import { measureExport } from "@/components/canvases/measureExport";
+import { layerOrientation } from "@/components/canvases/canvasCamera";
 import { exportCode } from "@/components/canvases/codeExport";
 import { importHtml } from "@/components/canvases/htmlImport";
 import { flushCanvasDocument, openCanvasDocument } from "@/components/canvases/useCanvasDocument";
@@ -2519,6 +2520,120 @@ export default () => {
     } finally {
       document.execCommand = native;
     }
+  });
+
+  // Three points of each layer, read off the board, say where it is drawn, how it is turned and
+  // whether it is mirrored, whichever of its frame, its style or its path carries that.
+  await step("turned clipboard", async () => {
+    const was = doc().elements.length, page = layer("Home").page;
+    api().setPage(page);
+    const make = (kind: Layer["kind"], name: string, parent: Layer | null, x: number, y: number, style: Record<string, string> = {}, more: Partial<Layer> = {}) => {
+      const l = { ...newLayer(kind, page, parent?.id ?? null, x, y), name, ...more };
+      l.style = { ...l.style, ...style };
+      return l;
+    };
+    const outer = make("Frame", "Turned", null, 1200, 100, { width: "420px", height: "360px", rotate: "30deg", overflow: "visible" });
+    const border = newEffect("Border");
+    border.fields = { ...border.fields, width: "6px", sides: "Left" };
+    outer.effects.push(border);
+    const nested = make("Frame", "Mirrored", outer, 120, 90, { width: "240.5px", height: "200px", rotate: "20deg", scale: "-1 1", overflow: "visible" });
+    const row = make("Frame", "Turned row", outer, 10, 300, { width: "fit-content", height: "fit-content", display: "flex", flexDirection: "row", gap: "7px", scale: "1 -1" });
+    const other = make("Frame", "Other", null, 1250, 150, { width: "380px", height: "340px", rotate: "-50deg", scale: "1 -1", overflow: "visible" });
+    const hook = { d: "M0 0 L60 0 L60 20 L20 20 L20 50 L0 50 Z", width: 60, height: 50, fillRule: "nonzero" as const };
+    const parts = [
+      make("Rectangle", "Plain", outer, 20, 20),
+      make("Rectangle", "Tilted", nested, 15, 25, { width: "90px", height: "33px", rotate: "10deg" }),
+      make("Rectangle", "Flipped", nested, 130, 20, { width: "70px", height: "40px", rotate: "40deg", scale: "1 -1" }),
+      make("Vector", "Hook", nested, 30, 100, { width: "60px", height: "50px", rotate: "15deg" }, { path: hook }),
+      make("Rectangle", "Half", nested, 120, 120, { width: "50%", height: "30px" }),
+      make("Text", "Hugging", outer, 200, 20, { width: "max-content", fontSize: "13px" }, { text: "Hugs its words" }),
+      make("Rectangle", "In a row", row, 0, 0, { width: "50px", height: "30px" }),
+      make("Text", "Second in a row", row, 0, 0, { width: "max-content", fontSize: "13px" }, { text: "Beside it" }),
+    ];
+    api().write((d) => ({ ...d, elements: [...d.elements, outer, nested, row, other, ...parts] }));
+    await frame();
+    // Off a round zoom, where a place read off the screen would be a little wrong.
+    const view = { x: -1030 * 0.83, y: 20, zoom: 0.83 };
+    api().viewport.setViewport(view);
+    await frame();
+
+    const board = document.querySelector<HTMLElement>(".cs-board")!;
+    const at = (id: string) => board.querySelector<HTMLElement>(`[data-layer="${id}"]`)!;
+    const marks = (id: string) => {
+      const el = at(id), world = document.querySelector(".cs-world")!.getBoundingClientRect(), z = zoom();
+      const path = el.querySelector<SVGPathElement>(":scope > svg path");
+      const m = path?.getScreenCTM();
+      const seen = path && m ? [0, 60, 125].map((n) => path.getPointAtLength(n).matrixTransform(m)) : (() => {
+        const c = center(el), turn = layerOrientation(el), css = getComputedStyle(el), w = parseFloat(css.width) / 2, h = parseFloat(css.height) / 2;
+        return [[-w, -h], [w, -h], [-w, h]].map(([x, y]) => new DOMPoint(x, y).matrixTransform(turn)).map((p) => ({ x: c.x + p.x * z, y: c.y + p.y * z }));
+      })();
+      return seen.map((p) => ({ x: (p.x - world.left) / z, y: (p.y - world.top) / z }));
+    };
+    type Marks = ReturnType<typeof marks>;
+    const off = (a: Marks, b: Marks) => Math.max(...a.map((p, i) => Math.hypot(p.x - b[i].x, p.y - b[i].y)));
+    const clip = async (ids: string[], cut = false) => {
+      api().select(ids);
+      board.focus();
+      await frame();
+      const data = new DataTransfer();
+      document.body.dispatchEvent(new ClipboardEvent(cut ? "cut" : "copy", { clipboardData: data, bubbles: true, cancelable: true }));
+      await frame();
+      return data;
+    };
+    const paste = async (clipboardData: DataTransfer, into: string[] = []) => {
+      const before = doc().elements.length;
+      api().select(into);
+      board.focus();
+      await frame();
+      document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+      await until(() => doc().elements.length > before && api().view().selected.join() !== into.join(), 2000);
+      await frame();
+      return [...api().view().selected];
+    };
+    const undo = async () => {
+      api().undo();
+      await frame();
+    };
+    const full = doc().elements.length;
+    const parentOf = (id: string) => doc().elements.find((l) => l.id === id)?.parent;
+    const same = (name: string, before: Marks[], ids: string[], parent: string | null) => {
+      const by = ids.map((id, i) => off(before[i], marks(id)));
+      ok(name, ids.length === before.length && ids.every((id) => parentOf(id) === parent) && Math.max(...by) < 0.05, `off by ${by.map((n) => n.toFixed(3)).join(", ")}px`);
+    };
+
+    for (const part of [...parts, nested]) {
+      const before = [marks(part.id)];
+      const copied = await clip([part.id]);
+      same(`${part.name} copied out of a turned frame stays put on the page`, before, await paste(copied), null);
+      await undo();
+      same(`${part.name} pasted into another turned frame stays put`, before, await paste(copied, [other.id]), other.id);
+      await undo();
+    }
+    // In the document's order, which is the order a clip keeps.
+    const loose = [nested, ...parts.filter((l) => l.parent === outer.id)], ids = loose.map((l) => l.id);
+    const before = ids.map(marks);
+    same("several layers copied at once stay put", before, await paste(await clip(ids)), null);
+    await undo();
+    const cut = await clip(ids, true);
+    ok("a cut takes the layers out of the turned frame", ids.every((id) => !at(id)));
+    same("cut layers land where they were", before, await paste(cut), null);
+    await undo();
+    ok("undoing the paste and the cut puts the layers back", (await undo(), doc().elements.length === full && off(before[0], marks(ids[0])) < 0.001));
+    const plain = parts[0].id, tilted = parts[1].id;
+    same("a paste beside the copied layer lands on it", [marks(tilted)], await paste(await clip([tilted]), [tilted]), nested.id);
+    const twin = doc().elements.find((l) => l.id === api().view().selected[0])!;
+    ok("and keeps its own angle and coordinates", twin.style.rotate === "10deg" && twin.x === 15 && twin.y === 25, `${twin.style.rotate} at ${twin.x}, ${twin.y}`);
+    await undo();
+    const note = layer("Note").id, noteAt = [marks(note)];
+    api().write((d) => ({ ...d, elements: d.elements.map((l) => (l.id === note ? { ...l, x: 1400, y: 250 } : l)) }));
+    await frame();
+    noteAt[0] = marks(note);
+    same("a straight layer pasted into a turned frame stays straight", noteAt, await paste(await clip([note]), [outer.id]), outer.id);
+    await undo();
+    await undo();
+    ok("the turned frame's own layers are untouched", off(before[1], marks(plain)) < 0.001);
+    await undo();
+    ok("undo leaves the canvas as it was", doc().elements.length === was);
   });
 
   // CBN-352's measurement, apart from step 9's so it runs alone: `?large=N&only=large-zoom`.
