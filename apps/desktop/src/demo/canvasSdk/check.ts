@@ -2857,8 +2857,8 @@ export default () => {
       await frame();
       ok("a right-click opens the menu", await menu(elOf("Card")));
       ok("and selects the layer first", selectedNames().join() === "Card", selectedNames().join(", "));
-      ok("it offers order, copy, duplicate, group, hide and delete",
-        items().map((i) => i.childNodes[1].textContent).join() === "Bring to front,Bring forward,Send backward,Send to back,Copy,Duplicate,Group,Hide,Delete", items().map((i) => i.textContent).join(", "));
+      ok("it offers order, copy, duplicate, group, hide, rename, lock and delete",
+        items().map((i) => i.childNodes[1].textContent).join() === "Bring to front,Bring forward,Send backward,Send to back,Copy,Duplicate,Group,Hide,Rename,Lock,Delete", items().map((i) => i.textContent).join(", "));
       ok("each with its shortcut", items().every((i) => !!i.querySelector("kbd kbd")));
       ok("group is off for one layer", item("Group").hasAttribute("data-disabled"));
       key(item("Copy"), "v");
@@ -3010,6 +3010,8 @@ export default () => {
 
   // #176: the gaps an everyday edit fell into.
   await step("several layers", async () => {
+    // A step before may have reopened the canvas, which draws a new board.
+    const board = document.querySelector(".cs-board")!;
     const start = JSON.stringify(doc().elements);
     const box = (name: string) => {
       const l = layer(name);
@@ -3079,6 +3081,7 @@ export default () => {
   });
 
   await step("locked layers", async () => {
+    const board = document.querySelector(".cs-board")!;
     const start = JSON.stringify(doc().elements);
     const lock = (name: string) => row(name).querySelector<HTMLElement>("[data-lock]")!;
     const press = async (name: string, extra: PointerEventInit = {}) => {
@@ -3122,6 +3125,7 @@ export default () => {
   });
 
   await step("layer names", async () => {
+    const board = document.querySelector(".cs-board")!;
     const start = JSON.stringify(doc().elements);
     const field = () => document.querySelector<HTMLInputElement>(".cs-row-name");
     const type = (input: HTMLInputElement, text: string) => {
@@ -3170,6 +3174,7 @@ export default () => {
   });
 
   await step("zoom menu", async () => {
+    const board = document.querySelector(".cs-board")!;
     const trigger = document.querySelector<HTMLElement>('[aria-label="Zoom options"]')!;
     const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     const label = (el: HTMLElement) => el.firstChild!.textContent!;
