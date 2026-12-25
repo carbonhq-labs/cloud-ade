@@ -96,7 +96,8 @@ use std::path::PathBuf;
 /// v47 adds `--page` and `--no-images` on `canvas read`, and `--no-images` on `layer info` and
 /// `effect list`. An older app cannot parse the first two and would ignore the rest. Plain reads
 /// keep the version they had.
-pub const PROTOCOL_VERSION: u32 = 47;
+/// v48 adds `canvas batch` and `canvas preview batch`, which an older app cannot parse.
+pub const PROTOCOL_VERSION: u32 = 48;
 
 /// The version a request needs once the server must hold it under the calling
 /// session's permission ceiling. One name, so a renumber is one edit.
@@ -201,6 +202,7 @@ impl Request {
             | Request::ListShares(_) => 10,
             Request::SetRemoteAccess(_) => 11,
             Request::WriteIssue(_) => 13,
+            Request::Canvas(canvas) if canvas.command.is_batch() => 48,
             Request::Canvas(canvas) if canvas.command.needs_partial_read() => 47,
             Request::Canvas(canvas) if canvas.command.needs_preview_theme() => 46,
             Request::Canvas(canvas::CanvasRequest { command: canvas::CanvasCommand::Rename { .. }, .. }) => 32,
@@ -2205,6 +2207,15 @@ mod tests {
             command: canvas::CanvasCommand::Read(canvas::ReadOptions { page: None, no_images: true }),
         });
         assert_eq!(scoped_read.version(), 47);
+        let edits = canvas::Batch { text: None, file: None, stdin: None, edits: vec![] };
+        let batches = [
+            canvas::CanvasCommand::Batch(edits.clone()),
+            canvas::CanvasCommand::Preview { session: None, action: canvas::PreviewAction::Batch(edits) },
+        ].map(|command| Request::Canvas(canvas::CanvasRequest {
+            session_id: None, viewport: None, board_size: None, board_font: None,
+            project: ".".into(), folder: String::new(), canvas: None, revision: None, command,
+        }));
+        assert_eq!(batches.each_ref().map(Request::version), [48, 48]);
         let newest = old
             .iter()
             .chain(&drafts)
@@ -2243,6 +2254,7 @@ mod tests {
             .chain([&Request::Simulator(SimulatorRequest { session_id: "s".into(), action: SimulatorAction::Open })])
             .chain([&Request::Routine(RoutineRequest { session_id: None, atom: None, action: RoutineAction::List })])
             .chain([&scoped_read])
+            .chain(&batches)
             .map(Request::version)
             .max();
         assert_eq!(newest, Some(PROTOCOL_VERSION));

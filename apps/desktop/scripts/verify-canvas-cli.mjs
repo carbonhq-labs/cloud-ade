@@ -224,6 +224,56 @@ try {
     'box-shadow:0 0 0 1px #f4f3ef, 0 0 40px 20px #000000"></div>');
   await matchesPng(round, "round", "the corners of a directly exported shadowed layer");
   run(["page", "remove", capturePage]);
+  const beforeBatch = run(["read"]);
+  await writeFile(path.join(project, "batch.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==", "base64"));
+  const groupFile = path.join(home, "group.html");
+  await writeFile(groupFile, '<div style="display:flex;gap:8px"><span style="color:var(--batch-accent)">Inbox</span><span>3</span></div>');
+  const lines = `# Every kind of edit, on the board and off it.
+    size = token add "Font size" batch-size 20px
+    ink = token add Color batch-accent '#112233'
+    card = layer add Frame ${page} --name Card
+    layer flow {card} vertical
+    title = layer add Text ${page} --parent {card}
+    layer text {title} "Your
+order"
+    layer style {title} fontSize=@{size} width=80px
+    group = layer html ${page} --parent {card} --file ${JSON.stringify(groupFile)}
+    layer text {group.ids.2} 4
+    logo = layer media ${page} batch.png --parent {card}
+    layer sizing {title} width fixed
+    copy = layer duplicate {card} --offset 400,0
+    layer text {copy.copies.0.idMap.title} Copied
+    layer measure {card}
+    page rename ${page} Batched`;
+  const batchPath = path.join(home, "edits.txt");
+  await writeFile(batchPath, lines);
+  const checkBatch = ({ data: { ids, results } }, { data: doc }) => {
+    const layer = id => doc.elements.find(l => l.id === id);
+    assert.equal(results.length, 15);
+    assert.equal(layer(ids.title).text, "Your\norder");
+    assert.equal(layer(ids.title).style.fontSize, "@" + ids.size);
+    assert.equal(layer(results[7].ids[1]).effects[0].fields.color, "@" + ids.ink);
+    assert.equal(layer(results[7].ids[2]).text, "4");
+    assert.equal(layer(ids.logo).parent, ids.card);
+    assert.equal(layer(results[11].copies[0].idMap[ids.title]).text, "Copied");
+    assert.equal(results[13].width, 375);
+    assert.equal(doc.pages.find(p => p.id === page).name, "Batched");
+  };
+  checkBatch(run(["batch", "--file", batchPath]), run(["read"]));
+  run(["undo"]);
+  assert.deepEqual(run(["read"]), beforeBatch);
+  run(["batch", "--edits", lines + `\nlayer html ${page} --markup '<button>Go</button>'\npage list`],
+    /Edit 16 \(line 18, layer html\) failed, so none were applied: Unsupported.*button/i);
+  run(["batch", "--edits", `page list\nlayer media ${page} ../projects.json`], /Edit 2 \(line 2, layer media\) failed.*attached project/i);
+  assert.deepEqual(run(["read"]), beforeBatch);
+  const drafted = run(["preview", "batch", "--file", batchPath]);
+  checkBatch(drafted, run(["preview", "read"]));
+  run(["preview", "batch", "--edits", `page rename ${page} Lost\nlayer remove gone`], /Edit 2 \(line 2, layer remove\) failed.*gone/);
+  assert.equal(run(["preview", "read"]).revision, drafted.revision);
+  assert.deepEqual(run(["read"]), beforeBatch);
+  run(["preview", "save"]);
+  run(["undo"]);
+  assert.deepEqual(run(["read"]), beforeBatch);
   const beforePreview = run(["read"]);
   const heading = id("preview", "layer", "add", "Text", page, "--parent", frame);
   run(["preview", "layer", "text", heading, "Payment"]);
@@ -491,6 +541,7 @@ try {
   const imported = run(["preview", "layer", "media", page, "large.png"]);
   run(["preview", "layer", "media", page, "large.png"], /too large to save/i);
   run(["preview", "layer", "duplicate", imported.data.id], /too large to save/i);
+  run(["preview", "batch", "--edits", `page list\nlayer media ${page} large.png\npage list`], /Edit 2 \(line 2, layer media\) failed.*too large to save/i);
   assert.equal(run(["preview", "layer", "measure", imported.data.id]).revision, imported.revision);
   const mediaRevision = run(["preview", "save"]).revision;
   run(["layer", "duplicate", imported.data.id], /too large to save/i);

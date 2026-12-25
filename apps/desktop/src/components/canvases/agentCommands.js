@@ -2,9 +2,10 @@ import { importHtml } from "./htmlImport.js";
 import sansFaces from "../../assets/fonts/carbon-sans.css?inline";
 import legacySansFaces from "@fontsource-variable/geist/index.css?inline";
 import monoFaces from "@fontsource-variable/geist-mono/index.css?inline";
-import { boardLayerStyle, degrees, duplicateLayer, localCssValue, readDocument, usesFlow } from "./document";
+import { boardLayerStyle, degrees, localCssValue, readDocument, usesFlow } from "./document";
 import { checkCanvasImportSize } from "./canvasSave";
-import { execute } from "./documentCommands";
+import { batch } from "./batch.js";
+import { edit, reply } from "./documentCommands";
 import { alignedOffset, columnsValue, flipVector, flowOf, gapPatch, paddingPatch, padPatch, rotated, sizingOf, switchFlow, withSizing } from "./layoutModel";
 import { changeShapeCount, isShapeTool, newShape } from "./shapeTools";
 import { pencilFit } from "./pencilFit";
@@ -20,12 +21,6 @@ import { colorKey, withAlpha } from "./paintColor";
 
 function requireValue(ok, message) {
   if (!ok) throw Error(message);
-}
-
-function result(doc, data) {
-  const content = JSON.stringify(doc, null, 2) + "\n";
-  readDocument(content);
-  return JSON.stringify({ data, content });
 }
 
 function selected(doc, id) {
@@ -71,7 +66,7 @@ function draw(doc, a) {
     layer = drawnVector(a.page, a.parent, [path], 0, true);
   }
   doc.elements.push(layer);
-  return result(doc, { id: layer.id });
+  return { doc, data: { id: layer.id } };
 }
 
 function editPoint(doc, layer, paths, a) {
@@ -131,7 +126,7 @@ function effectEdit(doc, a) {
     requireValue(Number.isInteger(a.index) && rows[a.index], "Section index is out of range.");
     layer.effects = reorder(layer.effects, kinds, rows.indexOf(effect), a.index);
   }
-  return result(doc, { id: effect.id });
+  return { doc, data: { id: effect.id } };
 }
 
 /**
@@ -167,12 +162,11 @@ function measureHeadless(doc, layer, board, origin = "padding", exporting = fals
   return measureExport(doc, layer, board, origin);
 }
 
-function apply(raw, command, input, board, parsed) {
-  const { group, args: a } = JSON.parse(command);
-  if (group === "fill-image") return JSON.stringify({ data: fillImage(selected(readDocument(raw), a.id), a.effect) });
+function apply(doc, command, input, board) {
+  const { group, args: a } = command;
+  if (group === "fill-image") return { data: fillImage(selected(doc, a.id), a.effect) };
   if (group === "export-jsx" || group === "styles") {
-    const doc = parsed ?? readDocument(raw);
-    if (group === "export-jsx") return JSON.stringify({ data: exportCode(doc, selected(doc, a.id), a) });
+    if (group === "export-jsx") return { data: exportCode(doc, selected(doc, a.id), a) };
     const remaining = new Set(a.ids);
     const styles = Object.create(null);
     const layers = new Map(doc.elements.map(layer => [layer.id, layer]));
@@ -199,29 +193,28 @@ function apply(raw, command, input, board, parsed) {
         styles[key] = values;
       }
     });
-    return JSON.stringify({ data: styles });
+    return { data: styles };
   }
-  if (group === "effect" && ["opacity","reorder"].includes(a.op)) return effectEdit(readDocument(raw), a);
-  if (group !== "layer" && !(group === "export-svg" && board)) return execute(raw, command, input);
-  if (["shape","pen","pencil"].includes(a.op)) return draw(readDocument(raw), a);
+  if (group === "effect" && ["opacity","reorder"].includes(a.op)) return effectEdit(doc, a);
+  if (group !== "layer" && !(group === "export-svg" && board)) return edit(doc, command, input);
+  if (["shape","pen","pencil"].includes(a.op)) return draw(doc, a);
   const handled = ["measure", "points", "point", "shape-count", "fill-rule", "flip", "rotate", "align", "flow", "padding", "gap", "layout-align", "sizing", "colors", "color-opacity", "radius", "replace-color"];
-  if (group !== "export-svg" && !handled.includes(a.op)) return execute(raw, command, input);
+  if (group !== "export-svg" && !handled.includes(a.op)) return edit(doc, command, input);
 
-  let doc = parsed ?? readDocument(raw);
   const layer = selected(doc, a.id), parent = doc.elements.find(l => l.id === layer.parent);
   const update = fn => { doc = editLayer(doc, layer, fn); };
   const style = patch => update(l => ({ ...l, style: { ...l.style, ...patch } }));
   const measure = () => measureHeadless(doc, layer, board);
-  if (group === "export-svg") return JSON.stringify({ data: { markup: exportSvg(doc, layer.id, measureHeadless(doc, layer, board, "border", true)) } });
+  if (group === "export-svg") return { data: { markup: exportSvg(doc, layer.id, measureHeadless(doc, layer, board, "border", true)) } };
   switch (a.op) {
     case "measure": {
       const box = measure().get(layer.id);
-      return JSON.stringify({ data: parent ? box : { ...box, x: layer.x, y: layer.y } });
+      return { data: parent ? box : { ...box, x: layer.x, y: layer.y } };
     }
     case "points": case "point": {
       requireValue(layer.path, "Choose a Vector layer.");
       const paths = editablePaths(layer.path.d);
-      if (a.op === "points") return JSON.stringify({ data: paths });
+      if (a.op === "points") return { data: paths };
       doc = editPoint(doc, layer, paths, a);
       break;
     }
@@ -305,10 +298,10 @@ function apply(raw, command, input, board, parsed) {
         children.get(l.parent).push(l);
       }
       const { ids, entries } = selectionPaint(children, layer);
-      if (a.op === "colors") return JSON.stringify({ data: entries.map(({key,value,uses}) => ({key,value,uses})) });
+      if (a.op === "colors") return { data: entries.map(({key,value,uses}) => ({key,value,uses})) };
       const old = a.old ?? a.color;
       const match = entries.find(e => e.key === (old.startsWith("@") ? old : colorKey(old)));
-      if (!match) return JSON.stringify({data:{id:layer.id}});
+      if (!match) return { data: { id: layer.id } };
       const next = a.op === "color-opacity" ? alpha(match.value, a.percent, doc.tokens) : a.new;
       const validColor = next.startsWith("@")
         ? doc.tokens.some(t => t.kind === "Color" && "@" + t.id === next)
@@ -318,22 +311,85 @@ function apply(raw, command, input, board, parsed) {
       break;
     }
   }
-  return result(doc, { id: layer.id });
+  return { doc, data: { id: layer.id } };
 }
 
 export function run(raw, command, input) {
-  return apply(raw, command, input, null);
+  const doc = readDocument(raw);
+  command = JSON.parse(command);
+  if (command.group !== "batch") return reply(apply(doc, command, input, null));
+  const edits = batch(doc, command.args, JSON.parse(input));
+  let step = edits.next();
+  while (!step.done) {
+    const { doc, command, input } = step.value;
+    let outcome;
+    try {
+      outcome = apply(doc, command, input, null);
+    } catch (error) {
+      step = edits.throw(error);
+      continue;
+    }
+    step = edits.next(outcome);
+  }
+  return reply(step.value);
+}
+
+const adds = ({ group, args }) => group === "layer" && ["duplicate", "html", "media"].includes(args.op);
+
+/** Weighing the document costs as much as saving it, so small additions wait for the last one. */
+async function renderBatch(doc, args, inputs, board, location) {
+  const last = args.edits.findLastIndex(({ command }) => adds(command));
+  const edits = batch(doc, args, inputs);
+  let step = edits.next(), added = 0;
+  while (!step.done) {
+    const { doc, command, input, index } = step.value;
+    let outcome;
+    try {
+      const before = new Set(doc.elements);
+      outcome = await renderEdit(doc, command, input, board);
+      if (adds(command)) {
+        added += JSON.stringify(outcome.doc.elements.filter(l => !before.has(l))).length;
+        if (index === last || added > 1 << 20) {
+          await checkCanvasImportSize(outcome.doc, location, true);
+          added = 0;
+        }
+      }
+    } catch (error) {
+      step = edits.throw(error);
+      continue;
+    }
+    step = edits.next(outcome);
+  }
+  return step.value;
+}
+
+async function renderEdit(doc, command, input, board) {
+  const { group, args } = command;
+  // measureExport reads synchronously, so its first layout must already have the app's webfonts.
+  const geometry = ["styles", "export-svg"].includes(group) || ["measure", "align", "sizing", "flow", "media"].includes(args.op);
+  if (geometry) await loadBoardFonts(doc);
+  if (group === "layer" && args.op === "html") return { doc, data: { ids: importHtml(doc, args) } };
+  if (group === "layer" && args.op === "media") {
+    const bytes = Uint8Array.fromBase64(input);
+    const file = new File([bytes], args.path.split(/[\\/]/).pop());
+    const { layers, root, dropped } = await importMedia(file, args.page, args.parent);
+    const layer = layers.find(l => l.id === root);
+    const parent = args.parent && selected(doc, args.parent);
+    const box = parent && measureHeadless(doc, parent, board, "border").get(parent.id);
+    const width = box?.width ?? board.clientWidth, height = box?.height ?? board.clientHeight;
+    fitMedia(layer, box?.innerWidth ?? width, box?.innerHeight ?? height);
+    layer.x = args.x ?? (width - parseFloat(layer.style.width)) / 2;
+    layer.y = args.y ?? (height - parseFloat(layer.style.height)) / 2;
+    doc.elements.push(...layers);
+    return { doc, data: { id: root, layers: layers.map(l => l.id), dropped } };
+  }
+  return apply(doc, command, input, board);
 }
 
 export async function render(raw, command, input, size, location, font) {
   const doc = readDocument(raw);
-  const { group, args } = JSON.parse(command);
-  if (group === "layer" && args.op === "duplicate") {
-    const { elements, copies } = duplicateLayer(doc, args);
-    doc.elements = elements;
-    await checkCanvasImportSize(doc, location, true);
-    return result(doc, { copies });
-  }
+  command = JSON.parse(command);
+  const { group, args } = command;
   const fonts = document.createElement("style");
   fonts.textContent = sansFaces + legacySansFaces + monoFaces;
   document.head.append(fonts);
@@ -348,30 +404,10 @@ export async function render(raw, command, input, size, location, font) {
     await loadBoardFonts(doc);
     return globalThis.CanvasCapture.prepare(doc, board, group, args);
   }
-  // measureExport reads synchronously, so its first layout must already have the app's webfonts.
-  const geometry = ["styles", "export-svg"].includes(group) || ["measure", "align", "sizing", "flow", "media"].includes(args.op);
-  if (geometry) await loadBoardFonts(doc);
-  if (group === "layer" && args.op === "html") {
-    const ids = importHtml(doc, args);
-    await checkCanvasImportSize(doc, location, true);
-    return result(doc, { ids });
-  }
-  if (group === "layer" && args.op === "media") {
-    const bytes = Uint8Array.fromBase64(input);
-    const file = new File([bytes], args.path.split(/[\\/]/).pop());
-    const { layers, root, dropped } = await importMedia(file, args.page, args.parent);
-    const layer = layers.find(l => l.id === root);
-    const parent = args.parent && selected(doc, args.parent);
-    const box = parent && measureHeadless(doc, parent, board, "border").get(parent.id);
-    const width = box?.width ?? board.clientWidth, height = box?.height ?? board.clientHeight;
-    fitMedia(layer, box?.innerWidth ?? width, box?.innerHeight ?? height);
-    layer.x = args.x ?? (width - parseFloat(layer.style.width)) / 2;
-    layer.y = args.y ?? (height - parseFloat(layer.style.height)) / 2;
-    doc.elements.push(...layers);
-    await checkCanvasImportSize(doc, location, true);
-    return result(doc, { id: root, layers: layers.map(l => l.id), dropped });
-  }
-  return apply(raw, command, input, board, doc);
+  if (group === "batch") return reply(await renderBatch(doc, args, JSON.parse(input), board, location));
+  const outcome = await renderEdit(doc, command, input, board);
+  if (adds(command)) await checkCanvasImportSize(outcome.doc, location, true);
+  return reply(outcome);
 }
 
 async function loadBoardFonts(doc) {

@@ -1,5 +1,5 @@
 use carbon_proto::{
-    canvas::{CanvasCommand, CanvasRequest, LayerAction, PreviewAction},
+    canvas::{Batch, BatchEdit, CanvasCommand, CanvasRequest, ImportSvg, LayerAction, PreviewAction},
     Request, Response,
 };
 
@@ -238,6 +238,190 @@ fn read_generated_png(path: &str) -> Result<String, String> {
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
+/// Reads what a command takes from this machine, since the server may be another one.
+fn load_sources(command: &mut CanvasCommand) -> Result<(), String> {
+    match command {
+        CanvasCommand::Batch(batch) | CanvasCommand::Preview { action: PreviewAction::Batch(batch), .. } => {
+            let Batch { text, file, stdin, edits } = batch;
+            read_source_up_to(text, file.take(), stdin.take(), "--file, --edits or -", BATCH_LIMIT)?;
+            *edits = parse_edits(&text.take().unwrap_or_default())?;
+            let bytes = serde_json::to_vec(edits).map_err(|e| e.to_string())?.len() as u64;
+            if bytes > BATCH_LIMIT {
+                return Err(format!("These edits and their files come to {} MB. Split them into batches of at most {} MB.", bytes.div_ceil(1 << 20), BATCH_LIMIT >> 20));
+            }
+        }
+        CanvasCommand::ImportSvg(a)
+        | CanvasCommand::Preview {
+            action: PreviewAction::ImportSvg(a),
+            ..
+        } => {
+            use std::io::Read;
+            let reader: Option<Box<dyn Read>> = if let Some(path) = a.file.take() {
+                Some(Box::new(
+                    std::fs::File::open(path).map_err(|e| e.to_string())?,
+                ))
+            } else if a.stdin.take().is_some() {
+                Some(Box::new(std::io::stdin()))
+            } else {
+                None
+            };
+            if let Some(reader) = reader {
+                let mut text = String::new();
+                reader
+                    .take((5 << 20) + 1)
+                    .read_to_string(&mut text)
+                    .map_err(|e| e.to_string())?;
+                a.markup = Some(text);
+            }
+            let markup = a.markup.as_ref().ok_or("Provide --file, --markup or -")?;
+            if markup.len() > 5 << 20 {
+                return Err("SVG exceeds 5 MB".into());
+            }
+        }
+        CanvasCommand::Layer(LayerAction::Html { markup, file, stdin, .. })
+        | CanvasCommand::Preview {
+            action: PreviewAction::Layer(LayerAction::Html { markup, file, stdin, .. }), ..
+        // Exported JSX carries its images as data URLs, so a round trip needs the SVG import's room.
+        } => read_source_up_to(markup, file.take(), stdin.take(), "--file, --markup or -", 5 << 20)?,
+        CanvasCommand::Layer(LayerAction::Code { code, file, stdin, .. })
+        | CanvasCommand::Preview {
+            action: PreviewAction::Layer(LayerAction::Code { code, file, stdin, .. }),
+            ..
+        } => read_source(code, file.take(), stdin.take(), "--file, --code or -")?,
+        CanvasCommand::Layer(LayerAction::Css { css, file, stdin, clear, .. })
+        | CanvasCommand::Preview {
+            action: PreviewAction::Layer(LayerAction::Css { css, file, stdin, clear, .. }),
+            ..
+        } => {
+            if !*clear {
+                read_source(css, file.take(), stdin.take(), "--file, --css, - or --clear")?
+            }
+        }
+        _ => {}
+    }
+    if let CanvasCommand::Layer(action)
+    | CanvasCommand::Preview { action: PreviewAction::Layer(action), .. } = command
+    {
+        if let LayerAction::Text { id, text, runs: Some(runs) } = action {
+            serde_json::from_str::<Vec<serde_json::Value>>(runs)
+                .map_err(|e| format!("Invalid --runs JSON: {e}"))?;
+            *action = LayerAction::StyledText {
+                id: std::mem::take(id),
+                text: std::mem::take(text),
+                runs: std::mem::take(runs),
+            };
+        }
+    }
+    Ok(())
+}
+
+/// Under the 11 MiB a request may take, with room for its envelope.
+const BATCH_LIMIT: u64 = 10 << 20;
+
+/// One edit per line, each written as after `carbon canvas`, with `NAME =` in front to keep its ID.
+fn parse_edits(text: &str) -> Result<Vec<BatchEdit>, String> {
+    #[derive(clap::Parser)]
+    #[command(no_binary_name = true, disable_help_subcommand = true)]
+    struct Line {
+        #[command(subcommand)]
+        command: CanvasCommand,
+    }
+    let mut edits = Vec::new();
+    for (line, mut words) in split_lines(text)? {
+        let at = |message: String| format!("Line {line}: {message}");
+        let mut name = None;
+        if words.get(1).is_some_and(|word| word == "=") {
+            let given = words.remove(0);
+            words.remove(0);
+            let word = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+            if !given.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') || !given.chars().all(word) {
+                return Err(at(format!("{given:?} can't be a name. Use letters, digits, - and _, starting with a letter.")));
+            }
+            name = Some(given);
+        }
+        let mut command = <Line as clap::Parser>::try_parse_from(words).map_err(|e| at(e.to_string()))?.command;
+        if !command.fits_batch() {
+            return Err(at("A batch takes page, layer, effect, token and import-svg edits. To batch into a draft, run `canvas preview batch` and leave `preview` out of the lines.".into()));
+        }
+        if reads_stdin(&command) {
+            return Err(at("An edit in a batch can't read stdin. Give it --file.".into()));
+        }
+        load_sources(&mut command).map_err(at)?;
+        edits.push(BatchEdit { name, line: Some(line), command });
+    }
+    if edits.is_empty() {
+        return Err("Write at least one edit, one per line.".into());
+    }
+    Ok(edits)
+}
+
+fn reads_stdin(command: &CanvasCommand) -> bool {
+    matches!(
+        command,
+        CanvasCommand::ImportSvg(ImportSvg { stdin: Some(_), .. })
+            | CanvasCommand::Layer(
+                LayerAction::Html { stdin: Some(_), .. }
+                    | LayerAction::Code { stdin: Some(_), .. }
+                    | LayerAction::Css { stdin: Some(_), .. }
+            )
+    )
+}
+
+/// Splits each line into words as a shell does, but expands nothing. Quotes may span lines. Returns
+/// the line each edit starts on.
+fn split_lines(text: &str) -> Result<Vec<(usize, Vec<String>)>, String> {
+    let (mut lines, mut words, mut word) = (Vec::new(), Vec::new(), None::<String>);
+    let (mut line, mut start) = (1, 1);
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '#' if words.is_empty() && word.is_none() => {
+                while chars.next_if(|c| *c != '\n').is_some() {}
+            }
+            '\n' => {
+                words.extend(word.take());
+                if !words.is_empty() {
+                    lines.push((start, std::mem::take(&mut words)));
+                }
+                line += 1;
+            }
+            c if c.is_whitespace() => words.extend(word.take()),
+            _ => {
+                if words.is_empty() && word.is_none() {
+                    start = line;
+                }
+                match c {
+                    '\\' => match chars.next() {
+                        Some('\n') => line += 1,
+                        next => word.get_or_insert_default().extend(next),
+                    },
+                    '\'' | '"' => {
+                        let word = word.get_or_insert_default();
+                        let opened = line;
+                        loop {
+                            match chars.next() {
+                                Some(next) if next == c => break,
+                                Some('\\') if c == '"' && chars.peek().is_some_and(|c| matches!(c, '"' | '\\' | '$' | '`')) => word.extend(chars.next()),
+                                Some(next) => {
+                                    line += usize::from(next == '\n');
+                                    word.push(next);
+                                }
+                                None => return Err(format!("Line {opened}: this {c} is never closed.")),
+                            }
+                        }
+                    }
+                    c => word.get_or_insert_default().push(c),
+                }
+            }
+        }
+    }
+    words.extend(word);
+    if !words.is_empty() {
+        lines.push((start, words));
+    }
+    Ok(lines)
+}
+
 /// Serve the guide locally and send canvas operations to the target machine.
 pub fn run(args: CanvasArgs) -> Result<(), String> {
     use clap::ValueEnum;
@@ -283,34 +467,6 @@ pub fn run(args: CanvasArgs) -> Result<(), String> {
             let path = file.take().ok_or("Provide --file with the generated PNG")?;
             *image = Some(read_generated_png(&path)?);
         }
-        CanvasCommand::ImportSvg(a)
-        | CanvasCommand::Preview {
-            action: PreviewAction::ImportSvg(a),
-            ..
-        } => {
-            use std::io::Read;
-            let reader: Option<Box<dyn Read>> = if let Some(path) = a.file.take() {
-                Some(Box::new(
-                    std::fs::File::open(path).map_err(|e| e.to_string())?,
-                ))
-            } else if a.stdin.take().is_some() {
-                Some(Box::new(std::io::stdin()))
-            } else {
-                None
-            };
-            if let Some(reader) = reader {
-                let mut text = String::new();
-                reader
-                    .take((5 << 20) + 1)
-                    .read_to_string(&mut text)
-                    .map_err(|e| e.to_string())?;
-                a.markup = Some(text);
-            }
-            let markup = a.markup.as_ref().ok_or("Provide --file, --markup or -")?;
-            if markup.len() > 5 << 20 {
-                return Err("SVG exceeds 5 MB".into());
-            }
-        }
         CanvasCommand::FillImage { out, .. } => output = Output::FillImage(std::mem::take(out)),
         CanvasCommand::ExportJsx { out, .. } => {
             jsx = true;
@@ -327,40 +483,9 @@ pub fn run(args: CanvasArgs) -> Result<(), String> {
                 output = Output::Markup(path);
             }
         }
-        CanvasCommand::Layer(LayerAction::Html { markup, file, stdin, .. })
-        | CanvasCommand::Preview {
-            action: PreviewAction::Layer(LayerAction::Html { markup, file, stdin, .. }), ..
-        // Exported JSX carries its images as data URLs, so a round trip needs the SVG import's room.
-        } => read_source_up_to(markup, file.take(), stdin.take(), "--file, --markup or -", 5 << 20)?,
-        CanvasCommand::Layer(LayerAction::Code { code, file, stdin, .. })
-        | CanvasCommand::Preview {
-            action: PreviewAction::Layer(LayerAction::Code { code, file, stdin, .. }),
-            ..
-        } => read_source(code, file.take(), stdin.take(), "--file, --code or -")?,
-        CanvasCommand::Layer(LayerAction::Css { css, file, stdin, clear, .. })
-        | CanvasCommand::Preview {
-            action: PreviewAction::Layer(LayerAction::Css { css, file, stdin, clear, .. }),
-            ..
-        } => {
-            if !*clear {
-                read_source(css, file.take(), stdin.take(), "--file, --css, - or --clear")?
-            }
-        }
         _ => {}
     }
-    if let CanvasCommand::Layer(action)
-    | CanvasCommand::Preview { action: PreviewAction::Layer(action), .. } = &mut command
-    {
-        if let LayerAction::Text { id, text, runs: Some(runs) } = action {
-            serde_json::from_str::<Vec<serde_json::Value>>(runs)
-                .map_err(|e| format!("Invalid --runs JSON: {e}"))?;
-            *action = LayerAction::StyledText {
-                id: std::mem::take(id),
-                text: std::mem::take(text),
-                runs: std::mem::take(runs),
-            };
-        }
-    }
+    load_sources(&mut command)?;
     // Structure reads print one line so an agent's context holds more of the tree.
     let compact = matches!(
         &command,
@@ -434,7 +559,7 @@ pub fn run(args: CanvasArgs) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{read_source, GuideTopic};
+    use super::{parse_edits, read_source, split_lines, GuideTopic};
     use clap::{Parser, ValueEnum};
 
     #[test]
@@ -446,6 +571,58 @@ mod tests {
             let name = topic.to_possible_value().unwrap();
             let heading = topic.text().lines().next().unwrap().to_ascii_lowercase();
             assert_eq!(heading, format!("## {}", name.get_name()));
+        }
+    }
+
+    fn words(text: &str) -> Vec<(usize, Vec<String>)> {
+        split_lines(text).unwrap()
+    }
+
+    #[test]
+    fn batch_lines_split_as_a_shell_would_without_expanding() {
+        let line = |at: usize, words: &[&str]| (at, words.iter().map(|w| w.to_string()).collect::<Vec<_>>());
+        assert_eq!(
+            words("# a note\n\n layer text t \"Your \\\"order\\\" $HOME\"\r\nstyle x color=#fff '' \\\n  gap=4px # kept"),
+            [line(3, &["layer", "text", "t", "Your \"order\" $HOME"]), line(4, &["style", "x", "color=#fff", "", "gap=4px", "#", "kept"])]
+        );
+        assert_eq!(words("html '<div>\n  it\\n</div>'\nnext"), [line(1, &["html", "<div>\n  it\\n</div>"]), line(3, &["next"])]);
+        assert_eq!(split_lines("a\nb \"c\nd").unwrap_err(), "Line 2: this \" is never closed.");
+    }
+
+    #[test]
+    fn a_batch_reads_each_line_as_the_command_it_is() {
+        let edits = parse_edits("card = layer add Frame page-1 --x -4\nlayer text {card} Hi --runs '[]'\ntoken add Color accent '#112233'").unwrap();
+        let json = serde_json::to_value(&edits).unwrap();
+        assert_eq!(json[0]["name"], "card");
+        assert_eq!(json[0]["command"]["args"]["x"], -4.0);
+        assert_eq!(json[1]["line"], 2);
+        assert_eq!(json[1]["command"]["args"]["op"], "styled-text");
+        assert_eq!(json[2]["command"]["group"], "token");
+
+        for (text, said) in [
+            ("page list\nlayer ad Frame page-1", "Line 2: error: unrecognized subcommand 'ad'"),
+            ("undo", "Line 1: A batch takes page, layer"),
+            ("preview layer add Frame page-1", "leave `preview` out"),
+            ("batch --edits 'page list'", "Line 1: A batch takes"),
+            ("layer html page-1 -", "can't read stdin"),
+            ("layer html page-1 --file /nowhere.html", "Line 1: /nowhere.html"),
+            ("2nd = page list", "can't be a name"),
+            ("# nothing", "at least one edit"),
+        ] {
+            let error = parse_edits(text).unwrap_err();
+            assert!(error.contains(said), "{error}");
+        }
+    }
+
+    #[test]
+    fn batch_takes_one_source_saved_or_in_a_preview() {
+        let parses = |args: &[&str]| crate::Cli::try_parse_from([&["carbon", "canvas"], args].concat()).is_ok();
+        for form in [&["batch"][..], &["preview", "batch"]] {
+            assert!(parses(&[form, &["-"]].concat()));
+            assert!(parses(&[form, &["--file", "edits.txt"]].concat()));
+            assert!(parses(&[form, &["--edits", "page list"]].concat()));
+            assert!(!parses(form));
+            assert!(!parses(&[form, &["-", "--file", "edits.txt"]].concat()));
         }
     }
 

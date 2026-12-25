@@ -379,13 +379,12 @@ function strokeAction(doc, a) {
   return { id: entry.id };
 }
 
-export function execute(raw, command, input) {
-  const doc = readDocument(raw);
-  const { group, args } = JSON.parse(command);
+/** Applies one command. The outcome carries `doc` only where the command edits. */
+export function edit(doc, { group, args }, input) {
   let data;
   switch (group) {
     case "export-svg":
-      return JSON.stringify({ data: { markup: exportSvg(doc, args.id) } });
+      return { data: { markup: exportSvg(doc, args.id) } };
     case "import-figma": {
       item(doc.pages, args.page);
       const { layers, tokens, root, warnings } = importFigma(JSON.parse(input), args);
@@ -416,16 +415,16 @@ export function execute(raw, command, input) {
           if (family) families.add(family);
         }
       }
-      return JSON.stringify({ data: { families: [...families] } });
+      return { data: { families: [...families] } };
     }
     case "read":
-      return JSON.stringify({ data: doc });
+      return { data: doc };
     case "page":
       data = pageAction(doc, args);
       break;
     case "layer":
       if (["tree", "find", "info"].includes(args.op) || (args.op === "list" && args.parent != null)) {
-        return JSON.stringify({ data: layerStructure(doc, args) });
+        return { data: layerStructure(doc, args) };
       }
       data = layerAction(doc, args);
       break;
@@ -444,8 +443,17 @@ export function execute(raw, command, input) {
     default:
       throw Error("Unknown document action.");
   }
-  if (args.op === "list" || args.op === "presets" || (group === "comment" && args.op === "show")) return JSON.stringify({ data });
+  if (args.op === "list" || args.op === "presets" || (group === "comment" && args.op === "show")) return { data };
+  return { doc, data };
+}
+
+export function reply({ doc, data = null, failed }) {
+  if (!doc) return JSON.stringify({ data, failed });
   const content = JSON.stringify(doc, null, 2) + "\n";
   readDocument(content);
   return JSON.stringify({ data, content });
+}
+
+export function execute(raw, command, input) {
+  return reply(edit(readDocument(raw), JSON.parse(command), input));
 }

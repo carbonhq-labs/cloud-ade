@@ -378,6 +378,8 @@ To change an existing group, run `canvas export-jsx ID`, edit `data.jsx`, then u
 
 Apply several edits at one revision with `layer style ID width=240px height=80px borderRadius=12px`. Quote a pair with spaces. The single-property form `layer style ID width 240px` still works. Both forms also work under `canvas preview`.
 
+Send several edits in one command with `canvas batch -`, `--file edits.txt` or `--edits STRING`, one per line, each written as after `carbon canvas`. It takes page, layer, effect, token and import-svg lines, also as `canvas preview batch`. `card = layer add Frame PAGE` lets later lines write `{card}` for that ID. The batch saves once and undoes as one step. If one line fails, none apply and the error names it. Run `canvas batch --help` for an example. Requires v48.
+
 Use `canvas import-svg PAGE --file PATH`, `--markup STRING`, or `-` for stdin to import editable shapes. Use `canvas export-svg LAYER --out PATH` to save locally, or omit `--out` for JSON markup. Both commands also work under `canvas preview`.
 
 When implementing a canvas design in a codebase, use the exact exported layout, CSS and assets. Translate these values into the project's components, tokens and styling conventions. Use screenshots for visual verification. Do not estimate dimensions or colors from pixels.

@@ -1291,7 +1291,10 @@ var CanvasAgent = (function(exports) {
 		return p && [p.width, p.height].every((n) => Number.isFinite(n) && n > 0) && pixels(l.style.width) === p.width && pixels(l.style.height) === p.height && ["nonzero", "evenodd"].includes(p.fillRule) && (normalized.has(p.d) || normalizePath(p.d) === p.d && !!normalized.add(p.d));
 	}
 	function readDocument(raw) {
-		const doc = JSON.parse(raw);
+		return checkDocument(JSON.parse(raw));
+	}
+	/** Throws unless the document is sound. Of the layers, only `edited` are checked one by one. */
+	function checkDocument(doc, edited = doc?.elements) {
 		if (doc?.version !== 1 || !Array.isArray(doc.elements)) throw Error("Unsupported canvas format.");
 		doc.pages ??= [{
 			id: "page-1",
@@ -1304,7 +1307,7 @@ var CanvasAgent = (function(exports) {
 		const unique = (items) => new Set(items.map((i) => i.id)).size === items.length;
 		const normalized = /* @__PURE__ */ new Set();
 		const validEffect = (e) => e && validId(e.id) && effectTypes.includes(e.kind) && typeof e.enabled === "boolean" && strings(e.fields) && (e.kind !== "Stroke" || validStroke(e.fields)) && Object.entries(e.fields).every(([key, value]) => key === "image" ? !value || embeddedImage.test(value) : localCssValue(value)) && (e.stops === void 0 || Array.isArray(e.stops) && e.stops.every((s) => s && validId(s.id) && typeof s.color === "string" && typeof s.at === "string" && localCssValue(s.color) && localCssValue(s.at)) && unique(e.stops));
-		if (!Array.isArray(doc.pages) || !doc.pages.length || !Array.isArray(doc.tokens) || !doc.pages.every((p) => p && validId(p.id) && (p.icon === void 0 || pageIcons.includes(p.icon)) && typeof p.name === "string" && typeof p.background === "string" && localCssValue(p.background) && (p.strokes === void 0 || Array.isArray(p.strokes) && p.strokes.every((s) => s && validId(s.id) && Array.isArray(s.points) && s.points.length > 0 && s.points.every((pt) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite))) && unique(p.strokes)) && (p.comments === void 0 || Array.isArray(p.comments) && p.comments.every((c) => c && validId(c.id) && Number.isFinite(c.x) && Number.isFinite(c.y) && typeof c.text === "string" && (c.status === void 0 || ["open", "resolved"].includes(c.status)) && (c.author == null || typeof c.author === "string") && (c.timestamp == null || typeof c.timestamp === "string") && (c.replies === void 0 || Array.isArray(c.replies) && c.replies.every((r) => r && typeof r.text === "string" && typeof r.author === "string" && typeof r.timestamp === "string"))) && unique(p.comments)) && (p.opacity === void 0 || typeof p.opacity === "string" && localCssValue(p.opacity))) || !doc.tokens.every((t) => t && validId(t.id) && Object.hasOwn(tokenDefaults, t.kind) && typeof t.value === "string" && localCssValue(t.value) && typeof t.name === "string") || !doc.elements.every((l) => l && validId(l.id) && (l.parent === null || validId(l.parent)) && typeof l.name === "string" && typeof l.text === "string" && (l.group === void 0 || l.group === true && l.kind === "Frame") && (l.runs === void 0 || l.kind === "Text" && validRuns(l.text, l.runs)) && Number.isFinite(l.x) && Number.isFinite(l.y) && [
+		if (!Array.isArray(doc.pages) || !doc.pages.length || !Array.isArray(doc.tokens) || !doc.pages.every((p) => p && validId(p.id) && (p.icon === void 0 || pageIcons.includes(p.icon)) && typeof p.name === "string" && typeof p.background === "string" && localCssValue(p.background) && (p.strokes === void 0 || Array.isArray(p.strokes) && p.strokes.every((s) => s && validId(s.id) && Array.isArray(s.points) && s.points.length > 0 && s.points.every((pt) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite))) && unique(p.strokes)) && (p.comments === void 0 || Array.isArray(p.comments) && p.comments.every((c) => c && validId(c.id) && Number.isFinite(c.x) && Number.isFinite(c.y) && typeof c.text === "string" && (c.status === void 0 || ["open", "resolved"].includes(c.status)) && (c.author == null || typeof c.author === "string") && (c.timestamp == null || typeof c.timestamp === "string") && (c.replies === void 0 || Array.isArray(c.replies) && c.replies.every((r) => r && typeof r.text === "string" && typeof r.author === "string" && typeof r.timestamp === "string"))) && unique(p.comments)) && (p.opacity === void 0 || typeof p.opacity === "string" && localCssValue(p.opacity))) || !doc.tokens.every((t) => t && validId(t.id) && Object.hasOwn(tokenDefaults, t.kind) && typeof t.value === "string" && localCssValue(t.value) && typeof t.name === "string") || !edited.every((l) => l && validId(l.id) && (l.parent === null || validId(l.parent)) && typeof l.name === "string" && typeof l.text === "string" && (l.group === void 0 || l.group === true && l.kind === "Frame") && (l.runs === void 0 || l.kind === "Text" && validRuns(l.text, l.runs)) && Number.isFinite(l.x) && Number.isFinite(l.y) && [
 			"Frame",
 			"Rectangle",
 			"Text",
@@ -3555,6 +3558,82 @@ var CanvasAgent = (function(exports) {
 				throw tooLarge();
 			}
 		}
+	}
+	//#endregion
+	//#region src/components/canvases/batch.js
+	var reference = /^((?:[\w-]+=)?@?)\{([A-Za-z_][\w-]*)((?:\.[\w-]+)*)\}$/;
+	var literal = /* @__PURE__ */ new Set([
+		"name",
+		"text",
+		"markup",
+		"code",
+		"css"
+	]);
+	function lookup(names, name, path) {
+		const named = names.get(name);
+		if (!named) throw Error(`No earlier edit is named "${name}".`);
+		if (!path && !named.id) throw Error(`The edit named "${name}" returned no ID.`);
+		if (!path) return named.id;
+		let value = named.data;
+		for (const key of path.slice(1).split(".")) value = value?.[key] ?? value?.[names.get(key)?.id];
+		if (typeof value !== "string") throw Error(`The edit named "${name}" returned no ID at "${path.slice(1)}".`);
+		return value;
+	}
+	function withIds(value, names, key) {
+		if (literal.has(key)) return value;
+		if (Array.isArray(value)) return value.map((item) => withIds(item, names));
+		if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withIds(v, names, k)]));
+		if (typeof value !== "string") return value;
+		if (key === "style" || key === "runs") return JSON.stringify(withIds(JSON.parse(value), names));
+		const match = reference.exec(value);
+		return match ? match[1] + lookup(names, match[2], match[3]) : value;
+	}
+	/**
+	* Runs edits in order on one document. Yields each with its names filled in and takes back its
+	* outcome, so the board can apply one with `await` where QuickJS cannot.
+	*/
+	function* batch(doc, { edits }, inputs) {
+		const names = /* @__PURE__ */ new Map(), results = [];
+		let edited = false;
+		for (const [index, { name, command }] of edits.entries()) try {
+			if (names.has(name)) throw Error(`An earlier edit is already named "${name}".`);
+			const args = withIds(command.args, names);
+			const before = new Set(doc.elements);
+			const outcome = yield {
+				doc,
+				command: {
+					...command,
+					args
+				},
+				input: inputs[index],
+				index
+			};
+			if (outcome.doc) {
+				doc = outcome.doc;
+				edited = true;
+				checkDocument(doc, doc.elements.filter((l) => !before.has(l) || l.id === args.id || l.id === args.layer));
+			}
+			const data = JSON.parse(JSON.stringify(outcome.data));
+			results.push(data);
+			if (name) names.set(name, {
+				data,
+				id: data.id ?? data.ids?.[0] ?? data.root ?? data.copies?.[0]?.id
+			});
+		} catch (error) {
+			if (!(error instanceof Error) || error.name === "InternalError") throw error;
+			return { failed: {
+				edit: index,
+				message: error.message
+			} };
+		}
+		const ids = Object.fromEntries(Array.from(names, ([name, { id }]) => [name, id]));
+		return {
+			doc: edited ? doc : void 0,
+			data: {
+				ids,
+				results
+			}
+		};
 	}
 	//#endregion
 	//#region src/components/canvases/layerStructure.js
@@ -30002,12 +30081,11 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		items.push(entry);
 		return { id: entry.id };
 	}
-	function execute(raw, command, input) {
-		const doc = readDocument(raw);
-		const { group, args } = JSON.parse(command);
+	/** Applies one command. The outcome carries `doc` only where the command edits. */
+	function edit(doc, { group, args }, input) {
 		let data;
 		switch (group) {
-			case "export-svg": return JSON.stringify({ data: { markup: exportSvg(doc, args.id) } });
+			case "export-svg": return { data: { markup: exportSvg(doc, args.id) } };
 			case "import-figma": {
 				item(doc.pages, args.page);
 				const { layers, tokens, root, warnings } = importFigma(JSON.parse(input), args);
@@ -30046,9 +30124,9 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 						if (family) families.add(family);
 					}
 				}
-				return JSON.stringify({ data: { families: [...families] } });
+				return { data: { families: [...families] } };
 			}
-			case "read": return JSON.stringify({ data: doc });
+			case "read": return { data: doc };
 			case "page":
 				data = pageAction(doc, args);
 				break;
@@ -30057,7 +30135,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 					"tree",
 					"find",
 					"info"
-				].includes(args.op) || args.op === "list" && args.parent != null) return JSON.stringify({ data: layerStructure(doc, args) });
+				].includes(args.op) || args.op === "list" && args.parent != null) return { data: layerStructure(doc, args) };
 				data = layerAction(doc, args);
 				break;
 			case "effect":
@@ -30074,7 +30152,17 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				break;
 			default: throw Error("Unknown document action.");
 		}
-		if (args.op === "list" || args.op === "presets" || group === "comment" && args.op === "show") return JSON.stringify({ data });
+		if (args.op === "list" || args.op === "presets" || group === "comment" && args.op === "show") return { data };
+		return {
+			doc,
+			data
+		};
+	}
+	function reply({ doc, data = null, failed }) {
+		if (!doc) return JSON.stringify({
+			data,
+			failed
+		});
 		const content = JSON.stringify(doc, null, 2) + "\n";
 		readDocument(content);
 		return JSON.stringify({
@@ -31163,14 +31251,6 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	function requireValue(ok, message) {
 		if (!ok) throw Error(message);
 	}
-	function result(doc, data) {
-		const content = JSON.stringify(doc, null, 2) + "\n";
-		readDocument(content);
-		return JSON.stringify({
-			data,
-			content
-		});
-	}
 	function selected(doc, id) {
 		const layer = doc.elements.find((l) => l.id === id);
 		requireValue(layer, "Unknown layer: " + id);
@@ -31217,7 +31297,10 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			layer = drawnVector(a.page, a.parent, [path], 0, true);
 		}
 		doc.elements.push(layer);
-		return result(doc, { id: layer.id });
+		return {
+			doc,
+			data: { id: layer.id }
+		};
 	}
 	function editPoint(doc, layer, paths, a) {
 		const path = paths[a.subpath], p = path?.points[a.index];
@@ -31288,7 +31371,10 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			requireValue(Number.isInteger(a.index) && rows[a.index], "Section index is out of range.");
 			layer.effects = reorder(layer.effects, kinds, rows.indexOf(effect), a.index);
 		}
-		return result(doc, { id: effect.id });
+		return {
+			doc,
+			data: { id: effect.id }
+		};
 	}
 	/**
 	* The headless board can't run components, so a React layer that hugs its content
@@ -31318,20 +31404,20 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		validateMeasurement(doc, [layer], exporting);
 		return measureExport(doc, layer, board, origin);
 	}
-	function apply(raw, command, input, board, parsed) {
-		const { group, args: a } = JSON.parse(command);
-		if (group === "fill-image") return JSON.stringify({ data: fillImage(selected(readDocument(raw), a.id), a.effect) });
+	function apply(doc, command, input, board) {
+		const { group, args: a } = command;
+		if (group === "fill-image") return { data: fillImage(selected(doc, a.id), a.effect) };
 		if (group === "export-jsx" || group === "styles") {
-			const doc = parsed ?? readDocument(raw);
-			if (group === "export-jsx") return JSON.stringify({ data: exportCode(doc, selected(doc, a.id), a) });
+			if (group === "export-jsx") return { data: exportCode(doc, selected(doc, a.id), a) };
 			const remaining = new Set(a.ids);
 			const styles = Object.create(null);
 			const layers = new Map(doc.elements.map((layer) => [layer.id, layer]));
-			validateMeasurement(doc, Array.from(remaining, (id) => {
+			const requested = Array.from(remaining, (id) => {
 				const layer = layers.get(id);
 				requireValue(layer, "Unknown layer: " + id);
 				return layer;
-			}), false);
+			});
+			validateMeasurement(doc, requested, false);
 			for (const id of remaining) measureExport(doc, layers.get(id), board, "border", (nodes) => {
 				for (const [key, node] of nodes) {
 					if (!remaining.delete(key)) continue;
@@ -31347,15 +31433,15 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 					styles[key] = values;
 				}
 			});
-			return JSON.stringify({ data: styles });
+			return { data: styles };
 		}
-		if (group === "effect" && ["opacity", "reorder"].includes(a.op)) return effectEdit(readDocument(raw), a);
-		if (group !== "layer" && !(group === "export-svg" && board)) return execute(raw, command, input);
+		if (group === "effect" && ["opacity", "reorder"].includes(a.op)) return effectEdit(doc, a);
+		if (group !== "layer" && !(group === "export-svg" && board)) return edit(doc, command, input);
 		if ([
 			"shape",
 			"pen",
 			"pencil"
-		].includes(a.op)) return draw(readDocument(raw), a);
+		].includes(a.op)) return draw(doc, a);
 		if (group !== "export-svg" && ![
 			"measure",
 			"points",
@@ -31374,8 +31460,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			"color-opacity",
 			"radius",
 			"replace-color"
-		].includes(a.op)) return execute(raw, command, input);
-		let doc = parsed ?? readDocument(raw);
+		].includes(a.op)) return edit(doc, command, input);
 		const layer = selected(doc, a.id), parent = doc.elements.find((l) => l.id === layer.parent);
 		const update = (fn) => {
 			doc = editLayer(doc, layer, fn);
@@ -31388,21 +31473,21 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			}
 		}));
 		const measure = () => measureHeadless(doc, layer, board);
-		if (group === "export-svg") return JSON.stringify({ data: { markup: exportSvg(doc, layer.id, measureHeadless(doc, layer, board, "border", true)) } });
+		if (group === "export-svg") return { data: { markup: exportSvg(doc, layer.id, measureHeadless(doc, layer, board, "border", true)) } };
 		switch (a.op) {
 			case "measure": {
 				const box = measure().get(layer.id);
-				return JSON.stringify({ data: parent ? box : {
+				return { data: parent ? box : {
 					...box,
 					x: layer.x,
 					y: layer.y
-				} });
+				} };
 			}
 			case "points":
 			case "point": {
 				requireValue(layer.path, "Choose a Vector layer.");
 				const paths = editablePaths(layer.path.d);
-				if (a.op === "points") return JSON.stringify({ data: paths });
+				if (a.op === "points") return { data: paths };
 				doc = editPoint(doc, layer, paths, a);
 				break;
 			}
@@ -31553,34 +31638,114 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 					children.get(l.parent).push(l);
 				}
 				const { ids, entries } = selectionPaint(children, layer);
-				if (a.op === "colors") return JSON.stringify({ data: entries.map(({ key, value, uses }) => ({
+				if (a.op === "colors") return { data: entries.map(({ key, value, uses }) => ({
 					key,
 					value,
 					uses
-				})) });
+				})) };
 				const old = a.old ?? a.color;
 				const match = entries.find((e) => e.key === (old.startsWith("@") ? old : colorKey(old)));
-				if (!match) return JSON.stringify({ data: { id: layer.id } });
+				if (!match) return { data: { id: layer.id } };
 				const next = a.op === "color-opacity" ? alpha(match.value, a.percent, doc.tokens) : a.new;
 				requireValue(next.startsWith("@") ? doc.tokens.some((t) => t.kind === "Color" && "@" + t.id === next) : localCssValue(next) && CSS.supports("color", next), "Choose a CSS color or an existing Color token.");
 				doc = replacePaint(doc, ids, match.raws, next);
 				break;
 			}
 		}
-		return result(doc, { id: layer.id });
+		return {
+			doc,
+			data: { id: layer.id }
+		};
 	}
 	function run(raw, command, input) {
-		return apply(raw, command, input, null);
+		const doc = readDocument(raw);
+		command = JSON.parse(command);
+		if (command.group !== "batch") return reply(apply(doc, command, input, null));
+		const edits = batch(doc, command.args, JSON.parse(input));
+		let step = edits.next();
+		while (!step.done) {
+			const { doc, command, input } = step.value;
+			let outcome;
+			try {
+				outcome = apply(doc, command, input, null);
+			} catch (error) {
+				step = edits.throw(error);
+				continue;
+			}
+			step = edits.next(outcome);
+		}
+		return reply(step.value);
+	}
+	var adds = ({ group, args }) => group === "layer" && [
+		"duplicate",
+		"html",
+		"media"
+	].includes(args.op);
+	/** Weighing the document costs as much as saving it, so small additions wait for the last one. */
+	async function renderBatch(doc, args, inputs, board, location) {
+		const last = args.edits.findLastIndex(({ command }) => adds(command));
+		const edits = batch(doc, args, inputs);
+		let step = edits.next(), added = 0;
+		while (!step.done) {
+			const { doc, command, input, index } = step.value;
+			let outcome;
+			try {
+				const before = new Set(doc.elements);
+				outcome = await renderEdit(doc, command, input, board);
+				if (adds(command)) {
+					added += JSON.stringify(outcome.doc.elements.filter((l) => !before.has(l))).length;
+					if (index === last || added > 1 << 20) {
+						await checkCanvasImportSize(outcome.doc, location, true);
+						added = 0;
+					}
+				}
+			} catch (error) {
+				step = edits.throw(error);
+				continue;
+			}
+			step = edits.next(outcome);
+		}
+		return step.value;
+	}
+	async function renderEdit(doc, command, input, board) {
+		const { group, args } = command;
+		if (["styles", "export-svg"].includes(group) || [
+			"measure",
+			"align",
+			"sizing",
+			"flow",
+			"media"
+		].includes(args.op)) await loadBoardFonts(doc);
+		if (group === "layer" && args.op === "html") return {
+			doc,
+			data: { ids: importHtml(doc, args) }
+		};
+		if (group === "layer" && args.op === "media") {
+			const bytes = Uint8Array.fromBase64(input);
+			const { layers, root, dropped } = await importMedia(new File([bytes], args.path.split(/[\\/]/).pop()), args.page, args.parent);
+			const layer = layers.find((l) => l.id === root);
+			const parent = args.parent && selected(doc, args.parent);
+			const box = parent && measureHeadless(doc, parent, board, "border").get(parent.id);
+			const width = box?.width ?? board.clientWidth, height = box?.height ?? board.clientHeight;
+			fitMedia(layer, box?.innerWidth ?? width, box?.innerHeight ?? height);
+			layer.x = args.x ?? (width - parseFloat(layer.style.width)) / 2;
+			layer.y = args.y ?? (height - parseFloat(layer.style.height)) / 2;
+			doc.elements.push(...layers);
+			return {
+				doc,
+				data: {
+					id: root,
+					layers: layers.map((l) => l.id),
+					dropped
+				}
+			};
+		}
+		return apply(doc, command, input, board);
 	}
 	async function render(raw, command, input, size, location, font) {
 		const doc = readDocument(raw);
-		const { group, args } = JSON.parse(command);
-		if (group === "layer" && args.op === "duplicate") {
-			const { elements, copies } = duplicateLayer(doc, args);
-			doc.elements = elements;
-			await checkCanvasImportSize(doc, location, true);
-			return result(doc, { copies });
-		}
+		command = JSON.parse(command);
+		const { group, args } = command;
 		const fonts = document.createElement("style");
 		fonts.textContent = carbon_sans_default + geist_default + geist_mono_default;
 		document.head.append(fonts);
@@ -31599,37 +31764,10 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			await loadBoardFonts(doc);
 			return globalThis.CanvasCapture.prepare(doc, board, group, args);
 		}
-		if (["styles", "export-svg"].includes(group) || [
-			"measure",
-			"align",
-			"sizing",
-			"flow",
-			"media"
-		].includes(args.op)) await loadBoardFonts(doc);
-		if (group === "layer" && args.op === "html") {
-			const ids = importHtml(doc, args);
-			await checkCanvasImportSize(doc, location, true);
-			return result(doc, { ids });
-		}
-		if (group === "layer" && args.op === "media") {
-			const bytes = Uint8Array.fromBase64(input);
-			const { layers, root, dropped } = await importMedia(new File([bytes], args.path.split(/[\\/]/).pop()), args.page, args.parent);
-			const layer = layers.find((l) => l.id === root);
-			const parent = args.parent && selected(doc, args.parent);
-			const box = parent && measureHeadless(doc, parent, board, "border").get(parent.id);
-			const width = box?.width ?? board.clientWidth, height = box?.height ?? board.clientHeight;
-			fitMedia(layer, box?.innerWidth ?? width, box?.innerHeight ?? height);
-			layer.x = args.x ?? (width - parseFloat(layer.style.width)) / 2;
-			layer.y = args.y ?? (height - parseFloat(layer.style.height)) / 2;
-			doc.elements.push(...layers);
-			await checkCanvasImportSize(doc, location, true);
-			return result(doc, {
-				id: root,
-				layers: layers.map((l) => l.id),
-				dropped
-			});
-		}
-		return apply(raw, command, input, board, doc);
+		if (group === "batch") return reply(await renderBatch(doc, args, JSON.parse(input), board, location));
+		const outcome = await renderEdit(doc, command, input, board);
+		if (adds(command)) await checkCanvasImportSize(outcome.doc, location, true);
+		return reply(outcome);
 	}
 	async function loadBoardFonts(doc) {
 		const text = /* @__PURE__ */ new Set(" M");

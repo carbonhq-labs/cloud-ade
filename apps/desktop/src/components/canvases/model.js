@@ -306,7 +306,10 @@ function validPath(l, normalized) {
   );
 }
 export function readDocument(raw) {
-  const doc = JSON.parse(raw);
+  return checkDocument(JSON.parse(raw));
+}
+/** Throws unless the document is sound. Of the layers, only `edited` are checked one by one. */
+export function checkDocument(doc, edited = doc?.elements) {
   if (doc?.version !== 1 || !Array.isArray(doc.elements)) throw Error("Unsupported canvas format.");
   doc.pages ??= [
     {
@@ -397,7 +400,7 @@ export function readDocument(raw) {
         localCssValue(t.value) &&
         typeof t.name === "string",
     ) ||
-    !doc.elements.every(
+    !edited.every(
       (l) =>
         l &&
         validId(l.id) &&
