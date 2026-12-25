@@ -2021,6 +2021,51 @@ mod preview_tests {
     }
 
     #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_canvas_the_layers_list_damaged_opens_repaired_and_undo_puts_it_back() -> Result<()> {
+        let Some(base) = in_own_home("a_canvas_the_layers_list_damaged_opens_repaired_and_undo_puts_it_back")? else {
+            return Ok(());
+        };
+        let project = std::fs::canonicalize(base.join("project"))?.to_string_lossy().into_owned();
+        crate::projects::add_project(&project).await?;
+        let sink = Sink::new(|_, _| {});
+        let run = |canvas: &str, command: Value| {
+            let req: CanvasRequest = serde_json::from_value(json!({
+                "project": project, "folder": "", "canvas": canvas, "revision": null, "command": command,
+            })).unwrap();
+            request(req, &sink)
+        };
+        for (damaged, id) in [
+            (include_str!("../../src/components/canvases/fixtures/damaged/dropped-on-rectangle.canvas.json"), "label"),
+            (include_str!("../../src/components/canvases/fixtures/damaged/frame-stored-twice.canvas.json"), "header"),
+        ] {
+            let name = run("", json!({"group":"create"})).await?["name"].as_str().unwrap().to_owned();
+            let path = format!("{project}/canvases/{name}.canvas.json");
+            // An agent's own step from before the damage. Its undo no longer fits the file.
+            run(&name, json!({"group":"token","args":{"op":"add","kind":"Color","name":"ink","value":"#112233"}})).await?;
+            std::fs::write(&path, damaged)?;
+            assert!(run(&name, json!({"group":"undo"})).await.is_err());
+
+            let read = run(&name, json!({"group":"read"})).await?;
+            assert!(!read["repaired"].as_array().unwrap().is_empty(), "{read}");
+            assert_eq!(read["revision"], json!(revision(damaged)));
+            assert_eq!(std::fs::read_to_string(&path)?, damaged, "reading changed the file");
+
+            let refused = json!({"group":"layer","args":{"op":"parent","id":id,"parent":id}});
+            assert!(run(&name, refused).await.is_err());
+            assert_eq!(std::fs::read_to_string(&path)?, damaged, "a refused edit changed the file");
+
+            let rename = json!({"group":"layer","args":{"op":"rename","id":id,"name":"Renamed"}});
+            assert!(run(&name, rename).await?["repaired"].is_array());
+            let sound = run(&name, json!({"group":"read"})).await?;
+            assert!(sound.get("repaired").is_none(), "{sound}");
+            run(&name, json!({"group":"undo"})).await?;
+            assert_eq!(std::fs::read_to_string(&path)?, damaged);
+        }
+        Ok(())
+    }
+
+    #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
     #[tokio::test]
     async fn an_unfinished_draft_waits_for_the_reader_or_its_agent() -> Result<()> {
         use crate::events::ApprovalPolicy;
