@@ -22,7 +22,7 @@ export async function readCanvas(args: CanvasLocation) {
   return decodeCanvas(raw);
 }
 
-type CanvasReply = string | { content?: string; unchanged?: boolean; preview?: string; owner?: string; waiting?: string };
+type CanvasReply = string | { content?: string; unchanged?: boolean; preview?: string; owner?: string; waiting?: string; merges?: boolean };
 
 /** What the caller already holds: a file goes by its hash, a shared canvas by the service's revision. */
 type KnownCanvas = { sharedRevision?: number; revision(): Promise<string | undefined> };
@@ -36,7 +36,7 @@ export async function readCanvasWithPreview(args: CanvasLocation, known?: KnownC
   if (shared) {
     requireCanvasAccess(shared.user, shared.workspace);
     const reply = await request<{ body?: string; revision?: number; unchanged?: boolean }>("sharedRead", { ...shared, known: known?.sharedRevision });
-    return { content: reply.unchanged ? null : reply.body!, sharedRevision: reply.revision, preview: null, owner: null, waiting: null };
+    return { content: reply.unchanged ? null : reply.body!, sharedRevision: reply.revision, preview: null, owner: null, waiting: null, merges: false };
   }
   const result = await invoke<CanvasReply>("read_canvas_document", {
     ...args,
@@ -45,19 +45,25 @@ export async function readCanvasWithPreview(args: CanvasLocation, known?: KnownC
     includeWaiting: true,
     known: await known?.revision(),
   });
-  if (typeof result === "string") return { content: await decodeCanvas(result), preview: null, owner: null, waiting: null };
+  if (typeof result === "string") return { content: await decodeCanvas(result), preview: null, owner: null, waiting: null, merges: false };
   const [content, preview] = await Promise.all([
     result.unchanged ? null : decodeCanvas(result.content!),
     result.preview ? decodeCanvas(result.preview) : null,
   ]);
   // `owner` is the session drafting the preview; a server from before CBN-269 sends none.
   // `waiting` names a draft its agent left unfinished. Without a preview, the canvas has changed since.
-  return { content, preview, owner: result.owner ?? null, waiting: result.waiting ?? null };
+  // `merges`: this server keeps a draft whose canvas changes under it (#175). An older one ends it.
+  return { content, preview, owner: result.owner ?? null, waiting: result.waiting ?? null, merges: result.merges ?? false };
 }
 
 /** Keeps or discards the unfinished draft `waiting` names. */
 export function settleCanvasDraft({ projectPath, folder, name }: CanvasLocation, waiting: string, keep: boolean) {
   return invoke<void>("settle_canvas_draft", { projectPath, folder, name, waiting, keep });
+}
+
+/** Stops an agent mid-draft. What it drafted waits for Keep or Discard, and its turn can't add to it. */
+export function stopCanvasDraft({ projectPath, folder, name }: CanvasLocation) {
+  return invoke<void>("stop_canvas_draft", { projectPath, folder, name });
 }
 
 function decodeCanvas(raw: string) {

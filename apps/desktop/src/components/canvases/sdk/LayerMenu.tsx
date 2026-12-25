@@ -75,7 +75,8 @@ export function LayerMenu({ children }: { children: ReactElement }) {
 }
 
 function LayerMenuItems() {
-  const { api, doc, selected, locked } = useEditorState();
+  const { api, doc, selected, locked: frozen } = useEditorState();
+  const locked = frozen || api.holds(selected);
   const { copyLayers } = useTransfer();
   const hidden = selected.some((id) => byId(doc).get(id)?.style.visibility === "hidden");
   return (
