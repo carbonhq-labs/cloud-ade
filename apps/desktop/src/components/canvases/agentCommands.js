@@ -6,11 +6,14 @@ import { boardLayerStyle, degrees, duplicateLayer, editedContent, localCssValue,
 import { checkCanvasImportSize } from "./canvasSave";
 import { isLayerDamage, openDocument } from "./openable";
 import { execute } from "./documentCommands";
-import { alignedOffset, columnsValue, flipVector, flowOf, gapPatch, paddingPatch, padPatch, rotated, sizingOf, switchFlow, withSizing } from "./layoutModel";
+import { alignedOffset, columnsValue, flowOf, gapPatch, paddingPatch, padPatch, rotated, sizingOf, switchFlow, withSizing } from "./layoutModel";
 import { changeShapeCount, isShapeTool, newShape } from "./shapeTools";
 import { pencilFit } from "./pencilFit";
 import { dragHandle, drawnVector, editablePaths, editedLayer, split, sub, togglePoint, translate } from "./vectorEdit";
 import { editLayer } from "./layerEdit";
+import { wrapSelection } from "./layerSelection";
+import { fitPaths } from "./sdk/doc";
+import { flipSelection } from "./sdk/transform";
 import { measureExport } from "./measureExport";
 import { exportCode, fillImage } from "./codeExport";
 import { exportSvg } from "./svgExport";
@@ -168,6 +171,17 @@ function measureHeadless(doc, layer, board, origin = "padding", exporting = fals
   return measureExport(doc, layer, board, origin);
 }
 
+/** The editor's own Group and Frame, measured on the headless board. */
+function wrap(raw, doc, a, board) {
+  const ids = [...new Set(a.ids)];
+  const layers = ids.map(id => selected(doc, id));
+  requireValue(layers.length > 1, "Choose two or more layers.");
+  requireValue(layers.every(l => l.page === layers[0].page), "Choose layers on one page.");
+  const wrapped = wrapSelection(doc, layers[0].page, ids, board, a.op === "group" ? "Group" : "Frame",
+    () => validateMeasurement(doc, layers, false));
+  return result(raw, fitPaths(wrapped.doc, doc), { ids: wrapped.ids });
+}
+
 function apply(raw, command, input, board, parsed) {
   const { group, args: a } = JSON.parse(command);
   if (group === "fill-image") return JSON.stringify({ data: fillImage(selected(readDocument(raw), a.id), a.effect) });
@@ -205,6 +219,7 @@ function apply(raw, command, input, board, parsed) {
   if (group === "effect" && ["opacity","reorder"].includes(a.op)) return effectEdit(raw, a);
   if (group !== "layer" && !(group === "export-svg" && board)) return execute(raw, command, input);
   if (["shape","pen","pencil"].includes(a.op)) return draw(raw, a);
+  if (["group","frame"].includes(a.op)) return wrap(raw, parsed ?? readDocument(raw), a, board);
   const handled = ["measure", "points", "point", "shape-count", "fill-rule", "flip", "rotate", "align", "flow", "padding", "gap", "layout-align", "sizing", "colors", "color-opacity", "radius", "replace-color"];
   if (group !== "export-svg" && !handled.includes(a.op)) return execute(raw, command, input);
 
@@ -232,8 +247,9 @@ function apply(raw, command, input, board, parsed) {
       update(l => ({ ...l, path: { ...l.path, fillRule: a.rule } }));
       break;
     case "flip":
-      requireValue(layer.path && ["horizontal","vertical"].includes(a.direction), "Choose a vector and flip direction.");
-      update(l => flipVector(l, a.direction === "horizontal"));
+      requireValue(["horizontal","vertical"].includes(a.direction), "Choose horizontal or vertical.");
+      // One layer turns about its own center, so no box is needed.
+      doc = fitPaths(flipSelection(doc, [layer.id], a.direction === "horizontal", () => undefined), doc);
       break;
     case "rotate": style({ rotate: rotated(layer.style.rotate, a.angle) }); break;
     case "align": {
@@ -380,7 +396,7 @@ async function renderSound(raw, command, input, size, location, font) {
     return globalThis.CanvasCapture.prepare(doc, board, group, args);
   }
   // measureExport reads synchronously, so its first layout must already have the app's webfonts.
-  const geometry = ["styles", "export-svg"].includes(group) || ["measure", "align", "sizing", "flow", "media"].includes(args.op);
+  const geometry = ["styles", "export-svg"].includes(group) || ["measure", "align", "sizing", "flow", "media", "group", "frame"].includes(args.op);
   if (geometry) await loadBoardFonts(doc);
   if (group === "layer" && args.op === "html") {
     const ids = importHtml(doc, args);

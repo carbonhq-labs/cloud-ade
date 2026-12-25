@@ -1,6 +1,6 @@
-import { newLayer, pixels, uid, usesFlow, type Document, type Layer, type LayerKind } from "@/components/canvases/document";
-import { isShapeTool, newShape, type ShapeTool } from "@/components/canvases/shapeTools";
-import { resizePath } from "@/components/canvases/vectorPath.js";
+import { newLayer, pixels, uid, usesFlow, type Document, type Layer, type LayerKind } from "../document";
+import { isShapeTool, newShape, type ShapeTool } from "../shapeTools";
+import { resizePath } from "../vectorPath.js";
 
 export type Point = { x: number; y: number };
 export type Box = Point & { width: number; height: number };
