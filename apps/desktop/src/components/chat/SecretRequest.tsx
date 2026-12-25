@@ -6,6 +6,7 @@ import { inputClassName } from "@/components/ui/input";
 import Spinner from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { savedLoginValue } from "@/lib/passwords";
 import { cn } from "@/lib/utils";
 
 /// Where the hand-off goes. Mirrors the backend's request metadata, so the
@@ -62,6 +63,8 @@ export type SecretRequestView = {
   /// What was chosen, read on terminal states. The switch always starts off.
   keepFile: boolean;
   keepBlocked?: string;
+  /// Logins saved in the browser for this site, usable in place of typing.
+  saved?: { id: string; label: string }[];
 };
 
 /// The agent asking for a credential it must not see.
@@ -185,6 +188,28 @@ function PendingForm({
   return (
     <form ref={formRef} data-secret-request onSubmit={submit} autoComplete="off" className="ph-no-capture mt-3 flex flex-col gap-3">
       <div className="flex max-w-md flex-col gap-2.5">
+        {!!request.saved?.length && (
+          <div role="group" aria-label="Saved passwords" className="flex flex-wrap items-center gap-1.5">
+            {request.saved.map((login) => (
+              <Button
+                key={login.id}
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 max-w-full"
+                disabled={sent !== null || expired}
+                onClick={() => {
+                  setSent("submit");
+                  formRef.current?.reset();
+                  setFilled({});
+                  onSubmit(Object.fromEntries(fields.map((field) => [field.id, savedLoginValue(login.id)])), { keepFile: false });
+                }}
+              >
+                <span className="truncate">{login.label}</span>
+              </Button>
+            ))}
+          </div>
+        )}
         {fields.map((field) => (
           <MaskedField
             key={field.id}
