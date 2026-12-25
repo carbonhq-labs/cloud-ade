@@ -22,6 +22,8 @@ export type Layer = {
   kind: LayerKind;
   group?: true;
   lockedRatio?: number;
+  /** Kept from being picked, moved or edited on the board, with everything inside it. Agents' commands still work. */
+  locked?: boolean;
   name: string;
   text: string;
   runs?: TextRun[];

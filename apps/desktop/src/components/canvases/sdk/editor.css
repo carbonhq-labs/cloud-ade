@@ -195,6 +195,35 @@
 .cs-row[data-hovered] { box-shadow: inset 0 0 0 1px var(--ring); }
 .cs-row[data-selected] { background: color-mix(in srgb, var(--ring) 22%, transparent); }
 .cs-row[data-moving] { opacity: 0.5; }
+.cs-around > [data-name] { color: var(--muted-foreground); }
+.cs-tree .cs-tree-search { width: 100%; margin: 0; }
+.cs-none { padding: 4px 2px; color: var(--muted-foreground); }
+.cs-row-name {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  margin-left: -4px;
+  padding: 0 3px;
+  border-radius: var(--radius-sm);
+  outline: 1px solid var(--ring);
+  background: var(--background);
+  /* The row's own `none` reaches in here, and WebKit then takes no typing. */
+  -webkit-user-select: text;
+  user-select: text;
+}
+.cs-row .cs-row-end { display: flex; flex-shrink: 0; align-items: center; gap: 4px; margin-left: auto; overflow: visible; }
+.cs-lock {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-sm);
+}
+.cs-lock:hover:not(:disabled) svg { color: var(--foreground); }
+/* An open lock shows only on the row under the pointer; a closed one always. */
+.cs-lock:not([data-on]) { opacity: 0; }
+.cs-row:hover .cs-lock:not(:disabled) { opacity: 1; }
+.cs-row .cs-held { width: 18px; opacity: 0.45; }
 .cs-fold {
   display: grid;
   flex-shrink: 0;
@@ -260,9 +289,21 @@ button.cs-fold:hover { color: var(--foreground); }
 }
 .cs-mirroring { display: flex; width: 100%; }
 .cs-mirroring .cs-icon { flex: 1; }
+.cs-zoom-menu {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 30px;
+  padding-right: 6px;
+  border-radius: var(--radius-md);
+  color: var(--muted-foreground);
+}
+.cs-zoom-menu:is(:hover, [data-state="open"]) { background: var(--muted); }
+.cs-zoom-menu:is(:hover, [data-state="open"]) .cs-zoom { color: var(--foreground); }
+.cs-zoom-menu:focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
 .cs-zoom {
   min-width: 44px;
-  padding: 0 6px;
+  padding: 0 0 0 6px;
   font-variant-numeric: tabular-nums;
   color: var(--muted-foreground);
   text-align: right;
@@ -310,6 +351,11 @@ button.cs-fold:hover { color: var(--foreground); }
 .cs-layer[data-lifted] { will-change: transform; }
 /* `--px` is set on the layer itself while it is ringed; see `ringed` in primitive.ts. */
 .cs-layer[data-lassoed] { box-shadow: 0 0 0 var(--px) var(--ring); }
+/* A press on a locked layer reaches what lies under it, as in Figma. Ask still points at one, and so
+   does a right-click, which holds `data-reach` while it looks (see LayerMenu). A path takes presses
+   through its own attribute, so it is named here. */
+.cs-board:not([data-tool="Ask"], [data-reach]) .cs-layer[data-locked] { pointer-events: none !important; }
+.cs-board:not([data-tool="Ask"], [data-reach]) .cs-layer[data-locked] .cs-vector path { pointer-events: none; }
 .cs-text { display: block; outline: none; min-width: 1ch; }
 .cs-text[contenteditable] { cursor: text; caret-color: currentColor; }
 .cs-vector { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
@@ -411,6 +457,7 @@ button.cs-fold:hover { color: var(--foreground); }
   pointer-events: auto;
   user-select: none;
 }
+.cs-board:not([data-reach]) .cs-frame-name[data-locked] > span { pointer-events: none; }
 .cs-frame-name[data-selected] > span { color: var(--select); }
 .cs-guide[data-axis="y"] { border-left: var(--px) solid var(--snap); translate: calc(-0.5 * var(--px)) 0; }
 .cs-guide[data-axis="x"] { border-top: var(--px) solid var(--snap); translate: 0 calc(-0.5 * var(--px)); }
@@ -532,13 +579,16 @@ button.cs-fold:hover { color: var(--foreground); }
 }
 .cs-icon:hover:not(:disabled) { background: var(--background); }
 .cs-icon:disabled { opacity: 0.35; }
+.cs-spread { align-items: center; justify-content: center; }
+.cs-spread:hover:not(:disabled) { background: color-mix(in srgb, var(--foreground) 8%, var(--muted)); }
+.cs-spread:disabled { opacity: 0.35; }
 .cs-inspector :is(.cs-icon, .ce-icon)[aria-pressed="true"] {
   color: var(--accent-mention);
   background: color-mix(in srgb, var(--ring) 15%, var(--background));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ring) 26%, transparent);
 }
 .cs-inspector .ce-icon[aria-pressed="mixed"] { outline: 1px dashed var(--muted-foreground); }
-.cs-inspector :is(.cs-icon, .cs-icon-action, .ce-icon, .cs-cell, .cs-mode, .cia-blend, .cs-input):focus-visible {
+.cs-inspector :is(.cs-icon, .cs-spread, .cs-icon-action, .ce-icon, .cs-cell, .cs-mode, .cia-blend, .cs-input):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -1px;
 }
@@ -725,6 +775,7 @@ button.cs-fold:hover { color: var(--foreground); }
   color: var(--muted-foreground);
 }
 .cs-icon-action:hover:not(:disabled) { background: var(--muted); color: var(--foreground); }
+.cs-icon-action[aria-pressed="true"] { background: var(--muted); color: var(--foreground); }
 .cs-icon-action:disabled { opacity: 0.4; }
 /* The page list keeps its own row padding. */
 .cs-pages-section { padding-inline: 0; }

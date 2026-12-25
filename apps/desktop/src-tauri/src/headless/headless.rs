@@ -507,7 +507,7 @@ async fn render_in_tab(engine: &str, entry: &str, args: &Value, size: [u16; 2], 
                 }
             };
             let bytes = reply["data"].as_str().ok_or_else(|| Unrendered::Refused("Missing canvas file".into()))?;
-            return Ok(json!({"data":{"bytes":bytes}}).to_string());
+            return Ok(json!({"data":{"bytes":bytes},"repaired":value["repaired"]}).to_string());
         }
         value.as_str().map(str::to_owned).ok_or_else(|| Unrendered::Refused("Missing Canvas renderer result".into()))
     }.await;

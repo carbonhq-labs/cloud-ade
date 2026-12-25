@@ -18,6 +18,30 @@ function matchesGlob(name, pattern) {
   return j === glob.length;
 }
 
+// A layer is locked with the frame round it, which its own key doesn't say.
+function isLocked(layers, layer) {
+  for (let l = layer; l; l = layers.get(l.parent)) if (l.locked) return true;
+  return false;
+}
+
+const editsLayers = new Set(["layer", "effect", "token", "import-svg", "import-figma"]);
+
+/**
+ * The layers a command names that the user locked, or that sit in a locked frame. Read before the
+ * edit, which may remove one. The edit goes through.
+ */
+export function lockedIn(doc, { group, args: a }) {
+  if (!editsLayers.has(group)) return [];
+  const layers = new Map(doc.elements.map(layer => [layer.id, layer]));
+  const named = new Set([a.id, ...(a.ids ?? []), ...(a.also ?? []), a.layer, a.parent, a.replace]);
+  return [...named].filter(id => isLocked(layers, layers.get(id)));
+}
+
+/** An edit's outcome with the locked layers it named. */
+export function withLocks(locked, outcome) {
+  return outcome.doc && locked.length ? { ...outcome, data: { ...outcome.data, locked } } : outcome;
+}
+
 export function layerStructure(doc, a) {
   const layers = new Map(), children = new Map();
   for (const layer of doc.elements) {
@@ -31,16 +55,17 @@ export function layerStructure(doc, a) {
     return layer;
   };
   const direct = id => children.get(id) ?? [];
+  const lock = layer => (isLocked(layers, layer) ? { locked: true } : {});
   function summary(layer) {
     const { id, name, kind, style } = layer;
-    const result = { id, name, kind, width: style.width, height: style.height, childCount: direct(id).length };
+    const result = { id, name, kind, width: style.width, height: style.height, childCount: direct(id).length, ...lock(layer) };
     if (kind === "Text") result.text = Array.from((layer.text ?? "").slice(0, 160)).slice(0, 80).join("");
     return result;
   }
   if (a.page != null && !doc.pages.some(page => page.id === a.page)) throw Error("Unknown page: " + a.page);
   if (a.op === "info") {
     const layer = get(a.id);
-    return { ...layer, parent: layer.parent ?? null, children: direct(layer.id).map(child => child.id) };
+    return { ...layer, ...lock(layer), parent: layer.parent ?? null, children: direct(layer.id).map(child => child.id) };
   }
   const inPage = layer => a.page == null || layer.page === a.page;
   if (a.op === "list") return direct(get(a.parent).id).filter(inPage).map(summary);

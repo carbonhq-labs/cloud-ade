@@ -1229,6 +1229,29 @@ export async function runChecks({
       api().flip(true);
       api().reorder("front");
       ok("nor a hide, flip or restack", JSON.stringify(on("Card")) === held && api().view().doc.elements.filter((l) => l.parent === on("Home").id).at(-1)!.name !== "Card");
+      const menu = async (name: string) => {
+        const at = center(row(name));
+        pointer(row(name), "contextmenu", at.x, at.y, { button: 2, buttons: 2 });
+        await until(() => !!document.querySelector('[role="menuitem"]'));
+        const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+        const on = items.filter((i) => !i.hasAttribute("data-disabled")).map((i) => i.childNodes[1].textContent).join();
+        key(items[0], "Escape");
+        await until(() => !document.querySelector('[role="menuitem"]'));
+        return on;
+      };
+      await click(row("Card"));
+      const alone = await menu("Card");
+      await click(row("Note"), { shiftKey: true });
+      const beside = await menu("Note");
+      ok("its menu offers a copy alone, and with a layer beside it what that one can take", alone === "Copy" && beside === "Copy,Duplicate,Hide,Lock,Delete", `${alone} / ${beside}`);
+      const both = () => JSON.stringify([on("Card"), on("Note")]);
+      const were = both(), corner = document.querySelector('.cs-handle[data-resize-handle="se"]')!;
+      await drag(corner, center(corner), 40, 40);
+      ok("the two don't resize together, and the notice says why", both() === were && [...document.querySelectorAll(".cs-notice")].some((n) => n.textContent!.includes("locked until")));
+      ok("its row has no lock to press", !!row("Card").querySelector("[data-lock]:disabled") && !row("Note").querySelector("[data-lock]:disabled"));
+      await doubleClick(row("Card").querySelector("[data-name]")!);
+      ok("nor a name to type", !document.querySelector(".cs-row-name"));
+      api().select([]);
       await click(row("Card"));
       key(board, "Enter");
       api().edit(on("Card label").id);
@@ -3347,8 +3370,8 @@ export default () => {
       await frame();
       ok("a right-click opens the menu", await menu(elOf("Card")));
       ok("and selects the layer first", selectedNames().join() === "Card", selectedNames().join(", "));
-      ok("it offers order, copy, duplicate, group, hide and delete",
-        items().map((i) => i.childNodes[1].textContent).join() === "Bring to front,Bring forward,Send backward,Send to back,Copy,Duplicate,Group,Hide,Delete", items().map((i) => i.textContent).join(", "));
+      ok("it offers order, copy, duplicate, group, hide, rename, lock and delete",
+        items().map((i) => i.childNodes[1].textContent).join() === "Bring to front,Bring forward,Send backward,Send to back,Copy,Duplicate,Group,Hide,Rename,Lock,Delete", items().map((i) => i.textContent).join(", "));
       ok("each with its shortcut", items().every((i) => !!i.querySelector("kbd kbd")));
       ok("group is off for one layer", item("Group").hasAttribute("data-disabled"));
       key(item("Copy"), "v");
@@ -3562,6 +3585,264 @@ export default () => {
     name.blur();
     await frame();
     ok("and a field left with Enter hands the board nothing", document.activeElement === document.body, document.activeElement?.className);
+  });
+
+  // #176: the gaps an everyday edit fell into.
+  await step("several layers", async () => {
+    // A step before may have reopened the canvas, which draws a new board.
+    const board = document.querySelector(".cs-board")!;
+    const start = JSON.stringify(doc().elements);
+    const box = (name: string) => {
+      const l = layer(name);
+      return [l.x, l.y, parseFloat(l.style.width), parseFloat(l.style.height)];
+    };
+    const select = async (...names: string[]) => {
+      api().select(names.map((n) => layer(n).id));
+      await frame();
+    };
+    const undo = async () => {
+      key(board, "z", { metaKey: true });
+      await frame();
+    };
+    const handle = (h: string) => document.querySelector(`.cs-handle[data-resize-handle="${h}"]`)!;
+    await select("Row 1", "Row 2");
+    const width = 342, height = 140;
+    const release = await hold(handle("se"), center(handle("se")), -171 * zoom(), 70 * zoom());
+    const drawn = elOf("Row 2").getBoundingClientRect(),
+      around = document.querySelector(".cs-selection")!.getBoundingClientRect();
+    ok("several layers follow a drag of the box round them", Math.abs(drawn.right - around.right) < 1.5 && Math.abs(drawn.bottom - around.bottom) < 1.5,
+      `layer ends ${drawn.right.toFixed(1)}, ${drawn.bottom.toFixed(1)}; box ends ${around.right.toFixed(1)}, ${around.bottom.toFixed(1)}`);
+    await release();
+    const [x1, y1, w1, h1] = box("Row 1"), [x2, y2, w2, h2] = box("Row 2");
+    const sx = w1 / width, sy = (y2 + h2 - y1) / height;
+    ok("each scales inside it", x1 === 24 && x2 === 24 && w1 === w2 && near(w1, 171) && near(h1, 64 * sy) && near(y2 - y1, 76 * sy) && sx < 0.6 && sy > 1.3, `${box("Row 1")} / ${box("Row 2")}`);
+    await undo();
+    ok("in one undo step", JSON.stringify(doc().elements) === start, `${box("Row 1")} / ${box("Row 2")}`);
+
+    await select("Title", "Card");
+    await drag(handle("e"), center(handle("e")), 40 * zoom(), 0);
+    ok("a text only widened keeps the height of its lines", layer("Title").style.height === "fit-content" && /px$/.test(layer("Title").style.width), JSON.stringify([layer("Title").style.width, layer("Title").style.height]));
+    await undo();
+    await select("Home", "Detail");
+    const names = () => ["Home", "Detail"].map((n) => {
+      const l = elOf(n).getBoundingClientRect(), f = document.querySelector(`[data-name-of="${layer(n).id}"]`)!.getBoundingClientRect();
+      return Math.hypot(l.left - f.left, l.top - f.top);
+    });
+    const let_go = await hold(handle("w"), center(handle("w")), -80, 0);
+    ok("frames' names ride along", Math.max(...names()) < 1.5, names().map((n) => n.toFixed(1)).join(", "));
+    key(document.activeElement ?? board, "Escape");
+    await frame();
+    await let_go();
+    ok("Escape in the drag puts them back", JSON.stringify(doc().elements) === start);
+
+    const spreadButton = (axis: string) => document.querySelector<HTMLButtonElement>(`[aria-label="Distribute ${axis} spacing"]`);
+    await select("Row 1", "Row 2");
+    ok("two layers have nothing to spread", !spreadButton("vertical"));
+    await select("Row 1", "Row 2", "Note");
+    ok("nor have layers of different frames", spreadButton("vertical")?.getAttribute("aria-disabled") === "true");
+    await select("Subtitle", "Card", "Row 1", "Row 2");
+    await click(spreadButton("vertical")!);
+    spreadButton("vertical")!.click();
+    await frame();
+    const edges = ["Subtitle", "Card", "Row 1", "Row 2"].map((n) => elOf(n).getBoundingClientRect());
+    const gaps = edges.slice(1).map((r, i) => (r.top - edges[i].bottom) / zoom());
+    const tops = ["Subtitle", "Card", "Row 1", "Row 2"].map((n) => layer(n).y);
+    ok("spreading down leaves equal gaps on whole pixels, the ends still", Math.max(...gaps) - Math.min(...gaps) < 1.1 && tops.every(Number.isInteger) && tops[0] === 104 && tops[3] === 436, gaps.map((g) => g.toFixed(2)).join(", "));
+    await undo();
+    ok("and is one undo step, a second press adding none", JSON.stringify(doc().elements) === start);
+    await select("Home", "Detail", "Note");
+    const end = layer("Note").x;
+    key(board, "˙", { ctrlKey: true, altKey: true, code: "KeyH" });
+    await frame();
+    const across = ["Home", "Detail", "Note"].map((n) => box(n));
+    ok("⌃⌥H spreads layers on the page across", Math.abs(across[1][0] - across[0][2] - (across[2][0] - across[1][0] - across[1][2])) < 0.1 && across[2][0] === end, across.map((b) => b[0]).join(", "));
+    await undo();
+    api().select([]);
+    await frame();
+  });
+
+  await step("locked layers", async () => {
+    const board = document.querySelector(".cs-board")!;
+    const start = JSON.stringify(doc().elements);
+    const lock = (name: string) => row(name).querySelector<HTMLElement>("[data-lock]")!;
+    const press = async (name: string, extra: PointerEventInit = {}) => {
+      // By the point, as a person presses: a locked layer is not there to be hit.
+      const at = center(elOf(name));
+      const el = document.elementFromPoint(at.x, at.y)!;
+      for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) pointer(el, type, at.x, at.y, extra);
+      await frame();
+      return selectedNames().join();
+    };
+    await click(row("Hero"));
+    await click(lock("Home"));
+    ok("the lock in a row locks its layer without picking it", layer("Home").locked === true && selectedNames().join() === "Hero", selectedNames().join());
+    api().select([]);
+    await frame();
+    const reached = [await press("Home"), await press("Card"), await press("Card", { metaKey: true }), await press("Blob", { metaKey: true })];
+    ok("no press on the board picks it or what it holds", reached.every((n) => !n), reached.join(" / "));
+    const name = document.querySelector<HTMLElement>(`[data-name-of="${layer("Home").id}"] > span`)!;
+    const at = center(name);
+    ok("nor one on its name", !name.contains(document.elementFromPoint(at.x, at.y)));
+    ok("its children show they are held", !!row("Card").querySelector(".cs-held") && !lock("Card"));
+    await click(row("Home"));
+    ok("its row still picks it, with no handles", selectedNames().join() === "Home" && !document.querySelector(".cs-handle"), selectedNames().join());
+    const locked = JSON.stringify(doc().elements);
+    key(board, "ArrowRight");
+    key(board, "Delete");
+    await frame();
+    ok("arrows and Delete leave it alone, and a notice says why", JSON.stringify(doc().elements) === locked && /unlock it/.test(document.querySelector(".cs-notice")?.textContent ?? ""), document.querySelector(".cs-notice")?.textContent ?? "no notice");
+    await new Promise((r) => setTimeout(r, 900));
+    ok("the lock is in the file", disk.read().elements.find((l) => l.name === "Home")?.locked === true);
+    await reopen();
+    await until(() => !!document.querySelector(".cs-board .cs-layer"));
+    await openAll();
+    ok("and there again once the canvas reopens", lock("Home").getAttribute("aria-label") === "Unlock Home");
+    const card = center(elOf("Card"));
+    pointer(document.querySelector(".cs-board")!, "contextmenu", card.x, card.y, { button: 2, buttons: 2 });
+    await until(() => !!document.querySelector('[role="menuitem"]'));
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    const on = items.filter((i) => !i.hasAttribute("data-disabled")).map((i) => i.childNodes[1].textContent);
+    ok("a right-click on what it holds picks it, to unlock it", selectedNames().join() === "Home" && on.join() === "Copy,Hide,Rename,Unlock", `${selectedNames().join()}: ${on.join()}`);
+    ok("and the badge under it says Locked", / · Locked$/.test(document.querySelector(".cs-selection")!.getAttribute("data-size") ?? ""));
+    key(items[0], "Escape");
+    await until(() => !document.querySelector('[role="menuitem"]'));
+    await click(row("Home"));
+    key(row("Home"), "L", { metaKey: true, shiftKey: true, code: "KeyL" });
+    await frame();
+    ok("⇧⌘L unlocks it", !("locked" in layer("Home")) && JSON.stringify(doc().elements) === start);
+    api().select([]);
+    await frame();
+  });
+
+  await step("layer names", async () => {
+    const board = document.querySelector(".cs-board")!;
+    const start = JSON.stringify(doc().elements);
+    const field = () => document.querySelector<HTMLInputElement>(".cs-row-name");
+    const type = (input: HTMLInputElement, text: string) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await openAll();
+    await doubleClick(row("Card").querySelector("[data-name]")!);
+    ok("double-click on a name opens a field with focus", field()?.value === "Card" && document.activeElement === field());
+    type(field()!, "Never");
+    key(field()!, "Escape");
+    await frame();
+    ok("Escape leaves the name", !field() && JSON.stringify(doc().elements) === start);
+    await click(elOf("Card"));
+    api().collapseAll();
+    await frame();
+    key(board, "r", { metaKey: true, code: "KeyR" });
+    await frame();
+    ok("⌘R opens the field from the board, and the frames round it", field()?.value === "Card", field()?.value ?? "no field");
+    type(field()!, "Hero card");
+    key(field()!, "Enter");
+    await frame();
+    ok("Enter keeps the name", !!layer("Hero card") && !field());
+    key(document.activeElement!, "z", { metaKey: true });
+    await frame();
+    ok("in one undo step, asked for where focus went back to", JSON.stringify(doc().elements) === start, document.activeElement?.className);
+
+    // A long list, scrolled until the row whose name is being typed is far from any drawn.
+    api().write((d) => ({ ...d, elements: [...d.elements, ...Array.from({ length: 150 }, (_, i) => ({ ...newLayer("Rectangle", layer("Card").page, null, 2000, i * 90), name: "Far " + i }))] }));
+    await frame();
+    await doubleClick(row("Home").querySelector("[data-name]")!);
+    type(field()!, "Home two");
+    const list = document.querySelector<HTMLElement>(".cs-nav .cs-scroll")!;
+    list.scrollTop = list.scrollHeight;
+    await until(() => !!row("Far 149"));
+    ok("the field outlasts a scroll that takes its row away", field()?.value === "Home two" && document.activeElement === field(), field()?.value ?? "no field");
+    await click(elOf("Hero"));
+    (board as HTMLElement).focus();
+    await frame();
+    ok("and a press on the board keeps the name", !!layer("Home two") && !field());
+    key(board, "z", { metaKey: true });
+    key(board, "z", { metaKey: true });
+    await frame();
+    ok("both undone", JSON.stringify(doc().elements) === start);
+    list.scrollTop = 0;
+
+    api().collapseAll();
+    await frame();
+    await click(document.querySelector('button[aria-label="Search layers"]')!);
+    const input = document.querySelector<HTMLInputElement>(".cs-tree-search")!;
+    type(input, "design");
+    await frame();
+    const rows = () => [...document.querySelectorAll(".cs-rows > .cs-row")].map((r) => r.textContent);
+    ok("a search that finds nothing says so", !rows().length && !!document.querySelector(".cs-none"));
+    type(input, "ROW");
+    await frame();
+    ok("a search keeps the frames round what it finds, though they were closed", rows().join() === "Home,Row 1,Row 2", rows().join(", "));
+    ok("and those that don't match draw fainter", getComputedStyle(row("Home").querySelector("[data-name]")!).color !== getComputedStyle(row("Row 1").querySelector("[data-name]")!).color);
+    await click(row("Row 2"));
+    key(input, "Escape");
+    await frame();
+    ok("Escape clears it, with the layer found still picked and in the list", !document.querySelector(".cs-tree-search") && rows().includes("Note") && row("Row 2").hasAttribute("data-selected") && document.activeElement === board, rows().join(", "));
+    api().select([]);
+    await openAll();
+  });
+
+  await step("zoom menu", async () => {
+    const board = document.querySelector(".cs-board")!;
+    const trigger = document.querySelector<HTMLElement>('[aria-label="Zoom options"]')!;
+    const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    const label = (el: HTMLElement) => el.firstChild!.textContent!;
+    const menu = async () => {
+      pointer(trigger, "pointerdown", center(trigger).x, center(trigger).y);
+      await until(() => items().length > 0);
+    };
+    const choose = async (name: string) => {
+      await menu();
+      items().find((i) => label(i) === name)!.click();
+      await until(() => !items().length);
+      await frame();
+    };
+    const middle = () => {
+      const r = board.getBoundingClientRect(), v = api().viewport.toCanvas(r.left + r.width / 2, r.top + r.height / 2);
+      return `${v.x.toFixed(1)}, ${v.y.toFixed(1)}`;
+    };
+    api().select([]);
+    await frame();
+    await menu();
+    ok("the percentage opens the zoom menu, its last row off with nothing selected",
+      items().map(label).join() === "Zoom in,Zoom out,Zoom to fit,Zoom to 50%,Zoom to 100%,Zoom to 200%,Zoom to selection" && items().at(-1)!.hasAttribute("data-disabled"), items().map(label).join());
+    key(document.activeElement!, "Escape");
+    await until(() => !items().length);
+    api().viewport.setViewport({ x: 100, y: 50, zoom: 1 });
+    const was = middle();
+    const seen: number[] = [];
+    for (const name of ["Zoom to 200%", "Zoom to 50%", "Zoom to 100%", "Zoom in", "Zoom out"]) {
+      await choose(name);
+      seen.push(Math.round(zoom() * 100));
+    }
+    ok("its rows zoom about the middle of the view", seen.join() === "200,50,100,125,100" && middle() === was, `${seen.join(", ")}; middle ${was} → ${middle()}`);
+    ok("and leave the keys on the board", document.activeElement === board, document.activeElement?.className);
+
+    const filled = (name: string) => {
+      const r = elOf(name).getBoundingClientRect(), b = board.getBoundingClientRect();
+      return { x: r.left + r.width / 2 - b.left - b.width / 2, y: r.top + r.height / 2 - b.top - b.height / 2, room: Math.min(b.width - r.width, b.height - r.height) };
+    };
+    const good = ({ x, y, room }: ReturnType<typeof filled>) => Math.abs(x) < 1.5 && Math.abs(y) < 1.5 && Math.abs(room - 128) < 2;
+    const say = (f: ReturnType<typeof filled>) => `off centre by ${f.x.toFixed(1)}, ${f.y.toFixed(1)}; ${f.room.toFixed(1)} left round it`;
+    await click(row("Mark"));
+    key(row("Mark"), "@", { shiftKey: true, code: "Digit2" });
+    await frame();
+    ok("⇧2 centres a small layer in auto layout, as near as the zoom goes", Math.hypot(filled("Mark").x, filled("Mark").y) < 1.5 && zoom() === 16, say(filled("Mark")) + ` at ${Math.round(zoom() * 100)}%`);
+    await click(row("Detail"));
+    // A French layout types the digit itself.
+    key(board, "2", { shiftKey: true, code: "Digit2" });
+    await frame();
+    ok("and with a frame", good(filled("Detail")), say(filled("Detail")));
+    await choose("Zoom to fit");
+    await choose("Zoom to selection");
+    ok("so does the menu's row", good(filled("Detail")), say(filled("Detail")));
+    api().select([]);
+    const still = JSON.stringify(api().viewport.get());
+    key(board, "@", { shiftKey: true, code: "Digit2" });
+    await frame();
+    ok("with nothing selected it does nothing", JSON.stringify(api().viewport.get()) === still);
+    api().fit();
+    await frame();
   });
 
   // CBN-352's measurement, apart from step 9's so it runs alone: `?large=N&only=large-zoom`.

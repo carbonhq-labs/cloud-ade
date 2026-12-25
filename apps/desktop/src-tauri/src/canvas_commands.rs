@@ -53,6 +53,8 @@ async fn lock_document(key: &CanvasKey) -> OwnedMutexGuard<()> {
 struct Outcome {
     data: Value,
     content: Option<String>,
+    /// What was repaired in a damaged canvas before the command ran on it, a sentence each.
+    repaired: Option<Value>,
     failed: Option<FailedEdit>,
 }
 
@@ -598,7 +600,16 @@ async fn document(req: CanvasRequest, sink: &Sink) -> Result<Value> {
             json!({"project": key.0, "folder": key.1, "canvas": key.2}),
         )?;
     }
-    answer(&req.command, next, result.data)
+    Ok(with_repairs(answer(&req.command, next, result.data)?, result.repaired))
+}
+
+/// Tell the agent what was repaired in the canvas it read. An edit saves the repaired version, and
+/// undoing that edit puts the damaged file back.
+fn with_repairs(mut reply: Value, repaired: Option<Value>) -> Value {
+    if let Some(repaired) = repaired {
+        reply["repaired"] = repaired;
+    }
+    reply
 }
 
 fn leaves_out_media(command: &Cmd) -> bool {
@@ -1309,7 +1320,7 @@ async fn preview(
             slot.draft.send_modify(|draft| wait_for_reader(draft, false));
             preview_changed(&key, sink)?;
         }
-        answer(&req.command, next, result.data)
+        Ok(with_repairs(answer(&req.command, next, result.data)?, result.repaired))
     }
     .await;
     if slot.draft.borrow().is_none() {
@@ -2477,6 +2488,78 @@ mod preview_tests {
         run(&gone, json!({"group":"restore"})).await?;
         assert!(run(&gone, json!({"group":"redo"})).await.is_err());
         assert_eq!(raw(&gone), empty);
+        Ok(())
+    }
+
+    #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_canvas_the_layers_list_damaged_opens_repaired_and_undo_puts_it_back() -> Result<()> {
+        let Some(base) = in_own_home("a_canvas_the_layers_list_damaged_opens_repaired_and_undo_puts_it_back")? else {
+            return Ok(());
+        };
+        let project = std::fs::canonicalize(base.join("project"))?.to_string_lossy().into_owned();
+        crate::projects::add_project(&project).await?;
+        let sink = Sink::new(|_, _| {});
+        let run = |canvas: &str, command: Value| {
+            let req: CanvasRequest = serde_json::from_value(json!({
+                "project": project, "folder": "", "canvas": canvas, "revision": null, "command": command,
+            })).unwrap();
+            request(req, &sink)
+        };
+        for (damaged, id, other) in [
+            (include_str!("../../src/components/canvases/fixtures/damaged/dropped-on-rectangle.canvas.json"), "label", "over"),
+            (include_str!("../../src/components/canvases/fixtures/damaged/frame-stored-twice.canvas.json"), "header", "side"),
+        ] {
+            let name = run("", json!({"group":"create"})).await?["name"].as_str().unwrap().to_owned();
+            let path = format!("{project}/canvases/{name}.canvas.json");
+            // An agent's own step from before the damage. Its undo no longer fits the file.
+            run(&name, json!({"group":"token","args":{"op":"add","kind":"Color","name":"ink","value":"#112233"}})).await?;
+            std::fs::write(&path, damaged)?;
+            assert!(run(&name, json!({"group":"undo"})).await.is_err());
+
+            let read = run(&name, json!({"group":"read"})).await?;
+            assert!(!read["repaired"].as_array().unwrap().is_empty(), "{read}");
+            assert_eq!(read["revision"], json!(revision(damaged)));
+            assert_eq!(std::fs::read_to_string(&path)?, damaged, "reading changed the file");
+
+            let refused = json!({"group":"layer","args":{"op":"parent","id":id,"parent":id}});
+            assert!(run(&name, refused).await.is_err());
+            assert_eq!(std::fs::read_to_string(&path)?, damaged, "a refused edit changed the file");
+
+            let rename = json!({"group":"layer","args":{"op":"rename","id":id,"name":"Renamed"}});
+            assert!(run(&name, rename).await?["repaired"].is_array());
+            let sound = run(&name, json!({"group":"read"})).await?;
+            assert!(sound.get("repaired").is_none(), "{sound}");
+            run(&name, json!({"group":"undo"})).await?;
+            assert_eq!(std::fs::read_to_string(&path)?, damaged);
+
+            // A draft made on the damaged file, then one whose file is damaged under it.
+            let preview = |action: Value| json!({"group":"preview","args":{"session":"agent","action":action}});
+            let rename = |id: &str, name: &str| json!({"op":"layer","args":{"op":"rename","id":id,"name":name}});
+            let named = |raw: &str, id: &str| {
+                let doc: Value = serde_json::from_str(raw).unwrap();
+                let found: Vec<_> = doc["elements"].as_array().unwrap().iter().filter(|l| l["id"] == id).map(|l| l["name"].clone()).collect();
+                found
+            };
+            assert!(run(&name, preview(rename(id, "Drafted"))).await?["repaired"].is_array());
+            assert_eq!(std::fs::read_to_string(&path)?, damaged, "a draft changed the file");
+            run(&name, json!({"group":"layer","args":{"op":"rename","id":other,"name":"Mine"}})).await?;
+            let beside = std::fs::read_to_string(&path)?;
+            run(&name, preview(json!({"op":"save"}))).await?;
+            let both = std::fs::read_to_string(&path)?;
+            assert_eq!((named(&both, id), named(&both, other)), (vec![json!("Drafted")], vec![json!("Mine")]));
+            assert!(run(&name, json!({"group":"read"})).await?.get("repaired").is_none());
+            run(&name, json!({"group":"undo"})).await?;
+            assert_eq!(std::fs::read_to_string(&path)?, beside);
+
+            run(&name, preview(rename(id, "Again"))).await?;
+            std::fs::write(&path, damaged)?;
+            run(&name, preview(json!({"op":"save"}))).await?;
+            assert_eq!(named(&std::fs::read_to_string(&path)?, id), vec![json!("Again")]);
+            assert!(run(&name, json!({"group":"read"})).await?.get("repaired").is_none());
+            run(&name, json!({"group":"undo"})).await?;
+            assert_eq!(std::fs::read_to_string(&path)?, damaged);
+        }
         Ok(())
     }
 

@@ -21,3 +21,15 @@ it("reads nested layers without emitting document edits", () => {
   expect(query({ op: "info", id: frame.id })).toMatchObject({ ...frame, children: [child.id] });
   expect(() => query({ op: "tree", id: "missing" })).toThrow("Unknown layer");
 });
+
+it("says a layer is locked, by itself or with the frame round it, and still takes commands on it", () => {
+  const frame = { ...newLayer("Frame", "page-1", null, 0, 0), locked: true };
+  const child = newLayer("Text", "page-1", frame.id, 0, 0);
+  const free = newLayer("Rectangle", "page-1", null, 0, 0);
+  const raw = JSON.stringify({ version: 1, elements: [frame, child, free] });
+  const run = args => JSON.parse(execute(raw, JSON.stringify({ group: "layer", args }), ""));
+  expect(run({ op: "tree" }).data.map(l => l.locked)).toEqual([true, true, undefined]);
+  expect([child, free].map(({ id }) => run({ op: "info", id }).data.locked)).toEqual([true, undefined]);
+  const moved = JSON.parse(run({ op: "move", id: frame.id, x: 9, y: 9 }).content).elements;
+  expect([moved[0].x, moved[0].locked, moved[1].locked]).toEqual([9, true, undefined]);
+});
