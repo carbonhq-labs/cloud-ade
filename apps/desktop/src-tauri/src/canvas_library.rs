@@ -194,7 +194,7 @@ fn scan(root: &Path, archived: bool, library: &mut Library) -> Result<()> {
     Ok(())
 }
 
-fn inventory(project: &Path) -> Result<Library> {
+pub(crate) fn inventory(project: &Path) -> Result<Library> {
     let mut library = Library::default();
     let root = project.join("canvases");
     if !root.try_exists()? {
@@ -563,7 +563,7 @@ pub(crate) async fn remove_folder(
     .context("Canvas folder removal stopped")??)
 }
 
-fn document_path(project: &Path, folder: &str, name: &str, archived: bool) -> Result<PathBuf> {
+pub(crate) fn document_path(project: &Path, folder: &str, name: &str, archived: bool) -> Result<PathBuf> {
     check_name(name)?;
     let root = directory(project, "canvases", false)?;
     let root = if archived {

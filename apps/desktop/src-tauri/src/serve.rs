@@ -539,6 +539,7 @@ async fn start_core(sink: Sink) -> Result<PathBuf> {
 
     crate::secrets::clean_stale().await.map_err(anyhow::Error::msg)?;
     if let Err(error) = store::reset_in_progress_sessions().await { eprintln!("[session recovery err] {error:#}"); }
+    crate::canvas_commands::restore_drafts(sink.clone()).await;
     crate::orchestration::recover_startup(&sink).await;
     if let Err(e) = store::backfill_removed_worktrees().await {
         eprintln!("[worktree backfill err] {e}");
@@ -1825,8 +1826,8 @@ async fn dispatch_core(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<
         render_canvas_selection(content: String, gzip: bool, layer: String, format: String, viewport: [u16; 2], board_size: [u16; 2], board_font: String) =>
             crate::canvas_commands::render_selection(content, gzip, layer, format, viewport, board_size, board_font).await.map_err(crate::Fail::from);
         read_canvas_document(project_path: String, folder: String, name: String, archived: Option<bool>, include_preview: Option<bool>, include_waiting: Option<bool>, gzip: Option<bool>, known: Option<String>) => crate::canvas_commands::editor_document(project_path, folder, name, archived.unwrap_or(false), include_preview.unwrap_or(false), include_waiting.unwrap_or(false), gzip.unwrap_or(false), known).await;
-        save_canvas_document_gzip(project_path: String, folder: String, name: String, previous: String, content: String, archived: Option<bool>) => crate::canvas_library::save_gzip(project_path, folder, name, previous, content, archived.unwrap_or(false)).await;
-        save_canvas_document(project_path: String, folder: String, name: String, previous: String, content: String, archived: Option<bool>) => crate::canvas_library::save(project_path, folder, name, previous, content, archived.unwrap_or(false)).await;
+        save_canvas_document_gzip(project_path: String, folder: String, name: String, previous: String, content: String, archived: Option<bool>) => crate::canvas_commands::save_editor_document(project_path, folder, name, previous, content, true, archived.unwrap_or(false)).await;
+        save_canvas_document(project_path: String, folder: String, name: String, previous: String, content: String, archived: Option<bool>) => crate::canvas_commands::save_editor_document(project_path, folder, name, previous, content, false, archived.unwrap_or(false)).await;
         settle_canvas_draft(project_path: String, folder: String, name: String, waiting: String, keep: bool) => crate::canvas_commands::settle_draft(project_path, folder, name, waiting, keep, &sink).await.map_err(crate::Fail::from);
         stop_canvas_draft(project_path: String, folder: String, name: String) => crate::canvas_commands::stop_draft(project_path, folder, name).await.map_err(crate::Fail::from);
         change_canvas_library(project_path: String, action: crate::canvas_library::Action) => crate::canvas_commands::change_library(project_path, action, &sink).await;
