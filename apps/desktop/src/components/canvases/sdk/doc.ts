@@ -258,9 +258,9 @@ function restacked(siblings: Layer[], chosen: (l: Layer) => boolean, to: Order) 
 /** Moves a layer under `parent` at `index` among its siblings. `placed` is the layer as it reads there, which only the board can say. */
 export function reparent(doc: Document, id: string, parent: string | null, index: number, placed = byId(doc).get(id)!): Document {
   const family = subtree(doc, [id]);
-  const moving = doc.elements.filter((l) => family.has(l.id));
+  // By id, not by place: an agent can store a layer ahead of the frame that holds it.
+  const moving = doc.elements.filter((l) => family.has(l.id)).map((l) => (l.id === id ? { ...placed, parent } : l));
   const rest = doc.elements.filter((l) => !family.has(l.id));
-  moving[0] = { ...placed, parent };
   const siblings = rest.filter((l) => l.page === placed.page && l.parent === parent);
   // Paint order only counts among siblings, so landing beside them is enough.
   const last = siblings.at(-1);

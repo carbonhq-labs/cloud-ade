@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { expect, it } from "vitest";
 import { newEffect, newLayer, type Document, type Layer } from "../document";
+// @ts-expect-error Plain JS, shared with the agent bundle, with no declarations.
+import { execute } from "../documentCommands.js";
 import { pasteLayers, readLayers } from "../layerClipboard";
 import { byId, rowsOf, subtree } from "./doc";
 import { canvasEditor } from "./primitive";
@@ -44,7 +46,8 @@ const shapes = [
   make("Rectangle", "Flipped both ways", upside, 5, 5, { width: "33px", height: "20px", rotate: "7deg" }),
   make("Vector", "Vector flipped both ways", upside, 5, 30, { width: "60px", height: "50px" }, { path: { d: "M0 0 L60 0 L60 20 L20 20 L20 50 L0 50 Z", width: 60, height: 50, fillRule: "nonzero" } }),
 ];
-const doc: Document = { version: 1, pages: [{ id: "p", name: "Page", background: "#fff" }], tokens: [], elements: [outer, inner, upside, other, ...shapes] };
+const turned: Document = { version: 1, pages: [{ id: "p", name: "Page", background: "#fff" }], tokens: [], elements: [outer, inner, upside, other, ...shapes] };
+const doc = turned;
 
 /** Copies `ids`, picks `into` and pastes, as the editor does. */
 function copyPaste(ids: string[], into: string[], cut = false) {
@@ -93,7 +96,7 @@ it("leaves a vector's path alone where its frames flip it both ways", () => {
 });
 
 /** Moves a row to be the first child of `into`, or the last layer on the page, as a drop in the layers list does. */
-function dropRow(id: string, into: string | null) {
+function dropRow(id: string, into: string | null, doc = turned) {
   const edits: Document[] = [];
   const { api, destroy } = canvasEditor({ id: "rows", document: doc, onDocumentChange: (next) => void edits.push(next) });
   const rows = rowsOf(doc, "p"), family = subtree(doc, [id]), rest = rows.filter((r) => !family.has(r.key));
@@ -119,4 +122,17 @@ it("takes on the turn between its two parents and no more", () => {
   const next = byId(dropRow(shapes[4].id, inner.id)).get(shapes[4].id)!, back = byId(dropRow(shapes[0].id, null)).get(shapes[0].id)!;
   expect([next.style.rotate, next.style.scale]).toEqual(["353deg", "1 -1"]);
   expect([back.style.rotate, back.style.scale]).toEqual(["30deg", undefined]);
+});
+
+it("moves a frame with a layer an agent put in it, which the document stores ahead of the frame", () => {
+  const early = make("Rectangle", "Early", null, 5, 5, { width: "20px", height: "20px" });
+  const late = make("Frame", "Late", null, 500, 500, { width: "100px", height: "100px" });
+  const before = { ...turned, elements: [early, late, plain] };
+  const document: Document = JSON.parse(JSON.parse(execute(JSON.stringify(before), JSON.stringify({ group: "layer", args: { op: "parent", id: early.id, parent: late.id } }))).content);
+  expect(document.elements.map((l) => l.id)).toEqual([early.id, late.id, plain.id]);
+  for (const into of [plain.id, null]) {
+    const next = dropRow(late.id, into, into ? document : { ...document, elements: document.elements.map((l) => (l.id === late.id ? { ...l, parent: plain.id } : l)) });
+    expect(next.elements.map((l) => l.id).sort()).toEqual([early.id, late.id, plain.id].sort());
+    expect(byId(next).get(early.id)).toMatchObject({ name: "Early", parent: late.id, x: 5, y: 5 });
+  }
 });
