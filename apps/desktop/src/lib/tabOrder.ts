@@ -70,6 +70,12 @@ export function popClosedTab(sessionId: string): ClosedTab | undefined {
   return closed.get(sessionId)?.pop();
 }
 
+/// Drops every session's closed web pages, for clearing browsing data. Files
+/// and terminals are not browsing and can still come back.
+export function forgetClosedPages() {
+  for (const [sessionId, tabs] of closed) closed.set(sessionId, tabs.filter((tab) => !tab.page));
+}
+
 /// Drops a deleted session's closed tabs.
 export function forgetClosedTabs(sessionId: string) {
   closed.delete(sessionId);

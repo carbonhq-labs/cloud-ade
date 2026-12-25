@@ -39,6 +39,11 @@ pub struct Handoff {
     pub keep_file: bool,
     pub keep_blocked: Option<String>,
     pub submit_label: Option<String>,
+    /// What a saved login could fill in the form, `password` or `code`.
+    pub login: Option<String>,
+    /// The form plainly signs in and nothing else, which is all that Always
+    /// allow answers.
+    pub signs_in: bool,
     #[serde(skip)]
     browser: Option<Value>,
     #[serde(skip)]
@@ -166,7 +171,7 @@ pub async fn request(request: SecretRequest, sink: &Sink) -> Result<Value, Strin
             let browser = if matches!(target, SecretTarget::Browser { .. }) {
                 Some(
                     browser_call(
-                        json!({ "sessionId": session_id, "target": target, "action": "prepare" }),
+                        json!({ "sessionId": session_id, "target": target, "action": "prepare", "asked": fields }),
                     )
                     .await?,
                 )
@@ -200,6 +205,8 @@ pub async fn request(request: SecretRequest, sink: &Sink) -> Result<Value, Strin
                     .as_ref()
                     .and_then(|b| b["label"].as_str())
                     .map(str::to_owned),
+                login: browser.as_ref().and_then(|b| b["login"].as_str()).map(str::to_owned),
+                signs_in: browser.as_ref().is_some_and(|b| b["signsIn"] == true),
                 browser,
                 temp_path,
             };
@@ -759,6 +766,8 @@ mod tests {
             keep_file: false,
             keep_blocked: None,
             submit_label: None,
+            login: None,
+            signs_in: false,
             browser: None,
             temp_path: PathBuf::new(),
         }
