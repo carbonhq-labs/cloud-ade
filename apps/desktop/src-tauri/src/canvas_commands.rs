@@ -1806,6 +1806,42 @@ mod preview_tests {
     }
 
     #[test]
+    fn an_edit_refuses_damage_in_a_layer_it_leaves_alone_in_quickjs() {
+        let run = |raw: &str, args: Value| {
+            let cmd = serde_json::from_value(json!({"group":"layer","args":args})).unwrap();
+            evaluate(raw, &cmd, "")
+        };
+        let mut raw = r#"{"version":1,"elements":[]}"#.to_owned();
+        let mut ids = vec![];
+        for d in ["M0 0L10 10", "M0 0C1.5 2 3 4 20 0.125ZM5 5L6 60"] {
+            let added = run(&raw, json!({"op":"add","kind":"Vector","page":"page-1","path":d})).unwrap();
+            ids.push(added.data["id"].clone());
+            raw = added.content.unwrap();
+        }
+        let rename = json!({"op":"rename","id":ids[0],"name":"Renamed"});
+        let sound: Value = serde_json::from_str(&raw).unwrap();
+        let renamed = run(&raw, rename.clone()).unwrap().content.unwrap();
+        let mut expected = sound.clone();
+        expected["elements"][0]["name"] = json!("Renamed");
+        assert_eq!(serde_json::from_str::<Value>(&renamed).unwrap(), expected);
+        for (at, damage) in [
+            ("/path/d", json!("M0 0 L")),
+            ("/path/d", json!("M0 0 L20 60 ")),
+            ("/path/d", json!("M0.1234 0 L20 60")),
+            ("/path/width", json!(7)),
+            ("/id", ids[0].clone()),
+            ("/parent", json!("gone")),
+            ("/page", json!("gone")),
+            ("/style/width", json!("url(x)")),
+        ] {
+            let mut damaged = sound.clone();
+            *damaged["elements"][1].pointer_mut(at).unwrap() = damage;
+            assert!(run(&damaged.to_string(), rename.clone()).is_err(), "{at}: {damaged}");
+        }
+        assert!(run(&raw, json!({"op":"parent","id":ids[0],"parent":ids[1]})).is_err());
+    }
+
+    #[test]
     fn replaces_vector_geometry_in_quickjs() {
         let run = |doc: &str, args: Value| {
             let cmd = serde_json::from_value(json!({"group":"layer","args":args})).unwrap();
