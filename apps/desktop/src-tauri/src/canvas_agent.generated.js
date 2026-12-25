@@ -1349,7 +1349,7 @@ var CanvasAgent = (function(exports) {
 			"Vector",
 			"Video",
 			"React"
-		].includes(l.kind) && (l.kind === "React" ? validReactSource(l.code) : l.code === void 0) && (l.css === void 0 || l.kind === "React" && validReactSource(l.css)) && (l.kind === "Video" ? typeof l.video === "string" && /^data:video\/(?:mp4|webm|quicktime);base64,[A-Za-z0-9+/]+={0,2}$/.test(l.video) : l.video === void 0) && (l.poster === void 0 || l.kind === "Video" && typeof l.poster === "string" && embeddedImage.test(l.poster)) && (l.shape === void 0 || l.kind === "Vector" && ["Polygon", "Star"].includes(l.shape?.kind) && Number.isInteger(l.shape.count) && l.shape.count >= 3 && l.shape.count <= 1024) && (l.lockedRatio === void 0 || Number.isFinite(l.lockedRatio) && l.lockedRatio > 0) && strings(l.style) && (l.style.scale === void 0 || !l.path && mirrorScales.has(l.style.scale)) && validPath(l, normalized) && Object.entries(l.style).every(([key, value]) => styleKeys.has(key) && localCssValue(value)) && Array.isArray(l.effects) && l.effects.every(validEffect) && unique(l.effects)) || !unique(doc.tokens)) throw Error("This canvas contains unsupported data.");
+		].includes(l.kind) && (l.kind === "React" ? validReactSource(l.code) : l.code === void 0) && (l.css === void 0 || l.kind === "React" && validReactSource(l.css)) && (l.kind === "Video" ? typeof l.video === "string" && /^data:video\/(?:mp4|webm|quicktime);base64,[A-Za-z0-9+/]+={0,2}$/.test(l.video) : l.video === void 0) && (l.poster === void 0 || l.kind === "Video" && typeof l.poster === "string" && embeddedImage.test(l.poster)) && (l.shape === void 0 || l.kind === "Vector" && ["Polygon", "Star"].includes(l.shape?.kind) && Number.isInteger(l.shape.count) && l.shape.count >= 3 && l.shape.count <= 1024) && (l.locked === void 0 || typeof l.locked === "boolean") && (l.lockedRatio === void 0 || Number.isFinite(l.lockedRatio) && l.lockedRatio > 0) && strings(l.style) && (l.style.scale === void 0 || !l.path && mirrorScales.has(l.style.scale)) && validPath(l, normalized) && Object.entries(l.style).every(([key, value]) => styleKeys.has(key) && localCssValue(value)) && Array.isArray(l.effects) && l.effects.every(validEffect) && unique(l.effects)) || !unique(doc.tokens)) throw Error("This canvas contains unsupported data.");
 		const layers = new Map(doc.elements.map((l) => [l.id, l]));
 		const pages = new Set(doc.pages.map((p) => p.id));
 		if (doc.dividers !== void 0 && !(Array.isArray(doc.dividers) && unique(doc.dividers) && doc.dividers.every((d, i) => d && validId(d.id) && !pages.has(d.id) && Number.isSafeInteger(d.index) && d.index >= 0 && (!i || d.index > doc.dividers[i - 1].index)))) throw Error("Invalid canvas page dividers.");
@@ -3465,6 +3465,7 @@ var CanvasAgent = (function(exports) {
 					"group",
 					"shape",
 					"lockedRatio",
+					"locked",
 					"video",
 					"poster",
 					"code",
@@ -3939,6 +3940,43 @@ var CanvasAgent = (function(exports) {
 		while (glob[j] === "*") j++;
 		return j === glob.length;
 	}
+	function isLocked(layers, layer) {
+		for (let l = layer; l; l = layers.get(l.parent)) if (l.locked) return true;
+		return false;
+	}
+	var editsLayers = /* @__PURE__ */ new Set([
+		"layer",
+		"effect",
+		"token",
+		"import-svg",
+		"import-figma"
+	]);
+	/**
+	* The layers a command names that the user locked, or that sit in a locked frame. Read before the
+	* edit, which may remove one. The edit goes through.
+	*/
+	function lockedIn(doc, { group, args: a }) {
+		if (!editsLayers.has(group)) return [];
+		const layers = new Map(doc.elements.map((layer) => [layer.id, layer]));
+		return [.../* @__PURE__ */ new Set([
+			a.id,
+			...a.ids ?? [],
+			...a.also ?? [],
+			a.layer,
+			a.parent,
+			a.replace
+		])].filter((id) => isLocked(layers, layers.get(id)));
+	}
+	/** An edit's outcome with the locked layers it named. */
+	function withLocks(locked, outcome) {
+		return outcome.doc && locked.length ? {
+			...outcome,
+			data: {
+				...outcome.data,
+				locked
+			}
+		} : outcome;
+	}
 	function layerStructure(doc, a) {
 		const layers = /* @__PURE__ */ new Map(), children = /* @__PURE__ */ new Map();
 		for (const layer of doc.elements) {
@@ -3952,6 +3990,7 @@ var CanvasAgent = (function(exports) {
 			return layer;
 		};
 		const direct = (id) => children.get(id) ?? [];
+		const lock = (layer) => isLocked(layers, layer) ? { locked: true } : {};
 		function summary(layer) {
 			const { id, name, kind, style } = layer;
 			const result = {
@@ -3960,7 +3999,8 @@ var CanvasAgent = (function(exports) {
 				kind,
 				width: style.width,
 				height: style.height,
-				childCount: direct(id).length
+				childCount: direct(id).length,
+				...lock(layer)
 			};
 			if (kind === "Text") result.text = Array.from((layer.text ?? "").slice(0, 160)).slice(0, 80).join("");
 			return result;
@@ -3970,6 +4010,7 @@ var CanvasAgent = (function(exports) {
 			const layer = get(a.id);
 			return {
 				...layer,
+				...lock(layer),
 				parent: layer.parent ?? null,
 				children: direct(layer.id).map((child) => child.id)
 			};
@@ -32639,14 +32680,17 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	function runSound(raw, command, input) {
 		const doc = readDocument(raw);
 		command = JSON.parse(command);
-		if (command.group !== "batch") return reply(raw, apply(doc, command, input, null));
+		const one = (doc, command, input) => {
+			return withLocks(lockedIn(doc, command), apply(doc, command, input, null));
+		};
+		if (command.group !== "batch") return reply(raw, one(doc, command, input));
 		const edits = batch(doc, command.args, JSON.parse(input));
 		let step = edits.next();
 		while (!step.done) {
 			const { doc, command, input } = step.value;
 			let outcome;
 			try {
-				outcome = apply(doc, command, input, null);
+				outcome = one(doc, command, input);
 			} catch (error) {
 				step = edits.throw(error);
 				continue;
@@ -32687,6 +32731,9 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		return step.value;
 	}
 	async function renderEdit(doc, command, input, board) {
+		return withLocks(lockedIn(doc, command), await renderOne(doc, command, input, board));
+	}
+	async function renderOne(doc, command, input, board) {
 		const { group, args } = command;
 		if (["styles", "export-svg"].includes(group) || [
 			"measure",

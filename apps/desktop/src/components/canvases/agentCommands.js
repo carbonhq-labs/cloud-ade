@@ -7,6 +7,7 @@ import { checkCanvasImportSize } from "./canvasSave";
 import { maybeLayerDamage, openDocument } from "./openable";
 import { batch } from "./batch.js";
 import { edit, reply } from "./documentCommands";
+import { lockedIn, withLocks } from "./layerStructure.js";
 import { alignedOffset, columnsValue, flowOf, gapPatch, paddingPatch, padPatch, rotated, sizingOf, switchFlow, withSizing } from "./layoutModel";
 import { changeShapeCount, isShapeTool, newShape } from "./shapeTools";
 import { pencilFit } from "./pencilFit";
@@ -340,14 +341,18 @@ function apply(doc, command, input, board) {
 function runSound(raw, command, input) {
   const doc = readDocument(raw);
   command = JSON.parse(command);
-  if (command.group !== "batch") return reply(raw, apply(doc, command, input, null));
+  const one = (doc, command, input) => {
+    const locked = lockedIn(doc, command);
+    return withLocks(locked, apply(doc, command, input, null));
+  };
+  if (command.group !== "batch") return reply(raw, one(doc, command, input));
   const edits = batch(doc, command.args, JSON.parse(input));
   let step = edits.next();
   while (!step.done) {
     const { doc, command, input } = step.value;
     let outcome;
     try {
-      outcome = apply(doc, command, input, null);
+      outcome = one(doc, command, input);
     } catch (error) {
       step = edits.throw(error);
       continue;
@@ -387,6 +392,11 @@ async function renderBatch(doc, args, inputs, board, location) {
 }
 
 async function renderEdit(doc, command, input, board) {
+  const locked = lockedIn(doc, command);
+  return withLocks(locked, await renderOne(doc, command, input, board));
+}
+
+async function renderOne(doc, command, input, board) {
   const { group, args } = command;
   // measureExport reads synchronously, so its first layout must already have the app's webfonts.
   const geometry = ["styles", "export-svg"].includes(group) || ["measure", "align", "sizing", "flow", "media", "group", "frame"].includes(args.op);

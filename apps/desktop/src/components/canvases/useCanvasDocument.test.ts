@@ -813,6 +813,44 @@ describe("editing beside a draft", () => {
     expect([at(parse(disk), "home"), at(parse(disk), "cart")]).toEqual([50, 9]);
   });
 
+  const setLock = (locked: boolean) => (d: Document): Document => ({ ...d, elements: d.elements.map(({ locked: _, ...l }) => (l.id === "home" && locked ? { ...l, locked } : l)) });
+  const home = (d: Document | null) => {
+    const l = d!.elements.find(({ id }) => id === "home")!;
+    return [!!l.locked, l.x];
+  };
+  it.each([
+    ["a lock", true, true], ["a lock still being saved", true, false], ["an unlock", false, true], ["an unlock still being saved", false, false],
+  ])("keeps %s on the drafted layer through Discard, Keep and an undo of each", async (_, locked, saved) => {
+    for (const keep of [false, true]) {
+      disk = JSON.stringify(setLock(!locked)(base));
+      draft = null;
+      const session = await opened();
+      session.change(move("cart", 3));
+      await session.flush();
+      if (!saved) draft = { base: disk, content: JSON.stringify(move("home", 50)(parse(disk))) };
+      session.change(setLock(locked));
+      if (saved) {
+        await session.flush();
+        draft = { base: disk, content: JSON.stringify(move("home", 50)(parse(disk))) };
+      }
+      await session.load(true);
+      await session.flush();
+      await session.load(true);
+      expect(home(shown(session))).toEqual([locked, 50]);
+      await session.stopDraft();
+      session.edit(move("cart", 9)(shown(session)), shown(session));
+      await session.settleDraft(keep);
+      await session.flush();
+      expect(session.get().preview).toBeNull();
+      expect([home(session.get().doc), home(parse(disk)), session.get().conflict]).toEqual([[locked, keep ? 50 : 0], [locked, keep ? 50 : 0], false]);
+      // After Keep that is the draft's own step, after Discard the reader's last one.
+      expect(session.travel(false)).toBe(true);
+      expect([home(session.get().doc), at(session.get().doc, "cart")]).toEqual([[locked, 0], keep ? 9 : 3]);
+      await session.flush();
+      expect(home(parse(disk))).toEqual([locked, 0]);
+    }
+  });
+
   it("locks the whole canvas where the server would end the draft", async () => {
     const answer = vi.mocked(invoke).getMockImplementation()!;
     vi.mocked(invoke).mockImplementation(async (command, args) => {

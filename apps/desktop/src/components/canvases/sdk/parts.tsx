@@ -7,7 +7,7 @@ import { NumberInput, NumberInputControl, NumberInputScrubArea } from "@ui-sdk/r
 import { Select, SelectContent, SelectItem, SelectList, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import {
   AlignCenterHorizontal,
@@ -19,6 +19,8 @@ import {
   FlipHorizontal2,
   FlipVertical2,
   Link2,
+  Lock,
+  LockOpen,
   Unlink,
   Radius,
   AlignCenterVertical,
@@ -43,6 +45,7 @@ import {
   Plus,
   Redo2,
   RotateCw,
+  Search,
   Slash,
   Square,
   SquareDashedMousePointer,
@@ -80,7 +83,7 @@ import {
   type Place,
   type Sizing,
 } from "@/components/canvases/layoutModel";
-import { canvasEditor, guideSlots, handles, hugePage, type CanvasEditorOptions, type Tool } from "./primitive";
+import { canvasEditor, guideSlots, handles, hugePage, spreadable, type CanvasEditorOptions, type Tool } from "./primitive";
 import { keepBoardFocus } from "./boardFocus";
 import { useRelayout } from "./useRelayout";
 import { captureBoard } from "./captureBoard";
@@ -99,7 +102,7 @@ import { editLayers } from "../layerEdit";
 import { IconButton } from "../PaintRow";
 import { withDimension } from "./transform";
 import { layerOrientation } from "../canvasCamera";
-import { ancestorsOf, byId, childrenOf, inFlow, sized, soleLayer, update, type ShownRow } from "./doc";
+import { ancestorsOf, byId, childrenOf, inFlow, isLocked, sized, soleLayer, update, type ShownRow } from "./doc";
 import { plainText, selectionIn, withoutFiller } from "./editableText";
 import { editText, segments, spanStyle } from "../textRuns.js";
 import { TypographySection } from "../InspectorTypography";
@@ -315,6 +318,14 @@ function Pages({ doc, page, api, locked }: { doc: Document; page: string; api: A
   );
 }
 
+/** Fits the page, once the reader agrees where that draws thousands of layers. */
+function fitPage(api: Api) {
+  const { doc, page } = api.view();
+  const count = doc.elements.filter((l) => l.page === page).length;
+  if (count > hugePage && !window.confirm(`This page has ${count.toLocaleString()} layers. Fitting them all on screen draws every one, which is slow. Fit anyway?`)) return;
+  api.fit();
+}
+
 function Tools({ tool, history, locked, api, extra }: { tool: Tool; history: { undo: boolean; redo: boolean }; locked: boolean; api: Api; extra?: ReactNode }) {
   const target = useContext(CanvasCommentTarget);
   const [picks, setPicks] = useState<Record<string, Tool>>({});
@@ -380,17 +391,12 @@ function Tools({ tool, history, locked, api, extra }: { tool: Tool; history: { u
         <ToolbarButton
           className="cs-tool"
           aria-label="Zoom to fit"
-          onClick={() => {
-            const { doc, page } = api.view();
-            const count = doc.elements.filter((l) => l.page === page).length;
-            if (count > hugePage && !window.confirm(`This page has ${count.toLocaleString()} layers. Fitting them all on screen draws every one, which is slow. Fit anyway?`)) return;
-            api.fit();
-          }}
+          onClick={() => fitPage(api)}
         >
           <Maximize size={16} />
         </ToolbarButton>
       </ToolbarGroup>
-      <Zoom />
+      <ZoomMenu />
     </Toolbar>
   );
 }
@@ -451,6 +457,57 @@ function Zoom() {
   return usePart(canvasEditor, "zoom", {}, { className: "cs-zoom" }, "span");
 }
 
+/** The zoom percentage, and the menu it opens. */
+function ZoomMenu() {
+  const { api, selected } = useEditor();
+  // A pick moves the view and hands the keys to the board; a menu only closed gives them back to its button.
+  const picked = useRef(false);
+  const item = (label: string, keys: string, run: () => void, disabled = false) => (
+    <DropdownMenuItem disabled={disabled} onSelect={() => {
+      picked.current = true;
+      run();
+    }}>
+      {label}
+      {keys && <KbdGroup className="ml-auto"><Shortcut keys={keys} /></KbdGroup>}
+    </DropdownMenuItem>
+  );
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className="cs-zoom-menu" aria-label="Zoom options">
+          <Zoom />
+          <ChevronDown size={11} aria-hidden />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        side="bottom"
+        align="end"
+        sideOffset={8}
+        collisionPadding={8}
+        className="w-52"
+        aria-label="Zoom"
+        // React bubbles these to the editor's root, where Escape clears the selection.
+        onKeyDown={(e) => e.stopPropagation()}
+        onCloseAutoFocus={(e) => {
+          if (!picked.current) return;
+          picked.current = false;
+          e.preventDefault();
+          api.focusBoard();
+        }}
+      >
+        {item("Zoom in", "+", () => api.viewport.zoomBy(1.25))}
+        {item("Zoom out", "-", () => api.viewport.zoomBy(0.8))}
+        <DropdownMenuSeparator />
+        {item("Zoom to fit", "", () => fitPage(api))}
+        {item("Zoom to 50%", "", () => api.viewport.zoomTo(0.5))}
+        {item("Zoom to 100%", "0", () => api.viewport.zoomTo(1))}
+        {item("Zoom to 200%", "", () => api.viewport.zoomTo(2))}
+        {item("Zoom to selection", "⇧2", api.zoomToSelection, !selected.length)}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function Board({ file }: { file: CanvasFile }) {
   const { doc, page, tool, selected, editing, api, locked, lock } = useEditor();
   // Memoized so a selection or tool change leaves every layer's props, and its memo, alone.
@@ -505,7 +562,8 @@ function Board({ file }: { file: CanvasFile }) {
   const currentPage = doc.pages.find((p) => p.id === page);
   const background = currentPage && `color-mix(in srgb, ${resolve(currentPage.background, doc.tokens)} ${percent(resolve(currentPage.opacity ?? "100%", doc.tokens))}, transparent)`;
   const leaveAsk = useCallback(() => api.setTool("select"), [api]);
-  const single = selected.length === 1 && !editing;
+  // Where only some of several are held the handles stay, and a press on one says why nothing resizes.
+  const resizable = !editing && selected.some((id) => !isLocked(doc, id) && !(lock && holdsLayer(lock, doc, id)));
   function hit(x: number, y: number) {
     const root = board.current;
     if (!root) return null;
@@ -551,7 +609,7 @@ function Board({ file }: { file: CanvasFile }) {
             {drawn.map((l) => l.kind === "Frame" && !l.group && l.style.visibility !== "hidden" && <FrameName key={l.id} id={l.id} name={l.name} />)}
             {/* Overlays measure layers after the layers' own live styles apply, which holds while
                 they bind later; remounting them when the layer set changes keeps that order. */}
-            <Overlays key={doc.elements.length + page} selected={selected} handles={single} />
+            <Overlays key={doc.elements.length + page} selected={selected} handles={resizable} />
             <Draft />
           </OverlayLayer>
           <Lasso />
@@ -878,7 +936,7 @@ export const LayerNode = memo(function LayerNode({
   const sizesItself = !sized(layer, "width") || !sized(layer, "height");
   const attach = useCallback((el: HTMLDivElement | null) => (el ? api?.attach(el, layer.id, sizesItself) : undefined), [api, layer.id, sizesItself]);
   return (
-    <div ref={attach} className="cs-layer" style={style} tabIndex={-1} data-layer={layer.id} data-kind={layer.kind} data-idle-clip={slackAttribute(slack)} data-place={order}>
+    <div ref={attach} className="cs-layer" style={style} tabIndex={-1} data-layer={layer.id} data-kind={layer.kind} data-locked={layer.locked ? "" : undefined} data-idle-clip={slackAttribute(slack)} data-place={order}>
       {children}
     </div>
   );
@@ -1038,16 +1096,39 @@ function LayerList() {
       children: (state) => {
         // Read first only so a new document is told apart cheaply; see `derive` in primitive.ts.
         void state.rev;
-        const { rows, doc, selected } = state;
+        const { rows, doc, selected, renaming, query } = state;
         return (
           <>
             <div className="cs-section-head">
               <h2>Layers</h2>
-              <IconAction label="Collapse all" onClick={api.collapseAll} disabled={!rows.some((r) => r.open)}>
-                <ChevronsDownUp size={14} />
-              </IconAction>
+              <span className="cs-actions">
+                <IconAction label="Search layers" pressed={query !== null} onClick={() => api.search(query === null ? "" : null)}>
+                  <Search size={14} />
+                </IconAction>
+                <IconAction label="Collapse all" onClick={api.collapseAll} disabled={!rows.some((r) => r.open)}>
+                  <ChevronsDownUp size={14} />
+                </IconAction>
+              </span>
             </div>
-            <Rows rows={rows} doc={doc} selected={selected} />
+            {query !== null && (
+              <input
+                className="ce-search cs-tree-search"
+                aria-label="Search layers"
+                placeholder="Search by name"
+                autoFocus
+                value={query}
+                onChange={(e) => api.search(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape" || composing(e.nativeEvent)) return;
+                  // The app closes panels on Escape too.
+                  e.preventDefault();
+                  e.stopPropagation();
+                  api.search(null);
+                }}
+              />
+            )}
+            {!!query?.trim() && !rows.length && <p className="cs-none" role="status">No layer has that in its name.</p>}
+            <Rows rows={rows} doc={doc} selected={selected} renaming={renaming} searching={!!query?.trim()} />
           </>
         );
       },
@@ -1063,7 +1144,7 @@ const rowsPast = 12;
  * The layer rows in view and a few past each edge, with spacers standing in for the rest, as
  * Paper does: a page of ten thousand layers drew ten thousand rows on every selection.
  */
-function Rows({ rows, doc, selected }: { rows: ShownRow[]; doc: Document; selected: string[] }) {
+function Rows({ rows, doc, selected, renaming, searching }: { rows: ShownRow[]; doc: Document; selected: string[]; renaming: string | null; searching: boolean }) {
   const list = useRef<HTMLDivElement>(null);
   const [range, setRange] = useState({ start: 0, end: 60 });
   const measure = useCallback(() => {
@@ -1088,40 +1169,59 @@ function Rows({ rows, doc, selected }: { rows: ShownRow[]; doc: Document; select
       scroller.removeEventListener("scroll", measure);
     };
   }, [measure]);
-  // A layer picked on the board brings its row into view, so the list follows the selection.
-  useEffect(() => {
+  const bring = (key: string | null) => {
     const el = list.current,
       scroller = el?.closest<HTMLElement>(".cs-scroll");
-    const index = selected.length === 1 ? rows.findIndex((r) => r.key === selected[0]) : -1;
+    const index = key ? rows.findIndex((r) => r.key === key) : -1;
     if (!el || !scroller || index < 0) return;
     const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop + index * rowHeight;
     if (top < scroller.scrollTop) scroller.scrollTop = top;
     else if (top + rowHeight > scroller.scrollTop + scroller.clientHeight) scroller.scrollTop = top + rowHeight - scroller.clientHeight;
+  };
+  // A layer picked on the board brings its row into view, so the list follows the selection. So does
+  // one found by a search that then closes, and one whose name is about to be typed.
+  useEffect(() => {
+    bring(selected.length === 1 ? selected[0] : null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected]);
+  }, [selected, searching]);
+  useEffect(() => {
+    bring(renaming);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [renaming]);
   const layers = byId(doc);
   const end = Math.min(rows.length, range.end);
+  const gap = (count: number, key: string) => count > 0 && <div key={key} aria-hidden style={{ height: count * rowHeight, flexShrink: 0 }} />;
+  // A name being typed keeps its row while it is scrolled away: dropped, the field would take the typing with it.
+  const typed = renaming ? rows.findIndex((r) => r.key === renaming) : -1;
+  const above = typed >= 0 && typed < range.start,
+    below = typed >= end;
+  const drawn = [...(above ? [rows[typed]] : []), ...rows.slice(range.start, end), ...(below ? [rows[typed]] : [])];
   return (
     <div ref={list} className="cs-rows">
-      {range.start > 0 && <div aria-hidden style={{ height: range.start * rowHeight, flexShrink: 0 }} />}
-      {rows.slice(range.start, end).map((r) => {
+      {gap(above ? typed : range.start, "before")}
+      {/* One flat list, or the field would be drawn anew as its row leaves the others. */}
+      {drawn.flatMap((r) => {
         const layer = layers.get(r.key);
-        return layer ? <Row key={r.key} layer={layer} row={r} /> : null;
+        const row = layer ? <Row key={r.key} layer={layer} row={r} renaming={renaming === r.key} held={!!layer.parent && isLocked(doc, layer.parent)} /> : null;
+        if (r.key !== renaming || !(above || below)) return row;
+        return above ? [row, gap(range.start - typed - 1, "above")] : [gap(typed - end, "below"), row];
       })}
-      {end < rows.length && <div aria-hidden style={{ height: (rows.length - end) * rowHeight, flexShrink: 0 }} />}
+      {gap(rows.length - (below ? typed + 1 : end), "after")}
     </div>
   );
 }
 
-function Row({ layer, row }: { layer: Layer; row: ShownRow }) {
-  const { api } = useEditor();
+/** `held` says a frame round the layer is locked, which locks the layer with it. */
+function Row({ layer, row, held, renaming }: { layer: Layer; row: ShownRow; held: boolean; renaming: boolean }) {
+  const { api, doc, locked: frozen, lock } = useEditor();
+  const locked = frozen || (!!lock && holdsLayer(lock, doc, layer.id));
   const Icon = layer.kind === "Frame" ? flowGlyph[flowOf(layer.style)] : glyph[layer.kind];
   return usePart(
     canvasEditor,
     "row",
     { value: layer.id },
     {
-      className: "cs-row",
+      className: row.around ? "cs-row cs-around" : "cs-row",
       style: { paddingLeft: 2 + row.depth * 14 },
       "aria-expanded": row.parent ? row.open : undefined,
       children: (
@@ -1136,12 +1236,69 @@ function Row({ layer, row }: { layer: Layer; row: ShownRow }) {
             <span className="cs-fold" aria-hidden />
           )}
           <Icon width={13} height={13} aria-hidden />
-          <span>{layer.name}</span>
-          {layer.style.visibility === "hidden" && <EyeOff className="ml-auto" size={13} aria-label="Hidden" />}
+          {renaming ? <RowName layer={layer} api={api} /> : <span data-name>{layer.name}</span>}
+          <span className="cs-row-end">
+            {layer.style.visibility === "hidden" && <EyeOff size={13} aria-label="Hidden" />}
+            {held ? (
+              <Lock size={12} className="cs-held" aria-label="Locked with its frame" />
+            ) : (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button type="button" className="cs-lock" data-lock data-on={layer.locked ? "" : undefined} tabIndex={-1}
+                    aria-label={`${layer.locked ? "Unlock" : "Lock"} ${layer.name}`} disabled={locked} onClick={() => api.toggleLocked([layer.id])}>
+                    {layer.locked ? <Lock size={12} aria-hidden /> : <LockOpen size={12} aria-hidden />}
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>{layer.locked ? "Unlock" : "Lock"} <Shortcut keys="⇧⌘L" /></TooltipContent>
+              </Tooltip>
+            )}
+          </span>
         </>
       ),
     },
     "div",
+  );
+}
+
+/** The key is an input method's: Safari sends the one that ends a word as 229, no longer composing (WebKit bug 165004). */
+const composing = (event: KeyboardEvent) => event.isComposing || event.keyCode === 229;
+
+/** A row's name as a field. Enter or a press elsewhere keeps what was typed; Escape doesn't. */
+function RowName({ layer, api }: { layer: Layer; api: Api }) {
+  const field = useRef<HTMLInputElement>(null);
+  // As the field shows it, which drops line breaks the name may hold.
+  const opened = useRef("");
+  // A field that goes with the list, such as on a switch to Theme, sends no blur everywhere. Still on
+  // the page, it is development unmounting it once for show.
+  useEffect(() => {
+    const el = field.current,
+      naming = api.naming();
+    return () => {
+      if (!el?.isConnected && api.naming() === naming) api.endRename(layer.id, true);
+    };
+  }, [api, layer.id]);
+  return (
+    <input
+      ref={field}
+      className="cs-row-name"
+      aria-label="Layer name"
+      autoFocus
+      defaultValue={layer.name}
+      onFocus={(e) => {
+        opened.current ||= e.currentTarget.value;
+        e.currentTarget.select();
+      }}
+      onInput={(e) => api.typeName(e.currentTarget.value === opened.current ? null : e.currentTarget.value)}
+      onBlur={() => api.endRename(layer.id, true)}
+      onKeyDown={(e) => {
+        // Every key is the field's: the app's own shortcuts listen on the document.
+        e.stopPropagation();
+        // Enter also ends a word being composed, and that one is the input method's.
+        if (composing(e.nativeEvent) || (e.key !== "Enter" && e.key !== "Escape")) return;
+        e.preventDefault();
+        api.endRename(layer.id, e.key === "Enter", true);
+      }}
+    />
   );
 }
 
@@ -1256,11 +1413,11 @@ function WrapActions({ api }: { api: Api }) {
 }
 
 /** A small icon button for a section's heading, its shortcut in a tooltip. */
-export function IconAction({ label, shortcut, onClick, disabled, children }: { label: string; shortcut?: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
+export function IconAction({ label, shortcut, onClick, disabled, pressed, children }: { label: string; shortcut?: string; onClick: () => void; disabled?: boolean; pressed?: boolean; children: ReactNode }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <button type="button" className="cs-icon-action" aria-label={label} disabled={disabled} onClick={onClick}>
+        <button type="button" className="cs-icon-action" aria-label={label} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
           {children}
         </button>
       </TooltipTrigger>
@@ -1304,6 +1461,7 @@ const alignY: { place: Place; label: string; Icon: LucideIcon }[] = [
 function PositionSection({ doc, layers, api }: { doc: Document; layers: Layer[]; api: Api }) {
   const one = layers.length === 1;
   const free = layers.filter(l => !inFlow(doc, l));
+  const spreads = layers.length > 2 && spreadable(doc, layers.map(l => l.id)).length > 0;
   const why = one && !layers[0].parent ? "Align works inside a frame"
     : free.length < (one ? 1 : 2) ? "Auto layout places these layers" : undefined;
   const group = (axis: "x" | "y", items: typeof alignX) => (
@@ -1333,6 +1491,20 @@ function PositionSection({ doc, layers, api }: { doc: Document; layers: Layer[];
           {group("y", alignY)}
         </Toolbar>
       </Field>
+      {layers.length > 2 && <Field label="Distribute">
+        <Toolbar className="cs-pair" aria-label="Distribute">
+          {([["x", "Distribute horizontal spacing", "⌃⌥H", AlignHorizontalSpaceBetween], ["y", "Distribute vertical spacing", "⌃⌥V", AlignVerticalSpaceBetween]] as const).map(([axis, label, keys, Icon]) => (
+            <Tooltip key={axis}>
+              <TooltipTrigger asChild>
+                <ToolbarButton className="cs-seg cs-spread" aria-label={label} disabled={!spreads} onClick={() => api.distribute(axis)}>
+                  <Icon size={15} />
+                </ToolbarButton>
+              </TooltipTrigger>
+              <TooltipContent>{spreads ? <>{label} <Shortcut keys={keys} /></> : "Choose layers beside each other in one free frame, or on the page"}</TooltipContent>
+            </Tooltip>
+          ))}
+        </Toolbar>
+      </Field>}
       {(one || free.length === layers.length) && <div className="cs-pair">
         {(["x", "y"] as const).map(axis => <Num key={axis} label={axis.toUpperCase()} value={value(l => l[axis])}
           disabled={!free.length} onCommit={n => change(l => ({ ...l, [axis]: n }))} />)}
