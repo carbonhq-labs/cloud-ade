@@ -273,7 +273,7 @@ pub(crate) use download::prepare_canvas_renderer;
 
 /// Chromium's DevTools pipe buffers 100 MiB a message and stops reading at a longer one, which
 /// hangs every later call too. The rest is for the envelope and the other arguments.
-const MAX_ARGS: usize = (100 << 20) - (64 << 10);
+pub(crate) const MAX_ARGS: usize = (100 << 20) - (64 << 10);
 
 /// Whether these strings can be `render_canvas` arguments.
 pub(crate) fn fits_canvas_renderer(args: &[&str]) -> bool {

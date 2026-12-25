@@ -177,15 +177,15 @@ pub(crate) async fn recover_startup(app: &Sink) {
 /// Which side is behind decides the cure, so the line names one command rather
 /// than leaving the reader — usually an agent, reading this as tool output — to
 /// work out which half to touch.
-fn mismatch(theirs: u32) -> String {
-    let cure = if theirs < PROTOCOL_VERSION {
+fn mismatch(theirs: u32, ours: u32) -> String {
+    let cure = if theirs < ours {
         "run `carbon update`"
     } else {
         "update the Carbon app"
     };
 
     format!(
-        "this carbon CLI speaks protocol v{theirs}, the app speaks v{PROTOCOL_VERSION} — {cure}"
+        "this carbon CLI speaks protocol v{theirs}, the app speaks v{ours} — {cure}"
     )
 }
 
@@ -197,12 +197,17 @@ fn mismatch(theirs: u32) -> String {
 /// be seen. Anything in between is answered: the CLI stamps each request with
 /// the oldest version that carries it, so an in-range line means what it says.
 fn refusal(line: &str) -> Option<String> {
+    refusal_at(line, PROTOCOL_VERSION)
+}
+
+/// [`refusal`] by an app that speaks `ours`.
+fn refusal_at(line: &str, ours: u32) -> Option<String> {
     #[derive(serde::Deserialize)]
     struct Version {
         v: u32,
     }
     let Version { v } = serde_json::from_str(line).ok()?;
-    (!(OLDEST_SPOKEN..=PROTOCOL_VERSION).contains(&v)).then(|| mismatch(v))
+    (!(OLDEST_SPOKEN..=ours).contains(&v)).then(|| mismatch(v, ours))
 }
 
 /// Reads one request, answers it, closes. A connection carries one command so
@@ -3030,9 +3035,30 @@ mod tests {
     /// command that cannot fix what they have.
     #[test]
     fn the_mismatch_names_whichever_side_is_behind() {
-        assert!(mismatch(PROTOCOL_VERSION - 1).contains("carbon update"));
-        assert!(mismatch(PROTOCOL_VERSION + 1).contains("update the Carbon app"));
-        assert!(!mismatch(PROTOCOL_VERSION + 1).contains("carbon update"));
+        assert!(mismatch(PROTOCOL_VERSION - 1, PROTOCOL_VERSION).contains("carbon update"));
+        assert!(mismatch(PROTOCOL_VERSION + 1, PROTOCOL_VERSION).contains("update the Carbon app"));
+        assert!(!mismatch(PROTOCOL_VERSION + 1, PROTOCOL_VERSION).contains("carbon update"));
+    }
+
+    #[test]
+    fn an_app_before_batches_refuses_one_and_still_takes_the_edits_alone() {
+        let line = |command: serde_json::Value| {
+            let request = serde_json::from_value(serde_json::json!({
+                "cmd": "canvas", "project": "/p", "folder": "", "canvas": "Demo", "revision": null, "command": command,
+            })).unwrap();
+            carbon_proto::encode_line(&carbon_proto::Envelope::new(request)).unwrap()
+        };
+        let rename = serde_json::json!({"group": "layer", "args": {"op": "rename", "id": "a", "name": "A"}});
+        let batch = serde_json::json!({"edits": [{"command": rename}]});
+        for command in [
+            serde_json::json!({"group": "batch", "args": batch}),
+            serde_json::json!({"group": "preview", "args": {"session": "s", "action": {"op": "batch", "args": batch}}}),
+        ] {
+            let line = line(command);
+            assert!(refusal_at(&line, 49).unwrap().contains("speaks protocol v50, the app speaks v49 — update the Carbon app"));
+            assert_eq!(refusal(&line), None);
+        }
+        assert_eq!(refusal_at(&line(rename), 23), None);
     }
 
     /// CLI 0.9.0 stamps v6 on everything a stable 0.26.0 app can run, and

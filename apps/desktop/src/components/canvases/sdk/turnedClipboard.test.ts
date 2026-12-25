@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import { expect, it } from "vitest";
-import { newEffect, newLayer, type Document, type Layer } from "../document";
+import { newEffect, newLayer, readDocument, type Document, type Layer } from "../document";
+// @ts-expect-error Plain JS, shared with the agent bundle, with no declarations.
+import { execute } from "../documentCommands.js";
 import { pasteLayers, readLayers } from "../layerClipboard";
-import { byId } from "./doc";
+import { byId, rowsOf, subtree } from "./doc";
 import { canvasEditor } from "./primitive";
 
 // Nothing is drawn here, as for a layer culled off screen, so every place comes off the document.
@@ -45,7 +47,8 @@ const shapes = [
   make("Rectangle", "Flipped both ways", upside, 5, 5, { width: "33px", height: "20px", rotate: "7deg" }),
   make("Vector", "Vector flipped both ways", upside, 5, 30, { width: "60px", height: "50px" }, { path: { d: "M0 0 L60 0 L60 20 L20 20 L20 50 L0 50 Z", width: 60, height: 50, fillRule: "nonzero" } }),
 ];
-const doc: Document = { version: 1, pages: [{ id: "p", name: "Page", background: "#fff" }], tokens: [], elements: [outer, inner, upside, other, ...shapes] };
+const turned: Document = { version: 1, pages: [{ id: "p", name: "Page", background: "#fff" }], tokens: [], elements: [outer, inner, upside, other, ...shapes] };
+const doc = turned;
 
 // Straight frames with a border: one of whole pixels, and one inside it that puts its layers off them.
 const card = make("Frame", "Card", null, 700, 500, { width: "300px", height: "200px" });
@@ -101,6 +104,92 @@ it("pastes beside the copied layer with the same coordinates, angle and path", (
 it("leaves a vector's path alone where its frames flip it both ways", () => {
   const next = copyPaste([shapes[5].id], []);
   expect(byId(next.doc).get(next.pasted[0])!.path!.d).toBe(shapes[5].path!.d);
+});
+
+/** Moves a row to be the first child of `into`, or the last layer on the page, as a drop in the layers list does. */
+function dropRow(id: string, into: string | null, doc = turned) {
+  const edits: Document[] = [];
+  const { api, destroy } = canvasEditor({ id: "rows", document: doc, onDocumentChange: (next) => void edits.push(next) });
+  const rows = rowsOf(doc, "p"), family = subtree(doc, [id]), rest = rows.filter((r) => !family.has(r.key));
+  const at = rest.findIndex((r) => r.key === into);
+  expect(api.tree.move(id, into ? rest[at + 1]?.key ?? null : null, into ? rest[at].depth + 1 : 0)).toBe(true);
+  destroy();
+  // One edit is one undo step.
+  expect(edits.length).toBe(1);
+  expect(byId(edits[0]).get(id)!.parent).toBe(into);
+  return edits[0];
+}
+
+const plain = make("Frame", "Straight", null, 700, 40, { width: "200px", height: "200px" });
+doc.elements.push(plain);
+for (const shape of [...shapes, inner, plain]) {
+  it(`keeps "${shape.name}" in place when its row moves to another parent`, () => {
+    const targets = [null, outer.id, inner.id, other.id, plain.id].filter((t) => t !== shape.parent && !(t && subtree(doc, [shape.id]).has(t)));
+    for (const into of targets) expect(off(corners(doc, shape.id), corners(dropRow(shape.id, into), shape.id))).toBeLessThan(0.03);
+  });
+}
+
+it("takes on the turn between its two parents and no more", () => {
+  const next = byId(dropRow(shapes[4].id, inner.id)).get(shapes[4].id)!, back = byId(dropRow(shapes[0].id, null)).get(shapes[0].id)!;
+  expect([next.style.rotate, next.style.scale]).toEqual(["353deg", "1 -1"]);
+  expect([back.style.rotate, back.style.scale]).toEqual(["30deg", undefined]);
+});
+
+it("moves a frame with a layer an agent put in it, which the document stores ahead of the frame", () => {
+  const early = make("Rectangle", "Early", null, 5, 5, { width: "20px", height: "20px" });
+  const late = make("Frame", "Late", null, 500, 500, { width: "100px", height: "100px" });
+  const before = { ...turned, elements: [early, late, plain] };
+  const document: Document = JSON.parse(JSON.parse(execute(JSON.stringify(before), JSON.stringify({ group: "layer", args: { op: "parent", id: early.id, parent: late.id } }))).content);
+  expect(document.elements.map((l) => l.id)).toEqual([early.id, late.id, plain.id]);
+  for (const into of [plain.id, null]) {
+    const next = dropRow(late.id, into, into ? document : { ...document, elements: document.elements.map((l) => (l.id === late.id ? { ...l, parent: plain.id } : l)) });
+    expect(next.elements.map((l) => l.id).sort()).toEqual([early.id, late.id, plain.id].sort());
+    expect(byId(next).get(early.id)).toMatchObject({ name: "Early", parent: late.id, x: 5, y: 5 });
+  }
+});
+
+/** The editor with a row for every layer, which a drag of one needs. */
+function withRows(document: Document) {
+  const edits: Document[] = [];
+  const { api, destroy } = canvasEditor({ id: "drops", document, onDocumentChange: (next) => void edits.push(next) });
+  for (const l of document.elements) api.tree.bind(window.document.body.appendChild(window.document.createElement("div")), l.id);
+  return { api, edits, destroy };
+}
+
+it("saves a canvas that opens again wherever a row is dropped", () => {
+  const depths = rowsOf(turned, "p").length;
+  let moved = 0;
+  for (const { id } of turned.elements)
+    for (let slot = 0; slot < depths; slot++)
+      for (const depth of [0, 1, 9]) {
+        const { api, edits, destroy } = withRows(turned);
+        api.tree.grab(id);
+        api.tree.place(slot, depth);
+        api.tree.drop();
+        destroy();
+        moved += edits.length;
+        for (const next of edits) expect(() => readDocument(JSON.stringify(next))).not.toThrow();
+      }
+  expect(moved).toBeGreaterThan(200);
+});
+
+it("puts a row beside a layer that is not a frame, never inside it", () => {
+  const rect = shapes[0], { api, edits, destroy } = withRows(turned);
+  const rows = rowsOf(turned, "p").filter((r) => r.key !== plain.id);
+  api.tree.grab(plain.id);
+  api.tree.place(rows.findIndex((r) => r.key === rect.id) + 1, 9);
+  api.tree.drop();
+  expect(byId(edits[0]).get(plain.id)!.parent).toBe(rect.parent);
+  // A call from code has no draft to put right, so it is refused.
+  expect(api.tree.move(other.id, plain.id, 9)).toBe(false);
+  expect(edits.length).toBe(1);
+  destroy();
+});
+
+it("leaves alone a size it has no way to measure", () => {
+  const half = make("Rectangle", "Half", outer, 20, 30, { width: "50%", height: "auto" });
+  const next = dropRow(half.id, null, { ...turned, elements: [...turned.elements, half] });
+  expect(byId(next).get(half.id)!.style).toMatchObject({ width: "50%", height: "auto" });
 });
 
 it("keeps whole pixels out of a border of whole pixels, and only then", () => {
