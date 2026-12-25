@@ -1,7 +1,7 @@
 import type { Document, Layer } from "../document";
 import { inFlow } from "./doc";
 
-type Drawn = { layer: Layer; doc: Document; childMap: Map<string | null, Layer[]>; editing: string | null; api?: unknown };
+type Drawn = { layer: Layer; doc: Document; childMap: Map<string | null, Layer[]>; editing: string | null; api?: unknown; level?: number; order?: number };
 
 /**
  * Whether a layer would draw as it did: the same layer, the same layers under it, and the same of
@@ -9,7 +9,7 @@ type Drawn = { layer: Layer; doc: Document; childMap: Map<string | null, Layer[]
  * by the document's identity instead, a drop that moved one layer drew every layer on the page again.
  */
 export function drawsAlike(a: Drawn, b: Drawn) {
-  if (a.layer !== b.layer || a.editing !== b.editing || a.api !== b.api || a.doc.tokens !== b.doc.tokens) return false;
+  if (a.layer !== b.layer || a.editing !== b.editing || a.api !== b.api || a.doc.tokens !== b.doc.tokens || a.level !== b.level || a.order !== b.order) return false;
   return inFlow(a.doc, a.layer) === inFlow(b.doc, b.layer) && sameSubtree(a.childMap, b.childMap, a.layer.id);
 }
 

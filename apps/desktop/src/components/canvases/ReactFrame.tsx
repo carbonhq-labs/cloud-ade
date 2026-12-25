@@ -69,6 +69,7 @@ export function ReactFrame({ layer, live, exit, mayFocus }: { layer: Layer; live
           const width = Math.min(message.width, maxHug),
             height = Math.min(message.height, maxHug);
           setSize((prev) => (prev?.width === width && prev.height === height ? prev : { width, height }));
+          statuses?.sizes.set(layer.id, { width, height });
           current.sized = true;
           run();
           break;

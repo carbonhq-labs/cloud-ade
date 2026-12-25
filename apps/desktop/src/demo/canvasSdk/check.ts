@@ -2025,6 +2025,119 @@ export default () => {
     }
   });
 
+  // A page of their own, so nothing the other steps left overlaps the components.
+  const onOwnPage = async (layers: Layer[], run: (loads: () => number) => Promise<void>) => {
+    const home = layer("Home").page;
+    let loads = 0;
+    const loaded = (e: Event) => void (e.target instanceof HTMLIFrameElement && loads++);
+    document.addEventListener("load", loaded, true);
+    try {
+      await disk.edit((d) => ({ ...d, pages: [...d.pages, { id: "components", name: "Components", background: "#e4e2dd" }], elements: [...d.elements, ...layers] }), true);
+      api().setPage("components");
+      await until(() => !!document.querySelector(`[data-layer="${layers[0].id}"]`), 3000);
+      api().fit();
+      await run(() => loads);
+    } finally {
+      document.removeEventListener("load", loaded, true);
+      api().setPage(home);
+      await disk.edit((d) => ({ ...d, pages: d.pages.filter((p) => p.id !== "components"), elements: d.elements.filter((l) => l.page !== "components") }), true);
+      await frame();
+    }
+  };
+  const component = (name: string, x: number, y: number, parent: string | null = null, style: Record<string, string> = {}) => {
+    const l = { ...newLayer("React", "components", parent, x, y), name, code: `export default () => <div style={{ width: 160, height: 100, background: "#2f6bff" }} />;` };
+    l.style = { ...l.style, width: "160px", height: "100px", ...style };
+    return l;
+  };
+  const drawn = (name: string) => document.querySelector<HTMLElement>(`[data-layer="${layer(name).id}"]`)!;
+  const runs = (name: string) => !!drawn(name)?.querySelector("iframe") && !drawn(name).querySelector(".cs-placeholder");
+
+  await step("react layers restacked", async () => {
+    const row = { ...newLayer("Frame", "components", null, 0, 300), name: "Row" };
+    row.style = { ...row.style, width: "600px", height: "140px", display: "flex", flexDirection: "row", gap: "10px" };
+    const plain = { ...newLayer("Rectangle", "components", null, 60, 40), name: "Plain" };
+    plain.style = { ...plain.style, width: "400px", height: "40px" };
+    const inRow = { ...newLayer("Rectangle", "components", row.id, 0, 0), name: "In row" };
+    const names = ["One", "Two", "Three", "Four", "Five"];
+    // One, Two and Three overlap in a stair; Four and Five sit in auto layout.
+    const made = [component("One", 0, 0), component("Two", 80, 20), component("Three", 160, 40), plain, row, component("Four", 0, 0, row.id), component("Five", 0, 0, row.id), inRow];
+    await onOwnPage(made, async (loads) => {
+      await until(() => names.every(runs), 15000);
+      ok("components to restack are running", names.every(runs));
+      const before = loads();
+      const top = (a: string, b: string) => {
+        const x = drawn(a).getBoundingClientRect(), y = drawn(b).getBoundingClientRect();
+        const at = document.elementsFromPoint((Math.max(x.left, y.left) + Math.min(x.right, y.right)) / 2, (Math.max(x.top, y.top) + Math.min(x.bottom, y.bottom)) / 2);
+        const ids = at.map((el) => el.getAttribute("data-layer"));
+        return ids.indexOf(layer(a).id) < ids.indexOf(layer(b).id) ? a : b;
+      };
+      const restack = async (order: string[]) => {
+        api().write((d) => ({ ...d, elements: [...d.elements.filter((l) => !order.includes(l.name)), ...order.map((n) => d.elements.find((l) => l.name === n)!)] }));
+        await frame();
+      };
+      ok("a plain layer starts in front", top("Plain", "Two") === "Plain" && top("Plain", "Three") === "Plain");
+      await restack(["Plain", "One", "Two", "Three"]);
+      ok("sent to the back, it is drawn behind every component", ["One", "Two", "Three"].every((n) => top("Plain", n) === n));
+      await restack(["Three", "Plain", "One", "Two"]);
+      ok("components restack among themselves", top("Three", "Two") === "Two" && top("Three", "Plain") === "Plain" && top("Plain", "One") === "One");
+      await restack(["In row", "Five", "Four"]);
+      const left = (n: string) => drawn(n).getBoundingClientRect().left;
+      ok("auto layout lays out in the new order", left("In row") < left("Five") && left("Five") < left("Four"), ["In row", "Five", "Four"].map((n) => Math.round(left(n))).join(" "));
+      api().undo();
+      await frame();
+      ok("undo lays it out as before", left("Four") < left("Five") && left("Five") < left("In row"));
+      await new Promise((done) => setTimeout(done, 500));
+      ok("restacking reloads no component", loads() === before && names.every(runs), `${loads() - before} loads`);
+    });
+  });
+
+  await step("react layers at the limit", async () => {
+    const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    const limit = 40;
+    const made = Array.from({ length: 60 }, (_, i) => component("Many " + i, (i % 10) * 180, Math.floor(i / 10) * 120));
+    const hugger = component("Leaver", 5000, 0, null, { width: "fit-content", height: "fit-content" });
+    await onOwnPage(made, async (loads) => {
+      const count = () => document.querySelectorAll(".cs-board iframe").length;
+      let most = 0;
+      const watch = new MutationObserver(() => (most = Math.max(most, count())));
+      watch.observe(board, { childList: true, subtree: true });
+      const settled = () => made.filter((l) => runs(l.name)).length === limit;
+      await until(settled, 30000);
+      const b = board.getBoundingClientRect(), mid = { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+      const far = (l: Layer) => {
+        const r = drawn(l.name).getBoundingClientRect();
+        return Math.hypot(Math.max(r.left - mid.x, 0, mid.x - r.right), Math.max(r.top - mid.y, 0, mid.y - r.bottom));
+      };
+      const on = made.filter((l) => runs(l.name)), off = made.filter((l) => !runs(l.name));
+      ok("no more than the limit run at once", on.length === limit && most === limit, `${on.length} running, ${most} at most`);
+      ok("the ones nearest the middle run", Math.max(...on.map(far)) <= Math.min(...off.map(far)) + 1);
+      ok("the others show their name", off.every((l) => drawn(l.name).textContent === "React · " + l.name));
+      const before = loads();
+      await pause(2500);
+      ok("with the view still, none stops or starts", loads() === before && settled());
+
+      const waiting = off[0];
+      api().viewport.setViewport({ x: b.width / 2 - waiting.x - 80, y: b.height / 2 - waiting.y - 50, zoom: 2 });
+      ok("one waiting starts when the others leave the view", await until(() => runs(waiting.name), 8000), waiting.name);
+      ok("the limit holds after a move", most === limit && count() <= limit, `${most} at most`);
+      watch.disconnect();
+
+      await disk.edit((d) => ({ ...d, elements: [...d.elements.filter((l) => !made.some((m) => m.id === l.id)), hugger] }), true);
+      const see = () => api().viewport.setViewport({ x: 200 - hugger.x, y: 200, zoom: 1 });
+      see();
+      await until(() => runs("Leaver") && drawn("Leaver").offsetWidth === 160, 10000);
+      const size = () => `${drawn("Leaver").offsetWidth}×${drawn("Leaver").offsetHeight}`;
+      const was = size();
+      api().viewport.setViewport({ x: 200, y: 20000, zoom: 1 });
+      await pause(5000);
+      ok("a hugging component keeps running for a while off screen", runs("Leaver"));
+      const stopped = await until(() => !drawn("Leaver").querySelector("iframe"), 32000);
+      ok("then stops, at the size it had", stopped && was === "160×100" && size() === was, `${was} → ${size()}`);
+      see();
+      ok("and runs again when it comes back", await until(() => runs("Leaver"), 8000) && size() === was, size());
+    });
+  });
+
   await step("react layers in an unfinished draft", async () => {
     const paused = new URLSearchParams(location.search).has("paused");
     const page = layer("Home").page;

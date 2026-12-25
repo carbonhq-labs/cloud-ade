@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { newLayer, type Layer } from "../document";
 import { createFrameStatuses, FrameStatuses } from "../reactStatus";
 import { ReactBody, ReactRuns } from "./ReactBody";
-import type { FrameSlots } from "./frameSlots";
+import type { FrameSlots, Runner } from "./frameSlots";
 import type { CanvasSdkApi } from "./parts";
 
 vi.mock("virtual:react-frame-runtime", () => ({ runtime: "", tailwind: "" }));
@@ -26,10 +26,10 @@ async function mount(style: Record<string, string> = {}, paused = false) {
   const composer = document.querySelector("textarea")!,
     el = document.querySelector<HTMLElement>("[data-layer]")!;
   let live = false,
-    start: (() => void) | undefined;
+    asked: Runner | undefined;
   const api = { element: () => el, leave: vi.fn() } as unknown as CanvasSdkApi;
-  const slots = { request: (_: unknown, begin: () => void) => ((start = begin), { settled() {}, release() {} }) } as unknown as FrameSlots;
-  const runs = { slots, canvas: "canvas", paused };
+  const slots = { request: (runner: Runner) => ((asked = runner), { settled() {}, release() {} }), check() {} } as unknown as FrameSlots;
+  const runs = { slots, canvas: "canvas", paused, stays: () => false };
   const statuses = createFrameStatuses();
   const root = createRoot(el);
   const render = () => act(async () => root.render(
@@ -39,8 +39,9 @@ async function mount(style: Record<string, string> = {}, paused = false) {
   const frame = () => el.querySelector("iframe");
   return {
     composer, el, frame, api,
-    asked: () => !!start,
-    start: () => act(async () => start!()),
+    asked: () => !!asked,
+    start: () => act(async () => asked!.start()),
+    stop: () => act(async () => asked!.stop()),
     set: (next: { live?: boolean; code?: string }) => {
       live = next.live ?? live;
       if (next.code) layer = { ...layer, code: next.code };
@@ -62,6 +63,27 @@ it("gives a hugging component no more than the largest size", async () => {
   await card.start();
   await card.say({ type: "size", width: 1e9, height: 40 });
   expect([card.frame()!.style.width, card.frame()!.style.height]).toEqual(["16384px", "40px"]);
+  await card.unmount();
+});
+
+it("shows its name at the size it had once stopped, and takes a new size when it runs again", async () => {
+  const card = await mount({ ...hug, height: "80px" });
+  await card.start();
+  await card.say({ type: "ready" });
+  await card.say({ type: "size", width: 240, height: 80 });
+  expect(card.el.querySelector(".cs-placeholder")).toBeNull();
+  await card.stop();
+  const name = () => card.el.querySelector<HTMLElement>(".cs-placeholder");
+  expect(card.frame()).toBeNull();
+  expect(name()?.textContent).toBe("React · Card");
+  // Only the side that hugs: the other comes from the layer.
+  expect([name()!.style.width, name()!.style.height]).toEqual(["240px", ""]);
+  await card.start();
+  expect(name()!.style.width).toBe("240px");
+  await card.say({ type: "ready" });
+  await card.say({ type: "size", width: 300, height: 80 });
+  expect(name()).toBeNull();
+  expect(card.frame()!.style.width).toBe("300px");
   await card.unmount();
 });
 
