@@ -462,14 +462,39 @@ pub async fn secret_handoff(args: Value) -> Reply {
         args["login"] = password_for(tab, id, args["target"]["origin"].as_str().unwrap_or_default(), kind, alone).await?;
         // Nobody was asked, so the script checks again that it signs in.
         args["alone"] = json!(alone);
+        if alone && closed_to_scripts(tab).await {
+            return Err("The approved page or form changed. Ask for a new hand-off.".into());
+        }
     }
     let script = format!("({SECRET_FORM_JS})({args}, {})", json!(nonce));
     let answer = eval(tab, &script).await.map_err(|_| "The browser hand-off failed. Ask for a new one; it may already have submitted.")?;
     if answer["ok"] != true {
         return Err("The approved page or form changed. Ask for a new hand-off.".into());
     }
-    if submitting { Ok(json!({ "submitted": true })) }
-    else { Ok(json!({ "tab": tab, "document": answer["document"], "url": answer["url"], "form": answer["form"], "label": answer["label"], "login": answer["login"], "signsIn": answer["signsIn"] })) }
+    if submitting { return Ok(json!({ "submitted": true })); }
+    let signs_in = answer["signsIn"] == true && !closed_to_scripts(tab).await;
+    Ok(json!({ "tab": tab, "document": answer["document"], "url": answer["url"], "form": answer["form"], "label": answer["label"], "login": answer["login"], "signsIn": signs_in }))
+}
+
+/// Whether part of the page is kept from its scripts, `secret_form.js` among
+/// them, so that nothing read there is all the page says. Unsure is a yes.
+async fn closed_to_scripts(tab: i32) -> bool {
+    let document = cdp(tab, "Runtime.evaluate", json!({ "expression": "document" })).await;
+    let Some(id) = document.ok().and_then(|d| Some(d["result"]["objectId"].as_str()?.to_string())) else { return true };
+    let page = cdp(tab, "DOM.describeNode", json!({ "objectId": id, "depth": -1, "pierce": true })).await;
+    let _ = cdp(tab, "Runtime.releaseObject", json!({ "objectId": id })).await;
+    page.map_or(true, |page| !page["node"].is_object() || has_closed_root(&page["node"]))
+}
+
+fn has_closed_root(page: &Value) -> bool {
+    let mut left = vec![page];
+    while let Some(node) = left.pop() {
+        if node["shadowRootType"] == "closed" {
+            return true;
+        }
+        left.extend(["children", "shadowRoots"].iter().filter_map(|of| node[of].as_array()).flatten());
+    }
+    false
 }
 
 /// The saved login a hand-off is answered with in place of typing, and whether
@@ -1904,6 +1929,18 @@ mod tests {
                 "{name} drifted from VIEWPORT_PRESETS"
             );
         }
+    }
+
+    /// Chromium draws its own controls with `user-agent` roots, on every page.
+    #[test]
+    fn a_closed_root_is_found_however_deep() {
+        let root = |kind: &str, inner: Value| json!({ "nodeName": "DIV", "shadowRoots": [{ "shadowRootType": kind, "children": [inner] }] });
+        let page = |inner: Value| json!({ "nodeName": "#document", "children": [{ "nodeName": "HTML", "children": [{ "nodeName": "P" }, inner] }] });
+        assert!(!has_closed_root(&page(json!({ "nodeName": "P" }))));
+        assert!(!has_closed_root(&page(root("user-agent", json!({})))));
+        assert!(!has_closed_root(&page(root("open", json!({})))));
+        assert!(has_closed_root(&page(root("closed", json!({})))));
+        assert!(has_closed_root(&page(root("open", root("closed", json!({}))))));
     }
 }
 

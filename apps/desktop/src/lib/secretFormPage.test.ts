@@ -26,8 +26,8 @@ beforeEach(() => {
 });
 
 it("signs in alone on a page that says nothing else", () => {
-  for (const above of ["", "<h1>Welcome back</h1><p>Forgot password?</p>", "<p>New to A? Create an account</p><p>By signing in, you agree to our Terms of Service and Privacy Policy.</p>",
-    "<p>Signed in as ada@example.com. Not you? Use another account</p>", '<img alt="A logo">', '<iframe style="display:none"></iframe>', '<input type="checkbox" value="on"><label>Remember me</label>',
+  for (const above of ["", "<h1>Welcome back</h1><p>Forgot password?</p>", "<p>Don't have an account? <a href='/join'>Sign up</a></p><p>By signing in, you agree to our Terms of Service and Privacy Policy.</p>",
+    "<p>Signed in as ada@example.com. Not you? <a href='/out'>Use another account</a></p>", '<img alt="GitHub logo">', '<iframe style="display:none"></iframe>', '<input type="checkbox" value="on"><label>Remember me</label>',
   ]) expect([above, signsIn({ above })]).toEqual([above, true]);
 });
 
@@ -36,6 +36,8 @@ it("asks where the page says anything it does not know", () => {
   const pages: Parameters<typeof draw>[0][] = [
     { above: `<p>${closed}</p>` }, { above: "<p>Continuing will charge your card $49.99.</p>" }, { above: "<p>Continue for £5</p>" },
     { label: "Continue — 删除账户" }, { above: "<p>Sua conta será excluída permanentemente.</p>" }, { label: "Continue 🗑" },
+    { above: "<p>Enter the verification code to reset your password.</p>" }, { above: "<h1>Reset your password</h1>" }, { above: "<p>Enter the code to <a href='/reset'>reset your password</a>.</p>" },
+    { above: "<p>Enter your password to use other@example.com as your login email.</p>" }, { above: "<p>Enter your password to sign this statement.</p>" },
     { above: "<p>Enter your password to create a new key</p>" }, { above: "<p>Continue to sign out of all other sessions</p>" },
     { above: `<label for="p">${closed}</label>` }, { attrs: `title="${closed}"` },
     { above: `<p id="d" style="display:none">${closed}</p>`, attrs: 'aria-describedby="d"' },
@@ -46,22 +48,21 @@ it("asks where the page says anything it does not know", () => {
 it("reads what other controls show, and asks where it can't read", () => {
   const pages: Parameters<typeof draw>[0][] = [
     { inside: '<label>Action <input readonly value="Delete account"></label>' }, { above: '<input readonly value="Close account">' },
-    { above: "<select><option>Close account</option></select>" }, { above: "<textarea>Close account</textarea>" },
+    { inside: '<select name="action"><option selected label="Delete account" value="1"></option></select>' }, { above: "<textarea>Close account</textarea>" },
     { above: '<img alt="Close account">' }, { above: '<img src="/x.png">' }, { above: "<iframe></iframe>" }, { above: "<canvas></canvas>" }, { above: "<svg><text>Close account</text></svg>" },
     { above: '<input id="d" style="display:none" value="Close account">', attrs: 'aria-describedby="d"' },
   ];
   for (const page of pages) expect([page, signsIn(page)]).toEqual([page, false]);
 
-  draw({ above: "<div id=host></div>" });
-  document.getElementById("host")!.attachShadow({ mode: "open" }).innerHTML = "<p>Close account</p>";
-  expect(run({ action: "prepare" }).signsIn).toBe(false);
-
-  // Closed to scripts, but it takes up room and says nothing.
-  draw({ above: "<x-warning></x-warning>" });
-  const closed = document.querySelector<HTMLElement>("x-warning")!;
-  closed.style.display = "block";
-  Object.defineProperties(closed, { offsetWidth: { value: 0 }, offsetHeight: { value: 40 } });
-  expect(run({ action: "prepare" }).signsIn).toBe(false);
+  for (const display of ["block", "contents"]) {
+    draw({ above: "<div id=host></div>" });
+    const host = document.getElementById("host")!;
+    host.style.display = display;
+    host.attachShadow({ mode: "open" }).innerHTML = "<p>Close account</p>";
+    // A host with no box of its own answers no in Chromium.
+    if (display === "contents") host.checkVisibility = () => false;
+    expect([display, run({ action: "prepare" }).signsIn]).toEqual([display, false]);
+  }
 
   draw({ above: "<p id=styled></p>" });
   const real = window.getComputedStyle.bind(window);

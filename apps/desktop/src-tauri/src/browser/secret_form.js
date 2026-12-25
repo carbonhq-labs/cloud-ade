@@ -35,48 +35,69 @@ const agrees = kind => fields.every(({name,el}) => {
   if (partOf(el) === 'password') return !code && !/\bnew\b/i.test(said);
   return partOf(el) !== 'code' || code || !/\bpass(word|phrase|wd)?\b/i.test(said);
 }) ? kind : null;
-// The words of a sign-in page. A list of other acts would miss the next one,
-// and every other language, so what the page says has to be all from here. A
-// word that could name another act stays out, and is known in a phrase alone.
-const WORDS = new Set(`2fa a about account accounts address again am an and another any apple are as at authentication authenticator authy available back bitbucket browser by can cant
-  code company conditions contact content continue cookie cookies correct digit docs documentation does doesnt dont each email emails english enter
-  facebook factor faq faster fields for forgot forgotten from github gitlab google guidelines have having hello help here hi home how i id identifier if
-  in incorrect into invalid is it language legal linkedin log logged logging login logo logon main me microsoft mobile my name navigation no not of okta
-  on one only or our page passcode passkey passphrase password passwords please policies policy press privacy problem problems protected provider
-  recaptcha remember required saml secure securely see service session show sign signed signin signing site slack sso statement status step still submit
-  terms that the their then this time to token too trouble try twitter two use user username using verification verify via visible we welcome what with
-  work x yet you your`.split(/\s+/));
-const PHRASES = /\b(do not (share|sell)( or (share|sell))? my personal information|your privacy choices|manage cookies|cookie (preferences|settings)|(reset|recover) (your |my |the )?password|(magic|sign ?in|log ?in) link|remember this (device|computer)|all rights reserved|by (signing|logging) in|you agree to|(send|resend|get)( me)?( a| the)?( new)? code|report a (bug|vulnerability)|new to|(create|make)( an?)?( new)? account|sign up|authenticat(or|ion) app|security key|phone number|keep me|skip to( main)? content|toggle (password|navigation)|contact support|contact \w+ support|(use|enter) (a |your )?recovery code|more options)\b/gi;
-const known = text => {
-  const plain = String(text).normalize('NFKC').replace(/['’]/g, '');
-  if (/\p{Sc}|(?![©®™])\p{Extended_Pictographic}/u.test(plain)) return false;
-  const rest = plain.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, ' ').replace(/\s+/g, ' ').replace(PHRASES, ' ');
-  return (rest.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).every(word => /^\d+$/.test(word) || WORDS.has(word) || location.hostname.split(/[.-]/).includes(word));
+// The lines of a sign-in page, whole. A list of other acts would miss the next
+// one, and one of safe words can still say "enter the code to reset your
+// password", so a line is known only where all of it is something said here.
+// `site` stands for the site's own name or a provider's, `@` for an address.
+const lines = (() => {
+  const site = 'site(?: site)*', any = (...list) => `(?:${list.join('|')})`, signIn = '(?:sign|log) ?(?:in|on)';
+  const account = any(`(?:(?:your|my|an?|the|another) )?(?:${site} )?account`, site);
+  const code = '(?:(?:\\d+|six) digit )?(?:(?:verification|authentication|security|login|sign in|two factor|2fa|one time|otp|mfa) )?(?:code|passcode|password|token)';
+  const field = `(?:(?:your|the|an?) )?(?:primary )?(?:${site} )?` + any('user ?name', 'user id', 'login', 'e ?mail(?: address)?', 'passphrase', '(?:phone|mobile)(?: number)?', 'otp', code);
+  const asked = `${field}(?: (?:and|or) ${field})*`, way = any(account, asked, '(?:a )?passkey', 'sso', 'saml', 'single sign on', '(?:a )?security key');
+  const legal = any('terms(?: of (?:use|service))?(?: and conditions)?', 'privacy(?: (?:policy|notice|statement))?', 'cookies?(?: (?:policy|notice))?'), ours = `(?:(?:our|the|${site}) )?${legal}`;
+  const said = any(
+    `(?:or )?(?:please )?${signIn}(?: (?:now|securely))?(?: (?:to|into|with|using|via) ${way})*(?: to continue(?: to ${site})?)?`,
+    `(?:or )?continue(?: (?:to ${site}|(?:with|using|via) ${way}))?`, `or (?:${signIn}|continue) with`, `(?:signed|logged|signing|logging) in(?: (?:as (?:@|${site})|to ${site}))?`,
+    `(?:welcome|hello|hi)(?: back| again| there)?(?: to ${site})?`,
+    `(?:(?:please )?enter )?${asked}(?: from your (?:${site} )?authenticat(?:or|ion) app| (?:we )?sent to (?:@|your (?:e ?mail|phone)))?(?: below)?(?: (?:to|and) (?:${signIn}(?: to ${account})?|continue(?: to ${site})?))?(?: (?:is )?required)?`,
+    `forgot(?:ten)?(?: ${asked})?`, '(?:remember (?:me|this (?:device|computer|browser))|(?:keep me|stay) (?:signed|logged) in)(?: (?:for \\d+ days|on this (?:device|computer|browser)))?',
+    '(?:show|hide)(?: password)?', 'or', 'and', 'next', 'back', 'go', '(?:verify|submit)(?: code)?', 'required', '\\d+', '@', site, `(?:${site} )?logo`,
+    `(?:dont|do not) have an?(?: ${site})? account(?: yet)?`, `new to ${site}`, 'not you', 'need help', '(?:cant|(?:having )?trouble) (?:sign|log)(?:g?ing)? ?in',
+    '(?:two|2|multi) ?(?:factor|step) (?:authentication|verification)', '2fa', '(?:incorrect|invalid|wrong) ' + asked, `${asked}(?: you entered)? (?:is|was) (?:incorrect|invalid)`, 'please try again',
+    `by (?:signing|logging) in you (?:agree to|accept) ${ours}(?: and(?: acknowledge)? ${ours})*`, `${ours}(?: and ${ours})*`,
+    'docs', 'documentation', 'help(?: center)?', '(?:contact )?support', `contact(?: us| ${site} support)?`, `about(?: us| ${site})?`, 'status', 'security', 'blog', 'legal', 'accessibility', 'careers', 'press', 'guidelines', 'faq', 'api', 'english', 'passkey', 'sso',
+    'skip to (?:main )?content', '(?:manage cookies|cookie (?:preferences|settings))', 'your privacy choices', 'do not (?:share|sell)(?: or (?:share|sell))? my personal information',
+    `(?:copyright )?\\d{4}(?: \\d{4})? ${site}(?: (?:inc|llc|ltd))?`, 'all rights reserved');
+  // What another link or button does, so known as one's whole label alone.
+  const elsewhere = any(`create (?:an? )?(?:new )?(?:${site} )?account`, 'sign up(?: now| here)?', 'signup', 'register(?: now| here)?', '(?:reset|recover) (?:(?:your|my|the) )?password', 'reset it', '(?:resend|send)(?: me)?(?: an?| the)?(?: new)? code', 'use (?:an? |your )?recovery code', 'more options', '(?:use|try) another (?:account|method|way)', `e ?mail me an? (?:${signIn}|magic) link`);
+  return { said: new RegExp(`^${said}$`), elsewhere: new RegExp(`^${elsewhere}$`) };
+})();
+// `text` cut where one thing said ends and the next begins, or null where it
+// holds a price or a picture.
+const linesOf = text => {
+  const plain = String(text).normalize('NFKC').replace(/['’\p{Cf}]/gu, '');
+  if (/\p{Sc}|(?![©®™])\p{Extended_Pictographic}/u.test(plain)) return null;
+  const own = location.hostname.split(/[.-]/).filter(word => word.length > 2 && !/^(www|com|org|net|accounts?|login|log|signin|sign|auth|sso|app|security|password|code|the|and|for|you|your|out|new|all)$/.test(word));
+  const names = new Set([...own, 'google', 'apple', 'github', 'gitlab', 'bitbucket', 'microsoft', 'facebook', 'slack', 'okta', 'linkedin', 'twitter']);
+  return plain.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '@').toLowerCase().split(/[\n\r\t]+|[.?!:;](?=\s|$)|[·•|–—]|\s-\s/)
+    .map(line => line.replace(/[^\p{L}\p{M}\p{N}@]+/gu, ' ').trim().split(' ').map(word => names.has(word) ? 'site' : word).join(' ')).filter(Boolean);
 };
-// Takes up room with nothing in it to say why: a closed shadow root, which
-// can't be asked for. Width says little, being 0 in a tab that is off screen,
-// and less than 6px is no line of text.
-const hollow = el => {
-  if (!/-|^(article|aside|blockquote|div|footer|h[1-6]|header|main|nav|p|section|span)$/.test(el.localName) || el.innerText?.trim() || [...el.children].some(child => child.checkVisibility())) return false;
-  const box = getComputedStyle(el), px = name => parseFloat(box[name]) || 0;
-  if (box.display === 'inline') return el.offsetWidth > 1;
-  return el.offsetHeight - px('paddingTop') - px('paddingBottom') - px('borderTopWidth') - px('borderBottomWidth') > 5 && (el.localName.includes('-') || String(el.computedStyleMap().get('height')) === 'auto');
+const known = texts => {
+  const cut = texts.map(linesOf);
+  if (cut.includes(null)) return false;
+  const labels = [...new Set([...document.querySelectorAll('a[href],button,input[type=submit],input[type=button],[role=link],[role=button]')]
+    .map(el => (linesOf(el.innerText || el.value || el.getAttribute('aria-label') || '') ?? []).join(' ')).filter(label => label.length < 200 && (lines.said.test(label) || lines.elsewhere.test(label))))];
+  // One drawn beside other text is on its line: what is left has to be known too.
+  const seen = new Map();
+  const ok = line => seen.get(line) ?? (seen.set(line, line.length < 200 && check(line)), seen.get(line));
+  const check = line => lines.said.test(line) || labels.some(label => line === label || (line.endsWith(` ${label}`) && ok(line.slice(0, -label.length - 1))) || (line.startsWith(`${label} `) && ok(line.slice(label.length + 1))));
+  return cut.flat().every(ok);
 };
 // All the page puts in front of the reader, or null where some of it can't be
 // read from here: a frame, a shadow root, a picture that says nothing of itself.
+// Rust asks Chromium about closed roots. A choice to make is not a sign-in's.
 const shownBy = (form, button) => {
   const filled = fields.map(({el}) => el), texts = [document.title, document.body.innerText];
   for (const el of document.querySelectorAll('*')) {
-    if (!el.checkVisibility()) continue;
+    // With no box of its own, what is in it still shows.
+    if (!el.checkVisibility() && getComputedStyle(el).display !== 'contents') continue;
     const kind = el.localName;
-    if (el.shadowRoot || /^(iframe|frame|object|embed|canvas|video)$/.test(kind) || (kind === 'img' && el.getAttribute('alt') === null)) return null;
+    if (el.shadowRoot || /^(iframe|frame|object|embed|canvas|video|select|textarea)$/.test(kind) || (kind === 'img' && el.getAttribute('alt') === null)) return null;
     if (kind === 'img' || el.type === 'image') texts.push(el.getAttribute('alt') ?? '');
     if (kind === 'text') texts.push(el.textContent);
-    if (/^(input|textarea)$/.test(kind)) texts.push(el.placeholder, filled.includes(el) || /^(password|checkbox|radio|hidden)$/.test(el.type) ? '' : el.value);
-    if (kind === 'select') texts.push(...[...el.selectedOptions].map(option => option.textContent));
-    const styled = ['::before', '::after'].flatMap(at => [...getComputedStyle(el, at).content.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(found => found[1]));
-    texts.push(...styled);
-    if (!styled.length && hollow(el)) return null;
+    if (kind === 'input') texts.push(el.placeholder, filled.includes(el) || /^(password|checkbox|radio|hidden)$/.test(el.type) ? '' : el.value);
+    texts.push(...['::before', '::after'].flatMap(at => [...getComputedStyle(el, at).content.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(found => found[1])));
   }
   // And what is tied to the form by id, which can be hidden.
   for (const el of [form, button, ...filled]) {
@@ -107,8 +128,8 @@ const signsIn = () => {
   const filled = name => fields.filter(({el}) => el.name === name).length;
   if (fields.some(({el}) => sent.filter(([name]) => name === el.name).length > filled(el.name))) return false;
   try { shown = shownBy(form, button); } catch (_) { return false; }
-  if (!shown?.every(known)) return false;
-  try { named = [...sent.map(([name]) => name), ...sent.filter(([name]) => !filled(name)).map(([, value]) => String(value)), ...fields.map(({el}) => wordsOf(el)), ...shown, decodeURIComponent(page.pathname + page.hash), decodeURIComponent(to.pathname + to.search)]; } catch (_) { return false; }
+  if (!shown || !known(shown)) return false;
+  try { named = [...sent.map(([name]) => name), ...sent.filter(([name]) => !filled(name)).map(([, value]) => String(value)), ...fields.map(({el}) => wordsOf(el)), decodeURIComponent(page.pathname + page.hash), decodeURIComponent(to.pathname + to.search)]; } catch (_) { return false; }
   if (named.some(text => act.test(spaced(text)) || /[^\x00-\x7f]/.test(text.replace(/[^\p{L}]/gu, '')))) return false;
   // Rails and others take another verb than POST from a field, whatever it is.
   if ([...sent.map(([name]) => name), ...to.searchParams.keys()].some(name => /^(_method|_?http_?method|x[-_]http[-_]method.*)$/i.test(name))) return false;
