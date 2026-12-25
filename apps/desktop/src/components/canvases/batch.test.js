@@ -5,7 +5,7 @@ const empty = JSON.stringify({ version: 1, elements: [] });
 const edit = (group, args, name) => ({ name, command: { group, args } });
 const batch = (raw, edits, inputs = edits.map(() => "")) =>
   JSON.parse(run(raw, JSON.stringify({ group: "batch", args: { edits } }), JSON.stringify(inputs)));
-const add = (kind, name, more) => edit("layer", { op: "add", kind, page: "page-1", ...more }, name);
+const add = (kind, name, more) => edit("layer", { op: "add", kind, page: "page-1", parent: null, ...more }, name);
 
 it("applies edits in order and hands each ID to the edits after it", () => {
   const { data, content } = batch(empty, [
