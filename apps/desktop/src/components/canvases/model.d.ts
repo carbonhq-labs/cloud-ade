@@ -42,6 +42,8 @@ export function duplicateLayer(doc: Document, options: {
 }): { elements: Layer[]; copies: { id: string; idMap: Record<string, string>; effectIds: Record<string, Record<string, string>>; stopIds: Record<string, Record<string, Record<string, string>>> }[] };
 export function newLayer(kind: LayerKind, page: string, parent: string | null, x: number, y: number): Layer;
 export function readDocument(raw: string): Document;
+export function canvasContent(doc: Document): string;
+export function savedContent(previous: string, doc: Document): string;
 export function resolve(value: string, tokens: Token[]): string;
 export function percent(value: string): string;
 export function removeToken(doc: Document, token: Token): Document;

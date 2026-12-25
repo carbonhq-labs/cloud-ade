@@ -1335,6 +1335,21 @@ var CanvasAgent = (function(exports) {
 		}
 		return doc;
 	}
+	/** The saved form of a canvas: each layer, page and token on a line of its own, so a Git diff names what changed. */
+	function canvasContent(doc) {
+		return "{\n" + Object.entries(doc).filter(([, value]) => value !== void 0).map(([key, value]) => {
+			const text = Array.isArray(value) && value.length ? "[\n" + value.map((item) => "    " + JSON.stringify(item)).join(",\n") + "\n  ]" : JSON.stringify(value);
+			return "  " + JSON.stringify(key) + ": " + text;
+		}).join(",\n") + "\n}\n";
+	}
+	/**
+	* What saving `doc` over `previous` writes. A file in the older, fully indented form keeps its own
+	* bytes while the document is the same, so only a real edit converts it.
+	*/
+	function savedContent(previous, doc) {
+		if (previous.includes("\n      ") && previous === JSON.stringify(doc, null, 2) + "\n") return previous;
+		return canvasContent(doc);
+	}
 	var pageIcons = [
 		"flag",
 		"globe",
@@ -3518,11 +3533,6 @@ var CanvasAgent = (function(exports) {
 			};
 		}
 		return layer;
-	}
-	//#endregion
-	//#region src/components/canvases/canvasSave.ts
-	function canvasContent(doc) {
-		return JSON.stringify(doc, null, 2) + "\n";
 	}
 	async function checkCanvasImportSize(doc, location, compressedSave = typeof CompressionStream !== "undefined" && !!globalThis.crypto?.subtle) {
 		const blob = new Blob([canvasContent(doc)]);
@@ -30075,7 +30085,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			default: throw Error("Unknown document action.");
 		}
 		if (args.op === "list" || args.op === "presets" || group === "comment" && args.op === "show") return JSON.stringify({ data });
-		const content = JSON.stringify(doc, null, 2) + "\n";
+		const content = savedContent(raw, doc);
 		readDocument(content);
 		return JSON.stringify({
 			data,
@@ -31163,8 +31173,8 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	function requireValue(ok, message) {
 		if (!ok) throw Error(message);
 	}
-	function result(doc, data) {
-		const content = JSON.stringify(doc, null, 2) + "\n";
+	function result(raw, doc, data) {
+		const content = savedContent(raw, doc);
 		readDocument(content);
 		return JSON.stringify({
 			data,
@@ -31191,7 +31201,8 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		requireValue(Number.isInteger(count) && count >= 3 && count <= 1024, "Choose a count from 3 to 1024.");
 		return changeShapeCount(layer, count);
 	}
-	function draw(doc, a) {
+	function draw(raw, a) {
+		const doc = readDocument(raw);
 		let layer;
 		if (a.op === "shape") {
 			requireValue(isShapeTool(a.kind), "Unknown shape.");
@@ -31217,7 +31228,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			layer = drawnVector(a.page, a.parent, [path], 0, true);
 		}
 		doc.elements.push(layer);
-		return result(doc, { id: layer.id });
+		return result(raw, doc, { id: layer.id });
 	}
 	function editPoint(doc, layer, paths, a) {
 		const path = paths[a.subpath], p = path?.points[a.index];
@@ -31264,7 +31275,8 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		requireValue(next, "Choose a paint with a color.");
 		return next;
 	}
-	function effectEdit(doc, a) {
+	function effectEdit(raw, a) {
+		const doc = readDocument(raw);
 		const layer = selected(doc, a.layer);
 		const effect = layer.effects.find((e) => e.id === a.id);
 		requireValue(effect, "Unknown effect.");
@@ -31288,7 +31300,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			requireValue(Number.isInteger(a.index) && rows[a.index], "Section index is out of range.");
 			layer.effects = reorder(layer.effects, kinds, rows.indexOf(effect), a.index);
 		}
-		return result(doc, { id: effect.id });
+		return result(raw, doc, { id: effect.id });
 	}
 	/**
 	* The headless board can't run components, so a React layer that hugs its content
@@ -31349,13 +31361,13 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			});
 			return JSON.stringify({ data: styles });
 		}
-		if (group === "effect" && ["opacity", "reorder"].includes(a.op)) return effectEdit(readDocument(raw), a);
+		if (group === "effect" && ["opacity", "reorder"].includes(a.op)) return effectEdit(raw, a);
 		if (group !== "layer" && !(group === "export-svg" && board)) return execute(raw, command, input);
 		if ([
 			"shape",
 			"pen",
 			"pencil"
-		].includes(a.op)) return draw(readDocument(raw), a);
+		].includes(a.op)) return draw(raw, a);
 		if (group !== "export-svg" && ![
 			"measure",
 			"points",
@@ -31567,7 +31579,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				break;
 			}
 		}
-		return result(doc, { id: layer.id });
+		return result(raw, doc, { id: layer.id });
 	}
 	function run(raw, command, input) {
 		return apply(raw, command, input, null);
@@ -31579,7 +31591,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			const { elements, copies } = duplicateLayer(doc, args);
 			doc.elements = elements;
 			await checkCanvasImportSize(doc, location, true);
-			return result(doc, { copies });
+			return result(raw, doc, { copies });
 		}
 		const fonts = document.createElement("style");
 		fonts.textContent = carbon_sans_default + geist_default + geist_mono_default;
@@ -31609,7 +31621,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		if (group === "layer" && args.op === "html") {
 			const ids = importHtml(doc, args);
 			await checkCanvasImportSize(doc, location, true);
-			return result(doc, { ids });
+			return result(raw, doc, { ids });
 		}
 		if (group === "layer" && args.op === "media") {
 			const bytes = Uint8Array.fromBase64(input);
@@ -31623,7 +31635,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			layer.y = args.y ?? (height - parseFloat(layer.style.height)) / 2;
 			doc.elements.push(...layers);
 			await checkCanvasImportSize(doc, location, true);
-			return result(doc, {
+			return result(raw, doc, {
 				id: root,
 				layers: layers.map((l) => l.id),
 				dropped

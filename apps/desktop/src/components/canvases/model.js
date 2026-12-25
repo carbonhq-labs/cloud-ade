@@ -461,6 +461,27 @@ export function readDocument(raw) {
   }
   return doc;
 }
+/** The saved form of a canvas: each layer, page and token on a line of its own, so a Git diff names what changed. */
+export function canvasContent(doc) {
+  const fields = Object.entries(doc).filter(([, value]) => value !== undefined).map(([key, value]) => {
+    const text = Array.isArray(value) && value.length
+      ? "[\n" + value.map(item => "    " + JSON.stringify(item)).join(",\n") + "\n  ]"
+      : JSON.stringify(value);
+    return "  " + JSON.stringify(key) + ": " + text;
+  });
+  return "{\n" + fields.join(",\n") + "\n}\n";
+}
+
+/**
+ * What saving `doc` over `previous` writes. A file in the older, fully indented form keeps its own
+ * bytes while the document is the same, so only a real edit converts it.
+ */
+export function savedContent(previous, doc) {
+  // Six spaces open a line in the older form alone: strings hold no raw line break.
+  if (previous.includes("\n      ") && previous === JSON.stringify(doc, null, 2) + "\n") return previous;
+  return canvasContent(doc);
+}
+
 export const pageIcons = ["flag", "globe", "pen"];
 
 export function pageEntries(doc) {
