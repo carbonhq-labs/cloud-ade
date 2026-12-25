@@ -431,6 +431,7 @@ async fn on_machine(machine: &str, request: Request, ceiling: Option<&Ceiling>) 
     // Before anything leaves, so a reply lost on the way back still leaves
     // the delegation for its result to be pulled by.
     let bound = collect::bind(machine, &request).await?;
+    let drafts = crate::canvas_drafting::owner_of(&request).await;
     let result = async {
         // Before the receipt probe, which needs the machine answering too.
         if matches!(request, Request::CreateSession(_) | Request::StartDraft(_)) {
@@ -450,6 +451,10 @@ async fn on_machine(machine: &str, request: Request, ceiling: Option<&Ceiling>) 
     }.await;
     if let Ok(response) = &result {
         collect::note(machine, bound.as_ref(), response).await;
+    }
+    // Whatever it answered: a command that failed on the way back may have drafted there.
+    if let Some(owner) = drafts {
+        crate::canvas_drafting::keep_told(machine, owner);
     }
     result.map_err(|error: anyhow::Error| {
         match key {
