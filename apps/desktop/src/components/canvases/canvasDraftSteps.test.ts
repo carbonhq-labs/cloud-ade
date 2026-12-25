@@ -4,9 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke, listen } from "@/lib/transport";
 import { DraftReplies, revisionOf } from "@/demo/canvasSdk/draftReplies";
 import { CanvasSaveState, type CanvasSaveRequest } from "./canvasSave";
+import { CanvasSaveClient } from "./canvasSaveClient";
 import { applyDocumentPatch, documentPatch, DraftText } from "./canvasDraft";
 import { canvasContent, newLayer, readDocument, type Document, type Layer } from "./document";
 import { mergeDraft } from "./draftMerge";
+import { openDocument } from "./openable";
 import { reuseUnchanged } from "./reuseUnchanged";
 import { CanvasSession, releaseParkedCanvases } from "./useCanvasDocument";
 
@@ -320,6 +322,29 @@ describe.each(["worker", "no worker"])("a draft sent step by step, with %s", (ki
       }
     }
   });
+});
+
+it("holds one copy of an image, however many of its layers the agent changes", async () => {
+  const image = "data:image/png;base64," + "Ab3+".repeat(5000);
+  const photo = (id: string) => ({ ...layer(id), effects: [{ ...newLayer("Rectangle", "page-1", null, 0, 0).effects[0], id: "fill", fields: { type: "Image", image } }] });
+  disk = canvasContent({ ...start, elements: [photo("a"), photo("b")] });
+  const own = readDocument(disk);
+  const held = new CanvasSaveClient(disk, own);
+  const moved = canvasContent({ ...own, elements: own.elements.map((l) => ({ ...l, x: 9 })) });
+  const drafted = (await held.draft({ whole: moved }))!;
+  expect(drafted.elements.map((l) => l.x)).toEqual([9, 9]);
+  expect(drafted.elements.map((l, i) => l.effects === own.elements[i].effects)).toEqual([true, true]);
+  held.dispose();
+});
+
+it("opens a draft whose text an older layers list damaged", async () => {
+  const damaged = readFileSync(new URL("./fixtures/damaged/frame-stored-twice.canvas.json", import.meta.url), "utf8");
+  disk = canvasContent(openDocument(damaged).doc);
+  const session = await opened();
+  draft = { base: disk, content: damaged };
+  await session.load(true);
+  expect(session.get()).toMatchObject({ error: "", previewOwner: "agent" });
+  expect(board(session)).toEqual(openDocument(damaged).doc);
 });
 
 it("parses no draft on the page's own thread", async () => {

@@ -9,6 +9,7 @@ import {
   type CanvasSaveReply,
   type CanvasSaveRequest,
 } from "./canvasSave";
+import { reuseUnchanged } from "./reuseUnchanged";
 import { applyDocumentPatch, DraftText, type DraftReply, type SentDraft } from "./canvasDraft";
 import { saveCanvas, type CanvasLocation } from "./canvasWire";
 
@@ -30,15 +31,28 @@ function needsWorker(doc: Document, rawLength = 0) {
   return remaining <= 0;
 }
 
+/** The worker is gone or as good as gone, and the page has to do its work. */
+class WorkerLost extends Error {}
+
+const textOf = (saved: string | CanvasSavePayload) =>
+  typeof saved === "string" ? saved : saved.gzip ? inflateCanvasGzip(saved.content) : saved.content;
+
+/** How long the worker may take over one request, by the text it has to go through. */
+const answerWithin = (chars: number) => 5000 + (chars >> 20) * 1000;
+
 export class CanvasSaveClient {
   private worker?: Worker;
   private ready: Promise<unknown> = Promise.resolve();
   private nextId = 0;
   private pending = new Map<
     number,
-    { resolve: (value: CanvasSaveReply) => void; reject: (error: Error) => void }
+    { resolve: (value: CanvasSaveReply) => void; reject: (error: Error) => void; within: number }
   >();
-  private failure?: Error;
+  private overdue?: ReturnType<typeof setTimeout>;
+  /** The length of the canvas's text, which most requests go through. */
+  private chars: number;
+  private failure?: WorkerLost;
+  private recovering?: Promise<void>;
   private disabled = false;
   private canSeedFromPrevious = true;
   private backup: string | CanvasSavePayload;
@@ -55,6 +69,7 @@ export class CanvasSaveClient {
     public sharedRevision?: number,
   ) {
     this.backup = previous;
+    this.chars = previous.length;
     if (needsWorker(mirrored, previous.length)) this.startWorker();
   }
   private startWorker() {
@@ -69,11 +84,15 @@ export class CanvasSaveClient {
       return;
     }
     this.forgetDraftHere();
+    const { worker } = this;
     this.worker.onmessage = ({ data }) => {
+      // One given up on can still answer, and the page has done that work by now.
+      if (worker !== this.worker) return;
       const call = this.pending.get(data.id);
       if (data.error) this.fail(Error(data.error));
       else {
         this.pending.delete(data.id);
+        this.watch();
         call?.resolve(data.result);
       }
     };
@@ -89,16 +108,25 @@ export class CanvasSaveClient {
         this.failure = undefined;
       });
   }
-  private fail(error: Error) {
-    this.failure = error;
-    for (const call of this.pending.values()) call.reject(error);
+  private fail({ message }: Error) {
+    const lost = (this.failure = new WorkerLost(message));
+    for (const call of this.pending.values()) call.reject(lost);
     this.pending.clear();
+    this.watch();
+  }
+  /** Times the oldest request alone: the worker takes them in turn, and may be busy with it. */
+  private watch() {
+    clearTimeout(this.overdue);
+    const [oldest] = this.pending.values();
+    if (oldest) this.overdue = setTimeout(() => this.fail(Error("Canvas save worker did not answer.")), oldest.within);
   }
   private request(request: CanvasSaveRequest): Promise<CanvasSaveReply> {
-    if (this.failure) return Promise.reject(this.failure);
+    if (this.failure || !this.worker) return Promise.reject(this.failure ?? new WorkerLost("Canvas save worker stopped."));
     return new Promise((resolve, reject) => {
       const id = ++this.nextId;
-      this.pending.set(id, { resolve, reject });
+      const sent = "raw" in request ? request.raw : request.type === "draft" ? ("whole" in request.sent ? request.sent.whole : request.sent.patches) : "";
+      this.pending.set(id, { resolve, reject, within: answerWithin(this.chars + (sent?.length ?? 0)) });
+      if (this.pending.size === 1) this.watch();
       try {
         this.worker!.postMessage({ id, request });
       } catch (error) {
@@ -110,18 +138,17 @@ export class CanvasSaveClient {
     this.drafted = undefined;
     this.text.forget();
   }
+  /** Takes the worker's place, once: a second call lost with the same worker must not put back a save made since. */
   private async fallback() {
+    await (this.recovering ??= this.recover());
+    this.failure = undefined;
+  }
+  private async recover() {
     this.disabled = true;
     this.forgetDraftHere();
     this.worker?.terminate();
     this.worker = undefined;
-    this.previous =
-      typeof this.backup === "string"
-        ? this.backup
-        : this.backup.gzip
-          ? await inflateCanvasGzip(this.backup.content)
-          : this.backup.content;
-    this.failure = undefined;
+    this.previous = await textOf(this.backup);
   }
   async matches(raw: string): Promise<boolean> {
     await this.ready;
@@ -130,7 +157,7 @@ export class CanvasSaveClient {
         ? ((await this.request({ type: "matches", raw })) as boolean)
         : raw === this.previous;
     } catch (error) {
-      if (!this.failure) throw error;
+      if (!(error instanceof WorkerLost)) throw error;
       await this.fallback();
       return raw === this.previous;
     }
@@ -162,7 +189,7 @@ export class CanvasSaveClient {
         ? ((await this.request({ type: "draft", sent })) as DraftReply)
         : await this.text.take(sent, { raw: previous, revision: () => canvasRevision(previous), doc: mirrored });
     } catch (error) {
-      if (!this.failure) throw error;
+      if (!(error instanceof WorkerLost)) throw error;
       await this.fallback();
       return "whole" in sent ? this.draft(sent) : null;
     }
@@ -174,7 +201,9 @@ export class CanvasSaveClient {
       else this.text.forget();
       return "whole" in sent ? this.draft(sent) : null;
     }
-    const doc = applyDocumentPatch(reply.over === null ? mirrored : drafted!.doc, reply.patch);
+    const over = reply.over === null ? mirrored : drafted!.doc;
+    // A changed layer comes over whole, and the image in it is one the page already has.
+    const doc = reuseUnchanged(over, applyDocumentPatch(over, reply.patch));
     if (reply.revision) this.drafted = { doc, revision: reply.revision };
     return doc;
   }
@@ -197,13 +226,14 @@ export class CanvasSaveClient {
       if (this.worker) await this.request({ type: "previous", raw });
       else this.previous = raw;
     } catch (error) {
-      if (!this.failure) throw error;
+      if (!(error instanceof WorkerLost)) throw error;
       await this.fallback();
       this.previous = raw;
     }
     // After Keep Mine, the disk revision can describe a different document from the local mirror.
     this.canSeedFromPrevious = false;
     this.backup = raw;
+    this.chars = raw.length;
   }
   /** Saves `doc`, or `raw` where given, the damaged file `doc` was repaired from. */
   async save(args: CanvasLocation, doc: Document, raw?: string): Promise<void> {
@@ -229,6 +259,7 @@ export class CanvasSaveClient {
       this.canSeedFromPrevious = true;
       return;
     }
+    const { worker } = this;
     const patch = canvasPatch(this.mirrored, doc);
     const preparing = this.request({ type: "prepare", patch, raw });
     // The worker has applied the patch even if encoding or the disk write later fails.
@@ -237,16 +268,30 @@ export class CanvasSaveClient {
     try {
       payload = (await preparing) as CanvasSavePayload;
     } catch (error) {
-      if (!this.failure) throw error;
+      if (!(error instanceof WorkerLost)) throw error;
       await this.fallback();
       return this.save(args, doc, raw);
     }
-    this.saved(await saveCanvas(args, payload, () => this.request({ type: "plain" }) as Promise<CanvasSavePayload>));
+    try {
+      this.saved(await saveCanvas(args, payload, () => this.request({ type: "plain" }) as Promise<CanvasSavePayload>));
+    } catch (error) {
+      // Only asking for the plain text fails so, and nothing was sent before it.
+      if (!(error instanceof WorkerLost)) throw error;
+      await this.fallback();
+      return this.save(args, doc, raw);
+    }
     this.backup = payload;
+    this.chars = Math.max(this.chars, payload.content.length);
+    if (this.worker !== worker) {
+      // Given up on during the write, so what took its place still holds the text from before it.
+      await this.recovering;
+      this.previous = await textOf(payload);
+      return;
+    }
     try {
       await this.request({ type: "commit" });
     } catch (error) {
-      if (!this.failure) throw error;
+      if (!(error instanceof WorkerLost)) throw error;
     }
   }
   dispose() {
