@@ -9,6 +9,8 @@ Choose **Design** below **Home** in the left rail, then **New canvas**. Pick an 
 
 Open a canvas from the library. Use the floating toolbar at the top to add a frame (**F**), rectangle (**R**) or text (**T**). Choose **Select** (**V**), then click a layer on the canvas or in **Layers** to edit it in the inspector. Edits save automatically. Drag the toolbar by its grip to move it. Use the chevrons for navigation, shapes and drawing tools. Each group shows its last-used tool. Click its icon to use that tool again.
 
+A click selects the outermost layer inside a frame, so dragging a card by its text moves the whole card. Double-click to go one level deeper, or **⌘-click** (**Ctrl-click** on Windows and Linux) to select the deepest layer at once. Once you are inside a card, a click on a layer beside the selected one selects that layer. Double-click a selected text layer to edit it. **Escape** selects the parent, then clears the selection. In **Layers**, **⌘-click** selects a range.
+
 Open **Shapes** for Rectangle (**R**), Line (**L**), Arrow (**Shift+L**), Ellipse (**O**), Polygon and Star. Click for a default size or drag to draw. Arrows point toward the end of the drag. Polygon starts with three sides and Star with five points. Change **Sides** or **Points** in the inspector.
 
 Select a frame and choose **Grid** under **Auto layout**. Set the column count, gap and padding. Children fill each row in layer order. Adding a fourth child to a three-column frame starts a second row. Use the alignment pad to position children within their cells.
@@ -17,7 +19,7 @@ The composer sits at the lower right. Pick a canvas conversation from its header
 
 Draw a vector with **Pen** (**P**). Click for a corner or drag for a curve. Hold **Shift** to constrain the angle and **Alt** to move a handle independently. Click the first point to close the shape, or press **Enter** or **Escape** to finish an open path. **Backspace** takes back the last point. **Pencil** (**Shift+P**) fits a curve to a freehand stroke. End near the start to close it.
 
-Double-click a vector or select it and press **Enter** to edit its points. Shift-click points or drag a selection inside the shape. Drag points and handles, or nudge selected points with the arrow keys (**Shift** for 10 px). Click a segment to add a point, double-click a point to switch between smooth and corner, or press **Delete** to remove selected points. Choose **Pen** and click an open endpoint to extend it. Press **Escape** to leave point editing.
+Double-click a vector or select it and press **Enter** to edit its points. One nested inside other layers takes a double-click per level first, or a **⌘-click** to select it. Shift-click points or drag a selection inside the shape. Drag points and handles, or nudge selected points with the arrow keys (**Shift** for 10 px). Click a segment to add a point, double-click a point to switch between smooth and corner, or press **Delete** to remove selected points. Choose **Pen** and click an open endpoint to extend it. Press **Escape** to leave point editing.
 
 Choose **Ask** (**C**) to give feedback. Click a layer, drag over an area, or use **Take a screenshot** for the visible board. Write a note for each selection. **Send** adds the batch to the active conversation’s draft. Review the annotations in the composer and send the message when ready.
 
@@ -33,7 +35,7 @@ Create a Vector layer from SVG path data with `layer add Vector PAGE --path "M0 
 
 A React layer runs a live component on the board. Ask the agent in a canvas conversation to add one. It writes the component through the canvas CLI.
 
-Click a React layer to select, move or resize it like any other layer. To use the component, double-click it or select it and press **Enter**. Press **Escape** or click outside it to go back to editing. Until you go in, clicks, drags and scrolling over the component work the canvas.
+Click a React layer to select, move or resize it like any other layer. To use the component, double-click it or select it and press **Enter**. A nested component must be selected first, as with vectors. Press **Escape** or click outside it to go back to editing. Until you go in, clicks, drags and scrolling over the component work the canvas.
 
 The component can import browser-compatible npm packages by name. Packages load from esm.sh, so they need a network connection. React itself is built in and works offline. Tailwind classes work without setup, and so do CSS imports from npm such as `import "react-day-picker/style.css"`.
 
