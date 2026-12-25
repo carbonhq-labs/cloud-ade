@@ -148,6 +148,7 @@ Object.assign(window, {
         // What `transport` routes to the server that owns the session.
         case "server_invoke":
           return ["list_local_servers", "browser_history"].includes(args.cmd as string) ? [] : null;
+        case "browser_extensions":
         case "list_local_servers":
         case "list_servers":
         case "browser_history":

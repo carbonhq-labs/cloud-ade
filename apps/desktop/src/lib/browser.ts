@@ -6,7 +6,8 @@ import { useEffect, useSyncExternalStore, type CSSProperties } from "react";
 
 import { readLocalStorage } from "@/hooks/useLocalStorage";
 import { channel } from "@/lib/channel";
-import { pushClosedTab } from "@/lib/tabOrder";
+import { refreshBrowserDownloads } from "@/lib/browserDownloads";
+import { forgetClosedPages, pushClosedTab } from "@/lib/tabOrder";
 import type { BrowserVisit } from "@/lib/history";
 import type { AnnotationInput, ChromiumStatus } from "@/types/events";
 import { zoomLevel } from "@/lib/zoom";
@@ -585,6 +586,14 @@ export function downloadChromium() {
 
 export function removeChromium() {
   return invoke("chromium_remove");
+}
+
+/// Signs out of every site and empties every session's browser history, the
+/// list of downloads and the pages ⌘⇧T would bring back.
+export async function clearBrowsingData() {
+  await invoke("browser_clear_data");
+  forgetClosedPages();
+  await refreshBrowserDownloads().catch(() => undefined);
 }
 
 // --- Local servers -----------------------------------------------------------

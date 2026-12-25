@@ -4,6 +4,11 @@
 fn main() {
     #[cfg(target_os = "macos")]
     ade_lib::simulator::engine::run_if_asked();
+    // Before the runtime opens a file of its own on the numbers it needs.
+    #[cfg(all(feature = "cef", target_os = "macos"))]
+    if !matches!(std::env::args().nth(1).as_deref(), Some("--serve" | "--mcp-bridge")) {
+        ade_lib::cef::extensions::reserve();
+    }
     #[cfg(all(feature = "cef", target_os = "linux"))]
     if !matches!(std::env::args().nth(1).as_deref(), Some("--serve" | "--mcp-bridge")) {
         // CEF embeds an X11 child; GTK must choose Xwayland before any threads start.
