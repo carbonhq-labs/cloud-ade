@@ -28,6 +28,12 @@ mod windows_archive;
 /// and [`X64`] below from the matching GodwinMix release as well.
 pub const VERSION: &str = "154.0.34";
 const BUILD: &str = "154.0.34+g14c5a08+chromium-154.0.8037.98";
+
+/// The Chromium inside, which is what an extension asks for a version of.
+pub fn chrome_version() -> &'static str {
+    BUILD.rsplit_once("chromium-").map_or("0", |(_, version)| version)
+}
+
 const RELEASES: &str = "https://github.com/psmux/godwinmix-cef/releases/download";
 const CDN: &str = "https://cef-builds.spotifycdn.com";
 #[cfg(target_os = "macos")]

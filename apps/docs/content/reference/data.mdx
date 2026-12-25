@@ -28,7 +28,9 @@ The folder is readable by your user alone. Connecting another device lets it rea
 | `servers.json` | The remote servers in Settings → Servers: name, address, channel. Tokens are in `credentials.json`, not here. |
 | `models/` | Dictation models you downloaded in Settings → Transcription. |
 | `recordings/` | Dictation audio, kept only while a transcription failed so you can retry it. Removed once the model answers, and pruned after 7 days. |
-| `browser/<session-id>/` | Each session's browser profile: cookies, cache, history. |
+| `browser/profile-main/` | The browser profile every session shares in the Mac app: cookies, cache, site data. After you clear browsing data, the folder has another name. |
+| `browser/<session-id>/` | A session's own profile, on a server or while the app's window is closed. |
+| `browser/extensions/` | The browser extensions you added. |
 | `browser/recordings/<session-id>/` | Videos an agent recorded of a session's browser. |
 | `cef/<version>/` | The Chromium framework Carbon's browser runs on, downloaded after the first launch. |
 | `chromium/` | The headless browser `carbon browser` drives where the app's own browser is not open, such as on a Linux server. |
@@ -60,7 +62,7 @@ Deleting a session removes, from the machine that owns it:
 
 - its transcript and its row in the session list,
 - its attachments,
-- its browser profile and any browser recordings,
+- any browser recordings, and its own browser profile if it had one,
 - its iOS simulator, with the apps and data on it,
 - pi's copy of the conversation, for a pi session,
 - its worktree and the worktree's branch, if it had one,
@@ -68,7 +70,7 @@ Deleting a session removes, from the machine that owns it:
 
 It does not remove the agent's own record of the conversation. Claude Code, Codex, fx, Mistral Vibe and Grok Build keep their own transcripts in their own folders (below). A pushed branch and any pull request stay on GitHub.
 
-**Settling** a session is not deleting it. Settle stops it and removes its iOS simulator and browser profile, so it starts signed out of websites if you unsettle it. The transcript, attachments and worktree stay until you delete the worktree or the session. See [Sessions](/using-carbon/sessions).
+**Settling** a session is not deleting it. Settle stops it and removes its iOS simulator and its own browser profile, if it had one. Sign-ins in the Mac app's browser are shared by every session, so they stay. The transcript, attachments and worktree stay until you delete the worktree or the session. See [Sessions](/using-carbon/sessions).
 
 Pages belong to Spaces, independently of a session or worktree. Deleting a session does not delete its linked Pages or their attachments. Moving a Page to Trash keeps its content and history; it does not delete a linked document in Linear.
 

@@ -104,6 +104,13 @@ impl History {
         write_history(path, finished)
     }
 
+    /// Forgets every finished download. The files themselves stay.
+    fn clear(&mut self, path: &Path) -> io::Result<()> {
+        write_history(path, &[])?;
+        self.finished = Some(Vec::new());
+        Ok(())
+    }
+
     fn remove(&mut self, path: &Path, id: Uuid) -> io::Result<()> {
         let finished = self.finished(path)?;
         if let Some(index) = finished.iter().position(|entry| entry.id == id) {
@@ -520,6 +527,16 @@ fn safe_windows_name(name: &str) -> String {
 /// Keeps Chromium's callbacks alive while an unseen tab has a pending download.
 pub(super) fn active(tab: i32) -> bool {
     DOWNLOADS.with_borrow(|downloads| downloads.items.keys().any(|key| key.0 == tab))
+}
+
+/// Whether any tab of any session is downloading. Main thread.
+pub(super) fn any_active() -> bool {
+    DOWNLOADS.with_borrow(|downloads| !downloads.items.is_empty())
+}
+
+/// Empties the list of finished downloads, for "Clear browsing data".
+pub(super) fn clear() -> io::Result<()> {
+    HISTORY.lock().unwrap().clear(&history_path())
 }
 
 /// Cancels an active download that belongs to the requesting browser session.
