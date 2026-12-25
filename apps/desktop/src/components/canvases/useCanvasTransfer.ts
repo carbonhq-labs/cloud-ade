@@ -66,12 +66,12 @@ export function useCanvasTransfer({
       parent = !point && selected?.kind === "Frame" ? selected : undefined;
     const parentElement =
       parent && root.current?.querySelector<HTMLElement>(`[data-layer="${CSS.escape(parent.id)}"]`);
+    const border = parent && surface.borderOf(parent.id);
     checkMediaBytes(sources.reduce((total, source) => total +
       (typeof source === "string" || mediaType(source.name, source.type) === "image/svg+xml" ? 0 : source.size), 0));
     const batch = await Promise.all(sources.map(source => typeof source === "string"
       ? importSvg(source, { page, parent: parent?.id })
       : importMedia(source, page, parent?.id ?? null)));
-    const border = parent && surface.borderOf(parent.id);
     batch.forEach((data, i) => {
       const frame = data.layers[0];
       const availableW = parent ? parentElement?.clientWidth || parseFloat(parent.style.width) : board.width / view.zoom;
