@@ -18,8 +18,7 @@ import {
 import { degrees, duplicateLayer, usesFlow, type Document, type Layer, type LayerKind } from "@/components/canvases/document";
 import { copyLayers, type PasteTarget } from "@/components/canvases/layerClipboard";
 import { toggleHidden } from "@/components/canvases/layerEdit";
-import { measureSelection, preservesFlow, selectionRoots, wrapLayers } from "@/components/canvases/layerSelection";
-import { pageLayers } from "@/components/canvases/pageLayers";
+import { wrapSelection } from "@/components/canvases/layerSelection";
 import { isShapeTool, shapeGeometry, type ShapeTool } from "@/components/canvases/shapeTools";
 import { IS_MAC } from "@/lib/platform";
 import {
@@ -1485,14 +1484,8 @@ export const canvasEditor = definePrimitive({
         const { doc, page, selected } = get();
         const board = context.element("board") as HTMLElement | null | undefined;
         if (selected.length < 2 || !board || frozen() || selected.some(locked)) return;
-        const all = layers();
-        const tree = pageLayers(doc.elements, page);
         try {
-          const roots = selectionRoots(selected.map((id) => all.get(id)!).filter(Boolean), tree);
-          const boxes = measureSelection(doc, roots, tree, board);
-          const wrapped = wrapLayers(doc, roots, boxes, kind);
-          if (!preservesFlow(wrapped.doc, roots, tree, board, boxes))
-            return void context.store.set({ notice: "Wrapping would move layers in this auto layout. Select adjacent layers or switch the parent to Free." });
+          const wrapped = wrapSelection(doc, page, selected, board, kind);
           commit(wrapped.doc, { selected: wrapped.ids, notice: "" });
         } catch (error) {
           context.store.set({ notice: error instanceof Error ? error.message : String(error) });

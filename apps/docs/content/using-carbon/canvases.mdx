@@ -45,11 +45,11 @@ The component can import browser-compatible npm packages by name. Packages load 
 
 Set **W** or **H** to **Hug** in the inspector to size the layer to the component. If the code doesn't compile or the component crashes, the layer shows the error. An error that leaves it running shows along the bottom of the layer.
 
-On a page with many components, they start a couple at a time, and each layer shows its name until its component is ready. After ten seconds the layer says it is still loading.
+On a page with many components, they start a couple at a time, and each layer shows its name until its component is ready. Up to 40 run at once, starting nearest the middle of the view. The others show their name until there is room, so move or zoom the view to run them, or double-click one to run it now. After ten seconds the layer says it is still loading.
 
 A component whose code never finishes, like an endless loop, stops Carbon from responding. Quit and open Carbon again: the canvas opens with its components paused and names the ones that were starting. Fix or delete the one at fault, then press **Run components**. You may also see this after Carbon closed unexpectedly.
 
-Sending a layer behind components, or moving a component to another frame, restarts components on that page.
+A component keeps running when you reorder layers. A reorder can still restart it in a canvas file written outside Carbon, where the frame around it has no `rotate` value, or a layer beside it has none and holds a blend mode or backdrop filter. Moving it to another frame, or grouping it, restarts it. So does stopping: a component can stop once it is out of view, and it starts from the beginning when you come back to it.
 
 Library previews and Ask screenshots show the name instead of the component.
 
