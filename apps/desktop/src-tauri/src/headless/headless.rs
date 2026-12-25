@@ -194,7 +194,7 @@ async fn awake(tab: i32) -> Result<(), String> {
     automation::wait_loaded(tab).await
 }
 
-fn send_cdp(tab: i32, _id: i32, mut message: Value) -> Result<(), String> {
+fn send_cdp(tab: i32, _id: i32, mut message: Value, _since: Option<u64>) -> Result<(), String> {
     let (session, cdp) = TABS
         .lock()
         .unwrap()
@@ -390,6 +390,19 @@ async fn cover(_session: &str, _tab: i32) -> u64 {
 async fn uncover(_session: &str, _tab: i32, _shot: u64) {}
 
 fn emit(_event: &str, _payload: Value) {}
+
+/// Passwords are saved in the app's own browser alone.
+fn open_since(_tab: i32) -> Option<u64> {
+    Some(0)
+}
+
+fn on_extension(_tab: i32) -> bool {
+    false
+}
+
+async fn password_for(_tab: i32, _id: uuid::Uuid, _origin: &str, _kind: &str, _alone: bool) -> Result<Value, String> {
+    Err("Saved passwords are only in the browser on your Mac.".into())
+}
 
 // --- The session's Chromium -------------------------------------------------
 

@@ -1,5 +1,9 @@
-import { useEffect, useReducer } from "react";
+import { useEffect, useReducer, useState } from "react";
 import SecretRequest, { type SecretRequestView } from "@/components/chat/SecretRequest";
+import { fitting, useCheckingLogins } from "@/lib/agentLogins";
+import { savedPasswords, type SavedLogin } from "@/lib/passwords";
+import { IS_MAC } from "@/lib/platform";
+import { LOCAL, serverOfSession } from "@/lib/transport";
 import { denySecret, submitSecret, useSecretRequests, type SecretHandoff } from "@/lib/secrets";
 
 /// A hand-off as the card draws it.
@@ -50,17 +54,44 @@ function useLingering(requests: SecretHandoff[]) {
   return requests.filter((_, i) => ends[i] === undefined || ends[i] > now);
 }
 
-/// Hidden panes unmount the forms so a half-entered secret cannot survive navigation.
-export default function SecretRequests({ sessionId, active }: { sessionId?: string; active: boolean }) {
-  const requests = useLingering(useSecretRequests(sessionId));
-  if (!active) return null;
-  return requests.map((request) => (
+/// The logins saved for the site a pending card signs in to. This Mac's
+/// sessions alone: another machine's agent drives a browser there.
+function useSavedLogins(request: SecretHandoff): SavedLogin[] {
+  const { target, state, sessionId } = request;
+  const [logins, setLogins] = useState<SavedLogin[]>([]);
+  const local = IS_MAC && serverOfSession(sessionId) === LOCAL;
+  const origin = local && state === "pending" && target.kind === "browser" ? target.origin : null;
+  useEffect(() => {
+    if (!origin) return setLogins([]);
+    let left = false;
+    void savedPasswords(origin).then((saved) => !left && setLogins(saved)).catch(() => undefined);
+    return () => { left = true; };
+  }, [origin]);
+  return fitting(request, logins);
+}
+
+function Card({ request, autoFocus }: { request: SecretHandoff; autoFocus: boolean }) {
+  const saved = useSavedLogins(request);
+  return (
     <SecretRequest
-      key={request.id}
-      request={secretView(request)}
-      autoFocus={active && request.id === requests.find((r) => r.state === "pending")?.id}
+      request={{ ...secretView(request), saved: saved.map(({ id, username }) => ({ id, label: `Use saved ${request.login === "code" ? "code" : "password"}${username && ` for ${username}`}` })) }}
+      autoFocus={autoFocus}
       onSubmit={(values, { keepFile }) => submitSecret(request, values, keepFile)}
       onDeny={() => { void denySecret(request); }}
+    />
+  );
+}
+
+/// Hidden panes unmount the forms so a half-entered secret cannot survive navigation.
+export default function SecretRequests({ sessionId, active }: { sessionId?: string; active: boolean }) {
+  const checking = useCheckingLogins();
+  const requests = useLingering(useSecretRequests(sessionId)).filter(({ id, state }) => state !== "pending" || !checking.has(id));
+  if (!active) return null;
+  return requests.map((request) => (
+    <Card
+      key={request.id}
+      request={request}
+      autoFocus={active && request.id === requests.find((r) => r.state === "pending")?.id}
     />
   ));
 }
