@@ -176,7 +176,7 @@ it("takes commands on a locked layer, keeps the lock, and names the locked ones 
   ]) {
     const next = edit(doc, args);
     expect(next.data.locked, args.op).toEqual(["a"]);
-    expect(locks(next.doc), args.op).toContain("ap");
+    expect(["a", "p"].map(id => next.doc.elements.find(l => l.id === id).locked), args.op).toEqual([true, true]);
   }
   expect(edit(doc, { op: "order", id: "a", to: "front" }).doc.elements.at(-1).id).toBe("a");
   // One held by the frame round it, one added to that frame, and one that is gone after the edit.
