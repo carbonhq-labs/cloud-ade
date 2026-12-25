@@ -1035,7 +1035,7 @@ function LayerList() {
       children: (state) => {
         // Read first only so a new document is told apart cheaply; see `derive` in primitive.ts.
         void state.rev;
-        const { rows, doc, selected } = state;
+        const { rows, doc, selected, renaming } = state;
         return (
           <>
             <div className="cs-section-head">
@@ -1044,7 +1044,7 @@ function LayerList() {
                 <ChevronsDownUp size={14} />
               </IconAction>
             </div>
-            <Rows rows={rows} doc={doc} selected={selected} />
+            <Rows rows={rows} doc={doc} selected={selected} renaming={renaming} />
           </>
         );
       },
@@ -1060,7 +1060,7 @@ const rowsPast = 12;
  * The layer rows in view and a few past each edge, with spacers standing in for the rest, as
  * Paper does: a page of ten thousand layers drew ten thousand rows on every selection.
  */
-function Rows({ rows, doc, selected }: { rows: ShownRow[]; doc: Document; selected: string[] }) {
+function Rows({ rows, doc, selected, renaming }: { rows: ShownRow[]; doc: Document; selected: string[]; renaming: string | null }) {
   const list = useRef<HTMLDivElement>(null);
   const [range, setRange] = useState({ start: 0, end: 60 });
   const measure = useCallback(() => {
@@ -1085,17 +1085,19 @@ function Rows({ rows, doc, selected }: { rows: ShownRow[]; doc: Document; select
       scroller.removeEventListener("scroll", measure);
     };
   }, [measure]);
-  // A layer picked on the board brings its row into view, so the list follows the selection.
+  // A layer picked on the board brings its row into view, so the list follows the selection. So does
+  // one whose name is about to be typed.
   useEffect(() => {
     const el = list.current,
       scroller = el?.closest<HTMLElement>(".cs-scroll");
-    const index = selected.length === 1 ? rows.findIndex((r) => r.key === selected[0]) : -1;
+    const aim = renaming ?? (selected.length === 1 ? selected[0] : null);
+    const index = aim ? rows.findIndex((r) => r.key === aim) : -1;
     if (!el || !scroller || index < 0) return;
     const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop + index * rowHeight;
     if (top < scroller.scrollTop) scroller.scrollTop = top;
     else if (top + rowHeight > scroller.scrollTop + scroller.clientHeight) scroller.scrollTop = top + rowHeight - scroller.clientHeight;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected]);
+  }, [selected, renaming]);
   const layers = byId(doc);
   const end = Math.min(rows.length, range.end);
   return (
@@ -1103,7 +1105,7 @@ function Rows({ rows, doc, selected }: { rows: ShownRow[]; doc: Document; select
       {range.start > 0 && <div aria-hidden style={{ height: range.start * rowHeight, flexShrink: 0 }} />}
       {rows.slice(range.start, end).map((r) => {
         const layer = layers.get(r.key);
-        return layer ? <Row key={r.key} layer={layer} row={r} held={!!layer.parent && isLocked(doc, layer.parent)} /> : null;
+        return layer ? <Row key={r.key} layer={layer} row={r} renaming={renaming === r.key} held={!!layer.parent && isLocked(doc, layer.parent)} /> : null;
       })}
       {end < rows.length && <div aria-hidden style={{ height: (rows.length - end) * rowHeight, flexShrink: 0 }} />}
     </div>
@@ -1111,7 +1113,7 @@ function Rows({ rows, doc, selected }: { rows: ShownRow[]; doc: Document; select
 }
 
 /** `held` says a frame round the layer is locked, which locks the layer with it. */
-function Row({ layer, row, held }: { layer: Layer; row: ShownRow; held: boolean }) {
+function Row({ layer, row, held, renaming }: { layer: Layer; row: ShownRow; held: boolean; renaming: boolean }) {
   const { api, locked } = useEditor();
   const Icon = layer.kind === "Frame" ? flowGlyph[flowOf(layer.style)] : glyph[layer.kind];
   return usePart(
@@ -1134,7 +1136,7 @@ function Row({ layer, row, held }: { layer: Layer; row: ShownRow; held: boolean 
             <span className="cs-fold" aria-hidden />
           )}
           <Icon width={13} height={13} aria-hidden />
-          <span>{layer.name}</span>
+          {renaming ? <RowName layer={layer} api={api} /> : <span data-name>{layer.name}</span>}
           <span className="cs-row-end">
             {layer.style.visibility === "hidden" && <EyeOff size={13} aria-label="Hidden" />}
             {held ? (
@@ -1150,6 +1152,28 @@ function Row({ layer, row, held }: { layer: Layer; row: ShownRow; held: boolean 
       ),
     },
     "div",
+  );
+}
+
+/** A row's name as a field. Enter or a press elsewhere keeps what was typed; Escape doesn't. */
+function RowName({ layer, api }: { layer: Layer; api: Api }) {
+  return (
+    <input
+      className="cs-row-name"
+      aria-label="Layer name"
+      autoFocus
+      defaultValue={layer.name}
+      onFocus={(e) => e.currentTarget.select()}
+      onBlur={(e) => api.endRename(layer.id, e.currentTarget.value)}
+      onKeyDown={(e) => {
+        // Every key is the field's: the app's own shortcuts listen on the document.
+        e.stopPropagation();
+        // Enter also ends a word being composed, and that one is the input method's.
+        if (e.nativeEvent.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
+        e.preventDefault();
+        api.endRename(layer.id, e.key === "Enter" ? e.currentTarget.value : null, true);
+      }}
+    />
   );
 }
 

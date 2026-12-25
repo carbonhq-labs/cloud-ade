@@ -120,6 +120,8 @@ type State = {
   rows: Row[];
   /** Layers whose children show in the layers panel. Not the document's: folding is the reader's view. */
   open: string[];
+  /** The layer whose name is a field in the layers panel. */
+  renaming: string | null;
   moving: MoveDraft | null;
   resizing: ResizeDraft | null;
   lasso: Lasso | null;
@@ -301,6 +303,7 @@ export const canvasEditor = definePrimitive({
     selected: [],
     hovered: null,
     editing: null,
+    renaming: null,
     viewport: { x: 0, y: 0, zoom: 1 },
     moving: null,
     resizing: null,
@@ -362,7 +365,7 @@ export const canvasEditor = definePrimitive({
     context.onOptions(({ document: doc, locked, canAsk }) => {
       const s = get();
       const tool = (locked && s.tool !== "hand") || (s.tool === "Ask" && !canAsk) ? "select" : s.tool;
-      if (doc === s.doc && tool === s.tool && !(locked && s.editing)) return;
+      if (doc === s.doc && tool === s.tool && !(locked && (s.editing || s.renaming))) return;
       const page = doc.pages.some((p) => p.id === s.page) ? s.page : (doc.pages[0]?.id ?? "");
       const index = byId(doc);
       const onPage = (id: string) => index.get(id)?.page === page;
@@ -374,6 +377,7 @@ export const canvasEditor = definePrimitive({
         building: kept(s.building, (id) => index.has(id)),
         tool,
         editing: !locked && s.editing && onPage(s.editing) && !isLocked(doc, s.editing) ? s.editing : null,
+        renaming: !locked && s.renaming && onPage(s.renaming) ? s.renaming : null,
         hovered: s.hovered && onPage(s.hovered) ? s.hovered : null,
         agentTarget: s.agentTarget && index.has(s.agentTarget) ? s.agentTarget : null,
       });
@@ -390,6 +394,10 @@ export const canvasEditor = definePrimitive({
     /** No edit lands while the owner has the document locked; `commit` is where every one of them passes. */
     const frozen = () => !!context.options().locked;
     const fixed = (key: string) => frozen() || (key === SHARED ? get().selected : [key]).some((k) => locked(k) || pinned(k));
+    /** What had focus when a name became a field. */
+    let named: Element | null = null;
+    /** A locked layer still takes a name: it says what the layer is, not what the board shows. */
+    const fixedName = (key: string) => frozen() || locked(key) || !layers().has(key);
     /** The reader locked this layer, or a frame round it: the board and its keys leave it alone. */
     const pinned = (key: string) => isLocked(get().doc, key);
     /** The selected layers no lock holds. Where one does, the notice says why nothing happened to it. */
@@ -1533,11 +1541,36 @@ export const canvasEditor = definePrimitive({
           context.store.set({ tool, ...(tool !== "select" && enteredReact() && { editing: null }) });
       },
       setPage(page: string) {
-        context.store.set({ ...derive(get().doc, page), page, selected: [], editing: null, hovered: null });
+        context.store.set({ ...derive(get().doc, page), page, selected: [], editing: null, renaming: null, hovered: null });
         // The new page's layers mount on the next render; open it once they have.
         requestAnimationFrame(open);
       },
       setHovered: (hovered: string | null) => context.store.set({ hovered }),
+      /** Whether the layers list is on screen; a canvas beside a chat has none. */
+      listed: () => !!context.element("tree"),
+      /** Makes a layer's name in the layers panel a field, its row brought into view. False where no field can open. */
+      rename(key: string) {
+        if (!context.element("tree") || fixedName(key)) return false;
+        reveal([key]);
+        named = document.activeElement;
+        context.store.set({ renaming: key });
+        return true;
+      },
+      /**
+       * Closes the name field, keeping `name` unless it is blank or none. `back` says a key closed it, which
+       * gives focus back to what had it: the row is a neighbour's by now if the reader pressed there instead.
+       */
+      endRename(key: string, name: string | null, back = false) {
+        if (get().renaming !== key) return;
+        const next = name?.trim();
+        const was = layers().get(key)?.name;
+        const from = named;
+        context.store.set({ renaming: null });
+        if (next && was !== undefined && next !== was) commit(update(get().doc, key, (l) => ({ ...l, name: next })));
+        if (!back) return;
+        const held = from instanceof HTMLElement && from.isConnected && from !== document.body ? from : (context.element("board") as HTMLElement | null | undefined);
+        held?.focus({ preventScroll: true });
+      },
       edit: (editing: string | null) => context.store.set({ editing: frozen() || (editing && pinned(editing)) ? null : editing }),
       /** Stops editing this layer, or does nothing where another has been opened since. */
       leave: (key: string) => void (get().editing === key && context.store.set({ editing: null })),
@@ -1679,6 +1712,9 @@ export const canvasEditor = definePrimitive({
         else if (event.ctrlKey && event.altKey && !event.metaKey && !event.shiftKey && (event.code === "KeyH" || event.code === "KeyV") && spreadable(get().doc, selected).length)
           unpinned().length === selected.length && this.distribute(event.code === "KeyH" ? "x" : "y");
         else if (matchesShortcut(event, "mod+shift+h") && selected.length) this.toggleHidden();
+        // Only with a layer to name: otherwise ⌘R stays the app's, which refreshes a panel. With several it
+        // does nothing here either, rather than reload what is beside the canvas.
+        else if (chord(event, "r") && selected.length && context.element("tree")) selected.length === 1 && this.rename(selected[0]);
         else if (chord(event, "l", true) && selected.length) this.toggleLocked();
         // By code: ⌥ turns G into another character on a Mac.
         // Only with something to wrap: otherwise ⌘G stays the app's, which opens a notification.
@@ -1938,7 +1974,7 @@ export const canvasEditor = definePrimitive({
     }),
     tree: slot({
       // `rev` before `rows` and `doc`, for the reason on `derive`; the tree reads it first.
-      state: (s: State, { api }) => ({ rev: s.rev, rows: api.shown(s), selected: s.selected, doc: s.doc }),
+      state: (s: State, { api }) => ({ rev: s.rev, rows: api.shown(s), selected: s.selected, renaming: s.renaming, doc: s.doc }),
       attrs: () => ({ "aria-label": "Layers" }),
     }),
     row: slot<{ value: string }>({
@@ -1953,14 +1989,19 @@ export const canvasEditor = definePrimitive({
       bind: (el, part) => part.api.tree.bind(el, part.key),
       on: {
         pointerdown: (event, { api, key }) => {
-          // The fold chevron opens and closes, and the lock locks; neither selects nor drags.
-          if ((event.target as Element).closest?.("[data-fold], [data-lock]") || menuPress(event as PointerEvent)) return;
+          // The fold chevron opens and closes, and the lock locks; neither selects nor drags. Nor does
+          // a press in the name's field, which places the caret.
+          if (typing(event) || (event.target as Element).closest?.("[data-fold], [data-lock]") || menuPress(event as PointerEvent)) return;
           api.press(event as PointerEvent, key);
           api.tree.pointerdown(event as PointerEvent, key);
         },
         pointerenter: (_event, { api, key }) => api.setHovered(key),
         pointerleave: (_event, { api }) => api.setHovered(null),
+        dblclick: (event, { api, key }) => {
+          if ((event.target as Element).closest?.("[data-name]")) api.rename(key);
+        },
         keydown: (event, { api, key }) => {
+          if (typing(event)) return;
           if (api.tree.keydown(event as KeyboardEvent, key) || api.foldKey(event as KeyboardEvent, key)) event.preventDefault();
         },
       },

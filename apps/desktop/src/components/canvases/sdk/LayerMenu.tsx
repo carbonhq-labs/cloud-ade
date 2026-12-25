@@ -1,9 +1,10 @@
 import { useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, BringToFront, Copy, CopyPlus, Eye, EyeOff, Group, Lock, LockOpen, SendToBack, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, BringToFront, Copy, CopyPlus, Eye, EyeOff, Group, Lock, LockOpen, PencilLine, SendToBack, Trash2 } from "lucide-react";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { KbdGroup } from "@/components/ui/kbd";
 import { byId, isLocked } from "./doc";
 import { Shortcut, useEditorState } from "./parts";
+import { typingAt } from "./primitive";
 import { useTransfer } from "./Transfer";
 
 /** The layer under a right-click: one on the board, a frame's name, a resize handle or a row in the layers list. */
@@ -26,6 +27,8 @@ export function LayerMenu({ children }: { children: ReactElement }) {
   // A right-click elsewhere moves an open menu. A new one each time takes focus; the old one, moved, does not.
   const [opening, setOpening] = useState(0);
   const up = useRef(false);
+  // The layer to rename once the menu has let go of focus, which it would take back from the field.
+  const rename = useRef<string | null>(null);
   const pick = (event: MouseEvent) => {
     // With the left button still down a drag would go on under the menu, the webview's own included.
     if (api.dragging() || (event.button === 2 && event.buttons & 1)) {
@@ -33,6 +36,8 @@ export function LayerMenu({ children }: { children: ReactElement }) {
       return event.stopPropagation();
     }
     const target = event.target as Element;
+    // A name being typed keeps the webview's own menu.
+    if (typingAt(target)) return event.stopPropagation();
     const key = layerAt(target, selected);
     picked.current = !!key && api.pickForMenu(key, !target.closest("[data-row]"));
     if (!picked.current) return event.stopPropagation();
@@ -65,16 +70,19 @@ export function LayerMenu({ children }: { children: ReactElement }) {
           e.preventDefault();
           if (up.current) return;
           const { row, board } = from.current ?? {};
+          const named = rename.current;
+          rename.current = null;
           (row?.isConnected ? row : board)?.focus({ preventScroll: true });
+          if (named) api.rename(named);
         }}
       >
-        <LayerMenuItems />
+        <LayerMenuItems rename={(id) => (rename.current = id)} />
       </ContextMenuContent>
     </ContextMenu>
   );
 }
 
-function LayerMenuItems() {
+function LayerMenuItems({ rename }: { rename: (id: string) => void }) {
   const { api, doc, selected, locked } = useEditorState();
   const { copyLayers } = useTransfer();
   const hidden = selected.some((id) => byId(doc).get(id)?.style.visibility === "hidden");
@@ -93,6 +101,7 @@ function LayerMenuItems() {
       <Item label="Duplicate" keys="⌘D" icon={<CopyPlus />} disabled={locked || all} onSelect={api.duplicate} />
       <Item label="Group" keys="⌘G" icon={<Group />} disabled={locked || some || selected.length < 2} onSelect={() => api.wrap("Group")} />
       <Item label={hidden ? "Show" : "Hide"} keys="⇧⌘H" icon={hidden ? <Eye /> : <EyeOff />} disabled={locked} onSelect={api.toggleHidden} />
+      {api.listed() && <Item label="Rename" keys="⌘R" icon={<PencilLine />} disabled={locked || selected.length !== 1} onSelect={() => rename(selected[0])} />}
       <Item label={unlock ? "Unlock" : "Lock"} keys="⇧⌘L" icon={unlock ? <LockOpen /> : <Lock />} disabled={locked} onSelect={() => api.toggleLocked()} />
       <Separator />
       <Item label="Delete" keys="⌫" icon={<Trash2 />} disabled={locked || all} destructive onSelect={api.remove} />
