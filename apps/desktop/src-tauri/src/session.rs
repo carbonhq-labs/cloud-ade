@@ -619,6 +619,7 @@ pub async fn settle_dead_child(
     // Before the slot is looked at: a creation stores the child, then reads this,
     // so one of the two always sees the other.
     status.lock().await.gone = Some(why.to_string());
+    crate::canvas_drafting::child_gone(session_id, Arc::as_ptr(status) as usize);
     let slot = manager().existing(session_id).await;
     let mut guard = match &slot {
         Some(slot) => Some(slot.lock().await),
@@ -3215,6 +3216,9 @@ impl Session {
         // After the write: a prompt that never reached the child starts
         // nothing, and the command's error is what the frontend acts on.
         let mut next = self.status.lock().await.on_send();
+        if next.is_some() {
+            crate::canvas_commands::prompted(&self.id);
+        }
 
         // A prompt pi handled itself starts no run, so nothing will ever close
         // the turn the send just opened — and the composer, already busy
@@ -4392,6 +4396,7 @@ enum Tracking {
 
 /// [`ingest`], for a caller that may already have moved the tracker itself.
 async fn ingest_event(ctx: &Ingest<'_>, mut agent_event: AgentEvent, app: &Sink, tracking: Tracking) {
+    crate::canvas_drafting::observe(&agent_event, Arc::as_ptr(ctx.status) as usize);
     // Filled here rather than in the mapper because only the session layer
     // knows the cwd. Freezing the tree id onto the closing event is what
     // stops an idle session's diff from absorbing everything that later
