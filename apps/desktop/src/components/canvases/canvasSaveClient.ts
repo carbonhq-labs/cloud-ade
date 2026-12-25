@@ -169,7 +169,7 @@ export class CanvasSaveClient {
     if ("invalid" in reply) throw Error(reply.invalid);
     if ("stale" in reply) return null;
     if (reply.over !== null && reply.over !== drafted?.revision) {
-      if (this.worker) await this.request({ type: "forgetDraft" });
+      if (this.worker) await this.request({ type: "forgetDraft" }).catch(() => {});
       else this.text.forget();
       return "whole" in sent ? this.draft(sent) : null;
     }

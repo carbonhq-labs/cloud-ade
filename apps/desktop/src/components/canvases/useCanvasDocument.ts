@@ -251,6 +251,7 @@ export class CanvasSession {
     };
     const whole = this.wholeDraft;
     this.wholeDraft = false;
+    let landed = false;
     try {
       const known = refresh && before && writer ? writer : undefined;
       let result = await readCanvasWithPreview(this.args(), known, whole);
@@ -270,6 +271,7 @@ export class CanvasSession {
         drafted = await (opened ?? writer!).draft(result.draft);
         if (overtaken()) return;
       } else if (!result.draft) writer?.forgetDraft();
+      landed = true;
       // Sharing what it can with the board's last one: a draft that says the same thing stays the same object.
       const over = doc ?? before!;
       const shown = drafted && reuseUnchanged(this.snapshot.preview ?? over, drafted);
@@ -302,10 +304,10 @@ export class CanvasSession {
       }
       flushSync(() => this.update({ doc, preview: shown, previewOwner, waiting, merges, error: "", conflict: false, saving: false }));
     } catch (err) {
-      this.wholeDraft ||= whole;
       if (key === this.key() && (!refresh || before === this.snapshot.doc)) this.update({ error: String(err) });
     } finally {
       opened?.dispose();
+      if (!landed) this.wholeDraft ||= whole;
       if (!refresh) this.loading = false;
     }
   }
