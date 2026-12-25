@@ -2,6 +2,7 @@
 import { applyAttrs, attrs, bind } from "@ui-sdk/core/renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { editedContent, newLayer, readDocument, type Document, type Layer } from "../document";
+import { HELD, type DraftLock } from "../draftLock";
 import { copyLayers, readLayers } from "../layerClipboard";
 import { drawnLayer } from "./doc";
 import { canvasEditor, chord } from "./primitive";
@@ -45,7 +46,7 @@ function open(document_: Document) {
   };
   const key = (k: string, init: KeyboardEventInit = {}) => void board.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init }));
   return {
-    setDoc: (next: Document) => editor.setOptions({ id: "board", document: next, openLayers: "all", onDocumentChange: () => void steps++ }),
+    setDoc: (next: Document, lock?: DraftLock) => editor.setOptions({ id: "board", document: next, lock, openLayers: "all", onDocumentChange: () => void steps++ }),
     api: editor.api, els, rows, press, key,
     get: () => editor.get(),
     layer: (id: string) => editor.get().doc.elements.find((l) => l.id === id),
@@ -166,4 +167,67 @@ it("carries a row past a locked frame, above or below it, and never into it", ()
   carry("free", "ArrowUp", "ArrowUp", "ArrowUp");
   expect(e.layer("free")!.parent).not.toBe("backdrop");
   expect(e.layer("art")!.parent).toBe("backdrop");
+});
+
+it("leaves what an agent drafts alone, layer by layer, and works on the rest", () => {
+  e.close();
+  const none = new Set<string>();
+  const held: DraftLock = { roots: new Set(["draft"]), pages: none, added: none, cleared: none, tokens: none, dividers: none };
+  const start: Document = { ...doc, elements: [make("draft", "Frame", null), make("in", "Rectangle", "draft"), make("other", "Frame", null), make("a", "Rectangle", "other"), make("b", "Rectangle", "other", { x: 200 }), make("note", "Rectangle", null)] };
+  e = open(start);
+  // Each case starts from the same document, with nothing said yet.
+  const on = (ids: string[], act: () => void) => {
+    e.setDoc(start);
+    e.setDoc(start, held);
+    e.api.select(ids);
+    const before = e.steps();
+    act();
+    expect(e.layer("draft") && e.layer("in"), ids.join()).toEqual(start.elements[1]);
+    return [e.steps() - before, e.get().notice === HELD];
+  };
+  const resize = () => {
+    const target = e.api.resizeTarget()!;
+    e.api.resize.resizeTo(target, { x: 0, y: 0, width: 640, height: 160 }, { reason: "resize-key" });
+  };
+  expect(on(["in", "note"], resize)).toEqual([0, true]);
+  expect(on(["a", "b"], resize)).toEqual([1, false]);
+  expect(e.layer("b")!.style.width).toBe("240px");
+
+  expect(on(["in", "note"], () => e.key("ArrowRight"))).toEqual([1, true]);
+  expect(e.layer("note")!.x).toBe(1);
+  // A drag under way when the draft took the frame.
+  expect(on(["in", "note"], () => e.api.move.moveBy(["in", "note"], 30, 0, { reason: "drag" }))).toEqual([1, true]);
+  expect(on(["in"], () => e.api.move.moveBy(["in"], 30, 0, { reason: "drag" }))).toEqual([0, true]);
+  expect(on(["in"], () => e.api.resize.resizeTo("in", { x: 0, y: 0, width: 5, height: 5 }, { reason: "drag" }))).toEqual([0, true]);
+
+  expect(on(["in", "note"], () => e.api.toggleLocked())).toEqual([1, true]);
+  expect(e.layer("note")!.locked).toBe(true);
+  expect(on(["note"], () => e.api.toggleLocked(["in"]))).toEqual([0, true]);
+  expect(on(["in", "note"], () => e.api.toggleHidden())).toEqual([1, true]);
+  expect(e.layer("note")!.style.visibility).toBe("hidden");
+  expect(on(["in", "note"], () => e.api.duplicate())).toEqual([1, true]);
+  expect(on(["in", "note"], () => e.api.remove())).toEqual([1, true]);
+  expect([e.layer("note"), e.get().selected]).toEqual([undefined, ["in"]]);
+  expect(on(["in", "note"], () => e.api.reorder("front"))).toEqual([0, true]);
+  expect(on(["other"], () => e.api.reorder("front"))).toEqual([1, false]);
+
+  on([], () => expect([e.api.rename("in"), e.api.rename("note"), e.get().renaming]).toEqual([false, true, "note"]));
+  on(["draft"], () => expect(e.api.pasteTarget(() => false).parent).toBeNull());
+  on(["other"], () => expect(e.api.pasteTarget(() => false).parent).toBe("other"));
+  on([], () => {
+    e.api.edit("in");
+    expect(e.get().editing).toBeNull();
+  });
+  // Carried up through the list, a row goes past the drafted frame.
+  on([], () => {
+    for (const k of [" ", "ArrowUp", "ArrowUp", "ArrowUp", "ArrowUp", " "]) e.rows.note.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+    expect(e.layer("note")!.parent).not.toBe("draft");
+  });
+});
+
+it("closes a name field once an agent drafts its layer", () => {
+  expect(e.api.rename("free")).toBe(true);
+  const none = new Set<string>();
+  e.setDoc(e.get().doc, { roots: new Set(["card"]), pages: none, added: none, cleared: none, tokens: none, dividers: none });
+  expect(e.get().renaming).toBeNull();
 });

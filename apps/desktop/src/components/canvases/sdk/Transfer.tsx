@@ -3,6 +3,7 @@ import { Copy, FileDown, ImagePlus } from "lucide-react";
 import { ToolbarButton } from "@ui-sdk/react/toolbar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { HELD } from "../draftLock";
 import { mediaAccept } from "../mediaImport";
 import { LAYERS_TYPE, pasteLayers, readLayers } from "../layerClipboard";
 import type { CanvasSession } from "../useCanvasDocument";
@@ -41,7 +42,7 @@ export function EditorTransfer({ root, session, children }: { root: RefObject<HT
       api.select([id]);
       api.setTool("select");
     },
-    surface: { board: ".cs-board", layers: ".cs-tree", locked },
+    surface: { board: ".cs-board", layers: ".cs-tree", locked, holds: (id) => api.holds([id]) },
   });
   const board = () => root.current?.querySelector<HTMLElement>(".cs-board");
   // What each pasted layer was copied from, so pasting twice puts the second beside the first, not inside it.
@@ -95,6 +96,10 @@ export function EditorTransfer({ root, session, children }: { root: RefObject<HT
     // leaves the clipboard as it was, since the layers would stay.
     const taking = (cut: boolean) => {
       if (!aimed() || !api.copies()) return false;
+      if (cut && api.holds(api.view().selected)) {
+        said(HELD);
+        return false;
+      }
       if (cut && latest.current.locked) {
         said(session.get().waiting ? "Keep or discard the unfinished draft before cutting layers." : "Wait for the agent's draft to finish before cutting layers.");
         return false;
@@ -103,7 +108,7 @@ export function EditorTransfer({ root, session, children }: { root: RefObject<HT
     };
     // With no text selected WebKit sends no cut at all unless the page answers this first.
     const allow = (e: Event) => {
-      if (aimed() && api.copies() && !(e.type === "beforecut" && latest.current.locked)) e.preventDefault();
+      if (aimed() && api.copies() && !(e.type === "beforecut" && (latest.current.locked || api.holds(api.view().selected)))) e.preventDefault();
     };
     let clipped = false;
     const clip = (e: ClipboardEvent) => {

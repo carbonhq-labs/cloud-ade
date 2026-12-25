@@ -69,6 +69,7 @@ import { boardAngle, boardDelta, flipSelection, insideTransform, localDelta, loc
 import { SHARED, scaledBox, shareBox, spread, withShared, type Shared } from "./sharedResize";
 import { focusBoard } from "./boardFocus";
 import { borders } from "./frameClip";
+import { crossesLock, HELD, holdsLayer, type DraftLock } from "../draftLock";
 import { deeperAt, parentsOf, pickAt } from "./pick";
 import { foldWheel, stepsOf, wheelFrame } from "./wheelFrame";
 import { keepsStacking, MAX_LIFTED, onDevicePixels } from "./liftedDrafts";
@@ -104,6 +105,8 @@ export type CanvasEditorOptions = {
   onRedo?: () => void;
   /** Look, do not touch: an agent is drafting on this document. Panning, zooming and selecting stay. */
   locked?: boolean;
+  /** What an agent's draft holds, where the rest of the document stays the reader's to edit. */
+  lock?: DraftLock | null;
   canAsk?: boolean;
   /** The view a page last had, to open it there again; none opens it fresh. */
   view?: (page: string) => Viewport | undefined;
@@ -305,7 +308,7 @@ export const guideSlots = 16;
  */
 export const canvasEditor = definePrimitive({
   name: "canvas-editor",
-  options: { document: "value", onDocumentChange: "action", onUndo: "callback", onRedo: "callback", locked: "boolean", canAsk: "boolean", view: "callback",
+  options: { document: "value", onDocumentChange: "action", onUndo: "callback", onRedo: "callback", locked: "boolean", lock: "value", canAsk: "boolean", view: "callback",
     openLayers: "value", onOpenLayersChange: "callback" },
   state: (options: CanvasEditorOptions): State => ({
     ...derive(options.document, options.document.pages[0]?.id ?? ""),
@@ -366,6 +369,11 @@ export const canvasEditor = definePrimitive({
     function commit(doc: Document, extra: Partial<State> = {}, group?: string) {
       if (frozen()) return false;
       doc = fitPaths(doc, get().doc);
+      const { lock } = context.options();
+      if (lock && doc !== get().doc && crossesLock(lock, get().doc, doc)) {
+        context.store.set({ notice: HELD });
+        return false;
+      }
       if (context.options().onDocumentChange?.(doc, { base: get().doc, group }) === false) return false;
       const { editing, page } = get();
       // An edit that lands answers whatever the last refusal said. A layer it took away is no longer
@@ -375,10 +383,13 @@ export const canvasEditor = definePrimitive({
     }
     // A document the editor did not ask for: an undo, an agent's edit, a reload. Whatever
     // pointed at a layer or page that is gone lets go of it.
-    context.onOptions(({ document: doc, locked, canAsk }) => {
+    context.onOptions(({ document: doc, locked, lock, canAsk }) => {
       const s = get();
+      if (!lock && s.notice === HELD) context.store.set({ notice: "" });
+      const editing = s.editing && !locked && !(lock && holdsLayer(lock, doc, s.editing)) ? s.editing : null;
+      const renaming = s.renaming && !locked && !(lock && holdsLayer(lock, doc, s.renaming)) ? s.renaming : null;
       const tool = (locked && s.tool !== "hand") || (s.tool === "Ask" && !canAsk) ? "select" : s.tool;
-      if (doc === s.doc && tool === s.tool && !(locked && (s.editing || s.renaming))) return;
+      if (doc === s.doc && tool === s.tool && editing === s.editing && renaming === s.renaming) return;
       const page = doc.pages.some((p) => p.id === s.page) ? s.page : (doc.pages[0]?.id ?? "");
       const index = byId(doc);
       const onPage = (id: string) => index.get(id)?.page === page;
@@ -389,8 +400,8 @@ export const canvasEditor = definePrimitive({
         selected: kept(s.selected, onPage),
         building: kept(s.building, (id) => index.has(id)),
         tool,
-        editing: !locked && s.editing && onPage(s.editing) ? s.editing : null,
-        renaming: !locked && s.renaming && onPage(s.renaming) ? s.renaming : null,
+        editing: editing && onPage(editing) ? editing : null,
+        renaming: renaming && onPage(renaming) ? renaming : null,
         hovered: s.hovered && onPage(s.hovered) ? s.hovered : null,
         agentTarget: s.agentTarget && index.has(s.agentTarget) ? s.agentTarget : null,
       });
@@ -416,7 +427,12 @@ export const canvasEditor = definePrimitive({
     const locked = (key: string) => get().building.includes(key);
     /** No edit lands while the owner has the document locked; `commit` is where every one of them passes. */
     const frozen = () => !!context.options().locked;
-    const fixed = (key: string) => frozen() || (key === SHARED ? get().selected : [key]).some((k) => locked(k) || pinned(k));
+    /** Part of what an agent's draft holds. */
+    const held = (key: string) => {
+      const { lock } = context.options();
+      return !!lock && holdsLayer(lock, get().doc, key);
+    };
+    const fixed = (key: string) => frozen() || (key === SHARED ? get().selected : [key]).some((k) => locked(k) || pinned(k) || held(k));
     /** What had focus when a name became a field, and what was typed there since, if anything. */
     let named: Element | null = null,
       typedName: string | null = null,
@@ -431,22 +447,26 @@ export const canvasEditor = definePrimitive({
       if (next && layers().has(key) && next !== layers().get(key)!.name) commit(update(get().doc, key, (l) => ({ ...l, name: next })));
     }
     /** A locked layer still takes a name: it says what the layer is, not what the board shows. */
-    const fixedName = (key: string) => frozen() || locked(key) || !layers().has(key);
+    const fixedName = (key: string) => frozen() || locked(key) || held(key) || !layers().has(key);
     /** The reader locked this layer, or a frame round it: the board and its keys leave it alone. */
     const pinned = (key: string) => isLocked(get().doc, key);
-    const sayLocked = () => context.store.set({ notice: "Locked layers were left as they are. Right-click one to unlock it." });
-    /** Does something to the selected layers no lock holds. Where one does, the notice says why nothing happened to it, after an edit clears the last. */
-    function toUnlocked(act: (free: string[]) => void) {
-      const { selected } = get(),
-        free = selected.filter((key) => !pinned(key));
-      if (free.length) act(free);
-      if (free.length < selected.length && !frozen()) sayLocked();
+    /** Says why some of `keys` were left alone: an agent is drafting them, or the reader locked them. */
+    function sayKept(keys: string[]) {
+      if (frozen()) return;
+      if (keys.some(held)) context.store.set({ notice: HELD });
+      else if (keys.some(pinned)) context.store.set({ notice: "Locked layers were left as they are. Right-click one to unlock it." });
     }
-    /** Whether no lock holds any selected layer, for what takes all of them or none. */
-    function allUnlocked() {
-      if (!get().selected.some(pinned)) return true;
-      if (!frozen()) sayLocked();
-      return false;
+    /** Does something to those of `keys` that `free` lets go, then says why nothing happened to the rest: an edit clears what was said before it. */
+    function toFree(act: (keys: string[]) => void, free = (key: string) => !pinned(key) && !held(key), keys = get().selected) {
+      const some = keys.filter(free);
+      if (some.length) act(some);
+      sayKept(keys.filter((key) => !some.includes(key)));
+    }
+    /** Whether neither a lock nor a draft holds any selected layer, for what takes all of them or none. */
+    function allFree() {
+      const { selected } = get();
+      sayKept(selected);
+      return !selected.some((key) => pinned(key) || held(key));
     }
     const boxes = (state: State) => {
       const out: Record<string, Box> = {};
@@ -917,12 +937,17 @@ export const canvasEditor = definePrimitive({
       set: (value, details) => {
         let doc = get().doc;
         const all = byId(doc);
-        const moved = Object.entries(value).filter(([key, at]) => {
+        let moved = Object.entries(value).filter(([key, at]) => {
           const l = all.get(key);
-          // A lock can arrive with the drag under way.
-          return l && (at.x !== l.x || at.y !== l.y) && !pinned(key);
+          return l && (at.x !== l.x || at.y !== l.y);
         });
-        if (!moved.length) return false;
+        // A lock or an agent's hold can arrive with the drag under way: that layer stays, and the rest land.
+        const stay = moved.map(([key]) => key).filter((key) => pinned(key) || held(key));
+        moved = moved.filter(([key]) => !stay.includes(key));
+        if (!moved.length) {
+          sayKept(stay);
+          return false;
+        }
         // ⌥ held at the drop leaves the layers where they were and moves copies, in the same commit.
         const copies = new Map<string, string>();
         if (details.reason === "drag" && (details.event as PointerEvent | undefined)?.altKey)
@@ -950,7 +975,9 @@ export const canvasEditor = definePrimitive({
           }
         }
         landing = null;
-        return commit(withPositions(doc, free), copies.size ? { selected: [...copies.values()] } : {});
+        const landed = commit(withPositions(doc, free), copies.size ? { selected: [...copies.values()] } : {});
+        sayKept(stay);
+        return landed;
       },
       group: (key) => (get().selected.includes(key) ? topmost(get().doc, get().selected) : [key]),
       scale: () => get().viewport.zoom,
@@ -964,7 +991,11 @@ export const canvasEditor = definePrimitive({
       // The SDK hands back every box; writing them all would pin content-sized text to pixels.
       set: (value, details) => {
         if (shared) {
-          if (fixed(SHARED)) return false;
+          // They share one box, so a hold on one keeps them all.
+          if (fixed(SHARED)) {
+            sayKept(get().selected);
+            return false;
+          }
           const dragged = details.reason === "drag";
           // The drop's own box is rounded, which would scale the side a drag never touched.
           const next = withShared(get().doc, shared, dragged && sharedTo ? sharedTo : value[SHARED], !dragged || !!proportionalDraft);
@@ -977,7 +1008,12 @@ export const canvasEditor = definePrimitive({
         const changed: Record<string, Box> = {};
         for (const [k, box] of Object.entries(value)) {
           const b = draft?.key === k ? draft.box : box;
-          if (now[k] && !same(b, now[k]) && !pinned(k)) changed[k] = localResize(get().doc, k, now[k], b);
+          if (!now[k] || same(b, now[k])) continue;
+          if (pinned(k) || held(k)) {
+            sayKept([k]);
+            return false;
+          }
+          changed[k] = localResize(get().doc, k, now[k], b);
         }
         return Object.keys(changed).length > 0 && commit(withBoxes(get().doc, changed, details.reason === "drag" && !draft));
       },
@@ -985,7 +1021,7 @@ export const canvasEditor = definePrimitive({
       disabled: fixed,
       label,
     });
-    const holds = (key: string) => layers().get(key)?.kind === "Frame" && !pinned(key);
+    const holds = (key: string) => layers().get(key)?.kind === "Frame" && !pinned(key) && !held(key);
     // Only a frame holds layers, and a file where anything else does won't open again. The SDK lets a
     // row go under any other, so its draft is put right on the way into the store.
     let stayed = false;
@@ -1035,7 +1071,7 @@ export const canvasEditor = definePrimitive({
     const setOpen = (keys: string[]) => {
       // A deleted layer's fold goes with it, or the saved list only ever grows. Not during an
       // agent's preview: the board shows its draft then, and a layer missing there still exists.
-      const open = frozen() ? keys : keys.filter((k) => byId(get().doc).has(k));
+      const open = frozen() || context.options().lock ? keys : keys.filter((k) => byId(get().doc).has(k));
       context.store.set({ open });
       context.options().onOpenLayersChange?.(open);
     };
@@ -1113,7 +1149,7 @@ export const canvasEditor = definePrimitive({
     }
 
     function nudge(dx: number, dy: number) {
-      toUnlocked((free) => move.moveBy(topmost(get().doc, free), dx, dy, { reason: "move-key" }));
+      toFree((free) => move.moveBy(topmost(get().doc, free), dx, dy, { reason: "move-key" }));
     }
 
     /** The page's top-level layers' bounds, walked rather than spread: Math.min(...) overflows on a big page. */
@@ -1747,7 +1783,9 @@ export const canvasEditor = definePrimitive({
         if (held) (from as HTMLElement).focus({ preventScroll: true });
         else giveFocus();
       },
-      edit: (editing: string | null) => context.store.set({ editing: frozen() || (editing && pinned(editing)) ? null : editing }),
+      edit: (editing: string | null) => context.store.set({ editing: editing && (frozen() || held(editing) || pinned(editing)) ? null : editing }),
+      /** Whether an agent's draft holds any of these layers. */
+      holds: (keys: string[]) => keys.some(held),
       /** Stops editing this layer, or does nothing where another has been opened since. */
       leave: (key: string) => void (get().editing === key && context.store.set({ editing: null })),
       /** Inspector writes. Typing into one field joins one undo step. */
@@ -1760,7 +1798,7 @@ export const canvasEditor = definePrimitive({
       undo: () => void (frozen() || context.options().onUndo?.()),
       redo: () => void (frozen() || context.options().onRedo?.()),
       remove() {
-        toUnlocked((free) => commit(remove(get().doc, free), { selected: get().selected.filter((key) => !free.includes(key)) }));
+        toFree((free) => commit(remove(get().doc, free), { selected: get().selected.filter((key) => !free.includes(key)) }));
       },
       /**
        * Wraps the selection in a new group or frame, measured off the board so layers that hug or
@@ -1770,7 +1808,7 @@ export const canvasEditor = definePrimitive({
       wrap(kind: "Group" | "Frame") {
         const { doc, page, selected } = get();
         const board = context.element("board") as HTMLElement | null | undefined;
-        if (selected.length < 2 || !board || frozen() || selected.some(locked) || !allUnlocked()) return;
+        if (selected.length < 2 || !board || frozen() || selected.some(locked) || !allFree()) return;
         try {
           const wrapped = wrapSelection(doc, page, selected, board, kind);
           commit(wrapped.doc, { selected: wrapped.ids, notice: "" });
@@ -1779,7 +1817,7 @@ export const canvasEditor = definePrimitive({
         }
       },
       duplicate() {
-        toUnlocked((free) => {
+        toFree((free) => {
           const { doc, copies } = duplicate(get().doc, free);
           commit(doc, { selected: copies });
         });
@@ -1787,7 +1825,7 @@ export const canvasEditor = definePrimitive({
       /** Moves the selection in front of or behind its siblings, in one undo step. */
       reorder(to: Order) {
         const { doc, selected } = get();
-        if (selected.some(locked) || !allUnlocked()) return;
+        if (selected.some(locked) || !allFree()) return;
         const next = reorder(doc, selected, to);
         if (next !== doc) commit(next);
       },
@@ -1795,17 +1833,21 @@ export const canvasEditor = definePrimitive({
       toggleHidden() {
         const { selected } = get();
         if (!selected.length || selected.some(locked)) return;
-        commit(toggleHidden(get().doc, new Set(selected)));
+        // The reader's own lock doesn't keep a layer in sight, as in Figma.
+        toFree((free) => commit(toggleHidden(get().doc, new Set(free))), (key) => !held(key));
       },
       /** Locks these layers, or unlocks them when all of them are. One locked with its frame waits for the frame. */
       toggleLocked(keys = get().selected) {
         const { doc } = get();
+        const drafted = keys.filter(held);
+        keys = keys.filter((key) => !held(key));
         const own = keys.filter((key) => !ancestorsOf(doc, key).some((a) => byId(doc).get(a)?.locked));
         if (own.some(locked)) return;
         const { editing } = get(), board = context.element("board");
         if (editing && board) blurEditing(board, editing);
         if (own.length) commit(toggleLocked(get().doc, new Set(own)));
         else if (keys.length) context.store.set({ notice: "This layer is locked with the frame around it. Unlock the frame instead." });
+        sayKept(drafted);
       },
       /** A drag, a lasso or a drawing is under way. */
       dragging() {
@@ -1849,7 +1891,8 @@ export const canvasEditor = definePrimitive({
         const first = layers().get(chosen[0]);
         const into = chosen.length === 1 && first?.kind === "Frame" && !first.group && !beside(first.id);
         let parent = (into ? first.id : first?.parent) ?? null;
-        while (parent && pinned(parent)) parent = layers().get(parent)?.parent ?? null;
+        // Beside a frame the reader locked or an agent holds, since nothing goes into it.
+        while (parent && (pinned(parent) || held(parent))) parent = layers().get(parent)?.parent ?? null;
         if (parent) {
           const f = frameOf(parent);
           const inside = insideOf(parent), { x, y } = inside.origin, { t, r, b, l } = borderOf(parent);
@@ -1881,7 +1924,7 @@ export const canvasEditor = definePrimitive({
           // Held down, the Escape that ended a text would go on to clear the selection.
           if (!event.repeat) change("selected", parentsOf(get().doc, selected), { reason: "escape-key", event });
         }
-        else if (onLayers && selected.length && (matchesShortcut(event, "shift+h") || matchesShortcut(event, "shift+v"))) allUnlocked() && this.flip(letter === "h");
+        else if (onLayers && selected.length && (matchesShortcut(event, "shift+h") || matchesShortcut(event, "shift+v"))) allFree() && this.flip(letter === "h");
         else if (toolKey) this.setTool(toolKey);
         // By the key's place too: ⇧2 types another character on most layouts, and a 2 on a French one.
         else if (event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && (event.code === "Digit2" || event.key === "2") && selected.length) zoomToSelection();
@@ -1891,7 +1934,7 @@ export const canvasEditor = definePrimitive({
         else if (stacking && selected.length) this.reorder(stacking);
         // Figma's own chord, by code: ⌥ turns both letters into others on a Mac.
         else if (event.ctrlKey && event.altKey && !event.metaKey && !event.shiftKey && (event.code === "KeyH" || event.code === "KeyV") && spreadable(get().doc, selected).length)
-          allUnlocked() && this.distribute(event.code === "KeyH" ? "x" : "y");
+          allFree() && this.distribute(event.code === "KeyH" ? "x" : "y");
         else if (matchesShortcut(event, "mod+shift+h") && selected.length) this.toggleHidden();
         // Only with a layer to name: otherwise ⌘R stays the app's, which refreshes a panel. With several it
         // does nothing here either, rather than reload what is beside the canvas.

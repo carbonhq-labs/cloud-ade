@@ -97,11 +97,13 @@ export function LayerMenu({ children }: { children: ReactElement }) {
 function LayerMenuItems({ rename }: { rename: (id: string) => void }) {
   const { api, doc, selected, locked } = useEditorState();
   const { copyLayers } = useTransfer();
-  const hidden = selected.some((id) => byId(doc).get(id)?.style.visibility === "hidden");
-  const pinned = selected.filter((id) => isLocked(doc, id));
-  const some = pinned.length > 0,
-    all = pinned.length === selected.length;
-  const unlock = selected.every((id) => byId(doc).get(id)?.locked);
+  // What an agent drafts takes no change at all, and what the reader locked only hiding and unlocking.
+  const open = selected.filter((id) => !api.holds([id])),
+    free = open.filter((id) => !isLocked(doc, id));
+  const some = free.length < selected.length,
+    all = !free.length;
+  const hidden = open.some((id) => byId(doc).get(id)?.style.visibility === "hidden");
+  const unlock = open.length > 0 && open.every((id) => byId(doc).get(id)?.locked);
   return (
     <>
       <Item label="Bring to front" keys="⌘]" icon={<BringToFront />} disabled={locked || some} onSelect={() => api.reorder("front")} />
@@ -112,9 +114,9 @@ function LayerMenuItems({ rename }: { rename: (id: string) => void }) {
       <Item label="Copy" keys="⌘C" icon={<Copy />} onSelect={copyLayers} />
       <Item label="Duplicate" keys="⌘D" icon={<CopyPlus />} disabled={locked || all} onSelect={api.duplicate} />
       <Item label="Group" keys="⌘G" icon={<Group />} disabled={locked || some || selected.length < 2} onSelect={() => api.wrap("Group")} />
-      <Item label={hidden ? "Show" : "Hide"} keys="⇧⌘H" icon={hidden ? <Eye /> : <EyeOff />} disabled={locked} onSelect={api.toggleHidden} />
-      {api.listed() && <Item label="Rename" keys="⌘R" icon={<PencilLine />} disabled={locked || selected.length !== 1} onSelect={() => rename(selected[0])} />}
-      <Item label={unlock ? "Unlock" : "Lock"} keys="⇧⌘L" icon={unlock ? <LockOpen /> : <Lock />} disabled={locked} onSelect={() => api.toggleLocked()} />
+      <Item label={hidden ? "Show" : "Hide"} keys="⇧⌘H" icon={hidden ? <Eye /> : <EyeOff />} disabled={locked || !open.length} onSelect={api.toggleHidden} />
+      {api.listed() && <Item label="Rename" keys="⌘R" icon={<PencilLine />} disabled={locked || selected.length !== 1 || !open.length} onSelect={() => rename(selected[0])} />}
+      <Item label={unlock ? "Unlock" : "Lock"} keys="⇧⌘L" icon={unlock ? <LockOpen /> : <Lock />} disabled={locked || !open.length} onSelect={() => api.toggleLocked()} />
       <Separator />
       <Item label="Delete" keys="⌫" icon={<Trash2 />} disabled={locked || all} destructive onSelect={api.remove} />
     </>
