@@ -22,9 +22,9 @@ const attrs = (fields) =>
     .join("");
 const element = (tag, fields, body) =>
   "<" + tag + attrs(fields) + (body === undefined ? "/>" : ">" + body + "</" + tag + ">");
-function textLines(layer, defs) {
+function textLines(layer, defs, wraps = []) {
   const lines = [""];
-  for (const {text, style} of segments(layer)) {
+  for (const {start, end, text, style} of segments(layer)) {
     const attrs = Object.fromEntries(Object.entries(style ?? {}).map(([key, value]) => [
       key === "color" ? "fill" : key.replace(/[A-Z]/g, c => "-" + c.toLowerCase()), value,
     ]));
@@ -41,7 +41,9 @@ function textLines(layer, defs) {
       attrs.fill = "url(#" + id + ")";
       delete attrs["background-image"];
     }
-    text.split("\n").forEach((line, i) => {
+    const cuts = [start, ...wraps.filter(at => at >= start && at < end), end];
+    const wrapped = cuts.slice(1).map((cut, i) => text.slice(cuts[i] - start, cut - start)).join("\n");
+    wrapped.split("\n").forEach((line, i) => {
       if (i) lines.push("");
       lines[lines.length-1] += style && line ? element("tspan", attrs, escape(line)) : escape(line);
     });
@@ -186,7 +188,7 @@ export function exportSvg(doc, layerId, measured) {
           "font-size": style.fontSize,
           "font-weight": style.fontWeight,
         },
-        textLines(layer, defs),
+        textLines(layer, defs, box.wraps),
       );
     let contents = (children.get(layer.id) ?? []).map(draw).join("");
     if (style.overflow === "hidden") {

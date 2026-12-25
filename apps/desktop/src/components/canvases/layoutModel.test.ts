@@ -115,6 +115,10 @@ describe("sizing", () => {
     expect(withSizing(child({ width: "100%" }), "width", "fixed", 180.4).style).toEqual({ width: "180px" });
     expect(withSizing(child({ height: "40px" }), "height", "hug").style).toEqual({ height: "fit-content" });
   });
+  it("hugs a text without wrapping it", () => {
+    const text: Layer = { ...newLayer("Text", "p", null, 0, 0), style: { width: "120px", height: "40px" } };
+    expect(withSizing(withSizing(text, "width", "hug"), "height", "hug").style).toEqual({ width: "max-content", height: "fit-content" });
+  });
 });
 
 describe("alignedOffset", () => {

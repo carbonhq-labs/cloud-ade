@@ -153,11 +153,11 @@ export function sizingOf(layer: Layer, axis: Axis, flow: Flow | undefined): Sizi
   return HUG.includes(value) ? "hug" : "fixed";
 }
 
-/** Rewrites one axis to a sizing mode. `px` is the size Fixed lands on. */
+/** Rewrites one axis to a sizing mode. `px` is the size Fixed lands on. A text that hugs never wraps, as in Figma. */
 export function withSizing(layer: Layer, axis: Axis, mode: Sizing, px?: number): Layer {
   const style = { ...layer.style };
   if (mode === "fill") style[axis] = "100%";
-  else if (mode === "hug") style[axis] = "fit-content";
+  else if (mode === "hug") style[axis] = layer.kind === "Text" && axis === "width" ? "max-content" : "fit-content";
   else if (px !== undefined && Number.isFinite(px)) style[axis] = Math.max(1, Math.round(px)) + "px";
   else if (HUG.includes(style[axis] ?? "") || style[axis] === "100%") style[axis] = "100px";
   return { ...layer, style };

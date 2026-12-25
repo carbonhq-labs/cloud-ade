@@ -609,7 +609,7 @@ export const canvasEditor = definePrimitive({
         if (l.kind !== "React") return;
         const { width, height } = sizeOf(l.id);
         return { ...(width && { width: width + "px" }), ...(height && { height: height + "px" }) };
-      }, true);
+      });
       const { width, height } = sizes.get(key)!;
       return { at: { x: at.x - width / 2, y: at.y - height / 2 }, width, height, start };
     };

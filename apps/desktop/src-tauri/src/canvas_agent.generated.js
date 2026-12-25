@@ -3476,7 +3476,7 @@ var CanvasAgent = (function(exports) {
 			const defaultFill = layer.effects.find((e) => e.kind === "Fill");
 			const textStyle = { ...inherited };
 			if (kind !== "Rectangle" && kind !== "Video") Object.assign(layer.style, {
-				width: "fit-content",
+				width: kind === "Text" && !owner ? "max-content" : "fit-content",
 				height: "fit-content"
 			});
 			if (kind === "Frame") {
@@ -4183,7 +4183,7 @@ var CanvasAgent = (function(exports) {
 					horizontal ? n.counterAxisSizingMode : n.primaryAxisSizingMode
 				]];
 				for (const [axis, mode, legacy] of sizing) {
-					if (mode === "HUG" || !mode && flow && legacy === "AUTO") s[axis] = "fit-content";
+					if (mode === "HUG" || !mode && flow && legacy === "AUTO") s[axis] = kind === "Text" && axis === "width" ? "max-content" : "fit-content";
 					if (mode === "FILL") warnings.add("Fill-container sizing uses measured dimensions");
 				}
 			}
@@ -4521,9 +4521,9 @@ var CanvasAgent = (function(exports) {
 	})[c]);
 	var attrs = (fields) => Object.entries(fields).filter(([, v]) => v !== void 0 && v !== "").map(([k, v]) => " " + k + "=\"" + escape(v) + "\"").join("");
 	var element = (tag, fields, body) => "<" + tag + attrs(fields) + (body === void 0 ? "/>" : ">" + body + "</" + tag + ">");
-	function textLines(layer, defs) {
+	function textLines(layer, defs, wraps = []) {
 		const lines = [""];
-		for (const { text, style } of segments(layer)) {
+		for (const { start, end, text, style } of segments(layer)) {
 			const attrs = Object.fromEntries(Object.entries(style ?? {}).map(([key, value]) => [key === "color" ? "fill" : key.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()), value]));
 			const stroke = /^(\S+)\s+(.+)$/.exec(style?.WebkitTextStroke ?? "");
 			if (stroke) {
@@ -4543,7 +4543,12 @@ var CanvasAgent = (function(exports) {
 				attrs.fill = "url(#" + id + ")";
 				delete attrs["background-image"];
 			}
-			text.split("\n").forEach((line, i) => {
+			const cuts = [
+				start,
+				...wraps.filter((at) => at >= start && at < end),
+				end
+			];
+			cuts.slice(1).map((cut, i) => text.slice(cuts[i] - start, cut - start)).join("\n").split("\n").forEach((line, i) => {
 				if (i) lines.push("");
 				lines[lines.length - 1] += style && line ? element("tspan", attrs, escape(line)) : escape(line);
 			});
@@ -4696,7 +4701,7 @@ var CanvasAgent = (function(exports) {
 				"font-family": style.fontFamily,
 				"font-size": style.fontSize,
 				"font-weight": style.fontWeight
-			}, textLines(layer, defs));
+			}, textLines(layer, defs, box.wraps));
 			let contents = (children.get(layer.id) ?? []).map(draw).join("");
 			if (style.overflow === "hidden") {
 				const id = "clip" + defs.length;
@@ -30873,11 +30878,11 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		if (flow === "grid" && value === "100%") return "fill";
 		return HUG.includes(value) ? "hug" : "fixed";
 	}
-	/** Rewrites one axis to a sizing mode. `px` is the size Fixed lands on. */
+	/** Rewrites one axis to a sizing mode. `px` is the size Fixed lands on. A text that hugs never wraps, as in Figma. */
 	function withSizing(layer, axis, mode, px) {
 		const style = { ...layer.style };
 		if (mode === "fill") style[axis] = "100%";
-		else if (mode === "hug") style[axis] = "fit-content";
+		else if (mode === "hug") style[axis] = layer.kind === "Text" && axis === "width" ? "max-content" : "fit-content";
 		else if (px !== void 0 && Number.isFinite(px)) style[axis] = Math.max(1, Math.round(px)) + "px";
 		else if (HUG.includes(style[axis] ?? "") || style[axis] === "100%") style[axis] = "100px";
 		return {
@@ -31519,7 +31524,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	}
 	//#endregion
 	//#region src/components/canvases/measureExport.ts
-	function measureExport(doc, selected, board, origin = "border", inspect, intrinsicStyle, asDrawn = false) {
+	function measureExport(doc, selected, board, origin = "border", inspect, intrinsicStyle) {
 		const layers = new Map(doc.elements.map((layer) => [layer.id, layer]));
 		const children = /* @__PURE__ */ new Map();
 		for (const layer of doc.elements) {
@@ -31544,8 +31549,8 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			contain: "strict"
 		});
 		host.inert = true;
-		const page = asDrawn ? host.appendChild(document.createElement("div")) : host;
-		if (asDrawn) Object.assign(page.style, {
+		const page = host.appendChild(document.createElement("div"));
+		Object.assign(page.style, {
 			position: "absolute",
 			left: "0",
 			top: "0"
@@ -31563,8 +31568,8 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				scale: "none"
 			});
 			if (layer.kind === "Text") {
-				const text = asDrawn ? node.appendChild(document.createElement("span")) : node;
-				if (asDrawn) Object.assign(text.style, {
+				const text = node.appendChild(document.createElement("span"));
+				Object.assign(text.style, {
 					display: "block",
 					minWidth: "1ch"
 				});
@@ -31575,7 +31580,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 					span.textContent = part.text;
 					text.append(span);
 				}
-				if (asDrawn && layer.text.endsWith("\n")) text.append(document.createElement("br"));
+				if (layer.text.endsWith("\n")) text.append(document.createElement("br"));
 			}
 			parent.append(node);
 			nodes.set(layer.id, node);
@@ -31601,6 +31606,22 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				});
 			}
 			if (inspect) {
+				const padding = () => Array.from(roots, ({ id }) => getComputedStyle(nodes.get(id)).padding).join();
+				const padded = padding(), crowded = /* @__PURE__ */ new Set();
+				Object.assign(page.style, {
+					width: "100%",
+					height: "100%"
+				});
+				let moved = padding() !== padded;
+				for (const [id, node] of nodes) {
+					const was = rects.get(id), rect = node.getBoundingClientRect();
+					if (rect.width !== was.width || rect.height !== was.height) crowded.add(id);
+					moved ||= crowded.has(id) || rect.x !== was.x || rect.y !== was.y;
+				}
+				if (moved) Object.assign(page.style, {
+					width: "",
+					height: ""
+				});
 				host.style.visibility = "visible";
 				host.style.pointerEvents = "auto";
 				for (const [id, node] of nodes) {
@@ -31608,12 +31629,49 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 					node.style.rotate = String(style.rotate ?? "");
 					node.style.scale = String(style.scale ?? "");
 				}
-				inspect(nodes);
+				inspect(nodes, crowded);
 			}
 			return boxes;
 		} finally {
 			host.remove();
 		}
+	}
+	/** Where a drawn text wraps, as offsets into its characters. */
+	function wrapsOf(node) {
+		const wraps = [], range = document.createRange(), walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+		let offset = 0, last;
+		for (let text = walk.nextNode(); text; text = walk.nextNode()) for (let i = 0; i < text.length; i++, offset++) {
+			if (text.data[i] === "\n") {
+				last = void 0;
+				continue;
+			}
+			range.setStart(text, i);
+			range.setEnd(text, i + 1);
+			const rect = range.getClientRects()[0];
+			if (!rect?.height) continue;
+			const middle = rect.top + rect.height / 2;
+			if (last !== void 0 && middle - last > rect.height / 4) wraps.push(offset);
+			last = middle;
+		}
+		return wraps;
+	}
+	/**
+	* The boxes `exportSvg` draws. SVG text never wraps, so a text the board wraps for want of room says
+	* where. Any other exports as it always has.
+	*/
+	function measureSvg(doc, selected, board, intrinsicStyle) {
+		const wraps = /* @__PURE__ */ new Map();
+		const boxes = measureExport(doc, selected, board, "border", (nodes, crowded) => {
+			for (const node of nodes.values()) Object.assign(node.style, {
+				rotate: "none",
+				scale: "none"
+			});
+			for (const { id, kind } of doc.elements) if (kind === "Text" && crowded.has(id) && nodes.get(selected.id).contains(nodes.get(id))) wraps.set(id, wrapsOf(nodes.get(id)));
+		}, intrinsicStyle);
+		return new Map(Array.from(boxes, ([id, box]) => [id, {
+			...box,
+			wraps: wraps.get(id)
+		}]));
 	}
 	//#endregion
 	//#region src/components/canvases/layerSelection.ts
@@ -31763,15 +31821,9 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			throw Error(inFlow ? "Wrapping would move layers in this auto layout. Select adjacent layers or switch the parent to Free." : "Wrapping would move or resize these layers. Give them fixed sizes first.");
 		}
 	}
-	/**
-	* Every layer of the page-level layers holding `layers`, laid out as the board draws them. A React
-	* layer that hugs is sized off the board's running copy. A board with none passes `onHug`, which
-	* throws where that size matters.
-	*/
-	function drawnBoxes(doc, layers, board, onHug, inspect) {
-		const boxes = /* @__PURE__ */ new Map();
-		if (!layers.length) return boxes;
-		const measured = measureExport(doc, layers, board, "padding", inspect, (layer) => {
+	/** Sizes a React layer that hugs, for a copy that runs no component. */
+	function runningSizes(board, onHug) {
+		return (layer) => {
 			if (layer.kind !== "React") return;
 			const style = {};
 			for (const axis of ["width", "height"]) {
@@ -31785,7 +31837,17 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				style[axis] = axis === "width" ? el.offsetWidth + "px" : el.offsetHeight + "px";
 			}
 			return style;
-		}, true);
+		};
+	}
+	/**
+	* Every layer of the page-level layers holding `layers`, laid out as the board draws them. A React
+	* layer that hugs is sized off the board's running copy. A board with none passes `onHug`, which
+	* throws where that size matters.
+	*/
+	function drawnBoxes(doc, layers, board, onHug, inspect) {
+		const boxes = /* @__PURE__ */ new Map();
+		if (!layers.length) return boxes;
+		const measured = measureExport(doc, layers, board, "padding", inspect, runningSizes(board, onHug));
 		const byId = new Map(doc.elements.map((l) => [l.id, l]));
 		for (const [id, b] of measured) {
 			const l = byId.get(id);
@@ -32538,8 +32600,8 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			}
 		}
 	}
-	function measureHeadless(doc, layer, board, origin = "padding", exporting = false) {
-		validateMeasurement(doc, [layer], exporting);
+	function measureHeadless(doc, layer, board, origin = "padding") {
+		validateMeasurement(doc, [layer], false);
 		return measureExport(doc, layer, board, origin);
 	}
 	/** The editor's own Group and Frame, measured on the headless board. */
@@ -32624,7 +32686,10 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			}
 		}));
 		const measure = () => measureHeadless(doc, layer, board);
-		if (group === "export-svg") return { data: { markup: exportSvg(doc, layer.id, measureHeadless(doc, layer, board, "border", true)) } };
+		if (group === "export-svg") {
+			validateMeasurement(doc, [layer], true);
+			return { data: { markup: exportSvg(doc, layer.id, measureSvg(doc, layer, board)) } };
+		}
 		switch (a.op) {
 			case "measure": {
 				const box = measure().get(layer.id);

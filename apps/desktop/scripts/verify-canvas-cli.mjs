@@ -482,6 +482,33 @@ order"
   assert.equal(draft().find(l => l.id === hugging[1]).style.height, "fit-content");
   assert.deepEqual([measured(around).width, measured(around).height], [170, 40]);
   run(["preview", "layer", "remove", hugging[0]]);
+  // The board gives a page no room, so a text there that may wrap does at every word, whatever the board's size.
+  const crowd = id("layer", "add", "Text", page), aside = id("layer", "add", "Frame", page);
+  const nested = id("layer", "add", "Text", page, "--parent", aside);
+  for (const layer of [crowd, nested]) {
+    run(["layer", "text", layer, "Several words that wrap"]);
+    run(["layer", "style", layer, "width=fit-content"]);
+  }
+  run(["layer", "flow", aside, "horizontal"]);
+  run(["layer", "style", aside, "width=fit-content", "height=fit-content"]);
+  for (const [prefix, options] of [[[], []], [["preview"], []], [[], ["--viewport", "900x700", "--board-size", "600x500"]], [["preview"], ["--viewport", "900x700"]]]) {
+    const ask = (...args) => run([...options, ...prefix, ...args]);
+    const four = ask("layer", "measure", crowd).data;
+    assert.ok(four.width < 90 && four.height > 85, JSON.stringify(four));
+    for (const layer of [aside, nested]) assert.deepEqual([ask("layer", "measure", layer).data].map(b => [b.width, b.height]), [[four.width, four.height]]);
+    assert.equal(ask("styles", crowd).data[crowd].width, Number(four.width.toPrecision(6)) + "px");
+    const shot = await readFile(ask("screenshot", crowd, "--out", path.join(home, "crowd.png")));
+    assert.deepEqual([shot.readUInt32BE(16), shot.readUInt32BE(20)], [Math.ceil(four.width), Math.ceil(four.height)]);
+  }
+  const crowdSvg = path.join(home, "crowd.svg");
+  run(["export-svg", crowd, "--out", crowdSvg]);
+  assert.equal((await readFile(crowdSvg, "utf8")).match(/<tspan x="0"/g).length, 4);
+  const shownWidth = Math.round(run(["layer", "measure", crowd]).data.width) + "px";
+  run(["layer", "sizing", crowd, "width", "fixed"]);
+  run(["layer", "sizing", nested, "width", "hug"]);
+  assert.deepEqual([crowd, nested].map(key => run(["read"]).data.elements.find(l => l.id === key).style.width), [shownWidth, "max-content"]);
+  assert.ok(run(["layer", "measure", nested]).data.height < 30);
+  run(["layer", "remove", crowd, aside]);
   run(["preview", "layer", "style", word, second, "opacity=40%"], /use --also/);
   assert.deepEqual(run(["preview", "layer", "style", word, "--also", second, "opacity=40%", "borderRadius=3px"]).data, { ids: [word, second] });
   run(["preview", "layer", "flip", row, "horizontal"]);

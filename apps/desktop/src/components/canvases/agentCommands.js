@@ -17,7 +17,7 @@ import { editLayer } from "./layerEdit";
 import { wrapSelection } from "./layerSelection";
 import { fitPaths } from "./sdk/doc";
 import { flipSelection } from "./sdk/transform";
-import { measureExport } from "./measureExport";
+import { measureExport, measureSvg } from "./measureExport";
 import { exportCode, fillImage } from "./codeExport";
 import { exportSvg } from "./svgExport";
 import { fitMedia, importMedia } from "./mediaImport";
@@ -168,8 +168,8 @@ function validateMeasurement(doc, requested, exporting) {
   }
 }
 
-function measureHeadless(doc, layer, board, origin = "padding", exporting = false) {
-  validateMeasurement(doc, [layer], exporting);
+function measureHeadless(doc, layer, board, origin = "padding") {
+  validateMeasurement(doc, [layer], false);
   return measureExport(doc, layer, board, origin);
 }
 
@@ -228,7 +228,10 @@ function apply(doc, command, input, board) {
   const update = fn => { doc = editLayer(doc, layer, fn); };
   const style = patch => update(l => ({ ...l, style: { ...l.style, ...patch } }));
   const measure = () => measureHeadless(doc, layer, board);
-  if (group === "export-svg") return { data: { markup: exportSvg(doc, layer.id, measureHeadless(doc, layer, board, "border", true)) } };
+  if (group === "export-svg") {
+    validateMeasurement(doc, [layer], true);
+    return { data: { markup: exportSvg(doc, layer.id, measureSvg(doc, layer, board)) } };
+  }
   switch (a.op) {
     case "measure": {
       const box = measure().get(layer.id);

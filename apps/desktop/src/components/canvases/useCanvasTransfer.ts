@@ -8,7 +8,8 @@ import type { CanvasCamera } from "./canvasCamera";
 import type { Layer, Document } from "./document";
 import { isLocked } from "./sdk/doc";
 import { importSvg } from "./svgImport.js";
-import { canvasBoardMetrics, measureExport } from "./measureExport";
+import { runningSizes } from "./layerSelection";
+import { canvasBoardMetrics, measureSvg } from "./measureExport";
 import { prepareCanvasSave } from "./canvasSave";
 import { exportSvg } from "./svgExport.js";
 import { checkMediaBytes, fitMedia, importMedia, mediaExtensions, mediaType } from "./mediaImport";
@@ -123,7 +124,7 @@ export function useCanvasTransfer({
   function svgMarkup() {
     if (!doc || !selected) throw Error("Select a layer to export.");
     const board = root.current?.querySelector<HTMLElement>(surface.board);
-    return exportSvg(doc, selected.id, board ? measureExport(doc, selected, board) : undefined);
+    return exportSvg(doc, selected.id, board ? measureSvg(doc, selected, board, runningSizes(board)) : undefined);
   }
   async function copy() {
     await navigator.clipboard.writeText(svgMarkup());

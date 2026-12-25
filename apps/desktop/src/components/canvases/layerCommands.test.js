@@ -2,6 +2,7 @@
 import { applyAttrs, attrs, bind } from "@ui-sdk/core/renderer";
 import { expect, it, vi } from "vitest";
 import { run, render } from "./agentCommands.js";
+import { importHtml } from "./htmlImport.js";
 import { newLayer, readDocument } from "./document";
 import { reparent } from "./sdk/doc";
 import { canvasEditor } from "./sdk/primitive";
@@ -191,4 +192,14 @@ it("takes commands on a locked layer, keeps the lock, and names the locked ones 
     const next = readDocument(content);
     expect([data.locked, next.elements.find(l => l.id === data.ids[0]).locked, locks(next)], op).toEqual([["a"], undefined, "ap"]);
   }
+});
+
+it("hugs a text without wrapping it, and places one from HTML on the page the same way", () => {
+  const sized = edit(documentWith(layer("t", "Text"), layer("r", "React")), { op: "sizing", id: "t", axis: "width", mode: "hug" }).doc;
+  expect(sized.elements[0].style.width).toBe("max-content");
+  expect(edit(sized, { op: "sizing", id: "r", axis: "width", mode: "hug" }).doc.elements[1].style.width).toBe("fit-content");
+  const doc = documentWith();
+  importHtml(doc, { page, markup: "<p>Several words that wrap</p>" });
+  importHtml(doc, { page, markup: "<div><p>Several words that wrap</p></div>" });
+  expect(doc.elements.map(l => [l.kind, l.style.width])).toEqual([["Text", "max-content"], ["Frame", "fit-content"], ["Text", "fit-content"]]);
 });

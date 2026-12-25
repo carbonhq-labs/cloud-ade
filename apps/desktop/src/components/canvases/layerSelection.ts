@@ -123,15 +123,9 @@ export function wrapSelection(doc: Document, page: string, ids: string[], board:
   }
 }
 
-/**
- * Every layer of the page-level layers holding `layers`, laid out as the board draws them. A React
- * layer that hugs is sized off the board's running copy. A board with none passes `onHug`, which
- * throws where that size matters.
- */
-function drawnBoxes(doc: Document, layers: Layer[], board: HTMLElement, onHug?: OnHug, inspect?: (nodes: Map<string, HTMLElement>) => void) {
-  const boxes = new Map<string, Bounds>();
-  if (!layers.length) return boxes;
-  const measured = measureExport(doc, layers, board, "padding", inspect, layer => {
+/** Sizes a React layer that hugs, for a copy that runs no component. */
+export function runningSizes(board: HTMLElement, onHug?: OnHug) {
+  return (layer: Layer) => {
     if (layer.kind !== "React") return;
     const style: Partial<CSSStyleDeclaration> = {};
     for (const axis of ["width", "height"] as const) {
@@ -145,7 +139,18 @@ function drawnBoxes(doc: Document, layers: Layer[], board: HTMLElement, onHug?: 
       style[axis] = axis === "width" ? el.offsetWidth + "px" : el.offsetHeight + "px";
     }
     return style;
-  }, true);
+  };
+}
+
+/**
+ * Every layer of the page-level layers holding `layers`, laid out as the board draws them. A React
+ * layer that hugs is sized off the board's running copy. A board with none passes `onHug`, which
+ * throws where that size matters.
+ */
+function drawnBoxes(doc: Document, layers: Layer[], board: HTMLElement, onHug?: OnHug, inspect?: (nodes: Map<string, HTMLElement>) => void) {
+  const boxes = new Map<string, Bounds>();
+  if (!layers.length) return boxes;
+  const measured = measureExport(doc, layers, board, "padding", inspect, runningSizes(board, onHug));
   const byId = new Map(doc.elements.map(l => [l.id, l]));
   for (const [id, b] of measured) {
     const l = byId.get(id)!;

@@ -1,6 +1,7 @@
 import { clearAnnotations, readAnnotations } from "@/hooks/useAnnotations";
 import { settle } from "@ui-sdk/core/testing";
 import { newEffect, newLayer, readDocument, type Document, type Layer } from "@/components/canvases/document";
+import { runningSizes } from "@/components/canvases/layerSelection";
 import { measureExport } from "@/components/canvases/measureExport";
 import { layerOrientation } from "@/components/canvases/canvasCamera";
 import { exportCode } from "@/components/canvases/codeExport";
@@ -12,6 +13,7 @@ import { canvasWindowPart, type ViewAction } from "@/lib/canvasWindow";
 import type { CanvasFile } from "@/lib/canvasFile";
 import { agentBuildsPoster } from "./agentRun";
 import { posterLayers } from "./poster";
+import { normalizePath } from "@/components/canvases/vectorPath";
 import { editablePaths } from "@/components/canvases/vectorEdit";
 import { degrees as vertexDegrees, networkOf } from "@/components/canvases/vectorNetwork";
 
@@ -559,6 +561,16 @@ export async function runChecks({
   const until = async (test: () => boolean, ms = 4000) => {
     for (const end = Date.now() + ms; !test() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 25));
     return test();
+  };
+  /** What `read` answers once it has held for a fifth of a second, as after a page switch, when the board still settles. */
+  const steady = async (read: () => string, ms = 4000) => {
+    let last = read(), since = Date.now();
+    for (const end = since + ms; Date.now() - since < 200 && Date.now() < end; ) {
+      await nextFrame();
+      const now = read();
+      if (now !== last) [last, since] = [now, Date.now()];
+    }
+    return last;
   };
   const onDisk = (name: string) => disk.read().elements.find((l) => l.name === name)!;
   const moved = (name: string, dx: number) => (d: Document): Document => ({ ...d, elements: d.elements.map((l) => (l.name === name ? { ...l, x: l.x + dx } : l)) });
@@ -1671,7 +1683,7 @@ export async function runChecks({
       const r = elOf(n).getBoundingClientRect();
       return [r.left, r.top, r.width, r.height].map((v) => Math.round(v)).join(",");
     };
-    const before = rect("Row 1") + " " + rect("Row 2");
+    const before = await steady(() => rect("Row 1") + " " + rect("Row 2"));
     await click(row("Row 1"));
     await click(row("Row 2"), { shiftKey: true });
     ok("multi-layer inspector shows", !!document.querySelector('.cs-inspector [aria-label="Opacity"]'), selectedNames().join(", "));
@@ -1992,6 +2004,88 @@ export async function runChecks({
     ok(`${wrapped} random wraps leave every layer in place, ${refused} were refused and ${absent} not drawn`, !bad.length && wrapped > 0 && (absent > 0 || count < 30), `worst ${worst.toFixed(3)}px; ${bad.length} wrong ${bad.slice(0, 12).join("; ")}`);
     api().write(() => was);
     await look(near);
+  });
+
+  // What commands answer comes off `measureExport`, so it has to lay a page out as the board draws it.
+  await step("measuring shows the board", async () => {
+    const page = layer("Home").page, was = doc(), board = document.querySelector<HTMLElement>(".cs-board")!;
+    api().setPage(page);
+    const ask = new URLSearchParams(location.search);
+    let seed = Number(ask.get("seed")) || 231;
+    const random = () => ((seed = (seed * 48271) % 2147483647), seed / 2147483647);
+    const one = <T,>(from: readonly T[]) => from[Math.floor(random() * from.length)];
+    const make = (kind: Layer["kind"], name: string, parent: Layer | null, x: number, y: number, style: Record<string, string> = {}, more: Partial<Layer> = {}) => {
+      const l = { ...newLayer(kind, page, parent?.id ?? null, x, y), name, ...more };
+      l.style = { ...l.style, ...style };
+      return l;
+    };
+    const put = async (layers: Layer[]) => {
+      api().select([]);
+      api().write((d) => ({ ...d, elements: [...was.elements, ...layers] }));
+      api().viewport.setViewport({ x: 100, y: -1080 * 0.83, zoom: 0.83 });
+      await frame();
+      await until(() => layers.every((l) => document.querySelector(`.cs-board [data-layer="${l.id}"]`)));
+    };
+    const shown = (id: string) => document.querySelector<HTMLElement>(`.cs-board [data-layer="${id}"]`)!;
+    /** The furthest any layer's measured size, or place in its auto layout, is from the one drawn. */
+    const apart = (layers: Layer[]) => {
+      let worst = 0, name = "";
+      const roots = layers.filter((l) => !l.parent), boxes = measureExport(doc(), roots, board, "padding", undefined, runningSizes(board));
+      for (const l of layers) {
+        const el = shown(l.id), css = getComputedStyle(el), box = boxes.get(l.id)!;
+        // `offsetLeft` is a whole pixel, so a place is only compared to within one.
+        const place = l.parent ? Math.max(Math.abs(box.x - el.offsetLeft), Math.abs(box.y - el.offsetTop)) - 1 : 0;
+        const by = Math.max(Math.abs(box.width - parseFloat(css.width)), Math.abs(box.height - parseFloat(css.height)), place);
+        if (by > worst) [worst, name] = [by, l.name];
+      }
+      return { worst, name };
+    };
+    const hug = { width: "fit-content", height: "fit-content" }, words = { text: "Several words that wrap" };
+    const text = make("Text", "Hugs", null, 200, 1100, hug, words);
+    const row = make("Frame", "Row", null, 400, 1100, { ...hug, display: "flex", flexDirection: "row", padding: "7px", rotate: "20deg", scale: "-1 1" });
+    const component = make("React", "Component", row, 0, 0, hug, { code: "export default () => <div style={{ width: 90, height: 30 }} />;" });
+    const inside = make("Text", "Inside", row, 0, 0, hug, words);
+    await put([text, row, component, inside]);
+    ok("the component runs", await until(() => shown(component.id).offsetWidth === 90, 15000), shown(component.id).offsetWidth + "px");
+    const drawn = apart([text, row, component, inside]);
+    ok("layers that hug on the page measure as drawn", drawn.worst < 0.05 && shown(text.id).offsetHeight > 60, `${drawn.name} off by ${drawn.worst.toFixed(2)}px`);
+
+    const width = shown(text.id).offsetWidth;
+    api().select([text.id]);
+    api().setSizing(text.id, "width", "fixed");
+    await frame();
+    ok("Fixed keeps the width a text shows", layer("Hugs").style.width === width + "px" && shown(text.id).offsetWidth === width, layer("Hugs").style.width);
+    api().setSizing(text.id, "width", "hug");
+    await frame();
+    ok("Hug gives a text one line", shown(text.id).offsetHeight < 30 && shown(text.id).offsetWidth > 100, `${shown(text.id).offsetWidth} × ${shown(text.id).offsetHeight}`);
+
+    const count = Number(ask.get("cases")) || 60, bad: string[] = [];
+    for (let n = 0; n < count; n++) {
+      const layers: Layer[] = [], frames: Layer[] = [];
+      for (let i = 0; i < 14; i++) {
+        const parent = i && random() < 0.85 && frames.length ? one(frames) : null;
+        const kind = i < 4 ? "Frame" : one(["Text", "Text", "Text", "Rectangle", "Vector"] as const);
+        const l = make(kind, kind + i, parent, (parent ? 0 : 200) + Math.round(random() * 200), (parent ? 0 : 1100) + Math.round(random() * 200), {
+          rotate: random() < 0.25 ? Math.round(random() * 359) + "deg" : "0deg", ...(kind !== "Vector" && random() < 0.15 && { scale: one(["-1 1", "1 -1"]) }),
+          ...(kind === "Vector" ? { width: "60px", height: "50px" } : kind === "Rectangle" ? { width: one(["40px", "50%"]), height: "30px" }
+            : { width: one(["fit-content", "fit-content", "max-content", "auto", "120px", "70%"]), height: one(["fit-content", "fit-content", "auto", "80px"]), padding: one(["0px", "0px", "9px", "4%"]) }),
+          ...(kind === "Frame" && { display: one(["block", "flex", "flex", "grid"]), flexDirection: one(["row", "column"]), flexWrap: one(["nowrap", "nowrap", "wrap"]), alignItems: one(["flex-start", "center", "stretch"]), gap: one(["0px", "8px"]) }),
+        }, kind === "Text" ? { text: one([words.text, "l", "Ends in Enter\n", "Two\nlines, the second longer"]) }
+          : kind === "Vector" ? { path: { d: normalizePath("M0 0L60 0L60 50Z"), width: 60, height: 50, fillRule: "nonzero" } } : {});
+        if (kind === "Frame" && random() < 0.4) {
+          const border = newEffect("Border");
+          l.effects = [...l.effects, { ...border, fields: { ...border.fields, width: one(["1px", "5px"]), sides: one(["All", "Left", "Top"]) } }];
+        }
+        if (kind === "Frame") frames.push(l);
+        layers.push(l);
+      }
+      await put(layers);
+      const { worst, name } = apart(layers);
+      if (worst >= 0.05) bad.push(`${n}: ${name} ${worst.toFixed(2)}px`);
+    }
+    ok(`${count} random pages measure as drawn`, !bad.length, bad.slice(0, 12).join("; "));
+    api().write(() => was);
+    await frame();
   });
 
   await step("vector camera", async () => {
