@@ -396,7 +396,7 @@ var CanvasAgent = (function(exports) {
 	}
 	//#endregion
 	//#region src/components/canvases/vectorNetwork.js
-	var near = 1e-6;
+	var near$1 = 1e-6;
 	var add$1 = (a, b) => ({
 		x: a.x + b.x,
 		y: a.y + b.y
@@ -517,8 +517,8 @@ var CanvasAgent = (function(exports) {
 			const v = a.to, r = V[v].radius;
 			if (!b || !r || deg[v] !== 2) continue;
 			const ca = curves[i], cb = curves[(i + 1) % n];
-			const toIn = sub$1(len(sub$1(ca.c[2], V[v])) > near ? ca.c[2] : ca.c[1], V[v]), toOut = sub$1(len(sub$1(cb.c[1], V[v])) > near ? cb.c[1] : cb.c[2], V[v]);
-			if (len(toIn) < near || len(toOut) < near) continue;
+			const toIn = sub$1(len(sub$1(ca.c[2], V[v])) > near$1 ? ca.c[2] : ca.c[1], V[v]), toOut = sub$1(len(sub$1(cb.c[1], V[v])) > near$1 ? cb.c[1] : cb.c[2], V[v]);
+			if (len(toIn) < near$1 || len(toOut) < near$1) continue;
 			const theta = Math.acos(Math.max(-1, Math.min(1, dot$1(unit$1(toIn), unit$1(toOut)))));
 			if (theta < .001 || theta > Math.PI - .001) continue;
 			const chord = (c) => len(sub$1(c.c[3], c.c[0]));
@@ -30895,10 +30895,23 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		const target = place === "start" ? 0 : place === "center" ? (parent - extent) / 2 : parent - extent;
 		return Math.round(target + extent / 2 - size / 2);
 	}
-	/** Adds a quarter turn (or any angle) and folds the result into 0–360deg. */
+	/** Adds a quarter turn (or any angle) and folds the result into 0–360deg. `none` stays so until there is an angle. */
 	function rotated(value, by) {
 		const n = ((degrees$1(value) + by) % 360 + 360) % 360;
+		if (!n && value === "none") return value;
 		return Number(n.toFixed(2)) + "deg";
+	}
+	/**
+	* Whether something in the layer blends with what is behind it. Any `rotate` on a frame round the
+	* layer, 0deg too, makes that frame a stacking context and cuts the blend off, where `none` does not.
+	*/
+	function blendsOut(layer, tokens) {
+		return (resolve(layer.style.mixBlendMode, tokens) || "normal") !== "normal" || (resolve(layer.style.rotate, tokens) || "none") === "none";
+	}
+	/** The `rotate` to write for a layer turned to `value`: a group back at 0 lets the layers in it blend out again. */
+	function turnedTo(doc, layer, value) {
+		if (degrees$1(value) % 360) return value;
+		return layer.style.rotate === "none" || layer.group && doc.elements.some((l) => l.parent === layer.id && blendsOut(l, doc.tokens)) ? "none" : value;
 	}
 	/**
 	* Switches a frame's flow, keeping document order, which is the flow's order and the layer tree's.
@@ -31506,7 +31519,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	}
 	//#endregion
 	//#region src/components/canvases/measureExport.ts
-	function measureExport(doc, selected, board, origin = "border", inspect, intrinsicStyle) {
+	function measureExport(doc, selected, board, origin = "border", inspect, intrinsicStyle, asDrawn = false) {
 		const layers = new Map(doc.elements.map((layer) => [layer.id, layer]));
 		const children = /* @__PURE__ */ new Map();
 		for (const layer of doc.elements) {
@@ -31531,6 +31544,12 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			contain: "strict"
 		});
 		host.inert = true;
+		const page = asDrawn ? host.appendChild(document.createElement("div")) : host;
+		if (asDrawn) Object.assign(page.style, {
+			position: "absolute",
+			left: "0",
+			top: "0"
+		});
 		const nodes = /* @__PURE__ */ new Map();
 		function append(layer, parent, inFlow) {
 			const node = document.createElement("div");
@@ -31543,18 +31562,26 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				rotate: "none",
 				scale: "none"
 			});
-			if (layer.kind === "Text") for (const part of segments(layer)) if (!part.style) node.append(part.text);
-			else {
-				const span = document.createElement("span");
-				Object.assign(span.style, spanStyle(part.style));
-				span.textContent = part.text;
-				node.append(span);
+			if (layer.kind === "Text") {
+				const text = asDrawn ? node.appendChild(document.createElement("span")) : node;
+				if (asDrawn) Object.assign(text.style, {
+					display: "block",
+					minWidth: "1ch"
+				});
+				for (const part of segments(layer)) if (!part.style) text.append(part.text);
+				else {
+					const span = document.createElement("span");
+					Object.assign(span.style, spanStyle(part.style));
+					span.textContent = part.text;
+					text.append(span);
+				}
+				if (asDrawn && layer.text.endsWith("\n")) text.append(document.createElement("br"));
 			}
 			parent.append(node);
 			nodes.set(layer.id, node);
 			for (const child of children.get(layer.id) ?? []) append(child, node, usesFlow(layer));
 		}
-		for (const root of roots) append(root, host, false);
+		for (const root of roots) append(root, page, false);
 		board.append(host);
 		try {
 			const boxes = /* @__PURE__ */ new Map();
@@ -31608,7 +31635,8 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			h
 		};
 	}
-	function wrapLayers(doc, layers, boxes, kind) {
+	/** Layers keep the sizing they have, except for what `sizes` writes over it. */
+	function wrapLayers(doc, layers, boxes, kind, sizes = /* @__PURE__ */ new Map()) {
 		const siblings = /* @__PURE__ */ new Map();
 		const ids = new Set(layers.map((l) => l.id));
 		for (const layer of doc.elements) {
@@ -31636,24 +31664,21 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			]) delete wrapper.style[key];
 			wrapper.style.width = Math.max(1, bounds.w) + "px";
 			wrapper.style.height = Math.max(1, bounds.h) + "px";
-			if (kind === "Group") {
-				wrapper.group = true;
-				wrapper.style.overflow = "visible";
-			}
+			if (kind === "Group") wrapper.group = true;
+			wrapper.style.overflow = "visible";
+			if (set.some((l) => blendsOut(l, doc.tokens))) wrapper.style.rotate = "none";
 			before.set(set[0].id, wrapper);
 			for (const l of set) {
 				const b = boxes.get(l.id);
-				const style = { ...l.style };
-				for (const [axis, size] of [["width", b.w], ["height", b.h]]) {
-					const original = resolve(style[axis], doc.tokens);
-					if (!(sizingOf(l, axis, void 0) === "hug" && (l.kind === "React" || l.kind === "Text" && axis === "height")) && (!original?.endsWith("px") || Math.abs(parseFloat(original) - size) > .02)) style[axis] = size + "px";
-				}
 				children.set(l.id, {
 					...l,
 					parent: wrapper.id,
 					x: b.x - bounds.x,
 					y: b.y - bounds.y,
-					style
+					style: {
+						...l.style,
+						...sizes.get(l.id)
+					}
 				});
 			}
 		}
@@ -31670,37 +31695,83 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			ids: [...before.values()].map((l) => l.id)
 		};
 	}
-	/** Wraps layers of one page in a new group or frame, or throws where that would move auto layout children. */
+	/** Whether an auto layout stretches the layer to a width of its own choosing, which a wrapper would not. */
+	function stretched(layer, parent, tokens) {
+		const flow = parent && usesFlow(parent) ? flowOf(parent.style) : "free";
+		if (layer.kind === "React" || flow === "free" || flow === "horizontal" || (resolve(layer.style.width, tokens) || "auto") !== "auto") return false;
+		return [
+			"",
+			"normal",
+			"stretch"
+		].includes(resolve(parent.style[flow === "grid" ? "justifyItems" : "alignItems"], tokens) ?? "");
+	}
+	/**
+	* Wraps layers of one page in a new group or frame, or throws where that would move or resize a layer.
+	* A layer keeps the sizing it was given where that draws the same inside the wrapper. Where it does
+	* not, the size it shows is written down.
+	*/
 	function wrapSelection(doc, page, ids, board, kind, onHug) {
 		const tree = pageLayers(doc.elements, page);
 		const roots = selectionRoots(ids.map((id) => tree.byId.get(id)).filter(Boolean), tree);
-		const boxes = measureSelection(doc, roots, tree, board, onHug);
-		const wrapped = wrapLayers(doc, roots, boxes, kind);
-		if (!preservesFlow(wrapped.doc, roots, tree, board, boxes, onHug)) throw Error("Wrapping would move layers in this auto layout. Select adjacent layers or switch the parent to Free.");
-		return wrapped;
-	}
-	/** A React layer that hugs is sized off the board's running copy. A board with none passes `onHug`, which throws where that size matters. */
-	function measureSelection(doc, layers, tree, board, onHug) {
-		const boxes = /* @__PURE__ */ new Map();
-		const roots = /* @__PURE__ */ new Set();
-		for (let layer of layers) {
-			const w = pixels(resolve(layer.style.width, doc.tokens));
-			const h = pixels(resolve(layer.style.height, doc.tokens));
-			const parent = layer.parent ? tree.byId.get(layer.parent) : void 0;
-			if (Number.isFinite(w) && Number.isFinite(h) && !usesFlow(parent) && !usesFlow(layer)) {
-				boxes.set(layer.id, {
-					x: layer.x,
-					y: layer.y,
-					w,
-					h
-				});
-				continue;
+		const { boxes, drawn, paddings } = measureSelection(doc, roots, tree, board, onHug);
+		const sizes = /* @__PURE__ */ new Map();
+		/** Writes one more way to keep a size down, or answers false once none is left. */
+		const write = (id, key) => {
+			const style = sizes.get(id) ?? {};
+			const box = boxes.get(id);
+			const shown = key === "padding" ? joinSides(paddings.get(id).split(" "), []) : (key === "width" ? box.w : box.h) + "px";
+			const value = style[key] === void 0 ? shown : key !== "padding" && style[key] !== "fit-content" ? "fit-content" : void 0;
+			if (value) sizes.set(id, {
+				...style,
+				[key]: value
+			});
+			return !!value;
+		};
+		/** Writes down each size the wrapper changed. One that hugs may only be following another, so it waits for that. */
+		const settle = (id, change) => {
+			const hugs = (axis) => sizingOf({
+				...tree.byId.get(id),
+				style: { [axis]: resolve(tree.byId.get(id).style[axis], doc.tokens) ?? "" }
+			}, axis, void 0) === "hug";
+			let wrote = !!change.padding && write(id, "padding");
+			for (const axis of ["width", "height"]) if (change[axis] && !(wrote && hugs(axis))) wrote = write(id, axis) || wrote;
+			if (!change.inside || change.padding || change.width || change.height) return wrote;
+			return write(id, "height") || write(id, "width");
+		};
+		for (const l of roots) if (drawn.has(l.id) && stretched(l, tree.byId.get(l.parent ?? ""), doc.tokens)) write(l.id, "width");
+		const inFlow = roots.some((l) => l.parent && usesFlow(tree.byId.get(l.parent)));
+		for (;;) {
+			const wrapped = wrapLayers(doc, roots, boxes, kind, sizes);
+			let differs = changedLayers(wrapped.doc, roots, tree, drawn, paddings, board, onHug);
+			if (!differs && inFlow && sizes.size) {
+				const out = doc.elements.map((l) => sizes.has(l.id) ? {
+					...l,
+					style: {
+						...l.style,
+						...sizes.get(l.id)
+					}
+				} : l);
+				if (changedLayers({
+					...doc,
+					elements: out
+				}, roots, tree, drawn, paddings, board, onHug)) differs = /* @__PURE__ */ new Map();
 			}
-			while (layer.parent) layer = tree.byId.get(layer.parent);
-			roots.add(layer);
+			if (!differs) return wrapped;
+			let again = false;
+			for (const [id, change] of differs) again = settle(id, change) || again;
+			if (again) continue;
+			throw Error(inFlow ? "Wrapping would move layers in this auto layout. Select adjacent layers or switch the parent to Free." : "Wrapping would move or resize these layers. Give them fixed sizes first.");
 		}
-		if (!roots.size) return boxes;
-		const measured = measureExport(doc, [...roots], board, "padding", void 0, (layer) => {
+	}
+	/**
+	* Every layer of the page-level layers holding `layers`, laid out as the board draws them. A React
+	* layer that hugs is sized off the board's running copy. A board with none passes `onHug`, which
+	* throws where that size matters.
+	*/
+	function drawnBoxes(doc, layers, board, onHug, inspect) {
+		const boxes = /* @__PURE__ */ new Map();
+		if (!layers.length) return boxes;
+		const measured = measureExport(doc, layers, board, "padding", inspect, (layer) => {
 			if (layer.kind !== "React") return;
 			const style = {};
 			for (const axis of ["width", "height"]) {
@@ -31714,39 +31785,99 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				style[axis] = axis === "width" ? el.offsetWidth + "px" : el.offsetHeight + "px";
 			}
 			return style;
-		});
-		const rootLayers = new Map([...roots].map((l) => [l.id, l]));
+		}, true);
+		const byId = new Map(doc.elements.map((l) => [l.id, l]));
 		for (const [id, b] of measured) {
-			const root = rootLayers.get(id);
+			const l = byId.get(id);
 			boxes.set(id, {
-				x: root?.x ?? b.x,
-				y: root?.y ?? b.y,
+				x: l.parent ? b.x : l.x,
+				y: l.parent ? b.y : l.y,
 				w: b.width,
 				h: b.height
 			});
 		}
 		return boxes;
 	}
-	function preservesFlow(next, layers, tree, board, before, onHug) {
-		const parents = /* @__PURE__ */ new Map();
-		for (const layer of layers) {
-			const parent = layer.parent && tree.byId.get(layer.parent);
-			if (parent && usesFlow(parent)) parents.set(parent.id, parent);
+	/** The selected layers' boxes, every box a wrap must leave alone, and paddings in percent as the pixels they show. */
+	function measureSelection(doc, layers, tree, board, onHug) {
+		const boxes = /* @__PURE__ */ new Map();
+		const roots = /* @__PURE__ */ new Set();
+		const relative = layers.filter((l) => resolve(l.style.padding, doc.tokens)?.includes("%"));
+		for (let layer of layers) {
+			const w = pixels(resolve(layer.style.width, doc.tokens));
+			const h = pixels(resolve(layer.style.height, doc.tokens));
+			const parent = layer.parent ? tree.byId.get(layer.parent) : void 0;
+			if (Number.isFinite(w) && Number.isFinite(h) && !usesFlow(parent) && !usesFlow(layer) && !relative.includes(layer)) {
+				boxes.set(layer.id, {
+					x: layer.x,
+					y: layer.y,
+					w,
+					h
+				});
+				continue;
+			}
+			while (layer.parent) layer = tree.byId.get(layer.parent);
+			roots.add(layer);
 		}
-		if (!parents.size) return true;
-		const after = measureSelection(next, [...parents.values()], tree, board, onHug);
-		const same = (a, b) => a && b && Math.abs(a.x - b.x) < .1 && Math.abs(a.y - b.y) < .1 && Math.abs(a.w - b.w) < .1 && Math.abs(a.h - b.h) < .1;
-		for (const parent of parents.values()) if (!same(before.get(parent.id), after.get(parent.id))) return false;
-		for (const child of next.elements) {
-			if (!child.parent || !parents.has(child.parent)) continue;
-			if (!same(before.get(child.id) ?? {
-				x: child.x,
-				y: child.y,
-				w: pixels(child.style.width),
-				h: pixels(child.style.height)
-			}, after.get(child.id))) return false;
+		const paddings = new Map(relative.map((l) => [l.id, ""]));
+		const drawn = drawnBoxes(doc, [...roots], board, onHug, readPaddings(paddings));
+		for (const { id } of layers) if (drawn.has(id)) boxes.set(id, drawn.get(id));
+		return {
+			boxes,
+			drawn,
+			paddings
+		};
+	}
+	/** Fills in the padding each listed layer shows, all four sides in pixels. */
+	function readPaddings(paddings) {
+		if (!paddings.size) return;
+		return (nodes) => {
+			for (const id of paddings.keys()) {
+				const css = getComputedStyle(nodes.get(id));
+				paddings.set(id, [
+					css.paddingTop,
+					css.paddingRight,
+					css.paddingBottom,
+					css.paddingLeft
+				].join(" "));
+			}
+		};
+	}
+	var near = (a, b) => Math.abs(a - b) < .05;
+	/** What `next` draws differently, by the selected layer to put right, or undefined where nothing changed. */
+	function changedLayers(next, selected, tree, drawn, paddings, board, onHug) {
+		const tops = [...drawn.keys()].map((id) => tree.byId.get(id)).filter((l) => !l.parent);
+		const layers = new Map(next.elements.map((l) => [l.id, l]));
+		const padded = new Map(paddings);
+		const after = drawnBoxes(next, tops.map((l) => layers.get(l.id)), board, onHug, readPaddings(padded));
+		const chosen = new Set(selected.map((l) => l.id));
+		const changed = /* @__PURE__ */ new Map();
+		let any = false;
+		for (const [id, a] of drawn) {
+			const b = after.get(id);
+			const wrapper = layers.get(id).parent;
+			const parent = wrapper && !tree.byId.has(wrapper) ? after.get(wrapper) : {
+				x: 0,
+				y: 0
+			};
+			const width = !near(a.w, b.w), height = !near(a.h, b.h);
+			if (!width && !height && near(a.x, b.x + parent.x) && near(a.y, b.y + parent.y)) continue;
+			any = true;
+			let owner = id;
+			while (owner && !chosen.has(owner)) owner = tree.byId.get(owner).parent;
+			if (owner) changed.set(owner, {
+				...changed.get(owner),
+				...owner === id ? {
+					width,
+					height
+				} : { inside: true }
+			});
 		}
-		return true;
+		for (const [id, change] of changed) {
+			const sides = padded.get(id)?.split(" ").map(parseFloat);
+			if (sides && !paddings.get(id).split(" ").every((side, i) => near(parseFloat(side), sides[i]))) change.padding = true;
+		}
+		return any ? changed : void 0;
 	}
 	//#endregion
 	//#region src/components/canvases/sdk/guides.ts
@@ -31802,7 +31933,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		if (layer.path) return flipVector(layer, horizontal);
 		const style = {
 			...layer.style,
-			rotate: rotated("0deg", -degrees$1(layer.style.rotate))
+			rotate: rotated(layer.style.rotate, -2 * degrees$1(layer.style.rotate))
 		};
 		const scale = (layer.style.scale ?? "1 1").split(" ").map(Number);
 		scale[horizontal ? 0 : 1] *= -1;
@@ -32529,7 +32660,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				doc = fitPaths(flipSelection(doc, [layer.id], a.direction === "horizontal", () => void 0), doc);
 				break;
 			case "rotate":
-				style({ rotate: rotated(layer.style.rotate, a.angle) });
+				style({ rotate: turnedTo(doc, layer, rotated(layer.style.rotate, a.angle)) });
 				break;
 			case "align": {
 				requireValue(parent && !usesFlow(parent), "Alignment requires a parent frame in Free layout.");

@@ -168,6 +168,7 @@ export function clipNeed(scale: number) {
 }
 
 function degreesOf(value: string | undefined) {
+  if (value?.trim() === "none") return 0;
   const m = /^(-?(?:\d+\.?\d*|\.\d+))(deg)?$/.exec(value?.trim() || "0");
   return m ? Number(m[1]) : null;
 }

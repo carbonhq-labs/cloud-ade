@@ -16,6 +16,7 @@ import {
   sides,
   sizingOf,
   switchFlow,
+  turnedTo,
   withSizing,
 } from "./layoutModel";
 
@@ -194,4 +195,13 @@ describe("switchFlow", () => {
     expect([cb.x, cb.y]).toEqual([160, 16]);
     expect(free.elements.map((l) => l.name)).toEqual(["Frame", "a", "b"]);
   });
+});
+
+it("keeps a rotate of none until there is an angle, and gives it back to a group that holds a blend", () => {
+  expect([rotated("none", 0), rotated("none", 90), rotated("90deg", -90), rotated("0deg", 0)]).toEqual(["none", "90deg", "0deg", "0deg"]);
+  const group = { ...newLayer("Frame", "p", null, 0, 0), group: true as const }, child = newLayer("Rectangle", "p", group.id, 0, 0);
+  const doc: Document = { version: 1, pages: [], tokens: [], elements: [group, child] };
+  expect(turnedTo(doc, group, "0deg")).toBe("0deg");
+  child.style.mixBlendMode = "multiply";
+  expect([turnedTo(doc, group, "0deg"), turnedTo(doc, group, "360deg"), turnedTo(doc, group, "90deg"), turnedTo(doc, child, "0deg")]).toEqual(["none", "none", "90deg", "0deg"]);
 });
