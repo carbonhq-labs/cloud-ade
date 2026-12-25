@@ -3369,6 +3369,8 @@ mod preview_tests {
         let keep = settle_draft(at.project.clone(), String::new(), "Home".into(), waiting, true, &at.sink);
         let (kept, ()) = tokio::join!(keep, async {
             tokio::time::sleep(Duration::from_millis(500)).await;
+            let note = std::fs::read_to_string(&at.notes()[0]).unwrap();
+            assert!(note.contains("\"keeping\":true"), "said on disk before the save: {note}");
             std::fs::write(at.path("Home"), "{}").unwrap();
             drop(held);
         });
