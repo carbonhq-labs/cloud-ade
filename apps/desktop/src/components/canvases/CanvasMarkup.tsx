@@ -5,6 +5,7 @@ import type { AnnotationRect } from "@/types/events";
 import { CanvasCommentTarget } from "@/lib/canvasChat";
 import { initialView, type CanvasCamera, type View } from "./canvasCamera";
 import { commentThreadText, type CommentPin, type Page } from "./document";
+import { focusBoard } from "./sdk/boardFocus";
 
 import "./markup.css";
 
@@ -159,6 +160,8 @@ export function CanvasMarkup({
             if (e.key === "Escape") {
               e.stopPropagation();
               setPin(null);
+              const board = e.currentTarget.closest<HTMLElement>(".cs-board");
+              if (board) focusBoard(board);
             }
           }}
         >

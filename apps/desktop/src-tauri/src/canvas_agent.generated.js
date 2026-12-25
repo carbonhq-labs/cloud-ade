@@ -1315,16 +1315,28 @@ var CanvasAgent = (function(exports) {
 			...JSON.parse(JSON.stringify(rest)),
 			elements
 		}, changed);
-		return JSON.stringify(doc, null, 2) + "\n";
+		return changed.length ? canvasContent(doc) : savedContent(raw, doc);
 	}
-	function checkDocument(doc, unchecked = doc?.elements) {
-		if (doc?.version !== 1 || !Array.isArray(doc.elements)) throw Error("Unsupported canvas format.");
+	function addPages(doc) {
 		doc.pages ??= [{
 			id: "page-1",
 			name: "Page 1",
 			background: "#282828"
 		}];
 		doc.tokens ??= [];
+	}
+	function addPinFields(doc) {
+		for (const page of doc.pages) for (const pin of page.comments ?? []) {
+			pin.status ??= "open";
+			pin.replies ??= [];
+			pin.author ??= null;
+			pin.timestamp ??= null;
+		}
+	}
+	/** Throws unless the document is sound. Of the layers, only `unchecked` are looked into one by one. */
+	function checkDocument(doc, unchecked = doc?.elements) {
+		if (doc?.version !== 1 || !Array.isArray(doc.elements)) throw Error("Unsupported canvas format.");
+		addPages(doc);
 		const validId = (id) => typeof id === "string" && id.length > 0;
 		const strings = (record) => record != null && typeof record === "object" && !Array.isArray(record) && Object.values(record).every((v) => typeof v === "string");
 		const unique = (items) => new Set(items.map((i) => i.id)).size === items.length;
@@ -1353,13 +1365,47 @@ var CanvasAgent = (function(exports) {
 				parent = container.parent;
 			}
 		}
-		for (const page of doc.pages) for (const pin of page.comments ?? []) {
-			pin.status ??= "open";
-			pin.replies ??= [];
-			pin.author ??= null;
-			pin.timestamp ??= null;
-		}
+		addPinFields(doc);
 		return doc;
+	}
+	/**
+	* One item of a saved list. Its id has a line of its own, and so does its closing brace, so Git can
+	* merge edits of two neighbours: it needs an unchanged line between them.
+	*/
+	function savedItem(item) {
+		if (typeof item?.id !== "string") return JSON.stringify(item) ?? "null";
+		const rest = JSON.stringify({
+			...item,
+			id: void 0
+		}).slice(1, -1);
+		return "{\"id\":" + JSON.stringify(item.id) + (rest && ",\n" + rest) + "\n}";
+	}
+	/** The saved form of a canvas. A comma leads the item after it, so adding a last layer leaves the one before alone. */
+	function canvasContent(doc) {
+		return "{\n" + Object.entries(doc).filter(([, value]) => value !== void 0).map(([key, value]) => {
+			const text = Array.isArray(value) && value.length ? "[\n" + value.map(savedItem).join("\n,") + "\n  ]" : JSON.stringify(value);
+			return "  " + JSON.stringify(key) + ": " + text;
+		}).join(",\n") + "\n}\n";
+	}
+	/** Whether a file is in another layout than `canvasContent` writes. Strings hold no raw line break, so only layout can match. */
+	function olderLayout(raw) {
+		return !raw.startsWith("{\n  \"") || !raw.endsWith("\n}\n") || raw.includes("\n   ") || raw.includes("\n	") || raw.includes("\r");
+	}
+	/**
+	* What saving `doc` over `previous` writes. A file in an older layout keeps its own bytes while it
+	* holds the same document, so only a real edit converts it.
+	*/
+	function savedContent(previous, doc) {
+		const content = canvasContent(doc);
+		if (!olderLayout(previous)) return content;
+		try {
+			const was = JSON.parse(previous);
+			addPages(was);
+			addPinFields(was);
+			return canvasContent(was) === content ? previous : content;
+		} catch {
+			return content;
+		}
 	}
 	var pageIcons = [
 		"flag",
@@ -3545,11 +3591,6 @@ var CanvasAgent = (function(exports) {
 		}
 		return layer;
 	}
-	//#endregion
-	//#region src/components/canvases/canvasSave.ts
-	function canvasContent(doc) {
-		return JSON.stringify(doc, null, 2) + "\n";
-	}
 	async function checkCanvasImportSize(doc, location, compressedSave = typeof CompressionStream !== "undefined" && !!globalThis.crypto?.subtle) {
 		const blob = new Blob([canvasContent(doc)]);
 		const frameLimit = 16 << 20;
@@ -3581,6 +3622,104 @@ var CanvasAgent = (function(exports) {
 				throw tooLarge();
 			}
 		}
+	}
+	//#endregion
+	//#region src/components/canvases/batch.js
+	var reference = /^((?:[\w-]+=)?@?)\{([A-Za-z_][\w-]*)((?:\.[\w-]+)*)\}$/;
+	var literal = /* @__PURE__ */ new Set([
+		"name",
+		"text",
+		"markup",
+		"code",
+		"css"
+	]);
+	function lookup(names, name, path) {
+		const named = names.get(name);
+		if (!named) throw Error(`No earlier edit is named "${name}".`);
+		if (!path && !named.id) throw Error(`The edit named "${name}" returned no ID.`);
+		if (!path) return named.id;
+		let value = named.data;
+		for (const key of path.slice(1).split(".")) {
+			const at = [key, names.get(key)?.id].find((k) => value != null && k != null && Object.hasOwn(value, k));
+			value = at == null ? void 0 : value[at];
+		}
+		if (typeof value !== "string") throw Error(`The edit named "${name}" returned no ID at "${path.slice(1)}".`);
+		return value;
+	}
+	function withIds(value, names, key) {
+		if (literal.has(key)) return value;
+		if (Array.isArray(value)) return value.map((item) => withIds(item, names));
+		if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withIds(v, names, k)]));
+		if (typeof value !== "string") return value;
+		if (key === "style" || key === "runs") return JSON.stringify(withIds(JSON.parse(value), names));
+		const match = reference.exec(value);
+		return match ? match[1] + lookup(names, match[2], match[3]) : value;
+	}
+	var read = (value) => JSON.parse(JSON.stringify(value));
+	/**
+	* The document as its file would hand it to the next edit, checked where `touched` says. A new
+	* `elements` each time, since the editor's helpers index the array they are given.
+	*/
+	function settled(doc, touched) {
+		const changed = [];
+		const elements = doc.elements.map((layer) => {
+			if (!touched(layer)) return layer;
+			changed.push(read(layer));
+			return changed.at(-1);
+		});
+		const entries = Object.entries(doc).filter(([, value]) => value !== void 0);
+		return checkDocument(Object.fromEntries(entries.map(([key, value]) => [key, key === "elements" ? elements : read(value)])), changed);
+	}
+	/**
+	* Runs edits in order on one document. Yields each with its names filled in and takes back its
+	* outcome, so the board can apply one with `await` where QuickJS cannot.
+	*/
+	function* batch(doc, { edits }, inputs) {
+		const names = /* @__PURE__ */ new Map(), results = [];
+		let edited = false;
+		for (const [index, { name, command }] of edits.entries()) try {
+			if (names.has(name)) throw Error(`An earlier edit is already named "${name}".`);
+			const args = withIds(command.args, names);
+			const before = new Set(doc.elements);
+			const outcome = yield {
+				doc,
+				command: {
+					...command,
+					args
+				},
+				input: inputs[index],
+				index
+			};
+			if (outcome.doc) {
+				const named = /* @__PURE__ */ new Set([
+					args.id,
+					args.layer,
+					...args.also ?? []
+				]);
+				doc = settled(outcome.doc, (l) => !before.has(l) || named.has(l.id));
+				edited = true;
+			}
+			const data = read(outcome.data);
+			results.push(data);
+			if (name) names.set(name, {
+				data,
+				id: data.id ?? data.ids?.[0] ?? data.root ?? data.copies?.[0]?.id
+			});
+		} catch (error) {
+			if (!(error instanceof Error) || error.name === "InternalError") throw error;
+			return { failed: {
+				edit: index,
+				message: error.message
+			} };
+		}
+		const ids = Object.fromEntries(Array.from(names, ([name, { id }]) => [name, id]));
+		return {
+			doc: edited ? doc : void 0,
+			data: {
+				ids,
+				results
+			}
+		};
 	}
 	//#endregion
 	//#region src/components/canvases/layerStructure.js
@@ -29615,6 +29754,207 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		};
 	}
 	//#endregion
+	//#region src/components/canvases/shapeTools.ts
+	var shapeTools = [
+		"Line",
+		"Arrow",
+		"Ellipse",
+		"Polygon",
+		"Star"
+	];
+	function isShapeTool(name) {
+		return shapeTools.some((tool) => tool === name);
+	}
+	function radialPath(shape, width, height) {
+		const star = shape.kind === "Star";
+		const n = shape.count * (star ? 2 : 1);
+		const vertices = Array.from({ length: n }, (_, i) => {
+			const angle = i * 2 * Math.PI / n - Math.PI / 2;
+			const radius = star && i % 2 ? .45 : 1;
+			return {
+				x: Math.cos(angle) * radius,
+				y: Math.sin(angle) * radius
+			};
+		});
+		const xs = vertices.map((p) => p.x);
+		const ys = vertices.map((p) => p.y);
+		const left = Math.min(...xs), top = Math.min(...ys);
+		const sx = width / (Math.max(...xs) - left), sy = height / (Math.max(...ys) - top);
+		return normalizePath(vertices.map((p, i) => `${i ? "L" : "M"}${(p.x - left) * sx} ${(p.y - top) * sy}`).join(" ") + " Z");
+	}
+	function changeShapeCount(layer, count) {
+		if (!layer.shape || !layer.path) return layer;
+		const shape = {
+			...layer.shape,
+			count
+		};
+		return {
+			...layer,
+			shape,
+			path: {
+				...layer.path,
+				d: radialPath(shape, layer.path.width, layer.path.height)
+			}
+		};
+	}
+	function shapeGeometry(tool, dx, dy) {
+		if (tool === "Line" || tool === "Arrow") {
+			let d = `M0 0 L${dx} ${dy}`;
+			if (tool === "Arrow") {
+				const length = Math.hypot(dx, dy) || 1;
+				const scale = Math.min(12, length * .35) / length;
+				const x = dx * scale, y = dy * scale;
+				d += ` M${dx - x - y / 2} ${dy - y + x / 2} L${dx} ${dy} L${dx - x + y / 2} ${dy - y - x / 2}`;
+			}
+			return {
+				...rebasePath(normalizePath(d)),
+				shape: void 0
+			};
+		}
+		const width = Math.max(1, Math.abs(dx)), height = Math.max(1, Math.abs(dy));
+		const x = Math.min(0, dx), y = Math.min(0, dy);
+		if (tool === "Ellipse") {
+			const rx = width / 2, ry = height / 2;
+			return {
+				x,
+				y,
+				width,
+				height,
+				shape: void 0,
+				d: normalizePath(`M0 ${ry} A${rx} ${ry} 0 0 1 ${width} ${ry} A${rx} ${ry} 0 0 1 0 ${ry} Z`)
+			};
+		}
+		const shape = {
+			kind: tool,
+			count: tool === "Polygon" ? 3 : 5
+		};
+		return {
+			x,
+			y,
+			width,
+			height,
+			shape,
+			d: radialPath(shape, width, height)
+		};
+	}
+	function newShape(tool, page, parent, start, delta) {
+		const open = tool === "Line" || tool === "Arrow";
+		const g = shapeGeometry(tool, delta?.x ?? 100, delta?.y ?? (open ? 0 : 100));
+		const layer = newLayer("Vector", page, parent, Math.round(start.x) + g.x, Math.round(start.y) + g.y);
+		layer.name = tool;
+		layer.path = {
+			d: g.d,
+			width: g.width,
+			height: g.height,
+			fillRule: "nonzero"
+		};
+		layer.shape = g.shape;
+		layer.style.width = g.width + "px";
+		layer.style.height = g.height + "px";
+		layer.effects[0].enabled = !open;
+		layer.effects[1].enabled = open;
+		return layer;
+	}
+	//#endregion
+	//#region src/components/canvases/sdk/doc.ts
+	var indexes = /* @__PURE__ */ new WeakMap();
+	/**
+	* The document's layers by id, built once per document. Every layer asks for its parent and
+	* every store change asks for a layer's kind, so a fresh map each time cost n² on a big page.
+	*/
+	function byId(doc) {
+		let index = indexes.get(doc.elements);
+		if (!index) indexes.set(doc.elements, index = new Map(doc.elements.map((l) => [l.id, l])));
+		return index;
+	}
+	function ancestorsOf(doc, id) {
+		const layers = byId(doc);
+		const out = [];
+		for (let parent = layers.get(id)?.parent; parent; parent = layers.get(parent)?.parent) out.push(parent);
+		return out;
+	}
+	/** Drops keys whose ancestor is also listed, so a frame and its child never move twice. */
+	function topmost(doc, keys) {
+		const set = new Set(keys);
+		return keys.filter((k) => !ancestorsOf(doc, k).some((a) => set.has(a)));
+	}
+	function inFlow(doc, layer) {
+		return !!layer.parent && usesFlow(byId(doc).get(layer.parent));
+	}
+	/**
+	* Resizes the path of every vector whose box an edit changed, so the drawing scales with the
+	* box. The loader refuses a vector whose path disagrees with its layer's size, so a resize that
+	* left the path alone saved a file that would not open again. Layers `base` already held are skipped.
+	*/
+	function fitPaths(next, base) {
+		let changed = false;
+		const elements = next.elements.map((l, i) => {
+			if (!l.path || l === base.elements[i]) return l;
+			const width = pixels(l.style.width), height = pixels(l.style.height);
+			if (!(width > 0) || !(height > 0) || width === l.path.width && height === l.path.height) return l;
+			changed = true;
+			return {
+				...l,
+				path: resizePath(l.path, width, height)
+			};
+		});
+		return changed ? {
+			...next,
+			elements
+		} : next;
+	}
+	/**
+	* Restacks layers among their siblings, each with its children; later siblings paint in front. A step
+	* passes one unchosen sibling, so layers chosen together keep their own order. Answers `doc` itself
+	* when nothing moves, so a layer already in front makes no undo step.
+	*/
+	function reorder$1(doc, ids, to) {
+		const chosen = new Set(topmost(doc, ids));
+		let elements = doc.elements;
+		const layers = byId(doc);
+		const groups = /* @__PURE__ */ new Map();
+		for (const id of chosen) {
+			const l = layers.get(id);
+			if (l) groups.set(l.parent ?? "page:" + l.page, l);
+		}
+		for (const { page, parent } of groups.values()) {
+			const siblings = elements.filter((l) => l.page === page && l.parent === parent);
+			const next = restacked(siblings, (l) => chosen.has(l.id), to);
+			if (next.every((l, i) => l === siblings[i])) continue;
+			const blocks = new Map(siblings.map((l) => [l.id, []]));
+			const owners = new Map(siblings.map((l) => [l.id, l.id]));
+			const owner = (id) => {
+				if (!owners.has(id)) {
+					const above = layers.get(id)?.parent;
+					owners.set(id, above ? owner(above) : void 0);
+				}
+				return owners.get(id);
+			};
+			for (const l of elements) blocks.get(owner(l.id) ?? "")?.push(l);
+			const at = elements.findIndex((l) => owner(l.id));
+			const rest = elements.filter((l) => !owner(l.id));
+			elements = [
+				...rest.slice(0, at),
+				...next.flatMap((l) => blocks.get(l.id)),
+				...rest.slice(at)
+			];
+		}
+		return elements === doc.elements ? doc : {
+			...doc,
+			elements
+		};
+	}
+	function restacked(siblings, chosen, to) {
+		const out = [...siblings];
+		if (to === "front" || to === "back") {
+			const moving = out.filter(chosen), rest = out.filter((l) => !chosen(l));
+			return to === "front" ? [...rest, ...moving] : [...moving, ...rest];
+		}
+		const step = to === "forward" ? 1 : -1;
+		for (let i = to === "forward" ? out.length - 2 : 1; out[i]; i -= step) if (chosen(out[i]) && !chosen(out[i + step])) [out[i], out[i + step]] = [out[i + step], out[i]];
+		return out;
+	}
+	//#endregion
 	//#region src/components/canvases/documentCommands.js
 	function item(items, id) {
 		const found = items.find((entry) => entry.id === id);
@@ -29628,6 +29968,18 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		const ids = /* @__PURE__ */ new Set([root]);
 		for (const id of ids) for (const layer of doc.elements) if (layer.parent === id) ids.add(layer.id);
 		return ids;
+	}
+	/** Places a layer beside a sibling, with its children in the same block, since paint order counts among siblings alone. */
+	function placedBeside(doc, layer, a) {
+		const sibling = item(doc.elements, a.before ?? a.after);
+		if (sibling === layer || sibling.page !== layer.page || sibling.parent !== layer.parent) throw Error("Choose a sibling: another layer on the same page with the same parent.");
+		const siblings = doc.elements.filter((l) => l !== layer && l.page === layer.page && l.parent === layer.parent);
+		const next = siblings[siblings.indexOf(sibling) + (a.before == null ? 1 : 0)];
+		const family = subtree(doc, layer.id);
+		const moving = doc.elements.filter((l) => family.has(l.id));
+		const rest = doc.elements.filter((l) => !family.has(l.id));
+		rest.splice(next ? rest.indexOf(next) : rest.indexOf(sibling) + 1, 0, ...moving);
+		return rest;
 	}
 	function pageAction(doc, a) {
 		if (a.op === "list") return pageEntries(doc).map((entry) => {
@@ -29723,7 +30075,18 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			return { copies };
 		}
 		const l = item(doc.elements, a.id);
+		const targets = /* @__PURE__ */ new Set([l, ...(a.also ?? []).map((id) => item(doc.elements, id))]);
 		switch (a.op) {
+			case "order":
+				if (a.before != null || a.after != null) doc.elements = placedBeside(doc, l, a);
+				else if ([
+					"forward",
+					"backward",
+					"front",
+					"back"
+				].includes(a.to)) doc.elements = [...reorder$1(doc, [l.id], a.to).elements];
+				else throw Error("Choose forward, backward, front, back or a sibling.");
+				break;
 			case "rename":
 				l.name = a.name;
 				break;
@@ -29793,6 +30156,12 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				l.parent = a.parent;
 				break;
 			case "style": {
+				const stray = (a.property.includes("=") ? [
+					a.property,
+					a.value,
+					...a.pairs ?? []
+				] : [a.property]).find((word) => !styleKeys.has(word) && doc.elements.some((layer) => layer.id === word));
+				if (stray != null) throw Error(`${stray} is a layer, not a style. To style it too, use --also ${stray}.`);
 				let entries;
 				if (a.property.includes("=")) entries = [
 					a.property,
@@ -29807,21 +30176,24 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 					if (a.value == null || a.pairs?.length) throw Error("Use PROPERTY VALUE or PROPERTY=VALUE pairs.");
 					entries = [[a.property, a.value]];
 				}
-				for (const [key, value] of entries) {
-					if (!styleKeys.has(key)) throw Error("Unsupported style property: " + key);
-					l.style[key] = value;
+				for (const target of targets) {
+					for (const [key, value] of entries) {
+						if (!styleKeys.has(key)) throw Error("Unsupported style property: " + key);
+						target.style[key] = value;
+					}
+					if (target.path && entries.some(([key]) => key === "width" || key === "height")) target.path = resizePath(target.path, pixels(target.style.width), pixels(target.style.height));
 				}
-				if (l.path && entries.some(([key]) => key === "width" || key === "height")) l.path = resizePath(l.path, pixels(l.style.width), pixels(l.style.height));
 				break;
 			}
 			case "remove": {
-				const ids = subtree(doc, l.id);
+				const ids = new Set(Array.from(targets, (target) => [...subtree(doc, target.id)]).flat());
 				doc.elements = doc.elements.filter((layer) => !ids.has(layer.id));
 				break;
 			}
 			default: throw Error("Unknown layer action.");
 		}
 		if (l.path && a.op === "resize") l.path = resizePath(l.path, pixels(l.style.width), pixels(l.style.height));
+		if (a.also?.length) return { ids: Array.from(targets, (target) => target.id) };
 		return { id: l.id };
 	}
 	function effectAction(doc, a, input) {
@@ -30028,12 +30400,11 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		items.push(entry);
 		return { id: entry.id };
 	}
-	function execute(raw, command, input) {
-		const doc = readDocument(raw);
-		const { group, args } = JSON.parse(command);
+	/** Applies one command. The outcome carries `doc` only where the command edits. */
+	function edit(doc, { group, args }, input) {
 		let data;
 		switch (group) {
-			case "export-svg": return JSON.stringify({ data: { markup: exportSvg(doc, args.id) } });
+			case "export-svg": return { data: { markup: exportSvg(doc, args.id) } };
 			case "import-figma": {
 				item(doc.pages, args.page);
 				const { layers, tokens, root, warnings } = importFigma(JSON.parse(input), args);
@@ -30072,9 +30443,9 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 						if (family) families.add(family);
 					}
 				}
-				return JSON.stringify({ data: { families: [...families] } });
+				return { data: { families: [...families] } };
 			}
-			case "read": return JSON.stringify({ data: doc });
+			case "read": return { data: doc };
 			case "page":
 				data = pageAction(doc, args);
 				break;
@@ -30083,7 +30454,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 					"tree",
 					"find",
 					"info"
-				].includes(args.op) || args.op === "list" && args.parent != null) return JSON.stringify({ data: layerStructure(doc, args) });
+				].includes(args.op) || args.op === "list" && args.parent != null) return { data: layerStructure(doc, args) };
 				data = layerAction(doc, args);
 				break;
 			case "effect":
@@ -30100,10 +30471,18 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				break;
 			default: throw Error("Unknown document action.");
 		}
-		if (args.op === "list" || args.op === "presets" || group === "comment" && args.op === "show") return JSON.stringify({ data });
+		if (args.op === "list" || args.op === "presets" || group === "comment" && args.op === "show") return { data };
+		return {
+			doc,
+			data
+		};
+	}
+	/** What the server reads back. `raw` is the text the document was read from. */
+	function reply(raw, { doc, data = null, failed }) {
 		return JSON.stringify({
 			data,
-			content: editedContent(raw, doc)
+			failed,
+			content: doc && editedContent(raw, doc)
 		});
 	}
 	var HUG = [
@@ -30408,108 +30787,6 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		return { padding: joinSides(next, tokens) };
 	}
 	//#endregion
-	//#region src/components/canvases/shapeTools.ts
-	var shapeTools = [
-		"Line",
-		"Arrow",
-		"Ellipse",
-		"Polygon",
-		"Star"
-	];
-	function isShapeTool(name) {
-		return shapeTools.some((tool) => tool === name);
-	}
-	function radialPath(shape, width, height) {
-		const star = shape.kind === "Star";
-		const n = shape.count * (star ? 2 : 1);
-		const vertices = Array.from({ length: n }, (_, i) => {
-			const angle = i * 2 * Math.PI / n - Math.PI / 2;
-			const radius = star && i % 2 ? .45 : 1;
-			return {
-				x: Math.cos(angle) * radius,
-				y: Math.sin(angle) * radius
-			};
-		});
-		const xs = vertices.map((p) => p.x);
-		const ys = vertices.map((p) => p.y);
-		const left = Math.min(...xs), top = Math.min(...ys);
-		const sx = width / (Math.max(...xs) - left), sy = height / (Math.max(...ys) - top);
-		return normalizePath(vertices.map((p, i) => `${i ? "L" : "M"}${(p.x - left) * sx} ${(p.y - top) * sy}`).join(" ") + " Z");
-	}
-	function changeShapeCount(layer, count) {
-		if (!layer.shape || !layer.path) return layer;
-		const shape = {
-			...layer.shape,
-			count
-		};
-		return {
-			...layer,
-			shape,
-			path: {
-				...layer.path,
-				d: radialPath(shape, layer.path.width, layer.path.height)
-			}
-		};
-	}
-	function shapeGeometry(tool, dx, dy) {
-		if (tool === "Line" || tool === "Arrow") {
-			let d = `M0 0 L${dx} ${dy}`;
-			if (tool === "Arrow") {
-				const length = Math.hypot(dx, dy) || 1;
-				const scale = Math.min(12, length * .35) / length;
-				const x = dx * scale, y = dy * scale;
-				d += ` M${dx - x - y / 2} ${dy - y + x / 2} L${dx} ${dy} L${dx - x + y / 2} ${dy - y - x / 2}`;
-			}
-			return {
-				...rebasePath(normalizePath(d)),
-				shape: void 0
-			};
-		}
-		const width = Math.max(1, Math.abs(dx)), height = Math.max(1, Math.abs(dy));
-		const x = Math.min(0, dx), y = Math.min(0, dy);
-		if (tool === "Ellipse") {
-			const rx = width / 2, ry = height / 2;
-			return {
-				x,
-				y,
-				width,
-				height,
-				shape: void 0,
-				d: normalizePath(`M0 ${ry} A${rx} ${ry} 0 0 1 ${width} ${ry} A${rx} ${ry} 0 0 1 0 ${ry} Z`)
-			};
-		}
-		const shape = {
-			kind: tool,
-			count: tool === "Polygon" ? 3 : 5
-		};
-		return {
-			x,
-			y,
-			width,
-			height,
-			shape,
-			d: radialPath(shape, width, height)
-		};
-	}
-	function newShape(tool, page, parent, start, delta) {
-		const open = tool === "Line" || tool === "Arrow";
-		const g = shapeGeometry(tool, delta?.x ?? 100, delta?.y ?? (open ? 0 : 100));
-		const layer = newLayer("Vector", page, parent, Math.round(start.x) + g.x, Math.round(start.y) + g.y);
-		layer.name = tool;
-		layer.path = {
-			d: g.d,
-			width: g.width,
-			height: g.height,
-			fillRule: "nonzero"
-		};
-		layer.shape = g.shape;
-		layer.style.width = g.width + "px";
-		layer.style.height = g.height + "px";
-		layer.effects[0].enabled = !open;
-		layer.effects[1].enabled = open;
-		return layer;
-	}
-	//#endregion
 	//#region src/components/canvases/vectorEdit.ts
 	var add = (a, b) => ({
 		x: a.x + b.x,
@@ -30696,6 +30973,33 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		};
 	}
 	//#endregion
+	//#region src/components/canvases/pageLayers.ts
+	function pageLayers(elements, page) {
+		const byId = /* @__PURE__ */ new Map();
+		const children = /* @__PURE__ */ new Map();
+		for (const layer of elements) {
+			if (layer.page !== page) continue;
+			byId.set(layer.id, layer);
+			const siblings = children.get(layer.parent);
+			if (siblings) siblings.push(layer);
+			else children.set(layer.parent, [layer]);
+		}
+		return {
+			byId,
+			children
+		};
+	}
+	function union$1(a, b) {
+		if (!a) return b;
+		const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+		return {
+			x,
+			y,
+			w: Math.max(a.x + a.w, b.x + b.w) - x,
+			h: Math.max(a.y + a.h, b.y + b.h) - y
+		};
+	}
+	//#endregion
 	//#region src/components/canvases/measureExport.ts
 	function measureExport(doc, selected, board, origin = "border", inspect, intrinsicStyle) {
 		const layers = new Map(doc.elements.map((layer) => [layer.id, layer]));
@@ -30778,6 +31082,260 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		} finally {
 			host.remove();
 		}
+	}
+	//#endregion
+	//#region src/components/canvases/layerSelection.ts
+	function selectionRoots(layers, tree) {
+		const ids = new Set(layers.map((layer) => layer.id));
+		return layers.filter((layer) => {
+			for (let parent = layer.parent; parent; parent = tree.byId.get(parent)?.parent ?? null) if (ids.has(parent)) return false;
+			return true;
+		});
+	}
+	function rotatedBounds(box, angle) {
+		const rad = angle * Math.PI / 180;
+		const w = box.w * Math.abs(Math.cos(rad)) + box.h * Math.abs(Math.sin(rad));
+		const h = box.w * Math.abs(Math.sin(rad)) + box.h * Math.abs(Math.cos(rad));
+		return {
+			x: box.x + (box.w - w) / 2,
+			y: box.y + (box.h - h) / 2,
+			w,
+			h
+		};
+	}
+	function wrapLayers(doc, layers, boxes, kind) {
+		const siblings = /* @__PURE__ */ new Map();
+		const ids = new Set(layers.map((l) => l.id));
+		for (const layer of doc.elements) {
+			if (!ids.has(layer.id)) continue;
+			const set = siblings.get(layer.parent);
+			if (set) set.push(layer);
+			else siblings.set(layer.parent, [layer]);
+		}
+		const before = /* @__PURE__ */ new Map();
+		const children = /* @__PURE__ */ new Map();
+		for (const [parent, set] of siblings) {
+			let bounds;
+			for (const l of set) bounds = union$1(bounds, rotatedBounds(boxes.get(l.id), degrees$1(resolve(l.style.rotate, doc.tokens))));
+			if (!bounds) continue;
+			const wrapper = newLayer("Frame", set[0].page, parent, bounds.x, bounds.y);
+			wrapper.name = kind;
+			wrapper.effects = [];
+			for (const key of [
+				"fontFamily",
+				"fontSize",
+				"fontWeight",
+				"lineHeight",
+				"letterSpacing",
+				"textAlign"
+			]) delete wrapper.style[key];
+			wrapper.style.width = Math.max(1, bounds.w) + "px";
+			wrapper.style.height = Math.max(1, bounds.h) + "px";
+			if (kind === "Group") {
+				wrapper.group = true;
+				wrapper.style.overflow = "visible";
+			}
+			before.set(set[0].id, wrapper);
+			for (const l of set) {
+				const b = boxes.get(l.id);
+				const style = { ...l.style };
+				for (const [axis, size] of [["width", b.w], ["height", b.h]]) {
+					const original = resolve(style[axis], doc.tokens);
+					if (!(sizingOf(l, axis, void 0) === "hug" && (l.kind === "React" || l.kind === "Text" && axis === "height")) && (!original?.endsWith("px") || Math.abs(parseFloat(original) - size) > .02)) style[axis] = size + "px";
+				}
+				children.set(l.id, {
+					...l,
+					parent: wrapper.id,
+					x: b.x - bounds.x,
+					y: b.y - bounds.y,
+					style
+				});
+			}
+		}
+		const elements = doc.elements.flatMap((l) => {
+			const wrapper = before.get(l.id);
+			const child = children.get(l.id) ?? l;
+			return wrapper ? [wrapper, child] : [child];
+		});
+		return {
+			doc: {
+				...doc,
+				elements
+			},
+			ids: [...before.values()].map((l) => l.id)
+		};
+	}
+	/** Wraps layers of one page in a new group or frame, or throws where that would move auto layout children. */
+	function wrapSelection(doc, page, ids, board, kind, onHug) {
+		const tree = pageLayers(doc.elements, page);
+		const roots = selectionRoots(ids.map((id) => tree.byId.get(id)).filter(Boolean), tree);
+		const boxes = measureSelection(doc, roots, tree, board, onHug);
+		const wrapped = wrapLayers(doc, roots, boxes, kind);
+		if (!preservesFlow(wrapped.doc, roots, tree, board, boxes, onHug)) throw Error("Wrapping would move layers in this auto layout. Select adjacent layers or switch the parent to Free.");
+		return wrapped;
+	}
+	/** A React layer that hugs is sized off the board's running copy. A board with none passes `onHug`, which throws where that size matters. */
+	function measureSelection(doc, layers, tree, board, onHug) {
+		const boxes = /* @__PURE__ */ new Map();
+		const roots = /* @__PURE__ */ new Set();
+		for (let layer of layers) {
+			const w = pixels(resolve(layer.style.width, doc.tokens));
+			const h = pixels(resolve(layer.style.height, doc.tokens));
+			const parent = layer.parent ? tree.byId.get(layer.parent) : void 0;
+			if (Number.isFinite(w) && Number.isFinite(h) && !usesFlow(parent) && !usesFlow(layer)) {
+				boxes.set(layer.id, {
+					x: layer.x,
+					y: layer.y,
+					w,
+					h
+				});
+				continue;
+			}
+			while (layer.parent) layer = tree.byId.get(layer.parent);
+			roots.add(layer);
+		}
+		if (!roots.size) return boxes;
+		const measured = measureExport(doc, [...roots], board, "padding", void 0, (layer) => {
+			if (layer.kind !== "React") return;
+			const style = {};
+			for (const axis of ["width", "height"]) {
+				if (sizingOf(layer, axis, void 0) !== "hug") continue;
+				if (onHug) {
+					onHug(layer);
+					continue;
+				}
+				const el = board.querySelector("[data-layer=\"" + CSS.escape(layer.id) + "\"]");
+				if (!el) throw Error("Bring the React layer into view so its content can be measured.");
+				style[axis] = axis === "width" ? el.offsetWidth + "px" : el.offsetHeight + "px";
+			}
+			return style;
+		});
+		const rootLayers = new Map([...roots].map((l) => [l.id, l]));
+		for (const [id, b] of measured) {
+			const root = rootLayers.get(id);
+			boxes.set(id, {
+				x: root?.x ?? b.x,
+				y: root?.y ?? b.y,
+				w: b.width,
+				h: b.height
+			});
+		}
+		return boxes;
+	}
+	function preservesFlow(next, layers, tree, board, before, onHug) {
+		const parents = /* @__PURE__ */ new Map();
+		for (const layer of layers) {
+			const parent = layer.parent && tree.byId.get(layer.parent);
+			if (parent && usesFlow(parent)) parents.set(parent.id, parent);
+		}
+		if (!parents.size) return true;
+		const after = measureSelection(next, [...parents.values()], tree, board, onHug);
+		const same = (a, b) => a && b && Math.abs(a.x - b.x) < .1 && Math.abs(a.y - b.y) < .1 && Math.abs(a.w - b.w) < .1 && Math.abs(a.h - b.h) < .1;
+		for (const parent of parents.values()) if (!same(before.get(parent.id), after.get(parent.id))) return false;
+		for (const child of next.elements) {
+			if (!child.parent || !parents.has(child.parent)) continue;
+			if (!same(before.get(child.id) ?? {
+				x: child.x,
+				y: child.y,
+				w: pixels(child.style.width),
+				h: pixels(child.style.height)
+			}, after.get(child.id))) return false;
+		}
+		return true;
+	}
+	//#endregion
+	//#region src/components/canvases/sdk/guides.ts
+	var union = (rects) => rects.length ? {
+		left: Math.min(...rects.map((r) => r.left)),
+		top: Math.min(...rects.map((r) => r.top)),
+		right: Math.max(...rects.map((r) => r.right)),
+		bottom: Math.max(...rects.map((r) => r.bottom))
+	} : void 0;
+	//#endregion
+	//#region src/components/canvases/sdk/transform.ts
+	function mirrorSigns(scale) {
+		return {
+			x: scale?.startsWith("-1") ? -1 : 1,
+			y: scale?.endsWith(" -1") ? -1 : 1
+		};
+	}
+	/** Reduce the ancestors to a rotation after two axis signs, in CSS transform order. */
+	function parentTransform(doc, id) {
+		return insideTransform(doc, byId(doc).get(id)?.parent);
+	}
+	/** What `parentTransform` answers for the children of `frame`, which may have none yet. */
+	function insideTransform(doc, frame) {
+		const layers = byId(doc);
+		let x = 1, y = 1, angle = 0;
+		for (let parent = frame; parent; parent = layers.get(parent)?.parent) {
+			const style = layers.get(parent).style;
+			const { x: sx, y: sy } = mirrorSigns(style.scale);
+			angle = degrees$1(style.rotate) + sx * sy * angle;
+			x *= sx;
+			y *= sy;
+		}
+		return {
+			x,
+			y,
+			angle
+		};
+	}
+	function localDelta(parent, x, y) {
+		const p = parent.angle ? rotate({
+			x,
+			y
+		}, -parent.angle) : {
+			x,
+			y
+		};
+		return {
+			x: parent.x * p.x,
+			y: parent.y * p.y
+		};
+	}
+	function reflected(layer, horizontal) {
+		if (layer.path) return flipVector(layer, horizontal);
+		const style = {
+			...layer.style,
+			rotate: rotated("0deg", -degrees$1(layer.style.rotate))
+		};
+		const scale = (layer.style.scale ?? "1 1").split(" ").map(Number);
+		scale[horizontal ? 0 : 1] *= -1;
+		if (scale.every((n) => n === 1)) delete style.scale;
+		else style.scale = scale.join(" ");
+		return {
+			...layer,
+			style
+		};
+	}
+	/** Mirror the selection about its rendered center. Flow controls its children's positions. */
+	function flipSelection(doc, selected, horizontal, rect) {
+		const keys = new Set(topmost(doc, selected));
+		const bounds = /* @__PURE__ */ new Map();
+		if (keys.size > 1) for (const id of keys) {
+			const box = rect(id);
+			if (box && !inFlow(doc, byId(doc).get(id))) bounds.set(id, box);
+		}
+		const whole = union([...bounds.values()]);
+		const elements = doc.elements.map((layer) => {
+			if (!keys.has(layer.id)) return layer;
+			const parent = parentTransform(doc, layer.id);
+			const next = reflected(layer, horizontal);
+			if (parent.angle) next.style.rotate = rotated(next.style.rotate, -2 * parent.angle * parent.x * parent.y);
+			const box = bounds.get(layer.id);
+			if (!box || !whole || bounds.size < 2) return next;
+			const delta = horizontal ? whole.left + whole.right - box.left - box.right : whole.top + whole.bottom - box.top - box.bottom;
+			const { x, y } = localDelta(parent, horizontal ? delta : 0, horizontal ? 0 : delta);
+			return {
+				...next,
+				x: layer.x + Math.round(x * 100) / 100,
+				y: layer.y + Math.round(y * 100) / 100
+			};
+		});
+		return {
+			...doc,
+			elements
+		};
 	}
 	//#endregion
 	//#region src/components/canvases/codeExport.js
@@ -31187,12 +31745,6 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	function requireValue(ok, message) {
 		if (!ok) throw Error(message);
 	}
-	function result(raw, doc, data) {
-		return JSON.stringify({
-			data,
-			content: editedContent(raw, doc)
-		});
-	}
 	function selected(doc, id) {
 		const layer = doc.elements.find((l) => l.id === id);
 		requireValue(layer, "Unknown layer: " + id);
@@ -31213,8 +31765,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		requireValue(Number.isInteger(count) && count >= 3 && count <= 1024, "Choose a count from 3 to 1024.");
 		return changeShapeCount(layer, count);
 	}
-	function draw(raw, a) {
-		const doc = readDocument(raw);
+	function draw(doc, a) {
 		let layer;
 		if (a.op === "shape") {
 			requireValue(isShapeTool(a.kind), "Unknown shape.");
@@ -31240,7 +31791,10 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			layer = drawnVector(a.page, a.parent, [path], 0, true);
 		}
 		doc.elements.push(layer);
-		return result(raw, doc, { id: layer.id });
+		return {
+			doc,
+			data: { id: layer.id }
+		};
 	}
 	function editPoint(doc, layer, paths, a) {
 		const path = paths[a.subpath], p = path?.points[a.index];
@@ -31287,8 +31841,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		requireValue(next, "Choose a paint with a color.");
 		return next;
 	}
-	function effectEdit(raw, a) {
-		const doc = readDocument(raw);
+	function effectEdit(doc, a) {
 		const layer = selected(doc, a.layer);
 		const effect = layer.effects.find((e) => e.id === a.id);
 		requireValue(effect, "Unknown effect.");
@@ -31312,7 +31865,10 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			requireValue(Number.isInteger(a.index) && rows[a.index], "Section index is out of range.");
 			layer.effects = reorder(layer.effects, kinds, rows.indexOf(effect), a.index);
 		}
-		return result(raw, doc, { id: effect.id });
+		return {
+			doc,
+			data: { id: effect.id }
+		};
 	}
 	/**
 	* The headless board can't run components, so a React layer that hugs its content
@@ -31342,20 +31898,32 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		validateMeasurement(doc, [layer], exporting);
 		return measureExport(doc, layer, board, origin);
 	}
-	function apply(raw, command, input, board, parsed) {
-		const { group, args: a } = JSON.parse(command);
-		if (group === "fill-image") return JSON.stringify({ data: fillImage(selected(readDocument(raw), a.id), a.effect) });
+	/** The editor's own Group and Frame, measured on the headless board. */
+	function wrap(doc, a, board) {
+		const ids = [...new Set(a.ids)];
+		const layers = ids.map((id) => selected(doc, id));
+		requireValue(layers.length > 1, "Choose two or more layers.");
+		requireValue(layers.every((l) => l.page === layers[0].page), "Choose layers on one page.");
+		const wrapped = wrapSelection(doc, layers[0].page, ids, board, a.op === "group" ? "Group" : "Frame", () => validateMeasurement(doc, layers, false));
+		return {
+			doc: fitPaths(wrapped.doc, doc),
+			data: { ids: wrapped.ids }
+		};
+	}
+	function apply(doc, command, input, board) {
+		const { group, args: a } = command;
+		if (group === "fill-image") return { data: fillImage(selected(doc, a.id), a.effect) };
 		if (group === "export-jsx" || group === "styles") {
-			const doc = parsed ?? readDocument(raw);
-			if (group === "export-jsx") return JSON.stringify({ data: exportCode(doc, selected(doc, a.id), a) });
+			if (group === "export-jsx") return { data: exportCode(doc, selected(doc, a.id), a) };
 			const remaining = new Set(a.ids);
 			const styles = Object.create(null);
 			const layers = new Map(doc.elements.map((layer) => [layer.id, layer]));
-			validateMeasurement(doc, Array.from(remaining, (id) => {
+			const requested = Array.from(remaining, (id) => {
 				const layer = layers.get(id);
 				requireValue(layer, "Unknown layer: " + id);
 				return layer;
-			}), false);
+			});
+			validateMeasurement(doc, requested, false);
 			for (const id of remaining) measureExport(doc, layers.get(id), board, "border", (nodes) => {
 				for (const [key, node] of nodes) {
 					if (!remaining.delete(key)) continue;
@@ -31371,15 +31939,16 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 					styles[key] = values;
 				}
 			});
-			return JSON.stringify({ data: styles });
+			return { data: styles };
 		}
-		if (group === "effect" && ["opacity", "reorder"].includes(a.op)) return effectEdit(raw, a);
-		if (group !== "layer" && !(group === "export-svg" && board)) return execute(raw, command, input);
+		if (group === "effect" && ["opacity", "reorder"].includes(a.op)) return effectEdit(doc, a);
+		if (group !== "layer" && !(group === "export-svg" && board)) return edit(doc, command, input);
 		if ([
 			"shape",
 			"pen",
 			"pencil"
-		].includes(a.op)) return draw(raw, a);
+		].includes(a.op)) return draw(doc, a);
+		if (["group", "frame"].includes(a.op)) return wrap(doc, a, board);
 		if (group !== "export-svg" && ![
 			"measure",
 			"points",
@@ -31398,8 +31967,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			"color-opacity",
 			"radius",
 			"replace-color"
-		].includes(a.op)) return execute(raw, command, input);
-		let doc = parsed ?? readDocument(raw);
+		].includes(a.op)) return edit(doc, command, input);
 		const layer = selected(doc, a.id), parent = doc.elements.find((l) => l.id === layer.parent);
 		const update = (fn) => {
 			doc = editLayer(doc, layer, fn);
@@ -31412,21 +31980,21 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			}
 		}));
 		const measure = () => measureHeadless(doc, layer, board);
-		if (group === "export-svg") return JSON.stringify({ data: { markup: exportSvg(doc, layer.id, measureHeadless(doc, layer, board, "border", true)) } });
+		if (group === "export-svg") return { data: { markup: exportSvg(doc, layer.id, measureHeadless(doc, layer, board, "border", true)) } };
 		switch (a.op) {
 			case "measure": {
 				const box = measure().get(layer.id);
-				return JSON.stringify({ data: parent ? box : {
+				return { data: parent ? box : {
 					...box,
 					x: layer.x,
 					y: layer.y
-				} });
+				} };
 			}
 			case "points":
 			case "point": {
 				requireValue(layer.path, "Choose a Vector layer.");
 				const paths = editablePaths(layer.path.d);
-				if (a.op === "points") return JSON.stringify({ data: paths });
+				if (a.op === "points") return { data: paths };
 				doc = editPoint(doc, layer, paths, a);
 				break;
 			}
@@ -31444,8 +32012,8 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				}));
 				break;
 			case "flip":
-				requireValue(layer.path && ["horizontal", "vertical"].includes(a.direction), "Choose a vector and flip direction.");
-				update((l) => flipVector(l, a.direction === "horizontal"));
+				requireValue(["horizontal", "vertical"].includes(a.direction), "Choose horizontal or vertical.");
+				doc = fitPaths(flipSelection(doc, [layer.id], a.direction === "horizontal", () => void 0), doc);
 				break;
 			case "rotate":
 				style({ rotate: rotated(layer.style.rotate, a.angle) });
@@ -31577,34 +32145,116 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 					children.get(l.parent).push(l);
 				}
 				const { ids, entries } = selectionPaint(children, layer);
-				if (a.op === "colors") return JSON.stringify({ data: entries.map(({ key, value, uses }) => ({
+				if (a.op === "colors") return { data: entries.map(({ key, value, uses }) => ({
 					key,
 					value,
 					uses
-				})) });
+				})) };
 				const old = a.old ?? a.color;
 				const match = entries.find((e) => e.key === (old.startsWith("@") ? old : colorKey(old)));
-				if (!match) return JSON.stringify({ data: { id: layer.id } });
+				if (!match) return { data: { id: layer.id } };
 				const next = a.op === "color-opacity" ? alpha(match.value, a.percent, doc.tokens) : a.new;
 				requireValue(next.startsWith("@") ? doc.tokens.some((t) => t.kind === "Color" && "@" + t.id === next) : localCssValue(next) && CSS.supports("color", next), "Choose a CSS color or an existing Color token.");
 				doc = replacePaint(doc, ids, match.raws, next);
 				break;
 			}
 		}
-		return result(raw, doc, { id: layer.id });
+		return {
+			doc,
+			data: { id: layer.id }
+		};
 	}
 	function run(raw, command, input) {
-		return apply(raw, command, input, null);
+		const doc = readDocument(raw);
+		command = JSON.parse(command);
+		if (command.group !== "batch") return reply(raw, apply(doc, command, input, null));
+		const edits = batch(doc, command.args, JSON.parse(input));
+		let step = edits.next();
+		while (!step.done) {
+			const { doc, command, input } = step.value;
+			let outcome;
+			try {
+				outcome = apply(doc, command, input, null);
+			} catch (error) {
+				step = edits.throw(error);
+				continue;
+			}
+			step = edits.next(outcome);
+		}
+		return reply(raw, step.value);
+	}
+	var adds = ({ group, args }) => group === "layer" && [
+		"duplicate",
+		"html",
+		"media"
+	].includes(args.op);
+	/** Weighing the document costs as much as saving it, so small additions wait for the last one. */
+	async function renderBatch(doc, args, inputs, board, location) {
+		const last = args.edits.findLastIndex(({ command }) => adds(command));
+		const edits = batch(doc, args, inputs);
+		let step = edits.next(), added = 0;
+		while (!step.done) {
+			const { doc, command, input, index } = step.value;
+			let outcome;
+			try {
+				const before = new Set(doc.elements);
+				outcome = await renderEdit(doc, command, input, board);
+				if (adds(command)) {
+					added += JSON.stringify(outcome.doc.elements.filter((l) => !before.has(l))).length;
+					if (index === last || added > 1 << 20) {
+						await checkCanvasImportSize(outcome.doc, location, true);
+						added = 0;
+					}
+				}
+			} catch (error) {
+				step = edits.throw(error);
+				continue;
+			}
+			step = edits.next(outcome);
+		}
+		return step.value;
+	}
+	async function renderEdit(doc, command, input, board) {
+		const { group, args } = command;
+		if (["styles", "export-svg"].includes(group) || [
+			"measure",
+			"align",
+			"sizing",
+			"flow",
+			"media",
+			"group",
+			"frame"
+		].includes(args.op)) await loadBoardFonts(doc);
+		if (group === "layer" && args.op === "html") return {
+			doc,
+			data: { ids: importHtml(doc, args) }
+		};
+		if (group === "layer" && args.op === "media") {
+			const bytes = Uint8Array.fromBase64(input);
+			const { layers, root, dropped } = await importMedia(new File([bytes], args.path.split(/[\\/]/).pop()), args.page, args.parent);
+			const layer = layers.find((l) => l.id === root);
+			const parent = args.parent && selected(doc, args.parent);
+			const box = parent && measureHeadless(doc, parent, board, "border").get(parent.id);
+			const width = box?.width ?? board.clientWidth, height = box?.height ?? board.clientHeight;
+			fitMedia(layer, box?.innerWidth ?? width, box?.innerHeight ?? height);
+			layer.x = args.x ?? (width - parseFloat(layer.style.width)) / 2;
+			layer.y = args.y ?? (height - parseFloat(layer.style.height)) / 2;
+			doc.elements.push(...layers);
+			return {
+				doc,
+				data: {
+					id: root,
+					layers: layers.map((l) => l.id),
+					dropped
+				}
+			};
+		}
+		return apply(doc, command, input, board);
 	}
 	async function render(raw, command, input, size, location, font) {
 		const doc = readDocument(raw);
-		const { group, args } = JSON.parse(command);
-		if (group === "layer" && args.op === "duplicate") {
-			const { elements, copies } = duplicateLayer(doc, args);
-			doc.elements = elements;
-			await checkCanvasImportSize(doc, location, true);
-			return result(raw, doc, { copies });
-		}
+		command = JSON.parse(command);
+		const { group, args } = command;
 		const fonts = document.createElement("style");
 		fonts.textContent = carbon_sans_default + geist_default + geist_mono_default;
 		document.head.append(fonts);
@@ -31623,37 +32273,10 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			await loadBoardFonts(doc);
 			return globalThis.CanvasCapture.prepare(doc, board, group, args);
 		}
-		if (["styles", "export-svg"].includes(group) || [
-			"measure",
-			"align",
-			"sizing",
-			"flow",
-			"media"
-		].includes(args.op)) await loadBoardFonts(doc);
-		if (group === "layer" && args.op === "html") {
-			const ids = importHtml(doc, args);
-			await checkCanvasImportSize(doc, location, true);
-			return result(raw, doc, { ids });
-		}
-		if (group === "layer" && args.op === "media") {
-			const bytes = Uint8Array.fromBase64(input);
-			const { layers, root, dropped } = await importMedia(new File([bytes], args.path.split(/[\\/]/).pop()), args.page, args.parent);
-			const layer = layers.find((l) => l.id === root);
-			const parent = args.parent && selected(doc, args.parent);
-			const box = parent && measureHeadless(doc, parent, board, "border").get(parent.id);
-			const width = box?.width ?? board.clientWidth, height = box?.height ?? board.clientHeight;
-			fitMedia(layer, box?.innerWidth ?? width, box?.innerHeight ?? height);
-			layer.x = args.x ?? (width - parseFloat(layer.style.width)) / 2;
-			layer.y = args.y ?? (height - parseFloat(layer.style.height)) / 2;
-			doc.elements.push(...layers);
-			await checkCanvasImportSize(doc, location, true);
-			return result(raw, doc, {
-				id: root,
-				layers: layers.map((l) => l.id),
-				dropped
-			});
-		}
-		return apply(raw, command, input, board, doc);
+		if (group === "batch") return reply(raw, await renderBatch(doc, args, JSON.parse(input), board, location));
+		const outcome = await renderEdit(doc, command, input, board);
+		if (adds(command)) await checkCanvasImportSize(outcome.doc, location, true);
+		return reply(raw, outcome);
 	}
 	async function loadBoardFonts(doc) {
 		const text = /* @__PURE__ */ new Set(" M");

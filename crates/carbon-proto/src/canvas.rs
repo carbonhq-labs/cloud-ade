@@ -52,6 +52,50 @@ pub struct ExportSvg {
     pub out: Option<String>,
 }
 
+#[cfg(feature = "clap")]
+const BATCH_HELP: &str = "\
+Write one edit per line, as you would after `carbon canvas`: page, layer, effect, token and import-svg.
+Start a line with `NAME =` to use the ID it returns later, as {NAME}. Lines starting with # are skipped.
+
+carbon canvas --canvas Demo batch - <<'EOF'
+card = layer add Frame page-1 --name Card
+title = layer add Text page-1 --parent {card}
+layer text {title} \"Your order\"
+layer style {title} fontSize=24px fontWeight=600
+EOF";
+
+/// Edits applied in order as one change. The CLI parses the lines, so the server gets each edit typed.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "clap", derive(clap::Args))]
+#[cfg_attr(feature = "clap", command(group(clap::ArgGroup::new("lines").required(true).args(["text", "file", "stdin"]))))]
+pub struct Batch {
+    /// The edits as a string, one per line.
+    #[serde(skip)]
+    #[cfg_attr(feature = "clap", arg(long = "edits", value_name = "LINES"))]
+    pub text: Option<String>,
+    /// Read the edits from a file on this machine.
+    #[serde(skip)]
+    #[cfg_attr(feature = "clap", arg(long))]
+    pub file: Option<String>,
+    /// Pass - to read the edits from stdin.
+    #[serde(skip)]
+    #[cfg_attr(feature = "clap", arg(value_parser = ["-"]))]
+    pub stdin: Option<String>,
+    #[cfg_attr(feature = "clap", arg(skip))]
+    pub edits: Vec<BatchEdit>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BatchEdit {
+    /// What later edits call the ID this one returns, as `{name}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Where the edit starts in what the agent wrote, for an error to point at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
+    pub command: CanvasCommand,
+}
+
 /// What a `read` leaves out. A full read crosses as `"args": null`, the one
 /// `read` a server before v47 parses; any other shape needs v47.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -232,6 +276,9 @@ pub enum CanvasCommand {
         #[cfg_attr(feature = "clap", command(subcommand))]
         action: PreviewAction,
     },
+    /// Apply several edits in order as one change, or none of them if one fails.
+    #[cfg_attr(feature = "clap", command(after_help = BATCH_HELP))]
+    Batch(Batch),
     /// Manage canvas pages.
     #[cfg_attr(feature = "clap", command(subcommand))]
     Page(PageAction),
@@ -286,6 +333,9 @@ pub enum PreviewAction {
     /// Preview a theme token edit.
     #[cfg_attr(feature = "clap", command(subcommand))]
     Token(TokenAction),
+    /// Preview several edits in order as one change, or none of them if one fails.
+    #[cfg_attr(feature = "clap", command(after_help = BATCH_HELP))]
+    Batch(Batch),
     /// Preview a page edit.
     #[cfg_attr(feature = "clap", command(subcommand))]
     Page(PageAction),
@@ -463,11 +513,39 @@ pub enum LayerAction {
         #[cfg_attr(feature = "clap", arg(allow_negative_numbers = true))]
         angle: f64,
     },
-    /// Mirror a vector across its horizontal or vertical axis.
+    /// Mirror a layer about its own center.
     Flip {
         id: String,
         #[cfg_attr(feature = "clap", arg(value_parser = ["horizontal", "vertical"]))]
         direction: String,
+    },
+    /// Restack a layer among its siblings. In auto layout this is also its place in the flow.
+    // Clap's own usage line would put the group ahead of the ID.
+    #[cfg_attr(feature = "clap", command(
+        group(clap::ArgGroup::new("place").required(true).args(["to", "before", "after"])),
+        override_usage = "carbon canvas [preview] layer order <ID> <forward|backward|front|back|--before <SIBLING>|--after <SIBLING>>",
+    ))]
+    Order {
+        id: String,
+        /// One step forward or backward, or all the way to the front or back.
+        #[cfg_attr(feature = "clap", arg(value_parser = ["forward", "backward", "front", "back"]))]
+        to: Option<String>,
+        /// Place it just behind this sibling, or ahead of it in the flow.
+        #[cfg_attr(feature = "clap", arg(long, value_name = "SIBLING"))]
+        before: Option<String>,
+        /// Place it just in front of this sibling, or next in the flow.
+        #[cfg_attr(feature = "clap", arg(long, value_name = "SIBLING"))]
+        after: Option<String>,
+    },
+    /// Group two or more layers, one group per parent.
+    Group {
+        #[cfg_attr(feature = "clap", arg(required = true, num_args = 2..))]
+        ids: Vec<String>,
+    },
+    /// Wrap two or more layers in a new frame, one frame per parent.
+    Frame {
+        #[cfg_attr(feature = "clap", arg(required = true, num_args = 2..))]
+        ids: Vec<String>,
     },
     /// Align the rotated layer bounds inside its free-layout parent.
     Align {
@@ -667,6 +745,10 @@ pub enum LayerAction {
         value: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pairs: Vec<String>,
+        /// Style this layer too. Repeat for more.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "clap", arg(long, value_name = "ID"))]
+        also: Vec<String>,
     },
     /// Replace a selection color throughout a layer subtree.
     ReplaceColor {
@@ -674,8 +756,13 @@ pub enum LayerAction {
         old: String,
         new: String,
     },
-    /// Remove a layer and its descendants.
-    Remove { id: String },
+    /// Remove one or more layers and their descendants.
+    Remove {
+        id: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "clap", arg(value_name = "ID"))]
+        also: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1005,6 +1092,29 @@ impl LayerAction {
 }
 
 impl CanvasCommand {
+    /// Several edits in one command, which an app before protocol v50 cannot parse.
+    pub fn is_batch(&self) -> bool {
+        matches!(self, Self::Batch(_) | Self::Preview { action: PreviewAction::Batch(_), .. })
+    }
+
+    /// What a batch takes: the commands a preview does, so both forms accept the same lines.
+    pub fn fits_batch(&self) -> bool {
+        matches!(self, Self::Page(_) | Self::Layer(_) | Self::Effect(_) | Self::Token(_) | Self::ImportSvg(_))
+    }
+
+    /// Restacking, wrapping, and edits of several layers at once. A server before v49 cannot parse
+    /// the first two and would change only the first layer of the last.
+    pub fn needs_layer_arranging(&self) -> bool {
+        match self {
+            Self::Layer(action) | Self::Preview { action: PreviewAction::Layer(action), .. } => match action {
+                LayerAction::Order { .. } | LayerAction::Group { .. } | LayerAction::Frame { .. } => true,
+                LayerAction::Style { also, .. } | LayerAction::Remove { also, .. } => !also.is_empty(),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
     /// A read of one page or without media. A server before v47 cannot parse the first and would
     /// answer `layer info` and `effect list` with the media still in.
     pub fn needs_partial_read(&self) -> bool {

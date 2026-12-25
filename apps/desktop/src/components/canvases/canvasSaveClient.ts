@@ -1,6 +1,5 @@
-import type { Document } from "./document";
+import { savedContent, type Document } from "./document";
 import {
-  canvasContent,
   canvasPatch,
   canvasRevision,
   inflateCanvasGzip,
@@ -154,7 +153,7 @@ export class CanvasSaveClient {
     await this.ready;
     if (this.failure) await this.fallback();
     if (!this.worker) {
-      const content = canvasContent(doc);
+      const content = savedContent(this.previous, doc);
       const reply = await saveCanvas(args, await prepareCanvasSave(this.previous, content), async () => ({
         previous: this.previous,
         content,
