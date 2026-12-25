@@ -417,7 +417,7 @@ fn this_machine_only(request: &Request) -> bool {
 }
 
 #[cfg(any(feature = "serve", feature = "desktop"))]
-async fn on_machine(machine: &str, request: Request, ceiling: Option<&Ceiling>) -> Result<Response> {
+pub(crate) async fn on_machine(machine: &str, request: Request, ceiling: Option<&Ceiling>) -> Result<Response> {
     if this_machine_only(&request) {
         bail!("`carbon machine`, `carbon server` and `carbon routine` act on this machine alone — drop --machine");
     }
@@ -431,7 +431,7 @@ async fn on_machine(machine: &str, request: Request, ceiling: Option<&Ceiling>) 
     // Before anything leaves, so a reply lost on the way back still leaves
     // the delegation for its result to be pulled by.
     let bound = collect::bind(machine, &request).await?;
-    let drafts = crate::canvas_drafting::owner_of(&request).await;
+    let drafts = crate::canvas_drafting::say_first(machine, &request).await?;
     let result = async {
         // Before the receipt probe, which needs the machine answering too.
         if matches!(request, Request::CreateSession(_) | Request::StartDraft(_)) {

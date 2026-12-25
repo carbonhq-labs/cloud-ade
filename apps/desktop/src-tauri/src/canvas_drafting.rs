@@ -5,6 +5,9 @@
 //! server that runs it repeats every [`RENEW`] that it still works and says when it is done: that
 //! server has just reached this one, while this one may have no way back to it. One that never
 //! says so — older, gone, or asked from a terminal — leaves the quiet period to end the draft.
+//!
+//! The end is the one report that must arrive, or a stop of one turn covers the next: it is tried
+//! again, and goes ahead of the owner's next command.
 
 use crate::events::{AgentEvent, AgentEventPayload, BackgroundTask};
 use crate::harness::Harness;
@@ -21,6 +24,9 @@ pub(crate) const QUIET: Duration = if cfg!(test) { Duration::from_millis(1500) }
 /// One of these can go missing before [`QUIET`] is over.
 const RENEW: Duration = Duration::from_secs(40);
 
+/// How long a stop outlasts the last word from its owner's server, which may only be cut off.
+pub(crate) const VOUCHED: Duration = if cfg!(test) { Duration::from_millis(4500) } else { Duration::from_secs(30 * 60) };
+
 /// Claude Code opens a turn as soon as a subagent ends, to report on it. This spans the gap.
 const REPORT_BACK: Duration = if cfg!(test) { Duration::from_millis(500) } else { Duration::from_secs(10) };
 
@@ -34,6 +40,8 @@ struct Owner {
     /// a turn's end these only buy a quiet period.
     helpers: HashSet<String>,
     quiet_at: Option<Instant>,
+    /// Another server has said that it runs this one.
+    vouched: bool,
 }
 
 static OWNERS: LazyLock<Mutex<HashMap<String, Owner>>> = LazyLock::new(Default::default);
@@ -108,7 +116,7 @@ pub(crate) fn child_gone(owner: &str, child: usize) {
 
 /// Whether a turn or a listed subagent of `owner` runs here, which will end the draft itself.
 /// Read off the index: a turn's end holds the session's own lock while it waits on the draft's.
-async fn at_work(owner: &str) -> bool {
+pub(crate) async fn at_work(owner: &str) -> bool {
     subagents(owner)
         || crate::store::get_session_index_item(owner)
             .await
@@ -123,6 +131,10 @@ pub(crate) fn subagents(owner: &str) -> bool {
 
 pub(crate) async fn drafting(owner: &str) -> bool {
     lock_owners().get(owner).is_some_and(|owner| owner.quiet_at.is_some()) || at_work(owner).await
+}
+
+pub(crate) fn vouched(owner: &str) -> bool {
+    lock_owners().get(owner).is_some_and(|owner| owner.vouched)
 }
 
 /// Whether `owner` only counts as drafting for what it does without a turn.
@@ -198,70 +210,144 @@ pub(crate) fn stopped_work() {
     STOPPED_WORK.notify_waiters();
 }
 
+/// The owner is done, whatever it starts next: every machine told of it is to hear so.
+pub(crate) fn ended(_owner: &str) {
+    #[cfg(any(feature = "serve", feature = "desktop"))]
+    telling::mark_ended(_owner);
+}
+
 /// The other half: telling a machine whose canvas an agent of this one drafts on.
 #[cfg(any(feature = "serve", feature = "desktop"))]
 mod telling {
     use super::*;
     use carbon_proto::{canvas::CanvasCommand, Request};
     use serde_json::{json, Value};
+    use std::sync::Arc;
 
-    /// The machines being told, by owner, with how many commands went there.
-    static TELLING: LazyLock<Mutex<HashMap<(String, String), u64>>> = LazyLock::new(Default::default);
+    /// An end nobody heard is said again this often, for [`QUIET`]. After that the canvas's server
+    /// has worked it out alone, and only a stop there is left for the next command to clear.
+    const RETRY: Duration = if cfg!(test) { Duration::from_millis(300) } else { Duration::from_secs(5) };
 
-    /// The owner a forwarded command drafts for, where this server will know when it is done.
-    pub(crate) async fn owner_of(request: &Request) -> Option<String> {
-        let Request::Canvas(canvas) = request else { return None };
-        let CanvasCommand::Preview { session: Some(owner), .. } = &canvas.command else { return None };
-        at_work(owner).await.then(|| owner.clone())
+    type Key = (String, String);
+
+    /// What a machine was told of an owner. Kept once made: no entry means this server may have
+    /// restarted before it could say that an earlier turn ended.
+    #[derive(Default)]
+    struct Told {
+        commands: u64,
+        /// An end still to be said, and since when.
+        ended: Option<Instant>,
+        running: bool,
+        /// One report at a time, so that no command overtakes an end on its way.
+        turn: Arc<tokio::sync::Mutex<()>>,
+    }
+
+    static TELLING: LazyLock<Mutex<HashMap<Key, Told>>> = LazyLock::new(Default::default);
+
+    pub(super) fn mark_ended(owner: &str) {
+        for (_, told) in TELLING.lock().unwrap().iter_mut().filter(|((_, told), _)| told == owner) {
+            told.ended = Some(Instant::now());
+        }
+    }
+
+    /// Before a command goes to `machine`: any end of its owner's still to be said there, or that
+    /// would land on the draft the command makes. Answers the owner if this server runs it now.
+    pub(crate) async fn say_first(machine: &str, request: &Request) -> anyhow::Result<Option<String>> {
+        let Request::Canvas(canvas) = request else { return Ok(None) };
+        let CanvasCommand::Preview { session: Some(owner), .. } = &canvas.command else { return Ok(None) };
+        let working = at_work(owner).await;
+        let key = (machine.to_owned(), owner.clone());
+        if working {
+            let unknown = || Told { ended: Some(Instant::now()), ..Told::default() };
+            TELLING.lock().unwrap().entry(key.clone()).or_insert_with(unknown);
+        }
+        say_end(&key).await.map_err(anyhow::Error::msg)?;
+        Ok(working.then_some(key.1))
+    }
+
+    async fn say_end(key: &Key) -> Result<(), String> {
+        let Some(turn) = TELLING.lock().unwrap().get(key).map(|told| told.turn.clone()) else { return Ok(()) };
+        let _turn = turn.lock().await;
+        let Some(since) = TELLING.lock().unwrap()[key].ended else { return Ok(()) };
+        tell(key, false).await?;
+        let mut telling = TELLING.lock().unwrap();
+        let ended = &mut telling.get_mut(key).unwrap().ended;
+        // Not one marked meanwhile.
+        ended.take_if(|ended| *ended == since);
+        Ok(())
     }
 
     /// Keeps `machine` told of `owner` until it stops or has nothing left there.
     pub(crate) fn keep_told(machine: &str, owner: String) {
         let key = (machine.to_owned(), owner);
         let mut telling = TELLING.lock().unwrap();
-        if let Some(commands) = telling.get_mut(&key) {
-            *commands += 1;
-            return;
+        let told = telling.entry(key.clone()).or_default();
+        told.commands += 1;
+        if !std::mem::replace(&mut told.running, true) {
+            tokio::spawn(report(key));
         }
-        telling.insert(key.clone(), 0);
-        tokio::spawn(async move {
-            let mut told = Instant::now();
-            loop {
-                // Listening before the look, or a stop in between would wait for the next renewal.
-                let stop = STOPPED_WORK.notified();
-                tokio::pin!(stop);
-                stop.as_mut().enable();
-                let working = drafting(&key.1).await;
-                if working && told.elapsed() < RENEW {
-                    let _ = tokio::time::timeout_at(told + RENEW, stop).await;
-                    continue;
-                }
-                let commands = TELLING.lock().unwrap()[&key];
-                let answer = tell(&key.0, &key.1, working).await;
-                told = Instant::now();
-                let nothing_there = match answer {
-                    Ok(held) => held == Value::Bool(false),
-                    Err(error) => error.contains("unknown command"),
-                };
-                let mut telling = TELLING.lock().unwrap();
-                if (!working || nothing_there) && telling[&key] == commands {
-                    telling.remove(&key);
-                    return;
-                }
-            }
-        });
     }
 
-    async fn tell(machine: &str, owner: &str, working: bool) -> Result<Value, String> {
+    async fn report(key: Key) {
+        let mut renewed: Option<Instant> = None;
+        loop {
+            // Listening before the look, or a stop in between would wait for the next renewal.
+            let stop = STOPPED_WORK.notified();
+            tokio::pin!(stop);
+            stop.as_mut().enable();
+            let working = drafting(&key.1).await;
+            let (commands, ended) = {
+                let mut telling = TELLING.lock().unwrap();
+                let told = telling.get_mut(&key).unwrap();
+                if !working {
+                    told.ended.get_or_insert_with(Instant::now);
+                }
+                (told.commands, told.ended)
+            };
+            let over = if let Some(since) = ended {
+                if say_end(&key).await.is_err() && since.elapsed() < QUIET {
+                    tokio::time::sleep(RETRY).await;
+                    continue;
+                }
+                true
+            } else if let Some(next) = renewed.map(|at| at + RENEW).filter(|next| *next > Instant::now()) {
+                let _ = tokio::time::timeout_at(next, stop).await;
+                continue;
+            } else {
+                let turn = TELLING.lock().unwrap()[&key].turn.clone();
+                let _turn = turn.lock().await;
+                renewed = Some(Instant::now());
+                tell(&key, true).await == Ok(false)
+            };
+            let mut telling = TELLING.lock().unwrap();
+            let told = telling.get_mut(&key).unwrap();
+            // An end marked meanwhile is the next round's. One given up on is the next command's.
+            if over && told.commands == commands && (told.ended.is_none() || told.ended == ended) {
+                told.running = false;
+                return;
+            }
+        }
+    }
+
+    /// Whether anything of the owner's is held there. A server from before this command has
+    /// no use for it.
+    async fn tell((machine, owner): &Key, working: bool) -> Result<bool, String> {
         let saved = crate::machines::on(machine).await?;
         let args = json!({ "sessionId": owner, "working": working });
-        tokio::time::timeout(crate::machines::SWEEP, crate::machines::call(&saved, "canvas_owner_working", args))
-            .await
-            .unwrap_or_else(|_| Err("no answer".into()))
+        let answer = tokio::time::timeout(crate::machines::SWEEP, crate::machines::call(&saved, "canvas_owner_working", args)).await;
+        match answer.unwrap_or_else(|_| Err(format!("{} did not answer in time", saved.name))) {
+            Ok(held) => Ok(held != Value::Bool(false)),
+            Err(error) if error.contains("unknown command") => Ok(false),
+            Err(error) => Err(error),
+        }
     }
 
     /// What another server says of an owner it runs. Whether anything of that owner's is held here.
+    /// Never of one in this server's own index, whose work is known here.
     pub(crate) async fn told(owner: &str, working: bool) -> bool {
+        if crate::store::get_session_index_item(owner).await.is_ok_and(|item| item.is_some()) {
+            return false;
+        }
         if !working {
             crate::canvas_commands::rest_previews(owner).await;
             return false;
@@ -269,9 +355,11 @@ mod telling {
         let held = crate::canvas_commands::holds_for(owner).await;
         if held {
             hold(owner, QUIET);
+            lock_owners().entry(owner.to_owned()).or_default().vouched = true;
+            crate::canvas_commands::vouch_for_stops(owner);
         }
         held
     }
 }
 #[cfg(any(feature = "serve", feature = "desktop"))]
-pub(crate) use telling::{keep_told, owner_of, told};
+pub(crate) use telling::{keep_told, say_first, told};
