@@ -164,3 +164,31 @@ it("gives what the editor's own Group, Frame, Flip and stacking give", async () 
     expect(edit(doc, { op: "order", id: "b", to }).doc).toEqual(edited(["b"], api => api.reorder(to)));
   vi.unstubAllGlobals();
 });
+
+it("takes commands on a locked layer, keeps the lock, and names the locked ones in the reply", async () => {
+  const locked = (id, ...rest) => ({ ...layer(id, ...rest), locked: true });
+  const doc = documentWith(locked("a"), layer("b"), layer("f", "Frame"), locked("p", "Frame", "f"), layer("x", "Rectangle", "p"), layer("y", "Rectangle", "f"));
+  const locks = next => next.elements.filter(l => l.locked).map(l => l.id).toSorted().join("");
+  for (const args of [
+    { op: "order", id: "a", to: "front" }, { op: "order", id: "a", after: "b" }, { op: "flip", id: "a", direction: "horizontal" },
+    { op: "style", id: "b", also: ["a"], property: "opacity", value: "50%" }, { op: "rotate", id: "a", angle: 90 },
+    { op: "move", id: "a", x: 4, y: 4 }, { op: "rename", id: "a", name: "A" }, { op: "duplicate", id: "a" },
+  ]) {
+    const next = edit(doc, args);
+    expect(next.data.locked, args.op).toEqual(["a"]);
+    expect(locks(next.doc), args.op).toContain("ap");
+  }
+  expect(edit(doc, { op: "order", id: "a", to: "front" }).doc.elements.at(-1).id).toBe("a");
+  // One held by the frame round it, one added to that frame, and one that is gone after the edit.
+  expect(edit(doc, { op: "style", id: "x", property: "opacity", value: "50%" }).data).toEqual({ id: "x", locked: ["x"] });
+  expect(edit(doc, { op: "add", kind: "Rectangle", page, parent: "p" }).data.locked).toEqual(["p"]);
+  expect(edit(doc, { op: "remove", id: "y", also: ["p"] }).data.locked).toEqual(["p"]);
+  expect(edit(doc, { op: "style", id: "b", property: "opacity", value: "50%" }).data).toEqual({ id: "b" });
+  const effect = JSON.parse(run(raw(doc), JSON.stringify({ group: "effect", args: { op: "add", layer: "a", kind: "Shadow" } })));
+  expect(effect.data.locked).toEqual(["a"]);
+  for (const op of ["group", "frame"]) {
+    const { data, content } = JSON.parse(await render(raw(doc), command({ op, ids: ["a", "b"] }), "", [800, 600], ""));
+    const next = readDocument(content);
+    expect([data.locked, next.elements.find(l => l.id === data.ids[0]).locked, locks(next)], op).toEqual([["a"], undefined, "ap"]);
+  }
+});

@@ -5,6 +5,7 @@ import monoFaces from "@fontsource-variable/geist-mono/index.css?inline";
 import { boardLayerStyle, degrees, duplicateLayer, editedContent, localCssValue, readDocument, usesFlow } from "./document";
 import { checkCanvasImportSize } from "./canvasSave";
 import { execute } from "./documentCommands";
+import { lockNote } from "./layerStructure.js";
 import { alignedOffset, columnsValue, flowOf, gapPatch, paddingPatch, padPatch, rotated, sizingOf, switchFlow, withSizing } from "./layoutModel";
 import { changeShapeCount, isShapeTool, newShape } from "./shapeTools";
 import { pencilFit } from "./pencilFit";
@@ -25,8 +26,8 @@ function requireValue(ok, message) {
   if (!ok) throw Error(message);
 }
 
-function result(raw, doc, data) {
-  return JSON.stringify({ data, content: editedContent(raw, doc) });
+function result(raw, doc, data, locks) {
+  return JSON.stringify({ data: { ...data, ...locks }, content: editedContent(raw, doc) });
 }
 
 function selected(doc, id) {
@@ -53,7 +54,7 @@ function setCount(layer, count) {
 }
 
 function draw(raw, a) {
-  const doc = readDocument(raw);
+  const doc = readDocument(raw), locks = lockNote(doc, a);
   let layer;
   if (a.op === "shape") {
     requireValue(isShapeTool(a.kind), "Unknown shape.");
@@ -73,7 +74,7 @@ function draw(raw, a) {
     layer = drawnVector(a.page, a.parent, [path], 0, true);
   }
   doc.elements.push(layer);
-  return result(raw, doc, { id: layer.id });
+  return result(raw, doc, { id: layer.id }, locks);
 }
 
 function editPoint(doc, layer, paths, a) {
@@ -134,7 +135,7 @@ function effectEdit(raw, a) {
     requireValue(Number.isInteger(a.index) && rows[a.index], "Section index is out of range.");
     layer.effects = reorder(layer.effects, kinds, rows.indexOf(effect), a.index);
   }
-  return result(raw, doc, { id: effect.id });
+  return result(raw, doc, { id: effect.id }, lockNote(doc, a));
 }
 
 /**
@@ -178,7 +179,7 @@ function wrap(raw, doc, a, board) {
   requireValue(layers.every(l => l.page === layers[0].page), "Choose layers on one page.");
   const wrapped = wrapSelection(doc, layers[0].page, ids, board, a.op === "group" ? "Group" : "Frame",
     () => validateMeasurement(doc, layers, false));
-  return result(raw, fitPaths(wrapped.doc, doc), { ids: wrapped.ids });
+  return result(raw, fitPaths(wrapped.doc, doc), { ids: wrapped.ids }, lockNote(doc, a));
 }
 
 function apply(raw, command, input, board, parsed) {
@@ -223,6 +224,7 @@ function apply(raw, command, input, board, parsed) {
   if (group !== "export-svg" && !handled.includes(a.op)) return execute(raw, command, input);
 
   let doc = parsed ?? readDocument(raw);
+  const locks = lockNote(doc, a);
   const layer = selected(doc, a.id), parent = doc.elements.find(l => l.id === layer.parent);
   const update = fn => { doc = editLayer(doc, layer, fn); };
   const style = patch => update(l => ({ ...l, style: { ...l.style, ...patch } }));
@@ -334,7 +336,7 @@ function apply(raw, command, input, board, parsed) {
       break;
     }
   }
-  return result(raw, doc, { id: layer.id });
+  return result(raw, doc, { id: layer.id }, locks);
 }
 
 export function run(raw, command, input) {
@@ -344,11 +346,12 @@ export function run(raw, command, input) {
 export async function render(raw, command, input, size, location, font) {
   const doc = readDocument(raw);
   const { group, args } = JSON.parse(command);
+  const locks = lockNote(doc, args);
   if (group === "layer" && args.op === "duplicate") {
     const { elements, copies } = duplicateLayer(doc, args);
     doc.elements = elements;
     await checkCanvasImportSize(doc, location, true);
-    return result(raw, doc, { copies });
+    return result(raw, doc, { copies }, locks);
   }
   const fonts = document.createElement("style");
   fonts.textContent = sansFaces + legacySansFaces + monoFaces;
@@ -370,7 +373,7 @@ export async function render(raw, command, input, size, location, font) {
   if (group === "layer" && args.op === "html") {
     const ids = importHtml(doc, args);
     await checkCanvasImportSize(doc, location, true);
-    return result(raw, doc, { ids });
+    return result(raw, doc, { ids }, locks);
   }
   if (group === "layer" && args.op === "media") {
     const bytes = Uint8Array.fromBase64(input);
@@ -385,7 +388,7 @@ export async function render(raw, command, input, size, location, font) {
     layer.y = args.y ?? (height - parseFloat(layer.style.height)) / 2;
     doc.elements.push(...layers);
     await checkCanvasImportSize(doc, location, true);
-    return result(raw, doc, { id: root, layers: layers.map(l => l.id), dropped });
+    return result(raw, doc, { id: root, layers: layers.map(l => l.id), dropped }, locks);
   }
   return apply(raw, command, input, board, doc);
 }

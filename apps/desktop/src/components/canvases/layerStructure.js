@@ -18,6 +18,23 @@ function matchesGlob(name, pattern) {
   return j === glob.length;
 }
 
+// A layer is locked with the frame round it, which its own key doesn't say.
+function isLocked(layers, layer) {
+  for (let l = layer; l; l = layers.get(l.parent)) if (l.locked) return true;
+  return false;
+}
+
+/**
+ * What an edit's reply says of locks: `locked` lists the layers its arguments name that the user
+ * locked, or that sit in a locked frame. Read before the edit, which may remove one. The edit goes through.
+ */
+export function lockNote(doc, a) {
+  const layers = new Map(doc.elements.map(layer => [layer.id, layer]));
+  const named = new Set([a.id, ...(a.ids ?? []), ...(a.also ?? []), a.layer, a.parent, a.replace]);
+  const locked = [...named].filter(id => isLocked(layers, layers.get(id)));
+  return locked.length ? { locked } : {};
+}
+
 export function layerStructure(doc, a) {
   const layers = new Map(), children = new Map();
   for (const layer of doc.elements) {
@@ -31,10 +48,7 @@ export function layerStructure(doc, a) {
     return layer;
   };
   const direct = id => children.get(id) ?? [];
-  // A layer is locked with the frame round it, which its own key doesn't say.
-  const lock = layer => {
-    for (let l = layer; l; l = layers.get(l.parent)) if (l.locked) return { locked: true };
-  };
+  const lock = layer => (isLocked(layers, layer) ? { locked: true } : {});
   function summary(layer) {
     const { id, name, kind, style } = layer;
     const result = { id, name, kind, width: style.width, height: style.height, childCount: direct(id).length, ...lock(layer) };

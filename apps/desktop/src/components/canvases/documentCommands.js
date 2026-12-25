@@ -1,4 +1,4 @@
-import { layerStructure } from "./layerStructure.js";
+import { layerStructure, lockNote } from "./layerStructure.js";
 import { validRuns, styleRange } from "./textRuns.js";
 import { importFigma } from "./figmaImport.js";
 import { importSvg } from "./svgImport.js";
@@ -411,6 +411,7 @@ function strokeAction(doc, a) {
 export function execute(raw, command, input) {
   const doc = readDocument(raw);
   const { group, args } = JSON.parse(command);
+  const locks = ["layer", "effect", "token"].includes(group) ? lockNote(doc, args) : {};
   let data;
   switch (group) {
     case "export-svg":
@@ -474,5 +475,5 @@ export function execute(raw, command, input) {
       throw Error("Unknown document action.");
   }
   if (args.op === "list" || args.op === "presets" || (group === "comment" && args.op === "show")) return JSON.stringify({ data });
-  return JSON.stringify({ data, content: editedContent(raw, doc) });
+  return JSON.stringify({ data: { ...data, ...locks }, content: editedContent(raw, doc) });
 }
