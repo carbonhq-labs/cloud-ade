@@ -1,11 +1,14 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke, listen } from "@/lib/transport";
 import * as save from "./canvasSave";
 import { watchDocs } from "@/lib/servers";
 import { CanvasSession, openCanvasDocument, relocateCanvasDocument } from "./useCanvasDocument";
-import { newLayer, type Document } from "./document";
+import { canvasContent, newLayer, readDocument, type Document } from "./document";
+import * as drafts from "./draftMerge";
 import { mergeDraft } from "./draftMerge";
+import { openDocument } from "./openable";
 
 vi.mock("@/lib/transport", async (original) => ({
   ...await original<typeof import("@/lib/transport")>(),
@@ -388,6 +391,98 @@ it("ignores a read that an edit, its undo and their saves overtook", async () =>
   expect(session.get().doc).toBe(doc);
 });
 
+describe("a canvas the layers list damaged", () => {
+  const damaged = readFileSync(new URL("./fixtures/damaged/frame-stored-twice.canvas.json", import.meta.url), "utf8");
+  const rename = (d: Document): Document => ({ ...d, elements: d.elements.map((l) => (l.id === "title" ? { ...l, name: "Renamed" } : l)) });
+
+  // Past 512 KB the save goes through the worker, where there is one, and here through its fallback.
+  it.each([["small", damaged], ["large", damaged + " ".repeat(1 << 19)]])("changes on disk only with an edit, and undo puts the exact file back: %s", async (_, raw) => {
+    disk = raw;
+    const session = new CanvasSession(file);
+    await session.load();
+    expect(session.get()).toMatchObject({ error: "", repairs: [expect.stringContaining("“Header” was in the file twice"), expect.stringContaining("“Dot”"), expect.stringContaining("may be missing"), expect.stringContaining("damaged version back")] });
+    await session.flush();
+    expect(disk).toBe(raw);
+    session.change(rename);
+    await session.flush();
+    expect(readDocument(disk).elements.map((l) => l.id)).toEqual(["side", "dot", "header", "title"]);
+    session.travel(false);
+    await session.flush();
+    expect(disk).toBe(raw);
+    session.travel(true);
+    await session.flush();
+    expect(readDocument(disk).elements[3].name).toBe("Renamed");
+    expect(session.get().error).toBe("");
+    session.dismiss("repairs");
+    expect(session.get().repairs).toEqual([]);
+  });
+
+  it("says undo brings back a layer that another window's save lost, and it does", async () => {
+    const icon = newLayer("Frame", "page-1", "header", 10, 12);
+    const { doc } = openDocument(damaged);
+    disk = JSON.stringify({ ...doc, elements: [...doc.elements.map((l) => (l.id === "dot" ? { ...l, parent: "icon" } : l)), { ...icon, id: "icon", name: "Icon" }] });
+    const session = new CanvasSession(file);
+    await session.load();
+    expect(session.get().repairs).toEqual([]);
+    disk = damaged;
+    await session.load(true);
+    expect(session.get().repairs).toContain("Undo brings back “Icon”.");
+    session.travel(false);
+    await session.flush();
+    expect(readDocument(disk).elements.map((l) => l.id)).toContain("icon");
+  });
+
+  it("stays repaired through an edit and its undo once something else saved the repair", async () => {
+    disk = damaged;
+    const session = new CanvasSession(file);
+    await session.load();
+    const { doc } = openDocument(damaged);
+    disk = canvasContent(doc);
+    await session.load(true);
+    expect(session.get().repairs).toEqual([]);
+    session.change(rename);
+    await session.flush();
+    session.travel(false);
+    await session.flush();
+    expect(readDocument(disk)).toEqual(doc);
+  });
+
+  it("lets the turned-down edit's notice go when dismissed, and when the canvas closes", async () => {
+    const session = new CanvasSession(file);
+    await session.load();
+    const bad = (d: Document): Document => ({ ...d, elements: [newLayer("Text", "page-1", "gone", 0, 0)] });
+    const close = session.subscribe(() => {});
+    session.change(bad);
+    expect(session.get().refused).not.toBe("");
+    session.dismiss("refused");
+    expect(session.get().refused).toBe("");
+    session.change(bad);
+    close();
+    await Promise.resolve();
+    expect(session.get().refused).toBe("");
+  });
+
+  it("is not made by an edit: the canvas and the file stay at the last good version", async () => {
+    const session = new CanvasSession(file);
+    await session.load();
+    const box = newLayer("Rectangle", "page-1", null, 0, 0), label = newLayer("Text", "page-1", null, 0, 0);
+    session.change((d) => ({ ...d, elements: [box, label] }));
+    await session.flush();
+    const good = session.get().doc, saved = disk;
+    session.change((d) => ({ ...d, elements: [box, { ...label, parent: box.id }] }));
+    await session.flush();
+    expect(session.get()).toMatchObject({ error: "", refused: expect.stringContaining("Invalid layer hierarchy.") });
+    expect(session.get().doc).toBe(good);
+    expect(disk).toBe(saved);
+    await expect(session.importLayers("page-1", null, [box])).rejects.toThrow("Duplicate canvas identifiers.");
+    expect(session.get().doc).toBe(good);
+    session.change(background("red"));
+    expect(session.get().refused).toBe("");
+    await session.flush();
+    expect(JSON.parse(disk).pages[0].background).toBe("red");
+  });
+});
+
 describe("an unfinished draft", () => {
   const preview = JSON.stringify({ version: 1, pages: [{ id: "page-1", name: "Page 1", background: "blue" }], elements: [] });
   let draft: { base: string; waiting: string } | null;
@@ -530,7 +625,7 @@ describe("editing beside a draft", () => {
   const parse = (raw: string) => JSON.parse(raw) as Document;
   /** What the server does with a draft whose file moved on. */
   const rebase = () => {
-    if (draft && draft.base !== disk) draft = { ...draft, base: disk, content: JSON.stringify(mergeDraft(parse(draft.base), parse(draft.content), parse(disk))) };
+    if (draft && draft.base !== disk) draft = { ...draft, base: disk, content: JSON.stringify(mergeDraft(openDocument(draft.base).doc, parse(draft.content), openDocument(disk).doc)) };
   };
   /** An agent's `preview save`. */
   const agentSaves = () => {
@@ -616,6 +711,86 @@ describe("editing beside a draft", () => {
     session.travel(false);
     expect([at(session.get().doc, "home"), at(session.get().doc, "cart")]).toEqual([0, 9]);
     await session.flush();
+  });
+
+  /** `doc` as the old layers list could leave it, with "home" in the file twice. */
+  const doubled = (doc: Document) => JSON.stringify({ ...doc, elements: [...doc.elements, doc.elements.find((l) => l.id === "home")] });
+
+  it("takes an edit beside a draft on a damaged canvas, which the save then repairs", async () => {
+    disk = doubled(base);
+    draft = { base: disk, content: JSON.stringify(move("home", 50)(openDocument(disk).doc)) };
+    const session = await opened();
+    expect(session.get().repairs[0]).toContain("was in the file twice");
+    expect(session.edit(move("cart", 9)(shown(session)), shown(session))).toBe(true);
+    await session.flush();
+    expect([at(parse(disk), "home"), at(parse(disk), "cart")]).toEqual([0, 9]);
+    expect([at(shown(session), "home"), at(shown(session), "cart")]).toEqual([50, 9]);
+    agentSaves();
+    await session.load(true);
+    expect([at(readDocument(disk), "home"), at(readDocument(disk), "cart")]).toEqual([50, 9]);
+  });
+
+  it("merges a draft onto the damaged file an undo put back", async () => {
+    disk = doubled(base);
+    const damaged = disk;
+    draft = { base: disk, content: JSON.stringify(move("home", 50)(openDocument(disk).doc)) };
+    const session = await opened();
+    session.edit(move("cart", 9)(shown(session)), shown(session));
+    await session.flush();
+    session.travel(false);
+    await session.flush();
+    expect(disk).toBe(damaged);
+    await session.load(true);
+    expect(at(shown(session), "home")).toBe(50);
+    agentSaves();
+    await session.load(true);
+    expect(at(readDocument(disk), "home")).toBe(50);
+    expect(session.get().repairs).toEqual([]);
+  });
+
+  it("never writes old damage back over what an agent saved meanwhile", async () => {
+    disk = doubled(base);
+    draft = { base: disk, content: JSON.stringify(move("home", 50)(openDocument(disk).doc)) };
+    const session = await opened();
+    session.edit(move("cart", 9)(shown(session)), shown(session));
+    await session.flush();
+    // Back at the damaged version, but not saved yet when the agent's draft is.
+    session.travel(false);
+    agentSaves();
+    await session.flush();
+    expect(session.get().conflict).toBe(false);
+    expect([at(readDocument(disk), "home"), at(readDocument(disk), "cart")]).toEqual([50, 0]);
+    session.travel(false);
+    await session.flush();
+    expect(at(readDocument(disk), "home")).toBe(0);
+  });
+
+  it("asks rather than saves where the two together could not be opened again", async () => {
+    const session = await opened();
+    session.edit(move("cart", 9)(shown(session)), shown(session));
+    agentSaves();
+    const saved = disk;
+    const merged = vi.spyOn(drafts, "mergeEdits").mockImplementationOnce((_, mine) => ({ ...mine, elements: [...mine.elements, mine.elements[0]] }));
+    try {
+      await session.flush();
+      expect(merged).toHaveBeenCalledOnce();
+    } finally {
+      merged.mockRestore();
+    }
+    expect(session.get().conflict).toBe(true);
+    expect(disk).toBe(saved);
+    expect(() => readDocument(JSON.stringify(session.get().doc))).not.toThrow();
+  });
+
+  it("puts an edit still to save onto a file damaged under it, and claims nothing of the damaged version", async () => {
+    const session = await opened();
+    session.edit(move("cart", 9)(shown(session)), shown(session));
+    disk = doubled(move("home", 50)(base));
+    draft = null;
+    await session.flush();
+    expect(session.get().conflict).toBe(false);
+    expect([at(parse(disk), "home"), at(parse(disk), "cart")]).toEqual([50, 9]);
+    expect(session.get().repairs.join(" ")).toMatch(/in the file twice.*Your edit saves the repaired version\.$/);
   });
 
   it("still asks where both changed the same value", async () => {

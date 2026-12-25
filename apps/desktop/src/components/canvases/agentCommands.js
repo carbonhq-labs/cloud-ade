@@ -4,6 +4,7 @@ import legacySansFaces from "@fontsource-variable/geist/index.css?inline";
 import monoFaces from "@fontsource-variable/geist-mono/index.css?inline";
 import { boardLayerStyle, degrees, localCssValue, readDocument, usesFlow } from "./document";
 import { checkCanvasImportSize } from "./canvasSave";
+import { maybeLayerDamage, openDocument } from "./openable";
 import { batch } from "./batch.js";
 import { edit, reply } from "./documentCommands";
 import { alignedOffset, columnsValue, flowOf, gapPatch, paddingPatch, padPatch, rotated, sizingOf, switchFlow, withSizing } from "./layoutModel";
@@ -29,7 +30,7 @@ function requireValue(ok, message) {
 
 /** A draft put onto the canvas that was saved under it, by the same rules the editor follows. */
 export function merge(base, draft, saved) {
-  return reply(saved, { doc: mergeDraft(readDocument(base), readDocument(draft), readDocument(saved)) });
+  return reply(saved, { doc: mergeDraft(...[base, draft, saved].map(raw => openDocument(raw).doc)) });
 }
 
 function selected(doc, id) {
@@ -336,7 +337,7 @@ function apply(doc, command, input, board) {
   return { doc, data: { id: layer.id } };
 }
 
-export function run(raw, command, input) {
+function runSound(raw, command, input) {
   const doc = readDocument(raw);
   command = JSON.parse(command);
   if (command.group !== "batch") return reply(raw, apply(doc, command, input, null));
@@ -408,7 +409,37 @@ async function renderEdit(doc, command, input, board) {
   return apply(doc, command, input, board);
 }
 
-export async function render(raw, command, input, size, location, font) {
+/**
+ * What a command does to a canvas the layers list damaged: the same as to its repaired version, with
+ * the repairs in its reply. A sound canvas never gets here, so it is read once, and an edit refused
+ * for the same reason is thrown again.
+ */
+function retry(error, raw, attempt) {
+  if (!maybeLayerDamage(error)) throw error;
+  const { doc, repairs } = openDocument(raw);
+  if (!repairs.length) throw error;
+  const said = reply => typeof reply === "string" ? '{"repaired":' + JSON.stringify(repairs) + "," + reply.slice(1) : { ...reply, repaired: repairs };
+  const reply = attempt(JSON.stringify(doc));
+  return reply instanceof Promise ? reply.then(said) : said(reply);
+}
+
+export function run(raw, ...rest) {
+  try {
+    return runSound(raw, ...rest);
+  } catch (error) {
+    return retry(error, raw, sound => runSound(sound, ...rest));
+  }
+}
+
+export async function render(raw, ...rest) {
+  try {
+    return await renderSound(raw, ...rest);
+  } catch (error) {
+    return retry(error, raw, sound => renderSound(sound, ...rest));
+  }
+}
+
+async function renderSound(raw, command, input, size, location, font) {
   const doc = readDocument(raw);
   command = JSON.parse(command);
   const { group, args } = command;

@@ -382,7 +382,7 @@ pub(crate) async fn render_canvas(engine: &str, entry: &str, args: Value, size: 
                 })).await?
             };
             let bytes = reply["data"].as_str().ok_or("Missing canvas file")?;
-            return Ok(json!({"data":{"bytes":bytes}}).to_string());
+            return Ok(json!({"data":{"bytes":bytes},"repaired":value["repaired"]}).to_string());
         }
         value.as_str().map(str::to_owned).ok_or_else(|| "Missing Canvas renderer result".into())
     }.await;

@@ -1,0 +1,154 @@
+{
+  "version": 1,
+  "elements": [
+    {
+      "id": "box",
+      "page": "page-1",
+      "parent": null,
+      "kind": "Rectangle",
+      "name": "Box",
+      "text": "",
+      "x": 40,
+      "y": 30,
+      "effects": [
+        {
+          "id": "17a69d33-4fcd-4329-ae92-291358c42d11",
+          "kind": "Fill",
+          "enabled": true,
+          "fields": {
+            "type": "Solid",
+            "opacity": "100%",
+            "color": "#b9b9be",
+            "end": "#666666",
+            "angle": "90deg",
+            "image": "",
+            "fit": "cover"
+          }
+        }
+      ],
+      "style": {
+        "width": "120px",
+        "height": "80px",
+        "rotate": "0deg",
+        "opacity": "100%",
+        "borderRadius": "0px",
+        "mixBlendMode": "normal",
+        "overflow": "visible",
+        "display": "block",
+        "flexDirection": "column",
+        "alignItems": "flex-start",
+        "justifyContent": "flex-start",
+        "gap": "0px",
+        "padding": "0px",
+        "fontFamily": "system-ui",
+        "fontSize": "16px",
+        "fontWeight": "400",
+        "lineHeight": "1.4",
+        "letterSpacing": "0px",
+        "textAlign": "left"
+      }
+    },
+    {
+      "id": "over",
+      "page": "page-1",
+      "parent": null,
+      "kind": "Rectangle",
+      "name": "Over",
+      "text": "",
+      "x": 200,
+      "y": 30,
+      "effects": [
+        {
+          "id": "aab34b49-1c4b-4a8c-aedf-7f15d9fb394e",
+          "kind": "Fill",
+          "enabled": true,
+          "fields": {
+            "type": "Solid",
+            "opacity": "100%",
+            "color": "#b9b9be",
+            "end": "#666666",
+            "angle": "90deg",
+            "image": "",
+            "fit": "cover"
+          }
+        }
+      ],
+      "style": {
+        "width": "120px",
+        "height": "80px",
+        "rotate": "0deg",
+        "opacity": "100%",
+        "borderRadius": "0px",
+        "mixBlendMode": "normal",
+        "overflow": "visible",
+        "display": "block",
+        "flexDirection": "column",
+        "alignItems": "flex-start",
+        "justifyContent": "flex-start",
+        "gap": "0px",
+        "padding": "0px",
+        "fontFamily": "system-ui",
+        "fontSize": "16px",
+        "fontWeight": "400",
+        "lineHeight": "1.4",
+        "letterSpacing": "0px",
+        "textAlign": "left"
+      }
+    },
+    {
+      "id": "label",
+      "page": "page-1",
+      "parent": "box",
+      "kind": "Text",
+      "name": "Label",
+      "text": "Text",
+      "x": 20,
+      "y": 20,
+      "effects": [
+        {
+          "id": "f76e0db4-2229-4d7d-bdde-a5ab8c3c7d6a",
+          "kind": "Fill",
+          "enabled": true,
+          "fields": {
+            "type": "Solid",
+            "opacity": "100%",
+            "color": "#fafafa",
+            "end": "#666666",
+            "angle": "90deg",
+            "image": "",
+            "fit": "cover"
+          }
+        }
+      ],
+      "style": {
+        "width": "120px",
+        "height": "fit-content",
+        "rotate": "0deg",
+        "opacity": "100%",
+        "borderRadius": "0px",
+        "mixBlendMode": "normal",
+        "overflow": "visible",
+        "display": "block",
+        "flexDirection": "column",
+        "alignItems": "flex-start",
+        "justifyContent": "flex-start",
+        "gap": "0px",
+        "padding": "0px",
+        "fontFamily": "system-ui",
+        "fontSize": "16px",
+        "fontWeight": "400",
+        "lineHeight": "1.4",
+        "letterSpacing": "0px",
+        "textAlign": "left"
+      }
+    }
+  ],
+  "pages": [
+    {
+      "id": "page-1",
+      "name": "Page 1",
+      "background": "#282828"
+    }
+  ],
+  "tokens": []
+}
