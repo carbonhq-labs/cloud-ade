@@ -18,6 +18,7 @@ import { GRACE, recheckDomains } from "./domains.mjs";
 
 import pg from "pg";
 import { randomUUID } from "node:crypto";
+import { canvasContent } from "../desktop/src/components/canvases/model.js";
 
 async function isolatedDatabase() {
   const host = process.env.CARBON_TEST_PG_SOCKET;
@@ -602,7 +603,11 @@ test("two people and two independent Cloud Atoms edit one canvas, conflicting wr
   await join(guest);
   const { id: parent } = await owner.call("sharedWrite", { workspace, kind: "folder", title: "Design" });
   const { id } = await guest.call("sharedWrite", { workspace, parent, kind: "canvas", title: "Canvas" });
-  const read = async () => (await guest.call("sharedRead", { workspace, id })).body;
+  const read = async () => {
+    const { body } = await guest.call("sharedRead", { workspace, id });
+    assert.equal(body, canvasContent(JSON.parse(body)));
+    return body;
+  };
   const previous = await read();
   const edit = (values) => {
     const doc = JSON.parse(previous);
