@@ -3169,6 +3169,68 @@ export default () => {
     await openAll();
   });
 
+  await step("zoom menu", async () => {
+    const trigger = document.querySelector<HTMLElement>('[aria-label="Zoom options"]')!;
+    const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    const label = (el: HTMLElement) => el.firstChild!.textContent!;
+    const menu = async () => {
+      pointer(trigger, "pointerdown", center(trigger).x, center(trigger).y);
+      await until(() => items().length > 0);
+    };
+    const choose = async (name: string) => {
+      await menu();
+      items().find((i) => label(i) === name)!.click();
+      await until(() => !items().length);
+      await frame();
+    };
+    const middle = () => {
+      const r = board.getBoundingClientRect(), v = api().viewport.toCanvas(r.left + r.width / 2, r.top + r.height / 2);
+      return `${v.x.toFixed(1)}, ${v.y.toFixed(1)}`;
+    };
+    api().select([]);
+    await frame();
+    await menu();
+    ok("the percentage opens the zoom menu, its last row off with nothing selected",
+      items().map(label).join() === "Zoom in,Zoom out,Zoom to fit,Zoom to 50%,Zoom to 100%,Zoom to 200%,Zoom to selection" && items().at(-1)!.hasAttribute("data-disabled"), items().map(label).join());
+    key(document.activeElement!, "Escape");
+    await until(() => !items().length);
+    api().viewport.setViewport({ x: 100, y: 50, zoom: 1 });
+    const was = middle();
+    const seen: number[] = [];
+    for (const name of ["Zoom to 200%", "Zoom to 50%", "Zoom to 100%", "Zoom in", "Zoom out"]) {
+      await choose(name);
+      seen.push(Math.round(zoom() * 100));
+    }
+    ok("its rows zoom about the middle of the view", seen.join() === "200,50,100,125,100" && middle() === was, `${seen.join(", ")}; middle ${was} → ${middle()}`);
+    ok("and leave the keys on the board", document.activeElement === board, document.activeElement?.className);
+
+    const filled = (name: string) => {
+      const r = elOf(name).getBoundingClientRect(), b = board.getBoundingClientRect();
+      return { x: r.left + r.width / 2 - b.left - b.width / 2, y: r.top + r.height / 2 - b.top - b.height / 2, room: Math.min(b.width - r.width, b.height - r.height) };
+    };
+    const good = ({ x, y, room }: ReturnType<typeof filled>) => Math.abs(x) < 1.5 && Math.abs(y) < 1.5 && Math.abs(room - 128) < 2;
+    const say = (f: ReturnType<typeof filled>) => `off centre by ${f.x.toFixed(1)}, ${f.y.toFixed(1)}; ${f.room.toFixed(1)} left round it`;
+    await click(row("Mark"));
+    key(row("Mark"), "@", { shiftKey: true, code: "Digit2" });
+    await frame();
+    ok("⇧2 centres a small layer in auto layout, as near as the zoom goes", Math.hypot(filled("Mark").x, filled("Mark").y) < 1.5 && zoom() === 16, say(filled("Mark")) + ` at ${Math.round(zoom() * 100)}%`);
+    await click(row("Detail"));
+    // A French layout types the digit itself.
+    key(board, "2", { shiftKey: true, code: "Digit2" });
+    await frame();
+    ok("and with a frame", good(filled("Detail")), say(filled("Detail")));
+    await choose("Zoom to fit");
+    await choose("Zoom to selection");
+    ok("so does the menu's row", good(filled("Detail")), say(filled("Detail")));
+    api().select([]);
+    const still = JSON.stringify(api().viewport.get());
+    key(board, "@", { shiftKey: true, code: "Digit2" });
+    await frame();
+    ok("with nothing selected it does nothing", JSON.stringify(api().viewport.get()) === still);
+    api().fit();
+    await frame();
+  });
+
   // CBN-352's measurement, apart from step 9's so it runs alone: `?large=N&only=large-zoom`.
   await step("large-zoom", async () => {
     const n = doc().elements.filter((l) => l.page === "page-large").length;

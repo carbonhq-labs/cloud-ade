@@ -1003,6 +1003,14 @@ export const canvasEditor = definePrimitive({
       viewport.fit(bounds, { padding: 64, maxZoom: 1 });
     }
 
+    const focusBoard = () => (context.element("board") as HTMLElement | null | undefined)?.focus({ preventScroll: true });
+
+    /** Fills the view with the selection, however small: Figma's ⇧2. */
+    function zoomToSelection() {
+      const bounds = union(get().selected.map((key) => boundsOf(key).rect));
+      if (bounds) viewport.fit(bounds, { padding: 64, maxZoom: MAX_ZOOM });
+    }
+
     /**
      * Opens the page: at the view it last had, else fitted, unless it is huge. Fitted, a huge page
      * puts every layer on screen and the board draws them all, so it opens at 100% on its top-left.
@@ -1342,6 +1350,8 @@ export const canvasEditor = definePrimitive({
       },
       cancelDraw: () => context.store.set({ drawing: null }),
       fit,
+      zoomToSelection,
+      focusBoard,
       open,
       frameOf,
       /**
@@ -1555,7 +1565,7 @@ export const canvasEditor = definePrimitive({
       /** Filters the layers list by name; null closes its field, and the keys go back to the board. */
       search(query: string | null) {
         context.store.set({ query });
-        if (query === null) (context.element("board") as HTMLElement | null | undefined)?.focus({ preventScroll: true });
+        if (query === null) focusBoard();
       },
       /** Whether the layers list is on screen; a canvas beside a chat has none. */
       listed: () => !!context.element("tree"),
@@ -1579,9 +1589,9 @@ export const canvasEditor = definePrimitive({
         context.store.set({ renaming: null });
         if (next && was !== undefined && next !== was) commit(update(get().doc, key, (l) => ({ ...l, name: next })));
         if (!back) return;
-        const board = context.element("board") as HTMLElement | null | undefined;
-        const held = from?.isConnected && [board, context.element("tree")].some((el) => el?.contains(from));
-        (held ? (from as HTMLElement) : board)?.focus({ preventScroll: true });
+        const held = from?.isConnected && [context.element("board"), context.element("tree")].some((el) => el?.contains(from));
+        if (held) (from as HTMLElement).focus({ preventScroll: true });
+        else focusBoard();
       },
       edit: (editing: string | null) => context.store.set({ editing: frozen() || (editing && pinned(editing)) ? null : editing }),
       /** Stops editing this layer, or does nothing where another has been opened since. */
@@ -1716,6 +1726,8 @@ export const canvasEditor = definePrimitive({
         else if (event.key === "Escape" && selected.length) change("selected", parentsOf(get().doc, selected), { reason: "escape-key", event });
         else if (onLayers && selected.length && (matchesShortcut(event, "shift+h") || matchesShortcut(event, "shift+v"))) unpinned().length === selected.length && this.flip(letter === "h");
         else if (toolKey) this.setTool(toolKey);
+        // By the key's place too: ⇧2 types another character on most layouts, and a 2 on a French one.
+        else if (event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && (event.code === "Digit2" || event.key === "2") && selected.length) zoomToSelection();
         else if (!onLayers) return;
         else if (matchesShortcut(event, "mod+d")) this.duplicate();
         // Only with a selection: otherwise ⌘[ and ⌘] stay the app's, which go back and forward.

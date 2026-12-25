@@ -7,7 +7,7 @@ import { NumberInput, NumberInputControl, NumberInputScrubArea } from "@ui-sdk/r
 import { Select, SelectContent, SelectItem, SelectList, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import {
   AlignCenterHorizontal,
@@ -314,6 +314,14 @@ function Pages({ doc, page, api, locked }: { doc: Document; page: string; api: A
   );
 }
 
+/** Fits the page, once the reader agrees where that draws thousands of layers. */
+function fitPage(api: Api) {
+  const { doc, page } = api.view();
+  const count = doc.elements.filter((l) => l.page === page).length;
+  if (count > hugePage && !window.confirm(`This page has ${count.toLocaleString()} layers. Fitting them all on screen draws every one, which is slow. Fit anyway?`)) return;
+  api.fit();
+}
+
 function Tools({ tool, history, locked, api, extra }: { tool: Tool; history: { undo: boolean; redo: boolean }; locked: boolean; api: Api; extra?: ReactNode }) {
   const target = useContext(CanvasCommentTarget);
   const [picks, setPicks] = useState<Record<string, Tool>>({});
@@ -379,17 +387,12 @@ function Tools({ tool, history, locked, api, extra }: { tool: Tool; history: { u
         <ToolbarButton
           className="cs-tool"
           aria-label="Zoom to fit"
-          onClick={() => {
-            const { doc, page } = api.view();
-            const count = doc.elements.filter((l) => l.page === page).length;
-            if (count > hugePage && !window.confirm(`This page has ${count.toLocaleString()} layers. Fitting them all on screen draws every one, which is slow. Fit anyway?`)) return;
-            api.fit();
-          }}
+          onClick={() => fitPage(api)}
         >
           <Maximize size={16} />
         </ToolbarButton>
       </ToolbarGroup>
-      <Zoom />
+      <ZoomMenu />
     </Toolbar>
   );
 }
@@ -448,6 +451,57 @@ function VectorEditBar({ tool, api, locked }: { tool: Tool; api: Api; locked: bo
 
 function Zoom() {
   return usePart(canvasEditor, "zoom", {}, { className: "cs-zoom" }, "span");
+}
+
+/** The zoom percentage, and the menu it opens. */
+function ZoomMenu() {
+  const { api, selected } = useEditor();
+  // A pick moves the view and hands the keys to the board; a menu only closed gives them back to its button.
+  const picked = useRef(false);
+  const item = (label: string, keys: string, run: () => void, disabled = false) => (
+    <DropdownMenuItem disabled={disabled} onSelect={() => {
+      picked.current = true;
+      run();
+    }}>
+      {label}
+      {keys && <KbdGroup className="ml-auto"><Shortcut keys={keys} /></KbdGroup>}
+    </DropdownMenuItem>
+  );
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className="cs-zoom-menu" aria-label="Zoom options">
+          <Zoom />
+          <ChevronDown size={11} aria-hidden />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        side="bottom"
+        align="end"
+        sideOffset={8}
+        collisionPadding={8}
+        className="w-52"
+        aria-label="Zoom"
+        // React bubbles these to the editor's root, where Escape clears the selection.
+        onKeyDown={(e) => e.stopPropagation()}
+        onCloseAutoFocus={(e) => {
+          if (!picked.current) return;
+          picked.current = false;
+          e.preventDefault();
+          api.focusBoard();
+        }}
+      >
+        {item("Zoom in", "+", () => api.viewport.zoomBy(1.25))}
+        {item("Zoom out", "-", () => api.viewport.zoomBy(0.8))}
+        <DropdownMenuSeparator />
+        {item("Zoom to fit", "", () => fitPage(api))}
+        {item("Zoom to 50%", "", () => api.viewport.zoomTo(0.5))}
+        {item("Zoom to 100%", "0", () => api.viewport.zoomTo(1))}
+        {item("Zoom to 200%", "", () => api.viewport.zoomTo(2))}
+        {item("Zoom to selection", "⇧2", api.zoomToSelection, !selected.length)}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 function Board({ file }: { file: CanvasFile }) {

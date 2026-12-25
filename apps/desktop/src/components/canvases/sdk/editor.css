@@ -289,9 +289,21 @@ button.cs-fold:hover { color: var(--foreground); }
 }
 .cs-mirroring { display: flex; width: 100%; }
 .cs-mirroring .cs-icon { flex: 1; }
+.cs-zoom-menu {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 30px;
+  padding-right: 6px;
+  border-radius: var(--radius-md);
+  color: var(--muted-foreground);
+}
+.cs-zoom-menu:is(:hover, [data-state="open"]) { background: var(--muted); }
+.cs-zoom-menu:is(:hover, [data-state="open"]) .cs-zoom { color: var(--foreground); }
+.cs-zoom-menu:focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
 .cs-zoom {
   min-width: 44px;
-  padding: 0 6px;
+  padding: 0 0 0 6px;
   font-variant-numeric: tabular-nums;
   color: var(--muted-foreground);
   text-align: right;
