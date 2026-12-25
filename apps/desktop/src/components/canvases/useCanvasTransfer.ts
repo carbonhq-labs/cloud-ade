@@ -6,6 +6,7 @@ import type { FileBody } from "@/types/events";
 import type { CanvasSession } from "./useCanvasDocument";
 import type { CanvasCamera } from "./canvasCamera";
 import type { Layer, Document } from "./document";
+import { isLocked } from "./sdk/doc";
 import { importSvg } from "./svgImport.js";
 import { canvasBoardMetrics, measureExport } from "./measureExport";
 import { prepareCanvasSave } from "./canvasSave";
@@ -62,7 +63,7 @@ export function useCanvasTransfer({
     const board = (point?.board ?? root.current?.querySelector(surface.board))?.getBoundingClientRect();
     if (!page || !board || !sources.length || surface.locked) return;
     const view = camera.latest(),
-      parent = !point && selected?.kind === "Frame" ? selected : undefined;
+      parent = !point && selected?.kind === "Frame" && !(doc && isLocked(doc, selected.id)) ? selected : undefined;
     const parentElement =
       parent && root.current?.querySelector<HTMLElement>(`[data-layer="${CSS.escape(parent.id)}"]`);
     checkMediaBytes(sources.reduce((total, source) => total +

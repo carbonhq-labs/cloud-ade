@@ -3078,6 +3078,49 @@ export default () => {
     await frame();
   });
 
+  await step("locked layers", async () => {
+    const start = JSON.stringify(doc().elements);
+    const lock = (name: string) => row(name).querySelector<HTMLElement>("[data-lock]")!;
+    const press = async (name: string, extra: PointerEventInit = {}) => {
+      // By the point, as a person presses: a locked layer is not there to be hit.
+      const at = center(elOf(name));
+      const el = document.elementFromPoint(at.x, at.y)!;
+      for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) pointer(el, type, at.x, at.y, extra);
+      await frame();
+      return selectedNames().join();
+    };
+    await click(row("Hero"));
+    await click(lock("Home"));
+    ok("the lock in a row locks its layer without picking it", layer("Home").locked === true && selectedNames().join() === "Hero", selectedNames().join());
+    api().select([]);
+    await frame();
+    const reached = [await press("Home"), await press("Card"), await press("Card", { metaKey: true }), await press("Blob", { metaKey: true })];
+    ok("no press on the board picks it or what it holds", reached.every((n) => !n), reached.join(" / "));
+    const name = document.querySelector<HTMLElement>(`[data-name-of="${layer("Home").id}"] > span`)!;
+    const at = center(name);
+    ok("nor one on its name", !name.contains(document.elementFromPoint(at.x, at.y)));
+    ok("its children show they are held", !!row("Card").querySelector(".cs-held") && !lock("Card"));
+    await click(row("Home"));
+    ok("its row still picks it, with no handles", selectedNames().join() === "Home" && !document.querySelector(".cs-handle"), selectedNames().join());
+    const locked = JSON.stringify(doc().elements);
+    key(board, "ArrowRight");
+    key(board, "Delete");
+    await frame();
+    ok("arrows and Delete leave it alone, and a notice says why", JSON.stringify(doc().elements) === locked && /Unlock them/.test(document.querySelector(".cs-notice")?.textContent ?? ""), document.querySelector(".cs-notice")?.textContent ?? "no notice");
+    await new Promise((r) => setTimeout(r, 900));
+    ok("the lock is in the file", disk.read().elements.find((l) => l.name === "Home")?.locked === true);
+    await reopen();
+    await until(() => !!document.querySelector(".cs-board .cs-layer"));
+    await openAll();
+    ok("and there again once the canvas reopens", lock("Home").getAttribute("aria-label") === "Unlock");
+    await click(row("Home"));
+    key(row("Home"), "L", { metaKey: true, shiftKey: true, code: "KeyL" });
+    await frame();
+    ok("⇧⌘L unlocks it", !("locked" in layer("Home")) && JSON.stringify(doc().elements) === start);
+    api().select([]);
+    await frame();
+  });
+
   // CBN-352's measurement, apart from step 9's so it runs alone: `?large=N&only=large-zoom`.
   await step("large-zoom", async () => {
     const n = doc().elements.filter((l) => l.page === "page-large").length;

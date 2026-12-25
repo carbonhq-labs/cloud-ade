@@ -437,6 +437,7 @@ function checkDocument(doc, unchecked = doc?.elements) {
         (l.poster === undefined || (l.kind === "Video" && typeof l.poster === "string" && embeddedImage.test(l.poster))) &&
         (l.shape === undefined || (l.kind === "Vector" && ["Polygon", "Star"].includes(l.shape?.kind)
           && Number.isInteger(l.shape.count) && l.shape.count >= 3 && l.shape.count <= 1024)) &&
+        (l.locked === undefined || typeof l.locked === "boolean") &&
         (l.lockedRatio === undefined || (Number.isFinite(l.lockedRatio) && l.lockedRatio > 0)) &&
         strings(l.style) &&
         (l.style.scale === undefined || (!l.path && mirrorScales.has(l.style.scale))) &&

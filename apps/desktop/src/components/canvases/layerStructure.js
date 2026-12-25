@@ -31,16 +31,20 @@ export function layerStructure(doc, a) {
     return layer;
   };
   const direct = id => children.get(id) ?? [];
+  // A layer is locked with the frame round it, which its own key doesn't say.
+  const lock = layer => {
+    for (let l = layer; l; l = layers.get(l.parent)) if (l.locked) return { locked: true };
+  };
   function summary(layer) {
     const { id, name, kind, style } = layer;
-    const result = { id, name, kind, width: style.width, height: style.height, childCount: direct(id).length };
+    const result = { id, name, kind, width: style.width, height: style.height, childCount: direct(id).length, ...lock(layer) };
     if (kind === "Text") result.text = Array.from((layer.text ?? "").slice(0, 160)).slice(0, 80).join("");
     return result;
   }
   if (a.page != null && !doc.pages.some(page => page.id === a.page)) throw Error("Unknown page: " + a.page);
   if (a.op === "info") {
     const layer = get(a.id);
-    return { ...layer, parent: layer.parent ?? null, children: direct(layer.id).map(child => child.id) };
+    return { ...layer, ...lock(layer), parent: layer.parent ?? null, children: direct(layer.id).map(child => child.id) };
   }
   const inPage = layer => a.page == null || layer.page === a.page;
   if (a.op === "list") return direct(get(a.parent).id).filter(inPage).map(summary);

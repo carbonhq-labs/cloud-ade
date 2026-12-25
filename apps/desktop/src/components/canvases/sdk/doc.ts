@@ -95,6 +95,13 @@ export function ancestorsOf(doc: Document, id: string): string[] {
   return out;
 }
 
+/** Whether a layer is locked, itself or with a frame round it. */
+export function isLocked(doc: Document, id: string) {
+  const layers = byId(doc);
+  for (let l = layers.get(id); l; l = layers.get(l.parent ?? "")) if (l.locked) return true;
+  return false;
+}
+
 /** Drops keys whose ancestor is also listed, so a frame and its child never move twice. */
 export function topmost(doc: Document, keys: string[]) {
   const set = new Set(keys);
@@ -292,9 +299,9 @@ export function reparent(doc: Document, id: string, parent: string | null, index
   return { ...doc, elements: [...rest.slice(0, at), ...moving, ...rest.slice(at)] };
 }
 
-/** The topmost frame on the page holding a point, which a new layer made there goes into. */
+/** The topmost frame on the page holding a point, which a new layer made there goes into. A locked one takes none. */
 function hostAt(doc: Document, page: string, at: Point) {
-  const frames = doc.elements.filter((l) => l.page === page && l.kind === "Frame" && !l.parent);
+  const frames = doc.elements.filter((l) => l.page === page && l.kind === "Frame" && !l.parent && !l.locked);
   return [...frames].reverse().find((f) => {
     const b = boxOf(f);
     return at.x >= b.x && at.y >= b.y && at.x <= b.x + b.width && at.y <= b.y + b.height;

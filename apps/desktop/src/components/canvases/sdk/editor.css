@@ -195,6 +195,19 @@
 .cs-row[data-hovered] { box-shadow: inset 0 0 0 1px var(--ring); }
 .cs-row[data-selected] { background: color-mix(in srgb, var(--ring) 22%, transparent); }
 .cs-row[data-moving] { opacity: 0.5; }
+.cs-row .cs-row-end { display: flex; flex-shrink: 0; align-items: center; gap: 4px; margin-left: auto; overflow: visible; }
+.cs-lock {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-sm);
+}
+.cs-lock:hover:not(:disabled) svg { color: var(--foreground); }
+/* An open lock shows only on the row under the pointer; a closed one always. */
+.cs-lock[aria-pressed="false"] { opacity: 0; }
+.cs-row:hover .cs-lock:not(:disabled) { opacity: 1; }
+.cs-row .cs-held { width: 18px; opacity: 0.45; }
 .cs-fold {
   display: grid;
   flex-shrink: 0;
@@ -308,6 +321,10 @@ button.cs-fold:hover { color: var(--foreground); }
 .cs-layer[data-lifted] { will-change: transform; }
 /* `--px` is set on the layer itself while it is ringed; see `ringed` in primitive.ts. */
 .cs-layer[data-lassoed] { box-shadow: 0 0 0 var(--px) var(--ring); }
+/* A press on a locked layer reaches what lies under it, as in Figma. Ask still points at one. A path
+   takes presses through its own attribute, so it is named here. */
+.cs-board:not([data-tool="Ask"]) .cs-layer[data-locked] { pointer-events: none !important; }
+.cs-board:not([data-tool="Ask"]) .cs-layer[data-locked] .cs-vector path { pointer-events: none; }
 .cs-text { display: block; outline: none; min-width: 1ch; }
 .cs-text[contenteditable] { cursor: text; caret-color: currentColor; }
 .cs-vector { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
@@ -409,6 +426,7 @@ button.cs-fold:hover { color: var(--foreground); }
   pointer-events: auto;
   user-select: none;
 }
+.cs-frame-name[data-locked] > span { pointer-events: none; }
 .cs-frame-name[data-selected] > span { color: var(--select); }
 .cs-guide[data-axis="y"] { border-left: var(--px) solid var(--snap); translate: calc(-0.5 * var(--px)) 0; }
 .cs-guide[data-axis="x"] { border-top: var(--px) solid var(--snap); translate: 0 calc(-0.5 * var(--px)); }

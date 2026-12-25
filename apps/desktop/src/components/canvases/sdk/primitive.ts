@@ -17,7 +17,7 @@ import {
 } from "@ui-sdk/core";
 import { degrees, duplicateLayer, usesFlow, type Document, type Layer, type LayerKind } from "@/components/canvases/document";
 import { copyLayers, type PasteTarget } from "@/components/canvases/layerClipboard";
-import { toggleHidden } from "@/components/canvases/layerEdit";
+import { toggleHidden, toggleLocked } from "@/components/canvases/layerEdit";
 import { measureSelection, preservesFlow, rotatedBounds, selectionRoots, wrapLayers } from "@/components/canvases/layerSelection";
 import { pageLayers } from "@/components/canvases/pageLayers";
 import { isShapeTool, shapeGeometry, type ShapeTool } from "@/components/canvases/shapeTools";
@@ -41,6 +41,7 @@ import {
   byId,
   duplicate,
   inFlow,
+  isLocked,
   drawnLayer,
   fitPaths,
   remove,
@@ -269,6 +270,16 @@ export function stackingKey(event: Pick<KeyboardEvent, "key" | "code" | "metaKey
   if (typed || event.code === "BracketLeft") return mod ? "back" : "backward";
 }
 
+/**
+ * ⌘ and a letter, by the letter typed: on Dvorak the key where R sits is another chord. A layout with
+ * no Latin letters goes by the key's place.
+ */
+export function chord(event: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">, letter: string, shift = false) {
+  const typed = event.key.toLowerCase();
+  return (event.metaKey || event.ctrlKey) && !event.altKey && event.shiftKey === shift &&
+    (/^[a-z]$/.test(typed) ? typed === letter : event.code === "Key" + letter.toUpperCase());
+}
+
 export const handles: Exclude<ResizeHandle, "move">[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 
 /** How many guide lines the board keeps mounted; lines past it are not drawn. */
@@ -343,7 +354,7 @@ export const canvasEditor = definePrimitive({
       const { editing, page } = get();
       // An edit that lands answers whatever the last refusal said. A layer it took away is no longer
       // open, or undo would bring it back already entered.
-      context.store.set({ ...derive(doc, page), notice: "", ...(editing && !byId(doc).has(editing) && { editing: null }), ...extra });
+      context.store.set({ ...derive(doc, page), notice: "", ...(editing && (!byId(doc).has(editing) || isLocked(doc, editing)) && { editing: null }), ...extra });
       return true;
     }
     // A document the editor did not ask for: an undo, an agent's edit, a reload. Whatever
@@ -362,7 +373,7 @@ export const canvasEditor = definePrimitive({
         selected: kept(s.selected, onPage),
         building: kept(s.building, (id) => index.has(id)),
         tool,
-        editing: !locked && s.editing && onPage(s.editing) ? s.editing : null,
+        editing: !locked && s.editing && onPage(s.editing) && !isLocked(doc, s.editing) ? s.editing : null,
         hovered: s.hovered && onPage(s.hovered) ? s.hovered : null,
         agentTarget: s.agentTarget && index.has(s.agentTarget) ? s.agentTarget : null,
       });
@@ -378,7 +389,16 @@ export const canvasEditor = definePrimitive({
     const locked = (key: string) => get().building.includes(key);
     /** No edit lands while the owner has the document locked; `commit` is where every one of them passes. */
     const frozen = () => !!context.options().locked;
-    const fixed = (key: string) => frozen() || (key === SHARED ? get().selected : [key]).some(locked);
+    const fixed = (key: string) => frozen() || (key === SHARED ? get().selected : [key]).some((k) => locked(k) || pinned(k));
+    /** The reader locked this layer, or a frame round it: the board and its keys leave it alone. */
+    const pinned = (key: string) => isLocked(get().doc, key);
+    /** The selected layers no lock holds. Where one does, the notice says why nothing happened to it. */
+    function unpinned() {
+      const { selected } = get(),
+        free = selected.filter((key) => !pinned(key));
+      if (free.length < selected.length) context.store.set({ notice: "Locked layers were left as they are. Unlock them in the layers list first." });
+      return free;
+    }
     const boxes = (state: State) => {
       const out: Record<string, Box> = {};
       for (const l of state.doc.elements) if (l.page === state.page) out[l.id] = boxOf(l, measured.get(l.id));
@@ -741,7 +761,7 @@ export const canvasEditor = definePrimitive({
       const keys = moved
         ? onPage()
             .filter((l) => {
-              if (l.parent || locked(l.id) || l.style.visibility === "hidden") return false;
+              if (l.parent || l.locked || locked(l.id) || l.style.visibility === "hidden") return false;
               const box = pageBox(l, at);
               return box.left <= b.x && box.top <= b.y && box.right >= a.x && box.bottom >= a.y;
             })
@@ -897,7 +917,7 @@ export const canvasEditor = definePrimitive({
 
     /** Presses a layer. ⌘ takes a range in the layers list; on the board, which has no such order, it only picks. */
     function press(event: PointerEvent | MouseEvent, key: string, onBoard = false) {
-      if (locked(key)) return;
+      if (locked(key) || (onBoard && pinned(key))) return;
       const details = { reason: "item-press" as const, event };
       if (event.shiftKey) selection.toggle(key, details);
       else if (!onBoard && (event.metaKey || event.ctrlKey)) selection.extend(key, { ...details, from: get().selected.at(-1) ?? null });
@@ -941,7 +961,7 @@ export const canvasEditor = definePrimitive({
     }
 
     function nudge(dx: number, dy: number) {
-      const keys = topmost(get().doc, get().selected);
+      const keys = topmost(get().doc, unpinned());
       if (keys.length) move.moveBy(keys, dx, dy, { reason: "move-key" });
     }
 
@@ -1289,7 +1309,7 @@ export const canvasEditor = definePrimitive({
         const { doc, selected, tool } = get();
         const deeper = deeperAt(doc, selected, key);
         if (!deeper) return void (selected.includes(key) && opens(layers().get(key)) && this.edit(key));
-        if (tool === "select" && !locked(deeper)) selection.choose(deeper, { reason: "item-press", event });
+        if (tool === "select" && !locked(deeper) && !pinned(deeper)) selection.choose(deeper, { reason: "item-press", event });
       },
       /** Starts a drag with a drawing tool; the board follows it until the pointer lets go. */
       startDrawing(event: PointerEvent, el: Element) {
@@ -1518,7 +1538,7 @@ export const canvasEditor = definePrimitive({
         requestAnimationFrame(open);
       },
       setHovered: (hovered: string | null) => context.store.set({ hovered }),
-      edit: (editing: string | null) => context.store.set({ editing: frozen() ? null : editing }),
+      edit: (editing: string | null) => context.store.set({ editing: frozen() || (editing && pinned(editing)) ? null : editing }),
       /** Stops editing this layer, or does nothing where another has been opened since. */
       leave: (key: string) => void (get().editing === key && context.store.set({ editing: null })),
       /** Inspector writes. Typing into one field joins one undo step. */
@@ -1531,9 +1551,10 @@ export const canvasEditor = definePrimitive({
       undo: () => void (frozen() || context.options().onUndo?.()),
       redo: () => void (frozen() || context.options().onRedo?.()),
       remove() {
-        if (!get().selected.length) return;
+        const free = unpinned();
+        if (!free.length) return;
         keepFocus();
-        commit(remove(get().doc, get().selected), { selected: [] });
+        commit(remove(get().doc, free), { selected: get().selected.filter((key) => !free.includes(key)) });
       },
       /**
        * Wraps the selection in a new group or frame, measured off the board so layers that hug or
@@ -1543,7 +1564,7 @@ export const canvasEditor = definePrimitive({
       wrap(kind: "Group" | "Frame") {
         const { doc, page, selected } = get();
         const board = context.element("board") as HTMLElement | null | undefined;
-        if (selected.length < 2 || !board || frozen() || selected.some(locked)) return;
+        if (selected.length < 2 || !board || frozen() || selected.some(locked) || unpinned().length < selected.length) return;
         const all = layers();
         const tree = pageLayers(doc.elements, page);
         try {
@@ -1558,14 +1579,15 @@ export const canvasEditor = definePrimitive({
         }
       },
       duplicate() {
-        if (!get().selected.length) return;
-        const { doc, copies } = duplicate(get().doc, get().selected);
+        const free = unpinned();
+        if (!free.length) return;
+        const { doc, copies } = duplicate(get().doc, free);
         commit(doc, { selected: copies });
       },
       /** Moves the selection in front of or behind its siblings, in one undo step. */
       reorder(to: Order) {
         const { doc, selected } = get();
-        if (selected.some(locked)) return;
+        if (selected.some(locked) || unpinned().length < selected.length) return;
         const next = reorder(doc, selected, to);
         if (next !== doc) commit(next);
       },
@@ -1577,6 +1599,14 @@ export const canvasEditor = definePrimitive({
         if (context.element("board")?.contains(document.activeElement)) keepFocus();
         commit(toggleHidden(get().doc, new Set(selected)));
       },
+      /** Locks these layers, or unlocks them when all of them are. One locked with its frame waits for the frame. */
+      toggleLocked(keys = get().selected) {
+        const { doc } = get();
+        const own = keys.filter((key) => !ancestorsOf(doc, key).some((a) => byId(doc).get(a)?.locked));
+        if (own.some(locked)) return;
+        if (own.length) commit(toggleLocked(doc, new Set(own)));
+        else if (keys.length) context.store.set({ notice: "This layer is locked with the frame around it. Unlock the frame instead." });
+      },
       /** A drag, a lasso or a drawing is under way. */
       dragging() {
         const { moving, resizing, lasso, drawing, reordering } = get();
@@ -1587,7 +1617,7 @@ export const canvasEditor = definePrimitive({
         const { tool, editing } = get();
         const board = context.element("board");
         const key = onBoard && editing !== pressed ? pick(pressed) : pressed;
-        if ((tool !== "select" && tool !== "hand") || editing === key || locked(key)) return false;
+        if ((tool !== "select" && tool !== "hand") || editing === key || locked(key) || (onBoard && pinned(key))) return false;
         if (editing && board) blurEditing(board, editing);
         if (editing) context.store.set({ editing: null });
         // A bare event: the ⌃ of a Mac's ⌃-click would extend the selection.
@@ -1610,7 +1640,8 @@ export const canvasEditor = definePrimitive({
         const chosen = topmost(doc, selected);
         const first = layers().get(chosen[0]);
         const into = chosen.length === 1 && first?.kind === "Frame" && !first.group && !beside(first.id);
-        const parent = (into ? first.id : first?.parent) ?? null;
+        let parent = (into ? first.id : first?.parent) ?? null;
+        while (parent && pinned(parent)) parent = layers().get(parent)?.parent ?? null;
         if (parent) {
           const f = frameOf(parent);
           const inside = insideOf(parent), { x, y } = inside.origin;
@@ -1638,7 +1669,7 @@ export const canvasEditor = definePrimitive({
         else if (event.key === "Escape" && get().drawing) this.cancelDraw();
         else if (event.key === "Escape" && enteredReact()) this.edit(null);
         else if (event.key === "Escape" && selected.length) change("selected", parentsOf(get().doc, selected), { reason: "escape-key", event });
-        else if (onLayers && selected.length && (matchesShortcut(event, "shift+h") || matchesShortcut(event, "shift+v"))) this.flip(letter === "h");
+        else if (onLayers && selected.length && (matchesShortcut(event, "shift+h") || matchesShortcut(event, "shift+v"))) unpinned().length === selected.length && this.flip(letter === "h");
         else if (toolKey) this.setTool(toolKey);
         else if (!onLayers) return;
         else if (matchesShortcut(event, "mod+d")) this.duplicate();
@@ -1646,12 +1677,17 @@ export const canvasEditor = definePrimitive({
         else if (stacking && selected.length) this.reorder(stacking);
         // Figma's own chord, by code: ⌥ turns both letters into others on a Mac.
         else if (event.ctrlKey && event.altKey && !event.metaKey && !event.shiftKey && (event.code === "KeyH" || event.code === "KeyV") && spreadable(get().doc, selected).length)
-          this.distribute(event.code === "KeyH" ? "x" : "y");
+          unpinned().length === selected.length && this.distribute(event.code === "KeyH" ? "x" : "y");
         else if (matchesShortcut(event, "mod+shift+h") && selected.length) this.toggleHidden();
+        else if (chord(event, "l", true) && selected.length) this.toggleLocked();
         // By code: ⌥ turns G into another character on a Mac.
         // Only with something to wrap: otherwise ⌘G stays the app's, which opens a notification.
         else if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.code === "KeyG" && selected.length > 1) this.wrap(event.altKey ? "Frame" : "Group");
-        else if (matchesShortcut(event, "mod+a")) selection.toggleAll({ reason: "list-navigation", event });
+        else if (matchesShortcut(event, "mod+a")) {
+          const free = get().rows.map((r) => r.key).filter((key) => !pinned(key));
+          const all = free.every((key) => selected.includes(key));
+          change("selected", all ? selected.filter((key) => !free.includes(key)) : [...new Set([...selected, ...free])], { reason: "list-navigation", event });
+        }
         else if (event.key === "Backspace" || event.key === "Delete") this.remove();
         else if (event.key === " " && !event.repeat) context.store.set({ panning: true });
         else if (event.key === "Enter" && selected.length === 1 && opens(layers().get(selected[0]))) this.edit(selected[0]);
@@ -1833,7 +1869,7 @@ export const canvasEditor = definePrimitive({
     // the name turns with it; only the name takes presses, which select and drag the frame.
     frameName: slot<{ value: string }>({
       props: { value: "string" },
-      attrs: (s: State, { key }) => ({ "aria-hidden": "true", "data-name-of": key, "data-selected": s.selected.includes(key) ? "" : undefined }),
+      attrs: (s: State, { key }) => ({ "aria-hidden": "true", "data-name-of": key, "data-selected": s.selected.includes(key) ? "" : undefined, "data-locked": byId(s.doc).get(key)?.locked ? "" : undefined }),
       bind: (_el, { api, key }) => api.watchName(key),
       live: live((s: State, { api, key }) => {
         // The agent's name chip takes the same corner while it works on this frame.
@@ -1917,8 +1953,8 @@ export const canvasEditor = definePrimitive({
       bind: (el, part) => part.api.tree.bind(el, part.key),
       on: {
         pointerdown: (event, { api, key }) => {
-          // The fold chevron opens and closes; it neither selects nor drags.
-          if ((event.target as Element).closest?.("[data-fold]") || menuPress(event as PointerEvent)) return;
+          // The fold chevron opens and closes, and the lock locks; neither selects nor drags.
+          if ((event.target as Element).closest?.("[data-fold], [data-lock]") || menuPress(event as PointerEvent)) return;
           api.press(event as PointerEvent, key);
           api.tree.pointerdown(event as PointerEvent, key);
         },

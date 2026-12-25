@@ -19,6 +19,8 @@ import {
   FlipHorizontal2,
   FlipVertical2,
   Link2,
+  Lock,
+  LockOpen,
   Unlink,
   Radius,
   AlignCenterVertical,
@@ -97,7 +99,7 @@ import { editLayers } from "../layerEdit";
 import { IconButton } from "../PaintRow";
 import { withDimension } from "./transform";
 import { layerOrientation } from "../canvasCamera";
-import { ancestorsOf, byId, childrenOf, inFlow, sized, soleLayer, update, type ShownRow } from "./doc";
+import { ancestorsOf, byId, childrenOf, inFlow, isLocked, sized, soleLayer, update, type ShownRow } from "./doc";
 import { plainText, selectionIn, withoutFiller } from "./editableText";
 import { editText, segments, spanStyle } from "../textRuns.js";
 import { TypographySection } from "../InspectorTypography";
@@ -500,7 +502,7 @@ function Board({ file }: { file: CanvasFile }) {
   const currentPage = doc.pages.find((p) => p.id === page);
   const background = currentPage && `color-mix(in srgb, ${resolve(currentPage.background, doc.tokens)} ${percent(resolve(currentPage.opacity ?? "100%", doc.tokens))}, transparent)`;
   const leaveAsk = useCallback(() => api.setTool("select"), [api]);
-  const resizable = selected.length > 0 && !editing;
+  const resizable = selected.length > 0 && !editing && !selected.some((id) => isLocked(doc, id));
   function hit(x: number, y: number) {
     const root = board.current;
     if (!root) return null;
@@ -873,7 +875,7 @@ export const LayerNode = memo(function LayerNode({
   const sizesItself = !sized(layer, "width") || !sized(layer, "height");
   const attach = useCallback((el: HTMLDivElement | null) => (el ? api?.attach(el, layer.id, sizesItself) : undefined), [api, layer.id, sizesItself]);
   return (
-    <div ref={attach} className="cs-layer" style={style} tabIndex={-1} data-layer={layer.id} data-kind={layer.kind} data-idle-clip={slackAttribute(slack)} data-place={order}>
+    <div ref={attach} className="cs-layer" style={style} tabIndex={-1} data-layer={layer.id} data-kind={layer.kind} data-locked={layer.locked ? "" : undefined} data-idle-clip={slackAttribute(slack)} data-place={order}>
       {children}
     </div>
   );
@@ -1101,15 +1103,16 @@ function Rows({ rows, doc, selected }: { rows: ShownRow[]; doc: Document; select
       {range.start > 0 && <div aria-hidden style={{ height: range.start * rowHeight, flexShrink: 0 }} />}
       {rows.slice(range.start, end).map((r) => {
         const layer = layers.get(r.key);
-        return layer ? <Row key={r.key} layer={layer} row={r} /> : null;
+        return layer ? <Row key={r.key} layer={layer} row={r} held={!!layer.parent && isLocked(doc, layer.parent)} /> : null;
       })}
       {end < rows.length && <div aria-hidden style={{ height: (rows.length - end) * rowHeight, flexShrink: 0 }} />}
     </div>
   );
 }
 
-function Row({ layer, row }: { layer: Layer; row: ShownRow }) {
-  const { api } = useEditor();
+/** `held` says a frame round the layer is locked, which locks the layer with it. */
+function Row({ layer, row, held }: { layer: Layer; row: ShownRow; held: boolean }) {
+  const { api, locked } = useEditor();
   const Icon = layer.kind === "Frame" ? flowGlyph[flowOf(layer.style)] : glyph[layer.kind];
   return usePart(
     canvasEditor,
@@ -1132,7 +1135,17 @@ function Row({ layer, row }: { layer: Layer; row: ShownRow }) {
           )}
           <Icon width={13} height={13} aria-hidden />
           <span>{layer.name}</span>
-          {layer.style.visibility === "hidden" && <EyeOff className="ml-auto" size={13} aria-label="Hidden" />}
+          <span className="cs-row-end">
+            {layer.style.visibility === "hidden" && <EyeOff size={13} aria-label="Hidden" />}
+            {held ? (
+              <Lock size={12} className="cs-held" aria-label="Locked with its frame" />
+            ) : (
+              <button type="button" className="cs-lock" data-lock tabIndex={-1} aria-label={layer.locked ? "Unlock" : "Lock"} aria-pressed={!!layer.locked} disabled={locked}
+                onClick={() => api.toggleLocked([layer.id])}>
+                {layer.locked ? <Lock size={12} aria-hidden /> : <LockOpen size={12} aria-hidden />}
+              </button>
+            )}
+          </span>
         </>
       ),
     },

@@ -1,8 +1,8 @@
 import { useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, BringToFront, Copy, CopyPlus, Eye, EyeOff, Group, SendToBack, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, BringToFront, Copy, CopyPlus, Eye, EyeOff, Group, Lock, LockOpen, SendToBack, Trash2 } from "lucide-react";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { KbdGroup } from "@/components/ui/kbd";
-import { byId } from "./doc";
+import { byId, isLocked } from "./doc";
 import { Shortcut, useEditorState } from "./parts";
 import { useTransfer } from "./Transfer";
 
@@ -78,19 +78,24 @@ function LayerMenuItems() {
   const { api, doc, selected, locked } = useEditorState();
   const { copyLayers } = useTransfer();
   const hidden = selected.some((id) => byId(doc).get(id)?.style.visibility === "hidden");
+  const pinned = selected.filter((id) => isLocked(doc, id));
+  const some = pinned.length > 0,
+    all = pinned.length === selected.length;
+  const unlock = selected.every((id) => byId(doc).get(id)?.locked);
   return (
     <>
-      <Item label="Bring to front" keys="⌘]" icon={<BringToFront />} disabled={locked} onSelect={() => api.reorder("front")} />
-      <Item label="Bring forward" keys="]" icon={<ArrowUp />} disabled={locked} onSelect={() => api.reorder("forward")} />
-      <Item label="Send backward" keys="[" icon={<ArrowDown />} disabled={locked} onSelect={() => api.reorder("backward")} />
-      <Item label="Send to back" keys="⌘[" icon={<SendToBack />} disabled={locked} onSelect={() => api.reorder("back")} />
+      <Item label="Bring to front" keys="⌘]" icon={<BringToFront />} disabled={locked || some} onSelect={() => api.reorder("front")} />
+      <Item label="Bring forward" keys="]" icon={<ArrowUp />} disabled={locked || some} onSelect={() => api.reorder("forward")} />
+      <Item label="Send backward" keys="[" icon={<ArrowDown />} disabled={locked || some} onSelect={() => api.reorder("backward")} />
+      <Item label="Send to back" keys="⌘[" icon={<SendToBack />} disabled={locked || some} onSelect={() => api.reorder("back")} />
       <Separator />
       <Item label="Copy" keys="⌘C" icon={<Copy />} onSelect={copyLayers} />
-      <Item label="Duplicate" keys="⌘D" icon={<CopyPlus />} disabled={locked} onSelect={api.duplicate} />
-      <Item label="Group" keys="⌘G" icon={<Group />} disabled={locked || selected.length < 2} onSelect={() => api.wrap("Group")} />
+      <Item label="Duplicate" keys="⌘D" icon={<CopyPlus />} disabled={locked || all} onSelect={api.duplicate} />
+      <Item label="Group" keys="⌘G" icon={<Group />} disabled={locked || some || selected.length < 2} onSelect={() => api.wrap("Group")} />
       <Item label={hidden ? "Show" : "Hide"} keys="⇧⌘H" icon={hidden ? <Eye /> : <EyeOff />} disabled={locked} onSelect={api.toggleHidden} />
+      <Item label={unlock ? "Unlock" : "Lock"} keys="⇧⌘L" icon={unlock ? <LockOpen /> : <Lock />} disabled={locked} onSelect={() => api.toggleLocked()} />
       <Separator />
-      <Item label="Delete" keys="⌫" icon={<Trash2 />} disabled={locked} destructive onSelect={api.remove} />
+      <Item label="Delete" keys="⌫" icon={<Trash2 />} disabled={locked || all} destructive onSelect={api.remove} />
     </>
   );
 }
