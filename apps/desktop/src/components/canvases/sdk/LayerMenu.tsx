@@ -1,0 +1,96 @@
+import { useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, BringToFront, Copy, CopyPlus, Eye, EyeOff, Group, SendToBack, Trash2 } from "lucide-react";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
+import { KbdGroup } from "@/components/ui/kbd";
+import { byId } from "./doc";
+import { Shortcut, useEditorState } from "./parts";
+import { useTransfer } from "./Transfer";
+
+/** The layer under a right-click: one on the board, a frame's name, a resize handle or a row in the layers list. */
+function layerAt(target: Element, selected: string[]) {
+  if (target.closest(".cs-handle")) return selected[0];
+  const el = target.closest<HTMLElement>("[data-layer], [data-name-of], [data-row]");
+  return el?.dataset.layer ?? el?.dataset.nameOf ?? el?.dataset.row;
+}
+
+/**
+ * The right-click menu for every layer inside `children`, which takes the trigger's props. A
+ * right-click anywhere else in there, such as in the composer over the stage, stays the webview's.
+ */
+export function LayerMenu({ children }: { children: ReactElement }) {
+  const { api, selected } = useEditorState();
+  const [open, setOpen] = useState(false);
+  // The trigger also opens on a long press of a pen, which picked no layer.
+  const picked = useRef(false);
+  const from = useRef<{ row: HTMLElement | null; board: HTMLElement | null }>(null);
+  const pick = (event: MouseEvent) => {
+    const target = event.target as Element;
+    const key = layerAt(target, selected);
+    picked.current = !!key && api.pickForMenu(key);
+    if (!picked.current) return event.stopPropagation();
+    from.current = {
+      row: target.closest<HTMLElement>("[data-row]"),
+      board: target.closest(".cs-app")?.querySelector<HTMLElement>(".cs-board") ?? null,
+    };
+  };
+  return (
+    <ContextMenu
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next && picked.current);
+        picked.current = false;
+      }}
+    >
+      <ContextMenuTrigger asChild onContextMenuCapture={pick}>
+        {children}
+      </ContextMenuTrigger>
+      <ContextMenuContent
+        className="w-52"
+        aria-label="Layer"
+        // React bubbles these to the editor's root, where Escape clears the selection and letters pick tools.
+        onKeyDown={(e) => e.stopPropagation()}
+        // Undo and the layer keys answer from the board or a row, and a row may have gone with its layer.
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          const { row, board } = from.current ?? {};
+          (row?.isConnected ? row : board)?.focus({ preventScroll: true });
+        }}
+      >
+        <LayerMenuItems />
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+function LayerMenuItems() {
+  const { api, doc, selected, locked } = useEditorState();
+  const { copyLayers } = useTransfer();
+  const hidden = selected.some((id) => byId(doc).get(id)?.style.visibility === "hidden");
+  return (
+    <>
+      <Item label="Bring to front" keys="⌘]" icon={<BringToFront />} disabled={locked} onSelect={() => api.reorder("front")} />
+      <Item label="Bring forward" keys="]" icon={<ArrowUp />} disabled={locked} onSelect={() => api.reorder("forward")} />
+      <Item label="Send backward" keys="[" icon={<ArrowDown />} disabled={locked} onSelect={() => api.reorder("backward")} />
+      <Item label="Send to back" keys="⌘[" icon={<SendToBack />} disabled={locked} onSelect={() => api.reorder("back")} />
+      <Separator />
+      <Item label="Copy" keys="⌘C" icon={<Copy />} onSelect={copyLayers} />
+      <Item label="Duplicate" keys="⌘D" icon={<CopyPlus />} disabled={locked} onSelect={api.duplicate} />
+      <Item label="Group" keys="⌘G" icon={<Group />} disabled={locked || selected.length < 2} onSelect={() => api.wrap("Group")} />
+      <Item label={hidden ? "Show" : "Hide"} keys="⇧⌘H" icon={hidden ? <Eye /> : <EyeOff />} disabled={locked} onSelect={api.toggleHidden} />
+      <Separator />
+      <Item label="Delete" keys="⌫" icon={<Trash2 />} disabled={locked} destructive onSelect={api.remove} />
+    </>
+  );
+}
+
+const Separator = () => <div className="-mx-1 my-1 h-px bg-border" role="separator" />;
+
+function Item({ label, keys, icon, disabled, destructive, onSelect }: { label: string; keys: string; icon: ReactNode; disabled?: boolean; destructive?: boolean; onSelect: () => void }) {
+  return (
+    <ContextMenuItem className="text-ui" variant={destructive ? "destructive" : "default"} disabled={disabled} onSelect={() => onSelect()}>
+      {icon}
+      {label}
+      <KbdGroup className="ml-auto"><Shortcut keys={keys} /></KbdGroup>
+    </ContextMenuItem>
+  );
+}

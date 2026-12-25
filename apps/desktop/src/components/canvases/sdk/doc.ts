@@ -217,6 +217,57 @@ export function duplicate(doc: Document, ids: string[]): { doc: Document; copies
   return { doc: { ...doc, elements }, copies };
 }
 
+export type Order = "front" | "forward" | "backward" | "back";
+
+/**
+ * Restacks layers among their siblings, each with its children; later siblings paint in front. A step
+ * passes one unchosen sibling, so layers chosen together keep their own order. Answers `doc` itself
+ * when nothing moves, so a layer already in front makes no undo step.
+ */
+export function reorder(doc: Document, ids: string[], to: Order): Document {
+  const chosen = new Set(topmost(doc, ids));
+  let elements = doc.elements;
+  const layers = byId(doc);
+  // One of the chosen layers for each parent they sit in.
+  const groups = new Map<string, Layer>();
+  for (const id of chosen) {
+    const l = layers.get(id);
+    if (l) groups.set(l.parent ?? "page:" + l.page, l);
+  }
+  for (const { page, parent } of groups.values()) {
+    const siblings = elements.filter((l) => l.page === page && l.parent === parent);
+    const next = restacked(siblings, (l) => chosen.has(l.id), to);
+    if (next.every((l, i) => l === siblings[i])) continue;
+    // Each sibling moves with everything inside it, so a parent still comes before its children.
+    const blocks = new Map<string, Layer[]>(siblings.map((l) => [l.id, []]));
+    const owners = new Map<string, string | undefined>(siblings.map((l) => [l.id, l.id]));
+    const owner = (id: string): string | undefined => {
+      if (!owners.has(id)) {
+        const above = layers.get(id)?.parent;
+        owners.set(id, above ? owner(above) : undefined);
+      }
+      return owners.get(id);
+    };
+    for (const l of elements) blocks.get(owner(l.id) ?? "")?.push(l);
+    const at = elements.findIndex((l) => owner(l.id));
+    const rest = elements.filter((l) => !owner(l.id));
+    elements = [...rest.slice(0, at), ...next.flatMap((l) => blocks.get(l.id)!), ...rest.slice(at)];
+  }
+  return elements === doc.elements ? doc : { ...doc, elements };
+}
+
+function restacked(siblings: Layer[], chosen: (l: Layer) => boolean, to: Order) {
+  const out = [...siblings];
+  if (to === "front" || to === "back") {
+    const moving = out.filter(chosen), rest = out.filter((l) => !chosen(l));
+    return to === "front" ? [...rest, ...moving] : [...moving, ...rest];
+  }
+  const step = to === "forward" ? 1 : -1;
+  for (let i = to === "forward" ? out.length - 2 : 1; out[i]; i -= step)
+    if (chosen(out[i]) && !chosen(out[i + step])) [out[i], out[i + step]] = [out[i + step], out[i]];
+  return out;
+}
+
 /**
  * Moves a layer under a new parent at `index` among its siblings. Keeps it where it
  * was on the page, since the tree changes nesting, not position.

@@ -17,9 +17,11 @@ import {
 } from "@ui-sdk/core";
 import { degrees, duplicateLayer, usesFlow, type Document, type Layer, type LayerKind } from "@/components/canvases/document";
 import { copyLayers, type PasteTarget } from "@/components/canvases/layerClipboard";
+import { toggleHidden } from "@/components/canvases/layerEdit";
 import { measureSelection, preservesFlow, selectionRoots, wrapLayers } from "@/components/canvases/layerSelection";
 import { pageLayers } from "@/components/canvases/pageLayers";
 import { isShapeTool, shapeGeometry, type ShapeTool } from "@/components/canvases/shapeTools";
+import { IS_MAC } from "@/lib/platform";
 import {
   alignedOffset,
   flowOf,
@@ -42,6 +44,7 @@ import {
   drawnLayer,
   fitPaths,
   remove,
+  reorder,
   reparent,
   rowsOf,
   shownRows,
@@ -51,6 +54,7 @@ import {
   withBoxes,
   withPositions,
   type Box,
+  type Order,
   type Point,
   type Row,
   type ShownRow,
@@ -237,6 +241,22 @@ const toolKeys: Record<string, Tool> = {
   c: "Ask", v: "select", h: "hand", f: "Frame", r: "Rectangle", t: "Text",
   p: "Pen", "⇧p": "Pencil", l: "Line", "⇧l": "Arrow", o: "Ellipse",
 };
+
+/** A press that opens the right-click menu, so it neither picks nor drags: ⌃-click is one on a Mac. */
+const menuPress = (event: PointerEvent) => event.button === 2 || (IS_MAC && event.button === 0 && event.ctrlKey);
+
+/**
+ * The stacking `]` and `[` ask for. Read by the key's place too, since many layouts have no bracket
+ * there, but never off a + or -, which zoom. ⌥ is how some layouts type a bracket; with ⌘ it is the
+ * app's chord for the side tabs.
+ */
+export function stackingKey(event: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">): Order | undefined {
+  const mod = event.metaKey || event.ctrlKey;
+  const typed = event.key === "]" || event.key === "[";
+  if (event.shiftKey || (event.altKey && (mod || !typed)) || (!typed && /^[-+=]$/.test(event.key))) return;
+  if (typed ? event.key === "]" : event.code === "BracketRight") return mod ? "front" : "forward";
+  if (typed || event.code === "BracketLeft") return mod ? "back" : "backward";
+}
 
 export const handles: Exclude<ResizeHandle, "move">[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 
@@ -1405,6 +1425,29 @@ export const canvasEditor = definePrimitive({
         const { doc, copies } = duplicate(get().doc, get().selected);
         commit(doc, { selected: copies });
       },
+      /** Moves the selection in front of or behind its siblings, in one undo step. */
+      reorder(to: Order) {
+        const { doc, selected } = get();
+        if (selected.some(locked)) return;
+        const next = reorder(doc, selected, to);
+        if (next !== doc) commit(next);
+      },
+      /** Hides the selection, or shows it when any of it is hidden. */
+      toggleHidden() {
+        const { doc, selected } = get();
+        if (selected.length && !selected.some(locked)) commit(toggleHidden(doc, new Set(selected)));
+      },
+      /** Picks the layer a right-click landed on, as a plain click would. False where no menu opens. */
+      pickForMenu(key: string) {
+        const { tool, editing } = get();
+        const board = context.element("board");
+        if ((tool !== "select" && tool !== "hand") || editing === key || locked(key)) return false;
+        if (editing && board) blurEditing(board, editing);
+        if (editing) context.store.set({ editing: null });
+        // A bare event: the ⌃ of a Mac's ⌃-click would extend the selection.
+        press(new MouseEvent("contextmenu"), key);
+        return get().selected.length > 0;
+      },
       /** Whether ⌘C and ⌘X mean the selected layers. While points are edited or Ask is on they don't, as Delete doesn't. */
       copies: () => get().selected.length > 0 && !get().editing && get().tool !== "Ask",
       /** The selection as clipboard text, each top-level layer placed and sized as it shows on the page. */
@@ -1440,6 +1483,7 @@ export const canvasEditor = definePrimitive({
         const target = event.target as Node | null;
         const onLayers = !!target && [context.element("board"), context.element("tree")].some((el) => el?.contains(target));
         const letter = event.key.toLowerCase();
+        const stacking = stackingKey(event);
         // A shifted letter with no tool of its own still picks the plain one, as it did before ⇧P and ⇧L.
         const toolKey = !event.metaKey && !event.ctrlKey && !event.altKey ? (event.shiftKey && toolKeys["⇧" + letter]) || toolKeys[letter] : undefined;
         if (matchesShortcut(event, "mod+shift+z")) this.redo();
@@ -1451,6 +1495,9 @@ export const canvasEditor = definePrimitive({
         else if (toolKey) this.setTool(toolKey);
         else if (!onLayers) return;
         else if (matchesShortcut(event, "mod+d")) this.duplicate();
+        // Only with a selection: otherwise ⌘[ and ⌘] stay the app's, which go back and forward.
+        else if (stacking && selected.length) this.reorder(stacking);
+        else if (matchesShortcut(event, "mod+shift+h") && selected.length) this.toggleHidden();
         // By code: ⌥ turns G into another character on a Mac.
         // Only with something to wrap: otherwise ⌘G stays the app's, which opens a notification.
         else if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.code === "KeyG" && selected.length > 1) this.wrap(event.altKey ? "Frame" : "Group");
@@ -1514,6 +1561,7 @@ export const canvasEditor = definePrimitive({
         pointerdown: (e, { el, api, store }) => {
           const event = e as PointerEvent;
           const { tool, panning, editing } = store.get();
+          if (menuPress(event)) return;
           if (event.button === 1 || tool === "hand" || panning) return api.viewport.pointerdown(event);
           if (event.button !== 0 || !el || tool === "Ask") return;
           // Pen and Pencil presses are taken before they reach here, by the vector tools.
@@ -1631,7 +1679,7 @@ export const canvasEditor = definePrimitive({
     // the name turns with it; only the name takes presses, which select and drag the frame.
     frameName: slot<{ value: string }>({
       props: { value: "string" },
-      attrs: (s: State, { key }) => ({ "aria-hidden": "true", "data-selected": s.selected.includes(key) ? "" : undefined }),
+      attrs: (s: State, { key }) => ({ "aria-hidden": "true", "data-name-of": key, "data-selected": s.selected.includes(key) ? "" : undefined }),
       bind: (_el, { api, key }) => api.watchName(key),
       live: live((s: State, { api, key }) => {
         // The agent's name chip takes the same corner while it works on this frame.
@@ -1643,7 +1691,7 @@ export const canvasEditor = definePrimitive({
           const event = e as PointerEvent;
           const { tool, panning, editing } = store.get();
           const layer = api.element(key);
-          if (event.button !== 0 || tool !== "select" || panning || !layer) return;
+          if (event.button !== 0 || menuPress(event) || tool !== "select" || panning || !layer) return;
           if (editing && editing !== key) blurEditing(layer, editing);
           store.set({ editing: null });
           api.press(event, key);
@@ -1716,7 +1764,7 @@ export const canvasEditor = definePrimitive({
       on: {
         pointerdown: (event, { api, key }) => {
           // The fold chevron opens and closes; it neither selects nor drags.
-          if ((event.target as Element).closest?.("[data-fold]")) return;
+          if ((event.target as Element).closest?.("[data-fold]") || menuPress(event as PointerEvent)) return;
           api.press(event as PointerEvent, key);
           api.tree.pointerdown(event as PointerEvent, key);
         },
