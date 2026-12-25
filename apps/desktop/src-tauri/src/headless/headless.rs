@@ -70,6 +70,15 @@ struct Tab {
     loading: bool,
 }
 
+impl Tab {
+    /// Its page is gone; the entry stays, to reopen on its url.
+    fn discard(&mut self) {
+        self.target = None;
+        self.cdp = None;
+        self.loading = false;
+    }
+}
+
 /// One session's Chromium.
 struct Chrome {
     /// Minted per launch, so a reader outliving its process cannot touch the
@@ -291,6 +300,9 @@ const CANVAS_SLOTS: u32 = 3;
 /// Every further 16 MiB of document takes another slot, since a renderer's memory grows with it.
 const CANVAS_SLOT_BYTES: usize = 16 << 20;
 static CANVAS_RENDERS: Semaphore = Semaphore::const_new(CANVAS_SLOTS as usize);
+/// Held while an image or PDF is made. Memory peaks there, with the output's pixels rather than the
+/// document's size, so slots cannot bound it.
+static CANVAS_CAPTURE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn canvas_slots(args: &Value) -> u32 {
     let bytes: usize = args.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::len).sum();
@@ -355,6 +367,8 @@ pub(crate) async fn render_canvas(engine: &str, entry: &str, args: Value, size: 
         automation::eval(tab, engine).await?;
         let value = automation::eval(tab, &format!("CanvasAgent.{entry}(...{args})")).await?;
         if let Some(format) = capture {
+            // Waited for out here, so the wait never counts against a call's own time limit.
+            let _one = CANVAS_CAPTURE.lock().await;
             let reply = if format == "pdf" {
                 automation::cdp(tab, "Page.printToPDF", json!({
                     "printBackground": true, "preferCSSPageSize": true, "displayHeaderFooter": false
@@ -749,9 +763,7 @@ fn gone(session: &str, generation: u64) {
 
 fn discard_tabs(session: &str) {
     for t in TABS.lock().unwrap().iter_mut().filter(|t| t.session == session) {
-        t.target = None;
-        t.cdp = None;
-        t.loading = false;
+        t.discard();
     }
 }
 
@@ -780,6 +792,20 @@ fn dispatch(session: &str, message: &Value) {
     match message["method"].as_str().unwrap_or_default() {
         "Target.attachedToTarget" => attached(session, params),
         "Target.targetInfoChanged" => retitle(&params["targetInfo"]),
+        // Its renderer died, so nothing on that page answers again. The tab is kept as discarded,
+        // as when all of Chromium exits, and the dead page closed since a reopened tab gets a new one.
+        "Target.targetCrashed" => {
+            let Some(target) = params["targetId"].as_str() else { return };
+            let id = TABS.lock().unwrap().iter_mut().find(|t| t.target.as_deref() == Some(target)).map(|t| {
+                t.discard();
+                t.id
+            });
+            if let Some(id) = id {
+                automation::forget(id);
+                let id = NEXT_CALL.fetch_add(1, Ordering::Relaxed);
+                let _ = write(session, &json!({ "id": id, "method": "Target.closeTarget", "params": { "targetId": target } }));
+            }
+        }
         // The page closed itself: `window.close()`, a popup done with OAuth.
         "Target.targetDestroyed" => {
             let target = params["targetId"].as_str();
@@ -978,23 +1004,28 @@ fn start_sweep() {
                 .map(|(s, _)| s.clone())
                 .collect();
             for session in idle {
-                let recording = tabs_of(&session).iter().any(|t| automation::parked(t.id).is_some());
-                if recording || automation::driving(&session) {
-                    continue;
-                }
-                // Held through the close, so no render starts on a Chromium about to go.
-                let _unused = if session == *CANVAS_PROFILE {
-                    let Ok(all) = CANVAS_RENDERS.try_acquire_many(CANVAS_SLOTS) else { continue };
-                    Some(all)
-                } else {
-                    None
-                };
-                eprintln!("[headless] closing Chromium for {session}, unused for {}m", DISCARD_AFTER.as_secs() / 60);
-                CHROMES.lock().unwrap().remove(&session);
-                discard_tabs(&session);
+                close_unused(&session);
             }
         }
     });
+}
+
+/// Closes a session's Chromium and keeps its tabs as discarded, unless something still uses it.
+fn close_unused(session: &str) {
+    let recording = tabs_of(session).iter().any(|t| automation::parked(t.id).is_some());
+    if recording || automation::driving(session) {
+        return;
+    }
+    // Held through the close, so no render starts on a Chromium about to go.
+    let _unused = if session == CANVAS_PROFILE.as_str() {
+        let Ok(all) = CANVAS_RENDERS.try_acquire_many(CANVAS_SLOTS) else { return };
+        Some(all)
+    } else {
+        None
+    };
+    eprintln!("[headless] closing Chromium for {session}, unused for {}m", DISCARD_AFTER.as_secs() / 60);
+    CHROMES.lock().unwrap().remove(session);
+    discard_tabs(session);
 }
 
 /// Closes a session's Chromium and forgets its tabs, for settle and delete.
@@ -1017,33 +1048,8 @@ fn a_larger_canvas_takes_more_of_the_renderer() {
 }
 
 #[cfg(all(test, unix))]
-#[tokio::test]
-async fn chromium_exiting_fails_every_call_in_flight() {
-    let session = uuid::Uuid::now_v7().to_string();
-    let (out, _written) = mpsc::channel();
-    let child = tokio::process::Command::new("sleep").arg("60").kill_on_drop(true).spawn().unwrap();
-    CHROMES.lock().unwrap().insert(
-        session.clone(),
-        Chrome { generation: 0, ready: true, out, _child: child, seen: Instant::now(), creating: VecDeque::new() },
-    );
-    let ids = [0, 1].map(|_| NEXT_TAB.fetch_add(1, Ordering::SeqCst));
-    TABS.lock().unwrap().extend(ids.map(|id| Tab {
-        id,
-        session: session.clone(),
-        target: Some(format!("target-{id}")),
-        cdp: Some(format!("cdp-{id}")),
-        url: String::new(),
-        title: String::new(),
-        loading: false,
-    }));
-    let answers = tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::join!(automation::eval(ids[0], "1"), automation::eval(ids[1], "1"), async { gone(&session, 0) })
-    })
-    .await
-    .expect("a call outlived its Chromium");
-    assert!(answers.0.is_err() && answers.1.is_err());
-    close_session(&session);
-}
+#[path = "fake_chromium_tests.rs"]
+mod fake_chromium_tests;
 
 #[cfg(test)]
 #[tokio::test]
