@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { drawMarkup, type Snapshot } from "../CanvasMarkup";
 import type { Layer } from "../document";
 import { clipNeed } from "./frameClip";
+import { unstack } from "./steadyOrder";
 
 /** What a video shows now: its current frame once one is decoded, its poster before. */
 function still(video: HTMLVideoElement | undefined) {
@@ -71,6 +72,7 @@ export async function captureBoard(
       if (said) frame.remove();
       else frame.replaceWith(name);
     });
+    unstack(copy);
     world.append(copy);
   }
   world.style.transform = `translate(${view.x - rect.x}px, ${view.y - rect.y}px) scale(${view.zoom})`;
