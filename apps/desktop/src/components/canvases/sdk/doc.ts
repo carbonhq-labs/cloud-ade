@@ -44,17 +44,32 @@ export function placeOfRow(rows: readonly Row[], key: string) {
   return { parent: from ? rows[from - 1].key : undefined, level: depth + 1, position: beside.findIndex((r) => r.key === key) + 1, total: beside.length };
 }
 
-/** A drag's rows with the `moving` block taken out to the nearest layer that may hold it. */
-export function underFrames(rows: Row[], moving: readonly string[], holds: (key: string) => boolean): Row[] {
+/**
+ * A drag's rows with the `moving` block taken out to the nearest layer that may hold it. Out from
+ * between the rows of one that may not, it goes above or below them all: the way `up` says it is
+ * going, or the nearer side where only a pointer says.
+ */
+export function underFrames(rows: Row[], moving: readonly string[], holds: (key: string) => boolean, up?: boolean): Row[] {
   const at = rows.findIndex((r) => r.key === moving[0]);
-  let depth = rows[at].depth;
+  let depth = rows[at].depth,
+    out = at;
   for (let i = at - 1; i >= 0 && depth > 0; i--) {
     if (rows[i].depth >= depth) continue;
     if (holds(rows[i].key)) break;
     depth = rows[i].depth;
+    out = i;
   }
   const by = rows[at].depth - depth;
-  return by ? rows.map((r, i) => (i >= at && i < at + moving.length ? { ...r, depth: r.depth - by } : r)) : rows;
+  if (!by) return rows;
+  const after = at + moving.length;
+  let end = after;
+  while (end < rows.length && rows[end].depth > depth) end++;
+  const block = rows.slice(at, after).map((r) => ({ ...r, depth: r.depth - by }));
+  const above = at - out - 1,
+    below = end - after;
+  return below && (up ?? above < below)
+    ? [...rows.slice(0, out), ...block, ...rows.slice(out, at), ...rows.slice(after)]
+    : [...rows.slice(0, at), ...rows.slice(after, end), ...block, ...rows.slice(end)];
 }
 
 /** A row as the layers panel draws it: whether it has children to fold, and whether they show. `around` is a frame a search keeps for what it holds. */

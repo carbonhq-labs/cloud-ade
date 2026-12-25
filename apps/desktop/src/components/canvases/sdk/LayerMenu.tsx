@@ -14,6 +14,18 @@ function layerAt(target: Element, selected: string[]) {
   return el?.dataset.layer ?? el?.dataset.nameOf ?? el?.dataset.row;
 }
 
+/** What a right-click on the board is on, locked layers too: any other press goes through them to what lies under. */
+function reached(event: MouseEvent) {
+  const target = event.target as Element,
+    board = target.closest(".cs-board");
+  // The menu key names the layer with focus itself.
+  if (!board || !(event.button === 2 || event.ctrlKey)) return target;
+  board.setAttribute("data-reach", "");
+  const top = document.elementFromPoint(event.clientX, event.clientY);
+  board.removeAttribute("data-reach");
+  return top?.closest("[data-locked]") && board.contains(top) ? top : target;
+}
+
 /**
  * The right-click menu for every layer inside `children`, which takes the trigger's props. A
  * right-click anywhere else in there, such as in the composer over the stage, stays the webview's.
@@ -35,7 +47,7 @@ export function LayerMenu({ children }: { children: ReactElement }) {
       event.preventDefault();
       return event.stopPropagation();
     }
-    const target = event.target as Element;
+    const target = reached(event);
     // A name being typed keeps the webview's own menu.
     if (typingAt(target)) return event.stopPropagation();
     const key = layerAt(target, selected);

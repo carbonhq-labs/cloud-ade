@@ -47,6 +47,16 @@ it("takes a dragged block out of layers that hold nothing, with what is under it
   expect(placeOfRow(rows, "last")).toEqual({ parent: undefined, level: 1, position: 2, total: 2 });
 });
 
+it("puts a dragged block above or below a layer that takes none in, never between its children", () => {
+  const rows = [["shut", 0], ["one", 1], ["moved", 1], ["two", 1], ["three", 1], ["last", 0]].map(([key, depth]) => ({ key: key as string, depth: depth as number }));
+  const to = (from: typeof rows, up?: boolean) => underFrames(from, ["moved"], () => false, up).map((r) => r.key + r.depth).join(" ");
+  expect(to(rows, true)).toBe("moved0 shut0 one1 two1 three1 last0");
+  expect(to(rows, false)).toBe("shut0 one1 two1 three1 moved0 last0");
+  // A pointer goes to the nearer side.
+  expect(to(rows)).toBe("moved0 shut0 one1 two1 three1 last0");
+  expect(to([rows[0], rows[1], rows[3], rows[2], rows[4], rows[5]])).toBe("shut0 one1 two1 three1 moved0 last0");
+});
+
 it("drops keys an ancestor already carries", () => {
   expect(topmost(doc, [leaf.id, frame.id, loose.id])).toEqual([frame.id, loose.id]);
 });

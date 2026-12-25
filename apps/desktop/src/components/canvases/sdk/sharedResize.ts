@@ -80,22 +80,32 @@ export function withShared(doc: Document, shared: Shared, to: Box, exact: boolea
 type Item = { key: string; rect: Rect };
 
 /**
- * How far each layer moves for the gaps between them to match, along one axis. The outermost edges
- * stay, and layers too wide for the space overlap by the same amount instead.
+ * How far each layer moves for the gaps between them to match, along one axis. The two outermost
+ * layers stay, and layers a little too wide for the space overlap by the same amount instead. None
+ * where they overlap so much that one would leave the space, or the next spread move them again.
  */
-export function spread(items: Item[], axis: "x" | "y"): Map<string, number> {
-  const ends = ({ rect: r }: Item) => (axis === "x" ? [r.left, r.right] : [r.top, r.bottom]);
-  const middle = (i: Item) => ends(i)[0] + ends(i)[1];
-  const sorted = [...items].sort((a, b) => middle(a) - middle(b));
-  const start = Math.min(...sorted.map((i) => ends(i)[0])),
-    end = Math.max(...sorted.map((i) => ends(i)[1]));
-  const filled = sorted.reduce((sum, i) => sum + ends(i)[1] - ends(i)[0], 0);
-  const gap = (end - start - filled) / (sorted.length - 1);
-  const moves = new Map<string, number>();
-  let at = start;
-  for (const item of sorted) {
-    const [lo, hi] = ends(item);
-    moves.set(item.key, at - lo);
+export function spread(items: Item[], axis: "x" | "y"): Map<string, number> | undefined {
+  const spans = items.map(({ key, rect: r }) => (axis === "x" ? { key, lo: r.left, hi: r.right } : { key, lo: r.top, hi: r.bottom }));
+  const moves = evenly(spans);
+  const next = moves && evenly(spans.map((s) => ({ ...s, lo: s.lo + moves.get(s.key)!, hi: s.hi + moves.get(s.key)! })));
+  return next && [...next.values()].every((by) => Math.abs(by) < 0.001) ? moves : undefined;
+}
+
+type Span = { key: string; lo: number; hi: number };
+
+/** One pass of `spread`, along a line. */
+function evenly(spans: Span[]): Map<string, number> | undefined {
+  const first = spans.reduce((a, b) => (b.lo < a.lo || (b.lo === a.lo && b.hi < a.hi) ? b : a)),
+    last = spans.reduce((a, b) => (b.hi > a.hi || (b.hi === a.hi && b.lo > a.lo) ? b : a));
+  // One layer round all the others leaves no space between two.
+  if (first === last) return;
+  const between = spans.filter((s) => s !== first && s !== last).sort((a, b) => a.lo + a.hi - b.lo - b.hi);
+  const gap = (last.lo - first.hi - between.reduce((sum, s) => sum + s.hi - s.lo, 0)) / (between.length + 1);
+  const moves = new Map([first, last].map((s) => [s.key, 0]));
+  let at = first.hi + gap;
+  for (const { key, lo, hi } of between) {
+    if (at < first.lo - 0.001 || at + hi - lo > last.hi + 0.001) return;
+    moves.set(key, at - lo);
     at += hi - lo + gap;
   }
   return moves;

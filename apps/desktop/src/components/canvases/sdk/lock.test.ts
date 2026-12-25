@@ -45,6 +45,7 @@ function open(document_: Document) {
   };
   const key = (k: string, init: KeyboardEventInit = {}) => void board.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init }));
   return {
+    setDoc: (next: Document) => editor.setOptions({ id: "board", document: next, openLayers: "all", onDocumentChange: () => void steps++ }),
     api: editor.api, els, rows, press, key,
     get: () => editor.get(),
     layer: (id: string) => editor.get().doc.elements.find((l) => l.id === id),
@@ -62,13 +63,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("picks a locked layer in the list and never on the board, its children included", () => {
+it("picks a locked layer in the list or with a right-click, and never with a press on the board, its children included", () => {
   for (const id of ["backdrop", "art", "pin"]) {
     e.press(e.els[id], { metaKey: true });
     expect(e.get().selected, id).toEqual([]);
-    expect(e.api.pickForMenu(id, true), id).toBe(false);
     e.press(e.rows[id]);
     expect(e.get().selected, id).toEqual([id]);
+    // The menu is for the layer whose lock it is, which it can take off.
+    e.api.select([]);
+    expect(e.api.pickForMenu(id, true), id).toBe(true);
+    expect(e.get().selected, id).toEqual([id === "art" ? "backdrop" : id]);
     e.api.select([]);
   }
   e.key("a", { ctrlKey: true });
@@ -87,6 +91,7 @@ it("leaves a locked layer alone for every key that changes one, and says why", (
   e.api.select(["backdrop", "free"]);
   e.key("Delete");
   expect([e.layer("free"), e.layer("backdrop")?.id, e.get().selected]).toEqual([undefined, "backdrop", ["backdrop"]]);
+  expect(e.get().notice).toContain("Locked layers");
 });
 
 it("locks and unlocks with ⇧⌘L in one step each, but not a layer its frame holds", () => {
@@ -129,4 +134,36 @@ it("saves the lock, and pastes a locked layer unlocked with the locks inside it 
 it("reads a chord by the letter typed, and by the key's place where no Latin letter is", () => {
   const at = (key: string, code: string) => chord({ key, code, metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, "r");
   expect([at("r", "KeyR"), at("r", "KeyO"), at("к", "KeyR"), at("p", "KeyR")]).toEqual([true, true, true, false]);
+});
+
+it("stops the drop of a drag or a resize whose layer was locked meanwhile", () => {
+  const lock = (id: string) => e.setDoc({ ...e.get().doc, elements: e.get().doc.elements.map((l) => (l.id === id ? { ...l, locked: true } : l)) });
+  e.api.select(["free", "card"]);
+  lock("free");
+  // What the SDK calls at the drop, with no more asking.
+  e.api.move.moveBy(["free"], 40, 0, { reason: "drag" });
+  e.api.resize.resizeTo("free", { x: 0, y: 0, width: 5, height: 5 }, { reason: "drag" });
+  e.api.resizeTarget();
+  e.api.resize.resizeTo(" selection", { x: 0, y: 0, width: 5, height: 5 }, { reason: "drag" });
+  expect(e.steps()).toBe(0);
+  // One of several: the others still land.
+  e.api.move.moveBy(["free", "card"], 40, 0, { reason: "drag" });
+  expect([e.layer("free")!.x, e.layer("card")!.x, e.steps()]).toEqual([0, 40, 1]);
+  lock("card");
+  e.api.move.moveBy(["card"], 40, 0, { reason: "drag" });
+  expect([e.layer("card")!.x, e.steps()]).toEqual([40, 1]);
+});
+
+it("carries a row past a locked frame, above or below it, and never into it", () => {
+  const order = () => e.get().doc.elements.filter((l) => !l.parent).map((l) => l.id).join();
+  const carry = (id: string, ...keys: string[]) => {
+    for (const k of [" ", ...keys, " "]) e.rows[id].dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+  };
+  carry("card", "ArrowUp");
+  expect([order(), e.layer("card")!.parent]).toEqual(["card,backdrop", null]);
+  carry("card", "ArrowDown");
+  expect([order(), e.layer("card")!.parent]).toEqual(["backdrop,card", null]);
+  carry("free", "ArrowUp", "ArrowUp", "ArrowUp");
+  expect(e.layer("free")!.parent).not.toBe("backdrop");
+  expect(e.layer("art")!.parent).toBe("backdrop");
 });

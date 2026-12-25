@@ -1115,7 +1115,7 @@ function LayerList() {
                 value={query}
                 onChange={(e) => api.search(e.currentTarget.value)}
                 onKeyDown={(e) => {
-                  if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+                  if (e.key !== "Escape" || composing(e.nativeEvent)) return;
                   // The app closes panels on Escape too.
                   e.preventDefault();
                   e.stopPropagation();
@@ -1165,29 +1165,44 @@ function Rows({ rows, doc, selected, renaming, searching }: { rows: ShownRow[]; 
       scroller.removeEventListener("scroll", measure);
     };
   }, [measure]);
-  // A layer picked on the board brings its row into view, so the list follows the selection. So does
-  // one whose name is about to be typed, and one found by a search that then closes.
-  useEffect(() => {
+  const bring = (key: string | null) => {
     const el = list.current,
       scroller = el?.closest<HTMLElement>(".cs-scroll");
-    const aim = renaming ?? (selected.length === 1 ? selected[0] : null);
-    const index = aim ? rows.findIndex((r) => r.key === aim) : -1;
+    const index = key ? rows.findIndex((r) => r.key === key) : -1;
     if (!el || !scroller || index < 0) return;
     const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop + index * rowHeight;
     if (top < scroller.scrollTop) scroller.scrollTop = top;
     else if (top + rowHeight > scroller.scrollTop + scroller.clientHeight) scroller.scrollTop = top + rowHeight - scroller.clientHeight;
+  };
+  // A layer picked on the board brings its row into view, so the list follows the selection. So does
+  // one found by a search that then closes, and one whose name is about to be typed.
+  useEffect(() => {
+    bring(selected.length === 1 ? selected[0] : null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, renaming, searching]);
+  }, [selected, searching]);
+  useEffect(() => {
+    bring(renaming);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [renaming]);
   const layers = byId(doc);
   const end = Math.min(rows.length, range.end);
+  const gap = (count: number, key: string) => count > 0 && <div key={key} aria-hidden style={{ height: count * rowHeight, flexShrink: 0 }} />;
+  // A name being typed keeps its row while it is scrolled away: dropped, the field would take the typing with it.
+  const typed = renaming ? rows.findIndex((r) => r.key === renaming) : -1;
+  const above = typed >= 0 && typed < range.start,
+    below = typed >= end;
+  const drawn = [...(above ? [rows[typed]] : []), ...rows.slice(range.start, end), ...(below ? [rows[typed]] : [])];
   return (
     <div ref={list} className="cs-rows">
-      {range.start > 0 && <div aria-hidden style={{ height: range.start * rowHeight, flexShrink: 0 }} />}
-      {rows.slice(range.start, end).map((r) => {
+      {gap(above ? typed : range.start, "before")}
+      {/* One flat list, or the field would be drawn anew as its row leaves the others. */}
+      {drawn.flatMap((r) => {
         const layer = layers.get(r.key);
-        return layer ? <Row key={r.key} layer={layer} row={r} renaming={renaming === r.key} held={!!layer.parent && isLocked(doc, layer.parent)} /> : null;
+        const row = layer ? <Row key={r.key} layer={layer} row={r} renaming={renaming === r.key} held={!!layer.parent && isLocked(doc, layer.parent)} /> : null;
+        if (r.key !== renaming || !(above || below)) return row;
+        return above ? [row, gap(range.start - typed - 1, "above")] : [gap(typed - end, "below"), row];
       })}
-      {end < rows.length && <div aria-hidden style={{ height: (rows.length - end) * rowHeight, flexShrink: 0 }} />}
+      {gap(rows.length - (below ? typed + 1 : end), "after")}
     </div>
   );
 }
@@ -1222,10 +1237,15 @@ function Row({ layer, row, held, renaming }: { layer: Layer; row: ShownRow; held
             {held ? (
               <Lock size={12} className="cs-held" aria-label="Locked with its frame" />
             ) : (
-              <button type="button" className="cs-lock" data-lock tabIndex={-1} aria-label={layer.locked ? "Unlock" : "Lock"} aria-pressed={!!layer.locked} disabled={locked}
-                onClick={() => api.toggleLocked([layer.id])}>
-                {layer.locked ? <Lock size={12} aria-hidden /> : <LockOpen size={12} aria-hidden />}
-              </button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button type="button" className="cs-lock" data-lock data-on={layer.locked ? "" : undefined} tabIndex={-1}
+                    aria-label={`${layer.locked ? "Unlock" : "Lock"} ${layer.name}`} disabled={locked} onClick={() => api.toggleLocked([layer.id])}>
+                    {layer.locked ? <Lock size={12} aria-hidden /> : <LockOpen size={12} aria-hidden />}
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>{layer.locked ? "Unlock" : "Lock"} <Shortcut keys="⇧⌘L" /></TooltipContent>
+              </Tooltip>
             )}
           </span>
         </>
@@ -1235,23 +1255,43 @@ function Row({ layer, row, held, renaming }: { layer: Layer; row: ShownRow; held
   );
 }
 
+/** The key is an input method's: Safari sends the one that ends a word as 229, no longer composing (WebKit bug 165004). */
+const composing = (event: KeyboardEvent) => event.isComposing || event.keyCode === 229;
+
 /** A row's name as a field. Enter or a press elsewhere keeps what was typed; Escape doesn't. */
 function RowName({ layer, api }: { layer: Layer; api: Api }) {
+  const field = useRef<HTMLInputElement>(null);
+  // As the field shows it, which drops line breaks the name may hold.
+  const opened = useRef("");
+  // A field that goes with the list, such as on a switch to Theme, sends no blur everywhere. Still on
+  // the page, it is development unmounting it once for show.
+  useEffect(() => {
+    const el = field.current,
+      naming = api.naming();
+    return () => {
+      if (!el?.isConnected && api.naming() === naming) api.endRename(layer.id, true);
+    };
+  }, [api, layer.id]);
   return (
     <input
+      ref={field}
       className="cs-row-name"
       aria-label="Layer name"
       autoFocus
       defaultValue={layer.name}
-      onFocus={(e) => e.currentTarget.select()}
-      onBlur={(e) => api.endRename(layer.id, e.currentTarget.value)}
+      onFocus={(e) => {
+        opened.current ||= e.currentTarget.value;
+        e.currentTarget.select();
+      }}
+      onInput={(e) => api.typeName(e.currentTarget.value === opened.current ? null : e.currentTarget.value)}
+      onBlur={() => api.endRename(layer.id, true)}
       onKeyDown={(e) => {
         // Every key is the field's: the app's own shortcuts listen on the document.
         e.stopPropagation();
         // Enter also ends a word being composed, and that one is the input method's.
-        if (e.nativeEvent.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
+        if (composing(e.nativeEvent) || (e.key !== "Enter" && e.key !== "Escape")) return;
         e.preventDefault();
-        api.endRename(layer.id, e.key === "Enter" ? e.currentTarget.value : null, true);
+        api.endRename(layer.id, e.key === "Enter", true);
       }}
     />
   );

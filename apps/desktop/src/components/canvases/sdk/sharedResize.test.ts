@@ -65,11 +65,38 @@ it("sizes an auto layout child without placing it, and answers the same document
   expect(withShared(doc, shared, shared.box, false)).toBe(doc);
 });
 
+const item = (key: string, left: number, width: number) => ({ key, rect: { left, top: 0, right: left + width, bottom: 10 } });
+const moves = (...items: ReturnType<typeof item>[]) => {
+  const by = spread(items, "x");
+  return by && Object.fromEntries(by);
+};
+
 it("spreads layers with equal gaps between the outermost edges, in their order on the page", () => {
-  const item = (key: string, left: number, width: number) => ({ key, rect: { left, top: 0, right: left + width, bottom: 10 } });
-  expect([...spread([item("c", 90, 10), item("a", 0, 20), item("b", 22, 30)], "x")]).toEqual([["a", 0], ["b", 18], ["c", 0]]);
+  expect(moves(item("c", 90, 10), item("a", 0, 20), item("b", 22, 30))).toEqual({ a: 0, b: 18, c: 0 });
   // Too wide for the space, they overlap by the same amount.
-  expect([...spread([item("a", 0, 50), item("b", 5, 50), item("c", 50, 50)], "x")]).toEqual([["a", 0], ["b", 20], ["c", 0]]);
+  expect(moves(item("a", 0, 50), item("b", 5, 50), item("c", 50, 50))).toEqual({ a: 0, b: 20, c: 0 });
+  // The outermost two stay, though a smaller one sits left of the first one's middle.
+  expect(moves(item("wide", 0, 100), item("small", 10, 5), item("end", 200, 10))).toEqual({ wide: 0, small: 137.5, end: 0 });
+});
+
+it("spreads nothing where layers overlap too much, and moves nothing the second time", () => {
+  expect(moves(item("wide", 0, 100), item("small", 10, 10), item("other", 30, 10))).toBeUndefined();
+  expect(moves(item("a", 0, 100), item("b", 10, 100), item("c", 20, 5), item("d", 60, 5))).toBeUndefined();
+  // Whatever the layers, what comes back stays inside and is spread already.
+  let seed = 7;
+  const random = (to: number) => ((seed = (seed * 48271) % 2147483647), seed % to);
+  let spreads = 0;
+  for (let run = 0; run < 2000; run++) {
+    const items = Array.from({ length: 3 + random(4) }, (_, i) => item("l" + i, random(200), 1 + random(80)));
+    const by = moves(...items);
+    if (!by) continue;
+    spreads++;
+    const next = items.map((i) => item(i.key, i.rect.left + by[i.key], i.rect.right - i.rect.left));
+    const edges = (list: typeof items) => [Math.min(...list.map((i) => i.rect.left)), Math.max(...list.map((i) => i.rect.right))];
+    edges(next).forEach((e, i) => expect(e).toBeCloseTo(edges(items)[i], 6));
+    for (const left of Object.values(moves(...next)!)) expect(Math.abs(left)).toBeLessThan(0.001);
+  }
+  expect(spreads).toBeGreaterThan(200);
 });
 
 it("spreads three or more layers of one free frame, and nothing else", () => {

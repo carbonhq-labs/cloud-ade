@@ -3436,7 +3436,8 @@ export default () => {
     await frame();
     const edges = ["Subtitle", "Card", "Row 1", "Row 2"].map((n) => elOf(n).getBoundingClientRect());
     const gaps = edges.slice(1).map((r, i) => (r.top - edges[i].bottom) / zoom());
-    ok("spreading down leaves equal gaps", Math.max(...gaps) - Math.min(...gaps) < 0.1 && layer("Row 2").y === 436, gaps.map((g) => g.toFixed(2)).join(", "));
+    const tops = ["Subtitle", "Card", "Row 1", "Row 2"].map((n) => layer(n).y);
+    ok("spreading down leaves equal gaps on whole pixels, the ends still", Math.max(...gaps) - Math.min(...gaps) < 1.1 && tops.every(Number.isInteger) && tops[0] === 104 && tops[3] === 436, gaps.map((g) => g.toFixed(2)).join(", "));
     await undo();
     ok("and is one undo step, a second press adding none", JSON.stringify(doc().elements) === start);
     await select("Home", "Detail", "Note");
@@ -3479,13 +3480,22 @@ export default () => {
     key(board, "ArrowRight");
     key(board, "Delete");
     await frame();
-    ok("arrows and Delete leave it alone, and a notice says why", JSON.stringify(doc().elements) === locked && /Unlock them/.test(document.querySelector(".cs-notice")?.textContent ?? ""), document.querySelector(".cs-notice")?.textContent ?? "no notice");
+    ok("arrows and Delete leave it alone, and a notice says why", JSON.stringify(doc().elements) === locked && /unlock it/.test(document.querySelector(".cs-notice")?.textContent ?? ""), document.querySelector(".cs-notice")?.textContent ?? "no notice");
     await new Promise((r) => setTimeout(r, 900));
     ok("the lock is in the file", disk.read().elements.find((l) => l.name === "Home")?.locked === true);
     await reopen();
     await until(() => !!document.querySelector(".cs-board .cs-layer"));
     await openAll();
-    ok("and there again once the canvas reopens", lock("Home").getAttribute("aria-label") === "Unlock");
+    ok("and there again once the canvas reopens", lock("Home").getAttribute("aria-label") === "Unlock Home");
+    const card = center(elOf("Card"));
+    pointer(document.querySelector(".cs-board")!, "contextmenu", card.x, card.y, { button: 2, buttons: 2 });
+    await until(() => !!document.querySelector('[role="menuitem"]'));
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    const on = items.filter((i) => !i.hasAttribute("data-disabled")).map((i) => i.childNodes[1].textContent);
+    ok("a right-click on what it holds picks it, to unlock it", selectedNames().join() === "Home" && on.join() === "Copy,Hide,Rename,Unlock", `${selectedNames().join()}: ${on.join()}`);
+    ok("and the badge under it says Locked", / · Locked$/.test(document.querySelector(".cs-selection")!.getAttribute("data-size") ?? ""));
+    key(items[0], "Escape");
+    await until(() => !document.querySelector('[role="menuitem"]'));
     await click(row("Home"));
     key(row("Home"), "L", { metaKey: true, shiftKey: true, code: "KeyL" });
     await frame();
@@ -3522,6 +3532,25 @@ export default () => {
     key(document.activeElement!, "z", { metaKey: true });
     await frame();
     ok("in one undo step, asked for where focus went back to", JSON.stringify(doc().elements) === start, document.activeElement?.className);
+
+    // A long list, scrolled until the row whose name is being typed is far from any drawn.
+    api().write((d) => ({ ...d, elements: [...d.elements, ...Array.from({ length: 150 }, (_, i) => ({ ...newLayer("Rectangle", layer("Card").page, null, 2000, i * 90), name: "Far " + i }))] }));
+    await frame();
+    await doubleClick(row("Home").querySelector("[data-name]")!);
+    type(field()!, "Home two");
+    const list = document.querySelector<HTMLElement>(".cs-nav .cs-scroll")!;
+    list.scrollTop = list.scrollHeight;
+    await until(() => !!row("Far 149"));
+    ok("the field outlasts a scroll that takes its row away", field()?.value === "Home two" && document.activeElement === field(), field()?.value ?? "no field");
+    await click(elOf("Hero"));
+    (board as HTMLElement).focus();
+    await frame();
+    ok("and a press on the board keeps the name", !!layer("Home two") && !field());
+    key(board, "z", { metaKey: true });
+    key(board, "z", { metaKey: true });
+    await frame();
+    ok("both undone", JSON.stringify(doc().elements) === start);
+    list.scrollTop = 0;
 
     api().collapseAll();
     await frame();
