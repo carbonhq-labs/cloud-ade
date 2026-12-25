@@ -227,7 +227,7 @@ export class CanvasSession {
     try {
       const writer = this.writer;
       const saves = this.saves;
-      const result = await readCanvasWithPreview(this.args(), refresh && before && writer ? () => writer.revision() : undefined);
+      const result = await readCanvasWithPreview(this.args(), refresh && before && writer ? writer : undefined);
       const raw = result.content;
       const unchanged = raw === null || (refresh && before && await this.writer?.matches(raw));
       if (key !== this.key()) return;
@@ -244,6 +244,7 @@ export class CanvasSession {
       const preview = result.preview ? readDocument(result.preview) : null;
       const { owner: previewOwner, waiting } = result;
       if (unchanged) {
+        if (writer) writer.sharedRevision = result.sharedRevision;
         this.update({ preview, previewOwner, waiting, error: "" });
         return;
       }
@@ -251,7 +252,7 @@ export class CanvasSession {
       const doc = refresh && before ? reuseUnchanged(before, read) : read;
       this.persisted = doc;
       this.writer?.dispose();
-      this.writer = new CanvasSaveClient(raw, doc);
+      this.writer = new CanvasSaveClient(raw, doc, result.sharedRevision);
       this.chars = raw.length;
       if (!refresh) this.history = [];
       else if (before && doc !== before) {

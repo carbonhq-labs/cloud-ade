@@ -60,7 +60,9 @@ import {
   type ShownRow,
 } from "./doc";
 import { alignments, distances, shift, snapEdges, snapMove, union, type Line, type Rect } from "./guides";
-import { boardAngle, flipSelection, localDelta, localResize, parentTransform, snapProportionally } from "./transform";
+import { boardAngle, boardDelta, flipSelection, insideTransform, localDelta, localResize, parentTransform, snapProportionally, turns, type Turn } from "./transform";
+import { borders } from "./frameClip";
+import { deeperAt, parentsOf, pickAt } from "./pick";
 import { foldWheel, stepsOf, wheelFrame } from "./wheelFrame";
 import { keepsStacking, MAX_LIFTED, onDevicePixels } from "./liftedDrafts";
 
@@ -422,16 +424,41 @@ export const canvasEditor = definePrimitive({
       return el && r && frameFrom(key, r, el.offsetWidth, el.offsetHeight);
     };
 
+    /** A layer's size before any rotation, with the fraction `offsetWidth` rounds off, which moves its centre. */
+    const sizeOf = (key: string) => {
+      const el = element(key),
+        css = el && getComputedStyle(el),
+        b = boxOf(layers().get(key)!, measured.get(key));
+      return { width: parseFloat(css?.width ?? "") || b.width, height: parseFloat(css?.height ?? "") || b.height };
+    };
     /**
-     * A layer's corner on the page, off the document so it is exact at any zoom. Only an auto layout
-     * child is measured, since the document does not say where it sits.
+     * The corner of a layer's `frameOf` box, off the document so it is exact at any zoom. Only an
+     * auto layout child is measured, since the document does not say where it sits.
      */
     const pageAt = (key: string): Point => {
       const l = layers().get(key)!;
       const f = inFlow(get().doc, l) ? frameOf(key) : undefined;
-      if (f) return { x: f.left, y: f.top };
-      const from = l.parent ? pageAt(l.parent) : { x: 0, y: 0 };
-      return { x: from.x + l.x, y: from.y + l.y };
+      if (f) {
+        const { width, height } = sizeOf(key);
+        return { x: f.left + (f.width - width) / 2, y: f.top + (f.height - height) / 2 };
+      }
+      if (!l.parent) return { x: l.x, y: l.y };
+      const { origin: from, turn } = insideOf(l.parent);
+      if (!turn) return { x: from.x + l.x, y: from.y + l.y };
+      const { width, height } = sizeOf(key);
+      const centre = boardDelta(turn, l.x + width / 2, l.y + height / 2);
+      return { x: from.x + centre.x - width / 2, y: from.y + centre.y - height / 2 };
+    };
+    /** Where a frame's children start on the page, and how it and the frames round it turn them, if they do. */
+    const insideOf = (key: string): { origin: Point; turn?: Turn } => {
+      const { doc } = get(),
+        at = pageAt(key),
+        turn = insideTransform(doc, key);
+      if (!turns(turn)) return { origin: at };
+      const { width, height } = sizeOf(key),
+        border = borders(layers().get(key)!.effects, doc.tokens);
+      const corner = boardDelta(turn, (border?.l ?? 0) - width / 2, (border?.t ?? 0) - height / 2);
+      return { origin: { x: at.x + width / 2 + corner.x, y: at.y + height / 2 + corner.y }, turn };
     };
 
     type Look = { rect: Rect; width: number; height: number };
@@ -833,13 +860,30 @@ export const canvasEditor = definePrimitive({
       return true;
     }
 
-    function press(event: PointerEvent | MouseEvent, key: string) {
+    /** Presses a layer. ⌘ takes a range in the layers list; on the board, which has no such order, it only picks. */
+    function press(event: PointerEvent | MouseEvent, key: string, onBoard = false) {
       if (locked(key)) return;
       const details = { reason: "item-press" as const, event };
       if (event.shiftKey) selection.toggle(key, details);
-      else if (event.metaKey || event.ctrlKey) selection.extend(key, { ...details, from: get().selected.at(-1) ?? null });
+      else if (!onBoard && (event.metaKey || event.ctrlKey)) selection.extend(key, { ...details, from: get().selected.at(-1) ?? null });
       else if (!get().selected.includes(key)) selection.choose(key, details);
     }
+
+    /** The layer a board press on `key` picks; `deep`, as ⌘ asks, picks `key` itself. */
+    const pick = (key: string, deep = false) => (deep ? key : pickAt(get().doc, get().selected, key));
+
+    // The deepest layer under the pointer, and whether ⌘ is held: the outline shows what a press would pick.
+    let over: string | null = null,
+      deepHeld = false;
+    function hoverPicked() {
+      const hovered = over && byId(get().doc).get(over)?.page === get().page ? pick(over, deepHeld) : null;
+      if (get().hovered !== hovered) context.store.set({ hovered });
+    }
+    const holdDeep = (held: boolean) => {
+      if (deepHeld === held) return;
+      deepHeld = held;
+      if (over) hoverPicked();
+    };
 
     /** Ends a drag made with a drawing tool: a drag sizes the layer, a click places the default size. */
     function finishDrawing(d: Drawing) {
@@ -899,12 +943,17 @@ export const canvasEditor = definePrimitive({
         altHeld = false;
         context.store.set({ measuring: false });
       }
+      if (event.key === "Meta" || event.key === "Control") holdDeep(false);
     };
     // ⌥ measures wherever focus is, as in Figma, so it is read off the window.
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Alt") context.store.set({ measuring: true });
+      if (event.key === "Meta" || event.key === "Control") holdDeep(true);
     };
-    const onBlur = () => context.store.set({ measuring: false, panning: false });
+    const onBlur = () => {
+      context.store.set({ measuring: false, panning: false });
+      holdDeep(false);
+    };
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("blur", onBlur);
@@ -1091,6 +1140,7 @@ export const canvasEditor = definePrimitive({
       const { selected } = get(),
         entered = enteredReact();
       if (entered && !selected.includes(entered)) context.store.set({ editing: null });
+      if (over) hoverPicked();
     });
     // ⌥ through a drag leaves a still copy of each dragged layer where it was, since that is where the
     // drop leaves the original. A clone of the drawn element, kept out of hit tests and the tree.
@@ -1171,6 +1221,22 @@ export const canvasEditor = definePrimitive({
       /** Closes every layer in the panel. */
       collapseAll: () => setOpen([]),
       press,
+      pick,
+      /** Hears which layer is under the pointer, or none, and outlines the one a press would pick. */
+      hover(event: PointerEvent, key: string | null) {
+        over = key;
+        deepHeld = event.metaKey || event.ctrlKey;
+        hoverPicked();
+      },
+      /** Reads ⌘ off a pointer move: a key let go while another window had focus is never heard here. */
+      readDeep: (event: PointerEvent) => holdDeep(event.metaKey || event.ctrlKey),
+      /** A double-click: selects one level deeper, or opens the pressed layer once it is the selected one. */
+      enter(event: MouseEvent, key: string) {
+        const { doc, selected, tool } = get();
+        const deeper = deeperAt(doc, selected, key);
+        if (!deeper) return void (selected.includes(key) && opens(layers().get(key)) && this.edit(key));
+        if (tool === "select" && !locked(deeper)) selection.choose(deeper, { reason: "item-press", event });
+      },
       /** Starts a drag with a drawing tool; the board follows it until the pointer lets go. */
       startDrawing(event: PointerEvent, el: Element) {
         const { tool } = get();
@@ -1452,8 +1518,8 @@ export const canvasEditor = definePrimitive({
       copies: () => get().selected.length > 0 && !get().editing && get().tool !== "Ask",
       /** The selection as clipboard text, each top-level layer placed and sized as it shows on the page. */
       copy: () => copyLayers(get().doc, get().selected, (id) => {
-        const { width, height } = frameOf(id) ?? boxOf(layers().get(id)!, measured.get(id));
-        return { ...pageAt(id), width, height };
+        const turn = parentTransform(get().doc, id);
+        return { ...pageAt(id), ...sizeOf(id), ...(turns(turn) && { turn }) };
       }),
       /**
        * Where a paste goes: into the one selected frame, else beside the selection, else onto the
@@ -1467,7 +1533,8 @@ export const canvasEditor = definePrimitive({
         const parent = (into ? first.id : first?.parent) ?? null;
         if (parent) {
           const f = frameOf(parent);
-          return { page, parent, flow: usesFlow(layers().get(parent)), origin: pageAt(parent), area: f && { left: f.left, top: f.top, right: f.left + f.width, bottom: f.top + f.height } };
+          const inside = insideOf(parent), { x, y } = inside.origin;
+          return { page, parent, flow: usesFlow(layers().get(parent)), ...inside, area: f && { left: x, top: y, right: x + f.width, bottom: y + f.height } };
         }
         const board = context.element("board") as HTMLElement | null | undefined;
         return { page, parent, origin: { x: 0, y: 0 },
@@ -1490,7 +1557,7 @@ export const canvasEditor = definePrimitive({
         else if (matchesShortcut(event, "mod+z")) this.undo();
         else if (event.key === "Escape" && get().drawing) this.cancelDraw();
         else if (event.key === "Escape" && enteredReact()) this.edit(null);
-        else if (event.key === "Escape" && selected.length) change("selected", [], { reason: "escape-key", event });
+        else if (event.key === "Escape" && selected.length) change("selected", parentsOf(get().doc, selected), { reason: "escape-key", event });
         else if (onLayers && selected.length && (matchesShortcut(event, "shift+h") || matchesShortcut(event, "shift+v"))) this.flip(letter === "h");
         else if (toolKey) this.setTool(toolKey);
         else if (!onLayers) return;
@@ -1552,10 +1619,14 @@ export const canvasEditor = definePrimitive({
         wheel: (event, { api }) => {
           if (!(event.target as Element)?.closest(".ce-comment-box")) api.wheel(event as WheelEvent);
         },
-        keydown: (event, { api }) => {
-          // A focused layer's arrows move it; the board's own pan the view.
+        keydown: (event, { api, store }) => {
+          // A focused layer's arrows move the selected layer it is or sits in; the board's own pan the view.
           const layer = (event.target as Element | null)?.closest?.<HTMLElement>("[data-layer]");
-          if (layer) api.move.keydown(event as KeyboardEvent, layer.dataset.layer!);
+          if (layer) {
+            const { doc, selected } = store.get(),
+              key = layer.dataset.layer!;
+            api.move.keydown(event as KeyboardEvent, [key, ...ancestorsOf(doc, key)].find((k) => selected.includes(k)) ?? api.pick(key));
+          }
           if (!event.defaultPrevented && !typing(event) && !(event.target as Element)?.closest(".ce-markup")) api.viewport.keydown(event as KeyboardEvent);
         },
         pointerdown: (e, { el, api, store }) => {
@@ -1566,36 +1637,36 @@ export const canvasEditor = definePrimitive({
           if (event.button !== 0 || !el || tool === "Ask") return;
           // Pen and Pencil presses are taken before they reach here, by the vector tools.
           if (tool !== "select") return api.startDrawing(event, el);
-          // The nearest layer is the one pressed, a nested one before its frame.
           const layer = (event.target as Element).closest<HTMLElement>("[data-layer]");
           if (editing && editing !== layer?.dataset.layer && (layer || event.target === el)) blurEditing(el, editing);
           if (layer && el.contains(layer)) {
-            const key = layer.dataset.layer!;
-            if (editing === key) return;
+            if (editing === layer.dataset.layer) return;
             store.set({ editing: null });
-            api.press(event, key);
-            return api.move.pointerdown(event, key, layer);
+            const key = api.pick(layer.dataset.layer!, event.metaKey || event.ctrlKey);
+            api.press(event, key, true);
+            return api.move.pointerdown(event, key, api.element(key) ?? layer);
           }
           // Handles and overlays take their own presses; only empty board starts a lasso.
           if (event.target !== el) return;
           store.set({ editing: null, ...(!event.shiftKey && { selected: [] }) });
           api.lassoFrom(event, el);
         },
-        pointermove: (e, { api }) => void (api.followLasso(e as PointerEvent, false) || api.followDrawing(e as PointerEvent, false)),
+        pointermove: (e, { api }) => {
+          api.readDeep(e as PointerEvent);
+          if (!api.followLasso(e as PointerEvent, false)) api.followDrawing(e as PointerEvent, false);
+        },
         pointerup: (e, { api }) => void (api.followLasso(e as PointerEvent, true) || api.followDrawing(e as PointerEvent, true)),
         pointercancel: (_e, { api }) => {
           api.cancelDraw();
           api.cancelLasso();
         },
-        dblclick: (event, { api, store }) => {
+        dblclick: (event, { api }) => {
           const layer = (event.target as Element).closest<HTMLElement>("[data-layer]");
-          if (layer && opens(byId(store.get().doc).get(layer.dataset.layer!))) api.edit(layer.dataset.layer!);
+          if (layer) api.enter(event as MouseEvent, layer.dataset.layer!);
         },
-        pointerover: (event, { api, store }) => {
-          const key = (event.target as Element).closest("[data-layer]")?.getAttribute("data-layer") ?? null;
-          if (store.get().hovered !== key) api.setHovered(key);
-        },
-        pointerleave: (_event, { api }) => api.setHovered(null),
+        pointerover: (event, { api }) =>
+          api.hover(event as PointerEvent, (event.target as Element).closest("[data-layer]")?.getAttribute("data-layer") ?? null),
+        pointerleave: (event, { api }) => api.hover(event as PointerEvent, null),
       },
     }),
     // The outline of a layer being dragged out, drawn in canvas units inside the world.
@@ -1694,7 +1765,7 @@ export const canvasEditor = definePrimitive({
           if (event.button !== 0 || menuPress(event) || tool !== "select" || panning || !layer) return;
           if (editing && editing !== key) blurEditing(layer, editing);
           store.set({ editing: null });
-          api.press(event, key);
+          api.press(event, key, true);
           api.move.pointerdown(event, key, layer);
         },
         // After the board's pointerover, which finds no layer under the name and clears the hover.
