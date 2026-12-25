@@ -75,6 +75,8 @@ fn needs_renderer(command: &Cmd) -> bool {
                     | LayerAction::ReplaceColor { .. }
                     | LayerAction::Colors { .. }
                     | LayerAction::ColorOpacity { .. }
+                    | LayerAction::Group { .. }
+                    | LayerAction::Frame { .. }
             ) || matches!(a, LayerAction::Sizing { mode, .. } if mode == "fixed")
                 || matches!(a, LayerAction::Flow { mode, .. } if mode == "free")
         }
@@ -1689,6 +1691,32 @@ mod preview_tests {
     }
 
     #[test]
+    fn restacks_flips_and_removes_several_layers_in_quickjs() {
+        let run = |doc: &str, args: Value| {
+            let cmd = serde_json::from_value(json!({"group":"layer","args":args})).unwrap();
+            assert!(!needs_renderer(&cmd));
+            evaluate(doc, &cmd, "").unwrap()
+        };
+        let mut doc = String::from(r#"{"version":1,"elements":[]}"#);
+        let ids: Vec<Value> = ["Text", "Frame", "Rectangle"].iter().map(|kind| {
+            let added = run(&doc, json!({"op":"add","kind":kind,"page":"page-1"}));
+            doc = added.content.unwrap();
+            added.data["id"].clone()
+        }).collect();
+        let layers = |content: Option<String>| serde_json::from_str::<Value>(&content.unwrap()).unwrap()["elements"].as_array().unwrap().clone();
+        let order = layers(run(&doc, json!({"op":"order","id":ids[0],"to":"front"})).content);
+        assert_eq!(order.iter().map(|l| &l["id"]).collect::<Vec<_>>(), [&ids[1], &ids[2], &ids[0]]);
+        for index in 0..3 {
+            let flipped = layers(run(&doc, json!({"op":"flip","id":ids[index],"direction":"horizontal"})).content);
+            assert_eq!(flipped[index]["style"]["scale"], "-1 1");
+        }
+        let left = layers(run(&doc, json!({"op":"remove","id":ids[0],"also":[ids[2]]})).content);
+        assert_eq!(left.iter().map(|l| &l["id"]).collect::<Vec<_>>(), [&ids[1]]);
+        let group = serde_json::from_value(json!({"group":"layer","args":{"op":"group","ids":[ids[0], ids[1]]}})).unwrap();
+        assert!(needs_renderer(&group));
+    }
+
+    #[test]
     fn transfers_svg_in_quickjs() {
         let cmd = serde_json::from_value(json!({"group":"import-svg","args":{"page":"page-1","x":0,"y":0,"markup":"<svg><path d='M0 0h24'/></svg>"}})).unwrap();
         let imported = evaluate(r#"{"version":1,"elements":[]}"#, &cmd, "").unwrap();
@@ -1778,6 +1806,42 @@ mod preview_tests {
         // A document's own fault still reads as that, never as a size problem.
         let error = evaluate(r#"{"version":2}"#, &Cmd::Read(Default::default()), "").err().unwrap();
         assert!(error.to_string().contains("Unsupported canvas format"), "{error}");
+    }
+
+    #[test]
+    fn an_edit_refuses_damage_in_a_layer_it_leaves_alone_in_quickjs() {
+        let run = |raw: &str, args: Value| {
+            let cmd = serde_json::from_value(json!({"group":"layer","args":args})).unwrap();
+            evaluate(raw, &cmd, "")
+        };
+        let mut raw = r#"{"version":1,"elements":[]}"#.to_owned();
+        let mut ids = vec![];
+        for d in ["M0 0L10 10", "M0 0C1.5 2 3 4 20 0.125ZM5 5L6 60"] {
+            let added = run(&raw, json!({"op":"add","kind":"Vector","page":"page-1","path":d})).unwrap();
+            ids.push(added.data["id"].clone());
+            raw = added.content.unwrap();
+        }
+        let rename = json!({"op":"rename","id":ids[0],"name":"Renamed"});
+        let sound: Value = serde_json::from_str(&raw).unwrap();
+        let renamed = run(&raw, rename.clone()).unwrap().content.unwrap();
+        let mut expected = sound.clone();
+        expected["elements"][0]["name"] = json!("Renamed");
+        assert_eq!(serde_json::from_str::<Value>(&renamed).unwrap(), expected);
+        for (at, damage) in [
+            ("/path/d", json!("M0 0 L")),
+            ("/path/d", json!("M0 0 L20 60 ")),
+            ("/path/d", json!("M0.1234 0 L20 60")),
+            ("/path/width", json!(7)),
+            ("/id", ids[0].clone()),
+            ("/parent", json!("gone")),
+            ("/page", json!("gone")),
+            ("/style/width", json!("url(x)")),
+        ] {
+            let mut damaged = sound.clone();
+            *damaged["elements"][1].pointer_mut(at).unwrap() = damage;
+            assert!(run(&damaged.to_string(), rename.clone()).is_err(), "{at}: {damaged}");
+        }
+        assert!(run(&raw, json!({"op":"parent","id":ids[0],"parent":ids[1]})).is_err());
     }
 
     #[test]

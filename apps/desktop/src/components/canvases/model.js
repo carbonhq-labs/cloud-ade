@@ -1,5 +1,5 @@
 import { validRuns } from "./textRuns.js";
-import { normalizePath } from "./vectorPath.js";
+import { isNormalizedPath } from "./vectorPath.js";
 
 export const tokenDefaults = {
   Color: "#1612f3",
@@ -302,12 +302,29 @@ function validPath(l, normalized) {
     pixels(l.style.width) === p.width &&
     pixels(l.style.height) === p.height &&
     ["nonzero", "evenodd"].includes(p.fillRule) &&
-    (normalized.has(p.d) || (normalizePath(p.d) === p.d && !!normalized.add(p.d)))
+    (normalized.has(p.d) || (isNormalizedPath(p.d) && !!normalized.add(p.d)))
   );
 }
 export function readDocument(raw) {
-  const doc = JSON.parse(raw);
-  if (doc?.version !== 1 || !Array.isArray(doc.elements)) throw Error("Unsupported canvas format.");
+  return checkDocument(JSON.parse(raw));
+}
+/**
+ * The text of a document edited from `raw`, which `readDocument` has already accepted. Checks the
+ * layers whose saved text the edit changed, and the pages, tokens, ids and parents of them all.
+ */
+export function editedContent(raw, doc) {
+  const before = new Map(JSON.parse(raw).elements.map((l) => [l.id, l]));
+  const changed = [];
+  for (const layer of doc.elements) {
+    const text = JSON.stringify(layer);
+    // Read back from its text, which drops undefined and turns NaN into null.
+    if (text !== JSON.stringify(before.get(layer.id))) changed.push(JSON.parse(text));
+  }
+  const { elements, ...rest } = doc;
+  checkDocument({ ...JSON.parse(JSON.stringify(rest)), elements }, changed);
+  return changed.length ? canvasContent(doc) : savedContent(raw, doc);
+}
+function addPages(doc) {
   doc.pages ??= [
     {
       id: "page-1",
@@ -316,6 +333,20 @@ export function readDocument(raw) {
     },
   ];
   doc.tokens ??= [];
+}
+function addPinFields(doc) {
+  for (const page of doc.pages) {
+    for (const pin of page.comments ?? []) {
+      pin.status ??= "open";
+      pin.replies ??= [];
+      pin.author ??= null;
+      pin.timestamp ??= null;
+    }
+  }
+}
+function checkDocument(doc, unchecked = doc?.elements) {
+  if (doc?.version !== 1 || !Array.isArray(doc.elements)) throw Error("Unsupported canvas format.");
+  addPages(doc);
   const validId = (id) => typeof id === "string" && id.length > 0;
   const strings = (record) =>
     record != null &&
@@ -397,7 +428,7 @@ export function readDocument(raw) {
         localCssValue(t.value) &&
         typeof t.name === "string",
     ) ||
-    !doc.elements.every(
+    !unchecked.every(
       (l) =>
         l &&
         validId(l.id) &&
@@ -451,16 +482,53 @@ export function readDocument(raw) {
       parent = container.parent;
     }
   }
-  for (const page of doc.pages) {
-    for (const pin of page.comments ?? []) {
-      pin.status ??= "open";
-      pin.replies ??= [];
-      pin.author ??= null;
-      pin.timestamp ??= null;
-    }
-  }
+  addPinFields(doc);
   return doc;
 }
+/**
+ * One item of a saved list. Its id has a line of its own, and so does its closing brace, so Git can
+ * merge edits of two neighbours: it needs an unchanged line between them.
+ */
+function savedItem(item) {
+  if (typeof item?.id !== "string") return JSON.stringify(item) ?? "null";
+  const rest = JSON.stringify({ ...item, id: undefined }).slice(1, -1);
+  return '{"id":' + JSON.stringify(item.id) + (rest && ",\n" + rest) + "\n}";
+}
+
+/** The saved form of a canvas. A comma leads the item after it, so adding a last layer leaves the one before alone. */
+export function canvasContent(doc) {
+  const fields = Object.entries(doc).filter(([, value]) => value !== undefined).map(([key, value]) => {
+    const text = Array.isArray(value) && value.length
+      ? "[\n" + value.map(savedItem).join("\n,") + "\n  ]"
+      : JSON.stringify(value);
+    return "  " + JSON.stringify(key) + ": " + text;
+  });
+  return "{\n" + fields.join(",\n") + "\n}\n";
+}
+
+/** Whether a file is in another layout than `canvasContent` writes. Strings hold no raw line break, so only layout can match. */
+function olderLayout(raw) {
+  return !raw.startsWith('{\n  "') || !raw.endsWith("\n}\n") || raw.includes("\n   ") || raw.includes("\n\t") || raw.includes("\r");
+}
+
+/**
+ * What saving `doc` over `previous` writes. A file in an older layout keeps its own bytes while it
+ * holds the same document, so only a real edit converts it.
+ */
+export function savedContent(previous, doc) {
+  const content = canvasContent(doc);
+  if (!olderLayout(previous)) return content;
+  try {
+    const was = JSON.parse(previous);
+    addPages(was);
+    addPinFields(was);
+    return canvasContent(was) === content ? previous : content;
+  } catch {
+    // Keep mine can save over a file that is no canvas any more.
+    return content;
+  }
+}
+
 export const pageIcons = ["flag", "globe", "pen"];
 
 export function pageEntries(doc) {
