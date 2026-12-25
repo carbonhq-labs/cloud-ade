@@ -1,9 +1,8 @@
 function (request, nonce) {
-// What was filled and never sent, where the form may no longer be the one found.
-if (request.action === 'clear') {
-  for (const el of document.querySelectorAll(`[data-carbon-secret="${nonce}"]`)) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,''); el.dispatchEvent(new Event('input',{bubbles:true})); el.dispatchEvent(new Event('change',{bubbles:true})); }
-  return {ok:true};
-}
+// What an earlier step filled and has yet to send: those very elements, since
+// another form can be drawn to look the same in between.
+const held = window.__carbonSecretHandoff?.nonce === nonce ? window.__carbonSecretHandoff : null;
+if (request.action === 'clear') { held?.clear(); return {ok:true}; }
 const target = request.target;
 if (location.origin !== target.origin || location.protocol !== 'https:') return {ok:false};
 const prepared = request.prepared;
@@ -177,25 +176,40 @@ if (request.alone && !signsIn()) return {ok:false};
 if (request.login && loginKind() !== prepared.login) return {ok:false};
 const valueOf = (name, el) => request.login ? request.login[partOf(el)] : request.values[name];
 if (fields.some(({name,el}) => !valueOf(name, el))) return {ok:false};
-const clear = () => { for (const {el} of fields) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,''); el.dispatchEvent(new Event('input',{bubbles:true})); el.dispatchEvent(new Event('change',{bubbles:true})); } };
+const given = held?.given ?? [];
+// Once, and only what still holds what was put there: the rest is the reader's.
+const clear = held?.clear ?? (() => {
+  if (window.__carbonSecretHandoff?.given === given) delete window.__carbonSecretHandoff;
+  for (const {el, value} of given.splice(0)) {
+    if (el.value !== value) continue;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'');
+    el.dispatchEvent(new Event('input',{bubbles:true}));
+    el.dispatchEvent(new Event('change',{bubbles:true}));
+  }
+});
 const send = () => {
   if (location.origin !== target.origin || window.__carbonSecretDocument !== prepared.document || !form.isConnected || !button.isConnected || fields.some(({el})=>!el.isConnected) || JSON.stringify([form.action,form.method,button.getAttribute('formaction'),button.getAttribute('formmethod')]) !== fingerprint || new URL(button.getAttribute('formaction') || form.action,location.href).origin !== target.origin || (request.alone && !signsIn())
     || (button.getAttribute('formmethod') || form.method).toLowerCase() !== 'post' || !form.reportValidity()) { clear(); return {ok:false}; }
   // Unasked, Rust looks for closed roots once more before it says to commit.
-  if (!request.alone || request.action === 'commit') form.requestSubmit(button);
+  if (request.alone && request.action !== 'commit') Object.defineProperty(window, '__carbonSecretHandoff', { value: { nonce, form, button, given, clear }, configurable: true });
+  else { delete window.__carbonSecretHandoff; form.requestSubmit(button); }
   return {ok:true};
 };
 try {
   if (request.action === 'commit') {
-    if (fields.some(({name,el}) => el.getAttribute('data-carbon-secret') !== nonce || el.value !== valueOf(name, el))) { clear(); return {ok:false}; }
+    if (!held || held.form !== form || held.button !== button || given.length !== fields.length || fields.some(({el}, i) => el !== given[i].el || el.value !== given[i].value)) { clear(); return {ok:false}; }
     return send();
   }
   for (const {name,el} of fields) {
     el.style.webkitTextSecurity = 'disc';
-    el.setAttribute('data-carbon-secret',nonce);
+    el.setAttribute('data-carbon-secret','');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,valueOf(name, el));
+    const put = { el, value: el.value };
+    given.push(put);
     el.dispatchEvent(new Event('input',{bubbles:true}));
     el.dispatchEvent(new Event('change',{bubbles:true}));
+    // As the page writes it, a code in groups for one.
+    if (el.value) put.value = el.value;
   }
   return send();
 } catch (_) { clear(); return {ok:false}; }

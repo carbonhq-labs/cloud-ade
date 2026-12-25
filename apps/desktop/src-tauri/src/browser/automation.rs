@@ -473,7 +473,7 @@ pub async fn secret_handoff(args: Value) -> Reply {
     Ok(json!({ "tab": tab, "document": answer["document"], "url": answer["url"], "form": answer["form"], "label": answer["label"], "login": answer["login"], "signsIn": signs_in }))
 }
 
-/// One step of `secret_form.js`; `nonce` marks the fields it fills.
+/// One step of `secret_form.js`; `nonce` ties the steps of one hand-off.
 async fn secret_form(tab: i32, args: &Value, nonce: &str) -> Reply {
     let answer = eval(tab, &format!("({SECRET_FORM_JS})({args}, {})", json!(nonce))).await;
     let answer = answer.map_err(|_| "The browser hand-off failed. Ask for a new one; it may already have submitted.")?;
@@ -504,11 +504,13 @@ async fn sign_in_alone(tab: i32, mut args: Value, nonce: &str) -> Reply {
 /// Whether part of the page is kept from its scripts, `secret_form.js` among
 /// them, so that nothing read there is all the page says. Unsure is a yes.
 async fn closed_to_scripts(tab: i32) -> bool {
+    let asked = Instant::now();
     let document = cdp(tab, "Runtime.evaluate", json!({ "expression": "document" })).await;
     let Some(id) = document.ok().and_then(|d| Some(d["result"]["objectId"].as_str()?.to_string())) else { return true };
     let page = cdp(tab, "DOM.describeNode", json!({ "objectId": id, "depth": -1, "pierce": true })).await;
-    let _ = cdp(tab, "Runtime.releaseObject", json!({ "objectId": id })).await;
-    page.map_or(true, |page| !page["node"].is_object() || has_closed_root(&page["node"]))
+    // The handle goes with the page: letting go of it here would only age the
+    // answer, and an old one says nothing of the page now.
+    asked.elapsed() > Duration::from_secs(2) || page.map_or(true, |page| !page["node"].is_object() || has_closed_root(&page["node"]))
 }
 
 fn has_closed_root(page: &Value) -> bool {

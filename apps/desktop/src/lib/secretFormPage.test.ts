@@ -111,31 +111,58 @@ describe("a sign-in nobody was asked about", () => {
     }
   });
 
-  it("commits only what it filled, in the form it filled", () => {
-    const changes: ((field: HTMLInputElement) => void)[] = [
-      (field) => { field.value = "other"; }, (field) => { field.replaceWith(Object.assign(field.cloneNode() as HTMLInputElement, { value: "typed" })); }, (field) => { field.form!.action = "/account/delete"; },
-    ];
-    for (const change of changes) {
+  it("commits only the form it filled, not another drawn like it", () => {
+    const changes: Record<string, (field: HTMLInputElement, form: HTMLFormElement) => void> = {
+      "another value": (field) => { field.value = "other"; },
+      "another field": (field) => { field.replaceWith(Object.assign(field.cloneNode() as HTMLInputElement, { value: "typed" })); },
+      "another address": (_, form) => { form.action = "/account/delete"; },
+      "another form around the same field": (_, form) => { const other = form.cloneNode() as HTMLFormElement; form.replaceWith(other); other.append(...form.childNodes); },
+      "a copy of it all": (field, form) => { const other = form.cloneNode(true) as HTMLFormElement; other.querySelector("input")!.value = field.value; form.replaceWith(other); },
+      "another button": (_, form) => { const button = form.querySelector("button")!; button.replaceWith(button.cloneNode(true)); },
+    };
+    for (const [name, change] of Object.entries(changes)) {
       const { prepared, field } = start();
       expect(step("submit", prepared)).toBe(true);
-      change(field);
-      expect(step("commit", prepared)).toBe(false);
+      change(field, field.form!);
+      expect([name, step("commit", prepared)]).toEqual([name, false]);
+      run({ action: "clear" });
       expect(sent).not.toHaveBeenCalled();
+      expect([name, field.value]).toEqual([name, name === "another value" ? "other" : ""]);
+      if (name === "another field") expect(document.querySelector<HTMLInputElement>("#p")!.value).toBe("typed");
     }
+  });
+
+  it("commits once, after a fill of its own", () => {
     const { prepared } = start();
     expect(step("commit", prepared)).toBe(false);
     expect(step("submit", prepared)).toBe(true);
     expect(step("commit", prepared, "another")).toBe(false);
+    expect(step("commit", prepared)).toBe(true);
+    expect(step("commit", prepared)).toBe(false);
+    expect(sent).toHaveBeenCalledTimes(1);
   });
 
-  it("empties what it filled, and nothing else", () => {
-    const { prepared, field } = start({ inside: '<input id="mine" style="display:none" value="kept">' });
+  it("sends a code the way the page writes it", () => {
+    const { prepared, field } = start();
+    field.addEventListener("input", () => { field.value = field.value.replace(/^(...)(?=.)/, "$1 "); }, { once: true });
     expect(step("submit", prepared)).toBe(true);
-    field.form!.remove();
-    document.body.append(field);
+    expect(field.value).toBe("syn thetic");
+    expect(step("commit", prepared)).toBe(true);
+  });
+
+  it("empties what it filled once, wherever it went, and nothing else", () => {
+    const { prepared, field } = start();
+    expect(step("submit", prepared)).toBe(true);
+    const events = vi.fn();
+    field.addEventListener("input", events);
+    field.remove();
     run({ action: "clear" }, "another");
     expect(field.value).toBe("synthetic");
     run({ action: "clear" });
     expect(field.value).toBe("");
+    field.value = "typed";
+    run({ action: "clear" });
+    expect(field.value).toBe("typed");
+    expect(events).toHaveBeenCalledTimes(1);
   });
 });
