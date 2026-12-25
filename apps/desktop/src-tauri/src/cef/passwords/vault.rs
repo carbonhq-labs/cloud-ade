@@ -488,10 +488,17 @@ fn lock(file: &Path) -> Result<std::fs::File, String> {
     }
     let lock = std::fs::OpenOptions::new()
         .write(true).create(true).truncate(false).mode(0o600).open(file.with_extension("lock")).map_err(failed)?;
-    match lock.try_lock() {
-        Ok(()) => Ok(lock),
-        Err(std::fs::TryLockError::WouldBlock) => Err(BUSY.into()),
-        Err(std::fs::TryLockError::Error(e)) => Err(failed(e)),
+    // A process being started holds a copy of every open file until it runs its
+    // own program, so a lock just let go can look held for a moment.
+    let mut tries = 10;
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return Ok(lock),
+            Err(std::fs::TryLockError::WouldBlock) if tries > 0 => tries -= 1,
+            Err(std::fs::TryLockError::WouldBlock) => return Err(BUSY.into()),
+            Err(std::fs::TryLockError::Error(e)) => return Err(failed(e)),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
     }
 }
 
