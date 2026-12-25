@@ -1,7 +1,7 @@
 use anyhow::{anyhow, ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use carbon_proto::canvas::{
-    CanvasCommand as Cmd, CanvasRequest, CommentAction, EffectAction, LayerAction, ReadOptions,
+    BatchEdit, CanvasCommand as Cmd, CanvasRequest, CommentAction, EffectAction, LayerAction, ReadOptions,
     TokenAction,
 };
 use rquickjs::{CatchResultExt, CaughtError, Function};
@@ -50,12 +50,34 @@ async fn lock_document(key: &CanvasKey) -> OwnedMutexGuard<()> {
 struct Outcome {
     data: Value,
     content: Option<String>,
+    failed: Option<FailedEdit>,
 }
+
+/// The edit that stopped a batch.
+#[derive(Deserialize)]
+struct FailedEdit {
+    edit: usize,
+    message: String,
+}
+
+/// Names a batch's edit the way the agent wrote it, to say which one stopped the rest.
+fn batch_error(index: usize, edit: &BatchEdit, why: impl std::fmt::Display) -> anyhow::Error {
+    let command = serde_json::to_value(&edit.command).unwrap_or_default();
+    let verb = [&command["group"], &command["args"]["op"]].into_iter().filter_map(Value::as_str);
+    let mut at = verb.collect::<Vec<_>>().join(" ");
+    if let Some(line) = edit.line {
+        at = format!("line {line}, {at}");
+    }
+    anyhow!("Edit {} ({at}) failed, so none were applied: {why}", index + 1)
+}
+
+const BATCH_TOO_LONG: &str = "This batch took too long, so none of its edits were applied. Split it into smaller ones.";
 
 const AGENT: &str = include_str!("canvas_agent.generated.js");
 
 fn needs_renderer(command: &Cmd) -> bool {
     match command {
+        Cmd::Batch(batch) => batch.edits.iter().any(|edit| needs_renderer(&edit.command)),
         Cmd::Screenshot { .. }
         | Cmd::Export { .. }
         | Cmd::ExportSvg(_)
@@ -85,10 +107,15 @@ fn needs_renderer(command: &Cmd) -> bool {
 }
 
 async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Result<(String, Outcome)> {
-    let duplicate = match &req.command {
+    let copies = |command: &Cmd| match command {
         Cmd::Layer(LayerAction::Duplicate { count, .. }) => Some(*count as usize),
         _ => None,
     };
+    let duplicate = match &req.command {
+        Cmd::Batch(batch) => batch.edits.iter().filter_map(|edit| copies(&edit.command)).reduce(usize::saturating_add),
+        command => copies(command),
+    };
+    let batch = matches!(req.command, Cmd::Batch(_));
     let measured = needs_renderer(&req.command);
     let mut outgrown = false;
     if !measured
@@ -105,9 +132,10 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
             // Below 1 MiB even the escaped two-copy save fits a frame. Larger copies need the editor’s size check.
             Ok(output)
                 if duplicate.is_none()
+                    || output.failed.is_some()
                     || output.content.as_ref().is_some_and(|s| s.len() < 1 << 20) =>
             {
-                return Ok((original, output));
+                return Ok((original, whole(&req.command, output)?));
             }
             Ok(_) => {}
             Err(error) if error.is::<Outgrown>() => outgrown = true,
@@ -117,23 +145,33 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
     }
     #[cfg(any(feature = "serve", feature = "desktop"))]
     {
-        if let Cmd::Token(TokenAction::Import { .. }) = &req.command {
-            // Only QuickJS is given a YAML parser, so the file is read there against an empty document.
-            let command = req.command.clone();
-            let read = tokio::task::spawn_blocking(move || {
-                evaluate(r#"{"version":1,"elements":[]}"#, &command, &input)
-            })
-            .await??;
-            // Passed on as text, since a parsed `Value` would sort each token's keys.
-            input = read.content.context("No supported tokens found.")?;
+        match &req.command {
+            command @ Cmd::Token(TokenAction::Import { .. }) => input = read_tokens(command, input).await?,
+            Cmd::Batch(batch) if batch.edits.iter().any(|edit| matches!(edit.command, Cmd::Token(TokenAction::Import { .. }))) => {
+                let mut inputs: Vec<String> = serde_json::from_str(&input)?;
+                for (index, edit) in batch.edits.iter().enumerate() {
+                    if matches!(edit.command, Cmd::Token(TokenAction::Import { .. })) {
+                        let file = std::mem::take(&mut inputs[index]);
+                        inputs[index] = read_tokens(&edit.command, file).await.map_err(|why| batch_error(index, edit, why))?;
+                    }
+                }
+                input = serde_json::to_string(&inputs)?;
+            }
+            _ => {}
         }
         let command = serde_json::to_string(&req.command)?;
         if !crate::headless::fits_canvas_renderer(&[&raw, &command, &input]) {
             let megabytes = |s: &str| s.len() / 1_000_000;
+            ensure!(
+                !batch || !crate::headless::fits_canvas_renderer(&[&raw]),
+                "These edits and their files are too large ({} MB) to add to this canvas ({} MB) at once. Split them into smaller batches.",
+                (command.len() + input.len()) / 1_000_000, megabytes(&raw)
+            );
             ensure!(input.len() <= raw.len(), "This file is too large ({} MB) to place on a canvas.", megabytes(&input));
             anyhow::bail!("This canvas is too large ({} MB) for this command. Open it in Carbon and delete layers or images you no longer need.", megabytes(&raw));
         }
         if let Err(reason) = crate::headless::start_canvas_renderer().await {
+            ensure!(!outgrown || !batch, "This batch takes too long or too much memory without Chromium, which is unavailable: {reason} None of its edits were applied. Split it into smaller ones.");
             ensure!(!outgrown, "This canvas is too large ({} MB) to use without Chromium, which is unavailable: {reason}", raw.len() / 1_000_000);
             anyhow::bail!(reason);
         }
@@ -171,14 +209,38 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
         let entry = if measured || duplicate.is_some() { "render" } else { "run" };
         let output = crate::headless::render_canvas(AGENT, entry, args, size, capture)
             .await
-            .map_err(anyhow::Error::msg)?;
-        Ok((raw, serde_json::from_str(&output)?))
+            .map_err(|why| if batch && why.starts_with("Runtime.evaluate timed out") { anyhow!(BATCH_TOO_LONG) } else { anyhow!(why) })?;
+        Ok((raw, whole(&req.command, serde_json::from_str(&output)?)?))
     }
     #[cfg(not(any(feature = "serve", feature = "desktop")))]
     {
+        ensure!(!outgrown || !batch, "{BATCH_TOO_LONG}");
         ensure!(!outgrown, "This canvas is too large ({} MB) to edit on this server", raw.len() / 1_000_000);
         anyhow::bail!("Canvas command requires a server with headless rendering")
     }
+}
+
+/// A batch counts only when every edit went through.
+fn whole(command: &Cmd, outcome: Outcome) -> Result<Outcome> {
+    match (command, &outcome.failed) {
+        (Cmd::Batch(batch), Some(failed)) => {
+            let edit = batch.edits.get(failed.edit).context("Canvas batch lost its place")?;
+            Err(batch_error(failed.edit, edit, &failed.message))
+        }
+        _ => Ok(outcome),
+    }
+}
+
+/// Only QuickJS is given a YAML parser, so the file is read there against an empty document.
+#[cfg(any(feature = "serve", feature = "desktop"))]
+async fn read_tokens(command: &Cmd, file: String) -> Result<String> {
+    let command = command.clone();
+    let read = tokio::task::spawn_blocking(move || {
+        evaluate(r#"{"version":1,"elements":[]}"#, &command, &file)
+    })
+    .await??;
+    // Passed on as text, since a parsed `Value` would sort each token's keys.
+    read.content.context("No supported tokens found.")
 }
 
 /// The document no longer fits QuickJS's memory or time limit.
@@ -297,7 +359,47 @@ async fn source(req: &CanvasRequest) -> Result<String> {
             .await
             .map_err(anyhow::Error::msg)?;
     }
-    match &req.command {
+    let Cmd::Batch(batch) = &req.command else {
+        return input_for(req, &req.command, usize::MAX).await;
+    };
+    ensure!(!batch.edits.is_empty(), "Write at least one edit, one per line.");
+    let mut inputs = Vec::new();
+    let mut room = BATCH_FILES;
+    for (index, edit) in batch.edits.iter().enumerate() {
+        let input = if edit.command.fits_batch() {
+            input_for(req, &edit.command, room).await
+        } else {
+            Err(anyhow!("A batch takes page, layer, effect, token and import-svg edits."))
+        };
+        let input = input.map_err(|why| batch_error(index, edit, why))?;
+        room = room.saturating_sub(input.len());
+        inputs.push(input);
+    }
+    Ok(serde_json::to_string(&inputs)?)
+}
+
+/// How much a batch's files may come to once encoded. Chromium takes no more in one message, and
+/// reading on would hold every file in memory only to refuse them.
+#[cfg(any(feature = "desktop", feature = "serve"))]
+const BATCH_FILES: usize = crate::headless::MAX_ARGS;
+#[cfg(not(any(feature = "desktop", feature = "serve")))]
+const BATCH_FILES: usize = 100 << 20;
+
+/// Read off the file's size, so one that does not fit is never read. Base64 makes four bytes of three.
+fn fits_room(path: &std::path::Path, room: usize) -> Result<()> {
+    let encoded = path.metadata()?.len().div_ceil(3).saturating_mul(4);
+    ensure!(
+        encoded <= room as u64,
+        "With this file, the batch's files are too large together. Split them into batches of at most {} MB of files.",
+        BATCH_FILES / 4 * 3 / 1_000_000
+    );
+    Ok(())
+}
+
+/// What one command needs from outside the document: a project file, a Figma frame or an author.
+/// `room` is how many encoded bytes a file may take.
+async fn input_for(req: &CanvasRequest, command: &Cmd, room: usize) -> Result<String> {
+    match command {
         Cmd::Layer(LayerAction::Code { code: Some(text), .. } | LayerAction::Css { css: Some(text), .. })
             if text.contains(OMITTED_FROM_CODE) =>
         {
@@ -314,6 +416,7 @@ async fn source(req: &CanvasRequest) -> Result<String> {
                 path,
             )
             .await?;
+            fits_room(&path, room)?;
             ensure!(
                 path.metadata()?.len() <= 4 << 20,
                 "Token file exceeds 4 MiB"
@@ -322,6 +425,7 @@ async fn source(req: &CanvasRequest) -> Result<String> {
         }
         Cmd::Layer(LayerAction::Media { path, .. }) => {
             let path = asset(req.project.clone(), path).await?;
+            fits_room(&path, room)?;
             ensure!(
                 path.metadata()?.len() <= 192 << 20,
                 "Media exceeds the canvas document limit"
@@ -332,6 +436,7 @@ async fn source(req: &CanvasRequest) -> Result<String> {
             let path = asset(req.project.clone(), path).await?;
             let mime = crate::attachments::image_mime(&path)
                 .context("Choose a PNG, JPEG, GIF or WebP image")?;
+            fits_room(&path, room)?;
             ensure!(
                 path.metadata()?.len() <= crate::attachments::MAX_IMAGE_BYTES,
                 "Image exceeds 5 MiB"
@@ -454,14 +559,25 @@ async fn document(req: CanvasRequest, sink: &Sink) -> Result<Value> {
     answer(&req.command, next, result.data)
 }
 
-/// Wraps a command's answer, leaving out what a partial read asked to.
-fn answer(command: &Cmd, revision: String, data: Value) -> Result<Value> {
-    let no_images = matches!(
+fn leaves_out_media(command: &Cmd) -> bool {
+    matches!(
         command,
         Cmd::Read(ReadOptions { no_images: true, .. })
             | Cmd::Layer(LayerAction::Info { no_images: true, .. })
             | Cmd::Effect(EffectAction::List { no_images: true, .. })
-    );
+    )
+}
+
+/// Wraps a command's answer, leaving out what a partial read asked to.
+fn answer(command: &Cmd, revision: String, mut data: Value) -> Result<Value> {
+    if let Cmd::Batch(batch) = command {
+        for (index, edit) in batch.edits.iter().enumerate() {
+            if leaves_out_media(&edit.command) {
+                omit_media(&mut data["results"][index]);
+            }
+        }
+    }
+    let no_images = leaves_out_media(command);
     let mut partial = serde_json::Map::new();
     let mut data = match command {
         Cmd::Read(options) if options.is_partial() => {
@@ -900,6 +1016,7 @@ async fn preview(
             Effect(action) => Cmd::Effect(action),
             Token(action) => Cmd::Token(action),
             Page(action) => Cmd::Page(action),
+            Batch(edits) => Cmd::Batch(edits),
             Cancel => unreachable!(),
         };
         let input = source(&req).await?;
@@ -1189,6 +1306,7 @@ async fn dispatch(req: CanvasRequest, sink: &Sink) -> Result<Value> {
                     | Styles { .. }
                     | ExportJsx { .. }
                     | FillImage { .. }
+                    | Batch(_)
                     | Page(_)
                     | Layer(_)
                     | Effect(_)
@@ -2034,6 +2152,77 @@ mod preview_tests {
         run(&gone, json!({"group":"restore"})).await?;
         assert!(run(&gone, json!({"group":"redo"})).await.is_err());
         assert_eq!(raw(&gone), empty);
+        Ok(())
+    }
+
+    #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
+    #[tokio::test]
+    async fn a_batch_is_one_save_and_one_undo_step_or_nothing() -> Result<()> {
+        let Some(base) = in_own_home("a_batch_is_one_save_and_one_undo_step_or_nothing")? else {
+            return Ok(());
+        };
+        let project = std::fs::canonicalize(base.join("project"))?.to_string_lossy().into_owned();
+        std::fs::write(base.join("project/DESIGN.md"), "---\ncolors:\n  primary: '#667788'\n---\n")?;
+        crate::projects::add_project(&project).await?;
+        let saves = Arc::new(StdMutex::new(0));
+        let seen = saves.clone();
+        let sink = Sink::new(move |event, _| *seen.lock().unwrap() += usize::from(event == "canvas_changed"));
+        let run = |canvas: &str, command: Value| {
+            let req: CanvasRequest = serde_json::from_value(json!({
+                "project": project, "folder": "", "canvas": canvas, "revision": null, "command": command,
+            })).unwrap();
+            request(req, &sink)
+        };
+        let canvas = run("", json!({"group":"create"})).await?["name"].as_str().unwrap().to_owned();
+        let raw = || std::fs::read_to_string(format!("{project}/canvases/{canvas}.canvas.json")).unwrap();
+        let empty = raw();
+        *saves.lock().unwrap() = 0;
+        let layer = |args: Value| json!({"group":"layer","args":args});
+        let named = |name: &str, line: usize, command: Value| json!({"name": name, "line": line, "command": command});
+        let batch = |edits: Value| json!({"group":"batch","args":{"edits":edits}});
+        let card = named("card", 1, layer(json!({"op":"add","kind":"Frame","page":"page-1","name":"Card"})));
+        let rename = |id: &str| json!({"line": 5, "command": layer(json!({"op":"rename","id":id,"name":"Cart"}))});
+        let tokens = json!({"line": 3, "command": {"group":"token","args":{"op":"import","path":"DESIGN.md"}}});
+
+        let reply = run(&canvas, batch(json!([card, tokens, rename("{card}")]))).await?;
+        assert_eq!(*saves.lock().unwrap(), 1);
+        assert_eq!(reply["data"]["ids"]["card"], reply["data"]["results"][0]["id"]);
+        assert_eq!(reply["revision"], json!(revision(&raw())));
+        assert!(raw().contains("Cart") && raw().contains("#667788"));
+        run(&canvas, json!({"group":"undo"})).await?;
+        assert_eq!(raw(), empty);
+
+        *saves.lock().unwrap() = 0;
+        let missing = json!({"line": 4, "command": {"group":"token","args":{"op":"import","path":"missing.md"}}});
+        for (edits, said) in [
+            (json!([card, tokens, rename("gone")]), "Edit 3 (line 5, layer rename) failed, so none were applied: Unknown Canvas ID: gone"),
+            (json!([card, missing]), "Edit 2 (line 4, token import) failed, so none were applied: "),
+            (json!([card, {"command": {"group":"undo"}}]), "Edit 2 (undo) failed, so none were applied: A batch takes"),
+            (json!([]), "Write at least one edit"),
+        ] {
+            let error = run(&canvas, batch(edits)).await.unwrap_err().to_string();
+            assert!(error.starts_with(said), "{error}");
+        }
+        assert_eq!((*saves.lock().unwrap(), raw()), (0, empty.clone()));
+
+        // Past what Chromium takes, the batch stops at that file rather than reading the rest.
+        std::fs::write(base.join("project/photo.png"), vec![0; 5 << 20])?;
+        let photo = json!({"command": {"group":"effect","args":{"op":"image","layer":"a","id":"b","path":"photo.png"}}});
+        let error = run(&canvas, batch(json!(vec![photo; 40]))).await.unwrap_err().to_string();
+        assert!(error.starts_with("Edit 15 (effect image) failed, so none were applied: With this file, the batch's files are too large together."), "{error}");
+
+        // In a draft: nothing saved until `save`, a failure leaves the draft as it was.
+        let preview = |action: Value| run(&canvas, json!({"group":"preview","args":{"session":"agent","action":action}}));
+        let drafted = preview(json!({"op":"batch","args":{"edits":[card, rename("{card}")]}})).await?;
+        let id = drafted["data"]["ids"]["card"].as_str().unwrap();
+        let failed = preview(json!({"op":"batch","args":{"edits":[rename(id), rename("gone")]}})).await.unwrap_err().to_string();
+        assert!(failed.starts_with("Edit 2 (line 5, layer rename) failed"), "{failed}");
+        assert_eq!(preview(json!({"op":"read"})).await?["revision"], drafted["revision"]);
+        assert_eq!(raw(), empty);
+        preview(json!({"op":"save"})).await?;
+        assert!(raw().contains("Cart"));
+        run(&canvas, json!({"group":"undo"})).await?;
+        assert_eq!(raw(), empty);
         Ok(())
     }
 

@@ -20,7 +20,7 @@ Commands print JSON. A document read returns `data` and `revision`. Pass that re
 | Command | Actions |
 | --- | --- |
 | Library | `projects`, `attach`, `list`, `search`, `create`, `folder`, `move`, `rename`, `archive`, `restore` |
-| Document | `read`, `undo`, `redo`, `import-svg`, `export-svg` |
+| Document | `read`, `batch`, `undo`, `redo`, `import-svg`, `export-svg` |
 | `page` | `list`, `add`, `rename`, `paint`, `remove` |
 | `layer` | `list`, `add`, `rename`, `text`, `move`, `nudge`, `resize`, `presets`, `preset`, `parent`, `order`, `group`, `frame`, `flip`, `style`, `replace-color`, `remove` |
 | Drawing | `layer shape`, `shape-count`, `pen`, `pencil`, `path`, `points`, `point`, `fill-rule`, `media` |
@@ -48,6 +48,31 @@ carbon canvas --canvas "$canvas" stroke draw page-1 '[[40,30],[55,45],[80,42]]'
 carbon canvas --canvas "$canvas" token import DESIGN.md
 carbon canvas --canvas "$canvas" layer flow "$frame" vertical
 ```
+
+## Run several edits in one command
+
+`batch` applies a list of edits in order, with one read, one save and one undo step. Write one edit per line, as you would after `carbon canvas`.
+
+```bash
+carbon canvas --canvas "$canvas" batch - <<'EOF'
+# Lines starting with # are skipped.
+card = layer add Frame page-1 --name Card
+title = layer add Text page-1 --parent {card}
+layer text {title} "Your order"
+layer style {title} fontSize=24px fontWeight=600
+layer flow {card} vertical
+rows = layer duplicate {card} --count 2 --offset 0,320
+layer text {rows.copies.1.idMap.title} "Last order"
+EOF
+```
+
+Pass `-` to read stdin, `--file edits.txt` to read a file, or `--edits` for a short string. Quotes and backslashes work as in a shell, and a quoted value can span lines. Nothing is expanded, so a value such as `#fff` needs no quotes.
+
+Start a line with `NAME =` to use the ID it returns in later lines. `{NAME}` stands for that ID, or the first one when the edit returns several. `{NAME.PATH}` reads another ID from the edit's result, such as `{group.ids.2}` after `layer html`. A path step can be an earlier name, as in the `idMap` line above. Write `{NAME}` as a whole value, or after `PROPERTY=` or `@`, as in `fontSize=@{size}`. In layer text, names, markup, code and CSS it stays as written.
+
+A batch takes `page`, `layer`, `effect`, `token` and `import-svg`, the same edits as a preview. Reads such as `layer measure` see the edits above them. `--file` paths are read on the machine running the CLI. The edits and those files can total 10 MB. Project files, such as the ones `layer media` and `effect image` take, can total 78 MB.
+
+The result has `data.ids`, with the ID behind each name, and `data.results`, with each edit's own result in order. If one edit fails, none are applied and the error names it, for example `Edit 3 (line 4, layer text) failed, so none were applied: Unknown Canvas ID: title`. `preview batch` does the same to a draft. Batches require protocol v50.
 
 ## Arrange several layers
 
@@ -127,7 +152,7 @@ The CLI can't run components. `layer measure`, `layer align`, Fixed sizing, swit
 
 ## Preview a frame before saving
 
-Use the same `layer`, `effect`, `token` and `page` actions under `preview` to build a frame on the open board. Each command updates the preview in memory. The canvas file changes when you run `preview save`. A save counts as one undo step.
+Use the same `layer`, `effect`, `token`, `page` and `batch` actions under `preview` to build a frame on the open board. Each command updates the preview in memory. The canvas file changes when you run `preview save`. A save counts as one undo step.
 
 ```bash
 frame=$(carbon canvas --canvas "$canvas" preview layer add Frame page-1 --name Checkout | jq -r .data.id)
