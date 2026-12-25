@@ -12,7 +12,7 @@ import { Field } from "./EditorControls";
 import { EffectsSection, FillSection, StrokeSection } from "./LayerEffects";
 import { IconButton } from "./PaintRow";
 import { SelectionColors } from "./SelectionColors";
-import { editLayer, editLayers } from "./layerEdit";
+import { editLayer, toggleHidden } from "./layerEdit";
 import { blendModes, resolve, type Document, type Page, type Layer } from "./document";
 import type { Change } from "./CanvasTheme";
 import type { PageLayers } from "./pageLayers";
@@ -70,15 +70,7 @@ export function InspectorAppearance({
 
 export function VisibilityButton({ layers, change }: { layers: Layer[]; change: Change }) {
   const hidden = layers.some(l => l.style.visibility === "hidden");
-  return <IconButton label={hidden ? "Show selection" : "Hide selection"} onClick={() => {
-    const ids = new Set(layers.map(l => l.id));
-    change(d => editLayers(d, ids, l => {
-      const style = { ...l.style };
-      if (hidden) delete style.visibility;
-      else style.visibility = "hidden";
-      return { ...l, style };
-    }));
-  }}>
+  return <IconButton label={hidden ? "Show selection" : "Hide selection"} onClick={() => change(d => toggleHidden(d, new Set(layers.map(l => l.id))))}>
     {hidden ? <EyeOff /> : <Eye />}
   </IconButton>;
 }
