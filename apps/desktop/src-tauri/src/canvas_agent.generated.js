@@ -32263,7 +32263,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	var NeedsBoard = class extends Error {};
 	/** The layers list's own move, or a raw position where the agent gives one. */
 	function moveTo(doc, a, board) {
-		const layer = selected(doc, a.id), id = a.parent ?? null;
+		const layer = selected(doc, a.id), id = a.parent;
 		const parent = id && selected(doc, id);
 		if (parent) {
 			requireValue(parent.kind === "Frame", `"${parent.name}" is a ${parent.kind} layer. Choose a frame.`);
