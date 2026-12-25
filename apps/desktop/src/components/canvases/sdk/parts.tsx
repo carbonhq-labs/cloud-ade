@@ -59,6 +59,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { holdsLayer, type DraftLock } from "../draftLock";
 import { createVectorEdit, useVectorEdit, VectorEdit, type EditTool } from "../vectorEditState";
 import { mirrorOf, networkOf, setMirror, translateVertices, type Mirror, type Network } from "../vectorNetwork";
 import { networkLayer, rotate as turn, sub as minus } from "../vectorEdit";
@@ -157,7 +158,7 @@ export type CanvasSdkApi = Api;
 
 const noLayers: Layer[] = [];
 
-type Shown = { doc: Document; page: string; tool: Tool; selected: string[]; editing: string | null; notice: string; api: Api; locked: boolean };
+type Shown = { doc: Document; page: string; tool: Tool; selected: string[]; editing: string | null; notice: string; api: Api; locked: boolean; lock?: DraftLock | null };
 const EditorState = createContext<Shown | null>(null);
 /** The video whose controls show: the one selected, with the Move tool. */
 const ControlledVideo = createContext<string | null>(null);
@@ -178,6 +179,7 @@ export function EditorRoot({
   onUndo,
   onRedo,
   locked = false,
+  lock,
   canAsk,
   view,
   openLayers,
@@ -188,7 +190,7 @@ export function EditorRoot({
 }: CanvasEditorOptions & { apiRef?: MutableRefObject<Api | null>; children: ReactNode } & Omit<ComponentProps<"section">, "children" | "className" | "style"> & {
     className?: string;
   }) {
-  const handle = usePrimitive(canvasEditor, { document, onDocumentChange, onUndo, onRedo, locked, canAsk, view, openLayers, onOpenLayersChange });
+  const handle = usePrimitive(canvasEditor, { document, onDocumentChange, onUndo, onRedo, locked, lock, canAsk, view, openLayers, onOpenLayersChange });
   const api = handle.api;
   const [vectorEdit] = useState(createVectorEdit);
   if (apiRef) apiRef.current = api;
@@ -199,7 +201,7 @@ export function EditorRoot({
     {
       ...props,
       children: (state) => (
-        <EditorState.Provider value={{ ...state, api, locked }}>
+        <EditorState.Provider value={{ ...state, api, locked, lock }}>
           <VectorEdit.Provider value={vectorEdit}>{children}</VectorEdit.Provider>
         </EditorState.Provider>
       ),
@@ -236,11 +238,12 @@ export function EditorStage({ history, file, extra }: { file: CanvasFile; histor
 }
 
 /**
- * The inspector. While the document is locked it still shows the selection's values, and takes no
- * input. `actions` sit beside one selected layer's kind: what the host can do with it, like export.
+ * The inspector. While the document or the selection is locked it still shows the values, and takes
+ * no input. `actions` sit beside one selected layer's kind: what the host can do with it, like export.
  */
 export function EditorInspector({ actions }: { actions?: ReactNode }) {
-  const { doc, page, selected, api, locked, editing } = useEditor();
+  const { doc, page, selected, api, locked: frozen, lock, editing } = useEditor();
+  const locked = frozen || (!!lock && (selected.length ? selected.some((id) => holdsLayer(lock, doc, id)) : lock.pages.has(page)));
   return (
     <div className="cs-inspector-body" inert={locked}>
       <Inspector key={locked ? "locked" : "editable"} doc={doc} page={page} selected={selected} editing={editing} api={api} actions={actions} />
@@ -449,7 +452,7 @@ function Zoom() {
 }
 
 function Board({ file }: { file: CanvasFile }) {
-  const { doc, page, tool, selected, editing, api, locked } = useEditor();
+  const { doc, page, tool, selected, editing, api, locked, lock } = useEditor();
   // Memoized so a selection or tool change leaves every layer's props, and its memo, alone.
   const children = useMemo(() => childrenOf(doc, page), [doc, page]);
   const roots = useMemo(() => (children.get(null) ?? []).map(layer => ({
@@ -554,7 +557,7 @@ function Board({ file }: { file: CanvasFile }) {
           <Lasso />
           <VectorTools board={board} doc={doc} page={page} tool={tool} selected={selected} editing={editing} locked={locked} api={api} />
           {currentPage && <>
-            <CanvasMarkup capture={capture} key={page} page={currentPage} change={api.write} camera={api.camera} reference={false} readOnly={locked} />
+            <CanvasMarkup capture={capture} key={page} page={currentPage} change={api.write} camera={api.camera} reference={false} readOnly={locked || !!lock?.pages.has(page)} />
             <CanvasAsk locked={locked} capture={capture} board={board} primary active={tool === "Ask" && !locked} setTool={leaveAsk}
               file={file} page={currentPage} camera={api.camera} hit={hit} />
           </>}

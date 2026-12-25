@@ -167,7 +167,11 @@ carbon canvas --canvas "$canvas" preview save
 
 If an agent's turn ends before it saves, the draft stays on the board with **Keep** and **Discard**. **Keep** saves it as one undo step. The same agent can also continue, save or cancel it in a later turn. Another agent can't start a preview until the draft is answered. Without the app open, run `preview --session ID save` or `preview --session ID cancel` with the drafting session's ID.
 
-If the saved canvas changes, the draft can no longer be saved. Cancel it and rebuild from the latest version. Drafts live in the server's memory, so restarting the server or archiving the canvas drops them. A pending update restarts the server soon after the last running turn ends.
+If the saved canvas changes, the draft is merged with it, and `preview` commands show both. Where both changed the same value of the same layer, the draft's value is used. If the two can't be merged, cancel the draft and rebuild it from the latest version.
+
+The user can choose **Stop** while an agent drafts. The draft then waits for **Keep** or **Discard**, and the agent's `preview` commands on that canvas are refused until its turn ends.
+
+Drafts live in the server's memory, so restarting the server or archiving the canvas drops them. A pending update restarts the server soon after the last running turn ends.
 
 ## Control the desktop window
 
