@@ -1,0 +1,77 @@
+.trigger { cursor: pointer; }
+.trigger:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; border-radius: 4px; }
+
+.chevron { transition: transform 180ms ease; }
+[aria-expanded="true"] > .chevron { transform: rotate(180deg); }
+
+/* Hidden by visibility, which takes the links out of the tab order and still
+   lets the way out animate. */
+.pop, .row { visibility: hidden; opacity: 0; transition: opacity 150ms ease, transform 150ms ease, visibility 150ms; }
+.pop { transform: translateY(-6px); }
+.pop[data-open="true"], .row[data-open="true"] { visibility: visible; opacity: 1; transform: none; }
+
+.line { display: block; font-size: 14px; line-height: 20px; letter-spacing: -.01em; }
+
+.dropLink { display: flex; min-height: 40px; align-items: center; padding-inline: 10px; border-radius: 8px; }
+.panelLink { display: block; height: 100%; padding: 14px 16px; border-radius: 12px; }
+.panelLink > span:first-child { display: block; margin-bottom: 4px; font-weight: 500; }
+.rowLink { display: flex; min-height: 44px; align-items: center; padding-inline: 12px; border-radius: 8px; white-space: nowrap; }
+
+.dropLink:focus-visible, .panelLink:focus-visible, .rowLink:focus-visible, .menuItem:focus-visible { background: color-mix(in srgb, currentColor 9%, transparent); outline: none; }
+@media (hover: hover) {
+  .dropLink:hover, .panelLink:hover, .rowLink:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
+}
+
+/* Behind an open panel or row, so page text never shows through it. */
+.solid { position: absolute; inset: 0; z-index: -1; border-width: 0; opacity: 0; transition: opacity 150ms ease; }
+.solid[data-open="true"] { opacity: 1; }
+
+.withRow, .withoutRow { transition: padding-bottom 180ms ease; }
+.withRow { padding-bottom: 52px; }
+.withoutRow { padding-bottom: 0; }
+.row {
+  position: absolute; inset: 64px 0 auto; display: flex; justify-content: safe center; gap: 4px;
+  padding-inline: clamp(8px, 2vw, 28px); overflow-x: auto; scrollbar-width: none;
+}
+
+.swap { animation: swap 180ms ease; }
+@keyframes swap { from { opacity: 0; transform: translateX(12px); } }
+
+.menuItem {
+  display: flex; min-height: 48px; align-items: center; gap: 8px; margin-inline-start: -10px; padding-inline: 10px; border-radius: 6px;
+  font-size: 26px; letter-spacing: -.035em; cursor: pointer;
+}
+.menuBack { font-size: 17px; letter-spacing: -.01em; }
+.menuHeading { font-size: 15px; letter-spacing: -.01em; }
+.menuSub { padding-inline-start: 18px; }
+.menuSub li a { min-height: 44px; font-size: 20px; letter-spacing: -.02em; }
+.menuLines { margin-block-end: 16px; }
+.menuLines li a { flex-direction: column; align-items: flex-start; justify-content: center; padding-block: 6px; font-size: 20px; letter-spacing: -.02em; }
+
+.indexHead { height: 68px; }
+.indexHead .indexClose { display: grid; }
+.index { flex: 1; display: flex; flex-direction: column; justify-content: center; padding-block: 16px 24px; }
+.indexLink {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 360px); align-items: center; gap: 24px;
+  margin-inline-end: 10px; padding-block: clamp(4px, 1vh, 12px); border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  transition: opacity 150ms ease;
+}
+.indexLink > span:first-child { font-size: clamp(32px, 7.4vh, 72px); line-height: 1.15; letter-spacing: -.045em; }
+.index ul:has(.indexLink:is(:hover, :focus-visible)) .indexLink:not(:hover, :focus-visible) { opacity: .45; }
+.indexLink:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; border-radius: 6px; }
+
+@media (max-width: 760px) {
+  /* The fade says there is more to scroll to; the padding lets the last link clear it. */
+  .row {
+    inset-block-start: 56px; justify-content: flex-start; padding-inline-end: 44px; scroll-padding-inline-end: 44px;
+    -webkit-mask: linear-gradient(to right, #000 calc(100% - 44px), transparent); mask: linear-gradient(to right, #000 calc(100% - 44px), transparent);
+  }
+  .indexHead { height: 60px; }
+  .indexLink { grid-template-columns: minmax(0, 1fr); gap: 2px; padding-block: 10px; }
+  .indexLink > span:first-child { font-size: 32px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pop, .row, .solid, .chevron, .withRow, .withoutRow, .indexLink { transition: none; }
+  .swap { animation: none; }
+}
