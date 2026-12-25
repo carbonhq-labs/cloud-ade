@@ -11,7 +11,10 @@ function lookup(names, name, path) {
   if (!path && !named.id) throw Error(`The edit named "${name}" returned no ID.`);
   if (!path) return named.id;
   let value = named.data;
-  for (const key of path.slice(1).split(".")) value = value?.[key] ?? value?.[names.get(key)?.id];
+  for (const key of path.slice(1).split(".")) {
+    const at = [key, names.get(key)?.id].find(k => value != null && k != null && Object.hasOwn(value, k));
+    value = at == null ? undefined : value[at];
+  }
   if (typeof value !== "string") throw Error(`The edit named "${name}" returned no ID at "${path.slice(1)}".`);
   return value;
 }
@@ -25,6 +28,23 @@ function withIds(value, names, key) {
   if (key === "style" || key === "runs") return JSON.stringify(withIds(JSON.parse(value), names));
   const match = reference.exec(value);
   return match ? match[1] + lookup(names, match[2], match[3]) : value;
+}
+
+const read = value => JSON.parse(JSON.stringify(value));
+
+/**
+ * The document as its file would hand it to the next edit, checked where `touched` says. A new
+ * `elements` each time, since the editor's helpers index the array they are given.
+ */
+function settled(doc, touched) {
+  const changed = [];
+  const elements = doc.elements.map(layer => {
+    if (!touched(layer)) return layer;
+    changed.push(read(layer));
+    return changed.at(-1);
+  });
+  const entries = Object.entries(doc).filter(([, value]) => value !== undefined);
+  return checkDocument(Object.fromEntries(entries.map(([key, value]) => [key, key === "elements" ? elements : read(value)])), changed);
 }
 
 /**
@@ -41,14 +61,14 @@ export function* batch(doc, { edits }, inputs) {
       const before = new Set(doc.elements);
       const outcome = yield { doc, command: { ...command, args }, input: inputs[index], index };
       if (outcome.doc) {
-        doc = outcome.doc;
-        edited = true;
-        // An edit replaces the layers it changes, or changes in place the one it names. Checking
+        // An edit replaces the layers it changes, or changes in place the ones it names. Checking
         // those alone names the edit at fault without a full check each time.
-        checkDocument(doc, doc.elements.filter(l => !before.has(l) || l.id === args.id || l.id === args.layer));
+        const named = new Set([args.id, args.layer, ...(args.also ?? [])]);
+        doc = settled(outcome.doc, l => !before.has(l) || named.has(l.id));
+        edited = true;
       }
       // Copied, since a later edit may change what this one returned.
-      const data = JSON.parse(JSON.stringify(outcome.data));
+      const data = read(outcome.data);
       results.push(data);
       if (name) names.set(name, { data, id: data.id ?? data.ids?.[0] ?? data.root ?? data.copies?.[0]?.id });
     } catch (error) {

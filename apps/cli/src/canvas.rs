@@ -372,7 +372,17 @@ fn reads_stdin(command: &CanvasCommand) -> bool {
 fn split_lines(text: &str) -> Result<Vec<(usize, Vec<String>)>, String> {
     let (mut lines, mut words, mut word) = (Vec::new(), Vec::new(), None::<String>);
     let (mut line, mut start) = (1, 1);
-    let mut chars = text.chars().peekable();
+    let mut chars = text.strip_prefix('\u{feff}').unwrap_or(text).chars().peekable();
+    // A backslash before a line break, `\r\n` included, joins the two lines.
+    let joins = |chars: &mut std::iter::Peekable<std::str::Chars>| {
+        let mut ahead = chars.clone();
+        ahead.next_if_eq(&'\r');
+        let broken = ahead.next() == Some('\n');
+        if broken {
+            *chars = ahead;
+        }
+        broken
+    };
     while let Some(c) = chars.next() {
         match c {
             '#' if words.is_empty() && word.is_none() => {
@@ -391,16 +401,15 @@ fn split_lines(text: &str) -> Result<Vec<(usize, Vec<String>)>, String> {
                     start = line;
                 }
                 match c {
-                    '\\' => match chars.next() {
-                        Some('\n') => line += 1,
-                        next => word.get_or_insert_default().extend(next),
-                    },
+                    '\\' if joins(&mut chars) => line += 1,
+                    '\\' => word.get_or_insert_default().extend(chars.next()),
                     '\'' | '"' => {
                         let word = word.get_or_insert_default();
                         let opened = line;
                         loop {
                             match chars.next() {
                                 Some(next) if next == c => break,
+                                Some('\\') if c == '"' && joins(&mut chars) => line += 1,
                                 Some('\\') if c == '"' && chars.peek().is_some_and(|c| matches!(c, '"' | '\\' | '$' | '`')) => word.extend(chars.next()),
                                 Some(next) => {
                                     line += usize::from(next == '\n');
@@ -586,6 +595,7 @@ mod tests {
             [line(3, &["layer", "text", "t", "Your \"order\" $HOME"]), line(4, &["style", "x", "color=#fff", "", "gap=4px", "#", "kept"])]
         );
         assert_eq!(words("html '<div>\n  it\\n</div>'\nnext"), [line(1, &["html", "<div>\n  it\\n</div>"]), line(3, &["next"])]);
+        assert_eq!(words("\u{feff}# a note\r\npage \\\r\n  list\r\nx \"a\\\r\nb\" \\\ry"), [line(2, &["page", "list"]), line(4, &["x", "ab", "\ry"])]);
         assert_eq!(split_lines("a\nb \"c\nd").unwrap_err(), "Line 2: this \" is never closed.");
     }
 
@@ -661,6 +671,52 @@ mod tests {
         assert!(parse(&[]).is_err());
         assert!(parse(&["--before", "a", "--index", "0"]).is_err());
         assert!(parse(&["--after", "d"]).is_ok());
+    }
+
+    #[test]
+    fn layer_edits_take_one_place_and_several_layers() {
+        use carbon_proto::canvas::{CanvasCommand, LayerAction, PreviewAction};
+        let parse = |preview: bool, line: &str| {
+            #[derive(Parser)]
+            struct Cli {
+                #[command(flatten)]
+                canvas: super::CanvasArgs,
+            }
+            let head = if preview { "canvas preview layer " } else { "canvas layer " };
+            Cli::try_parse_from(format!("{head}{line}").split(' ')).map(|cli| match cli.canvas.command {
+                super::CanvasCliCommand::Document(
+                    CanvasCommand::Layer(action) | CanvasCommand::Preview { action: PreviewAction::Layer(action), .. },
+                ) => serde_json::to_value(action).unwrap(),
+                _ => panic!("{line}"),
+            })
+        };
+        for preview in [false, true] {
+            for (line, wire) in [
+                ("order a front", serde_json::json!({"op": "order", "id": "a", "to": "front", "before": null, "after": null})),
+                ("order a --before b", serde_json::json!({"op": "order", "id": "a", "to": null, "before": "b", "after": null})),
+                ("group a b c", serde_json::json!({"op": "group", "ids": ["a", "b", "c"]})),
+                ("frame a b", serde_json::json!({"op": "frame", "ids": ["a", "b"]})),
+                ("remove a", serde_json::json!({"op": "remove", "id": "a"})),
+                ("remove a b c", serde_json::json!({"op": "remove", "id": "a", "also": ["b", "c"]})),
+                ("style a width 1px", serde_json::json!({"op": "style", "id": "a", "property": "width", "value": "1px"})),
+                ("style a --also b --also c width=1px height=2px gap=3px", serde_json::json!({
+                    "op": "style", "id": "a", "property": "width=1px", "value": "height=2px", "pairs": ["gap=3px"], "also": ["b", "c"],
+                })),
+            ] {
+                assert_eq!(parse(preview, line).unwrap(), wire, "{line}");
+            }
+            for line in ["order a", "order a sideways", "order a front --after b", "order a --before b --after c", "group a", "frame a"] {
+                assert!(parse(preview, line).is_err(), "{line}");
+            }
+        }
+        let missing = parse(false, "order a").unwrap_err().to_string();
+        assert!(missing.contains("--before <SIBLING>") && missing.contains("--after <SIBLING>"), "{missing}");
+        let usage = missing.split("Usage: ").nth(1).unwrap();
+        assert!(usage.find("<ID>") < usage.find("forward"), "{usage}");
+        // What a CLI before v49 sends still reads as one layer.
+        for old in [r#"{"op":"remove","id":"a"}"#, r#"{"op":"style","id":"a","property":"gap","value":"1px"}"#] {
+            assert_eq!(serde_json::to_string(&serde_json::from_str::<LayerAction>(old).unwrap()).unwrap(), old);
+        }
     }
 
     #[test]

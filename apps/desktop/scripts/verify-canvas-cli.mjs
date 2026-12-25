@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { pdfkitDifference } from "./pdfkitDiff.mjs";
 import { pdfPages } from "./pdfPages.mjs";
+import { stopChild } from "./stopChild.mjs";
 
 const cli =
   process.env.CANVAS_TEST_CLI ?? fileURLToPath(new URL("../../cli/target/debug/carbon", import.meta.url));
@@ -27,7 +28,6 @@ const env = {
   CARBON_SESSION_ID: "canvas-preview-test",
 };
 const child = spawn(server, ["--port", "0"], { env, stdio: "ignore" });
-const exited = new Promise((resolve) => child.once("exit", resolve));
 let canvas;
 let count = 0;
 function run(args, expectedError) {
@@ -436,6 +436,99 @@ order"
   const layers = run(["layer", "list", "--page", page]).data;
   assert.equal(layers.find((l) => l.id === frame).style.borderRadius, "24px");
   run(["layer", "style", frame, "madeUpStyle", "12px"], /unsupported/i);
+  // Restack, wrap, flip and edit several layers, first in a draft and then on the saved canvas.
+  const arranged = run(["preview", "layer", "html", page, "--markup",
+    '<div style="display:flex;gap:10px;padding:5px;width:400px;height:60px"><span>One</span>' +
+    '<div style="width:30px;height:20px"></div><div style="width:40px;height:20px"></div><div style="width:50px;height:20px"></div></div>']).data.ids;
+  const [row, word, second, third, fourth] = arranged;
+  const draft = () => run(["preview", "read"]).data.elements;
+  const childIds = parent => draft().filter(l => l.parent === parent).map(l => l.id);
+  const measured = layer => run(["preview", "layer", "measure", layer]).data;
+  run(["preview", "layer", "order", fourth, "--before", word]);
+  assert.deepEqual(childIds(row), [fourth, word, second, third]);
+  assert.equal(measured(fourth).x, 5);
+  run(["preview", "layer", "order", fourth, "front"]);
+  run(["preview", "layer", "order", fourth, "forward"]);
+  assert.deepEqual(childIds(row), [word, second, third, fourth]);
+  run(["preview", "layer", "order", fourth, "--after", row], /sibling/i);
+  const before = [word, second, third, fourth].map(measured);
+  const untouched = run(["preview", "read"]).revision;
+  run(["preview", "layer", "group", word, third], /would move layers in this auto layout/i);
+  assert.equal(run(["preview", "read"]).revision, untouched);
+  const [wrapper] = run(["preview", "layer", "group", second, word]).data.ids;
+  assert.deepEqual(childIds(row), [wrapper, third, fourth]);
+  assert.deepEqual(childIds(wrapper), [word, second]);
+  assert.equal(draft().find(l => l.id === wrapper).group, true);
+  assert.deepEqual([third, fourth].map(measured), before.slice(2));
+  const wrapped = measured(wrapper), inner = measured(second);
+  assert.ok(Math.abs(wrapped.x + inner.x - before[1].x) < 0.1 && Math.abs(inner.width - 30) < 0.1);
+  const [framed] = run(["preview", "layer", "frame", third, fourth]).data.ids;
+  assert.equal(draft().find(l => l.id === framed).group, undefined);
+  run(["preview", "layer", "style", word, second, "opacity=40%"], /use --also/);
+  assert.deepEqual(run(["preview", "layer", "style", word, "--also", second, "opacity=40%", "borderRadius=3px"]).data, { ids: [word, second] });
+  run(["preview", "layer", "flip", row, "horizontal"]);
+  run(["preview", "layer", "flip", word, "vertical"]);
+  assert.deepEqual([row, word, second].map(key => draft().find(l => l.id === key).style).map(s => [s.scale, s.opacity]),
+    [["-1 1", "100%"], ["1 -1", "40%"], [undefined, "40%"]]);
+  const flippedPng = await readFile(run(["preview", "screenshot", row, "--out", path.join(home, "flipped.png")]));
+  run(["preview", "layer", "flip", row, "horizontal"]);
+  assert.notDeepEqual(await readFile(run(["preview", "screenshot", row, "--out", path.join(home, "unflipped.png")])), flippedPng);
+  run(["preview", "save"]);
+  const beforeRemove = run(["read"]);
+  run(["layer", "remove", word, second, "missing"], /Unknown Canvas ID/);
+  assert.equal(run(["read"]).revision, beforeRemove.revision);
+  assert.deepEqual(run(["layer", "remove", row, word]).data, { ids: [row, word] });
+  assert.ok(!run(["read"]).data.elements.some(l => [...arranged, wrapper, framed].includes(l.id)));
+  run(["undo"]);
+  assert.deepEqual(run(["read"]), beforeRemove);
+  run(["redo"]);
+  // A batch of the same kinds of edit lands as the edits do one by one, in a draft and saved.
+  const arranging = [
+    ["box", ["layer", "html", page, "--markup", '<div style="display:flex;gap:4px;width:300px;height:50px"><span>One</span><span>Two</span><div style="width:20px;height:20px"></div></div>']],
+    [null, ["layer", "style", "{box.ids.1}", "--also", "{box.ids.2}", "opacity=40%", "fontSize=20px"]],
+    [null, ["layer", "order", "{box.ids.3}", "--before", "{box.ids.1}"]],
+    [null, ["layer", "order", "{box.ids.2}", "back"]],
+    ["pair", ["layer", "group", "{box.ids.1}", "{box.ids.3}"]],
+    [null, ["layer", "flip", "{pair}", "horizontal"]],
+    ["loose", ["layer", "add", "Rectangle", page]],
+    ["other", ["layer", "shape", "Star", page, "--count", "5"]],
+    ["framed", ["layer", "frame", "{loose}", "{other}"]],
+    [null, ["layer", "flip", "{other}", "vertical"]],
+    // Taking a group apart: its layers move out, then it goes.
+    [null, ["layer", "parent", "{box.ids.1}", "{box}"]],
+    [null, ["layer", "parent", "{box.ids.3}", "{box}"]],
+    [null, ["layer", "remove", "{pair}", "{loose}"]],
+    [null, ["layer", "rename", "{framed}", "Framed"]],
+  ];
+  // Fresh IDs differ from run to run, so each is written as its place in the file.
+  const shape = doc => {
+    const ids = [...new Set(doc.elements.flatMap(l => [l.id, ...l.effects.flatMap(e => [e.id, ...(e.stops ?? []).map(stop => stop.id)])]))];
+    return ids.reduce((text, one, at) => text.replaceAll(one, "#" + at), JSON.stringify(doc));
+  };
+  const quote = word => "'" + word + "'";
+  for (const form of [["preview"], []]) {
+    const start = run(["read"]), results = {};
+    for (const [name, args] of arranging) {
+      const filled = args.map(word => word.replace(/^\{(\w+)(?:\.ids\.(\d))?\}$/, (_, of, at) => at ? results[of].ids[at] : results[of].id ?? results[of].ids[0]));
+      const { data } = run([...form, ...filled]);
+      if (name) results[name] = data;
+    }
+    const single = shape(run([...form, "read"]).data);
+    if (form.length) run(["preview", "cancel"]);
+    else for (const _ of arranging) run(["undo"]);
+    assert.equal(run(["read"]).revision, start.revision);
+    const text = arranging.map(([name, args]) => (name ? name + " = " : "") + args.map(quote).join(" ")).join("\n");
+    const applied = run([...form, "batch", "--edits", text]).data;
+    assert.equal(applied.results.length, arranging.length);
+    assert.equal(shape(run([...form, "read"]).data), single);
+    run([...(form.length ? ["preview", "cancel"] : ["undo"])]);
+    assert.equal(run(["read"]).revision, start.revision);
+  }
+  // Two files that fit alone and not together stop at the second, which is never read.
+  await writeFile(path.join(project, "wide.png"), Buffer.alloc(40 << 20));
+  run(["batch", "--edits", `layer media ${page} wide.png\nlayer media ${page} wide.png\npage list`],
+    /Edit 2 \(line 2, layer media\) failed.*too large together.*at most 78 MB/i);
+  await rm(path.join(project, "wide.png"));
   const grid = id("preview", "layer", "add", "Frame", page);
   const childId = id("preview", "layer", "add", "Rectangle", page, "--parent", grid, "--x", "-200");
   const star = id("preview", "layer", "shape", "Star", page, "--parent", grid, "--count", "7");
@@ -564,7 +657,6 @@ order"
   assert.equal(run(["--folder", "designs", "read"]).data.elements.length, 2);
   console.log(count + " Canvas CLI calls passed on an isolated server.");
 } finally {
-  child.kill();
-  await exited;
+  await stopChild(child, "The test server");
   await rm(home, { recursive: true, force: true });
 }

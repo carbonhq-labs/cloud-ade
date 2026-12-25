@@ -513,11 +513,39 @@ pub enum LayerAction {
         #[cfg_attr(feature = "clap", arg(allow_negative_numbers = true))]
         angle: f64,
     },
-    /// Mirror a vector across its horizontal or vertical axis.
+    /// Mirror a layer about its own center.
     Flip {
         id: String,
         #[cfg_attr(feature = "clap", arg(value_parser = ["horizontal", "vertical"]))]
         direction: String,
+    },
+    /// Restack a layer among its siblings. In auto layout this is also its place in the flow.
+    // Clap's own usage line would put the group ahead of the ID.
+    #[cfg_attr(feature = "clap", command(
+        group(clap::ArgGroup::new("place").required(true).args(["to", "before", "after"])),
+        override_usage = "carbon canvas [preview] layer order <ID> <forward|backward|front|back|--before <SIBLING>|--after <SIBLING>>",
+    ))]
+    Order {
+        id: String,
+        /// One step forward or backward, or all the way to the front or back.
+        #[cfg_attr(feature = "clap", arg(value_parser = ["forward", "backward", "front", "back"]))]
+        to: Option<String>,
+        /// Place it just behind this sibling, or ahead of it in the flow.
+        #[cfg_attr(feature = "clap", arg(long, value_name = "SIBLING"))]
+        before: Option<String>,
+        /// Place it just in front of this sibling, or next in the flow.
+        #[cfg_attr(feature = "clap", arg(long, value_name = "SIBLING"))]
+        after: Option<String>,
+    },
+    /// Group two or more layers, one group per parent.
+    Group {
+        #[cfg_attr(feature = "clap", arg(required = true, num_args = 2..))]
+        ids: Vec<String>,
+    },
+    /// Wrap two or more layers in a new frame, one frame per parent.
+    Frame {
+        #[cfg_attr(feature = "clap", arg(required = true, num_args = 2..))]
+        ids: Vec<String>,
     },
     /// Align the rotated layer bounds inside its free-layout parent.
     Align {
@@ -717,6 +745,10 @@ pub enum LayerAction {
         value: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pairs: Vec<String>,
+        /// Style this layer too. Repeat for more.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "clap", arg(long, value_name = "ID"))]
+        also: Vec<String>,
     },
     /// Replace a selection color throughout a layer subtree.
     ReplaceColor {
@@ -724,8 +756,13 @@ pub enum LayerAction {
         old: String,
         new: String,
     },
-    /// Remove a layer and its descendants.
-    Remove { id: String },
+    /// Remove one or more layers and their descendants.
+    Remove {
+        id: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "clap", arg(value_name = "ID"))]
+        also: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1055,7 +1092,7 @@ impl LayerAction {
 }
 
 impl CanvasCommand {
-    /// Several edits in one command, which an app before protocol v48 cannot parse.
+    /// Several edits in one command, which an app before protocol v50 cannot parse.
     pub fn is_batch(&self) -> bool {
         matches!(self, Self::Batch(_) | Self::Preview { action: PreviewAction::Batch(_), .. })
     }
@@ -1063,6 +1100,19 @@ impl CanvasCommand {
     /// What a batch takes: the commands a preview does, so both forms accept the same lines.
     pub fn fits_batch(&self) -> bool {
         matches!(self, Self::Page(_) | Self::Layer(_) | Self::Effect(_) | Self::Token(_) | Self::ImportSvg(_))
+    }
+
+    /// Restacking, wrapping, and edits of several layers at once. A server before v49 cannot parse
+    /// the first two and would change only the first layer of the last.
+    pub fn needs_layer_arranging(&self) -> bool {
+        match self {
+            Self::Layer(action) | Self::Preview { action: PreviewAction::Layer(action), .. } => match action {
+                LayerAction::Order { .. } | LayerAction::Group { .. } | LayerAction::Frame { .. } => true,
+                LayerAction::Style { also, .. } | LayerAction::Remove { also, .. } => !also.is_empty(),
+                _ => false,
+            },
+            _ => false,
+        }
     }
 
     /// A read of one page or without media. A server before v47 cannot parse the first and would

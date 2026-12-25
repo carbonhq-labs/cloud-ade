@@ -85,6 +85,15 @@ it("refuses a name that is unknown, taken or without an ID", () => {
   expect(message([add("Frame", "card"), edit("layer", { op: "remove", id: "{card.ids.4}" })])).toMatch(/no ID at "ids.4"/);
 });
 
+it("takes a name that every object has as a property", () => {
+  const { data } = batch(empty, [
+    add("Frame", "card"), add("Text", "constructor", { parent: "{card}" }), edit("layer", { op: "duplicate", id: "{card}", count: 1 }, "c"),
+    edit("layer", { op: "text", id: "{c.copies.0.idMap.constructor}", text: "Copy" }),
+  ]);
+  expect(data.results[3].id).toBe(data.results[2].copies[0].idMap[data.ids.constructor]);
+  expect(batch(empty, [add("Frame", "card"), edit("layer", { op: "remove", id: "{card.toString}" })]).failed.message).toMatch(/no ID at "toString"/);
+});
+
 it("reports what a read saw at its place, and saves nothing for reads alone", () => {
   const { data, content } = batch(empty, [
     add("Frame", "card"),

@@ -61,7 +61,7 @@ struct FailedEdit {
 }
 
 /// Names a batch's edit the way the agent wrote it, to say which one stopped the rest.
-fn stopped(index: usize, edit: &BatchEdit, why: impl std::fmt::Display) -> anyhow::Error {
+fn batch_error(index: usize, edit: &BatchEdit, why: impl std::fmt::Display) -> anyhow::Error {
     let command = serde_json::to_value(&edit.command).unwrap_or_default();
     let verb = [&command["group"], &command["args"]["op"]].into_iter().filter_map(Value::as_str);
     let mut at = verb.collect::<Vec<_>>().join(" ");
@@ -70,6 +70,8 @@ fn stopped(index: usize, edit: &BatchEdit, why: impl std::fmt::Display) -> anyho
     }
     anyhow!("Edit {} ({at}) failed, so none were applied: {why}", index + 1)
 }
+
+const BATCH_TOO_LONG: &str = "This batch took too long, so none of its edits were applied. Split it into smaller ones.";
 
 const AGENT: &str = include_str!("canvas_agent.generated.js");
 
@@ -95,6 +97,8 @@ fn needs_renderer(command: &Cmd) -> bool {
                     | LayerAction::ReplaceColor { .. }
                     | LayerAction::Colors { .. }
                     | LayerAction::ColorOpacity { .. }
+                    | LayerAction::Group { .. }
+                    | LayerAction::Frame { .. }
             ) || matches!(a, LayerAction::Sizing { mode, .. } if mode == "fixed")
                 || matches!(a, LayerAction::Flow { mode, .. } if mode == "free")
         }
@@ -111,6 +115,7 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
         Cmd::Batch(batch) => batch.edits.iter().filter_map(|edit| copies(&edit.command)).reduce(usize::saturating_add),
         command => copies(command),
     };
+    let batch = matches!(req.command, Cmd::Batch(_));
     let measured = needs_renderer(&req.command);
     let mut outgrown = false;
     if !measured
@@ -147,7 +152,7 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
                 for (index, edit) in batch.edits.iter().enumerate() {
                     if matches!(edit.command, Cmd::Token(TokenAction::Import { .. })) {
                         let file = std::mem::take(&mut inputs[index]);
-                        inputs[index] = read_tokens(&edit.command, file).await.map_err(|why| stopped(index, edit, why))?;
+                        inputs[index] = read_tokens(&edit.command, file).await.map_err(|why| batch_error(index, edit, why))?;
                     }
                 }
                 input = serde_json::to_string(&inputs)?;
@@ -157,10 +162,16 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
         let command = serde_json::to_string(&req.command)?;
         if !crate::headless::fits_canvas_renderer(&[&raw, &command, &input]) {
             let megabytes = |s: &str| s.len() / 1_000_000;
+            ensure!(
+                !batch || !crate::headless::fits_canvas_renderer(&[&raw]),
+                "These edits and their files are too large ({} MB) to add to this canvas ({} MB) at once. Split them into smaller batches.",
+                (command.len() + input.len()) / 1_000_000, megabytes(&raw)
+            );
             ensure!(input.len() <= raw.len(), "This file is too large ({} MB) to place on a canvas.", megabytes(&input));
             anyhow::bail!("This canvas is too large ({} MB) for this command. Open it in Carbon and delete layers or images you no longer need.", megabytes(&raw));
         }
         if let Err(reason) = crate::headless::start_canvas_renderer().await {
+            ensure!(!outgrown || !batch, "This batch takes too long or too much memory without Chromium, which is unavailable: {reason} None of its edits were applied. Split it into smaller ones.");
             ensure!(!outgrown, "This canvas is too large ({} MB) to use without Chromium, which is unavailable: {reason}", raw.len() / 1_000_000);
             anyhow::bail!(reason);
         }
@@ -198,11 +209,12 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
         let entry = if measured || duplicate.is_some() { "render" } else { "run" };
         let output = crate::headless::render_canvas(AGENT, entry, args, size, capture)
             .await
-            .map_err(anyhow::Error::msg)?;
+            .map_err(|why| if batch && why.starts_with("Runtime.evaluate timed out") { anyhow!(BATCH_TOO_LONG) } else { anyhow!(why) })?;
         Ok((raw, whole(&req.command, serde_json::from_str(&output)?)?))
     }
     #[cfg(not(any(feature = "serve", feature = "desktop")))]
     {
+        ensure!(!outgrown || !batch, "{BATCH_TOO_LONG}");
         ensure!(!outgrown, "This canvas is too large ({} MB) to edit on this server", raw.len() / 1_000_000);
         anyhow::bail!("Canvas command requires a server with headless rendering")
     }
@@ -213,7 +225,7 @@ fn whole(command: &Cmd, outcome: Outcome) -> Result<Outcome> {
     match (command, &outcome.failed) {
         (Cmd::Batch(batch), Some(failed)) => {
             let edit = batch.edits.get(failed.edit).context("Canvas batch lost its place")?;
-            Err(stopped(failed.edit, edit, &failed.message))
+            Err(batch_error(failed.edit, edit, &failed.message))
         }
         _ => Ok(outcome),
     }
@@ -348,23 +360,45 @@ async fn source(req: &CanvasRequest) -> Result<String> {
             .map_err(anyhow::Error::msg)?;
     }
     let Cmd::Batch(batch) = &req.command else {
-        return input_for(req, &req.command).await;
+        return input_for(req, &req.command, usize::MAX).await;
     };
     ensure!(!batch.edits.is_empty(), "Write at least one edit, one per line.");
     let mut inputs = Vec::new();
+    let mut room = BATCH_FILES;
     for (index, edit) in batch.edits.iter().enumerate() {
         let input = if edit.command.fits_batch() {
-            input_for(req, &edit.command).await
+            input_for(req, &edit.command, room).await
         } else {
             Err(anyhow!("A batch takes page, layer, effect, token and import-svg edits."))
         };
-        inputs.push(input.map_err(|why| stopped(index, edit, why))?);
+        let input = input.map_err(|why| batch_error(index, edit, why))?;
+        room = room.saturating_sub(input.len());
+        inputs.push(input);
     }
     Ok(serde_json::to_string(&inputs)?)
 }
 
+/// How much a batch's files may come to once encoded. Chromium takes no more in one message, and
+/// reading on would hold every file in memory only to refuse them.
+#[cfg(any(feature = "desktop", feature = "serve"))]
+const BATCH_FILES: usize = crate::headless::MAX_ARGS;
+#[cfg(not(any(feature = "desktop", feature = "serve")))]
+const BATCH_FILES: usize = 100 << 20;
+
+/// Read off the file's size, so one that does not fit is never read. Base64 makes four bytes of three.
+fn fits_room(path: &std::path::Path, room: usize) -> Result<()> {
+    let encoded = path.metadata()?.len().div_ceil(3).saturating_mul(4);
+    ensure!(
+        encoded <= room as u64,
+        "With this file, the batch's files are too large together. Split them into batches of at most {} MB of files.",
+        BATCH_FILES / 4 * 3 / 1_000_000
+    );
+    Ok(())
+}
+
 /// What one command needs from outside the document: a project file, a Figma frame or an author.
-async fn input_for(req: &CanvasRequest, command: &Cmd) -> Result<String> {
+/// `room` is how many encoded bytes a file may take.
+async fn input_for(req: &CanvasRequest, command: &Cmd, room: usize) -> Result<String> {
     match command {
         Cmd::Layer(LayerAction::Code { code: Some(text), .. } | LayerAction::Css { css: Some(text), .. })
             if text.contains(OMITTED_FROM_CODE) =>
@@ -382,6 +416,7 @@ async fn input_for(req: &CanvasRequest, command: &Cmd) -> Result<String> {
                 path,
             )
             .await?;
+            fits_room(&path, room)?;
             ensure!(
                 path.metadata()?.len() <= 4 << 20,
                 "Token file exceeds 4 MiB"
@@ -390,6 +425,7 @@ async fn input_for(req: &CanvasRequest, command: &Cmd) -> Result<String> {
         }
         Cmd::Layer(LayerAction::Media { path, .. }) => {
             let path = asset(req.project.clone(), path).await?;
+            fits_room(&path, room)?;
             ensure!(
                 path.metadata()?.len() <= 192 << 20,
                 "Media exceeds the canvas document limit"
@@ -400,6 +436,7 @@ async fn input_for(req: &CanvasRequest, command: &Cmd) -> Result<String> {
             let path = asset(req.project.clone(), path).await?;
             let mime = crate::attachments::image_mime(&path)
                 .context("Choose a PNG, JPEG, GIF or WebP image")?;
+            fits_room(&path, room)?;
             ensure!(
                 path.metadata()?.len() <= crate::attachments::MAX_IMAGE_BYTES,
                 "Image exceeds 5 MiB"
@@ -1772,6 +1809,32 @@ mod preview_tests {
     }
 
     #[test]
+    fn restacks_flips_and_removes_several_layers_in_quickjs() {
+        let run = |doc: &str, args: Value| {
+            let cmd = serde_json::from_value(json!({"group":"layer","args":args})).unwrap();
+            assert!(!needs_renderer(&cmd));
+            evaluate(doc, &cmd, "").unwrap()
+        };
+        let mut doc = String::from(r#"{"version":1,"elements":[]}"#);
+        let ids: Vec<Value> = ["Text", "Frame", "Rectangle"].iter().map(|kind| {
+            let added = run(&doc, json!({"op":"add","kind":kind,"page":"page-1"}));
+            doc = added.content.unwrap();
+            added.data["id"].clone()
+        }).collect();
+        let layers = |content: Option<String>| serde_json::from_str::<Value>(&content.unwrap()).unwrap()["elements"].as_array().unwrap().clone();
+        let order = layers(run(&doc, json!({"op":"order","id":ids[0],"to":"front"})).content);
+        assert_eq!(order.iter().map(|l| &l["id"]).collect::<Vec<_>>(), [&ids[1], &ids[2], &ids[0]]);
+        for index in 0..3 {
+            let flipped = layers(run(&doc, json!({"op":"flip","id":ids[index],"direction":"horizontal"})).content);
+            assert_eq!(flipped[index]["style"]["scale"], "-1 1");
+        }
+        let left = layers(run(&doc, json!({"op":"remove","id":ids[0],"also":[ids[2]]})).content);
+        assert_eq!(left.iter().map(|l| &l["id"]).collect::<Vec<_>>(), [&ids[1]]);
+        let group = serde_json::from_value(json!({"group":"layer","args":{"op":"group","ids":[ids[0], ids[1]]}})).unwrap();
+        assert!(needs_renderer(&group));
+    }
+
+    #[test]
     fn transfers_svg_in_quickjs() {
         let cmd = serde_json::from_value(json!({"group":"import-svg","args":{"page":"page-1","x":0,"y":0,"markup":"<svg><path d='M0 0h24'/></svg>"}})).unwrap();
         let imported = evaluate(r#"{"version":1,"elements":[]}"#, &cmd, "").unwrap();
@@ -1861,6 +1924,42 @@ mod preview_tests {
         // A document's own fault still reads as that, never as a size problem.
         let error = evaluate(r#"{"version":2}"#, &Cmd::Read(Default::default()), "").err().unwrap();
         assert!(error.to_string().contains("Unsupported canvas format"), "{error}");
+    }
+
+    #[test]
+    fn an_edit_refuses_damage_in_a_layer_it_leaves_alone_in_quickjs() {
+        let run = |raw: &str, args: Value| {
+            let cmd = serde_json::from_value(json!({"group":"layer","args":args})).unwrap();
+            evaluate(raw, &cmd, "")
+        };
+        let mut raw = r#"{"version":1,"elements":[]}"#.to_owned();
+        let mut ids = vec![];
+        for d in ["M0 0L10 10", "M0 0C1.5 2 3 4 20 0.125ZM5 5L6 60"] {
+            let added = run(&raw, json!({"op":"add","kind":"Vector","page":"page-1","path":d})).unwrap();
+            ids.push(added.data["id"].clone());
+            raw = added.content.unwrap();
+        }
+        let rename = json!({"op":"rename","id":ids[0],"name":"Renamed"});
+        let sound: Value = serde_json::from_str(&raw).unwrap();
+        let renamed = run(&raw, rename.clone()).unwrap().content.unwrap();
+        let mut expected = sound.clone();
+        expected["elements"][0]["name"] = json!("Renamed");
+        assert_eq!(serde_json::from_str::<Value>(&renamed).unwrap(), expected);
+        for (at, damage) in [
+            ("/path/d", json!("M0 0 L")),
+            ("/path/d", json!("M0 0 L20 60 ")),
+            ("/path/d", json!("M0.1234 0 L20 60")),
+            ("/path/width", json!(7)),
+            ("/id", ids[0].clone()),
+            ("/parent", json!("gone")),
+            ("/page", json!("gone")),
+            ("/style/width", json!("url(x)")),
+        ] {
+            let mut damaged = sound.clone();
+            *damaged["elements"][1].pointer_mut(at).unwrap() = damage;
+            assert!(run(&damaged.to_string(), rename.clone()).is_err(), "{at}: {damaged}");
+        }
+        assert!(run(&raw, json!({"op":"parent","id":ids[0],"parent":ids[1]})).is_err());
     }
 
     #[test]
@@ -2105,6 +2204,12 @@ mod preview_tests {
             assert!(error.starts_with(said), "{error}");
         }
         assert_eq!((*saves.lock().unwrap(), raw()), (0, empty.clone()));
+
+        // Past what Chromium takes, the batch stops at that file rather than reading the rest.
+        std::fs::write(base.join("project/photo.png"), vec![0; 5 << 20])?;
+        let photo = json!({"command": {"group":"effect","args":{"op":"image","layer":"a","id":"b","path":"photo.png"}}});
+        let error = run(&canvas, batch(json!(vec![photo; 40]))).await.unwrap_err().to_string();
+        assert!(error.starts_with("Edit 15 (effect image) failed, so none were applied: With this file, the batch's files are too large together."), "{error}");
 
         // In a draft: nothing saved until `save`, a failure leaves the draft as it was.
         let preview = |action: Value| run(&canvas, json!({"group":"preview","args":{"session":"agent","action":action}}));

@@ -96,8 +96,12 @@ use std::path::PathBuf;
 /// v47 adds `--page` and `--no-images` on `canvas read`, and `--no-images` on `layer info` and
 /// `effect list`. An older app cannot parse the first two and would ignore the rest. Plain reads
 /// keep the version they had.
-/// v48 adds `canvas batch` and `canvas preview batch`, which an older app cannot parse.
-pub const PROTOCOL_VERSION: u32 = 48;
+/// v49 adds `layer order`, `group` and `frame`, which an older app cannot parse, and several
+/// layers on `layer style` and `layer remove`, where it would change only the first and answer
+/// success. v48 was never used.
+/// v50 adds `canvas batch` and `canvas preview batch`, which an older app cannot parse. Any edit
+/// inside one goes out as v50 too.
+pub const PROTOCOL_VERSION: u32 = 50;
 
 /// The version a request needs once the server must hold it under the calling
 /// session's permission ceiling. One name, so a renumber is one edit.
@@ -202,7 +206,8 @@ impl Request {
             | Request::ListShares(_) => 10,
             Request::SetRemoteAccess(_) => 11,
             Request::WriteIssue(_) => 13,
-            Request::Canvas(canvas) if canvas.command.is_batch() => 48,
+            Request::Canvas(canvas) if canvas.command.is_batch() => 50,
+            Request::Canvas(canvas) if canvas.command.needs_layer_arranging() => 49,
             Request::Canvas(canvas) if canvas.command.needs_partial_read() => 47,
             Request::Canvas(canvas) if canvas.command.needs_preview_theme() => 46,
             Request::Canvas(canvas::CanvasRequest { command: canvas::CanvasCommand::Rename { .. }, .. }) => 32,
@@ -2139,7 +2144,7 @@ mod tests {
         });
         assert_eq!(page_icon.version(), 29);
         let style = |property: &str, value: &str| canvas::LayerAction::Style {
-            id: "layer".into(), property: property.into(), value: Some(value.into()), pairs: vec![],
+            id: "layer".into(), property: property.into(), value: Some(value.into()), pairs: vec![], also: vec![],
         };
         let version = |command| Request::Canvas(canvas::CanvasRequest { command, ..canvas.clone() });
         let html_of = |markup: &str, replace: Option<&str>| version(canvas::CanvasCommand::Layer(canvas::LayerAction::Html {
@@ -2215,7 +2220,12 @@ mod tests {
             session_id: None, viewport: None, board_size: None, board_font: None,
             project: ".".into(), folder: String::new(), canvas: None, revision: None, command,
         }));
-        assert_eq!(batches.each_ref().map(Request::version), [48, 48]);
+        assert_eq!(batches.each_ref().map(Request::version), [50, 50]);
+        let grouping = Request::Canvas(canvas::CanvasRequest {
+            session_id: None, viewport: None, board_size: None, board_font: None,
+            project: ".".into(), folder: String::new(), canvas: None, revision: None,
+            command: canvas::CanvasCommand::Layer(canvas::LayerAction::Group { ids: vec!["a".into(), "b".into()] }),
+        });
         let newest = old
             .iter()
             .chain(&drafts)
@@ -2253,7 +2263,7 @@ mod tests {
             .chain([&Request::CreateSession(CreateSession { permission_mode: Some("plan".into()), ..Default::default() })])
             .chain([&Request::Simulator(SimulatorRequest { session_id: "s".into(), action: SimulatorAction::Open })])
             .chain([&Request::Routine(RoutineRequest { session_id: None, atom: None, action: RoutineAction::List })])
-            .chain([&scoped_read])
+            .chain([&scoped_read, &grouping])
             .chain(&batches)
             .map(Request::version)
             .max();
@@ -2462,6 +2472,14 @@ mod tests {
             (LayerAction::TextRange { id: id.clone(), start: 0, end: 5, style: "{}".into() }, 29, 29),
             (LayerAction::Info { id: id.clone(), no_images: false }, 29, 29),
             (LayerAction::Info { id: id.clone(), no_images: true }, 47, 47),
+            (LayerAction::Flip { id: id.clone(), direction: "horizontal".into() }, 26, 26),
+            (LayerAction::Order { id: id.clone(), to: Some("front".into()), before: None, after: None }, 49, 49),
+            (LayerAction::Group { ids: vec![id.clone(), "b".into()] }, 49, 49),
+            (LayerAction::Frame { ids: vec![id.clone(), "b".into()] }, 49, 49),
+            (LayerAction::Remove { id: id.clone(), also: vec![] }, 23, 24),
+            (LayerAction::Remove { id: id.clone(), also: vec!["b".into()] }, 49, 49),
+            (LayerAction::Style { id: id.clone(), property: "width".into(), value: Some("1px".into()), pairs: vec![], also: vec![] }, 23, 24),
+            (LayerAction::Style { id: id.clone(), property: "width".into(), value: Some("1px".into()), pairs: vec![], also: vec!["b".into()] }, 49, 49),
         ] {
             for (command, version) in [
                 (CanvasCommand::Layer(action.clone()), floor),

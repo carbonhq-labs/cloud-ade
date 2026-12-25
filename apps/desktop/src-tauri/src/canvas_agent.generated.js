@@ -823,6 +823,12 @@ var CanvasAgent = (function(exports) {
 		}
 		return result.join(" ");
 	}
+	var saved = "(?:0|-?(?:[1-9]\\d{0,11}(?:\\.\\d{0,2}[1-9])?|0\\.\\d{0,2}[1-9]))";
+	var savedPath = new RegExp(`^M${saved} ${saved}(?: [ML]${saved} ${saved}| C${saved}(?: ${saved}){5}| Z(?= M|$))*$`);
+	/** Whether `normalizePath` would return `d` as it is, told without rebuilding it where it can be. */
+	function isNormalizedPath(d) {
+		return typeof d === "string" && d.length <= 5e5 && savedPath.test(d) || normalizePath(d) === d;
+	}
 	function parsePath(d) {
 		const paths = [];
 		let sub, last;
@@ -1288,13 +1294,31 @@ var CanvasAgent = (function(exports) {
 	function validPath(l, normalized) {
 		if (l.kind !== "Vector") return !Object.hasOwn(l, "path");
 		const p = l.path;
-		return p && [p.width, p.height].every((n) => Number.isFinite(n) && n > 0) && pixels(l.style.width) === p.width && pixels(l.style.height) === p.height && ["nonzero", "evenodd"].includes(p.fillRule) && (normalized.has(p.d) || normalizePath(p.d) === p.d && !!normalized.add(p.d));
+		return p && [p.width, p.height].every((n) => Number.isFinite(n) && n > 0) && pixels(l.style.width) === p.width && pixels(l.style.height) === p.height && ["nonzero", "evenodd"].includes(p.fillRule) && (normalized.has(p.d) || isNormalizedPath(p.d) && !!normalized.add(p.d));
 	}
 	function readDocument(raw) {
 		return checkDocument(JSON.parse(raw));
 	}
-	/** Throws unless the document is sound. Of the layers, only `edited` are checked one by one. */
-	function checkDocument(doc, edited = doc?.elements) {
+	/**
+	* The text of a document edited from `raw`, which `readDocument` has already accepted. Checks the
+	* layers whose saved text the edit changed, and the pages, tokens, ids and parents of them all.
+	*/
+	function editedContent(raw, doc) {
+		const before = new Map(JSON.parse(raw).elements.map((l) => [l.id, l]));
+		const changed = [];
+		for (const layer of doc.elements) {
+			const text = JSON.stringify(layer);
+			if (text !== JSON.stringify(before.get(layer.id))) changed.push(JSON.parse(text));
+		}
+		const { elements, ...rest } = doc;
+		checkDocument({
+			...JSON.parse(JSON.stringify(rest)),
+			elements
+		}, changed);
+		return JSON.stringify(doc, null, 2) + "\n";
+	}
+	/** Throws unless the document is sound. Of the layers, only `unchecked` are looked into one by one. */
+	function checkDocument(doc, unchecked = doc?.elements) {
 		if (doc?.version !== 1 || !Array.isArray(doc.elements)) throw Error("Unsupported canvas format.");
 		doc.pages ??= [{
 			id: "page-1",
@@ -1307,7 +1331,7 @@ var CanvasAgent = (function(exports) {
 		const unique = (items) => new Set(items.map((i) => i.id)).size === items.length;
 		const normalized = /* @__PURE__ */ new Set();
 		const validEffect = (e) => e && validId(e.id) && effectTypes.includes(e.kind) && typeof e.enabled === "boolean" && strings(e.fields) && (e.kind !== "Stroke" || validStroke(e.fields)) && Object.entries(e.fields).every(([key, value]) => key === "image" ? !value || embeddedImage.test(value) : localCssValue(value)) && (e.stops === void 0 || Array.isArray(e.stops) && e.stops.every((s) => s && validId(s.id) && typeof s.color === "string" && typeof s.at === "string" && localCssValue(s.color) && localCssValue(s.at)) && unique(e.stops));
-		if (!Array.isArray(doc.pages) || !doc.pages.length || !Array.isArray(doc.tokens) || !doc.pages.every((p) => p && validId(p.id) && (p.icon === void 0 || pageIcons.includes(p.icon)) && typeof p.name === "string" && typeof p.background === "string" && localCssValue(p.background) && (p.strokes === void 0 || Array.isArray(p.strokes) && p.strokes.every((s) => s && validId(s.id) && Array.isArray(s.points) && s.points.length > 0 && s.points.every((pt) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite))) && unique(p.strokes)) && (p.comments === void 0 || Array.isArray(p.comments) && p.comments.every((c) => c && validId(c.id) && Number.isFinite(c.x) && Number.isFinite(c.y) && typeof c.text === "string" && (c.status === void 0 || ["open", "resolved"].includes(c.status)) && (c.author == null || typeof c.author === "string") && (c.timestamp == null || typeof c.timestamp === "string") && (c.replies === void 0 || Array.isArray(c.replies) && c.replies.every((r) => r && typeof r.text === "string" && typeof r.author === "string" && typeof r.timestamp === "string"))) && unique(p.comments)) && (p.opacity === void 0 || typeof p.opacity === "string" && localCssValue(p.opacity))) || !doc.tokens.every((t) => t && validId(t.id) && Object.hasOwn(tokenDefaults, t.kind) && typeof t.value === "string" && localCssValue(t.value) && typeof t.name === "string") || !edited.every((l) => l && validId(l.id) && (l.parent === null || validId(l.parent)) && typeof l.name === "string" && typeof l.text === "string" && (l.group === void 0 || l.group === true && l.kind === "Frame") && (l.runs === void 0 || l.kind === "Text" && validRuns(l.text, l.runs)) && Number.isFinite(l.x) && Number.isFinite(l.y) && [
+		if (!Array.isArray(doc.pages) || !doc.pages.length || !Array.isArray(doc.tokens) || !doc.pages.every((p) => p && validId(p.id) && (p.icon === void 0 || pageIcons.includes(p.icon)) && typeof p.name === "string" && typeof p.background === "string" && localCssValue(p.background) && (p.strokes === void 0 || Array.isArray(p.strokes) && p.strokes.every((s) => s && validId(s.id) && Array.isArray(s.points) && s.points.length > 0 && s.points.every((pt) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite))) && unique(p.strokes)) && (p.comments === void 0 || Array.isArray(p.comments) && p.comments.every((c) => c && validId(c.id) && Number.isFinite(c.x) && Number.isFinite(c.y) && typeof c.text === "string" && (c.status === void 0 || ["open", "resolved"].includes(c.status)) && (c.author == null || typeof c.author === "string") && (c.timestamp == null || typeof c.timestamp === "string") && (c.replies === void 0 || Array.isArray(c.replies) && c.replies.every((r) => r && typeof r.text === "string" && typeof r.author === "string" && typeof r.timestamp === "string"))) && unique(p.comments)) && (p.opacity === void 0 || typeof p.opacity === "string" && localCssValue(p.opacity))) || !doc.tokens.every((t) => t && validId(t.id) && Object.hasOwn(tokenDefaults, t.kind) && typeof t.value === "string" && localCssValue(t.value) && typeof t.name === "string") || !unchecked.every((l) => l && validId(l.id) && (l.parent === null || validId(l.parent)) && typeof l.name === "string" && typeof l.text === "string" && (l.group === void 0 || l.group === true && l.kind === "Frame") && (l.runs === void 0 || l.kind === "Text" && validRuns(l.text, l.runs)) && Number.isFinite(l.x) && Number.isFinite(l.y) && [
 			"Frame",
 			"Rectangle",
 			"Text",
@@ -3575,7 +3599,10 @@ var CanvasAgent = (function(exports) {
 		if (!path && !named.id) throw Error(`The edit named "${name}" returned no ID.`);
 		if (!path) return named.id;
 		let value = named.data;
-		for (const key of path.slice(1).split(".")) value = value?.[key] ?? value?.[names.get(key)?.id];
+		for (const key of path.slice(1).split(".")) {
+			const at = [key, names.get(key)?.id].find((k) => value != null && k != null && Object.hasOwn(value, k));
+			value = at == null ? void 0 : value[at];
+		}
 		if (typeof value !== "string") throw Error(`The edit named "${name}" returned no ID at "${path.slice(1)}".`);
 		return value;
 	}
@@ -3587,6 +3614,21 @@ var CanvasAgent = (function(exports) {
 		if (key === "style" || key === "runs") return JSON.stringify(withIds(JSON.parse(value), names));
 		const match = reference.exec(value);
 		return match ? match[1] + lookup(names, match[2], match[3]) : value;
+	}
+	var read = (value) => JSON.parse(JSON.stringify(value));
+	/**
+	* The document as its file would hand it to the next edit, checked where `touched` says. A new
+	* `elements` each time, since the editor's helpers index the array they are given.
+	*/
+	function settled(doc, touched) {
+		const changed = [];
+		const elements = doc.elements.map((layer) => {
+			if (!touched(layer)) return layer;
+			changed.push(read(layer));
+			return changed.at(-1);
+		});
+		const entries = Object.entries(doc).filter(([, value]) => value !== void 0);
+		return checkDocument(Object.fromEntries(entries.map(([key, value]) => [key, key === "elements" ? elements : read(value)])), changed);
 	}
 	/**
 	* Runs edits in order on one document. Yields each with its names filled in and takes back its
@@ -3609,11 +3651,15 @@ var CanvasAgent = (function(exports) {
 				index
 			};
 			if (outcome.doc) {
-				doc = outcome.doc;
+				const named = /* @__PURE__ */ new Set([
+					args.id,
+					args.layer,
+					...args.also ?? []
+				]);
+				doc = settled(outcome.doc, (l) => !before.has(l) || named.has(l.id));
 				edited = true;
-				checkDocument(doc, doc.elements.filter((l) => !before.has(l) || l.id === args.id || l.id === args.layer));
 			}
-			const data = JSON.parse(JSON.stringify(outcome.data));
+			const data = read(outcome.data);
 			results.push(data);
 			if (name) names.set(name, {
 				data,
@@ -29668,6 +29714,207 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		};
 	}
 	//#endregion
+	//#region src/components/canvases/shapeTools.ts
+	var shapeTools = [
+		"Line",
+		"Arrow",
+		"Ellipse",
+		"Polygon",
+		"Star"
+	];
+	function isShapeTool(name) {
+		return shapeTools.some((tool) => tool === name);
+	}
+	function radialPath(shape, width, height) {
+		const star = shape.kind === "Star";
+		const n = shape.count * (star ? 2 : 1);
+		const vertices = Array.from({ length: n }, (_, i) => {
+			const angle = i * 2 * Math.PI / n - Math.PI / 2;
+			const radius = star && i % 2 ? .45 : 1;
+			return {
+				x: Math.cos(angle) * radius,
+				y: Math.sin(angle) * radius
+			};
+		});
+		const xs = vertices.map((p) => p.x);
+		const ys = vertices.map((p) => p.y);
+		const left = Math.min(...xs), top = Math.min(...ys);
+		const sx = width / (Math.max(...xs) - left), sy = height / (Math.max(...ys) - top);
+		return normalizePath(vertices.map((p, i) => `${i ? "L" : "M"}${(p.x - left) * sx} ${(p.y - top) * sy}`).join(" ") + " Z");
+	}
+	function changeShapeCount(layer, count) {
+		if (!layer.shape || !layer.path) return layer;
+		const shape = {
+			...layer.shape,
+			count
+		};
+		return {
+			...layer,
+			shape,
+			path: {
+				...layer.path,
+				d: radialPath(shape, layer.path.width, layer.path.height)
+			}
+		};
+	}
+	function shapeGeometry(tool, dx, dy) {
+		if (tool === "Line" || tool === "Arrow") {
+			let d = `M0 0 L${dx} ${dy}`;
+			if (tool === "Arrow") {
+				const length = Math.hypot(dx, dy) || 1;
+				const scale = Math.min(12, length * .35) / length;
+				const x = dx * scale, y = dy * scale;
+				d += ` M${dx - x - y / 2} ${dy - y + x / 2} L${dx} ${dy} L${dx - x + y / 2} ${dy - y - x / 2}`;
+			}
+			return {
+				...rebasePath(normalizePath(d)),
+				shape: void 0
+			};
+		}
+		const width = Math.max(1, Math.abs(dx)), height = Math.max(1, Math.abs(dy));
+		const x = Math.min(0, dx), y = Math.min(0, dy);
+		if (tool === "Ellipse") {
+			const rx = width / 2, ry = height / 2;
+			return {
+				x,
+				y,
+				width,
+				height,
+				shape: void 0,
+				d: normalizePath(`M0 ${ry} A${rx} ${ry} 0 0 1 ${width} ${ry} A${rx} ${ry} 0 0 1 0 ${ry} Z`)
+			};
+		}
+		const shape = {
+			kind: tool,
+			count: tool === "Polygon" ? 3 : 5
+		};
+		return {
+			x,
+			y,
+			width,
+			height,
+			shape,
+			d: radialPath(shape, width, height)
+		};
+	}
+	function newShape(tool, page, parent, start, delta) {
+		const open = tool === "Line" || tool === "Arrow";
+		const g = shapeGeometry(tool, delta?.x ?? 100, delta?.y ?? (open ? 0 : 100));
+		const layer = newLayer("Vector", page, parent, Math.round(start.x) + g.x, Math.round(start.y) + g.y);
+		layer.name = tool;
+		layer.path = {
+			d: g.d,
+			width: g.width,
+			height: g.height,
+			fillRule: "nonzero"
+		};
+		layer.shape = g.shape;
+		layer.style.width = g.width + "px";
+		layer.style.height = g.height + "px";
+		layer.effects[0].enabled = !open;
+		layer.effects[1].enabled = open;
+		return layer;
+	}
+	//#endregion
+	//#region src/components/canvases/sdk/doc.ts
+	var indexes = /* @__PURE__ */ new WeakMap();
+	/**
+	* The document's layers by id, built once per document. Every layer asks for its parent and
+	* every store change asks for a layer's kind, so a fresh map each time cost n² on a big page.
+	*/
+	function byId(doc) {
+		let index = indexes.get(doc.elements);
+		if (!index) indexes.set(doc.elements, index = new Map(doc.elements.map((l) => [l.id, l])));
+		return index;
+	}
+	function ancestorsOf(doc, id) {
+		const layers = byId(doc);
+		const out = [];
+		for (let parent = layers.get(id)?.parent; parent; parent = layers.get(parent)?.parent) out.push(parent);
+		return out;
+	}
+	/** Drops keys whose ancestor is also listed, so a frame and its child never move twice. */
+	function topmost(doc, keys) {
+		const set = new Set(keys);
+		return keys.filter((k) => !ancestorsOf(doc, k).some((a) => set.has(a)));
+	}
+	function inFlow(doc, layer) {
+		return !!layer.parent && usesFlow(byId(doc).get(layer.parent));
+	}
+	/**
+	* Resizes the path of every vector whose box an edit changed, so the drawing scales with the
+	* box. The loader refuses a vector whose path disagrees with its layer's size, so a resize that
+	* left the path alone saved a file that would not open again. Layers `base` already held are skipped.
+	*/
+	function fitPaths(next, base) {
+		let changed = false;
+		const elements = next.elements.map((l, i) => {
+			if (!l.path || l === base.elements[i]) return l;
+			const width = pixels(l.style.width), height = pixels(l.style.height);
+			if (!(width > 0) || !(height > 0) || width === l.path.width && height === l.path.height) return l;
+			changed = true;
+			return {
+				...l,
+				path: resizePath(l.path, width, height)
+			};
+		});
+		return changed ? {
+			...next,
+			elements
+		} : next;
+	}
+	/**
+	* Restacks layers among their siblings, each with its children; later siblings paint in front. A step
+	* passes one unchosen sibling, so layers chosen together keep their own order. Answers `doc` itself
+	* when nothing moves, so a layer already in front makes no undo step.
+	*/
+	function reorder$1(doc, ids, to) {
+		const chosen = new Set(topmost(doc, ids));
+		let elements = doc.elements;
+		const layers = byId(doc);
+		const groups = /* @__PURE__ */ new Map();
+		for (const id of chosen) {
+			const l = layers.get(id);
+			if (l) groups.set(l.parent ?? "page:" + l.page, l);
+		}
+		for (const { page, parent } of groups.values()) {
+			const siblings = elements.filter((l) => l.page === page && l.parent === parent);
+			const next = restacked(siblings, (l) => chosen.has(l.id), to);
+			if (next.every((l, i) => l === siblings[i])) continue;
+			const blocks = new Map(siblings.map((l) => [l.id, []]));
+			const owners = new Map(siblings.map((l) => [l.id, l.id]));
+			const owner = (id) => {
+				if (!owners.has(id)) {
+					const above = layers.get(id)?.parent;
+					owners.set(id, above ? owner(above) : void 0);
+				}
+				return owners.get(id);
+			};
+			for (const l of elements) blocks.get(owner(l.id) ?? "")?.push(l);
+			const at = elements.findIndex((l) => owner(l.id));
+			const rest = elements.filter((l) => !owner(l.id));
+			elements = [
+				...rest.slice(0, at),
+				...next.flatMap((l) => blocks.get(l.id)),
+				...rest.slice(at)
+			];
+		}
+		return elements === doc.elements ? doc : {
+			...doc,
+			elements
+		};
+	}
+	function restacked(siblings, chosen, to) {
+		const out = [...siblings];
+		if (to === "front" || to === "back") {
+			const moving = out.filter(chosen), rest = out.filter((l) => !chosen(l));
+			return to === "front" ? [...rest, ...moving] : [...moving, ...rest];
+		}
+		const step = to === "forward" ? 1 : -1;
+		for (let i = to === "forward" ? out.length - 2 : 1; out[i]; i -= step) if (chosen(out[i]) && !chosen(out[i + step])) [out[i], out[i + step]] = [out[i + step], out[i]];
+		return out;
+	}
+	//#endregion
 	//#region src/components/canvases/documentCommands.js
 	function item(items, id) {
 		const found = items.find((entry) => entry.id === id);
@@ -29681,6 +29928,18 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		const ids = /* @__PURE__ */ new Set([root]);
 		for (const id of ids) for (const layer of doc.elements) if (layer.parent === id) ids.add(layer.id);
 		return ids;
+	}
+	/** Places a layer beside a sibling, with its children in the same block, since paint order counts among siblings alone. */
+	function placedBeside(doc, layer, a) {
+		const sibling = item(doc.elements, a.before ?? a.after);
+		if (sibling === layer || sibling.page !== layer.page || sibling.parent !== layer.parent) throw Error("Choose a sibling: another layer on the same page with the same parent.");
+		const siblings = doc.elements.filter((l) => l !== layer && l.page === layer.page && l.parent === layer.parent);
+		const next = siblings[siblings.indexOf(sibling) + (a.before == null ? 1 : 0)];
+		const family = subtree(doc, layer.id);
+		const moving = doc.elements.filter((l) => family.has(l.id));
+		const rest = doc.elements.filter((l) => !family.has(l.id));
+		rest.splice(next ? rest.indexOf(next) : rest.indexOf(sibling) + 1, 0, ...moving);
+		return rest;
 	}
 	function pageAction(doc, a) {
 		if (a.op === "list") return pageEntries(doc).map((entry) => {
@@ -29776,7 +30035,18 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			return { copies };
 		}
 		const l = item(doc.elements, a.id);
+		const targets = /* @__PURE__ */ new Set([l, ...(a.also ?? []).map((id) => item(doc.elements, id))]);
 		switch (a.op) {
+			case "order":
+				if (a.before != null || a.after != null) doc.elements = placedBeside(doc, l, a);
+				else if ([
+					"forward",
+					"backward",
+					"front",
+					"back"
+				].includes(a.to)) doc.elements = [...reorder$1(doc, [l.id], a.to).elements];
+				else throw Error("Choose forward, backward, front, back or a sibling.");
+				break;
 			case "rename":
 				l.name = a.name;
 				break;
@@ -29846,6 +30116,12 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				l.parent = a.parent;
 				break;
 			case "style": {
+				const stray = (a.property.includes("=") ? [
+					a.property,
+					a.value,
+					...a.pairs ?? []
+				] : [a.property]).find((word) => !styleKeys.has(word) && doc.elements.some((layer) => layer.id === word));
+				if (stray != null) throw Error(`${stray} is a layer, not a style. To style it too, use --also ${stray}.`);
 				let entries;
 				if (a.property.includes("=")) entries = [
 					a.property,
@@ -29860,21 +30136,24 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 					if (a.value == null || a.pairs?.length) throw Error("Use PROPERTY VALUE or PROPERTY=VALUE pairs.");
 					entries = [[a.property, a.value]];
 				}
-				for (const [key, value] of entries) {
-					if (!styleKeys.has(key)) throw Error("Unsupported style property: " + key);
-					l.style[key] = value;
+				for (const target of targets) {
+					for (const [key, value] of entries) {
+						if (!styleKeys.has(key)) throw Error("Unsupported style property: " + key);
+						target.style[key] = value;
+					}
+					if (target.path && entries.some(([key]) => key === "width" || key === "height")) target.path = resizePath(target.path, pixels(target.style.width), pixels(target.style.height));
 				}
-				if (l.path && entries.some(([key]) => key === "width" || key === "height")) l.path = resizePath(l.path, pixels(l.style.width), pixels(l.style.height));
 				break;
 			}
 			case "remove": {
-				const ids = subtree(doc, l.id);
+				const ids = new Set(Array.from(targets, (target) => [...subtree(doc, target.id)]).flat());
 				doc.elements = doc.elements.filter((layer) => !ids.has(layer.id));
 				break;
 			}
 			default: throw Error("Unknown layer action.");
 		}
 		if (l.path && a.op === "resize") l.path = resizePath(l.path, pixels(l.style.width), pixels(l.style.height));
+		if (a.also?.length) return { ids: Array.from(targets, (target) => target.id) };
 		return { id: l.id };
 	}
 	function effectAction(doc, a, input) {
@@ -30158,16 +30437,12 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			data
 		};
 	}
-	function reply({ doc, data = null, failed }) {
-		if (!doc) return JSON.stringify({
-			data,
-			failed
-		});
-		const content = JSON.stringify(doc, null, 2) + "\n";
-		readDocument(content);
+	/** What the server reads back. `raw` is the text the document was read from. */
+	function reply(raw, { doc, data = null, failed }) {
 		return JSON.stringify({
 			data,
-			content
+			failed,
+			content: doc && editedContent(raw, doc)
 		});
 	}
 	var HUG = [
@@ -30472,108 +30747,6 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		return { padding: joinSides(next, tokens) };
 	}
 	//#endregion
-	//#region src/components/canvases/shapeTools.ts
-	var shapeTools = [
-		"Line",
-		"Arrow",
-		"Ellipse",
-		"Polygon",
-		"Star"
-	];
-	function isShapeTool(name) {
-		return shapeTools.some((tool) => tool === name);
-	}
-	function radialPath(shape, width, height) {
-		const star = shape.kind === "Star";
-		const n = shape.count * (star ? 2 : 1);
-		const vertices = Array.from({ length: n }, (_, i) => {
-			const angle = i * 2 * Math.PI / n - Math.PI / 2;
-			const radius = star && i % 2 ? .45 : 1;
-			return {
-				x: Math.cos(angle) * radius,
-				y: Math.sin(angle) * radius
-			};
-		});
-		const xs = vertices.map((p) => p.x);
-		const ys = vertices.map((p) => p.y);
-		const left = Math.min(...xs), top = Math.min(...ys);
-		const sx = width / (Math.max(...xs) - left), sy = height / (Math.max(...ys) - top);
-		return normalizePath(vertices.map((p, i) => `${i ? "L" : "M"}${(p.x - left) * sx} ${(p.y - top) * sy}`).join(" ") + " Z");
-	}
-	function changeShapeCount(layer, count) {
-		if (!layer.shape || !layer.path) return layer;
-		const shape = {
-			...layer.shape,
-			count
-		};
-		return {
-			...layer,
-			shape,
-			path: {
-				...layer.path,
-				d: radialPath(shape, layer.path.width, layer.path.height)
-			}
-		};
-	}
-	function shapeGeometry(tool, dx, dy) {
-		if (tool === "Line" || tool === "Arrow") {
-			let d = `M0 0 L${dx} ${dy}`;
-			if (tool === "Arrow") {
-				const length = Math.hypot(dx, dy) || 1;
-				const scale = Math.min(12, length * .35) / length;
-				const x = dx * scale, y = dy * scale;
-				d += ` M${dx - x - y / 2} ${dy - y + x / 2} L${dx} ${dy} L${dx - x + y / 2} ${dy - y - x / 2}`;
-			}
-			return {
-				...rebasePath(normalizePath(d)),
-				shape: void 0
-			};
-		}
-		const width = Math.max(1, Math.abs(dx)), height = Math.max(1, Math.abs(dy));
-		const x = Math.min(0, dx), y = Math.min(0, dy);
-		if (tool === "Ellipse") {
-			const rx = width / 2, ry = height / 2;
-			return {
-				x,
-				y,
-				width,
-				height,
-				shape: void 0,
-				d: normalizePath(`M0 ${ry} A${rx} ${ry} 0 0 1 ${width} ${ry} A${rx} ${ry} 0 0 1 0 ${ry} Z`)
-			};
-		}
-		const shape = {
-			kind: tool,
-			count: tool === "Polygon" ? 3 : 5
-		};
-		return {
-			x,
-			y,
-			width,
-			height,
-			shape,
-			d: radialPath(shape, width, height)
-		};
-	}
-	function newShape(tool, page, parent, start, delta) {
-		const open = tool === "Line" || tool === "Arrow";
-		const g = shapeGeometry(tool, delta?.x ?? 100, delta?.y ?? (open ? 0 : 100));
-		const layer = newLayer("Vector", page, parent, Math.round(start.x) + g.x, Math.round(start.y) + g.y);
-		layer.name = tool;
-		layer.path = {
-			d: g.d,
-			width: g.width,
-			height: g.height,
-			fillRule: "nonzero"
-		};
-		layer.shape = g.shape;
-		layer.style.width = g.width + "px";
-		layer.style.height = g.height + "px";
-		layer.effects[0].enabled = !open;
-		layer.effects[1].enabled = open;
-		return layer;
-	}
-	//#endregion
 	//#region src/components/canvases/vectorEdit.ts
 	var add = (a, b) => ({
 		x: a.x + b.x,
@@ -30760,6 +30933,33 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		};
 	}
 	//#endregion
+	//#region src/components/canvases/pageLayers.ts
+	function pageLayers(elements, page) {
+		const byId = /* @__PURE__ */ new Map();
+		const children = /* @__PURE__ */ new Map();
+		for (const layer of elements) {
+			if (layer.page !== page) continue;
+			byId.set(layer.id, layer);
+			const siblings = children.get(layer.parent);
+			if (siblings) siblings.push(layer);
+			else children.set(layer.parent, [layer]);
+		}
+		return {
+			byId,
+			children
+		};
+	}
+	function union$1(a, b) {
+		if (!a) return b;
+		const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+		return {
+			x,
+			y,
+			w: Math.max(a.x + a.w, b.x + b.w) - x,
+			h: Math.max(a.y + a.h, b.y + b.h) - y
+		};
+	}
+	//#endregion
 	//#region src/components/canvases/measureExport.ts
 	function measureExport(doc, selected, board, origin = "border", inspect, intrinsicStyle) {
 		const layers = new Map(doc.elements.map((layer) => [layer.id, layer]));
@@ -30842,6 +31042,260 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		} finally {
 			host.remove();
 		}
+	}
+	//#endregion
+	//#region src/components/canvases/layerSelection.ts
+	function selectionRoots(layers, tree) {
+		const ids = new Set(layers.map((layer) => layer.id));
+		return layers.filter((layer) => {
+			for (let parent = layer.parent; parent; parent = tree.byId.get(parent)?.parent ?? null) if (ids.has(parent)) return false;
+			return true;
+		});
+	}
+	function rotatedBounds(box, angle) {
+		const rad = angle * Math.PI / 180;
+		const w = box.w * Math.abs(Math.cos(rad)) + box.h * Math.abs(Math.sin(rad));
+		const h = box.w * Math.abs(Math.sin(rad)) + box.h * Math.abs(Math.cos(rad));
+		return {
+			x: box.x + (box.w - w) / 2,
+			y: box.y + (box.h - h) / 2,
+			w,
+			h
+		};
+	}
+	function wrapLayers(doc, layers, boxes, kind) {
+		const siblings = /* @__PURE__ */ new Map();
+		const ids = new Set(layers.map((l) => l.id));
+		for (const layer of doc.elements) {
+			if (!ids.has(layer.id)) continue;
+			const set = siblings.get(layer.parent);
+			if (set) set.push(layer);
+			else siblings.set(layer.parent, [layer]);
+		}
+		const before = /* @__PURE__ */ new Map();
+		const children = /* @__PURE__ */ new Map();
+		for (const [parent, set] of siblings) {
+			let bounds;
+			for (const l of set) bounds = union$1(bounds, rotatedBounds(boxes.get(l.id), degrees$1(resolve(l.style.rotate, doc.tokens))));
+			if (!bounds) continue;
+			const wrapper = newLayer("Frame", set[0].page, parent, bounds.x, bounds.y);
+			wrapper.name = kind;
+			wrapper.effects = [];
+			for (const key of [
+				"fontFamily",
+				"fontSize",
+				"fontWeight",
+				"lineHeight",
+				"letterSpacing",
+				"textAlign"
+			]) delete wrapper.style[key];
+			wrapper.style.width = Math.max(1, bounds.w) + "px";
+			wrapper.style.height = Math.max(1, bounds.h) + "px";
+			if (kind === "Group") {
+				wrapper.group = true;
+				wrapper.style.overflow = "visible";
+			}
+			before.set(set[0].id, wrapper);
+			for (const l of set) {
+				const b = boxes.get(l.id);
+				const style = { ...l.style };
+				for (const [axis, size] of [["width", b.w], ["height", b.h]]) {
+					const original = resolve(style[axis], doc.tokens);
+					if (!(sizingOf(l, axis, void 0) === "hug" && (l.kind === "React" || l.kind === "Text" && axis === "height")) && (!original?.endsWith("px") || Math.abs(parseFloat(original) - size) > .02)) style[axis] = size + "px";
+				}
+				children.set(l.id, {
+					...l,
+					parent: wrapper.id,
+					x: b.x - bounds.x,
+					y: b.y - bounds.y,
+					style
+				});
+			}
+		}
+		const elements = doc.elements.flatMap((l) => {
+			const wrapper = before.get(l.id);
+			const child = children.get(l.id) ?? l;
+			return wrapper ? [wrapper, child] : [child];
+		});
+		return {
+			doc: {
+				...doc,
+				elements
+			},
+			ids: [...before.values()].map((l) => l.id)
+		};
+	}
+	/** Wraps layers of one page in a new group or frame, or throws where that would move auto layout children. */
+	function wrapSelection(doc, page, ids, board, kind, onHug) {
+		const tree = pageLayers(doc.elements, page);
+		const roots = selectionRoots(ids.map((id) => tree.byId.get(id)).filter(Boolean), tree);
+		const boxes = measureSelection(doc, roots, tree, board, onHug);
+		const wrapped = wrapLayers(doc, roots, boxes, kind);
+		if (!preservesFlow(wrapped.doc, roots, tree, board, boxes, onHug)) throw Error("Wrapping would move layers in this auto layout. Select adjacent layers or switch the parent to Free.");
+		return wrapped;
+	}
+	/** A React layer that hugs is sized off the board's running copy. A board with none passes `onHug`, which throws where that size matters. */
+	function measureSelection(doc, layers, tree, board, onHug) {
+		const boxes = /* @__PURE__ */ new Map();
+		const roots = /* @__PURE__ */ new Set();
+		for (let layer of layers) {
+			const w = pixels(resolve(layer.style.width, doc.tokens));
+			const h = pixels(resolve(layer.style.height, doc.tokens));
+			const parent = layer.parent ? tree.byId.get(layer.parent) : void 0;
+			if (Number.isFinite(w) && Number.isFinite(h) && !usesFlow(parent) && !usesFlow(layer)) {
+				boxes.set(layer.id, {
+					x: layer.x,
+					y: layer.y,
+					w,
+					h
+				});
+				continue;
+			}
+			while (layer.parent) layer = tree.byId.get(layer.parent);
+			roots.add(layer);
+		}
+		if (!roots.size) return boxes;
+		const measured = measureExport(doc, [...roots], board, "padding", void 0, (layer) => {
+			if (layer.kind !== "React") return;
+			const style = {};
+			for (const axis of ["width", "height"]) {
+				if (sizingOf(layer, axis, void 0) !== "hug") continue;
+				if (onHug) {
+					onHug(layer);
+					continue;
+				}
+				const el = board.querySelector("[data-layer=\"" + CSS.escape(layer.id) + "\"]");
+				if (!el) throw Error("Bring the React layer into view so its content can be measured.");
+				style[axis] = axis === "width" ? el.offsetWidth + "px" : el.offsetHeight + "px";
+			}
+			return style;
+		});
+		const rootLayers = new Map([...roots].map((l) => [l.id, l]));
+		for (const [id, b] of measured) {
+			const root = rootLayers.get(id);
+			boxes.set(id, {
+				x: root?.x ?? b.x,
+				y: root?.y ?? b.y,
+				w: b.width,
+				h: b.height
+			});
+		}
+		return boxes;
+	}
+	function preservesFlow(next, layers, tree, board, before, onHug) {
+		const parents = /* @__PURE__ */ new Map();
+		for (const layer of layers) {
+			const parent = layer.parent && tree.byId.get(layer.parent);
+			if (parent && usesFlow(parent)) parents.set(parent.id, parent);
+		}
+		if (!parents.size) return true;
+		const after = measureSelection(next, [...parents.values()], tree, board, onHug);
+		const same = (a, b) => a && b && Math.abs(a.x - b.x) < .1 && Math.abs(a.y - b.y) < .1 && Math.abs(a.w - b.w) < .1 && Math.abs(a.h - b.h) < .1;
+		for (const parent of parents.values()) if (!same(before.get(parent.id), after.get(parent.id))) return false;
+		for (const child of next.elements) {
+			if (!child.parent || !parents.has(child.parent)) continue;
+			if (!same(before.get(child.id) ?? {
+				x: child.x,
+				y: child.y,
+				w: pixels(child.style.width),
+				h: pixels(child.style.height)
+			}, after.get(child.id))) return false;
+		}
+		return true;
+	}
+	//#endregion
+	//#region src/components/canvases/sdk/guides.ts
+	var union = (rects) => rects.length ? {
+		left: Math.min(...rects.map((r) => r.left)),
+		top: Math.min(...rects.map((r) => r.top)),
+		right: Math.max(...rects.map((r) => r.right)),
+		bottom: Math.max(...rects.map((r) => r.bottom))
+	} : void 0;
+	//#endregion
+	//#region src/components/canvases/sdk/transform.ts
+	function mirrorSigns(scale) {
+		return {
+			x: scale?.startsWith("-1") ? -1 : 1,
+			y: scale?.endsWith(" -1") ? -1 : 1
+		};
+	}
+	/** Reduce the ancestors to a rotation after two axis signs, in CSS transform order. */
+	function parentTransform(doc, id) {
+		return insideTransform(doc, byId(doc).get(id)?.parent);
+	}
+	/** What `parentTransform` answers for the children of `frame`, which may have none yet. */
+	function insideTransform(doc, frame) {
+		const layers = byId(doc);
+		let x = 1, y = 1, angle = 0;
+		for (let parent = frame; parent; parent = layers.get(parent)?.parent) {
+			const style = layers.get(parent).style;
+			const { x: sx, y: sy } = mirrorSigns(style.scale);
+			angle = degrees$1(style.rotate) + sx * sy * angle;
+			x *= sx;
+			y *= sy;
+		}
+		return {
+			x,
+			y,
+			angle
+		};
+	}
+	function localDelta(parent, x, y) {
+		const p = parent.angle ? rotate({
+			x,
+			y
+		}, -parent.angle) : {
+			x,
+			y
+		};
+		return {
+			x: parent.x * p.x,
+			y: parent.y * p.y
+		};
+	}
+	function reflected(layer, horizontal) {
+		if (layer.path) return flipVector(layer, horizontal);
+		const style = {
+			...layer.style,
+			rotate: rotated("0deg", -degrees$1(layer.style.rotate))
+		};
+		const scale = (layer.style.scale ?? "1 1").split(" ").map(Number);
+		scale[horizontal ? 0 : 1] *= -1;
+		if (scale.every((n) => n === 1)) delete style.scale;
+		else style.scale = scale.join(" ");
+		return {
+			...layer,
+			style
+		};
+	}
+	/** Mirror the selection about its rendered center. Flow controls its children's positions. */
+	function flipSelection(doc, selected, horizontal, rect) {
+		const keys = new Set(topmost(doc, selected));
+		const bounds = /* @__PURE__ */ new Map();
+		if (keys.size > 1) for (const id of keys) {
+			const box = rect(id);
+			if (box && !inFlow(doc, byId(doc).get(id))) bounds.set(id, box);
+		}
+		const whole = union([...bounds.values()]);
+		const elements = doc.elements.map((layer) => {
+			if (!keys.has(layer.id)) return layer;
+			const parent = parentTransform(doc, layer.id);
+			const next = reflected(layer, horizontal);
+			if (parent.angle) next.style.rotate = rotated(next.style.rotate, -2 * parent.angle * parent.x * parent.y);
+			const box = bounds.get(layer.id);
+			if (!box || !whole || bounds.size < 2) return next;
+			const delta = horizontal ? whole.left + whole.right - box.left - box.right : whole.top + whole.bottom - box.top - box.bottom;
+			const { x, y } = localDelta(parent, horizontal ? delta : 0, horizontal ? 0 : delta);
+			return {
+				...next,
+				x: layer.x + Math.round(x * 100) / 100,
+				y: layer.y + Math.round(y * 100) / 100
+			};
+		});
+		return {
+			...doc,
+			elements
+		};
 	}
 	//#endregion
 	//#region src/components/canvases/codeExport.js
@@ -31404,6 +31858,18 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		validateMeasurement(doc, [layer], exporting);
 		return measureExport(doc, layer, board, origin);
 	}
+	/** The editor's own Group and Frame, measured on the headless board. */
+	function wrap(doc, a, board) {
+		const ids = [...new Set(a.ids)];
+		const layers = ids.map((id) => selected(doc, id));
+		requireValue(layers.length > 1, "Choose two or more layers.");
+		requireValue(layers.every((l) => l.page === layers[0].page), "Choose layers on one page.");
+		const wrapped = wrapSelection(doc, layers[0].page, ids, board, a.op === "group" ? "Group" : "Frame", () => validateMeasurement(doc, layers, false));
+		return {
+			doc: fitPaths(wrapped.doc, doc),
+			data: { ids: wrapped.ids }
+		};
+	}
 	function apply(doc, command, input, board) {
 		const { group, args: a } = command;
 		if (group === "fill-image") return { data: fillImage(selected(doc, a.id), a.effect) };
@@ -31442,6 +31908,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			"pen",
 			"pencil"
 		].includes(a.op)) return draw(doc, a);
+		if (["group", "frame"].includes(a.op)) return wrap(doc, a, board);
 		if (group !== "export-svg" && ![
 			"measure",
 			"points",
@@ -31505,8 +31972,8 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				}));
 				break;
 			case "flip":
-				requireValue(layer.path && ["horizontal", "vertical"].includes(a.direction), "Choose a vector and flip direction.");
-				update((l) => flipVector(l, a.direction === "horizontal"));
+				requireValue(["horizontal", "vertical"].includes(a.direction), "Choose horizontal or vertical.");
+				doc = fitPaths(flipSelection(doc, [layer.id], a.direction === "horizontal", () => void 0), doc);
 				break;
 			case "rotate":
 				style({ rotate: rotated(layer.style.rotate, a.angle) });
@@ -31660,7 +32127,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	function run(raw, command, input) {
 		const doc = readDocument(raw);
 		command = JSON.parse(command);
-		if (command.group !== "batch") return reply(apply(doc, command, input, null));
+		if (command.group !== "batch") return reply(raw, apply(doc, command, input, null));
 		const edits = batch(doc, command.args, JSON.parse(input));
 		let step = edits.next();
 		while (!step.done) {
@@ -31674,7 +32141,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			}
 			step = edits.next(outcome);
 		}
-		return reply(step.value);
+		return reply(raw, step.value);
 	}
 	var adds = ({ group, args }) => group === "layer" && [
 		"duplicate",
@@ -31714,7 +32181,9 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			"align",
 			"sizing",
 			"flow",
-			"media"
+			"media",
+			"group",
+			"frame"
 		].includes(args.op)) await loadBoardFonts(doc);
 		if (group === "layer" && args.op === "html") return {
 			doc,
@@ -31764,10 +32233,10 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			await loadBoardFonts(doc);
 			return globalThis.CanvasCapture.prepare(doc, board, group, args);
 		}
-		if (group === "batch") return reply(await renderBatch(doc, args, JSON.parse(input), board, location));
+		if (group === "batch") return reply(raw, await renderBatch(doc, args, JSON.parse(input), board, location));
 		const outcome = await renderEdit(doc, command, input, board);
 		if (adds(command)) await checkCanvasImportSize(outcome.doc, location, true);
-		return reply(outcome);
+		return reply(raw, outcome);
 	}
 	async function loadBoardFonts(doc) {
 		const text = /* @__PURE__ */ new Set(" M");

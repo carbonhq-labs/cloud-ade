@@ -22,8 +22,8 @@ Commands print JSON. A document read returns `data` and `revision`. Pass that re
 | Library | `projects`, `attach`, `list`, `search`, `create`, `folder`, `move`, `rename`, `archive`, `restore` |
 | Document | `read`, `batch`, `undo`, `redo`, `import-svg`, `export-svg` |
 | `page` | `list`, `add`, `rename`, `paint`, `remove` |
-| `layer` | `list`, `add`, `rename`, `text`, `move`, `nudge`, `resize`, `presets`, `preset`, `parent`, `style`, `replace-color`, `remove` |
-| Drawing | `layer shape`, `shape-count`, `pen`, `pencil`, `path`, `points`, `point`, `flip`, `fill-rule`, `media` |
+| `layer` | `list`, `add`, `rename`, `text`, `move`, `nudge`, `resize`, `presets`, `preset`, `parent`, `order`, `group`, `frame`, `flip`, `style`, `replace-color`, `remove` |
+| Drawing | `layer shape`, `shape-count`, `pen`, `pencil`, `path`, `points`, `point`, `fill-rule`, `media` |
 | React | `layer code`, `css` |
 | Inspector layout | `layer flow`, `layout-align`, `gap`, `padding`, `sizing`, `align`, `rotate`, `measure` |
 | Inspector appearance | `layer colors`, `color-opacity`, `radius` |
@@ -70,9 +70,28 @@ Pass `-` to read stdin, `--file edits.txt` to read a file, or `--edits` for a sh
 
 Start a line with `NAME =` to use the ID it returns in later lines. `{NAME}` stands for that ID, or the first one when the edit returns several. `{NAME.PATH}` reads another ID from the edit's result, such as `{group.ids.2}` after `layer html`. A path step can be an earlier name, as in the `idMap` line above. Write `{NAME}` as a whole value, or after `PROPERTY=` or `@`, as in `fontSize=@{size}`. In layer text, names, markup, code and CSS it stays as written.
 
-A batch takes `page`, `layer`, `effect`, `token` and `import-svg`, the same edits as a preview. Reads such as `layer measure` see the edits above them. `--file` paths are read on the machine running the CLI. The edits and their files can total 10 MB.
+A batch takes `page`, `layer`, `effect`, `token` and `import-svg`, the same edits as a preview. Reads such as `layer measure` see the edits above them. `--file` paths are read on the machine running the CLI. The edits and those files can total 10 MB. Project files, such as the ones `layer media` and `effect image` take, can total 78 MB.
 
-The result has `data.ids`, with the ID behind each name, and `data.results`, with each edit's own result in order. If one edit fails, none are applied and the error names it, for example `Edit 3 (line 4, layer text) failed, so none were applied: Unknown Canvas ID: title`. `preview batch` does the same to a draft. Batches require protocol v48.
+The result has `data.ids`, with the ID behind each name, and `data.results`, with each edit's own result in order. If one edit fails, none are applied and the error names it, for example `Edit 3 (line 4, layer text) failed, so none were applied: Unknown Canvas ID: title`. `preview batch` does the same to a draft. Batches require protocol v50.
+
+## Arrange several layers
+
+```bash
+carbon canvas --canvas "$canvas" layer order "$badge" front
+carbon canvas --canvas "$canvas" layer order "$badge" --before "$title"
+carbon canvas --canvas "$canvas" layer group "$badge" "$title"
+carbon canvas --canvas "$canvas" layer flip "$arrow" horizontal
+carbon canvas --canvas "$canvas" layer style "$badge" --also "$title" opacity=60%
+carbon canvas --canvas "$canvas" layer remove "$badge" "$title"
+```
+
+`layer order` moves a layer `forward` or `backward` one step, or to the `front` or `back`, among the layers with the same parent. `--before` places it just behind a sibling and `--after` just in front of it. In an auto-layout frame the order is also the flow, so `--before` puts the layer ahead of its sibling.
+
+`layer group` and `layer frame` wrap two or more layers of one page, as **Group** and **Frame** do in the editor. Layers from different parents get one wrapper per parent, and `ids` lists the wrappers. In auto layout, a wrap that Carbon sees would move other layers is refused. Choose neighboring layers or switch the parent to Free. A child sized in percent can still shift when its auto-layout frame hugs its content, so check the result with `screenshot`. Both commands measure in Chromium on the target machine.
+
+`layer flip` mirrors any layer about its own center, `horizontal` or `vertical`, with its children.
+
+`layer style` takes `--also ID` once for each further layer, and `layer remove` takes several IDs. Each is one edit and one undo step, and an unknown ID stops it before anything changes. `order`, `group`, `frame` and edits of several layers need protocol v49.
 
 ## Draw and lay out layers
 
