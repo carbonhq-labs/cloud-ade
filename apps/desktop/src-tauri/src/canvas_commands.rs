@@ -2059,18 +2059,7 @@ mod preview_tests {
     #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
     #[tokio::test]
     async fn a_batch_is_one_save_and_one_undo_step_or_nothing() -> Result<()> {
-        let Some(base) = std::env::var_os("CARBON_BATCH_TEST_HOME").map(std::path::PathBuf::from) else {
-            let base = std::env::temp_dir().join(format!("carbon-batch-{}", uuid::Uuid::now_v7()));
-            std::fs::create_dir_all(base.join("project"))?;
-            let run = std::process::Command::new(std::env::current_exe()?)
-                .args(["--exact", "canvas_commands::preview_tests::a_batch_is_one_save_and_one_undo_step_or_nothing"])
-                .env("HOME", &base)
-                .env("CARBON_HOME", base.join("home"))
-                .env("CARBON_BATCH_TEST_HOME", &base)
-                .output()?;
-            std::fs::remove_dir_all(&base)?;
-            let said = String::from_utf8_lossy(&run.stdout);
-            assert!(run.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&run.stderr));
+        let Some(base) = in_own_home("a_batch_is_one_save_and_one_undo_step_or_nothing")? else {
             return Ok(());
         };
         let project = std::fs::canonicalize(base.join("project"))?.to_string_lossy().into_owned();
@@ -2132,6 +2121,7 @@ mod preview_tests {
         Ok(())
     }
 
+    #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
     #[tokio::test]
     async fn an_unfinished_draft_waits_for_the_reader_or_its_agent() -> Result<()> {
         use crate::events::ApprovalPolicy;
