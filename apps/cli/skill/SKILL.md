@@ -378,7 +378,9 @@ To change an existing group, run `canvas export-jsx ID`, edit `data.jsx`, then u
 
 Apply several edits at one revision with `layer style ID width=240px height=80px borderRadius=12px`. Quote a pair with spaces. The single-property form `layer style ID width 240px` still works. Add `--also ID` for each further layer to style them all in one edit: `layer style A --also B --also C opacity=60%`. `layer remove A B C` takes several IDs too. If any ID is unknown, nothing changes. All of these also work under `canvas preview`.
 
-Restack with `layer order ID forward|backward|front|back`, or place a layer with `--before SIBLING` or `--after SIBLING`. `layer tree` and `layer list` show siblings from back to front, so `--after` puts a layer in front of its sibling. In an auto-layout frame the same order is the flow, so `--before` moves a layer ahead. `layer order` stays within one parent. Use `layer parent` to change parents.
+Restack with `layer order ID forward|backward|front|back`, or place a layer with `--before SIBLING` or `--after SIBLING`. `layer tree` and `layer list` show siblings from back to front, so `--after` puts a layer in front of its sibling. In an auto-layout frame the same order is the flow, so `--before` moves a layer ahead. `layer order` stays within one parent.
+
+Change a layer's parent with `layer parent ID FRAME`, or `layer parent ID` for the page. The layer stays where it is on the board and looks the same, in front of the layers already there. In an auto-layout frame it goes last in the flow; `layer order` moves it from there. To place it yourself, add `--x X --y Y`, its position in the new parent. Requires v51.
 
 Use `layer group A B` or `layer frame A B` to wrap two or more layers of one page. It returns `ids`, one wrapper per parent. In auto layout, choose neighbors: most wraps that would move other layers are refused. A child sized in percent can still shift when its frame hugs its content, so check with `screenshot`.
 

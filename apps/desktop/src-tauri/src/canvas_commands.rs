@@ -51,6 +51,9 @@ struct Outcome {
     data: Value,
     content: Option<String>,
     failed: Option<FailedEdit>,
+    /// QuickJS met an edit that only Chromium can measure, and changed nothing.
+    #[serde(default)]
+    measure: bool,
 }
 
 /// The edit that stopped a batch.
@@ -106,6 +109,14 @@ fn needs_renderer(command: &Cmd) -> bool {
     }
 }
 
+/// Whether the document decides if this needs Chromium. QuickJS tries it first and says when it does.
+fn may_need_renderer(command: &Cmd) -> bool {
+    match command {
+        Cmd::Batch(batch) => batch.edits.iter().any(|edit| may_need_renderer(&edit.command)),
+        command => matches!(command, Cmd::Layer(LayerAction::Parent { x: None, .. })),
+    }
+}
+
 async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Result<(String, Outcome)> {
     let copies = |command: &Cmd| match command {
         Cmd::Layer(LayerAction::Duplicate { count, .. }) => Some(*count as usize),
@@ -118,6 +129,7 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
     let batch = matches!(req.command, Cmd::Batch(_));
     let measured = needs_renderer(&req.command);
     let mut outgrown = false;
+    let mut unmeasured = false;
     if !measured
         && duplicate.is_none_or(|n| raw.len().saturating_mul(n + 1) < 1 << 20)
         && !prefers_chromium(&raw, &input).await
@@ -129,6 +141,7 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
         })
         .await?;
         match output {
+            Ok(output) if output.measure => unmeasured = true,
             // Below 1 MiB even the escaped two-copy save fits a frame. Larger copies need the editor’s size check.
             Ok(output)
                 if duplicate.is_none()
@@ -170,6 +183,9 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
             ensure!(input.len() <= raw.len(), "This file is too large ({} MB) to place on a canvas.", megabytes(&input));
             anyhow::bail!("This canvas is too large ({} MB) for this command. Open it in Carbon and delete layers or images you no longer need.", megabytes(&raw));
         }
+        if unmeasured {
+            crate::headless::prepare_canvas_renderer().await.map_err(anyhow::Error::msg)?;
+        }
         if let Err(reason) = crate::headless::start_canvas_renderer().await {
             ensure!(!outgrown || !batch, "This batch takes too long or too much memory without Chromium, which is unavailable: {reason} None of its edits were applied. Split it into smaller ones.");
             ensure!(!outgrown, "This canvas is too large ({} MB) to use without Chromium, which is unavailable: {reason}", raw.len() / 1_000_000);
@@ -206,7 +222,7 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
             _ => None,
         };
         // `run` is what QuickJS calls: no board, no fonts, the same answer.
-        let entry = if measured || duplicate.is_some() { "render" } else { "run" };
+        let entry = if measured || duplicate.is_some() || may_need_renderer(&req.command) { "render" } else { "run" };
         let output = crate::headless::render_canvas(AGENT, entry, args, size, capture)
             .await
             .map_err(|why| if batch && why.starts_with("Runtime.evaluate timed out") { anyhow!(BATCH_TOO_LONG) } else { anyhow!(why) })?;
@@ -214,6 +230,7 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
     }
     #[cfg(not(any(feature = "serve", feature = "desktop")))]
     {
+        let _ = unmeasured;
         ensure!(!outgrown || !batch, "{BATCH_TOO_LONG}");
         ensure!(!outgrown, "This canvas is too large ({} MB) to edit on this server", raw.len() / 1_000_000);
         anyhow::bail!("Canvas command requires a server with headless rendering")

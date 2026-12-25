@@ -12,7 +12,7 @@ export function canvasBoardMetrics(board: Element | null | undefined) {
 }
 
 // Measure the saved hierarchy at 1:1. The visible board may be zoomed, culled or showing an agent preview.
-export function measureExport(doc: Document, selected: Layer | Layer[], board: HTMLElement, origin: "border" | "padding" = "border", inspect?: (nodes: Map<string, HTMLElement>) => void, intrinsicStyle?: (layer: Layer) => Partial<CSSStyleDeclaration> | undefined) {
+export function measureExport(doc: Document, selected: Layer | Layer[], board: HTMLElement, origin: "border" | "padding" = "border", inspect?: (nodes: Map<string, HTMLElement>) => void, intrinsicStyle?: (layer: Layer) => Partial<CSSStyleDeclaration> | undefined, asDrawn = false) {
   const layers = new Map(doc.elements.map((layer) => [layer.id, layer]));
   const children = new Map<string, Layer[]>();
   for (const layer of doc.elements) {
@@ -38,6 +38,9 @@ export function measureExport(doc: Document, selected: Layer | Layer[], board: H
     contain: "strict",
   });
   host.inert = true;
+  // The board draws a page in a box of no size, so a page-level layer that hugs gets no room there.
+  const page = asDrawn ? host.appendChild(document.createElement("div")) : host;
+  if (asDrawn) Object.assign(page.style, { position: "absolute", left: "0", top: "0" });
   const nodes = new Map<string, HTMLElement>();
   function append(layer: Layer, parent: HTMLElement, inFlow: boolean) {
     const node = document.createElement("div");
@@ -66,7 +69,7 @@ export function measureExport(doc: Document, selected: Layer | Layer[], board: H
     nodes.set(layer.id, node);
     for (const child of children.get(layer.id) ?? []) append(child, node, usesFlow(layer));
   }
-  for (const root of roots) append(root, host, false);
+  for (const root of roots) append(root, page, false);
   board.append(host);
   try {
     const boxes = new Map<string, ExportBox & { innerWidth: number; innerHeight: number }>();

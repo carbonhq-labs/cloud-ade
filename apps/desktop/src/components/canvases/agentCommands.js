@@ -11,8 +11,9 @@ import { changeShapeCount, isShapeTool, newShape } from "./shapeTools";
 import { pencilFit } from "./pencilFit";
 import { dragHandle, drawnVector, editablePaths, editedLayer, split, sub, togglePoint, translate } from "./vectorEdit";
 import { editLayer } from "./layerEdit";
+import { layouts, movedUnseen } from "./layerMove";
 import { wrapSelection } from "./layerSelection";
-import { fitPaths } from "./sdk/doc";
+import { fitPaths, reparent, subtree } from "./sdk/doc";
 import { flipSelection } from "./sdk/transform";
 import { measureExport } from "./measureExport";
 import { exportCode, fillImage } from "./codeExport";
@@ -176,6 +177,33 @@ function wrap(doc, a, board) {
   return { doc: fitPaths(wrapped.doc, doc), data: { ids: wrapped.ids } };
 }
 
+/** An edit whose answer only a browser can measure, met where there is none. */
+class NeedsBoard extends Error {}
+
+/** The layers list's own move, or a raw position where the agent gives one. */
+function moveTo(doc, a, board) {
+  const layer = selected(doc, a.id), id = a.parent ?? null;
+  const parent = id && selected(doc, id);
+  if (parent) {
+    requireValue(parent.kind === "Frame", `"${parent.name}" is a ${parent.kind} layer. Choose a frame.`);
+    requireValue(parent.page === layer.page, `"${parent.name}" is on another page. Choose a frame on the layer's own page.`);
+    requireValue(!subtree(doc, [layer.id]).has(id), "A layer can't go inside itself. Choose a frame outside it.");
+  }
+  requireValue((a.x == null) === (a.y == null), "Give both x and y, or neither to keep the layer in place.");
+  if (a.x != null) {
+    const placed = { ...layer, x: a.x, y: a.y };
+    if (id === layer.parent) return { doc: editLayer(doc, layer, () => placed), data: { id: layer.id } };
+    return { doc: reparent(doc, layer.id, id, Infinity, placed), data: { id: layer.id } };
+  }
+  const lay = board && layouts(layer.id, id, board, () => undefined);
+  const next = movedUnseen(doc, layer.id, id, drawn => {
+    if (!lay) throw new NeedsBoard("Only a browser can measure this move.");
+    validateMeasurement(drawn, drawn.elements.filter(l => l.id === layer.id || l.id === id), false);
+    return lay(drawn);
+  });
+  return { doc: next, data: { id: layer.id } };
+}
+
 function apply(doc, command, input, board) {
   const { group, args: a } = command;
   if (group === "fill-image") return { data: fillImage(selected(doc, a.id), a.effect) };
@@ -213,6 +241,7 @@ function apply(doc, command, input, board) {
   if (group !== "layer" && !(group === "export-svg" && board)) return edit(doc, command, input);
   if (["shape","pen","pencil"].includes(a.op)) return draw(doc, a);
   if (["group","frame"].includes(a.op)) return wrap(doc, a, board);
+  if (a.op === "parent") return moveTo(doc, a, board);
   const handled = ["measure", "points", "point", "shape-count", "fill-rule", "flip", "rotate", "align", "flow", "padding", "gap", "layout-align", "sizing", "colors", "color-opacity", "radius", "replace-color"];
   if (group !== "export-svg" && !handled.includes(a.op)) return edit(doc, command, input);
 
@@ -330,9 +359,18 @@ function apply(doc, command, input, board) {
   return { doc, data: { id: layer.id } };
 }
 
+/** Answers `measure` alone where an edit needs the board, for the server to ask `render` instead. */
 export function run(raw, command, input) {
+  try {
+    return runHere(raw, JSON.parse(command), input);
+  } catch (error) {
+    if (error instanceof NeedsBoard) return JSON.stringify({ data: null, measure: true });
+    throw error;
+  }
+}
+
+function runHere(raw, command, input) {
   const doc = readDocument(raw);
-  command = JSON.parse(command);
   if (command.group !== "batch") return reply(raw, apply(doc, command, input, null));
   const edits = batch(doc, command.args, JSON.parse(input));
   let step = edits.next();
@@ -342,6 +380,7 @@ export function run(raw, command, input) {
     try {
       outcome = apply(doc, command, input, null);
     } catch (error) {
+      if (error instanceof NeedsBoard) throw error;
       step = edits.throw(error);
       continue;
     }
@@ -382,7 +421,7 @@ async function renderBatch(doc, args, inputs, board, location) {
 async function renderEdit(doc, command, input, board) {
   const { group, args } = command;
   // measureExport reads synchronously, so its first layout must already have the app's webfonts.
-  const geometry = ["styles", "export-svg"].includes(group) || ["measure", "align", "sizing", "flow", "media", "group", "frame"].includes(args.op);
+  const geometry = ["styles", "export-svg"].includes(group) || ["measure", "align", "sizing", "flow", "media", "group", "frame"].includes(args.op) || (args.op === "parent" && args.x == null);
   if (geometry) await loadBoardFonts(doc);
   if (group === "layer" && args.op === "html") return { doc, data: { ids: importHtml(doc, args) } };
   if (group === "layer" && args.op === "media") {

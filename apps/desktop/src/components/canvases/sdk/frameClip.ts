@@ -7,7 +7,7 @@ function length(value: string | undefined) {
 }
 
 /** Each of 1–4 space-separated lengths, as CSS's shorthand repeats them: top, right, bottom, left. */
-function sides(value: string | undefined) {
+export function sides(value: string | undefined) {
   const parts = (value ?? "0").trim().split(/\s+/).map(length);
   if (parts.length > 4 || parts.some((p) => p === null)) return null;
   const [t, r = t, b = t, l = r] = parts as number[];
@@ -24,7 +24,7 @@ const placed = new Set([
 ]);
 const flatFilters = new Set(["brightness", "contrast", "grayscale", "hue-rotate", "invert", "opacity", "saturate", "sepia"]);
 
-type Sides = { t: number; r: number; b: number; l: number };
+export type Sides = { t: number; r: number; b: number; l: number };
 
 /** Each side's border width as the board draws it: the first enabled Border naming that side wins. */
 export function borders(effects: Effect[], tokens: Token[]): Sides | null {
