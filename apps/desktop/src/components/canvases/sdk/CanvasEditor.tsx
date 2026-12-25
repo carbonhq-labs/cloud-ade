@@ -17,6 +17,7 @@ import type { DraftLock } from "../draftLock";
 import { useCanvasDocument, useCanvasSaving, type CanvasSession } from "../useCanvasDocument";
 import { ComponentsNotice, EditorInspector, EditorNav, EditorNotice, EditorRoot, EditorStage, useEditorPages, useEditorState, type CanvasSdkApi } from "./parts";
 import { EditorTransfer, ImportTool, TransferActions, TransferNotice } from "./Transfer";
+import { LayerMenu } from "./LayerMenu";
 import { useAgentPresence, usePreviewAgent } from "./useAgentPresence";
 import type { Agent } from "./primitive";
 import { useViewCommands } from "./useViewCommands";
@@ -270,7 +271,8 @@ export function CanvasEditor({
           <CanvasTheme readOnly={themeLocked} doc={draft ?? doc} project={file.project} projects={projects}
             change={apply => api.current?.write(apply)} />
         </div>
-      ) : <EditorNav />)}
+      ) : <LayerMenu><div className="contents"><EditorNav /></div></LayerMenu>)}
+      <LayerMenu>
       <div className="cs-stage">
         <EditorStage file={session.file} history={{ undo: session.canTravel(false), redo: session.canTravel(true) }} extra={<ImportTool />} />
         <div className="cs-hud">
@@ -280,6 +282,7 @@ export function CanvasEditor({
           {floating}
         </div>
       </div>
+      </LayerMenu>
       {!embedded && (
         <aside className="cs-inspector" hidden={!controlsOpen} aria-label="Canvas inspector">
           <header className="cs-inspector-head">

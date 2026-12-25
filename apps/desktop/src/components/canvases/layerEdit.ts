@@ -33,6 +33,17 @@ function updatedLayer(current: Layer, update: (layer: Layer) => Layer) {
   return layer;
 }
 
+/** Shows the layers when any of them is hidden, else hides them all. */
+export function toggleHidden(doc: Document, ids: ReadonlySet<string>): Document {
+  const hidden = doc.elements.some((l) => ids.has(l.id) && l.style.visibility === "hidden");
+  return editLayers(doc, ids, (l) => {
+    const style = { ...l.style };
+    if (hidden) delete style.visibility;
+    else style.visibility = "hidden";
+    return { ...l, style };
+  });
+}
+
 export function editLayers(doc: Document, ids: ReadonlySet<string>, update: (layer: Layer) => Layer): Document {
   const elements = doc.elements.map(layer => ids.has(layer.id) ? updatedLayer(layer, update) : layer);
   return { ...doc, elements };

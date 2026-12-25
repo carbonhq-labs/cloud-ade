@@ -13,8 +13,8 @@ import { soleLayer } from "./doc";
 import { typing, typingAt } from "./primitive";
 
 type Transfer = ReturnType<typeof useCanvasTransfer>;
-const TransferState = createContext<(Transfer & { layer: boolean; locked: boolean }) | null>(null);
-const useTransfer = () => {
+const TransferState = createContext<(Transfer & { layer: boolean; locked: boolean; copyLayers: () => void }) | null>(null);
+export const useTransfer = () => {
   const state = useContext(TransferState);
   if (!state) throw Error("Transfer parts render inside EditorTransfer.");
   return state;
@@ -70,6 +70,14 @@ export function EditorTransfer({ root, session, children }: { root: RefObject<HT
     api.select(ids);
     return true;
   };
+  // Set while the layer menu copies: its focus sits in the menu, so the copy event can't read whose it is.
+  const fromMenu = useRef(false);
+  /** Copies the selected layers, as ⌘C does with focus on them. */
+  const copyLayers = () => {
+    fromMenu.current = true;
+    document.execCommand("copy");
+    fromMenu.current = false;
+  };
   const latest = useRef({ transfer, layer, locked, placeLayers });
   latest.current = { transfer, layer, locked, placeLayers };
   useEffect(() => {
@@ -82,11 +90,12 @@ export function EditorTransfer({ root, session, children }: { root: RefObject<HT
     // Clipboard events name `body` when no text is selected, so focus says whose they are.
     const taken = (t: Element | null) => typingAt(t) || !!t?.closest(".ce-composer, .ce-markup, [role=dialog]");
     const onLayers = (t: EventTarget | null) => t instanceof Element && el.contains(t) && !!t.closest(".cs-board, .cs-tree") && !taken(t);
+    const aimed = () => fromMenu.current || onLayers(document.activeElement);
     const said = (error: unknown) => latest.current.transfer.say(error instanceof Error ? error.message : String(error));
     // The layers a copy or cut takes, or none. A cut held back by an agent's draft says so and
     // leaves the clipboard as it was, since the layers would stay.
     const taking = (cut: boolean) => {
-      if (!onLayers(document.activeElement) || !api.copies()) return false;
+      if (!aimed() || !api.copies()) return false;
       if (cut && api.holds(api.view().selected)) {
         said(HELD);
         return false;
@@ -99,7 +108,7 @@ export function EditorTransfer({ root, session, children }: { root: RefObject<HT
     };
     // With no text selected WebKit sends no cut at all unless the page answers this first.
     const allow = (e: Event) => {
-      if (onLayers(document.activeElement) && api.copies() && !(e.type === "beforecut" && (latest.current.locked || api.holds(api.view().selected)))) e.preventDefault();
+      if (aimed() && api.copies() && !(e.type === "beforecut" && (latest.current.locked || api.holds(api.view().selected)))) e.preventDefault();
     };
     let clipped = false;
     const clip = (e: ClipboardEvent) => {
@@ -176,7 +185,7 @@ export function EditorTransfer({ root, session, children }: { root: RefObject<HT
     };
   }, [root, api, session]);
   return (
-    <TransferState.Provider value={{ ...transfer, layer: !!layer, locked }}>
+    <TransferState.Provider value={{ ...transfer, layer: !!layer, locked, copyLayers }}>
       {children}
       <input
         hidden
