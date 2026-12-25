@@ -1,5 +1,5 @@
 import { editedSlot } from "./layerEdit";
-import { readDocument } from "./model.js";
+import { canvasContent, readDocument, savedContent } from "./model.js";
 import type { Document } from "./document";
 
 export type CanvasSavePayload = { previous: string; content: string; gzip?: boolean };
@@ -45,10 +45,6 @@ export function applyCanvasPatch(doc: Document, patch: CanvasPatch): Document {
       return [key, value];
     }),
   ) as Document;
-}
-
-export function canvasContent(doc: Document) {
-  return JSON.stringify(doc, null, 2) + "\n";
 }
 
 export const maxCanvasBytes = 256 << 20;
@@ -152,7 +148,7 @@ export class CanvasSaveState {
         return;
       case "prepare":
         this.doc = applyCanvasPatch(this.doc, request.patch);
-        this.content = canvasContent(this.doc);
+        this.content = savedContent(this.previous, this.doc);
         return prepareCanvasSave(this.previous, this.content, this.previousRevision);
       case "commit":
         this.setPrevious(this.content);

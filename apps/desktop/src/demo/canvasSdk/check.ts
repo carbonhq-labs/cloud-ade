@@ -1326,6 +1326,8 @@ export async function runChecks({
       return el;
     };
     const menu = async (trigger: HTMLElement, choice: string) => {
+      // A press that lands while the last menu is still closing opens none.
+      await until(() => !document.querySelector("[role=menu]"));
       await click(trigger);
       byText('[role="menuitem"]', choice).click();
       await frame();
@@ -3006,6 +3008,70 @@ export default () => {
     } finally {
       document.removeEventListener("keydown", leak);
     }
+  });
+
+  await step("keys stay on the board", async () => {
+    const typed = async (k: string, init: KeyboardEventInit = {}) => {
+      key(document.activeElement!, k, init);
+      await frame();
+    };
+    const titleX = () => layer("Title").x;
+    const nudged = async () => {
+      const x = titleX();
+      await typed("ArrowRight");
+      return titleX() === x + 1;
+    };
+    const editing = async () => {
+      api().select([layer("Title").id]);
+      api().edit(layer("Title").id);
+      await frame();
+      return (document.activeElement as HTMLElement).isContentEditable;
+    };
+    ok("Escape out of a text leaves the keys on it", (await editing()) && (await typed("Escape"), await nudged()), document.activeElement?.className);
+    ok("with no ring round the board", getComputedStyle(board).outlineStyle === "none", getComputedStyle(board).outline);
+    await editing();
+    await typed("Escape");
+    await typed("Escape", { repeat: true });
+    ok("a held Escape keeps the text selected", selectedNames().join() === "Title", selectedNames().join(", "));
+    // An agent cutting the typing short hands the board no keys: the next Backspace would delete a layer.
+    const cutShort = async (how: string, act: () => unknown) => {
+      const typing = await editing();
+      await act();
+      await frame();
+      const count = doc().elements.length;
+      await typed("Backspace");
+      ok(`a text cut short when an agent ${how} hands the board nothing`, typing && document.activeElement === document.body && doc().elements.length === count, document.activeElement?.className);
+    };
+    const view = (args: ViewAction) => canvasWindowPart("editor", { ...file, canvas: file.name, command: { group: "view", args } });
+    await cutShort("selects it", () => view({ op: "select", id: layer("Title").id }));
+    await cutShort("selects another layer", () => view({ op: "select", id: layer("Card").id }));
+    await cutShort("saves", () => view({ op: "save" }));
+    await cutShort("drafts and saves", async () => {
+      await disk.draft((d) => ({ ...d, elements: d.elements.map((l) => (l.name === "Note" ? { ...l, x: l.x + 1 } : l)) }));
+      await frame();
+      await disk.commit();
+    });
+
+    api().select([layer("Row 1").id, layer("Row 2").id]);
+    (elOf("Row 1") as HTMLElement).focus({ preventScroll: true });
+    await typed("g", { metaKey: true, code: "KeyG" });
+    const group = layer("Row 1").parent!;
+    await typed("ArrowRight");
+    ok("⌘G on a clicked layer leaves the keys on the group", doc().elements.find((l) => l.id === group)?.name === "Group" && document.activeElement === board, document.activeElement?.className);
+    await typed("z", { metaKey: true });
+    await typed("z", { metaKey: true });
+    ok("and ⌘Z twice takes both back", layer("Row 1").parent === layer("Home").id);
+
+    await editing();
+    const name = document.querySelector<HTMLInputElement>(".cs-inspector input")!;
+    name.focus();
+    await frame();
+    await disk.edit((d) => ({ ...d, elements: d.elements.map((l) => (l.name === "Note" ? { ...l, x: l.x + 1 } : l)) }), true);
+    await frame();
+    ok("a field in the inspector keeps its focus", document.activeElement === name, document.activeElement?.className);
+    name.blur();
+    await frame();
+    ok("and a field left with Enter hands the board nothing", document.activeElement === document.body, document.activeElement?.className);
   });
 
   // CBN-352's measurement, apart from step 9's so it runs alone: `?large=N&only=large-zoom`.
