@@ -37,8 +37,8 @@ describe("a canvas the layers list damaged", () => {
     const { doc, repairs } = openDocument(twice);
     expect(places(doc)).toEqual(["side in null at 500,80", "header in side at -400,0", "dot in header at 2,3", "title in header at 8,8"]);
     expect(repairs).toEqual([
-      "“Header” was stored twice, over a layer inside it that is no longer in the file.",
-      "“Dot” was inside the missing layer and is now in “Header”.",
+      "“Header” was stored twice, and a layer that was inside it is gone from the file.",
+      "“Dot” was inside that lost layer and is now in “Header”.",
     ]);
   });
 

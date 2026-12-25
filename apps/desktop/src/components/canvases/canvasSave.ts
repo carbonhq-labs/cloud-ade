@@ -154,7 +154,7 @@ export class CanvasSaveState {
       case "prepare":
         this.doc = applyCanvasPatch(this.doc, request.patch);
         if (request.raw === undefined) {
-          // Throwing ends this worker, so what failed is never part of a later patch's sound document.
+          // A throw ends this worker, so no later patch builds on a document that failed here.
           const edited = request.patch.arrays.find(([key]) => key === "elements")?.[1].entries ?? [];
           checkOpens(this.doc, edited.map(([, layer]) => layer as Layer));
         }

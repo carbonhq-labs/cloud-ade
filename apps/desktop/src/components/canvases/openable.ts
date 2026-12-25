@@ -40,7 +40,7 @@ function repair(doc: Document) {
       continue;
     }
     if (moved.kind !== "Frame" || layer.kind !== "Frame" || moved.page !== layer.page) return null;
-    if (!twice.has(moved)) repairs.push(`${named(moved)} was stored twice, over a layer inside it that is no longer in the file.`);
+    if (!twice.has(moved)) repairs.push(`${named(moved)} was stored twice, and a layer that was inside it is gone from the file.`);
     twice.add(moved);
     if (withoutPlace(moved) === withoutPlace(layer)) continue;
     // Edited since, so each copy holds something the other lacks.
@@ -73,7 +73,7 @@ function repair(doc: Document) {
       const homes = [...twice].filter((frame) => frame.page === layer.page);
       const home = homes.length === 1 ? homes[0] : null;
       parent = home?.id ?? null;
-      if (!passed.size) repairs.push(`${named(layer)} was inside the missing layer and is now ${home ? "in " + named(home) : "on the page"}.`);
+      if (!passed.size) repairs.push(`${named(layer)} was inside that lost layer and is now ${home ? "in " + named(home) : "on the page"}.`);
     }
     const placed = parent === layer.parent ? layer : { ...layer, parent, x, y };
     if (!direct || !passed.size) {
