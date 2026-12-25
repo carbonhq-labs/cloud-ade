@@ -2,7 +2,7 @@ import { importHtml } from "./htmlImport.js";
 import sansFaces from "../../assets/fonts/carbon-sans.css?inline";
 import legacySansFaces from "@fontsource-variable/geist/index.css?inline";
 import monoFaces from "@fontsource-variable/geist-mono/index.css?inline";
-import { boardLayerStyle, degrees, duplicateLayer, localCssValue, readDocument, usesFlow } from "./document";
+import { boardLayerStyle, degrees, duplicateLayer, editedContent, localCssValue, readDocument, usesFlow } from "./document";
 import { checkCanvasImportSize } from "./canvasSave";
 import { execute } from "./documentCommands";
 import { alignedOffset, columnsValue, flowOf, gapPatch, paddingPatch, padPatch, rotated, sizingOf, switchFlow, withSizing } from "./layoutModel";
@@ -25,10 +25,8 @@ function requireValue(ok, message) {
   if (!ok) throw Error(message);
 }
 
-function result(doc, data) {
-  const content = JSON.stringify(doc, null, 2) + "\n";
-  readDocument(content);
-  return JSON.stringify({ data, content });
+function result(raw, doc, data) {
+  return JSON.stringify({ data, content: editedContent(raw, doc) });
 }
 
 function selected(doc, id) {
@@ -54,7 +52,8 @@ function setCount(layer, count) {
   return changeShapeCount(layer, count);
 }
 
-function draw(doc, a) {
+function draw(raw, a) {
+  const doc = readDocument(raw);
   let layer;
   if (a.op === "shape") {
     requireValue(isShapeTool(a.kind), "Unknown shape.");
@@ -74,7 +73,7 @@ function draw(doc, a) {
     layer = drawnVector(a.page, a.parent, [path], 0, true);
   }
   doc.elements.push(layer);
-  return result(doc, { id: layer.id });
+  return result(raw, doc, { id: layer.id });
 }
 
 function editPoint(doc, layer, paths, a) {
@@ -114,7 +113,8 @@ function alpha(value, percent, tokens) {
   return next;
 }
 
-function effectEdit(doc, a) {
+function effectEdit(raw, a) {
+  const doc = readDocument(raw);
   const layer = selected(doc, a.layer);
   const effect = layer.effects.find(e => e.id === a.id);
   requireValue(effect, "Unknown effect.");
@@ -134,7 +134,7 @@ function effectEdit(doc, a) {
     requireValue(Number.isInteger(a.index) && rows[a.index], "Section index is out of range.");
     layer.effects = reorder(layer.effects, kinds, rows.indexOf(effect), a.index);
   }
-  return result(doc, { id: effect.id });
+  return result(raw, doc, { id: effect.id });
 }
 
 /**
@@ -171,14 +171,14 @@ function measureHeadless(doc, layer, board, origin = "padding", exporting = fals
 }
 
 /** The editor's own Group and Frame, measured on the headless board. */
-function wrap(doc, a, board) {
+function wrap(raw, doc, a, board) {
   const ids = [...new Set(a.ids)];
   const layers = ids.map(id => selected(doc, id));
   requireValue(layers.length > 1, "Choose two or more layers.");
   requireValue(layers.every(l => l.page === layers[0].page), "Choose layers on one page.");
   const wrapped = wrapSelection(doc, layers[0].page, ids, board, a.op === "group" ? "Group" : "Frame",
     () => validateMeasurement(doc, layers, false));
-  return result(fitPaths(wrapped.doc, doc), { ids: wrapped.ids });
+  return result(raw, fitPaths(wrapped.doc, doc), { ids: wrapped.ids });
 }
 
 function apply(raw, command, input, board, parsed) {
@@ -215,10 +215,10 @@ function apply(raw, command, input, board, parsed) {
     });
     return JSON.stringify({ data: styles });
   }
-  if (group === "effect" && ["opacity","reorder"].includes(a.op)) return effectEdit(readDocument(raw), a);
+  if (group === "effect" && ["opacity","reorder"].includes(a.op)) return effectEdit(raw, a);
   if (group !== "layer" && !(group === "export-svg" && board)) return execute(raw, command, input);
-  if (["shape","pen","pencil"].includes(a.op)) return draw(readDocument(raw), a);
-  if (["group","frame"].includes(a.op)) return wrap(parsed ?? readDocument(raw), a, board);
+  if (["shape","pen","pencil"].includes(a.op)) return draw(raw, a);
+  if (["group","frame"].includes(a.op)) return wrap(raw, parsed ?? readDocument(raw), a, board);
   const handled = ["measure", "points", "point", "shape-count", "fill-rule", "flip", "rotate", "align", "flow", "padding", "gap", "layout-align", "sizing", "colors", "color-opacity", "radius", "replace-color"];
   if (group !== "export-svg" && !handled.includes(a.op)) return execute(raw, command, input);
 
@@ -334,7 +334,7 @@ function apply(raw, command, input, board, parsed) {
       break;
     }
   }
-  return result(doc, { id: layer.id });
+  return result(raw, doc, { id: layer.id });
 }
 
 export function run(raw, command, input) {
@@ -348,7 +348,7 @@ export async function render(raw, command, input, size, location, font) {
     const { elements, copies } = duplicateLayer(doc, args);
     doc.elements = elements;
     await checkCanvasImportSize(doc, location, true);
-    return result(doc, { copies });
+    return result(raw, doc, { copies });
   }
   const fonts = document.createElement("style");
   fonts.textContent = sansFaces + legacySansFaces + monoFaces;
@@ -370,7 +370,7 @@ export async function render(raw, command, input, size, location, font) {
   if (group === "layer" && args.op === "html") {
     const ids = importHtml(doc, args);
     await checkCanvasImportSize(doc, location, true);
-    return result(doc, { ids });
+    return result(raw, doc, { ids });
   }
   if (group === "layer" && args.op === "media") {
     const bytes = Uint8Array.fromBase64(input);
@@ -385,7 +385,7 @@ export async function render(raw, command, input, size, location, font) {
     layer.y = args.y ?? (height - parseFloat(layer.style.height)) / 2;
     doc.elements.push(...layers);
     await checkCanvasImportSize(doc, location, true);
-    return result(doc, { id: root, layers: layers.map(l => l.id), dropped });
+    return result(raw, doc, { id: root, layers: layers.map(l => l.id), dropped });
   }
   return apply(raw, command, input, board, doc);
 }

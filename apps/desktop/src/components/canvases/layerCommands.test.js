@@ -78,6 +78,15 @@ it("styles several layers at once, or none", () => {
   expect(() => edit(doc, { op: "style", id: "a", property: "opacity", value: "40%", also: ["missing"] })).toThrow(/Unknown Canvas ID/);
 });
 
+it("points at --also when a further layer is named without it", () => {
+  const doc = documentWith(layer("a"), layer("b"), layer("c"), layer("width"));
+  for (const words of [{ property: "b", value: "opacity=60%" }, { property: "b", value: "c", pairs: ["opacity=60%"] }, { property: "b" },
+    { property: "opacity=60%", value: "b" }, { property: "opacity=60%", value: "gap=1px", pairs: ["b"] }])
+    expect(() => edit(doc, { op: "style", id: "a", ...words })).toThrow("b is a layer, not a style. To style it too, use --also b.");
+  expect(() => edit(doc, { op: "style", id: "a", property: "bogus", value: "1px" })).toThrow("Unsupported style property: bogus");
+  expect(edit(doc, { op: "style", id: "a", property: "width", value: "7px" }).doc.elements[0].style.width).toBe("7px");
+});
+
 it("removes several layers with their children, one inside another included", () => {
   const doc = documentWith(layer("f", "Frame"), layer("a", "Frame", "f"), layer("x", "Text", "a"), layer("b"), layer("c"));
   const next = edit(doc, { op: "remove", id: "a", also: ["f", "b"] });

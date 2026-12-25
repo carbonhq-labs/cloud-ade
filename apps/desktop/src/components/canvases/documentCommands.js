@@ -13,6 +13,7 @@ import {
   newEffect,
   newLayer,
   readDocument,
+  editedContent,
   removeToken,
   resolve,
   validReactSource,
@@ -143,7 +144,8 @@ function layerAction(doc, a) {
   switch (a.op) {
     case "order":
       if (a.before != null || a.after != null) doc.elements = placedBeside(doc, l, a);
-      else if (["forward", "backward", "front", "back"].includes(a.to)) doc.elements = reorder(doc, [l.id], a.to).elements;
+      // Copied, since the editor indexes the array it is given and hands that one back when nothing moves. An edit after this one may push onto it.
+      else if (["forward", "backward", "front", "back"].includes(a.to)) doc.elements = [...reorder(doc, [l.id], a.to).elements];
       else throw Error("Choose forward, backward, front, back or a sibling.");
       break;
     case "rename":
@@ -206,6 +208,9 @@ function layerAction(doc, a) {
       l.parent = a.parent;
       break;
     case "style": {
+      const words = a.property.includes("=") ? [a.property, a.value, ...(a.pairs ?? [])] : [a.property];
+      const stray = words.find(word => !styleKeys.has(word) && doc.elements.some(layer => layer.id === word));
+      if (stray != null) throw Error(`${stray} is a layer, not a style. To style it too, use --also ${stray}.`);
       let entries;
       if (a.property.includes("=")) {
         entries = [a.property, ...(a.value == null ? [] : [a.value]), ...(a.pairs ?? [])].map(pair => {
@@ -469,7 +474,5 @@ export function execute(raw, command, input) {
       throw Error("Unknown document action.");
   }
   if (args.op === "list" || args.op === "presets" || (group === "comment" && args.op === "show")) return JSON.stringify({ data });
-  const content = JSON.stringify(doc, null, 2) + "\n";
-  readDocument(content);
-  return JSON.stringify({ data, content });
+  return JSON.stringify({ data, content: editedContent(raw, doc) });
 }

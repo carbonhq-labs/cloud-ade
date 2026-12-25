@@ -152,6 +152,16 @@ export function normalizePath(d) {
   return result.join(" ");
 }
 
+const saved = "(?:0|-?(?:[1-9]\\d{0,11}(?:\\.\\d{0,2}[1-9])?|0\\.\\d{0,2}[1-9]))";
+const savedPath = new RegExp(
+  `^M${saved} ${saved}(?: [ML]${saved} ${saved}| C${saved}(?: ${saved}){5}| Z(?= M|$))*$`,
+);
+
+/** Whether `normalizePath` would return `d` as it is, told without rebuilding it where it can be. */
+export function isNormalizedPath(d) {
+  return (typeof d === "string" && d.length <= 500000 && savedPath.test(d)) || normalizePath(d) === d;
+}
+
 export function parsePath(d) {
   const paths = [];
   let sub, last;

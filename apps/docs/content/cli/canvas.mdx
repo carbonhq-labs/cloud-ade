@@ -62,7 +62,7 @@ carbon canvas --canvas "$canvas" layer remove "$badge" "$title"
 
 `layer order` moves a layer `forward` or `backward` one step, or to the `front` or `back`, among the layers with the same parent. `--before` places it just behind a sibling and `--after` just in front of it. In an auto-layout frame the order is also the flow, so `--before` puts the layer ahead of its sibling.
 
-`layer group` and `layer frame` wrap two or more layers of one page without moving them, as **Group** and **Frame** do in the editor. Layers from different parents get one wrapper per parent, and `ids` lists the wrappers. In auto layout, a wrap that would move other layers is refused. Choose neighboring layers or switch the parent to Free. Both commands measure in Chromium on the target machine.
+`layer group` and `layer frame` wrap two or more layers of one page, as **Group** and **Frame** do in the editor. Layers from different parents get one wrapper per parent, and `ids` lists the wrappers. In auto layout, a wrap that Carbon sees would move other layers is refused. Choose neighboring layers or switch the parent to Free. A child sized in percent can still shift when its auto-layout frame hugs its content, so check the result with `screenshot`. Both commands measure in Chromium on the target machine.
 
 `layer flip` mirrors any layer about its own center, `horizontal` or `vertical`, with its children.
 

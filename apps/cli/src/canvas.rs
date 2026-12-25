@@ -522,6 +522,10 @@ mod tests {
                 assert!(parse(preview, line).is_err(), "{line}");
             }
         }
+        let missing = parse(false, "order a").unwrap_err().to_string();
+        assert!(missing.contains("--before <SIBLING>") && missing.contains("--after <SIBLING>"), "{missing}");
+        let usage = missing.split("Usage: ").nth(1).unwrap();
+        assert!(usage.find("<ID>") < usage.find("forward"), "{usage}");
         // What a CLI before v49 sends still reads as one layer.
         for old in [r#"{"op":"remove","id":"a"}"#, r#"{"op":"style","id":"a","property":"gap","value":"1px"}"#] {
             assert_eq!(serde_json::to_string(&serde_json::from_str::<LayerAction>(old).unwrap()).unwrap(), old);

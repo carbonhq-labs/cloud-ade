@@ -470,24 +470,29 @@ pub enum LayerAction {
         direction: String,
     },
     /// Restack a layer among its siblings. In auto layout this is also its place in the flow.
+    // Clap's own usage line would put the group ahead of the ID.
+    #[cfg_attr(feature = "clap", command(
+        group(clap::ArgGroup::new("place").required(true).args(["to", "before", "after"])),
+        override_usage = "carbon canvas [preview] layer order <ID> <forward|backward|front|back|--before <SIBLING>|--after <SIBLING>>",
+    ))]
     Order {
         id: String,
         /// One step forward or backward, or all the way to the front or back.
-        #[cfg_attr(feature = "clap", arg(value_parser = ["forward", "backward", "front", "back"], required_unless_present_any = ["before", "after"], conflicts_with_all = ["before", "after"]))]
+        #[cfg_attr(feature = "clap", arg(value_parser = ["forward", "backward", "front", "back"]))]
         to: Option<String>,
         /// Place it just behind this sibling, or ahead of it in the flow.
-        #[cfg_attr(feature = "clap", arg(long, value_name = "SIBLING", conflicts_with = "after"))]
+        #[cfg_attr(feature = "clap", arg(long, value_name = "SIBLING"))]
         before: Option<String>,
         /// Place it just in front of this sibling, or next in the flow.
         #[cfg_attr(feature = "clap", arg(long, value_name = "SIBLING"))]
         after: Option<String>,
     },
-    /// Group two or more layers in place, one group per parent.
+    /// Group two or more layers, one group per parent.
     Group {
         #[cfg_attr(feature = "clap", arg(required = true, num_args = 2..))]
         ids: Vec<String>,
     },
-    /// Wrap two or more layers in a new frame in place, one frame per parent.
+    /// Wrap two or more layers in a new frame, one frame per parent.
     Frame {
         #[cfg_attr(feature = "clap", arg(required = true, num_args = 2..))]
         ids: Vec<String>,

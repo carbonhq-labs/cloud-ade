@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { pdfkitDifference } from "./pdfkitDiff.mjs";
 import { pdfPages } from "./pdfPages.mjs";
+import { stopChild } from "./stopChild.mjs";
 
 const cli =
   process.env.CANVAS_TEST_CLI ?? fileURLToPath(new URL("../../cli/target/debug/carbon", import.meta.url));
@@ -27,7 +28,6 @@ const env = {
   CARBON_SESSION_ID: "canvas-preview-test",
 };
 const child = spawn(server, ["--port", "0"], { env, stdio: "ignore" });
-const exited = new Promise((resolve) => child.once("exit", resolve));
 let canvas;
 let count = 0;
 function run(args, expectedError) {
@@ -414,6 +414,7 @@ try {
   assert.ok(Math.abs(wrapped.x + inner.x - before[1].x) < 0.1 && Math.abs(inner.width - 30) < 0.1);
   const [framed] = run(["preview", "layer", "frame", third, fourth]).data.ids;
   assert.equal(draft().find(l => l.id === framed).group, undefined);
+  run(["preview", "layer", "style", word, second, "opacity=40%"], /use --also/);
   assert.deepEqual(run(["preview", "layer", "style", word, "--also", second, "opacity=40%", "borderRadius=3px"]).data, { ids: [word, second] });
   run(["preview", "layer", "flip", row, "horizontal"]);
   run(["preview", "layer", "flip", word, "vertical"]);
@@ -558,7 +559,6 @@ try {
   assert.equal(run(["--folder", "designs", "read"]).data.elements.length, 2);
   console.log(count + " Canvas CLI calls passed on an isolated server.");
 } finally {
-  child.kill();
-  await exited;
+  await stopChild(child, "The test server");
   await rm(home, { recursive: true, force: true });
 }
