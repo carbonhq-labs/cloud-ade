@@ -8,12 +8,12 @@ use rquickjs::{CatchResultExt, CaughtError, Function};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
     path::PathBuf,
     sync::{Arc, LazyLock, Weak},
     time::{Duration, Instant},
 };
-use tokio::sync::{watch, Mutex, OwnedMutexGuard};
+use tokio::sync::{watch, Mutex, MutexGuard, OwnedMutexGuard};
 
 use crate::{
     canvas_library::{self as library, revision, Action},
@@ -23,17 +23,12 @@ use crate::{
 
 #[path = "canvas_fonts.rs"]
 mod fonts;
+#[path = "canvas_history.rs"]
+mod history;
 
 type CanvasKey = (String, String, String);
 
-struct Edit {
-    key: CanvasKey,
-    before: String,
-    after: String,
-    undone: bool,
-}
-
-static HISTORY: Mutex<VecDeque<Edit>> = Mutex::const_new(VecDeque::new());
+static HISTORY: LazyLock<Mutex<history::Histories>> = LazyLock::new(Default::default);
 
 /// Serialize commands on one document while other canvases render or decode media.
 async fn lock_document(key: &CanvasKey) -> OwnedMutexGuard<()> {
@@ -358,42 +353,27 @@ fn changed(sink: &Sink, req: &CanvasRequest) -> Result<()> {
     sink.emit("canvas_changed", req)
 }
 
+/// Save an edit and its undo step, returning the lock for a caller with more to do before the next move.
+/// The step is worked out before `HISTORY` is taken, since that can be slow and every canvas shares it.
+/// Saving and recording then share one hold of it, so steps are kept in the order their files were saved.
+/// `slot` is the draft being saved, which must still be the canvas's own by then.
 async fn commit(
-    history: &mut VecDeque<Edit>,
     key: &CanvasKey,
     raw: String,
     content: String,
-) -> Result<()> {
-    library::save(
-        key.0.clone(),
-        key.1.clone(),
-        key.2.clone(),
-        raw.clone(),
-        content.clone(),
-        false,
-    )
+    slot: Option<&Arc<PreviewSlot>>,
+) -> Result<MutexGuard<'static, history::Histories>> {
+    let (step, raw, content) = tokio::task::spawn_blocking(move || {
+        (history::Step::new(&raw, &content), raw, content)
+    })
     .await?;
-    history.retain(|e| &e.key != key || !e.undone);
-    history.push_back(Edit {
-        key: key.clone(),
-        before: raw,
-        after: content,
-        undone: false,
-    });
-    trim_history(history, 64 << 20);
-    Ok(())
-}
-
-fn trim_history(history: &mut VecDeque<Edit>, budget: usize) {
-    let mut bytes = history
-        .iter()
-        .map(|e| e.before.len() + e.after.len())
-        .sum::<usize>();
-    while history.len() > 1 && (history.len() > 80 || bytes > budget) {
-        if let Some(e) = history.pop_front() {
-            bytes -= e.before.len() + e.after.len();
-        }
+    let mut history = HISTORY.lock().await;
+    if let Some(slot) = slot {
+        ensure!(holds(key, slot).await, "Canvas preview ended. Read it again.");
     }
+    library::save(key.0.clone(), key.1.clone(), key.2.clone(), raw, content, false).await?;
+    history.record(key, step);
+    Ok(history)
 }
 
 /// The editor must finish its debounced save before the agent reads the file.
@@ -451,21 +431,10 @@ async fn document(req: CanvasRequest, sink: &Sink) -> Result<Value> {
     let redo = matches!(req.command, Cmd::Redo);
     if redo || matches!(req.command, Cmd::Undo) {
         let mut history = HISTORY.lock().await;
-        let entry = if redo {
-            history.iter_mut().find(|e| e.key == key && e.undone)
-        } else {
-            history.iter_mut().rev().find(|e| e.key == key && !e.undone)
-        }
-        .context("No matching CLI edit in this server's undo history")?;
-        let (expected, content) = if redo {
-            (&entry.before, &entry.after)
-        } else {
-            (&entry.after, &entry.before)
-        };
-        ensure!(expected == &raw, "Canvas has changed since this edit");
-        let revision = revision(content);
-        library::save(key.0, key.1, key.2, raw, content.clone(), false).await?;
-        entry.undone = !redo;
+        let content = history.preview(&key, &raw, redo)?;
+        let revision = revision(&content);
+        library::save(key.0.clone(), key.1.clone(), key.2.clone(), raw, content, false).await?;
+        history.advance(&key, redo);
         changed(sink, &req)?;
         return Ok(json!({"revision": revision}));
     }
@@ -474,8 +443,7 @@ async fn document(req: CanvasRequest, sink: &Sink) -> Result<Value> {
     let mut next = current;
     if let Some(content) = result.content.filter(|content| content != &raw) {
         next = revision(&content);
-        let mut history = HISTORY.lock().await;
-        commit(&mut history, &key, raw, content).await?;
+        let _history = commit(&key, raw, content, None).await?;
         sink.emit(
             "canvas_changed",
             json!({"project": key.0, "folder": key.1, "canvas": key.2}),
@@ -830,9 +798,7 @@ async fn save_draft(
     saved: String,
     sink: &Sink,
 ) -> Result<()> {
-    let mut history = HISTORY.lock().await;
-    ensure!(holds(key, slot).await, "Canvas preview ended. Read it again.");
-    commit(&mut history, key, saved, draft.content.clone()).await?;
+    let _history = commit(key, saved, draft.content.clone(), Some(slot)).await?;
     slot.draft.send_replace(None);
     sink.emit(
         "canvas_changed",
@@ -989,7 +955,14 @@ pub(crate) async fn change_library(
         _ => None,
     };
     let Some(key) = key else {
-        return library::change(project, action).await;
+        let folder = match &action {
+            Action::Create { folder } => folder.clone(),
+            _ => return library::change(project, action).await,
+        };
+        let mut history = HISTORY.lock().await;
+        let name = library::change(project.clone(), action).await?;
+        history.clear(&(project, folder, name.clone()));
+        return Ok(name);
     };
     let _writer = lock_document(&key).await;
     let mut history = HISTORY.lock().await;
@@ -1016,8 +989,13 @@ pub(crate) async fn change_library(
         }
         Err(err) => eprintln!("[move session canvas link] {err}"),
     }
-    history.retain(|edit| edit.key != key);
     let to = (!new.archived).then(|| (new.project, new.folder, new.name));
+    if old.archived {
+        // Restoring takes back a name whose last canvas may have been deleted outside Carbon.
+        history.clear(&key);
+    } else {
+        history.relocate(&key, to.clone());
+    }
     let mut drafts = DRAFTS.lock().await;
     if let Some(slot) = drafts.remove(&key) {
         move_draft(&mut drafts, slot, &key, to);
@@ -1049,7 +1027,18 @@ pub(crate) async fn remove_folder(
     let moved = |key: &CanvasKey| {
         key.0 == project && destinations.contains_key(&(key.1.as_str(), key.2.as_str()))
     };
-    history.retain(|edit| !moved(&edit.key));
+    history.relocate_all(
+        removal
+            .canvases
+            .iter()
+            .map(|c| {
+                let at = |path: &library::CanvasPath| {
+                    (project.clone(), path.folder.clone(), path.name.clone())
+                };
+                (at(&c.from), at(&c.to))
+            })
+            .collect(),
+    );
     // Taken out before any goes back in, since one canvas can land on a name another has just left.
     let leaving: Vec<_> = drafts.extract_if(|key, _| moved(key)).collect();
     for (from, slot) in leaving {
@@ -1679,20 +1668,6 @@ mod preview_tests {
     }
 
     #[test]
-    fn an_oversize_edit_can_still_be_undone() {
-        let edit = |name: &str| Edit {
-            key: Default::default(),
-            before: String::new(),
-            after: name.into(),
-            undone: false,
-        };
-        let mut history = VecDeque::from([edit("previous"), edit("large import")]);
-        trim_history(&mut history, 4);
-        assert_eq!(history.len(), 1);
-        assert_eq!(history[0].after, "large import");
-    }
-
-    #[test]
     fn batch_style_resizes_vector_geometry_once() {
         let run = |doc: &str, args: Value| {
             let cmd = serde_json::from_value(json!({"group":"layer","args":args})).unwrap();
@@ -1879,24 +1854,131 @@ mod preview_tests {
         DRAFTS.lock().await.retain(|key, _| key.0 != "preview-test");
     }
 
-    /// Runs itself again in a process of its own, since the data directory is read once per process.
+    /// The only blocking thread is held, so the edit stays at the diff for as long as the check takes.
+    #[test]
+    fn working_out_a_step_leaves_other_canvases_free() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .enable_time()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let (release, held) = std::sync::mpsc::channel::<()>();
+            tokio::task::spawn_blocking(move || held.recv());
+            let key = (String::new(), String::new(), "Slow".to_owned());
+            let mut edit = std::pin::pin!(commit(&key, "before".into(), "after".into(), None));
+            std::future::poll_fn(|cx| {
+                assert!(std::future::Future::poll(edit.as_mut(), cx).is_pending());
+                std::task::Poll::Ready(())
+            })
+            .await;
+            let free = tokio::time::timeout(Duration::from_secs(30), HISTORY.lock()).await.is_ok();
+            drop(release);
+            assert!(free, "a slow edit held every canvas's history");
+        });
+    }
+
+    /// Runs `test` again in a process of its own, since the data directory is read once per process.
+    /// Answers with that process's folder, or `None` in the one that only started it.
+    #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
+    fn in_own_home(test: &str) -> Result<Option<std::path::PathBuf>> {
+        if let Some(base) = std::env::var_os("CARBON_CANVAS_TEST_HOME") {
+            return Ok(Some(base.into()));
+        }
+        let base = std::env::temp_dir().join(format!("carbon-canvases-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(base.join("project"))?;
+        let run = std::process::Command::new(std::env::current_exe()?)
+            .args(["--exact", &format!("canvas_commands::preview_tests::{test}")])
+            .env("HOME", &base)
+            .env("CARBON_HOME", base.join("home"))
+            .env("CARBON_CANVAS_TEST_HOME", &base)
+            .output()?;
+        std::fs::remove_dir_all(&base)?;
+        let said = String::from_utf8_lossy(&run.stdout);
+        assert!(run.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&run.stderr));
+        Ok(None)
+    }
+
+    #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn history_keeps_the_order_of_saves_and_never_outlives_its_canvas() -> Result<()> {
+        let Some(base) = in_own_home("history_keeps_the_order_of_saves_and_never_outlives_its_canvas")? else {
+            return Ok(());
+        };
+        let project = std::fs::canonicalize(base.join("project"))?.to_string_lossy().into_owned();
+        crate::projects::add_project(&project).await?;
+        let sink = Sink::new(|_, _| {});
+        let run = |canvas: &str, command: Value| {
+            let req: CanvasRequest = serde_json::from_value(json!({
+                "project": project, "folder": "", "canvas": canvas, "revision": null, "command": command,
+            })).unwrap();
+            request(req, &sink)
+        };
+        let path = |canvas: &str| format!("{project}/canvases/{canvas}.canvas.json");
+        let raw = |canvas: &str| std::fs::read_to_string(path(canvas)).unwrap();
+        let token = |name: String| json!({"group":"token","args":{"op":"add","kind":"Color","name":name,"value":"#112233"}});
+        let preview = |action: Value| json!({"group":"preview","args":{"session":"agent","action":action}});
+        let draft = |name: String| preview(json!({"op":"token","args":{"op":"add","kind":"Color","name":name,"value":"#112233"}}));
+        let create = || async { anyhow::Ok(run("", json!({"group":"create"})).await?["name"].as_str().unwrap().to_owned()) };
+
+        // A draft's save and a direct edit take different locks, so they race for the same canvas.
+        let name = create().await?;
+        let canvas = name.as_str();
+        let empty = raw(canvas);
+        let mut saves = 0;
+        for n in 0..15 {
+            run(canvas, draft(format!("draft-{n}"))).await?;
+            let (kept, one, two) = tokio::join!(
+                run(canvas, preview(json!({"op":"save"}))),
+                run(canvas, token(format!("one-{n}"))),
+                run(canvas, token(format!("two-{n}"))),
+            );
+            saves += [&kept, &one, &two].iter().filter(|saved| saved.is_ok()).count();
+            if kept.is_err() {
+                run(canvas, preview(json!({"op":"cancel"}))).await?;
+            }
+        }
+        assert!(saves >= 15, "{saves} saves");
+        let last = raw(canvas);
+        // Each undo checks the file it is handed, so one step out of order would be refused.
+        for _ in 0..saves {
+            run(canvas, json!({"group":"undo"})).await?;
+        }
+        assert_eq!(raw(canvas), empty);
+        assert!(run(canvas, json!({"group":"undo"})).await.is_err());
+        for _ in 0..saves {
+            run(canvas, json!({"group":"redo"})).await?;
+        }
+        assert_eq!(raw(canvas), last);
+
+        // A canvas deleted outside Carbon leaves its history behind, and a blank one matches its first step.
+        let gone = create().await?;
+        run(&gone, token("ghost".into())).await?;
+        run(&gone, json!({"group":"undo"})).await?;
+        std::fs::remove_file(path(&gone))?;
+        let blank = create().await?;
+        run(&blank, json!({"group":"rename","args":{"name":gone}})).await?;
+        assert!(run(&gone, json!({"group":"redo"})).await.is_err());
+
+        // Nor does restoring an archived canvas pick up what later used its name.
+        run(&gone, json!({"group":"archive"})).await?;
+        let blank = create().await?;
+        run(&blank, json!({"group":"rename","args":{"name":gone}})).await?;
+        run(&gone, token("ghost".into())).await?;
+        run(&gone, json!({"group":"undo"})).await?;
+        std::fs::remove_file(path(&gone))?;
+        run(&gone, json!({"group":"restore"})).await?;
+        assert!(run(&gone, json!({"group":"redo"})).await.is_err());
+        assert_eq!(raw(&gone), empty);
+        Ok(())
+    }
+
     #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
     #[tokio::test]
     async fn an_unfinished_draft_waits_for_the_reader_or_its_agent() -> Result<()> {
         use crate::events::ApprovalPolicy;
         use crate::store::{self, SessionIndexItem, SessionStatus};
-        let Some(base) = std::env::var_os("CARBON_DRAFT_TEST_HOME").map(std::path::PathBuf::from) else {
-            let base = std::env::temp_dir().join(format!("carbon-drafts-{}", uuid::Uuid::now_v7()));
-            std::fs::create_dir_all(base.join("project"))?;
-            let run = std::process::Command::new(std::env::current_exe()?)
-                .args(["--exact", "canvas_commands::preview_tests::an_unfinished_draft_waits_for_the_reader_or_its_agent"])
-                .env("HOME", &base)
-                .env("CARBON_HOME", base.join("home"))
-                .env("CARBON_DRAFT_TEST_HOME", &base)
-                .output()?;
-            std::fs::remove_dir_all(&base)?;
-            let said = String::from_utf8_lossy(&run.stdout);
-            assert!(run.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&run.stderr));
+        let Some(base) = in_own_home("an_unfinished_draft_waits_for_the_reader_or_its_agent")? else {
             return Ok(());
         };
         let project = std::fs::canonicalize(base.join("project"))?.to_string_lossy().into_owned();
@@ -2170,8 +2252,7 @@ pub(crate) async fn place_generated_png(
     let content = outcome
         .content
         .context("Generated image did not produce a canvas edit")?;
-    let mut history = HISTORY.lock().await;
-    commit(&mut history, &key, raw, content).await?;
+    let _history = commit(&key, raw, content, None).await?;
     let path = media.retain();
     let _ = changed(sink, &req);
     Ok(json!({"status":"saved", "saved":true, "path":path, "data":outcome.data}))
