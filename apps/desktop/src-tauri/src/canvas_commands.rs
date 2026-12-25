@@ -709,7 +709,8 @@ impl PreviewSlot {
         if draft.base == saved {
             return Ok(Some(draft));
         }
-        let content = merge_draft(draft.base.clone(), draft.content.clone(), saved.to_owned()).await?;
+        // Boxed to keep the renderer's future out of every command that reads a draft.
+        let content = Box::pin(merge_draft(draft.base.clone(), draft.content.clone(), saved.to_owned())).await?;
         let merged = Arc::new(Draft { base: saved.to_owned(), content, waiting: draft.waiting.clone() });
         self.draft.send_if_modified(|current| {
             let same = current.as_ref().is_some_and(|current| Arc::ptr_eq(current, &draft));
