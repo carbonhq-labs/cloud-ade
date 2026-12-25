@@ -385,6 +385,80 @@ fn starts(exe: &Path) -> usize {
     std::fs::read_to_string(exe.with_file_name("starts")).unwrap_or_default().lines().count()
 }
 
+/// Notes its flags in `flags`, then answers a request for cookies with the file called `cookies`, or
+/// never while there is none.
+#[cfg(target_os = "linux")]
+const ASKED_FOR_COOKIES: &str = r#"here=$(dirname "$0"); echo "$*" >> "$here/flags"
+while IFS= read -r -d '' call <&3; do
+  id=${call#*\"id\":}; id=${id%%[,\}]*}
+  case $call in
+    *getCookies*) [ -e "$here/cookies" ] && printf '{"id":%s,"result":%s}\0' "$id" "$(cat "$here/cookies")" >&4;;
+    *) printf '{"id":%s,"result":{"targetInfos":[]}}\0' "$id" >&4;;
+  esac
+done
+"#;
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_profile_keeps_the_key_its_cookies_were_saved_with() {
+    let Some(exe) = with_chromium("a_profile_keeps_the_key_its_cookies_were_saved_with", ASKED_FOR_COOKIES) else { return };
+    let flags = || {
+        let file = exe.with_file_name("flags");
+        let said = std::fs::read_to_string(&file).unwrap_or_default();
+        let _ = std::fs::remove_file(file);
+        said.lines().map(str::to_owned).collect::<Vec<_>>()
+    };
+    const BUILT_IN: &str = "--password-store=basic";
+
+    // Neither the canvas's profile nor a new one ever waits for a keyring.
+    let fresh = uuid::Uuid::now_v7().to_string();
+    start_canvas_renderer().await.unwrap();
+    chrome_for(&fresh).await.unwrap();
+    close_session(&CANVAS_PROFILE);
+    close_session(&fresh);
+    let said = flags();
+    assert!(said.len() == 2 && said.iter().all(|s| s.contains(BUILT_IN)), "{said:?}");
+
+    let session = uuid::Uuid::now_v7().to_string();
+    let profile = browser_dir().join(&session);
+    let file = profile.join("Default/Cookies");
+    let saved: &[u8] = include_bytes!("fixtures/cookies.db");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, saved).unwrap();
+    let opened = format!("--user-data-dir={} ", profile.display());
+    let untouched = |said: &[String]| {
+        assert!(said.len() == 1 && !said[0].contains(&opened) && !said[0].contains(BUILT_IN), "{said:?}");
+        assert_eq!(std::fs::read(&file).unwrap(), saved);
+        assert_eq!(std::fs::read_dir(&profile).unwrap().count(), 1, "the copy is gone");
+    };
+
+    // A keyring that never answers, for two commands at once.
+    let asked = Instant::now();
+    let (one, two) = tokio::join!(chrome_for(&session), chrome_for(&session));
+    let why = one.unwrap_err();
+    assert!(why.contains("keyring is locked") && why.contains("Unlock") && why.contains("new Carbon session"), "{why}");
+    assert_eq!(two.unwrap_err(), why);
+    assert!(asked.elapsed() < Duration::from_secs(15), "{:?}", asked.elapsed());
+    untouched(&flags());
+
+    // None there: Chromium reads the cookies it has the key to, and would delete the others.
+    std::fs::write(exe.with_file_name("cookies"), r#"{"cookies":[{"name":"builtin","domain":"one.test"}]}"#).unwrap();
+    let why = chrome_for(&session).await.unwrap_err();
+    assert!(why.contains("can't open now") && why.contains("new Carbon session"), "{why}");
+    untouched(&flags());
+
+    std::fs::write(exe.with_file_name("cookies"), r#"{"cookies":[{"name":"keyring","domain":"two.test"}]}"#).unwrap();
+    chrome_for(&session).await.unwrap();
+    close_session(&session);
+    let said = flags();
+    assert!(said.len() == 2 && said[1].contains(&opened) && !said[1].contains(BUILT_IN), "{said:?}");
+
+    std::fs::write(&file, "not a cookie file").unwrap();
+    let why = chrome_for(&session).await.unwrap_err();
+    assert!(why.contains("can't tell") && why.contains("left as they are"), "{why}");
+    assert!(flags().is_empty());
+}
+
 const BROKEN: &str = "sleep 0.5\necho 'FATAL: broken' >&2\nexit 1\n";
 
 #[tokio::test]

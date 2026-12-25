@@ -77,12 +77,12 @@ fn quote(arg: &std::ffi::OsStr) -> Vec<u16> {
 pub(super) fn spawn_chromium(
     exe: &Path,
     profile: &Path,
-    sandboxed: bool,
+    flags: &[&str],
 ) -> Result<(Child, File, File, Arc<Mutex<String>>), String> {
-    spawn(exe, profile, sandboxed).map_err(|e| format!("could not start Chromium: {e}"))
+    spawn(exe, profile, flags).map_err(|e| format!("could not start Chromium: {e}"))
 }
 
-fn spawn(exe: &Path, profile: &Path, sandboxed: bool) -> io::Result<(Child, File, File, Arc<Mutex<String>>)> {
+fn spawn(exe: &Path, profile: &Path, flags: &[&str]) -> io::Result<(Child, File, File, Arc<Mutex<String>>)> {
     let (chrome_reads, to_chrome) = std::io::pipe()?;
     let (from_chrome, chrome_writes) = std::io::pipe()?;
     let (from_stderr, stderr_write) = std::io::pipe()?;
@@ -119,9 +119,7 @@ fn spawn(exe: &Path, profile: &Path, sandboxed: bool) -> io::Result<(Child, File
         "--no-default-browser-check".into(),
         "--mute-audio".into(),
     ];
-    if !sandboxed {
-        args.push("--no-sandbox".into());
-    }
+    args.extend(flags.iter().map(|flag| (*flag).into()));
     let mut command = Vec::new();
     for (i, arg) in args.iter().enumerate() {
         if i > 0 {
