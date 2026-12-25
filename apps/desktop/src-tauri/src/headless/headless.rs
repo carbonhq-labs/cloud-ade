@@ -400,7 +400,7 @@ pub(crate) async fn start_canvas_renderer() -> Result<(), String> {
 
 /// Run one of the engine's entry points in a blank tab isolated from agent browsing sessions.
 /// Saves nothing, so a command whose Chromium was lost can be run again elsewhere.
-pub(crate) async fn render_canvas(engine: &str, entry: &str, args: Value, size: [u16; 2], capture: Option<&str>) -> Result<String, Unrendered> {
+pub(crate) async fn render_canvas(engine: &str, entry: &str, args: &Value, size: [u16; 2], capture: Option<&str>) -> Result<String, Unrendered> {
     tokio::select! {
         result = render_in_tab(engine, entry, args, size, capture) => result,
         never = close_when_frozen() => never,
@@ -435,8 +435,8 @@ async fn on_page(call: impl std::future::Future<Output = automation::Reply>) -> 
     })
 }
 
-async fn render_in_tab(engine: &str, entry: &str, args: Value, size: [u16; 2], capture: Option<&str>) -> Result<String, Unrendered> {
-    let mut slots = CANVAS_RENDERS.acquire_many(canvas_slots(&args)).await.map_err(|e| Unrendered::Lost(e.to_string()))?;
+async fn render_in_tab(engine: &str, entry: &str, args: &Value, size: [u16; 2], capture: Option<&str>) -> Result<String, Unrendered> {
+    let mut slots = CANVAS_RENDERS.acquire_many(canvas_slots(args)).await.map_err(|e| Unrendered::Lost(e.to_string()))?;
     let tab = NEXT_TAB.fetch_add(1, Ordering::SeqCst);
     let result = async {
         create_tab(&CANVAS_PROFILE, "about:blank", Some(tab)).await.map_err(Unrendered::Lost)?;

@@ -10,6 +10,7 @@ import { alignedOffset, columnsValue, flowOf, gapPatch, paddingPatch, padPatch, 
 import { changeShapeCount, isShapeTool, newShape } from "./shapeTools";
 import { pencilFit } from "./pencilFit";
 import { dragHandle, drawnVector, editablePaths, editedLayer, split, sub, togglePoint, translate } from "./vectorEdit";
+import { mergeDraft } from "./draftMerge";
 import { editLayer } from "./layerEdit";
 import { wrapSelection } from "./layerSelection";
 import { fitPaths } from "./sdk/doc";
@@ -24,6 +25,11 @@ import { colorKey, withAlpha } from "./paintColor";
 
 function requireValue(ok, message) {
   if (!ok) throw Error(message);
+}
+
+/** A draft put onto the canvas that was saved under it, by the same rules the editor follows. */
+export function merge(base, draft, saved) {
+  return reply(saved, { doc: mergeDraft(readDocument(base), readDocument(draft), readDocument(saved)) });
 }
 
 function selected(doc, id) {

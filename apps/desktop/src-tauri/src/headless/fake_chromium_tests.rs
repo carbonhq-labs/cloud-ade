@@ -138,7 +138,7 @@ fn render(capture: Option<&'static str>) -> tokio::task::JoinHandle<Result<Strin
 }
 
 fn render_doc(doc: String, capture: Option<&'static str>) -> tokio::task::JoinHandle<Result<String, Unrendered>> {
-    tokio::spawn(render_canvas("", "render", json!([doc]), [1, 1], capture))
+    tokio::spawn(async move { render_canvas("", "render", &json!([doc]), [1, 1], capture).await })
 }
 
 fn lost(result: Result<String, Unrendered>) -> String {
@@ -577,6 +577,21 @@ fn fail_at(written: mpsc::Receiver<Vec<u8>>, generation: u64, step: usize, fault
     failed
 }
 
+/// Runs `work` past `fail_at`'s fault, letting the time a silent Chromium is given go by.
+async fn through<T>(failed: &AtomicBool, work: impl std::future::Future<Output = T>) -> T {
+    tokio::pin!(work);
+    loop {
+        tokio::select! {
+            biased;
+            done = &mut work => return done,
+            _ = turn(5) => {}
+        }
+        if failed.load(Ordering::SeqCst) && alive(&CANVAS_PROFILE) {
+            tokio::time::advance(Duration::from_secs(1)).await;
+        }
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_batch_is_applied_once_or_not_at_all_wherever_its_chromium_fails() {
     let Some(exe) = with_chromium("a_batch_is_applied_once_or_not_at_all_wherever_its_chromium_fails", "exit 1\n") else { return };
@@ -623,21 +638,7 @@ async fn a_batch_is_applied_once_or_not_at_all_wherever_its_chromium_fails() {
             } else {
                 json!({ "group": "batch", "args": edits })
             };
-            let reply = {
-                let batch = run(command);
-                tokio::pin!(batch);
-                loop {
-                    tokio::select! {
-                        biased;
-                        reply = &mut batch => break reply,
-                        _ = turn(5) => {}
-                    }
-                    // Past the time a silent Chromium is given.
-                    if failed.load(Ordering::SeqCst) && alive(&CANVAS_PROFILE) {
-                        tokio::time::advance(Duration::from_secs(1)).await;
-                    }
-                }
-            };
+            let reply = through(&failed, run(command)).await;
             assert!(failed.load(Ordering::SeqCst) && !alive(&CANVAS_PROFILE), "{at}");
             assert!(tabs_of(&CANVAS_PROFILE).is_empty(), "{at}");
             if edits == &bad {
@@ -655,4 +656,79 @@ async fn a_batch_is_applied_once_or_not_at_all_wherever_its_chromium_fails() {
         }
     }
     assert!(saved().to_string().contains("#667788"));
+}
+
+/// The merge waits for the same six calls as an edit.
+#[tokio::test(start_paused = true)]
+async fn a_draft_and_the_edit_under_it_both_survive_a_merge_whose_chromium_fails() {
+    use crate::canvas_commands::{editor_document, request, settle_draft};
+    let Some(exe) = with_chromium("a_draft_and_the_edit_under_it_both_survive_a_merge_whose_chromium_fails", "exit 1\n") else { return };
+    let folder = exe.with_file_name("project");
+    std::fs::create_dir_all(folder.join("canvases")).unwrap();
+    let project = std::fs::canonicalize(folder).unwrap().to_string_lossy().into_owned();
+    crate::projects::add_project(&project).await.unwrap();
+    let layer = |id: &str, name: String| json!({ "id": id, "page": "page-1", "parent": null, "name": name, "kind": "Rectangle",
+        "text": "", "x": 0, "y": 0, "style": {}, "effects": [] });
+    let layers = json!([layer("drafted", "x".repeat(1100 << 10)), layer("edited", "Edited".into())]);
+    let file = PathBuf::from(&project).join("canvases/Big.canvas.json");
+    std::fs::write(&file, json!({ "version": 1, "elements": layers }).to_string()).unwrap();
+    let saves = Arc::new(AtomicU64::new(0));
+    let counted = saves.clone();
+    let sink = crate::sink::Sink::new(move |event, _| {
+        counted.fetch_add(u64::from(event == "canvas_changed"), Ordering::Relaxed);
+    });
+    let run = |command: Value| {
+        let command = json!({ "project": project, "folder": "", "canvas": "Big", "revision": null, "command": command });
+        request(serde_json::from_value(command).unwrap(), &sink)
+    };
+    let preview = |action: Value| run(json!({ "group": "preview", "args": { "session": "agent", "action": action } }));
+    let nudge = |id: &str| json!({ "op": "nudge", "id": id, "dx": 1, "dy": 0 });
+    let read = || async {
+        editor_document(project.clone(), String::new(), "Big".into(), false, true, true, false, None).await.map_err(|_| "read failed").unwrap()
+    };
+    let at = |doc: &str| {
+        let doc: Value = serde_json::from_str(doc).unwrap();
+        [0, 1].map(|layer| doc["elements"][layer]["x"].as_u64().unwrap())
+    };
+    let raw = || std::fs::read_to_string(&file).unwrap();
+
+    let kills = (0..STEPS).map(|step| (Fault::Kill, step));
+    let faults: Vec<_> = kills.chain([0, 4, 5].map(|step| (Fault::Freeze, step))).collect();
+    for route in ["save", "keep", "read"] {
+        for &(fault, step) in &faults {
+            let case = format!("{route}, {fault:?} at step {step}");
+            let [drafted, edited] = at(&raw());
+            preview(json!({ "op": "layer", "args": nudge("drafted") })).await.unwrap();
+            let waiting = read().await["waiting"].as_str().unwrap().to_owned();
+            run(json!({ "group": "layer", "args": nudge("edited") })).await.unwrap();
+            let both = [drafted + 1, edited + 1];
+            assert_eq!(at(&raw()), [drafted, edited + 1], "{case}");
+            let mut merged: Value = serde_json::from_str(&raw()).unwrap();
+            merged["elements"][0]["x"] = json!(drafted + 1);
+            let count = saves.load(Ordering::Relaxed);
+            let keep = || settle_draft(project.clone(), String::new(), "Big".into(), waiting.clone(), true, &sink);
+
+            let (running, written) = chromium(&CANVAS_PROFILE, true);
+            let failed = fail_at(written, running.generation, step, fault, json!({ "data": null, "content": merged.to_string() }).to_string());
+            match route {
+                "save" => drop(through(&failed, preview(json!({ "op": "save" }))).await.unwrap_or_else(|why| panic!("{case}: {why:#}"))),
+                "keep" => through(&failed, keep()).await.unwrap_or_else(|why| panic!("{case}: {why:#}")),
+                _ => {
+                    let shown = through(&failed, read()).await;
+                    assert_eq!(at(shown["preview"].as_str().unwrap()), both, "{case}");
+                    assert_eq!(shown["waiting"], json!(waiting), "{case}");
+                    assert_eq!((at(&raw()), saves.load(Ordering::Relaxed)), ([drafted, edited + 1], count), "{case}");
+                }
+            }
+            assert!(failed.load(Ordering::SeqCst) && !alive(&CANVAS_PROFILE), "{case}");
+            drop(running);
+            if route == "read" {
+                keep().await.unwrap();
+            }
+            assert_eq!((at(&raw()), saves.load(Ordering::Relaxed)), (both, count + 1), "{case}");
+            // Neither is there to save a second time.
+            assert!(preview(json!({ "op": "save" })).await.is_err() && keep().await.is_err(), "{case}");
+            assert_eq!(read().await, json!(raw()), "{case}");
+        }
+    }
 }
