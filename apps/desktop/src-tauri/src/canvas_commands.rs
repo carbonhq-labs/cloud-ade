@@ -21,6 +21,9 @@ use crate::{
     sink::Sink,
 };
 
+#[cfg(any(feature = "serve", feature = "desktop"))]
+use crate::headless::Unrendered;
+
 #[path = "canvas_fonts.rs"]
 mod fonts;
 #[path = "canvas_history.rs"]
@@ -93,12 +96,7 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
         && duplicate.is_none_or(|n| raw.len().saturating_mul(n + 1) < 1 << 20)
         && !prefers_chromium(&raw, &input).await
     {
-        let command = req.command.clone();
-        let (original, source, output) = tokio::task::spawn_blocking(move || {
-            let output = evaluate(&raw, &command, &input);
-            (raw, input, output)
-        })
-        .await?;
+        let (original, source, output) = in_quickjs(raw, &req.command, input).await?;
         match output {
             // Below 1 MiB even the escaped two-copy save fits a frame. Larger copies need the editor’s size check.
             Ok(output)
@@ -115,7 +113,9 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
     }
     #[cfg(any(feature = "serve", feature = "desktop"))]
     {
+        let mut yaml = None;
         if let Cmd::Token(TokenAction::Import { .. }) = &req.command {
+            yaml = Some(input.clone());
             // Only QuickJS is given a YAML parser, so the file is read there against an empty document.
             let command = req.command.clone();
             let read = tokio::task::spawn_blocking(move || {
@@ -130,10 +130,6 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
             let megabytes = |s: &str| s.len() / 1_000_000;
             ensure!(input.len() <= raw.len(), "This file is too large ({} MB) to place on a canvas.", megabytes(&input));
             anyhow::bail!("This canvas is too large ({} MB) for this command. Open it in Carbon and delete layers or images you no longer need.", megabytes(&raw));
-        }
-        if let Err(reason) = crate::headless::start_canvas_renderer().await {
-            ensure!(!outgrown, "This canvas is too large ({} MB) to use without Chromium, which is unavailable: {reason}", raw.len() / 1_000_000);
-            anyhow::bail!(reason);
         }
         let size = req.viewport.unwrap_or([1440, 900]);
         let board = req.board_size.unwrap_or(size);
@@ -166,11 +162,28 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
             _ => None,
         };
         // `run` is what QuickJS calls: no board, no fonts, the same answer.
-        let entry = if measured || duplicate.is_some() { "render" } else { "run" };
-        let output = crate::headless::render_canvas(AGENT, entry, args, size, capture)
-            .await
-            .map_err(anyhow::Error::msg)?;
-        Ok((raw, serde_json::from_str(&output)?))
+        let portable = !measured && duplicate.is_none();
+        let entry = if portable { "run" } else { "render" };
+        let rendered = match crate::headless::start_canvas_renderer().await {
+            Ok(()) => crate::headless::render_canvas(AGENT, entry, args, size, capture).await,
+            Err(reason) => Err(Unrendered::Lost(reason)),
+        };
+        let lost = match rendered {
+            Ok(output) => return Ok((raw, serde_json::from_str(&output)?)),
+            Err(Unrendered::Refused(error)) => anyhow::bail!(error),
+            Err(Unrendered::Lost(reason)) => reason,
+        };
+        // Saving is the caller's, after this returns, so a second run cannot apply an edit twice.
+        if portable && !outgrown {
+            let (original, _, output) = in_quickjs(raw, &req.command, yaml.unwrap_or(input)).await?;
+            match output {
+                Err(error) if error.is::<Outgrown>() => outgrown = true,
+                output => return Ok((original, output?)),
+            }
+            raw = original;
+        }
+        ensure!(!outgrown, "This canvas is too large ({} MB) to use without Chromium, which is unavailable: {lost}", raw.len() / 1_000_000);
+        anyhow::bail!(lost)
     }
     #[cfg(not(any(feature = "serve", feature = "desktop")))]
     {
@@ -212,6 +225,16 @@ async fn prefers_chromium(raw: &str, input: &str) -> bool {
 /// Sucrase recurses once per JSX and expression nesting level, and each JS call costs QuickJS
 /// kilobytes of native stack, so a modest React layer overflowed a pool thread's default.
 const EVAL_STACK: usize = 64 << 20;
+
+/// `evaluate` off the async threads, handing back what it was given.
+async fn in_quickjs(raw: String, command: &Cmd, input: String) -> Result<(String, String, Result<Outcome>)> {
+    let command = command.clone();
+    Ok(tokio::task::spawn_blocking(move || {
+        let output = evaluate(&raw, &command, &input);
+        (raw, input, output)
+    })
+    .await?)
+}
 
 /// Run the same document validator, layer defaults and token resolver as the editor.
 fn evaluate(raw: &str, command: &Cmd, input: &str) -> Result<Outcome> {

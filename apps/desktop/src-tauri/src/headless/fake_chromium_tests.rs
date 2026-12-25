@@ -72,7 +72,7 @@ fn play(written: mpsc::Receiver<Vec<u8>>, held: fn(&Value) -> bool) -> Unbounded
         for bytes in written {
             let call: Value = serde_json::from_slice(&bytes[..bytes.len() - 1]).unwrap();
             if held(&call) {
-                let _ = tx.send(Held { id: call["id"].clone(), page: call["sessionId"].as_str().unwrap().into() });
+                let _ = tx.send(Held { id: call["id"].clone(), page: call["sessionId"].as_str().unwrap_or_default().into() });
                 continue;
             }
             let result = if call["method"] == "Target.createTarget" {
@@ -122,14 +122,25 @@ fn renders(call: &Value) -> bool {
 
 /// Starts a capture and brings it past its render, so all it has left to wait for is its turn. The
 /// clock may only move from there, or a setup call still on its way would time out.
-async fn capture(held: &mut UnboundedReceiver<Held>) -> tokio::task::JoinHandle<Result<String, String>> {
+async fn capture(held: &mut UnboundedReceiver<Held>) -> tokio::task::JoinHandle<Result<String, Unrendered>> {
     let capture = render(Some("png"));
     next(held).await.answer(json!({ "result": { "value": { "width": 1, "height": 1 } } }));
     capture
 }
 
-fn render(capture: Option<&'static str>) -> tokio::task::JoinHandle<Result<String, String>> {
-    tokio::spawn(render_canvas("", "render", json!(["{}"]), [1, 1], capture))
+fn render(capture: Option<&'static str>) -> tokio::task::JoinHandle<Result<String, Unrendered>> {
+    render_doc("{}".into(), capture)
+}
+
+fn render_doc(doc: String, capture: Option<&'static str>) -> tokio::task::JoinHandle<Result<String, Unrendered>> {
+    tokio::spawn(render_canvas("", "render", json!([doc]), [1, 1], capture))
+}
+
+fn lost(result: Result<String, Unrendered>) -> String {
+    match result {
+        Err(Unrendered::Lost(why)) => why,
+        other => panic!("{other:?}"),
+    }
 }
 
 #[tokio::test]
@@ -197,15 +208,15 @@ async fn three_canvases_render_at_once_and_a_crashed_one_gives_its_place_back() 
     assert!(tabs_of(&CANVAS_PROFILE).is_empty());
 }
 
-/// However a capture ends, the next one starts, with its whole time limit left.
+/// However a capture ends, the next one starts, with its whole turn left.
 #[tokio::test(start_paused = true)]
 async fn captures_take_turns_and_every_ending_passes_the_turn_on() {
     let _alone = CANVAS.lock().await;
     let (_running, written) = chromium(&CANVAS_PROFILE, true);
     let mut held = play(written, |call| renders(call) || call["method"] == "Page.captureScreenshot");
     let png = || json!({ "data": "AA==" });
-    let almost = TIMEOUT - Duration::from_secs(1);
-    for ending in ["answered", "refused", "crashed", "timed out", "cancelled"] {
+    let almost = CAPTURE_TURN - Duration::from_secs(1);
+    for ending in ["answered", "refused", "crashed", "cancelled"] {
         let first = capture(&mut held).await;
         let shot = next(&mut held).await;
         let second = capture(&mut held).await;
@@ -217,14 +228,13 @@ async fn captures_take_turns_and_every_ending_passes_the_turn_on() {
             "answered" => shot.answer(png()),
             "refused" => shot.refuse(),
             "crashed" => shot.crash(),
-            "timed out" => tokio::time::advance(Duration::from_secs(2)).await,
             _ => first.abort(),
         }
         let shot = next(&mut held).await;
         assert_eq!(matches!(first.await, Ok(Ok(_))), ending == "answered", "{ending}");
         tokio::time::advance(almost).await;
         turn(20).await;
-        assert!(!second.is_finished(), "{ending}: the wait came out of the capture's own time");
+        assert!(!second.is_finished(), "{ending}");
         shot.answer(png());
         second.await.unwrap().unwrap();
         assert!(CANVAS_CAPTURE.try_lock().is_ok(), "{ending}");
@@ -244,6 +254,67 @@ async fn an_unused_chromium_stays_while_a_canvas_renders() {
     assert!(!alive(&CANVAS_PROFILE));
 }
 
+/// A page that never makes its image gives up its turn and all but one place, yet keeps its own time.
+#[tokio::test(start_paused = true)]
+async fn a_stuck_image_holds_the_next_one_up_for_its_turn_alone() {
+    let _alone = CANVAS.lock().await;
+    let (_running, written) = chromium(&CANVAS_PROFILE, true);
+    let mut held = play(written, |call| renders(call) || call["method"] == "Page.captureScreenshot");
+    let size = || json!({ "result": { "value": { "width": 1, "height": 1 } } });
+    let stuck = render_doc("x".repeat(CANVAS_SLOTS as usize * CANVAS_SLOT_BYTES), Some("png"));
+    next(&mut held).await.answer(size());
+    let shot = next(&mut held).await;
+    let other = render(Some("png"));
+    tokio::time::advance(CAPTURE_TURN - Duration::from_secs(1)).await;
+    none_more(&mut held).await;
+    tokio::time::advance(Duration::from_secs(1)).await;
+    next(&mut held).await.answer(size());
+    next(&mut held).await.answer(json!({ "data": "AA==" }));
+    other.await.unwrap().unwrap();
+    assert!(!stuck.is_finished());
+    // Past its own limit it ends as lost, never as the command's fault.
+    tokio::time::advance(TIMEOUT).await;
+    assert!(lost(stuck.await.unwrap()).contains("did not finish"));
+    drop(shot);
+    assert!(tabs_of(&CANVAS_PROFILE).is_empty());
+    assert_eq!(CANVAS_RENDERS.available_permits(), CANVAS_SLOTS as usize);
+}
+
+fn pings(call: &Value) -> bool {
+    call["method"] == "Browser.getVersion"
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_frozen_chromium_is_closed_with_its_tabs_and_a_busy_page_is_not() {
+    let _alone = CANVAS.lock().await;
+    // Its page works on while the browser process answers.
+    {
+        let (_running, written) = chromium(&CANVAS_PROFILE, true);
+        let mut held = play(written, renders);
+        let busy = render(None);
+        let call = next(&mut held).await;
+        for _ in 0..TIMEOUT.as_secs() - 2 {
+            tokio::time::advance(Duration::from_secs(1)).await;
+            turn(5).await;
+        }
+        assert!(alive(&CANVAS_PROFILE) && !busy.is_finished());
+        call.answer(json!({ "result": { "value": "done" } }));
+        assert_eq!(busy.await.unwrap().unwrap(), "done");
+    }
+    let (_running, written) = chromium(&CANVAS_PROFILE, true);
+    let mut held = play(written, |call| renders(call) || pings(call));
+    let commands = [render(None), render(None)];
+    // Two pings and two renders, none of them answered.
+    let _silent = [next(&mut held).await, next(&mut held).await, next(&mut held).await, next(&mut held).await];
+    tokio::time::advance(FROZEN_AFTER).await;
+    for command in commands {
+        assert!(lost(command.await.unwrap()).contains("Nothing was saved"));
+    }
+    assert!(!alive(&CANVAS_PROFILE));
+    assert!(tabs_of(&CANVAS_PROFILE).is_empty());
+    assert_eq!(CANVAS_RENDERS.available_permits(), CANVAS_SLOTS as usize);
+}
+
 /// `launch` closes every page it finds, so a tab opened before it is done would be lost.
 #[tokio::test]
 async fn a_tab_asked_for_during_a_cold_start_opens_after_it() {
@@ -261,38 +332,123 @@ async fn a_tab_asked_for_during_a_cold_start_opens_after_it() {
     tab.abort();
 }
 
-/// In a process of its own, for a `CARBON_HOME` holding a Chromium that exits as it starts.
+/// Runs `test` again in a process of its own, with a `CARBON_HOME` whose Chromium is `script`.
+/// Answers with that binary there, and `None` in the process that only started it.
+fn with_chromium(test: &str, script: &str) -> Option<PathBuf> {
+    const HOME: &str = "CARBON_FAKE_CHROMIUM_TEST_HOME";
+    if let Some(home) = std::env::var_os(HOME) {
+        let exe = download::binary_under(Path::new(&home));
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        install(&exe, script);
+        return Some(exe);
+    }
+    let home = std::env::temp_dir().join(format!("carbon-fake-chromium-{}", uuid::Uuid::now_v7()));
+    let run = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &format!("headless::fake_chromium_tests::{test}")])
+        .env("CARBON_HOME", &home)
+        .env(HOME, &home)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&home);
+    let said = String::from_utf8_lossy(&run.stdout);
+    assert!(run.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&run.stderr));
+    None
+}
+
+fn install(exe: &Path, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let new = exe.with_extension("new");
+    std::fs::write(&new, format!("#!/bin/bash\necho >> \"$(dirname \"$0\")/starts\"\n{script}")).unwrap();
+    std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::rename(&new, exe).unwrap();
+}
+
+fn starts(exe: &Path) -> usize {
+    std::fs::read_to_string(exe.with_file_name("starts")).unwrap_or_default().lines().count()
+}
+
+const BROKEN: &str = "sleep 0.5\necho 'FATAL: broken' >&2\nexit 1\n";
+
 #[tokio::test]
 async fn commands_waiting_on_a_failed_start_share_its_failure() {
-    use std::os::unix::fs::PermissionsExt;
-    const HOME: &str = "CARBON_FAILED_START_TEST_HOME";
-    let Some(home) = std::env::var_os(HOME).map(PathBuf::from) else {
-        let home = std::env::temp_dir().join(format!("carbon-failed-start-{}", uuid::Uuid::now_v7()));
-        let run = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "headless::fake_chromium_tests::commands_waiting_on_a_failed_start_share_its_failure"])
-            .env("CARBON_HOME", &home)
-            .env(HOME, &home)
-            .output()
-            .unwrap();
-        let _ = std::fs::remove_dir_all(&home);
-        let said = String::from_utf8_lossy(&run.stdout);
-        assert!(run.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&run.stderr));
-        return;
-    };
-    let exe = download::binary_under(&home);
-    let folder = exe.parent().unwrap();
-    std::fs::create_dir_all(folder).unwrap();
-    let script = "#!/bin/sh\necho >> \"$(dirname \"$0\")/starts\"\nsleep 0.5\necho 'FATAL: broken' >&2\nexit 1\n";
-    std::fs::write(&exe, script).unwrap();
-    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let starts = || std::fs::read_to_string(folder.join("starts")).unwrap().lines().count();
+    let Some(exe) = with_chromium("commands_waiting_on_a_failed_start_share_its_failure", BROKEN) else { return };
     let session = uuid::Uuid::now_v7().to_string();
     let start = || chrome_for(&session);
     let (a, b, c) = tokio::join!(start(), start(), start());
     assert!(a.as_ref().unwrap_err().contains("FATAL: broken"), "{a:?}");
     assert_eq!([&b, &c], [&a, &a]);
-    assert_eq!(starts(), 1);
-    // One that comes later tries for itself, or a repaired Chromium would never be found.
+    assert_eq!(starts(&exe), 1);
+    // An agent browser that comes later tries for itself, or a repaired Chromium would never be found.
     assert_eq!(start().await, a);
-    assert_eq!(starts(), 2);
+    assert_eq!(starts(&exe), 2);
+}
+
+#[tokio::test]
+async fn a_failed_canvas_start_is_tried_again_in_a_while_or_once_reinstalled() {
+    let Some(exe) = with_chromium("a_failed_canvas_start_is_tried_again_in_a_while_or_once_reinstalled", BROKEN) else { return };
+    assert!(!canvas_renderer_starts().await);
+    let why = start_canvas_renderer().await.unwrap_err();
+    assert!(why.contains("FATAL: broken") && why.contains("tries again in 5 min"), "{why}");
+    assert!(!canvas_renderer_starts().await);
+    assert_eq!(starts(&exe), 1);
+    CANVAS_DOWN.lock().unwrap().as_mut().unwrap().at -= RETRY_START;
+    assert!(start_canvas_renderer().await.is_err());
+    assert_eq!(starts(&exe), 2);
+    install(&exe, BROKEN);
+    assert!(start_canvas_renderer().await.is_err());
+    assert_eq!(starts(&exe), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_edit_does_not_wait_for_a_chromium_that_never_answers() {
+    let Some(_) = with_chromium("an_edit_does_not_wait_for_a_chromium_that_never_answers", "exec sleep 60\n") else { return };
+    let asked = tokio::time::Instant::now();
+    assert!(!canvas_renderer_starts().await);
+    assert!(asked.elapsed() < EDIT_WAIT + Duration::from_secs(1), "{:?}", asked.elapsed());
+    // A command only Chromium can run waits for the launch, but not for 30 seconds.
+    let why = start_canvas_renderer().await.unwrap_err();
+    assert!(why.contains("no answer within 15s"), "{why}");
+    assert!(asked.elapsed() < TIMEOUT, "{:?}", asked.elapsed());
+    assert!(!alive(&CANVAS_PROFILE));
+}
+
+/// Answers what `launch` asks, then exits when a canvas wants its tab.
+const DIES_IN_USE: &str = r#"while IFS= read -r -d '' call <&3; do
+  id=${call#*\"id\":}; id=${id%%[,\}]*}
+  case $call in *createTarget*) exit 1;; esac
+  printf '{"id":%s,"result":{"targetInfos":[]}}\0' "$id" >&4
+done
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_whose_chromium_died_is_applied_once_by_the_built_in_engine() {
+    let Some(exe) = with_chromium("an_edit_whose_chromium_died_is_applied_once_by_the_built_in_engine", DIES_IN_USE) else { return };
+    let project = exe.with_file_name("project");
+    std::fs::create_dir_all(project.join("canvases")).unwrap();
+    let project = std::fs::canonicalize(project).unwrap();
+    crate::projects::add_project(&project.to_string_lossy()).await.unwrap();
+    let layer = json!({ "id": "a", "page": "page-1", "parent": null, "name": "x".repeat(1100 << 10), "kind": "Rectangle",
+        "text": "", "x": 0, "y": 0, "style": {}, "effects": [] });
+    let file = project.join("canvases/Big.canvas.json");
+    std::fs::write(&file, json!({ "version": 1, "elements": [layer] }).to_string()).unwrap();
+    let saves = Arc::new(AtomicU64::new(0));
+    let counted = saves.clone();
+    let sink = crate::sink::Sink::new(move |event, _| {
+        counted.fetch_add(u64::from(event == "canvas_changed"), Ordering::Relaxed);
+    });
+    let run = |command: Value| {
+        let request = json!({ "project": project, "folder": "", "canvas": "Big", "revision": null, "command": command });
+        crate::canvas_commands::request(serde_json::from_value(request).unwrap(), &sink)
+    };
+    let x = || serde_json::from_slice::<Value>(&std::fs::read(&file).unwrap()).unwrap()["elements"][0]["x"].as_f64();
+
+    run(json!({ "group": "layer", "args": { "op": "nudge", "id": "a", "dx": 1, "dy": 0 } })).await.unwrap();
+    assert_eq!((x(), starts(&exe), saves.load(Ordering::Relaxed)), (Some(1.0), 1, 1));
+    // An edit the layer refuses is refused once more, and not saved.
+    let missing = run(json!({ "group": "layer", "args": { "op": "nudge", "id": "b", "dx": 1, "dy": 0 } })).await;
+    assert!(missing.unwrap_err().to_string().contains("Unknown Canvas ID"));
+    // One that measures the page has no other engine.
+    let measured = run(json!({ "group": "layer", "args": { "op": "padding", "id": "a", "side": "all", "value": "4" } })).await;
+    assert!(measured.unwrap_err().to_string().contains("Chromium closed while working on this canvas"));
+    assert_eq!((x(), saves.load(Ordering::Relaxed)), (Some(1.0), 1));
 }
