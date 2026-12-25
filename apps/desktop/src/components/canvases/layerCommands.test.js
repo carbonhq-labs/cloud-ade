@@ -121,7 +121,7 @@ it("refuses a wrap that needs the size of a React layer which hugs, and allows o
   expect((await wrap(documentWith(layer("a"), layer("b"), react), "group", "a", "b")).data.ids).toHaveLength(1);
 });
 
-it("gives what the editor's own Group, Frame and Flip give", async () => {
+it("gives what the editor's own Group, Frame, Flip and stacking give", async () => {
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   const at = (id, kind, parent, x, y) => { const l = layer(id, kind, parent, x, y); Object.assign(l.style, { width: "40px", height: "20px" }); return l; };
   const doc = readDocument(raw(documentWith(layer("f", "Frame"), at("a", "Rectangle", "f", 10, 20), at("b", "Text", "f", 70, 5), at("c", "Rectangle", "f", 200, 5))));
@@ -151,5 +151,7 @@ it("gives what the editor's own Group, Frame and Flip give", async () => {
   expect(named((await wrap(doc, "frame", "a", "b")).doc)).toEqual(named(edited(["a", "b"], api => api.wrap("Frame"))));
   for (const id of ["f", "b"]) for (const direction of ["horizontal", "vertical"])
     expect(edit(doc, { op: "flip", id, direction }).doc).toEqual(edited([id], api => api.flip(direction === "horizontal")));
+  for (const to of ["forward", "backward", "front", "back"])
+    expect(edit(doc, { op: "order", id: "b", to }).doc).toEqual(edited(["b"], api => api.reorder(to)));
   vi.unstubAllGlobals();
 });

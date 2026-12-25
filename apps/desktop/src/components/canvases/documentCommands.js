@@ -22,6 +22,7 @@ import {
 import { normalizePath, rebasePath, resizePath } from "./vectorPath.js";
 import { normalizeToken, parseTokens } from "./tokenModel.js";
 import { compileReact } from "./reactCompile";
+import { reorder } from "./sdk/doc";
 
 function item(items, id) {
   const found = items.find((entry) => entry.id === id);
@@ -41,31 +42,17 @@ function subtree(doc, root) {
   return ids;
 }
 
-/**
- * Moves a layer among its siblings, back to front. Paint order counts among siblings alone, so the
- * layer lands beside one, with its children in the same block.
- */
-function restacked(doc, layer, a) {
-  const siblings = doc.elements.filter(l => l.page === layer.page && l.parent === layer.parent);
-  const from = siblings.indexOf(layer);
-  const beside = a.before ?? a.after;
-  let to;
-  if (beside != null) {
-    const at = siblings.indexOf(item(doc.elements, beside));
-    if (at < 0 || at === from) throw Error("Choose a sibling: another layer on the same page with the same parent.");
-    to = at - (from < at ? 1 : 0) + (a.before == null ? 1 : 0);
-  } else {
-    to = new Map([["back", 0], ["backward", Math.max(from - 1, 0)],
-      ["forward", Math.min(from + 1, siblings.length - 1)], ["front", siblings.length - 1]]).get(a.to);
-    if (to == null) throw Error("Choose forward, backward, front, back or a sibling.");
-  }
-  if (to === from) return doc.elements;
-  siblings.splice(from, 1);
+/** Places a layer beside a sibling, with its children in the same block, since paint order counts among siblings alone. */
+function placedBeside(doc, layer, a) {
+  const sibling = item(doc.elements, a.before ?? a.after);
+  if (sibling === layer || sibling.page !== layer.page || sibling.parent !== layer.parent)
+    throw Error("Choose a sibling: another layer on the same page with the same parent.");
+  const siblings = doc.elements.filter(l => l !== layer && l.page === layer.page && l.parent === layer.parent);
+  const next = siblings[siblings.indexOf(sibling) + (a.before == null ? 1 : 0)];
   const family = subtree(doc, layer.id);
   const moving = doc.elements.filter(l => family.has(l.id));
   const rest = doc.elements.filter(l => !family.has(l.id));
-  const at = to < siblings.length ? rest.indexOf(siblings[to]) : rest.indexOf(siblings.at(-1)) + 1;
-  rest.splice(at, 0, ...moving);
+  rest.splice(next ? rest.indexOf(next) : rest.indexOf(sibling) + 1, 0, ...moving);
   return rest;
 }
 
@@ -155,7 +142,9 @@ function layerAction(doc, a) {
   const targets = new Set([l, ...(a.also ?? []).map(id => item(doc.elements, id))]);
   switch (a.op) {
     case "order":
-      doc.elements = restacked(doc, l, a);
+      if (a.before != null || a.after != null) doc.elements = placedBeside(doc, l, a);
+      else if (["forward", "backward", "front", "back"].includes(a.to)) doc.elements = reorder(doc, [l.id], a.to).elements;
+      else throw Error("Choose forward, backward, front, back or a sibling.");
       break;
     case "rename":
       l.name = a.name;

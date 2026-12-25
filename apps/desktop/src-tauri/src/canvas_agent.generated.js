@@ -29589,6 +29589,207 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		};
 	}
 	//#endregion
+	//#region src/components/canvases/shapeTools.ts
+	var shapeTools = [
+		"Line",
+		"Arrow",
+		"Ellipse",
+		"Polygon",
+		"Star"
+	];
+	function isShapeTool(name) {
+		return shapeTools.some((tool) => tool === name);
+	}
+	function radialPath(shape, width, height) {
+		const star = shape.kind === "Star";
+		const n = shape.count * (star ? 2 : 1);
+		const vertices = Array.from({ length: n }, (_, i) => {
+			const angle = i * 2 * Math.PI / n - Math.PI / 2;
+			const radius = star && i % 2 ? .45 : 1;
+			return {
+				x: Math.cos(angle) * radius,
+				y: Math.sin(angle) * radius
+			};
+		});
+		const xs = vertices.map((p) => p.x);
+		const ys = vertices.map((p) => p.y);
+		const left = Math.min(...xs), top = Math.min(...ys);
+		const sx = width / (Math.max(...xs) - left), sy = height / (Math.max(...ys) - top);
+		return normalizePath(vertices.map((p, i) => `${i ? "L" : "M"}${(p.x - left) * sx} ${(p.y - top) * sy}`).join(" ") + " Z");
+	}
+	function changeShapeCount(layer, count) {
+		if (!layer.shape || !layer.path) return layer;
+		const shape = {
+			...layer.shape,
+			count
+		};
+		return {
+			...layer,
+			shape,
+			path: {
+				...layer.path,
+				d: radialPath(shape, layer.path.width, layer.path.height)
+			}
+		};
+	}
+	function shapeGeometry(tool, dx, dy) {
+		if (tool === "Line" || tool === "Arrow") {
+			let d = `M0 0 L${dx} ${dy}`;
+			if (tool === "Arrow") {
+				const length = Math.hypot(dx, dy) || 1;
+				const scale = Math.min(12, length * .35) / length;
+				const x = dx * scale, y = dy * scale;
+				d += ` M${dx - x - y / 2} ${dy - y + x / 2} L${dx} ${dy} L${dx - x + y / 2} ${dy - y - x / 2}`;
+			}
+			return {
+				...rebasePath(normalizePath(d)),
+				shape: void 0
+			};
+		}
+		const width = Math.max(1, Math.abs(dx)), height = Math.max(1, Math.abs(dy));
+		const x = Math.min(0, dx), y = Math.min(0, dy);
+		if (tool === "Ellipse") {
+			const rx = width / 2, ry = height / 2;
+			return {
+				x,
+				y,
+				width,
+				height,
+				shape: void 0,
+				d: normalizePath(`M0 ${ry} A${rx} ${ry} 0 0 1 ${width} ${ry} A${rx} ${ry} 0 0 1 0 ${ry} Z`)
+			};
+		}
+		const shape = {
+			kind: tool,
+			count: tool === "Polygon" ? 3 : 5
+		};
+		return {
+			x,
+			y,
+			width,
+			height,
+			shape,
+			d: radialPath(shape, width, height)
+		};
+	}
+	function newShape(tool, page, parent, start, delta) {
+		const open = tool === "Line" || tool === "Arrow";
+		const g = shapeGeometry(tool, delta?.x ?? 100, delta?.y ?? (open ? 0 : 100));
+		const layer = newLayer("Vector", page, parent, Math.round(start.x) + g.x, Math.round(start.y) + g.y);
+		layer.name = tool;
+		layer.path = {
+			d: g.d,
+			width: g.width,
+			height: g.height,
+			fillRule: "nonzero"
+		};
+		layer.shape = g.shape;
+		layer.style.width = g.width + "px";
+		layer.style.height = g.height + "px";
+		layer.effects[0].enabled = !open;
+		layer.effects[1].enabled = open;
+		return layer;
+	}
+	//#endregion
+	//#region src/components/canvases/sdk/doc.ts
+	var indexes = /* @__PURE__ */ new WeakMap();
+	/**
+	* The document's layers by id, built once per document. Every layer asks for its parent and
+	* every store change asks for a layer's kind, so a fresh map each time cost n² on a big page.
+	*/
+	function byId(doc) {
+		let index = indexes.get(doc.elements);
+		if (!index) indexes.set(doc.elements, index = new Map(doc.elements.map((l) => [l.id, l])));
+		return index;
+	}
+	function ancestorsOf(doc, id) {
+		const layers = byId(doc);
+		const out = [];
+		for (let parent = layers.get(id)?.parent; parent; parent = layers.get(parent)?.parent) out.push(parent);
+		return out;
+	}
+	/** Drops keys whose ancestor is also listed, so a frame and its child never move twice. */
+	function topmost(doc, keys) {
+		const set = new Set(keys);
+		return keys.filter((k) => !ancestorsOf(doc, k).some((a) => set.has(a)));
+	}
+	function inFlow(doc, layer) {
+		return !!layer.parent && usesFlow(byId(doc).get(layer.parent));
+	}
+	/**
+	* Resizes the path of every vector whose box an edit changed, so the drawing scales with the
+	* box. The loader refuses a vector whose path disagrees with its layer's size, so a resize that
+	* left the path alone saved a file that would not open again. Layers `base` already held are skipped.
+	*/
+	function fitPaths(next, base) {
+		let changed = false;
+		const elements = next.elements.map((l, i) => {
+			if (!l.path || l === base.elements[i]) return l;
+			const width = pixels(l.style.width), height = pixels(l.style.height);
+			if (!(width > 0) || !(height > 0) || width === l.path.width && height === l.path.height) return l;
+			changed = true;
+			return {
+				...l,
+				path: resizePath(l.path, width, height)
+			};
+		});
+		return changed ? {
+			...next,
+			elements
+		} : next;
+	}
+	/**
+	* Restacks layers among their siblings, each with its children; later siblings paint in front. A step
+	* passes one unchosen sibling, so layers chosen together keep their own order. Answers `doc` itself
+	* when nothing moves, so a layer already in front makes no undo step.
+	*/
+	function reorder$1(doc, ids, to) {
+		const chosen = new Set(topmost(doc, ids));
+		let elements = doc.elements;
+		const layers = byId(doc);
+		const groups = /* @__PURE__ */ new Map();
+		for (const id of chosen) {
+			const l = layers.get(id);
+			if (l) groups.set(l.parent ?? "page:" + l.page, l);
+		}
+		for (const { page, parent } of groups.values()) {
+			const siblings = elements.filter((l) => l.page === page && l.parent === parent);
+			const next = restacked(siblings, (l) => chosen.has(l.id), to);
+			if (next.every((l, i) => l === siblings[i])) continue;
+			const blocks = new Map(siblings.map((l) => [l.id, []]));
+			const owners = new Map(siblings.map((l) => [l.id, l.id]));
+			const owner = (id) => {
+				if (!owners.has(id)) {
+					const above = layers.get(id)?.parent;
+					owners.set(id, above ? owner(above) : void 0);
+				}
+				return owners.get(id);
+			};
+			for (const l of elements) blocks.get(owner(l.id) ?? "")?.push(l);
+			const at = elements.findIndex((l) => owner(l.id));
+			const rest = elements.filter((l) => !owner(l.id));
+			elements = [
+				...rest.slice(0, at),
+				...next.flatMap((l) => blocks.get(l.id)),
+				...rest.slice(at)
+			];
+		}
+		return elements === doc.elements ? doc : {
+			...doc,
+			elements
+		};
+	}
+	function restacked(siblings, chosen, to) {
+		const out = [...siblings];
+		if (to === "front" || to === "back") {
+			const moving = out.filter(chosen), rest = out.filter((l) => !chosen(l));
+			return to === "front" ? [...rest, ...moving] : [...moving, ...rest];
+		}
+		const step = to === "forward" ? 1 : -1;
+		for (let i = to === "forward" ? out.length - 2 : 1; out[i]; i -= step) if (chosen(out[i]) && !chosen(out[i + step])) [out[i], out[i + step]] = [out[i + step], out[i]];
+		return out;
+	}
+	//#endregion
 	//#region src/components/canvases/documentCommands.js
 	function item(items, id) {
 		const found = items.find((entry) => entry.id === id);
@@ -29603,35 +29804,16 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		for (const id of ids) for (const layer of doc.elements) if (layer.parent === id) ids.add(layer.id);
 		return ids;
 	}
-	/**
-	* Moves a layer among its siblings, back to front. Paint order counts among siblings alone, so the
-	* layer lands beside one, with its children in the same block.
-	*/
-	function restacked(doc, layer, a) {
-		const siblings = doc.elements.filter((l) => l.page === layer.page && l.parent === layer.parent);
-		const from = siblings.indexOf(layer);
-		const beside = a.before ?? a.after;
-		let to;
-		if (beside != null) {
-			const at = siblings.indexOf(item(doc.elements, beside));
-			if (at < 0 || at === from) throw Error("Choose a sibling: another layer on the same page with the same parent.");
-			to = at - (from < at ? 1 : 0) + (a.before == null ? 1 : 0);
-		} else {
-			to = (/* @__PURE__ */ new Map([
-				["back", 0],
-				["backward", Math.max(from - 1, 0)],
-				["forward", Math.min(from + 1, siblings.length - 1)],
-				["front", siblings.length - 1]
-			])).get(a.to);
-			if (to == null) throw Error("Choose forward, backward, front, back or a sibling.");
-		}
-		if (to === from) return doc.elements;
-		siblings.splice(from, 1);
+	/** Places a layer beside a sibling, with its children in the same block, since paint order counts among siblings alone. */
+	function placedBeside(doc, layer, a) {
+		const sibling = item(doc.elements, a.before ?? a.after);
+		if (sibling === layer || sibling.page !== layer.page || sibling.parent !== layer.parent) throw Error("Choose a sibling: another layer on the same page with the same parent.");
+		const siblings = doc.elements.filter((l) => l !== layer && l.page === layer.page && l.parent === layer.parent);
+		const next = siblings[siblings.indexOf(sibling) + (a.before == null ? 1 : 0)];
 		const family = subtree(doc, layer.id);
 		const moving = doc.elements.filter((l) => family.has(l.id));
 		const rest = doc.elements.filter((l) => !family.has(l.id));
-		const at = to < siblings.length ? rest.indexOf(siblings[to]) : rest.indexOf(siblings.at(-1)) + 1;
-		rest.splice(at, 0, ...moving);
+		rest.splice(next ? rest.indexOf(next) : rest.indexOf(sibling) + 1, 0, ...moving);
 		return rest;
 	}
 	function pageAction(doc, a) {
@@ -29731,7 +29913,14 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		const targets = /* @__PURE__ */ new Set([l, ...(a.also ?? []).map((id) => item(doc.elements, id))]);
 		switch (a.op) {
 			case "order":
-				doc.elements = restacked(doc, l, a);
+				if (a.before != null || a.after != null) doc.elements = placedBeside(doc, l, a);
+				else if ([
+					"forward",
+					"backward",
+					"front",
+					"back"
+				].includes(a.to)) doc.elements = reorder$1(doc, [l.id], a.to).elements;
+				else throw Error("Choose forward, backward, front, back or a sibling.");
 				break;
 			case "rename":
 				l.name = a.name;
@@ -30422,108 +30611,6 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		return { padding: joinSides(next, tokens) };
 	}
 	//#endregion
-	//#region src/components/canvases/shapeTools.ts
-	var shapeTools = [
-		"Line",
-		"Arrow",
-		"Ellipse",
-		"Polygon",
-		"Star"
-	];
-	function isShapeTool(name) {
-		return shapeTools.some((tool) => tool === name);
-	}
-	function radialPath(shape, width, height) {
-		const star = shape.kind === "Star";
-		const n = shape.count * (star ? 2 : 1);
-		const vertices = Array.from({ length: n }, (_, i) => {
-			const angle = i * 2 * Math.PI / n - Math.PI / 2;
-			const radius = star && i % 2 ? .45 : 1;
-			return {
-				x: Math.cos(angle) * radius,
-				y: Math.sin(angle) * radius
-			};
-		});
-		const xs = vertices.map((p) => p.x);
-		const ys = vertices.map((p) => p.y);
-		const left = Math.min(...xs), top = Math.min(...ys);
-		const sx = width / (Math.max(...xs) - left), sy = height / (Math.max(...ys) - top);
-		return normalizePath(vertices.map((p, i) => `${i ? "L" : "M"}${(p.x - left) * sx} ${(p.y - top) * sy}`).join(" ") + " Z");
-	}
-	function changeShapeCount(layer, count) {
-		if (!layer.shape || !layer.path) return layer;
-		const shape = {
-			...layer.shape,
-			count
-		};
-		return {
-			...layer,
-			shape,
-			path: {
-				...layer.path,
-				d: radialPath(shape, layer.path.width, layer.path.height)
-			}
-		};
-	}
-	function shapeGeometry(tool, dx, dy) {
-		if (tool === "Line" || tool === "Arrow") {
-			let d = `M0 0 L${dx} ${dy}`;
-			if (tool === "Arrow") {
-				const length = Math.hypot(dx, dy) || 1;
-				const scale = Math.min(12, length * .35) / length;
-				const x = dx * scale, y = dy * scale;
-				d += ` M${dx - x - y / 2} ${dy - y + x / 2} L${dx} ${dy} L${dx - x + y / 2} ${dy - y - x / 2}`;
-			}
-			return {
-				...rebasePath(normalizePath(d)),
-				shape: void 0
-			};
-		}
-		const width = Math.max(1, Math.abs(dx)), height = Math.max(1, Math.abs(dy));
-		const x = Math.min(0, dx), y = Math.min(0, dy);
-		if (tool === "Ellipse") {
-			const rx = width / 2, ry = height / 2;
-			return {
-				x,
-				y,
-				width,
-				height,
-				shape: void 0,
-				d: normalizePath(`M0 ${ry} A${rx} ${ry} 0 0 1 ${width} ${ry} A${rx} ${ry} 0 0 1 0 ${ry} Z`)
-			};
-		}
-		const shape = {
-			kind: tool,
-			count: tool === "Polygon" ? 3 : 5
-		};
-		return {
-			x,
-			y,
-			width,
-			height,
-			shape,
-			d: radialPath(shape, width, height)
-		};
-	}
-	function newShape(tool, page, parent, start, delta) {
-		const open = tool === "Line" || tool === "Arrow";
-		const g = shapeGeometry(tool, delta?.x ?? 100, delta?.y ?? (open ? 0 : 100));
-		const layer = newLayer("Vector", page, parent, Math.round(start.x) + g.x, Math.round(start.y) + g.y);
-		layer.name = tool;
-		layer.path = {
-			d: g.d,
-			width: g.width,
-			height: g.height,
-			fillRule: "nonzero"
-		};
-		layer.shape = g.shape;
-		layer.style.width = g.width + "px";
-		layer.style.height = g.height + "px";
-		layer.effects[0].enabled = !open;
-		layer.effects[1].enabled = open;
-		return layer;
-	}
-	//#endregion
 	//#region src/components/canvases/vectorEdit.ts
 	var add = (a, b) => ({
 		x: a.x + b.x,
@@ -30979,54 +31066,6 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			}, after.get(child.id))) return false;
 		}
 		return true;
-	}
-	//#endregion
-	//#region src/components/canvases/sdk/doc.ts
-	var indexes = /* @__PURE__ */ new WeakMap();
-	/**
-	* The document's layers by id, built once per document. Every layer asks for its parent and
-	* every store change asks for a layer's kind, so a fresh map each time cost n² on a big page.
-	*/
-	function byId(doc) {
-		let index = indexes.get(doc.elements);
-		if (!index) indexes.set(doc.elements, index = new Map(doc.elements.map((l) => [l.id, l])));
-		return index;
-	}
-	function ancestorsOf(doc, id) {
-		const layers = byId(doc);
-		const out = [];
-		for (let parent = layers.get(id)?.parent; parent; parent = layers.get(parent)?.parent) out.push(parent);
-		return out;
-	}
-	/** Drops keys whose ancestor is also listed, so a frame and its child never move twice. */
-	function topmost(doc, keys) {
-		const set = new Set(keys);
-		return keys.filter((k) => !ancestorsOf(doc, k).some((a) => set.has(a)));
-	}
-	function inFlow(doc, layer) {
-		return !!layer.parent && usesFlow(byId(doc).get(layer.parent));
-	}
-	/**
-	* Resizes the path of every vector whose box an edit changed, so the drawing scales with the
-	* box. The loader refuses a vector whose path disagrees with its layer's size, so a resize that
-	* left the path alone saved a file that would not open again. Layers `base` already held are skipped.
-	*/
-	function fitPaths(next, base) {
-		let changed = false;
-		const elements = next.elements.map((l, i) => {
-			if (!l.path || l === base.elements[i]) return l;
-			const width = pixels(l.style.width), height = pixels(l.style.height);
-			if (!(width > 0) || !(height > 0) || width === l.path.width && height === l.path.height) return l;
-			changed = true;
-			return {
-				...l,
-				path: resizePath(l.path, width, height)
-			};
-		});
-		return changed ? {
-			...next,
-			elements
-		} : next;
 	}
 	//#endregion
 	//#region src/components/canvases/sdk/guides.ts
