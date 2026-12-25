@@ -67,6 +67,8 @@ export class CanvasSession {
   private refreshAgain = false;
   /** A read skipped over unsaved edits, which may have been the only word of the draft ending. */
   private missedRead = false;
+  /** The server was out of reach, so the next read takes the whole draft rather than what changed. */
+  private wholeDraft = false;
   private held?: { doc: Document; preview: Document; lock: DraftLock };
   private history: Document[] = [];
   private future: Document[] = [];
@@ -173,7 +175,9 @@ export class CanvasSession {
     });
     // A reconnect may have missed saves while the server was out of reach.
     const reconnect = listen("live_state", ({ server }) => {
-      if (server === serverOfPath(path)) void arm().then(refresh);
+      if (server !== serverOfPath(path)) return;
+      this.wholeDraft = true;
+      void arm().then(refresh);
     });
     const armed = Promise.all([changed, reconnect]).then(arm);
     return {
@@ -234,42 +238,53 @@ export class CanvasSession {
         return;
       }
     } else this.loading = true;
+    const writer = this.writer;
+    const saves = this.saves;
+    let opened: CanvasSaveClient | null = null;
+    /** Whether this read is of a canvas that has moved on since, which it checks after every wait. */
+    const overtaken = () => {
+      if (key !== this.key()) return true;
+      if (!refresh) return false;
+      if (this.loading || this.writing || before !== this.snapshot.doc || before !== this.persisted) return (this.missedRead = true);
+      // An edit undone and saved during the read leaves the same document over older content.
+      return saves !== this.saves && (this.refreshAgain = true);
+    };
+    const whole = this.wholeDraft;
+    this.wholeDraft = false;
     try {
-      const writer = this.writer;
-      const saves = this.saves;
-      const result = await readCanvasWithPreview(this.args(), refresh && before && writer ? writer : undefined);
+      const known = refresh && before && writer ? writer : undefined;
+      let result = await readCanvasWithPreview(this.args(), known, whole);
+      let drafted: Document | null = null;
+      if (result.draft && "from" in result.draft) {
+        drafted = writer && (await writer.draft(result.draft));
+        // Steps from a version this editor does not hold. Nothing was made of them.
+        if (!drafted) result = await readCanvasWithPreview(this.args(), known, true);
+      }
       const raw = result.content;
       const unchanged = raw === null || (refresh && before && await this.writer?.matches(raw));
-      if (key !== this.key()) return;
-      if (
-        refresh &&
-        (this.loading || this.writing || before !== this.snapshot.doc || before !== this.persisted)
-      ) {
-        this.missedRead = true;
-        return;
-      }
-      // An edit undone and saved during the read leaves the same document over older content.
-      if (refresh && saves !== this.saves) {
-        this.refreshAgain = true;
-        return;
-      }
-      const drafted = result.preview ? readDocument(result.preview) : null;
+      if (overtaken()) return;
+      const read = unchanged ? null : readDocument(raw);
+      const doc = read && refresh && before ? reuseUnchanged(before, read) : read;
+      if (doc) opened = new CanvasSaveClient(raw!, doc, result.sharedRevision);
+      if (result.draft && "whole" in result.draft) {
+        drafted = await (opened ?? writer!).draft(result.draft);
+        if (overtaken()) return;
+      } else if (!result.draft) writer?.forgetDraft();
       // Sharing what it can with the board's last one: a draft that says the same thing stays the same object.
       const draftOver = (doc: Document | null) => drafted && reuseUnchanged(this.snapshot.preview ?? doc ?? drafted, drafted);
       const { owner: previewOwner, waiting, merges } = result;
       const typing = (doc: Document) => (refresh && drafted && merges ? this.typingIn?.(draftLock(doc, drafted), doc, drafted) : undefined);
-      if (unchanged) {
+      if (!doc) {
         if (this.saveTyping(typing(before!))) return;
         if (writer) writer.sharedRevision = result.sharedRevision;
         this.update({ preview: draftOver(before), previewOwner, waiting, merges, error: "" });
         return;
       }
-      const read = readDocument(raw);
-      const doc = refresh && before ? reuseUnchanged(before, read) : read;
       this.persisted = doc;
       this.writer?.dispose();
-      this.writer = new CanvasSaveClient(raw, doc, result.sharedRevision);
-      this.chars = raw.length;
+      this.writer = opened!;
+      opened = null;
+      this.chars = raw!.length;
       if (!refresh) this.history = [];
       else if (before && doc !== before) {
         this.outside.add(before);
@@ -287,8 +302,10 @@ export class CanvasSession {
       }
       flushSync(() => this.update({ doc, preview: draftOver(doc), previewOwner, waiting, merges, error: "", conflict: false, saving: false }));
     } catch (err) {
+      this.wholeDraft ||= whole;
       if (key === this.key() && (!refresh || before === this.snapshot.doc)) this.update({ error: String(err) });
     } finally {
+      opened?.dispose();
       if (!refresh) this.loading = false;
     }
   }

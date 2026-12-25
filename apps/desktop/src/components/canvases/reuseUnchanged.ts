@@ -3,7 +3,8 @@ const idOf = (value: unknown) => (value as { id?: unknown } | null)?.id;
 /**
  * `after` with every part equal to `before` swapped for the original, or `before` itself when
  * nothing differs. A canvas read again from disk then shares its untouched layers with the open
- * one, so an undo step costs what changed rather than a second copy of the file. Edits `after`.
+ * one, so an undo step costs what changed rather than a second copy of the file. Leaves both alone,
+ * since a draft's document shares its lists with the saved one.
  */
 export function reuseUnchanged<T>(before: T, after: T): T {
   // Equal text is still two strings in memory, and an embedded video is megabytes of it.
@@ -18,9 +19,15 @@ export function reuseUnchanged<T>(before: T, after: T): T {
   const keys = Object.keys(next);
   // An edit can leave a key set to undefined, which a saved file never holds.
   let same = keys.length === Object.values(old).filter((value) => value !== undefined).length;
+  let swapped: [string, unknown][] | undefined;
   for (const key of keys) {
-    next[key] = reuseUnchanged(rows ? rows.get(idOf(next[key])) : old[key], next[key]);
-    if (next[key] !== old[key]) same = false;
+    const value = reuseUnchanged(rows ? rows.get(idOf(next[key])) : old[key], next[key]);
+    if (value !== next[key]) (swapped ??= []).push([key, value]);
+    if (value !== old[key]) same = false;
   }
-  return same ? before : after;
+  if (same) return before;
+  if (!swapped) return after;
+  const out = (Array.isArray(after) ? [...after] : { ...after }) as Record<string, unknown>;
+  for (const [key, value] of swapped) out[key] = value;
+  return out as T;
 }

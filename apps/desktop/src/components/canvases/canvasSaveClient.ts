@@ -8,6 +8,7 @@ import {
   type CanvasSaveReply,
   type CanvasSaveRequest,
 } from "./canvasSave";
+import { applyDocumentPatch, DraftText, type DraftReply, type SentDraft } from "./canvasDraft";
 import { saveCanvas, type CanvasLocation } from "./canvasWire";
 
 function needsWorker(doc: Document, rawLength = 0) {
@@ -40,6 +41,12 @@ export class CanvasSaveClient {
   private disabled = false;
   private canSeedFromPrevious = true;
   private backup: string | CanvasSavePayload;
+  /** The draft last read, as the worker holds it: what the next step is patched onto. */
+  private drafted?: { doc: Document; revision: string };
+  /** Holds the draft's text where there is no worker to. */
+  private text = new DraftText();
+  /** A save on this thread, which a worker started now would not hear of. */
+  private savingHere = false;
   constructor(
     private previous: string,
     private mirrored: Document,
@@ -60,6 +67,7 @@ export class CanvasSaveClient {
       this.disabled = true;
       return;
     }
+    this.forgetDraftHere();
     this.worker.onmessage = ({ data }) => {
       const call = this.pending.get(data.id);
       if (data.error) this.fail(Error(data.error));
@@ -97,8 +105,13 @@ export class CanvasSaveClient {
       }
     });
   }
+  private forgetDraftHere() {
+    this.drafted = undefined;
+    this.text.forget();
+  }
   private async fallback() {
     this.disabled = true;
+    this.forgetDraftHere();
     this.worker?.terminate();
     this.worker = undefined;
     this.previous =
@@ -127,6 +140,49 @@ export class CanvasSaveClient {
     if (!this.worker) return canvasRevision(this.previous);
     return this.request({ type: "revision" }).then((reply) => reply as string | undefined, () => undefined);
   }
+  /** The version of the draft this client holds, which the next step can be sent against. */
+  get draftRevision() {
+    return this.drafted?.revision;
+  }
+  /**
+   * The draft as sent, sharing every layer it leaves alone with the last one or the saved canvas.
+   * Null where it does not fit what is held here, and has to be sent whole. The worker reads it
+   * whatever the canvas's size, so none is ever parsed on this thread.
+   */
+  async draft(sent: SentDraft): Promise<Document | null> {
+    if ("from" in sent && sent.from === sent.to && sent.to === this.drafted?.revision) return this.drafted.doc;
+    if (!this.worker && !this.disabled && this.canSeedFromPrevious && !this.savingHere) this.startWorker();
+    await this.ready;
+    if (this.failure) await this.fallback();
+    const { mirrored, drafted, previous } = this;
+    let reply: DraftReply;
+    try {
+      reply = this.worker
+        ? ((await this.request({ type: "draft", sent })) as DraftReply)
+        : await this.text.take(sent, { raw: previous, revision: () => canvasRevision(previous), doc: mirrored });
+    } catch (error) {
+      if (!this.failure) throw error;
+      await this.fallback();
+      return "whole" in sent ? this.draft(sent) : null;
+    }
+    this.drafted = undefined;
+    if ("invalid" in reply) throw Error(reply.invalid);
+    if ("stale" in reply) return null;
+    if (reply.over !== null && reply.over !== drafted?.revision) {
+      if (this.worker) await this.request({ type: "forgetDraft" });
+      else this.text.forget();
+      return "whole" in sent ? this.draft(sent) : null;
+    }
+    const doc = applyDocumentPatch(reply.over === null ? mirrored : drafted!.doc, reply.patch);
+    if (reply.revision) this.drafted = { doc, revision: reply.revision };
+    return doc;
+  }
+  /** Lets go of a draft that has ended, or that must next come whole. */
+  forgetDraft() {
+    if (!this.drafted) return;
+    this.forgetDraftHere();
+    if (this.worker) void this.request({ type: "forgetDraft" }).catch(() => {});
+  }
   /** A save landing right on top of `previous` merged nobody else's edits, so the service holds exactly what was sent. */
   private saved(reply: unknown) {
     const revision = (reply as { revision?: number } | null | undefined)?.revision;
@@ -154,11 +210,16 @@ export class CanvasSaveClient {
     if (this.failure) await this.fallback();
     if (!this.worker) {
       const content = savedContent(this.previous, doc);
-      const reply = await saveCanvas(args, await prepareCanvasSave(this.previous, content), async () => ({
-        previous: this.previous,
-        content,
-      }));
-      this.saved(reply);
+      this.savingHere = true;
+      try {
+        const reply = await saveCanvas(args, await prepareCanvasSave(this.previous, content), async () => ({
+          previous: this.previous,
+          content,
+        }));
+        this.saved(reply);
+      } finally {
+        this.savingHere = false;
+      }
       this.previous = content;
       this.backup = content;
       this.mirrored = doc;
@@ -187,6 +248,7 @@ export class CanvasSaveClient {
   }
   dispose() {
     this.disabled = true;
+    this.forgetDraftHere();
     this.worker?.terminate();
     this.worker = undefined;
     this.fail(Error("Canvas save worker closed."));

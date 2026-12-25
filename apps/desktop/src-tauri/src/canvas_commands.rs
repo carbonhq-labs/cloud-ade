@@ -25,6 +25,9 @@ use crate::{
 mod fonts;
 #[path = "canvas_history.rs"]
 mod history;
+#[path = "canvas_steps.rs"]
+#[cfg_attr(not(any(feature = "desktop", feature = "serve")), allow(dead_code))]
+mod steps;
 
 type CanvasKey = (String, String, String);
 
@@ -803,9 +806,24 @@ struct Draft {
     /// The saved canvas `content` was last put onto. The two only ever change together.
     base: String,
     content: String,
+    steps: steps::Steps,
     /// Set once the owner's turn is over: the reader can keep or discard the draft. Minted each
     /// time, so an answer to a draft the agent has since continued is refused.
     waiting: Option<String>,
+}
+
+impl Draft {
+    /// The draft that takes `content` from the `last` one, or from the canvas under it where it is the first.
+    async fn next(last: Option<Arc<Draft>>, base: String, content: String, waiting: Option<String>) -> Result<Self> {
+        Ok(tokio::task::spawn_blocking(move || {
+            let steps = match &last {
+                Some(last) => steps::Steps::next(Some(&last.steps), &last.content, &content),
+                None => steps::Steps::next(None, &base, &content),
+            };
+            Draft { base, content, steps, waiting }
+        })
+        .await?)
+    }
 }
 
 const DRAFT_STALE: &str = "Canvas changed during preview, and the two could not be merged. Cancel the preview and read it again.";
@@ -845,7 +863,7 @@ impl PreviewSlot {
         }
         // Boxed to keep the renderer's future out of every command that reads a draft.
         let content = Box::pin(merge_draft(draft.base.clone(), draft.content.clone(), saved.to_owned())).await?;
-        let merged = Arc::new(Draft { base: saved.to_owned(), content, waiting: draft.waiting.clone() });
+        let merged = Arc::new(Draft::next(Some(draft.clone()), saved.to_owned(), content, draft.waiting.clone()).await?);
         self.draft.send_if_modified(|current| {
             let same = current.as_ref().is_some_and(|current| Arc::ptr_eq(current, &draft));
             if same {
@@ -897,6 +915,7 @@ pub(crate) async fn render_selection(
 /// Return a matching saved revision and preview together, including on reconnect.
 /// A preview comes with `owner`, the session drafting it, so the editor can name the agent.
 /// `known` is the revision the editor already holds: a file still at it is not sent again.
+/// `known_draft` is the version of the draft it holds, or `known` with none: it is sent what changed since.
 #[cfg(any(feature = "desktop", feature = "serve"))]
 pub(crate) async fn editor_document(
     project: String,
@@ -907,6 +926,7 @@ pub(crate) async fn editor_document(
     include_waiting: bool,
     gzip: bool,
     known: Option<String>,
+    known_draft: Option<String>,
 ) -> Result<Value, crate::Fail> {
     let key = (project, folder, name);
     let mut raw = library::read(key.0.clone(), key.1.clone(), key.2.clone(), archived).await?;
@@ -924,7 +944,7 @@ pub(crate) async fn editor_document(
     } else {
         None
     };
-    encode_editor_document(raw, slot.as_deref(), include_waiting, gzip, unchanged).await
+    encode_editor_document(raw, slot.as_deref(), include_waiting, gzip, unchanged, known_draft).await
 }
 
 /// Send a draft put onto the saved revision. A waiting one that could not be comes without its
@@ -938,6 +958,7 @@ async fn encode_editor_document(
     include_waiting: bool,
     gzip: bool,
     unchanged: bool,
+    known_draft: Option<String>,
 ) -> Result<Value, crate::Fail> {
     let draft = match slot {
         Some(slot) => {
@@ -954,7 +975,7 @@ async fn encode_editor_document(
         None => draft.base == raw,
     });
     let shown = shown.map(|(draft, owner)| (draft.base == raw, draft, owner));
-    let content = if unchanged { None } else { Some(library::encode_wire(raw, gzip).await?) };
+    let (content, saved) = if unchanged { (None, Some(raw)) } else { (Some(library::encode_wire(raw, gzip).await?), None) };
     let mut reply = match (content, &shown) {
         (Some(content), None) => return Ok(Value::String(content)),
         (Some(content), Some(_)) => json!({ "content": content }),
@@ -963,7 +984,14 @@ async fn encode_editor_document(
     if let Some((fits, draft, owner)) = shown {
         reply["owner"] = json!(owner);
         if fits {
-            reply["preview"] = library::encode_wire(draft.content.clone(), gzip).await?.into();
+            let steps = match known_draft {
+                Some(held) => draft.steps.reply(held, saved.as_deref(), &draft.content, gzip).await?,
+                None => None,
+            };
+            match steps {
+                Some(steps) => reply["steps"] = steps,
+                None => reply["preview"] = library::encode_wire(draft.content.clone(), gzip).await?.into(),
+            }
             reply["merges"] = json!(true);
         }
         if let Some(waiting) = &draft.waiting {
@@ -1209,7 +1237,9 @@ async fn preview(
         let mut next = current;
         let running = turn_running(owner).await;
         if let Some(content) = result.content {
-            next = revision(&content);
+            let waiting = (!running).then(|| uuid::Uuid::new_v4().to_string());
+            let drafted = Draft::next(current_draft.clone(), saved, content, waiting).await?;
+            next = drafted.steps.revision().to_owned();
             let slots = DRAFTS.lock().await;
             ensure!(!stopped(&key, owner), DRAFT_STOPPED);
             ensure!(
@@ -1218,11 +1248,7 @@ async fn preview(
                     .is_some_and(|current| Arc::ptr_eq(current, &slot)),
                 "Canvas preview ended. Read it again."
             );
-            slot.draft.send_replace(Some(Arc::new(Draft {
-                base: saved,
-                content,
-                waiting: (!running).then(|| uuid::Uuid::new_v4().to_string()),
-            })));
+            slot.draft.send_replace(Some(Arc::new(drafted)));
             drop(slots);
             preview_changed(&key, sink)?;
         } else if running && draft.is_some_and(|draft| draft.waiting.is_some()) {
@@ -1893,6 +1919,7 @@ mod preview_tests {
             draft: watch::Sender::new(Some(Arc::new(Draft {
                 base: base.into(),
                 content: content.into(),
+                steps: steps::Steps::next(None, base, content),
                 waiting: waiting.map(str::to_owned),
             }))),
         }
@@ -1904,19 +1931,19 @@ mod preview_tests {
         let slot = drafting("session-a", "saved", "draft", None, &Sink::new(|_, _| {}));
         for include_waiting in [false, true] {
             assert_eq!(
-                encode_editor_document("saved".into(), Some(&slot), include_waiting, false, false).await?,
+                encode_editor_document("saved".into(), Some(&slot), include_waiting, false, false, None).await?,
                 json!({"content":"saved","preview":"draft","merges":true,"owner":"session-a"})
             );
             assert_eq!(
-                encode_editor_document("saved".into(), Some(&slot), include_waiting, false, true).await?,
+                encode_editor_document("saved".into(), Some(&slot), include_waiting, false, true, None).await?,
                 json!({"unchanged":true,"preview":"draft","merges":true,"owner":"session-a"})
             );
             assert_eq!(
-                encode_editor_document("saved".into(), None, include_waiting, false, true).await?,
+                encode_editor_document("saved".into(), None, include_waiting, false, true, None).await?,
                 json!({"unchanged":true})
             );
             assert_eq!(
-                encode_editor_document("new revision".into(), Some(&slot), include_waiting, false, false).await?,
+                encode_editor_document("new revision".into(), Some(&slot), include_waiting, false, false, None).await?,
                 json!("new revision")
             );
         }
@@ -1927,7 +1954,7 @@ mod preview_tests {
     #[tokio::test]
     async fn a_waiting_draft_reaches_only_an_app_that_can_end_it() -> anyhow::Result<()> {
         let slot = drafting("session-a", "saved", "draft", Some("left"), &Sink::new(|_, _| {}));
-        let read = |raw: &str, include_waiting, unchanged| encode_editor_document(raw.to_owned(), Some(&slot), include_waiting, false, unchanged);
+        let read = |raw: &str, include_waiting, unchanged| encode_editor_document(raw.to_owned(), Some(&slot), include_waiting, false, unchanged, None);
         assert_eq!(
             read("saved", true, false).await?,
             json!({"content":"saved","preview":"draft","merges":true,"owner":"session-a","waiting":"left"})
@@ -1947,6 +1974,30 @@ mod preview_tests {
             json!({"unchanged":true,"owner":"session-a","waiting":"left"})
         );
         assert_eq!(read("saved", false, true).await?, json!({"unchanged":true}));
+        Ok(())
+    }
+
+    #[cfg(any(feature = "desktop", feature = "serve"))]
+    #[tokio::test]
+    async fn an_editor_beside_a_draft_is_sent_what_changed() -> anyhow::Result<()> {
+        let canvas = |names: [&str; 3]| steps::tests::canvas(&[(0, names[0]), (1, names[1]), (2, names[2])]);
+        let (saved, content) = (canvas(["a", "b", "c"]), canvas(["drafted", "b", "c"]));
+        let slot = drafting("session-a", &saved, &content, None, &Sink::new(|_, _| {}));
+        let read = |raw: &str, unchanged, held: &str| encode_editor_document(raw.to_owned(), Some(&slot), true, false, unchanged, Some(revision(held)));
+        let reply = read(&saved, true, &saved).await?;
+        assert!(reply.get("content").is_none() && reply.get("preview").is_none(), "{reply}");
+        assert_eq!(reply["steps"]["to"], revision(&content).as_str());
+        assert_eq!(read(&saved, true, &content).await?["steps"]["patches"], "[]");
+        // An editor that holds another canvas and no version of the draft gets both whole.
+        let reply = read(&saved, false, "something else").await?;
+        assert_eq!((&reply["content"], &reply["preview"]), (&json!(saved), &json!(content)));
+        // The draft goes onto a canvas saved under it, and its editor is still sent only the change.
+        let moved = canvas(["a", "b", "moved"]);
+        let reply = read(&moved, true, &content).await?;
+        assert!(reply.get("preview").is_none(), "{reply}");
+        let merged = slot.draft.borrow().clone().unwrap();
+        assert_eq!(reply["steps"]["to"], revision(&merged.content).as_str());
+        assert_eq!(merged.content, canvas(["drafted", "b", "moved"]));
         Ok(())
     }
 
@@ -2480,7 +2531,7 @@ mod preview_tests {
         let token = |name: &str| json!({"op":"token","args":{"op":"add","kind":"Color","name":name,"value":"#112233"}});
         let save = || json!({"op":"save"});
         let shown = |canvas: &str| {
-            let read = editor_document(project.clone(), String::new(), canvas.to_owned(), false, true, true, false, None);
+            let read = editor_document(project.clone(), String::new(), canvas.to_owned(), false, true, true, false, None, None);
             async move { read.await.map_err(|_| anyhow!("Could not read the canvas")) }
         };
         let waiting = |canvas: &str| {

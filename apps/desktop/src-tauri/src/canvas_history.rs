@@ -223,6 +223,47 @@ fn changed_lines(old: &str, new: &str) -> Vec<(Range<usize>, Range<usize>)> {
         .collect()
 }
 
+/// Byte ranges that differ between two files, in order and trimmed to the characters that do.
+fn changed_ranges(before: &str, after: &str) -> Vec<(Range<usize>, Range<usize>)> {
+    let (start, end) = shared_ends(before, after);
+    let old = &before[start..before.len() - end];
+    let new = &after[start..after.len() - end];
+    let trimmed = |o: Range<usize>, n: Range<usize>| {
+        let (skip, end) = shared_ends(&old[o.clone()], &new[n.clone()]);
+        (
+            start + o.start + skip..start + o.end - end,
+            start + n.start + skip..start + n.end - end,
+        )
+    };
+    // One command can touch layers at both ends of the file, so keep only the lines that differ.
+    let mut ranges: Vec<_> = if old.len() + new.len() > COARSE_SPAN {
+        changed_lines(old, new)
+            .into_iter()
+            .map(|(o, n)| trimmed(o, n))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    // Where most lines differ, the whole range costs less than its pieces.
+    let whole = old.len() + new.len() + size_of::<Span>();
+    if ranges.is_empty() || ranges.iter().map(|(o, n)| o.len() + n.len() + size_of::<Span>()).sum::<usize>() > whole {
+        ranges = vec![trimmed(0..old.len(), 0..new.len())];
+    }
+    ranges
+}
+
+/// A change to a text: where in it, how many bytes go, and what takes their place.
+pub(super) type TextChange = (usize, usize, String);
+
+/// What turns `before` into `after`, in order, each placed by its bytes in `before`.
+pub(super) fn text_changes(before: &str, after: &str) -> Vec<TextChange> {
+    changed_ranges(before, after)
+        .into_iter()
+        .filter(|(o, n)| !o.is_empty() || !n.is_empty())
+        .map(|(o, n)| (o.start, o.len(), after[n].to_owned()))
+        .collect()
+}
+
 /// One edit as what differs between the file before and after it.
 pub(super) struct Step {
     spans: Vec<Span>,
@@ -232,33 +273,15 @@ pub(super) struct Step {
 
 impl Step {
     pub(super) fn new(before: &str, after: &str) -> Self {
-        let (start, end) = shared_ends(before, after);
-        let old = &before[start..before.len() - end];
-        let new = &after[start..after.len() - end];
-        let span = |o: Range<usize>, n: Range<usize>| {
-            let (o_text, n_text) = (&old[o.clone()], &new[n.clone()]);
-            let (skip, end) = shared_ends(o_text, n_text);
-            Span {
-                before: start + o.start + skip,
-                after: start + n.start + skip,
-                removed: Text::Plain(o_text[skip..o_text.len() - end].to_owned()),
-                inserted: Text::Plain(n_text[skip..n_text.len() - end].to_owned()),
-            }
-        };
-        // One command can touch layers at both ends of the file, so keep only the lines that differ.
-        let mut spans: Vec<Span> = if old.len() + new.len() > COARSE_SPAN {
-            changed_lines(old, new)
-                .into_iter()
-                .map(|(o, n)| span(o, n))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        // Where most lines differ, the whole range costs less than its pieces.
-        let whole = old.len() + new.len() + size_of::<Span>();
-        if spans.is_empty() || spans.iter().map(Span::cost).sum::<usize>() > whole {
-            spans = vec![span(0..old.len(), 0..new.len())];
-        }
+        let spans = changed_ranges(before, after)
+            .into_iter()
+            .map(|(o, n)| Span {
+                before: o.start,
+                after: n.start,
+                removed: Text::Plain(before[o].to_owned()),
+                inserted: Text::Plain(after[n].to_owned()),
+            })
+            .collect();
         let mut step = Step {
             spans,
             before: hash(before),
