@@ -3008,6 +3008,76 @@ export default () => {
     }
   });
 
+  // #176: the gaps an everyday edit fell into.
+  await step("several layers", async () => {
+    const start = JSON.stringify(doc().elements);
+    const box = (name: string) => {
+      const l = layer(name);
+      return [l.x, l.y, parseFloat(l.style.width), parseFloat(l.style.height)];
+    };
+    const select = async (...names: string[]) => {
+      api().select(names.map((n) => layer(n).id));
+      await frame();
+    };
+    const undo = async () => {
+      key(board, "z", { metaKey: true });
+      await frame();
+    };
+    const handle = (h: string) => document.querySelector(`.cs-handle[data-resize-handle="${h}"]`)!;
+    await select("Row 1", "Row 2");
+    const width = 342, height = 140;
+    const release = await hold(handle("se"), center(handle("se")), -171 * zoom(), 70 * zoom());
+    const drawn = elOf("Row 2").getBoundingClientRect(),
+      around = document.querySelector(".cs-selection")!.getBoundingClientRect();
+    ok("several layers follow a drag of the box round them", Math.abs(drawn.right - around.right) < 1.5 && Math.abs(drawn.bottom - around.bottom) < 1.5,
+      `layer ends ${drawn.right.toFixed(1)}, ${drawn.bottom.toFixed(1)}; box ends ${around.right.toFixed(1)}, ${around.bottom.toFixed(1)}`);
+    await release();
+    const [x1, y1, w1, h1] = box("Row 1"), [x2, y2, w2, h2] = box("Row 2");
+    const sx = w1 / width, sy = (y2 + h2 - y1) / height;
+    ok("each scales inside it", x1 === 24 && x2 === 24 && w1 === w2 && near(w1, 171) && near(h1, 64 * sy) && near(y2 - y1, 76 * sy) && sx < 0.6 && sy > 1.3, `${box("Row 1")} / ${box("Row 2")}`);
+    await undo();
+    ok("in one undo step", JSON.stringify(doc().elements) === start, `${box("Row 1")} / ${box("Row 2")}`);
+
+    await select("Title", "Card");
+    await drag(handle("e"), center(handle("e")), 40 * zoom(), 0);
+    ok("a text only widened keeps the height of its lines", layer("Title").style.height === "fit-content" && /px$/.test(layer("Title").style.width), JSON.stringify([layer("Title").style.width, layer("Title").style.height]));
+    await undo();
+    await select("Home", "Detail");
+    const names = () => ["Home", "Detail"].map((n) => {
+      const l = elOf(n).getBoundingClientRect(), f = document.querySelector(`[data-name-of="${layer(n).id}"]`)!.getBoundingClientRect();
+      return Math.hypot(l.left - f.left, l.top - f.top);
+    });
+    const let_go = await hold(handle("w"), center(handle("w")), -80, 0);
+    ok("frames' names ride along", Math.max(...names()) < 1.5, names().map((n) => n.toFixed(1)).join(", "));
+    key(document.activeElement ?? board, "Escape");
+    await frame();
+    await let_go();
+    ok("Escape in the drag puts them back", JSON.stringify(doc().elements) === start);
+
+    const spreadButton = (axis: string) => document.querySelector<HTMLButtonElement>(`[aria-label="Distribute ${axis} spacing"]`);
+    await select("Row 1", "Row 2");
+    ok("two layers have nothing to spread", !spreadButton("vertical"));
+    await select("Row 1", "Row 2", "Note");
+    ok("nor have layers of different frames", spreadButton("vertical")?.getAttribute("aria-disabled") === "true");
+    await select("Subtitle", "Card", "Row 1", "Row 2");
+    await click(spreadButton("vertical")!);
+    spreadButton("vertical")!.click();
+    await frame();
+    const edges = ["Subtitle", "Card", "Row 1", "Row 2"].map((n) => elOf(n).getBoundingClientRect());
+    const gaps = edges.slice(1).map((r, i) => (r.top - edges[i].bottom) / zoom());
+    ok("spreading down leaves equal gaps", Math.max(...gaps) - Math.min(...gaps) < 0.1 && layer("Row 2").y === 436, gaps.map((g) => g.toFixed(2)).join(", "));
+    await undo();
+    ok("and is one undo step, a second press adding none", JSON.stringify(doc().elements) === start);
+    await select("Home", "Detail", "Note");
+    key(board, "˙", { ctrlKey: true, altKey: true, code: "KeyH" });
+    await frame();
+    const across = ["Home", "Detail", "Note"].map((n) => box(n));
+    ok("⌃⌥H spreads layers on the page across", Math.abs(across[1][0] - across[0][2] - (across[2][0] - across[1][0] - across[1][2])) < 0.1 && across[2][0] === 900, across.map((b) => b[0]).join(", "));
+    await undo();
+    api().select([]);
+    await frame();
+  });
+
   // CBN-352's measurement, apart from step 9's so it runs alone: `?large=N&only=large-zoom`.
   await step("large-zoom", async () => {
     const n = doc().elements.filter((l) => l.page === "page-large").length;

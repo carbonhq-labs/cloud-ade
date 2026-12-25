@@ -530,13 +530,16 @@ button.cs-fold:hover { color: var(--foreground); }
 }
 .cs-icon:hover:not(:disabled) { background: var(--background); }
 .cs-icon:disabled { opacity: 0.35; }
+.cs-spread { align-items: center; justify-content: center; }
+.cs-spread:hover:not(:disabled) { background: color-mix(in srgb, var(--foreground) 8%, var(--muted)); }
+.cs-spread:disabled { opacity: 0.35; }
 .cs-inspector :is(.cs-icon, .ce-icon)[aria-pressed="true"] {
   color: var(--accent-mention);
   background: color-mix(in srgb, var(--ring) 15%, var(--background));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ring) 26%, transparent);
 }
 .cs-inspector .ce-icon[aria-pressed="mixed"] { outline: 1px dashed var(--muted-foreground); }
-.cs-inspector :is(.cs-icon, .cs-icon-action, .ce-icon, .cs-cell, .cs-mode, .cia-blend, .cs-input):focus-visible {
+.cs-inspector :is(.cs-icon, .cs-spread, .cs-icon-action, .ce-icon, .cs-cell, .cs-mode, .cia-blend, .cs-input):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -1px;
 }

@@ -18,7 +18,7 @@ import {
 import { degrees, duplicateLayer, usesFlow, type Document, type Layer, type LayerKind } from "@/components/canvases/document";
 import { copyLayers, type PasteTarget } from "@/components/canvases/layerClipboard";
 import { toggleHidden } from "@/components/canvases/layerEdit";
-import { measureSelection, preservesFlow, selectionRoots, wrapLayers } from "@/components/canvases/layerSelection";
+import { measureSelection, preservesFlow, rotatedBounds, selectionRoots, wrapLayers } from "@/components/canvases/layerSelection";
 import { pageLayers } from "@/components/canvases/pageLayers";
 import { isShapeTool, shapeGeometry, type ShapeTool } from "@/components/canvases/shapeTools";
 import { IS_MAC } from "@/lib/platform";
@@ -61,6 +61,7 @@ import {
 } from "./doc";
 import { alignments, distances, shift, snapEdges, snapMove, union, type Line, type Rect } from "./guides";
 import { boardAngle, boardDelta, flipSelection, insideTransform, localDelta, localResize, parentTransform, snapProportionally, turns, type Turn } from "./transform";
+import { SHARED, scaledBox, shareBox, spread, withShared, type Shared } from "./sharedResize";
 import { borders } from "./frameClip";
 import { deeperAt, parentsOf, pickAt } from "./pick";
 import { foldWheel, stepsOf, wheelFrame } from "./wheelFrame";
@@ -174,6 +175,14 @@ function perState<T>(read: (s: State) => T) {
     }
     return value;
   };
+}
+
+/** The layers "distribute" spreads: three or more, side by side in one free frame or on the page. None where it can't. */
+export function spreadable(doc: Document, selected: string[]): string[] {
+  const keys = topmost(doc, selected),
+    all = byId(doc),
+    first = all.get(keys[0]);
+  return keys.length > 2 && first && !inFlow(doc, first) && keys.every((k) => all.get(k)?.parent === first.parent) ? keys : [];
 }
 
 /** Every layer with a child, which is every one a fold could close. */
@@ -359,7 +368,7 @@ export const canvasEditor = definePrimitive({
       });
     });
     const layers = () => byId(get().doc);
-    const label = (key: string) => layers().get(key)?.name;
+    const label = (key: string) => (key === SHARED ? `${get().selected.length} layers` : layers().get(key)?.name);
     /** The React layer whose component has the pointer and the keyboard, if one does. */
     const enteredReact = () => {
       const { editing } = get();
@@ -369,12 +378,17 @@ export const canvasEditor = definePrimitive({
     const locked = (key: string) => get().building.includes(key);
     /** No edit lands while the owner has the document locked; `commit` is where every one of them passes. */
     const frozen = () => !!context.options().locked;
-    const fixed = (key: string) => frozen() || locked(key);
+    const fixed = (key: string) => frozen() || (key === SHARED ? get().selected : [key]).some(locked);
     const boxes = (state: State) => {
       const out: Record<string, Box> = {};
       for (const l of state.doc.elements) if (l.page === state.page) out[l.id] = boxOf(l, measured.get(l.id));
+      if (shared) out[SHARED] = shared.box;
       return out;
     };
+    /** Several layers as they stood when the resize of the box round them began. */
+    let shared: Shared | undefined;
+    /** The layers a resize in flight changes. */
+    const resizedKeys = (s: State): string[] => (!s.resizing ? [] : s.resizing.key === SHARED ? [...(shared?.parts.keys() ?? [])] : [s.resizing.key]);
 
     // Layers are plain elements, registered by their ref: as SDK parts each one cost a check
     // and a binding on every change to the editor, which a page of thousands paid per pan step.
@@ -461,6 +475,13 @@ export const canvasEditor = definePrimitive({
       return { origin: { x: at.x + width / 2 + corner.x, y: at.y + height / 2 + corner.y }, turn };
     };
 
+    /** A layer's bounds on the page and its own size, exact at any zoom, where `rect` reads screen pixels. */
+    const boundsOf = (key: string) => {
+      const { width, height } = sizeOf(key);
+      const { x, y, w, h } = rotatedBounds({ ...pageAt(key), w: width, h: height }, boardAngle(get().doc, key));
+      return { rect: { left: x, top: y, right: x + w, bottom: y + h }, width, height };
+    };
+
     type Look = { rect: Rect; width: number; height: number };
     const look = (key: string, at: Origin): Look | undefined => {
       const el = element(key);
@@ -475,7 +496,7 @@ export const canvasEditor = definePrimitive({
       drawnAt++;
       context.store.set({ layout: get().layout + 1 });
     };
-    const resizingRoot = perState((s: State) => (s.resizing ? rootOf(s.doc, s.resizing.key) : null));
+    const resizingRoots = perState((s: State) => new Set(resizedKeys(s).map((key) => rootOf(s.doc, key))));
     /**
      * What a name's box depends on. A drag moves only its own layers, and a translate moves nothing
      * else; a resize or a size report reaches no further than the top-level layer it lands under.
@@ -487,7 +508,7 @@ export const canvasEditor = definePrimitive({
       drawnAt,
       resized.get(key) ?? 0,
       s.moving?.keys.includes(key) ? s.moving : null,
-      resizingRoot(s) === key ? s.resizing : null,
+      resizingRoots(s).has(key) ? s.resizing : null,
       s.reordering,
     ];
     const nameFresh = (s: State, key: string, at = nameAt(s, key)) => {
@@ -616,6 +637,8 @@ export const canvasEditor = definePrimitive({
     };
     window.addEventListener("pointermove", resizeModifiers, true);
     let proportionalDraft: ResizeDraft | null = null;
+    /** Where the last step of a shared resize put the box. */
+    let sharedTo: Box | undefined;
     function snapped(patch: Partial<State>): Partial<State> {
       if ("moving" in patch) {
         const d = patch.moving;
@@ -647,21 +670,27 @@ export const canvasEditor = definePrimitive({
         if (!snap) {
           const f = frameOf(d.key),
             l = layers().get(d.key);
-          snap = { targets: targetsBesides([d.key]), origin: f && l ? { x: f.left - l.x, y: f.top - l.y } : { x: 0, y: 0 } };
+          snap = { targets: targetsBesides(d.key === SHARED ? resizedKeys({ ...get(), resizing: d }) : [d.key]), origin: f && l ? { x: f.left - l.x, y: f.top - l.y } : { x: 0, y: 0 } };
         }
         const o = snap.origin!;
         const at: Rect = { left: d.box.x + o.x, top: d.box.y + o.y, right: d.box.x + d.box.width + o.x, bottom: d.box.y + d.box.height + o.y };
         const e = snapEdges(at, d.handle, snap.targets, threshold());
-        const proportional = (!control && layers().get(d.key)?.lockedRatio) || shiftHeld;
+        const proportional = (!control && ratioOf(d.key)) || shiftHeld;
         const box = proportional && d.box.width > 0 && d.box.height > 0
           ? snapProportionally(d.box, d.handle, e)
           : { x: d.box.x + e.left, y: d.box.y + e.top, width: d.box.width - e.left + e.right, height: d.box.height - e.top + e.bottom };
         proportionalDraft = proportional ? { ...d, box } : null;
+        if (d.key === SHARED) sharedTo = box;
         const moved: Rect = { left: box.x + o.x, top: box.y + o.y, right: box.x + o.x + box.width, bottom: box.y + o.y + box.height };
         return { ...patch, resizing: { ...d, box }, guides: alignments(moved, snap.targets) };
       }
       return patch;
     }
+    /** The ratio a resize keeps: a layer's own, or the shared box's where any layer in it has one. */
+    const ratioOf = (key: string) => {
+      if (key !== SHARED) return layers().get(key)?.lockedRatio;
+      if (shared && shared.box.height > 0 && [...shared.parts.keys()].some((k) => layers().get(k)?.lockedRatio)) return shared.box.width / shared.box.height;
+    };
     const snapping = {
       store: { ...context.store, set: (patch: Partial<State>) => context.store.set(snapped(patch)) } as typeof context.store,
       onDestroy: context.onDestroy,
@@ -774,9 +803,15 @@ export const canvasEditor = definePrimitive({
     const resize = createResize(snapping, {
       boxes,
       draft: "resizing",
-      aspect: (key) => control && get().resizing ? undefined : layers().get(key)?.lockedRatio,
+      aspect: (key) => control && get().resizing ? undefined : ratioOf(key),
       // The SDK hands back every box; writing them all would pin content-sized text to pixels.
       set: (value, details) => {
+        if (shared) {
+          const dragged = details.reason === "drag";
+          // The drop's own box is rounded, which would scale the side a drag never touched.
+          const next = withShared(get().doc, shared, dragged && sharedTo ? sharedTo : value[SHARED], !dragged || !!proportionalDraft);
+          return next !== get().doc && commit(next);
+        }
         const now = boxes(get());
         const same = (a: Box, b?: Box) => !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
         // The SDK rounds both axes at drop. Keep the proportional draft to avoid rounding drift.
@@ -1012,10 +1047,10 @@ export const canvasEditor = definePrimitive({
       if (dx || dy) {
         ({ x: dx, y: dy } = localDelta(parentTransform(s.doc, key), dx, dy));
       }
-      if (s.resizing?.key === key) {
+      if (s.resizing && resizedKeys(s).includes(key)) {
         const l = layers().get(key);
-        if (!l) return out;
-        const box = localResize(s.doc, key, boxOf(l, measured.get(key)), s.resizing.box);
+        const box = l && (s.resizing.key === key ? localResize(s.doc, key, boxOf(l, measured.get(key)), s.resizing.box) : scaledBox(s.doc, key, shared!, s.resizing.box));
+        if (!l || !box) return out;
         out.push(["--resize-width", box.width + "px"], ["--resize-height", box.height + "px"]);
         // Read off the document each time, so an undo or an agent's edit mid-resize moves it too.
         // An auto layout child is placed by its parent, which never reads a resize's corner.
@@ -1111,7 +1146,7 @@ export const canvasEditor = definePrimitive({
       const rezoomed = changed.includes("viewport") && drafted.size > 0 && s.viewport.zoom !== styledAt;
       if (!rezoomed && !changed.some((k) => k === "moving" || k === "resizing" || k === "lasso" || (k === "rev" && drafted.size))) return;
       styledAt = s.viewport.zoom;
-      const keys = new Set([...(s.moving?.keys ?? []), ...(s.resizing ? [s.resizing.key] : [])]);
+      const keys = new Set([...(s.moving?.keys ?? []), ...resizedKeys(s)]);
       for (const [key, props] of drafted) {
         if (keys.has(key)) continue;
         const el = element(key);
@@ -1224,6 +1259,15 @@ export const canvasEditor = definePrimitive({
       selection,
       move,
       resize,
+      /** What a press on a handle resizes: the one layer selected, or the box round several, measured now. */
+      resizeTarget(): string | undefined {
+        const { doc, selected, resizing } = get();
+        if (resizing) return resizing.key;
+        shared = sharedTo = undefined;
+        if (selected.length < 2) return selected[0];
+        shared = shareBox(new Map(topmost(doc, selected).map((key) => [key, boundsOf(key)])));
+        return shared && SHARED;
+      },
       tree,
       shown,
       fold,
@@ -1398,6 +1442,21 @@ export const canvasEditor = definePrimitive({
           next = update(next, k, l => ({ ...l, x: round(l.x + delta.x), y: round(l.y + delta.y) }));
         }
         if (next !== doc) commit(next);
+      },
+      /** Spreads three or more layers of one free frame, or of the page, evenly between the outermost two. */
+      distribute(axis: "x" | "y") {
+        const { doc, selected } = get();
+        const keys = spreadable(doc, selected);
+        if (!keys.length) return;
+        const at: Record<string, Point> = {};
+        for (const [key, by] of spread(keys.map((key) => ({ key, rect: boundsOf(key).rect })), axis)) {
+          // Places are kept to hundredths, so a second press finds this much left over and moves nothing.
+          if (Math.abs(by) < 0.02) continue;
+          const l = layers().get(key)!,
+            delta = localDelta(parentTransform(doc, key), axis === "x" ? by : 0, axis === "y" ? by : 0);
+          at[key] = { x: round(l.x + delta.x), y: round(l.y + delta.y) };
+        }
+        if (Object.keys(at).length) commit({ ...doc, elements: doc.elements.map((l) => (at[l.id] ? { ...l, ...at[l.id] } : l)) });
       },
       flip(horizontal: boolean) {
         const { doc, selected } = get();
@@ -1585,6 +1644,9 @@ export const canvasEditor = definePrimitive({
         else if (matchesShortcut(event, "mod+d")) this.duplicate();
         // Only with a selection: otherwise ⌘[ and ⌘] stay the app's, which go back and forward.
         else if (stacking && selected.length) this.reorder(stacking);
+        // Figma's own chord, by code: ⌥ turns both letters into others on a Mac.
+        else if (event.ctrlKey && event.altKey && !event.metaKey && !event.shiftKey && (event.code === "KeyH" || event.code === "KeyV") && spreadable(get().doc, selected).length)
+          this.distribute(event.code === "KeyH" ? "x" : "y");
         else if (matchesShortcut(event, "mod+shift+h") && selected.length) this.toggleHidden();
         // By code: ⌥ turns G into another character on a Mac.
         // Only with something to wrap: otherwise ⌘G stays the app's, which opens a notification.
@@ -1828,12 +1890,12 @@ export const canvasEditor = definePrimitive({
         ...api.resize.handleAttrs(key as ResizeHandle),
       }),
       on: {
-        pointerdown: (event, { el, api, key, store }) => {
-          const target = store.get().selected[0];
+        pointerdown: (event, { el, api, key }) => {
+          const target = api.resizeTarget();
           if (el && target) api.resize.pointerdown(event as PointerEvent, target, key as ResizeHandle, el);
         },
-        keydown: (event, { api, key, store }) => {
-          const target = store.get().selected[0];
+        keydown: (event, { api, key }) => {
+          const target = api.resizeTarget();
           if (target && api.resize.keydown(event as KeyboardEvent, target, key as ResizeHandle)) event.preventDefault();
         },
       },

@@ -79,7 +79,7 @@ import {
   type Place,
   type Sizing,
 } from "@/components/canvases/layoutModel";
-import { canvasEditor, guideSlots, handles, hugePage, type CanvasEditorOptions, type Tool } from "./primitive";
+import { canvasEditor, guideSlots, handles, hugePage, spreadable, type CanvasEditorOptions, type Tool } from "./primitive";
 import { useRelayout } from "./useRelayout";
 import { captureBoard } from "./captureBoard";
 import { compiledLayer } from "../reactCompile";
@@ -500,7 +500,7 @@ function Board({ file }: { file: CanvasFile }) {
   const currentPage = doc.pages.find((p) => p.id === page);
   const background = currentPage && `color-mix(in srgb, ${resolve(currentPage.background, doc.tokens)} ${percent(resolve(currentPage.opacity ?? "100%", doc.tokens))}, transparent)`;
   const leaveAsk = useCallback(() => api.setTool("select"), [api]);
-  const single = selected.length === 1 && !editing;
+  const resizable = selected.length > 0 && !editing;
   function hit(x: number, y: number) {
     const root = board.current;
     if (!root) return null;
@@ -546,7 +546,7 @@ function Board({ file }: { file: CanvasFile }) {
             {drawn.map((l) => l.kind === "Frame" && !l.group && l.style.visibility !== "hidden" && <FrameName key={l.id} id={l.id} name={l.name} />)}
             {/* Overlays measure layers after the layers' own live styles apply, which holds while
                 they bind later; remounting them when the layer set changes keeps that order. */}
-            <Overlays key={doc.elements.length + page} selected={selected} handles={single} />
+            <Overlays key={doc.elements.length + page} selected={selected} handles={resizable} />
             <Draft />
           </OverlayLayer>
           <Lasso />
@@ -1299,6 +1299,7 @@ const alignY: { place: Place; label: string; Icon: LucideIcon }[] = [
 function PositionSection({ doc, layers, api }: { doc: Document; layers: Layer[]; api: Api }) {
   const one = layers.length === 1;
   const free = layers.filter(l => !inFlow(doc, l));
+  const spreads = layers.length > 2 && spreadable(doc, layers.map(l => l.id)).length > 0;
   const why = one && !layers[0].parent ? "Align works inside a frame"
     : free.length < (one ? 1 : 2) ? "Auto layout places these layers" : undefined;
   const group = (axis: "x" | "y", items: typeof alignX) => (
@@ -1328,6 +1329,20 @@ function PositionSection({ doc, layers, api }: { doc: Document; layers: Layer[];
           {group("y", alignY)}
         </Toolbar>
       </Field>
+      {layers.length > 2 && <Field label="Distribute">
+        <Toolbar className="cs-pair" aria-label="Distribute">
+          {([["x", "Distribute horizontal spacing", "⌃⌥H", AlignHorizontalSpaceBetween], ["y", "Distribute vertical spacing", "⌃⌥V", AlignVerticalSpaceBetween]] as const).map(([axis, label, keys, Icon]) => (
+            <Tooltip key={axis}>
+              <TooltipTrigger asChild>
+                <ToolbarButton className="cs-seg cs-spread" aria-label={label} disabled={!spreads} onClick={() => api.distribute(axis)}>
+                  <Icon size={15} />
+                </ToolbarButton>
+              </TooltipTrigger>
+              <TooltipContent>{spreads ? <>{label} <Shortcut keys={keys} /></> : "Choose layers beside each other in one free frame, or on the page"}</TooltipContent>
+            </Tooltip>
+          ))}
+        </Toolbar>
+      </Field>}
       {(one || free.length === layers.length) && <div className="cs-pair">
         {(["x", "y"] as const).map(axis => <Num key={axis} label={axis.toUpperCase()} value={value(l => l[axis])}
           disabled={!free.length} onCommit={n => change(l => ({ ...l, [axis]: n }))} />)}
