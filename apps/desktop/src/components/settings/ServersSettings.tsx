@@ -19,6 +19,7 @@ import CommandChip from "@/components/settings/CommandChip";
 import { CancelOrConfirm } from "@/components/settings/InRowConfirm";
 import SettingsHeaderAction from "@/components/settings/headerAction";
 import ServerSetupDialog from "@/components/settings/ServerSetupDialog";
+import PairPhoneDialog, { useRemoteAccess } from "@/components/settings/PairPhoneDialog";
 import { ServerNameField } from "@/components/settings/ServerNameField";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,7 +37,7 @@ import { useLocalServer, useServers } from "@/lib/servers";
 import { invoke, listen, LOCAL } from "@/lib/transport";
 import { cn } from "@/lib/utils";
 import { pasteProblem, STAGE_LABELS, wakeFailureOf, WAKE_HINT, WAKE_PLACEHOLDER, wakeToSave } from "@/lib/wake";
-import type { Failure, Fix, RemoteAccess, ServerInfo, Stage } from "@/types/events";
+import type { Failure, Fix, ServerInfo, Stage } from "@/types/events";
 
 type TrustHost = Extract<Fix, { kind: "trust_host" }>;
 
@@ -795,23 +796,7 @@ function UpdateLine({
 function MacPane() {
   const server = useLocalServer();
   const enter = useEnter();
-  const [remote, setRemote] = useState<RemoteAccess>({ on: false, address: null, error: null });
-
-  useEffect(() => {
-    let live = true;
-    let unlisten: (() => void) | undefined;
-    void listen<RemoteAccess>("remote_access_changed", ({ payload, server }) => {
-      if (server === LOCAL) setRemote(payload);
-    }).then((off) => {
-      if (!live) return off();
-      unlisten = off;
-      void invoke<RemoteAccess>("get_remote_access", {}, LOCAL).then((now) => live && setRemote(now));
-    });
-    return () => {
-      live = false;
-      unlisten?.();
-    };
-  }, []);
+  const remote = useRemoteAccess().remote ?? { on: false, address: null, error: null };
 
   const setOn = (on: boolean) => void invoke("set_remote_access", { on }, LOCAL).catch(console.error);
   const starting = remote.on && !remote.address && !remote.error;
@@ -902,58 +887,16 @@ function CopyIcon({ label, done, onClick }: { label: string; done: boolean; onCl
   );
 }
 
-/// The phone's way in: a QR of address, token and this Mac's name. It
-/// carries the token, so it is fetched on open and dropped on close, and
-/// never sits on screen unasked.
+/// The phone's way in, from the address it goes with. Devices offers the same
+/// dialog on its first screen.
 function PairButton() {
-  const [svg, setSvg] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
-  // Bumped on open and close, so an answer landing after either is dropped
-  // rather than putting the token back in state.
-  const asked = useRef(0);
-
-  const show = () => {
-    const ask = ++asked.current;
-    setSvg(null);
-    setError(null);
-    setOpen(true);
-    void invoke<string>("remote_access_qr", {}, LOCAL)
-      .then((qr) => ask === asked.current && setSvg(qr))
-      .catch((e) => ask === asked.current && setError(String(e)));
-  };
-  const close = () => {
-    asked.current++;
-    setOpen(false);
-    setSvg(null);
-    setError(null);
-  };
-
   return (
     <>
-      <button type="button" aria-label="Pair a phone" onClick={show} className={STRIP_ICON}>
+      <button type="button" aria-label="Pair an iPhone" onClick={() => setOpen(true)} className={STRIP_ICON}>
         <QrcodeOutline18 className="size-3.5" />
       </button>
-      <Dialog open={open} onOpenChange={(next) => !next && close()}>
-        <DialogContent className="max-w-80">
-          <DialogHeader>
-            <DialogTitle>Pair a phone</DialogTitle>
-            <DialogDescription>
-              Point the iPhone's Camera at this, or scan it from Carbon's Add server. Anyone holding it can use {LOCAL_MACHINE_LOWER}.
-            </DialogDescription>
-          </DialogHeader>
-          {/* White under the code whatever the theme: a scanner reads dark on light. */}
-          <div className="flex aspect-square min-w-0 items-center justify-center rounded-lg bg-white p-3">
-            {svg ? (
-              <img alt="Pairing QR code" className="size-full" src={`data:image/svg+xml;utf8,${encodeURIComponent(svg)}`} />
-            ) : error ? (
-              <p className="text-center text-ui text-black/60">{error}</p>
-            ) : (
-              <Spinner className="size-4 text-black/40" />
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
+      {open && <PairPhoneDialog onClose={() => setOpen(false)} />}
     </>
   );
 }
