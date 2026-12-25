@@ -247,7 +247,7 @@ export function importHtml(doc, { page, parent = null, markup, replace = null })
     const layer = newLayer(kind, page, owner, old?.x ?? 0, old?.y ?? 0);
     if (old) {
       layer.id = old.id;
-      for (const key of ["group", "shape", "lockedRatio", "video", "poster", "code", "css"]) if (old[key] !== undefined) layer[key] = old[key];
+      for (const key of ["group", "shape", "lockedRatio", "locked", "video", "poster", "code", "css"]) if (old[key] !== undefined) layer[key] = old[key];
     }
     layers.push(layer);
     const defaultFill = layer.effects.find((e) => e.kind === "Fill");

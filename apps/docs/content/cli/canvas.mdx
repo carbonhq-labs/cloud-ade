@@ -15,7 +15,7 @@ carbon canvas --canvas "$canvas" layer add Text page-1 --parent "$frame" --name 
 carbon canvas --canvas "$canvas" layer tree --page page-1
 ```
 
-Commands print JSON. A document read returns `data` and `revision`. Pass that revision to an edit with `--revision REV` when the edit depends on what you read. A stale revision fails before saving. `undo` and `redo` traverse CLI edits retained by the running server. The server checks the saved content before restoring an edit. Each canvas has its own history of up to 100 edits, fewer when they are large. Renaming or moving a canvas keeps its history. Archiving clears it.
+Commands print JSON. A document read returns `data` and `revision`. Pass that revision to an edit with `--revision REV` when the edit depends on what you read. A stale revision fails before saving. A reply with `repaired` lists what Carbon repaired in a damaged canvas to run the command. The first edit then saves the repaired version, and `undo` puts the damaged file back. `undo` and `redo` traverse CLI edits retained by the running server. The server checks the saved content before restoring an edit. Each canvas has its own history of up to 100 edits, fewer when they are large. Renaming or moving a canvas keeps its history. Archiving clears it.
 
 | Command | Actions |
 | --- | --- |
@@ -87,7 +87,7 @@ carbon canvas --canvas "$canvas" layer remove "$badge" "$title"
 
 `layer order` moves a layer `forward` or `backward` one step, or to the `front` or `back`, among the layers with the same parent. `--before` places it just behind a sibling and `--after` just in front of it. In an auto-layout frame the order is also the flow, so `--before` puts the layer ahead of its sibling.
 
-`layer group` and `layer frame` wrap two or more layers of one page, as **Group** and **Frame** do in the editor. Layers from different parents get one wrapper per parent, and `ids` lists the wrappers. In auto layout, a wrap that Carbon sees would move other layers is refused. Choose neighboring layers or switch the parent to Free. A child sized in percent can still shift when its auto-layout frame hugs its content, so check the result with `screenshot`. Both commands measure in Chromium on the target machine.
+`layer group` and `layer frame` wrap two or more layers of one page, as **Group** and **Frame** do in the editor. Layers from different parents get one wrapper per parent, and `ids` lists the wrappers. Every layer stays where it is and looks the same. A layer keeps a size that hugs or is in percent where that still draws the same, and gets the pixels it showed where it does not. A wrap that would move a layer, as some in auto layout would, is refused and changes nothing. Choose neighboring layers or switch the parent to Free. Both commands measure in Chromium on the target machine.
 
 `layer flip` mirrors any layer about its own center, `horizontal` or `vertical`, with its children.
 

@@ -58,7 +58,7 @@ export function localResize(doc: Document, id: string, from: Box, box: Box): Box
 
 function reflected(layer: Layer, horizontal: boolean) {
   if (layer.path) return flipVector(layer, horizontal);
-  const style: Layer["style"] = { ...layer.style, rotate: rotated("0deg", -degrees(layer.style.rotate)) };
+  const style: Layer["style"] = { ...layer.style, rotate: rotated(layer.style.rotate, -2 * degrees(layer.style.rotate)) };
   const scale = (layer.style.scale ?? "1 1").split(" ").map(Number);
   scale[horizontal ? 0 : 1] *= -1;
   if (scale.every(n => n === 1)) delete style.scale;
