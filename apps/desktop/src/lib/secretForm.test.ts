@@ -55,7 +55,7 @@ function page() {
 /// What the button says and what the page around the form does.
 type Around = { button?: string; path?: string; action?: string; title?: string; heading?: string; text?: string; sends?: Record<string, string>; named?: { name: string; value: string } };
 
-type Drawn = { type?: string; name?: string; autocomplete?: string; label?: string };
+type Drawn = { type?: string; name?: string; autocomplete?: string; label?: string; placeholder?: string };
 
 /// A form of these inputs, with the agent asking for the first `asked.length`.
 function form(asked: [name: string, label?: string][], inputs: Drawn[], around: Around = {}) {
