@@ -1,7 +1,9 @@
 use anyhow::{ensure, Context, Result};
-use imara_diff::{Algorithm, Diff, InternedInput};
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, VecDeque};
+use std::{
+    collections::{HashMap, VecDeque},
+    ops::Range,
+};
 
 use super::CanvasKey;
 
@@ -9,12 +11,14 @@ use super::CanvasKey;
 const CANVAS_STEPS: usize = 100;
 /// Bytes of changed text one canvas keeps before its oldest steps go.
 const CANVAS_BYTES: usize = 16 << 20;
-/// Bytes kept across every canvas; past it, the least recently edited canvas gives up steps first.
+/// Bytes kept across every canvas, not counting the newest step too large for `CANVAS_BYTES`.
 const TOTAL_BYTES: usize = 64 << 20;
 /// Charged per step on top of its text, covering its hashes and its canvas's key, so tiny steps still count.
 const STEP_OVERHEAD: usize = 512;
 /// A changed range longer than this is searched for unchanged lines worth leaving out.
 const COARSE_SPAN: usize = 4 << 10;
+/// How many times a range between matched lines is searched again, which bounds the time any edit can take.
+const DIFF_DEPTH: usize = 4;
 
 type Hash = [u8; 32];
 
@@ -28,6 +32,12 @@ struct Span {
     after: usize,
     removed: String,
     inserted: String,
+}
+
+impl Span {
+    fn cost(&self) -> usize {
+        self.removed.len() + self.inserted.len() + size_of::<Span>()
+    }
 }
 
 /// How many bytes `a` and `b` share at the start and at the end, never splitting a character.
@@ -50,13 +60,126 @@ fn shared_ends(a: &str, b: &str) -> (usize, usize) {
     (start, end)
 }
 
-/// Byte offset of every line, and the end of the last one.
-fn line_offsets<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<usize> {
-    std::iter::once(0)
-        .chain(lines.scan(0, |at, line| {
-            *at += line.len();
-            Some(*at)
-        }))
+/// Where a line sits in the two ranges being compared, and how often it appears in each.
+#[derive(Clone, Copy, Default)]
+struct Seen {
+    old: (u32, usize),
+    new: (u32, usize),
+}
+
+/// Two files as line numbers, compared by the lines each holds exactly once.
+/// A layer's id is such a line, so the time stays near linear however many layers changed.
+struct Lines {
+    old: Vec<usize>,
+    new: Vec<usize>,
+    seen: Vec<Seen>,
+    hunks: Vec<(Range<usize>, Range<usize>)>,
+}
+
+impl Lines {
+    /// Collect the ranges of lines that differ, in order.
+    fn diff(&mut self, mut old: Range<usize>, mut new: Range<usize>, depth: usize) {
+        while !old.is_empty() && !new.is_empty() && self.old[old.start] == self.new[new.start] {
+            old.start += 1;
+            new.start += 1;
+        }
+        while !old.is_empty() && !new.is_empty() && self.old[old.end - 1] == self.new[new.end - 1] {
+            old.end -= 1;
+            new.end -= 1;
+        }
+        if old.is_empty() && new.is_empty() {
+            return;
+        }
+        let anchors = if old.is_empty() || new.is_empty() || depth == 0 {
+            Vec::new()
+        } else {
+            self.anchors(old.clone(), new.clone())
+        };
+        if anchors.is_empty() {
+            self.hunks.push((old, new));
+            return;
+        }
+        for (o, n) in anchors {
+            self.diff(old.start..o, new.start..n, depth - 1);
+            (old.start, new.start) = (o + 1, n + 1);
+        }
+        self.diff(old, new, depth - 1);
+    }
+
+    /// The longest run of lines unique to both ranges that keeps the same order in each.
+    fn anchors(&mut self, old: Range<usize>, new: Range<usize>) -> Vec<(usize, usize)> {
+        for at in old.clone() {
+            let seen = &mut self.seen[self.old[at]].old;
+            *seen = (seen.0 + 1, at);
+        }
+        for at in new.clone() {
+            let seen = &mut self.seen[self.new[at]].new;
+            *seen = (seen.0 + 1, at);
+        }
+        let unique: Vec<_> = old
+            .clone()
+            .filter_map(|at| match self.seen[self.old[at]] {
+                Seen {
+                    old: (1, o),
+                    new: (1, n),
+                } => Some((o, n)),
+                _ => None,
+            })
+            .collect();
+        for &line in self.old[old].iter().chain(&self.new[new]) {
+            self.seen[line] = Seen::default();
+        }
+        // `ends[k]` closes the run of k + 1 lines that finishes earliest in the new file.
+        let mut ends: Vec<usize> = Vec::new();
+        let mut previous = vec![None; unique.len()];
+        for (i, &(_, n)) in unique.iter().enumerate() {
+            let k = ends.partition_point(|&end| unique[end].1 < n);
+            previous[i] = k.checked_sub(1).map(|k| ends[k]);
+            if k == ends.len() {
+                ends.push(i);
+            } else {
+                ends[k] = i;
+            }
+        }
+        let mut run: Vec<_> = std::iter::successors(ends.last().copied(), |&i| previous[i])
+            .map(|i| unique[i])
+            .collect();
+        run.reverse();
+        run
+    }
+}
+
+/// Byte ranges of the lines that differ between two texts.
+fn changed_lines(old: &str, new: &str) -> Vec<(Range<usize>, Range<usize>)> {
+    let mut ids = HashMap::new();
+    let mut number = |text| {
+        let (mut lines, mut offsets) = (Vec::new(), vec![0]);
+        for line in str::split_inclusive(text, '\n') {
+            let next = ids.len();
+            lines.push(*ids.entry(line).or_insert(next));
+            offsets.push(offsets[offsets.len() - 1] + line.len());
+        }
+        (lines, offsets)
+    };
+    let (old, old_at) = number(old);
+    let (new, new_at) = number(new);
+    let (olds, news) = (0..old.len(), 0..new.len());
+    let mut lines = Lines {
+        old,
+        new,
+        seen: vec![Seen::default(); ids.len()],
+        hunks: Vec::new(),
+    };
+    lines.diff(olds, news, DIFF_DEPTH);
+    lines
+        .hunks
+        .into_iter()
+        .map(|(o, n)| {
+            (
+                old_at[o.start]..old_at[o.end],
+                new_at[n.start]..new_at[n.end],
+            )
+        })
         .collect()
 }
 
@@ -72,29 +195,29 @@ impl Step {
         let (start, end) = shared_ends(before, after);
         let old = &before[start..before.len() - end];
         let new = &after[start..after.len() - end];
-        let mut spans = Vec::new();
-        let mut push = |old_at: usize, new_at: usize, old: &str, new: &str| {
-            let (skip, end) = shared_ends(old, new);
-            spans.push(Span {
-                before: start + old_at + skip,
-                after: start + new_at + skip,
-                removed: old[skip..old.len() - end].to_owned(),
-                inserted: new[skip..new.len() - end].to_owned(),
-            });
-        };
-        if old.len() + new.len() <= COARSE_SPAN {
-            push(0, 0, old, new);
-        } else {
-            // One command can touch layers at both ends of the file, so keep only the lines that moved.
-            let input = InternedInput::new(old, new);
-            let diff = Diff::compute(Algorithm::Histogram, &input);
-            let old_lines = line_offsets(input.before.iter().map(|t| input.interner[*t]));
-            let new_lines = line_offsets(input.after.iter().map(|t| input.interner[*t]));
-            for hunk in diff.hunks() {
-                let o = old_lines[hunk.before.start as usize]..old_lines[hunk.before.end as usize];
-                let n = new_lines[hunk.after.start as usize]..new_lines[hunk.after.end as usize];
-                push(o.start, n.start, &old[o], &new[n]);
+        let span = |o: Range<usize>, n: Range<usize>| {
+            let (o_text, n_text) = (&old[o.clone()], &new[n.clone()]);
+            let (skip, end) = shared_ends(o_text, n_text);
+            Span {
+                before: start + o.start + skip,
+                after: start + n.start + skip,
+                removed: o_text[skip..o_text.len() - end].to_owned(),
+                inserted: n_text[skip..n_text.len() - end].to_owned(),
             }
+        };
+        // One command can touch layers at both ends of the file, so keep only the lines that differ.
+        let mut spans: Vec<Span> = if old.len() + new.len() > COARSE_SPAN {
+            changed_lines(old, new)
+                .into_iter()
+                .map(|(o, n)| span(o, n))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        // Where most lines differ, the whole range costs less than its pieces.
+        let whole = old.len() + new.len() + size_of::<Span>();
+        if spans.is_empty() || spans.iter().map(Span::cost).sum::<usize>() > whole {
+            spans = vec![span(0..old.len(), 0..new.len())];
         }
         Step {
             spans,
@@ -104,8 +227,7 @@ impl Step {
     }
 
     fn cost(&self) -> usize {
-        let text = |s: &Span| s.removed.len() + s.inserted.len() + size_of::<Span>();
-        self.spans.iter().map(text).sum::<usize>() + STEP_OVERHEAD
+        self.spans.iter().map(Span::cost).sum::<usize>() + STEP_OVERHEAD
     }
 
     /// The file on the other side of this step, or an error when `raw` is not this side's file.
@@ -184,13 +306,23 @@ impl Histories {
         self.trim(key);
     }
 
+    /// Bring every canvas back under `TOTAL_BYTES`. The newest oversized step sits on top of that limit,
+    /// so it can only push out another oversized step, never a canvas's ordinary ones.
     fn trim(&mut self, keep: &CanvasKey) {
-        while self.bytes > TOTAL_BYTES {
+        let oversized = |canvas: &Canvas| canvas.bytes > CANVAS_BYTES;
+        let spared = self
+            .canvases
+            .iter()
+            .filter(|(_, canvas)| oversized(canvas))
+            .max_by_key(|(_, canvas)| canvas.edited)
+            .map(|(key, canvas)| (key.clone(), canvas.bytes));
+        let (spared, extra) = spared.unzip();
+        while self.bytes - extra.unwrap_or(0) > TOTAL_BYTES {
             let Some(key) = self
                 .canvases
                 .iter()
-                .filter(|(key, _)| *key != keep)
-                .min_by_key(|(_, canvas)| canvas.edited)
+                .filter(|(key, _)| *key != keep && Some(*key) != spared.as_ref())
+                .min_by_key(|(_, canvas)| (!oversized(canvas), canvas.edited))
                 .map(|(key, _)| key.clone())
             else {
                 return;
@@ -229,30 +361,32 @@ impl Histories {
         }
     }
 
+    /// Forget what a name held, for a canvas that is new to it.
+    pub(super) fn clear(&mut self, key: &CanvasKey) {
+        if let Some(canvas) = self.canvases.remove(key) {
+            self.bytes -= canvas.bytes;
+        }
+    }
+
     /// Carry a canvas's history to its new location; with no destination it is dropped.
     pub(super) fn relocate(&mut self, from: &CanvasKey, to: Option<CanvasKey>) {
-        let Some(canvas) = self.canvases.remove(from) else {
-            return;
-        };
         match to {
-            Some(to) => {
-                if let Some(old) = self.canvases.insert(to, canvas) {
-                    self.bytes -= old.bytes;
-                }
-            }
-            None => self.bytes -= canvas.bytes,
+            Some(to) => self.relocate_all(vec![(from.clone(), to)]),
+            None => self.clear(from),
         }
     }
 
     /// Move many canvases at once, so two canvases trading places keep their own histories.
+    /// A destination loses what it held even when the canvas moving in has none of its own.
     pub(super) fn relocate_all(&mut self, moves: Vec<(CanvasKey, CanvasKey)>) {
         let taken: Vec<_> = moves
             .into_iter()
-            .filter_map(|(from, to)| Some((to, self.canvases.remove(&from)?)))
+            .map(|(from, to)| (to, self.canvases.remove(&from)))
             .collect();
         for (to, canvas) in taken {
-            if let Some(old) = self.canvases.insert(to, canvas) {
-                self.bytes -= old.bytes;
+            self.clear(&to);
+            if let Some(canvas) = canvas {
+                self.canvases.insert(to, canvas);
             }
         }
     }
@@ -454,5 +588,193 @@ mod tests {
         history.relocate_all(vec![(key("a"), key("b")), (key("b"), key("a"))]);
         assert_eq!(history.preview(&key("b"), "a1", false).unwrap(), "a0");
         assert_eq!(history.preview(&key("a"), "b1", false).unwrap(), "b0");
+    }
+
+    /// Layers over several lines each, most of them repeated, as saved canvases are.
+    fn layers(ids: impl Iterator<Item = usize>, fill: &str) -> String {
+        let layer = |id| {
+            format!(
+                "    {{\n      \"id\": \"layer-{id}\",\n      \"kind\": \"Frame\",\n      \"effects\": [\n        {{\n          \"kind\": \"Fill\",\n          \"color\": \"{fill}\"\n        }}\n      ],\n      \"text\": \"é\"\n    }}"
+            )
+        };
+        let layers: Vec<_> = ids.map(layer).collect();
+        format!(
+            "{{\n  \"version\": 1,\n  \"elements\": [\n{}\n  ]\n}}\n",
+            layers.join(",\n")
+        )
+    }
+
+    fn assert_exact(step: &Step, before: &str, after: &str) {
+        assert!(step.apply(after, false).unwrap() == before);
+        assert!(step.apply(before, true).unwrap() == after);
+    }
+
+    /// The limit is far above what a busy machine needs: a debug build takes about a second.
+    #[test]
+    fn an_edit_to_thousands_of_layers_stays_fast_and_small() {
+        const LAYERS: usize = 30_000;
+        let before = layers(0..LAYERS, "#336699");
+        let after = layers(0..LAYERS, "#ffffff");
+        let started = Instant::now();
+        let step = Step::new(&before, &after);
+        let recolored = started.elapsed();
+        assert_eq!(step.spans.len(), LAYERS);
+        assert!(step.cost() < before.len(), "{} bytes kept", step.cost());
+        assert_exact(&step, &before, &after);
+
+        let after = layers((0..LAYERS).rev(), "#336699");
+        let started = Instant::now();
+        let step = Step::new(&before, &after);
+        let reversed = started.elapsed();
+        assert!(step.spans.len() < 10, "{} spans", step.spans.len());
+        assert_exact(&step, &before, &after);
+        eprintln!(
+            "{} bytes: recolored in {recolored:?}, reversed in {reversed:?}",
+            before.len()
+        );
+        assert!(
+            (recolored + reversed).as_secs() < 60,
+            "{recolored:?}, {reversed:?}"
+        );
+    }
+
+    #[test]
+    fn an_edit_that_changes_most_lines_is_kept_whole() {
+        let lines = |word: &str| {
+            (0..2_000)
+                .map(|n| format!("{word}{n}\n,\n"))
+                .collect::<String>()
+        };
+        let (before, after) = (lines("a"), lines("b"));
+        let step = Step::new(&before, &after);
+        assert_eq!(step.spans.len(), 1);
+        assert_exact(&step, &before, &after);
+    }
+
+    /// Small repeatable random numbers, so a failure can be run again.
+    struct Random(u64);
+
+    impl Random {
+        fn below(&mut self, limit: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 % limit as u64) as usize
+        }
+
+        /// Few distinct lines, so repeats and lines trading places are common.
+        fn line(&mut self) -> String {
+            const ENDS: [&str; 4] = ["\n", "\r\n", "é\n", ""];
+            format!(
+                "{}{}",
+                "☕x".repeat(self.below(3)) + &self.below(400).to_string(),
+                ENDS[self.below(4)]
+            )
+        }
+    }
+
+    #[test]
+    fn random_edits_undo_and_redo_to_the_exact_files() {
+        let mut random = Random(0x9e37_79b9_7f4a_7c15);
+        for _ in 0..20 {
+            let mut history = Histories::default();
+            let mut lines: Vec<String> = (0..600).map(|_| random.line()).collect();
+            let mut files = vec![lines.concat()];
+            let mut at = 0;
+            for _ in 0..150 {
+                match random.below(4) {
+                    0 if at > 0 => {
+                        let undone = history.preview(&key("a"), &files[at], false).unwrap();
+                        history.advance(&key("a"), false);
+                        at -= 1;
+                        assert!(undone == files[at]);
+                    }
+                    1 if at + 1 < files.len() => {
+                        let redone = history.preview(&key("a"), &files[at], true).unwrap();
+                        history.advance(&key("a"), true);
+                        at += 1;
+                        assert!(redone == files[at]);
+                    }
+                    _ => {
+                        for _ in 0..=random.below(40) {
+                            let (i, j) = (random.below(lines.len()), random.below(lines.len()));
+                            match random.below(5) {
+                                0 => lines.swap(i, j),
+                                1 => lines[i.min(j)..i.max(j)].reverse(),
+                                2 if lines.len() > 100 => drop(lines.remove(i)),
+                                3 => lines.insert(i, random.line()),
+                                _ => lines[i] = random.line(),
+                            }
+                        }
+                        files.truncate(at + 1);
+                        let next = lines.concat();
+                        record(&mut history, "a", &files[at], &next);
+                        files.push(next);
+                        // Only what the step limit still holds can be undone.
+                        let held = history.canvases[&key("a")].steps.len();
+                        files.drain(..files.len() - 1 - held);
+                        at = files.len() - 1;
+                    }
+                }
+            }
+            let bytes = history.canvases[&key("a")]
+                .steps
+                .iter()
+                .map(Step::cost)
+                .sum::<usize>();
+            assert_eq!(history.bytes, bytes);
+        }
+    }
+
+    #[test]
+    fn an_oversize_edit_leaves_other_canvases_steps_alone() {
+        let mut history = Histories::default();
+        let names: Vec<_> = (0..20).map(|n| format!("small {n}")).collect();
+        for name in &names {
+            record(&mut history, name, "a", "b");
+        }
+        let huge = "z".repeat(TOTAL_BYTES + 1);
+        record(&mut history, "huge", "", &huge);
+        record(&mut history, "small 0", "b", "c");
+        assert_eq!(history.preview(&key("small 0"), "c", false).unwrap(), "b");
+        for name in &names[1..] {
+            assert_eq!(history.preview(&key(name), "b", false).unwrap(), "a");
+        }
+        assert!(history
+            .preview(&key("huge"), &huge, false)
+            .unwrap()
+            .is_empty());
+
+        // Only one step may sit above the total, so a second takes the first one's place.
+        record(&mut history, "huge too", "", &huge);
+        assert!(!history.canvases.contains_key(&key("huge")));
+        assert_eq!(history.canvases.len(), names.len() + 1);
+        assert!(history.bytes <= TOTAL_BYTES + history.canvases[&key("huge too")].bytes);
+        assert_eq!(
+            history.bytes,
+            history.canvases.values().map(|c| c.bytes).sum::<usize>()
+        );
+    }
+
+    #[test]
+    fn a_reused_name_never_gets_the_old_canvas_history() {
+        let stale = || {
+            let mut history = Histories::default();
+            record(&mut history, "old", "blank", "layer");
+            history.advance(&key("old"), false);
+            history
+        };
+        let mut history = stale();
+        history.relocate(&key("new"), Some(key("old")));
+        assert!(history.preview(&key("old"), "blank", true).is_err());
+        assert_eq!(history.bytes, 0);
+        let mut history = stale();
+        history.relocate_all(vec![(key("new"), key("old"))]);
+        assert!(history.preview(&key("old"), "blank", true).is_err());
+        assert_eq!(history.bytes, 0);
+        let mut history = stale();
+        history.clear(&key("old"));
+        assert!(history.preview(&key("old"), "blank", true).is_err());
+        assert_eq!(history.bytes, 0);
     }
 }
