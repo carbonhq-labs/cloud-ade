@@ -23,6 +23,7 @@ import {
 import { normalizePath, rebasePath, resizePath } from "./vectorPath.js";
 import { normalizeToken, parseTokens } from "./tokenModel.js";
 import { compileReact } from "./reactCompile";
+import { reorder } from "./sdk/doc";
 
 function item(items, id) {
   const found = items.find((entry) => entry.id === id);
@@ -40,6 +41,20 @@ function subtree(doc, root) {
     for (const layer of doc.elements) if (layer.parent === id) ids.add(layer.id);
   }
   return ids;
+}
+
+/** Places a layer beside a sibling, with its children in the same block, since paint order counts among siblings alone. */
+function placedBeside(doc, layer, a) {
+  const sibling = item(doc.elements, a.before ?? a.after);
+  if (sibling === layer || sibling.page !== layer.page || sibling.parent !== layer.parent)
+    throw Error("Choose a sibling: another layer on the same page with the same parent.");
+  const siblings = doc.elements.filter(l => l !== layer && l.page === layer.page && l.parent === layer.parent);
+  const next = siblings[siblings.indexOf(sibling) + (a.before == null ? 1 : 0)];
+  const family = subtree(doc, layer.id);
+  const moving = doc.elements.filter(l => family.has(l.id));
+  const rest = doc.elements.filter(l => !family.has(l.id));
+  rest.splice(next ? rest.indexOf(next) : rest.indexOf(sibling) + 1, 0, ...moving);
+  return rest;
 }
 
 function pageAction(doc, a) {
@@ -125,7 +140,14 @@ function layerAction(doc, a) {
     return { copies };
   }
   const l = item(doc.elements, a.id);
+  const targets = new Set([l, ...(a.also ?? []).map(id => item(doc.elements, id))]);
   switch (a.op) {
+    case "order":
+      if (a.before != null || a.after != null) doc.elements = placedBeside(doc, l, a);
+      // Copied, since the editor indexes the array it is given and hands that one back when nothing moves. An edit after this one may push onto it.
+      else if (["forward", "backward", "front", "back"].includes(a.to)) doc.elements = [...reorder(doc, [l.id], a.to).elements];
+      else throw Error("Choose forward, backward, front, back or a sibling.");
+      break;
     case "rename":
       l.name = a.name;
       break;
@@ -186,6 +208,9 @@ function layerAction(doc, a) {
       l.parent = a.parent;
       break;
     case "style": {
+      const words = a.property.includes("=") ? [a.property, a.value, ...(a.pairs ?? [])] : [a.property];
+      const stray = words.find(word => !styleKeys.has(word) && doc.elements.some(layer => layer.id === word));
+      if (stray != null) throw Error(`${stray} is a layer, not a style. To style it too, use --also ${stray}.`);
       let entries;
       if (a.property.includes("=")) {
         entries = [a.property, ...(a.value == null ? [] : [a.value]), ...(a.pairs ?? [])].map(pair => {
@@ -197,16 +222,18 @@ function layerAction(doc, a) {
         if (a.value == null || a.pairs?.length) throw Error("Use PROPERTY VALUE or PROPERTY=VALUE pairs.");
         entries = [[a.property, a.value]];
       }
-      for (const [key, value] of entries) {
-        if (!styleKeys.has(key)) throw Error("Unsupported style property: " + key);
-        l.style[key] = value;
+      for (const target of targets) {
+        for (const [key, value] of entries) {
+          if (!styleKeys.has(key)) throw Error("Unsupported style property: " + key);
+          target.style[key] = value;
+        }
+        if (target.path && entries.some(([key]) => key === "width" || key === "height"))
+          target.path = resizePath(target.path, pixels(target.style.width), pixels(target.style.height));
       }
-      if (l.path && entries.some(([key]) => key === "width" || key === "height"))
-        l.path = resizePath(l.path, pixels(l.style.width), pixels(l.style.height));
       break;
     }
     case "remove": {
-      const ids = subtree(doc, l.id);
+      const ids = new Set(Array.from(targets, target => [...subtree(doc, target.id)]).flat());
       doc.elements = doc.elements.filter((layer) => !ids.has(layer.id));
       break;
     }
@@ -216,6 +243,7 @@ function layerAction(doc, a) {
   if (l.path && a.op === "resize") {
     l.path = resizePath(l.path, pixels(l.style.width), pixels(l.style.height));
   }
+  if (a.also?.length) return { ids: Array.from(targets, target => target.id) };
   return { id: l.id };
 }
 
