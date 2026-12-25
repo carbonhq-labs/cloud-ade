@@ -82,6 +82,7 @@ import {
 import { canvasEditor, guideSlots, handles, hugePage, type CanvasEditorOptions, type Tool } from "./primitive";
 import { useRelayout } from "./useRelayout";
 import { captureBoard } from "./captureBoard";
+import { compiledLayer } from "../reactCompile";
 import { ReactBody, ReactRuns, ReactStandIn } from "./ReactBody";
 import { frameSlots, warmRoots } from "./frameSlots";
 import { useSteadyOrder } from "./steadyOrder";
@@ -473,8 +474,9 @@ function Board({ file }: { file: CanvasFile }) {
   const frames = useReactFrames(api, board, doc, roots, canvasKey(file));
   const [warm, setWarm] = useState<string[]>([]);
   const nextWarm = useMemo(() => {
-    // A root whose components are all waiting or failed has no state to lose, so it takes no spare place.
-    const running = new Set(frames.statuses.alive().map((id) => ancestorsOf(doc, id).at(-1) ?? id));
+    // A root whose components all wait, or don't compile, has no frame to lose, so it takes no spare place.
+    const framed = frames.statuses.ids().filter((id) => compiledLayer(byId(doc).get(id) ?? {}).ok);
+    const running = new Set(framed.map((id) => ancestorsOf(doc, id).at(-1) ?? id));
     return warmRoots(warm, reactRoots, inView, (id, limit) => (running.has(id) ? countLayers(children, id, limit) : Infinity));
   }, [warm, reactRoots, inView, children, doc, frames.statuses]);
   if (nextWarm !== warm) setWarm(nextWarm);

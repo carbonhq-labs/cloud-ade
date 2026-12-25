@@ -12,8 +12,7 @@ export function createFrameStatuses() {
   return {
     /** The last size each hugging component asked for, kept once its frame is gone. */
     sizes: new Map<string, { width: number; height: number }>(),
-    /** The layers whose component is up or on its way, so not one that failed. */
-    alive: () => [...statuses].flatMap(([id, { state }]) => (state === "failed" ? [] : [id])),
+    ids: () => [...statuses.keys()],
     get: (id: string) => statuses.get(id),
     set(id: string, status: FrameStatus | null) {
       if (status) statuses.set(id, status);
