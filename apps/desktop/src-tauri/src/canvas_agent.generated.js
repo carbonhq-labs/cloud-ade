@@ -29966,7 +29966,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		return out;
 	}
 	/** Moves a layer under `parent` at `index` among its siblings. `placed` is the layer as it reads there, which only the board can say. */
-	function reparent(doc, id, parent, index, placed = byId(doc).get(id)) {
+	function reparent(doc, id, parent, index, placed = byId$1(doc).get(id)) {
 		const family = subtree$1(doc, [id]);
 		const moving = doc.elements.filter((l) => family.has(l.id)).map((l) => l.id === id ? {
 			...placed,
@@ -31741,7 +31741,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	* it sits. `seen` keeps each parent's answer, for a caller asking about many layers at once.
 	*/
 	function pageAt(doc, look, key, seen = /* @__PURE__ */ new Map()) {
-		const l = byId(doc).get(key);
+		const l = byId$1(doc).get(key);
 		const box = inFlow(doc, l) ? look.box(key) : void 0;
 		if (box) {
 			const { width, height } = look.size(key);
@@ -31773,7 +31773,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	function insideOf(doc, look, key, seen = /* @__PURE__ */ new Map()) {
 		const known = seen.get(key);
 		if (known) return known;
-		const at = pageAt(doc, look, key, seen), { parent } = byId(doc).get(key), turn = insideTransform(doc, key), border = look.border(key);
+		const at = pageAt(doc, look, key, seen), { parent } = byId$1(doc).get(key), turn = insideTransform(doc, key), border = look.border(key);
 		const inside = { origin: {
 			x: at.x + border.l,
 			y: at.y + border.t
@@ -31800,7 +31800,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		return (doc) => {
 			const last = known.get(doc);
 			if (last) return last;
-			const all = byId(doc);
+			const all = byId$1(doc);
 			let at = {
 				x: 0,
 				y: 0
@@ -31851,7 +31851,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	* layer that hugs keeps hugging and a frame that shifts as the layer leaves is not followed.
 	*/
 	function movedInto(doc, key, parent, index, place, lay) {
-		const layers = byId(doc), l = layers.get(key);
+		const layers = byId$1(doc), l = layers.get(key);
 		if (l.parent === parent) return reparent(doc, key, parent, index);
 		const to = insideTransform(doc, parent);
 		const turn = turnBetween(parentTransform(doc, key), to);
@@ -31889,7 +31889,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	}
 	var hugs = (l, doc) => !(pixels(resolve(l.style.width, doc.tokens)) >= 0);
 	/** Taking a layer out of an auto layout closes the gap it leaves, which can move the frame it goes to. */
-	var leavingShifts = (doc, l, parent) => !!parent && inFlow(doc, l) && [parent, ...ancestorsOf(doc, parent)].some((id) => inFlow(doc, byId(doc).get(id)));
+	var leavingShifts = (doc, l, parent) => !!parent && inFlow(doc, l) && [parent, ...ancestorsOf(doc, parent)].some((id) => inFlow(doc, byId$1(doc).get(id)));
 	var unknown = {
 		x: NaN,
 		y: NaN,
@@ -31898,9 +31898,9 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	};
 	/** Looks at the document alone. What only a browser can say is NaN, which carries into every place that depends on it. */
 	function written(doc) {
-		const value = (key, name) => resolve(byId(doc).get(key).style[name], doc.tokens);
+		const value = (key, name) => resolve(byId$1(doc).get(key).style[name], doc.tokens);
 		const border = (key) => {
-			const b = borders(byId(doc).get(key).effects, doc.tokens);
+			const b = borders(byId$1(doc).get(key).effects, doc.tokens);
 			return b && Object.values(b).every(Number.isInteger) ? b : {
 				t: NaN,
 				r: NaN,
@@ -31926,7 +31926,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	* last in an auto layout. `lay` is asked only for what the document does not say.
 	*/
 	function movedUnseen(doc, key, parent, lay) {
-		const l = byId(doc).get(key);
+		const l = byId$1(doc).get(key);
 		if (l.parent === parent) return doc;
 		return movedInto(doc, key, parent, Infinity, () => {
 			const look = written(doc), seen = /* @__PURE__ */ new Map();
