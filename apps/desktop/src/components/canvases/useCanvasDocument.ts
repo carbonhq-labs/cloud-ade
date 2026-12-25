@@ -257,7 +257,9 @@ export class CanvasSession {
       // Sharing what it can with the board's last one: a draft that says the same thing stays the same object.
       const draftOver = (doc: Document | null) => drafted && reuseUnchanged(this.snapshot.preview ?? doc ?? drafted, drafted);
       const { owner: previewOwner, waiting, merges } = result;
+      const typing = (doc: Document) => (refresh && drafted && merges ? this.typingIn?.(draftLock(doc, drafted), doc, drafted) : undefined);
       if (unchanged) {
+        if (this.saveTyping(typing(before!))) return;
         if (writer) writer.sharedRevision = result.sharedRevision;
         this.update({ preview: draftOver(before), previewOwner, waiting, merges, error: "" });
         return;
@@ -276,6 +278,13 @@ export class CanvasSession {
       if (doc !== before) this.future = [];
       this.group = null;
       this.conflictRevision = null;
+      const end = typing(doc);
+      if (end) {
+        // The typing goes onto the file as it is now, still under the draft that left it free.
+        const preview = this.carried(doc);
+        flushSync(() => this.update({ doc, preview }));
+        if (this.saveTyping(end)) return;
+      }
       flushSync(() => this.update({ doc, preview: draftOver(doc), previewOwner, waiting, merges, error: "", conflict: false, saving: false }));
     } catch (err) {
       if (key === this.key() && (!refresh || before === this.snapshot.doc)) this.update({ error: String(err) });
@@ -307,6 +316,16 @@ export class CanvasSession {
       await this.load(true);
       while (this.reading) await this.reading;
     }
+  }
+  /** Set by the editor: how to end the reader's typing where this lock is about to take what they type in. */
+  typingIn?: (lock: DraftLock, saved: Document, draft: Document) => (() => void) | undefined;
+  /** Ends typing a draft would cut short. True where that made an edit, so the draft waits for it to save. */
+  private saveTyping(end: (() => void) | undefined) {
+    const { doc } = this.snapshot;
+    end?.();
+    if (this.snapshot.doc === doc) return false;
+    this.missedRead = true;
+    return true;
   }
   /** What the draft on the board holds, or null with none, or one that locks the whole canvas. */
   lock(): DraftLock | null {

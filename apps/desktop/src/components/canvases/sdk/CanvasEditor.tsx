@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type FormEvent, type MutableRefObject, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type FormEvent, type MutableRefObject, type ReactNode } from "react";
 import Segmented from "@/components/Segmented";
 import type { Viewport } from "@ui-sdk/core";
 import { CanvasTheme } from "../CanvasTheme";
@@ -13,7 +13,7 @@ import { canvasKey, type CanvasFile } from "@/lib/canvasFile";
 import { EmbeddedCanvas, useEditorStatus } from "@/lib/canvasWindow";
 import type { Project } from "@/types/events";
 import type { Document } from "../document";
-import type { DraftLock } from "../draftLock";
+import { holdsLayer, type DraftLock } from "../draftLock";
 import { useCanvasDocument, useCanvasSaving, type CanvasSession } from "../useCanvasDocument";
 import { ComponentsNotice, EditorInspector, EditorNav, EditorNotice, EditorRoot, EditorStage, useEditorPages, useEditorState, type CanvasSdkApi } from "./parts";
 import { EditorTransfer, ImportTool, TransferActions, TransferNotice } from "./Transfer";
@@ -84,6 +84,21 @@ export function CanvasEditor({
   const themeLocked = frozen || !!lock?.tokens.size;
   const agent = usePreviewAgent(draft || waiting ? previewOwner : null, file.project);
   useAgentPresence(api, doc, draft, previewOwner, agent, !!waiting);
+  useLayoutEffect(() => {
+    session.typingIn = (lock, saved, next) => {
+      const at = document.activeElement;
+      const typed = at instanceof HTMLElement && (at.isContentEditable || at.matches("input, textarea")) && (root.current?.contains(at) || at === focused.current);
+      const shown = api.current?.view();
+      if (!typed || !shown) return;
+      const { editing, selected, page } = shown;
+      const taken = (id: string) => holdsLayer(lock, saved, id) || holdsLayer(lock, next, id);
+      const layers = editing ? [editing] : selected;
+      if (lock.tokens.size || (layers.length ? layers.some(taken) : lock.pages.has(page))) return () => at.blur();
+    };
+    return () => {
+      session.typingIn = undefined;
+    };
+  }, [api, session]);
   const [mode, setMode] = useState<"Design" | "Theme">("Design");
   // Each page's last view, kept on this machine: a huge page must not open fitted, which draws
   // every layer, so it reopens where the reader left it.

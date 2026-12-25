@@ -3,8 +3,8 @@ import { gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@/lib/transport";
 import { CanvasSession, openCanvasDocument, releaseParkedCanvases } from "./useCanvasDocument";
-import { canvasContent, CanvasSaveState, type CanvasSaveRequest } from "./canvasSave";
-import { newLayer, readDocument, type Document } from "./document";
+import { CanvasSaveState, type CanvasSaveRequest } from "./canvasSave";
+import { canvasContent, newLayer, readDocument, type Document } from "./document";
 
 vi.mock("@/lib/transport", () => ({ invoke: vi.fn() }));
 const file = { project: "/studio", folder: "", name: "worker" };

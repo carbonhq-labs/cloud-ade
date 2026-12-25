@@ -75,6 +75,8 @@ fn needs_renderer(command: &Cmd) -> bool {
                     | LayerAction::ReplaceColor { .. }
                     | LayerAction::Colors { .. }
                     | LayerAction::ColorOpacity { .. }
+                    | LayerAction::Group { .. }
+                    | LayerAction::Frame { .. }
             ) || matches!(a, LayerAction::Sizing { mode, .. } if mode == "fixed")
                 || matches!(a, LayerAction::Flow { mode, .. } if mode == "free")
         }
@@ -356,22 +358,30 @@ fn changed(sink: &Sink, req: &CanvasRequest) -> Result<()> {
     sink.emit("canvas_changed", req)
 }
 
+/// The draft a commit saves, and whether its agent asked. A stop refuses the agent, never the reader's Keep.
+#[derive(Clone, Copy)]
+struct Saving<'a> {
+    slot: &'a Arc<PreviewSlot>,
+    by_agent: bool,
+}
+
 /// Save an edit and its undo step, returning the lock for a caller with more to do before the next move.
 /// The step is worked out before `HISTORY` is taken, since that can be slow and every canvas shares it.
 /// Saving and recording then share one hold of it, so steps are kept in the order their files were saved.
-/// `slot` is the draft being saved, which must still be the canvas's own by then.
+/// A draft being saved must still be the canvas's own by then, and its agent not stopped.
 async fn commit(
     key: &CanvasKey,
     raw: String,
     content: String,
-    slot: Option<&Arc<PreviewSlot>>,
+    draft: Option<Saving<'_>>,
 ) -> Result<MutexGuard<'static, history::Histories>> {
     let (step, raw, content) = tokio::task::spawn_blocking(move || {
         (history::Step::new(&raw, &content), raw, content)
     })
     .await?;
     let mut history = HISTORY.lock().await;
-    if let Some(slot) = slot {
+    if let Some(Saving { slot, by_agent }) = draft {
+        ensure!(!by_agent || !stopped(key, &slot.owner), DRAFT_STOPPED);
         ensure!(holds(key, slot).await, "Canvas preview ended. Read it again.");
     }
     library::save(key.0.clone(), key.1.clone(), key.2.clone(), raw, content, false).await?;
@@ -689,6 +699,14 @@ const DRAFT_STOPPED: &str = "The user stopped this draft. They choose on the boa
 /// agent must still be refused once the reader has kept or discarded what it drafted.
 static STOPPED: LazyLock<std::sync::Mutex<HashSet<(CanvasKey, String)>>> = LazyLock::new(Default::default);
 
+/// Take stops along when their canvases move, or lift them where the name is given up. Taken out
+/// before any goes back in, as for drafts.
+fn move_stops(to: impl Fn(&CanvasKey) -> Option<Option<CanvasKey>>) {
+    let mut stops = STOPPED.lock().unwrap();
+    let leaving: Vec<_> = stops.extract_if(|(key, _)| to(key).is_some()).collect();
+    stops.extend(leaving.into_iter().filter_map(|(key, owner)| Some((to(&key)??, owner))));
+}
+
 fn stopped(key: &CanvasKey, owner: &str) -> bool {
     STOPPED.lock().unwrap().contains(&(key.clone(), owner.to_owned()))
 }
@@ -884,10 +902,12 @@ pub(crate) async fn stop_draft(project: String, folder: String, name: String) ->
     // Before the wait, so a command already running cannot add to the draft when it finishes.
     STOPPED.lock().unwrap().insert((key.clone(), slot.owner.clone()));
     let _writer = slot.writer.lock().await;
+    // The canvas may have been renamed while this waited.
+    let key = DRAFTS.lock().await.iter().find(|(_, held)| Arc::ptr_eq(held, &slot)).map_or(key, |(key, _)| key.clone());
     rest(&key, &slot).await;
-    // The turn can end while this waits, with nothing left to lift the stop.
+    // The turn can have ended already, with nothing left to lift the stop.
     if !turn_running(&slot.owner).await {
-        STOPPED.lock().unwrap().remove(&(key, slot.owner.clone()));
+        STOPPED.lock().unwrap().retain(|(_, owner)| *owner != slot.owner);
     }
     Ok(())
 }
@@ -950,17 +970,18 @@ async fn holds(key: &CanvasKey, slot: &Arc<PreviewSlot>) -> bool {
 }
 
 /// Save a draft as one undoable change, for its agent and for the reader alike. Answers its content.
-async fn save_draft(key: &CanvasKey, slot: &Arc<PreviewSlot>, sink: &Sink) -> Result<String> {
+async fn save_draft(key: &CanvasKey, saving: Saving<'_>, sink: &Sink) -> Result<String> {
+    let Saving { slot, by_agent } = saving;
     let mut tries = 0;
     let (_history, content) = loop {
         let saved = library::read(key.0.clone(), key.1.clone(), key.2.clone(), false).await?;
         let draft = slot.draft_on(&saved).await
             .context("The canvas has changed since this draft and the two can't be merged, so it can't be kept.")?
             .context("Canvas preview ended. Read it again.")?;
-        match commit(key, saved, draft.content.clone(), Some(slot)).await {
+        match commit(key, saved, draft.content.clone(), Some(saving)).await {
             Ok(history) => break (history, draft.content.clone()),
             // The reader edits beside the draft, so their save can land between the read and this one.
-            Err(_) if tries < 3 => tries += 1,
+            Err(_) if tries < 3 && !(by_agent && stopped(key, &slot.owner)) => tries += 1,
             Err(err) => return Err(err),
         }
     };
@@ -990,7 +1011,7 @@ pub(crate) async fn settle_draft(
         "The agent has continued this draft. Look at it again."
     );
     if keep {
-        save_draft(&key, &slot, sink).await?;
+        save_draft(&key, Saving { slot: &slot, by_agent: false }, sink).await?;
     } else {
         slot.draft.send_replace(None);
         preview_changed(&key, sink)?;
@@ -999,8 +1020,8 @@ pub(crate) async fn settle_draft(
     Ok(())
 }
 
-/// Take a draft along when its canvas moves. Only a waiting one: an agent still drafting names
-/// the old place in its next command.
+/// Take a draft along when its canvas moves. Only a waiting or stopped one: an agent still drafting
+/// names the old place in its next command. Before `move_stops`, which says where to look for a stop.
 fn move_draft(
     drafts: &mut HashMap<CanvasKey, Arc<PreviewSlot>>,
     slot: Arc<PreviewSlot>,
@@ -1008,7 +1029,7 @@ fn move_draft(
     to: Option<CanvasKey>,
 ) {
     let waiting = slot.draft.borrow().as_ref().is_some_and(|draft| draft.waiting.is_some());
-    if let Some(to) = to.filter(|_| waiting) {
+    if let Some(to) = to.filter(|_| waiting || stopped(from, &slot.owner)) {
         let _ = preview_changed(&to, &slot.sink);
         drafts.insert(to, slot);
     } else if slot.draft.send_replace(None).is_some() {
@@ -1053,7 +1074,7 @@ async fn preview(
         req.command = match action {
             Save => {
                 draft.context("No pending preview to save. If you left a draft here, the user may have kept or discarded it. Read the canvas again.")?;
-                let content = save_draft(&key, &slot, sink).await?;
+                let content = save_draft(&key, Saving { slot: &slot, by_agent: true }, sink).await?;
                 return Ok(json!({"revision": revision(&content)}));
             }
             ImportSvg(a) => Cmd::ImportSvg(a),
@@ -1128,7 +1149,9 @@ pub(crate) async fn change_library(
         };
         let mut history = HISTORY.lock().await;
         let name = library::change(project.clone(), action).await?;
-        history.clear(&(project, folder, name.clone()));
+        let key = (project, folder, name.clone());
+        history.clear(&key);
+        move_stops(|stop| (*stop == key).then_some(None));
         return Ok(name);
     };
     let _writer = lock_document(&key).await;
@@ -1165,8 +1188,10 @@ pub(crate) async fn change_library(
     }
     let mut drafts = DRAFTS.lock().await;
     if let Some(slot) = drafts.remove(&key) {
-        move_draft(&mut drafts, slot, &key, to);
+        move_draft(&mut drafts, slot, &key, to.clone());
     }
+    // A restored canvas takes over a name, so a stop still on it was another's.
+    move_stops(|stop| (*stop == key).then(|| to.clone().filter(|_| !old.archived)));
     drop(drafts);
     drop(history);
     Ok(result)
@@ -1213,6 +1238,10 @@ pub(crate) async fn remove_folder(
         let to = (project.clone(), to.folder.clone(), to.name.clone());
         move_draft(&mut drafts, slot, &from, Some(to));
     }
+    move_stops(|stop| {
+        let to = destinations.get(&(stop.1.as_str(), stop.2.as_str())).filter(|_| stop.0 == project)?;
+        Some(Some((project.clone(), to.folder.clone(), to.name.clone())))
+    });
     drop(drafts);
     match crate::store::relocate_linked_canvases(|link| {
         if link.project != project || link.archived {
@@ -1879,6 +1908,32 @@ mod preview_tests {
     }
 
     #[test]
+    fn restacks_flips_and_removes_several_layers_in_quickjs() {
+        let run = |doc: &str, args: Value| {
+            let cmd = serde_json::from_value(json!({"group":"layer","args":args})).unwrap();
+            assert!(!needs_renderer(&cmd));
+            evaluate(doc, &cmd, "").unwrap()
+        };
+        let mut doc = String::from(r#"{"version":1,"elements":[]}"#);
+        let ids: Vec<Value> = ["Text", "Frame", "Rectangle"].iter().map(|kind| {
+            let added = run(&doc, json!({"op":"add","kind":kind,"page":"page-1"}));
+            doc = added.content.unwrap();
+            added.data["id"].clone()
+        }).collect();
+        let layers = |content: Option<String>| serde_json::from_str::<Value>(&content.unwrap()).unwrap()["elements"].as_array().unwrap().clone();
+        let order = layers(run(&doc, json!({"op":"order","id":ids[0],"to":"front"})).content);
+        assert_eq!(order.iter().map(|l| &l["id"]).collect::<Vec<_>>(), [&ids[1], &ids[2], &ids[0]]);
+        for index in 0..3 {
+            let flipped = layers(run(&doc, json!({"op":"flip","id":ids[index],"direction":"horizontal"})).content);
+            assert_eq!(flipped[index]["style"]["scale"], "-1 1");
+        }
+        let left = layers(run(&doc, json!({"op":"remove","id":ids[0],"also":[ids[2]]})).content);
+        assert_eq!(left.iter().map(|l| &l["id"]).collect::<Vec<_>>(), [&ids[1]]);
+        let group = serde_json::from_value(json!({"group":"layer","args":{"op":"group","ids":[ids[0], ids[1]]}})).unwrap();
+        assert!(needs_renderer(&group));
+    }
+
+    #[test]
     fn transfers_svg_in_quickjs() {
         let cmd = serde_json::from_value(json!({"group":"import-svg","args":{"page":"page-1","x":0,"y":0,"markup":"<svg><path d='M0 0h24'/></svg>"}})).unwrap();
         let imported = evaluate(r#"{"version":1,"elements":[]}"#, &cmd, "").unwrap();
@@ -1968,6 +2023,42 @@ mod preview_tests {
         // A document's own fault still reads as that, never as a size problem.
         let error = evaluate(r#"{"version":2}"#, &Cmd::Read(Default::default()), "").err().unwrap();
         assert!(error.to_string().contains("Unsupported canvas format"), "{error}");
+    }
+
+    #[test]
+    fn an_edit_refuses_damage_in_a_layer_it_leaves_alone_in_quickjs() {
+        let run = |raw: &str, args: Value| {
+            let cmd = serde_json::from_value(json!({"group":"layer","args":args})).unwrap();
+            evaluate(raw, &cmd, "")
+        };
+        let mut raw = r#"{"version":1,"elements":[]}"#.to_owned();
+        let mut ids = vec![];
+        for d in ["M0 0L10 10", "M0 0C1.5 2 3 4 20 0.125ZM5 5L6 60"] {
+            let added = run(&raw, json!({"op":"add","kind":"Vector","page":"page-1","path":d})).unwrap();
+            ids.push(added.data["id"].clone());
+            raw = added.content.unwrap();
+        }
+        let rename = json!({"op":"rename","id":ids[0],"name":"Renamed"});
+        let sound: Value = serde_json::from_str(&raw).unwrap();
+        let renamed = run(&raw, rename.clone()).unwrap().content.unwrap();
+        let mut expected = sound.clone();
+        expected["elements"][0]["name"] = json!("Renamed");
+        assert_eq!(serde_json::from_str::<Value>(&renamed).unwrap(), expected);
+        for (at, damage) in [
+            ("/path/d", json!("M0 0 L")),
+            ("/path/d", json!("M0 0 L20 60 ")),
+            ("/path/d", json!("M0.1234 0 L20 60")),
+            ("/path/width", json!(7)),
+            ("/id", ids[0].clone()),
+            ("/parent", json!("gone")),
+            ("/page", json!("gone")),
+            ("/style/width", json!("url(x)")),
+        ] {
+            let mut damaged = sound.clone();
+            *damaged["elements"][1].pointer_mut(at).unwrap() = damage;
+            assert!(run(&damaged.to_string(), rename.clone()).is_err(), "{at}: {damaged}");
+        }
+        assert!(run(&raw, json!({"op":"parent","id":ids[0],"parent":ids[1]})).is_err());
     }
 
     #[test]
@@ -2333,17 +2424,97 @@ mod preview_tests {
         // A command already running when the reader stops it adds nothing.
         let slot = DRAFTS.lock().await.values().next().unwrap().clone();
         let before = slot.draft.borrow().as_ref().unwrap().content.clone();
-        let (_, stopped) = tokio::join!(preview(canvas, "agent-a", token("in flight")), async {
+        let (_, ended) = tokio::join!(preview(canvas, "agent-a", token("in flight")), async {
             while slot.writer.try_lock().is_ok() {
                 tokio::task::yield_now().await;
             }
             stop(canvas).await
         });
-        stopped?;
+        ended?;
         assert_eq!(slot.draft.borrow().as_ref().unwrap().content, before);
         answer(canvas, &waiting(canvas).await?.unwrap(), false).await?;
         end("agent-a", 0).await;
         assert!(STOPPED.lock().unwrap().is_empty());
+
+        // Stop beats a save that is already past every other check.
+        start("agent-a").await?;
+        preview(canvas, "agent-a", token("overtaken")).await?;
+        let history = HISTORY.lock().await;
+        let (saved, ended) = {
+            let slot = DRAFTS.lock().await.values().next().unwrap().clone();
+            let stopping = async {
+                while slot.writer.try_lock().is_ok() {
+                    tokio::task::yield_now().await;
+                }
+                // Long enough for the save to reach the lock it needs, held above.
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let stop = stop(canvas);
+                tokio::pin!(stop);
+                assert!(tokio::time::timeout(Duration::from_millis(50), &mut stop).await.is_err());
+                drop(history);
+                stop.await
+            };
+            tokio::join!(preview(canvas, "agent-a", save()), stopping)
+        };
+        ended?;
+        let refused = saved.unwrap_err().to_string();
+        assert!(refused.contains("The user stopped this draft"), "{refused}");
+        assert!(!raw(canvas).contains("overtaken"));
+        answer(canvas, &waiting(canvas).await?.expect("the stopped draft is the reader's"), true).await?;
+        assert!(raw(canvas).contains("overtaken"), "a stop never refuses the reader's Keep");
+        end("agent-a", 0).await;
+
+        // A stop follows its canvas through a rename, a move and the removal of its folder, and
+        // leaves the old name to whichever canvas takes it next.
+        let at = |folder: &'static str, canvas: &str, command: Value| {
+            let req: CanvasRequest = serde_json::from_value(json!({
+                "project": project, "folder": folder, "canvas": canvas, "revision": null, "command": command,
+            })).unwrap();
+            request(req, &sink)
+        };
+        let drafts = |folder: &'static str, canvas: &str| at(folder, canvas, json!({"group":"preview","args":{"session":"agent-a","action":token("moved")}}));
+        let refused = |result: Result<Value>| result.is_err_and(|err| err.to_string().contains("The user stopped this draft"));
+        for how in ["rename", "move", "folder", "answered"] {
+            let name = run("", json!({"group":"create"})).await?["name"].as_str().unwrap().to_owned();
+            let first = name.as_str();
+            start("agent-a").await?;
+            let (folder, old, new) = match how {
+                "rename" | "answered" => ("", first.to_owned(), format!("{first} renamed")),
+                _ => {
+                    at("", "", json!({"group":"folder","args":{"name":"Kit"}})).await.ok();
+                    if how == "folder" {
+                        at("", first, json!({"group":"move","args":{"destination":"Kit"}})).await?;
+                    }
+                    (if how == "folder" { "Kit" } else { "" }, first.to_owned(), first.to_owned())
+                }
+            };
+            drafts(folder, &old).await?;
+            stop_draft(project.clone(), folder.into(), old.clone()).await?;
+            if how == "answered" {
+                let left = waiting(&old).await?.unwrap();
+                answer(&old, &left, false).await?;
+            }
+            let landed = match how {
+                "move" => {
+                    at("", &old, json!({"group":"move","args":{"destination":"Kit"}})).await?;
+                    "Kit"
+                }
+                "folder" => {
+                    remove_folder(project.clone(), "Kit".into(), &sink).await.map_err(|_| anyhow!("Could not remove the folder"))?;
+                    ""
+                }
+                _ => {
+                    at("", &old, json!({"group":"rename","args":{"name":new}})).await?;
+                    ""
+                }
+            };
+            assert!(refused(drafts(landed, &new).await), "{how}: the agent drafts on after a stop");
+            assert!(!stopped(&(project.clone(), folder.into(), old.clone()), "agent-a"), "{how}: the old name is still stopped");
+            assert!(stopped(&(project.clone(), landed.into(), new.clone()), "agent-a"), "{how}");
+            end("agent-a", 0).await;
+            assert!(STOPPED.lock().unwrap().is_empty(), "{how}");
+            at(landed, &new, json!({"group":"archive"})).await?;
+        }
 
         // Renamed, then its session settled and deleted: the draft stays the reader's to answer.
         start("agent-a").await?;

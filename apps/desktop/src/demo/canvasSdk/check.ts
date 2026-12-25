@@ -1290,6 +1290,65 @@ export async function runChecks({
       await frame();
     }
   });
+  await step("typing beside a draft", async () => {
+    const notice = () => document.querySelector<HTMLElement>("[data-testid=canvas-agent-notice]");
+    const board = document.querySelector(".cs-board")!;
+    const session = openCanvasDocument(file);
+    const change = (name: string, patch: Partial<Layer>) => (d: Document): Document => ({ ...d, elements: d.elements.map((l) => (l.id === layer(name).id ? { ...l, ...patch } : l)) });
+    const type = async (name: string, text: string) => {
+      api().select([layer(name).id]);
+      api().edit(layer(name).id);
+      await until(() => (document.activeElement as HTMLElement | null)?.isContentEditable === true);
+      document.execCommand("insertText", false, text);
+    };
+    // What a reader typing on would press next, wherever the focus is by then.
+    const typeOn = async () => {
+      for (let i = 0; i < 3; i++) {
+        key(document.activeElement ?? document.body, "Backspace");
+        await frame();
+      }
+    };
+    const choose = async (label: string) => {
+      const button = [...notice()!.querySelectorAll("button")].find((b) => b.textContent === label)!;
+      pointer(button, "pointerdown", center(button).x, center(button).y);
+      (document.activeElement as HTMLElement).blur();
+      button.focus();
+      button.click();
+      await until(() => ![...(notice()?.querySelectorAll("button") ?? [])].some((b) => b.textContent === label));
+    };
+    api().setPage("page-1");
+    await frame();
+    await view({ op: "save" });
+    const before = disk.read();
+    const count = before.elements.length;
+    try {
+      await type("Card label", "Typed over");
+      await disk.draft(change("Card", { x: 60 }));
+      await typeOn();
+      ok("typing cut short by a draft is saved", await until(() => onDisk("Card label").text === "Typed over") && await until(() => !!session.lock()?.roots.has(layer("Home").id)), onDisk("Card label").text);
+      ok("and the next Backspace deletes no layer", doc().elements.length === count && !board.hasAttribute("data-focus-given") && api().view().editing === null);
+      for (const answer of ["Stop", "Keep"]) {
+        await type("Note text", "Before " + answer);
+        await choose(answer);
+        await typeOn();
+        ok(`typing cut short by ${answer} is saved, and Backspace deletes no layer`, await until(() => onDisk("Note text").text === "Before " + answer) && doc().elements.length === count && !session.get().conflict, onDisk("Note text").text);
+      }
+      await disk.rest();
+      await disk.draft(change("Card", { x: 70 }));
+      await disk.rest();
+      await until(() => !!notice()?.textContent?.includes("unfinished"));
+      await type("Note text", "Before Discard");
+      await choose("Discard");
+      await typeOn();
+      ok("typing cut short by Discard is saved, and Backspace deletes no layer", await until(() => onDisk("Note text").text === "Before Discard") && doc().elements.length === count && onDisk("Card").x === 60, `${onDisk("Note text").text}, Card ${onDisk("Card").x}`);
+    } finally {
+      await disk.rest();
+      await disk.drop();
+      await until(() => !session.get().saving);
+      await disk.edit(() => before, true);
+      await frame();
+    }
+  });
   await step("Ask and comments", async () => {
     await view({ op: "page", id: "page-2" });
     await frame();
@@ -1431,6 +1490,8 @@ export async function runChecks({
       return el;
     };
     const menu = async (trigger: HTMLElement, choice: string) => {
+      // A press that lands while the last menu is still closing opens none.
+      await until(() => !document.querySelector("[role=menu]"));
       await click(trigger);
       byText('[role="menuitem"]', choice).click();
       await frame();
@@ -2249,6 +2310,153 @@ export default () => {
     }
   });
 
+  // A page of their own, so nothing the other steps left overlaps the components.
+  const onOwnPage = async (layers: Layer[], run: (loads: () => number) => Promise<void>) => {
+    const home = layer("Home").page;
+    let loads = 0;
+    const loaded = (e: Event) => void (e.target instanceof HTMLIFrameElement && loads++);
+    document.addEventListener("load", loaded, true);
+    try {
+      await disk.edit((d) => ({ ...d, pages: [...d.pages, { id: "components", name: "Components", background: "#e4e2dd" }], elements: [...d.elements, ...layers] }), true);
+      api().setPage("components");
+      await until(() => !!document.querySelector(`[data-layer="${layers[0].id}"]`), 3000);
+      api().fit();
+      await run(() => loads);
+    } finally {
+      document.removeEventListener("load", loaded, true);
+      api().setPage(home);
+      await disk.edit((d) => ({ ...d, pages: d.pages.filter((p) => p.id !== "components"), elements: d.elements.filter((l) => l.page !== "components") }), true);
+      await frame();
+    }
+  };
+  const component = (name: string, x: number, y: number, parent: string | null = null, style: Record<string, string> = {}) => {
+    const l = { ...newLayer("React", "components", parent, x, y), name, code: `export default () => <div style={{ width: 160, height: 100, background: "#2f6bff" }} />;` };
+    l.style = { ...l.style, width: "160px", height: "100px", ...style };
+    return l;
+  };
+  const drawn = (name: string) => document.querySelector<HTMLElement>(`[data-layer="${layer(name).id}"]`)!;
+  const runs = (name: string) => !!drawn(name)?.querySelector("iframe") && !drawn(name).querySelector(".cs-placeholder");
+
+  await step("react layers restacked", async () => {
+    const row = { ...newLayer("Frame", "components", null, 0, 300), name: "Row" };
+    row.style = { ...row.style, width: "600px", height: "140px", display: "flex", flexDirection: "row", gap: "10px" };
+    const plain = { ...newLayer("Rectangle", "components", null, 60, 40), name: "Plain" };
+    plain.style = { ...plain.style, width: "400px", height: "40px" };
+    const inRow = { ...newLayer("Rectangle", "components", row.id, 0, 0), name: "In row" };
+    const names = ["One", "Two", "Three", "Four", "Five"];
+    // One, Two and Three overlap in a stair; Four and Five sit in auto layout.
+    const made = [component("One", 0, 0), component("Two", 80, 20), component("Three", 160, 40), plain, row, component("Four", 0, 0, row.id), component("Five", 0, 0, row.id), inRow];
+    await onOwnPage(made, async (loads) => {
+      await until(() => names.every(runs), 15000);
+      ok("components to restack are running", names.every(runs));
+      const before = loads();
+      const top = (a: string, b: string) => {
+        const x = drawn(a).getBoundingClientRect(), y = drawn(b).getBoundingClientRect();
+        const at = document.elementsFromPoint((Math.max(x.left, y.left) + Math.min(x.right, y.right)) / 2, (Math.max(x.top, y.top) + Math.min(x.bottom, y.bottom)) / 2);
+        const ids = at.map((el) => el.getAttribute("data-layer"));
+        return ids.indexOf(layer(a).id) < ids.indexOf(layer(b).id) ? a : b;
+      };
+      const restack = async (order: string[]) => {
+        api().write((d) => ({ ...d, elements: [...d.elements.filter((l) => !order.includes(l.name)), ...order.map((n) => d.elements.find((l) => l.name === n)!)] }));
+        await frame();
+      };
+      ok("a plain layer starts in front", top("Plain", "Two") === "Plain" && top("Plain", "Three") === "Plain");
+      await restack(["Plain", "One", "Two", "Three"]);
+      ok("sent to the back, it is drawn behind every component", ["One", "Two", "Three"].every((n) => top("Plain", n) === n));
+      await restack(["Three", "Plain", "One", "Two"]);
+      ok("components restack among themselves", top("Three", "Two") === "Two" && top("Three", "Plain") === "Plain" && top("Plain", "One") === "One");
+      await restack(["In row", "Five", "Four"]);
+      const left = (n: string) => drawn(n).getBoundingClientRect().left;
+      ok("auto layout lays out in the new order", left("In row") < left("Five") && left("Five") < left("Four"), ["In row", "Five", "Four"].map((n) => Math.round(left(n))).join(" "));
+      api().undo();
+      await frame();
+      ok("undo lays it out as before", left("Four") < left("Five") && left("Five") < left("In row"));
+      // Just after One in the document, so under Two.
+      const bare = { ...newLayer("Rectangle", "components", null, 85, 25), name: "Bare" };
+      bare.style = { width: "60px", height: "20px" };
+      api().write((d) => ({ ...d, elements: d.elements.flatMap((l) => (l.name === "One" ? [l, bare] : [l])) }));
+      await frame();
+      ok("a layer with no rotate stacks as the document says", !!drawn("Bare") && top("Bare", "One") === "Bare" && top("Bare", "Two") === "Two");
+      await new Promise((done) => setTimeout(done, 500));
+      ok("restacking reloads no component", loads() === before && names.every(runs), `${loads() - before} loads`);
+    });
+  });
+
+  await step("react layers at the limit", async () => {
+    const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    const limit = 40;
+    const made = Array.from({ length: 60 }, (_, i) => component("Many " + i, (i % 10) * 180, Math.floor(i / 10) * 120));
+    const hugger = component("Leaver", 5000, 0, null, { width: "fit-content", height: "fit-content" });
+    await onOwnPage(made, async (loads) => {
+      const count = () => document.querySelectorAll(".cs-board iframe").length;
+      let most = 0;
+      const watch = new MutationObserver(() => (most = Math.max(most, count())));
+      watch.observe(board, { childList: true, subtree: true });
+      const settled = () => made.filter((l) => runs(l.name)).length === limit;
+      await until(settled, 30000);
+      const b = board.getBoundingClientRect(), mid = { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+      const far = (l: Layer) => {
+        const r = drawn(l.name).getBoundingClientRect();
+        return Math.hypot(Math.max(r.left - mid.x, 0, mid.x - r.right), Math.max(r.top - mid.y, 0, mid.y - r.bottom));
+      };
+      const on = made.filter((l) => runs(l.name)), off = made.filter((l) => !runs(l.name));
+      ok("no more than the limit run at once", on.length === limit && most === limit, `${on.length} running, ${most} at most`);
+      ok("the ones nearest the middle run", Math.max(...on.map(far)) <= Math.min(...off.map(far)) + 1);
+      ok("the others show their name", off.every((l) => drawn(l.name).textContent === "React · " + l.name));
+      const before = loads();
+      await pause(2500);
+      ok("with the view still, none stops or starts", loads() === before && settled());
+
+      const picked = off.at(-1)!;
+      await click(drawn(picked.name));
+      pointer(drawn(picked.name), "dblclick", center(drawn(picked.name)).x, center(drawn(picked.name)).y);
+      ok("a double-click runs one that waits, in the room of another", await until(() => runs(picked.name), 8000) && count() === limit && drawn(picked.name).querySelector("iframe")!.dataset.live === "true", picked.name);
+      key(board, "Escape");
+      await frame();
+
+      const waiting = off[0];
+      api().viewport.setViewport({ x: b.width / 2 - waiting.x - 80, y: b.height / 2 - waiting.y - 50, zoom: 2 });
+      ok("one waiting starts when the others leave the view", await until(() => runs(waiting.name), 8000), waiting.name);
+      ok("the limit holds after a move", most === limit && count() <= limit, `${most} at most`);
+      watch.disconnect();
+
+      api().fit();
+      await until(settled, 8000);
+      const kept = made.find((l) => runs(l.name))!;
+      await click(drawn(kept.name));
+      pointer(drawn(kept.name), "dblclick", center(drawn(kept.name)).x, center(drawn(kept.name)).y);
+      await frame();
+      const live = () => drawn(kept.name)?.querySelector("iframe")?.dataset.live === "true";
+      const entered = live();
+      // The entered one goes far off screen by an edit, so nothing but leaving it can free its slot.
+      api().write((d) => ({ ...d, elements: d.elements.map((l) => (l.id === kept.id ? { ...l, x: 40000 } : l)) }));
+      await pause(1500);
+      const held = live() && made.filter((l) => l !== kept && runs(l.name)).length === limit - 1;
+      api().edit(null);
+      ok("one left off screen gives its slot up at once", entered && held && await until(() => made.filter((l) => l !== kept && runs(l.name)).length === limit, 5000));
+
+      const broken = made.slice(0, 45).map((l) => l.id);
+      await disk.edit((d) => ({ ...d, elements: d.elements.map((l) => (broken.includes(l.id) ? { ...l, code: "export default () => <div>;" } : l)) }), true);
+      const others = made.slice(45).filter((l) => l !== kept);
+      ok("code that doesn't compile always shows its error, and holds no slot",
+        await until(() => others.every((l) => runs(l.name)), 15000) && made.slice(0, 45).filter((l) => l !== kept).every((l) => !!drawn(l.name).querySelector(".ce-react-error")));
+
+      await disk.edit((d) => ({ ...d, elements: [...d.elements.filter((l) => !made.some((m) => m.id === l.id)), hugger] }), true);
+      const see = () => api().viewport.setViewport({ x: 200 - hugger.x, y: 200, zoom: 1 });
+      see();
+      await until(() => runs("Leaver") && drawn("Leaver").offsetWidth === 160, 10000);
+      const size = () => `${drawn("Leaver").offsetWidth}×${drawn("Leaver").offsetHeight}`;
+      const was = size();
+      api().viewport.setViewport({ x: 200, y: 20000, zoom: 1 });
+      await pause(5000);
+      ok("a hugging component keeps running for a while off screen", runs("Leaver"));
+      const stopped = await until(() => !drawn("Leaver").querySelector("iframe"), 32000);
+      ok("then stops, at the size it had", stopped && was === "160×100" && size() === was, `${was} → ${size()}`);
+      see();
+      ok("and runs again when it comes back", await until(() => runs("Leaver"), 8000) && size() === was, size());
+    });
+  });
+
   await step("react layers in an unfinished draft", async () => {
     const paused = new URLSearchParams(location.search).has("paused");
     const page = layer("Home").page;
@@ -2747,6 +2955,28 @@ export default () => {
     await undo();
     await undo();
     ok("the turned frame's own layers are untouched", off(before[1], marks(plain)) < 0.001);
+    // Borders in every unit the inspector takes, on a straight frame and a turned one.
+    for (const width of ["1px", "1.5px", "thick", "0.5em", "0.25rem", "3pt"]) for (const rotate of ["0deg", "30deg"]) {
+      const framed = make("Frame", "Framed", null, 1300, 150, { width: "300px", height: "200px", rotate, fontSize: "20px", overflow: "visible" });
+      const edge = newEffect("Border");
+      edge.fields = { ...edge.fields, width };
+      framed.effects.push(edge);
+      const held = make("Rectangle", "Held", framed, 30, 40, { width: "80px", height: "50px" });
+      const over = make("Rectangle", "Over", null, 1400, 200, { width: "80px", height: "50px" });
+      const away = make("Rectangle", "Away", null, 9000, 9000, { width: "80px", height: "50px" });
+      api().write((d) => ({ ...d, elements: [...d.elements, framed, held, over, away] }));
+      await frame();
+      const name = `${rotate === "0deg" ? "straight" : "turned"} frame with a ${width} border`;
+      same(`a layer copied out of a ${name} stays put`, [marks(held.id)], await paste(await clip([held.id])), null);
+      await undo();
+      same(`a layer pasted into a ${name} stays put`, [marks(over.id)], await paste(await clip([over.id]), [framed.id]), framed.id);
+      await undo();
+      const [id] = await paste(await clip([away.id]), [framed.id]);
+      const a = center(at(framed.id)), b = center(at(id)), by = Math.hypot(a.x - b.x, a.y - b.y) / zoom();
+      ok(`a paste from far away lands in the middle of a ${name}`, by < 0.05, `off by ${by.toFixed(3)}px`);
+      await undo();
+      await undo();
+    }
     await undo();
     ok("undo leaves the canvas as it was", doc().elements.length === was);
   });
@@ -2985,6 +3215,70 @@ export default () => {
     } finally {
       document.removeEventListener("keydown", leak);
     }
+  });
+
+  await step("keys stay on the board", async () => {
+    const typed = async (k: string, init: KeyboardEventInit = {}) => {
+      key(document.activeElement!, k, init);
+      await frame();
+    };
+    const titleX = () => layer("Title").x;
+    const nudged = async () => {
+      const x = titleX();
+      await typed("ArrowRight");
+      return titleX() === x + 1;
+    };
+    const editing = async () => {
+      api().select([layer("Title").id]);
+      api().edit(layer("Title").id);
+      await frame();
+      return (document.activeElement as HTMLElement).isContentEditable;
+    };
+    ok("Escape out of a text leaves the keys on it", (await editing()) && (await typed("Escape"), await nudged()), document.activeElement?.className);
+    ok("with no ring round the board", getComputedStyle(board).outlineStyle === "none", getComputedStyle(board).outline);
+    await editing();
+    await typed("Escape");
+    await typed("Escape", { repeat: true });
+    ok("a held Escape keeps the text selected", selectedNames().join() === "Title", selectedNames().join(", "));
+    // An agent cutting the typing short hands the board no keys: the next Backspace would delete a layer.
+    const cutShort = async (how: string, act: () => unknown) => {
+      const typing = await editing();
+      await act();
+      await frame();
+      const count = doc().elements.length;
+      await typed("Backspace");
+      ok(`a text cut short when an agent ${how} hands the board nothing`, typing && document.activeElement === document.body && doc().elements.length === count, document.activeElement?.className);
+    };
+    const view = (args: ViewAction) => canvasWindowPart("editor", { ...file, canvas: file.name, command: { group: "view", args } });
+    await cutShort("selects it", () => view({ op: "select", id: layer("Title").id }));
+    await cutShort("selects another layer", () => view({ op: "select", id: layer("Card").id }));
+    await cutShort("saves", () => view({ op: "save" }));
+    await cutShort("drafts and saves", async () => {
+      await disk.draft((d) => ({ ...d, elements: d.elements.map((l) => (l.name === "Note" ? { ...l, x: l.x + 1 } : l)) }));
+      await frame();
+      await disk.commit();
+    });
+
+    api().select([layer("Row 1").id, layer("Row 2").id]);
+    (elOf("Row 1") as HTMLElement).focus({ preventScroll: true });
+    await typed("g", { metaKey: true, code: "KeyG" });
+    const group = layer("Row 1").parent!;
+    await typed("ArrowRight");
+    ok("⌘G on a clicked layer leaves the keys on the group", doc().elements.find((l) => l.id === group)?.name === "Group" && document.activeElement === board, document.activeElement?.className);
+    await typed("z", { metaKey: true });
+    await typed("z", { metaKey: true });
+    ok("and ⌘Z twice takes both back", layer("Row 1").parent === layer("Home").id);
+
+    await editing();
+    const name = document.querySelector<HTMLInputElement>(".cs-inspector input")!;
+    name.focus();
+    await frame();
+    await disk.edit((d) => ({ ...d, elements: d.elements.map((l) => (l.name === "Note" ? { ...l, x: l.x + 1 } : l)) }), true);
+    await frame();
+    ok("a field in the inspector keeps its focus", document.activeElement === name, document.activeElement?.className);
+    name.blur();
+    await frame();
+    ok("and a field left with Enter hands the board nothing", document.activeElement === document.body, document.activeElement?.className);
   });
 
   // CBN-352's measurement, apart from step 9's so it runs alone: `?large=N&only=large-zoom`.

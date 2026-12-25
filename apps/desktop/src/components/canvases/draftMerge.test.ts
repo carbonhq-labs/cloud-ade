@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
-import { newEffect, newLayer, readDocument, type Document, type Layer } from "./document";
+import { arrangePages, canvasContent, newEffect, newLayer, pageEntries, readDocument, type Document, type Layer } from "./document";
 import { crossesLock, draftLock } from "./draftLock";
-import { mergeDraft, mergeEdits } from "./draftMerge";
+import { mergeDraft, mergeEdits, same } from "./draftMerge";
 
 const layer = (id: string, parent: string | null = null, extra: Partial<Layer> = {}): Layer => ({
   ...newLayer(extra.kind ?? "Frame", extra.page ?? "p1", parent, 0, 0), effects: [], id, name: id, ...extra,
@@ -127,6 +129,39 @@ describe("merging a draft with a canvas that changed under it", () => {
     expect(get(out, "home")).toBe(get(start, "home"));
   });
 
+  it("keeps an addition to a list the other side emptied or never had", () => {
+    const [old, added] = [newEffect("Fill"), newEffect("Shadow")];
+    const start = edit(base, "home", { effects: [old] });
+    const [emptied, more] = [edit(start, "home", { effects: [] }), edit(start, "home", { effects: [old, added] })];
+    for (const out of [merge(start, emptied, more), merge(start, more, emptied)]) expect(get(out, "home").effects).toEqual([added]);
+    const [first, second] = ["one", "two"].map((id) => ({ id, points: [[0, 0]] as [number, number][] }));
+    const pen = (strokes?: (typeof first)[]) => ({ ...base, pages: [{ ...page("p1"), strokes }] });
+    expect(merge(pen([first]), pen([]), pen([first, second])).pages[0].strokes).toEqual([second]);
+    expect(merge(pen([first]), pen(), pen([first, second])).pages[0].strokes).toEqual([second]);
+    expect(merge(pen(), pen([first]), pen([second])).pages[0].strokes!.map((s) => s.id).sort()).toEqual(["one", "two"]);
+    expect(merge(pen([first]), pen([]), pen([first])).pages[0].strokes).toEqual([]);
+  });
+
+  it("keeps both replies to one comment, in time order", () => {
+    const say = (text: string, minute: number) => ({ text, author: "user", timestamp: `2026-12-25T10:0${minute}:00.000Z` });
+    const thread = (...replies: ReturnType<typeof say>[]) => ({ ...base, pages: [{ ...page("p1"), comments: [{ id: "c", x: 0, y: 0, text: "Hi", replies }] }] });
+    const [a, mine, theirs] = [say("a", 1), say("mine", 2), say("theirs", 3)];
+    for (const [draft, saved] of [[theirs, mine], [mine, theirs]])
+      expect(merge(thread(a), thread(a, draft), thread(a, saved)).pages[0].comments![0].replies).toEqual([a, mine, theirs]);
+    expect(merge(thread(a, a), thread(a, a, mine), thread(a, a)).pages[0].comments![0].replies).toEqual([a, a, mine]);
+    expect(mergeEdits(thread(a), thread(a, mine), thread(a, theirs))!.pages[0].comments![0].replies).toHaveLength(3);
+  });
+
+  it("deletes a divider whose place only moved, and gives the other side none it never had", () => {
+    const start = doc([], { pages: [page("p1"), page("p2")], dividers: [{ id: "d", index: 1 }] });
+    const above = { ...start, pages: [page("p0"), ...start.pages], dividers: [{ id: "d", index: 2 }] };
+    expect(merge(start, { ...start, dividers: [] }, above).dividers).toEqual([]);
+    expect(merge(start, above, { ...start, dividers: [] }).dividers).toEqual([]);
+    // An edit made on the board, beside a draft that added the divider, put onto the file.
+    const saved = doc([], { pages: start.pages });
+    expect(merge(start, above, saved)).toEqual({ ...saved, pages: above.pages });
+  });
+
   it("puts two people's edits together only where neither loses a value", () => {
     const mine = add(edit(base, "title", { text: "Mine" }), layer("m"));
     expect(ids(mergeEdits(base, mine, add(edit(base, "total", { x: 4 }), layer("t")))!)).toHaveLength(6);
@@ -160,10 +195,99 @@ describe("what a draft holds", () => {
     ]) expect(crossesLock(lock, draft, free)).toBe(false);
   });
 
+  it("is never all that is left: the last saved page and a draft's divider stay", () => {
+    const start = doc([], { pages: [page("p1")] });
+    const board = { ...start, pages: [page("p1"), page("drafted")], dividers: [{ id: "d", index: 1 }] };
+    const held = draftLock(start, board);
+    expect(crossesLock(held, board, { ...board, pages: [page("drafted")], dividers: [{ id: "d", index: 0 }] })).toBe(true);
+    expect(crossesLock(held, board, { ...board, dividers: [] })).toBe(true);
+    expect(crossesLock(held, board, { ...board, pages: [page("new"), ...board.pages], dividers: [{ id: "d", index: 2 }] })).toBe(false);
+  });
+
   it("holds both frames a layer moved between, and one whose children it reordered", () => {
     expect([...draftLock(base, edit(base, "total", { parent: "home" })).roots].sort()).toEqual(["cart", "home"]);
     const two = add(base, layer("tax", "cart"));
     expect([...draftLock(two, { ...two, elements: [two.elements[0], two.elements[1], two.elements[2], two.elements[4], two.elements[3]] }).roots]).toEqual(["cart"]);
     expect(draftLock(base, JSON.parse(JSON.stringify(base))).roots.size).toBe(0);
   });
+});
+
+describe("an edit made on the board beside a draft", () => {
+  /** Mulberry32, so a failure can be run again from its seed. */
+  const random = (seed: number) => () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  /** One edit, chosen once and then made on any document that holds what it names. */
+  const anEdit = (d: Document, next: () => number, tag: string): ((d: Document) => Document) => {
+    const one = <T,>(list: T[]) => list[Math.floor(next() * list.length)];
+    const [l, p, frames] = [one(d.elements), one(d.pages), d.elements.filter((e) => e.kind === "Frame")];
+    const n = Math.floor(next() * 100);
+    switch (Math.floor(next() * 10)) {
+      case 0: return (x) => (l ? edit(x, l.id, { x: n }) : x);
+      case 1: return (x) => (l ? edit(x, l.id, { effects: [...get(x, l.id).effects, { ...newEffect("Fill"), id: tag }] }) : x);
+      case 2: return (x) => (l ? edit(x, l.id, { effects: [] }) : x);
+      case 3: return (x) => {
+        const gone = new Set([l?.id]);
+        for (const e of x.elements) if (e.parent && gone.has(e.parent)) gone.add(e.id);
+        return without(x, ...([...gone].filter(Boolean) as string[]));
+      };
+      case 4: {
+        const parent = frames.length && next() < 0.7 ? one(frames) : null;
+        return (x) => add(x, layer(tag, parent?.id ?? null, { page: parent?.page ?? p.id, x: n }));
+      }
+      case 5: return (x) => ({ ...x, pages: x.pages.map((q) => (q.id === p.id ? { ...q, comments: [...(q.comments ?? []), { id: tag, x: n, y: 0, text: tag }] } : q)) });
+      case 6: return (x) => ({ ...x, pages: [page(tag), ...x.pages], dividers: x.dividers?.map((v) => ({ ...v, index: v.index + 1 })) });
+      case 7: return (x) => {
+        const entries = pageEntries(x).filter((e) => e.id !== p.id);
+        return entries.some((e) => "page" in e) ? { ...arrangePages(x, entries), elements: x.elements.filter((e) => e.page !== p.id) } : x;
+      };
+      case 8: return (x) => arrangePages(x, [...pageEntries(x), { id: tag, kind: "divider" as const }]);
+      default: {
+        const gone = one(d.dividers ?? [])?.id;
+        return (x) => arrangePages(x, pageEntries(x).filter((e) => e.id !== gone));
+      }
+    }
+  };
+
+  it("reaches the file as if there were no draft, whatever the two change", () => {
+    const start = doc([layer("a"), layer("a1", "a"), layer("a2", "a"), layer("b"), layer("b1", "b"), layer("c", null, { page: "p2" }), layer("c1", "c", { page: "p2" })],
+      { pages: [page("p1"), page("p2")], dividers: [{ id: "d", index: 1 }] });
+    // Each one's place in the file is the merge's to choose; what it says is not.
+    const said = (d: Document) => {
+      const rows = <T extends { id: string }>(list: T[] = []) => Object.fromEntries(list.map((row) => [row.id, row]));
+      return { layers: rows(d.elements), pages: rows(d.pages), dividers: (d.dividers ?? []).map((v) => v.id).sort(), tokens: d.tokens };
+    };
+    let made = 0;
+    for (let seed = 1; seed <= 1500; seed++) {
+      const next = random(seed);
+      let drafted = start;
+      for (let i = 0; i < 3; i++) drafted = anEdit(drafted, next, "draft" + i)(drafted);
+      let [saved, board] = [start, drafted];
+      for (let i = 0; i < 4; i++) {
+        const change = anEdit(board, next, "mine" + i);
+        const after = change(board);
+        // What only the draft holds is refused, and names nothing the file could change.
+        if (same(after, board) || crossesLock(draftLock(saved, board), board, after)) continue;
+        const file = mergeDraft(board, after, saved);
+        expect(said(file), `seed ${seed}, edit ${i}`).toEqual(said(change(saved)));
+        expect(() => readDocument(JSON.stringify(file)), `seed ${seed}, edit ${i}`).not.toThrow();
+        [saved, board] = [file, after];
+        made++;
+      }
+    }
+    expect(made).toBeGreaterThan(1500);
+  });
+});
+
+it("merges in the bundle the server runs", () => {
+  const bundle = readFileSync(new URL("../../../src-tauri/src/canvas_agent.generated.js", import.meta.url), "utf8");
+  const agent = runInNewContext(bundle + "\nCanvasAgent", { crypto, TextEncoder });
+  const base = doc([layer("home"), layer("cart")]);
+  const [draft, saved] = [edit(base, "home", { x: 5 }), edit(base, "cart", { x: 9 })];
+  const { content } = JSON.parse(agent.merge(...[base, draft, saved].map((d) => canvasContent(d))));
+  expect(content).toBe(canvasContent(readDocument(canvasContent(mergeDraft(base, draft, saved)))));
+  expect(readDocument(content).elements.map((l) => l.x)).toEqual([5, 9]);
 });

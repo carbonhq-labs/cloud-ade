@@ -79,3 +79,12 @@ export function compileReact(source: string): Compiled {
   if (parts.length) js = parts.join("") + js.slice(cursor);
   return { ok: true, js, packages: [...packages], stylesheets };
 }
+
+const compiled = new WeakMap<object, Compiled>();
+
+/** A layer's compiled code, kept with the layer: the board compiles one before it may run, and again each time it is drawn. */
+export function compiledLayer(layer: { code?: string }): Compiled {
+  let result = compiled.get(layer);
+  if (!result) compiled.set(layer, (result = compileReact(layer.code ?? "")));
+  return result;
+}

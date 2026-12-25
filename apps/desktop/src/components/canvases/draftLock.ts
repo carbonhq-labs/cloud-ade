@@ -9,7 +9,11 @@ export type DraftLock = {
   pages: ReadonlySet<string>;
   /** Pages only the draft has. A layer put there would have no page in the saved canvas. */
   added: ReadonlySet<string>;
+  /** Pages the draft deleted a layer from. The saved canvas still has it there, so the page has to stay. */
+  cleared: ReadonlySet<string>;
   tokens: ReadonlySet<string>;
+  /** Page dividers the draft added or deleted. */
+  dividers: ReadonlySet<string>;
 };
 
 export const HELD = "This part is locked until the agent's draft is saved, kept or discarded.";
@@ -74,6 +78,9 @@ function reordered(saved: Document, draft: Document) {
   return [...children(draft)].filter(([parent, ids]) => !same(ids, before.get(parent))).map(([parent]) => parent);
 }
 
+/** Without their places, which move with every page added or deleted above them. */
+const dividerIds = (doc: Document) => (doc.dividers ?? []).map(({ id }) => ({ id }));
+
 export function draftLock(saved: Document, draft: Document): DraftLock {
   const held = new Set<string>();
   const changed = [...changedRows(saved.elements, draft.elements), ...reordered(saved, draft)];
@@ -91,7 +98,9 @@ export function draftLock(saved: Document, draft: Document): DraftLock {
     roots: held,
     pages: changedRows(saved.pages, draft.pages),
     added: new Set(draft.pages.filter((page) => !kept.has(page.id)).map((page) => page.id)),
+    cleared: new Set(saved.elements.filter((l) => changed.length && !layerIndex(draft).has(l.id)).map((l) => l.page)),
     tokens: changedRows(saved.tokens, draft.tokens),
+    dividers: changedRows(dividerIds(saved), dividerIds(draft)),
   };
 }
 
@@ -101,7 +110,10 @@ export function holdsLayer(lock: DraftLock, doc: Document, id: string) {
   return !!layer && (lock.added.has(layer.page) || lock.roots.has(rootsOf(doc)(id)));
 }
 
-/** Whether an edit changes anything the draft holds, or puts something into it or takes it out. */
+/**
+ * Whether an edit changes anything the draft holds, or puts something into it or takes it out. One
+ * that leaves only pages the draft added counts too, as the saved canvas would have none.
+ */
 export function crossesLock(lock: DraftLock, before: Document, after: Document) {
   const held = (doc: Document) => {
     const root = rootsOf(doc);
@@ -109,6 +121,9 @@ export function crossesLock(lock: DraftLock, before: Document, after: Document) 
   };
   const rows = <T extends { id: string }>(list: T[], ids: ReadonlySet<string>) => [...ids].map((id) => list.find((row) => row.id === id));
   return (
+    after.pages.every((page) => lock.added.has(page.id)) ||
+    before.pages.some((page) => lock.cleared.has(page.id) && !after.pages.some((p) => p.id === page.id)) ||
+    !same(rows(dividerIds(before), lock.dividers), rows(dividerIds(after), lock.dividers)) ||
     !same(rows(before.pages, lock.pages), rows(after.pages, lock.pages)) ||
     !same(rows(before.tokens, lock.tokens), rows(after.tokens, lock.tokens)) ||
     !same(held(before), held(after))

@@ -1,11 +1,12 @@
-import { arrangePages, pageEntries, removeToken, type Document, type Layer, type Page } from "./document";
+import { arrangePages, pageEntries, removeToken, type CommentMessage, type Document, type Layer, type Page } from "./document";
 
 type Row = { id: string };
 type Fields = Record<string, unknown>;
 
 const isFields = (value: unknown): value is Fields => !!value && typeof value === "object" && !Array.isArray(value);
-const isRows = (value: unknown): value is Row[] =>
-  Array.isArray(value) && value.length > 0 && value.every((row) => typeof row?.id === "string");
+/** A list of rows with ids, or none yet: a missing or emptied list still takes the other side's additions. */
+const isRows = (value: unknown): value is Row[] | undefined =>
+  value === undefined || (Array.isArray(value) && value.every((row) => typeof row?.id === "string"));
 const byId = <T extends Row>(rows: T[]) => new Map(rows.map((row) => [row.id, row]));
 
 /** Equal in what a saved file would hold, so a key set to undefined counts as missing. */
@@ -60,17 +61,34 @@ function mergeValue(base: unknown, draft: unknown, saved: unknown): unknown {
   if (same(draft, saved) || same(draft, base)) return saved;
   if (same(saved, base)) return draft;
   if (isFields(draft) && isFields(saved)) return mergeFields(isFields(base) ? base : {}, draft, saved);
-  if (isRows(draft) && isRows(saved)) return mergeRows(isRows(base) ? base : [], draft, saved, mergeValue as (b: Row | undefined, d: Row, s: Row) => Row);
+  if ((draft || saved) && isRows(draft) && isRows(saved)) return mergeRows((isRows(base) && base) || [], draft ?? [], saved ?? [], mergeValue as (b: Row | undefined, d: Row, s: Row) => Row);
   return draft;
 }
 
 function mergeFields(base: Fields, draft: Fields, saved: Fields) {
   const out: Fields = {};
   for (const key of new Set([...Object.keys(saved), ...Object.keys(draft)])) {
-    const value = mergeValue(base[key], draft[key], saved[key]);
+    const value = (key === "replies" ? mergeReplies : mergeValue)(base[key], draft[key], saved[key]);
     if (value !== undefined) out[key] = value;
   }
   return out;
+}
+
+/** A comment's replies have no ids, so each is known by what it says and when. Both sides' are kept, in time order. */
+function mergeReplies(base: unknown, draft: unknown, saved: unknown): unknown {
+  if (same(draft, saved) || same(draft, base)) return saved;
+  if (same(saved, base)) return draft;
+  const rows = (value: unknown) => {
+    const seen = new Map<string, number>();
+    return ((value ?? []) as CommentMessage[]).map((reply) => {
+      const key = JSON.stringify([reply.timestamp, reply.author, reply.text]);
+      seen.set(key, (seen.get(key) ?? 0) + 1);
+      return { id: key + seen.get(key), reply };
+    });
+  };
+  return mergeRows(rows(base), rows(draft), rows(saved), (_, __, s) => s)
+    .sort((a, b) => a.reply.timestamp.localeCompare(b.reply.timestamp) || a.id.localeCompare(b.id))
+    .map((row) => row.reply);
 }
 
 const pick = (from: object, keys: string[]) => keys.map((key) => (from as Fields)[key]);
@@ -174,17 +192,20 @@ function mergePages(base: Document, draft: Document, saved: Document, elements: 
   const merge = (b: Page | undefined, d: Page, s: Page) => mergeValue(b, d, s) as Page;
   const pages = byId(mergeRows(base.pages, draft.pages, saved.pages, merge));
   const needed = new Set(elements.map((l) => l.page));
-  if (!pages.size) needed.add(draft.pages[0].id);
+  // Each side deleted what the other kept. The saved one's stays: the editor saves what this returns.
+  if (!pages.size) needed.add(saved.pages[0].id);
   for (const page of [...saved.pages, ...draft.pages]) if (needed.has(page.id) && !pages.has(page.id)) pages.set(page.id, page);
-  // A divider's index counts the pages before it, so the two are ordered as one list.
-  const dividers = mergeRows(base.dividers ?? [], draft.dividers ?? [], saved.dividers ?? [], (_, __, s) => s);
+  // A divider's index counts the pages before it, so the two are ordered as one list, and a page
+  // added or deleted above one does not count as a change to it.
+  const placeless = (doc: Document) => (doc.dividers ?? []).map(({ id }) => ({ id }));
+  const dividers = mergeRows(placeless(base), placeless(draft), placeless(saved), (_, __, s) => s);
   const at = (doc: Document) => pageEntries(doc).map((entry) => entry.id);
   const order = mergeOrder(at(base), at(draft), at(saved), new Set([...pages.keys(), ...dividers.map((row) => row.id)]));
   const arranged = arrangePages(saved, order.map((id) => {
     const page = pages.get(id);
     return page ? { id, page } : { id, kind: "divider" as const };
   }));
-  return { pages: arranged.pages, dividers: arranged.dividers?.length || saved.dividers || draft.dividers ? arranged.dividers : undefined };
+  return { pages: arranged.pages, dividers: arranged.dividers?.length || saved.dividers ? arranged.dividers : undefined };
 }
 
 /**

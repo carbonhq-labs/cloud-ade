@@ -22,8 +22,8 @@ Commands print JSON. A document read returns `data` and `revision`. Pass that re
 | Library | `projects`, `attach`, `list`, `search`, `create`, `folder`, `move`, `rename`, `archive`, `restore` |
 | Document | `read`, `undo`, `redo`, `import-svg`, `export-svg` |
 | `page` | `list`, `add`, `rename`, `paint`, `remove` |
-| `layer` | `list`, `add`, `rename`, `text`, `move`, `nudge`, `resize`, `presets`, `preset`, `parent`, `style`, `replace-color`, `remove` |
-| Drawing | `layer shape`, `shape-count`, `pen`, `pencil`, `path`, `points`, `point`, `flip`, `fill-rule`, `media` |
+| `layer` | `list`, `add`, `rename`, `text`, `move`, `nudge`, `resize`, `presets`, `preset`, `parent`, `order`, `group`, `frame`, `flip`, `style`, `replace-color`, `remove` |
+| Drawing | `layer shape`, `shape-count`, `pen`, `pencil`, `path`, `points`, `point`, `fill-rule`, `media` |
 | React | `layer code`, `css` |
 | Inspector layout | `layer flow`, `layout-align`, `gap`, `padding`, `sizing`, `align`, `rotate`, `measure` |
 | Inspector appearance | `layer colors`, `color-opacity`, `radius` |
@@ -48,6 +48,25 @@ carbon canvas --canvas "$canvas" stroke draw page-1 '[[40,30],[55,45],[80,42]]'
 carbon canvas --canvas "$canvas" token import DESIGN.md
 carbon canvas --canvas "$canvas" layer flow "$frame" vertical
 ```
+
+## Arrange several layers
+
+```bash
+carbon canvas --canvas "$canvas" layer order "$badge" front
+carbon canvas --canvas "$canvas" layer order "$badge" --before "$title"
+carbon canvas --canvas "$canvas" layer group "$badge" "$title"
+carbon canvas --canvas "$canvas" layer flip "$arrow" horizontal
+carbon canvas --canvas "$canvas" layer style "$badge" --also "$title" opacity=60%
+carbon canvas --canvas "$canvas" layer remove "$badge" "$title"
+```
+
+`layer order` moves a layer `forward` or `backward` one step, or to the `front` or `back`, among the layers with the same parent. `--before` places it just behind a sibling and `--after` just in front of it. In an auto-layout frame the order is also the flow, so `--before` puts the layer ahead of its sibling.
+
+`layer group` and `layer frame` wrap two or more layers of one page, as **Group** and **Frame** do in the editor. Layers from different parents get one wrapper per parent, and `ids` lists the wrappers. In auto layout, a wrap that Carbon sees would move other layers is refused. Choose neighboring layers or switch the parent to Free. A child sized in percent can still shift when its auto-layout frame hugs its content, so check the result with `screenshot`. Both commands measure in Chromium on the target machine.
+
+`layer flip` mirrors any layer about its own center, `horizontal` or `vertical`, with its children.
+
+`layer style` takes `--also ID` once for each further layer, and `layer remove` takes several IDs. Each is one edit and one undo step, and an unknown ID stops it before anything changes. `order`, `group`, `frame` and edits of several layers need protocol v49.
 
 ## Draw and lay out layers
 
