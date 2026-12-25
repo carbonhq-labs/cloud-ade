@@ -271,13 +271,14 @@ export class CanvasSession {
         if (overtaken()) return;
       } else if (!result.draft) writer?.forgetDraft();
       // Sharing what it can with the board's last one: a draft that says the same thing stays the same object.
-      const draftOver = (doc: Document | null) => drafted && reuseUnchanged(this.snapshot.preview ?? doc ?? drafted, drafted);
+      const over = doc ?? before!;
+      const shown = drafted && reuseUnchanged(this.snapshot.preview ?? over, drafted);
       const { owner: previewOwner, waiting, merges } = result;
-      const typing = (doc: Document) => (refresh && drafted && merges ? this.typingIn?.(draftLock(doc, drafted), doc, drafted) : undefined);
+      const typing = refresh && shown && merges ? this.typingIn?.(this.lockOver(over, shown), over, shown) : undefined;
       if (!doc) {
-        if (this.saveTyping(typing(before!))) return;
+        if (this.saveTyping(typing)) return;
         if (writer) writer.sharedRevision = result.sharedRevision;
-        this.update({ preview: draftOver(before), previewOwner, waiting, merges, error: "" });
+        this.update({ preview: shown, previewOwner, waiting, merges, error: "" });
         return;
       }
       this.persisted = doc;
@@ -293,14 +294,13 @@ export class CanvasSession {
       if (doc !== before) this.future = [];
       this.group = null;
       this.conflictRevision = null;
-      const end = typing(doc);
-      if (end) {
+      if (typing) {
         // The typing goes onto the file as it is now, still under the draft that left it free.
         const preview = this.carried(doc);
         flushSync(() => this.update({ doc, preview }));
-        if (this.saveTyping(end)) return;
+        if (this.saveTyping(typing)) return;
       }
-      flushSync(() => this.update({ doc, preview: draftOver(doc), previewOwner, waiting, merges, error: "", conflict: false, saving: false }));
+      flushSync(() => this.update({ doc, preview: shown, previewOwner, waiting, merges, error: "", conflict: false, saving: false }));
     } catch (err) {
       this.wholeDraft ||= whole;
       if (key === this.key() && (!refresh || before === this.snapshot.doc)) this.update({ error: String(err) });
@@ -347,7 +347,9 @@ export class CanvasSession {
   /** What the draft on the board holds, or null with none, or one that locks the whole canvas. */
   lock(): DraftLock | null {
     const { doc, preview, merges } = this.snapshot;
-    if (!doc || !preview || !merges) return null;
+    return doc && preview && merges ? this.lockOver(doc, preview) : null;
+  }
+  private lockOver(doc: Document, preview: Document) {
     if (this.held?.doc !== doc || this.held.preview !== preview) this.held = { doc, preview, lock: draftLock(doc, preview) };
     return this.held.lock;
   }

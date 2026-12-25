@@ -70,9 +70,6 @@ async function wire(text: string) {
   return "gzip:" + btoa(binary);
 }
 
-const saved = canvasContent(build());
-const savedWire = await wire(saved);
-const savedRevision = await revisionOf(saved);
 /** The answers to the read a step sets off, by what the reader says it holds: parsed when asked for, as a socket's frame is. */
 let ready: { whole: string; steps: string } | null = null;
 let sent = 0;
@@ -85,10 +82,10 @@ let sent = 0;
     const cmd = wrapped ? (outerArgs.cmd as string) : outer;
     const args = (wrapped ? outerArgs.args : outerArgs) as Record<string, unknown>;
     if (cmd === "read_canvas_document") {
-      const unchanged = args.known === savedRevision;
+      const unchanged = args.known === saved.revision;
       const draft = ready && (args.knownDraft ? ready.steps : ready.whole);
-      if (!draft) return unchanged ? { unchanged: true } : savedWire;
-      const reply = JSON.stringify(unchanged ? { unchanged: true } : { content: savedWire }).slice(0, -1) + "," + draft.slice(1);
+      if (!draft) return unchanged ? { unchanged: true } : saved.wire;
+      const reply = JSON.stringify(unchanged ? { unchanged: true } : { content: saved.wire }).slice(0, -1) + "," + draft.slice(1);
       sent += reply.length;
       return JSON.parse(reply);
     }
@@ -98,6 +95,9 @@ let sent = 0;
     return null;
   },
 };
+
+const text = canvasContent(build());
+const saved = { text, wire: await wire(text), revision: await revisionOf(text) };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -138,12 +138,12 @@ async function measure(report: (line: string) => void) {
   };
   const replies = new DraftReplies(wire);
   const answer = async (draft: string, held: string) => {
-    const [whole, steps] = [await replies.reply(saved, draft, {}), await replies.reply(saved, draft, { knownDraft: held })];
+    const [whole, steps] = [await replies.reply(saved.text, draft, {}), await replies.reply(saved.text, draft, { knownDraft: held })];
     const rest = { owner: "demo-claude", merges: true };
     ready = { whole: JSON.stringify({ ...whole, ...rest }), steps: JSON.stringify({ ...steps, ...rest }) };
   };
   await time("nothing changed", "");
-  let content = saved, doc = JSON.parse(saved) as Document;
+  let content = saved.text, doc = JSON.parse(saved.text) as Document;
   for (const [name, apply] of agent) {
     const before = await revisionOf(content);
     doc = apply(doc);
@@ -153,7 +153,7 @@ async function measure(report: (line: string) => void) {
   }
   await answer(content, await revisionOf(content));
   await time("window focused, draft unchanged", content);
-  return { layers: count, imageMB: megabytes, savedBytes: savedWire.length, results };
+  return { layers: count, imageMB: megabytes, savedBytes: saved.wire.length, results };
 }
 
 function Demo() {
