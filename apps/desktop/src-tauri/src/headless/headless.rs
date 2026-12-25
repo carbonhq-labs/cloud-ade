@@ -112,6 +112,9 @@ static CALLS: LazyLock<Mutex<HashMap<i32, (u64, oneshot::Sender<Result<Value, St
 /// One launch at a time, so two verbs arriving together start one Chromium. Holds the last
 /// failure: whoever waited through it takes it, rather than each waiting out a launch of its own.
 static LAUNCH: tokio::sync::Mutex<Option<(String, Instant, String)>> = tokio::sync::Mutex::const_new(None);
+/// The canvas renderer's last failed start, so each command does not wait out another. Kept until any
+/// Chromium starts. Agent browsers never read it: whoever mends one should not be told an old failure.
+static CANVAS_DOWN: Mutex<Option<Down>> = Mutex::new(None);
 /// This machine's Chromium answered "No usable sandbox" once; see `launch`.
 static NO_SANDBOX: AtomicBool = AtomicBool::new(false);
 
@@ -122,6 +125,12 @@ const WINDOW: &str = "--window-size=1440,900";
 /// The Mac's reason — one renderer reached 5.7GB in 20h — and a VPS has less.
 const DISCARD_AFTER: Duration = Duration::from_secs(30 * 60);
 const TIMEOUT: Duration = Duration::from_secs(30);
+/// How long an edit waits for a cold start before QuickJS takes it.
+const EDIT_WAIT: Duration = Duration::from_secs(2);
+/// A start that failed fast once may have met a passing fault, and another try costs little.
+const RETRY_SOON: Duration = Duration::from_secs(3);
+/// One that failed twice in a row, or never answered, is likely to do so again.
+const RETRY_LATER: Duration = Duration::from_secs(5 * 60);
 
 // --- What `carbon browser` reads ----------------------------------------------
 
@@ -304,14 +313,83 @@ static CANVAS_RENDERS: Semaphore = Semaphore::const_new(CANVAS_SLOTS as usize);
 /// document's size, so slots cannot bound it.
 static CANVAS_CAPTURE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// An image still being made by now lets the next one start: it may be stuck, and only its own time
+/// limit would tell.
+const CAPTURE_TURN: Duration = Duration::from_secs(10);
+/// A Chromium whose browser process is silent this long is frozen. A page at work never keeps that
+/// process from answering, but a document on its way there does: 1.4s for 90 MB on a busy machine.
+const FROZEN_AFTER: Duration = Duration::from_secs(10);
+
+/// A start of the canvas renderer that failed, and the binary it was tried with.
+struct Down {
+    at: Instant,
+    wait: Duration,
+    binary: Option<Installed>,
+    why: String,
+}
+
+/// Differs once the binary is installed again.
+#[derive(PartialEq)]
+struct Installed {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    created: Option<std::time::SystemTime>,
+    /// Set by the system alone, so a copy that keeps the old times still moves it.
+    #[cfg(unix)]
+    changed: (i64, i64),
+}
+
+fn installed(exe: &Path) -> Option<Installed> {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    let file = exe.metadata().ok()?;
+    Some(Installed {
+        len: file.len(),
+        modified: file.modified().ok(),
+        created: file.created().ok(),
+        #[cfg(unix)]
+        changed: (file.ctime(), file.ctime_nsec()),
+    })
+}
+
+/// Why the canvas renderer is not worth starting yet.
+fn canvas_down(exe: &Path) -> Option<String> {
+    let down = CANVAS_DOWN.lock().unwrap();
+    let down = down.as_ref().filter(|d| d.at.elapsed() < d.wait && d.binary == installed(exe))?;
+    if down.wait == RETRY_SOON {
+        return Some(format!("{}. Carbon tries again in a few seconds.", down.why));
+    }
+    let minutes = down.wait.saturating_sub(down.at.elapsed()).as_secs().div_ceil(60);
+    Some(format!("{}. Carbon tries again in {minutes} min, or once Chromium is reinstalled.", down.why))
+}
+
+/// Why a canvas did not render.
+#[derive(Debug)]
+pub(crate) enum Unrendered {
+    /// Chromium died, froze or never started, which says nothing about the command.
+    Lost(String),
+    /// The page did not answer in time: it is stuck, or the command asks too much of it.
+    TimedOut(String),
+    /// The command's own error.
+    Refused(String),
+}
+
 fn canvas_slots(args: &Value) -> u32 {
     let bytes: usize = args.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::len).sum();
     u32::try_from(1 + bytes / CANVAS_SLOT_BYTES).unwrap_or(u32::MAX).min(CANVAS_SLOTS)
 }
 
-/// Whether the canvas renderer is on disk and runs. Never downloads it.
+/// Whether the canvas renderer is on disk and runs, or starts within `EDIT_WAIT`. Never downloads it.
 pub(crate) async fn canvas_renderer_starts() -> bool {
-    download::on_disk().await && chrome_for(&CANVAS_PROFILE).await.is_ok()
+    if !download::on_disk().await {
+        return false;
+    }
+    // In a task of its own, so a slow start still finishes for the next command.
+    let (tx, started) = oneshot::channel();
+    crate::spawn(async move {
+        let _ = tx.send(chrome_for(&CANVAS_PROFILE).await.is_ok());
+    });
+    matches!(tokio::time::timeout(EDIT_WAIT, started).await, Ok(Ok(true)))
 }
 
 /// Start the canvas renderer, downloading it first where it is missing.
@@ -321,11 +399,48 @@ pub(crate) async fn start_canvas_renderer() -> Result<(), String> {
 }
 
 /// Run one of the engine's entry points in a blank tab isolated from agent browsing sessions.
-pub(crate) async fn render_canvas(engine: &str, entry: &str, args: Value, size: [u16; 2], capture: Option<&str>) -> Result<String, String> {
-    let _slots = CANVAS_RENDERS.acquire_many(canvas_slots(&args)).await.map_err(|e| e.to_string())?;
-    let tab = create_tab(&CANVAS_PROFILE, "about:blank", None).await?;
-    touch(tab);
+/// Saves nothing, so a command whose Chromium was lost can be run again elsewhere.
+pub(crate) async fn render_canvas(engine: &str, entry: &str, args: &Value, size: [u16; 2], capture: Option<&str>) -> Result<String, Unrendered> {
+    tokio::select! {
+        result = render_in_tab(engine, entry, args, size, capture) => result,
+        never = close_when_frozen() => never,
+    }
+}
+
+/// Closes the canvas Chromium once it stops answering, which fails every command on it at once.
+async fn close_when_frozen() -> ! {
+    loop {
+        let running = CHROMES.lock().unwrap().get(CANVAS_PROFILE.as_str()).filter(|c| c.ready).map(|c| c.generation);
+        if let Some(generation) = running {
+            let answer = call(&CANVAS_PROFILE, None, "Browser.getVersion", json!({}));
+            if tokio::time::timeout(FROZEN_AFTER, answer).await.is_err() {
+                eprintln!("[headless] the canvas Chromium stopped answering; closing it");
+                gone(&CANVAS_PROFILE, generation);
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+}
+
+/// A call on a canvas's page, told apart by its time when it ran out, since a command's own error may
+/// say anything.
+async fn on_page(call: impl std::future::Future<Output = automation::Reply>) -> Result<Value, Unrendered> {
+    let asked = tokio::time::Instant::now();
+    call.await.map_err(|e| {
+        if asked.elapsed() >= TIMEOUT {
+            Unrendered::TimedOut(format!("Chromium did not finish this canvas within {}s. Nothing was saved.", TIMEOUT.as_secs()))
+        } else {
+            Unrendered::Refused(e)
+        }
+    })
+}
+
+async fn render_in_tab(engine: &str, entry: &str, args: &Value, size: [u16; 2], capture: Option<&str>) -> Result<String, Unrendered> {
+    let mut slots = CANVAS_RENDERS.acquire_many(canvas_slots(args)).await.map_err(|e| Unrendered::Lost(e.to_string()))?;
+    let tab = NEXT_TAB.fetch_add(1, Ordering::SeqCst);
     let result = async {
+        create_tab(&CANVAS_PROFILE, "about:blank", Some(tab)).await.map_err(Unrendered::Lost)?;
+        touch(tab);
         tokio::time::timeout(TIMEOUT, async {
             while !live(tab) {
                 // Chromium exited first, so this tab never attaches.
@@ -335,10 +450,10 @@ pub(crate) async fn render_canvas(engine: &str, entry: &str, args: Value, size: 
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
             Ok(())
-        }).await.map_err(|_| "Canvas renderer did not attach")??;
-        automation::cdp(tab, "Emulation.setDeviceMetricsOverride", json!({
+        }).await.map_err(|_| Unrendered::Lost("Canvas renderer did not attach".into()))?.map_err(|e| Unrendered::Lost(e.into()))?;
+        on_page(automation::cdp(tab, "Emulation.setDeviceMetricsOverride", json!({
             "width": size[0], "height": size[1], "deviceScaleFactor": 1, "mobile": false,
-        })).await?;
+        }))).await?;
         let setup = r#"(() => {
             const meta = document.createElement('meta');
             meta.httpEquiv = 'Content-Security-Policy';
@@ -359,34 +474,50 @@ pub(crate) async fn render_canvas(engine: &str, entry: &str, args: Value, size: 
         } else {
             ""
         };
-        automation::eval(tab, &setup.replace("CAPTURE_POLICY", policy)).await?;
+        on_page(automation::eval(tab, &setup.replace("CAPTURE_POLICY", policy))).await?;
         if capture.is_some() {
-            automation::eval(tab, include_str!("../canvas_capture.generated.js")).await?;
+            on_page(automation::eval(tab, include_str!("../canvas_capture.generated.js"))).await?;
         }
 
-        automation::eval(tab, engine).await?;
-        let value = automation::eval(tab, &format!("CanvasAgent.{entry}(...{args})")).await?;
+        on_page(automation::eval(tab, engine)).await?;
+        let value = on_page(automation::eval(tab, &format!("CanvasAgent.{entry}(...{args})"))).await?;
         if let Some(format) = capture {
             // Waited for out here, so the wait never counts against a call's own time limit.
-            let _one = CANVAS_CAPTURE.lock().await;
-            let reply = if format == "pdf" {
-                automation::cdp(tab, "Page.printToPDF", json!({
-                    "printBackground": true, "preferCSSPageSize": true, "displayHeaderFooter": false
-                })).await?
-            } else {
-                automation::cdp(tab, "Emulation.setDefaultBackgroundColorOverride",
-                    json!({"color":{"r":0,"g":0,"b":0,"a":0}})).await?;
-                automation::cdp(tab, "Page.captureScreenshot", json!({
+            let turn = CANVAS_CAPTURE.lock().await;
+            let made = async {
+                if format == "pdf" {
+                    return on_page(automation::cdp(tab, "Page.printToPDF", json!({
+                        "printBackground": true, "preferCSSPageSize": true, "displayHeaderFooter": false
+                    }))).await;
+                }
+                on_page(automation::cdp(tab, "Emulation.setDefaultBackgroundColorOverride",
+                    json!({"color":{"r":0,"g":0,"b":0,"a":0}}))).await?;
+                on_page(automation::cdp(tab, "Page.captureScreenshot", json!({
                     "format":"png", "captureBeyondViewport":true,
                     "clip":{"x":0,"y":0,"width":value["width"],"height":value["height"],"scale":1}
-                })).await?
+                }))).await
             };
-            let bytes = reply["data"].as_str().ok_or("Missing canvas file")?;
+            tokio::pin!(made);
+            let reply = match tokio::time::timeout(CAPTURE_TURN, &mut made).await {
+                Ok(reply) => reply?,
+                Err(_) => {
+                    drop(turn);
+                    drop(slots.split(slots.num_permits() - 1));
+                    made.await?
+                }
+            };
+            let bytes = reply["data"].as_str().ok_or_else(|| Unrendered::Refused("Missing canvas file".into()))?;
             return Ok(json!({"data":{"bytes":bytes},"repaired":value["repaired"]}).to_string());
         }
-        value.as_str().map(str::to_owned).ok_or_else(|| "Missing Canvas renderer result".into())
+        value.as_str().map(str::to_owned).ok_or_else(|| Unrendered::Refused("Missing Canvas renderer result".into()))
     }.await;
-    close_tab(&CANVAS_PROFILE, tab).await?;
+    // A page that closed under its command refuses nothing.
+    let result = result.map_err(|e| match e {
+        Unrendered::TimedOut(_) => e,
+        _ if !live(tab) => Unrendered::Lost("Chromium closed while working on this canvas. Nothing was saved, so you can run the command again.".into()),
+        _ => e,
+    });
+    let _ = close_tab(&CANVAS_PROFILE, tab).await;
     result
 }
 
@@ -568,6 +699,12 @@ async fn chrome_for(session: &str) -> Result<(), String> {
         return Err(format!("{session:?} is not a session id"));
     }
     let asked = Instant::now();
+    let canvas = session == CANVAS_PROFILE.as_str();
+    if canvas {
+        if let Some(why) = canvas_down(&download::binary().await?) {
+            return Err(why);
+        }
+    }
     let mut failed = LAUNCH.lock().await;
     if ready() {
         return Ok(());
@@ -578,6 +715,10 @@ async fn chrome_for(session: &str) -> Result<(), String> {
     let exe = download::binary().await?;
     preflight(&exe).await?;
     start_sweep();
+    let profile = browser_dir().join(if canvas { "canvas-renderer" } else { session });
+    std::fs::create_dir_all(&profile).map_err(|e| format!("could not create {}: {e}", profile.display()))?;
+    let binary = installed(&exe);
+    let asked = tokio::time::Instant::now();
     // Chromium refuses to run as root with its sandbox, and a non-root user on
     // Ubuntu 23.10+ is refused the user namespaces it needs by AppArmor —
     // both measured on a real VPS. So the sandbox is tried where it can work
@@ -589,27 +730,42 @@ async fn chrome_for(session: &str) -> Result<(), String> {
     #[cfg(windows)]
     let root = false;
     let sandboxed = !root && !NO_SANDBOX.load(Ordering::Relaxed);
-    let launched = match launch(session, &exe, sandboxed).await {
+    let launched = match launch(session, &exe, &profile, sandboxed).await {
         Err(e) if sandboxed && e.contains("No usable sandbox") => {
             eprintln!("[headless] Chromium has no usable sandbox here; running it without one");
             NO_SANDBOX.store(true, Ordering::Relaxed);
-            launch(session, &exe, false).await
+            launch(session, &exe, &profile, false).await
         }
         other => other,
     };
-    if let Err(why) = &launched {
-        *failed = Some((session.to_string(), Instant::now(), why.clone()));
+    let mut down = CANVAS_DOWN.lock().unwrap();
+    match &launched {
+        Ok(()) => *down = None,
+        Err(why) => {
+            *failed = Some((session.to_string(), Instant::now(), why.clone()));
+            if canvas {
+                let again = asked.elapsed() >= TIMEOUT || down.as_ref().is_some_and(|d| d.binary == binary);
+                let wait = if again { RETRY_LATER } else { RETRY_SOON };
+                *down = Some(Down { at: Instant::now(), wait, binary, why: why.clone() });
+            }
+        }
     }
+    drop(down);
     launched
 }
 
-async fn launch(session: &str, exe: &Path, sandboxed: bool) -> Result<(), String> {
-    let profile = browser_dir().join(if session == CANVAS_PROFILE.as_str() { "canvas-renderer" } else { session });
-    std::fs::create_dir_all(&profile).map_err(|e| format!("could not create {}: {e}", profile.display()))?;
-    let (child, to_chrome, from_chrome, stderr) = spawn_chromium(exe, &profile, sandboxed)?;
+async fn launch(session: &str, exe: &Path, profile: &Path, sandboxed: bool) -> Result<(), String> {
+    let asked = tokio::time::Instant::now();
+    let (child, to_chrome, from_chrome, stderr) = spawn_chromium(exe, profile, sandboxed)?;
 
     let generation = GENERATION.fetch_add(1, Ordering::Relaxed);
     let (out, outgoing) = mpsc::channel::<Vec<u8>>();
+    // Before the reader starts, or a Chromium that exits at once is gone before it is listed and its
+    // calls wait out their time.
+    CHROMES.lock().unwrap().insert(
+        session.to_string(),
+        Chrome { generation, ready: false, out, _child: child, seen: Instant::now(), creating: VecDeque::new() },
+    );
     std::thread::spawn(move || {
         let mut pipe = to_chrome;
         for message in outgoing {
@@ -631,6 +787,10 @@ async fn launch(session: &str, exe: &Path, sandboxed: bool) -> Result<(), String
                         if buf.last() == Some(&0) {
                             buf.pop();
                         }
+                        // A closed one may have more to say, and its tabs are no longer this session's.
+                        if CHROMES.lock().unwrap().get(&owner).is_none_or(|c| c.generation != generation) {
+                            break;
+                        }
                         if let Ok(message) = serde_json::from_slice::<Value>(&buf) {
                             dispatch(&owner, &message);
                         }
@@ -640,10 +800,6 @@ async fn launch(session: &str, exe: &Path, sandboxed: bool) -> Result<(), String
             gone(&owner, generation);
         });
     }
-    CHROMES.lock().unwrap().insert(
-        session.to_string(),
-        Chrome { generation, ready: false, out, _child: child, seen: Instant::now(), creating: VecDeque::new() },
-    );
 
     let ready = async {
         call(session, None, "Browser.getVersion", json!({})).await?;
@@ -665,6 +821,10 @@ async fn launch(session: &str, exe: &Path, sandboxed: bool) -> Result<(), String
     .await;
     if let Err(e) = ready {
         CHROMES.lock().unwrap().remove(session);
+        // Whatever it printed meanwhile was not what stopped it.
+        if asked.elapsed() >= TIMEOUT {
+            return Err(format!("Chromium did not start: no answer within {}s", TIMEOUT.as_secs()));
+        }
         // The stderr reader may still hold the last chunk.
         tokio::time::sleep(Duration::from_millis(100)).await;
         let said = stderr.lock().unwrap().clone();
