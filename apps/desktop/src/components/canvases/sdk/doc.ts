@@ -332,37 +332,41 @@ export function reparent(doc: Document, id: string, parent: string | null, index
   return { ...doc, elements: [...rest.slice(0, at), ...moving, ...rest.slice(at)] };
 }
 
-/** The topmost frame on the page holding a point, which a new layer made there goes into. A locked one takes none. */
-function hostAt(doc: Document, page: string, at: Point) {
-  const frames = doc.elements.filter((l) => l.page === page && l.kind === "Frame" && !l.parent && !l.locked);
+/**
+ * The topmost frame on the page holding a point, which a new layer made there goes into. A locked
+ * or hidden one takes none. `turnedBack` undoes a frame's turn on the point.
+ */
+function hostAt(doc: Document, page: string, point: Point, turnedBack?: (frame: Layer, at: Point) => Point) {
+  const frames = doc.elements.filter((l) => l.page === page && l.kind === "Frame" && !l.parent && !l.locked && l.style.visibility !== "hidden");
   return [...frames].reverse().find((f) => {
-    const b = boxOf(f);
+    const b = boxOf(f), at = turnedBack ? turnedBack(f, point) : point;
     return at.x >= b.x && at.y >= b.y && at.x <= b.x + b.width && at.y <= b.y + b.height;
   });
 }
 
 /**
  * A layer made by a drawing tool pressed at `at`: the default size on a click, or `size` when
- * dragged, which may point any way. Shapes are vectors, named after the tool.
+ * dragged, which may point any way. Shapes are vectors, named after the tool. In a frame it counts
+ * from the frame's own corner, as if the frame had no border and no turn.
  */
-export function drawnLayer(doc: Document, page: string, tool: "Frame" | "Rectangle" | "Text" | ShapeTool, at: Point, size?: Point): Layer {
+export function drawnLayer(doc: Document, page: string, tool: "Frame" | "Rectangle" | "Text" | ShapeTool, at: Point, size?: Point, turnedBack?: (frame: Layer, at: Point) => Point): Layer {
   if (!isShapeTool(tool)) {
-    const layer = place(doc, page, tool, at, size);
+    const layer = place(doc, page, tool, at, size, turnedBack);
     if (size) {
       layer.style.width = Math.max(1, Math.abs(size.x)) + "px";
       layer.style.height = Math.max(1, Math.abs(size.y)) + "px";
     }
     return layer;
   }
-  const host = hostAt(doc, page, at);
+  const host = hostAt(doc, page, at, turnedBack);
   const layer = newShape(tool, page, host?.id ?? null, { x: at.x - (host?.x ?? 0), y: at.y - (host?.y ?? 0) }, size);
   layer.name = `${tool} ${doc.elements.filter((l) => l.name.startsWith(tool + " ")).length + 1}`;
   return layer;
 }
 
 /** A new layer at a page point, inside the topmost frame under it; `size` is a drag, which may point up or left. */
-export function place(doc: Document, page: string, kind: LayerKind, at: Point, size?: Point): Layer {
-  const host = hostAt(doc, page, at);
+export function place(doc: Document, page: string, kind: LayerKind, at: Point, size?: Point, turnedBack?: (frame: Layer, at: Point) => Point): Layer {
+  const host = hostAt(doc, page, at, turnedBack);
   // A drag up or left starts the layer where it ended.
   if (size) at = { x: at.x + Math.min(0, size.x), y: at.y + Math.min(0, size.y) };
   const layer = newLayer(kind, page, host?.id ?? null, Math.round(at.x - (host?.x ?? 0)), Math.round(at.y - (host?.y ?? 0)));
