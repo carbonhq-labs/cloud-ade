@@ -1270,6 +1270,42 @@ pub fn run() {
             #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux", windows)))]
             cef::browser_history,
             #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux", windows)))]
+            cef::browser_clear_data,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::passwords::browser_passwords,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::passwords::browser_password_answer,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::passwords::browser_vault,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::passwords::browser_vault_unlock,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::passwords::browser_vault_codes,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::passwords::browser_vault_reveal,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::passwords::browser_vault_action,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::passwords::browser_vault_save,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::passwords::browser_import_sources,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::passwords::browser_import,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::extensions::browser_extensions,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::extensions::browser_extension_look,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::extensions::browser_extension_add,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::extensions::browser_extension_action,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::extensions::browser_extension_buttons,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::extensions::browser_extension_press,
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            cef::extensions::browser_extension_popup,
+            #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux", windows)))]
             cef::browser_activate,
             #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux", windows)))]
             cef::browser_close,

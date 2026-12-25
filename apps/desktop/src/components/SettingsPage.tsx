@@ -49,7 +49,7 @@ import { SOUNDS_KEY } from "@/lib/soundPref";
 import { canSetRefreshRate, readRefreshRate, setHighRefreshRate } from "@/lib/refreshRate";
 import { chordFor, useShortcutOverrides } from "@/hooks/useShortcuts";
 import { type ManualCheck, updateFailure } from "@/hooks/useUpdater";
-import { downloadChromium, removeChromium, useChromium } from "@/lib/browser";
+import { clearBrowsingData, downloadChromium, removeChromium, useChromium } from "@/lib/browser";
 import { chromiumBusy, chromiumPercent, describeChromium } from "@/lib/chromium";
 import {
   cachedApps,
@@ -72,6 +72,8 @@ import WindowToolbar from "@/components/layout/WindowToolbar";
 import { SettingsHeaderSlot } from "@/components/settings/headerAction";
 import DevicesSettings from "@/components/settings/DevicesSettings";
 import HandoffSettings from "@/components/settings/HandoffSettings";
+import ExtensionsSettings from "@/components/settings/ExtensionsSettings";
+import PasswordsSettings from "@/components/settings/PasswordsSettings";
 import SettingRow from "@/components/settings/SettingRow";
 import MainFontRow from "@/components/settings/MainFontRow";
 import FontSizeRow from "@/components/settings/FontSizeRow";
@@ -216,6 +218,9 @@ export default function SettingsPage({
               <PanelSideRow value={panelSide} onChange={onPanelSideChange} />
               <SoundsRow />
               <BrowserRow />
+              <BrowsingDataRow />
+              <PasswordsSettings />
+              <ExtensionsSettings />
             </Section>
         </>,
         personalProfile: <>
@@ -793,6 +798,69 @@ function BrowserRow() {
       ) : (
         <Button id={id} variant="outline" size="sm" onClick={() => void downloadChromium()}>
           {status.state === "failed" ? "Retry" : "Download"}
+        </Button>
+      )}
+    </SettingRow>
+  );
+}
+
+/// Signs out of everything the in-app browser is signed in to, in every session.
+function BrowsingDataRow() {
+  const id = useId();
+  const status = useChromium();
+  const [state, setState] = useState<"idle" | "confirming" | "clearing" | "cleared">("idle");
+  const [error, setError] = useState<string | null>(null);
+
+  if (!status) return null;
+
+  const asking = state === "confirming" || state === "clearing";
+  return (
+    <SettingRow
+      id={id}
+      label="Browsing data"
+      description={
+        error ? (
+          <span className="text-destructive">{error}</span>
+        ) : asking ? (
+          "This signs you and your agents out of every site and clears history in every session. Downloaded files and saved passwords stay."
+        ) : state === "cleared" ? (
+          "Browsing data cleared."
+        ) : (
+          "Sign-ins, site data and history. Sign-ins are shared by every session."
+        )
+      }
+    >
+      {asking ? (
+        <CancelOrConfirm
+          verb="Clear"
+          busy={state === "clearing"}
+          onCancel={() => {
+            setState("idle");
+            setError(null);
+          }}
+          onConfirm={async () => {
+            setState("clearing");
+            setError(null);
+            try {
+              await clearBrowsingData();
+              setState("cleared");
+            } catch (e) {
+              setState("idle");
+              setError(String(e));
+            }
+          }}
+        />
+      ) : (
+        <Button
+          id={id}
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            setError(null);
+            setState("confirming");
+          }}
+        >
+          Clear
         </Button>
       )}
     </SettingRow>
