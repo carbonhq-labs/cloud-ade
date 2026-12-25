@@ -131,7 +131,8 @@ function Demo() {
           </Button>
         ))}
       </div>
-      <main className="settings-page">
+      {/* Room to scroll the last row clear of the theme bar in a small window. */}
+      <main className="settings-page" style={{ paddingBottom: 260 }}>
         <header className="settings-heading"><h1>Devices</h1></header>
         <div className="settings-body"><DevicesSettings key={picked} /></div>
       </main>
