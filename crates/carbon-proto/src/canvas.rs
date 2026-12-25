@@ -470,14 +470,13 @@ pub enum LayerAction {
         direction: String,
     },
     /// Restack a layer among its siblings. In auto layout this is also its place in the flow.
-    #[cfg_attr(feature = "clap", command(group(clap::ArgGroup::new("place").required(true).args(["to", "before", "after"]))))]
     Order {
         id: String,
         /// One step forward or backward, or all the way to the front or back.
-        #[cfg_attr(feature = "clap", arg(value_parser = ["forward", "backward", "front", "back"]))]
+        #[cfg_attr(feature = "clap", arg(value_parser = ["forward", "backward", "front", "back"], required_unless_present_any = ["before", "after"], conflicts_with_all = ["before", "after"]))]
         to: Option<String>,
         /// Place it just behind this sibling, or ahead of it in the flow.
-        #[cfg_attr(feature = "clap", arg(long, value_name = "SIBLING"))]
+        #[cfg_attr(feature = "clap", arg(long, value_name = "SIBLING", conflicts_with = "after"))]
         before: Option<String>,
         /// Place it just in front of this sibling, or next in the flow.
         #[cfg_attr(feature = "clap", arg(long, value_name = "SIBLING"))]

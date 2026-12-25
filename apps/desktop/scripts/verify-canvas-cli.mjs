@@ -418,7 +418,7 @@ try {
   run(["preview", "layer", "flip", row, "horizontal"]);
   run(["preview", "layer", "flip", word, "vertical"]);
   assert.deepEqual([row, word, second].map(key => draft().find(l => l.id === key).style).map(s => [s.scale, s.opacity]),
-    [["-1 1", undefined], ["1 -1", "40%"], [undefined, "40%"]]);
+    [["-1 1", "100%"], ["1 -1", "40%"], [undefined, "40%"]]);
   const flippedPng = await readFile(run(["preview", "screenshot", row, "--out", path.join(home, "flipped.png")]));
   run(["preview", "layer", "flip", row, "horizontal"]);
   assert.notDeepEqual(await readFile(run(["preview", "screenshot", row, "--out", path.join(home, "unflipped.png")])), flippedPng);
