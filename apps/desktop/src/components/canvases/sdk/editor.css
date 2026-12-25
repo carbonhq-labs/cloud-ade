@@ -271,6 +271,8 @@ button.cs-fold:hover { color: var(--foreground); }
 
 .cs-board { flex: 1; min-height: 0; cursor: default; }
 .cs-board:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+/* Focus handed to the board, not tabbed to (`focusBoard`); without a rule the browser draws its own. */
+.cs-board[data-focus-given] { outline: none; }
 .cs-board[data-tool="hand"],
 .cs-board[data-panning] { cursor: grab; }
 .cs-board[data-tool="Frame"],
