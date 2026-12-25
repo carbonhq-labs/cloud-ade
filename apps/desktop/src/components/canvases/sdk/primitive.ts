@@ -9,13 +9,14 @@ import {
   definePrimitive,
   live,
   matchesShortcut,
+  treeReorderMessage,
   type MoveDraft,
   type ResizeDraft,
   type ResizeHandle,
   type TreeReorderDraft,
   type Viewport,
 } from "@ui-sdk/core";
-import { degrees, duplicateLayer, usesFlow, type Document, type Layer, type LayerKind } from "@/components/canvases/document";
+import { degrees, duplicateLayer, pixels, resolve, usesFlow, type Document, type Layer, type LayerKind } from "@/components/canvases/document";
 import { copyLayers, ownSize, type PasteTarget } from "@/components/canvases/layerClipboard";
 import { toggleHidden } from "@/components/canvases/layerEdit";
 import { measureSelection, preservesFlow, selectionRoots, wrapLayers } from "@/components/canvases/layerSelection";
@@ -47,10 +48,12 @@ import {
   remove,
   reorder,
   reparent,
+  placeOfRow,
   rowsOf,
   shownRows,
   subtree,
   topmost,
+  underFrames,
   update,
   withBoxes,
   withPositions,
@@ -462,55 +465,68 @@ export const canvasEditor = definePrimitive({
       return { origin: { x: at.x + width / 2 + corner.x, y: at.y + height / 2 + corner.y }, turn };
     };
 
-    /** Where a frame's children start on the page once auto layout has run, and how wide a layer is, in a document not drawn yet. */
-    const laidOut = (doc: Document, frame: string | null, key: string, board: HTMLElement) => {
-      let start: Point = { x: 0, y: 0 };
+    /**
+     * A layer's size and `pageAt`, and `insideOf(frame).origin`, off a copy laid out for the purpose:
+     * for a document not drawn yet, and for layers the board leaves out because they are off screen.
+     */
+    const laidOut = (doc: Document, key: string, frame: string | null, board: HTMLElement) => {
       // The page gives a layer that hugs no room at all; at its right edge the copy gives none either.
-      doc = { ...doc, elements: doc.elements.map((l) => (l.parent ? l : { ...l, x: board.clientWidth })) };
-      const all = byId(doc);
-      const sizes = measureExport(doc, [key, ...(frame ? [frame] : [])].map((id) => all.get(id)!), board, "border", (drawn) => {
+      const copy = { ...doc, elements: doc.elements.map((l) => (l.parent ? l : { ...l, x: board.clientWidth })) };
+      const all = byId(copy);
+      let at: Point = { x: 0, y: 0 },
+        start: Point = { x: 0, y: 0 };
+      const sizes = measureExport(copy, [key, ...(frame ? [frame] : [])].map((id) => all.get(id)!), board, "border", (drawn) => {
+        const onPage = (id: string, r: DOMRect): Point => {
+          const root = rootOf(doc, id),
+            host = drawn.get(root)!.parentElement!.getBoundingClientRect();
+          return { x: (r.left + r.right) / 2 - host.left - board.clientWidth + byId(doc).get(root)!.x, y: (r.top + r.bottom) / 2 - host.top };
+        };
+        at = onPage(key, drawn.get(key)!.getBoundingClientRect());
         if (!frame) return;
         const mark = document.createElement("div");
         Object.assign(mark.style, { position: "absolute", left: "0", top: "0" });
         drawn.get(frame)!.append(mark);
-        start = mark.getBoundingClientRect();
+        start = onPage(frame, mark.getBoundingClientRect());
       }, (l) => {
         // The copy runs no component, so one that hugs its content has no size there.
         if (l.kind !== "React") return;
         const { width, height } = sizeOf(l.id);
-        return { width: width + "px", height: height + "px" };
+        return { ...(width && { width: width + "px" }), ...(height && { height: height + "px" }) };
       });
-      return { start, width: sizes.get(key)!.width };
+      const { width, height } = sizes.get(key)!;
+      return { at: { x: at.x - width / 2, y: at.y - height / 2 }, width, height, start };
     };
     /** The document with a layer moved to another parent and drawn the same there. An auto layout places it, so there only its angle and flip hold. */
     const movedInto = (key: string, parent: string | null, index: number): Document => {
       const { doc } = get(),
         l = layers().get(key)!;
       if (l.parent === parent) return reparent(doc, key, parent, index);
-      const { width, height } = sizeOf(key),
-        at = pageAt(key),
+      const board = context.element("board") as HTMLElement | null | undefined;
+      const now = board && (!element(key) || (parent && !element(parent))) ? laidOut(doc, key, parent, board) : undefined;
+      const { width, height } = element(key) || !now ? sizeOf(key) : now,
+        at = element(key) || !now ? pageAt(key) : now.at,
         to = insideTransform(doc, parent),
-        origin = parent ? insideOf(parent).origin : { x: 0, y: 0 };
+        origin = !parent ? { x: 0, y: 0 } : element(parent) || !now ? insideOf(parent).origin : now.start;
       const flow = !!parent && usesFlow(layers().get(parent));
       const turn = turnBetween(parentTransform(doc, key), to);
       const drawn = turns(turn) ? turnedOut(l, turn) : l;
-      let sized = flow ? drawn : ownSize(drawn, { width, height, turned: true }, doc.tokens);
+      // A layer that shows nothing, or a component not drawn yet, has no size to write down and keeps its own.
+      let sized = flow || !width || !height ? drawn : ownSize(drawn, { width, height, turned: true }, doc.tokens);
       const placed = (dx = 0, dy = 0) => {
         const centre = localDelta(to, at.x + width / 2 - origin.x - dx, at.y + height / 2 - origin.y - dy);
         const hundredths = (n: number) => Math.round(n * 100) / 100;
         return reparent(doc, key, parent, index, { ...sized, x: hundredths(centre.x - width / 2), y: hundredths(centre.y - height / 2) });
       };
       const next = placed();
-      const board = context.element("board") as HTMLElement | null | undefined;
-      const hugs = sizingOf(sized, "width", undefined) === "hug";
+      const hugs = !(pixels(resolve(sized.style.width, doc.tokens)) >= 0);
       // Taking a layer out of an auto layout closes the gap it leaves, which can move the frame it goes to.
       const shifts = !!parent && inFlow(doc, l) && [parent, ...ancestorsOf(doc, parent)].some((id) => inFlow(doc, layers().get(id)!));
       if (flow || !board || !(hugs || shifts)) return next;
-      const after = laidOut(next, parent, key, board);
+      const after = laidOut(next, key, parent, board);
       // A width that hugs wraps to the room its parent gives, so it is written down where that differs.
-      if (Math.abs(after.width - width) > 0.02) sized = { ...sized, style: { ...sized.style, width: Math.ceil(width * 100) / 100 + "px" } };
+      if (width && Math.abs(after.width - width) > 0.02) sized = { ...sized, style: { ...sized.style, width: Math.ceil(width * 100) / 100 + "px" } };
       if (!shifts) return placed();
-      const { start } = laidOut(doc, parent, key, board);
+      const { start } = now ?? laidOut(doc, key, parent, board);
       return placed(after.start.x - start.x, after.start.y - start.y);
     };
 
@@ -845,15 +861,37 @@ export const canvasEditor = definePrimitive({
       disabled: fixed,
       label,
     });
-    const tree = createTreeReorder(context, {
+    const holds = (key: string) => layers().get(key)?.kind === "Frame";
+    // Only a frame holds layers, and a file where anything else does won't open again. The SDK lets a
+    // row go under any other, so its draft is put right on the way into the store.
+    let stayed = false;
+    const nesting = {
+      store: { ...context.store, set: (patch: Partial<State>) => {
+        const draft = patch.reordering, now = get().reordering;
+        if (!draft) return context.store.set(patch);
+        const rows = underFrames(draft.rows, draft.keys, holds);
+        stayed = !!now && rows.length === now.rows.length && rows.every((r, i) => r.key === now.rows[i].key && r.depth === now.rows[i].depth);
+        if (!stayed) context.store.set({ ...patch, reordering: { ...draft, rows } });
+      } } as typeof context.store,
+      onDestroy: context.onDestroy,
+    };
+    const tree = createTreeReorder(nesting, {
       key: "rows",
       draft: "reordering",
       // A layer dropped into a closed frame opens it, so the reader sees where it went.
-      set: (_rows, { key, parent, index }) => commit(movedInto(key, parent, index)) && (reveal([key]), true),
+      set: (_rows, { key, parent, index }) => (!parent || (holds(parent) && !subtree(get().doc, [key]).has(parent))) && commit(movedInto(key, parent, index)) && (reveal([key]), true),
       indent: () => 14,
       preview: true,
       disabled: fixed,
       label,
+      // The SDK words a step from the rows it asked for, not from where they were put right to.
+      message: (said) => {
+        const draft = get().reordering;
+        if (said.type !== "move" || !draft) return treeReorderMessage(said);
+        if (stayed) return "";
+        const place = placeOfRow(draft.rows, draft.key);
+        return treeReorderMessage({ ...said, ...place, parent: place.parent && label(place.parent) });
+      },
     });
 
     /**

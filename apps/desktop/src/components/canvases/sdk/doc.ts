@@ -32,6 +32,31 @@ export function rowsOf(doc: Document, page: string): Row[] {
   return rows;
 }
 
+/** Where a row sits: its parent, and its place among that parent's children, from 1. */
+export function placeOfRow(rows: readonly Row[], key: string) {
+  const at = rows.findIndex((r) => r.key === key),
+    { depth } = rows[at];
+  let from = at;
+  while (from > 0 && rows[from - 1].depth >= depth) from--;
+  let end = at + 1;
+  while (end < rows.length && rows[end].depth >= depth) end++;
+  const beside = rows.slice(from, end).filter((r) => r.depth === depth);
+  return { parent: from ? rows[from - 1].key : undefined, level: depth + 1, position: beside.findIndex((r) => r.key === key) + 1, total: beside.length };
+}
+
+/** A drag's rows with the `moving` block taken out to the nearest layer that may hold it. */
+export function underFrames(rows: Row[], moving: readonly string[], holds: (key: string) => boolean): Row[] {
+  const at = rows.findIndex((r) => r.key === moving[0]);
+  let depth = rows[at].depth;
+  for (let i = at - 1; i >= 0 && depth > 0; i--) {
+    if (rows[i].depth >= depth) continue;
+    if (holds(rows[i].key)) break;
+    depth = rows[i].depth;
+  }
+  const by = rows[at].depth - depth;
+  return by ? rows.map((r, i) => (i >= at && i < at + moving.length ? { ...r, depth: r.depth - by } : r)) : rows;
+}
+
 /** A row as the layers panel draws it: whether it has children to fold, and whether they show. */
 export type ShownRow = Row & { parent: boolean; open: boolean };
 

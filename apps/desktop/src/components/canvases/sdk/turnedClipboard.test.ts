@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, it } from "vitest";
-import { newEffect, newLayer, type Document, type Layer } from "../document";
+import { newEffect, newLayer, readDocument, type Document, type Layer } from "../document";
 // @ts-expect-error Plain JS, shared with the agent bundle, with no declarations.
 import { execute } from "../documentCommands.js";
 import { pasteLayers, readLayers } from "../layerClipboard";
@@ -135,4 +135,48 @@ it("moves a frame with a layer an agent put in it, which the document stores ahe
     expect(next.elements.map((l) => l.id).sort()).toEqual([early.id, late.id, plain.id].sort());
     expect(byId(next).get(early.id)).toMatchObject({ name: "Early", parent: late.id, x: 5, y: 5 });
   }
+});
+
+/** The editor with a row for every layer, which a drag of one needs. */
+function withRows(document: Document) {
+  const edits: Document[] = [];
+  const { api, destroy } = canvasEditor({ id: "drops", document, onDocumentChange: (next) => void edits.push(next) });
+  for (const l of document.elements) api.tree.bind(window.document.body.appendChild(window.document.createElement("div")), l.id);
+  return { api, edits, destroy };
+}
+
+it("saves a canvas that opens again wherever a row is dropped", () => {
+  const depths = rowsOf(turned, "p").length;
+  let moved = 0;
+  for (const { id } of turned.elements)
+    for (let slot = 0; slot < depths; slot++)
+      for (const depth of [0, 1, 9]) {
+        const { api, edits, destroy } = withRows(turned);
+        api.tree.grab(id);
+        api.tree.place(slot, depth);
+        api.tree.drop();
+        destroy();
+        moved += edits.length;
+        for (const next of edits) expect(() => readDocument(JSON.stringify(next))).not.toThrow();
+      }
+  expect(moved).toBeGreaterThan(200);
+});
+
+it("puts a row beside a layer that is not a frame, never inside it", () => {
+  const rect = shapes[0], { api, edits, destroy } = withRows(turned);
+  const rows = rowsOf(turned, "p").filter((r) => r.key !== plain.id);
+  api.tree.grab(plain.id);
+  api.tree.place(rows.findIndex((r) => r.key === rect.id) + 1, 9);
+  api.tree.drop();
+  expect(byId(edits[0]).get(plain.id)!.parent).toBe(rect.parent);
+  // A call from code has no draft to put right, so it is refused.
+  expect(api.tree.move(other.id, plain.id, 9)).toBe(false);
+  expect(edits.length).toBe(1);
+  destroy();
+});
+
+it("leaves alone a size it has no way to measure", () => {
+  const half = make("Rectangle", "Half", outer, 20, 30, { width: "50%", height: "auto" });
+  const next = dropRow(half.id, null, { ...turned, elements: [...turned.elements, half] });
+  expect(byId(next).get(half.id)!.style).toMatchObject({ width: "50%", height: "auto" });
 });

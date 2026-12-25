@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { newLayer, type Document, type Layer } from "../document";
-import { boxOf, drawnLayer, duplicate, place, remove, reorder, reparent, rowsOf, shownRows, topmost, withBoxes, withPositions } from "./doc";
+import { boxOf, drawnLayer, duplicate, place, placeOfRow, remove, reorder, reparent, rowsOf, shownRows, topmost, underFrames, withBoxes, withPositions } from "./doc";
 
 const named = (layer: Layer, name: string) => ({ ...layer, name });
 const frame = named(newLayer("Frame", "p", null, 100, 50), "frame");
@@ -35,6 +35,16 @@ it("hides what sits under a closed layer, and keeps a carried block showing insi
   // A drag carrying `inner` shows it, by its own fold, though `frame` is closed; what follows hides again.
   const carried = [...rows.slice(0, 1), ...rows.slice(1, 3), { key: text.id, depth: 1 }, rows[3]];
   expect(shownRows(carried, new Set(), [inner.id, leaf.id]).map((r) => r.key)).toEqual([frame.id, inner.id, loose.id]);
+});
+
+it("takes a dragged block out of layers that hold nothing, with what is under it", () => {
+  const rows = [["frame", 0], ["rect", 1], ["moved", 2], ["inside", 3], ["last", 0]].map(([key, depth]) => ({ key: key as string, depth: depth as number }));
+  const depths = (holds: string[]) => underFrames(rows, ["moved", "inside"], (k) => holds.includes(k)).map((r) => r.depth).join("");
+  expect(depths(["frame", "rect"])).toBe("01230");
+  expect(depths(["frame"])).toBe("01120");
+  expect(depths([])).toBe("01010");
+  expect(placeOfRow(rows, "moved")).toEqual({ parent: "rect", level: 3, position: 1, total: 1 });
+  expect(placeOfRow(rows, "last")).toEqual({ parent: undefined, level: 1, position: 2, total: 2 });
 });
 
 it("drops keys an ancestor already carries", () => {

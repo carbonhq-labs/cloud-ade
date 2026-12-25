@@ -1,6 +1,6 @@
 import { clearAnnotations, readAnnotations } from "@/hooks/useAnnotations";
 import { settle } from "@ui-sdk/core/testing";
-import { newEffect, newLayer, type Document, type Layer } from "@/components/canvases/document";
+import { newEffect, newLayer, readDocument, type Document, type Layer } from "@/components/canvases/document";
 import { measureExport } from "@/components/canvases/measureExport";
 import { layerOrientation } from "@/components/canvases/canvasCamera";
 import { exportCode } from "@/components/canvases/codeExport";
@@ -2648,6 +2648,7 @@ export default () => {
       return l;
     };
     const put = async (layers: Layer[]) => {
+      api().select([]);
       api().write((d) => ({ ...d, elements: [...was.elements, ...layers] }));
       await frame();
       api().viewport.setViewport({ x: 100, y: -1080 * 0.83, zoom: 0.83 });
@@ -2669,6 +2670,8 @@ export default () => {
       });
       return seen.map((p) => ({ x: (p.x - world.left) / z, y: (p.y - world.top) / z }));
     };
+    // WebKit places boxes on whole pixels inside a turned frame, so a layer there shows up to 0.7px off.
+    const limit = / Chrome\//.test(navigator.userAgent) ? 0.05 : 1;
     type Corners = ReturnType<typeof corners>;
     const off = (a: Corners, b: Corners) => Math.max(...a.map((p, i) => Math.hypot(p.x - b[i].x, p.y - b[i].y)));
     /** The angle of the top edge and which way round the corners go, which is all auto layout leaves a layer. */
@@ -2693,9 +2696,9 @@ export default () => {
     };
 
     const hook = { d: "M0 0 L60 0 L60 20 L20 20 L20 50 L0 50 Z", width: 60, height: 50, fillRule: "nonzero" as const };
-    const outer = bordered(make("Frame", "Turned", null, 120, 1200, { width: "420px", height: "360px", rotate: "30deg", overflow: "visible" }), "6px", "Left");
-    const nested = make("Frame", "Mirrored", outer, 120, 90, { width: "240.5px", height: "200px", rotate: "20deg", scale: "-1 1", overflow: "visible" });
-    const flat = make("Frame", "Flat", null, 620, 1520, { width: "200px", height: "160px", overflow: "visible" });
+    const outer = bordered(make("Frame", "Turned", null, 120, 1200, { width: "420px", height: "360px", rotate: "30deg", overflow: "hidden" }), "6px", "Left");
+    const nested = make("Frame", "Mirrored", outer, 120, 90, { width: "240.5px", height: "200px", rotate: "20deg", scale: "-1 1", overflow: "hidden" });
+    const flat = make("Frame", "Flat", null, 620, 1520, { width: "200px", height: "160px", overflow: "hidden" });
     const line = make("Frame", "Line", null, 20, 1660, { width: "fit-content", height: "fit-content", display: "flex", flexDirection: "row", gap: "10px", padding: "12px" });
     const parts = [
       make("Rectangle", "Tilted", nested, 15, 25, { width: "90px", height: "33px", rotate: "10deg" }),
@@ -2707,7 +2710,7 @@ export default () => {
       make("Text", "Wrapped", nested, 10, 10, { width: "fit-content", rotate: "5deg" }, { text: "Long enough to wrap to more than one line in the frame that holds it" }),
       make("Text", "Loose", null, 620, 1740, { width: "max-content" }, { text: "As wide as its words" }),
     ];
-    const beside = make("Frame", "Beside", line, 0, 0, { width: "150px", height: "100px", overflow: "visible" });
+    const beside = make("Frame", "Beside", line, 0, 0, { width: "150px", height: "100px", overflow: "hidden" });
     await put([outer, nested, flat, line, ...parts, beside]);
     const start = doc();
     const [tilted, hooked, half, first, second, short, wrapped, loose] = parts;
@@ -2729,7 +2732,7 @@ export default () => {
     ] as const) {
       const before = corners(l.id);
       const done = await move(l.id, into?.id ?? null), by = off(before, corners(l.id));
-      ok(`a row moved ${what} leaves the layer in place`, done && by < 0.05, `off by ${by.toFixed(3)}px, ${find(l.id).style.width} wide`);
+      ok(`a row moved ${what} leaves the layer in place`, done && by < limit, `off by ${by.toFixed(3)}px, ${find(l.id).style.width} wide`);
       api().undo();
       await frame();
       ok("and one undo takes it back", doc() === start || JSON.stringify(doc()) === JSON.stringify(start));
@@ -2741,6 +2744,100 @@ export default () => {
     api().undo();
     await frame();
 
+    // Layers off screen have no element to measure. Their places are read before the view leaves.
+    const near = { x: 100, y: -1080 * 0.83, zoom: 0.83 }, away = { x: 100, y: 40_000, zoom: 0.83 };
+    const look = async (view: typeof near) => {
+      api().select([]);
+      api().viewport.setViewport(view);
+      await frame();
+      await frame();
+    };
+    const undrawn = (id: string) => !document.querySelector(`.cs-board [data-layer="${id}"]`);
+    const unseen = make("Frame", "Unseen", null, 300, 1900, { width: "560px", height: "160px", display: "flex", gap: "20px", padding: "20px", rotate: "20deg" });
+    const spacer = make("Rectangle", "Spacer", unseen, 0, 0, { width: "310px", height: "30px" });
+    const target = make("Frame", "Target", unseen, 0, 0, { width: "50%", height: "90px", rotate: "35deg", overflow: "hidden" });
+    const tilt = make("Frame", "Tilt", null, 640, 1300, { width: "200px", height: "160px", rotate: "25deg", scale: "-1 1" });
+    const words = make("Text", "Words", flat, 30, 30, { width: "fit-content" }, { text: "Never drawn before it moves" });
+    const share = make("Rectangle", "Share", tilt, 60, 60, { width: "50%", height: "25%" });
+    const hug = { id: "hugging-width", kind: "Radius", name: "Hug", value: "fit-content" } as unknown as Document["tokens"][number];
+    const solid = make("Rectangle", "Solid", null, 900, 1260, { width: "70px", height: "40px", rotate: "15deg" });
+    const named = make("Text", "Named", flat, 20, 60, { width: "@hugging-width" }, { text: "A width named by a token" });
+    api().write((d) => ({ ...d, tokens: [...d.tokens, hug], elements: [...d.elements, unseen, spacer, target, tilt, share, solid, named, words] }));
+    await look(near);
+    const listed = doc();
+    ok("a hugging text whose width is a token hugs", corners(named.id)[1].x - corners(named.id)[0].x > 100);
+    for (const [what, l, into, hidden] of [
+      ["a hugging text, off screen, onto the page", words, null, true],
+      ["a size in %, off screen, onto the page", share, null, true],
+      ["a layer into a turned frame in an auto layout, off screen", solid, target, true],
+      ["a layer out of an auto layout, off screen", spacer, tilt, true],
+      ["a text whose width is a token for hugging, onto the page", named, null, false],
+    ] as const) {
+      const before = corners(l.id);
+      if (hidden) await look(away);
+      const gone = !hidden || (await until(() => undrawn(l.id) && (!into || undrawn(into.id))));
+      const done = await move(l.id, into?.id ?? null);
+      await look(near);
+      const by = off(before, corners(l.id));
+      ok(`a row moved, ${what}, leaves the layer in place`, gone && done && by < limit, `off by ${by.toFixed(3)}px, ${find(l.id).style.width} wide`);
+      api().undo();
+      await frame();
+    }
+
+    // Only a frame holds layers: a file that says otherwise won't open again.
+    await openAll();
+    const opens = () => {
+      try {
+        readDocument(JSON.stringify(doc()));
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const indent = (name: string) => parseFloat(getComputedStyle(row(name)).paddingLeft);
+    const byRow = async (name: string, ...keys: string[]) => {
+      const r = row(name) as HTMLElement;
+      r.scrollIntoView({ block: "center" });
+      await frame();
+      (row(name) as HTMLElement).focus();
+      for (const k of keys) {
+        key(row(name), k);
+        await frame();
+      }
+    };
+    await look(near);
+    const wordsAt = corners(words.id);
+    await look(away);
+    await until(() => undrawn(words.id));
+    await byRow("Words", " ", "ArrowLeft", " ");
+    const keyed = find(words.id);
+    await look(near);
+    ok("a hugging text never drawn, moved with the keys alone, keeps its width", keyed.parent === null && parseFloat(keyed.style.width) !== 0 && off(wordsAt, corners(words.id)) < limit, `${keyed.style.width}, off by ${off(wordsAt, corners(words.id)).toFixed(3)}px`);
+    if (doc() !== listed) api().undo();
+    await frame();
+    api().write((d) => ({ ...d, elements: [...d.elements, make("Frame", "Carried", null, 900, 1900)] }));
+    await openAll();
+    // Carried is the last row; one up puts it over Named, a text in Flat, and back down is under it.
+    const lone = make("Rectangle", "Lone", null, 900, 1700);
+    api().write((d) => ({ ...d, elements: [...d.elements.filter((l) => l.name !== "Carried"), lone, make("Frame", "Carried", null, 900, 1900)] }));
+    await frame();
+    await byRow("Carried", " ", "ArrowRight");
+    const held2 = indent("Carried") === indent("Lone");
+    const said = [...document.querySelectorAll("[data-ui-sdk-announcer]")].some((el) => el.textContent!.includes("in Lone"));
+    await byRow("Carried", " ");
+    ok("→ does not take a row into a rectangle, or say that it did", held2 && !said && find(doc().elements.find((l) => l.name === "Carried")!.id).parent === null && opens());
+    const carried = row("Carried"), hold1 = center(carried);
+    const letGo = await hold(carried, hold1, 60, 3);
+    const shownIn = indent("Carried") === indent("Lone");
+    await letGo();
+    ok("a pointer drag shows no place inside a rectangle, and drops none", shownIn && layer("Carried").parent === null && opens());
+    const grips = center(row("Carried")), over = center(row("Lone"));
+    await drag(row("Carried"), grips, 60, over.y - grips.y - 2);
+    ok("the canvas opens again after any of them", opens());
+    api().write(() => start);
+    await frame();
+    await look(near);
+
     // The pointer's own way there: Second dragged by its row to the end of the list, then out to the page.
     await openAll();
     const held = row("Second"), last = [...document.querySelectorAll(".cs-row")].at(-1)!;
@@ -2748,21 +2845,22 @@ export default () => {
     await frame();
     const placed = corners(second.id), grip = center(held);
     await drag(held, grip, -60, center(last).y - grip.y + 14);
-    ok("a row dragged out of auto layout with the pointer leaves the layer in place", find(second.id).parent === null && off(placed, corners(second.id)) < 0.05,
+    ok("a row dragged out of auto layout with the pointer leaves the layer in place", find(second.id).parent === null && off(placed, corners(second.id)) < limit,
       `off by ${off(placed, corners(second.id)).toFixed(3)}px`);
     api().undo();
     await frame();
     ok("and one undo takes the drag back", JSON.stringify(doc()) === JSON.stringify(start));
 
+    const collapsed = (l: Layer, c: Corners) => !l.path && Math.min(off([c[0]], [c[1]]), off([c[0]], [c[2]])) < 1;
     const cases = Number(ask.get("cases")) || 60, bad: string[] = [];
-    let worst = 0, inLines = 0;
+    let worst = 0, inLines = 0, absent = 0;
     for (let n = 0; n < cases; n++) {
       const frames: Layer[] = [], all: Layer[] = [];
       for (let i = 0; i < 7; i++) {
         const parent = i < 2 ? null : one(frames), flow = random() < 0.35, angle = random() < 0.6 ? between(1, 359) : 0;
         const l = make("Frame", "F" + i, parent, between(0, 120) + (parent ? 0 : 200), between(20, 200) + (parent ? 0 : 1100), {
           width: flow && random() < 0.6 ? "fit-content" : between(120, 320) + one(["px", ".5px"]), height: flow && random() < 0.6 ? "fit-content" : between(100, 260) + "px",
-          rotate: angle + "deg", overflow: "visible", ...(random() < 0.4 && { scale: one(["-1 1", "1 -1", "-1 -1"]) }),
+          ...(parent && random() < 0.2 && { width: "60%" }), rotate: angle + "deg", overflow: "hidden", ...(random() < 0.4 && { scale: one(["-1 1", "1 -1", "-1 -1"]) }),
           ...(flow && { display: one(["flex", "flex", "grid"]), flexDirection: one(["row", "column"]), gap: between(0, 12) + "px", padding: between(0, 14) + "px", alignItems: one(["flex-start", "center", "stretch"]) }),
         });
         // `insideOf` counts a border only where the frames turn what is inside, all told (#212).
@@ -2782,22 +2880,30 @@ export default () => {
       const within = (id: string | null): boolean => !!id && (id === l.id || within(find(id).parent));
       const into = one([null, ...frames.filter((f) => f.id !== l.parent && !within(f.id)).map((f) => f.id)]);
       if (into === l.parent) continue;
-      const drawn = corners(l.id), done = await move(l.id, into), now = corners(l.id);
+      // Every third one moves with its layers off screen, where the board leaves out what it can.
+      const drawn = corners(l.id), hidden = n % 3 === 0;
+      // A width in % of an auto layout with none draws nothing, so there is nothing to keep in place.
+      if (collapsed(l, drawn)) continue;
+      if (hidden) await look(away);
+      if (hidden && undrawn(l.id)) absent++;
+      const done = await move(l.id, into);
+      if (hidden) await look(near);
+      const now = corners(l.id);
       if (flows(into)) {
         inLines++;
         const h = heading(drawn), k = heading(now), turn = Math.abs(((h.angle - k.angle + 540) % 360) - 180);
-        if (!done || doc().elements.find((x) => x.parent === into)!.id !== l.id || (!l.path && (turn > 0.05 || h.side !== k.side))) bad.push(`${n}: ${l.name} into a line`);
+        if (!done || doc().elements.find((x) => x.parent === into)!.id !== l.id || (!l.path && !collapsed(l, now) && (turn > 0.05 || h.side !== k.side))) bad.push(`${n}: ${l.name} into a line`);
       } else {
         const by = off(drawn, now);
         worst = Math.max(worst, by);
-        if (!done || by >= 0.05) bad.push(`${n}: ${l.name} (${l.kind}, ${l.style.width}) ${by.toFixed(2)}px${flows(l.parent) ? " out of a line" : ""}`);
+        if (!done || by >= limit) bad.push(`${n}: ${l.name} (${l.kind}, ${l.style.width}) ${by.toFixed(2)}px${flows(l.parent) ? " out of a line" : ""}`);
       }
       api().undo();
       await frame();
       if (JSON.stringify(doc()) !== JSON.stringify(before)) bad.push(`${n}: undo`);
     }
-    ok(`${cases} moves over random nested frames stay put, ${inLines} of them into auto layout`, !bad.length, `worst ${worst.toFixed(3)}px; ${bad.length} wrong ${bad.slice(0, 12).join("; ")}`);
-    api().write((d) => ({ ...d, elements: was.elements }));
+    ok(`${cases} moves over random nested frames stay put, ${inLines} of them into auto layout and ${absent} not drawn`, !bad.length && absent > 0, `worst ${worst.toFixed(3)}px; ${bad.length} wrong ${bad.slice(0, 12).join("; ")}`);
+    api().write(() => was);
     await frame();
   });
 
