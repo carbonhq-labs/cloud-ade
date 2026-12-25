@@ -57,7 +57,7 @@ import {
 } from "./doc";
 import { alignments, distances, shift, snapEdges, snapMove, union, type Line, type Rect } from "./guides";
 import { boardAngle, flipSelection, localDelta, localResize, parentTransform, snapProportionally } from "./transform";
-import { deeperAt, parentsOf, pickAt } from "./pick";
+import { besideAt, deeperAt, parentsOf, pickAt } from "./pick";
 import { foldWheel, stepsOf, wheelFrame } from "./wheelFrame";
 import { keepsStacking, MAX_LIFTED, onDevicePixels } from "./liftedDrafts";
 
@@ -826,14 +826,18 @@ export const canvasEditor = definePrimitive({
     /** The layer a board press on `key` picks; `deep`, as ⌘ asks, picks `key` itself. */
     const pick = (key: string, deep = false) => (deep ? key : pickAt(get().doc, get().selected, key));
 
-    // The deepest layer under the pointer, and whether ⌘ is held: the outline shows what a press would pick.
+    // The deepest layer under the pointer, and whether ⌘ is held: the outline shows what a press
+    // would pick, or under ⌥ what the distances run to.
     let over: string | null = null,
       deepHeld = false;
     function hoverPicked() {
-      const hovered = over && byId(get().doc).get(over)?.page === get().page ? pick(over, deepHeld) : null;
+      const { doc, page, selected, measuring } = get();
+      const on = over && byId(doc).get(over)?.page === page ? over : null;
+      const hovered = on && ((measuring && !deepHeld && besideAt(doc, selected, on)) || pick(on, deepHeld));
       if (get().hovered !== hovered) context.store.set({ hovered });
     }
     const holdDeep = (held: boolean) => {
+      if (deepHeld === held) return;
       deepHeld = held;
       if (over) hoverPicked();
     };
@@ -1087,13 +1091,13 @@ export const canvasEditor = definePrimitive({
     });
     // A layer selected anywhere, on the board or by an agent, opens its parents so its row shows.
     const unsubscribeFolds = context.store.subscribe((_, __, changed) => {
+      if (over && (changed.includes("selected") || changed.includes("measuring"))) hoverPicked();
       if (!changed.includes("selected")) return;
       reveal(get().selected);
       // Picking another layer leaves the component, however it was picked.
       const { selected } = get(),
         entered = enteredReact();
       if (entered && !selected.includes(entered)) context.store.set({ editing: null });
-      if (over) hoverPicked();
     });
     // ⌥ through a drag leaves a still copy of each dragged layer where it was, since that is where the
     // drop leaves the original. A clone of the drawn element, kept out of hit tests and the tree.
@@ -1181,6 +1185,8 @@ export const canvasEditor = definePrimitive({
         deepHeld = event.metaKey || event.ctrlKey;
         hoverPicked();
       },
+      /** Reads ⌘ off a pointer move: a key let go while another window had focus is never heard here. */
+      readDeep: (event: PointerEvent) => holdDeep(event.metaKey || event.ctrlKey),
       /** A double-click: selects one level deeper, or opens the pressed layer once it is the selected one. */
       enter(event: MouseEvent, key: string) {
         const { doc, selected, tool } = get();
@@ -1542,10 +1548,14 @@ export const canvasEditor = definePrimitive({
         wheel: (event, { api }) => {
           if (!(event.target as Element)?.closest(".ce-comment-box")) api.wheel(event as WheelEvent);
         },
-        keydown: (event, { api }) => {
-          // A focused layer's arrows move it; the board's own pan the view.
+        keydown: (event, { api, store }) => {
+          // A focused layer's arrows move the selected layer it is or sits in; the board's own pan the view.
           const layer = (event.target as Element | null)?.closest?.<HTMLElement>("[data-layer]");
-          if (layer) api.move.keydown(event as KeyboardEvent, api.pick(layer.dataset.layer!));
+          if (layer) {
+            const { doc, selected } = store.get(),
+              key = layer.dataset.layer!;
+            api.move.keydown(event as KeyboardEvent, [key, ...ancestorsOf(doc, key)].find((k) => selected.includes(k)) ?? api.pick(key));
+          }
           if (!event.defaultPrevented && !typing(event) && !(event.target as Element)?.closest(".ce-markup")) api.viewport.keydown(event as KeyboardEvent);
         },
         pointerdown: (e, { el, api, store }) => {
@@ -1569,7 +1579,10 @@ export const canvasEditor = definePrimitive({
           store.set({ editing: null, ...(!event.shiftKey && { selected: [] }) });
           api.lassoFrom(event, el);
         },
-        pointermove: (e, { api }) => void (api.followLasso(e as PointerEvent, false) || api.followDrawing(e as PointerEvent, false)),
+        pointermove: (e, { api }) => {
+          api.readDeep(e as PointerEvent);
+          if (!api.followLasso(e as PointerEvent, false)) api.followDrawing(e as PointerEvent, false);
+        },
         pointerup: (e, { api }) => void (api.followLasso(e as PointerEvent, true) || api.followDrawing(e as PointerEvent, true)),
         pointercancel: (_e, { api }) => {
           api.cancelDraw();

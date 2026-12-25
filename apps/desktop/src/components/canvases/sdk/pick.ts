@@ -23,6 +23,12 @@ export function deeperAt(doc: Document, selected: readonly string[], id: string)
   return path[path.findIndex((k) => selected.includes(k)) - 1];
 }
 
+/** What ⌥ measures to from a nested selection: the layer over `id` that sits beside it or beside a layer around it. */
+export function besideAt(doc: Document, selected: readonly string[], id: string): string | undefined {
+  const around = new Set(selected.flatMap((k) => ancestorsOf(doc, k)));
+  return pickable(doc, id).find((k) => around.has(byId(doc).get(k)?.parent ?? ""));
+}
+
 /** What Escape selects: each layer's parent, or nothing once every layer sits on the page. */
 export function parentsOf(doc: Document, selected: string[]): string[] {
   const layers = byId(doc);

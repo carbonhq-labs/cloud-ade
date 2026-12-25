@@ -19,7 +19,7 @@ The composer sits at the lower right. Pick a canvas conversation from its header
 
 Draw a vector with **Pen** (**P**). Click for a corner or drag for a curve. Hold **Shift** to constrain the angle and **Alt** to move a handle independently. Click the first point to close the shape, or press **Enter** or **Escape** to finish an open path. **Backspace** takes back the last point. **Pencil** (**Shift+P**) fits a curve to a freehand stroke. End near the start to close it.
 
-Double-click a vector or select it and press **Enter** to edit its points. Shift-click points or drag a selection inside the shape. Drag points and handles, or nudge selected points with the arrow keys (**Shift** for 10 px). Click a segment to add a point, double-click a point to switch between smooth and corner, or press **Delete** to remove selected points. Choose **Pen** and click an open endpoint to extend it. Press **Escape** to leave point editing.
+Double-click a vector or select it and press **Enter** to edit its points. One nested inside other layers takes a double-click per level first, or a **⌘-click** to select it. Shift-click points or drag a selection inside the shape. Drag points and handles, or nudge selected points with the arrow keys (**Shift** for 10 px). Click a segment to add a point, double-click a point to switch between smooth and corner, or press **Delete** to remove selected points. Choose **Pen** and click an open endpoint to extend it. Press **Escape** to leave point editing.
 
 Choose **Ask** (**C**) to give feedback. Click a layer, drag over an area, or use **Take a screenshot** for the visible board. Write a note for each selection. **Send** adds the batch to the active conversation’s draft. Review the annotations in the composer and send the message when ready.
 
@@ -35,7 +35,7 @@ Create a Vector layer from SVG path data with `layer add Vector PAGE --path "M0 
 
 A React layer runs a live component on the board. Ask the agent in a canvas conversation to add one. It writes the component through the canvas CLI.
 
-Click a React layer to select, move or resize it like any other layer. To use the component, double-click it or select it and press **Enter**. Press **Escape** or click outside it to go back to editing. Until you go in, clicks, drags and scrolling over the component work the canvas.
+Click a React layer to select, move or resize it like any other layer. To use the component, double-click it or select it and press **Enter**. A nested component must be selected first, as with vectors. Press **Escape** or click outside it to go back to editing. Until you go in, clicks, drags and scrolling over the component work the canvas.
 
 The component can import browser-compatible npm packages by name. Packages load from esm.sh, so they need a network connection. React itself is built in and works offline. Tailwind classes work without setup, and so do CSS imports from npm such as `import "react-day-picker/style.css"`.
 

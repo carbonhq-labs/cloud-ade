@@ -409,12 +409,28 @@ export async function runChecks({
     await click(board);
     await click(label, { metaKey: true });
     ok("⌘-click selects the deepest", picked() === "Card label", picked());
+    pointer(elOf("Card"), "pointerover", 0, 0);
+    key(window, "Alt");
+    await frame();
+    const [c, l] = [elOf("Card"), label].map((el) => el.getBoundingClientRect());
+    const gaps = shown('.cs-guide[data-kind="measure"]').map((g) => Number(g.dataset.label));
+    const want = [l.left - c.left, c.right - l.right, l.top - c.top, c.bottom - l.bottom].map((n) => n / zoom());
+    ok("⌥ measures to the layer beside a nested one", hovers("Card") && gaps.length === 4 && gaps.every((g, i) => Math.abs(g - want[i]) <= 1), `${gaps} (want ${want.map(Math.round)})`);
+    key(window, "Alt", {}, "keyup");
     const climb: string[] = [];
     for (let i = 0; i < 4; i++) {
       await escape();
       climb.push(picked());
     }
     ok("Escape climbs to the parent, then clears", climb.join(">") === "Inner>Outer>Home>", climb.join(">"));
+    await click(label);
+    await escape();
+    const [homeX, outerX] = [layer("Home").x, layer("Outer").x];
+    key(label, "ArrowRight", { altKey: true });
+    await frame();
+    ok("⌥→ from a focused text moves the selected frame around it", layer("Home").x === homeX + 1 && layer("Outer").x === outerX, `Home x ${homeX}→${layer("Home").x}, Outer x ${outerX}→${layer("Outer").x}`);
+    key(board, "z", { metaKey: true });
+    await frame();
     await click(elOf("Title"));
     await click(label, { shiftKey: true });
     ok("shift-click adds the outer layer", api().view().selected.join() === [layer("Title").id, layer("Outer").id].join(), picked());

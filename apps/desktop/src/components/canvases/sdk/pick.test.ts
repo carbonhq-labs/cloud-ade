@@ -2,7 +2,7 @@
 import { applyAttrs, attrs, bind } from "@ui-sdk/core/renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { newLayer, type Document, type Layer } from "../document";
-import { deeperAt, parentsOf, pickAt } from "./pick";
+import { besideAt, deeperAt, parentsOf, pickAt } from "./pick";
 import { canvasEditor } from "./primitive";
 
 const make = (id: string, kind: Layer["kind"], parent: string | null, more: Partial<Layer> = {}): Layer => ({ ...newLayer(kind, "p", parent, 0, 0), id, name: id, ...more });
@@ -46,6 +46,14 @@ it("goes from layers to their parents, and from the page to nothing", () => {
   expect(parentsOf(doc, ["label", "note"])).toEqual(["row", "note"]);
   expect(parentsOf(doc, ["card", "label"])).toEqual(["screen"]);
   expect(parentsOf(doc, ["screen", "note"])).toEqual([]);
+});
+
+it("measures to the layer beside a nested selection, or beside a layer around it", () => {
+  expect(besideAt(doc, ["label"], "icon")).toBe("icon");
+  expect(besideAt(doc, ["label"], "row")).toBe("row");
+  expect(besideAt(doc, ["label"], "title")).toBe("title");
+  expect(besideAt(doc, ["title"], "icon")).toBe("card");
+  expect(besideAt(doc, ["note"], "icon")).toBeUndefined();
 });
 
 function draw() {
@@ -156,9 +164,41 @@ it("outlines what a press would pick, as ⌘ and the selection change it", () =>
   expect(hovered()).toBeNull();
 });
 
-it("⌥ with an arrow moves the selected layer, not the focused one inside it", () => {
+it("⌥ over a nested sibling outlines it to measure, while a click still picks the outer layer", () => {
+  const alt = (type: string) => window.dispatchEvent(new KeyboardEvent(type, { key: "Alt" }));
+  b.click(b.els.label, { metaKey: true });
+  b.fire(b.els.icon, "pointerover");
+  expect(b.editor.get().hovered).toBe("card");
+  alt("keydown");
+  expect(b.editor.get().hovered).toBe("icon");
+  alt("keyup");
+  expect(b.editor.get().hovered).toBe("card");
+  b.click(b.els.icon);
+  expect(b.selected()).toEqual(["card"]);
+});
+
+it("reads ⌘ off each pointer move, and writes nothing on one that changes nothing", () => {
+  b.fire(b.els.label, "pointerover");
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Meta" }));
+  window.dispatchEvent(new Event("blur"));
+  expect(b.editor.get().hovered).toBe("card");
+  b.fire(b.els.label, "pointermove", { metaKey: true });
+  expect(b.editor.get().hovered).toBe("label");
+  const before = b.editor.get();
+  b.fire(b.els.label, "pointermove", { metaKey: true });
+  expect(b.editor.get()).toBe(before);
+  b.fire(b.els.label, "pointermove");
+  expect(b.editor.get().hovered).toBe("card");
+});
+
+it("⌥ with an arrow moves the selected layer around the focused one, up to the top-level frame", () => {
+  const nudge = () => b.els.label.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true, cancelable: true }));
+  const xs = () => ["screen", "card", "label"].map((id) => b.editor.get().doc.elements.find((l) => l.id === id)!.x);
   b.click(b.els.label);
-  b.els.label.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true, cancelable: true }));
-  const x = (id: string) => b.editor.get().doc.elements.find((l) => l.id === id)!.x;
-  expect([x("card"), x("label")]).toEqual([1, 0]);
+  nudge();
+  expect(xs()).toEqual([0, 1, 0]);
+  b.escape();
+  expect(b.selected()).toEqual(["screen"]);
+  nudge();
+  expect(xs()).toEqual([1, 1, 0]);
 });
