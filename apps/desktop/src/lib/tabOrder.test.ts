@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { moveKey, reconcile, conversationAt } from "./tabOrder";
+import { conversationAt, forgetClosedPages, moveKey, popClosedTab, pushClosedTab, reconcile } from "./tabOrder";
 
 describe("reconcile", () => {
   it("keeps the reader's order and appends what is new", () => {
@@ -53,5 +53,18 @@ describe("a conversation dragged along a shared row", () => {
     const task = [{ key: "conv:a", sibling: true }, { key: "chat" }, { key: "diff" }, { key: "conv:t2", sibling: true }];
     expect(conversationAt(task, "conv:t2", 1)).toBe(1);
     expect(conversationAt(task, "conv:t2", 3)).toBe(2);
+  });
+});
+
+describe("clearing browsing data", () => {
+  it("forgets closed web pages in every session and keeps closed files", () => {
+    const page = { url: "https://example.com/", title: "Example", favicon: "" };
+    pushClosedTab("a", { key: "file:/x.ts" });
+    pushClosedTab("a", { key: "page:1", page });
+    pushClosedTab("b", { key: "page:2", page });
+    forgetClosedPages();
+    expect(popClosedTab("a")).toEqual({ key: "file:/x.ts" });
+    expect(popClosedTab("a")).toBeUndefined();
+    expect(popClosedTab("b")).toBeUndefined();
   });
 });
