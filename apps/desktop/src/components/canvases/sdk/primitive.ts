@@ -55,7 +55,8 @@ import {
   type ShownRow,
 } from "./doc";
 import { alignments, distances, shift, snapEdges, snapMove, union, type Line, type Rect } from "./guides";
-import { boardAngle, flipSelection, localDelta, localResize, parentTransform, snapProportionally } from "./transform";
+import { boardAngle, boardDelta, flipSelection, insideTransform, localDelta, localResize, parentTransform, snapProportionally, turns, type Turn } from "./transform";
+import { borders } from "./frameClip";
 import { foldWheel, stepsOf, wheelFrame } from "./wheelFrame";
 import { keepsStacking, MAX_LIFTED, onDevicePixels } from "./liftedDrafts";
 
@@ -401,16 +402,41 @@ export const canvasEditor = definePrimitive({
       return el && r && frameFrom(key, r, el.offsetWidth, el.offsetHeight);
     };
 
+    /** A layer's size before any rotation, with the fraction `offsetWidth` rounds off, which moves its centre. */
+    const sizeOf = (key: string) => {
+      const el = element(key),
+        css = el && getComputedStyle(el),
+        b = boxOf(layers().get(key)!, measured.get(key));
+      return { width: parseFloat(css?.width ?? "") || b.width, height: parseFloat(css?.height ?? "") || b.height };
+    };
     /**
-     * A layer's corner on the page, off the document so it is exact at any zoom. Only an auto layout
-     * child is measured, since the document does not say where it sits.
+     * The corner of a layer's `frameOf` box, off the document so it is exact at any zoom. Only an
+     * auto layout child is measured, since the document does not say where it sits.
      */
     const pageAt = (key: string): Point => {
       const l = layers().get(key)!;
       const f = inFlow(get().doc, l) ? frameOf(key) : undefined;
-      if (f) return { x: f.left, y: f.top };
-      const from = l.parent ? pageAt(l.parent) : { x: 0, y: 0 };
-      return { x: from.x + l.x, y: from.y + l.y };
+      if (f) {
+        const { width, height } = sizeOf(key);
+        return { x: f.left + (f.width - width) / 2, y: f.top + (f.height - height) / 2 };
+      }
+      if (!l.parent) return { x: l.x, y: l.y };
+      const { origin: from, turn } = insideOf(l.parent);
+      if (!turn) return { x: from.x + l.x, y: from.y + l.y };
+      const { width, height } = sizeOf(key);
+      const centre = boardDelta(turn, l.x + width / 2, l.y + height / 2);
+      return { x: from.x + centre.x - width / 2, y: from.y + centre.y - height / 2 };
+    };
+    /** Where a frame's children start on the page, and how it and the frames round it turn them, if they do. */
+    const insideOf = (key: string): { origin: Point; turn?: Turn } => {
+      const { doc } = get(),
+        at = pageAt(key),
+        turn = insideTransform(doc, key);
+      if (!turns(turn)) return { origin: at };
+      const { width, height } = sizeOf(key),
+        border = borders(layers().get(key)!.effects, doc.tokens);
+      const corner = boardDelta(turn, (border?.l ?? 0) - width / 2, (border?.t ?? 0) - height / 2);
+      return { origin: { x: at.x + width / 2 + corner.x, y: at.y + height / 2 + corner.y }, turn };
     };
 
     type Look = { rect: Rect; width: number; height: number };
@@ -1402,8 +1428,8 @@ export const canvasEditor = definePrimitive({
       copies: () => get().selected.length > 0 && !get().editing && get().tool !== "Ask",
       /** The selection as clipboard text, each top-level layer placed and sized as it shows on the page. */
       copy: () => copyLayers(get().doc, get().selected, (id) => {
-        const { width, height } = frameOf(id) ?? boxOf(layers().get(id)!, measured.get(id));
-        return { ...pageAt(id), width, height };
+        const turn = parentTransform(get().doc, id);
+        return { ...pageAt(id), ...sizeOf(id), ...(turns(turn) && { turn }) };
       }),
       /**
        * Where a paste goes: into the one selected frame, else beside the selection, else onto the
@@ -1417,7 +1443,8 @@ export const canvasEditor = definePrimitive({
         const parent = (into ? first.id : first?.parent) ?? null;
         if (parent) {
           const f = frameOf(parent);
-          return { page, parent, flow: usesFlow(layers().get(parent)), origin: pageAt(parent), area: f && { left: f.left, top: f.top, right: f.left + f.width, bottom: f.top + f.height } };
+          const inside = insideOf(parent), { x, y } = inside.origin;
+          return { page, parent, flow: usesFlow(layers().get(parent)), ...inside, area: f && { left: x, top: y, right: x + f.width, bottom: y + f.height } };
         }
         const board = context.element("board") as HTMLElement | null | undefined;
         return { page, parent, origin: { x: 0, y: 0 },

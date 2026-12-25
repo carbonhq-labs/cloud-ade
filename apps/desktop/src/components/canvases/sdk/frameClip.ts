@@ -27,7 +27,7 @@ const flatFilters = new Set(["brightness", "contrast", "grayscale", "hue-rotate"
 type Sides = { t: number; r: number; b: number; l: number };
 
 /** Each side's border width as the board draws it: the first enabled Border naming that side wins. */
-function borders(effects: Effect[], tokens: Token[]): Sides | null {
+export function borders(effects: Effect[], tokens: Token[]): Sides | null {
   const out: Partial<Sides> = {};
   for (const effect of effects) {
     if (!effect.enabled || effect.kind !== "Border") continue;
