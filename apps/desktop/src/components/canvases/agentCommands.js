@@ -2,7 +2,7 @@ import { importHtml } from "./htmlImport.js";
 import sansFaces from "../../assets/fonts/carbon-sans.css?inline";
 import legacySansFaces from "@fontsource-variable/geist/index.css?inline";
 import monoFaces from "@fontsource-variable/geist-mono/index.css?inline";
-import { boardLayerStyle, degrees, duplicateLayer, localCssValue, readDocument, savedContent, usesFlow } from "./document";
+import { boardLayerStyle, degrees, duplicateLayer, editedContent, localCssValue, readDocument, usesFlow } from "./document";
 import { checkCanvasImportSize } from "./canvasSave";
 import { execute } from "./documentCommands";
 import { alignedOffset, columnsValue, flipVector, flowOf, gapPatch, paddingPatch, padPatch, rotated, sizingOf, switchFlow, withSizing } from "./layoutModel";
@@ -23,9 +23,7 @@ function requireValue(ok, message) {
 }
 
 function result(raw, doc, data) {
-  const content = savedContent(raw, doc);
-  readDocument(content);
-  return JSON.stringify({ data, content });
+  return JSON.stringify({ data, content: editedContent(raw, doc) });
 }
 
 function selected(doc, id) {

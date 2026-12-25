@@ -1,7 +1,10 @@
 use anyhow::{ensure, Context, Result};
+use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 use sha2::{Digest, Sha256};
 use std::{
+    borrow::Cow,
     collections::{HashMap, VecDeque},
+    io::{Read, Write},
     ops::Range,
 };
 
@@ -26,17 +29,53 @@ fn hash(text: &str) -> Hash {
     Sha256::digest(text.as_bytes()).into()
 }
 
+/// Text a step holds, gzipped where the step would otherwise pass its canvas's limit.
+enum Text {
+    Plain(String),
+    Gzip(Vec<u8>),
+}
+
+impl Text {
+    fn stored(&self) -> usize {
+        match self {
+            Text::Plain(text) => text.len(),
+            Text::Gzip(bytes) => bytes.len(),
+        }
+    }
+
+    fn open(&self) -> Result<Cow<'_, str>> {
+        Ok(match self {
+            Text::Plain(text) => text.into(),
+            Text::Gzip(bytes) => {
+                let mut text = String::new();
+                GzDecoder::new(&bytes[..]).read_to_string(&mut text)?;
+                text.into()
+            }
+        })
+    }
+
+    fn gzip(&mut self) {
+        let Text::Plain(text) = self else { return };
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+        let packed = encoder.write_all(text.as_bytes()).and_then(|()| encoder.finish());
+        // Embedded images hardly shrink, and one that grew is better left alone.
+        if let Some(bytes) = packed.ok().filter(|bytes| bytes.len() < text.len()) {
+            *self = Text::Gzip(bytes);
+        }
+    }
+}
+
 /// Text that differs between two files, with where it starts in each.
 struct Span {
     before: usize,
     after: usize,
-    removed: String,
-    inserted: String,
+    removed: Text,
+    inserted: Text,
 }
 
 impl Span {
     fn cost(&self) -> usize {
-        self.removed.len() + self.inserted.len() + size_of::<Span>()
+        self.removed.stored() + self.inserted.stored() + size_of::<Span>()
     }
 }
 
@@ -202,8 +241,8 @@ impl Step {
             Span {
                 before: start + o.start + skip,
                 after: start + n.start + skip,
-                removed: o_text[skip..o_text.len() - end].to_owned(),
-                inserted: n_text[skip..n_text.len() - end].to_owned(),
+                removed: Text::Plain(o_text[skip..o_text.len() - end].to_owned()),
+                inserted: Text::Plain(n_text[skip..n_text.len() - end].to_owned()),
             }
         };
         // One command can touch layers at both ends of the file, so keep only the lines that differ.
@@ -220,11 +259,19 @@ impl Step {
         if spans.is_empty() || spans.iter().map(Span::cost).sum::<usize>() > whole {
             spans = vec![span(0..old.len(), 0..new.len())];
         }
-        Step {
+        let mut step = Step {
             spans,
             before: hash(before),
             after: hash(after),
+        };
+        // An older file's first edit rewrites every line, and would be dropped by the edit after it.
+        if step.cost() > CANVAS_BYTES {
+            for span in &mut step.spans {
+                span.removed.gzip();
+                span.inserted.gzip();
+            }
         }
+        step
     }
 
     fn cost(&self) -> usize {
@@ -244,8 +291,8 @@ impl Step {
                 (span.after, &span.inserted, &span.removed)
             };
             out.push_str(&raw[copied..at]);
-            out.push_str(new);
-            copied = at + old.len();
+            out.push_str(&new.open()?);
+            copied = at + old.open()?.len();
         }
         out.push_str(&raw[copied..]);
         Ok(out)
@@ -514,11 +561,36 @@ mod tests {
         assert_eq!(history.preview(&key("a"), "2", false).unwrap(), "1");
     }
 
+    /// Text gzip cannot bring under a limit. It only looks 32 KB back, so one random megabyte can repeat.
+    fn noise(megabytes: usize) -> String {
+        let mut random = Random(7);
+        let text: String = (0..1 << 20)
+            .map(|_| (b'!' + random.below(94) as u8) as char)
+            .collect();
+        text.repeat(megabytes)
+    }
+
+    #[test]
+    fn converting_an_older_file_stays_undoable_after_the_next_edit() {
+        let older = layers(0..60_000, "#336699");
+        let converted = older.replace("\n      ", "").replace("\n        ", "");
+        let edited = converted.replacen("#336699", "#ffffff", 1);
+        assert!(older.len() + converted.len() > CANVAS_BYTES);
+        let mut history = Histories::default();
+        record(&mut history, "a", &older, &converted);
+        record(&mut history, "a", &converted, &edited);
+        assert!(history.preview(&key("a"), &edited, false).unwrap() == converted);
+        history.advance(&key("a"), false);
+        assert!(history.preview(&key("a"), &converted, false).unwrap() == older);
+        history.advance(&key("a"), false);
+        assert!(history.preview(&key("a"), &older, true).unwrap() == converted);
+    }
+
     #[test]
     fn an_oversize_edit_can_still_be_undone() {
         let mut history = Histories::default();
         record(&mut history, "a", "", "previous");
-        let huge = "z".repeat(TOTAL_BYTES + 1);
+        let huge = noise(80);
         record(&mut history, "a", "previous", &huge);
         assert_eq!(history.canvases[&key("a")].steps.len(), 1);
         assert_eq!(
@@ -559,9 +631,9 @@ mod tests {
         let photo = "iVBORw0K".repeat(64 << 10);
         let file = |x: usize, opacity: usize| {
             let layer = |id: &str| {
-                format!("    {{\"id\":\"{id}\",\"x\":{x},\"image\":\"{photo}{id}\",\"opacity\":\"{opacity}%\"}}")
+                format!("{{\"id\":\"{id}\",\n\"x\":{x},\"image\":\"{photo}{id}\",\"opacity\":\"{opacity}%\"\n}}")
             };
-            format!("{{\n  \"elements\": [\n{},\n{}\n  ]\n}}\n", layer("a"), layer("b"))
+            format!("{{\n  \"elements\": [\n{}\n,{}\n  ]\n}}\n", layer("a"), layer("b"))
         };
         let (before, after) = (file(1, 100), file(25, 5));
         let step = Step::new(&before, &after);
@@ -575,7 +647,7 @@ mod tests {
         let step = Step::new("café ☕ au lait", "café 🍵 au lait");
         let span = &step.spans[0];
         assert_eq!(
-            (span.removed.as_str(), span.inserted.as_str()),
+            (&*span.removed.open().unwrap(), &*span.inserted.open().unwrap()),
             ("☕", "🍵")
         );
         let step = Step::new("aé", "aè");
@@ -750,7 +822,7 @@ mod tests {
         for name in &names {
             record(&mut history, name, "a", "b");
         }
-        let huge = "z".repeat(TOTAL_BYTES + 1);
+        let huge = noise(80);
         record(&mut history, "huge", "", &huge);
         record(&mut history, "small 0", "b", "c");
         assert_eq!(history.preview(&key("small 0"), "c", false).unwrap(), "b");

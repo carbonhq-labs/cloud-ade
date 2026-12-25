@@ -823,6 +823,12 @@ var CanvasAgent = (function(exports) {
 		}
 		return result.join(" ");
 	}
+	var saved = "(?:0|-?(?:[1-9]\\d{0,11}(?:\\.\\d{0,2}[1-9])?|0\\.\\d{0,2}[1-9]))";
+	var savedPath = new RegExp(`^M${saved} ${saved}(?: [ML]${saved} ${saved}| C${saved}(?: ${saved}){5}| Z(?= M|$))*$`);
+	/** Whether `normalizePath` would return `d` as it is, told without rebuilding it where it can be. */
+	function isNormalizedPath(d) {
+		return typeof d === "string" && d.length <= 5e5 && savedPath.test(d) || normalizePath(d) === d;
+	}
 	function parsePath(d) {
 		const paths = [];
 		let sub, last;
@@ -1288,23 +1294,54 @@ var CanvasAgent = (function(exports) {
 	function validPath(l, normalized) {
 		if (l.kind !== "Vector") return !Object.hasOwn(l, "path");
 		const p = l.path;
-		return p && [p.width, p.height].every((n) => Number.isFinite(n) && n > 0) && pixels(l.style.width) === p.width && pixels(l.style.height) === p.height && ["nonzero", "evenodd"].includes(p.fillRule) && (normalized.has(p.d) || normalizePath(p.d) === p.d && !!normalized.add(p.d));
+		return p && [p.width, p.height].every((n) => Number.isFinite(n) && n > 0) && pixels(l.style.width) === p.width && pixels(l.style.height) === p.height && ["nonzero", "evenodd"].includes(p.fillRule) && (normalized.has(p.d) || isNormalizedPath(p.d) && !!normalized.add(p.d));
 	}
 	function readDocument(raw) {
-		const doc = JSON.parse(raw);
-		if (doc?.version !== 1 || !Array.isArray(doc.elements)) throw Error("Unsupported canvas format.");
+		return checkDocument(JSON.parse(raw));
+	}
+	/**
+	* The text of a document edited from `raw`, which `readDocument` has already accepted. Checks the
+	* layers whose saved text the edit changed, and the pages, tokens, ids and parents of them all.
+	*/
+	function editedContent(raw, doc) {
+		const before = new Map(JSON.parse(raw).elements.map((l) => [l.id, l]));
+		const changed = [];
+		for (const layer of doc.elements) {
+			const text = JSON.stringify(layer);
+			if (text !== JSON.stringify(before.get(layer.id))) changed.push(JSON.parse(text));
+		}
+		const { elements, ...rest } = doc;
+		checkDocument({
+			...JSON.parse(JSON.stringify(rest)),
+			elements
+		}, changed);
+		return changed.length ? canvasContent(doc) : savedContent(raw, doc);
+	}
+	function addPages(doc) {
 		doc.pages ??= [{
 			id: "page-1",
 			name: "Page 1",
 			background: "#282828"
 		}];
 		doc.tokens ??= [];
+	}
+	function addPinFields(doc) {
+		for (const page of doc.pages) for (const pin of page.comments ?? []) {
+			pin.status ??= "open";
+			pin.replies ??= [];
+			pin.author ??= null;
+			pin.timestamp ??= null;
+		}
+	}
+	function checkDocument(doc, unchecked = doc?.elements) {
+		if (doc?.version !== 1 || !Array.isArray(doc.elements)) throw Error("Unsupported canvas format.");
+		addPages(doc);
 		const validId = (id) => typeof id === "string" && id.length > 0;
 		const strings = (record) => record != null && typeof record === "object" && !Array.isArray(record) && Object.values(record).every((v) => typeof v === "string");
 		const unique = (items) => new Set(items.map((i) => i.id)).size === items.length;
 		const normalized = /* @__PURE__ */ new Set();
 		const validEffect = (e) => e && validId(e.id) && effectTypes.includes(e.kind) && typeof e.enabled === "boolean" && strings(e.fields) && (e.kind !== "Stroke" || validStroke(e.fields)) && Object.entries(e.fields).every(([key, value]) => key === "image" ? !value || embeddedImage.test(value) : localCssValue(value)) && (e.stops === void 0 || Array.isArray(e.stops) && e.stops.every((s) => s && validId(s.id) && typeof s.color === "string" && typeof s.at === "string" && localCssValue(s.color) && localCssValue(s.at)) && unique(e.stops));
-		if (!Array.isArray(doc.pages) || !doc.pages.length || !Array.isArray(doc.tokens) || !doc.pages.every((p) => p && validId(p.id) && (p.icon === void 0 || pageIcons.includes(p.icon)) && typeof p.name === "string" && typeof p.background === "string" && localCssValue(p.background) && (p.strokes === void 0 || Array.isArray(p.strokes) && p.strokes.every((s) => s && validId(s.id) && Array.isArray(s.points) && s.points.length > 0 && s.points.every((pt) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite))) && unique(p.strokes)) && (p.comments === void 0 || Array.isArray(p.comments) && p.comments.every((c) => c && validId(c.id) && Number.isFinite(c.x) && Number.isFinite(c.y) && typeof c.text === "string" && (c.status === void 0 || ["open", "resolved"].includes(c.status)) && (c.author == null || typeof c.author === "string") && (c.timestamp == null || typeof c.timestamp === "string") && (c.replies === void 0 || Array.isArray(c.replies) && c.replies.every((r) => r && typeof r.text === "string" && typeof r.author === "string" && typeof r.timestamp === "string"))) && unique(p.comments)) && (p.opacity === void 0 || typeof p.opacity === "string" && localCssValue(p.opacity))) || !doc.tokens.every((t) => t && validId(t.id) && Object.hasOwn(tokenDefaults, t.kind) && typeof t.value === "string" && localCssValue(t.value) && typeof t.name === "string") || !doc.elements.every((l) => l && validId(l.id) && (l.parent === null || validId(l.parent)) && typeof l.name === "string" && typeof l.text === "string" && (l.group === void 0 || l.group === true && l.kind === "Frame") && (l.runs === void 0 || l.kind === "Text" && validRuns(l.text, l.runs)) && Number.isFinite(l.x) && Number.isFinite(l.y) && [
+		if (!Array.isArray(doc.pages) || !doc.pages.length || !Array.isArray(doc.tokens) || !doc.pages.every((p) => p && validId(p.id) && (p.icon === void 0 || pageIcons.includes(p.icon)) && typeof p.name === "string" && typeof p.background === "string" && localCssValue(p.background) && (p.strokes === void 0 || Array.isArray(p.strokes) && p.strokes.every((s) => s && validId(s.id) && Array.isArray(s.points) && s.points.length > 0 && s.points.every((pt) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite))) && unique(p.strokes)) && (p.comments === void 0 || Array.isArray(p.comments) && p.comments.every((c) => c && validId(c.id) && Number.isFinite(c.x) && Number.isFinite(c.y) && typeof c.text === "string" && (c.status === void 0 || ["open", "resolved"].includes(c.status)) && (c.author == null || typeof c.author === "string") && (c.timestamp == null || typeof c.timestamp === "string") && (c.replies === void 0 || Array.isArray(c.replies) && c.replies.every((r) => r && typeof r.text === "string" && typeof r.author === "string" && typeof r.timestamp === "string"))) && unique(p.comments)) && (p.opacity === void 0 || typeof p.opacity === "string" && localCssValue(p.opacity))) || !doc.tokens.every((t) => t && validId(t.id) && Object.hasOwn(tokenDefaults, t.kind) && typeof t.value === "string" && localCssValue(t.value) && typeof t.name === "string") || !unchecked.every((l) => l && validId(l.id) && (l.parent === null || validId(l.parent)) && typeof l.name === "string" && typeof l.text === "string" && (l.group === void 0 || l.group === true && l.kind === "Frame") && (l.runs === void 0 || l.kind === "Text" && validRuns(l.text, l.runs)) && Number.isFinite(l.x) && Number.isFinite(l.y) && [
 			"Frame",
 			"Rectangle",
 			"Text",
@@ -1327,28 +1364,47 @@ var CanvasAgent = (function(exports) {
 				parent = container.parent;
 			}
 		}
-		for (const page of doc.pages) for (const pin of page.comments ?? []) {
-			pin.status ??= "open";
-			pin.replies ??= [];
-			pin.author ??= null;
-			pin.timestamp ??= null;
-		}
+		addPinFields(doc);
 		return doc;
 	}
-	/** The saved form of a canvas: each layer, page and token on a line of its own, so a Git diff names what changed. */
+	/**
+	* One item of a saved list. Its id has a line of its own, and so does its closing brace, so Git can
+	* merge edits of two neighbours: it needs an unchanged line between them.
+	*/
+	function savedItem(item) {
+		if (typeof item?.id !== "string") return JSON.stringify(item) ?? "null";
+		const rest = JSON.stringify({
+			...item,
+			id: void 0
+		}).slice(1, -1);
+		return "{\"id\":" + JSON.stringify(item.id) + (rest && ",\n" + rest) + "\n}";
+	}
+	/** The saved form of a canvas. A comma leads the item after it, so adding a last layer leaves the one before alone. */
 	function canvasContent(doc) {
 		return "{\n" + Object.entries(doc).filter(([, value]) => value !== void 0).map(([key, value]) => {
-			const text = Array.isArray(value) && value.length ? "[\n" + value.map((item) => "    " + JSON.stringify(item)).join(",\n") + "\n  ]" : JSON.stringify(value);
+			const text = Array.isArray(value) && value.length ? "[\n" + value.map(savedItem).join("\n,") + "\n  ]" : JSON.stringify(value);
 			return "  " + JSON.stringify(key) + ": " + text;
 		}).join(",\n") + "\n}\n";
 	}
+	/** Whether a file is in another layout than `canvasContent` writes. Strings hold no raw line break, so only layout can match. */
+	function olderLayout(raw) {
+		return !raw.startsWith("{\n  \"") || !raw.endsWith("\n}\n") || raw.includes("\n   ") || raw.includes("\n	") || raw.includes("\r");
+	}
 	/**
-	* What saving `doc` over `previous` writes. A file in the older, fully indented form keeps its own
-	* bytes while the document is the same, so only a real edit converts it.
+	* What saving `doc` over `previous` writes. A file in an older layout keeps its own bytes while it
+	* holds the same document, so only a real edit converts it.
 	*/
 	function savedContent(previous, doc) {
-		if (previous.includes("\n      ") && previous === JSON.stringify(doc, null, 2) + "\n") return previous;
-		return canvasContent(doc);
+		const content = canvasContent(doc);
+		if (!olderLayout(previous)) return content;
+		try {
+			const was = JSON.parse(previous);
+			addPages(was);
+			addPinFields(was);
+			return canvasContent(was) === content ? previous : content;
+		} catch {
+			return content;
+		}
 	}
 	var pageIcons = [
 		"flag",
@@ -30085,11 +30141,9 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			default: throw Error("Unknown document action.");
 		}
 		if (args.op === "list" || args.op === "presets" || group === "comment" && args.op === "show") return JSON.stringify({ data });
-		const content = savedContent(raw, doc);
-		readDocument(content);
 		return JSON.stringify({
 			data,
-			content
+			content: editedContent(raw, doc)
 		});
 	}
 	var HUG = [
@@ -31174,11 +31228,9 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		if (!ok) throw Error(message);
 	}
 	function result(raw, doc, data) {
-		const content = savedContent(raw, doc);
-		readDocument(content);
 		return JSON.stringify({
 			data,
-			content
+			content: editedContent(raw, doc)
 		});
 	}
 	function selected(doc, id) {

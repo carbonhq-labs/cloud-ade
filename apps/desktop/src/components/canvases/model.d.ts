@@ -44,6 +44,7 @@ export function newLayer(kind: LayerKind, page: string, parent: string | null, x
 export function readDocument(raw: string): Document;
 export function canvasContent(doc: Document): string;
 export function savedContent(previous: string, doc: Document): string;
+export function editedContent(raw: string, doc: Document): string;
 export function resolve(value: string, tokens: Token[]): string;
 export function percent(value: string): string;
 export function removeToken(doc: Document, token: Token): Document;

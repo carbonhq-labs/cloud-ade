@@ -13,9 +13,9 @@ import {
   newEffect,
   newLayer,
   readDocument,
+  editedContent,
   removeToken,
   resolve,
-  savedContent,
   validReactSource,
   tokenDefaults,
   uid,
@@ -446,7 +446,5 @@ export function execute(raw, command, input) {
       throw Error("Unknown document action.");
   }
   if (args.op === "list" || args.op === "presets" || (group === "comment" && args.op === "show")) return JSON.stringify({ data });
-  const content = savedContent(raw, doc);
-  readDocument(content);
-  return JSON.stringify({ data, content });
+  return JSON.stringify({ data, content: editedContent(raw, doc) });
 }

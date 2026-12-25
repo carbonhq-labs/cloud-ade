@@ -5,7 +5,9 @@ sidebar:
   order: 9
 ---
 
-Choose **Design** below **Home** in the left rail, then **New canvas**. Pick an attached project. Carbon saves each canvas under that project’s `canvases/` directory as a `.canvas.json` file. Each layer is one line of the file, so a Git diff shows which layers changed.
+Choose **Design** below **Home** in the left rail, then **New canvas**. Pick an attached project. Carbon saves each canvas under that project’s `canvases/` directory as a `.canvas.json` file.
+
+The file works with Git. A changed layer is one line in a diff, with the layer’s id on the line above. Two branches that edit different layers merge, even when the layers are neighbours. Branches that change the same layer conflict. After merging branches that both reordered layers, open the canvas to check the result: Git can repeat a layer that both moved, and Carbon won’t open that file until you remove one copy.
 
 Open a canvas from the library. Use the floating toolbar at the top to add a frame (**F**), rectangle (**R**) or text (**T**). Choose **Select** (**V**), then click a layer on the canvas or in **Layers** to edit it in the inspector. Edits save automatically. Drag the toolbar by its grip to move it. Use the chevrons for navigation, shapes and drawing tools. Each group shows its last-used tool. Click its icon to use that tool again.
 

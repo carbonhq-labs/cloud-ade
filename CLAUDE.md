@@ -277,7 +277,9 @@ Two things that fail as a blank page with nothing in the dev server's output: **
 
 ## Canvas file format
 
-**`canvasContent` in [model.js](apps/desktop/src/components/canvases/model.js) is the only writer of a saved canvas** (#182): each item of a top-level array, so each layer, page and token, is one line. The editor, the commands and `apps/cloud/shared.mjs` all go through it, since two formats would rewrite the whole file each time one saved after the other. The first two go through `savedContent`, which keeps an older, fully indented file's bytes while the document is unchanged, so a command that changed nothing neither rewrites the file nor adds an undo step. Rust's blank canvas in `canvas_library.rs` is already in this form.
+**`canvasContent` in [model.js](apps/desktop/src/components/canvases/model.js) is the only writer of a saved canvas** (#182). Each layer, page and token takes three lines: its id, everything else, and its closing brace. The comma leads the next item. So a changed layer is one line in a diff with its id just above, and Git finds the unchanged line it needs between two neighbours. **Edits of neighbouring layers merge**, and so does a layer added or removed beside an edited one. Two edits of one layer conflict, and so can a layer added before the first while the first is edited. **A reorder can merge clean and wrong**: moved on both sides, a layer is there twice and Carbon refuses the file; moved on one and removed on the other, it comes back.
+
+The editor, the commands and `apps/cloud/shared.mjs` all go through it, since two formats would rewrite the whole file each time one saved after the other. The first two go through `savedContent`, which keeps the bytes of a file in any older layout while the document is unchanged. Rust's blank canvas in `canvas_library.rs` is already in this form.
 
 ## Canvas vector networks
 
