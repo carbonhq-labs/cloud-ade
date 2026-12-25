@@ -1,0 +1,164 @@
+// @vitest-environment happy-dom
+import { applyAttrs, attrs, bind } from "@ui-sdk/core/renderer";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { newLayer, type Document, type Layer } from "../document";
+import { deeperAt, parentsOf, pickAt } from "./pick";
+import { canvasEditor } from "./primitive";
+
+const make = (id: string, kind: Layer["kind"], parent: string | null, more: Partial<Layer> = {}): Layer => ({ ...newLayer(kind, "p", parent, 0, 0), id, name: id, ...more });
+const doc: Document = {
+  version: 1,
+  pages: [{ id: "p", name: "Page", background: "#fff" }],
+  tokens: [],
+  elements: [
+    make("screen", "Frame", null),
+    make("card", "Frame", "screen"),
+    make("row", "Frame", "card", { group: true }),
+    make("label", "Text", "row"),
+    make("icon", "Vector", "row"),
+    make("title", "Text", "screen"),
+    make("group", "Frame", null, { group: true }),
+    make("dot", "Rectangle", "group"),
+    make("note", "Text", null),
+  ],
+};
+
+it("picks the outermost layer inside a top-level frame, or the one already selected on the way down", () => {
+  expect(pickAt(doc, [], "label")).toBe("card");
+  expect(pickAt(doc, [], "screen")).toBe("screen");
+  expect(pickAt(doc, ["screen"], "label")).toBe("card");
+  expect(pickAt(doc, ["row"], "label")).toBe("row");
+  expect(pickAt(doc, ["icon"], "label")).toBe("card");
+  // A group on the page is itself the outermost layer, not a frame to look inside.
+  expect(pickAt(doc, [], "dot")).toBe("group");
+  expect(pickAt(doc, [], "note")).toBe("note");
+});
+
+it("steps one level down at a time and stops at the pressed layer", () => {
+  expect(deeperAt(doc, ["card"], "label")).toBe("row");
+  expect(deeperAt(doc, ["row"], "label")).toBe("label");
+  expect(deeperAt(doc, ["label"], "label")).toBeUndefined();
+  expect(deeperAt(doc, [], "label")).toBeUndefined();
+});
+
+it("goes from layers to their parents, and from the page to nothing", () => {
+  expect(parentsOf(doc, ["label", "icon"])).toEqual(["row"]);
+  expect(parentsOf(doc, ["label", "note"])).toEqual(["row", "note"]);
+  expect(parentsOf(doc, ["card", "label"])).toEqual(["screen"]);
+  expect(parentsOf(doc, ["screen", "note"])).toEqual([]);
+});
+
+function draw() {
+  const editor = canvasEditor({ id: "board", document: doc, openLayers: "all" });
+  const undo: (() => void)[] = [];
+  const mount = (slot: string, parent: Element, props = {}) => {
+    const part = editor.part(slot as never, props as never),
+      el = document.createElement("div");
+    parent.append(el);
+    applyAttrs(el, attrs(part));
+    undo.push(bind(part as never, el) as () => void);
+    return el;
+  };
+  const root = mount("root", document.body),
+    board = mount("board", root),
+    world = mount("world", board),
+    tree = mount("tree", root);
+  const els: Record<string, HTMLElement> = {},
+    rows: Record<string, HTMLElement> = {};
+  for (const l of doc.elements) {
+    const el = (els[l.id] = document.createElement("div"));
+    el.setAttribute("data-layer", l.id);
+    (l.parent ? els[l.parent] : world).append(el);
+    undo.push(editor.api.attach(el, l.id));
+    rows[l.id] = mount("row", tree, { value: l.id });
+  }
+  const fire = (el: Element, type: string, init: PointerEventInit = {}) =>
+    el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", isPrimary: true, ...init }));
+  const click = (el: Element, init: PointerEventInit = {}) => void (fire(el, "pointerdown", init), fire(el, "pointerup", init));
+  return {
+    editor, board, els, rows, fire, click,
+    double: (el: Element, init: PointerEventInit = {}) => void (click(el, init), click(el, init), fire(el, "dblclick", init)),
+    escape: () => board.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })),
+    selected: () => editor.get().selected,
+    destroy: () => (undo.reverse().forEach((f) => f()), editor.destroy(), root.remove()),
+  };
+}
+let b: ReturnType<typeof draw>;
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  b = draw();
+});
+afterEach(() => {
+  b.destroy();
+  vi.unstubAllGlobals();
+});
+
+it("clicks the outer layer, double-clicks down to the text, and edits it only once it is selected", () => {
+  b.click(b.els.label);
+  expect(b.selected()).toEqual(["card"]);
+  b.double(b.els.label);
+  expect(b.selected()).toEqual(["row"]);
+  b.double(b.els.label);
+  expect(b.selected()).toEqual(["label"]);
+  expect(b.editor.get().editing).toBeNull();
+  b.double(b.els.label);
+  expect(b.editor.get().editing).toBe("label");
+  // Straight inside the frame, the first click already selects it.
+  b.double(b.els.title);
+  expect(b.editor.get().editing).toBe("title");
+});
+
+it("⌘-click picks the deepest layer, and shift adds by the same rule", () => {
+  b.click(b.els.title);
+  b.click(b.els.label, { metaKey: true });
+  expect(b.selected()).toEqual(["label"]);
+  b.click(b.els.icon, { metaKey: true, shiftKey: true });
+  expect(b.selected()).toEqual(["label", "icon"]);
+  b.click(b.els.title);
+  b.click(b.els.label, { shiftKey: true });
+  expect(b.selected()).toEqual(["title", "card"]);
+  b.click(b.els.label, { shiftKey: true });
+  expect(b.selected()).toEqual(["title"]);
+});
+
+it("Escape climbs to the top-level frame before it clears", () => {
+  b.click(b.els.label, { metaKey: true });
+  const seen = [];
+  for (let i = 0; i < 4; i++) {
+    b.escape();
+    seen.push(b.selected());
+  }
+  expect(seen).toEqual([["row"], ["card"], ["screen"], []]);
+});
+
+it("keeps ⌘ as a range in the layers list", () => {
+  b.click(b.rows.card);
+  b.click(b.rows.icon, { metaKey: true });
+  expect(b.selected()).toEqual(["card", "row", "label", "icon"]);
+});
+
+it("outlines what a press would pick, as ⌘ and the selection change it", () => {
+  const hovered = () => b.editor.get().hovered;
+  const meta = (type: string) => window.dispatchEvent(new KeyboardEvent(type, { key: "Meta" }));
+  b.fire(b.els.label, "pointerover");
+  expect(hovered()).toBe("card");
+  meta("keydown");
+  expect(hovered()).toBe("label");
+  meta("keyup");
+  expect(hovered()).toBe("card");
+  b.double(b.els.label);
+  expect(hovered()).toBe("row");
+  b.escape();
+  b.escape();
+  expect(b.selected()).toEqual(["screen"]);
+  expect(hovered()).toBe("card");
+  b.fire(b.board, "pointerover");
+  expect(hovered()).toBeNull();
+});
+
+it("⌥ with an arrow moves the selected layer, not the focused one inside it", () => {
+  b.click(b.els.label);
+  b.els.label.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true, cancelable: true }));
+  const x = (id: string) => b.editor.get().doc.elements.find((l) => l.id === id)!.x;
+  expect([x("card"), x("label")]).toEqual([1, 0]);
+});
