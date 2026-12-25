@@ -282,12 +282,23 @@ pub fn clear() -> std::io::Result<()> {
     *HISTORY.lock().unwrap() = None;
     let root = super::browser_dir();
     // Also what `adopt` has yet to move out of a session's old profile.
-    clear_in(&root.join(super::automation::SESSIONS)).and(clear_in(&root))
+    let sessions = root.join(super::automation::SESSIONS);
+    clear_in(&sessions).and(left_behind_links(&sessions)).and(clear_in(&root))
 }
 
 /// Whether this is a directory and no link to one.
 pub(super) fn own_dir(entry: &std::fs::DirEntry) -> bool {
     entry.file_type().is_ok_and(|kind| kind.is_dir())
+}
+
+/// A session's folder that is a link is read through and never cleared through,
+/// so its history is still there and the reader has to hear of it.
+fn left_behind_links(sessions: &Path) -> std::io::Result<()> {
+    let linked = std::fs::read_dir(sessions).into_iter().flatten().flatten().filter(|e| !own_dir(e)).map(|e| e.path());
+    match linked.into_iter().find(|path| [path.join(FILE), damaged(&path.join(FILE))].iter().any(|f| f.exists())) {
+        Some(path) => Err(std::io::Error::other(format!("{} is a link to another folder", path.display()))),
+        None => Ok(()),
+    }
 }
 
 fn clear_in(sessions: &Path) -> std::io::Result<()> {
@@ -351,6 +362,10 @@ mod tests {
         assert!(clear_in(&sessions).is_ok());
         assert!(!damaged(&sessions.join("a").join(FILE)).exists());
         assert!(elsewhere.join(FILE).exists(), "not through a link");
+        #[cfg(unix)]
+        assert!(left_behind_links(&sessions).unwrap_err().to_string().contains("is a link"));
+        std::fs::remove_file(elsewhere.join(FILE)).unwrap();
+        assert!(left_behind_links(&sessions).is_ok());
         std::fs::remove_dir_all(elsewhere).unwrap();
         assert!(!sessions.join("b").join(FILE).exists());
         assert!(sessions.join("strip-only").join(STRIP_FILE).exists());

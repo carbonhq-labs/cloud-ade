@@ -48,10 +48,13 @@ const signsIn = () => {
   const page = new URL(location.href), to = new URL(button.getAttribute('formaction') || form.action, location.href);
   const headings = [...document.querySelectorAll('h1,h2,h3,h4,legend,dialog,[role=dialog],[role=alertdialog],[role=heading]')].filter(el => el.checkVisibility()).map(el => el.innerText);
   let sent, named;
-  // What the form sends besides what is filled, the button's own name and value
-  // with it: one address can sign in, or out, by what a field says.
-  try { sent = [...new FormData(form, button)].filter(([name]) => !fields.some(({el}) => el.name === name)); } catch (_) { return false; }
-  try { named = [...sent.flat().map(String), document.title, ...headings, form.innerText, form.getAttribute('aria-label') ?? '', decodeURIComponent(page.pathname + page.hash), decodeURIComponent(to.pathname + to.search)]; } catch (_) { return false; }
+  // All the form sends, the button's own name and value with it: one address can
+  // sign in, or out, by what a field says. Of what is filled only the value is
+  // passed over, and one more entry under its name can't be told from it.
+  try { sent = [...new FormData(form, button)]; } catch (_) { return false; }
+  const filled = name => fields.filter(({el}) => el.name === name).length;
+  if (fields.some(({el}) => sent.filter(([name]) => name === el.name).length > filled(el.name))) return false;
+  try { named = [...sent.map(([name]) => name), ...sent.filter(([name]) => !filled(name)).map(([, value]) => String(value)), ...fields.map(({el}) => wordsOf(el)), document.title, ...headings, form.innerText, form.getAttribute('aria-label') ?? '', decodeURIComponent(page.pathname + page.hash), decodeURIComponent(to.pathname + to.search)]; } catch (_) { return false; }
   if (named.some(text => act.test(spaced(text)))) return false;
   // Rails and others take another verb than POST from a field, whatever it is.
   if ([...sent.map(([name]) => name), ...to.searchParams.keys()].some(name => /^(_method|_?http_?method|x[-_]http[-_]method.*)$/i.test(name))) return false;

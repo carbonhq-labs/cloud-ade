@@ -178,6 +178,17 @@ describe("what Always allow may answer", () => {
     for (const around of other) expect([around, signsIn(around)]).toEqual([around, false]);
   });
 
+  it("reads the name of what it fills, and refuses another of the same name", () => {
+    for (const name of ["delete_account_password", "authorize_payment", "_method"]) expect([name, signsIn({}, [["PASSWORD"]], [{ type: "password", name }])]).toEqual([name, false]);
+    expect(signsIn({ named: { name: "password", value: "delete" } })).toBe(false);
+    expect(signsIn({ sends: { password: "x" } })).toBe(false);
+    expect(signsIn({}, [["PASSWORD"]], [{ type: "password", name: "user[password]", placeholder: "Password to delete your account" }])).toBe(false);
+    const f = form([["USERNAME"], ["PASSWORD"]], [USER, { type: "password", name: "user[password]" }], { button: "Sign in" });
+    const prepared = f.run({ action: "prepare" });
+    expect(prepared.signsIn).toBe(true);
+    expect(f.run({ action: "submit", prepared, login: { username: "ada", password: "delete account pay _method" }, alone: true }).ok).toBe(true);
+  });
+
   it("looks again as it submits, for one nobody was asked about", () => {
     const f = form([["PASSWORD"]], [PASSWORD], { button: "Sign in" });
     const prepared = f.run({ action: "prepare" });
