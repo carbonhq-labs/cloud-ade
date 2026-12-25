@@ -224,6 +224,56 @@ try {
     'box-shadow:0 0 0 1px #f4f3ef, 0 0 40px 20px #000000"></div>');
   await matchesPng(round, "round", "the corners of a directly exported shadowed layer");
   run(["page", "remove", capturePage]);
+  const beforeBatch = run(["read"]);
+  await writeFile(path.join(project, "batch.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==", "base64"));
+  const groupFile = path.join(home, "group.html");
+  await writeFile(groupFile, '<div style="display:flex;gap:8px"><span style="color:var(--batch-accent)">Inbox</span><span>3</span></div>');
+  const lines = `# Every kind of edit, on the board and off it.
+    size = token add "Font size" batch-size 20px
+    ink = token add Color batch-accent '#112233'
+    card = layer add Frame ${page} --name Card
+    layer flow {card} vertical
+    title = layer add Text ${page} --parent {card}
+    layer text {title} "Your
+order"
+    layer style {title} fontSize=@{size} width=80px
+    group = layer html ${page} --parent {card} --file ${JSON.stringify(groupFile)}
+    layer text {group.ids.2} 4
+    logo = layer media ${page} batch.png --parent {card}
+    layer sizing {title} width fixed
+    copy = layer duplicate {card} --offset 400,0
+    layer text {copy.copies.0.idMap.title} Copied
+    layer measure {card}
+    page rename ${page} Batched`;
+  const batchPath = path.join(home, "edits.txt");
+  await writeFile(batchPath, lines);
+  const checkBatch = ({ data: { ids, results } }, { data: doc }) => {
+    const layer = id => doc.elements.find(l => l.id === id);
+    assert.equal(results.length, 15);
+    assert.equal(layer(ids.title).text, "Your\norder");
+    assert.equal(layer(ids.title).style.fontSize, "@" + ids.size);
+    assert.equal(layer(results[7].ids[1]).effects[0].fields.color, "@" + ids.ink);
+    assert.equal(layer(results[7].ids[2]).text, "4");
+    assert.equal(layer(ids.logo).parent, ids.card);
+    assert.equal(layer(results[11].copies[0].idMap[ids.title]).text, "Copied");
+    assert.equal(results[13].width, 375);
+    assert.equal(doc.pages.find(p => p.id === page).name, "Batched");
+  };
+  checkBatch(run(["batch", "--file", batchPath]), run(["read"]));
+  run(["undo"]);
+  assert.deepEqual(run(["read"]), beforeBatch);
+  run(["batch", "--edits", lines + `\nlayer html ${page} --markup '<button>Go</button>'\npage list`],
+    /Edit 16 \(line 18, layer html\) failed, so none were applied: Unsupported.*button/i);
+  run(["batch", "--edits", `page list\nlayer media ${page} ../projects.json`], /Edit 2 \(line 2, layer media\) failed.*attached project/i);
+  assert.deepEqual(run(["read"]), beforeBatch);
+  const drafted = run(["preview", "batch", "--file", batchPath]);
+  checkBatch(drafted, run(["preview", "read"]));
+  run(["preview", "batch", "--edits", `page rename ${page} Lost\nlayer remove gone`], /Edit 2 \(line 2, layer remove\) failed.*gone/);
+  assert.equal(run(["preview", "read"]).revision, drafted.revision);
+  assert.deepEqual(run(["read"]), beforeBatch);
+  run(["preview", "save"]);
+  run(["undo"]);
+  assert.deepEqual(run(["read"]), beforeBatch);
   const beforePreview = run(["read"]);
   const heading = id("preview", "layer", "add", "Text", page, "--parent", frame);
   run(["preview", "layer", "text", heading, "Payment"]);
@@ -432,6 +482,53 @@ try {
   run(["undo"]);
   assert.deepEqual(run(["read"]), beforeRemove);
   run(["redo"]);
+  // A batch of the same kinds of edit lands as the edits do one by one, in a draft and saved.
+  const arranging = [
+    ["box", ["layer", "html", page, "--markup", '<div style="display:flex;gap:4px;width:300px;height:50px"><span>One</span><span>Two</span><div style="width:20px;height:20px"></div></div>']],
+    [null, ["layer", "style", "{box.ids.1}", "--also", "{box.ids.2}", "opacity=40%", "fontSize=20px"]],
+    [null, ["layer", "order", "{box.ids.3}", "--before", "{box.ids.1}"]],
+    [null, ["layer", "order", "{box.ids.2}", "back"]],
+    ["pair", ["layer", "group", "{box.ids.1}", "{box.ids.3}"]],
+    [null, ["layer", "flip", "{pair}", "horizontal"]],
+    ["loose", ["layer", "add", "Rectangle", page]],
+    ["other", ["layer", "shape", "Star", page, "--count", "5"]],
+    ["framed", ["layer", "frame", "{loose}", "{other}"]],
+    [null, ["layer", "flip", "{other}", "vertical"]],
+    // Taking a group apart: its layers move out, then it goes.
+    [null, ["layer", "parent", "{box.ids.1}", "{box}"]],
+    [null, ["layer", "parent", "{box.ids.3}", "{box}"]],
+    [null, ["layer", "remove", "{pair}", "{loose}"]],
+    [null, ["layer", "rename", "{framed}", "Framed"]],
+  ];
+  // Fresh IDs differ from run to run, so each is written as its place in the file.
+  const shape = doc => {
+    const ids = [...new Set(doc.elements.flatMap(l => [l.id, ...l.effects.flatMap(e => [e.id, ...(e.stops ?? []).map(stop => stop.id)])]))];
+    return ids.reduce((text, one, at) => text.replaceAll(one, "#" + at), JSON.stringify(doc));
+  };
+  const quote = word => "'" + word + "'";
+  for (const form of [["preview"], []]) {
+    const start = run(["read"]), results = {};
+    for (const [name, args] of arranging) {
+      const filled = args.map(word => word.replace(/^\{(\w+)(?:\.ids\.(\d))?\}$/, (_, of, at) => at ? results[of].ids[at] : results[of].id ?? results[of].ids[0]));
+      const { data } = run([...form, ...filled]);
+      if (name) results[name] = data;
+    }
+    const single = shape(run([...form, "read"]).data);
+    if (form.length) run(["preview", "cancel"]);
+    else for (const _ of arranging) run(["undo"]);
+    assert.equal(run(["read"]).revision, start.revision);
+    const text = arranging.map(([name, args]) => (name ? name + " = " : "") + args.map(quote).join(" ")).join("\n");
+    const applied = run([...form, "batch", "--edits", text]).data;
+    assert.equal(applied.results.length, arranging.length);
+    assert.equal(shape(run([...form, "read"]).data), single);
+    run([...(form.length ? ["preview", "cancel"] : ["undo"])]);
+    assert.equal(run(["read"]).revision, start.revision);
+  }
+  // Two files that fit alone and not together stop at the second, which is never read.
+  await writeFile(path.join(project, "wide.png"), Buffer.alloc(40 << 20));
+  run(["batch", "--edits", `layer media ${page} wide.png\nlayer media ${page} wide.png\npage list`],
+    /Edit 2 \(line 2, layer media\) failed.*too large together.*at most 78 MB/i);
+  await rm(path.join(project, "wide.png"));
   const grid = id("preview", "layer", "add", "Frame", page);
   const childId = id("preview", "layer", "add", "Rectangle", page, "--parent", grid, "--x", "-200");
   const star = id("preview", "layer", "shape", "Star", page, "--parent", grid, "--count", "7");
@@ -537,6 +634,7 @@ try {
   const imported = run(["preview", "layer", "media", page, "large.png"]);
   run(["preview", "layer", "media", page, "large.png"], /too large to save/i);
   run(["preview", "layer", "duplicate", imported.data.id], /too large to save/i);
+  run(["preview", "batch", "--edits", `page list\nlayer media ${page} large.png\npage list`], /Edit 2 \(line 2, layer media\) failed.*too large to save/i);
   assert.equal(run(["preview", "layer", "measure", imported.data.id]).revision, imported.revision);
   const mediaRevision = run(["preview", "save"]).revision;
   run(["layer", "duplicate", imported.data.id], /too large to save/i);

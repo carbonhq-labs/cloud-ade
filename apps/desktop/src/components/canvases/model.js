@@ -344,7 +344,8 @@ function addPinFields(doc) {
     }
   }
 }
-function checkDocument(doc, unchecked = doc?.elements) {
+/** Throws unless the document is sound. Of the layers, only `unchecked` are looked into one by one. */
+export function checkDocument(doc, unchecked = doc?.elements) {
   if (doc?.version !== 1 || !Array.isArray(doc.elements)) throw Error("Unsupported canvas format.");
   addPages(doc);
   const validId = (id) => typeof id === "string" && id.length > 0;

@@ -24,15 +24,22 @@ function isLocked(layers, layer) {
   return false;
 }
 
+const editsLayers = new Set(["layer", "effect", "token", "import-svg", "import-figma"]);
+
 /**
- * What an edit's reply says of locks: `locked` lists the layers its arguments name that the user
- * locked, or that sit in a locked frame. Read before the edit, which may remove one. The edit goes through.
+ * The layers a command names that the user locked, or that sit in a locked frame. Read before the
+ * edit, which may remove one. The edit goes through.
  */
-export function lockNote(doc, a) {
+export function lockedIn(doc, { group, args: a }) {
+  if (!editsLayers.has(group)) return [];
   const layers = new Map(doc.elements.map(layer => [layer.id, layer]));
   const named = new Set([a.id, ...(a.ids ?? []), ...(a.also ?? []), a.layer, a.parent, a.replace]);
-  const locked = [...named].filter(id => isLocked(layers, layers.get(id)));
-  return locked.length ? { locked } : {};
+  return [...named].filter(id => isLocked(layers, layers.get(id)));
+}
+
+/** An edit's outcome with the locked layers it named. */
+export function withLocks(locked, outcome) {
+  return outcome.doc && locked.length ? { ...outcome, data: { ...outcome.data, locked } } : outcome;
 }
 
 export function layerStructure(doc, a) {

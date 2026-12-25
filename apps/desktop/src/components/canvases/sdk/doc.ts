@@ -32,6 +32,31 @@ export function rowsOf(doc: Document, page: string): Row[] {
   return rows;
 }
 
+/** Where a row sits: its parent, and its place among that parent's children, from 1. */
+export function placeOfRow(rows: readonly Row[], key: string) {
+  const at = rows.findIndex((r) => r.key === key),
+    { depth } = rows[at];
+  let from = at;
+  while (from > 0 && rows[from - 1].depth >= depth) from--;
+  let end = at + 1;
+  while (end < rows.length && rows[end].depth >= depth) end++;
+  const beside = rows.slice(from, end).filter((r) => r.depth === depth);
+  return { parent: from ? rows[from - 1].key : undefined, level: depth + 1, position: beside.findIndex((r) => r.key === key) + 1, total: beside.length };
+}
+
+/** A drag's rows with the `moving` block taken out to the nearest layer that may hold it. */
+export function underFrames(rows: Row[], moving: readonly string[], holds: (key: string) => boolean): Row[] {
+  const at = rows.findIndex((r) => r.key === moving[0]);
+  let depth = rows[at].depth;
+  for (let i = at - 1; i >= 0 && depth > 0; i--) {
+    if (rows[i].depth >= depth) continue;
+    if (holds(rows[i].key)) break;
+    depth = rows[i].depth;
+  }
+  const by = rows[at].depth - depth;
+  return by ? rows.map((r, i) => (i >= at && i < at + moving.length ? { ...r, depth: r.depth - by } : r)) : rows;
+}
+
 /** A row as the layers panel draws it: whether it has children to fold, and whether they show. `around` is a frame a search keeps for what it holds. */
 export type ShownRow = Row & { parent: boolean; open: boolean; around?: boolean };
 
@@ -90,19 +115,6 @@ export function byId(doc: Document): ReadonlyMap<string, Layer> {
   let index = indexes.get(doc.elements);
   if (!index) indexes.set(doc.elements, (index = new Map(doc.elements.map((l) => [l.id, l]))));
   return index;
-}
-
-/** Where a layer's parent puts its origin, in page coordinates. Flow children are skipped: the browser places them. */
-export function originOf(doc: Document, id: string): Point {
-  const layers = byId(doc);
-  let x = 0,
-    y = 0;
-  for (let parent = layers.get(id)?.parent; parent; parent = layers.get(parent)?.parent) {
-    const layer = layers.get(parent)!;
-    x += layer.x;
-    y += layer.y;
-  }
-  return { x, y };
 }
 
 export function ancestorsOf(doc: Document, id: string): string[] {
@@ -292,24 +304,13 @@ function restacked(siblings: Layer[], chosen: (l: Layer) => boolean, to: Order) 
   return out;
 }
 
-/**
- * Moves a layer under a new parent at `index` among its siblings. Keeps it where it
- * was on the page, since the tree changes nesting, not position.
- */
-export function reparent(doc: Document, id: string, parent: string | null, index: number): Document {
-  const layer = byId(doc).get(id)!;
-  const before = originOf(doc, id);
+/** Moves a layer under `parent` at `index` among its siblings. `placed` is the layer as it reads there, which only the board can say. */
+export function reparent(doc: Document, id: string, parent: string | null, index: number, placed = byId(doc).get(id)!): Document {
   const family = subtree(doc, [id]);
-  const moving = doc.elements.filter((l) => family.has(l.id));
+  // By id, not by place: an agent can store a layer ahead of the frame that holds it.
+  const moving = doc.elements.filter((l) => family.has(l.id)).map((l) => (l.id === id ? { ...placed, parent } : l));
   const rest = doc.elements.filter((l) => !family.has(l.id));
-  const probe = { ...doc, elements: rest };
-  const after = parent ? (() => {
-    const o = originOf(probe, parent);
-    const p = byId(probe).get(parent)!;
-    return { x: o.x + p.x, y: o.y + p.y };
-  })() : { x: 0, y: 0 };
-  moving[0] = { ...layer, parent, x: layer.x + before.x - after.x, y: layer.y + before.y - after.y };
-  const siblings = rest.filter((l) => l.page === layer.page && l.parent === parent);
+  const siblings = rest.filter((l) => l.page === placed.page && l.parent === parent);
   // Paint order only counts among siblings, so landing beside them is enough.
   const last = siblings.at(-1);
   const at = index < siblings.length ? rest.indexOf(siblings[index]) : last ? rest.indexOf(last) + 1 : rest.length;
