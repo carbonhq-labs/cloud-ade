@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ChevronRight, Laptop, Plus, Server } from "lucide-react";
+import { ArrowLeft, ChevronRight, Laptop, Plus, Server, Smartphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { LOCAL_MACHINE, LOCAL_MACHINE_LOWER } from "@/lib/platform";
@@ -7,6 +7,7 @@ import { useLocalServer, useServers } from "@/lib/servers";
 import { useMoveOptions } from "@/lib/threadMoves";
 import { invoke, LOCAL } from "@/lib/transport";
 import { localOnlyBuild, useCloudAccount, transferScope } from "@/lib/workspaceCloud";
+import PairPhoneDialog from "./PairPhoneDialog";
 import ServersSettings, { AddServer, Dot, statusOf } from "./ServersSettings";
 
 export default function DevicesSettings({ reveal }: { reveal?: string }) {
@@ -14,6 +15,7 @@ export default function DevicesSettings({ reveal }: { reveal?: string }) {
   const local = useLocalServer();
   const [name, rename] = useState(LOCAL_MACHINE);
   const [adding, add] = useState(false);
+  const [pairing, pair] = useState(false);
   const [picked, pick] = useState("");
   const { overview, w } = useCloudAccount(true);
   const scope = transferScope(overview?.user.id ?? "", w?.id ?? "");
@@ -47,6 +49,13 @@ export default function DevicesSettings({ reveal }: { reveal?: string }) {
             <ChevronRight className="ml-auto size-3 text-muted-foreground" />
           </button>;
         })}
+        <div className="flex items-center gap-3" data-setting="Pair an iPhone">
+          <span className="grid size-8 shrink-0 place-items-center rounded-md bg-foreground/8"><Smartphone className="size-4" /></span>
+          <span className="min-w-0">Pair an iPhone
+            <span className="mt-0.5 block text-xs text-muted-foreground">Scan a QR code in Carbon for iOS to reach {LOCAL_MACHINE_LOWER}’s sessions</span>
+          </span>
+          <Button size="sm" className="ml-auto" variant="secondary" aria-label="Pair an iPhone" onClick={() => pair(true)}>Pair</Button>
+        </div>
       </div>
     </section>
     {!localOnlyBuild && !!w?.plan && <section className="settings-section" data-setting="Moving threads">
@@ -64,6 +73,7 @@ export default function DevicesSettings({ reveal }: { reveal?: string }) {
       {!w?.modelSettings ? <p className="px-4 text-muted-foreground">Connect a hosted workspace to move threads.</p> :
         message && <p role="status" className="px-4 text-muted-foreground">{message}</p>}
     </section>}
+    {pairing && <PairPhoneDialog onClose={() => pair(false)} />}
     {adding && <AddServer onClose={() => add(false)} />}
   </div>;
 }

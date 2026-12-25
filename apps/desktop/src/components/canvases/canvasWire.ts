@@ -24,18 +24,26 @@ export async function readCanvas(args: CanvasLocation) {
 
 type CanvasReply = string | { content?: string; unchanged?: boolean; preview?: string; owner?: string; waiting?: string };
 
+/** What the caller already holds: a file goes by its hash, a shared canvas by the service's revision. */
+type KnownCanvas = { sharedRevision?: number; revision(): Promise<string | undefined> };
+
 /**
- * The saved canvas and any draft over it. `content` is null when the file is still at `known`,
- * which spares sending it. A server from before that argument ignores it and sends the file.
+ * The saved canvas and any draft over it. `content` is null when the canvas is still at `known`,
+ * which spares sending it. A server from before that argument ignores it and sends the canvas.
  */
-export async function readCanvasWithPreview(args: CanvasLocation, known?: () => Promise<string | undefined>) {
-  if (sharedCanvas(args.projectPath)) return { content: await readCanvas(args), preview: null, owner: null, waiting: null };
+export async function readCanvasWithPreview(args: CanvasLocation, known?: KnownCanvas) {
+  const shared = sharedCanvas(args.projectPath);
+  if (shared) {
+    requireCanvasAccess(shared.user, shared.workspace);
+    const reply = await request<{ body?: string; revision?: number; unchanged?: boolean }>("sharedRead", { ...shared, known: known?.sharedRevision });
+    return { content: reply.unchanged ? null : reply.body!, sharedRevision: reply.revision, preview: null, owner: null, waiting: null };
+  }
   const result = await invoke<CanvasReply>("read_canvas_document", {
     ...args,
     gzip: typeof DecompressionStream !== "undefined",
     includePreview: true,
     includeWaiting: true,
-    known: await known?.(),
+    known: await known?.revision(),
   });
   if (typeof result === "string") return { content: await decodeCanvas(result), preview: null, owner: null, waiting: null };
   const [content, preview] = await Promise.all([

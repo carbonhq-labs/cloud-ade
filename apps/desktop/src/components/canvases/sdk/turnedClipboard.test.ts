@@ -1,0 +1,93 @@
+// @vitest-environment happy-dom
+import { expect, it } from "vitest";
+import { newEffect, newLayer, type Document, type Layer } from "../document";
+import { pasteLayers, readLayers } from "../layerClipboard";
+import { byId } from "./doc";
+import { canvasEditor } from "./primitive";
+
+// Nothing is drawn here, as for a layer culled off screen, so every place comes off the document.
+// The corners are worked out with plain CSS matrices, apart from the helpers under test.
+type Matrix = [number, number, number, number, number, number];
+const times = ([a, b, c, d, e, f]: Matrix, [g, h, i, j, k, l]: Matrix): Matrix =>
+  [a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j, a * k + c * l + e, b * k + d * l + f];
+const size = (l: Layer) => [parseFloat(l.style.width), parseFloat(l.style.height)];
+function matrix(doc: Document, l: Layer): Matrix {
+  const [w, h] = size(l), r = (parseFloat(l.style.rotate) * Math.PI) / 180, [sx, sy] = (l.style.scale ?? "1 1").split(" ").map(Number);
+  const own = [[1, 0, 0, 1, l.x + w / 2, l.y + h / 2], [Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0], [sx, 0, 0, sy, 0, 0], [1, 0, 0, 1, -w / 2, -h / 2]] as Matrix[];
+  const parent = l.parent && byId(doc).get(l.parent);
+  if (!parent) return own.reduce(times);
+  const border = parent.effects.some((e) => e.kind === "Border") ? 6 : 0;
+  return [matrix(doc, parent), [1, 0, 0, 1, border, border] as Matrix, ...own].reduce(times);
+}
+/** Where a layer's corners show on the page: a vector's are its path's points, since a flip may be in its path. */
+function corners(doc: Document, id: string) {
+  const l = byId(doc).get(id)!, [w, h] = size(l), m = matrix(doc, l);
+  const points = l.path ? l.path.d.match(/[\d.]+ [\d.]+/g)!.map((p) => p.split(" ").map(Number)) : [[0, 0], [w, 0], [0, h]];
+  return points.map(([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]);
+}
+const off = (a: number[][], b: number[][]) => Math.max(...a.map(([x, y], i) => Math.hypot(x - b[i][0], y - b[i][1])));
+
+const make = (kind: Layer["kind"], name: string, parent: Layer | null, x: number, y: number, style: Record<string, string>, more: Partial<Layer> = {}) => {
+  const l = { ...newLayer(kind, "p", parent?.id ?? null, x, y), name, ...more };
+  return { ...l, style: { ...l.style, ...style } };
+};
+const outer = make("Frame", "Outer", null, 300, 100, { width: "400px", height: "300px", rotate: "30deg" });
+outer.effects.push({ ...newEffect("Border"), fields: { ...newEffect("Border").fields, width: "6px" } });
+const inner = make("Frame", "Inner", outer, 40, 50, { width: "200.5px", height: "160px", rotate: "20deg", scale: "-1 1" });
+const upside = make("Frame", "Upside", inner, 10, 10, { width: "90px", height: "80px", scale: "1 -1" });
+const other = make("Frame", "Other", null, 350, 120, { width: "300px", height: "300px", rotate: "-70deg", scale: "1 -1" });
+const shapes = [
+  make("Rectangle", "In a turned frame", outer, 20, 30, { width: "101px", height: "40px" }),
+  make("Rectangle", "Nested", inner, 60, 20, { width: "51px", height: "30px", rotate: "12.5deg" }),
+  make("Rectangle", "Flipped itself", inner, 70, 90, { width: "50px", height: "31px", rotate: "300deg", scale: "1 -1" }),
+  make("Vector", "Vector", inner, 100, 100, { width: "60px", height: "50px", rotate: "15deg" }, { path: { d: "M0 0 L60 0 L60 20 L20 20 L20 50 L0 50 Z", width: 60, height: 50, fillRule: "nonzero" } }),
+  make("Rectangle", "Flipped both ways", upside, 5, 5, { width: "33px", height: "20px", rotate: "7deg" }),
+  make("Vector", "Vector flipped both ways", upside, 5, 30, { width: "60px", height: "50px" }, { path: { d: "M0 0 L60 0 L60 20 L20 20 L20 50 L0 50 Z", width: 60, height: 50, fillRule: "nonzero" } }),
+];
+const doc: Document = { version: 1, pages: [{ id: "p", name: "Page", background: "#fff" }], tokens: [], elements: [outer, inner, upside, other, ...shapes] };
+
+/** Copies `ids`, picks `into` and pastes, as the editor does. */
+function copyPaste(ids: string[], into: string[], cut = false) {
+  const { api, destroy } = canvasEditor({ id: "turned", document: doc });
+  api.select(ids);
+  const clip = readLayers(api.copy());
+  if (cut) api.remove();
+  api.select(into);
+  const now = api.view().doc;
+  const { layers, ids: pasted } = pasteLayers(clip, now.tokens, api.pasteTarget((id) => ids.includes(id)));
+  destroy();
+  return { doc: { ...now, elements: [...now.elements, ...layers] }, pasted };
+}
+
+for (const shape of [...shapes, inner]) {
+  it(`draws "${shape.name}" the same on the page and in another turned frame`, () => {
+    for (const into of [[], [other.id]]) {
+      const next = copyPaste([shape.id], into);
+      expect(byId(next.doc).get(next.pasted[0])!.parent).toBe(into[0] ?? null);
+      expect(off(corners(doc, shape.id), corners(next.doc, next.pasted[0]))).toBeLessThan(0.03);
+    }
+  });
+}
+
+it("keeps several copied layers, and cut ones, where they were", () => {
+  const ids = [inner.id, shapes[0].id];
+  for (const cut of [false, true]) {
+    const next = copyPaste(ids, [], cut);
+    expect(next.doc.elements.some((l) => l.id === inner.id)).toBe(!cut);
+    ids.forEach((id, i) => expect(off(corners(doc, id), corners(next.doc, next.pasted[i]))).toBeLessThan(0.03));
+  }
+});
+
+it("pastes beside the copied layer with the same coordinates, angle and path", () => {
+  for (const shape of shapes) {
+    const next = copyPaste([shape.id], [shape.id]);
+    const twin = byId(next.doc).get(next.pasted[0])!;
+    expect(twin).toMatchObject({ parent: shape.parent, x: shape.x, y: shape.y });
+    expect([twin.style.rotate, twin.style.scale, twin.path?.d]).toEqual([shape.style.rotate, shape.style.scale, shape.path?.d]);
+  }
+});
+
+it("leaves a vector's path alone where its frames flip it both ways", () => {
+  const next = copyPaste([shapes[5].id], []);
+  expect(byId(next.doc).get(next.pasted[0])!.path!.d).toBe(shapes[5].path!.d);
+});
