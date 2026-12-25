@@ -24,6 +24,11 @@ export type SecretHandoff = {
   keepFile: boolean;
   keepBlocked: string | null;
   submitLabel: string | null;
+  /// What a saved login could fill in the form, as Rust read it. Absent from an
+  /// older server.
+  login?: "password" | "code" | null;
+  /// The form plainly signs in and does nothing else.
+  signsIn?: boolean;
   clientError?: string;
 };
 
@@ -59,6 +64,16 @@ function start() {
       for (const [sessionId, requests] of rows) replace(sessionId, requests.sort((a, b) => a.expiresAt - b.expiresAt));
     }),
   ]);
+}
+
+/// Calls `look` now and on every change to what agents have asked for.
+export function watchSecrets(look: () => void) {
+  void start().then(look);
+  return subscribe(look);
+}
+
+export function allSecretRequests(): SecretHandoff[] {
+  return [...bySession.values()].flat();
 }
 
 export function usePendingSecretSessions() {
