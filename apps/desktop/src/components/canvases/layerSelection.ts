@@ -171,7 +171,7 @@ function changedLayers(next: Document, selected: Layer[], tree: PageLayers, draw
     const b = after.get(id)!;
     const wrapper = layers.get(id)!.parent;
     const parent = wrapper && !tree.byId.has(wrapper) ? after.get(wrapper)! : { x: 0, y: 0 };
-    const near = (from: number, to: number) => Math.abs(from - to) < 0.05;
+    const near = (from: number, to: number) => Math.abs(from - to) < 0.1;
     const [width, height] = [near(a.w, b.w), near(a.h, b.h)];
     if (width && height && near(a.x, b.x + parent.x) && near(a.y, b.y + parent.y)) continue;
     any = true;

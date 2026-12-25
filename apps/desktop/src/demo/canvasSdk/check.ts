@@ -1,6 +1,6 @@
 import { clearAnnotations, readAnnotations } from "@/hooks/useAnnotations";
 import { settle } from "@ui-sdk/core/testing";
-import { newEffect, newLayer, usesFlow, type Document, type Layer } from "@/components/canvases/document";
+import { newEffect, newLayer, type Document, type Layer } from "@/components/canvases/document";
 import { measureExport } from "@/components/canvases/measureExport";
 import { layerOrientation } from "@/components/canvases/canvasCamera";
 import { exportCode } from "@/components/canvases/codeExport";
@@ -1784,7 +1784,7 @@ export async function runChecks({
       else wrapped++;
       worst = Math.max(worst, r.moved, r.apart);
       if (r.moved >= limit || r.apart >= limit || !r.undone || (!r.styles.size && !r.refused)) bad.push(`${n}: ${r.moved.toFixed(2)}px, ungrouped ${r.apart.toFixed(2)}px${r.undone ? "" : ", undo"}`);
-      if (r.refused && !(kids[0].parent && usesFlow(find(kids[0].parent)))) bad.push(`${n}: refused outside auto layout`);
+      if (r.refused && !(kids[0].parent && /flex|grid/.test(find(kids[0].parent).style.display))) bad.push(`${n}: refused outside auto layout`);
     }
     ok(`${wrapped} random wraps leave every layer in place, ${refused} were refused and ${absent} not drawn`, !bad.length && wrapped > 0 && (absent > 0 || count < 30), `worst ${worst.toFixed(3)}px; ${bad.length} wrong ${bad.slice(0, 12).join("; ")}`);
     api().write(() => was);

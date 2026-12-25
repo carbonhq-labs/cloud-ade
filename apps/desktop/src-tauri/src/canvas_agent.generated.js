@@ -31151,7 +31151,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				x: 0,
 				y: 0
 			};
-			const near = (from, to) => Math.abs(from - to) < .05;
+			const near = (from, to) => Math.abs(from - to) < .1;
 			const [width, height] = [near(a.w, b.w), near(a.h, b.h)];
 			if (width && height && near(a.x, b.x + parent.x) && near(a.y, b.y + parent.y)) continue;
 			any = true;
