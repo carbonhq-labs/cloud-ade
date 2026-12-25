@@ -31046,9 +31046,13 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	}
 	/** Reduce the ancestors to a rotation after two axis signs, in CSS transform order. */
 	function parentTransform(doc, id) {
+		return insideTransform(doc, byId(doc).get(id)?.parent);
+	}
+	/** What `parentTransform` answers for the children of `frame`, which may have none yet. */
+	function insideTransform(doc, frame) {
 		const layers = byId(doc);
 		let x = 1, y = 1, angle = 0;
-		for (let parent = layers.get(id)?.parent; parent; parent = layers.get(parent)?.parent) {
+		for (let parent = frame; parent; parent = layers.get(parent)?.parent) {
 			const style = layers.get(parent).style;
 			const { x: sx, y: sy } = mirrorSigns(style.scale);
 			angle = degrees$1(style.rotate) + sx * sy * angle;
