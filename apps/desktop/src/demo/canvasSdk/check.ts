@@ -418,6 +418,16 @@ export async function runChecks({
     const want = [l.left - c.left, c.right - l.right, l.top - c.top, c.bottom - l.bottom].map((n) => n / zoom());
     ok("⌥ measures to the layer beside a nested one", hovers("Card") && gaps.length === 4 && gaps.every((g, i) => Math.abs(g - want[i]) <= 1), `${gaps} (want ${want.map(Math.round)})`);
     key(window, "Alt", {}, "keyup");
+    const [cardX, labelX, innerX] = [layer("Card").x, layer("Card label").x, layer("Inner").x];
+    await drag(elOf("Card"), { x: c.right - 12, y: c.bottom - 12 }, 60, 0);
+    ok("once stepped in, a sibling is picked and dragged alone", picked() === "Card" && layer("Card").x !== cardX && layer("Card label").x === labelX && layer("Inner").x === innerX, `${picked()}, x ${cardX}→${layer("Card").x}`);
+    key(board, "z", { metaKey: true });
+    await frame();
+    await click(elOf("Row 1"));
+    ok("a layer beside the group around it is picked too", picked() === "Row 1", picked());
+    await click(label);
+    ok("a click from there picks the group beside it", picked() === "Inner", picked());
+    await click(label, { metaKey: true });
     const climb: string[] = [];
     for (let i = 0; i < 4; i++) {
       await escape();

@@ -2,7 +2,7 @@
 import { applyAttrs, attrs, bind } from "@ui-sdk/core/renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { newLayer, type Document, type Layer } from "../document";
-import { besideAt, deeperAt, parentsOf, pickAt } from "./pick";
+import { deeperAt, parentsOf, pickAt } from "./pick";
 import { canvasEditor } from "./primitive";
 
 const make = (id: string, kind: Layer["kind"], parent: string | null, more: Partial<Layer> = {}): Layer => ({ ...newLayer(kind, "p", parent, 0, 0), id, name: id, ...more });
@@ -16,6 +16,10 @@ const doc: Document = {
     make("row", "Frame", "card", { group: true }),
     make("label", "Text", "row"),
     make("icon", "Vector", "row"),
+    make("badge", "Frame", "row", { group: true }),
+    make("count", "Text", "badge"),
+    make("other", "Frame", "screen"),
+    make("otherLabel", "Text", "other"),
     make("title", "Text", "screen"),
     make("group", "Frame", null, { group: true }),
     make("dot", "Rectangle", "group"),
@@ -28,7 +32,6 @@ it("picks the outermost layer inside a top-level frame, or the one already selec
   expect(pickAt(doc, [], "screen")).toBe("screen");
   expect(pickAt(doc, ["screen"], "label")).toBe("card");
   expect(pickAt(doc, ["row"], "label")).toBe("row");
-  expect(pickAt(doc, ["icon"], "label")).toBe("card");
   // A group on the page is itself the outermost layer, not a frame to look inside.
   expect(pickAt(doc, [], "dot")).toBe("group");
   expect(pickAt(doc, [], "note")).toBe("note");
@@ -48,12 +51,30 @@ it("goes from layers to their parents, and from the page to nothing", () => {
   expect(parentsOf(doc, ["screen", "note"])).toEqual([]);
 });
 
-it("measures to the layer beside a nested selection, or beside a layer around it", () => {
-  expect(besideAt(doc, ["label"], "icon")).toBe("icon");
-  expect(besideAt(doc, ["label"], "row")).toBe("row");
-  expect(besideAt(doc, ["label"], "title")).toBe("title");
-  expect(besideAt(doc, ["title"], "icon")).toBe("card");
-  expect(besideAt(doc, ["note"], "icon")).toBeUndefined();
+it("stays at the depth stepped into: beside the selected layer, or beside a layer around it", () => {
+  expect(pickAt(doc, ["label"], "icon")).toBe("icon");
+  // A group beside it is picked whole, and is stepped into from there.
+  expect(pickAt(doc, ["label"], "count")).toBe("badge");
+  expect(pickAt(doc, ["count"], "label")).toBe("label");
+  expect(pickAt(doc, ["label"], "row")).toBe("row");
+  expect(pickAt(doc, ["label"], "card")).toBe("card");
+  expect(pickAt(doc, ["label"], "otherLabel")).toBe("other");
+  expect(pickAt(doc, ["label"], "screen")).toBe("screen");
+  // Back at the card, or selected somewhere else on the page, nothing is stepped into.
+  expect(pickAt(doc, ["card"], "otherLabel")).toBe("other");
+  expect(pickAt(doc, ["screen"], "icon")).toBe("card");
+  expect(pickAt(doc, ["note"], "icon")).toBe("card");
+  expect(pickAt(doc, ["dot"], "icon")).toBe("card");
+});
+
+it("takes the deepest level any of several selected layers stepped into", () => {
+  expect(pickAt(doc, ["title", "label"], "icon")).toBe("icon");
+  expect(pickAt(doc, ["label", "title"], "count")).toBe("badge");
+  expect(pickAt(doc, ["label", "count"], "badge")).toBe("badge");
+  expect(pickAt(doc, ["label", "otherLabel"], "other")).toBe("other");
+  expect(pickAt(doc, ["title", "note"], "icon")).toBe("card");
+  // One of them under the pointer still wins.
+  expect(pickAt(doc, ["card", "label"], "icon")).toBe("card");
 });
 
 function draw() {
@@ -164,17 +185,53 @@ it("outlines what a press would pick, as ⌘ and the selection change it", () =>
   expect(hovered()).toBeNull();
 });
 
-it("⌥ over a nested sibling outlines it to measure, while a click still picks the outer layer", () => {
-  const alt = (type: string) => window.dispatchEvent(new KeyboardEvent(type, { key: "Alt" }));
-  b.click(b.els.label, { metaKey: true });
-  b.fire(b.els.icon, "pointerover");
-  expect(b.editor.get().hovered).toBe("card");
-  alt("keydown");
-  expect(b.editor.get().hovered).toBe("icon");
-  alt("keyup");
-  expect(b.editor.get().hovered).toBe("card");
+it("clicks a sibling once stepped in, and the outer layer again after Escape", () => {
+  b.double(b.els.label);
+  b.double(b.els.label);
+  expect(b.selected()).toEqual(["label"]);
+  b.click(b.els.icon);
+  expect(b.selected()).toEqual(["icon"]);
+  b.click(b.els.count);
+  expect(b.selected()).toEqual(["badge"]);
+  b.double(b.els.count);
+  expect(b.selected()).toEqual(["count"]);
+  b.click(b.els.label, { shiftKey: true });
+  expect(b.selected()).toEqual(["count", "label"]);
+  b.click(b.els.card);
+  expect(b.selected()).toEqual(["card"]);
+  b.click(b.els.icon, { metaKey: true });
+  b.click(b.els.otherLabel);
+  expect(b.selected()).toEqual(["other"]);
   b.click(b.els.icon);
   expect(b.selected()).toEqual(["card"]);
+  b.click(b.els.icon, { metaKey: true });
+  b.escape();
+  b.escape();
+  expect(b.selected()).toEqual(["card"]);
+  b.click(b.els.icon);
+  expect(b.selected()).toEqual(["card"]);
+});
+
+it("drags a sibling straight after stepping in", async () => {
+  b.click(b.els.label, { metaKey: true });
+  b.fire(b.els.icon, "pointerdown", { clientX: 0, clientY: 0 });
+  b.fire(b.els.icon, "pointermove", { clientX: 40, clientY: 0 });
+  await new Promise((done) => requestAnimationFrame(done));
+  expect(b.editor.get().moving?.keys).toEqual(["icon"]);
+  b.fire(b.els.icon, "pointerup", { clientX: 40, clientY: 0 });
+  const x = (id: string) => b.editor.get().doc.elements.find((l) => l.id === id)!.x;
+  expect(b.selected()).toEqual(["icon"]);
+  expect(x("icon")).toBeGreaterThan(0);
+  expect([x("card"), x("row"), x("label")]).toEqual([0, 0, 0]);
+});
+
+it("outlines the sibling a click would pick, which is what ⌥ measures to", () => {
+  b.click(b.els.label, { metaKey: true });
+  b.fire(b.els.icon, "pointerover");
+  expect(b.editor.get().hovered).toBe("icon");
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Alt" }));
+  expect(b.editor.get().hovered).toBe("icon");
+  window.dispatchEvent(new KeyboardEvent("keyup", { key: "Alt" }));
 });
 
 it("reads ⌘ off each pointer move, and writes nothing on one that changes nothing", () => {

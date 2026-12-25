@@ -58,7 +58,7 @@ import {
 import { alignments, distances, shift, snapEdges, snapMove, union, type Line, type Rect } from "./guides";
 import { boardAngle, boardDelta, flipSelection, insideTransform, localDelta, localResize, parentTransform, snapProportionally, turns, type Turn } from "./transform";
 import { borders } from "./frameClip";
-import { besideAt, deeperAt, parentsOf, pickAt } from "./pick";
+import { deeperAt, parentsOf, pickAt } from "./pick";
 import { foldWheel, stepsOf, wheelFrame } from "./wheelFrame";
 import { keepsStacking, MAX_LIFTED, onDevicePixels } from "./liftedDrafts";
 
@@ -852,14 +852,11 @@ export const canvasEditor = definePrimitive({
     /** The layer a board press on `key` picks; `deep`, as ⌘ asks, picks `key` itself. */
     const pick = (key: string, deep = false) => (deep ? key : pickAt(get().doc, get().selected, key));
 
-    // The deepest layer under the pointer, and whether ⌘ is held: the outline shows what a press
-    // would pick, or under ⌥ what the distances run to.
+    // The deepest layer under the pointer, and whether ⌘ is held: the outline shows what a press would pick.
     let over: string | null = null,
       deepHeld = false;
     function hoverPicked() {
-      const { doc, page, selected, measuring } = get();
-      const on = over && byId(doc).get(over)?.page === page ? over : null;
-      const hovered = on && ((measuring && !deepHeld && besideAt(doc, selected, on)) || pick(on, deepHeld));
+      const hovered = over && byId(get().doc).get(over)?.page === get().page ? pick(over, deepHeld) : null;
       if (get().hovered !== hovered) context.store.set({ hovered });
     }
     const holdDeep = (held: boolean) => {
@@ -1117,13 +1114,13 @@ export const canvasEditor = definePrimitive({
     });
     // A layer selected anywhere, on the board or by an agent, opens its parents so its row shows.
     const unsubscribeFolds = context.store.subscribe((_, __, changed) => {
-      if (over && (changed.includes("selected") || changed.includes("measuring"))) hoverPicked();
       if (!changed.includes("selected")) return;
       reveal(get().selected);
       // Picking another layer leaves the component, however it was picked.
       const { selected } = get(),
         entered = enteredReact();
       if (entered && !selected.includes(entered)) context.store.set({ editing: null });
+      if (over) hoverPicked();
     });
     // ⌥ through a drag leaves a still copy of each dragged layer where it was, since that is where the
     // drop leaves the original. A clone of the drawn element, kept out of hit tests and the tree.
