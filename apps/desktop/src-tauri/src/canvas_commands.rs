@@ -1863,13 +1863,16 @@ mod preview_tests {
             args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
             serde_json::from_value::<Cmd>(json!({"group":"layer", "args":args})).unwrap()
         };
-        let left = |output: Outcome, at: usize| serde_json::from_str::<Value>(&output.content.unwrap()).unwrap()["elements"][at]["x"].clone();
+        let left = |output: Outcome, id: &str| {
+            let doc: Value = serde_json::from_str(&output.content.unwrap()).unwrap();
+            doc["elements"].as_array().unwrap().iter().find(|l| l["id"] == id).unwrap()["x"].clone()
+        };
 
         let fixed = parent("box", json!({}));
         assert!(may_need_renderer(&fixed) && !needs_renderer(&fixed));
         let moved = evaluate(&raw, &fixed, "").unwrap();
         assert!(!moved.measure);
-        assert_eq!(left(moved, 1), 50);
+        assert_eq!(left(moved, "box"), 50);
 
         let hugs = parent("words", json!({}));
         let output = evaluate(&raw, &hugs, "").unwrap();
@@ -1881,7 +1884,7 @@ mod preview_tests {
 
         let given = parent("words", json!({"x":-3, "y":4}));
         assert!(!may_need_renderer(&given));
-        assert_eq!(left(evaluate(&raw, &given, "").unwrap(), 1), -3);
+        assert_eq!(left(evaluate(&raw, &given, "").unwrap(), "words"), -3);
     }
 
     #[test]
