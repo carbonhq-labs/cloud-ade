@@ -1345,20 +1345,23 @@ async fn restore(left: drafts::Left, sink: &Sink) -> Result<()> {
         (left, found)
     })
     .await?;
-    let (drafts::Found::At(key), Ok(mut note)) = (found?, left.note) else { return Ok(()) };
+    let drafts::Found::At(key) = found? else { return Ok(()) };
+    let mut drafts = DRAFTS.lock().await;
+    // Newest first, so an older draft of the same canvas is left out.
+    if drafts.contains_key(&key) {
+        left.expire();
+        return Ok(());
+    }
+    let mut note = left.note?;
     note.place(&key);
     note.keeping = false;
     let slot = PreviewSlot::new(note.owner.clone(), sink.clone(), left.files);
-    // Newest first, so an older draft of the same canvas is left out.
-    if let std::collections::hash_map::Entry::Vacant(free) = DRAFTS.lock().await.entry(key.clone()) {
-        if let Err(err) = slot.files.write_note(&note) {
-            eprintln!("[restore canvas draft] {err:#}");
-        }
-        slot.draft.send_replace(Some(Arc::new(Held { note, waiting: true })));
-        free.insert(Arc::new(slot));
-        preview_changed(&key, sink)?;
+    if let Err(err) = slot.files.write_note(&note) {
+        eprintln!("[restore canvas draft] {err:#}");
     }
-    Ok(())
+    slot.draft.send_replace(Some(Arc::new(Held { note, waiting: true })));
+    drafts.insert(key.clone(), Arc::new(slot));
+    preview_changed(&key, sink)
 }
 
 /// Put a small canvas's draft onto each save of it. A blank canvas has nothing in it to be told
@@ -3422,11 +3425,19 @@ mod preview_tests {
         }
         at.restart().await;
         assert_eq!(at.files().len(), 6);
-        // Of two drafts stored for one canvas, the newer is offered.
+        // Of two drafts stored for one canvas, the newer is offered, and the older goes in time.
         DRAFTS.lock().await.clear();
+        let older = at.notes();
         at.draft("Shop", "newer").await?;
         at.restart().await;
         assert!(has(&at.offered("", "Shop").await.unwrap(), &["newer"]));
+        assert_eq!(at.files().len(), 9);
+        for note in &older {
+            fs::File::open(note)?.set_modified(std::time::SystemTime::now() - Duration::from_secs(31 * 86400))?;
+        }
+        at.restart().await;
+        assert_eq!(at.files().len(), 6);
+        assert!(has(&at.offered("", "Home").await.unwrap(), &["sound"]), "one offered at each start never gets old");
         // A directory that cannot be read is a start without drafts.
         fs::remove_dir_all(&at.dir)?;
         fs::write(&at.dir, "")?;

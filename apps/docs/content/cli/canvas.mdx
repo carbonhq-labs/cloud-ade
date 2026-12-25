@@ -169,7 +169,7 @@ If the saved canvas changes, the draft is merged with it, and `preview` commands
 
 The user can choose **Stop** while an agent drafts. The draft then waits for **Keep** or **Discard**, and the agent's `preview` commands on that canvas are refused until its turn ends.
 
-Drafts live in the server's memory, so restarting the server or archiving the canvas drops them. A pending update restarts the server soon after the last running turn ends.
+Drafts are stored in Carbon's own data folder, not beside the canvas, so they survive a server restart. One cut off in the middle of a turn waits for **Keep** or **Discard** like any other. Archiving the canvas drops its draft.
 
 ## Control the desktop window
 
