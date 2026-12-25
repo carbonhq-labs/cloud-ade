@@ -121,6 +121,16 @@ if (large) {
   }
   stored.content = JSON.stringify(big);
 }
+// `?components=N` opens on a page of N React components, for measuring what they cost.
+const components = Number(new URLSearchParams(location.search).get("components")) || 0;
+if (components) {
+  const many = JSON.parse(stored.content) as Document;
+  const code = 'import { useState } from "react";\nexport default () => { const [n, set] = useState(0); return <button onClick={() => set(n + 1)} className="size-full rounded-xl bg-blue-500 p-4 text-white shadow">Card {n}</button>; };';
+  many.pages.unshift({ id: "page-components", name: `${components} components`, background: "#e4e2dd" });
+  for (let i = 0; i < components; i++)
+    many.elements.push(layer("React", null, (i % 20) * 180, Math.floor(i / 20) * 120, { name: "c" + i, page: "page-components", code, look: { width: "160px", height: "100px" } }));
+  stored.content = JSON.stringify(many);
+}
 // `?paused` opens as if this canvas had frozen Carbon last time, so its components wait for the reader.
 if (new URLSearchParams(location.search).has("paused")) localStorage.setItem("canvas-components-running:" + canvasKey(file), "[]");
 const agentSession = "demo-claude";
