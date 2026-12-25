@@ -186,12 +186,21 @@ it("leaves what an agent drafts alone, layer by layer, and works on the rest", (
     return [e.steps() - before, e.get().notice === HELD];
   };
   const resize = () => {
-    const target = e.api.resizeTarget()!;
-    e.api.resize.resizeTo(target, { x: 0, y: 0, width: 640, height: 160 }, { reason: "resize-key" });
+    const target = e.api.resizeTarget();
+    if (target) e.api.resize.resizeTo(target, { x: 0, y: 0, width: 640, height: 160 }, { reason: "resize-key" });
   };
   expect(on(["in", "note"], resize)).toEqual([0, true]);
   expect(on(["a", "b"], resize)).toEqual([1, false]);
   expect(e.layer("b")!.style.width).toBe("240px");
+
+  // The draft takes the frame with the handle already pressed.
+  expect(on(["in", "note"], () => {
+    e.setDoc(start);
+    const target = e.api.resizeTarget()!;
+    e.setDoc(start, held);
+    e.api.resize.resizeTo(target, { x: 0, y: 0, width: 640, height: 160 }, { reason: "drag" });
+  })).toEqual([0, true]);
+  expect(on(["draft", "note", "other"], () => e.api.distribute("x"))).toEqual([0, true]);
 
   expect(on(["in", "note"], () => e.key("ArrowRight"))).toEqual([1, true]);
   expect(e.layer("note")!.x).toBe(1);
@@ -211,13 +220,22 @@ it("leaves what an agent drafts alone, layer by layer, and works on the rest", (
   expect(on(["in", "note"], () => e.api.reorder("front"))).toEqual([0, true]);
   expect(on(["other"], () => e.api.reorder("front"))).toEqual([1, false]);
 
-  on([], () => expect([e.api.rename("in"), e.api.rename("note"), e.get().renaming]).toEqual([false, true, "note"]));
+  expect(on(["in"], () => e.key("r", { ctrlKey: true, code: "KeyR" }))).toEqual([0, true]);
+  expect(e.get().renaming).toBeNull();
+  expect(on(["note"], () => e.key("r", { ctrlKey: true, code: "KeyR" }))).toEqual([0, false]);
+  expect(e.get().renaming).toBe("note");
   on(["draft"], () => expect(e.api.pasteTarget(() => false).parent).toBeNull());
   on(["other"], () => expect(e.api.pasteTarget(() => false).parent).toBe("other"));
   on([], () => {
     e.api.edit("in");
     expect(e.get().editing).toBeNull();
   });
+  // Side by side on the page, and free of the draft, three layers spread as ever.
+  const row = (["note", "p1", "p2"] as const).map((id, i) => make(id, "Rectangle", null, { x: [0, 130, 400][i] }));
+  e.setDoc({ ...start, elements: [...start.elements.slice(0, -1), ...row] }, held);
+  e.api.select(["note", "p1", "p2"]);
+  e.api.distribute("x");
+  expect(["note", "p1", "p2"].map((id) => e.layer(id)!.x)).toEqual([0, 200, 400]);
   // Carried up through the list, a row goes past the drafted frame.
   on([], () => {
     for (const k of [" ", "ArrowUp", "ArrowUp", "ArrowUp", "ArrowUp", " "]) e.rows.note.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));

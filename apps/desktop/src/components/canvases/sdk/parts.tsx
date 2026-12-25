@@ -562,7 +562,8 @@ function Board({ file }: { file: CanvasFile }) {
   const currentPage = doc.pages.find((p) => p.id === page);
   const background = currentPage && `color-mix(in srgb, ${resolve(currentPage.background, doc.tokens)} ${percent(resolve(currentPage.opacity ?? "100%", doc.tokens))}, transparent)`;
   const leaveAsk = useCallback(() => api.setTool("select"), [api]);
-  const resizable = selected.length > 0 && !editing && !selected.some((id) => isLocked(doc, id) || (!!lock && holdsLayer(lock, doc, id)));
+  // Where only some of several are held the handles stay, and a press on one says why nothing resizes.
+  const resizable = !editing && selected.some((id) => !isLocked(doc, id) && !(lock && holdsLayer(lock, doc, id)));
   function hit(x: number, y: number) {
     const root = board.current;
     if (!root) return null;

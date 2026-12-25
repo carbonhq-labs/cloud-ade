@@ -1243,7 +1243,11 @@ export async function runChecks({
       const alone = await menu("Card");
       await click(row("Note"), { shiftKey: true });
       const beside = await menu("Note");
-      ok("its menu offers a copy alone, and with a layer beside it what that one can take", alone === "Copy" && beside === "Copy,Duplicate,Hide,Lock,Delete" && !document.querySelector(".cs-handle"), `${alone} / ${beside}`);
+      ok("its menu offers a copy alone, and with a layer beside it what that one can take", alone === "Copy" && beside === "Copy,Duplicate,Hide,Lock,Delete", `${alone} / ${beside}`);
+      const both = () => JSON.stringify([on("Card"), on("Note")]);
+      const were = both(), corner = document.querySelector('.cs-handle[data-resize-handle="se"]')!;
+      await drag(corner, center(corner), 40, 40);
+      ok("the two don't resize together, and the notice says why", both() === were && [...document.querySelectorAll(".cs-notice")].some((n) => n.textContent!.includes("locked until")));
       ok("its row has no lock to press", !!row("Card").querySelector("[data-lock]:disabled") && !row("Note").querySelector("[data-lock]:disabled"));
       await doubleClick(row("Card").querySelector("[data-name]")!);
       ok("nor a name to type", !document.querySelector(".cs-row-name"));

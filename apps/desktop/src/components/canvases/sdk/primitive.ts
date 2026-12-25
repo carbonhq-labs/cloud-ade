@@ -1481,6 +1481,7 @@ export const canvasEditor = definePrimitive({
       resizeTarget(): string | undefined {
         const { doc, selected, resizing } = get();
         if (resizing) return resizing.key;
+        if (selected.some((key) => pinned(key) || held(key))) return void sayKept(selected);
         shared = sharedTo = undefined;
         if (selected.length < 2) return selected[0];
         shared = shareBox(new Map(topmost(doc, selected).map((key) => [key, boundsOf(key)])));
@@ -1669,6 +1670,8 @@ export const canvasEditor = definePrimitive({
         const { doc, selected } = get();
         const keys = spreadable(doc, selected);
         if (!keys.length) return;
+        // The gaps run across all of them, so a hold on one keeps them all.
+        if (keys.some(held)) return sayKept(keys);
         const moves = spread(keys.map((key) => ({ key, rect: boundsOf(key).rect })), axis);
         if (!moves) return void (frozen() || context.store.set({ notice: "These layers overlap too much to space them evenly." }));
         const at: Record<string, Point> = {};
@@ -1756,7 +1759,11 @@ export const canvasEditor = definePrimitive({
       listed: () => !!context.element("tree"),
       /** Makes a layer's name in the layers panel a field, its row brought into view. False where no field can open. */
       rename(key: string) {
-        if (!context.element("tree") || fixedName(key)) return false;
+        if (!context.element("tree")) return false;
+        if (fixedName(key)) {
+          if (held(key)) sayKept([key]);
+          return false;
+        }
         closeName(true);
         // A search that leaves its row out would leave no field to type in.
         if (searching() && !shown(get()).some((r) => r.key === key)) context.store.set({ query: null });
