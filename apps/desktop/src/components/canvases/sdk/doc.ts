@@ -32,8 +32,25 @@ export function rowsOf(doc: Document, page: string): Row[] {
   return rows;
 }
 
-/** A row as the layers panel draws it: whether it has children to fold, and whether they show. */
-export type ShownRow = Row & { parent: boolean; open: boolean };
+/** A row as the layers panel draws it: whether it has children to fold, and whether they show. `around` is a frame a search keeps for what it holds. */
+export type ShownRow = Row & { parent: boolean; open: boolean; around?: boolean };
+
+/** The rows a search leaves: every layer whose name holds `query`, and the frames round each. Nothing folds in a search. */
+export function foundRows(doc: Document, rows: readonly Row[], query: string): ShownRow[] {
+  const layers = byId(doc),
+    wanted = query.trim().toLowerCase();
+  const out: ShownRow[] = [];
+  // Read upwards, so a match is met before the frames round it: the next row above that is less deep, each time.
+  let inside = 0;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    const found = !!layers.get(r.key)?.name.toLowerCase().includes(wanted);
+    if (!found && r.depth >= inside) continue;
+    inside = r.depth;
+    out.push({ ...r, parent: false, open: false, ...(!found && { around: true }) });
+  }
+  return out.reverse();
+}
 
 /**
  * The rows left showing once closed layers hide what is under them. `moving` is the block a drag

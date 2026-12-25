@@ -3121,6 +3121,54 @@ export default () => {
     await frame();
   });
 
+  await step("layer names", async () => {
+    const start = JSON.stringify(doc().elements);
+    const field = () => document.querySelector<HTMLInputElement>(".cs-row-name");
+    const type = (input: HTMLInputElement, text: string) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await openAll();
+    await doubleClick(row("Card").querySelector("[data-name]")!);
+    ok("double-click on a name opens a field with focus", field()?.value === "Card" && document.activeElement === field());
+    type(field()!, "Never");
+    key(field()!, "Escape");
+    await frame();
+    ok("Escape leaves the name", !field() && JSON.stringify(doc().elements) === start);
+    await click(elOf("Card"));
+    api().collapseAll();
+    await frame();
+    key(board, "r", { metaKey: true, code: "KeyR" });
+    await frame();
+    ok("⌘R opens the field from the board, and the frames round it", field()?.value === "Card", field()?.value ?? "no field");
+    type(field()!, "Hero card");
+    key(field()!, "Enter");
+    await frame();
+    ok("Enter keeps the name", !!layer("Hero card") && !field());
+    key(document.activeElement!, "z", { metaKey: true });
+    await frame();
+    ok("in one undo step, asked for where focus went back to", JSON.stringify(doc().elements) === start, document.activeElement?.className);
+
+    api().collapseAll();
+    await frame();
+    await click(document.querySelector('button[aria-label="Search layers"]')!);
+    const input = document.querySelector<HTMLInputElement>(".cs-tree-search")!;
+    type(input, "design");
+    await frame();
+    const rows = () => [...document.querySelectorAll(".cs-rows > .cs-row")].map((r) => r.textContent);
+    ok("a search that finds nothing says so", !rows().length && !!document.querySelector(".cs-none"));
+    type(input, "ROW");
+    await frame();
+    ok("a search keeps the frames round what it finds, though they were closed", rows().join() === "Home,Row 1,Row 2", rows().join(", "));
+    ok("and those that don't match draw fainter", getComputedStyle(row("Home").querySelector("[data-name]")!).color !== getComputedStyle(row("Row 1").querySelector("[data-name]")!).color);
+    await click(row("Row 2"));
+    key(input, "Escape");
+    await frame();
+    ok("Escape clears it, with the layer found still picked and in the list", !document.querySelector(".cs-tree-search") && rows().includes("Note") && row("Row 2").hasAttribute("data-selected") && document.activeElement === board, rows().join(", "));
+    api().select([]);
+    await openAll();
+  });
+
   // CBN-352's measurement, apart from step 9's so it runs alone: `?large=N&only=large-zoom`.
   await step("large-zoom", async () => {
     const n = doc().elements.filter((l) => l.page === "page-large").length;

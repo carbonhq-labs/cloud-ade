@@ -45,6 +45,7 @@ import {
   Plus,
   Redo2,
   RotateCw,
+  Search,
   Slash,
   Square,
   SquareDashedMousePointer,
@@ -1035,16 +1036,39 @@ function LayerList() {
       children: (state) => {
         // Read first only so a new document is told apart cheaply; see `derive` in primitive.ts.
         void state.rev;
-        const { rows, doc, selected, renaming } = state;
+        const { rows, doc, selected, renaming, query } = state;
         return (
           <>
             <div className="cs-section-head">
               <h2>Layers</h2>
-              <IconAction label="Collapse all" onClick={api.collapseAll} disabled={!rows.some((r) => r.open)}>
-                <ChevronsDownUp size={14} />
-              </IconAction>
+              <span className="cs-actions">
+                <IconAction label="Search layers" pressed={query !== null} onClick={() => api.search(query === null ? "" : null)}>
+                  <Search size={14} />
+                </IconAction>
+                <IconAction label="Collapse all" onClick={api.collapseAll} disabled={!rows.some((r) => r.open)}>
+                  <ChevronsDownUp size={14} />
+                </IconAction>
+              </span>
             </div>
-            <Rows rows={rows} doc={doc} selected={selected} renaming={renaming} />
+            {query !== null && (
+              <input
+                className="ce-search cs-tree-search"
+                aria-label="Search layers"
+                placeholder="Search by name"
+                autoFocus
+                value={query}
+                onChange={(e) => api.search(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+                  // The app closes panels on Escape too.
+                  e.preventDefault();
+                  e.stopPropagation();
+                  api.search(null);
+                }}
+              />
+            )}
+            {!!query?.trim() && !rows.length && <p className="cs-none" role="status">No layer has that in its name.</p>}
+            <Rows rows={rows} doc={doc} selected={selected} renaming={renaming} searching={!!query?.trim()} />
           </>
         );
       },
@@ -1060,7 +1084,7 @@ const rowsPast = 12;
  * The layer rows in view and a few past each edge, with spacers standing in for the rest, as
  * Paper does: a page of ten thousand layers drew ten thousand rows on every selection.
  */
-function Rows({ rows, doc, selected, renaming }: { rows: ShownRow[]; doc: Document; selected: string[]; renaming: string | null }) {
+function Rows({ rows, doc, selected, renaming, searching }: { rows: ShownRow[]; doc: Document; selected: string[]; renaming: string | null; searching: boolean }) {
   const list = useRef<HTMLDivElement>(null);
   const [range, setRange] = useState({ start: 0, end: 60 });
   const measure = useCallback(() => {
@@ -1086,7 +1110,7 @@ function Rows({ rows, doc, selected, renaming }: { rows: ShownRow[]; doc: Docume
     };
   }, [measure]);
   // A layer picked on the board brings its row into view, so the list follows the selection. So does
-  // one whose name is about to be typed.
+  // one whose name is about to be typed, and one found by a search that then closes.
   useEffect(() => {
     const el = list.current,
       scroller = el?.closest<HTMLElement>(".cs-scroll");
@@ -1097,7 +1121,7 @@ function Rows({ rows, doc, selected, renaming }: { rows: ShownRow[]; doc: Docume
     if (top < scroller.scrollTop) scroller.scrollTop = top;
     else if (top + rowHeight > scroller.scrollTop + scroller.clientHeight) scroller.scrollTop = top + rowHeight - scroller.clientHeight;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, renaming]);
+  }, [selected, renaming, searching]);
   const layers = byId(doc);
   const end = Math.min(rows.length, range.end);
   return (
@@ -1121,7 +1145,7 @@ function Row({ layer, row, held, renaming }: { layer: Layer; row: ShownRow; held
     "row",
     { value: layer.id },
     {
-      className: "cs-row",
+      className: row.around ? "cs-row cs-around" : "cs-row",
       style: { paddingLeft: 2 + row.depth * 14 },
       "aria-expanded": row.parent ? row.open : undefined,
       children: (
@@ -1288,11 +1312,11 @@ function WrapActions({ api }: { api: Api }) {
 }
 
 /** A small icon button for a section's heading, its shortcut in a tooltip. */
-export function IconAction({ label, shortcut, onClick, disabled, children }: { label: string; shortcut?: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
+export function IconAction({ label, shortcut, onClick, disabled, pressed, children }: { label: string; shortcut?: string; onClick: () => void; disabled?: boolean; pressed?: boolean; children: ReactNode }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <button type="button" className="cs-icon-action" aria-label={label} disabled={disabled} onClick={onClick}>
+        <button type="button" className="cs-icon-action" aria-label={label} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
           {children}
         </button>
       </TooltipTrigger>

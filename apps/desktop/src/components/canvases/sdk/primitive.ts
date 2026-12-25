@@ -43,6 +43,7 @@ import {
   inFlow,
   isLocked,
   drawnLayer,
+  foundRows,
   fitPaths,
   remove,
   reorder,
@@ -122,6 +123,8 @@ type State = {
   open: string[];
   /** The layer whose name is a field in the layers panel. */
   renaming: string | null;
+  /** What the layers panel searches for; null while its field is closed. */
+  query: string | null;
   moving: MoveDraft | null;
   resizing: ResizeDraft | null;
   lasso: Lasso | null;
@@ -304,6 +307,7 @@ export const canvasEditor = definePrimitive({
     hovered: null,
     editing: null,
     renaming: null,
+    query: null,
     viewport: { x: 0, y: 0, zoom: 1 },
     moving: null,
     resizing: null,
@@ -736,10 +740,11 @@ export const canvasEditor = definePrimitive({
       viewport.setViewport(foldWheel(viewport.get(), stepsOf(events, surface), MIN_ZOOM, MAX_ZOOM), { reason: "wheel", event: events.at(-1) });
     });
     context.onDestroy(() => wheels.cancel());
+    const searching = () => !!get().query?.trim();
     const selection = createSelection(context, {
       key: "selected",
       set: (value, details) => change("selected", value, details),
-      order: () => get().rows.map((r) => r.key),
+      order: () => (searching() ? shown(get()) : get().rows).map((r) => r.key),
       multiple: () => true,
     });
     /** A layer's box on the page: as drawn when it is, else from the document, for culled ones. */
@@ -862,7 +867,8 @@ export const canvasEditor = definePrimitive({
       set: (_rows, { key, parent, index }) => commit(reparent(get().doc, key, parent, index)) && (reveal([key]), true),
       indent: () => 14,
       preview: true,
-      disabled: fixed,
+      // A search leaves rows out, so a drop between two of them names no one place.
+      disabled: (key) => fixed(key) || searching(),
       label,
     });
 
@@ -870,12 +876,12 @@ export const canvasEditor = definePrimitive({
      * The layers panel's rows with what closed layers hide left out. Cached on its inputs, not per
      * state: a fresh array on every store change redrew the whole list, which a huge page pays for.
      */
-    let last: { rows: Row[]; open: string[]; moving?: string[]; value: ShownRow[] } | undefined;
+    let last: { rows: Row[]; open: string[]; query: string | null; moving?: string[]; value: ShownRow[] } | undefined;
     const shown = (s: State): ShownRow[] => {
       const rows = tree.rows(s),
         moving = s.reordering?.keys;
-      if (last?.rows !== rows || last.open !== s.open || last.moving !== moving)
-        last = { rows, open: s.open, moving, value: shownRows(rows, new Set(s.open), moving) };
+      if (last?.rows !== rows || last.open !== s.open || last.query !== s.query || last.moving !== moving)
+        last = { rows, open: s.open, query: s.query, moving, value: s.query?.trim() ? foundRows(s.doc, rows, s.query) : shownRows(rows, new Set(s.open), moving) };
       return last.value;
     };
     const setOpen = (keys: string[]) => {
@@ -1546,6 +1552,11 @@ export const canvasEditor = definePrimitive({
         requestAnimationFrame(open);
       },
       setHovered: (hovered: string | null) => context.store.set({ hovered }),
+      /** Filters the layers list by name; null closes its field, and the keys go back to the board. */
+      search(query: string | null) {
+        context.store.set({ query });
+        if (query === null) (context.element("board") as HTMLElement | null | undefined)?.focus({ preventScroll: true });
+      },
       /** Whether the layers list is on screen; a canvas beside a chat has none. */
       listed: () => !!context.element("tree"),
       /** Makes a layer's name in the layers panel a field, its row brought into view. False where no field can open. */
@@ -1568,8 +1579,9 @@ export const canvasEditor = definePrimitive({
         context.store.set({ renaming: null });
         if (next && was !== undefined && next !== was) commit(update(get().doc, key, (l) => ({ ...l, name: next })));
         if (!back) return;
-        const held = from instanceof HTMLElement && from.isConnected && from !== document.body ? from : (context.element("board") as HTMLElement | null | undefined);
-        held?.focus({ preventScroll: true });
+        const board = context.element("board") as HTMLElement | null | undefined;
+        const held = from?.isConnected && [board, context.element("tree")].some((el) => el?.contains(from));
+        (held ? (from as HTMLElement) : board)?.focus({ preventScroll: true });
       },
       edit: (editing: string | null) => context.store.set({ editing: frozen() || (editing && pinned(editing)) ? null : editing }),
       /** Stops editing this layer, or does nothing where another has been opened since. */
@@ -1720,7 +1732,9 @@ export const canvasEditor = definePrimitive({
         // Only with something to wrap: otherwise ⌘G stays the app's, which opens a notification.
         else if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.code === "KeyG" && selected.length > 1) this.wrap(event.altKey ? "Frame" : "Group");
         else if (matchesShortcut(event, "mod+a")) {
-          const free = get().rows.map((r) => r.key).filter((key) => !pinned(key));
+          // In the list a search narrows it to the layers found.
+          const rows = searching() && context.element("tree")?.contains(target) ? shown(get()).filter((r) => !r.around) : get().rows;
+          const free = rows.map((r) => r.key).filter((key) => !pinned(key));
           const all = free.every((key) => selected.includes(key));
           change("selected", all ? selected.filter((key) => !free.includes(key)) : [...new Set([...selected, ...free])], { reason: "list-navigation", event });
         }
@@ -1974,7 +1988,7 @@ export const canvasEditor = definePrimitive({
     }),
     tree: slot({
       // `rev` before `rows` and `doc`, for the reason on `derive`; the tree reads it first.
-      state: (s: State, { api }) => ({ rev: s.rev, rows: api.shown(s), selected: s.selected, renaming: s.renaming, doc: s.doc }),
+      state: (s: State, { api }) => ({ rev: s.rev, rows: api.shown(s), selected: s.selected, renaming: s.renaming, query: s.query, doc: s.doc }),
       attrs: () => ({ "aria-label": "Layers" }),
     }),
     row: slot<{ value: string }>({
