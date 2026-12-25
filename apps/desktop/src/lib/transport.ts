@@ -322,7 +322,7 @@ export const ACTIONS: ReadonlySet<string> = new Set([
   "set_fx_provider", "set_page_trashed", "set_project_pinned", "set_server_address", "set_server_beta",
   "set_server_on", "set_server_wake", "settle_canvas_draft", "setup_video_editor", "share_skill", "sign_out_agent",
   "simulator_close", "simulator_open", "simulator_pick_base", "simulator_run", "simulator_stop_run",
-  "start_hosted_codex_login", "start_mcp_login", "steer_queued", "cancel_queued", "stop_share", "stop_task",
+  "start_hosted_codex_login", "start_mcp_login", "steer_queued", "cancel_queued", "stop_canvas_draft", "stop_share", "stop_task",
   "handoff_session_agent", "switch_session_agent", "trust_host_key", "unlink_issue", "unlink_linear_page", "update_agent",
   "update_agent_in_terminal", "update_issue", "update_server",
 ]);

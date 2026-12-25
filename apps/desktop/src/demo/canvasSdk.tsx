@@ -1,6 +1,7 @@
 import React, { useRef, useState, type MutableRefObject } from "react";
 import ReactDOM from "react-dom/client";
 import { newEffect, newLayer, type Document, type Layer } from "@/components/canvases/document";
+import { mergeDraft } from "@/components/canvases/draftMerge";
 import { normalizePath } from "@/components/canvases/vectorPath";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import DemoThemeBar from "@/demo/ThemeBar";
@@ -102,7 +103,16 @@ const file = { project: "/Users/demo/carbon", folder: "", name: "Demo" };
 const projects = [{ name: "Demo", path: file.project, folders: [], icon: null, color: null, pinned: false, space: null, lastSelected: "", remote: null }];
 // `draft` is an agent's preview, kept beside the file as the server keeps it: the document with
 // its unsaved edits, and the content it was drafted on.
-const stored = { content: JSON.stringify(doc), saves: 0, draft: null as { base: string; content: string; owner: string; waiting?: string } | null };
+const stored = { content: JSON.stringify(doc), saves: 0, draft: null as { base: string; content: string; owner: string; waiting?: string } | null,
+  // Owners the reader stopped, refused until their turn ends.
+  stopped: new Set<string>() };
+/** A draft whose file moved on is put onto it, as the server does, unless `disk.merges` plays one that can't. */
+const rebase = () => {
+  const { draft, content } = stored;
+  if (!draft || draft.base === content || !disk.merges) return;
+  const read = (raw: string) => JSON.parse(raw) as Document;
+  stored.draft = { ...draft, base: content, content: JSON.stringify(mergeDraft(read(draft.base), read(draft.content), read(content))) };
+};
 let threadCrop = "";
 // `?load=/abs/path.canvas.json` starts the faked file from a real canvas, to reproduce what a reader sees.
 const load = new URLSearchParams(location.search).get("load");
@@ -126,6 +136,7 @@ if (new URLSearchParams(location.search).has("paused")) localStorage.setItem("ca
 const agentSession = "demo-claude";
 const told = () => openCanvasDocument(file).load(true);
 const disk: Disk = {
+  merges: true,
   threadCrop: () => threadCrop,
   read: () => JSON.parse(stored.content) as Document,
   saves: () => stored.saves,
@@ -137,12 +148,15 @@ const disk: Disk = {
   },
   // `carbon canvas preview layer …`: each one edits the draft and announces `canvas_preview_changed`.
   async draft(apply, owner = agentSession) {
+    if (stored.stopped.has(owner)) throw Error("The user stopped this draft.");
+    rebase();
     const from = stored.draft?.owner === owner && stored.draft.base === stored.content ? stored.draft.content : stored.content;
     stored.draft = { owner, base: stored.content, content: JSON.stringify(apply(JSON.parse(from) as Document)) };
     await told();
   },
   // `preview save` and `preview cancel`.
   async commit() {
+    rebase();
     if (stored.draft?.base === stored.content) stored.content = stored.draft.content;
     stored.draft = null;
     await told();
@@ -152,6 +166,7 @@ const disk: Disk = {
     await told();
   },
   async rest() {
+    stored.stopped.clear();
     if (stored.draft) stored.draft.waiting = crypto.randomUUID();
     await told();
   },
@@ -164,16 +179,24 @@ const disk: Disk = {
     const cmd = wrapped ? (outerArgs.cmd as string) : outer;
     const args = (wrapped ? outerArgs.args : outerArgs) as Record<string, unknown>;
     if (cmd === "read_canvas_document") {
+      rebase();
       const { draft } = stored;
       const fits = draft?.base === stored.content;
       return args.includePreview && draft && (fits || draft.waiting)
-        ? { content: stored.content, preview: fits ? draft.content : undefined, owner: draft.owner, waiting: draft.waiting }
+        ? { content: stored.content, preview: fits ? draft.content : undefined, owner: draft.owner, waiting: draft.waiting, merges: fits && disk.merges }
         : stored.content;
     }
     if (cmd === "settle_canvas_draft") {
       if (!stored.draft || stored.draft.waiting !== args.waiting) throw Error("The agent has continued this draft. Look at it again.");
+      rebase();
       if (args.keep) stored.content = stored.draft.content;
       stored.draft = null;
+      return null;
+    }
+    if (cmd === "stop_canvas_draft") {
+      if (!stored.draft) throw Error("This draft has already ended.");
+      stored.stopped.add(stored.draft.owner);
+      stored.draft.waiting ??= crypto.randomUUID();
       return null;
     }
     // Who owns the draft: the editor names the agent from this session's harness.

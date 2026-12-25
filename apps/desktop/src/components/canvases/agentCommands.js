@@ -9,6 +9,7 @@ import { alignedOffset, columnsValue, flipVector, flowOf, gapPatch, paddingPatch
 import { changeShapeCount, isShapeTool, newShape } from "./shapeTools";
 import { pencilFit } from "./pencilFit";
 import { dragHandle, drawnVector, editablePaths, editedLayer, split, sub, togglePoint, translate } from "./vectorEdit";
+import { mergeDraft } from "./draftMerge";
 import { editLayer } from "./layerEdit";
 import { measureExport } from "./measureExport";
 import { exportCode, fillImage } from "./codeExport";
@@ -26,6 +27,11 @@ function result(doc, data) {
   const content = JSON.stringify(doc, null, 2) + "\n";
   readDocument(content);
   return JSON.stringify({ data, content });
+}
+
+/** A draft put onto the canvas that was saved under it, by the same rules the editor follows. */
+export function merge(base, draft, saved) {
+  return result(mergeDraft(readDocument(base), readDocument(draft), readDocument(saved)), null);
 }
 
 function selected(doc, id) {

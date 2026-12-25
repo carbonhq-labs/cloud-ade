@@ -8,7 +8,7 @@ use rquickjs::{CatchResultExt, CaughtError, Function};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     path::PathBuf,
     sync::{Arc, LazyLock, Weak},
     time::{Duration, Instant},
@@ -220,17 +220,21 @@ const EVAL_STACK: usize = 64 << 20;
 
 /// Run the same document validator, layer defaults and token resolver as the editor.
 fn evaluate(raw: &str, command: &Cmd, input: &str) -> Result<Outcome> {
+    call_agent("run", [raw, &serde_json::to_string(command)?, input])
+}
+
+fn call_agent(entry: &str, args: [&str; 3]) -> Result<Outcome> {
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .name("canvas-quickjs".into())
             .stack_size(EVAL_STACK)
-            .spawn_scoped(scope, || evaluate_here(raw, command, input))?
+            .spawn_scoped(scope, || call_agent_here(entry, args))?
             .join()
             .map_err(|_| anyhow!("Canvas command crashed"))?
     })
 }
 
-fn evaluate_here(raw: &str, command: &Cmd, input: &str) -> Result<Outcome> {
+fn call_agent_here(entry: &str, args: [&str; 3]) -> Result<Outcome> {
     let runtime = rquickjs::Runtime::new()?;
     runtime.set_memory_limit(256 << 20);
     // Headroom below the thread's real stack, so QuickJS reports the overflow before the OS does.
@@ -238,7 +242,6 @@ fn evaluate_here(raw: &str, command: &Cmd, input: &str) -> Result<Outcome> {
     let deadline = Instant::now() + Duration::from_secs(10);
     runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() > deadline)));
     let context = rquickjs::Context::full(&runtime)?;
-    let command = serde_json::to_string(command)?;
     let output = context.with(|ctx| {
         let run = || -> rquickjs::Result<String> {
             let crypto = rquickjs::Object::new(ctx.clone())?;
@@ -260,8 +263,8 @@ fn evaluate_here(raw: &str, command: &Cmd, input: &str) -> Result<Outcome> {
             ctx.eval::<(), _>(AGENT.as_bytes())?;
             ctx.globals()
                 .get::<_, rquickjs::Object>("CanvasAgent")?
-                .get::<_, Function>("run")?
-                .call((raw, command.as_str(), input))
+                .get::<_, Function>(entry)?
+                .call((args[0], args[1], args[2]))
         };
         run().catch(&ctx).map_err(|e| match &e {
             // Out of memory reaches here as null when not even its error object could be allocated.
@@ -612,8 +615,98 @@ fn data_url(source: &str, start: usize) -> Option<DataUrl> {
     Some(DataUrl { kind: kind.into(), kilobytes: bytes.div_ceil(1024), end: head + length + 1 + payload.len() })
 }
 
+/// Embedded files are most of a big canvas and never merge, so each is swapped for its hash and put
+/// back after. Three copies of a canvas of images would otherwise be past what either engine takes.
+struct Embedded(HashMap<String, String>);
+
+impl Embedded {
+    const FROM: usize = 1024;
+
+    /// Calls `each` with every base64 payload and copies the rest across.
+    fn replace(source: &str, mut each: impl FnMut(&str, &mut String)) -> String {
+        const MARK: &str = ";base64,";
+        let (mut out, mut copied) = (String::new(), 0);
+        while let Some(found) = source[copied..].find(MARK) {
+            let start = copied + found + MARK.len();
+            let payload = |c: char| c.is_ascii_alphanumeric() || "+/=".contains(c);
+            let end = source[start..].find(|c| !payload(c)).map_or(source.len(), |at| start + at);
+            out.push_str(&source[copied..start]);
+            each(&source[start..end], &mut out);
+            copied = end;
+        }
+        out.push_str(&source[copied..]);
+        out
+    }
+
+    fn take(&mut self, source: &str) -> String {
+        Self::replace(source, |payload, out| {
+            if payload.len() < Self::FROM {
+                return out.push_str(payload);
+            }
+            let hash = revision(payload);
+            out.push_str(&hash);
+            self.0.entry(hash).or_insert_with(|| payload.to_owned());
+        })
+    }
+
+    fn restore(&self, source: &str) -> String {
+        Self::replace(source, |payload, out| out.push_str(self.0.get(payload).map_or(payload, String::as_str)))
+    }
+}
+
+/// Put what a draft changed onto the canvas that was saved under it. The rules live in
+/// `draftMerge.ts`, which the editor follows too, so the board shows what this will save.
+async fn merge_draft(base: String, draft: String, saved: String) -> Result<String> {
+    let (embedded, docs) = tokio::task::spawn_blocking(move || {
+        let mut embedded = Embedded(HashMap::new());
+        let docs = [base, draft, saved].map(|doc| embedded.take(&doc));
+        (embedded, docs)
+    })
+    .await?;
+    let larger = docs.iter().map(String::len).max().unwrap_or(0);
+    let output = if larger >= CHROMIUM_FROM && merge_fits_chromium(&docs).await {
+        merge_in_chromium(&docs).await?
+    } else {
+        let (docs, output) = tokio::task::spawn_blocking(move || {
+            let output = call_agent("merge", [&docs[0], &docs[1], &docs[2]]);
+            (docs, output)
+        })
+        .await?;
+        match output {
+            Err(error) if error.is::<Outgrown>() && merge_fits_chromium(&docs).await => merge_in_chromium(&docs).await?,
+            output => output?,
+        }
+    };
+    let merged = output.content.context("The merge returned no canvas")?;
+    Ok(tokio::task::spawn_blocking(move || embedded.restore(&merged)).await?)
+}
+
+#[cfg(any(feature = "serve", feature = "desktop"))]
+async fn merge_fits_chromium(docs: &[String; 3]) -> bool {
+    crate::headless::fits_canvas_renderer(&[&docs[0], &docs[1], &docs[2]]) && crate::headless::canvas_renderer_starts().await
+}
+
+#[cfg(any(feature = "serve", feature = "desktop"))]
+async fn merge_in_chromium(docs: &[String; 3]) -> Result<Outcome> {
+    let output = crate::headless::render_canvas(AGENT, "merge", json!(docs), [1440, 900], None)
+        .await
+        .map_err(anyhow::Error::msg)?;
+    Ok(serde_json::from_str(&output)?)
+}
+
+#[cfg(not(any(feature = "serve", feature = "desktop")))]
+async fn merge_fits_chromium(_: &[String; 3]) -> bool {
+    false
+}
+
+#[cfg(not(any(feature = "serve", feature = "desktop")))]
+async fn merge_in_chromium(_: &[String; 3]) -> Result<Outcome> {
+    anyhow::bail!("Merging this canvas needs a server with headless rendering")
+}
+
 #[derive(Clone)]
 struct Draft {
+    /// The saved canvas `content` was last put onto. The two only ever change together.
     base: String,
     content: String,
     /// Set once the owner's turn is over: the reader can keep or discard the draft. Minted each
@@ -621,13 +714,44 @@ struct Draft {
     waiting: Option<String>,
 }
 
-const DRAFT_STALE: &str = "Canvas changed during preview. Cancel the preview and read it again.";
+const DRAFT_STALE: &str = "Canvas changed during preview, and the two could not be merged. Cancel the preview and read it again.";
+const DRAFT_STOPPED: &str = "The user stopped this draft. They choose on the board whether to keep it. Do not draft on this canvas again in this turn; finish your turn and say what the draft held.";
+
+/// Drafts a reader stopped, by owner, until that owner's turn ends. Apart from `DRAFTS`, since the
+/// agent must still be refused once the reader has kept or discarded what it drafted.
+static STOPPED: LazyLock<std::sync::Mutex<HashSet<(CanvasKey, String)>>> = LazyLock::new(Default::default);
+
+fn stopped(key: &CanvasKey, owner: &str) -> bool {
+    STOPPED.lock().unwrap().contains(&(key.clone(), owner.to_owned()))
+}
 
 struct PreviewSlot {
     owner: String,
     sink: Sink,
     writer: Mutex<()>,
     draft: watch::Sender<Option<Arc<Draft>>>,
+}
+
+impl PreviewSlot {
+    /// The draft as it stands on `saved`, merged onto it first where the file has moved on.
+    /// Read without the writer's lock, which an agent's command can hold for seconds. So the merge
+    /// replaces only the draft it was made from, and a newer one is merged by its own next reader.
+    async fn draft_on(&self, saved: &str) -> Result<Option<Arc<Draft>>> {
+        let Some(draft) = self.draft.borrow().clone() else { return Ok(None) };
+        if draft.base == saved {
+            return Ok(Some(draft));
+        }
+        let content = merge_draft(draft.base.clone(), draft.content.clone(), saved.to_owned()).await?;
+        let merged = Arc::new(Draft { base: saved.to_owned(), content, waiting: draft.waiting.clone() });
+        self.draft.send_if_modified(|current| {
+            let same = current.as_ref().is_some_and(|current| Arc::ptr_eq(current, &draft));
+            if same {
+                *current = Some(merged.clone());
+            }
+            same
+        });
+        Ok(Some(merged))
+    }
 }
 
 static DRAFTS: LazyLock<Mutex<HashMap<CanvasKey, Arc<PreviewSlot>>>> =
@@ -700,8 +824,9 @@ pub(crate) async fn editor_document(
     encode_editor_document(raw, slot.as_deref(), include_waiting, gzip, unchanged).await
 }
 
-/// Only send a preview that still matches the saved revision. A waiting one that no longer does
-/// comes without its content, so the reader learns of it and can discard it.
+/// Send a draft put onto the saved revision. A waiting one that could not be comes without its
+/// content, so the reader learns of it and can discard it.
+/// `merges` tells the app its reader may edit beside the draft; before #175 an edit ended it.
 /// An app that did not ask for waiting drafts has no way to end one, so it gets the saved canvas.
 #[cfg(any(feature = "desktop", feature = "serve"))]
 async fn encode_editor_document(
@@ -711,7 +836,16 @@ async fn encode_editor_document(
     gzip: bool,
     unchanged: bool,
 ) -> Result<Value, crate::Fail> {
-    let draft = slot.and_then(|slot| slot.draft.borrow().clone().map(|draft| (draft, &slot.owner)));
+    let draft = match slot {
+        Some(slot) => {
+            let draft = slot.draft_on(&raw).await.unwrap_or_else(|err| {
+                eprintln!("[merge canvas draft] {err:#}");
+                slot.draft.borrow().clone()
+            });
+            draft.map(|draft| (draft, &slot.owner))
+        }
+        None => None,
+    };
     let shown = draft.filter(|(draft, _)| match draft.waiting {
         Some(_) => include_waiting,
         None => draft.base == raw,
@@ -727,6 +861,7 @@ async fn encode_editor_document(
         reply["owner"] = json!(owner);
         if fits {
             reply["preview"] = library::encode_wire(draft.content.clone(), gzip).await?.into();
+            reply["merges"] = json!(true);
         }
         if let Some(waiting) = &draft.waiting {
             reply["waiting"] = json!(waiting);
@@ -738,6 +873,7 @@ async fn encode_editor_document(
 /// Leave an owner's unfinished drafts on the board for the reader once its turn is over.
 /// Settling or deleting the session comes through here too: its work is still the reader's to judge.
 pub(crate) async fn rest_previews(owner: &str) {
+    STOPPED.lock().unwrap().retain(|(_, stopped)| stopped != owner);
     let owned: Vec<_> = DRAFTS
         .lock()
         .await
@@ -747,22 +883,44 @@ pub(crate) async fn rest_previews(owner: &str) {
         .collect();
     for (key, slot) in owned {
         let _writer = slot.writer.lock().await;
-        let draft = slot.draft.borrow().clone();
-        match draft {
-            Some(draft) if draft.waiting.is_some() => continue,
-            Some(draft) if draft.content != draft.base => {
-                slot.draft.send_modify(|draft| wait_for_reader(draft, true));
-            }
-            draft => {
-                remove_slot(&slot).await;
-                slot.draft.send_replace(None);
-                if draft.is_none() {
-                    continue;
-                }
+        rest(&key, &slot).await;
+    }
+}
+
+/// Hand a draft to the reader, or drop one that changed nothing. The caller holds its writer.
+async fn rest(key: &CanvasKey, slot: &Arc<PreviewSlot>) {
+    let draft = slot.draft.borrow().clone();
+    match draft {
+        Some(draft) if draft.waiting.is_some() => return,
+        Some(draft) if draft.content != draft.base => {
+            slot.draft.send_modify(|draft| wait_for_reader(draft, true));
+        }
+        draft => {
+            remove_slot(slot).await;
+            slot.draft.send_replace(None);
+            if draft.is_none() {
+                return;
             }
         }
-        let _ = preview_changed(&key, &slot.sink);
     }
+    let _ = preview_changed(key, &slot.sink);
+}
+
+/// Stop an agent mid-draft for the reader. What it drafted waits for Keep or Discard, and the
+/// agent is refused this canvas's drafts until its turn is over.
+#[cfg(any(feature = "desktop", feature = "serve"))]
+pub(crate) async fn stop_draft(project: String, folder: String, name: String) -> Result<()> {
+    let key = (project, folder, name);
+    let slot = DRAFTS.lock().await.get(&key).cloned().context("This draft has already ended.")?;
+    // Before the wait, so a command already running cannot add to the draft when it finishes.
+    STOPPED.lock().unwrap().insert((key.clone(), slot.owner.clone()));
+    let _writer = slot.writer.lock().await;
+    rest(&key, &slot).await;
+    // The turn can end while this waits, with nothing left to lift the stop.
+    if !turn_running(&slot.owner).await {
+        STOPPED.lock().unwrap().remove(&(key, slot.owner.clone()));
+    }
+    Ok(())
 }
 
 fn wait_for_reader(draft: &mut Option<Arc<Draft>>, waiting: bool) {
@@ -783,17 +941,17 @@ async fn turn_running(owner: &str) -> bool {
 }
 
 /// The slot `owner` drafts in. Another agent's waiting draft blocks it until the reader has
-/// answered, unless the canvas has changed since and that draft can no longer be kept.
+/// answered, unless the canvas has changed since and that draft can no longer be put onto it.
 async fn claim(key: &CanvasKey, owner: &str, sink: &Sink) -> Result<Arc<PreviewSlot>> {
     let other = DRAFTS.lock().await.get(key).filter(|slot| slot.owner != owner).cloned();
     if let Some(slot) = other {
         let waiting = || slot.draft.borrow().clone().filter(|draft| draft.waiting.is_some());
         ensure!(waiting().is_some(), "Another agent is previewing this canvas");
         let _writer = slot.writer.lock().await;
-        let draft = waiting().context("Another agent is previewing this canvas")?;
+        waiting().context("Another agent is previewing this canvas")?;
         let saved = library::read(key.0.clone(), key.1.clone(), key.2.clone(), false).await?;
         ensure!(
-            draft.base != saved,
+            slot.draft_on(&saved).await.is_err(),
             "Another agent's unfinished draft is waiting on this canvas. Ask the user to choose Keep or Discard on the board, then try again. A board without those buttons needs a newer Carbon app: ask the user to update it. If they would rather drop the draft now, run `carbon canvas preview --session {} cancel` with the same canvas options.",
             slot.owner
         );
@@ -822,22 +980,27 @@ async fn holds(key: &CanvasKey, slot: &Arc<PreviewSlot>) -> bool {
     DRAFTS.lock().await.get(key).is_some_and(|current| Arc::ptr_eq(current, slot))
 }
 
-/// Save a draft as one undoable change, for its agent and for the reader alike.
-async fn save_draft(
-    key: &CanvasKey,
-    slot: &Arc<PreviewSlot>,
-    draft: &Draft,
-    saved: String,
-    sink: &Sink,
-) -> Result<()> {
-    let mut history = HISTORY.lock().await;
-    ensure!(holds(key, slot).await, "Canvas preview ended. Read it again.");
-    commit(&mut history, key, saved, draft.content.clone()).await?;
+/// Save a draft as one undoable change, for its agent and for the reader alike. Answers its content.
+async fn save_draft(key: &CanvasKey, slot: &Arc<PreviewSlot>, sink: &Sink) -> Result<String> {
+    let mut tries = 0;
+    let content = loop {
+        let saved = library::read(key.0.clone(), key.1.clone(), key.2.clone(), false).await?;
+        let draft = slot.draft_on(&saved).await?.context("Canvas preview ended. Read it again.")?;
+        let mut history = HISTORY.lock().await;
+        ensure!(holds(key, slot).await, "Canvas preview ended. Read it again.");
+        match commit(&mut history, key, saved, draft.content.clone()).await {
+            Ok(()) => break draft.content.clone(),
+            // The reader edits beside the draft, so their save can land between the read and this one.
+            Err(_) if tries < 3 => tries += 1,
+            Err(err) => return Err(err),
+        }
+    };
     slot.draft.send_replace(None);
     sink.emit(
         "canvas_changed",
         json!({"project": key.0, "folder": key.1, "canvas": key.2}),
-    )
+    )?;
+    Ok(content)
 }
 
 /// The reader's answer to a waiting draft. `waiting` names the one they were looking at.
@@ -853,14 +1016,12 @@ pub(crate) async fn settle_draft(
     let key = (project, folder, name);
     let slot = DRAFTS.lock().await.get(&key).cloned().context("This draft is no longer waiting.")?;
     let _writer = slot.writer.lock().await;
-    let draft = slot.draft.borrow().clone();
-    let draft = draft
-        .filter(|draft| draft.waiting.as_ref() == Some(&waiting))
-        .context("The agent has continued this draft. Look at it again.")?;
+    ensure!(
+        slot.draft.borrow().as_ref().is_some_and(|draft| draft.waiting.as_ref() == Some(&waiting)),
+        "The agent has continued this draft. Look at it again."
+    );
     if keep {
-        let saved = library::read(key.0.clone(), key.1.clone(), key.2.clone(), false).await?;
-        ensure!(draft.base == saved, "The canvas has changed since this draft, so it can't be kept.");
-        save_draft(&key, &slot, &draft, saved, sink).await?;
+        save_draft(&key, &slot, sink).await.context("The canvas has changed since this draft, so it can't be kept.")?;
     } else {
         slot.draft.send_replace(None);
         preview_changed(&key, sink)?;
@@ -894,11 +1055,14 @@ async fn preview(
 ) -> Result<Value> {
     use carbon_proto::canvas::PreviewAction::*;
     let key = (req.project.clone(), req.folder.clone(), name(&req)?);
-    if DRAFTS.lock().await.get(&key).is_none_or(|slot| slot.owner != owner) {
+    ensure!(!stopped(&key, owner), DRAFT_STOPPED);
+    // A save takes the reader's newest edits with it, or the open board would find its file changed.
+    if matches!(action, Save) || DRAFTS.lock().await.get(&key).is_none_or(|slot| slot.owner != owner) {
         flush_editor(&req).await?;
     }
     let slot = claim(&key, owner, sink).await?;
     let _writer = slot.writer.lock().await;
+    ensure!(!stopped(&key, owner), DRAFT_STOPPED);
     ensure!(holds(&key, &slot).await, "Canvas preview ended. Read it again.");
     let result = async {
         if matches!(action, Cancel) {
@@ -908,10 +1072,9 @@ async fn preview(
             return Ok(json!({"cancelled": true}));
         }
 
-        let current_draft = slot.draft.borrow().clone();
-        let draft = current_draft.as_deref();
         let saved = library::read(key.0.clone(), key.1.clone(), key.2.clone(), false).await?;
-        ensure!(draft.is_none_or(|d| d.base == saved), DRAFT_STALE);
+        let current_draft = slot.draft_on(&saved).await.context(DRAFT_STALE)?;
+        let draft = current_draft.as_deref();
         let raw = draft.map_or(&saved, |d| &d.content);
         let current = revision(raw);
         ensure!(
@@ -920,9 +1083,9 @@ async fn preview(
         );
         req.command = match action {
             Save => {
-                let draft = draft.context("No pending preview to save. If you left a draft here, the user may have kept or discarded it. Read the canvas again.")?;
-                save_draft(&key, &slot, draft, saved, sink).await?;
-                return Ok(json!({"revision": current}));
+                draft.context("No pending preview to save. If you left a draft here, the user may have kept or discarded it. Read the canvas again.")?;
+                let content = save_draft(&key, &slot, sink).await?;
+                return Ok(json!({"revision": revision(&content)}));
             }
             ImportSvg(a) => Cmd::ImportSvg(a),
             Screenshot { id, scale, out } => Cmd::Screenshot { id, scale, out },
@@ -941,6 +1104,7 @@ async fn preview(
         if let Some(content) = result.content {
             next = revision(&content);
             let slots = DRAFTS.lock().await;
+            ensure!(!stopped(&key, owner), DRAFT_STOPPED);
             ensure!(
                 slots
                     .get(&key)
@@ -1602,11 +1766,11 @@ mod preview_tests {
         for include_waiting in [false, true] {
             assert_eq!(
                 encode_editor_document("saved".into(), Some(&slot), include_waiting, false, false).await?,
-                json!({"content":"saved","preview":"draft","owner":"session-a"})
+                json!({"content":"saved","preview":"draft","merges":true,"owner":"session-a"})
             );
             assert_eq!(
                 encode_editor_document("saved".into(), Some(&slot), include_waiting, false, true).await?,
-                json!({"unchanged":true,"preview":"draft","owner":"session-a"})
+                json!({"unchanged":true,"preview":"draft","merges":true,"owner":"session-a"})
             );
             assert_eq!(
                 encode_editor_document("saved".into(), None, include_waiting, false, true).await?,
@@ -1627,7 +1791,7 @@ mod preview_tests {
         let read = |raw: &str, include_waiting, unchanged| encode_editor_document(raw.to_owned(), Some(&slot), include_waiting, false, unchanged);
         assert_eq!(
             read("saved", true, false).await?,
-            json!({"content":"saved","preview":"draft","owner":"session-a","waiting":"left"})
+            json!({"content":"saved","preview":"draft","merges":true,"owner":"session-a","waiting":"left"})
         );
         assert_eq!(
             read("new revision", true, false).await?,
@@ -1637,13 +1801,36 @@ mod preview_tests {
         // A file the editor already holds is not sent again, and its draft still is.
         assert_eq!(
             read("saved", true, true).await?,
-            json!({"unchanged":true,"preview":"draft","owner":"session-a","waiting":"left"})
+            json!({"unchanged":true,"preview":"draft","merges":true,"owner":"session-a","waiting":"left"})
         );
         assert_eq!(
             read("new revision", true, true).await?,
             json!({"unchanged":true,"owner":"session-a","waiting":"left"})
         );
         assert_eq!(read("saved", false, true).await?, json!({"unchanged":true}));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_merge_carries_embedded_files_without_reading_them() -> Result<()> {
+        let image = "iVBOR".to_owned() + &"Ab3+/".repeat(2 << 20) + "==";
+        let other = "iVBOR".to_owned() + &"Zz9".repeat(1000);
+        let photo = |id: &str, x: i32, bytes: &str| json!({
+            "id": id, "page": "p1", "parent": null, "name": id, "kind": "Rectangle", "text": "", "x": x, "y": 0, "style": {},
+            "effects": [{"id": "e", "kind": "Fill", "enabled": true, "fields": {"type": "Image", "image": format!("data:image/png;base64,{bytes}")}}],
+        });
+        let canvas = |elements: Vec<Value>| json!({
+            "version": 1, "pages": [{"id": "p1", "name": "One", "background": "#fff"}], "elements": elements, "tokens": [],
+        }).to_string();
+        let base = canvas(vec![photo("a", 0, &image), photo("b", 0, &image)]);
+        let draft = canvas(vec![photo("a", 5, &image), photo("b", 0, &image), photo("c", 0, &other)]);
+        let saved = canvas(vec![photo("a", 0, &image), photo("b", 7, &other)]);
+        let mut embedded = Embedded(HashMap::new());
+        assert!(embedded.take(&base).len() < 4096);
+        let taken = embedded.take(&base);
+        assert_eq!(embedded.restore(&taken), base);
+        let merged: Value = serde_json::from_str(&merge_draft(base, draft, saved).await?)?;
+        assert_eq!(merged["elements"], json!([photo("a", 5, &image), photo("b", 7, &other), photo("c", 0, &other)]));
         Ok(())
     }
 
@@ -2014,18 +2201,64 @@ mod preview_tests {
         preview(canvas, "agent-a", save()).await?;
         assert!(raw(canvas).contains("later"));
 
-        // A changed file cannot take the draft: Keep says so, and another agent may start over.
+        // A canvas edited under a draft keeps both, whether the draft waits or its agent goes on.
+        let direct = |name: &str| run(canvas, json!({"group":"token","args":{"op":"add","kind":"Color","name":name,"value":"#445566"}}));
         preview(canvas, "agent-a", token("late")).await?;
+        direct("under it").await?;
+        let both = |doc: &str, names: &[&str]| names.iter().all(|name| doc.contains(&format!("\"{name}\"")));
+        assert!(both(shown(canvas).await?["preview"].as_str().unwrap(), &["late", "under it"]));
+        preview(canvas, "agent-a", token("later still")).await?;
         end("agent-a", 0).await;
-        run(canvas, json!({"group":"token","args":{"op":"add","kind":"Color","name":"direct","value":"#445566"}})).await?;
-        let stale = shown(canvas).await?;
-        assert!(stale.get("preview").is_none());
-        let refused = answer(canvas, stale["waiting"].as_str().unwrap(), true).await.unwrap_err().to_string();
-        assert!(refused.contains("can't be kept"), "{refused}");
-        assert!(raw(canvas).contains("direct") && !raw(canvas).contains("\"late\""));
-        preview(canvas, "agent-b", token("fresh")).await?;
-        assert_eq!(shown(canvas).await?["owner"], "agent-b");
-        preview(canvas, "agent-b", json!({"op":"cancel"})).await?;
+        let left = waiting(canvas).await?.unwrap();
+        direct("while it waits").await?;
+        assert_eq!(waiting(canvas).await?, Some(left.clone()), "the reader's buttons still answer this draft");
+        assert!(preview(canvas, "agent-b", token("fresh")).await.is_err(), "it can still be kept, so it is not another agent's to replace");
+        assert!(!both(&raw(canvas), &["late"]));
+        let edited = raw(canvas);
+        answer(canvas, &left, true).await?;
+        assert!(both(&raw(canvas), &["under it", "while it waits", "late", "later still"]));
+        run(canvas, json!({"group":"undo"})).await?;
+        assert_eq!(raw(canvas), edited, "one undo takes back the draft and nothing of the reader's");
+        // And its agent's own save, straight after an edit nothing has read yet.
+        start("agent-a").await?;
+        preview(canvas, "agent-a", token("mine")).await?;
+        direct("unread").await?;
+        let saved = preview(canvas, "agent-a", save()).await?;
+        assert!(both(&raw(canvas), &["mine", "unread"]));
+        assert_eq!(saved["revision"], revision(&raw(canvas)));
+
+        // Stop leaves the draft to the reader and refuses the agent, even once it is answered.
+        let stop = |canvas: &str| stop_draft(project.clone(), String::new(), canvas.to_owned());
+        preview(canvas, "agent-a", token("halted")).await?;
+        stop(canvas).await?;
+        let left = waiting(canvas).await?.expect("a stopped draft waits for the reader");
+        for command in [token("more"), json!({"op":"read"}), save(), json!({"op":"cancel"})] {
+            let refused = preview(canvas, "agent-a", command).await.unwrap_err().to_string();
+            assert!(refused.contains("The user stopped this draft"), "{refused}");
+        }
+        assert_eq!(waiting(canvas).await?, Some(left.clone()));
+        answer(canvas, &left, false).await?;
+        assert!(preview(canvas, "agent-a", token("again")).await.is_err());
+        assert!(!raw(canvas).contains("halted"));
+        assert!(stop(canvas).await.is_err(), "nothing is left to stop");
+        // The next turn drafts as before.
+        end("agent-a", 0).await;
+        start("agent-a").await?;
+        preview(canvas, "agent-a", token("again")).await?;
+        // A command already running when the reader stops it adds nothing.
+        let slot = DRAFTS.lock().await.values().next().unwrap().clone();
+        let before = slot.draft.borrow().as_ref().unwrap().content.clone();
+        let (_, stopped) = tokio::join!(preview(canvas, "agent-a", token("in flight")), async {
+            while slot.writer.try_lock().is_ok() {
+                tokio::task::yield_now().await;
+            }
+            stop(canvas).await
+        });
+        stopped?;
+        assert_eq!(slot.draft.borrow().as_ref().unwrap().content, before);
+        answer(canvas, &waiting(canvas).await?.unwrap(), false).await?;
+        end("agent-a", 0).await;
+        assert!(STOPPED.lock().unwrap().is_empty());
 
         // Renamed, then its session settled and deleted: the draft stays the reader's to answer.
         start("agent-a").await?;

@@ -5,6 +5,7 @@ import * as save from "./canvasSave";
 import { watchDocs } from "@/lib/servers";
 import { CanvasSession, openCanvasDocument, relocateCanvasDocument } from "./useCanvasDocument";
 import { newLayer, type Document } from "./document";
+import { mergeDraft } from "./draftMerge";
 
 vi.mock("@/lib/transport", async (original) => ({
   ...await original<typeof import("@/lib/transport")>(),
@@ -516,5 +517,135 @@ describe("an unfinished draft", () => {
     await session.keepMine();
     expect(session.get()).toMatchObject({ conflict: false, waiting: null });
     expect(JSON.parse(disk).pages[0].background).toBe("green");
+  });
+});
+
+describe("editing beside a draft", () => {
+  const frame = (id: string, x = 0) => ({ ...newLayer("Frame", "page-1", null, x, 0), id, name: id, effects: [] });
+  const base = { version: 1, pages: [{ id: "page-1", name: "Page 1", background: "#fff" }], tokens: [], elements: [frame("home"), frame("cart")] } as Document;
+  const move = (id: string, x: number) => (d: Document): Document => ({ ...d, elements: d.elements.map((l) => (l.id === id ? { ...l, x } : l)) });
+  const at = (d: Document | null, id: string) => d?.elements.find((l) => l.id === id)?.x;
+  let draft: { base: string; content: string; waiting?: string } | null;
+  let stops: number;
+  const parse = (raw: string) => JSON.parse(raw) as Document;
+  /** What the server does with a draft whose file moved on. */
+  const rebase = () => {
+    if (draft && draft.base !== disk) draft = { ...draft, base: disk, content: JSON.stringify(mergeDraft(parse(draft.base), parse(draft.content), parse(disk))) };
+  };
+  /** An agent's `preview save`. */
+  const agentSaves = () => {
+    rebase();
+    disk = draft!.content;
+    draft = null;
+  };
+  beforeEach(() => {
+    disk = JSON.stringify(base);
+    draft = { base: disk, content: JSON.stringify(move("home", 50)(base)) };
+    stops = 0;
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      if (command === "stop_canvas_draft") {
+        stops++;
+        return void (draft = { ...draft!, waiting: "stopped" });
+      }
+      if (command === "settle_canvas_draft") {
+        rebase();
+        if (args?.keep) disk = draft!.content;
+        return void (draft = null);
+      }
+      if (command === "save_canvas_document") {
+        if (args?.previous !== disk) throw Error("Canvas changed on disk");
+        return void (disk = String(args.content));
+      }
+      if (!draft || !args?.includePreview) return disk;
+      rebase();
+      return { content: disk, preview: draft.content, owner: "agent", waiting: draft.waiting, merges: true };
+    });
+  });
+  const opened = async () => {
+    const session = new CanvasSession(file);
+    await session.load();
+    return session;
+  };
+  const shown = (session: CanvasSession) => session.get().preview ?? session.get().doc!;
+
+  it("saves the reader's edit without the draft, and shows both", async () => {
+    const session = await opened();
+    expect(session.edit(move("cart", 9)(shown(session)), shown(session))).toBe(true);
+    expect([at(shown(session), "home"), at(shown(session), "cart")]).toEqual([50, 9]);
+    await session.flush();
+    expect([at(parse(disk), "home"), at(parse(disk), "cart")]).toEqual([0, 9]);
+    const board = shown(session);
+    await session.load(true);
+    expect(shown(session)).toBe(board);
+    session.travel(false);
+    expect([at(shown(session), "home"), at(shown(session), "cart")]).toEqual([50, 0]);
+    await session.flush();
+  });
+
+  it("refuses an edit to the drafted frame, and an undo that would change it", async () => {
+    draft = null;
+    const session = await opened();
+    session.change(move("home", 5));
+    session.change(move("cart", 5));
+    await session.flush();
+    draft = { base: disk, content: JSON.stringify(move("home", 50)(parse(disk))) };
+    await session.load(true);
+    expect(session.edit(move("home", 1)(shown(session)), shown(session))).toBe(false);
+    await expect(session.importLayers("page-1", "home", [newLayer("Text", "page-1", "home", 0, 0)])).rejects.toThrow(/locked/);
+    await session.importLayers("page-1", "cart", [newLayer("Text", "page-1", "cart", 0, 0)]);
+    session.travel(false);
+    expect(session.travel(false)).toBe(true);
+    expect(at(shown(session), "cart")).toBe(0);
+    expect(session.canTravel(false)).toBe(false);
+    expect(session.stepHeld(false)).toBe(true);
+    expect(session.travel(false)).toBeUndefined();
+    expect(at(session.get().doc, "home")).toBe(5);
+    await session.flush();
+  });
+
+  it("puts an edit still to save together with a draft its agent just saved", async () => {
+    const session = await opened();
+    session.edit(move("cart", 9)(shown(session)), shown(session));
+    agentSaves();
+    await session.load(true);
+    await session.flush();
+    while (session.get().preview) await vi.advanceTimersByTimeAsync(10);
+    expect(session.get().conflict).toBe(false);
+    expect([at(parse(disk), "home"), at(parse(disk), "cart")]).toEqual([50, 9]);
+    // The agent's save is a step of its own, over the reader's.
+    session.travel(false);
+    expect([at(session.get().doc, "home"), at(session.get().doc, "cart")]).toEqual([0, 9]);
+    await session.flush();
+  });
+
+  it("still asks where both changed the same value", async () => {
+    const session = await opened();
+    session.edit(move("cart", 9)(shown(session)), shown(session));
+    disk = JSON.stringify(move("cart", 77)(base));
+    await session.flush();
+    expect(session.get().conflict).toBe(true);
+    expect(at(parse(disk), "cart")).toBe(77);
+  });
+
+  it("stops the draft, then keeps it with an edit that had not saved yet", async () => {
+    const session = await opened();
+    await session.stopDraft();
+    expect(stops).toBe(1);
+    expect(session.get().waiting).toBe("stopped");
+    session.edit(move("cart", 9)(shown(session)), shown(session));
+    await session.settleDraft(true);
+    expect(session.get()).toMatchObject({ preview: null, waiting: null, conflict: false });
+    expect([at(parse(disk), "home"), at(parse(disk), "cart")]).toEqual([50, 9]);
+  });
+
+  it("locks the whole canvas where the server would end the draft", async () => {
+    const answer = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      const reply = await answer(command, args);
+      return typeof reply === "object" && reply ? { ...reply, merges: undefined } : reply;
+    });
+    const session = await opened();
+    expect(session.lock()).toBeNull();
+    expect(session.edit(move("cart", 9)(shown(session)), shown(session))).toBe(false);
   });
 });

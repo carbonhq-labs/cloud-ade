@@ -30672,6 +30672,247 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		};
 	}
 	//#endregion
+	//#region src/components/canvases/draftMerge.ts
+	var isFields = (value) => !!value && typeof value === "object" && !Array.isArray(value);
+	var isRows = (value) => Array.isArray(value) && value.length > 0 && value.every((row) => typeof row?.id === "string");
+	var byId = (rows) => new Map(rows.map((row) => [row.id, row]));
+	/** Equal in what a saved file would hold, so a key set to undefined counts as missing. */
+	function same(a, b) {
+		if (a === b) return true;
+		if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+		if (Array.isArray(a)) return a.length === b.length && a.every((v, i) => same(v, b[i]));
+		const x = a, y = b;
+		return Object.keys(x).every((key) => same(x[key], y[key])) && Object.keys(y).every((key) => y[key] === void 0 || x[key] !== void 0);
+	}
+	/**
+	* The order of `kept`: the draft's where it reordered the rows all three share, else the saved
+	* one's. A row only the other side has goes after the row it followed there.
+	*/
+	function mergeOrder(base, draft, saved, kept) {
+		const [b, d, s] = [
+			new Set(base),
+			new Set(draft),
+			new Set(saved)
+		];
+		const shared = (ids) => ids.filter((id) => b.has(id) && d.has(id) && s.has(id));
+		const was = shared(base);
+		const [first, second] = shared(draft).some((id, i) => id !== was[i]) ? [draft, saved] : [saved, draft];
+		const main = first.filter((id) => kept.has(id));
+		const placed = new Set(main);
+		const following = /* @__PURE__ */ new Map();
+		let last = null;
+		for (const id of second) if (placed.has(id)) last = id;
+		else if (kept.has(id)) following.set(last, [...following.get(last) ?? [], id]);
+		return [...following.get(null) ?? [], ...main.flatMap((id) => [id, ...following.get(id) ?? []])];
+	}
+	/** Rows matched on id. A row one side deleted and the other changed stays, so no edit is lost to a delete. */
+	function mergeRows(base, draft, saved, merge) {
+		const [b, d, s] = [
+			byId(base),
+			byId(draft),
+			byId(saved)
+		];
+		const rows = /* @__PURE__ */ new Map();
+		for (const id of /* @__PURE__ */ new Set([...s.keys(), ...d.keys()])) {
+			const [was, drafted, kept] = [
+				b.get(id),
+				d.get(id),
+				s.get(id)
+			];
+			if (drafted && kept) rows.set(id, merge(was, drafted, kept));
+			else {
+				const left = drafted ?? kept;
+				if (!was || !same(left, was)) rows.set(id, left);
+			}
+		}
+		const ids = (list) => list.map((row) => row.id);
+		return mergeOrder(ids(base), ids(draft), ids(saved), new Set(rows.keys())).map((id) => rows.get(id));
+	}
+	/** What changed on one side is taken, and the draft's where both changed the same value. */
+	function mergeValue(base, draft, saved) {
+		if (same(draft, saved) || same(draft, base)) return saved;
+		if (same(saved, base)) return draft;
+		if (isFields(draft) && isFields(saved)) return mergeFields(isFields(base) ? base : {}, draft, saved);
+		if (isRows(draft) && isRows(saved)) return mergeRows(isRows(base) ? base : [], draft, saved, mergeValue);
+		return draft;
+	}
+	function mergeFields(base, draft, saved) {
+		const out = {};
+		for (const key of /* @__PURE__ */ new Set([...Object.keys(saved), ...Object.keys(draft)])) {
+			const value = mergeValue(base[key], draft[key], saved[key]);
+			if (value !== void 0) out[key] = value;
+		}
+		return out;
+	}
+	var pick = (from, keys) => keys.map((key) => from[key]);
+	/** Values that only mean something together, so they are taken from one side whole. */
+	function together(out, keys, base, draft, saved) {
+		const from = same(pick(draft, keys), pick(base ?? {}, keys)) ? saved : draft;
+		for (const key of keys) {
+			const value = from[key];
+			if (value === void 0) delete out[key];
+			else out[key] = value;
+		}
+	}
+	function mergeLayer(base, draft, saved) {
+		const whole = mergeValue(base, draft, saved);
+		if (whole === draft || whole === saved) return whole;
+		const out = whole;
+		const place = ["page", "parent"];
+		const moved = (side) => !base || !same(pick(side, place), pick(base, place));
+		if (moved(draft) || moved(saved)) Object.assign(out, Object.fromEntries([
+			...place,
+			"x",
+			"y"
+		].map((key) => [key, (moved(draft) ? draft : saved)[key]])));
+		together(out, ["text", "runs"], base, draft, saved);
+		if (draft.path || saved.path) {
+			const shape = (l) => ({
+				path: l.path,
+				shape: l.shape,
+				width: l.style.width,
+				height: l.style.height
+			});
+			const from = base && same(shape(draft), shape(base)) ? saved : draft;
+			together(out, ["path", "shape"], void 0, from, from);
+			const style = { ...out.style };
+			together(style, ["width", "height"], void 0, from.style, from.style);
+			out.style = style;
+		}
+		return out;
+	}
+	/** Puts back what a kept layer needs around it, then orders each parent's children on their own. */
+	function mergeLayers(base, draft, saved) {
+		const layers = byId(mergeRows(base.elements, draft.elements, saved.elements, mergeLayer));
+		const [d, s] = [byId(draft.elements), byId(saved.elements)];
+		const restoreParents = () => {
+			for (const layer of layers.values()) {
+				const parent = layer.parent && !layers.has(layer.parent) ? s.get(layer.parent) ?? d.get(layer.parent) : void 0;
+				if (parent) layers.set(parent.id, parent);
+			}
+		};
+		restoreParents();
+		const looped = (id) => {
+			const seen = /* @__PURE__ */ new Set();
+			for (let at = id; at; at = layers.get(at)?.parent) {
+				if (seen.has(at)) return seen;
+				seen.add(at);
+			}
+		};
+		for (const id of layers.keys()) {
+			const loop = looped(id);
+			for (const key of loop ?? []) {
+				const own = d.get(key);
+				if (own) layers.set(key, {
+					...layers.get(key),
+					page: own.page,
+					parent: own.parent,
+					x: own.x,
+					y: own.y
+				});
+			}
+		}
+		restoreParents();
+		const root = /* @__PURE__ */ new Map();
+		const rootOf = (layer) => {
+			const known = root.get(layer.id);
+			if (known) return known;
+			const top = layer.parent ? rootOf(layers.get(layer.parent)) : layer;
+			root.set(layer.id, top);
+			return top;
+		};
+		for (const layer of layers.values()) {
+			const { page } = rootOf(layer);
+			if (layer.page !== page) layers.set(layer.id, {
+				...layer,
+				page
+			});
+		}
+		const ids = (doc) => doc.elements.map((l) => l.id);
+		const flat = mergeOrder(ids(base), ids(draft), ids(saved), new Set(layers.keys()));
+		const siblings = (rows) => {
+			const groups = /* @__PURE__ */ new Map();
+			for (const { id, page, parent } of rows) {
+				const key = parent ?? "page:" + page;
+				const group = groups.get(key);
+				if (group) group.push(id);
+				else groups.set(key, [id]);
+			}
+			return groups;
+		};
+		const [was, drafted, kept] = [
+			siblings(base.elements),
+			siblings(draft.elements),
+			siblings(saved.elements)
+		];
+		const next = /* @__PURE__ */ new Map();
+		for (const [key, group] of siblings(flat.map((id) => layers.get(id)))) {
+			const order = mergeOrder(was.get(key) ?? [], drafted.get(key) ?? [], kept.get(key) ?? [], new Set(group));
+			const rest = new Set(order);
+			const all = order.length === group.length ? order : [...order, ...group.filter((id) => !rest.has(id))];
+			group.forEach((id, i) => next.set(id, all[i]));
+		}
+		return flat.map((id) => layers.get(next.get(id)));
+	}
+	function mergePages(base, draft, saved, elements) {
+		const merge = (b, d, s) => mergeValue(b, d, s);
+		const pages = byId(mergeRows(base.pages, draft.pages, saved.pages, merge));
+		const needed = new Set(elements.map((l) => l.page));
+		if (!pages.size) needed.add(draft.pages[0].id);
+		for (const page of [...saved.pages, ...draft.pages]) if (needed.has(page.id) && !pages.has(page.id)) pages.set(page.id, page);
+		const dividers = mergeRows(base.dividers ?? [], draft.dividers ?? [], saved.dividers ?? [], (_, __, s) => s);
+		const at = (doc) => pageEntries(doc).map((entry) => entry.id);
+		const arranged = arrangePages(saved, mergeOrder(at(base), at(draft), at(saved), /* @__PURE__ */ new Set([...pages.keys(), ...dividers.map((row) => row.id)])).map((id) => {
+			const page = pages.get(id);
+			return page ? {
+				id,
+				page
+			} : {
+				id,
+				kind: "divider"
+			};
+		}));
+		return {
+			pages: arranged.pages,
+			dividers: arranged.dividers?.length || saved.dividers || draft.dividers ? arranged.dividers : void 0
+		};
+	}
+	/**
+	* Puts what `draft` changed since `base` onto `saved`. The one place a draft meets a canvas that
+	* changed under it: the server runs it through the agent bundle, and the editor on each edit.
+	*
+	* Different layers, and different values on one layer, both survive. Where both changed the same
+	* value the draft's is taken, since the board shows the draft, and discarding it brings the saved
+	* one back. Parts neither side changed keep the saved document's objects.
+	*/
+	function mergeDraft(base, draft, saved) {
+		const elements = mergeLayers(base, draft, saved);
+		const tokens = mergeRows(base.tokens, draft.tokens, saved.tokens, (b, d, s) => mergeValue(b, d, s));
+		let out = {
+			...saved,
+			...mergePages(base, draft, saved, elements),
+			elements,
+			tokens
+		};
+		if (!out.dividers) delete out.dividers;
+		const left = byId(tokens);
+		for (const token of byId([
+			...saved.tokens,
+			...draft.tokens,
+			...base.tokens
+		]).values()) if (!left.has(token.id)) out = detachToken(out, token);
+		return out;
+	}
+	function detachToken(doc, token) {
+		const out = removeToken(doc, token);
+		const keep = (before, after) => after.map((row, i) => same(row, before[i]) ? before[i] : row);
+		return {
+			...out,
+			pages: keep(doc.pages, out.pages),
+			elements: keep(doc.elements, out.elements)
+		};
+	}
+	//#endregion
 	//#region src/components/canvases/measureExport.ts
 	function measureExport(doc, selected, board, origin = "border", inspect, intrinsicStyle) {
 		const layers = new Map(doc.elements.map((layer) => [layer.id, layer]));
@@ -31171,6 +31412,10 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			content
 		});
 	}
+	/** A draft put onto the canvas that was saved under it, by the same rules the editor follows. */
+	function merge(base, draft, saved) {
+		return result(mergeDraft(readDocument(base), readDocument(draft), readDocument(saved)), null);
+	}
 	function selected(doc, id) {
 		const layer = doc.elements.find((l) => l.id === id);
 		requireValue(layer, "Unknown layer: " + id);
@@ -31642,6 +31887,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		].map((family) => document.fonts.load("16px \"" + family + "\"", sample)));
 	}
 	//#endregion
+	exports.merge = merge;
 	exports.render = render;
 	exports.run = run;
 	return exports;

@@ -255,9 +255,14 @@ try {
   assert.deepEqual(run(["read"]), beforePreview);
   run(["preview", "layer", "rename", frame, "Agent"]);
   run(["layer", "rename", frame, "User"]);
-  run(["preview", "save"], /changed during preview/i);
-  run(["preview", "cancel"]);
-  assert.equal(run(["read"]).data.elements.find(l => l.id === frame).name, "User");
+  run(["layer", "rename", text, "Beside"]);
+  const names = () => [frame, text].map(id => run(["read"]).data.elements.find(l => l.id === id).name);
+  assert.equal(run(["preview", "layer", "info", text]).data.name, "Beside");
+  // A canvas changed under the draft keeps both, and the draft's where they meet.
+  run(["preview", "save"]);
+  assert.deepEqual(names(), ["Agent", "Beside"]);
+  run(["undo"]);
+  assert.deepEqual(names(), ["User", "Beside"]);
   run(["layer", "rename", text, "Label"]);
   run(["layer", "text", text, "Continue"]);
   run(["layer", "parent", text]);

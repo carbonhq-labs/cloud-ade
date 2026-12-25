@@ -3,6 +3,7 @@ type Page = Document["pages"][number];
 type PageEntry = { id: string; page: Page } | { id: string; kind: "divider" };
 export const pageIcons: NonNullable<Page["icon"]>[];
 export function pageEntries(doc: Document): PageEntry[];
+export function arrangePages(doc: Document, entries: PageEntry[]): Document;
 export function movePage(doc: Document, id: string, position: { before?: string; after?: string; index?: number }): Document;
 export const tokenDefaults: Record<
   | "Color"
