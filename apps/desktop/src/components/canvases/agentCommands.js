@@ -8,7 +8,7 @@ import { maybeLayerDamage, openDocument } from "./openable";
 import { batch } from "./batch.js";
 import { edit, reply } from "./documentCommands";
 import { lockedIn, withLocks } from "./layerStructure.js";
-import { alignedOffset, columnsValue, flowOf, gapPatch, paddingPatch, padPatch, rotated, sizingOf, switchFlow, withSizing } from "./layoutModel";
+import { alignedOffset, columnsValue, flowOf, gapPatch, paddingPatch, padPatch, rotated, sizingOf, switchFlow, turnedTo, withSizing } from "./layoutModel";
 import { changeShapeCount, isShapeTool, newShape } from "./shapeTools";
 import { pencilFit } from "./pencilFit";
 import { dragHandle, drawnVector, editablePaths, editedLayer, split, sub, togglePoint, translate } from "./vectorEdit";
@@ -251,7 +251,7 @@ function apply(doc, command, input, board) {
       // One layer turns about its own center, so no box is needed.
       doc = fitPaths(flipSelection(doc, [layer.id], a.direction === "horizontal", () => undefined), doc);
       break;
-    case "rotate": style({ rotate: rotated(layer.style.rotate, a.angle) }); break;
+    case "rotate": style({ rotate: turnedTo(doc, layer, rotated(layer.style.rotate, a.angle)) }); break;
     case "align": {
       requireValue(parent && !usesFlow(parent), "Alignment requires a parent frame in Free layout.");
       const boxes = measure(), own = boxes.get(layer.id), inner = boxes.get(parent.id);

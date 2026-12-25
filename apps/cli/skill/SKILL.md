@@ -381,7 +381,7 @@ Apply several edits at one revision with `layer style ID width=240px height=80px
 
 Restack with `layer order ID forward|backward|front|back`, or place a layer with `--before SIBLING` or `--after SIBLING`. `layer tree` and `layer list` show siblings from back to front, so `--after` puts a layer in front of its sibling. In an auto-layout frame the same order is the flow, so `--before` moves a layer ahead. `layer order` stays within one parent. Use `layer parent` to change parents.
 
-Use `layer group A B` or `layer frame A B` to wrap two or more layers of one page. It returns `ids`, one wrapper per parent. In auto layout, choose neighbors: most wraps that would move other layers are refused. A child sized in percent can still shift when its frame hugs its content, so check with `screenshot`.
+Use `layer group A B` or `layer frame A B` to wrap two or more layers of one page. It returns `ids`, one wrapper per parent. Every layer stays in place, and a size that hugs or is in percent becomes pixels only where it would draw differently. In auto layout, choose neighbors: a wrap that would move a layer is refused and changes nothing.
 
 Send several edits in one command with `canvas batch -`, `--file edits.txt` or `--edits STRING`, one per line, each written as after `carbon canvas`. It takes page, layer, effect, token and import-svg lines, also as `canvas preview batch`. `card = layer add Frame PAGE` lets later lines write `{card}` for that ID. The batch saves once and undoes as one step. If one line fails, none apply and the error names it. Run `canvas batch --help` for an example. Requires v50.
 

@@ -76,6 +76,7 @@ import {
   padValue,
   paddingPatch,
   rotated,
+  turnedTo,
   sides,
   sizingOf,
   type Axis,
@@ -1479,6 +1480,7 @@ function PositionSection({ doc, layers, api }: { doc: Document; layers: Layer[];
     </ToolbarGroup>
   );
   const change = (fn: (l: Layer) => Layer) => api.write(d => editLayers(d, new Set(layers.map(l => l.id)), fn));
+  const turn = (to: (l: Layer) => string) => change(l => ({ ...l, style: { ...l.style, rotate: turnedTo(doc, l, to(l)) } }));
   const value = (read: (l: Layer) => number) => {
     const first = read(layers[0]);
     return layers.every(l => read(l) === first) ? first : NaN;
@@ -1511,9 +1513,9 @@ function PositionSection({ doc, layers, api }: { doc: Document; layers: Layer[];
       </div>}
       <div className="cs-pair">
         <Num label="Rotation" icon="∠" value={value(l => degrees(l.style.rotate))} suffix="°"
-          onCommit={r => change(l => ({ ...l, style: { ...l.style, rotate: r + "deg" } }))} />
+          onCommit={r => turn(() => r + "deg")} />
         <div className="cs-transform" role="group" aria-label="Rotation and reflection">
-          <IconAction label="Rotate 90° right" onClick={() => change(l => ({ ...l, style: { ...l.style, rotate: rotated(l.style.rotate, 90) } }))}>
+          <IconAction label="Rotate 90° right" onClick={() => turn(l => rotated(l.style.rotate, 90))}>
             <RotateCw size={15} />
           </IconAction>
           <IconAction label="Flip horizontal" shortcut="⇧H" onClick={() => api.flip(true)}><FlipHorizontal2 size={15} /></IconAction>
