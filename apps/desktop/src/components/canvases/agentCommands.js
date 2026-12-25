@@ -4,7 +4,7 @@ import legacySansFaces from "@fontsource-variable/geist/index.css?inline";
 import monoFaces from "@fontsource-variable/geist-mono/index.css?inline";
 import { boardLayerStyle, degrees, localCssValue, readDocument, usesFlow } from "./document";
 import { checkCanvasImportSize } from "./canvasSave";
-import { isLayerDamage, openDocument } from "./openable";
+import { maybeLayerDamage, openDocument } from "./openable";
 import { batch } from "./batch.js";
 import { edit, reply } from "./documentCommands";
 import { alignedOffset, columnsValue, flowOf, gapPatch, paddingPatch, padPatch, rotated, sizingOf, switchFlow, withSizing } from "./layoutModel";
@@ -409,10 +409,10 @@ async function renderEdit(doc, command, input, board) {
  * for the same reason is thrown again.
  */
 function retry(error, raw, attempt) {
-  if (!isLayerDamage(error)) throw error;
+  if (!maybeLayerDamage(error)) throw error;
   const { doc, repairs } = openDocument(raw);
   if (!repairs.length) throw error;
-  const said = reply => typeof reply === "string" ? '{"repaired":' + JSON.stringify(repairs) + "," + reply.slice(1) : reply;
+  const said = reply => typeof reply === "string" ? '{"repaired":' + JSON.stringify(repairs) + "," + reply.slice(1) : { ...reply, repaired: repairs };
   const reply = attempt(JSON.stringify(doc));
   return reply instanceof Promise ? reply.then(said) : said(reply);
 }

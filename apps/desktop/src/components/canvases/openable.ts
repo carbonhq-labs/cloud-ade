@@ -1,8 +1,12 @@
 import { checkDocument, readDocument } from "./model.js";
 import type { Document, Layer } from "./document";
 
-const DAMAGE = ["Duplicate canvas identifiers.", "Invalid layer hierarchy."];
-export const isLayerDamage = (error: unknown) => error instanceof Error && DAMAGE.includes(error.message);
+type Page = Document["pages"][number];
+
+const TWICE = "Duplicate canvas identifiers.";
+const DAMAGE = [TWICE, "Invalid layer hierarchy.", "This canvas contains unsupported data."];
+/** Whether the layers list may be behind a refused read. Only `openDocument` can tell. */
+export const maybeLayerDamage = (error: unknown) => error instanceof Error && DAMAGE.includes(error.message);
 
 /**
  * A saved canvas, repaired where the layers list damaged it (#223), and what was repaired. Any other
@@ -12,49 +16,129 @@ export function openDocument(raw: string): { doc: Document; repairs: string[] } 
   try {
     return { doc: readDocument(raw), repairs: [] };
   } catch (error) {
-    const repaired = isLayerDamage(error) && repair(JSON.parse(raw));
-    if (!repaired) throw error;
+    if (!maybeLayerDamage(error)) throw error;
     try {
-      return { doc: readDocument(JSON.stringify(repaired.doc)), repairs: repaired.repairs };
+      const repaired = repair(JSON.parse(raw));
+      if (repaired) return { doc: readDocument(JSON.stringify(repaired.doc)), repairs: repaired.repairs };
     } catch {
-      throw error;
+      // The first error says what is wrong with the file.
     }
+    throw error;
   }
 }
 
 const named = (layer: Layer) => `“${layer.name}”`;
-const withoutPlace = (layer: Layer) => JSON.stringify({ ...layer, parent: null, x: 0, y: 0 });
+/** What a copy looks like: all but its place, and the effect ids an ⌥ drag draws anew. */
+const look = (layer: Layer) =>
+  JSON.stringify({ ...layer, parent: undefined, x: undefined, y: undefined }, (key, value) =>
+    key === "effects" || key === "stops" ? value.map((item: object) => ({ ...item, id: "" })) : value);
+const unplaced = (layer: Layer) => layer.parent === undefined;
+const minted = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
-/** Undoes what a drag in the layers list did wrong. Null where the file shows other damage. */
+/**
+ * Whether two layers with one id are copies the layers list left, rather than two layers or two
+ * edits of one. It moved a copy without shifting it on the page, and a rename or a move went to both.
+ */
+function sameLayer(a: Layer, b: Layer) {
+  if (a.kind !== b.kind || a.page !== b.page || a.name !== b.name || a.group !== b.group) return false;
+  // Copying a frame that held one copy of a layer left the other with no parent, under an id made for both.
+  if (unplaced(a) || unplaced(b)) return minted.test(a.id);
+  const together = a.parent === b.parent;
+  if (together && Math.hypot(a.x - b.x, a.y - b.y) > 0.01) return false;
+  if (!a.effects.length && !b.effects.length) return true;
+  // The same copying gave each its own effect ids.
+  return a.effects.some((e) => b.effects.some((o) => o.id === e.id)) || (minted.test(a.id) && (together || look(a) === look(b)));
+}
+
+/** Undoes what the layers list did wrong. Null where the file shows other damage. */
 function repair(doc: Document) {
-  const repairs: string[] = [];
-  const ids = new Set(doc.elements.map((l) => l.id));
-  const layers = new Map<string, Layer>();
-  const twice = new Set<Layer>();
-  // Dragging a frame stored after its child wrote the moved frame over the child. The first copy
-  // is thus the moved one, and the second the frame from before the drag.
-  for (const layer of doc.elements) {
-    const moved = layers.get(layer.id);
-    if (!moved) {
-      layers.set(layer.id, layer);
-      continue;
+  if (doc.elements.some(unplaced)) {
+    const placed = { ...doc, elements: doc.elements.map((l) => (unplaced(l) ? { ...l, parent: null } : l)) };
+    try {
+      checkDocument(placed);
+      return null;
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== TWICE) return null;
     }
-    if (moved.kind !== "Frame" || layer.kind !== "Frame" || moved.page !== layer.page) return null;
-    if (!twice.has(moved)) repairs.push(`${named(moved)} was stored twice, and a layer that was inside it is gone from the file.`);
-    twice.add(moved);
-    if (withoutPlace(moved) === withoutPlace(layer)) continue;
-    // Edited since, so each copy holds something the other lacks.
-    let n = 2;
-    while (ids.has(`${layer.id}-${n}`)) n++;
-    const id = `${layer.id}-${n}`;
-    ids.add(id);
-    layers.set(id, { ...layer, id });
-    repairs.push(`The two copies of ${named(moved)} differ, so both are kept.`);
+  }
+  const copies = new Map<string, { all: Layer[]; first: number; last: number }>();
+  doc.elements.forEach((layer, i) => {
+    const seen = copies.get(layer.id);
+    if (!seen) copies.set(layer.id, { all: [layer], first: i, last: i });
+    else {
+      seen.all.push(layer);
+      seen.last = i;
+    }
+  });
+  // What the board drew: every copy whose parents reach the page.
+  const under = new Map<string | null, string[]>();
+  for (const { id, parent } of doc.elements) {
+    const list = under.get(parent);
+    if (list) list.push(id);
+    else under.set(parent, [id]);
+  }
+  const drawn = new Set<string | null>([null]);
+  for (const id of drawn) for (const child of under.get(id) ?? []) drawn.add(child);
+
+  // Dragging a frame stored after its child wrote the moved frame over that child and left the frame
+  // where it was, and restacking such a frame repeated it with all it held. The last copy is the one
+  // to keep: it was drawn where the frame had been, and every later edit went to it.
+  const doubled = [...copies.values()].filter(({ all }) => all.length > 1 && all[0].kind === "Frame");
+  const layers = new Map<string, Layer>();
+  const apart = new Map<string, Layer[]>();
+  for (const [id, { all }] of copies) {
+    let kept = all.at(-1)!;
+    const text = JSON.stringify(kept);
+    const others = all.filter((copy) => copy !== kept && JSON.stringify(copy) !== text);
+    if (others.length && !doubled.length) return null;
+    if (!others.every((copy) => sameLayer(copy, kept))) return null;
+    if (!drawn.has(kept.parent)) {
+      const placed = others.filter((copy) => drawn.has(copy.parent)).at(-1) ?? [...others, kept].filter((copy) => !unplaced(copy)).at(-1);
+      if (!placed) return null;
+      kept = { ...kept, parent: placed.parent, x: placed.x, y: placed.y };
+    }
+    layers.set(id, kept);
+    apart.set(id, others);
   }
 
+  const children = new Map<string | null, Layer[]>();
+  for (const layer of layers.values()) {
+    const list = children.get(layer.parent);
+    if (list) list.push(layer);
+    else children.set(layer.parent, [layer]);
+  }
+  const repairs: string[] = [];
+  const holderOf = (id: string | null) => (id === null ? "on the page" : layers.has(id) ? "in " + named(layers.get(id)!) : "in a layer that is gone from the file");
+  for (const [id, { all }] of copies) {
+    if (all.length === 1) continue;
+    const kept = layers.get(id)!, others = apart.get(id)!;
+    const within = kept.parent !== null && copies.get(kept.parent);
+    if (!others.length && within && within.all.length > 1) continue;
+    const holders = new Set([...all.filter((copy) => !unplaced(copy)), kept].map((copy) => copy.parent));
+    const held = children.get(id)?.some((l) => copies.get(l.id)!.all.length > 1);
+    const times = all.length === 2 ? "twice" : all.length + " times";
+    const where = holders.size > 1 ? `, ${[...holders].map(holderOf).join(" and ")}` : held ? ", with layers inside it" : "";
+    const differs = others.some((copy) => look(copy) !== look(kept));
+    repairs.push(`${named(kept)} was in the file ${times}${where}. The copy ${holders.size > 1 || all.some(unplaced) ? holderOf(kept.parent) : "in front"} is kept${differs ? ", with the look of the last one" : ""}.`);
+  }
+
+  /** The doubled frame whose layers are stored round place `i`, for one whose own parent is gone. */
+  const spans = doubled.map(({ all: [frame] }) => {
+    const inside = new Set([frame.id]);
+    let from = Infinity, to = 0;
+    for (const id of inside) {
+      from = Math.min(from, copies.get(id)!.first);
+      to = Math.max(to, copies.get(id)!.last);
+      for (const l of children.get(id) ?? []) inside.add(l.id);
+    }
+    return { frame, from, to };
+  }).sort((a, b) => a.to - a.from - (b.to - b.from));
+  const frameAround = (i: number, page: string) => spans.find((s) => s.frame.page === page && s.from < i && i < s.to)?.frame.id ?? null;
   const beside = new Map<string, Layer[]>();
   const kept: Layer[] = [];
-  for (const layer of layers.values()) {
+  for (const [i, { id }] of doc.elements.entries()) {
+    if (copies.get(id)!.last !== i) continue;
+    const layer = layers.get(id)!;
     let { x, y, parent } = layer;
     const passed = new Set<Layer>();
     let holder = parent === null ? undefined : layers.get(parent);
@@ -68,12 +152,10 @@ function repair(doc: Document) {
       holder = parent === null ? undefined : layers.get(parent);
     }
     if (parent !== null && !holder) {
-      // Its parent is the layer a frame was written over. Nothing else loses one, so without such a frame this is other damage.
-      if (!twice.size) return null;
-      const homes = [...twice].filter((frame) => frame.page === layer.page);
-      const home = homes.length === 1 ? homes[0] : null;
-      parent = home?.id ?? null;
-      if (!passed.size) repairs.push(`${named(layer)} was inside that lost layer and is now ${home ? "in " + named(home) : "on the page"}.`);
+      // Its parent is a layer a frame was written over. Nothing else loses one, so without such a frame this is other damage.
+      if (!doubled.length) return null;
+      parent = frameAround(i, layer.page);
+      if (!passed.size) repairs.push(`${named(layer)} was inside a layer that is gone from the file, and is now ${holderOf(parent)}.`);
     }
     const placed = parent === layer.parent ? layer : { ...layer, parent, x, y };
     if (!direct || !passed.size) {
@@ -85,6 +167,7 @@ function repair(doc: Document) {
     if (list) list.push(placed);
     else beside.set(direct.id, [placed]);
   }
+  if (doubled.length) repairs.push("An older version of Carbon could lose a layer when it saved a frame twice, so one may be missing.");
   // Right after what held it, so it still paints over that and under what came next.
   const withBeside = (layer: Layer): Layer[] => [layer, ...(beside.get(layer.id) ?? []).flatMap(withBeside)];
   return { doc: { ...doc, elements: kept.flatMap(withBeside) }, repairs };
@@ -97,17 +180,22 @@ function saved<T>(value: T): T {
   return Object.fromEntries(Object.entries(value).flatMap(([key, v]) => (v === undefined ? [] : [[key, saved(v)]]))) as T;
 }
 
-/** Throws where `doc` could not be opened once saved. Only the layers in `changed` are checked one by one. */
-export function checkOpens(doc: Document, changed: readonly Layer[] = doc.elements) {
-  const { elements, ...rest } = doc;
-  checkDocument({ ...saved(rest), elements }, saved(changed));
+/**
+ * Throws where `doc` could not be opened once saved. Only `layers` and `pages`, those an edit
+ * changed, are looked into: a page can hold thousands of pencil strokes, and every edit waits here.
+ */
+export function checkOpens(doc: Document, layers: readonly Layer[] = doc.elements, pages: readonly Page[] = doc.pages) {
+  const { elements, pages: all, ...rest } = doc;
+  const changed = new Set(pages);
+  const seen = all.map((page) => (changed.has(page) ? saved(page) : { id: page.id, name: page.name, background: page.background }));
+  checkDocument({ ...saved(rest), pages: seen, elements }, saved(layers));
 }
 
 /** Why `next` could not be opened once saved, where it was edited from the sound `before`; empty where it could. */
 export function editRefusal(before: Document, next: Document) {
-  const old = new Set(before.elements);
+  const layers = new Set(before.elements), pages = new Set(before.pages);
   try {
-    checkOpens(next, next.elements.filter((l) => !old.has(l)));
+    checkOpens(next, next.elements.filter((l) => !layers.has(l)), next.pages.filter((p) => !pages.has(p)));
     return "";
   } catch (error) {
     return `That edit was not made, because the canvas could not be opened again after it. (${error instanceof Error ? error.message : error})`;

@@ -228,10 +228,15 @@ export function CanvasEditor({
             {repairs.length > 4 && ` There were ${repairs.length - 4} more repairs.`} The file changes only when you edit
             it, and undoing your edits puts the damaged version back.
           </span>
-          <Button size="sm" variant="secondary" onClick={() => session.dismissNotices()}>Dismiss</Button>
+          <Button size="sm" variant="secondary" onClick={() => session.dismiss("repairs")}>Dismiss</Button>
         </div>
       )}
-      {refused && <p className="cs-notice" role="alert">{refused}</p>}
+      {refused && (
+        <div className="cs-notice" role="alert" data-testid="canvas-refused">
+          {refused}
+          <Button size="sm" variant="secondary" onClick={() => session.dismiss("refused")}>Dismiss</Button>
+        </div>
+      )}
       {libraryError && (
         <p className="cs-notice" role="alert">
           {libraryError}

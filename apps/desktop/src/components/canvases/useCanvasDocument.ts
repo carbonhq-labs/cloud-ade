@@ -109,7 +109,11 @@ export class CanvasSession {
     return () => {
       this.listeners.delete(fn);
       queueMicrotask(() => {
-        if (!this.listeners.size && this.timer) void this.flush();
+        if (!this.listeners.size) {
+          if (this.timer) void this.flush();
+          // The turned-down edit is over once its editor closes; what was repaired still holds.
+          this.update({ refused: "" });
+        }
         this.release();
       });
     };
@@ -266,10 +270,10 @@ export class CanvasSession {
       }
       const { doc: read, repairs } = openDocument(raw);
       const doc = refresh && before ? reuseUnchanged(before, read) : read;
-      if (repairs.length && doc !== before) {
-        this.damaged.set(doc, raw);
-        if (refresh && before) repairs.push(...undoHolds(before, doc));
-      }
+      // Set or cleared on every read: the document may be the one already open, over a file repaired since.
+      if (repairs.length) this.damaged.set(doc, raw);
+      else this.damaged.delete(doc);
+      if (repairs.length && refresh && before) repairs.push(...undoHolds(before, doc));
       this.persisted = doc;
       this.writer?.dispose();
       this.writer = new CanvasSaveClient(raw, doc, result.sharedRevision);
@@ -303,8 +307,8 @@ export class CanvasSession {
     // draft on the board. Cleared after it, or Keep would show the canvas from before the draft.
     if (this.snapshot.waiting === waiting) this.update({ preview: null, previewOwner: null, waiting: null });
   }
-  dismissNotices() {
-    this.update({ repairs: NONE, refused: "" });
+  dismiss(notice: "repairs" | "refused") {
+    this.update(notice === "repairs" ? { repairs: NONE } : { refused: "" });
   }
   private refreshIfQueued() {
     if (!this.refreshAgain) return;

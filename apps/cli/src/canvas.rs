@@ -518,6 +518,12 @@ pub fn run(args: CanvasArgs) -> Result<(), String> {
     };
     match super::send(Request::Canvas(request))? {
         Response::Canvas { data } => {
+            // These two print a path alone, so what was repaired goes beside it.
+            if matches!(output, Output::Binary(_) | Output::FillImage(_)) {
+                for repair in data["repaired"].as_array().into_iter().flatten().filter_map(|r| r.as_str()) {
+                    eprintln!("Repaired in this canvas: {repair}");
+                }
+            }
             let path = match output {
                 Output::FillImage(path) => {
                     use base64::{engine::general_purpose::STANDARD, Engine};

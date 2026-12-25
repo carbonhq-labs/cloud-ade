@@ -152,8 +152,8 @@ export class CanvasSaveState {
         this.doc = applyCanvasPatch(this.doc, request.patch);
         if (request.raw === undefined) {
           // A throw ends this worker, so no later patch builds on a document that failed here.
-          const edited = request.patch.arrays.find(([key]) => key === "elements")?.[1].entries ?? [];
-          checkOpens(this.doc, edited.map(([, layer]) => layer as Layer));
+          const edited = (name: string) => (request.patch.arrays.find(([key]) => key === name)?.[1].entries ?? []).map(([, item]) => item);
+          checkOpens(this.doc, edited("elements") as Layer[], edited("pages") as Document["pages"]);
         }
         this.content = request.raw ?? savedContent(this.previous, this.doc);
         return prepareCanvasSave(this.previous, this.content, this.previousRevision);

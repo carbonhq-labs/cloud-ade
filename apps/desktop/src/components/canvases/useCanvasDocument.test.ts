@@ -5,7 +5,7 @@ import { invoke, listen } from "@/lib/transport";
 import * as save from "./canvasSave";
 import { watchDocs } from "@/lib/servers";
 import { CanvasSession, openCanvasDocument, relocateCanvasDocument } from "./useCanvasDocument";
-import { newLayer, readDocument, type Document } from "./document";
+import { canvasContent, newLayer, readDocument, type Document } from "./document";
 import { openDocument } from "./openable";
 
 vi.mock("@/lib/transport", async (original) => ({
@@ -398,12 +398,12 @@ describe("a canvas the layers list damaged", () => {
     disk = raw;
     const session = new CanvasSession(file);
     await session.load();
-    expect(session.get()).toMatchObject({ error: "", repairs: [expect.stringContaining("“Header” was stored twice"), expect.stringContaining("“Dot”")] });
+    expect(session.get()).toMatchObject({ error: "", repairs: [expect.stringContaining("“Header” was in the file twice"), expect.stringContaining("“Dot”"), expect.stringContaining("may be missing")] });
     await session.flush();
     expect(disk).toBe(raw);
     session.change(rename);
     await session.flush();
-    expect(readDocument(disk).elements.map((l) => l.id)).toEqual(["side", "header", "dot", "title"]);
+    expect(readDocument(disk).elements.map((l) => l.id)).toEqual(["side", "dot", "header", "title"]);
     session.travel(false);
     await session.flush();
     expect(disk).toBe(raw);
@@ -411,7 +411,7 @@ describe("a canvas the layers list damaged", () => {
     await session.flush();
     expect(readDocument(disk).elements[3].name).toBe("Renamed");
     expect(session.get().error).toBe("");
-    session.dismissNotices();
+    session.dismiss("repairs");
     expect(session.get().repairs).toEqual([]);
   });
 
@@ -428,6 +428,36 @@ describe("a canvas the layers list damaged", () => {
     session.travel(false);
     await session.flush();
     expect(readDocument(disk).elements.map((l) => l.id)).toContain("icon");
+  });
+
+  it("stays repaired through an edit and its undo once something else saved the repair", async () => {
+    disk = damaged;
+    const session = new CanvasSession(file);
+    await session.load();
+    const { doc } = openDocument(damaged);
+    disk = canvasContent(doc);
+    await session.load(true);
+    expect(session.get().repairs).toEqual([]);
+    session.change(rename);
+    await session.flush();
+    session.travel(false);
+    await session.flush();
+    expect(readDocument(disk)).toEqual(doc);
+  });
+
+  it("lets the turned-down edit's notice go when dismissed, and when the canvas closes", async () => {
+    const session = new CanvasSession(file);
+    await session.load();
+    const bad = (d: Document): Document => ({ ...d, elements: [newLayer("Text", "page-1", "gone", 0, 0)] });
+    const close = session.subscribe(() => {});
+    session.change(bad);
+    expect(session.get().refused).not.toBe("");
+    session.dismiss("refused");
+    expect(session.get().refused).toBe("");
+    session.change(bad);
+    close();
+    await Promise.resolve();
+    expect(session.get().refused).toBe("");
   });
 
   it("is not made by an edit: the canvas and the file stay at the last good version", async () => {
