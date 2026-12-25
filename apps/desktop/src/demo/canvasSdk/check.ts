@@ -3416,6 +3416,15 @@ export default () => {
     await frame();
     ok("and one undo takes the drag back", JSON.stringify(doc()) === JSON.stringify(start));
 
+    /** `corners` after a move, which may put a layer on the page above the view, where the board draws none. */
+    const landed = async (id: string) => {
+      if (!undrawn(id)) return corners(id);
+      const { x, y } = find(id);
+      await look({ x: 600 - x * 0.83, y: 400 - y * 0.83, zoom: 0.83 });
+      const found = corners(id);
+      await look(near);
+      return found;
+    };
     const collapsed = (l: Layer, c: Corners) => !l.path && Math.min(off([c[0]], [c[1]]), off([c[0]], [c[2]])) < 1;
     const cases = Number(ask.get("cases")) || 60, bad: string[] = [];
     let worst = 0, inLines = 0, absent = 0, asked = 0, chained = 0, worstAsked = 0;
@@ -3440,7 +3449,7 @@ export default () => {
         all.push(make(kind, "L" + i, parent, between(0, 150), between(0, 150), {
           rotate: random() < 0.5 ? between(1, 359) + "deg" : "0deg", ...(kind !== "Vector" && random() < 0.3 && { scale: one(["-1 1", "1 -1"]) }),
           ...(kind === "Vector" ? { width: "60px", height: "50px" } : kind === "Text" ? { width: one(["max-content", "fit-content", "90px"]), fontSize: "13px" } : { width: between(20, 90) + "px", height: between(20, 90) + "px" }),
-        }, kind === "Vector" ? { path: hook } : kind === "Text" ? { text: one(["Some words to hold", "Enough words to wrap to several lines in a narrow frame"]) } : {}));
+        }, kind === "Vector" ? { path: hook } : kind === "Text" ? { text: one(["Some words to hold", "Enough words to wrap to several lines in a narrow frame", "", "   ", "Ends in a break\n", "A\ttab"]) } : {}));
       }
       await put(all);
       const before = doc(), l = one(all);
@@ -3455,7 +3464,7 @@ export default () => {
       if (hidden && undrawn(l.id)) absent++;
       const done = await move(l.id, into);
       if (hidden) await look(near);
-      const now = corners(l.id);
+      const now = await landed(l.id);
       if (flows(into)) {
         inLines++;
         const h = heading(drawn), k = heading(now), turn = Math.abs(((h.angle - k.angle + 540) % 360) - 180);
@@ -3470,7 +3479,7 @@ export default () => {
       if (JSON.stringify(doc()) !== JSON.stringify(before)) bad.push(`${n}: undo`);
 
       asked++;
-      const lands = await command([l.id, into]), at = corners(l.id);
+      const lands = await command([l.id, into]), at = await landed(l.id);
       if (flows(into)) {
         const h = heading(now), k = heading(at), turn = Math.abs(((h.angle - k.angle + 540) % 360) - 180);
         if (!lands || doc().elements.filter((x) => x.parent === into).at(-1)!.id !== l.id || (!l.path && !collapsed(l, now) && !collapsed(l, at) && (turn > 0.05 || h.side !== k.side))) bad.push(`${n}: ${l.name} into a line by command`);
@@ -3486,7 +3495,7 @@ export default () => {
       const way = [one(open), one(open), one(open)].filter((id, i, all) => id !== (i ? all[i - 1] : l.parent));
       if (way.length < 2) continue;
       chained++;
-      const there = await command(...way.map((id): [string, string | null] => [l.id, id])), by = off(drawn, corners(l.id));
+      const there = await command(...way.map((id): [string, string | null] => [l.id, id])), by = off(drawn, await landed(l.id));
       worstAsked = Math.max(worstAsked, by);
       // Each stop is measured afresh, with the browser's own rounding in it.
       if (!there || by >= limit * way.length) bad.push(`${n}: ${l.name} (${l.kind}, ${l.style.width}) ${by.toFixed(2)}px over ${way.length} moves by command`);
