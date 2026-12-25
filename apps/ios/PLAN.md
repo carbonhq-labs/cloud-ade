@@ -192,8 +192,8 @@ A connect line is `<address> <64-hex token>`, what `carbon server tunnel on`
 already prints. The QR encodes `carbon://connect?url=<address>&token=<token>&name=<name>`,
 which the phone registers as a URL scheme, so the system Camera opens it too.
 
-- **The Mac app** draws the QR on This Mac's Remote access row, beside the
-  address, once the address is up.
+- **The Mac app** draws the QR from Settings → Devices → Pair an iPhone, or
+  beside the address on This Mac's Remote access row, once the address is up.
 - **`carbon server pair`** prints it in the terminal, for a VPS with no app.
 
 ## PRs

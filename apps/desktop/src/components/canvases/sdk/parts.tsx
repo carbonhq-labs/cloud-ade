@@ -473,8 +473,8 @@ function Board({ file }: { file: CanvasFile }) {
   const frames = useReactFrames(api, board, doc, roots, canvasKey(file));
   const [warm, setWarm] = useState<string[]>([]);
   const nextWarm = useMemo(() => {
-    // A root whose components are all waiting has no state to lose, so it takes no spare place.
-    const running = new Set(frames.statuses.ids().map((id) => ancestorsOf(doc, id).at(-1) ?? id));
+    // A root whose components are all waiting or failed has no state to lose, so it takes no spare place.
+    const running = new Set(frames.statuses.alive().map((id) => ancestorsOf(doc, id).at(-1) ?? id));
     return warmRoots(warm, reactRoots, inView, (id, limit) => (running.has(id) ? countLayers(children, id, limit) : Infinity));
   }, [warm, reactRoots, inView, children, doc, frames.statuses]);
   if (nextWarm !== warm) setWarm(nextWarm);
@@ -485,7 +485,7 @@ function Board({ file }: { file: CanvasFile }) {
   }, [children, doc, inView, selected, editing, nextWarm]);
   const placed = useMemo(() => {
     const ids = new Set(drawn.map((l) => l.id));
-    return steady.levels ? steady.layers.filter((l) => ids.has(l.id)) : drawn;
+    return steady.places ? steady.layers.filter((l) => ids.has(l.id)) : drawn;
   }, [drawn, steady]);
   const capture = useCallback<Snapshot>((board, view, page, rect, pin) => {
     const left = (rect.x - view.x) / view.zoom, top = (rect.y - view.y) / view.zoom;
@@ -532,7 +532,7 @@ function Board({ file }: { file: CanvasFile }) {
               <div ref={raster} className="cs-raster">
                 <div ref={layers} className="cs-layers">
                 {placed.map((layer) => (
-                  <LayerNode key={layer.id} layer={layer} doc={doc} childMap={children} editing={editing} api={api} level={steady.levels?.get(layer.id)} />
+                  <LayerNode key={layer.id} layer={layer} doc={doc} childMap={children} editing={editing} api={api} {...steady.places?.get(layer.id)} />
                 ))}
                 </div>
               </div>
@@ -849,8 +849,7 @@ export const LayerNode = memo(function LayerNode({
       ...(flow && order !== undefined && { order }),
     };
   }, [layer, doc.tokens, flow, idleClip, editingText, level, order]);
-  const kids = childMap.get(layer.id) ?? noLayers;
-  const steady = useSteadyOrder(kids, doc, layer, !!api);
+  const steady = useSteadyOrder(childMap.get(layer.id) ?? noLayers, doc, layer, !!api);
   const children = useMemo(
     () => (
       <>
@@ -863,17 +862,16 @@ export const LayerNode = memo(function LayerNode({
           ? <VideoBody key={layer.video} layer={layer} />
           : layer.poster && <img className="cs-video" src={layer.poster} alt="" />)}
         {steady.layers.map((child) => (
-          <MemoLayerNode key={child.id} layer={child} doc={doc} childMap={childMap} editing={editing} api={api}
-            level={steady.levels?.get(child.id)} order={steady.levels && kids.indexOf(child)} />
+          <MemoLayerNode key={child.id} layer={child} doc={doc} childMap={childMap} editing={editing} api={api} {...steady.places?.get(child.id)} />
         ))}
       </>
     ),
-    [layer, doc, childMap, editing, api, kids, steady],
+    [layer, doc, childMap, editing, api, steady],
   );
   const sizesItself = !sized(layer, "width") || !sized(layer, "height");
   const attach = useCallback((el: HTMLDivElement | null) => (el ? api?.attach(el, layer.id, sizesItself) : undefined), [api, layer.id, sizesItself]);
   return (
-    <div ref={attach} className="cs-layer" style={style} tabIndex={-1} data-layer={layer.id} data-kind={layer.kind} data-idle-clip={slackAttribute(slack)} data-level={level}>
+    <div ref={attach} className="cs-layer" style={style} tabIndex={-1} data-layer={layer.id} data-kind={layer.kind} data-idle-clip={slackAttribute(slack)} data-place={order}>
       {children}
     </div>
   );

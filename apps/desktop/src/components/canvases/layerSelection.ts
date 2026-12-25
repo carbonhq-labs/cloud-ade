@@ -13,7 +13,7 @@ export function selectionRoots(layers: Layer[], tree: PageLayers) {
   });
 }
 
-function rotatedBounds(box: Bounds, angle: number): Bounds {
+export function rotatedBounds(box: Bounds, angle: number): Bounds {
   const rad = angle * Math.PI / 180;
   const w = box.w * Math.abs(Math.cos(rad)) + box.h * Math.abs(Math.sin(rad));
   const h = box.w * Math.abs(Math.sin(rad)) + box.h * Math.abs(Math.cos(rad));

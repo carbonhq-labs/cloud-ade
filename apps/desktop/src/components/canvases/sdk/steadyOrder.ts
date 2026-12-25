@@ -2,38 +2,47 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import { resolve, type Document, type Layer } from "../document";
 import { ancestorsOf } from "./doc";
 
-/** Siblings in the order their elements sit in the page. `levels` paints them in the document's order where the two differ. */
-export type Steady = { layers: Layer[]; levels?: ReadonlyMap<string, number> };
+/** Where a layer whose element sits elsewhere is painted, and its index among its siblings in the document. */
+export type StackPlace = { level: number; order: number };
 
-const holding = new WeakMap<Layer[], Set<string>>();
+/** Siblings in the order their elements sit in the page. `places` puts each where the document has it, where the two differ. */
+export type Steady = { layers: Layer[]; places?: ReadonlyMap<string, StackPlace> };
 
-/** Every React layer in the document, and every layer with one inside. */
-function holders(doc: Document) {
-  let ids = holding.get(doc.elements);
-  if (!ids) {
-    ids = new Set();
-    for (const l of doc.elements) if (l.kind === "React") for (const id of [l.id, ...ancestorsOf(doc, l.id)]) ids.add(id);
-    holding.set(doc.elements, ids);
-  }
-  return ids;
+/** The layers `test` picks with every layer around them, worked out once per document. */
+function around(test: (layer: Layer) => boolean, itself: boolean) {
+  const known = new WeakMap<Layer[], Set<string>>();
+  return (doc: Document) => {
+    let ids = known.get(doc.elements);
+    if (!ids) {
+      ids = new Set();
+      for (const l of doc.elements) {
+        if (!test(l)) continue;
+        if (itself) ids.add(l.id);
+        for (const id of ancestorsOf(doc, l.id)) ids.add(id);
+      }
+      known.set(doc.elements, ids);
+    }
+    return ids;
+  };
 }
 
-/**
- * Whether a z-index on the layer changes only its place among its siblings. `rotate` already makes a
- * stacking context, even at 0deg, and every layer Carbon creates has one. On a layer without it, a
- * z-index would cut the blend modes inside off from what lies behind.
- */
-function stacksAlone(layer: Layer, doc: Document) {
-  const rotate = resolve(layer.style.rotate, doc.tokens);
-  return !!rotate && rotate !== "none";
-}
+const set = (value: string | undefined, none: string) => !!value && value !== none;
+const holders = around((l) => l.kind === "React", true);
+/** Layers with something inside that shows what lies behind the layer. A stacking context would cut it off, as `keepsStacking` says. */
+const seenThrough = around(({ style, effects }) =>
+  set(style.mixBlendMode, "normal") || effects.some((e) => e.enabled && e.kind === "Backdrop filter"), false);
 
-const ownPlace = ({ style }: Layer) => (!!style.zIndex && style.zIndex !== "auto") || !!style.order;
+/** Whether the layer is a stacking context as it is. `rotate` makes one, even at 0deg, and every layer Carbon creates has it. */
+function isContext(layer: Layer, doc: Document) {
+  return set(resolve(layer.style.rotate, doc.tokens), "none");
+}
 
 /**
  * Keeps siblings' elements where they are when the document reorders them, since an iframe reloads
  * when its element moves. `kept` is their order so far. Only siblings with a component among them
- * are held, and never where a z-index could change what is drawn.
+ * are held, and never where a z-index could change what is drawn: under a parent that would not
+ * contain it, or on a layer with something inside that needs what lies behind. No layer has a
+ * z-index or an `order` of its own to respect, since `styleKeys` admits neither.
  */
 export function steadyOrder(kept: readonly Layer[], siblings: Layer[], doc: Document, parent: Layer | null): Steady {
   const held = holders(doc);
@@ -49,19 +58,20 @@ export function steadyOrder(kept: readonly Layer[], siblings: Layer[], doc: Docu
     else after.get(last)!.push(l);
   }
   const layers = [...after.get(null)!, ...survivors.flatMap((l) => [l, ...after.get(l.id)!])];
+  if (layers.every((l, i) => l === siblings[i])) return { layers: siblings };
+  const safe = (!parent || isContext(parent, doc)) && siblings.every((l) => isContext(l, doc) || !seenThrough(doc).has(l.id));
+  if (!safe) return { layers: siblings };
   const at = new Map(layers.map((l, i) => [l.id, i]));
-  const levels = new Map<string, number>();
+  const places = new Map<string, StackPlace>();
   let level = 0,
     before = -1;
-  for (const l of siblings) {
-    const i = at.get(l.id)!;
+  siblings.forEach(({ id }, order) => {
+    const i = at.get(id)!;
     if (i < before) level++;
-    levels.set(l.id, level);
+    places.set(id, { level, order });
     before = i;
-  }
-  if (!level) return { layers: siblings };
-  const safe = (!parent || stacksAlone(parent, doc)) && siblings.every((l) => stacksAlone(l, doc) && !ownPlace(l));
-  return safe ? { layers, levels } : { layers: siblings };
+  });
+  return { layers, places };
 }
 
 /** `steadyOrder` for as long as the siblings' parent is on the board; `live` is off for stills, which run nothing. */
@@ -75,15 +85,16 @@ export function useSteadyOrder(siblings: Layer[], doc: Document, parent: Layer |
   return steady;
 }
 
-/** Puts a copied layer's elements back in the document's order, so a copy placed anywhere stacks as the board does. */
+/** Puts a copied layer's elements back as the document has them, so a copy placed anywhere stacks as the board does. */
 export function unstack(copy: HTMLElement) {
-  const leveled = [...copy.querySelectorAll<HTMLElement>("[data-level]")];
-  const level = (el: HTMLElement) => Number(el.dataset.level);
-  for (const parent of new Set(leveled.map((el) => el.parentElement!)))
-    parent.append(...leveled.filter((el) => el.parentElement === parent).sort((a, b) => level(a) - level(b)));
-  for (const el of [copy, ...leveled]) {
-    if (el.dataset.level === undefined) continue;
-    delete el.dataset.level;
+  const placed = [...copy.querySelectorAll<HTMLElement>("[data-place]")];
+  const place = (el: HTMLElement) => Number(el.dataset.place);
+  const families = new Map<HTMLElement, HTMLElement[]>();
+  for (const el of placed) families.set(el.parentElement!, [...(families.get(el.parentElement!) ?? []), el]);
+  for (const [parent, family] of families) parent.append(...family.sort((a, b) => place(a) - place(b)));
+  for (const el of [copy, ...placed]) {
+    if (el.dataset.place === undefined) continue;
+    delete el.dataset.place;
     el.style.zIndex = el.style.order = "";
   }
 }

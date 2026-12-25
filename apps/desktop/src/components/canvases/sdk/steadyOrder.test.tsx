@@ -24,8 +24,8 @@ const [a, b, c] = ["a", "b", "c"].map((id) => make("React", id));
 const rect = make("Rectangle", "rect");
 
 /** What a browser paints, bottom first: by level, then by the order of the elements. */
-const painted = ({ layers, levels }: ReturnType<typeof steadyOrder>) =>
-  ids([...layers].sort((x, y) => (levels?.get(x.id) ?? 0) - (levels?.get(y.id) ?? 0)));
+const painted = ({ layers, places }: ReturnType<typeof steadyOrder>) =>
+  ids([...layers].sort((x, y) => (places?.get(x.id)?.level ?? 0) - (places?.get(y.id)?.level ?? 0)));
 const order = (kept: Layer[], next: Layer[], parent: Layer | null = null) => steadyOrder(kept, next, page(parent ? [parent, ...next] : next), parent);
 
 it("keeps every element in place whatever is restacked, and paints the document's order", () => {
@@ -36,7 +36,7 @@ it("keeps every element in place whatever is restacked, and paints the document'
     expect(painted(steady)).toBe(ids(next));
     kept = steady.layers;
   }
-  expect(order(kept, [a, b, c, rect]).levels).toBeUndefined();
+  expect(order(kept, [a, b, c, rect]).places).toBeUndefined();
 });
 
 it("puts a new layer beside the one it follows, and lets a deleted one go", () => {
@@ -44,7 +44,7 @@ it("puts a new layer beside the one it follows, and lets a deleted one go", () =
   const steady = order([a, b, c, rect], [first, rect, fresh, a, c]);
   expect(ids(steady.layers)).toBe("first a c rect fresh");
   expect(painted(steady)).toBe("first rect fresh a c");
-  expect(order([a, rect], [a, fresh, rect]).levels).toBeUndefined();
+  expect(order([a, rect], [a, fresh, rect]).places).toBeUndefined();
 });
 
 it("holds siblings only for a component, at any depth", () => {
@@ -54,11 +54,20 @@ it("holds siblings only for a component, at any depth", () => {
   expect(ids(steady.layers)).toBe("frame other");
 });
 
+it("keeps components running beside a layer with no rotate", () => {
+  const bare = make("Rectangle", "bare", null, { rotate: "" });
+  const steady = order([a, b, rect], [rect, a, bare, b]);
+  expect(ids(steady.layers)).toBe("a bare b rect");
+  expect(painted(steady)).toBe("rect a bare b");
+});
+
 it("follows the document where a z-index could change what is drawn", () => {
   const bare = make("Frame", "bare", null, { rotate: "none" });
-  expect(order([a, bare], [bare, a])).toEqual({ layers: [bare, a] });
-  const lifted = make("Rectangle", "lifted", null, { zIndex: "2" });
-  expect(order([a, lifted], [lifted, a])).toEqual({ layers: [lifted, a] });
+  // A blend inside it reaches what lies behind only while the frame is no stacking context.
+  const inside = make("Rectangle", "inside", "bare", { mixBlendMode: "multiply" });
+  expect(steadyOrder([a, bare], [bare, a], page([bare, a, inside]), null)).toEqual({ layers: [bare, a] });
+  const frame = { ...bare, style: { ...bare.style, rotate: "0deg" } };
+  expect(steadyOrder([a, frame], [frame, a], page([frame, a, inside]), null).places).toBeDefined();
   const x = make("React", "x", "bare"), y = make("Rectangle", "y", "bare");
   expect(order([x, y], [y, x], bare)).toEqual({ layers: [y, x] });
 });
@@ -92,7 +101,7 @@ it("moves no element when auto layout reorders, and lays the layers out in the n
   const copy = shown.el("row").cloneNode(true) as HTMLElement;
   unstack(copy);
   expect([...copy.children].map((n) => n.getAttribute("data-layer"))).toEqual(["z", "y", "x"]);
-  expect([...copy.children].map((n) => (n as HTMLElement).style.zIndex + (n as HTMLElement).style.order).join("")).toBe("");
+  expect([...copy.children].map((n) => (n as HTMLElement).style.zIndex + (n as HTMLElement).style.order)).toEqual(["", "", ""]);
   await shown.draw([row, x, y, z]);
   expect(["x", "y", "z"].map((id) => shown.el(id).style.order + shown.el(id).style.zIndex)).toEqual(["", "", ""]);
   watch.disconnect();

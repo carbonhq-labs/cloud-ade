@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { newLayer, type Layer } from "../document";
 import { createFrameStatuses, FrameStatuses } from "../reactStatus";
 import { ReactBody, ReactRuns } from "./ReactBody";
-import type { FrameSlots, Runner } from "./frameSlots";
+import { createFrameSlots, type FrameSlots, type Runner } from "./frameSlots";
 import type { CanvasSdkApi } from "./parts";
 
 vi.mock("virtual:react-frame-runtime", () => ({ runtime: "", tailwind: "" }));
@@ -64,6 +64,86 @@ it("gives a hugging component no more than the largest size", async () => {
   await card.say({ type: "size", width: 1e9, height: 40 });
   expect([card.frame()!.style.width, card.frame()!.style.height]).toEqual(["16384px", "40px"]);
   await card.unmount();
+});
+
+/** Components on one board with the real slots, each settling as a browser's frame would. */
+async function boardOf(codes: string[], most: number) {
+  vi.useFakeTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  document.body.innerHTML = '<div class="cs-board"></div>';
+  const box = (left: number) => () => ({ left, right: left + 100, top: 0, bottom: 100, width: 100, height: 100 }) as DOMRect;
+  const board = document.querySelector<HTMLElement>(".cs-board")!;
+  board.getBoundingClientRect = box(0);
+  const layers = codes.map((code, i) => ({ ...newLayer("React", "p", null, 0, 0), id: "l" + i, name: "L" + i, code }) as Layer);
+  const els = new Map(layers.map((l) => [l.id, board.appendChild(document.createElement("div"))]));
+  for (const el of els.values()) el.getBoundingClientRect = box(0);
+  const slots = createFrameSlots({ most });
+  const statuses = createFrameStatuses();
+  const runs = { slots, canvas: "canvas", paused: false, stays: () => false };
+  const api = { element: (id: string) => els.get(id), leave: () => {} } as unknown as CanvasSdkApi;
+  const roots = layers.map((l) => createRoot(els.get(l.id)!));
+  let live: string | null = null;
+  const render = () => act(async () => roots.forEach((root, i) => root.render(
+    <FrameStatuses.Provider value={statuses}><ReactRuns.Provider value={runs}><ReactBody layer={layers[i]} live={live === layers[i].id} api={api} /></ReactRuns.Provider></FrameStatuses.Provider>,
+  )));
+  /** Lets every frame that may start do so. */
+  const settle = async () => {
+    for (let i = 0; i < codes.length * 2; i++) {
+      await act(async () => vi.advanceTimersByTime(300));
+      await act(async () => {
+        for (const frame of document.querySelectorAll("iframe")) {
+          const event = new MessageEvent("message", { data: { carbonReact: true, type: "ready" } });
+          Object.defineProperty(event, "source", { value: frame.contentWindow });
+          window.dispatchEvent(event);
+        }
+      });
+    }
+  };
+  await render();
+  await settle();
+  return {
+    settle,
+    running: () => layers.filter((l) => els.get(l.id)!.querySelector("iframe")).map((l) => l.id).join(" "),
+    errors: () => layers.filter((l) => els.get(l.id)!.querySelector(".ce-react-error")).map((l) => l.id).join(" "),
+    enter: (id: string | null) => ((live = id), render()),
+    place: (id: string, left: number) => void (els.get(id)!.getBoundingClientRect = box(left)),
+    set: (id: string, code: string) => {
+      const i = layers.findIndex((l) => l.id === id);
+      layers[i] = { ...layers[i], code };
+      return render();
+    },
+    unmount: () => act(async () => roots.forEach((root) => root.unmount())),
+  };
+}
+
+const good = "export default () => <p>one</p>;";
+const bad = "export default () => <p>;";
+
+it("gives up a slot off screen as soon as the reader leaves the component", async () => {
+  const board = await boardOf([good, good], 1);
+  expect(board.running()).toBe("l0");
+  await board.enter("l0");
+  board.place("l0", 5000);
+  await board.settle();
+  expect(board.running()).toBe("l0");
+  await board.enter(null);
+  await board.settle();
+  expect(board.running()).toBe("l1");
+  await board.unmount();
+});
+
+it("shows every error in code that doesn't compile, and keeps no slot for it", async () => {
+  const board = await boardOf([bad, bad, bad, good, good], 2);
+  expect(board.errors()).toBe("l0 l1 l2");
+  expect(board.running()).toBe("l3 l4");
+  // Broken while it runs, one hands its slot on; fixed, it waits its turn like any other.
+  await board.set("l3", bad);
+  await board.settle();
+  expect(board.errors()).toBe("l0 l1 l2 l3");
+  await board.set("l0", good);
+  await board.settle();
+  expect([board.running(), board.errors()]).toEqual(["l0 l4", "l1 l2 l3"]);
+  await board.unmount();
 });
 
 it("shows its name at the size it had once stopped, and takes a new size when it runs again", async () => {

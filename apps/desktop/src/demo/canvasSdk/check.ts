@@ -2,6 +2,7 @@ import { clearAnnotations, readAnnotations } from "@/hooks/useAnnotations";
 import { settle } from "@ui-sdk/core/testing";
 import { newEffect, newLayer, type Document, type Layer } from "@/components/canvases/document";
 import { measureExport } from "@/components/canvases/measureExport";
+import { layerOrientation } from "@/components/canvases/canvasCamera";
 import { exportCode } from "@/components/canvases/codeExport";
 import { importHtml } from "@/components/canvases/htmlImport";
 import { flushCanvasDocument, openCanvasDocument } from "@/components/canvases/useCanvasDocument";
@@ -59,6 +60,15 @@ async function drag(el: Element, from: At, dx: number, dy: number) {
 async function click(el: Element, extra: PointerEventInit = {}) {
   const { x, y } = center(el);
   for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) pointer(el, type, x, y, extra);
+  await frame();
+}
+
+/** Two clicks and the `dblclick` a browser sends after them; the clicks are what select the layer. */
+async function doubleClick(el: Element) {
+  await click(el);
+  await click(el);
+  const { x, y } = center(el);
+  pointer(el, "dblclick", x, y);
   await frame();
 }
 
@@ -343,6 +353,107 @@ export async function runChecks({
     ok("drop reorders the auto layout", order === "Dark,Standard,Development", order);
   });
 
+  await step("picking", async () => {
+    const picked = () => selectedNames().join();
+    const hovers = (name: string) => {
+      const [h] = shown(".cs-hover");
+      if (!h) return false;
+      const a = h.getBoundingClientRect(),
+        b = elOf(name).getBoundingClientRect();
+      return Math.max(Math.abs(a.left - b.left), Math.abs(a.top - b.top), Math.abs(a.width - b.width), Math.abs(a.height - b.height)) < 1.5;
+    };
+    const escape = async () => {
+      key(board, "Escape");
+      await frame();
+    };
+    // A card with its label two groups down inside Home, undone at the end.
+    await click(row("Card"));
+    await click(row("Card label"), { shiftKey: true });
+    key(board, "g", { metaKey: true, code: "KeyG" });
+    await frame();
+    api().write((d) => ({ ...d, elements: d.elements.map((l) => (l.id === api().view().selected[0] ? { ...l, name: "Inner" } : l)) }));
+    await frame();
+    await openAll();
+    await click(row("Inner"));
+    await click(row("Row 1"), { shiftKey: true });
+    key(board, "g", { metaKey: true, code: "KeyG" });
+    await frame();
+    api().write((d) => ({ ...d, elements: d.elements.map((l) => (l.id === api().view().selected[0] ? { ...l, name: "Outer" } : l)) }));
+    await frame();
+    await openAll();
+    const label = elOf("Card label");
+    await click(board);
+
+    pointer(label, "pointerover", 0, 0);
+    await frame();
+    ok("hover outlines the outer layer", hovers("Outer"));
+    key(window, "Meta");
+    await frame();
+    ok("holding ⌘ outlines the deepest", hovers("Card label"));
+    key(window, "Meta", {}, "keyup");
+    await click(label);
+    ok("a click selects the outermost layer in the frame", picked() === "Outer", picked());
+    const start = { ...layer("Outer") },
+      text = { ...layer("Card label") };
+    await drag(label, center(label), 30, 90);
+    ok("dragging by the text moves the outer layer", layer("Outer").y !== start.y && layer("Card label").y === text.y && picked() === "Outer", `Outer y ${start.y}→${layer("Outer").y}, label y ${layer("Card label").y}`);
+    key(board, "z", { metaKey: true });
+    await frame();
+    await doubleClick(label);
+    ok("a double-click goes one level deeper", picked() === "Inner", picked());
+    ok("hover follows it down", !hovers("Outer"));
+    await doubleClick(label);
+    const typing = !!label.querySelector("[contenteditable]");
+    ok("the next selects the text without editing it", picked() === "Card label" && !typing, picked());
+    await doubleClick(label);
+    ok("a double-click on the selected text edits it", !!label.querySelector("[contenteditable]"));
+    await click(board);
+    await click(label, { metaKey: true });
+    ok("⌘-click selects the deepest", picked() === "Card label", picked());
+    pointer(elOf("Card"), "pointerover", 0, 0);
+    key(window, "Alt");
+    await frame();
+    const [c, l] = [elOf("Card"), label].map((el) => el.getBoundingClientRect());
+    const gaps = shown('.cs-guide[data-kind="measure"]').map((g) => Number(g.dataset.label));
+    const want = [l.left - c.left, c.right - l.right, l.top - c.top, c.bottom - l.bottom].map((n) => n / zoom());
+    ok("⌥ measures to the layer beside a nested one", hovers("Card") && gaps.length === 4 && gaps.every((g, i) => Math.abs(g - want[i]) <= 1), `${gaps} (want ${want.map(Math.round)})`);
+    key(window, "Alt", {}, "keyup");
+    const [cardX, labelX, innerX] = [layer("Card").x, layer("Card label").x, layer("Inner").x];
+    await drag(elOf("Card"), { x: c.right - 12, y: c.bottom - 12 }, 60, 0);
+    ok("once stepped in, a sibling is picked and dragged alone", picked() === "Card" && layer("Card").x !== cardX && layer("Card label").x === labelX && layer("Inner").x === innerX, `${picked()}, x ${cardX}→${layer("Card").x}`);
+    key(board, "z", { metaKey: true });
+    await frame();
+    await click(elOf("Row 1"));
+    ok("a layer beside the group around it is picked too", picked() === "Row 1", picked());
+    await click(label);
+    ok("a click from there picks the group beside it", picked() === "Inner", picked());
+    await click(label, { metaKey: true });
+    const climb: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      await escape();
+      climb.push(picked());
+    }
+    ok("Escape climbs to the parent, then clears", climb.join(">") === "Inner>Outer>Home>", climb.join(">"));
+    await click(label);
+    await escape();
+    const [homeX, outerX] = [layer("Home").x, layer("Outer").x];
+    key(label, "ArrowRight", { altKey: true });
+    await frame();
+    ok("⌥→ from a focused text moves the selected frame around it", layer("Home").x === homeX + 1 && layer("Outer").x === outerX, `Home x ${homeX}→${layer("Home").x}, Outer x ${outerX}→${layer("Outer").x}`);
+    key(board, "z", { metaKey: true });
+    await frame();
+    await click(elOf("Title"));
+    await click(label, { shiftKey: true });
+    ok("shift-click adds the outer layer", api().view().selected.join() === [layer("Title").id, layer("Outer").id].join(), picked());
+    await click(row("Title"));
+    await click(row("Card label"), { metaKey: true });
+    ok("⌘-click in the layers list still takes a range", api().view().selected.length > 3, picked());
+    // The two names and the two groups, one undo each.
+    for (let i = 0; i < 4; i++) key(board, "z", { metaKey: true });
+    await frame();
+    ok("undo takes the groups away", !layer("Outer") && !layer("Inner") && !layer("Group"));
+  });
+
   await step("lasso", async () => {
     const b = board.getBoundingClientRect();
     const box = { left: b.left + 4, top: b.top + 60, right: b.right - 4, bottom: b.bottom - 10 };
@@ -474,16 +585,14 @@ export async function runChecks({
     const title = layer("Title").id;
     const homeName = [...document.querySelectorAll(".cs-frame-name > span")].find((n) => n.textContent === "Home")!;
     for (const [target, text] of [[elOf("Hero"), "Click another layer"], [board, "Click empty board"], [homeName, "Click a frame name"]] as const) {
-      elOf("Title").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-      await frame();
+      await doubleClick(elOf("Title"));
       document.execCommand("insertText", false, text);
       await click(target);
       ok(text + " saves the inline draft", await until(() => onDisk("Title").text === text), onDisk("Title").text);
     }
 
     const svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"/></svg>';
-    elOf("Title").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-    await frame();
+    await doubleClick(elOf("Title"));
     const editor = elOf("Title").querySelector<HTMLElement>("[contenteditable]")!;
     const clipboardData = new DataTransfer();
     clipboardData.setData("text/plain", svg);
@@ -643,8 +752,7 @@ export async function runChecks({
     let typedHtml = "";
     // Edits the label in place: places the selection by text offsets, types, then leaves the box.
     const type = async (pick: (text: string) => [number, number], insert: string, then?: () => void) => {
-      elOf("Card label").dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
-      await frame();
+      await doubleClick(elOf("Card label"));
       const el = box();
       const [start, end] = pick(label().text);
       const at = (offset: number): [Node, number] => {
@@ -1431,6 +1539,8 @@ export async function runChecks({
 
     const paste = (data: DataTransfer) => board.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#2393f1"/></svg>';
+    // Escape climbs to the frame the layers are in, then clears.
+    key(board, "Escape");
     key(board, "Escape");
     await frame();
     const was = doc().elements.length;
@@ -2086,6 +2196,12 @@ export default () => {
       api().undo();
       await frame();
       ok("undo lays it out as before", left("Four") < left("Five") && left("Five") < left("In row"));
+      // Just after One in the document, so under Two.
+      const bare = { ...newLayer("Rectangle", "components", null, 85, 25), name: "Bare" };
+      bare.style = { width: "60px", height: "20px" };
+      api().write((d) => ({ ...d, elements: d.elements.flatMap((l) => (l.name === "One" ? [l, bare] : [l])) }));
+      await frame();
+      ok("a layer with no rotate stacks as the document says", !!drawn("Bare") && top("Bare", "One") === "Bare" && top("Bare", "Two") === "Two");
       await new Promise((done) => setTimeout(done, 500));
       ok("restacking reloads no component", loads() === before && names.every(runs), `${loads() - before} loads`);
     });
@@ -2117,6 +2233,7 @@ export default () => {
       ok("with the view still, none stops or starts", loads() === before && settled());
 
       const picked = off.at(-1)!;
+      await click(drawn(picked.name));
       pointer(drawn(picked.name), "dblclick", center(drawn(picked.name)).x, center(drawn(picked.name)).y);
       ok("a double-click runs one that waits, in the room of another", await until(() => runs(picked.name), 8000) && count() === limit && drawn(picked.name).querySelector("iframe")!.dataset.live === "true", picked.name);
       key(board, "Escape");
@@ -2127,6 +2244,27 @@ export default () => {
       ok("one waiting starts when the others leave the view", await until(() => runs(waiting.name), 8000), waiting.name);
       ok("the limit holds after a move", most === limit && count() <= limit, `${most} at most`);
       watch.disconnect();
+
+      api().fit();
+      await until(settled, 8000);
+      const kept = made.find((l) => runs(l.name))!;
+      await click(drawn(kept.name));
+      pointer(drawn(kept.name), "dblclick", center(drawn(kept.name)).x, center(drawn(kept.name)).y);
+      await frame();
+      const live = () => drawn(kept.name)?.querySelector("iframe")?.dataset.live === "true";
+      const entered = live();
+      // The entered one goes far off screen by an edit, so nothing but leaving it can free its slot.
+      api().write((d) => ({ ...d, elements: d.elements.map((l) => (l.id === kept.id ? { ...l, x: 40000 } : l)) }));
+      await pause(1500);
+      const held = live() && made.filter((l) => l !== kept && runs(l.name)).length === limit - 1;
+      api().edit(null);
+      ok("one left off screen gives its slot up at once", entered && held && await until(() => made.filter((l) => l !== kept && runs(l.name)).length === limit, 5000));
+
+      const broken = made.slice(0, 45).map((l) => l.id);
+      await disk.edit((d) => ({ ...d, elements: d.elements.map((l) => (broken.includes(l.id) ? { ...l, code: "export default () => <div>;" } : l)) }), true);
+      const others = made.slice(45).filter((l) => l !== kept);
+      ok("code that doesn't compile always shows its error, and holds no slot",
+        await until(() => others.every((l) => runs(l.name)), 15000) && made.slice(0, 45).filter((l) => l !== kept).every((l) => !!drawn(l.name).querySelector(".ce-react-error")));
 
       await disk.edit((d) => ({ ...d, elements: [...d.elements.filter((l) => !made.some((m) => m.id === l.id)), hugger] }), true);
       const see = () => api().viewport.setViewport({ x: 200 - hugger.x, y: 200, zoom: 1 });
@@ -2517,6 +2655,356 @@ export default () => {
       await frame();
     } finally {
       document.execCommand = native;
+    }
+  });
+
+  // Three points of each layer, read off the board, say where it is drawn, how it is turned and
+  // whether it is mirrored, whichever of its frame, its style or its path carries that.
+  await step("turned clipboard", async () => {
+    const was = doc().elements.length, page = layer("Home").page;
+    api().setPage(page);
+    const make = (kind: Layer["kind"], name: string, parent: Layer | null, x: number, y: number, style: Record<string, string> = {}, more: Partial<Layer> = {}) => {
+      const l = { ...newLayer(kind, page, parent?.id ?? null, x, y), name, ...more };
+      l.style = { ...l.style, ...style };
+      return l;
+    };
+    const outer = make("Frame", "Turned", null, 1200, 100, { width: "420px", height: "360px", rotate: "30deg", overflow: "visible" });
+    const border = newEffect("Border");
+    border.fields = { ...border.fields, width: "6px", sides: "Left" };
+    outer.effects.push(border);
+    const nested = make("Frame", "Mirrored", outer, 120, 90, { width: "240.5px", height: "200px", rotate: "20deg", scale: "-1 1", overflow: "visible" });
+    const row = make("Frame", "Turned row", outer, 10, 300, { width: "fit-content", height: "fit-content", display: "flex", flexDirection: "row", gap: "7px", scale: "1 -1" });
+    const other = make("Frame", "Other", null, 1250, 150, { width: "380px", height: "340px", rotate: "-50deg", scale: "1 -1", overflow: "visible" });
+    const hook = { d: "M0 0 L60 0 L60 20 L20 20 L20 50 L0 50 Z", width: 60, height: 50, fillRule: "nonzero" as const };
+    const parts = [
+      make("Rectangle", "Plain", outer, 20, 20),
+      make("Rectangle", "Tilted", nested, 15, 25, { width: "90px", height: "33px", rotate: "10deg" }),
+      make("Rectangle", "Flipped", nested, 130, 20, { width: "70px", height: "40px", rotate: "40deg", scale: "1 -1" }),
+      make("Vector", "Hook", nested, 30, 100, { width: "60px", height: "50px", rotate: "15deg" }, { path: hook }),
+      make("Rectangle", "Half", nested, 120, 120, { width: "50%", height: "30px" }),
+      make("Text", "Hugging", outer, 200, 20, { width: "max-content", fontSize: "13px" }, { text: "Hugs its words" }),
+      make("Rectangle", "In a row", row, 0, 0, { width: "50px", height: "30px" }),
+      make("Text", "Second in a row", row, 0, 0, { width: "max-content", fontSize: "13px" }, { text: "Beside it" }),
+    ];
+    api().write((d) => ({ ...d, elements: [...d.elements, outer, nested, row, other, ...parts] }));
+    await frame();
+    // Off a round zoom, where a place read off the screen would be a little wrong.
+    const view = { x: -1030 * 0.83, y: 20, zoom: 0.83 };
+    api().viewport.setViewport(view);
+    await frame();
+
+    const board = document.querySelector<HTMLElement>(".cs-board")!;
+    const at = (id: string) => board.querySelector<HTMLElement>(`[data-layer="${id}"]`)!;
+    const marks = (id: string) => {
+      const el = at(id), world = document.querySelector(".cs-world")!.getBoundingClientRect(), z = zoom();
+      const path = el.querySelector<SVGPathElement>(":scope > svg path");
+      const m = path?.getScreenCTM();
+      const seen = path && m ? [0, 60, 125].map((n) => path.getPointAtLength(n).matrixTransform(m)) : (() => {
+        const c = center(el), turn = layerOrientation(el), css = getComputedStyle(el), w = parseFloat(css.width) / 2, h = parseFloat(css.height) / 2;
+        return [[-w, -h], [w, -h], [-w, h]].map(([x, y]) => new DOMPoint(x, y).matrixTransform(turn)).map((p) => ({ x: c.x + p.x * z, y: c.y + p.y * z }));
+      })();
+      return seen.map((p) => ({ x: (p.x - world.left) / z, y: (p.y - world.top) / z }));
+    };
+    type Marks = ReturnType<typeof marks>;
+    const off = (a: Marks, b: Marks) => Math.max(...a.map((p, i) => Math.hypot(p.x - b[i].x, p.y - b[i].y)));
+    const clip = async (ids: string[], cut = false) => {
+      api().select(ids);
+      board.focus();
+      await frame();
+      const data = new DataTransfer();
+      document.body.dispatchEvent(new ClipboardEvent(cut ? "cut" : "copy", { clipboardData: data, bubbles: true, cancelable: true }));
+      await frame();
+      return data;
+    };
+    const paste = async (clipboardData: DataTransfer, into: string[] = []) => {
+      const before = doc().elements.length;
+      api().select(into);
+      board.focus();
+      await frame();
+      document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+      await until(() => doc().elements.length > before && api().view().selected.join() !== into.join(), 2000);
+      await frame();
+      return [...api().view().selected];
+    };
+    const undo = async () => {
+      api().undo();
+      await frame();
+    };
+    const full = doc().elements.length;
+    const parentOf = (id: string) => doc().elements.find((l) => l.id === id)?.parent;
+    const same = (name: string, before: Marks[], ids: string[], parent: string | null) => {
+      const by = ids.map((id, i) => off(before[i], marks(id)));
+      ok(name, ids.length === before.length && ids.every((id) => parentOf(id) === parent) && Math.max(...by) < 0.05, `off by ${by.map((n) => n.toFixed(3)).join(", ")}px`);
+    };
+
+    for (const part of [...parts, nested]) {
+      const before = [marks(part.id)];
+      const copied = await clip([part.id]);
+      same(`${part.name} copied out of a turned frame stays put on the page`, before, await paste(copied), null);
+      await undo();
+      same(`${part.name} pasted into another turned frame stays put`, before, await paste(copied, [other.id]), other.id);
+      await undo();
+    }
+    // In the document's order, which is the order a clip keeps.
+    const loose = [nested, ...parts.filter((l) => l.parent === outer.id)], ids = loose.map((l) => l.id);
+    const before = ids.map(marks);
+    same("several layers copied at once stay put", before, await paste(await clip(ids)), null);
+    await undo();
+    const cut = await clip(ids, true);
+    ok("a cut takes the layers out of the turned frame", ids.every((id) => !at(id)));
+    same("cut layers land where they were", before, await paste(cut), null);
+    await undo();
+    ok("undoing the paste and the cut puts the layers back", (await undo(), doc().elements.length === full && off(before[0], marks(ids[0])) < 0.001));
+    const plain = parts[0].id, tilted = parts[1].id;
+    same("a paste beside the copied layer lands on it", [marks(tilted)], await paste(await clip([tilted]), [tilted]), nested.id);
+    const twin = doc().elements.find((l) => l.id === api().view().selected[0])!;
+    ok("and keeps its own angle and coordinates", twin.style.rotate === "10deg" && twin.x === 15 && twin.y === 25, `${twin.style.rotate} at ${twin.x}, ${twin.y}`);
+    await undo();
+    const note = layer("Note").id, noteAt = [marks(note)];
+    api().write((d) => ({ ...d, elements: d.elements.map((l) => (l.id === note ? { ...l, x: 1400, y: 250 } : l)) }));
+    await frame();
+    noteAt[0] = marks(note);
+    same("a straight layer pasted into a turned frame stays straight", noteAt, await paste(await clip([note]), [outer.id]), outer.id);
+    await undo();
+    await undo();
+    ok("the turned frame's own layers are untouched", off(before[1], marks(plain)) < 0.001);
+    await undo();
+    ok("undo leaves the canvas as it was", doc().elements.length === was);
+  });
+
+  await step("stacking and layer menu", async () => {
+    api().setPage(layer("Home").page);
+    await frame();
+    const board = document.querySelector<HTMLElement>(".cs-board")!;
+    const inHome = () => doc().elements.filter((l) => l.parent === layer("Home").id).map((l) => l.name);
+    const undo = async () => {
+      api().undo();
+      await frame();
+    };
+    const press = async (target: HTMLElement, k: string, init: KeyboardEventInit = {}) => {
+      target.focus({ preventScroll: true });
+      key(target, k, { code: k === "]" ? "BracketRight" : "BracketLeft", ...init });
+      await frame();
+    };
+    // Above the editor, where the app binds ⌘[ and ⌘] to back and forward.
+    let leaked = 0;
+    const leak = (e: KeyboardEvent) => void (/^[[\]]$/.test(e.key) && leaked++);
+    document.addEventListener("keydown", leak);
+    const items = () => [...document.querySelectorAll<HTMLElement>("[role=menu] [role=menuitem]")];
+    const item = (label: string) => items().find((i) => i.textContent!.startsWith(label))!;
+    const gone = () => until(() => !document.querySelector("[role=menu]"));
+    /** Right-clicks as a mouse does, press first, and answers whether the menu came up. */
+    const menu = async (el: Element, extra: PointerEventInit = {}) => {
+      const { x, y } = center(el);
+      for (const type of ["pointerdown", "mousedown", "contextmenu", "pointerup", "mouseup"]) pointer(el, type, x, y, { button: 2, buttons: 2, ...extra });
+      await frame();
+      return !!document.querySelector("[role=menu]");
+    };
+    const choose = async (label: string) => {
+      item(label).click();
+      await gone();
+      await frame();
+    };
+    try {
+      const was = inHome();
+      const at = was.indexOf("Card");
+      api().select([layer("Card").id]);
+      await press(board, "]");
+      ok("] moves a layer forward one", inHome().indexOf("Card") === at + 1, inHome().join(", "));
+      await undo();
+      ok("one undo takes ] back", inHome().join() === was.join());
+      await press(board, "[");
+      ok("[ moves it back one", inHome().indexOf("Card") === at - 1, inHome().join(", "));
+      await undo();
+      await press(board, "]", { metaKey: true });
+      ok("⌘] brings it to the front", inHome().at(-1) === "Card", inHome().join(", "));
+      const front = doc();
+      await press(board, "]", { metaKey: true });
+      ok("⌘] on the front layer changes nothing", doc() === front);
+      await undo();
+      ok("one undo takes ⌘] back", inHome().join() === was.join());
+      await press(board, "[", { metaKey: true });
+      ok("⌘[ sends it to the back", inHome()[0] === "Card", inHome().join(", "));
+      await undo();
+      await openAll();
+      api().select([layer("Card").id]);
+      await frame();
+      await press(row("Card") as HTMLElement, "]");
+      ok("] answers from the layers list too", inHome().indexOf("Card") === at + 1);
+      await undo();
+      ok("no bracket reached the app's back and forward", leaked === 0, `${leaked}`);
+      api().select([]);
+      await press(board, "]", { metaKey: true });
+      ok("with nothing selected ⌘] stays the app's", leaked === 1);
+
+      api().select([layer("Card").id]);
+      await frame();
+      await press(document.querySelector<HTMLInputElement>(".cs-inspector input")!, "]");
+      ok("] in a field stays a character", inHome().join() === was.join());
+      const label = layer("Card label").id;
+      api().select([label]);
+      api().edit(label);
+      await until(() => !!document.querySelector(".cs-text[contenteditable]"));
+      const text = document.querySelector<HTMLElement>(".cs-text[contenteditable]")!;
+      await press(text, "]");
+      await press(text, "[", { metaKey: true });
+      ok("] and ⌘[ while typing in a text layer stay in the text", inHome().join() === was.join() && api().view().editing === label);
+      ok("a right-click in the text being typed keeps the browser's own menu", !(await menu(text)) && api().view().editing === label);
+      text.blur();
+      await frame();
+
+      api().select([layer("Row 1").id]);
+      await frame();
+      ok("a right-click opens the menu", await menu(elOf("Card")));
+      ok("and selects the layer first", selectedNames().join() === "Card", selectedNames().join(", "));
+      ok("it offers order, copy, duplicate, group, hide and delete",
+        items().map((i) => i.childNodes[1].textContent).join() === "Bring to front,Bring forward,Send backward,Send to back,Copy,Duplicate,Group,Hide,Delete", items().map((i) => i.textContent).join(", "));
+      ok("each with its shortcut", items().every((i) => !!i.querySelector("kbd kbd")));
+      ok("group is off for one layer", item("Group").hasAttribute("data-disabled"));
+      key(item("Copy"), "v");
+      key(document.activeElement!, "Escape");
+      await gone();
+      ok("Escape closes the menu and keeps the selection and tool", selectedNames().join() === "Card" && api().view().tool === "select");
+      ok("closing it puts focus back on the board", await until(() => document.activeElement === board), document.activeElement?.className);
+
+      for (const [name, there] of [["Bring to front", was.length - 1], ["Bring forward", at + 1], ["Send backward", at - 1], ["Send to back", 0]] as const) {
+        await menu(elOf("Card"));
+        await choose(name);
+        const landed = inHome().indexOf("Card");
+        await undo();
+        ok(`${name} restacks in one undo step`, landed === there && inHome().join() === was.join(), `${at} → ${landed}`);
+      }
+
+      // The keys go to the layer a click focuses, never to the board: the edit takes that focus away.
+      const typed = async (k: string, init: KeyboardEventInit = {}) => {
+        key(document.activeElement!, k, { metaKey: true, ...init });
+        await frame();
+      };
+      const focused = async (name: string) => {
+        await click(board);
+        await click(elOf(name));
+        (elOf(name) as HTMLElement).focus({ preventScroll: true });
+      };
+      const hiddenNow = () => layer("Card").style.visibility === "hidden";
+      await focused("Card");
+      await typed("h", { shiftKey: true, code: "KeyH" });
+      const hides = hiddenNow();
+      await typed("h", { shiftKey: true, code: "KeyH" });
+      const shows = !hiddenNow();
+      await typed("h", { shiftKey: true, code: "KeyH" });
+      await typed("z");
+      ok("⇧⌘H on a clicked layer leaves the keys working", hides && shows && !hiddenNow());
+      await undo();
+      await undo();
+      await focused("Card");
+      await typed("]", { metaKey: false, code: "BracketRight" });
+      await typed("]", { metaKey: false, code: "BracketRight" });
+      ok("] twice on a clicked layer steps twice", inHome().indexOf("Card") === at + 2, inHome().join(", "));
+      await undo();
+      await undo();
+      await focused("Card");
+      await typed("Delete", { metaKey: false });
+      const dropped = !layer("Card");
+      await typed("z");
+      ok("⌘Z straight after Delete on a clicked layer brings it back", dropped && inHome().join() === was.join());
+
+      const count = doc().elements.length;
+      await menu(elOf("Card"));
+      await choose("Duplicate");
+      const copied = doc().elements.length === count + 1 && selectedNames().join() === "Card copy";
+      await undo();
+      ok("Duplicate adds a selected copy in one undo step", copied && doc().elements.length === count);
+
+      await menu(elOf("Card"));
+      await choose("Hide");
+      const hid = layer("Card").style.visibility === "hidden";
+      await menu(row("Card"));
+      ok("a hidden layer's row offers Show", hid && !!item("Show"));
+      await choose("Show");
+      const showing = layer("Card").style.visibility === undefined;
+      key(board, "h", { metaKey: true, shiftKey: true, code: "KeyH" });
+      await frame();
+      const byKey = layer("Card").style.visibility === "hidden";
+      await undo();
+      ok("Show and ⇧⌘H work, an undo step each", showing && byKey && layer("Card").style.visibility === undefined);
+      await undo();
+      await undo();
+
+      api().select([layer("Row 1").id, layer("Row 2").id]);
+      await frame();
+      await menu(elOf("Row 2"));
+      ok("a right-click inside a selection keeps all of it", selectedNames().join() === "Row 1,Row 2", selectedNames().join(", "));
+      await choose("Group");
+      const group = layer("Row 1").parent!;
+      await click(board);
+      await menu(elOf("Row 1"));
+      ok("a right-click inside a group picks the group", api().view().selected.join() === group, selectedNames().join(", "));
+      key(document.activeElement!, "Escape");
+      await gone();
+      await openAll();
+      await menu(row("Row 1"));
+      ok("a right-click on its row picks the row's layer", selectedNames().join() === "Row 1", selectedNames().join(", "));
+      key(document.activeElement!, "Escape");
+      await gone();
+      await menu(elOf("Row 2"));
+      ok("a right-click beside a nested selection picks its neighbour", selectedNames().join() === "Row 2", selectedNames().join(", "));
+      key(document.activeElement!, "Escape");
+      await gone();
+      const grouped = !!doc().elements.find((l) => l.group && l.id === layer("Row 1").parent && l.id === layer("Row 2").parent);
+      await undo();
+      ok("Group wraps them in one undo step", grouped && layer("Row 1").parent === layer("Home").id);
+
+      const native = document.execCommand;
+      let held = "";
+      document.execCommand = (command: string) => {
+        if (document.body.dispatchEvent(new Event("before" + command, { bubbles: true, cancelable: true }))) return false;
+        const data = new DataTransfer();
+        if (!document.body.dispatchEvent(new ClipboardEvent(command, { clipboardData: data, bubbles: true, cancelable: true })))
+          held = data.getData("application/x-carbon-canvas-layers");
+        return false;
+      };
+      try {
+        await menu(elOf("Card"));
+        await choose("Copy");
+      } finally {
+        document.execCommand = native;
+      }
+      ok("Copy puts the layer on the clipboard", held.includes('"carbon":"layers"') && held.includes("Card"));
+
+      await menu(elOf("Card"));
+      await choose("Delete");
+      const deleted = !layer("Card");
+      key(document.activeElement!, "z", { metaKey: true });
+      await frame();
+      ok("Delete removes it, and ⌘Z straight after brings it back", deleted && inHome().join() === was.join(), inHome().join(", "));
+
+      const name = [...document.querySelectorAll(".cs-frame-name > span")].find((n) => n.textContent === "Detail")!;
+      ok("a frame's name opens the menu on its frame", (await menu(name)) && selectedNames().join() === "Detail", selectedNames().join(", "));
+      key(document.activeElement!, "Escape");
+      await gone();
+      const drop = await hold(elOf("Card"), center(elOf("Card")), 40, 30);
+      const during = await menu(elOf("Row 1"), { buttons: 3 });
+      await drop();
+      ok("a right-click during a drag opens no menu, and the drag lands", !during && layer("Card").x !== 24, `x ${layer("Card").x}`);
+      await undo();
+      api().select([layer("Detail").id]);
+      await frame();
+      ok("empty board opens no menu", !(await menu(board)) && selectedNames().join() === "Detail");
+
+      await flushCanvasDocument(file);
+      await disk.draft(moved("Note", 1));
+      await until(() => !!document.querySelector("[data-testid=canvas-agent-notice]"));
+      await menu(elOf("Card"));
+      ok("under an agent's draft only Copy is on", items().filter((i) => !i.hasAttribute("data-disabled")).map((i) => i.childNodes[1].textContent).join() === "Copy");
+      key(document.activeElement!, "Escape");
+      await gone();
+      const drafted = inHome().join();
+      await press(board, "]", { metaKey: true });
+      ok("and ⌘] moves nothing", inHome().join() === drafted);
+      await disk.drop();
+      await frame();
+    } finally {
+      document.removeEventListener("keydown", leak);
     }
   });
 

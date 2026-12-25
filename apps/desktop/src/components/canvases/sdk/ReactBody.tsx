@@ -1,7 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { startRun } from "@/lib/canvasRuns";
 import type { Layer } from "../document";
 import { sizingOf } from "../layoutModel";
+import { compiledLayer } from "../reactCompile";
 import { ReactFrame } from "../ReactFrame";
 import { FrameStatuses, useFrameStatus } from "../reactStatus";
 import type { FrameSlots, FrameTicket, Place } from "./frameSlots";
@@ -48,10 +49,12 @@ export function ReactBody({ layer, live, api }: { layer: Layer; live: boolean; a
   const statuses = useContext(FrameStatuses);
   const status = useFrameStatus(layer.id);
   const [started, setStarted] = useState(false);
+  // Code that doesn't compile has no frame to run, so it shows its error without waiting for a slot.
+  const broken = useMemo(() => !paused && !compiledLayer(layer).ok, [paused, layer.code]);
   const ticket = useRef<FrameTicket | null>(null);
   const entered = useRef(live);
   useEffect(() => {
-    if (!slots || paused) return;
+    if (!slots || paused || broken) return;
     const held = slots.request({
       place: () => placeOf(api.element(layer.id)),
       start: () => setStarted(true),
@@ -64,10 +67,12 @@ export function ReactBody({ layer, live, api }: { layer: Layer; live: boolean; a
       held.release();
       setStarted(false);
     };
-  }, [slots, paused, stays, api, layer.id]);
+  }, [slots, paused, broken, stays, api, layer.id]);
   useEffect(() => {
+    if (entered.current === live) return;
     entered.current = live;
-    if (live) slots?.check();
+    // Left as well as entered: one left off screen no longer holds on to its slot.
+    slots?.check();
   }, [live, slots]);
   const loading = !status || status.state === "loading";
   useEffect(() => {
@@ -118,7 +123,7 @@ export function ReactBody({ layer, live, api }: { layer: Layer; live: boolean; a
   return (
     <>
       {loading && <ReactStandIn name={layer.name} style={hugged} note={paused ? "paused" : slow ? "still loading" : undefined} />}
-      {started && <ReactFrame layer={layer} live={live} exit={exit} mayFocus={mayFocus} />}
+      {(started || broken) && <ReactFrame layer={layer} live={live} exit={exit} mayFocus={mayFocus} />}
       {status && status.state !== "failed" && status.error && (
         <div className="cs-react-note" role="status">{status.error}</div>
       )}

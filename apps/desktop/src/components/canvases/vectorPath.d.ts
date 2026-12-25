@@ -4,6 +4,7 @@ export type Subpath = { closed: boolean; points: PathPoint[] };
 /** `network`, when its hash matches `d`, is the vector network `d` was generated from; see vectorNetwork.js. */
 export type VectorPath = { d: string; width: number; height: number; fillRule: "nonzero" | "evenodd"; network?: import("./vectorNetwork").StoredNetwork };
 export function normalizePath(d: string): string;
+export function isNormalizedPath(d: string): boolean;
 export function parsePath(d: string): Subpath[];
 export function serializePath(paths: Subpath[]): string;
 export function pathBounds(d: string): { x: number; y: number; w: number; h: number };

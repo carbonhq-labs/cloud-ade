@@ -1,7 +1,7 @@
 import { useContext, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import type { Layer } from "./document";
 import { sizingOf } from "./layoutModel";
-import { compileReact, type CompileError } from "./reactCompile";
+import { compiledLayer, type CompileError } from "./reactCompile";
 import { frameDocument, isFrameMessage, maxHug } from "./reactFrameDocument";
 import { FrameStatuses, type FrameStatus } from "./reactStatus";
 
@@ -25,7 +25,7 @@ export function ReactFrame({ layer, live, exit, mayFocus }: { layer: Layer; live
   const statuses = useContext(FrameStatuses);
   const hugWidth = sizingOf(layer, "width", undefined) === "hug";
   const hugHeight = sizingOf(layer, "height", undefined) === "hug";
-  const compiled = useMemo(() => compileReact(layer.code ?? ""), [layer.code]);
+  const compiled = useMemo(() => compiledLayer(layer), [layer.code]);
   const srcdoc = useMemo(
     () => (compiled.ok ? frameDocument(compiled, layer.css ?? "", { width: hugWidth, height: hugHeight }) : null),
     [compiled, layer.css, hugWidth, hugHeight],
