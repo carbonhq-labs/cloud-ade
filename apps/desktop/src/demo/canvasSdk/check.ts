@@ -3535,7 +3535,9 @@ export default () => {
     await cutShort("selects another layer", () => view({ op: "select", id: layer("Card").id }));
     await cutShort("saves", () => view({ op: "save" }));
     await cutShort("drafts and saves", async () => {
-      await disk.draft((d) => ({ ...d, elements: d.elements.map((l) => (l.name === "Note" ? { ...l, x: l.x + 1 } : l)) }));
+      // The text's own frame: a draft anywhere else leaves the typing alone.
+      const { id } = layer("Card");
+      await disk.draft((d) => ({ ...d, elements: d.elements.map((l) => (l.id === id ? { ...l, x: l.x + 1 } : l)) }));
       await frame();
       await disk.commit();
     });
