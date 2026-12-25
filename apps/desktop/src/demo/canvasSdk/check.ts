@@ -2621,6 +2621,28 @@ export default () => {
     await undo();
     await undo();
     ok("the turned frame's own layers are untouched", off(before[1], marks(plain)) < 0.001);
+    // Borders in every unit the inspector takes, on a straight frame and a turned one.
+    for (const width of ["1px", "1.5px", "thick", "0.5em", "0.25rem", "3pt"]) for (const rotate of ["0deg", "30deg"]) {
+      const framed = make("Frame", "Framed", null, 1300, 150, { width: "300px", height: "200px", rotate, fontSize: "20px", overflow: "visible" });
+      const edge = newEffect("Border");
+      edge.fields = { ...edge.fields, width };
+      framed.effects.push(edge);
+      const held = make("Rectangle", "Held", framed, 30, 40, { width: "80px", height: "50px" });
+      const over = make("Rectangle", "Over", null, 1400, 200, { width: "80px", height: "50px" });
+      const away = make("Rectangle", "Away", null, 9000, 9000, { width: "80px", height: "50px" });
+      api().write((d) => ({ ...d, elements: [...d.elements, framed, held, over, away] }));
+      await frame();
+      const name = `${rotate === "0deg" ? "straight" : "turned"} frame with a ${width} border`;
+      same(`a layer copied out of a ${name} stays put`, [marks(held.id)], await paste(await clip([held.id])), null);
+      await undo();
+      same(`a layer pasted into a ${name} stays put`, [marks(over.id)], await paste(await clip([over.id]), [framed.id]), framed.id);
+      await undo();
+      const [id] = await paste(await clip([away.id]), [framed.id]);
+      const a = center(at(framed.id)), b = center(at(id)), by = Math.hypot(a.x - b.x, a.y - b.y) / zoom();
+      ok(`a paste from far away lands in the middle of a ${name}`, by < 0.05, `off by ${by.toFixed(3)}px`);
+      await undo();
+      await undo();
+    }
     await undo();
     ok("undo leaves the canvas as it was", doc().elements.length === was);
   });

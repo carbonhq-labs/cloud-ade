@@ -18,7 +18,8 @@ export const MAX_LAYERS = 20_000;
 
 /**
  * Where a top-level layer came from, and the size it showed there, which a size in % says nothing
- * about. `turned` says a rotated or flipped frame held it, so its place is not on whole pixels.
+ * about. `turned` says a rotated or flipped frame held it, or one with a border part of a pixel
+ * wide, so its place is not on whole pixels.
  */
 type Source = { parent: string | null; width: number; height: number; turned?: true };
 /** Layers copied off one canvas: a one-page document whose top-level layers sit where they were on their page. */
@@ -61,10 +62,11 @@ function mapValues(layer: Layer, map: (value: string) => string): Layer {
 /**
  * The layers `ids` name, with their children, effects, images and the tokens they use, as clipboard
  * text. `at` says where each top-level layer sits on its page, before its own rotation, how big it
- * shows, and how the frames round it turn it; the document's own position is relative to a parent,
- * and an auto layout child's is not drawn at all.
+ * shows, how the frames round it turn it, and whether their borders put it off whole pixels
+ * (`fine`); the document's own position is relative to a parent, and an auto layout child's is not
+ * drawn at all.
  */
-export function copyLayers(doc: Document, ids: string[], at: (id: string) => { x: number; y: number; width: number; height: number; turn?: Turn }): string {
+export function copyLayers(doc: Document, ids: string[], at: (id: string) => { x: number; y: number; width: number; height: number; turn?: Turn; fine?: boolean }): string {
   const chosen = new Set(ids);
   const all = new Map(doc.elements.map((l) => [l.id, l]));
   const ancestors = (l: Layer) => {
@@ -86,8 +88,8 @@ export function copyLayers(doc: Document, ids: string[], at: (id: string) => { x
     .map((l) => {
       mapValues(l, note);
       if (!roots.has(l.id)) return { ...l, page: PAGE };
-      const { x, y, width, height, turn } = at(l.id);
-      from[l.id] = { parent: l.parent, width, height, ...(turn && { turned: true }) };
+      const { x, y, width, height, turn, fine } = at(l.id);
+      from[l.id] = { parent: l.parent, width, height, ...((turn || fine) && { turned: true }) };
       return { ...(turn ? turnedOut(l, turn) : l), page: PAGE, parent: null, x, y };
     });
   checkShape(elements);
@@ -175,10 +177,11 @@ const boxOf = (l: Layer, shown?: Source): Rect => {
 
 /**
  * Where a paste goes. `origin` is where `parent`'s own coordinates start on the page, and `turn`
- * how it and the frames round it turn what they hold; `flow` says it is an auto layout. `area` is
- * the view, or the parent's box from `origin` as if nothing turned it.
+ * how it and the frames round it turn what they hold; `fine` says their borders put `origin` off
+ * whole pixels, and `flow` that `parent` is an auto layout. `area` is the view, or the parent's box
+ * inside its border, from `origin` as if nothing turned it.
  */
-export type PasteTarget = { page: string; parent: string | null; flow?: boolean; area?: Rect; origin: { x: number; y: number }; turn?: Turn };
+export type PasteTarget = { page: string; parent: string | null; flow?: boolean; area?: Rect; origin: { x: number; y: number }; turn?: Turn; fine?: boolean };
 
 const hundredths = (n: number) => Math.round(n * 100) / 100;
 
@@ -209,7 +212,7 @@ function ownSize(l: Layer, shown: Source, tokens: Token[]): Layer {
  * otherwise they land centred in it. `ids` are the top-level ones, in the clip's order.
  */
 export function pasteLayers(clip: Clip, target: Token[], into: PasteTarget): { layers: Layer[]; ids: string[] } {
-  const { page, parent, flow, origin, turn } = into;
+  const { page, parent, flow, origin, turn, fine } = into;
   const area = into.area && { left: into.area.left - origin.x, top: into.area.top - origin.y, right: into.area.right - origin.x, bottom: into.area.bottom - origin.y };
   const roots = clip.elements.filter((l) => l.parent === null).map((l) => {
     const shown = clip.from[l.id];
@@ -235,7 +238,7 @@ export function pasteLayers(clip: Clip, target: Token[], into: PasteTarget): { l
   const { elements, copies: [{ id: allCopy, idMap }] } = duplicateLayer({ ...clip, elements: [all, ...held] }, { id: all.id });
   const fresh = new Set(Object.values(idMap));
   // A turned layer moves by up to half a pixel each way on whole ones, and out of line with its neighbours.
-  const exact = new Set(roots.filter((l) => turn || clip.from[l.id]?.turned).map((l) => idMap[l.id]));
+  const exact = new Set(roots.filter((l) => turn || fine || clip.from[l.id]?.turned).map((l) => idMap[l.id]));
   const tokens = tokenMap(target, clip.tokens);
   const layers = elements
     .filter((l) => fresh.has(l.id) && l.id !== allCopy)
