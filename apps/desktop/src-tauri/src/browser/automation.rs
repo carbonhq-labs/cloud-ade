@@ -441,6 +441,7 @@ impl Drop for SecretTab {
 }
 
 /// Check and submit in one page task, so navigation cannot swap the approved document between them.
+/// Only `sign_in_alone` takes two, and the second checks all of it again.
 pub async fn secret_handoff(args: Value) -> Reply {
     let session = args["sessionId"].as_str().ok_or("Missing browser session.")?;
     let tab = if args["action"] == "prepare" { driven_tab(session)? }
@@ -462,18 +463,42 @@ pub async fn secret_handoff(args: Value) -> Reply {
         args["login"] = password_for(tab, id, args["target"]["origin"].as_str().unwrap_or_default(), kind, alone).await?;
         // Nobody was asked, so the script checks again that it signs in.
         args["alone"] = json!(alone);
-        if alone && closed_to_scripts(tab).await {
-            return Err("The approved page or form changed. Ask for a new hand-off.".into());
+        if alone {
+            return sign_in_alone(tab, args, &nonce).await;
         }
     }
-    let script = format!("({SECRET_FORM_JS})({args}, {})", json!(nonce));
-    let answer = eval(tab, &script).await.map_err(|_| "The browser hand-off failed. Ask for a new one; it may already have submitted.")?;
-    if answer["ok"] != true {
-        return Err("The approved page or form changed. Ask for a new hand-off.".into());
-    }
+    let answer = secret_form(tab, &args, &nonce).await?;
     if submitting { return Ok(json!({ "submitted": true })); }
     let signs_in = answer["signsIn"] == true && !closed_to_scripts(tab).await;
     Ok(json!({ "tab": tab, "document": answer["document"], "url": answer["url"], "form": answer["form"], "label": answer["label"], "login": answer["login"], "signsIn": signs_in }))
+}
+
+/// One step of `secret_form.js`; `nonce` marks the fields it fills.
+async fn secret_form(tab: i32, args: &Value, nonce: &str) -> Reply {
+    let answer = eval(tab, &format!("({SECRET_FORM_JS})({args}, {})", json!(nonce))).await;
+    let answer = answer.map_err(|_| "The browser hand-off failed. Ask for a new one; it may already have submitted.")?;
+    if answer["ok"] == true { Ok(answer) } else { Err(FORM_CHANGED.into()) }
+}
+
+const FORM_CHANGED: &str = "The approved page or form changed. Ask for a new hand-off.";
+
+/// Fills and sends with nobody asked. What the page does as it is filled can
+/// draw a warning only Chromium sees, so it is asked again before the form
+/// goes, and anything short of that empties the fields.
+async fn sign_in_alone(tab: i32, mut args: Value, nonce: &str) -> Reply {
+    if closed_to_scripts(tab).await {
+        return Err(FORM_CHANGED.into());
+    }
+    let mut sent = secret_form(tab, &args, nonce).await;
+    if sent.is_ok() {
+        args["action"] = json!("commit");
+        sent = if closed_to_scripts(tab).await { Err(FORM_CHANGED.into()) } else { secret_form(tab, &args, nonce).await };
+    }
+    if let Err(e) = sent {
+        let _ = secret_form(tab, &json!({ "action": "clear" }), nonce).await;
+        return Err(e);
+    }
+    Ok(json!({ "submitted": true }))
 }
 
 /// Whether part of the page is kept from its scripts, `secret_form.js` among

@@ -45,8 +45,8 @@ function page() {
   const target = { origin: "https://example.com", fields: [{ name: "PASSWORD", selector: "#password" }], submit: "button" };
   const globals = {
     window, location: { origin: target.origin, protocol: "https:", href: `${target.origin}/login` },
-    document: { title: "Sign in", body: form, getElementById: () => null, querySelectorAll: (selector: string) => selector === "#password" ? [input] : selector === "button" ? [button] : [] },
-    HTMLInputElement: Input, HTMLButtonElement: Button, URL, Event, getComputedStyle: () => ({ content: "none" }),
+    document: { title: "Sign in", body: { childNodes: [] }, getElementById: () => null, querySelectorAll: (selector: string) => selector === "#password" ? [input] : selector === "button" ? [button] : [] },
+    HTMLInputElement: Input, HTMLButtonElement: Button, URL, Event, getComputedStyle: () => ({ content: "none", visibility: "visible", whiteSpace: "pre" }),
   };
   const run = (request: object, nonce: string) => runInNewContext(`(${script})(request, nonce)`, { ...globals, request: { sessionId: "session", target, ...request }, nonce });
   return { run, form, input, submissions, globals };
@@ -82,9 +82,9 @@ function form(asked: [name: string, label?: string][], inputs: Drawn[], around: 
   const target = { origin: "https://a.test", fields: asked.map(([name], i) => ({ name, selector: `#${i}` })), submit: "button" };
   const globals = {
     window: {}, location: { origin: target.origin, protocol: "https:", hostname: "a.test", href: `https://a.test${path}` },
-    document: { title, body: { innerText: `${heading}\n${text}` }, getElementById: (id: string) => id === "hint" ? { textContent: drawn[0].describedBy } : null, querySelectorAll: (selector: string) =>
+    document: { title, body: { childNodes: [{ nodeType: 3, data: `${heading}\n${text}` }] }, getElementById: (id: string) => id === "hint" ? { textContent: drawn[0].describedBy } : null, querySelectorAll: (selector: string) =>
       selector === "button" ? [button] : selector === "*" ? [...drawn, button] : selector.startsWith("a[href]") ? [button] : selector === "input[type=password]" ? drawn.filter((el) => el.type === "password") : [drawn[Number(selector.slice(1))]] },
-    HTMLInputElement: Input, HTMLButtonElement: Button, URL, Event, getComputedStyle: () => ({ content: "none" }),
+    HTMLInputElement: Input, HTMLButtonElement: Button, URL, Event, getComputedStyle: () => ({ content: "none", visibility: "visible", whiteSpace: "pre" }),
     // As a browser counts it: the button pressed is sent too, where it has a name.
     FormData: class extends Array<[string, string]> {
       constructor(_: unknown, by: { name: string; value: string }) {

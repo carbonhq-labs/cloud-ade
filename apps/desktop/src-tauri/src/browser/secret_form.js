@@ -1,15 +1,20 @@
 function (request, nonce) {
+// What was filled and never sent, where the form may no longer be the one found.
+if (request.action === 'clear') {
+  for (const el of document.querySelectorAll(`[data-carbon-secret="${nonce}"]`)) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,''); el.dispatchEvent(new Event('input',{bubbles:true})); el.dispatchEvent(new Event('change',{bubbles:true})); }
+  return {ok:true};
+}
 const target = request.target;
 if (location.origin !== target.origin || location.protocol !== 'https:') return {ok:false};
 const prepared = request.prepared;
-if (request.action === 'submit' && (window.__carbonSecretDocument !== prepared.document || location.href !== prepared.url)) return {ok:false};
+if (request.action !== 'prepare' && (window.__carbonSecretDocument !== prepared.document || location.href !== prepared.url)) return {ok:false};
 const find = selector => { const found = document.querySelectorAll(selector); return found.length === 1 ? found[0] : null; };
 const button = find(target.submit);
 if (!(button instanceof HTMLButtonElement || button instanceof HTMLInputElement) || button.type !== 'submit' || button.disabled || !button.checkVisibility()) return {ok:false};
 const form = button.form;
 if (!form || form.method.toLowerCase() !== 'post' || new URL(button.getAttribute('formaction') || form.action, location.href).origin !== target.origin) return {ok:false};
 const fingerprint = JSON.stringify([form.action, form.method, button.getAttribute('formaction'), button.getAttribute('formmethod')]);
-if (request.action === 'submit' && prepared.form !== fingerprint) return {ok:false};
+if (request.action !== 'prepare' && prepared.form !== fingerprint) return {ok:false};
 const fields = target.fields.map(binding => ({ name:binding.name, el:find(binding.selector) }));
 if (fields.some(({el}) => !(el instanceof HTMLInputElement) || !['text','password','email','tel'].includes(el.type) || el.form !== form || el.disabled || el.readOnly || !el.checkVisibility())) return {ok:false};
 if (new Set(fields.map(({el}) => el)).size !== fields.length) return {ok:false};
@@ -73,30 +78,49 @@ const linesOf = text => {
   return plain.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '@').toLowerCase().split(/[\n\r\t]+|[.?!:;](?=\s|$)|[·•|–—]|\s-\s/)
     .map(line => line.replace(/[^\p{L}\p{M}\p{N}@]+/gu, ' ').trim().split(' ').map(word => names.has(word) ? 'site' : word).join(' ')).filter(Boolean);
 };
-const known = texts => {
-  const cut = texts.map(linesOf);
-  if (cut.includes(null)) return false;
-  const labels = [...new Set([...document.querySelectorAll('a[href],button,input[type=submit],input[type=button],[role=link],[role=button]')]
-    .map(el => (linesOf(el.innerText || el.value || el.getAttribute('aria-label') || '') ?? []).join(' ')).filter(label => label.length < 200 && (lines.said.test(label) || lines.elsewhere.test(label))))];
-  // One drawn beside other text is on its line: what is left has to be known too.
-  const seen = new Map();
-  const ok = line => seen.get(line) ?? (seen.set(line, line.length < 200 && check(line)), seen.get(line));
-  const check = line => lines.said.test(line) || labels.some(label => line === label || (line.endsWith(` ${label}`) && ok(line.slice(0, -label.length - 1))) || (line.startsWith(`${label} `) && ok(line.slice(label.length + 1))));
-  return cut.flat().every(ok);
+const known = text => linesOf(text)?.every(line => line.length < 200 && lines.said.test(line)) ?? false;
+const CONTROL = 'a[href],button,input[type=submit],input[type=button],input[type=reset],[role=link],[role=button]', HEADING = 'h1,h2,h3,h4,h5,h6,legend,label,[role=heading]';
+// The page's text by the row it is on. Each link and button stays apart from
+// the text beside it, so that its label speaks for nothing but itself.
+const rowsOf = root => {
+  const rows = [[]];
+  const walk = node => {
+    const style = getComputedStyle(node);
+    for (const child of node.childNodes) {
+      if (child.nodeType === 3 && !/^(hidden|collapse)$/.test(style.visibility)) rows.at(-1).push({ text: /^(pre|break)/.test(style.whiteSpace) ? child.data : child.data.replace(/\s+/g, ' ') });
+      if (child.nodeType !== 1) continue;
+      const { display } = getComputedStyle(child), apart = !/^(inline|contents)/.test(display);
+      // With no box of its own, what is in it still shows.
+      if (!child.checkVisibility() && display !== 'contents') continue;
+      if (apart) rows.push([]);
+      if (child.matches(CONTROL)) rows.at(-1).push({ label: child.innerText || child.value || '', heading: !!(child.closest(HEADING) || child.querySelector(HEADING)) });
+      else if (/^(input|img|br)$/.test(child.localName)) rows.at(-1).push({ text: '\n' });
+      else walk(child);
+      if (apart) rows.push([]);
+    }
+  };
+  walk(root);
+  return rows;
 };
-// All the page puts in front of the reader, or null where some of it can't be
-// read from here: a frame, a shadow root, a picture that says nothing of itself.
+// A row is one thing said, its links included, or each part is known alone.
+const rowKnown = row => {
+  if (known(row.map(part => part.text ?? ` ${part.label} `).join(''))) return true;
+  const texts = [''];
+  for (const part of row) { if (part.label === undefined) texts.push(texts.pop() + part.text); else texts.push(''); }
+  return texts.every(known) && row.every(({ label, heading }) => label === undefined || known(label) || (!heading && lines.elsewhere.test(linesOf(label)?.join(' ') ?? '')));
+};
+// What the page shows beside its text, or null where some of it can't be read
+// from here: a frame, a shadow root, a picture that says nothing of itself.
 // Rust asks Chromium about closed roots. A choice to make is not a sign-in's.
 const shownBy = (form, button) => {
-  const filled = fields.map(({el}) => el), texts = [document.title, document.body.innerText];
+  const filled = fields.map(({el}) => el), texts = [document.title];
   for (const el of document.querySelectorAll('*')) {
-    // With no box of its own, what is in it still shows.
     if (!el.checkVisibility() && getComputedStyle(el).display !== 'contents') continue;
     const kind = el.localName;
     if (el.shadowRoot || /^(iframe|frame|object|embed|canvas|video|select|textarea)$/.test(kind) || (kind === 'img' && el.getAttribute('alt') === null)) return null;
     if (kind === 'img' || el.type === 'image') texts.push(el.getAttribute('alt') ?? '');
     if (kind === 'text') texts.push(el.textContent);
-    if (kind === 'input') texts.push(el.placeholder, filled.includes(el) || /^(password|checkbox|radio|hidden)$/.test(el.type) ? '' : el.value);
+    if (kind === 'input') texts.push(el.placeholder, filled.includes(el) || /^(password|checkbox|radio|hidden|submit|button|reset)$/.test(el.type) ? '' : el.value);
     texts.push(...['::before', '::after'].flatMap(at => [...getComputedStyle(el, at).content.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(found => found[1])));
   }
   // And what is tied to the form by id, which can be hidden.
@@ -127,8 +151,7 @@ const signsIn = () => {
   try { sent = [...new FormData(form, button)]; } catch (_) { return false; }
   const filled = name => fields.filter(({el}) => el.name === name).length;
   if (fields.some(({el}) => sent.filter(([name]) => name === el.name).length > filled(el.name))) return false;
-  try { shown = shownBy(form, button); } catch (_) { return false; }
-  if (!shown || !known(shown)) return false;
+  try { shown = shownBy(form, button); if (!shown?.every(known) || !rowsOf(document.body).every(rowKnown)) return false; } catch (_) { return false; }
   try { named = [...sent.map(([name]) => name), ...sent.filter(([name]) => !filled(name)).map(([, value]) => String(value)), ...fields.map(({el}) => wordsOf(el)), decodeURIComponent(page.pathname + page.hash), decodeURIComponent(to.pathname + to.search)]; } catch (_) { return false; }
   if (named.some(text => act.test(spaced(text)) || /[^\x00-\x7f]/.test(text.replace(/[^\p{L}]/gu, '')))) return false;
   // Rails and others take another verb than POST from a field, whatever it is.
@@ -155,17 +178,25 @@ if (request.login && loginKind() !== prepared.login) return {ok:false};
 const valueOf = (name, el) => request.login ? request.login[partOf(el)] : request.values[name];
 if (fields.some(({name,el}) => !valueOf(name, el))) return {ok:false};
 const clear = () => { for (const {el} of fields) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,''); el.dispatchEvent(new Event('input',{bubbles:true})); el.dispatchEvent(new Event('change',{bubbles:true})); } };
+const send = () => {
+  if (location.origin !== target.origin || window.__carbonSecretDocument !== prepared.document || !form.isConnected || !button.isConnected || fields.some(({el})=>!el.isConnected) || JSON.stringify([form.action,form.method,button.getAttribute('formaction'),button.getAttribute('formmethod')]) !== fingerprint || new URL(button.getAttribute('formaction') || form.action,location.href).origin !== target.origin || (request.alone && !signsIn())
+    || (button.getAttribute('formmethod') || form.method).toLowerCase() !== 'post' || !form.reportValidity()) { clear(); return {ok:false}; }
+  // Unasked, Rust looks for closed roots once more before it says to commit.
+  if (!request.alone || request.action === 'commit') form.requestSubmit(button);
+  return {ok:true};
+};
 try {
+  if (request.action === 'commit') {
+    if (fields.some(({name,el}) => el.getAttribute('data-carbon-secret') !== nonce || el.value !== valueOf(name, el))) { clear(); return {ok:false}; }
+    return send();
+  }
   for (const {name,el} of fields) {
     el.style.webkitTextSecurity = 'disc';
-    el.setAttribute('data-carbon-secret','');
+    el.setAttribute('data-carbon-secret',nonce);
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,valueOf(name, el));
     el.dispatchEvent(new Event('input',{bubbles:true}));
     el.dispatchEvent(new Event('change',{bubbles:true}));
   }
-  if (location.origin !== target.origin || window.__carbonSecretDocument !== prepared.document || !form.isConnected || !button.isConnected || fields.some(({el})=>!el.isConnected) || JSON.stringify([form.action,form.method,button.getAttribute('formaction'),button.getAttribute('formmethod')]) !== fingerprint || new URL(button.getAttribute('formaction') || form.action,location.href).origin !== target.origin || (request.alone && !signsIn())) { clear(); return {ok:false}; }
-  if ((button.getAttribute('formmethod') || form.method).toLowerCase() !== 'post' || !form.reportValidity()) { clear(); return {ok:false}; }
-  form.requestSubmit(button);
-  return {ok:true};
+  return send();
 } catch (_) { clear(); return {ok:false}; }
 }
