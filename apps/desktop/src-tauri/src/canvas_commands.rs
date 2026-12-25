@@ -2398,9 +2398,9 @@ mod preview_tests {
             })).unwrap();
             request(req, &sink)
         };
-        for (damaged, id) in [
-            (include_str!("../../src/components/canvases/fixtures/damaged/dropped-on-rectangle.canvas.json"), "label"),
-            (include_str!("../../src/components/canvases/fixtures/damaged/frame-stored-twice.canvas.json"), "header"),
+        for (damaged, id, other) in [
+            (include_str!("../../src/components/canvases/fixtures/damaged/dropped-on-rectangle.canvas.json"), "label", "over"),
+            (include_str!("../../src/components/canvases/fixtures/damaged/frame-stored-twice.canvas.json"), "header", "side"),
         ] {
             let name = run("", json!({"group":"create"})).await?["name"].as_str().unwrap().to_owned();
             let path = format!("{project}/canvases/{name}.canvas.json");
@@ -2422,6 +2422,33 @@ mod preview_tests {
             assert!(run(&name, rename).await?["repaired"].is_array());
             let sound = run(&name, json!({"group":"read"})).await?;
             assert!(sound.get("repaired").is_none(), "{sound}");
+            run(&name, json!({"group":"undo"})).await?;
+            assert_eq!(std::fs::read_to_string(&path)?, damaged);
+
+            // A draft made on the damaged file, then one whose file is damaged under it.
+            let preview = |action: Value| json!({"group":"preview","args":{"session":"agent","action":action}});
+            let rename = |id: &str, name: &str| json!({"op":"layer","args":{"op":"rename","id":id,"name":name}});
+            let named = |raw: &str, id: &str| {
+                let doc: Value = serde_json::from_str(raw).unwrap();
+                let found: Vec<_> = doc["elements"].as_array().unwrap().iter().filter(|l| l["id"] == id).map(|l| l["name"].clone()).collect();
+                found
+            };
+            assert!(run(&name, preview(rename(id, "Drafted"))).await?["repaired"].is_array());
+            assert_eq!(std::fs::read_to_string(&path)?, damaged, "a draft changed the file");
+            run(&name, json!({"group":"layer","args":{"op":"rename","id":other,"name":"Mine"}})).await?;
+            let beside = std::fs::read_to_string(&path)?;
+            run(&name, preview(json!({"op":"save"}))).await?;
+            let both = std::fs::read_to_string(&path)?;
+            assert_eq!((named(&both, id), named(&both, other)), (vec![json!("Drafted")], vec![json!("Mine")]));
+            assert!(run(&name, json!({"group":"read"})).await?.get("repaired").is_none());
+            run(&name, json!({"group":"undo"})).await?;
+            assert_eq!(std::fs::read_to_string(&path)?, beside);
+
+            run(&name, preview(rename(id, "Again"))).await?;
+            std::fs::write(&path, damaged)?;
+            run(&name, preview(json!({"op":"save"}))).await?;
+            assert_eq!(named(&std::fs::read_to_string(&path)?, id), vec![json!("Again")]);
+            assert!(run(&name, json!({"group":"read"})).await?.get("repaired").is_none());
             run(&name, json!({"group":"undo"})).await?;
             assert_eq!(std::fs::read_to_string(&path)?, damaged);
         }

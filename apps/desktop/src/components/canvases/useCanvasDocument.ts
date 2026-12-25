@@ -10,7 +10,7 @@ import { crossesLock, draftLock, HELD, type DraftLock } from "./draftLock";
 import { mergeDraft, mergeEdits } from "./draftMerge";
 import { editRefusal, openDocument } from "./openable";
 import { reuseUnchanged } from "./reuseUnchanged";
-import { duplicateLayer, readDocument, type Document, type Layer } from "./document";
+import { duplicateLayer, type Document, type Layer } from "./document";
 
 type Snapshot = {
   doc: Document | null;
@@ -280,7 +280,7 @@ export class CanvasSession {
         this.refreshAgain = true;
         return;
       }
-      const drafted = result.preview ? readDocument(result.preview) : null;
+      const drafted = result.preview ? openDocument(result.preview).doc : null;
       // Sharing what it can with the board's last one: a draft that says the same thing stays the same object.
       const draftOver = (doc: Document | null) => drafted && reuseUnchanged(this.snapshot.preview ?? doc ?? drafted, drafted);
       const { owner: previewOwner, waiting, merges } = result;
@@ -556,8 +556,11 @@ export class CanvasSession {
     const theirs = reuseUnchanged(base, read);
     this.holdDamage(theirs, raw, repairs);
     const merged = doc && mergeEdits(base, doc, theirs);
-    if (!merged) return false;
+    // Not saved where it could not be opened again: the reader is asked instead.
+    if (!merged || editRefusal(theirs, merged)) return false;
     const preview = this.carried(merged);
+    // Undo from here steps back over somebody else's save, so it must not bring old damage with it.
+    this.damaged.delete(doc);
     this.outside.add(doc);
     this.remember(doc);
     this.future = [];

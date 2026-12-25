@@ -202,6 +202,15 @@ describe("the commands", () => {
     const draft = canvasContent({ ...doc, elements: doc.elements.map((l) => (l.id === "title" ? { ...l, name: "Drafted" } : l)) });
     for (const [base, saved] of [[twice, twice], [twice, canvasContent(doc)], [canvasContent(doc), twice]])
       expect(JSON.parse(agent.merge(base, draft, saved)).content).toBe(draft);
+    // A draft that changed nothing gives the repaired canvas, never the damaged file.
+    expect(JSON.parse(agent.merge(twice, canvasContent(doc), twice)).content).toBe(canvasContent(doc));
+  });
+
+  it("refuse to merge a draft that could not be opened, or one onto a file that cannot be", () => {
+    const { doc } = openDocument(twice);
+    const loose = canvasContent({ ...doc, elements: [{ ...doc.elements[0], id: "x", parent: "gone" }] });
+    expect(message(() => agent.merge(twice, loose, twice))).toBe("Invalid layer hierarchy.");
+    expect(message(() => agent.merge(twice, canvasContent(doc), loose))).toBe("Invalid layer hierarchy.");
   });
 
   it("say nothing of repairs on a sound canvas, and refuse a bad edit with the same message", () => {

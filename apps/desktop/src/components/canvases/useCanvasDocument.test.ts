@@ -6,6 +6,7 @@ import * as save from "./canvasSave";
 import { watchDocs } from "@/lib/servers";
 import { CanvasSession, openCanvasDocument, relocateCanvasDocument } from "./useCanvasDocument";
 import { canvasContent, newLayer, readDocument, type Document } from "./document";
+import * as drafts from "./draftMerge";
 import { mergeDraft } from "./draftMerge";
 import { openDocument } from "./openable";
 
@@ -624,7 +625,7 @@ describe("editing beside a draft", () => {
   const parse = (raw: string) => JSON.parse(raw) as Document;
   /** What the server does with a draft whose file moved on. */
   const rebase = () => {
-    if (draft && draft.base !== disk) draft = { ...draft, base: disk, content: JSON.stringify(mergeDraft(parse(draft.base), parse(draft.content), parse(disk))) };
+    if (draft && draft.base !== disk) draft = { ...draft, base: disk, content: JSON.stringify(mergeDraft(openDocument(draft.base).doc, parse(draft.content), openDocument(disk).doc)) };
   };
   /** An agent's `preview save`. */
   const agentSaves = () => {
@@ -724,6 +725,61 @@ describe("editing beside a draft", () => {
     await session.flush();
     expect([at(parse(disk), "home"), at(parse(disk), "cart")]).toEqual([0, 9]);
     expect([at(shown(session), "home"), at(shown(session), "cart")]).toEqual([50, 9]);
+    agentSaves();
+    await session.load(true);
+    expect([at(readDocument(disk), "home"), at(readDocument(disk), "cart")]).toEqual([50, 9]);
+  });
+
+  it("merges a draft onto the damaged file an undo put back", async () => {
+    disk = doubled(base);
+    const damaged = disk;
+    draft = { base: disk, content: JSON.stringify(move("home", 50)(openDocument(disk).doc)) };
+    const session = await opened();
+    session.edit(move("cart", 9)(shown(session)), shown(session));
+    await session.flush();
+    session.travel(false);
+    await session.flush();
+    expect(disk).toBe(damaged);
+    await session.load(true);
+    expect(at(shown(session), "home")).toBe(50);
+    agentSaves();
+    await session.load(true);
+    expect(at(readDocument(disk), "home")).toBe(50);
+    expect(session.get().repairs).toEqual([]);
+  });
+
+  it("never writes old damage back over what an agent saved meanwhile", async () => {
+    disk = doubled(base);
+    draft = { base: disk, content: JSON.stringify(move("home", 50)(openDocument(disk).doc)) };
+    const session = await opened();
+    session.edit(move("cart", 9)(shown(session)), shown(session));
+    await session.flush();
+    // Back at the damaged version, but not saved yet when the agent's draft is.
+    session.travel(false);
+    agentSaves();
+    await session.flush();
+    expect(session.get().conflict).toBe(false);
+    expect([at(readDocument(disk), "home"), at(readDocument(disk), "cart")]).toEqual([50, 0]);
+    session.travel(false);
+    await session.flush();
+    expect(at(readDocument(disk), "home")).toBe(0);
+  });
+
+  it("asks rather than saves where the two together could not be opened again", async () => {
+    const session = await opened();
+    session.edit(move("cart", 9)(shown(session)), shown(session));
+    agentSaves();
+    const saved = disk;
+    const merged = vi.spyOn(drafts, "mergeEdits").mockImplementationOnce((_, mine) => ({ ...mine, elements: [...mine.elements, mine.elements[0]] }));
+    try {
+      await session.flush();
+      expect(merged).toHaveBeenCalledOnce();
+    } finally {
+      merged.mockRestore();
+    }
+    expect(session.get().conflict).toBe(true);
+    expect(disk).toBe(saved);
+    expect(() => readDocument(JSON.stringify(session.get().doc))).not.toThrow();
   });
 
   it("puts an edit still to save onto a file damaged under it, and claims nothing of the damaged version", async () => {
