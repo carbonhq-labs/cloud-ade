@@ -17,6 +17,58 @@ carbon browser snapshot -i
 carbon browser click @e4
 ```
 
+## Sign-ins
+
+In the desktop app, every session's browser shares one set of sign-ins. Sign in to a site once and it stays signed in across sessions, after you settle one, and after Carbon restarts. Agents use the same sign-ins, so what an agent does on a site you are signed in to, it does as you.
+
+Sites on `localhost` share cookies too, whatever their port, as in any browser. Two sessions running the same app will see each other's local sign-in.
+
+To sign out of everything, open Settings → General and choose **Clear** next to **Browsing data**. This also clears browser history in every session and the list of downloads. Downloaded files stay.
+
+On a server, and on your Mac while Carbon's window is closed, an agent uses a separate browser that belongs to its session. That one starts signed out and is deleted when you settle the session.
+
+## Passwords
+
+*Mac app only.*
+
+After you sign in to a site, Carbon offers to save the password. When you come back, a row above the page offers to fill it. Carbon fills nothing until you click. Choose **Never** to stop it asking about a site.
+
+The key in the browser's toolbar opens your saved logins. So does **Saved passwords** in Settings → General. You unlock them with Touch ID or your Mac's password, and can then search, copy, edit, add or delete them. They lock again when you quit Carbon, when your Mac sleeps, or after 15 minutes unused. Filling a page never needs an unlock.
+
+A login can also hold:
+
+- **A two-factor code.** Edit the login and paste the site's setup key. Carbon shows the current code and offers to fill it when a site asks.
+- **The service you sign in with.** When you use a button like "Continue with Google", Carbon offers to remember which service and account you used.
+
+Passwords are encrypted, with the key in your Keychain, and **Clear** next to **Browsing data** leaves them alone.
+
+**Import from another browser** copies passwords and sign-ins from Chrome, Arc, Brave, Edge, Vivaldi or Chromium on the same Mac. macOS asks you to allow it. Where a site is signed in on both sides, the imported sign-in wins. Passwords you already saved in Carbon stay as they are.
+
+An agent can't list or read saved passwords with `carbon`. To sign in with one, it uses [`carbon secret browser`](/cli/secrets#browser-login), and you choose the login on the card. **Agent access** on each login changes that: **Ask each time** is the default, **Always allow** signs the agent in without a card while Carbon is open, on forms that plainly sign in. A password that confirms something else, like deleting an account, still gets the card. So does a sign-in form Carbon can't be sure of, such as one on a home page, one not in English, or a page that says anything Carbon doesn't know from sign-in pages, as most cookie banners do. **Never** keeps the login off the card. Each login shows when an agent last used it. While a password or code Carbon filled is still in a page, `carbon browser` refuses to read, picture or act on that tab.
+
+Carbon doesn't see sign-in forms inside an embedded frame, and it saves only on `https` and `localhost` pages. Passkeys aren't supported.
+
+## Extensions
+
+*Mac app only.*
+
+Carbon's browser runs extensions from the Chrome Web Store. Open an extension's page there and press **Add to Carbon** in the row under the address. Carbon shows what it can access before you confirm. It then runs in every session's browser.
+
+The puzzle button in the browser's toolbar lists your extensions. Press one to use it, as you would press its button in Chrome. Settings → General → **Browser extensions** is where you turn one off or remove it.
+
+If you add a password manager, Carbon asks whether to stop its own offers to save and fill passwords. Your saved logins stay behind the key button and for agents. If you keep Carbon's offers, turn off the extension's in its own settings, or both will offer.
+
+Updates install the next time Carbon opens. If an update asks for more access, it waits until you agree in Settings. **Clear** next to **Browsing data** keeps your extensions and resets what they stored, so you sign in to them again.
+
+An agent can't open an extension's pages or its popup. It does see the pages an extension changes, including a password the extension filled in.
+
+Some things work differently from Chrome:
+
+- An extension that normally sees a site only when you press its button can see every site. The access list says so.
+- An extension can't ask for more access after you add it.
+- Its keyboard shortcuts and right-click menu items don't work.
+- A side panel opens as a tab.
+
 ## Flags
 
 | Flag | Used by | What it does |

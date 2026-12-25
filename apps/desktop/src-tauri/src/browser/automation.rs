@@ -16,7 +16,7 @@
 //! copy for both. See HEADLESS-PLAN.md.
 
 use super::{
-    activate_tab, active_id, awake, browser_dir, close_tab, cover, emit, nav, open_url, reader_tab, relayout,
+    activate_tab, active_id, awake, browser_dir, close_tab, cover, emit, nav, on_extension, open_since, open_url, password_for, reader_tab, relayout,
     reusable_tabs, reveal_for_input, send_cdp, set_zoom, tab_state, tabs_of, touch, uncover, TabInfo,
 };
 use base64::Engine;
@@ -140,6 +140,12 @@ pub(super) fn capturing() -> bool {
     CAPTURING.try_lock().is_err()
 }
 
+/// Whether any tab is being photographed or filmed.
+#[allow(dead_code)] // The app's clear reads it; a server has none.
+pub(super) fn busy() -> bool {
+    capturing() || !RECORDING.lock().unwrap().is_empty()
+}
+
 /// The size a recorded tab's view is parked at, off-screen, instead of being
 /// hidden: a hidden view runs no `requestAnimationFrame`, so anything a page
 /// animates from script would film frozen. See `apply_layout`.
@@ -227,9 +233,25 @@ fn film(session: String, tab: i32, shot: u64, mut last: u64) {
     });
 }
 
+const PRIVATE: &str = "Carbon filled in a saved password or code on this page, so it is private until it is sent. Ask the user to finish signing in, then try again.";
+const EXTENSION_PAGE: &str = "This tab shows an extension’s own page, which agents can’t see or use. Open another tab.";
+
+/// Why `open_since` keeps a tab from agents.
+pub(super) fn private(tab: i32) -> String {
+    if on_extension(tab) { EXTENSION_PAGE } else { PRIVATE }.into()
+}
+
+/// Every picture an agent gets of a page. Judged on both sides of the capture:
+/// a fill can land while one is out.
+async fn picture(tab: i32, params: Value) -> Reply {
+    let before = open_since(tab).ok_or_else(|| private(tab))?;
+    let reply = cdp(tab, "Page.captureScreenshot", params).await?;
+    if open_since(tab) == Some(before) { Ok(reply) } else { Err(private(tab)) }
+}
+
 /// One frame of a recorded tab, as base64 JPEG.
 async fn grab(tab: i32) -> Result<String, String> {
-    let mut reply = cdp(tab, "Page.captureScreenshot", json!({ "format": "jpeg", "quality": 90 })).await?;
+    let mut reply = picture(tab, json!({ "format": "jpeg", "quality": 90 })).await?;
     match reply["data"].take() {
         Value::String(data) => Ok(data),
         _ => Err("no image came back".into()),
@@ -253,6 +275,10 @@ pub fn delete_recordings(session: &str) {
     }
 }
 
+/// Holds a directory per session with what Carbon keeps of its browser in the
+/// app: its open tabs and its history. Never the logins, which are shared.
+pub(super) const SESSIONS: &str = "sessions";
+
 /// What a condemned profile is renamed to before its removal.
 const DISCARDED: &str = ".discarded-";
 
@@ -261,7 +287,7 @@ const DISCARDED: &str = ".discarded-";
 /// session makes again a moment later is a new directory nothing is
 /// deleting. And a profile runs to hundreds of megabytes, which is no
 /// removal to hold the caller on.
-fn discard(dir: std::path::PathBuf) {
+pub(super) fn discard(dir: std::path::PathBuf) {
     let Some(name) = dir.file_name().map(|n| n.to_string_lossy().into_owned()) else { return };
     // Unique, or a second discard of one session collides with a first still
     // being removed, and the rename fails with nothing to say so.
@@ -273,22 +299,30 @@ fn discard(dir: std::path::PathBuf) {
     }
 }
 
-/// Removes a session's browser profile — cookies, cache, history — for settle
-/// and delete. Best effort. Chromium may still hold files open while the
-/// tabs close; unlinking them is fine on macOS and Linux, and a write landing
+/// Removes what a session's browser left on disk, for settle and delete: its
+/// tabs and history in the app, and its whole profile on a server, where the
+/// headless browser still keeps one per session. The app's logins are shared
+/// and stay. Best effort. Chromium may still hold files open while the tabs
+/// close; unlinking them is fine on macOS and Linux, and a write landing
 /// after finds no directory to recreate.
-pub fn delete_profile(session: &str) {
+pub fn delete_session(session: &str) {
     if uuid::Uuid::parse_str(session).is_ok() {
         discard(browser_dir().join(session));
+        discard(browser_dir().join(SESSIONS).join(session));
     }
 }
 
-/// Removes the profile of every session not in `live`, for the launch sweep,
+/// Removes what every session not in `live` left behind, for the launch sweep,
 /// along with any discard a quit interrupted. Only uuid-named directories are
-/// judged, so `default`, `shots` and `recordings` are never touched. Returns
+/// judged, so the shared profile, `shots` and `recordings` are never touched. Returns
 /// once the renames are done, so the caller can start serving.
 pub fn sweep_profiles(live: &std::collections::HashSet<String>) {
-    let Ok(entries) = std::fs::read_dir(browser_dir()) else { return };
+    sweep_in(&browser_dir(), live);
+    sweep_in(&browser_dir().join(SESSIONS), live);
+}
+
+fn sweep_in(dir: &Path, live: &std::collections::HashSet<String>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         if name.starts_with(DISCARDED) {
@@ -303,7 +337,7 @@ pub fn sweep_profiles(live: &std::collections::HashSet<String>) {
 
 /// Called from `on_console_message` for every line a page logs.
 pub(super) fn log(tab: i32, error: bool, text: String) {
-    if SECRET_TABS.lock().unwrap().contains(&tab) { return; }
+    if SECRET_TABS.lock().unwrap().contains(&tab) || open_since(tab).is_none() { return; }
     let mut guard = CONSOLE.lock().unwrap();
     let lines = guard.get_or_insert_with(HashMap::new).entry(tab).or_default();
     if lines.len() >= MAX_CONSOLE {
@@ -313,11 +347,6 @@ pub(super) fn log(tab: i32, error: bool, text: String) {
 }
 
 pub(super) fn forget(tab: i32) {
-    // Nothing can answer a call on a page that is gone. Dropping the sender fails it now rather
-    // than at its timeout, which held every canvas render in flight 30s after a crash.
-    if let Some(m) = PENDING.lock().unwrap().as_mut() {
-        m.retain(|&(t, _), _| t != tab);
-    }
     // The page it ended on, not the one the agent's last verb saw: a redirect
     // or the reader may have moved it since, and this is where it is found again.
     if let Some((url, _, _)) = tab_state(tab) {
@@ -327,6 +356,10 @@ pub(super) fn forget(tab: i32) {
     }
     if let Some(m) = CONSOLE.lock().unwrap().as_mut() {
         m.remove(&tab);
+    }
+    // Nothing will answer these now, and one with no deadline would wait on.
+    if let Some(m) = PENDING.lock().unwrap().as_mut() {
+        m.retain(|(asked, _), _| *asked != tab);
     }
     // A recorded tab closing takes its cover with it, but the recording stays until `record stop`, which still hands back what was
     // filmed before the close.
@@ -343,16 +376,7 @@ pub(super) fn forget(tab: i32) {
 /// One CDP call on one tab. The backend carries the message and answers
 /// through `answer`, failing it there for a tab that is gone.
 pub(super) async fn cdp(tab: i32, method: &str, params: Value) -> Reply {
-    let id = NEXT_ID.fetch_add(1, AtomicOrdering::Relaxed);
-    let (tx, rx) = oneshot::channel();
-    PENDING.lock().unwrap().get_or_insert_with(HashMap::new).insert((tab, id), tx);
-    let message = json!({ "id": id, "method": method, "params": params });
-    if let Err(e) = send_cdp(tab, id, message) {
-        if let Some(m) = PENDING.lock().unwrap().as_mut() {
-            m.remove(&(tab, id));
-        }
-        return Err(e);
-    }
+    let (id, rx) = ask(tab, method, params)?;
     match tokio::time::timeout(TIMEOUT, rx).await {
         Ok(Ok(reply)) => reply,
         Ok(Err(_)) => Err("the tab closed before answering".into()),
@@ -363,6 +387,29 @@ pub(super) async fn cdp(tab: i32, method: &str, params: Value) -> Reply {
             Err(format!("{method} timed out after {}s", TIMEOUT.as_secs()))
         }
     }
+}
+
+/// The same with no deadline, for a question the page answers when something
+/// happens in it. Leaving the page or closing the tab ends it.
+#[allow(dead_code)] // The app's password watcher asks; a server has none.
+pub(super) async fn cdp_whenever(tab: i32, method: &str, params: Value) -> Reply {
+    let (_, rx) = ask(tab, method, params)?;
+    rx.await.unwrap_or_else(|_| Err("the tab closed before answering".into()))
+}
+
+fn ask(tab: i32, method: &str, params: Value) -> Result<(i32, oneshot::Receiver<Reply>), String> {
+    let id = NEXT_ID.fetch_add(1, AtomicOrdering::Relaxed);
+    let (tx, rx) = oneshot::channel();
+    PENDING.lock().unwrap().get_or_insert_with(HashMap::new).insert((tab, id), tx);
+    let message = json!({ "id": id, "method": method, "params": params });
+    let since = GUARD.try_with(|g| *g).ok().flatten().filter(|(guarded, _)| *guarded == tab).map(|(_, since)| since);
+    if let Err(e) = send_cdp(tab, id, message, since) {
+        if let Some(m) = PENDING.lock().unwrap().as_mut() {
+            m.remove(&(tab, id));
+        }
+        return Err(e);
+    }
+    Ok((id, rx))
 }
 
 /// Runs `expression` in the page and answers its value. A thrown error is
@@ -394,26 +441,105 @@ impl Drop for SecretTab {
 }
 
 /// Check and submit in one page task, so navigation cannot swap the approved document between them.
+/// Only `sign_in_alone` takes two, and the second checks all of it again.
 pub async fn secret_handoff(args: Value) -> Reply {
     let session = args["sessionId"].as_str().ok_or("Missing browser session.")?;
     let tab = if args["action"] == "prepare" { driven_tab(session)? }
         else { args["prepared"]["tab"].as_i64().and_then(|t| i32::try_from(t).ok()).ok_or("The approved tab is unavailable.")? };
     if !tabs_of(session).iter().any(|t| t.id == tab) { return Err("The approved tab closed. Ask for a new hand-off.".into()); }
     awake(tab).await.map_err(|_| "The approved tab is unavailable.")?;
+    if on_extension(tab) { return Err(EXTENSION_PAGE.into()); }
     let submitting = args["action"] == "submit";
     let _private = if submitting {
         if !SECRET_TABS.lock().unwrap().insert(tab) { return Err("A hand-off is already running in this tab.".into()); }
         Some(SecretTab(tab))
     } else { None };
     let nonce = uuid::Uuid::new_v4().to_string();
-    let script = format!("({SECRET_FORM_JS})({args}, {})", json!(nonce));
-    let answer = eval(tab, &script).await.map_err(|_| "The browser hand-off failed. Ask for a new one; it may already have submitted.")?;
-    if answer["ok"] != true {
-        return Err("The approved page or form changed. Ask for a new hand-off.".into());
+    let mut args = args;
+    if let (true, Some((id, alone))) = (submitting, saved_login(&args["values"])) {
+        // What the card offered to fill, as the form was then. The page script
+        // checks the form is still for that.
+        let kind = args["prepared"]["login"].as_str().ok_or("A saved login can’t fill this form.")?;
+        args["login"] = password_for(tab, id, args["target"]["origin"].as_str().unwrap_or_default(), kind, alone).await?;
+        // Nobody was asked, so the script checks again that it signs in.
+        args["alone"] = json!(alone);
+        if alone {
+            return sign_in_alone(tab, args, &nonce).await;
+        }
     }
-    if submitting { Ok(json!({ "submitted": true })) }
-    else { Ok(json!({ "tab": tab, "document": answer["document"], "url": answer["url"], "form": answer["form"], "label": answer["label"] })) }
+    let answer = secret_form(tab, &args, &nonce).await?;
+    if submitting { return Ok(json!({ "submitted": true })); }
+    let signs_in = answer["signsIn"] == true && !closed_to_scripts(tab).await;
+    Ok(json!({ "tab": tab, "document": answer["document"], "url": answer["url"], "form": answer["form"], "label": answer["label"], "login": answer["login"], "signsIn": signs_in }))
 }
+
+/// One step of `secret_form.js`; `nonce` ties the steps of one hand-off.
+async fn secret_form(tab: i32, args: &Value, nonce: &str) -> Reply {
+    let answer = eval(tab, &format!("({SECRET_FORM_JS})({args}, {})", json!(nonce))).await;
+    let answer = answer.map_err(|_| "The browser hand-off failed. Ask for a new one; it may already have submitted.")?;
+    if answer["ok"] == true { Ok(answer) } else { Err(FORM_CHANGED.into()) }
+}
+
+const FORM_CHANGED: &str = "The approved page or form changed. Ask for a new hand-off.";
+
+/// Fills and sends with nobody asked. What the page does as it is filled can
+/// draw a warning only Chromium sees, so it is asked again before the form
+/// goes, and anything short of that empties the fields.
+async fn sign_in_alone(tab: i32, mut args: Value, nonce: &str) -> Reply {
+    if closed_to_scripts(tab).await {
+        return Err(FORM_CHANGED.into());
+    }
+    let mut sent = secret_form(tab, &args, nonce).await;
+    if sent.is_ok() {
+        args["action"] = json!("commit");
+        sent = if closed_to_scripts(tab).await { Err(FORM_CHANGED.into()) } else { secret_form(tab, &args, nonce).await };
+    }
+    if let Err(e) = sent {
+        let _ = secret_form(tab, &json!({ "action": "clear" }), nonce).await;
+        return Err(e);
+    }
+    Ok(json!({ "submitted": true }))
+}
+
+/// Whether part of the page is kept from its scripts, `secret_form.js` among
+/// them, so that nothing read there is all the page says. Unsure is a yes.
+async fn closed_to_scripts(tab: i32) -> bool {
+    let asked = Instant::now();
+    let document = cdp(tab, "Runtime.evaluate", json!({ "expression": "document" })).await;
+    let Some(id) = document.ok().and_then(|d| Some(d["result"]["objectId"].as_str()?.to_string())) else { return true };
+    let page = cdp(tab, "DOM.describeNode", json!({ "objectId": id, "depth": -1, "pierce": true })).await;
+    // The handle goes with the page: letting go of it here would only age the
+    // answer, and an old one says nothing of the page now.
+    asked.elapsed() > Duration::from_secs(2) || page.map_or(true, |page| !page["node"].is_object() || has_closed_root(&page["node"]))
+}
+
+fn has_closed_root(page: &Value) -> bool {
+    let mut left = vec![page];
+    while let Some(node) = left.pop() {
+        if node["shadowRootType"] == "closed" {
+            return true;
+        }
+        left.extend(["children", "shadowRoots"].iter().filter_map(|of| node[of].as_array()).flatten());
+    }
+    false
+}
+
+/// The saved login a hand-off is answered with in place of typing, and whether
+/// the reader's Always answered rather than the reader. Its id comes under
+/// every field, so the password never leaves the app.
+fn saved_login(values: &Value) -> Option<(uuid::Uuid, bool)> {
+    let mut given = values.as_object()?.values().map(|v| {
+        let id = v.as_str()?.strip_prefix(SAVED_LOGIN)?;
+        let alone = id.strip_prefix(ALONE);
+        Some((alone.unwrap_or(id).parse().ok()?, alone.is_some()))
+    });
+    let first = given.next()??;
+    given.all(|login| login == Some(first)).then_some(first)
+}
+
+/// Both spelled the same in the frontend's `passwords.ts`.
+const SAVED_LOGIN: &str = "carbon-saved-login:";
+const ALONE: &str = "always:";
 
 const SECRET_FORM_JS: &str = include_str!("secret_form.js");
 
@@ -512,6 +638,21 @@ fn drive(session: &str, tab: i32) {
     DRIVEN.lock().unwrap().insert(session.into(), Driven { tab, url, closed: false });
 }
 
+/// Forgets where each agent's closed tab was, so clearing browsing data
+/// leaves no address for `resolve` to open again. Open tabs keep theirs.
+#[allow(dead_code)] // The app's clear calls it; a server has none.
+pub(super) fn forget_closed() {
+    let sessions: Vec<(String, i32)> = DRIVEN.lock().unwrap().iter().map(|(s, d)| (s.clone(), d.tab)).collect();
+    for (session, tab) in sessions {
+        if tabs_of(&session).iter().any(|t| t.id == tab) {
+            continue;
+        }
+        if let Some(d) = DRIVEN.lock().unwrap().get_mut(&session).filter(|d| d.tab == tab) {
+            d.url.clear();
+        }
+    }
+}
+
 fn closed_by_agent(session: &str, tab: i32) {
     if let Some(d) = DRIVEN.lock().unwrap().get_mut(session).filter(|d| d.tab == tab) {
         d.closed = true;
@@ -535,6 +676,10 @@ fn current(session: &str) -> Option<i32> {
 }
 
 fn driven_tab(session: &str) -> Result<i32, String> {
+    // The one `run` judged: another verb may have moved the agent on since.
+    if let Ok(Some((tab, _))) = GUARD.try_with(|g| *g) {
+        return Ok(tab);
+    }
     current(session).ok_or_else(|| {
         "you have no tab open in this session's browser; `carbon browser open <url>` first".to_string()
     })
@@ -770,6 +915,14 @@ pub async fn run(session: &str, action: BrowserAction, frame: bool) -> Answer {
         }
         current(session)
     };
+    // Ending a recording shows an agent nothing: each frame was judged as it
+    // was taken. Refused here, it would run on over a page kept from it.
+    let guarded = tab.filter(|_| wakes && !matches!(action, BrowserAction::RecordStop { .. }));
+    let since = guarded.and_then(open_since);
+    if let (Some(tab), None) = (guarded, since) {
+        return Err(private(tab));
+    }
+    let guard = guarded.zip(since);
     if let Some(tab) = tab {
         // Claimed before the verb runs: a handed-over tab claimed after would
         // be whichever the reader clicked meanwhile.
@@ -787,7 +940,12 @@ pub async fn run(session: &str, action: BrowserAction, frame: bool) -> Answer {
     let run = NEXT_RUN.fetch_add(1, AtomicOrdering::Relaxed);
     RUN.scope(run, async {
         emit_driven(session, tab, verb.as_deref());
-        let mut answer = perform(session, action).await;
+        let mut answer = GUARD.scope(guard, perform(session, action)).await;
+        // Filled while this ran: what it read may be the password. A tab this
+        // closed has no count left, and nothing to hide.
+        if let Some(tab) = guarded.filter(|tab| open_since(*tab).is_none_or(|now| Some(now) > since)) {
+            answer = Err(private(tab));
+        }
         if input {
             let _ = relayout();
         }
@@ -829,7 +987,7 @@ async fn attach_frame(session: &str, tab: i32, answer: &mut Answer) {
         return;
     }
     let params = json!({ "format": "jpeg", "quality": 80, "optimizeForSpeed": true });
-    let Ok(reply) = cdp(tab, "Page.captureScreenshot", params).await else { return };
+    let Ok(reply) = picture(tab, params).await else { return };
     let Some(shot) = reply["data"].as_str().map(str::to_string) else { return };
     let Ok(Some(jpeg)) = tokio::task::spawn_blocking(move || shrink_frame(&shot)).await else { return };
     let (url, title, _) = tab_state(tab).unwrap_or_default();
@@ -860,6 +1018,9 @@ tokio::task_local! {
     /// The `run` a verb is inside, so a mark made deep in `perform` — a tab
     /// it opened — closes with the rest of that verb's.
     static RUN: u64;
+    /// The tab a verb was let near, and `open_since` as it was then. Nothing it
+    /// sends reaches the tab once that has changed.
+    static GUARD: Option<(i32, u64)>;
 }
 
 /// Tells the pane the agent is acting on `tab`, so the strip can mark it and
@@ -948,7 +1109,10 @@ async fn perform(session: &str, action: BrowserAction) -> Answer {
             };
             let data = tabs
                 .iter()
-                .map(|t| json!({ "id": t.id, "active": Some(t.id) == mine, "url": t.url, "title": t.title, "discarded": t.discarded }))
+                .map(|t| {
+                    let (url, title, _) = tab_state(t.id).unwrap_or_default();
+                    json!({ "id": t.id, "active": Some(t.id) == mine, "url": url, "title": title, "discarded": t.discarded })
+                })
                 .collect();
             Ok((text, Value::Array(data)))
         }
@@ -1180,11 +1344,11 @@ async fn perform(session: &str, action: BrowserAction) -> Answer {
             // recorded goes back to the recording's size rather than the
             // pane's, and resumes once it has repainted there.
             if let Some((_, (rw, rh))) = recorded {
-                let _ = cdp(tab, "Emulation.setDeviceMetricsOverride", metrics(rw, rh)).await;
+                put_back(tab, "Emulation.setDeviceMetricsOverride", metrics(rw, rh)).await;
                 tokio::time::sleep(SETTLE).await;
                 set_paused(session, false);
             } else {
-                let _ = cdp(tab, "Emulation.clearDeviceMetricsOverride", json!({})).await;
+                put_back(tab, "Emulation.clearDeviceMetricsOverride", json!({})).await;
             }
             if let Some(shot) = shot {
                 uncover(session, tab, shot).await;
@@ -1363,11 +1527,17 @@ pub(super) fn annotations_dir(session: &str) -> PathBuf {
     browser_dir().join("annotations").join(session)
 }
 
+/// Gives a page its size back, whatever it shows by now. Outside the guard,
+/// which would leave a page filled in meanwhile at a size nobody asked for.
+async fn put_back(tab: i32, method: &str, size: Value) {
+    let _ = GUARD.scope(None, cdp(tab, method, size)).await;
+}
+
 /// Puts the tab back the way a recording found it: the override off, the
 /// view unparked, and the pane's shutter closed once the page has repainted
 /// at the pane's size, or the reader is handed the recording's layout.
 async fn end_recording(session: &str, tab: i32, shot: u64) {
-    let _ = cdp(tab, "Emulation.clearDeviceMetricsOverride", json!({})).await;
+    put_back(tab, "Emulation.clearDeviceMetricsOverride", json!({})).await;
     let _ = relayout();
     tokio::time::sleep(SETTLE).await;
     emit_recording(session, tab, false);
@@ -1403,7 +1573,7 @@ async fn capture(tab: i32, w: u32, h: u32, full: bool) -> Result<Vec<u8>, String
         params["captureBeyondViewport"] = json!(true);
         params["clip"] = json!({ "x": 0, "y": 0, "width": size["w"], "height": size["h"], "scale": 1 });
     }
-    let reply = cdp(tab, "Page.captureScreenshot", params).await?;
+    let reply = picture(tab, params).await?;
     let data = reply["data"].as_str().ok_or("no image came back")?;
     base64::engine::general_purpose::STANDARD
         .decode(data)
@@ -1786,6 +1956,18 @@ mod tests {
                 "{name} drifted from VIEWPORT_PRESETS"
             );
         }
+    }
+
+    /// Chromium draws its own controls with `user-agent` roots, on every page.
+    #[test]
+    fn a_closed_root_is_found_however_deep() {
+        let root = |kind: &str, inner: Value| json!({ "nodeName": "DIV", "shadowRoots": [{ "shadowRootType": kind, "children": [inner] }] });
+        let page = |inner: Value| json!({ "nodeName": "#document", "children": [{ "nodeName": "HTML", "children": [{ "nodeName": "P" }, inner] }] });
+        assert!(!has_closed_root(&page(json!({ "nodeName": "P" }))));
+        assert!(!has_closed_root(&page(root("user-agent", json!({})))));
+        assert!(!has_closed_root(&page(root("open", json!({})))));
+        assert!(has_closed_root(&page(root("closed", json!({})))));
+        assert!(has_closed_root(&page(root("open", root("closed", json!({}))))));
     }
 }
 
