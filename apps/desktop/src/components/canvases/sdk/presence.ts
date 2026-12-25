@@ -1,4 +1,5 @@
 import type { Document } from "../document";
+import { same } from "../draftMerge";
 
 /** One stop of an agent's cursor: the layer it visits, the skeletons that fill in when it leaves, and how long it stays. */
 export type Visit = { id: string; reveal: string[]; dwell: number };
@@ -23,6 +24,14 @@ export function draftChanges(before: Document, after: Document): { added: string
     else if (was !== layer && JSON.stringify(was) !== JSON.stringify(layer)) changed.push(layer.id);
   }
   return { added, changed };
+}
+
+/** Leaves out what the reader changed beside the draft, or the agent's cursor would visit their work as its own. */
+export function onlyDrafted({ added, changed }: ReturnType<typeof draftChanges>, saved: Document, draft: Document) {
+  if (!added.length && !changed.length) return { added, changed };
+  const [was, now] = [saved, draft].map((doc) => new Map(doc.elements.map((l) => [l.id, l])));
+  const drafted = (id: string) => !same(was.get(id), now.get(id));
+  return { added: added.filter(drafted), changed: changed.filter(drafted) };
 }
 
 /**
