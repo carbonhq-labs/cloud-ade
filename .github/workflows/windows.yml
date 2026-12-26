@@ -54,7 +54,9 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      - uses: Swatinem/rust-cache@v2
+      # 2.9.3 deletes every cached crate older than a week as soon as Cargo.toml
+      # or the lockfile changes, and the whole tree compiles again.
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: apps/desktop/src-tauri
           cache-on-failure: true
@@ -106,7 +108,7 @@ jobs:
         if: steps.setup.outputs.cache-hit != 'true'
         with:
           arch: x64
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         if: steps.setup.outputs.cache-hit != 'true'
         with:
           shared-key: windows-installer
