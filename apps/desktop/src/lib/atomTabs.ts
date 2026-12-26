@@ -27,6 +27,10 @@ export type AtomsView =
 
 export const ATOMS_INBOX: AtomsView = { kind: "board", route: { kind: "inbox" } };
 
+/// Whether a view has nothing to show while Board is off. A New tab with no Atom
+/// opens everything in the Board's own tools.
+export const needsBoard = (view: AtomsView): boolean => view.kind === "board" || (view.kind === "new" && !view.atomId);
+
 export type ViewHistory = { stack: AtomsView[]; index: number };
 export type AtomsTab = { id: string; history: ViewHistory };
 export type AtomsTabsState = { tabs: AtomsTab[]; active: string };
@@ -117,6 +121,14 @@ export function closeTab(state: AtomsTabsState, id: string): AtomsTabsState {
   const tabs = state.tabs.filter((t) => t.id !== id);
   if (state.active !== id) return { ...state, tabs };
   return { tabs, active: (tabs[at] ?? tabs[at - 1]).id };
+}
+
+/// The row without the tabs that need Board, which is off. With no other tab
+/// left it stays as it is, and the page is what closes.
+export function withoutBoard(state: AtomsTabsState): AtomsTabsState {
+  const tabs = state.tabs.filter((t) => !needsBoard(viewOf(t)));
+  if (!tabs.length || tabs.length === state.tabs.length) return state;
+  return { tabs, active: tabs.some((t) => t.id === state.active) ? state.active : tabs[0].id };
 }
 
 export function moveTab(state: AtomsTabsState, id: string, to: number): AtomsTabsState {

@@ -220,7 +220,7 @@ pub async fn run(port: u16) -> Result<()> {
     if let Err(error) = crate::automations::start(&home, sink.clone()).await {
         eprintln!("[automations startup] {error:#}");
     }
-    if let Err(error) = crate::board::start(&home, sink.clone()).await {
+    if let Err(error) = crate::board::start(&home, sink.clone(), crate::settings::read().await.board_enabled).await {
         eprintln!("[board startup] {error:#}");
     }
     if let Err(error) = crate::atoms::start(&home, sink.clone()).await {
@@ -274,7 +274,7 @@ pub async fn run_desktop() -> Result<()> {
     if let Err(error) = crate::automations::start(&home, sink.clone()).await {
         eprintln!("[automations startup] {error:#}");
     }
-    if let Err(error) = crate::board::start(&home, sink.clone()).await {
+    if let Err(error) = crate::board::start(&home, sink.clone(), crate::settings::read().await.board_enabled).await {
         eprintln!("[board startup] {error:#}");
     }
     if let Err(error) = crate::atoms::start(&home, sink.clone()).await {
@@ -1564,6 +1564,8 @@ async fn dispatch_agents(cmd: &str, args: Value, sink: Sink) -> Result<Value, Va
         delete_automation(id: String) => crate::automations::delete(id).await;
         run_automation(id: String) => crate::automations::run_now(id, sink).await;
         draft_automation(session_id: String) => crate::automations::draft(session_id).await;
+        board_enabled() => crate::board::enabled().await;
+        board_set_enabled(on: bool) => crate::board::set_enabled(on).await;
         board_status() => crate::board::status().await;
         board_issue_token(name: String, guest: Option<bool>) => crate::board::issue_token(name, guest).await;
         board_revoke_token(id: String) => crate::board::revoke_token(id).await;
@@ -1983,7 +1985,7 @@ mod tests {
         let (_client, mut events) = hub.subscribe(false);
         let _ = events.try_recv().unwrap();
         assert_eq!(dispatch("board_overview", Value::Null, sink.clone(), None, false).await.unwrap()["state"], "off");
-        crate::board::start(&home, sink.clone()).await.unwrap();
+        crate::board::start(&home, sink.clone(), true).await.unwrap();
 
         async fn call(sink: &Sink, name: &str, args: Value) -> Value {
             dispatch(name, args, sink.clone(), None, false).await.unwrap()
@@ -2074,6 +2076,27 @@ mod tests {
         assert_eq!(call(&sink, "board_overview", Value::Null).await["owner"]["name"], "Ada Byron");
         let refused = dispatch("board_owner_profile_set", json!({ "name": "x".repeat(81) }), sink.clone(), None, false).await.unwrap_err();
         assert_eq!(refused, "name: at most 80 characters");
+
+        // Off, every door is shut while the profile stays; on again, all of it is back.
+        assert_eq!(call(&sink, "board_enabled", Value::Null).await, true);
+        crate::board::switch(false).await.unwrap();
+        assert_eq!(call(&sink, "board_enabled", Value::Null).await, false);
+        let off = call(&sink, "board_overview", Value::Null).await;
+        assert_eq!((&off["state"], &off["channels"], &off["owner"]["name"]), (&json!("off"), &json!([]), &json!("Ada Byron")));
+        assert_eq!(call(&sink, "board_status", Value::Null).await["on"], false);
+        for (cmd, args) in [
+            ("board_post", json!({ "channel": "releases", "text": "hi" })),
+            ("board_thread", json!({ "id": root })),
+            ("board_retry_task", json!({ "id": root })),
+            ("board_channel", json!({ "channel": "releases" })),
+        ] {
+            let refused = dispatch(cmd, args, sink.clone(), None, false).await.unwrap_err();
+            assert!(refused.as_str().is_some_and(|e| e.contains("Settings → Experiments")), "{cmd}: {refused}");
+        }
+        assert_eq!(call(&sink, "board_owner_profile_set", profile.clone()).await, profile);
+        crate::board::switch(true).await.unwrap();
+        assert_eq!(call(&sink, "board_overview", Value::Null).await["state"], "on");
+        assert_eq!(call(&sink, "board_thread", json!({ "id": root })).await["root"]["id"], root);
 
         let log = std::fs::read_to_string(home.join("board/log.jsonl")).unwrap();
         assert!(!log.contains("board_changed"));

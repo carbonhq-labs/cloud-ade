@@ -1,7 +1,7 @@
 //! `carbon routine`: an Atom's own routines from the command line, over the same
 //! store the Atoms page saves to.
 
-use super::{board, BoardTrigger, Routine, RoutineSpec, Subject};
+use super::{BoardTrigger, Routine, RoutineSpec, Subject};
 use crate::{
     automations::{describe, find_named, local_timezone, name_from, parse_schedule},
     events::ApprovalPolicy,
@@ -110,7 +110,9 @@ pub(super) fn allow_check(mode: Option<ApprovalPolicy>, spec: &RoutineSpec) -> R
 
 /// Refused here, since a routine on a Board that is off saves fine and never runs.
 fn board_is_on(fields: &RoutineFields) -> Result<()> {
-    ensure!(fields.board.is_none() || board::backend().is_some(), "Carbon Board is off on this server.");
+    if fields.board.is_some() {
+        crate::board::board()?;
+    }
     Ok(())
 }
 

@@ -12,6 +12,7 @@ import { useChromium } from "@/lib/browser";
 import { DIGIT_CHORDS } from "@/lib/digitChords";
 import { FONT_SLOTS } from "@/lib/fontSize";
 import { BUILTIN_HANDOFF } from "@/lib/handoff";
+import { useBoardEnabled } from "@/lib/board/enabled";
 import { INTEGRATIONS } from "@/lib/integrationCatalog";
 import { hasPrivateWorkflows, localOnlyBuild, managedCloud, useCloudAccount } from "@/lib/workspaceCloud";
 import { useServers } from "@/lib/servers";
@@ -30,7 +31,7 @@ export const SETTINGS_TABS = [
   { id: "personalProfile", label: "Profile", Icon: CircleUser, group: "", rows: ["Profile picture", "Name"] },
   { id: "security", label: "Security", Icon: Shield, group: "", rows: ["Sign-in methods", "Sessions", "Password"] },
   { id: "referrals", label: "Referrals", Icon: Gift, group: "", rows: ["Referral link", "Invite by email", "History"] },
-  { id: "experiments", label: "Experiments", Icon: FlaskConical, group: "", rows: ["Updates", "Check for updates", "Beta updates", "120 Hz rendering"] },
+  { id: "experiments", label: "Experiments", Icon: FlaskConical, group: "", rows: ["Updates", "Check for updates", "Beta updates", "Board", "120 Hz rendering"] },
   { id: "notifications", label: "Notifications", Icon: Bell, group: "", rows: ["This device", "Slack", "Email", "Desktop notifications", "Task titles", "In-app alerts", "Task sound", "Custom sound", "Task finished", "Needs input", "Local tasks", "Remote tasks"] },
   { id: "shortcuts", label: "Shortcuts", Icon: Keyboard, group: "", rows: ["Search shortcuts"] },
   { id: "composer", label: "Composer", Icon: MessageSquareText, group: "", rows: ["During a turn", "Enter", "Alt / Option + Enter", "Quick actions", ...BUILTIN_HANDOFF.map(b => b.label), "Add button"] },
@@ -122,13 +123,14 @@ type PickResult = (tab: SettingsTab, row?: string) => void;
 function Results({ query, onPick }: { query: string; onPick: PickResult }) {
   const preview = useWorkspacePreview();
   const { pagesEnabled } = useFeatureFlags();
+  const boardOn = useBoardEnabled();
   const servers = useServers();
   const chromium = useChromium();
   const terms = query.toLowerCase().split(/\s+/);
   const matches = (text: string) => terms.every(term => text.toLowerCase().includes(term));
   const { w, overview } = useCloudAccount(true);
   const results = useVisibleSettingsTabs().flatMap(page => {
-    const rows: string[] = page.rows.filter(row => (!localOnlyBuild || !HOSTED_ROWS.has(row)) && (!BROWSER_ROWS.has(row) || chromium) && (!MAC_BROWSER_ROWS.has(row) || IS_MAC));
+    const rows: string[] = page.rows.filter(row => (!localOnlyBuild || !HOSTED_ROWS.has(row)) && (!BROWSER_ROWS.has(row) || chromium) && (!MAC_BROWSER_ROWS.has(row) || IS_MAC) && (boardOn || row !== "Carbon Board"));
     if (page.id === "personalProfile" && managedCloud) {
       rows.push("My account");
       if (overview) rows.push("Display name", "Email", "User ID", "Log out");
@@ -161,6 +163,7 @@ function Results({ query, onPick }: { query: string; onPick: PickResult }) {
       rows.push(...SHORTCUT_GROUPS);
       for (const { id, label } of SHORTCUTS) {
         if (preview?.demo && id === "crew.toggle") continue;
+        if (!boardOn && id === "atoms.open") continue;
         if (pagesEnabled || (id !== "spaces.open" && id !== "page.new")) rows.push(label);
       }
       rows.push(...DIGIT_CHORDS.map(c => c.label));

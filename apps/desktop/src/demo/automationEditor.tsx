@@ -1,3 +1,4 @@
+import { setBoardEnabled } from "@/lib/board/enabled";
 import { useState } from "react";
 import ReactDOM from "react-dom/client";
 import AutomationEditor from "@/components/automations/AutomationEditor";
@@ -95,4 +96,6 @@ function Demo() {
   );
 }
 
+// Board is an experiment, off until switched on.
+void setBoardEnabled(true, []).catch(() => {});
 ReactDOM.createRoot(document.getElementById("root")!).render(<Demo />);

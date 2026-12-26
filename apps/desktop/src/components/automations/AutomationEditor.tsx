@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { AGENT_NAMES } from "@/components/settings/agentConfig";
 import { useAgentAvailability } from "@/hooks/useAgentAvailability";
+import { useBoardEnabled } from "@/lib/board/enabled";
 import { displayPath, invoke } from "@/lib/transport";
 import { EFFORT_LABELS } from "@/lib/model";
 import { honoursMode } from "@/lib/permission";
@@ -238,6 +239,7 @@ export default function AutomationEditor({
     };
   }, [prefill, server]);
   const board = spec.board ?? null;
+  const boardOn = useBoardEnabled();
   const readers = useBoardChannel(board?.channel ?? "", server);
   const [allow, setAllow] = useState(false);
   const offered = stances.filter((s) => spec.harness && honoursMode(spec.harness, s.id));
@@ -492,7 +494,7 @@ export default function AutomationEditor({
                   compact
                   label="Trigger"
                   selected={board ? "Board" : "Schedule"}
-                  options={["Schedule", "Board"]}
+                  options={boardOn || board ? ["Schedule", "Board"] : ["Schedule"]}
                   onPick={(source) => {
                     if (board && source === "Schedule") {
                       savedBoard.current = board;

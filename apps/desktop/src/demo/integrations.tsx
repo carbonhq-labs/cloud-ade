@@ -1,3 +1,4 @@
+import { setBoardEnabled } from "@/lib/board/enabled";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -113,4 +114,6 @@ function Demo() {
   );
 }
 
+// Board is an experiment, off until switched on.
+void setBoardEnabled(true, []).catch(() => {});
 createRoot(document.getElementById("root")!).render(<TooltipProvider><Demo /></TooltipProvider>);

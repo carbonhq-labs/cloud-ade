@@ -15,6 +15,7 @@ import Spinner from "@/components/ui/spinner";
 import type { useIntegrations } from "@/hooks/useIntegrations";
 import { useMcpLogin } from "@/hooks/useMcpLogin";
 import { useMcpServers } from "@/hooks/useMcpServers";
+import { useBoardEnabled } from "@/lib/board/enabled";
 import { appFor, CALLBACK_URL, CATEGORIES, findServer, INTEGRATIONS, matchIntegrations, serverFor, serviceOf, withKey, type Service } from "@/lib/integrationCatalog";
 import { invoke, listen, LOCAL } from "@/lib/transport";
 import { cn } from "@/lib/utils";
@@ -183,10 +184,11 @@ export function IntegrationsList({ integrations, query, onQuery, opened, reveal,
 }) {
   const mcp = useMcpTools();
   const board = useBoardOn();
+  const boardEnabled = useBoardEnabled();
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => { if (reveal) onQuery(""); }, [reveal, onQuery]);
 
-  const rows = matchIntegrations(INTEGRATIONS, query).map(item => {
+  const rows = matchIntegrations(INTEGRATIONS, query).filter(item => boardEnabled || item.id !== "board").map(item => {
     const service = serviceOf(item.id);
     if (service) {
       const state = mcp.state(service);

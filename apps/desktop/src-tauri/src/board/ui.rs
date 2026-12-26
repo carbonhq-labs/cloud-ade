@@ -955,7 +955,12 @@ fn answer_id(answer: &Value, key: &str) -> Result<String> {
 }
 
 fn engine() -> Result<std::sync::Arc<Engine>> {
-    super::engine().context("Carbon Board is unavailable. Check the Carbon server log.")
+    Ok(super::service()?.engine.clone())
+}
+
+/// For the user's profile, which the whole app shows whether or not Board is on.
+fn kept_engine() -> Result<std::sync::Arc<Engine>> {
+    Ok(super::kept()?.engine.clone())
 }
 
 fn with_view<T>(
@@ -971,11 +976,14 @@ fn with_view<T>(
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub(crate) async fn board_overview() -> Result<Value, Fail> {
     let empty = |state, owner| json!({ "state": state, "owner": owner, "channels": [], "counts": { "inbox": 0, "threads": 0, "mentions": 0, "tasks": 0 } });
+    if let Some(engine) = super::kept_engine().filter(|_| super::is_off()) {
+        return Ok(empty("off", engine.owner_view()));
+    }
     let Some(engine) = super::engine() else {
         // No board, so no saved profile to read: the owner as the login names them.
         let owner = super::profile::owner_view(&Principal::owner(), &Default::default());
         let empty = |state| empty(state, owner.clone());
-        let Some(error) = super::start_error() else {
+        let Some(error) = super::start_error().filter(|_| !super::is_off()) else {
             return Ok(empty("off"));
         };
         let mut overview = empty("error");
@@ -996,7 +1004,7 @@ pub(crate) async fn board_overview() -> Result<Value, Fail> {
 /// The Board owner's saved profile, `{ name, avatar }`, for Settings to edit.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub(crate) async fn board_owner_profile() -> Result<super::profile::Profile, Fail> {
-    Ok(engine()?.owner_profile())
+    Ok(kept_engine()?.owner_profile())
 }
 
 /// Saves the owner's profile as the owner acting directly, and pushes it to every client.
@@ -1005,7 +1013,7 @@ pub(crate) async fn board_owner_profile_set(
     name: String,
     avatar: Option<String>,
 ) -> Result<super::profile::Profile, Fail> {
-    let engine = engine()?;
+    let engine = kept_engine()?;
     let owner = Caller::new(engine.owner.clone(), None);
     Ok(engine
         .set_owner_profile(&owner, &json!({ "name": name, "avatar": avatar }))
@@ -1016,7 +1024,7 @@ pub(crate) async fn board_owner_profile_set(
 /// answers `{ adopted, owner }`, so a one-time move never overwrites or revives one.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub(crate) async fn board_owner_profile_adopt(name: String, avatar: Option<String>) -> Result<Value, Fail> {
-    let engine = engine()?;
+    let engine = kept_engine()?;
     let owner = Caller::new(engine.owner.clone(), None);
     let (adopted, _) = engine
         .adopt_owner_profile(&owner, &json!({ "name": name, "avatar": avatar }))

@@ -1,8 +1,8 @@
 //! Carbon Board, kept by the Carbon server itself: the store and its HTTP API,
 //! and on top of them the listener that follows each Board-triggered
 //! automation's channel, the worker that claims tasks, and the settler that
-//! answers on the board once a run ends. Always on, offline, and running while
-//! the app is closed. See docs/board.md.
+//! answers on the board once a run ends. Offline, and running while the app is
+//! closed. An experiment, off until Settings turns it on. See docs/board.md.
 #[path = "access.rs"]
 pub(crate) mod access;
 #[path = "archive.rs"]
@@ -32,7 +32,7 @@ pub(crate) mod ui;
 mod writes;
 
 use crate::{automations, sink::Sink, store, Fail};
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, bail, ensure, Context, Result};
 use backend::{organization, Board, Filters, Native, Outcome};
 use engine::Engine;
 use serde::{Deserialize, Serialize};
@@ -43,7 +43,7 @@ use std::{
     sync::{Arc, LazyLock, Mutex, OnceLock},
     time::Duration,
 };
-use tokio::{sync::Notify, task::JoinHandle};
+use tokio::{sync::{watch, Notify}, task::JoinHandle};
 use trigger::{Mode, Trigger};
 
 pub const CHANGED: &str = "board_changed";
@@ -69,6 +69,21 @@ static START_ERROR: OnceLock<String> = OnceLock::new();
 pub(super) fn start_error() -> Option<&'static str> {
     START_ERROR.get().map(String::as_str)
 }
+/// Settings → Experiments' switch, turned over. Off, nothing runs on the board and
+/// every door to it is shut, but the store stays open: the user's profile, a deleted
+/// Atom's channel and a run already under way still need it ([`kept`]).
+static OFF: LazyLock<watch::Sender<bool>> = LazyLock::new(|| watch::Sender::new(false));
+const OFF_MESSAGE: &str = "Carbon Board is off on this server. Turn it on in Settings → Experiments.";
+
+pub(crate) fn is_off() -> bool {
+    *OFF.borrow()
+}
+
+/// Returns once Board is turned off, which ends a client's open connection.
+async fn until_off() {
+    let _ = OFF.subscribe().wait_for(|off| *off).await;
+}
+
 static RECONCILE: LazyLock<Notify> = LazyLock::new(Notify::new);
 static SETTLE: LazyLock<Notify> = LazyLock::new(Notify::new);
 
@@ -88,13 +103,29 @@ fn runtime() -> std::sync::MutexGuard<'static, Runtime> {
     RUNTIME.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn service() -> Result<&'static Service> {
+/// The store whether or not Board is on.
+fn kept() -> Result<&'static Service> {
     SERVICE.get().context("Carbon Board could not start. Check the Carbon server log.")
 }
 
-/// The board this server keeps, for the HTTP API.
+fn service() -> Result<&'static Service> {
+    ensure!(!is_off(), OFF_MESSAGE);
+    kept()
+}
+
+/// The board this server keeps, for the HTTP API. `None` while Board is off.
 pub(crate) fn engine() -> Option<Arc<Engine>> {
+    kept_engine().filter(|_| !is_off())
+}
+
+/// [`engine`] whether or not Board is on, for what outlives the switch.
+pub(crate) fn kept_engine() -> Option<Arc<Engine>> {
     SERVICE.get().map(|s| s.engine.clone())
+}
+
+/// [`board`] whether or not Board is on, to close what was opened while it was.
+pub(crate) fn kept_board() -> Result<Arc<Native>> {
+    Ok(kept()?.board.clone())
 }
 
 /// Refreshes views when the scheduler saves a run already linked to a post.
@@ -110,6 +141,7 @@ pub(crate) fn board() -> Result<Arc<Native>> {
 }
 
 pub(crate) fn for_channel(path: &str) -> Result<Arc<dyn Board>> {
+    ensure!(!is_off(), OFF_MESSAGE);
     if let Some(shared) = organization::for_channel(path) { return Ok(Arc::new(shared)); }
     Ok(board()?)
 }
@@ -131,7 +163,9 @@ impl Service {
 
 /// Opens the board under `<home>/board` and starts the supervisor, the settler
 /// and the lease sweeper. Runs after automations, whose runs and cursors it reads.
-pub(crate) async fn start(home: &Path, sink: Sink) -> Result<()> {
+/// `on` is the saved switch.
+pub(crate) async fn start(home: &Path, sink: Sink, on: bool) -> Result<()> {
+    OFF.send_replace(!on);
     let opened = async {
         let saved: Saved = store::read_json(&path(home)).await?;
         let engine = Engine::open(&home.join("board"), access::Principal::owner())?;
@@ -149,9 +183,12 @@ pub(crate) async fn start(home: &Path, sink: Sink) -> Result<()> {
         .map_err(|_| anyhow!("Board already started"))?;
     tokio::spawn(async move {
         loop {
-            engine.sweep();
-            for path in archive::sweep(&engine).await {
-                archive::forget(&path).await;
+            // Off, an archived channel cannot be restored, so none is removed either.
+            if !is_off() {
+                engine.sweep();
+                for path in archive::sweep(&engine).await {
+                    archive::forget(&path).await;
+                }
             }
             tokio::time::sleep(Duration::from_secs(5)).await;
         }
@@ -177,6 +214,42 @@ pub(crate) async fn start(home: &Path, sink: Sink) -> Result<()> {
     Ok(())
 }
 
+/// Whether Board is on, as Settings → Experiments shows it.
+pub(crate) async fn enabled() -> Result<bool, Fail> {
+    Ok(!is_off())
+}
+
+/// Saves the switch and starts or stops Board with it.
+pub(crate) async fn set_enabled(on: bool) -> Result<(), Fail> {
+    static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _turn = TURN.lock().await;
+    crate::settings::update(|s| s.board_enabled = on).await?;
+    Ok(switch(on).await?)
+}
+
+/// Starts or stops Board. What was posted while it was off starts nothing, as
+/// resuming one paused automation already works.
+pub(crate) async fn switch(on: bool) -> Result<()> {
+    if on == !is_off() {
+        return Ok(());
+    }
+    if on {
+        automations::skip_missed().await?;
+        crate::atoms::board::skip_missed().await?;
+    }
+    OFF.send_replace(!on);
+    reconcile();
+    crate::atoms::board::reconcile();
+    if on {
+        settle_soon();
+        tokio::spawn(automations::resume_board_queue());
+    }
+    if let Some(engine) = kept_engine() {
+        engine.changed([]);
+    }
+    Ok(())
+}
+
 /// Asks the supervisor to match what runs to the automations.
 pub(crate) fn reconcile() {
     RECONCILE.notify_one();
@@ -189,6 +262,9 @@ pub(crate) fn settle_soon() {
 
 /// The listener's state for one automation, for the Automations page.
 pub(crate) fn live(id: &str) -> Value {
+    if is_off() {
+        return json!({ "state": "off" });
+    }
     runtime().live.get(id).cloned().unwrap_or_else(|| json!({ "state": "starting" }))
 }
 
@@ -197,7 +273,7 @@ fn set_live(id: &str, state: &str, detail: Option<String>) {
 }
 
 async fn supervise() {
-    let subs = automations::subscriptions().await;
+    let subs = if is_off() { vec![] } else { automations::subscriptions().await };
     let mut rt = runtime();
     let wanted: HashMap<String, String> = subs.iter().map(|s| {
         let connection = organization::for_channel(&s.trigger.channel).map(|b| b.connection());
@@ -324,7 +400,7 @@ async fn renew(board: Arc<dyn Board>, task: String, lease: backend::Lease, sessi
         if let Err(error) = automations::lose_lease(&session).await {
             eprintln!("[board renew] task {task}: {error:#}");
         }
-        if let Ok(service) = service() {
+        if let Ok(service) = kept() {
             if let Err(error) = crate::session::manager().interrupt(&session, &service.sink).await {
                 eprintln!("[board renew] stopping {session}: {error:#}");
             }
@@ -445,14 +521,15 @@ async fn lift_hold(board: &dyn Board, task: &str, run_id: &str) -> Result<&'stat
 /// after being told who does.
 pub(crate) async fn may_post(board: &dyn Board, channel: &str) -> Result<bool> {
     if board.scope().is_some() { return Ok(true); }
-    if service()?.saved.lock().await.allowed.iter().any(|c| c == channel) {
+    if kept()?.saved.lock().await.allowed.iter().any(|c| c == channel) {
         return Ok(true);
     }
     Ok(board.readers(channel).await?.is_empty())
 }
 
 fn settlement_board(scope: Option<&str>) -> Result<Arc<dyn Board>> {
-    let Some(scope) = scope else { return Ok(board()?) };
+    // Not `board`: a run that began before Board went off still answers for its task.
+    let Some(scope) = scope else { return Ok(kept_board()?) };
     let active = organization::active().filter(|b| b.scope() == scope).context("Waiting for the original organization.")?;
     Ok(Arc::new(active))
 }
@@ -462,6 +539,9 @@ async fn settle_all() {
         if let Err(error) = settle(&run).await {
             eprintln!("[board settle] run {}: {error:#}", run.run_id);
         }
+    }
+    if is_off() {
+        return;
     }
     // A hold lifted on Board, or by a Retry whose own record never landed, frees its run.
     for (run_id, task, scope) in automations::held_runs().await {
@@ -606,6 +686,9 @@ pub(crate) struct Status {
 
 /// What Settings → Integrations draws.
 pub(crate) async fn status() -> Result<Status, Fail> {
+    if is_off() {
+        return Ok(Status { on: false, url: None, channels: 0, following: 0, working: 0, tokens: vec![] });
+    }
     let service = service()?;
     let channels = service.engine.lock().channels.len();
     let tokens = service

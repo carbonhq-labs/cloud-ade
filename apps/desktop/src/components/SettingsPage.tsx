@@ -11,6 +11,7 @@ import ProjectsSettings, { type ProjectActions } from "./settings/ProjectsSettin
 import AgentPreferences from "./settings/AgentPreferences";
 import ImportSettings from "./settings/ImportSettings";
 import ThreadsSettings from "./settings/ThreadsSettings";
+import BoardExperimentRow from "./settings/BoardExperimentRow";
 import { IntegrationHeading, IntegrationPage, IntegrationsList } from "./settings/IntegrationsSettings";
 import { InterfaceSettings, DesktopSettings } from "./settings/GeneralSettings";
 import { InputSettings, NotificationSettings } from "@/components/settings/TaskPreferences";
@@ -252,6 +253,7 @@ export default function SettingsPage({
                   onCheckedChange={onBetaUpdatesChange}
                 />
               </SettingRow>
+              <BoardExperimentRow />
               <RefreshRateRow />
           </Section>
         </>,

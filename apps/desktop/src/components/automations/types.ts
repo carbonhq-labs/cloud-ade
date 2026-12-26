@@ -52,7 +52,7 @@ export type BoardState = {
 
 /** The listener's state on the server, for this page alone. */
 export type BoardLive = {
-  state: "starting" | "following" | "waiting" | "working" | "error" | "disconnected";
+  state: "off" | "starting" | "following" | "waiting" | "working" | "error" | "disconnected";
   detail?: string | null;
 };
 

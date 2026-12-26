@@ -32,6 +32,7 @@ import {
   tabShowing,
   viewKey,
   viewOf,
+  withoutBoard,
   type AtomsClick,
   type AtomsTabsState,
   type AtomsView,
@@ -108,6 +109,16 @@ describe("Atoms tabs", () => {
     expect(closeTab(activate(s, "b"), "b").active).toBe("a");
   });
 
+  it("lose the tabs that need Board while it is off, unless nothing else is open", () => {
+    const board = initialTabs();
+    expect(withoutBoard(board)).toBe(board);
+    const thread: AtomsView = { kind: "task", sessionId: "s1" };
+    const mixed = openTab(openTab(board, thread), { kind: "new" });
+    const left = withoutBoard(mixed);
+    expect(left.tabs.map((t) => viewOf(t))).toEqual([thread]);
+    expect(activeView(left)).toEqual(thread);
+    expect(withoutBoard(left)).toBe(left);
+  });
   it("move, and keep the same state when nothing moved", () => {
     const s = openTab(openTab(initialTabs(), atom("a"), false, "a"), atom("b"), false, "b");
     expect(moveTab(s, "b", 0).tabs.map((t) => t.id)[0]).toBe("b");

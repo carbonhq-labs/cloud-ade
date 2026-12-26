@@ -357,7 +357,7 @@ fn plain_name(id: &str) -> bool {
 /// Refuses to follow or resume anything on a channel that sits in Archived.
 pub(crate) fn refuse_archived(channel: &str) -> anyhow::Result<()> {
     if super::backend::organization::for_channel(channel).is_some() { return Ok(()) }
-    refuse_archived_in(super::engine().as_deref(), channel)
+    refuse_archived_in(super::kept_engine().as_deref(), channel)
 }
 
 /// [`refuse_archived`] against a given board, so a test can hand it a scratch one.
@@ -645,7 +645,7 @@ async fn move_with(engine: &Engine, deps: &dyn Dependents, caller: &Caller, path
 /// channel and records it in two steps, and an archive landing between them would
 /// otherwise leave a live Atom on its own archived channel.
 pub(crate) async fn assign_channel<T>(path: &str, record: impl std::future::Future<Output = anyhow::Result<T>>) -> anyhow::Result<T> {
-    match super::engine() {
+    match super::kept_engine() {
         Some(engine) => assign_with(&engine, &Stores, path, record).await,
         None => record.await,
     }

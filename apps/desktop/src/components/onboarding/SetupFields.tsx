@@ -37,7 +37,7 @@ export function Profile({ profile, change, loading, setLoading }: {
     }
   }
   return <>
-    <Heading title="Set up your profile">This is how you’ll appear on Board.</Heading>
+    <Heading title="Set up your profile">This is how you’ll appear in Carbon.</Heading>
     <ProfileAvatar {...profile} size={100} className="mx-auto ring-1 ring-border ring-offset-8 ring-offset-background" />
     <div className="mt-5 mb-6 flex items-center justify-center gap-2">
       <label className="cursor-pointer rounded-full px-3 py-1 text-[13px] hover:bg-muted focus-within:ring-2">

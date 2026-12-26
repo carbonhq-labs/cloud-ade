@@ -1,3 +1,4 @@
+import { setBoardEnabled } from "@/lib/board/enabled";
 import { useEffect, useRef, useState } from "react";
 import ReactDOM from "react-dom/client";
 
@@ -359,4 +360,6 @@ function Demo() {
   );
 }
 
+// Board is an experiment, off until switched on.
+void setBoardEnabled(true, []).catch(() => {});
 ReactDOM.createRoot(document.getElementById("root")!).render(<Demo />);
