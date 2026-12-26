@@ -16,7 +16,7 @@ export default function BoardExperimentRow() {
     setError("");
     try {
       const missed = await setBoardEnabled(next, others);
-      if (missed.length) setError(`Couldn’t turn it ${next ? "on" : "off"} on ${missed.map(serverName).join(", ")}.`);
+      if (missed.length) setError(`Couldn’t turn it ${next ? "on" : "off"} on ${missed.map(serverName).join(", ")}. Carbon tries again when it reconnects.`);
     } catch {
       setError("Couldn’t save the setting. Try again.");
     } finally {

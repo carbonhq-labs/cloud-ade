@@ -1704,6 +1704,8 @@ function App() {
   // ⌘-click and middle-click mean "new tab" on this page alone, and not under
   // Settings drawn over it; elsewhere they keep whatever they did before.
   useEffect(() => (atomsOpen && !settingsOpen ? installNewTabIntent() : undefined), [atomsOpen, settingsOpen]);
+  /// The last tab stays, except with Board off, which has no Inbox to fall back on.
+  const atomsTabsClose = atomsTabs.tabs.length > 1 || !boardOn;
   const closeAtomsTab = (id: string) => {
     if (id === atomsTabs.active) clearBoardSelection();
     if (!boardOn && atomsTabs.tabs.length === 1) {
@@ -2974,10 +2976,10 @@ function App() {
   const rowTabOnScreen =
     fullBrowserOpen || (!issuesOpen && !!selectedSessionId && viewTab !== "chat");
   // On the Atoms page ⌘W closes what is lit, then the Atoms tab itself, as a
-  // browser's does; the last tab stays. On an Atom's chat the Atom's views
+  // browser's does (`atomsTabsClose`). On an Atom's chat the Atom's views
   // close here and its Browser in `AtomTools`, whose gate never holds while a
   // view is up, so one press closes one thing.
-  const atomsTabClosable = atomsOpen && !settingsOpen && (atomsTabs.tabs.length > 1 || !boardOn);
+  const atomsTabClosable = atomsOpen && !settingsOpen && atomsTabsClose;
   const atomTaskClosable = atomsTabClosable && !boardShown && atomsView.kind === "task";
   const atomFullClosable = atomChatOpen && !settingsOpen && (atomFullView || boardShown || newTabShown);
   useHotkey("tab.close", () => {
@@ -4347,6 +4349,10 @@ function App() {
         close={() => (closeLitAtomsTab ? closeLitAtomsTab() : goAtoms(newTabAtom ? { kind: "atom", atomId: newTabAtom.id } : ATOMS_INBOX))} />
     </div>
   ) : null;
+  const boardSections = boardOn
+    ? <BoardSidebar key={boardScope} followedByAtoms={!previewUI} overview={boardOverview.data} route={boardShown ? boardRoute : undefined}
+        onOpen={pickBoard} onCreate={() => setCreatingBoardChannel(true)} onMoveChannel={organization && !organization.admin ? undefined : boardOverview.move} />
+    : undefined;
   const atomPageProps = {
     detailsOpen: !!shownAtomDock?.open && shownAtomDock.active === "atom", onToggleDetails: toggleAtomDetails,
     onMoveAtom: atoms.move,
@@ -4361,8 +4367,7 @@ function App() {
       ? boardChannels.find((channel) => channel.path === activeBoardRoute.path)?.atomId
       : undefined,
     onSelect: pickAtom,
-    boardSections: <BoardSidebar key={boardScope} followedByAtoms={!previewUI} overview={boardOverview.data} route={boardShown ? boardRoute : undefined}
-      onOpen={pickBoard} onCreate={() => setCreatingBoardChannel(true)} onMoveChannel={organization && !organization.admin ? undefined : boardOverview.move} />,
+    boardSections,
     tasks: atomTasks,
     status: atomStatus,
     thinking: (id: string) => atoms.activity.get(id)?.thinking ?? false,
@@ -4414,13 +4419,13 @@ function App() {
         : <ChatBubbleOvalLeftIcon className="size-4 shrink-0 text-muted-foreground" />,
     };
   };
-  const closeLitAtomsTab = atomsTabs.tabs.length > 1 || !boardOn ? () => closeAtomsTab(atomsTabs.active) : undefined;
+  const closeLitAtomsTab = atomsTabsClose ? () => closeAtomsTab(atomsTabs.active) : undefined;
   const atomsSibling = (tab: AtomsTab): SiblingTab => ({
     key: tab.id,
     ...atomsTabLook(viewOf(tab)),
     active: tab.id === litAtomsTab.id,
     pick: () => switchAtomsTab(tab.id),
-    close: atomsTabs.tabs.length > 1 || !boardOn ? () => closeAtomsTab(tab.id) : undefined,
+    close: atomsTabsClose ? () => closeAtomsTab(tab.id) : undefined,
   });
   const atomsRowFor = (lead: AtomsTab): RowSiblings => {
     const at = atomsTabs.tabs.indexOf(lead);

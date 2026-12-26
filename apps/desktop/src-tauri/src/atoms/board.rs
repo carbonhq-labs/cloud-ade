@@ -744,6 +744,9 @@ async fn prospective_channel(backend: &dyn Board, subjects: &[Subject], name: &s
 
 /// Capture the shared log position before saving a follow, so the first post cannot race the listener.
 pub(super) async fn shared_follow_point(channel: &str) -> Result<Option<super::FollowFrom>> {
+    if crate::board::is_off() {
+        return Ok(None);
+    }
     let Some(board) = crate::board::backend::organization::for_channel(channel) else { return Ok(None) };
     ensure!(board.channel_exists(channel).await?, "This channel is unavailable.");
     Ok(Some(super::FollowFrom { generation: board.generation().await?, after: board.head().await?.parse()? }))

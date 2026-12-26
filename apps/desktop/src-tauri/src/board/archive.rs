@@ -70,6 +70,11 @@ fn missing(path: &str) -> BoardError {
     BoardError::not_found("channel_not_found", format!("no channel {path}"))
 }
 
+/// When a channel archived at `now` is removed for good.
+fn purge_from(now: DateTime<Utc>) -> String {
+    (now + chrono::Duration::days(ARCHIVE_DAYS)).to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
 impl Engine {
     /// [`authorize`] under its own lock, for a step that must refuse before any lookup.
     pub fn authorize_lifecycle(&self, caller: &Caller, verb: &str, permission: &str, path: &str) -> Answer<()> {
@@ -94,7 +99,7 @@ impl Engine {
             return Err(BoardError::conflict("channel_archived", format!("{path} is archived already")));
         }
         let held = contents(&state, path);
-        let purge_at = (clock() + chrono::Duration::days(ARCHIVE_DAYS)).to_rfc3339_opts(SecondsFormat::Millis, true);
+        let purge_at = purge_from(clock());
         let mut events: Vec<_> = self.seen(&state, caller).into_iter().collect();
         let mut released: Vec<_> = state
             .messages
@@ -170,6 +175,21 @@ impl Engine {
                 vec![]
             }
         }
+    }
+
+    /// Gives every archived channel its full 30 days again, for a Board coming back on.
+    pub fn extend_archives(&self) -> Answer<()> {
+        let mut state = self.lock();
+        let purge_at = purge_from(clock());
+        let events: Vec<_> = state
+            .archived_channels()
+            .into_iter()
+            .map(|(path, _)| ("channel.extended".into(), json!({ "channel": path, "purgeAt": purge_at }), None))
+            .collect();
+        if events.is_empty() {
+            return Ok(());
+        }
+        self.append(&mut state, events).map(|_| ())
     }
 
     /// The archived channels whose 30 days have run out at `now`.
@@ -954,6 +974,27 @@ mod tests {
         assert!(block_on(sweep_with(&b.engine, &Fake::default(), Utc::now() + chrono::Duration::days(ARCHIVE_DAYS - 1))).is_empty());
         let state = b.engine.lock();
         assert!(!state.channels.contains_key("old") && state.archived("newer"));
+    }
+
+    #[test]
+    fn a_board_back_on_gives_archives_their_thirty_days_again() {
+        let b = scratch::open();
+        b.say("old", "bye");
+        b.engine.archive_channel(&b.user(), "old").unwrap();
+        let archived = |e: &Engine| e.lock().channels["old"].archived.clone().unwrap();
+        // Archived so long ago that its day has passed while Board was off.
+        {
+            let mut state = b.engine.lock();
+            b.engine.append(&mut state, vec![("channel.extended".into(), json!({ "channel": "old", "purgeAt": "2020-01-01T00:00:00.000Z" }), None)]).unwrap();
+        }
+        let before = archived(&b.engine);
+        assert_eq!(b.engine.due_archives(Utc::now()), ["old"]);
+        b.engine.extend_archives().unwrap();
+        for engine in [&b.engine, &Engine::open(&b.dir, owner()).unwrap()] {
+            let after = archived(engine);
+            assert_eq!((&after.at, after.generation), (&before.at, before.generation), "still the same archiving");
+            assert!(engine.due_archives(Utc::now() + chrono::Duration::days(ARCHIVE_DAYS - 1)).is_empty());
+        }
     }
 
     #[test]

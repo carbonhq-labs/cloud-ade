@@ -223,19 +223,44 @@ pub(crate) async fn enabled() -> Result<bool, Fail> {
 pub(crate) async fn set_enabled(on: bool) -> Result<(), Fail> {
     static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _turn = TURN.lock().await;
+    if on {
+        // Before the save, or a failure here leaves Board coming on at the next
+        // start with everything it missed still to answer.
+        catch_up().await?;
+    }
     crate::settings::update(|s| s.board_enabled = on).await?;
-    Ok(switch(on).await?)
+    turn(on);
+    Ok(())
 }
 
-/// Starts or stops Board. What was posted while it was off starts nothing, as
-/// resuming one paused automation already works.
-pub(crate) async fn switch(on: bool) -> Result<()> {
-    if on == !is_off() {
+/// Readies a Board that is off to come back: what was posted meanwhile starts
+/// nothing, as resuming one paused automation works, and archived channels get
+/// their 30 days again, since nobody could restore one while it was off.
+async fn catch_up() -> Result<()> {
+    if !is_off() {
         return Ok(());
     }
+    automations::skip_missed().await?;
+    crate::atoms::board::skip_missed().await?;
+    if let Some(engine) = kept_engine() {
+        engine.extend_archives()?;
+    }
+    Ok(())
+}
+
+/// [`set_enabled`] with nothing saved.
+#[cfg(test)]
+pub(crate) async fn switch(on: bool) -> Result<()> {
     if on {
-        automations::skip_missed().await?;
-        crate::atoms::board::skip_missed().await?;
+        catch_up().await?;
+    }
+    turn(on);
+    Ok(())
+}
+
+fn turn(on: bool) {
+    if on != is_off() {
+        return;
     }
     OFF.send_replace(!on);
     reconcile();
@@ -247,7 +272,6 @@ pub(crate) async fn switch(on: bool) -> Result<()> {
     if let Some(engine) = kept_engine() {
         engine.changed([]);
     }
-    Ok(())
 }
 
 /// Asks the supervisor to match what runs to the automations.
@@ -649,6 +673,7 @@ pub(crate) async fn board_retry_task(id: String) -> Result<(), Fail> {
 /// the owner's alone, closed to every grant on its parents. One that turned out
 /// shared is still listened to: posting there is decided by [`may_post`].
 pub(crate) async fn prepare(trigger: &Trigger) -> Result<()> {
+    ensure!(!is_off(), OFF_MESSAGE);
     let trigger = trigger.clone().normalized()?;
     if let Some(shared) = organization::for_channel(&trigger.channel) {
         if !shared.channel_exists(&trigger.channel).await? {

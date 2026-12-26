@@ -33,13 +33,26 @@ async function read() {
   if (typeof on === "boolean" && began === writes) show(on);
 }
 
-const connected = (servers: ReturnType<typeof useServers>): ServerId[] =>
-  servers.filter((s) => s.status === "connected" && s.id !== LOCAL).map((s) => s.id);
+/// What each other server still has to hear, kept until it does: a server out of
+/// reach when the switch moved is told once it connects. "done" is a server told
+/// already, never told again, or this Mac would undo a switch made on another.
+type Owed = Record<ServerId, "on" | "off" | "done">;
+const OWED = "carbon.boardOwed";
+const owed = () => readLocalStorage<Owed>(OWED, {});
+const owe = (id: ServerId, what: Owed[string]) => writeLocalStorage(OWED, { ...owed(), [id]: what });
 
-/// Turns Board on or off here, then on every other server named, since each runs
-/// a Board of its own. Answers the servers that could not be told; rejects with
-/// nothing changed when this one refuses.
-export function setBoardEnabled(on: boolean, others: ServerId[]): Promise<ServerId[]> {
+async function tell(id: ServerId, on: boolean) {
+  await invoke("board_set_enabled", { on }, id);
+  owe(id, "done");
+}
+
+type Other = { id: ServerId; connected: boolean };
+
+/// Turns Board on or off here, then on every other server, since each runs a
+/// Board of its own. Answers the servers that could not be told yet, or for a
+/// server out of reach only when turning off, since it may still be running
+/// Board; rejects with nothing changed when this one refuses.
+export function setBoardEnabled(on: boolean, others: Other[]): Promise<ServerId[]> {
   const call = queue.then(async () => {
     writes++;
     try {
@@ -48,20 +61,32 @@ export function setBoardEnabled(on: boolean, others: ServerId[]): Promise<Server
     } finally {
       writes++;
     }
-    const told = await Promise.allSettled(others.map((id) => invoke("board_set_enabled", { on }, id)));
-    return others.filter((_, i) => told[i].status === "rejected");
+    for (const { id } of others) owe(id, on ? "on" : "off");
+    const told = await Promise.allSettled(others.map(async ({ id, connected }) => {
+      if (connected) await tell(id, on);
+      else if (!on) throw new Error("not connected");
+    }));
+    return others.filter((_, i) => told[i].status === "rejected").map((o) => o.id);
   });
   queue = call.catch(() => {});
   return call;
 }
 
-export function useOtherServers(): ServerId[] {
-  return connected(useServers());
+/// Tells each server just connected what it has not heard. One never met is
+/// turned on where Board is on here, and left alone where it is off, or a Mac
+/// that never touched the switch would stop a Board another one turned on.
+export function catchUpServers(ids: ServerId[]): Promise<unknown> {
+  queue = queue.then(() => Promise.allSettled(ids.map(async (id) => {
+    const due = owed()[id] ?? (current ? "on" : "done");
+    if (due !== "done") await tell(id, due === "on");
+  })));
+  return queue;
 }
 
-/// Follows the server's switch, and turns Board on at a server that connects
-/// while it is on here. Never off: a Mac that never touched the switch would
-/// stop the Board another one turned on. Mounted once, in `App`.
+export const useOtherServers = (): Other[] =>
+  useServers().filter((s) => s.id !== LOCAL).map((s) => ({ id: s.id, connected: s.status === "connected" }));
+
+/// Follows this server's switch and passes it on to the others. Mounted once, in `App`.
 export function useBoardEnabledSync() {
   useEffect(() => {
     void read();
@@ -70,9 +95,9 @@ export function useBoardEnabledSync() {
     return () => { for (const s of subscriptions) void s.then((stop) => stop(), () => {}); };
   }, []);
   const on = useBoardEnabled();
-  const others = useOtherServers().join("\n");
+  const connected = useOtherServers().filter((s) => s.connected).map((s) => s.id).join("\n");
   useEffect(() => {
-    if (!on || !others) return;
-    for (const id of others.split("\n")) void invoke("board_set_enabled", { on: true }, id).catch(() => {});
-  }, [on, others]);
+    // After this server's own answer: the kept one may be out of date.
+    if (connected) void read().then(() => catchUpServers(connected.split("\n")));
+  }, [on, connected]);
 }

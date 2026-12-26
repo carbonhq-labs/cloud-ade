@@ -183,7 +183,7 @@ export function IntegrationsList({ integrations, query, onQuery, opened, reveal,
   onOpen: (id: string) => void;
 }) {
   const mcp = useMcpTools();
-  const board = useBoardOn();
+  const boardRunning = useBoardOn();
   const boardEnabled = useBoardEnabled();
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => { if (reveal) onQuery(""); }, [reveal, onQuery]);
@@ -195,7 +195,7 @@ export function IntegrationsList({ integrations, query, onQuery, opened, reveal,
       const status = toolStatus(service, state);
       return { ...item, status, connected: !!state.projects.length || !!status && status.tone !== "off" && !state.foreign };
     }
-    const connected = item.id === "board" ? !!board : !!integrations.integrations?.[item.id as "github" | "linear"];
+    const connected = item.id === "board" ? !!boardRunning : !!integrations.integrations?.[item.id as "github" | "linear"];
     const status: Status | null = connected ? { tone: "on", label: item.id === "board" ? "On" : "Connected" } : null;
     return { ...item, status, connected };
   });
@@ -204,7 +204,7 @@ export function IntegrationsList({ integrations, query, onQuery, opened, reveal,
     ...CATEGORIES.map(title => ({ title, rows: rows.filter(r => !r.connected && r.category === title) })),
   ].filter(s => s.rows.length);
   // Drawn once both reads land, or a connected row jumps between sections.
-  const ready = (mcp.sources !== null || !!mcp.error) && board !== null;
+  const ready = (mcp.sources !== null || !!mcp.error) && boardRunning !== null;
   useEffect(() => {
     if (!ready || !opened || reveal) return;
     const row = list.current?.querySelector<HTMLElement>(`[data-integration="${opened}"]`);
