@@ -330,7 +330,7 @@ Before editing, read `carbon canvas guide` once per session. Revisit a section w
 
 The workflow in short: orient with `layer tree` and `screenshot`, build one group at a time with `preview layer html`, check each with `preview screenshot`, then `preview save`. Don't read whole canvases.
 
-Keep mixed typography on one Text layer. Pass a plain string and optional sorted, non-overlapping runs. Offsets count UTF-16 code units, start inclusive and end exclusive. Gaps inherit the layer style. Setting text without runs clears inline styles.
+Keep mixed typography on one Text layer. Pass a plain string and optional sorted, non-overlapping runs. Offsets count UTF-16 code units, start inclusive and end exclusive. A run that starts or ends inside an emoji takes all of it. Gaps inherit the layer style. Setting text without runs clears inline styles.
 
 ```sh
 carbon canvas --canvas Demo layer text ID 'Hello world' --runs '[{"start":6,"end":11,"style":{"fontWeight":"700"}}]'

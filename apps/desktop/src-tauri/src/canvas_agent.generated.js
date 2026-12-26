@@ -333,9 +333,31 @@ var CanvasAgent = (function(exports) {
 		"textDecoration",
 		"WebkitTextStroke"
 	];
+	/** Whether `at` falls between the two halves of one emoji. */
+	var splitsEmoji = (text, at) => (text.charCodeAt(at - 1) & 64512) === 55296 && (text.charCodeAt(at) & 64512) === 56320;
+	/** The first `length` units of `text`, without half an emoji at the end. */
+	var shorten = (text, length) => text.slice(0, splitsEmoji(text, length) ? length - 1 : length);
+	/**
+	* Runs that take in the whole of an emoji they start or end inside. Where two meet inside one, it
+	* goes to the first. Runs `validRuns` refuses for another reason are still refused.
+	*/
+	function wholeRuns(text, runs) {
+		if (!Array.isArray(runs)) return runs;
+		let taken = 0;
+		return runs.flatMap((run) => {
+			if (!run || !(run.start < run.end)) return [run];
+			const start = splitsEmoji(text, run.start) ? run.start + (taken > run.start ? 1 : -1) : run.start;
+			taken = splitsEmoji(text, run.end) ? run.end + 1 : run.end;
+			return start === taken ? [] : [{
+				...run,
+				start,
+				end: taken
+			}];
+		});
+	}
 	function validRuns(text, runs) {
 		let end = 0;
-		const boundary = (i) => Number.isInteger(i) && i >= 0 && i <= text.length && !(text.charCodeAt(i) >= 56320 && text.charCodeAt(i) <= 57343 && text.charCodeAt(i - 1) >= 55296 && text.charCodeAt(i - 1) <= 56319);
+		const boundary = (i) => Number.isInteger(i) && i >= 0 && i <= text.length && !splitsEmoji(text, i);
 		return Array.isArray(runs) && runs.every((run) => {
 			if (!run || !boundary(run.start) || !boundary(run.end) || run.start < end || run.end <= run.start) return false;
 			end = run.end;
@@ -367,11 +389,13 @@ var CanvasAgent = (function(exports) {
 		return result;
 	}
 	function styleRange(layer, start, end, style) {
-		if (!validRuns(layer.text, [{
+		const range = wholeRuns(layer.text, [{
 			start,
 			end,
 			style
-		}])) throw Error("Invalid text range or inline style.");
+		}]);
+		if (!validRuns(layer.text, range)) throw Error("Invalid text range or inline style.");
+		[{start, end}] = range;
 		const runs = [];
 		for (const part of segments(layer)) {
 			const cuts = [
@@ -2356,7 +2380,7 @@ var CanvasAgent = (function(exports) {
 				}
 			}
 			const match = /^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|^(?:true|false|null|undefined)\b/.exec(source.slice(i, i + 64));
-			if (!match) fail("Only literal values are allowed: " + JSON.stringify(source.slice(i, i + 24)));
+			if (!match) fail("Only literal values are allowed: " + JSON.stringify(shorten(source.slice(i), 24)));
 			i += match[0].length;
 			const word = match[0];
 			return word === "true" ? true : word === "false" ? false : word === "null" || word === "undefined" ? null : Number(word);
@@ -30227,6 +30251,35 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		};
 	}
 	//#endregion
+	//#region src/lib/wellFormed.ts
+	var whole = (text) => text.replace(/[\ud800-\udfff]/gu, "�");
+	/**
+	* `value` with each half of an emoji in its strings and keys as U+FFFD, as `toWellFormed` does, which
+	* older webviews lack. JSON writes a half as an escape that Rust refuses, and the whole message with it.
+	*/
+	function wellFormed(value) {
+		if (typeof value === "string") return whole(value);
+		if (Array.isArray(value)) return value.map(wellFormed);
+		if (!value || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) return value;
+		return Object.fromEntries(Object.entries(value).map(([key, item]) => [whole(key), wellFormed(item)]));
+	}
+	/**
+	* `JSON.stringify(wellFormed(value))`, for text too long to walk in QuickJS. Only half an emoji is
+	* written `\ud…`; after an escaped backslash the same letters are ordinary text.
+	*/
+	function jsonText(value) {
+		const text = JSON.stringify(value) ?? "null";
+		let out = "", copied = 0;
+		for (let at = text.indexOf("\\ud"); at >= 0; at = text.indexOf("\\ud", at + 3)) {
+			let from = at;
+			while (text[from - 1] === "\\") from--;
+			if ((at - from) % 2) continue;
+			out += text.slice(copied, at) + "�";
+			copied = at + 6;
+		}
+		return copied ? out + text.slice(copied) : text;
+	}
+	//#endregion
 	//#region src/components/canvases/documentCommands.js
 	function item(items, id) {
 		const found = items.find((entry) => entry.id === id);
@@ -30366,7 +30419,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			case "text":
 				if (l.kind !== "Text") throw Error("Choose a text layer.");
 				if (a.runs != null) {
-					const runs = JSON.parse(a.runs);
+					const runs = wholeRuns(a.text, JSON.parse(a.runs));
 					if (!validRuns(a.text, runs)) throw Error("Invalid inline text runs.");
 					l.runs = runs;
 				} else delete l.runs;
@@ -30746,9 +30799,12 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			data
 		};
 	}
-	/** What the server reads back. `raw` is the text the document was read from. */
+	/**
+	* What the server reads back. `raw` is the text the document was read from. Half an emoji is replaced
+	* in `data` alone, since `content` is JSON already and holds it as an escape of its own.
+	*/
 	function reply(raw, { doc, data = null, failed }) {
-		return JSON.stringify({
+		return jsonText({
 			data,
 			failed,
 			content: doc && editedContent(raw, doc)
@@ -32399,7 +32455,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			base64: match[2]
 		};
 	}
-	var prop = (value) => "{" + JSON.stringify(value) + "}";
+	var prop = (value) => "{" + jsonText(value) + "}";
 	var kebab = (key) => key.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
 	function attributes(style, tailwind) {
 		const classes = [];
@@ -32739,11 +32795,20 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	}
 	/** A draft put onto the canvas that was saved under it, by the same rules the editor follows. */
 	function merge(base, draft, saved) {
-		return reply(saved, { doc: mergeDraft(...[
-			base,
-			draft,
-			saved
-		].map((raw) => openDocument(raw).doc)) });
+		try {
+			return reply(saved, { doc: mergeDraft(...[
+				base,
+				draft,
+				saved
+			].map((raw) => openDocument(raw).doc)) });
+		} catch (error) {
+			throw readable(error);
+		}
+	}
+	/** An error may quote a layer's name or cut the file mid-emoji, and Rust reads no message holding half of one. */
+	function readable(error) {
+		const message = error instanceof Error ? wellFormed(error.message) : "";
+		return message && message !== error.message ? Error(message) : error;
 	}
 	function selected(doc, id) {
 		const layer = doc.elements.find((l) => l.id === id);
@@ -33311,9 +33376,9 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		if (!maybeLayerDamage(error)) throw error;
 		const { doc, repairs } = openDocument(raw);
 		if (!repairs.length) throw error;
-		const said = (reply) => typeof reply === "string" ? "{\"repaired\":" + JSON.stringify(repairs) + "," + reply.slice(1) : {
+		const said = (reply) => typeof reply === "string" ? "{\"repaired\":" + jsonText(repairs) + "," + reply.slice(1) : {
 			...reply,
-			repaired: repairs
+			repaired: wellFormed(repairs)
 		};
 		const reply = attempt(JSON.stringify(doc));
 		return reply instanceof Promise ? reply.then(said) : said(reply);
@@ -33331,14 +33396,18 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				data: null,
 				measure: true
 			});
-			throw error;
+			throw readable(error);
 		}
 	}
 	async function render(raw, ...rest) {
 		try {
-			return await renderSound(raw, ...rest);
+			try {
+				return await renderSound(raw, ...rest);
+			} catch (error) {
+				return await retry(error, raw, (sound) => renderSound(sound, ...rest));
+			}
 		} catch (error) {
-			return retry(error, raw, (sound) => renderSound(sound, ...rest));
+			throw readable(error);
 		}
 	}
 	async function renderSound(raw, command, input, size, location, font) {

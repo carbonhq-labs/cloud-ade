@@ -192,3 +192,13 @@ it("takes commands on a locked layer, keeps the lock, and names the locked ones 
     expect([data.locked, next.elements.find(l => l.id === data.ids[0]).locked, locks(next)], op).toEqual([["a"], undefined, "ap"]);
   }
 });
+
+it("answers about a damaged canvas whose names hold half an emoji", async () => {
+  const twice = { ...layer("a", "Frame"), name: "Hi \ud83d" };
+  const doc = documentWith(twice, twice);
+  const { repaired, data } = JSON.parse(run(raw(doc), command({ op: "tree" })));
+  expect([data[0].name, repaired.every(said => said.isWellFormed()), repaired[0].includes("Hi \ufffd")]).toEqual(["Hi \ufffd", true, true]);
+  // Chromium would drop the whole message such an error arrives in, and the command waits for it.
+  const refused = render(raw(documentWith({ ...layer("a"), name: "Hi \ud83d" }, layer("b"))), command({ op: "parent", id: "b", parent: "a" }), "", [1, 1]);
+  await expect(refused).rejects.toThrow('"Hi \ufffd" is a Rectangle layer');
+});
