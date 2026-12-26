@@ -358,8 +358,12 @@ Run `carbon canvas --canvas NAME import-figma PAGE_ID "FRAME_URL"`. The returned
 are editable. Supported frame layout, text, paths, solid, gradient and image fills, strokes, shadows and blur map to canvas
 properties. Components and instances become ordinary layers. Prototype interactions are omitted.
 Hug sizing stays editable. Fill-container sizing uses the measured dimensions. Frames mixing auto layout
-and absolutely positioned children keep their measured child positions. Check the returned warnings for
-layout fallbacks, unsupported paints and effects, and unavailable variables.
+and absolutely positioned children keep their measured child positions. A stroke moves nothing inside
+its frame: an inside stroke becomes a Border, with the child positions and padding written to allow for
+the room it takes, or an Outline with a negative offset where a Border has no room. Center and outside
+strokes become Outlines, or Borders inside the frame where they differ by side. Check the returned
+warnings for layout fallbacks, strokes drawn differently, unsupported paints and effects, and
+unavailable variables.
 
 Use `carbon canvas projects` to find attached project paths. Inside an attached project, `carbon canvas list` lists its library. Use `--project PATH` and `--folder FOLDER` to target another location. `create` returns a name. Pass it back with `--canvas NAME`. `rename NEW_NAME` renames the target canvas; use the new name after it. Document reads and edits return JSON with a revision. Pass `--revision REV` when an edit depends on a previous read.
 
