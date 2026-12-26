@@ -296,6 +296,17 @@ describe.each([0, 5000])("cleaned up after %ims", (wait) => {
     expect([await later(), field().value]).toEqual([false, ""]);
   });
 
+  it("keeps the tab private for a fill still to come, whatever is in the page", async () => {
+    draw();
+    await refuse();
+    type(field(), "mine");
+    watcher().expect({ id: ++fills, secret: "605721" });
+    expect(await watcher().clear(-1)).toBe(true);
+    field().value = "";
+    expect(await watcher().clear(-1)).toBe(true);
+    expect(await later()).toBe(false);
+  });
+
   it("empties a value the page puts back, also under someone's typing", async () => {
     draw();
     await refuse();

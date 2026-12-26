@@ -211,7 +211,7 @@
     }
     const found = ours();
     some ||= found.some((el) => given.has(el.value) || marked(el));
-    if (some) awaited = false;
+    if (some && !coming) awaited = false;
     // Inside a longer text it may be the site's own: private, never emptied.
     return some || awaited || found.length > 0 || inputs().some((el) => !already.has(el) && carries(el.value));
   };
