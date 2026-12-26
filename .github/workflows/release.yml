@@ -14,6 +14,37 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  # The Intel half, compiled beside the Apple one: back to back they were 23 of
+  # the Mac job's 32 minutes. `build` waits for the artifact, not the job, so
+  # the two overlap and the release queues for two Mac runners, not three.
+  intel:
+    env:
+      VITE_CARBON_LOCAL_ONLY: "1"
+      VITE_CARBON_CLOUD_URL: ""
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/desktop-setup
+      - name: Build the Intel app and CLI
+        working-directory: apps/desktop
+        env:
+          # PostHog's write-only project key, read by `option_env!` at compile
+          # time. Unset is not fatal — the build ships with analytics inert,
+          # which is also what a local build does. `POSTHOG_HOST` is only needed
+          # if the project moves off US cloud; unset takes the default.
+          POSTHOG_KEY: ${{ secrets.POSTHOG_KEY }}
+          POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
+        run: scripts/mac-slice.sh x86_64-apple-darwin
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mac-x86_64
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            apps/desktop/src-tauri/target/x86_64-apple-darwin/release/carbon
+            apps/desktop/src-tauri/target/x86_64-apple-darwin/release/carbon-helper
+            apps/desktop/src-tauri/target/cli/carbon-cli-x86_64-apple-darwin
+
   build:
     env:
       VITE_CARBON_LOCAL_ONLY: "1"
@@ -21,6 +52,8 @@ jobs:
     runs-on: macos-latest
     permissions:
       contents: write
+      # To find the Intel artifact while this run is still going.
+      actions: read
     outputs:
       channel: ${{ steps.channel.outputs.channel }}
       dmg: ${{ steps.mirror.outputs.dmg }}
@@ -114,12 +147,20 @@ jobs:
           p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
           p12-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
 
-      # The `carbon` CLI, shipped inside the app so every Mac with Carbon has one
-      # matching it (cli.rs copies it out on launch). Built here and not as
-      # `beforeBundleCommand`: tauri-build copies the per-arch sidecar while
-      # compiling the app, before that hook runs.
-      - name: Build the carbon CLI
-        run: apps/desktop/scripts/cli-sidecar.sh apps/desktop/src-tauri/target/cli
+      # Both slices carry the `carbon` CLI too, shipped inside the app so every
+      # Mac with Carbon has one matching it (cli.rs copies it out on launch).
+      - name: Build the Apple silicon app and CLI
+        working-directory: apps/desktop
+        env:
+          POSTHOG_KEY: ${{ secrets.POSTHOG_KEY }}
+          POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
+        run: scripts/mac-slice.sh aarch64-apple-darwin
+
+      - name: Join the Intel build
+        working-directory: apps/desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: scripts/mac-join.sh
 
       - id: bundle
         uses: tauri-apps/tauri-action@v0
@@ -139,15 +180,11 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          # PostHog's write-only project key, read by `option_env!` at compile
-          # time. Unset is not fatal — the build ships with analytics inert,
-          # which is also what a local build does. `POSTHOG_HOST` is only needed
-          # if the project moves off US cloud; unset takes the default.
-          POSTHOG_KEY: ${{ secrets.POSTHOG_KEY }}
-          POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
         with:
           # The Tauri project no longer sits at the repo root.
           projectPath: apps/desktop
+          # Bundles the slices joined above; it compiles nothing.
+          tauriScript: node scripts/bundle-prebuilt.mjs
           tagName: ${{ github.ref_name }}
           releaseName: ${{ github.ref_name }}
           releaseDraft: true
@@ -283,6 +320,10 @@ jobs:
   # Not Authenticode-signed yet, so SmartScreen warns on first run. The
   # updater's own signature still covers in-app updates.
   windows:
+    # A called workflow gets no more than its caller grants.
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/windows.yml
     with:
       release: true

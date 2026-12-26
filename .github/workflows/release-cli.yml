@@ -96,6 +96,9 @@ jobs:
             serve: true
 
     runs-on: ${{ matrix.os }}
+    env:
+      # As in linux-desktop.yml; "false" is the default, kept for the Mac.
+      CARGO_PROFILE_RELEASE_LTO: ${{ contains(matrix.target, 'apple') && 'false' || 'off' }}
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -172,6 +175,8 @@ jobs:
     timeout-minutes: 60
     env:
       CARGO_INCREMENTAL: 0
+      # As in windows.yml, whose cache this job reads.
+      CARGO_PROFILE_RELEASE_LTO: "off"
       CMAKE_BUILD_PARALLEL_LEVEL: 3
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -184,7 +189,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          shared-key: windows-installer
+          shared-key: windows-server
           workspaces: |
             apps/cli -> ../target/cli
             apps/desktop/src-tauri

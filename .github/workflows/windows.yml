@@ -16,6 +16,13 @@ on:
 
 permissions:
   contents: read
+  # The installer job finds the server job's artifact while the run is going.
+  actions: read
+
+# Still opt-level 3. The default also optimizes across Carbon's own 16 codegen
+# units, which is a fifth of its release compile. A Mac gains nothing from skipping it.
+env:
+  CARGO_PROFILE_RELEASE_LTO: "off"
 
 # A release must never be cancelled by a check on the same ref.
 concurrency:
@@ -75,6 +82,51 @@ jobs:
         working-directory: apps/desktop/src-tauri
         run: cargo check --locked --features cef --bins --message-format short
 
+  # The two programs the installer carries beside the app. On its own runner: a
+  # release spends 9 minutes on them, and the desktop build shares none of it.
+  server:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+      CMAKE_BUILD_PARALLEL_LEVEL: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          shared-key: windows-server
+          workspaces: |
+            apps/cli -> ../target/cli
+            apps/desktop/src-tauri
+          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Optimizing Carbon's own code is most of a build and proves nothing here:
+      # 256s against 26s for carbon-serve. Releases still do it.
+      - name: Skip optimizing Carbon in a check
+        if: ${{ !inputs.release }}
+        shell: bash
+        run: printf '\n[profile.release.package.carbon]\nopt-level = 0\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+      - name: Build CLI
+        working-directory: apps/cli
+        run: cargo build --locked --release --target-dir ../target/cli
+      - name: Build standalone server
+        working-directory: apps/desktop/src-tauri
+        run: cargo build --locked --release --no-default-features --features serve --bin carbon-serve
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-server
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            apps/target/cli/release/carbon.exe
+            apps/desktop/src-tauri/target/release/carbon-serve.exe
+
   installer:
     runs-on: windows-2022
     timeout-minutes: 90
@@ -113,9 +165,7 @@ jobs:
         if: steps.setup.outputs.cache-hit != 'true'
         with:
           shared-key: windows-installer
-          workspaces: |
-            apps/cli -> ../target/cli
-            apps/desktop/src-tauri
+          workspaces: apps/desktop/src-tauri
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: pnpm install --frozen-lockfile --filter carbon
@@ -134,14 +184,6 @@ jobs:
         if: ${{ !inputs.release && steps.setup.outputs.cache-hit != 'true' }}
         shell: bash
         run: printf '\n[profile.release.package.carbon]\nopt-level = 0\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
-      - name: Build CLI
-        if: steps.setup.outputs.cache-hit != 'true'
-        working-directory: apps/cli
-        run: cargo build --locked --release --target-dir ../target/cli
-      - name: Build standalone server
-        if: steps.setup.outputs.cache-hit != 'true'
-        working-directory: apps/desktop/src-tauri
-        run: cargo build --locked --release --no-default-features --features serve --bin carbon-serve
       # Compiles carbon-helper.exe too: `tauri build` builds every [[bin]] its
       # features allow. A cargo build of the helper alone has other features on
       # and recompiles the whole app for it.
@@ -149,6 +191,23 @@ jobs:
         if: steps.setup.outputs.cache-hit != 'true'
         working-directory: apps/desktop
         run: pnpm tauri build --features cef --no-bundle --ci
+      # Polled rather than `needs`, so the two builds overlap.
+      - name: Collect the CLI and server
+        if: steps.setup.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100"
+          for _ in $(seq 120); do
+            if gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name windows-server --dir apps 2>/dev/null; then exit 0; fi
+            # A release calls this workflow, which puts "windows / " before the name.
+            state=$(gh api "$jobs" --jq '.jobs[] | select(.name | test("(^|/ )server$")) | .conclusion' || true)
+            case "$state" in failure | cancelled | timed_out) echo "the server build ended in $state" >&2; exit 1 ;; esac
+            sleep 15
+          done
+          echo 'gave up waiting for the server build' >&2
+          exit 1
       - name: Package per-user installer
         if: steps.setup.outputs.cache-hit != 'true'
         working-directory: apps/desktop
