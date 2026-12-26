@@ -174,7 +174,7 @@ export async function prepare(doc: Document, board: HTMLElement, group: string, 
     Object.assign(scene.style, { visibility: "hidden", position: "absolute" });
     await mount(scene, onPage(tree), pending);
     const target = scene.querySelector<HTMLElement>(`[data-layer="${CSS.escape(selected.id)}"]`)!;
-    const { x, y, width: across, height: down, room, spare } = pictureOf(scene, target, effort);
+    const { x, y, width: across, height: down, room, spare } = pictureOf(scene, target, effort, png && Number.isInteger(scale) ? scale : 0);
     if (!png) {
       printText(scene);
       redrawShadows(scene);

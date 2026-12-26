@@ -132,17 +132,19 @@ function readLine(node: Text, { top, bottom }: Edges) {
 export type Effort = { lines: number; pixels: number };
 export const fullEffort = (): Effort => ({ lines: 500, pixels: 60e6 });
 
-/** Where a line's glyphs have ink, from the start of its baseline: only drawing it tells how far a stroke's mitres reach. */
-function inkOf(ctx: CanvasRenderingContext2D, text: string, stroke: number, near: Edges, effort: Effort): Shape | null {
+/**
+ * Where a line's glyphs have ink, within `near` and from its origin, with the line starting `from` right of
+ * it. Only drawing it tells how far a stroke's mitres reach, and how a font is hinted at this `zoom`.
+ */
+function inkOf(ctx: CanvasRenderingContext2D, text: string, stroke: number, near: Edges, from: number, zoom: number, effort: Effort): Shape | null {
   const width = near.right - near.left, height = near.bottom - near.top;
-  const zoom = Math.min(4, 8192 / width, 8192 / height, Math.sqrt(4e6 / (width * height)));
   const { canvas } = ctx, { font, letterSpacing, wordSpacing, fontKerning, textRendering, direction } = ctx;
   // Resizing a canvas clears its settings too.
   canvas.width = Math.ceil(width * zoom);
   canvas.height = Math.ceil(height * zoom);
   effort.pixels -= canvas.width * canvas.height;
   Object.assign(ctx, { font, letterSpacing, wordSpacing, fontKerning, textRendering, direction, textAlign: "left", lineJoin: "miter", miterLimit: 4 });
-  ctx.setTransform(zoom, 0, 0, zoom, -near.left * zoom, -near.top * zoom);
+  ctx.setTransform(zoom, 0, 0, zoom, (from - near.left) * zoom, -near.top * zoom);
   ctx.fillText(text, 0, 0);
   if (stroke) {
     ctx.lineWidth = stroke;
@@ -151,11 +153,11 @@ function inkOf(ctx: CanvasRenderingContext2D, text: string, stroke: number, near
   const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height), sides: [number, number][] = [];
   for (let row = 0; row < canvas.height; row++) {
     const at = (x: number) => data[(row * canvas.width + x) * 4 + 3] >= 32;
-    let from = 0, to = canvas.width;
-    while (from < to && !at(from)) from++;
-    if (from === to) continue;
-    while (!at(to - 1)) to--;
-    for (const x of [from, to]) for (const y of [row, row + 1]) sides.push([x / zoom + near.left, y / zoom + near.top]);
+    let first = 0, last = canvas.width;
+    while (first < last && !at(first)) first++;
+    if (first === last) continue;
+    while (!at(last - 1)) last--;
+    for (const x of [first, last]) for (const y of [row, row + 1]) sides.push([x / zoom + near.left, y / zoom + near.top]);
   }
   return sides.length ? hull(sides) : null;
 }
@@ -176,9 +178,10 @@ const widened = ({ left, top, right, bottom }: Edges, by: number): Edges => ({ l
 
 /**
  * The glyphs of a text layer, each line kept that `matters`. Its fill is cut at its box, while a
- * stroke, and a styled part's own colour, are not.
+ * stroke, and a styled part's own colour, are not. `grid` is how many output pixels a CSS pixel makes
+ * where the text lies on them, else 0.
  */
-function textShapes(el: HTMLElement, place: Place, box: Edges, matters: (shape: Shape) => boolean, keep: (shape: Shape) => void, brush: (shape: Shape) => void, effort: Effort) {
+function textShapes(el: HTMLElement, place: Place, box: Edges, matters: (shape: Shape) => boolean, keep: (shape: Shape) => void, brush: (shape: Shape) => void, effort: Effort, grid: number) {
   const origin = el.getBoundingClientRect(), dx = place.x - origin.left, dy = place.y - origin.top;
   const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   let ctx: CanvasRenderingContext2D | null = null;
@@ -211,17 +214,25 @@ function textShapes(el: HTMLElement, place: Place, box: Edges, matters: (shape: 
       }
       const text = cased[own.textTransform]?.(read.text) ?? read.text;
       // A baseline is drawn on a whole pixel.
-      const x = read.left + dx, y = Math.round(at.top + ascent), size = ctx!.measureText(text);
-      const near = widened({ left: -size.actualBoundingBoxLeft, top: -size.actualBoundingBoxAscent, right: size.actualBoundingBoxRight, bottom: size.actualBoundingBoxDescent }, 2 * stroke + 2);
-      const most = shown(moved(boxShape(near), x, y));
-      // The ink is found to a quarter pixel, and the page sets a glyph up to half a pixel from where a
-      // canvas does: less than the one is no reason to grow, and the other must not cost a glyph its edge.
+      const x = read.left + dx, y = Math.round(at.top + ascent), whole = Math.floor(x), size = ctx!.measureText(text), pad = 2 * stroke + 2;
+      const near = { left: Math.floor(x - whole - size.actualBoundingBoxLeft - pad), top: Math.floor(-size.actualBoundingBoxAscent - pad),
+        right: Math.ceil(x - whole + size.actualBoundingBoxRight + pad), bottom: Math.ceil(size.actualBoundingBoxDescent + pad) };
+      const most = shown(moved(boxShape(near), whole, y)), width = near.right - near.left, height = near.bottom - near.top;
+      const limit = Math.min(8192 / width, 8192 / height, Math.sqrt(4e6 / (width * height)));
+      // Drawn on the output's own pixels, the ink is exact but for the quarter pixel Chromium sets a glyph to sideways.
+      // Else it is found to a quarter pixel, and the page sets a glyph up to half a pixel from there. What may only be
+      // that is no reason to grow, but where a picture grows it must not cost a glyph its edge.
+      const exact = grid > 0 && grid <= limit;
+      const loosened = (shape: Shape) => (exact ? [...moved(shape, -0.25, 0), ...moved(shape, 0.25, 0)] : grown(shape, 0.5));
       const add = (part: Shape, sure: number) => {
         const seen = part.length ? shown(part) : null;
-        if (seen && matters(grown(seen, -sure))) keep(grown(seen, 0.5));
-        else if (seen) brush(grown(seen, -sure));
+        if (seen && matters(grown(seen, -sure))) keep(loosened(seen));
+        else if (seen) brush(stroke ? loosened(seen) : grown(seen, -sure));
       };
-      if (most && matters(most)) add(moved(inkOf(ctx!, text, stroke, near, effort) ?? [], x, y), 0.25);
+      if (most && matters(most)) {
+        const ink = inkOf(ctx!, text, stroke, near, x - whole, exact ? grid : Math.min(4, limit), effort) ?? [];
+        add(moved(ink, whole, y), exact ? 0 : 0.25);
+      }
       if (own.textDecorationLine !== "none") {
         const thick = parseFloat(own.textDecorationThickness) || Math.max(1, px(own.fontSize) / 10);
         const { top, bottom } = lineBand(own.textDecorationLine, own.textDecorationStyle, thick, ascent);
@@ -254,9 +265,10 @@ export function pictureFrame(layout: Place, own: Edges, drawn: Edges, brushed: E
 
 /**
  * The picture of `target`, large enough for what `scene` draws past its edges: strokes, shadows,
- * blurs and children that stick out, less what a clipping frame hides.
+ * blurs and children that stick out, less what a clipping frame hides. `grid` is how many output pixels
+ * a CSS pixel makes, or 0 where the output has none.
  */
-export function pictureOf(scene: HTMLElement, target: HTMLElement, effort: Effort) {
+export function pictureOf(scene: HTMLElement, target: HTMLElement, effort: Effort, grid: number) {
   const spread = target.closest<HTMLElement>("[data-layer][style*=filter]");
   // A frame that clips holds its children in, so they need no look unless a filter spreads them.
   const held = !spread && getComputedStyle(target).overflow !== "visible";
@@ -346,10 +358,11 @@ export function pictureOf(scene: HTMLElement, target: HTMLElement, effort: Effor
           // Text keeps its fraction where boxes are snapped, so it may lie between the layer's two edges. That alone
           // is no reason to grow: the picture then starts from the layout.
           const inked = (shape: Shape) => matters(shape, under) && (!edge || !!spread || past(landed(shape, under)!, frame));
+          const upright = matrix.slice(0, 4).join() === "1,0,0,1";
           textShapes(el, place, box, inked, (shape) => keepInk(loose ? grown(shape, 0.5) : shape), (shape) => {
             const at = landed(shape, under);
             if (at && !spread) brushed = both(brushed, at);
-          }, effort);
+          }, effort, upright ? grid : 0);
         }
       }
       for (const child of showing ? el.children : []) {
