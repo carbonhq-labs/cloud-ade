@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { atomPresence, channelAccess, isAtomSession, rosterPresence } from "./types";
+import type { AgentEvent } from "@/types/events";
+import { atomPresence, atomPreview, channelAccess, isAtomSession, rosterPresence } from "./types";
 
 const id = "01a2485b-e7bc-7623-9b50-40e739b2304f";
 
@@ -16,6 +17,15 @@ describe("isAtomSession", () => {
   it("leaves an ordinary project alone", () => {
     expect(isAtomSession({ projectPath: "/Users/a/code/atoms" }, "/Users/a/.carbon/atoms")).toBe(false);
     expect(isAtomSession({ projectPath: "/Users/a/code/atoms/not-an-id" }, null)).toBe(false);
+  });
+});
+
+describe("atomPreview", () => {
+  const said = (text: string) => atomPreview([{ payload: { type: "assistant_text", text } } as AgentEvent]);
+
+  it("ends before an emoji it would cut", () => {
+    expect(said("a".repeat(155) + "👨‍👩‍👧 home")).toBe("a".repeat(155));
+    expect(said("Done 👨‍👩‍👧")).toBe("Done 👨‍👩‍👧");
   });
 });
 

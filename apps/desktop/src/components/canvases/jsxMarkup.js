@@ -2,7 +2,7 @@
 // This turns that JSX into the HTML the importer reads. Attribute and child expressions must
 // be literals: the source comes from an agent, so nothing in it is ever evaluated.
 
-import { shorten } from "./textRuns.js";
+import { shorten } from "../../lib/shorten";
 
 // React's own list, so a number reads here the way it renders in React.
 const unitless = new Set([

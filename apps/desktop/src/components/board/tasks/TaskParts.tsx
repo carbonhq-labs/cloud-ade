@@ -4,6 +4,7 @@ import AtomAvatar from "@/components/atoms/AtomAvatar";
 import { BoardOwnerAvatar, useBoardOwner } from "@/components/board/BoardOwner";
 import { QuickTimerOutline18 } from "@/components/icons/nucleo";
 import type { BoardTask, BoardTaskState } from "@/lib/board/types";
+import { initial } from "@/lib/shorten";
 import { cn } from "@/lib/utils";
 
 export const TASK_STATES: Record<BoardTaskState, string> = {
@@ -59,7 +60,7 @@ export function TaskPersonIcon({ name, look, owner }: { name: string; look?: str
     if (owner && profile) return <BoardOwnerAvatar owner={profile} size={15} />;
     return look
         ? <AtomAvatar look={look} presence="idle" size={15} railIcon />
-        : <span aria-hidden className="board-task-initial">{name.charAt(0).toUpperCase()}</span>;
+        : <span aria-hidden className="board-task-initial">{initial(name).toUpperCase()}</span>;
 }
 
 export function TaskLabels({ labels }: { labels: BoardTask["labels"] }) {

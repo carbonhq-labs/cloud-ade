@@ -20,6 +20,12 @@ describe("saved issue views", () => {
     expect(matchesIssueView(view, { ...view.query, label: null })).toBe(false);
   });
 
+  it("shortens a name before an emoji it would cut", () => {
+    const named = (name: string) => coerceIssueViews([{ ...view, name }])[0].name;
+    expect(named("a".repeat(79) + "😀")).toBe("a".repeat(79));
+    expect(named("a".repeat(78) + "😀")).toBe("a".repeat(78) + "😀");
+  });
+
   it("returns to an existing list when an issue is open", () => {
     const state = openIssueTab(initialIssueTabs(), { tracker: "linear", id: "uuid", identifier: "CBN-1", title: "Test", url: "https://linear.app/x/CBN-1" });
     const next = applyIssueView(state, view);

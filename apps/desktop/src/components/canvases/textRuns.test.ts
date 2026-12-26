@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { newLayer, readDocument } from "./model.js";
-import { editText, segments, shorten, styleRange, validRuns, wholeRuns } from "./textRuns.js";
+import { editText, segments, styleRange, validRuns, wholeRuns } from "./textRuns.js";
 import { exportSvg } from "./svgExport.js";
 import { importSvg } from "./svgImport.js";
 
@@ -111,8 +111,4 @@ it("keeps the styles around an emoji replaced by one that shares a half", () => 
   layer.text = "a😀xb";
   layer.runs = [{ start: 0, end: 3, style }];
   expect(editText(layer, "a😁b", 3, { start: 1, end: 4 }).runs).toEqual([{ start: 0, end: 1, style }]);
-});
-
-it("shortens a text before an emoji it would cut", () => {
-  expect([1, 2, 3, 9].map((length) => shorten("a😀b", length))).toEqual(["a", "a", "a😀", "a😀b"]);
 });

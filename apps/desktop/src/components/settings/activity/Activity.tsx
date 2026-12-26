@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Check, ChevronDown, FolderGit2 } from "lucide-react";
 import { Popover } from "radix-ui";
+import { initial } from "@/lib/shorten";
 import { selectWorkspace, type Overview, type Workspace } from "@/lib/workspaceCloud";
 import { SelectField } from "@/components/ui/select-field";
 import { OrganizationTasks } from "../OrganizationTasks";
@@ -24,7 +25,7 @@ export default function Activity({ w, overview }: { w: Workspace; overview: Over
 }
 
 function Avatar({ item, member }: { item?: Option; member: boolean }) {
-  if (member) return <span aria-hidden className="activity-avatar">{item?.name?.slice(0, 1).toUpperCase() || "?"}</span>;
+  if (member) return <span aria-hidden className="activity-avatar">{initial(item?.name ?? "").toUpperCase() || "?"}</span>;
   if (item?.icon?.startsWith("data:image/")) return <img alt="" className="size-4 rounded" src={item.icon} />;
   return <FolderGit2 aria-hidden size={15} />;
 }
