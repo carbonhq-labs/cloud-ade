@@ -25,6 +25,7 @@ import { fitMedia, importMedia } from "./mediaImport";
 import { selectionPaint, replacePaint } from "./selectionPaint";
 import { effectKinds, strokeKinds, reorder } from "./effectOrder";
 import { colorKey, withAlpha } from "./paintColor";
+import { jsonText, wellFormed } from "../../lib/wellFormed";
 
 function requireValue(ok, message) {
   if (!ok) throw Error(message);
@@ -35,11 +36,21 @@ function requireValue(ok, message) {
  * says whether all three were sound as they stand.
  */
 export function merge(base, draft, saved) {
-  const read = openVersions([base, draft, saved]);
-  const repaired = version => version.repairs.length > 0;
-  // A repaired document is not what its file says, so there the file is read again.
-  const was = repaired(read[2]) ? undefined : read[2].doc.elements;
-  return reply(saved, { doc: mergeDraft(...read.map(version => version.doc)), data: !read.some(repaired), was });
+  try {
+    const read = openVersions([base, draft, saved]);
+    const repaired = version => version.repairs.length > 0;
+    // A repaired document is not what its file says, so there the file is read again.
+    const was = repaired(read[2]) ? undefined : read[2].doc.elements;
+    return reply(saved, { doc: mergeDraft(...read.map(version => version.doc)), data: !read.some(repaired), was });
+  } catch (error) {
+    throw readable(error);
+  }
+}
+
+/** An error may quote a layer's name or cut the file mid-emoji, and Rust reads no message holding half of one. */
+function readable(error) {
+  const message = error instanceof Error ? wellFormed(error.message) : "";
+  return message && message !== error.message ? Error(message) : error;
 }
 
 function selected(doc, id) {
@@ -476,7 +487,7 @@ function retry(error, raw, attempt) {
   if (!maybeLayerDamage(error)) throw error;
   const { doc, repairs } = openDocument(raw);
   if (!repairs.length) throw error;
-  const said = reply => typeof reply === "string" ? '{"repaired":' + JSON.stringify(repairs) + "," + reply.slice(1) : { ...reply, repaired: repairs };
+  const said = reply => typeof reply === "string" ? '{"repaired":' + jsonText(repairs) + "," + reply.slice(1) : { ...reply, repaired: wellFormed(repairs) };
   const reply = attempt(JSON.stringify(doc));
   return reply instanceof Promise ? reply.then(said) : said(reply);
 }
@@ -491,15 +502,19 @@ export function run(raw, ...rest) {
     }
   } catch (error) {
     if (error instanceof NeedsBoard) return JSON.stringify({ data: null, measure: true });
-    throw error;
+    throw readable(error);
   }
 }
 
 export async function render(raw, ...rest) {
   try {
-    return await renderSound(raw, ...rest);
+    try {
+      return await renderSound(raw, ...rest);
+    } catch (error) {
+      return await retry(error, raw, sound => renderSound(sound, ...rest));
+    }
   } catch (error) {
-    return retry(error, raw, sound => renderSound(sound, ...rest));
+    throw readable(error);
   }
 }
 

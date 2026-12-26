@@ -26,18 +26,35 @@ export const inlineKeys = [
   "WebkitTextStroke",
 ];
 
+/** Whether `at` falls between the two halves of one emoji. */
+const splitsEmoji = (text, at) =>
+  (text.charCodeAt(at - 1) & 0xfc00) === 0xd800 && (text.charCodeAt(at) & 0xfc00) === 0xdc00;
+
+/** The first `length` units of `text`, without half an emoji at the end. */
+export const shorten = (text, length) => text.slice(0, splitsEmoji(text, length) ? length - 1 : length);
+
+/**
+ * Runs that take in the whole of an emoji they start or end inside. Where two meet inside one, it
+ * goes to the first. Runs `validRuns` refuses for another reason are still refused.
+ */
+export function wholeRuns(text, runs) {
+  if (!Array.isArray(runs)) return runs;
+  let taken = 0;
+  return runs.flatMap((run) => {
+    if (!run || !(run.start < run.end)) return [run];
+    const start = splitsEmoji(text, run.start) ? run.start + (taken > run.start ? 1 : -1) : run.start;
+    taken = splitsEmoji(text, run.end) ? run.end + 1 : run.end;
+    return start === taken ? [] : [{ ...run, start, end: taken }];
+  });
+}
+
 export function validRuns(text, runs) {
   let end = 0;
   const boundary = (i) =>
     Number.isInteger(i) &&
     i >= 0 &&
     i <= text.length &&
-    !(
-      text.charCodeAt(i) >= 0xdc00 &&
-      text.charCodeAt(i) <= 0xdfff &&
-      text.charCodeAt(i - 1) >= 0xd800 &&
-      text.charCodeAt(i - 1) <= 0xdbff
-    );
+    !splitsEmoji(text, i);
   return (
     Array.isArray(runs) &&
     runs.every((run) => {
@@ -86,8 +103,10 @@ export function segments({ text, runs = [] }) {
 }
 
 export function styleRange(layer, start, end, style) {
-  if (!validRuns(layer.text, [{ start, end, style }]))
+  const range = wholeRuns(layer.text, [{ start, end, style }]);
+  if (!validRuns(layer.text, range))
     throw Error("Invalid text range or inline style.");
+  [{ start, end }] = range;
   const runs = [];
   for (const part of segments(layer)) {
     const cuts = [
@@ -121,6 +140,8 @@ export function editText(layer, text, caret, selection) {
     limit = selection.start;
   let start = 0;
   while (start < limit && layer.text[start] === text[start]) start++;
+  // Two emoji can share a half, and a run that ended between the two would be dropped.
+  if (splitsEmoji(layer.text, start) || splitsEmoji(text, start)) start--;
   const delta = newEnd - oldEnd;
   const runs = layer.runs
     .map((run) => ({

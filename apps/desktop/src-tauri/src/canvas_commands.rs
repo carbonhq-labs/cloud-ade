@@ -2836,6 +2836,50 @@ mod preview_tests {
         assert_eq!(info.data["runs"][1]["style"], json!({"color":"#abcdef","fontWeight":"700"}));
     }
 
+    /// `JSON.stringify` writes half an emoji as an escape, and no Rust string can hold what it says.
+    #[test]
+    fn half_an_emoji_in_a_canvas_is_read_back_as_a_replacement_character() {
+        let half = r"\ud83d";
+        let raw = json!({
+            "version": 1,
+            "pages": [{"id": "p", "name": "Page HALF", "background": "#fff", "comments": [{"id": "c", "x": 0, "y": 0, "text": "Note HALF"}]}],
+            "tokens": [{"id": "t", "kind": "Color", "name": "Token HALF", "value": "#fff"}],
+            "elements": [
+                {"id": "a", "page": "p", "parent": null, "name": "Name HALF", "kind": "Text", "text": "😀 HALF ESCAPED", "x": 0, "y": 0, "style": {},
+                    "effects": [{"id": "f", "kind": "Fill", "enabled": true, "fields": {}}],
+                    "runs": [{"start": 0, "end": 2, "style": {"fontFamily": "Inter HALF"}}]},
+                {"id": "b", "page": "p", "parent": null, "name": "b", "kind": "React", "text": "", "code": "// HALF", "x": 0, "y": 0, "style": {}, "effects": []},
+            ],
+        })
+        .to_string()
+        .replace("HALF", half)
+        .replace("ESCAPED", r"\\ud83d");
+        let run = |command: Value| evaluate(&raw, &serde_json::from_value(command).unwrap(), "");
+        let read = run(json!({"group": "read", "args": {}})).unwrap();
+        assert!(read.content.is_none());
+        let expected = json!({"id": "a", "name": "Name \u{fffd}", "text": "😀 \u{fffd} \\ud83d"});
+        let told = |layer: &Value| json!({"id": layer["id"], "name": layer["name"], "text": layer["text"]});
+        assert_eq!(told(&read.data["elements"][0]), expected);
+        assert_eq!(read.data["elements"][0]["runs"][0]["style"]["fontFamily"], "Inter \u{fffd}");
+        assert_eq!(read.data["elements"][1]["code"], "// \u{fffd}");
+        assert_eq!(read.data["pages"][0]["name"], "Page \u{fffd}");
+        assert_eq!(read.data["pages"][0]["comments"][0]["text"], "Note \u{fffd}");
+        assert_eq!(read.data["tokens"][0]["name"], "Token \u{fffd}");
+        let layer = |args: Value| run(json!({"group": "layer", "args": args}));
+        assert_eq!(told(&layer(json!({"op": "tree"})).unwrap().data[0]), expected);
+        assert_eq!(told(&layer(json!({"op": "find", "name": "Name*"})).unwrap().data[0]), expected);
+        assert_eq!(told(&layer(json!({"op": "info", "id": "a"})).unwrap().data), expected);
+        // An error that quotes the name used to reach the agent empty.
+        let error = layer(json!({"op": "parent", "id": "b", "parent": "a"})).err().unwrap().to_string();
+        assert!(error.contains("\"Name \u{fffd}\" is a Text layer"), "{error}");
+        // Another layer's edit writes the broken text as the file had it.
+        let edited = layer(json!({"op": "rename", "id": "b", "name": "c"})).unwrap().content.unwrap();
+        assert_eq!(edited.matches(half).count(), raw.matches(half).count());
+        assert!(edited.contains(r"😀 \ud83d \\ud83d"), "{edited}");
+        assert!(validate_generation_target(&raw, Some("a"), Some("f")).is_ok());
+        assert!(validate_generation_target(&raw, Some("a"), Some("gone")).is_err());
+    }
+
     #[test]
     fn compiles_react_layers_in_quickjs() {
         let run = |doc: &str, args: Value| {
@@ -4639,16 +4683,27 @@ pub(crate) async fn place_generated_png(
 }
 
 fn validate_generation_target(raw: &str, layer: Option<&str>, fill: Option<&str>) -> Result<()> {
+    // Just the fields it looks at, since a text elsewhere may hold half an emoji, which no `Value` can.
+    #[derive(serde::Deserialize)]
+    struct Effect {
+        id: String,
+        kind: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct Layer {
+        id: String,
+        #[serde(default)]
+        effects: Vec<Effect>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Canvas {
+        elements: Vec<Layer>,
+    }
     if let (Some(layer), Some(fill)) = (layer, fill) {
-        let doc: Value = serde_json::from_str(raw)?;
-        let target = doc["elements"]
-            .as_array()
-            .and_then(|layers| layers.iter().find(|v| v["id"] == layer))
-            .context("Unknown target layer")?;
+        let doc: Canvas = serde_json::from_str(raw)?;
+        let target = doc.elements.iter().find(|l| l.id == layer).context("Unknown target layer")?;
         ensure!(
-            target["effects"].as_array().is_some_and(|effects| effects
-                .iter()
-                .any(|v| v["id"] == fill && v["kind"] == "Fill")),
+            target.effects.iter().any(|e| e.id == fill && e.kind == "Fill"),
             "Choose an existing fill on the target layer"
         );
     }

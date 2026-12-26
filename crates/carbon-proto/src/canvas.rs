@@ -707,7 +707,7 @@ pub enum LayerAction {
     /// A separate wire action, so a build without text runs refuses it rather than saving plain text.
     #[cfg_attr(feature = "clap", command(skip))]
     StyledText { id: String, text: String, runs: String },
-    /// Apply a JSON style object to a half-open UTF-16 range.
+    /// Apply a JSON style object to a half-open UTF-16 range. An emoji it starts or ends inside is taken whole.
     TextRange {
         id: String,
         start: usize,

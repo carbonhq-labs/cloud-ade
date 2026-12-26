@@ -1527,11 +1527,24 @@ async fn dispatch_mac(cmd: &str, args: Value, sink: Sink) -> Result<Value, Value
 
 type CanvasWatch = Arc<std::sync::Mutex<Option<notify::RecommendedWatcher>>>;
 
-/// Session starts can descend through the full agent handshake. Keep the general command table off that stack.
+/// `Box::pin`, with the copy it makes on the stack gone before the future runs.
+#[inline(never)]
+fn boxed<F>(make: impl FnOnce() -> F) -> std::pin::Pin<Box<F>> {
+    Box::pin(make())
+}
+
+/// Both tables are boxed: a table's future is as big as its biggest command's, and an unoptimized caller
+/// keeps a copy of it on the stack for every call it awaits.
 async fn dispatch(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<CanvasWatch>, figma_credentials: bool) -> Result<Value, Value> {
     if cmd != "orchestrate" && cmd != "list_automations" && !cmd.ends_with("_automation") && !cmd.starts_with("atom_") && !cmd.starts_with("board_") {
-        return Box::pin(dispatch_core(cmd, args, sink, canvas_watch, figma_credentials)).await;
+        return boxed(|| dispatch_core(cmd, args, sink, canvas_watch, figma_credentials)).await;
     }
+    boxed(|| dispatch_agents(cmd, args, sink)).await
+}
+
+/// Orchestration, automations, Atoms and Board. Apart from `dispatch_core`, since a session start can
+/// descend from here through the full agent handshake.
+async fn dispatch_agents(cmd: &str, args: Value, sink: Sink) -> Result<Value, Value> {
     if let Some(answer) = crate::board::backend::organization::route(cmd, &args).await {
         return answer.map_err(|e| json!(e.to_string()));
     }
@@ -2066,6 +2079,14 @@ mod tests {
         assert!(!log.contains("board_changed"));
         assert!(!log.contains("upTo"));
         std::fs::remove_dir_all(home).unwrap();
+    }
+
+    /// An unoptimized caller keeps a copy of the future on its stack for every call it awaits.
+    #[test]
+    fn a_command_costs_its_caller_little_stack() {
+        let call = dispatch("board_overview", Value::Null, Sink::new(|_, _| {}), None, false);
+        let size = std::mem::size_of_val(&call);
+        assert!(size <= 1024, "the future of a command takes {size} bytes");
     }
 
     #[test]
