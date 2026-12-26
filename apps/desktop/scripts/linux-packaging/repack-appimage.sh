@@ -28,7 +28,7 @@ images=(*.AppImage)
 test "${#images[@]}" -eq 1
 image=${images[0]}
 test -f "$image"
-plugin="${XDG_CACHE_HOME:-$HOME/.cache}/tauri/linuxdeploy-plugin-appimage.AppImage"
+plugin=${2:-${XDG_CACHE_HOME:-$HOME/.cache}/tauri/linuxdeploy-plugin-appimage.AppImage}
 tmp=$(mktemp -d)
 trap 'rm -r "$tmp"' EXIT
 (cd "$tmp" && "$plugin" --appimage-extract >/dev/null)

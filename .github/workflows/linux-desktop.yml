@@ -106,8 +106,10 @@ jobs:
         run: |
           release="src-tauri/target/$TARGET/release"
           python3 scripts/linux-packaging/stage-cef.py "$TARGET"
+          plugin="$RUNNER_TEMP/appimage-plugin.AppImage"
+          bash scripts/linux-packaging/skip-first-appimage.sh "$plugin"
           pnpm tauri bundle --ci --no-sign --target "$TARGET" --features cef --bundles deb,rpm,appimage --config src-tauri/tauri.cli.conf.json --config "$release/cef-package.conf.json"
-          bash scripts/linux-packaging/repack-appimage.sh "$release/bundle/appimage"
+          bash scripts/linux-packaging/repack-appimage.sh "$release/bundle/appimage" "$plugin"
           find "$release/bundle" -mindepth 2 -maxdepth 2 -type d -exec rm -r {} +
           if [[ -n ${LINUX_BETA_TAG:-} ]]; then
             python3 scripts/linux-packaging/beta.py package "$LINUX_BETA_TAG" "$release/bundle"
