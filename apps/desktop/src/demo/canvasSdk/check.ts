@@ -2059,7 +2059,7 @@ export async function runChecks({
     api().select([text.id]);
     // Each text is a fraction of a pixel wider than whole, in one font or another, so rounding it down would wrap it.
     const lost: string[] = [];
-    for (const words of ["Several words that wrap", "Quarterly report", "It is ill in a hall", "Many more words, ".repeat(9) + "wider than a thousand pixels"]) {
+    for (const words of ["Several words that wrap", "Quarterly report", "It is ill in a hall", ...["one", "two", "three", "four", "five", "six"].map((n) => "Many more words, ".repeat(9) + "wider than a thousand pixels by " + n)]) {
       api().write((d) => ({ ...d, elements: d.elements.map((l) => (l.id === text.id ? { ...l, text: words } : l)) }));
       api().setSizing(text.id, "width", "hug");
       await frame();
@@ -2072,12 +2072,10 @@ export async function runChecks({
     ok("Hug gives a text one line, and Fixed keeps it", !lost.length, lost.join("; "));
 
     const held = ["Several words that wrap", "Quarterly report", "It is ill in a hall"].map((t, i) => {
-      const f = make("Frame", "Holder " + i, null, 200, 1100 + i * 60, { ...hug, display: "flex", flexDirection: "row" });
-      return [f, make("Text", "Held " + i, f, 0, 0, { width: "max-content", height: "fit-content" }, { text: t })];
+      const f = make("Frame", "Holder " + i, null, 200, 1100 + i * 60, { width: "max-content", height: "fit-content", display: "flex", flexDirection: "row" });
+      return [f, make("Text", "Held " + i, f, 0, 0, hug, { text: t })];
     });
     await put(held.flat());
-    api().write((d) => ({ ...d, elements: d.elements.map((l) => (l.name.startsWith("Held") ? { ...l, style: { ...l.style, width: "100%" } } : l)) }));
-    await frame();
     const high = held.map(([, t]) => shown(t.id).offsetHeight);
     for (const [f] of held) api().setFlow(f.id, "free");
     await frame();
