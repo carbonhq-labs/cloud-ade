@@ -532,7 +532,7 @@ export default function TerminalPane({
         className="flex min-w-0 flex-col bg-background"
       >
         {rail && createPortal(
-          <div style={style} className="flex h-(--titlebar-h) min-w-0 items-center gap-1 px-1">
+          <div style={style} className="flex h-(--titlebar-h) min-w-0 items-center gap-1 pr-1 pl-[9px]">
             <TabStrip listRef={drag.list} label="Side tabs">
               {drag.shown.map((item, i) => (
                 <ItemTab
