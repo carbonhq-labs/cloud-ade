@@ -154,7 +154,7 @@ export function sizingOf(layer: Layer, axis: Axis, flow: Flow | undefined): Sizi
 }
 
 /** `px` as a width to write down, never narrower: a text short of a fraction of a pixel wraps. */
-const widthFor = (px: number) => Math.max(1, Math.ceil(px * 100) / 100) + "px";
+export const widthFor = (px: number) => Math.max(1, Math.ceil(px * 100) / 100) + "px";
 
 /** Rewrites one axis to a sizing mode. `px` is the size Fixed lands on. A text that hugs never wraps, as in Figma. */
 export function withSizing(layer: Layer, axis: Axis, mode: Sizing, px?: number): Layer {

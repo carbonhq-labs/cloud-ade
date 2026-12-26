@@ -8,7 +8,7 @@ import { maybeLayerDamage, openDocument, openVersions } from "./openable";
 import { batch } from "./batch.js";
 import { edit, reply } from "./documentCommands";
 import { lockedIn, withLocks } from "./layerStructure.js";
-import { alignedOffset, columnsValue, flowOf, gapPatch, paddingPatch, padPatch, rotated, sizingOf, switchFlow, turnedTo, withSizing } from "./layoutModel";
+import { alignedOffset, columnsValue, flowOf, gapPatch, paddingPatch, padPatch, rotated, sizingOf, switchFlow, turnedTo, widthFor, withSizing } from "./layoutModel";
 import { changeShapeCount, isShapeTool, newShape } from "./shapeTools";
 import { pencilFit } from "./pencilFit";
 import { dragHandle, drawnVector, editablePaths, editedLayer, split, sub, togglePoint, translate } from "./vectorEdit";
@@ -380,10 +380,7 @@ function apply(doc, command, input, board) {
       const along = flow === "horizontal" ? "width" : "height";
       // A frame that hugs has no room to share out. Figma fixes its size when Gap turns to Auto.
       const px = value === "auto" && sizingOf(layer, along, parent && flowOf(parent.style)) === "hug" ? measure().get(layer.id)[along] : undefined;
-      update(l => {
-        const next = { ...l, style: { ...l.style, ...gapPatch(l.style, doc.tokens, axis, value) } };
-        return px === undefined ? next : withSizing(next, along, "fixed", px);
-      });
+      style({ ...gapPatch(layer.style, doc.tokens, axis, value), ...(px !== undefined && { [along]: widthFor(px) }) });
       break;
     }
     case "layout-align":

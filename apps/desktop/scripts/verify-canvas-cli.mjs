@@ -357,6 +357,14 @@ order"
   assert.equal(secondX(), 25);
   run(["preview", "layer", "gap", packed[0], "main", "10"]);
   assert.equal(secondX(), 30);
+  // Fixed a fraction of a pixel short, a row breaks its only text onto a second line.
+  for (const words of ["Total amount", "Order summary", "Design review", "Sign in", "Payment method"]) {
+    const [hugging, only] = run(["preview", "layer", "html", page, "--markup",
+      `<div style="display:flex;width:fit-content;height:fit-content"><span style="width:fit-content">${words}</span></div>`]).data.ids;
+    const { height } = run(["preview", "layer", "measure", only]).data;
+    run(["preview", "layer", "gap", hugging, "main", "auto"]);
+    assert.equal(run(["preview", "layer", "measure", only]).data.height, height, words);
+  }
   const elsewhere = id("preview", "page", "add", "Elsewhere");
   const far = id("preview", "layer", "add", "Frame", elsewhere);
   for (const at of [[], ["--x", "1", "--y", "1"]]) {

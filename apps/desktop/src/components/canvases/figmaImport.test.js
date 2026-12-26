@@ -330,7 +330,7 @@ it("allows texts a fraction wider than their slots, however many there are", () 
   const texts = (count, more) => row("CENTER", 4, {
     strokesIncludedInLayout: true,
     absoluteBoundingBox: { x: 0, y: 0, width: 24 + count * 30 - 10, height: 44 },
-    children: Array.from({ length: count }, (_, i) => at(12 + i * 30, 12, 20.3, 20, more?.(i))),
+    children: Array.from({ length: count }, (_, i) => at(12 + i * 30, 12, 20.3, 20, { type: "TEXT", ...more?.(i) })),
   });
   for (const count of [2, 3, 12])
     for (const primaryAxisAlignItems of ["MIN", "CENTER", "MAX", "SPACE_BETWEEN"])
@@ -378,6 +378,10 @@ it("reads the gap of a hugging \"space between\" frame off its children", () => 
   const hugging = { layoutSizingHorizontal: "HUG" };
   expect(spreadRow(80, [0, 40], hugging)).toEqual(["0px", "space-between", "fit-content"]);
   expect(spreadRow(90, [0, 50], hugging)).toEqual(["10px", "space-between", "fit-content"]);
+  // Under 1px, the gap still adds up over the row.
+  expect(spreadRow(203, [0, 40.75, 81.5, 122.25, 163], { ...hugging, itemSpacing: 0.75 })).toEqual(["0.75px", "space-between", "fit-content"]);
+  // Close to the plain gap at each child, and 4px off at the end.
+  expect(spreadRow(286, [0, 49.2, 98.4, 147.6, 196.8, 246], { ...hugging, minWidth: 286 })).toEqual(["0px", "space-between", "286px"]);
   // A minimum width, which Carbon doesn't read, leaves room to share.
   expect(spreadRow(200, [0, 160], { ...hugging, minWidth: 200 })).toEqual(["0px", "space-between", "200px"]);
 });

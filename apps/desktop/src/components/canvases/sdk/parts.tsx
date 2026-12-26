@@ -1723,7 +1723,7 @@ function LayoutSection({ doc, layer, api, ratio }: { doc: Document; layer: Layer
             </Field>
             <div className="cs-stack">
               <Field label="Gap">
-                <Num label="Gap" icon={flow === "vertical" ? <AlignVerticalSpaceBetween /> : <AlignHorizontalSpaceBetween />} value={pixels(resolve(layer.style.gap, doc.tokens)) || 0} min={0} onCommit={(g) => api.setStyle(layer.id, { gap: g + "px", ...(autoGap(layer.style) && { justifyContent: "flex-start" }) }, `${layer.id}:gap`)} />
+                <Num label="Gap" icon={flow === "vertical" ? <AlignVerticalSpaceBetween /> : <AlignHorizontalSpaceBetween />} value={autoGap(layer.style) ? NaN : pixels(resolve(layer.style.gap, doc.tokens)) || 0} placeholder={autoGap(layer.style) ? "Auto" : undefined} min={0} onCommit={(g) => api.setStyle(layer.id, { gap: g + "px", ...(autoGap(layer.style) && { justifyContent: "flex-start" }) }, `${layer.id}:gap`)} />
               </Field>
               {flow === "grid" && (
                 <Field label="Columns">
@@ -1805,6 +1805,7 @@ function Num({
   min,
   max,
   suffix,
+  placeholder = "Mixed",
   disabled,
   onCommit,
 }: {
@@ -1814,6 +1815,7 @@ function Num({
   min?: number;
   max?: number;
   suffix?: string;
+  placeholder?: string;
   disabled?: boolean;
   onCommit: (v: number) => void;
 }) {
@@ -1826,7 +1828,7 @@ function Num({
         </TooltipTrigger>
         <TooltipContent>{label} · Drag to adjust</TooltipContent>
       </Tooltip>
-      <NumberInputControl className="cs-num-input" aria-label={label} placeholder="Mixed" />
+      <NumberInputControl className="cs-num-input" aria-label={label} placeholder={placeholder} />
       {suffix && <span className="cs-num-suffix">{suffix}</span>}
     </NumberInput>
   );

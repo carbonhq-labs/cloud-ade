@@ -224,3 +224,18 @@ it("turns a row's gap to Auto with no minimum, and back to a number, in one edit
   // `layer style` writes plain CSS, where a gap beside space-between is the least room between children.
   expect(edit(auto, style).doc.elements[0].style).toMatchObject({ gap: "8px", justifyContent: "space-between" });
 });
+
+it("fixes a hugging frame at no less than it showed when its gap turns to Auto", async () => {
+  Object.defineProperty(document, "fonts", { configurable: true, value: { load: async () => [] } });
+  const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 104.1875, 22.4));
+  try {
+    for (const [flexDirection, size] of [["row", { width: "104.19px", height: "fit-content" }], ["column", { width: "fit-content", height: "22.4px" }]]) {
+      const frame = layer("f", "Frame");
+      Object.assign(frame.style, { display: "flex", flexDirection, gap: "12px", width: "fit-content", height: "fit-content" });
+      const { content } = JSON.parse(await render(raw(documentWith(frame)), command({ op: "gap", id: "f", axis: "main", value: "auto" }), "", [800, 600]));
+      expect(readDocument(content).elements[0].style).toMatchObject({ ...size, gap: "0px", justifyContent: "space-between" });
+    }
+  } finally {
+    rect.mockRestore();
+  }
+});

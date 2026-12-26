@@ -83,9 +83,12 @@ function autoSpacing(n, box, hugs, insets) {
   if (!hugs || between < 0) return { gap: "0px" };
   // Hugging leaves no room to share, so children that stand apart have the plain gap, or a minimum size's room.
   const last = boxes[between];
-  const apart = (last[pos] + last[size] - boxes[0][pos] - boxes.reduce((sum, c) => sum + c[size], 0)) / between;
-  const near = (gap) => Math.abs(apart - gap) < 1;
-  return near(0) ? { gap: "0px" } : near(plain) ? { gap: px(plain) } : { gap: "0px", fixed: true };
+  const room = last[pos] + last[size] - boxes[0][pos] - boxes.reduce((sum, c) => sum + c[size], 0);
+  const miss = (gap) => Math.abs(room - gap * between);
+  const gap = miss(plain) < miss(0) ? plain : 0;
+  // Texts can be a fraction wider than their slots, which adds up over a row.
+  const texts = (row ? n.minWidth : n.minHeight) ? 0 : n.children.filter((child) => shown(child) && child.type === "TEXT").length;
+  return miss(gap) <= 1 + texts / 2 ? { gap: px(gap) } : { gap: "0px", fixed: true };
 }
 
 /**

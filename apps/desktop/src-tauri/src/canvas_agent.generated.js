@@ -4235,9 +4235,11 @@ var CanvasAgent = (function(exports) {
 		}
 		if (!hugs || between < 0) return { gap: "0px" };
 		const last = boxes[between];
-		const apart = (last[pos] + last[size] - boxes[0][pos] - boxes.reduce((sum, c) => sum + c[size], 0)) / between;
-		const near = (gap) => Math.abs(apart - gap) < 1;
-		return near(0) ? { gap: "0px" } : near(plain) ? { gap: px(plain) } : {
+		const room = last[pos] + last[size] - boxes[0][pos] - boxes.reduce((sum, c) => sum + c[size], 0);
+		const miss = (gap) => Math.abs(room - gap * between);
+		const gap = miss(plain) < miss(0) ? plain : 0;
+		const texts = (row ? n.minWidth : n.minHeight) ? 0 : n.children.filter((child) => shown(child) && child.type === "TEXT").length;
+		return miss(gap) <= 1 + texts / 2 ? { gap: px(gap) } : {
 			gap: "0px",
 			fixed: true
 		};
@@ -33808,15 +33810,9 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				const value = a.value.toLowerCase() === "auto" ? "auto" : lengthField(a.value, "column-gap", "Spacing", doc.tokens);
 				const along = flow === "horizontal" ? "width" : "height";
 				const px = value === "auto" && sizingOf(layer, along, parent && flowOf(parent.style)) === "hug" ? measure().get(layer.id)[along] : void 0;
-				update((l) => {
-					const next = {
-						...l,
-						style: {
-							...l.style,
-							...gapPatch(l.style, doc.tokens, axis, value)
-						}
-					};
-					return px === void 0 ? next : withSizing(next, along, "fixed", px);
+				style({
+					...gapPatch(layer.style, doc.tokens, axis, value),
+					...px !== void 0 && { [along]: widthFor(px) }
 				});
 				break;
 			}
