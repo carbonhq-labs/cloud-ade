@@ -160,11 +160,11 @@ function bestGap(length, dash, gap, closed) {
   return tight <= 0 || Math.abs(wide - gap) < Math.abs(tight - gap) ? wide : tight;
 }
 const roundDots = ({ style, width }) => style === "dotted" && width > 3;
-/** Where the dashes of a line lie along it, or the centers of its round dots. */
+/** Where the dashes of a line lie along it, or the centers of its round dots. The lengths are Chromium's. */
 function pattern(line, length, closed) {
   const { width, style } = line;
   if (roundDots(line)) {
-    if (length < 2 * width) return [[closed ? 0 : width / 2]];
+    if (length <= 2 * width) return [[closed ? 0 : width / 2]];
     const step = bestGap(length, width, width, closed) + width - 0.01;
     return Array.from({ length: Math.max(1, Math.round((closed ? length : length - width) / step) + (closed ? 0 : 1)) }, (_, i) => [i * step + (closed ? 0 : width / 2)]);
   }
@@ -203,14 +203,14 @@ function straightDashes(outer, sides, i) {
     let points = [[from, 0], [to, 0], [to, width], [from, width]];
     if (before !== null) points = cut(points, ([u, v]) => u - v * before);
     if (after !== null) points = cut(points, ([u, v]) => length - u - v * after);
-    const [starts, ends] = [i, (i + 1) % 4].map((corner) => outer.corners[corner].slice()).map(([h, v]) => (i % 2 ? [v, h] : [h, v]));
+    const [starts, ends] = [i, (i + 1) % 4].map((corner) => outer.corners[corner]).map(([h, v]) => (i % 2 ? [v, h] : [h, v]));
     const drawn = points.flatMap(([u, v]) => {
       // Only the outer edge of such a corner can be round, over less than the line's width.
       if (v === 0 && u === 0 && starts[0]) return before === null ? [[0, starts[1]], [starts[0], 0, starts]] : [[starts[0] * 0.3, starts[1] * 0.3], [starts[0], 0, starts]];
       if (v === 0 && u === length && ends[0]) return after === null ? [[length - ends[0], 0], [length, ends[1], ends]] : [[length - ends[0], 0], [length - ends[0] * 0.3, ends[1] * 0.3, ends]];
       return [[u, v]];
     });
-    return drawn.map(([u, v, radii], n) => (radii ? `A${(i % 2 ? radii.slice().reverse() : radii).map(round).join(" ")} 0 0 1 ` : n ? "L" : "M") + place([u, v]).map(round).join(" ")).join("") + (drawn.length ? "Z" : "");
+    return drawn.map(([u, v, radii], n) => (radii ? `A${(i % 2 ? [radii[1], radii[0]] : radii).map(round).join(" ")} 0 0 1 ` : n ? "L" : "M") + place([u, v]).map(round).join(" ")).join("") + (drawn.length ? "Z" : "");
   }).join("");
 }
 
@@ -226,6 +226,12 @@ function shade({ color, rgba }, dark) {
   return "#" + [...moved, ...(rgba[3] < 1 ? [rgba[3] * 255] : [])].map((n) => Math.round(n).toString(16).padStart(2, "0")).join("");
 }
 
+/** A side's color at its outer edge: the top and left of a bevel are its dark ones, or its lit ones when raised. */
+function edgeColor(side, i) {
+  if (!["inset", "outset", "groove", "ridge"].includes(side.style)) return side.color;
+  return shade(side, (i % 3 === 0) === ["inset", "groove"].includes(side.style));
+}
+
 const inward = (sides, part) => sides.map((side) => part(side.width));
 const opaque = (side) => side.rgba?.[3] === 1;
 
@@ -236,24 +242,24 @@ function linePaths(outer, sides) {
   if (sides.every((s) => s.width > 0 && s.style === "solid" && s.color === first.color))
     return [{ d: ring(outer, inner), fill: first.color, "fill-rule": "evenodd" }];
   const under = new Map(), over = new Map();
-  const add = (to, color, d) => d && to.set(color, (to.get(color) ?? "") + d);
+  // Opaque sides of several colors lie on a whole ring in the last one's, or the ground would show where they meet.
+  const base = sides.every((side) => side.width > 0 && opaque(side) && !seeThrough.has(side.style)) ? edgeColor(sides[2], 2) : null;
+  const add = (to, color, d) => d && !(to === under && color === base) && to.set(color, (to.get(color) ?? "") + d);
   const boxAt = (part) => inset(outer, inward(sides, part));
   sides.forEach((side, i) => {
     if (!side.width) return;
     const { style, color } = side;
     const range = (box) => [join(box, outer, widths, (i + 3) % 4) - (i ? 0 : 8), join(box, outer, widths, i)];
     const between = (a, b) => band(a, b, range(a), range(b));
-    if (style === "solid") add(under, color, between(outer, inner));
-    else if (style === "inset" || style === "outset") add(under, shade(side, (i % 3 === 0) === (style === "inset")), between(outer, inner));
+    if (["solid", "inset", "outset"].includes(style)) add(under, edgeColor(side, i), between(outer, inner));
     else if (style === "double") {
       const third = (w) => Math.round(w / 3);
       add(under, color, between(outer, boxAt(third)) + between(boxAt((w) => w - third(w)), inner));
     } else if (style === "groove" || style === "ridge") {
       const half = boxAt((w) => (curved ? Math.floor(w / 2) : Math.ceil(w / 2)));
-      const dark = (i % 3 === 0) === (style === "groove");
       // The second shade goes over the first, which leaves no seam between them. See-through ones would mix.
-      add(under, shade(side, dark), between(outer, opaque(side) ? inner : half));
-      add(opaque(side) ? over : under, shade(side, !dark), between(half, inner));
+      add(under, edgeColor(side, i), between(outer, opaque(side) ? inner : half));
+      add(opaque(side) ? over : under, shade(side, (i % 3 === 0) !== (style === "groove")), between(half, inner));
     } else if (!inner.corners[i][0] && !inner.corners[(i + 1) % 4][0]) add(under, color, straightDashes(outer, sides, i));
     else {
       const [from, to] = range(outer), dots = roundDots(side);
@@ -273,7 +279,10 @@ function linePaths(outer, sides) {
       }
     }
   });
-  return [under, over].flatMap((paths) => Array.from(paths, ([fill, d]) => ({ d, fill })));
+  return [
+    ...(base ? [{ d: ring(outer, inner), fill: base, "fill-rule": "evenodd" }] : []),
+    ...[under, over].flatMap((paths) => Array.from(paths, ([fill, d]) => ({ d, fill }))),
+  ];
 }
 
 /** A box as an SVG shape. */
@@ -324,12 +333,12 @@ export function strokePlan(strokes, { width, height }) {
   const padding = inset(outer, inward(sides, (w) => w));
   const bordered = sides.some((side) => side.width);
   // An opaque border hides the fill's own edge, so the fill stops under it and never shows past a corner.
-  const under = inset(outer, inward(sides, (w) => Math.floor(w / 2)));
+  const half = inset(outer, inward(sides, (w) => Math.floor(w / 2)));
   // Under 1px there is no room to stop in, except in the corners.
-  under.corners = under.corners.map(([h, v], i) => {
-    const thin = Math.max(sides[(i + 3) % 4].width, sides[i].width);
-    return h && thin && thin < 2 ? [h + 1.2 * thin, v + 1.2 * thin] : [h, v];
-  });
+  const under = rounded(half.x, half.y, half.width, half.height, half.corners.map(([h, v], i) => {
+    const thin = Math.min(sides[(i + 3) % 4].width, sides[i].width);
+    return h && thin < 2 ? [h + 1.2 * thin, v + 1.2 * thin] : [h, v];
+  }));
   const hides = sides.every((side) => !side.width || (opaque(side) && !seeThrough.has(side.style)));
   const plan = {
     padding, hides, bordered,
@@ -337,7 +346,7 @@ export function strokePlan(strokes, { width, height }) {
     border: lines(outer, sides),
     stroke: null,
     outline: [],
-    reach: null,
+    reach: painted(sides) ? outer : null,
     dashed: [...sides, ...(outline ? [outline] : [])].some((side) => side.width && ["dashed", "dotted"].includes(side.style)),
     automatic: strokes.outline?.style === "auto" && strokes.outline.width > 0,
   };
