@@ -184,7 +184,7 @@ export async function prepare(doc: Document, board: HTMLElement, group: string, 
     const left = pixel(room.left), top = pixel(room.top);
     width = left + (room.right ? pixel(rect.width + room.right) : Math.ceil(rect.width * scale));
     height = top + (room.bottom ? pixel(rect.height + room.bottom) : Math.ceil(rect.height * scale));
-    if (!(width > 0 && height > 0 && width <= 16384 && height <= 16384 && width * height <= 64_000_000)) throw Error("Invalid export dimensions");
+    if (!(width > 0 && height > 0 && width <= 16384 && height <= 16384 && width * height <= 64_000_000)) throw Error(`Invalid export dimensions: ${width}×${height}${left || top || room.right || room.bottom ? ", with what shows outside the layer" : ""}`);
     pixels += width * height;
     if (pixels > 256_000_000) throw Error("Export exceeds 256 megapixels. Reduce the scale or export fewer pages.");
     Object.assign(scene.style, { transformOrigin: "0 0", transform: `translate(${left * unit}px,${top * unit}px) scale(${scale * unit}) translate(${origin.x - rect.x}px,${origin.y - rect.y}px)` });

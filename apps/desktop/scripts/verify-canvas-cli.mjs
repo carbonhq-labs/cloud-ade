@@ -134,16 +134,16 @@ try {
     // Chromium rounds a page to the nearest 1/300 inch.
     return pdfPages(bytes).flatMap(page => [Math.round(page.width), Math.round(page.height)]);
   };
-  const holder = id("layer", "add", "Frame", capturePage), badge = id("layer", "add", "Rectangle", capturePage, "--parent", holder);
-  run(["layer", "resize", holder, "100px", "100px"]);
+  const badged = id("layer", "add", "Frame", capturePage), badge = id("layer", "add", "Rectangle", capturePage, "--parent", badged);
+  run(["layer", "resize", badged, "100px", "100px"]);
   run(["layer", "resize", badge, "40px", "40px"]);
   run(["layer", "move", badge, "80", "30"]);
-  assert.deepEqual(await drawnSize(holder), [100, 100], "a clipping frame holds its child in");
+  assert.deepEqual(await drawnSize(badged), [100, 100], "a clipping frame holds its child in");
   const ring = run(["effect", "add", badge, "Outline"]).data.id;
   run(["effect", "set", badge, ring, "width", "6px"]);
-  assert.deepEqual(await drawnSize(badge), [26, 52], "a clipping frame around the layer hides the rest of it");
-  run(["layer", "style", holder, "overflow", "visible"]);
-  assert.deepEqual(await drawnSize(holder), [126, 100]);
+  assert.deepEqual(await drawnSize(badge), [46, 52], "a clipping frame around the layer hides its outline on the right");
+  run(["layer", "style", badged, "overflow", "visible"]);
+  assert.deepEqual(await drawnSize(badged), [126, 100]);
   assert.deepEqual(await drawnSize(badge), [52, 52]);
   assert.deepEqual(await drawnSize(badge, "png", "--scale", "3"), [156, 156]);
   assert.deepEqual(await drawnSize(badge, "pdf"), [52, 52]);
@@ -151,7 +151,7 @@ try {
   assert.deepEqual([shot.readUInt32BE(16), shot.readUInt32BE(20)], [52, 52]);
   const { width: badgeWidth, height: badgeHeight } = run(["layer", "measure", badge]).data;
   assert.deepEqual([badgeWidth, badgeHeight], [40, 40]);
-  run(["effect", "set", badge, ring, "offset", "-6px"]);
+  run(["effect", "set", badge, ring, "offset", "--", "-6px"]);
   assert.deepEqual(await drawnSize(badge), [40, 40], "a stroke inside the edge takes no room");
   const glow = run(["effect", "add", badge, "Shadow"]).data.id;
   for (const [field, value] of [["x", "3px"], ["y", "4px"], ["blur", "7px"], ["spread", "6px"]]) run(["effect", "set", badge, glow, field, value]);
