@@ -84,7 +84,7 @@ export function layouts(key: string, frame: string | null, board: HTMLElement, r
       if (l.kind !== "React") return;
       const { width, height } = reactSize(l) ?? {};
       return { ...(width && { width: width + "px" }), ...(height && { height: height + "px" }) };
-    }, true);
+    });
     const { width, height } = sizes.get(key)!;
     const place = { at: { x: at.x - width / 2, y: at.y - height / 2 }, width, height, start };
     known.set(doc, place);

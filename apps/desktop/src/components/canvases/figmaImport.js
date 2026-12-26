@@ -132,7 +132,7 @@ export function importFigma(
         ],
       ];
       for (const [axis, mode, legacy] of sizing) {
-        if (mode === "HUG" || (!mode && flow && legacy === "AUTO")) s[axis] = "fit-content";
+        if (mode === "HUG" || (!mode && flow && legacy === "AUTO")) s[axis] = kind === "Text" && axis === "width" ? "max-content" : "fit-content";
         if (mode === "FILL") warnings.add("Fill-container sizing uses measured dimensions");
       }
     }

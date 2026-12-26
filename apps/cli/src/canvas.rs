@@ -20,7 +20,7 @@ pub struct CanvasArgs {
     /// Headless window size in CSS pixels, e.g. 1280x720 (default 1440x900).
     #[arg(long, global = true, value_parser = viewport)]
     viewport: Option<[u16; 2]>,
-    /// Board size for percentage lengths. Defaults to the viewport.
+    /// Board size new artwork is fitted to and centered in. Defaults to the viewport.
     #[arg(long, global = true, value_parser = viewport)]
     board_size: Option<[u16; 2]>,
     /// Inherited CSS font shorthand for headless layout. Use boardFont from view state.

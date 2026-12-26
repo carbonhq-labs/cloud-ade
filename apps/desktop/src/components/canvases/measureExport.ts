@@ -11,8 +11,8 @@ export function canvasBoardMetrics(board: Element | null | undefined) {
   };
 }
 
-// Measure the saved hierarchy at 1:1. The visible board may be zoomed, culled or showing an agent preview.
-export function measureExport(doc: Document, selected: Layer | Layer[], board: HTMLElement, origin: "border" | "padding" = "border", inspect?: (nodes: Map<string, HTMLElement>) => void, intrinsicStyle?: (layer: Layer) => Partial<CSSStyleDeclaration> | undefined, asDrawn = false) {
+// Lay the saved hierarchy out as the board does, at 1:1. The visible board may be zoomed, culled or showing an agent preview.
+export function measureExport(doc: Document, selected: Layer | Layer[], board: HTMLElement, origin: "border" | "padding" = "border", inspect?: (nodes: Map<string, HTMLElement>) => void, intrinsicStyle?: (layer: Layer) => Partial<CSSStyleDeclaration> | undefined) {
   const layers = new Map(doc.elements.map((layer) => [layer.id, layer]));
   const children = new Map<string, Layer[]>();
   for (const layer of doc.elements) {
@@ -39,8 +39,8 @@ export function measureExport(doc: Document, selected: Layer | Layer[], board: H
   });
   host.inert = true;
   // The board draws a page in a box of no size, so a page-level layer that hugs gets no room there.
-  const page = asDrawn ? host.appendChild(document.createElement("div")) : host;
-  if (asDrawn) Object.assign(page.style, { position: "absolute", left: "0", top: "0" });
+  const page = host.appendChild(document.createElement("div"));
+  Object.assign(page.style, { position: "absolute", left: "0", top: "0" });
   const nodes = new Map<string, HTMLElement>();
   function append(layer: Layer, parent: HTMLElement, inFlow: boolean) {
     const node = document.createElement("div");
@@ -56,18 +56,17 @@ export function measureExport(doc: Document, selected: Layer | Layer[], board: H
     });
     if (layer.kind === "Text") {
       // As the board's own text: at least a character wide, and with the empty line a trailing break makes.
-      const text = asDrawn ? node.appendChild(document.createElement("span")) : node;
-      if (asDrawn) Object.assign(text.style, { display: "block", minWidth: "1ch" });
-      for (const part of segments(layer)) {
-        if (!part.style) text.append(part.text);
-        else {
-          const span = document.createElement("span");
-          Object.assign(span.style, spanStyle(part.style));
-          span.textContent = part.text;
-          text.append(span);
-        }
+      const text = node.appendChild(document.createElement("span"));
+      Object.assign(text.style, { display: "block", minWidth: "1ch" });
+      // Its unstyled parts are spans too, since WebKit can break a line elsewhere between a span and bare text.
+      if (!layer.runs?.length) text.append(layer.text);
+      else for (const part of segments(layer)) {
+        const span = document.createElement("span");
+        Object.assign(span.style, spanStyle(part.style));
+        span.textContent = part.text;
+        text.append(span);
       }
-      if (asDrawn && layer.text.endsWith("\n")) text.append(document.createElement("br"));
+      if (layer.text.endsWith("\n")) text.append(document.createElement("br"));
     }
     parent.append(node);
     nodes.set(layer.id, node);
@@ -106,4 +105,73 @@ export function measureExport(doc: Document, selected: Layer | Layer[], board: H
   } finally {
     host.remove();
   }
+}
+
+/**
+ * Gives the page under a copy's one root the board's room where that changes nothing, since
+ * `layer styles` has always read `right` and `bottom` off the board.
+ */
+export function giveRoom(nodes: Map<string, HTMLElement>) {
+  const [root] = nodes.values(), page = root.parentElement!;
+  const look = () => getComputedStyle(root).padding + Array.from(nodes.values(), (node) => Object.values(node.getBoundingClientRect().toJSON())).join();
+  const drawn = look();
+  Object.assign(page.style, { width: "100%", height: "100%" });
+  if (look() !== drawn) Object.assign(page.style, { width: "", height: "" });
+}
+
+const FAR = 9999;
+
+/**
+ * Puts each word of a text in a node of its own where changing case can change its length. WebKit
+ * counts characters as drawn, so an ß drawn as SS puts every later one in its node off by one.
+ */
+function splitWords(node: HTMLElement) {
+  const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  for (let text = walk.nextNode() as Text | null; text; text = walk.nextNode() as Text | null) {
+    if (getComputedStyle(text.parentElement!).textTransform === "none") continue;
+    if (![...text.data].some((c) => c.toUpperCase().length !== c.length || c.toLowerCase().length !== c.length)) continue;
+    const next = /\s(?=\S)/.exec(text.data);
+    if (next) text.splitText(next.index + 1);
+  }
+}
+
+/** Where a text whose lines are `FAR` apart wraps, as offsets into its characters. */
+function wrapsOf(node: HTMLElement) {
+  const wraps: number[] = [], range = document.createRange(), walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  let offset = 0, last: number | undefined;
+  for (let text = walk.nextNode() as Text | null; text; text = walk.nextNode() as Text | null) {
+    for (let i = 0; i < text.length; i++, offset++) {
+      if (text.data[i] === "\n") {
+        last = undefined;
+        continue;
+      }
+      range.setStart(text, i);
+      range.setEnd(text, i + 1);
+      // After a soft hyphen that shows, Chromium lists the hyphen's box ahead of the character's own.
+      const rect = [...range.getClientRects()].at(-1);
+      if (!rect?.height) continue;
+      const middle = rect.top + rect.height / 2;
+      if (last !== undefined && middle - last > FAR / 2) wraps.push(offset);
+      last = middle;
+    }
+  }
+  return wraps;
+}
+
+/** The boxes `exportSvg` draws, with where each text wraps, which SVG text can't do itself. */
+export function measureSvg(doc: Document, selected: Layer, board: HTMLElement, intrinsicStyle?: (layer: Layer) => Partial<CSSStyleDeclaration> | undefined) {
+  const wraps = new Map<string, number[]>();
+  const boxes = measureExport(doc, selected, board, "border", (nodes) => {
+    for (const node of nodes.values()) Object.assign(node.style, { rotate: "none", scale: "none" });
+    const texts = doc.elements.flatMap(({ id, kind }) => (kind === "Text" && nodes.get(selected.id)!.contains(nodes.get(id) ?? null) ? { id, node: nodes.get(id)! } : []));
+    // Every read comes before the writes and after them, or each text would cost a layout of its own.
+    const widths = texts.map(({ node }) => node.getBoundingClientRect().width);
+    texts.forEach(({ node }, i) => {
+      node.style.width = widths[i] + "px";
+      for (const span of node.querySelectorAll("span")) span.style.lineHeight = FAR + "px";
+    });
+    for (const { node } of texts) splitWords(node);
+    for (const { id, node } of texts) wraps.set(id, wrapsOf(node));
+  }, intrinsicStyle);
+  return new Map<string, ExportBox>(Array.from(boxes, ([id, box]) => [id, { ...box, wraps: wraps.get(id) }]));
 }
