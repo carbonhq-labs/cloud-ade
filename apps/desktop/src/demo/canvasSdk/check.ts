@@ -4,6 +4,7 @@ import { canvasContent, newEffect, newLayer, readDocument, type Document, type L
 import { runningSizes } from "@/components/canvases/layerSelection";
 import { canvasBoardMetrics, measureExport, measureSvg } from "@/components/canvases/measureExport";
 import { layerOrientation } from "@/components/canvases/canvasCamera";
+import { exportSvg } from "@/components/canvases/svgExport.js";
 import { exportCode } from "@/components/canvases/codeExport";
 import { importHtml } from "@/components/canvases/htmlImport";
 import { flushCanvasDocument, openCanvasDocument } from "@/components/canvases/useCanvasDocument";
@@ -2097,6 +2098,14 @@ export async function runChecks({
       const got = measureSvg(doc(), layer(l.name), board).get(l.id)!.wraps;
       ok(`an SVG breaks ${what} where the board does`, JSON.stringify(got) === JSON.stringify(at), JSON.stringify(got));
     }
+
+    const cased = make("Text", "Cased", null, 200, 1100, line, { text: "small words here", runs: [{ start: 6, end: 16, style: { textTransform: "uppercase" } }] });
+    await put([cased]);
+    const drawing = document.body.appendChild(document.createElement("div"));
+    drawing.innerHTML = exportSvg(doc(), cased.id, measureSvg(doc(), layer("Cased"), board));
+    const long = drawing.querySelector("text")!.getComputedTextLength(), wide = parseFloat(getComputedStyle(shown(cased.id)).width);
+    drawing.remove();
+    ok("an SVG draws a run in capitals as the board does", Math.abs(long - wide) < 1, `${long.toFixed(1)} against ${wide}`);
 
     await put([mixed]);
     ok("a styled text in two scripts measures as drawn", apart([mixed]).worst < 0.05, apart([mixed]).worst.toFixed(2) + "px");

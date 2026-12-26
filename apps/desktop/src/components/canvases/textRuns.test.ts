@@ -34,6 +34,16 @@ it("round trips mixed SVG text, line breaks and a gradient", () => {
   expect(imported.runs).toEqual(layer.runs);
 });
 
+it("exports a run's capitals as a style, which browsers draw, and reads them back", () => {
+  const layer = newLayer("Text", "page-1", null, 0, 0);
+  layer.text = "one two";
+  layer.runs = styleRange(layer, 0, 3, { textTransform: "uppercase", fontWeight: "700" });
+  const markup = exportSvg(readDocument(JSON.stringify({ version: 1, elements: [layer] })), layer.id);
+  expect(markup).toContain('style="text-transform:uppercase"');
+  expect(markup).not.toContain('text-transform="');
+  expect(importSvg(markup, { page: layer.page }).layers[1].runs).toEqual(layer.runs);
+});
+
 it("breaks SVG lines where the board wrapped the text, inside a styled run too", () => {
   const layer = newLayer("Text", "page-1", null, 0, 0);
   layer.text = "one two\nthree four";

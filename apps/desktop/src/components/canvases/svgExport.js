@@ -30,6 +30,11 @@ function textLines(layer, defs, wraps = []) {
     const attrs = Object.fromEntries(Object.entries(style ?? {}).map(([key, value]) => [
       key === "color" ? "fill" : key.replace(/[A-Z]/g, c => "-" + c.toLowerCase()), value,
     ]));
+    // Browsers read this one from a style alone.
+    if (style?.textTransform) {
+      attrs.style = "text-transform:" + style.textTransform;
+      delete attrs["text-transform"];
+    }
     const stroke = /^(\S+)\s+(.+)$/.exec(style?.WebkitTextStroke ?? "");
     if (stroke) {
       attrs["stroke-width"] = stroke[1];
