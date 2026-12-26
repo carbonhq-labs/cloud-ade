@@ -6,6 +6,10 @@
   "type": "module",
   "packageManager": "pnpm@11.9.0",
   "scripts": {
+    "lint": "pnpm lint:js && pnpm lint:carbon && pnpm lint:rust",
+    "lint:js": "node tools/lint/js.mjs",
+    "lint:carbon": "pnpm --filter carbon exec vitest run src/lib/tauriImports.test.ts src/lib/transport.test.ts src/lib/agentSpawn.test.ts src/lib/iconButtonTitle.test.ts src/lib/demoPages.test.ts",
+    "lint:rust": "node tools/lint/rust.mjs",
     "app": "pnpm --filter carbon run app",
     "tauri": "pnpm --filter carbon run tauri",
     "web": "pnpm --filter @carbon/web run dev",

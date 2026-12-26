@@ -1,0 +1,58 @@
+name: Lint Rust
+
+on:
+  pull_request:
+    paths: &paths
+      - ".github/actions/rust/**"
+      - ".github/workflows/lint-rust.yml"
+      - "tools/lint/rust.mjs"
+      - "package.json"
+      - "apps/desktop/src-tauri/**"
+      - "apps/desktop/scripts/linux-packaging/update.rs"
+      - "apps/cli/**"
+      - "crates/carbon-proto/**"
+  # For the cache pull requests read.
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lint-rust-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  clippy:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The server, on the system it ships for, with no WebKit or ALSA to install.
+          - runner: ubuntu-latest
+            crates: proto cli serve
+          # The app, and the Mac code no other pull request check compiles.
+          - runner: macos-latest
+            crates: desktop
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+      - run: rustup component add clippy
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: |
+            apps/desktop/src-tauri
+            apps/cli
+            crates/carbon-proto
+          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: node tools/lint/rust.mjs ${{ matrix.crates }}

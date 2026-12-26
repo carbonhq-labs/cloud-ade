@@ -36,6 +36,10 @@ A bare `@name` notifies that GitHub user: write one only to ping a real login on
 
 **Don't commit unprompted.** Stage + describe change, then wait — even when finished and passing. Asked = approval for that commit only, not ones after. Same for `git push`, branches, anything rewriting history.
 
+**If a rule prevents a real bug or repeatedly comes up in code review, automate it.** Use a lint rule for patterns in the code and a test for behavior.
+
+Run `pnpm lint` at the repo root. When you fix a known Oxlint finding, run `pnpm lint:js --prune` and include the deletion with the fix. See [the lint guide](tools/lint/README.md).
+
 **Comment sparingly.** ~10% of lines, only where code cannot speak for itself:
 
 - Write _why_, not _what_. `// bump seq` on `self.seq += 1` = noise; "the session layer must number synthesized events through this same counter or seq develops gaps" = not noise.
