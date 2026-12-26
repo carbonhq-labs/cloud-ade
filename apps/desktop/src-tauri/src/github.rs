@@ -292,6 +292,8 @@ impl<R: DeserializeOwned> Response<R> {
 struct GraphQlError {
     #[serde(default)]
     message: String,
+    #[serde(rename = "type", default)]
+    kind: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -804,6 +806,16 @@ pub(crate) const NO_CLI: &str = "GitHub CLI (gh) not found.";
 /// logged in, no remote, no such repo — and rewording them would only make them
 /// less like what the user sees in their own terminal.
 pub(crate) async fn gh(cwd: &str, args: &[&str]) -> Result<String, String> {
+    let out = gh_output(cwd, args).await?;
+    if !out.status.success() {
+        return Err(git::stderr_or(&out, || "gh exited with an error".to_string()));
+    }
+
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// [`gh`] before its exit code is judged, for a read whose partial answer counts.
+async fn gh_output(cwd: &str, args: &[&str]) -> Result<std::process::Output, String> {
     let bin = binpath::gh().await.ok_or(NO_CLI)?;
 
     // A worktree removed outside Carbon leaves the session's `cwd` naming a
@@ -816,7 +828,7 @@ pub(crate) async fn gh(cwd: &str, args: &[&str]) -> Result<String, String> {
 
     let mut command = binpath::command(bin);
     crate::provider_connections::configure(&mut command, None).await;
-    let out = command
+    command
         .kill_on_drop(true)
         .args(args)
         .current_dir(cwd)
@@ -828,13 +840,7 @@ pub(crate) async fn gh(cwd: &str, args: &[&str]) -> Result<String, String> {
         .stdin(Stdio::null())
         .output()
         .await
-        .map_err(|e| format!("could not run gh: {e}"))?;
-
-    if !out.status.success() {
-        return Err(git::stderr_or(&out, || "gh exited with an error".to_string()));
-    }
-
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        .map_err(|e| format!("could not run gh: {e}"))
 }
 
 /// `owner/name` for the repo `cwd` sits in, cached for the process.
@@ -1205,6 +1211,118 @@ fn read_pr_marks(out: &str) -> Result<Vec<PrMark>, String> {
             updated_at: pr.updated_at,
         })
         .collect())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "events.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum GithubReferenceKind {
+    #[serde(alias = "Issue")]
+    Issue,
+    #[serde(alias = "PullRequest")]
+    PullRequest,
+}
+
+/// What a `#123` in a reply turned out to be, cut to what its link draws.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "events.ts")]
+#[serde(rename_all = "camelCase")]
+pub struct GithubReference {
+    #[serde(alias = "__typename")]
+    pub kind: GithubReferenceKind,
+    pub id: String,
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+    /// `OPEN` or `CLOSED`, and `MERGED` for a pull request.
+    pub state: String,
+    #[serde(default)]
+    pub is_draft: bool,
+    #[serde(default)]
+    pub additions: Option<u32>,
+    #[serde(default)]
+    pub deletions: Option<u32>,
+}
+
+/// How many numbers one [`github_references`] call looks up.
+const REFERENCES_CAP: usize = 50;
+
+/// The issues and pull requests behind `numbers`, in `repo` or else the
+/// repository `cwd` sits in. A number GitHub does not know is left out.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn github_references(
+    cwd: String,
+    repo: Option<String>,
+    numbers: Vec<u64>,
+) -> Result<Vec<GithubReference>, PrUnavailable> {
+    github_references_inner(&cwd, repo.as_deref(), &numbers).await.map_err(unavailable)
+}
+
+async fn github_references_inner(
+    cwd: &str,
+    repo: Option<&str>,
+    numbers: &[u64],
+) -> Result<Vec<GithubReference>, String> {
+    if numbers.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (owner, name) = match repo {
+        Some(repo) => {
+            let (owner, name) =
+                repo.split_once('/').ok_or_else(|| format!("{repo:?} is not a repository"))?;
+            (owner.to_string(), name.to_string())
+        }
+        None => repo_slug(cwd).await?,
+    };
+
+    let owner = format!("owner={owner}");
+    let name = format!("repo={name}");
+    let query = format!("query={}", references_query(numbers));
+    let out =
+        gh_output(cwd, &["api", "graphql", "-f", &owner, "-f", &name, "-f", &query]).await?;
+
+    // One unknown number makes `gh` exit 1 with every other answer still on
+    // stdout, so the body is read first and stderr only where it holds nothing.
+    read_references(&String::from_utf8_lossy(&out.stdout)).map_err(|message| {
+        if out.status.success() {
+            message
+        } else {
+            git::stderr_or(&out, || message)
+        }
+    })
+}
+
+/// One alias per number: a single point of GitHub's budget however many are
+/// asked for, since no field here is a connection.
+fn references_query(numbers: &[u64]) -> String {
+    let fields: String = numbers
+        .iter()
+        .take(REFERENCES_CAP)
+        .enumerate()
+        .map(|(i, number)| format!("r{i}: issueOrPullRequest(number:{number}){{...F}}\n"))
+        .collect();
+    format!(
+        "query($owner:String!,$repo:String!){{repository(owner:$owner,name:$repo){{\n{fields}}}}}\n\
+         fragment F on IssueOrPullRequest{{__typename \
+         ...on Issue{{id number title url state}} \
+         ...on PullRequest{{id number title url state isDraft additions deletions}}}}"
+    )
+}
+
+/// Not [`Response::repository`], which fails the whole answer on any error:
+/// here one names a number that does not exist, beside those that do.
+fn read_references(out: &str) -> Result<Vec<GithubReference>, String> {
+    let response: Response<HashMap<String, Option<GithubReference>>> =
+        serde_json::from_str(out).map_err(|e| format!("could not read GitHub's answer: {e}"))?;
+    // Any other error leaves a null that says nothing about whether it exists.
+    let missing = |e: &GraphQlError| e.kind.as_deref() == Some("NOT_FOUND");
+    let failed = response.errors.iter().find(|e| !missing(e));
+    match response.data.and_then(|d| d.repository) {
+        Some(found) if failed.is_none() => Ok(found.into_values().flatten().collect()),
+        _ => Err(failed
+            .or(response.errors.first())
+            .map_or_else(|| "GitHub sent no answer".to_string(), |e| e.message.clone())),
+    }
 }
 
 /// Merges the PR. Returns once `gh` has, so the caller can refetch and show
@@ -2214,6 +2332,40 @@ mod tests {
     fn a_pr_mark_query_error_is_an_error() {
         let out = r#"{"data":null,"errors":[{"message":"Could not resolve to a Repository"}]}"#;
         assert!(read_pr_marks(out).is_err());
+    }
+
+    /// The live answer to 259, 248 and 99999, trimmed to the fields asked for.
+    #[test]
+    fn a_missing_reference_costs_only_itself() {
+        let out = r#"{"data":{"repository":{
+            "r0":{"__typename":"PullRequest","id":"PR_1","number":259,"title":"Show borders","url":"https://github.com/o/r/pull/259","state":"MERGED","isDraft":false,"additions":1700,"deletions":155},
+            "r1":{"__typename":"Issue","id":"I_1","number":248,"title":"SVG export","url":"https://github.com/o/r/issues/248","state":"CLOSED"},
+            "r2":null}},
+            "errors":[{"type":"NOT_FOUND","path":["repository","r2"],"message":"Could not resolve to an issue or pull request with the number of 99999."}]}"#;
+        let mut found = read_references(out).expect("references parse");
+        found.sort_by_key(|r| r.number);
+        assert_eq!(
+            found.iter().map(|r| (r.number, r.kind, r.additions)).collect::<Vec<_>>(),
+            [
+                (248, GithubReferenceKind::Issue, None),
+                (259, GithubReferenceKind::PullRequest, Some(1700)),
+            ]
+        );
+        assert_eq!(serde_json::to_value(&found[1]).unwrap()["kind"], "pull_request");
+    }
+
+    /// Read as missing, a number GitHub merely failed on would lose its link.
+    #[test]
+    fn a_reference_github_failed_on_is_not_a_missing_one() {
+        let out = r#"{"data":{"repository":{"r0":null}},"errors":[{"type":"SERVICE_UNAVAILABLE","message":"Something went wrong"}]}"#;
+        assert_eq!(read_references(out).unwrap_err(), "Something went wrong");
+    }
+
+    #[test]
+    fn references_in_an_unknown_repository_are_an_error() {
+        let out = r#"{"data":{"repository":null},"errors":[{"type":"NOT_FOUND","path":["repository"],"message":"Could not resolve to a Repository"}]}"#;
+        assert!(read_references(out).is_err());
+        assert!(read_references("").is_err());
     }
 
     /// A repo with nothing on one side answers a null connection, not an empty

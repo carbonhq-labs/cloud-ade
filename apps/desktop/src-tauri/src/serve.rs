@@ -1940,6 +1940,7 @@ async fn dispatch_core(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<
         // GitHub and issues.
         prs_for_branch(cwd: String, branch: String) => github::prs_for_branch(cwd, branch).await;
         pr_marks(cwd: String) => github::pr_marks(cwd).await;
+        github_references(cwd: String, repo: Option<String>, numbers: Vec<u64>) => github::github_references(cwd, repo, numbers).await;
         merge_pr(cwd: String, number: u64, method: MergeMethod) => github::merge_pr(cwd, number, method).await;
         delete_branch(cwd: String, number: u64) => github::delete_branch(cwd, number).await;
         reopen_pr(cwd: String, number: u64) => github::reopen_pr(cwd, number).await;

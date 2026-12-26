@@ -918,6 +918,17 @@ unreadable: Unreadable | null, };
 export type Fix = { "kind": "copy", command: string, } | { "kind": "trust_host", host: string, keyType: string, fingerprint: string, } | { "kind": "install" } | { "kind": "new_address" };
 
 /**
+ * What a `#123` in a reply turned out to be, cut to what its link draws.
+ */
+export type GithubReference = { kind: GithubReferenceKind, id: string, number: number, title: string, url: string, 
+/**
+ * `OPEN` or `CLOSED`, and `MERGED` for a pull request.
+ */
+state: string, isDraft: boolean, additions: number | null, deletions: number | null, };
+
+export type GithubReferenceKind = "issue" | "pull_request";
+
+/**
  * A repository the signed-in `gh` user can reach.
  */
 export type GithubRepo = { 
