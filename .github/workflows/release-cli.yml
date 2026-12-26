@@ -41,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+      - uses: ./.github/actions/rust
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
@@ -72,8 +72,8 @@ jobs:
             exit 1
           }
 
+  # Not behind `test`: publish waits for both, so a failing test still ships nothing.
   build:
-    needs: test
     strategy:
       fail-fast: false
       matrix:
@@ -101,7 +101,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust
         with:
           targets: ${{ matrix.target }}
 
@@ -168,7 +168,6 @@ jobs:
   # The same pair windows-cli.yml tests, zipped for install.ps1. Its own job
   # because the Windows build wants MSVC and PowerShell, not tar.
   windows:
-    needs: test
     runs-on: windows-2022
     timeout-minutes: 60
     env:
@@ -178,7 +177,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+      - uses: ./.github/actions/rust
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
         with:
           arch: x64
@@ -208,7 +207,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [build, windows]
+    needs: [test, build, windows]
     # A dispatch run proves the matrix and stops here; only a tag publishes.
     if: startsWith(github.ref, 'refs/tags/cli-v')
     runs-on: ubuntu-latest

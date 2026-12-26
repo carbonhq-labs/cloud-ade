@@ -8,8 +8,9 @@ on:
         type: boolean
         default: false
     secrets:
+      # Only a release signs with it, and fails there without it.
       TAURI_SIGNING_PRIVATE_KEY:
-        required: true
+        required: false
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
         required: false
 
@@ -30,7 +31,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust
       - name: Test protocol and named pipe access
         working-directory: crates/carbon-proto
         run: cargo test --locked --message-format short
@@ -50,11 +51,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      - uses: Swatinem/rust-cache@v2
+      # 2.9.3 deletes every cached crate older than a week as soon as Cargo.toml
+      # or the lockfile changes, and the whole tree compiles again.
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: apps/desktop/src-tauri
           cache-on-failure: true
@@ -100,13 +103,13 @@ jobs:
         with:
           path: apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
           key: ${{ steps.inputs.outputs.key }}
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust
         if: steps.setup.outputs.cache-hit != 'true'
       - uses: ilammy/msvc-dev-cmd@v1
         if: steps.setup.outputs.cache-hit != 'true'
         with:
           arch: x64
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         if: steps.setup.outputs.cache-hit != 'true'
         with:
           shared-key: windows-installer
@@ -149,13 +152,19 @@ jobs:
       - name: Package per-user installer
         if: steps.setup.outputs.cache-hit != 'true'
         working-directory: apps/desktop
+        env:
+          RELEASE: ${{ inputs.release }}
         run: |
           $config = Get-Content src-tauri/windows/bundle.json -Raw | ConvertFrom-Json
           $resources = $config.bundle.resources.psobject.Properties.Name
           foreach ($file in @('target/release/CarbonDesktop.exe') + $resources) {
             Get-Item -LiteralPath (Join-Path 'src-tauri' $file) -ErrorAction Stop
           }
-          pnpm tauri bundle --features cef --bundles nsis --config src-tauri/windows/bundle.json --ci
+          # LZMA is most of this step and a check throws its installer away. Releases keep it.
+          $compression = if ($env:RELEASE -eq 'true') { 'lzma' } else { 'zlib' }
+          $config.bundle | Add-Member windows @{ nsis = @{ compression = $compression } }
+          $config | ConvertTo-Json -Depth 10 | Set-Content "$env:RUNNER_TEMP/bundle.json"
+          pnpm tauri bundle --features cef --bundles nsis --config "$env:RUNNER_TEMP/bundle.json" --ci
       # The updater signs the installer itself. Pull requests prove the path
       # with a throwaway key; only a release holds the real one.
       - name: Sign the installer for in-app updates
