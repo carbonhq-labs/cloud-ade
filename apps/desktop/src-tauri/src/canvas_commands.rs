@@ -124,6 +124,24 @@ fn needs_renderer(command: &Cmd) -> bool {
 fn may_need_renderer(command: &Cmd) -> bool {
     match command {
         Cmd::Batch(batch) => batch.edits.iter().any(|edit| may_need_renderer(&edit.command)),
+        command => places_layer(command) || matches!(
+            command,
+            // These can change the size of a rotated text, whose start then has to be put back. `textsSized` in agentCommands.js lists them too.
+            Cmd::Layer(
+                LayerAction::Text { .. }
+                    | LayerAction::StyledText { .. }
+                    | LayerAction::TextRange { .. }
+                    | LayerAction::Style { .. }
+                    | LayerAction::Sizing { .. }
+            ) | Cmd::Token(TokenAction::Apply { .. })
+        ),
+    }
+}
+
+/// Whether the edit means nothing without the place Chromium measures. The others land without it, a rotated text turned about its new center.
+fn places_layer(command: &Cmd) -> bool {
+    match command {
+        Cmd::Batch(batch) => batch.edits.iter().any(|edit| places_layer(&edit.command)),
         command => matches!(command, Cmd::Layer(LayerAction::Parent { x: None, .. })),
     }
 }
@@ -145,7 +163,7 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
         && duplicate.is_none_or(|n| raw.len().saturating_mul(n + 1) < 1 << 20)
         && !prefers_chromium(&raw, &input).await
     {
-        let (original, source, output) = in_quickjs(raw, &req.command, input).await?;
+        let (original, source, output) = in_quickjs("run", raw, &req.command, input).await?;
         match output {
             Ok(output) if output.measure => unmeasured = true,
             // Below 1 MiB even the escaped two-copy save fits a frame. Larger copies need the editor’s size check.
@@ -159,6 +177,21 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
             Ok(_) => {}
             Err(error) if error.is::<Outgrown>() => outgrown = true,
             Err(error) => return Err(error),
+        }
+        (raw, input) = (original, source);
+    }
+    // Copies too large to save unchecked still go to the editor's size check, as above.
+    let unchecked = |o: &Outcome| duplicate.is_some() && o.content.as_ref().is_some_and(|s| s.len() >= 1 << 20);
+    // A text edit is not worth a download, or a wait for a Chromium that will not start.
+    #[cfg(any(feature = "serve", feature = "desktop"))]
+    let renders = !unmeasured || places_layer(&req.command) || crate::headless::canvas_renderer_starts().await;
+    #[cfg(not(any(feature = "serve", feature = "desktop")))]
+    let renders = false;
+    if unmeasured && !renders {
+        let (original, source, output) = in_quickjs("runUnmeasured", raw, &req.command, input).await?;
+        match output {
+            Ok(output) if output.measure || unchecked(&output) => {}
+            output => return Ok((original, whole(&req.command, output?)?)),
         }
         (raw, input) = (original, source);
     }
@@ -226,30 +259,29 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
             _ => None,
         };
         // `run` is what QuickJS calls: no board, no fonts, the same answer.
-        let portable = !measured && !unmeasured && duplicate.is_none();
-        let entry = if portable && !may_need_renderer(&req.command) { "run" } else { "render" };
+        let entry = if !measured && !unmeasured && duplicate.is_none() && !may_need_renderer(&req.command) { "run" } else { "render" };
         let rendered = match crate::headless::start_canvas_renderer().await {
-            Ok(()) => crate::headless::render_canvas(AGENT, entry, &args, size, capture).await,
+            Ok(()) => in_chromium(entry, &args, size, capture).await,
             Err(reason) => Err(Unrendered::Lost(reason)),
         };
         drop(args);
         let unrendered = match rendered {
-            Ok(output) => return Ok((raw, whole(&req.command, serde_json::from_str(&output)?)?)),
+            Ok(output) => return Ok((raw, whole(&req.command, output)?)),
             Err(Unrendered::Refused(error)) => anyhow::bail!(error),
             Err(unrendered) => unrendered,
         };
         // Saving is the caller's, after this returns, so a second run cannot apply an edit twice.
-        if portable && !outgrown {
-            let (original, _, output) = in_quickjs(raw, &req.command, given.unwrap_or(input)).await?;
+        if !measured && (unmeasured || duplicate.is_none()) && !outgrown {
+            let (original, _, output) = in_quickjs("runUnmeasured", raw, &req.command, given.unwrap_or(input)).await?;
             match output {
                 Err(error) if error.is::<Outgrown>() => outgrown = true,
                 // Answered as done, the edit would be lost without a word.
-                Ok(output) if output.measure => {}
+                Ok(output) if output.measure || unchecked(&output) => {}
                 output => return Ok((original, whole(&req.command, output?)?)),
             }
             raw = original;
         }
-        let positioned = !measured && may_need_renderer(&req.command);
+        let positioned = !measured && places_layer(&req.command);
         match unrendered {
             Unrendered::TimedOut(_) if batch => anyhow::bail!(BATCH_TOO_LONG),
             Unrendered::Lost(reason) if outgrown && batch => anyhow::bail!("This batch takes too long or too much memory without Chromium, which is unavailable: {reason} None of its edits were applied. Split it into smaller ones."),
@@ -260,11 +292,23 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
     }
     #[cfg(not(any(feature = "serve", feature = "desktop")))]
     {
-        let _ = unmeasured;
+        let _ = input;
         ensure!(!outgrown || !batch, "{BATCH_TOO_LONG}");
         ensure!(!outgrown, "This canvas is too large ({} MB) to edit on this server", raw.len() / 1_000_000);
         anyhow::bail!("Canvas command requires a server with headless rendering")
     }
+}
+
+/// Runs a command in Chromium. One `run` can't measure goes on to `render` even where
+/// `may_need_renderer` doesn't list it: taken as the answer, the edit would be lost without a word.
+#[cfg(any(feature = "serve", feature = "desktop"))]
+async fn in_chromium(entry: &str, args: &Value, size: [u16; 2], capture: Option<&str>) -> Result<Outcome, Unrendered> {
+    let answer = |entry| async move {
+        let output = crate::headless::render_canvas(AGENT, entry, args, size, capture).await?;
+        serde_json::from_str::<Outcome>(&output).map_err(|e| Unrendered::Refused(e.to_string()))
+    };
+    let output = answer(entry).await?;
+    if output.measure { answer("render").await } else { Ok(output) }
 }
 
 /// A batch counts only when every edit went through.
@@ -325,10 +369,10 @@ async fn prefers_chromium(raw: &str, input: &str) -> bool {
 const EVAL_STACK: usize = 64 << 20;
 
 /// `evaluate` off the async threads, handing back what it was given.
-async fn in_quickjs(raw: String, command: &Cmd, input: String) -> Result<(String, String, Result<Outcome>)> {
+async fn in_quickjs(entry: &'static str, raw: String, command: &Cmd, input: String) -> Result<(String, String, Result<Outcome>)> {
     let command = command.clone();
     Ok(tokio::task::spawn_blocking(move || {
-        let output = evaluate(&raw, &command, &input);
+        let output = serde_json::to_string(&command).map_err(Into::into).and_then(|command| call_agent(entry, [&raw, &command, &input]));
         (raw, input, output)
     })
     .await?)
@@ -2698,6 +2742,34 @@ mod preview_tests {
         let given = parent("words", json!({"x":-3, "y":4}));
         assert!(!may_need_renderer(&given));
         assert_eq!(left(evaluate(&raw, &given, "").unwrap(), "words"), -3);
+    }
+
+    #[test]
+    fn a_rotated_text_leaves_quickjs_to_be_measured_and_is_edited_there_without_chromium() {
+        let text = |id: &str, rotate: &str| json!({"id":id, "page":"page-1", "parent":null, "name":id, "kind":"Text", "text":"Hi",
+            "x":10, "y":20, "style":{"width":"max-content", "height":"fit-content", "rotate":rotate}, "effects":[]});
+        let raw = json!({"version":1, "elements":[text("level", "0deg"), text("turned", "30deg")]}).to_string();
+        let command = |args: Value| serde_json::from_value::<Cmd>(json!({"group":"layer", "args":args})).unwrap();
+        for more in [json!({"op":"text", "text":"Hello there"}), json!({"op":"text-range", "start":0, "end":1, "style":"{\"fontSize\":\"40px\"}"}),
+            json!({"op":"style", "property":"fontSize", "value":"40px"})] {
+            let of = |id: &str| {
+                let mut args = more.clone();
+                args["id"] = json!(id);
+                command(args)
+            };
+            assert!(may_need_renderer(&of("turned")) && !places_layer(&of("turned")));
+            assert!(evaluate(&raw, &of("level"), "").unwrap().content.is_some());
+            let asked = evaluate(&raw, &of("turned"), "").unwrap();
+            assert!(asked.measure && asked.content.is_none());
+            let landed = call_agent("runUnmeasured", [&raw, &serde_json::to_string(&of("turned")).unwrap(), ""]).unwrap();
+            assert!(!landed.measure && landed.content.unwrap() != raw);
+            assert!(landed.data["note"].as_str().unwrap().contains("turned"));
+        }
+        let color = evaluate(&raw, &command(json!({"op":"style", "id":"turned", "property":"opacity", "value":"50%"})), "").unwrap();
+        assert!(!color.measure && color.content.is_some());
+        // Where a layer goes is the whole edit, so that one waits for Chromium.
+        let moves = json!({"group":"layer", "args":{"op":"parent", "id":"turned", "parent":"frame"}});
+        assert!(places_layer(&serde_json::from_value(moves).unwrap()));
     }
 
     #[test]

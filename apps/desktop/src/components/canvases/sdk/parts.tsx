@@ -1007,6 +1007,10 @@ function TextBody({ layer, editing, api }: { layer: Layer; editing: boolean; api
   // The layer as typed so far; the DOM is the browser's while editing, so React stays out of it.
   const typed = useRef<Layer | null>(null);
   const asked = useRef(false);
+  // Before paint both ways: it goes in the commit that draws the text where the edit put it.
+  useLayoutEffect(() => {
+    if (editing) return api?.holdStart(ref.current!.parentElement!, layer);
+  }, [editing, api, layer]);
   useEffect(() => {
     const el = ref.current;
     if (!editing || !el) return;

@@ -31420,7 +31420,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	function editedLayer(layer, paths) {
 		const { x, y, d, width, height } = rebasePath(serializePath(paths));
 		const { network: _, ...path } = layer.path;
-		return moved(layer, {
+		return moved$1(layer, {
 			x,
 			y
 		}, {
@@ -31431,7 +31431,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		});
 	}
 	/** `layer` carrying `path`, whose origin sat at `origin` in the old path's units. */
-	function moved(layer, origin, path) {
+	function moved$1(layer, origin, path) {
 		const { width, height } = path;
 		const half = {
 			x: (width - layer.path.width) / 2,
@@ -32746,6 +32746,135 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		}, lay);
 	}
 	//#endregion
+	//#region src/components/canvases/textStart.ts
+	var axes = ["width", "height"];
+	var sizing = [
+		...axes,
+		"display",
+		"padding",
+		"fontFamily",
+		"fontSize",
+		"fontWeight",
+		"fontStyle",
+		"lineHeight",
+		"letterSpacing",
+		"textTransform"
+	];
+	/** The side a text grows from, as a share of its width. By its alignment alone, so right-to-left text aligned left grows from its left. */
+	var sideOf = (l, tokens) => ({
+		center: .5,
+		right: 1,
+		end: 1
+	})[resolve(l.style.textAlign, tokens) ?? ""] ?? 0;
+	var turnOf = ({ style }) => ({
+		...mirrorSigns(style.scale),
+		angle: degrees$1(style.rotate)
+	});
+	var isTurnedText = (l) => l.kind === "Text" && turns(turnOf(l));
+	/** Whether a text turns about a center that moves as it grows. An auto layout places its own children, so there it doesn't count. */
+	function turnsAsItGrows(doc, l) {
+		return isTurnedText(l) && axes.some((axis) => !(pixels(resolve(l.style[axis], doc.tokens)) >= 0)) && !(l.parent && usesFlow(byId$1(doc).get(l.parent)));
+	}
+	/** Where the top of a text's own side is drawn, in its parent's coordinates. */
+	function startOf(l, { width, height }, side) {
+		const from = boardDelta(turnOf(l), (side - .5) * width, -height / 2);
+		return {
+			x: l.x + width / 2 + from.x,
+			y: l.y + height / 2 + from.y
+		};
+	}
+	/** Whether a text's size depends on the room its frame gives it. */
+	function needsRoom(l, tokens) {
+		const [width, height, padding] = [...axes, "padding"].map((key) => resolve(l.style[key], tokens) ?? "");
+		return !(width === "max-content" || pixels(width) >= 0) || (height + padding).includes("%");
+	}
+	/** The texts and the frames round them, without the layers beside them where those can't matter: there can be thousands. */
+	function alone(doc, texts) {
+		if (texts.some((l) => needsRoom(l, doc.tokens))) return doc;
+		const kept = new Set(texts.flatMap((l) => [l.id, ...ancestorsOf(doc, l.id)]));
+		return {
+			...doc,
+			elements: doc.elements.filter((l) => kept.has(l.id))
+		};
+	}
+	var sizedBy = (l) => JSON.stringify([
+		l.text,
+		l.runs,
+		sizing.map((key) => l.style[key]),
+		l.effects.filter((e) => e.kind === "Border" && e.enabled).map((e) => e.fields)
+	]);
+	/** Whether an edit left a turned text to grow or shrink by itself, rather than placing, turning or sizing it by hand. */
+	function grew(before, doc, was, l) {
+		if (!was || was === l || !turnsAsItGrows(doc, l) || sizedBy(was) === sizedBy(l)) return false;
+		return was.x === l.x && was.y === l.y && was.parent === l.parent && was.style.rotate === l.style.rotate && was.style.scale === l.style.scale && axes.every((axis) => {
+			const size = pixels(resolve(l.style[axis], doc.tokens));
+			return !(size >= 0) || size === pixels(resolve(was.style[axis], before.tokens));
+		});
+	}
+	/** The texts an edit from `before` left to grow or shrink by themselves, each with what it was. */
+	function grownTexts(before, doc) {
+		if (before.elements === doc.elements) return [];
+		return doc.elements.flatMap((l, i) => {
+			if (l.kind !== "Text" || l === before.elements[i]) return [];
+			const was = before.elements[i]?.id === l.id ? before.elements[i] : byId$1(before).get(l.id);
+			return grew(before, doc, was, l) ? [{
+				l,
+				was
+			}] : [];
+		});
+	}
+	/** The size styles of each character, which runs of another colour don't change. */
+	var runSizes = ({ text, runs }) => {
+		const out = Array(text.length).fill("");
+		for (const { start, end, style } of runs ?? []) out.fill(sizing.map((key) => style[key] ?? "").join("|").replace(/^\|+$/, ""), start, end);
+		return out.join();
+	};
+	/** The ids of turned texts whose start an edit moved unless it is put back, as far as the document alone can say. */
+	var unheldTexts = (before, doc) => grownTexts(before, doc).filter(({ l, was }) => sizedBy({
+		...was,
+		runs: void 0
+	}) !== sizedBy({
+		...l,
+		runs: void 0
+	}) || runSizes(was) !== runSizes(l)).map(({ l }) => l.id);
+	/** `doc`, edited from `before`, with each turned text whose size the edit changed put where its start stays still. */
+	function withStartsHeld(before, doc, sizes) {
+		const texts = grownTexts(before, doc).map(({ l, was }) => ({
+			l,
+			was: {
+				...was,
+				id: "was:" + l.id
+			}
+		}));
+		if (!texts.length) return doc;
+		const old = texts.map(({ was }) => was);
+		const tokens = before.tokens === doc.tokens ? doc.tokens : [...doc.tokens, ...before.tokens];
+		const rounds = texts.some(({ l }) => needsRoom(l, tokens)) ? 3 : 1;
+		for (let round = 0; round < rounds; round++) {
+			const now = texts.map(({ l }) => byId$1(doc).get(l.id)), both = [...now, ...old], all = sizes(alone({
+				...doc,
+				tokens,
+				elements: [...doc.elements, ...old]
+			}, both), both);
+			const shifted = /* @__PURE__ */ new Map();
+			now.forEach((l, i) => {
+				const side = sideOf(l, tokens), from = startOf(old[i], all.get(old[i].id), side), to = startOf(l, all.get(l.id), side), [x, y] = [moved(l.x, from.x - to.x), moved(l.y, from.y - to.y)];
+				if (x !== l.x || y !== l.y) shifted.set(l.id, {
+					...l,
+					x,
+					y
+				});
+			});
+			if (!shifted.size) break;
+			doc = {
+				...doc,
+				elements: doc.elements.map((l) => shifted.get(l.id) ?? l)
+			};
+		}
+		return doc;
+	}
+	var moved = (at, by) => Math.abs(by) < .005 ? at : Math.round((at + by) * 100) / 100;
+	//#endregion
 	//#region src/components/canvases/codeExport.js
 	function fillImage(layer, effectId) {
 		const fill = layer.effects.find((effect) => effect.kind === "Fill" && effect.fields.type === "Image" && (effectId ? effect.id === effectId : effect.enabled));
@@ -33319,6 +33448,49 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			data: { id: layer.id }
 		};
 	}
+	var sizesText = /* @__PURE__ */ new Set([
+		"text",
+		"styled-text",
+		"text-range",
+		"style",
+		"sizing"
+	]);
+	/** The rotated or flipped texts a command can resize, which it then has to put back. The server's `may_need_renderer` lists the same commands. */
+	function textsSized(doc, { group, args: a }) {
+		const ids = group === "layer" && sizesText.has(a.op) ? [a.id, ...a.also ?? []] : group === "token" && a.op === "apply" ? [a.layer] : [];
+		return doc.elements.filter((l) => ids.includes(l.id) && isTurnedText(l));
+	}
+	/**
+	* `apply`, with the start of each text it resized left where it was, or a note of those it couldn't
+	* hold. Commands edit layers in place, so the texts are copied first.
+	*/
+	function applyHeld(doc, command, input, board, unmeasured) {
+		const was = new Map(textsSized(doc, command).map((l) => [l.id, JSON.parse(JSON.stringify(l))]));
+		if (!was.size) return apply(doc, command, input, board);
+		const before = {
+			...doc,
+			elements: doc.elements.map((l) => was.get(l.id) ?? l)
+		};
+		const outcome = apply(doc, command, input, board);
+		if (!outcome.doc) return outcome;
+		if (unmeasured) {
+			const ids = unheldTexts(before, outcome.doc);
+			return ids.length ? {
+				...outcome,
+				data: {
+					...outcome.data,
+					note: "Chromium was not available to measure rotated text, so its start may have moved: " + ids.join(", ")
+				}
+			} : outcome;
+		}
+		return {
+			...outcome,
+			doc: withStartsHeld(before, outcome.doc, (drawn, layers) => {
+				if (!board) throw new NeedsBoard("Only a browser can measure this text.");
+				return measureExport(drawn, layers, board);
+			})
+		};
+	}
 	function apply(doc, command, input, board) {
 		const { group, args: a } = command;
 		if (group === "fill-image") return { data: fillImage(selected(doc, a.id), a.effect) };
@@ -33578,11 +33750,11 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			data: { id: layer.id }
 		};
 	}
-	function runSound(raw, command, input) {
+	function runSound(raw, command, input, unmeasured) {
 		const doc = readDocument(raw);
 		command = JSON.parse(command);
 		const one = (doc, command, input) => {
-			return withLocks(lockedIn(doc, command), apply(doc, command, input, null));
+			return withLocks(lockedIn(doc, command), applyHeld(doc, command, input, null, unmeasured === true));
 		};
 		if (command.group !== "batch") return reply(raw, one(doc, command, input));
 		const edits = batch(doc, command.args, JSON.parse(input));
@@ -33645,7 +33817,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			"media",
 			"group",
 			"frame"
-		].includes(args.op) || args.op === "parent" && args.x == null) await loadBoardFonts(doc);
+		].includes(args.op) || args.op === "parent" && args.x == null || textsSized(doc, command).length > 0) await loadBoardFonts(doc);
 		if (group === "layer" && args.op === "html") return {
 			doc,
 			data: { ids: importHtml(doc, args) }
@@ -33670,7 +33842,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				}
 			};
 		}
-		return apply(doc, command, input, board);
+		return applyHeld(doc, command, input, board);
 	}
 	/**
 	* What a command does to a canvas the layers list damaged: the same as to its repaired version, with
@@ -33704,6 +33876,8 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			throw readable(error);
 		}
 	}
+	/** `run` where there is no browser to ask: a rotated text is edited all the same, and turns about its new center. */
+	var runUnmeasured = (raw, command, input) => run(raw, command, input, true);
 	async function render(raw, ...rest) {
 		try {
 			try {
@@ -33756,5 +33930,6 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	exports.merge = merge;
 	exports.render = render;
 	exports.run = run;
+	exports.runUnmeasured = runUnmeasured;
 	return exports;
 })({});
