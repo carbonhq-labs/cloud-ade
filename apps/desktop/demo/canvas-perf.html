@@ -8,6 +8,11 @@
 
   <body>
     <div id="root"></div>
+    <script>
+      // Module-level listeners register before the demo installs its fixture server.
+      window.__TAURI_INTERNALS__ = { transformCallback: () => 1, invoke: async () => 1 };
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+    </script>
     <script type="module" src="/src/demo/canvasPerf.tsx"></script>
   </body>
 </html>

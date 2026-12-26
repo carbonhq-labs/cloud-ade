@@ -1,4 +1,6 @@
 import React from "react";
+import type { Document } from "@/components/canvases/document";
+import { framePreviewAdapters } from "@/components/canvases/sdk/useFramePreviews";
 import ReactDOM from "react-dom/client";
 import { CanvasLibrary, CanvasTabs } from "@/components/canvases/CanvasLibrary";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -15,6 +17,19 @@ import "../App.css";
 /// The file is answered gzipped, as the server answers it. Build it in production mode with
 /// `vite.perf.config.ts`, and serve the cache beside it as `?fixtures=`.
 
+const options = new URLSearchParams(location.search);
+if (options.has("live")) framePreviewAdapters.resolution = () => null;
+
+// ?copies=4 repeats the Carbon app fixture on a 2×2 grid, leaving the source untouched.
+function repeat(doc: Document, copies: number): Document {
+  const columns = Math.ceil(Math.sqrt(copies));
+  return { ...doc, elements: Array.from({ length: copies }, (_, i) => doc.elements.map(l => ({
+    ...l, id: i + "-" + l.id, parent: l.parent && i + "-" + l.parent,
+    x: l.x + (l.parent ? 0 : (i % columns) * 4800),
+    y: l.y + (l.parent ? 0 : Math.floor(i / columns) * 3300),
+  }))).flat() };
+}
+
 const CACHE = new URLSearchParams(location.search).get("fixtures") ?? "/node_modules/.cache/canvas-perf";
 const project = "/Users/demo/carbon";
 const projects: Project[] = [{ name: "carbon", path: project, folders: [], icon: null, color: null, pinned: false, space: null, lastSelected: "" } as unknown as Project];
@@ -28,7 +43,9 @@ function gzip(name: string) {
   if (!found) {
     found = (async () => {
       const response = await fetch(`${CACHE}/${encodeURIComponent(name)}.canvas.json`);
-      const bytes = new Uint8Array(await new Response(response.body!.pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+      const copies = Math.min(16, Number(options.get("copies")));
+      const body = copies > 1 ? new Blob([JSON.stringify(repeat(await response.json(), copies))]).stream() : response.body!;
+      const bytes = new Uint8Array(await new Response(body.pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
       let binary = "";
       for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
       return "gzip:" + btoa(binary);
@@ -38,10 +55,6 @@ function gzip(name: string) {
   return found;
 }
 const reads = { count: 0 };
-// Compressed up front, so no timing below pays for the stand-in server's work.
-await Promise.all(names.map(gzip));
-
-(window as unknown as { __TAURI_EVENT_PLUGIN_INTERNALS__: unknown }).__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
 (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
   transformCallback: () => 1,
   invoke: async (outer: string, outerArgs: Record<string, unknown>) => {
@@ -63,6 +76,9 @@ await Promise.all(names.map(gzip));
     return null;
   },
 };
+
+// Compressed up front, so no timing below pays for the stand-in server's work.
+await Promise.all(names.map(gzip));
 
 // ── measuring ─────────────────────────────────────────────────────────────────
 
@@ -234,6 +250,50 @@ async function gesture(name: string, count: number, step: (i: number) => void) {
       ...(new URLSearchParams(location.search).has("series") && { series: work.map((w, i) => `${Math.round(w)}@${+zooms[i].toFixed(3)}`).join(" ") }),
     };
   }, 800);
+}
+
+function overviewCounts() {
+  const layers = document.querySelector<HTMLElement>(".cs-world .cs-layers")!;
+  return {
+    zoom: +(/scale\(([^)]+)\)/.exec(document.querySelector<HTMLElement>(".cs-world")!.style.transform)?.[1] ?? 0),
+    roots: layers.childElementCount, mounted: layers.querySelectorAll("[data-layer]").length,
+    previews: layers.querySelectorAll("[data-preview]").length,
+  };
+}
+
+async function overviewZoom(out: boolean, name: string) {
+  return measure(name, async () => {
+    const { el } = boardPoint(), rect = el.getBoundingClientRect();
+    for (let i = 0; i < 12; i++) {
+      el.dispatchEvent(new WheelEvent("wheel", { ctrlKey: true, deltaY: (out ? 1 : -1) * Math.log(20) * 100 / 12,
+        clientX: rect.left + 60, clientY: rect.top + 60, bubbles: true, cancelable: true }));
+      await new Promise(r => requestAnimationFrame(r));
+    }
+    await sleep(600);
+    return overviewCounts();
+  }, 0);
+}
+
+/// /demo/canvas-perf.html?copies=4&run=overview with the Carbon app fixture. Add &live for the control.
+async function overview() {
+  localStorage.removeItem("canvas-view:" + canvasKey(file(names[0])));
+  await open(names[0]);
+  report({ name: "start", ...overviewCounts() });
+  const started = performance.now();
+  let lastPreviewMs: number | undefined;
+  const watch = new MutationObserver(() => { lastPreviewMs = Math.round(performance.now() - started); });
+  watch.observe(document.querySelector(".cs-world .cs-layers")!, { subtree: true, attributeFilter: ["data-preview"] });
+  await overviewZoom(true, "cold out");
+  await measure("populate", async () => {
+    await sleep(5000);
+    watch.disconnect();
+    return { ...overviewCounts(), lastPreviewMs };
+  }, 0);
+  await overviewZoom(false, "cold back");
+  for (let i = 1; i <= 3; i++) {
+    await overviewZoom(true, "warm out " + i);
+    await overviewZoom(false, "warm back " + i);
+  }
 }
 
 function boardPoint() {
@@ -540,7 +600,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
 );
 // `?run=<step>` runs a step on load and writes the results into the title, so a script can read
 // them out of Safari: WebKit is what the app draws with, and the session browser is Chromium.
-const run = new URLSearchParams(location.search).get("run") as "cameraOnLargest" | "stepsOnLargest" | "rulesOnLargest" | "holdOnLargest" | "baseline" | null;
+const run = new URLSearchParams(location.search).get("run") as "overview" | "cameraOnLargest" | "stepsOnLargest" | "rulesOnLargest" | "holdOnLargest" | "baseline" | null;
 // `?css=` adds a rule to the page, for trying what a style change costs before writing it.
 const css = new URLSearchParams(location.search).get("css");
 if (css) document.head.append(Object.assign(document.createElement("style"), { textContent: css }));
@@ -549,7 +609,7 @@ void until(() => document.querySelectorAll("canvas, img, svg").length > 3 && !!l
   .then(async () => {
     if (!run) return;
     await sleep(1000);
-    await { cameraOnLargest, stepsOnLargest, rulesOnLargest, holdOnLargest, baseline }[run]();
+    await { overview, cameraOnLargest, stepsOnLargest, rulesOnLargest, holdOnLargest, baseline }[run]();
     // A window title holds about a thousand characters; `?sink=<port>` posts the whole run to a
     // local listener instead, for results that outgrow it.
     const sink = new URLSearchParams(location.search).get("sink");
@@ -557,5 +617,5 @@ void until(() => document.querySelectorAll("canvas, img, svg").length > 3 && !!l
     document.title = "done " + JSON.stringify(results);
   })
   .catch((e) => (document.title = "error " + String(e)));
-Object.assign(window, { perf: { measure, profile, open, switchTo, pages, page, camera, cameraOnLargest, stepCost, stepsOnLargest, baseline, results, names, get library() { return library; } } });
+Object.assign(window, { perf: { overview, overviewZoom, overviewCounts, measure, profile, open, switchTo, pages, page, camera, cameraOnLargest, stepCost, stepsOnLargest, baseline, results, names, get library() { return library; } } });
 draw();

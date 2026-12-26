@@ -87,6 +87,8 @@ import {
 } from "@/components/canvases/layoutModel";
 import { canvasEditor, guideSlots, handles, hugePage, spreadable, type CanvasEditorOptions, type Tool } from "./primitive";
 import { keepBoardFocus } from "./boardFocus";
+import { layersAt } from "./previewHit";
+import { useFramePreviews } from "./useFramePreviews";
 import { useRelayout } from "./useRelayout";
 import { captureBoard } from "./captureBoard";
 import { compiledLayer } from "../reactCompile";
@@ -163,7 +165,7 @@ export type CanvasSdkApi = Api;
 
 const noLayers: Layer[] = [];
 
-type Shown = { doc: Document; page: string; tool: Tool; selected: string[]; editing: string | null; notice: string; api: Api; locked: boolean; lock?: DraftLock | null };
+type Shown = { building: string[]; doc: Document; page: string; tool: Tool; selected: string[]; editing: string | null; notice: string; api: Api; locked: boolean; lock?: DraftLock | null };
 const EditorState = createContext<Shown | null>(null);
 /** The video whose controls show: the one selected, with the Move tool. */
 const ControlledVideo = createContext<string | null>(null);
@@ -511,7 +513,7 @@ function ZoomMenu() {
 }
 
 function Board({ file }: { file: CanvasFile }) {
-  const { doc, page, tool, selected, editing, api, locked, lock } = useEditor();
+  const { doc, page, tool, selected, editing, api, locked, lock, building } = useEditor();
   // Memoized so a selection or tool change leaves every layer's props, and its memo, alone.
   const children = useMemo(() => childrenOf(doc, page), [doc, page]);
   const roots = useMemo(() => (children.get(null) ?? []).map(layer => ({
@@ -521,7 +523,8 @@ function Board({ file }: { file: CanvasFile }) {
   const steady = useSteadyOrder(children.get(null) ?? noLayers, doc, null, true);
   const board = useRef<HTMLDivElement>(null);
   useEffect(() => keepBoardFocus(board.current!), []);
-  const area = useDrawnArea(api, board);
+  const view = useDrawnArea(api, board);
+  const area = view?.area;
   const raster = useRef<HTMLDivElement>(null);
   const layers = useRef<HTMLDivElement>(null);
   useCrispLayers(api, raster, layers);
@@ -544,18 +547,24 @@ function Board({ file }: { file: CanvasFile }) {
     return warmRoots(warm, reactRoots, inView, (id, limit) => (running.has(id) ? countLayers(children, id, limit) : Infinity));
   }, [warm, reactRoots, inView, children, doc, frames.statuses]);
   if (nextWarm !== warm) setWarm(nextWarm);
-  // A frame being drawn in is measured on release, however far the view went by then. Named only once
-  // it is out of view, so a press and the moves after it render nothing.
-  const drawingIn = useSyncExternalStore(api.drawingIn.subscribe, () => {
-    const root = api.drawingIn.get();
-    return root && !inView.has(root) ? root : null;
-  });
-  const drawn = useMemo(() => {
-    const kept = new Set((editing ? [...selected, editing] : selected).map(id => ancestorsOf(doc, id).at(-1) ?? id));
-    for (const id of nextWarm) kept.add(id);
-    if (drawingIn) kept.add(drawingIn);
-    return (children.get(null) ?? []).filter((l) => inView.has(l.id) || kept.has(l.id));
-  }, [children, doc, inView, selected, editing, nextWarm, drawingIn]);
+  const drawingIn = useSyncExternalStore(api.drawingIn.subscribe, api.drawingIn.get);
+  const target = useSyncExternalStore(api.agent.subscribeTarget, api.agent.getTarget);
+  const kept = useMemo(() => {
+    const ids = editing ? [...selected, editing] : selected;
+    const keep = new Set(ids.map(id => ancestorsOf(doc, id).at(-1) ?? id));
+    for (const id of nextWarm) keep.add(id);
+    if (drawingIn) keep.add(drawingIn);
+    return keep;
+  }, [doc, selected, editing, nextWarm, drawingIn]);
+  const active = useMemo(() => {
+    const live = new Set(kept);
+    for (const id of lock?.roots ?? []) live.add(id);
+    for (const id of building) live.add(ancestorsOf(doc, id).at(-1) ?? id);
+    if (target) live.add(ancestorsOf(doc, target).at(-1) ?? target);
+    return live;
+  }, [doc, kept, lock, building, target]);
+  const drawn = useMemo(() => (children.get(null) ?? []).filter(l => inView.has(l.id) || kept.has(l.id)), [children, inView, kept]);
+  const previews = useFramePreviews(api, board, roots, drawn, children, doc.tokens, active, view);
   const placed = useMemo(() => {
     const ids = new Set(drawn.map((l) => l.id));
     return steady.places ? steady.layers.filter((l) => ids.has(l.id)) : drawn;
@@ -577,8 +586,7 @@ function Board({ file }: { file: CanvasFile }) {
     const root = board.current;
     if (!root) return null;
     const origin = root.getBoundingClientRect();
-    const el = document.elementsFromPoint(origin.left + x, origin.top + y)
-      .find(node => node.hasAttribute("data-layer") && root.contains(node));
+    const [el] = layersAt(root, origin.left + x, origin.top + y);
     const layer = el && byId(doc).get(el.getAttribute("data-layer")!);
     if (!el || !layer) return null;
     const box = el.getBoundingClientRect();
@@ -606,7 +614,7 @@ function Board({ file }: { file: CanvasFile }) {
               <div ref={raster} className="cs-raster">
                 <div ref={layers} className="cs-layers">
                 {placed.map((layer) => (
-                  <LayerNode key={layer.id} layer={layer} doc={doc} childMap={children} editing={editing} api={api} {...steady.places?.get(layer.id)} />
+                  <LayerNode key={layer.id} layer={layer} doc={doc} childMap={children} editing={editing} preview={previews.get(layer.id)} api={api} {...steady.places?.get(layer.id)} />
                 ))}
                 </div>
               </div>
@@ -760,12 +768,13 @@ function useCrispLayers(api: Api, raster: RefObject<HTMLDivElement | null>, laye
  * mid-gesture it only grows: what went off screen is unmounted once the camera is still.
  */
 function useDrawnArea(api: Api, board: RefObject<HTMLDivElement | null>) {
-  const [area, setArea] = useState<DrawnArea | null>(null);
+  type View = { area: DrawnArea; zoom: number; dpr: number; zoomingOut: boolean };
+  const [view, setView] = useState<View | null>(null);
   useEffect(() => {
     let queued = false,
       zoom = api.viewport.get().zoom,
       still: ReturnType<typeof setTimeout> | undefined,
-      current: DrawnArea | null = null;
+      current: View | null = null;
     // Worked out here rather than in a state updater, so a camera step that keeps the area
     // schedules no render at all.
     const check = (settled: boolean, transition = true) => {
@@ -774,13 +783,15 @@ function useDrawnArea(api: Api, board: RefObject<HTMLDivElement | null>) {
       const w = v.right - v.left,
         h = v.bottom - v.top;
       if (!(w > 0 && h > 0)) return;
-      const zoomed = api.viewport.get().zoom !== zoom;
+      const before = zoom;
       zoom = api.viewport.get().zoom;
-      const next = nextArea(current, v, { zoomed, settled });
-      if (next === current) return;
+      const dpr = window.devicePixelRatio || 1;
+      const area = nextArea(current?.area ?? null, v, { zoomed: before !== zoom, settled });
+      if (area === current?.area && (!settled || (current.zoom === zoom && current.dpr === dpr && !current.zoomingOut))) return;
+      const next = { area, zoom, dpr, zoomingOut: !settled && zoom < before };
       current = next;
-      if (transition) startTransition(() => setArea(next));
-      else setArea(next);
+      if (transition) startTransition(() => setView(next));
+      else setView(next);
     };
     // A microtask rather than a frame: a hidden pane runs no frames, and checks pan in one. A
     // transition, so React draws a zoom-out's thousands of new layers over several frames rather
@@ -792,16 +803,18 @@ function useDrawnArea(api: Api, board: RefObject<HTMLDivElement | null>) {
       still = setTimeout(() => check(true), 200);
     };
     const off = api.camera.subscribe(later);
+    window.addEventListener("resize", later);
     const resize = new ResizeObserver(later);
     if (board.current) resize.observe(board.current);
     check(true, false);
     return () => {
       off();
       resize.disconnect();
+      window.removeEventListener("resize", later);
       clearTimeout(still);
     };
   }, [api, board]);
-  return area;
+  return view;
 }
 
 function Overlays({ selected, handles: withHandles }: { selected: string[]; handles: boolean }) {
@@ -890,6 +903,7 @@ export const LayerNode = memo(function LayerNode({
   layer,
   doc,
   childMap,
+  preview,
   editing,
   api,
   level,
@@ -898,6 +912,7 @@ export const LayerNode = memo(function LayerNode({
   layer: Layer;
   doc: Document;
   childMap: Map<string | null, Layer[]>;
+  preview?: HTMLImageElement;
   editing: string | null;
   api?: Api;
   /** Its place in the stack and in auto layout, where its element sits elsewhere; see `steadyOrder`. */
@@ -915,6 +930,7 @@ export const LayerNode = memo(function LayerNode({
     return {
       ...base,
       ...(idleClip && { overflow: "visible" }),
+      ...(preview && { background: "none", overflow: "hidden" }),
       left: flow ? undefined : `var(--resize-x, ${layer.x}px)`,
       top: flow ? undefined : `var(--resize-y, ${layer.y}px)`,
       width: sized(layer, "width") ? `var(--resize-width, ${layer.style.width})` : base.width,
@@ -922,10 +938,12 @@ export const LayerNode = memo(function LayerNode({
       ...(level !== undefined && { zIndex: level }),
       ...(flow && order !== undefined && { order }),
     };
-  }, [layer, doc.tokens, flow, idleClip, editingText, level, order]);
+  }, [layer, doc.tokens, flow, idleClip, editingText, level, order, preview]);
   const steady = useSteadyOrder(childMap.get(layer.id) ?? noLayers, doc, layer, !!api);
   const children = useMemo(
-    () => (
+    () => preview ? (
+      <img alt="" draggable={false} src={preview.src} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
+    ) : (
       <>
         {layer.kind === "Text" && <TextBody layer={layer} editing={editing === layer.id} api={api} />}
         {layer.kind === "Vector" && layer.path && <VectorShape layer={layer} tokens={doc.tokens} className="cs-vector" />}
@@ -940,12 +958,12 @@ export const LayerNode = memo(function LayerNode({
         ))}
       </>
     ),
-    [layer, doc, childMap, editing, api, steady],
+    [layer, doc, childMap, editing, api, steady, preview],
   );
   const sizesItself = !sized(layer, "width") || !sized(layer, "height");
   const attach = useCallback((el: HTMLDivElement | null) => (el ? api?.attach(el, layer.id, sizesItself) : undefined), [api, layer.id, sizesItself]);
   return (
-    <div ref={attach} className="cs-layer" style={style} tabIndex={-1} data-layer={layer.id} data-kind={layer.kind} data-locked={layer.locked ? "" : undefined} data-idle-clip={slackAttribute(slack)} data-place={order}>
+    <div ref={attach} className="cs-layer" style={style} tabIndex={-1} data-layer={layer.id} data-preview={preview ? "" : undefined} data-kind={layer.kind} data-locked={layer.locked ? "" : undefined} data-idle-clip={slackAttribute(slack)} data-place={order}>
       {children}
     </div>
   );

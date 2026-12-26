@@ -28,7 +28,9 @@ export async function captureBoard(
   const source = board.querySelector<HTMLElement>(".cs-world .cs-layers");
   if (!source) throw Error("Open the canvas before taking a screenshot.");
   const world = source.cloneNode(false) as HTMLElement;
-  const mounted = new Map(Array.from(source.children, node => [node.getAttribute("data-layer"), node]));
+  // Overview pixels have already lost detail. Redraw them just like culled roots.
+  const mounted = new Map(Array.from(source.children).filter(node => !node.hasAttribute("data-preview"))
+    .map(node => [node.getAttribute("data-layer"), node]));
   const copies = new Map<string, Node>();
   const missing = layers.filter(layer => !mounted.has(layer.id));
   if (missing.length) {

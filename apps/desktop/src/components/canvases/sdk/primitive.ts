@@ -1,3 +1,4 @@
+import { layersAt, previewTarget } from "./previewHit";
 import {
   createChange,
   createMove,
@@ -1089,7 +1090,7 @@ export const canvasEditor = definePrimitive({
      */
     const hostsAt = (board: Element, x: number, y: number): string[] => {
       const { doc } = get();
-      const hit = document.elementsFromPoint(x, y).flatMap((el) => (board.contains(el) && el.getAttribute("data-layer")) || []);
+      const hit = layersAt(board, x, y, id => takesLayers(doc, id)).map(el => el.getAttribute("data-layer")!);
       const inner = hit.find((key) => takesLayers(doc, key));
       return inner ? [inner, ...ancestorsOf(doc, inner).filter((key) => hit.includes(key) && takesLayers(doc, key))] : [];
     };
@@ -1720,6 +1721,10 @@ export const canvasEditor = definePrimitive({
        * skeletons, and where its cursor and selection sit.
        */
       agent: {
+        getTarget: () => get().agentTarget,
+        subscribeTarget: (notify: () => void) => context.store.subscribe((_, __, changed) => {
+          if (changed.includes("agentTarget")) notify();
+        }),
         start: (agent: Agent) => context.store.set({ agent, agentTarget: null, building: [] }),
         /** The owner can learn who the agent is after it has started. */
         identify: (agent: Agent) => context.store.set({ agent }),
@@ -1985,7 +1990,7 @@ export const canvasEditor = definePrimitive({
   slots: (slot) => ({
     root: slot({
       // `rev` first: the root's consumer spreads this, so it is read, and checked, before `doc`.
-      state: (s: State) => ({ rev: s.rev, doc: s.doc, page: s.page, tool: s.tool, selected: s.selected, editing: s.editing, notice: s.notice }),
+      state: (s: State) => ({ rev: s.rev, building: s.building, doc: s.doc, page: s.page, tool: s.tool, selected: s.selected, editing: s.editing, notice: s.notice }),
       attrs: () => ({}),
       on: { keydown: (event, { api }) => api.keydown(event as KeyboardEvent) },
     }),
@@ -2035,7 +2040,7 @@ export const canvasEditor = definePrimitive({
           if (event.button !== 0 || !el || tool === "Ask") return;
           // Pen and Pencil presses are taken before they reach here, by the vector tools.
           if (tool !== "select") return api.startDrawing(event, el);
-          const layer = (event.target as Element).closest<HTMLElement>("[data-layer]");
+          const layer = previewTarget(event).closest<HTMLElement>("[data-layer]");
           if (editing && editing !== layer?.dataset.layer && (layer || event.target === el)) blurEditing(el, editing);
           if (layer && el.contains(layer)) {
             if (editing === layer.dataset.layer) return;
@@ -2059,7 +2064,7 @@ export const canvasEditor = definePrimitive({
           api.cancelLasso();
         },
         dblclick: (event, { api }) => {
-          const layer = (event.target as Element).closest<HTMLElement>("[data-layer]");
+          const layer = previewTarget(event).closest<HTMLElement>("[data-layer]");
           if (layer) api.enter(event as MouseEvent, layer.dataset.layer!);
         },
         pointerover: (event, { api }) =>
