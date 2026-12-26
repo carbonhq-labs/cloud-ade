@@ -8,7 +8,7 @@ use rquickjs::{CatchResultExt, CaughtError, Function};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -37,6 +37,8 @@ mod history;
 mod steps;
 #[path = "canvas_drafts.rs"]
 mod drafts;
+#[path = "canvas_join.rs"]
+mod joining;
 
 type CanvasKey = (String, String, String);
 
@@ -860,47 +862,46 @@ fn unmergeable(error: anyhow::Error, meaning: &'static str) -> anyhow::Error {
     if error.is::<MergeLater>() { error } else { error.context(meaning) }
 }
 
-/// Canvas texts a join has read and found sound, by hash, so the next one need not check their layers
-/// again. Only a join adds to it, and a restart, which can bring other rules, starts with none.
-static SOUND: std::sync::Mutex<VecDeque<String>> = std::sync::Mutex::new(VecDeque::new());
-const SOUND_KEPT: usize = 64;
-
-fn found_sound(hashes: impl IntoIterator<Item = String>) {
-    let mut sound = SOUND.lock().unwrap();
-    for hash in hashes {
-        if !sound.contains(&hash) {
-            sound.push_back(hash);
-        }
-    }
-    let over = sound.len().saturating_sub(SOUND_KEPT);
-    sound.drain(..over);
-}
-
 /// Put what a draft changed onto the canvas that was saved under it. The rules live in
 /// `draftMerge.ts`, which the editor follows too, so the board shows what this will save.
 async fn merge_draft(base: String, draft: String, saved: String) -> Result<String> {
-    let (embedded, docs, hashes) = tokio::task::spawn_blocking(move || {
+    let (embedded, docs, joined) = tokio::task::spawn_blocking(move || {
+        let known = joining::was_written(&revision(&draft));
         let mut embedded = Embedded(HashMap::new());
-        let docs = [base, draft, saved];
-        let hashes = docs.each_ref().map(|doc| revision(doc));
-        let docs = docs.map(|doc| embedded.take(&doc));
-        (embedded, docs, hashes)
+        let docs = [base, draft, saved].map(|doc| embedded.take(&doc));
+        let joined = if known { join_changes(&docs) } else { None };
+        (embedded, docs, joined)
     })
     .await?;
-    let sound = {
-        let known = SOUND.lock().unwrap();
-        hashes.each_ref().map(|hash| known.contains(hash))
+    let merged = match joined {
+        Some(merged) => merged,
+        None => join(docs).await?,
     };
-    let output = join(docs, sound).await?;
-    let merged = output.content.context("The merge returned no canvas")?;
     Ok(tokio::task::spawn_blocking(move || {
-        let merged = embedded.restore(&merged);
-        if output.data == true {
-            found_sound(hashes.into_iter().chain([revision(&merged)]));
+        let text = embedded.restore(&merged.text);
+        if merged.written {
+            joining::wrote(revision(&text));
         }
-        merged
+        text
     })
     .await?)
+}
+
+struct Joined {
+    text: String,
+    /// Whether the engine wrote every layer of it from sound canvases, for the next join to copy.
+    written: bool,
+}
+
+/// The join of what changed alone, or nothing where only the whole canvases can tell. An error is
+/// left to the whole join too, which finds it again or finds that there is none.
+fn join_changes(docs: &[String; 3]) -> Option<Joined> {
+    let cut = joining::cut(docs.each_ref().map(String::as_str))?;
+    let [base, draft, saved] = &cut.parts;
+    let output = call_agent("merge", &[base, draft, saved], JOIN_MEMORY.load(Ordering::Relaxed), JOIN_TIME).ok()?;
+    let text = cut.whole(&output.content.filter(|_| output.data == true)?)?;
+    let written = text != docs[2];
+    Some(Joined { text, written })
 }
 
 /// Joining canvases smaller than this takes about 0.1 s, too little to work around.
@@ -912,13 +913,16 @@ const JOIN_TIME: Duration = Duration::from_secs(30);
 
 /// Always in QuickJS: it is as fast here as Chromium, and a frozen Chromium cannot hold it up.
 /// Large joins take turns, since memory grows with them.
-async fn join(docs: [String; 3], sound: [bool; 3]) -> Result<Outcome> {
+async fn join(docs: [String; 3]) -> Result<Joined> {
     static LARGE: Mutex<()> = Mutex::const_new(());
     let turn = if docs.iter().any(|doc| doc.len() >= LARGE_JOIN) { Some(LARGE.lock().await) } else { None };
     let output = tokio::task::spawn_blocking(move || {
         let _turn = turn;
         let [base, draft, saved] = &docs;
-        call_agent("merge", &[base, draft, saved, &json!(sound).to_string()], JOIN_MEMORY.load(Ordering::Relaxed), JOIN_TIME)
+        let output = call_agent("merge", &[base, draft, saved], JOIN_MEMORY.load(Ordering::Relaxed), JOIN_TIME)?;
+        let text = output.content.context("The merge returned no canvas")?;
+        let written = output.data == true && text != *saved;
+        anyhow::Ok(Joined { text, written })
     })
     .await?;
     output.map_err(|error| match error.is::<Outgrown>() {
@@ -1751,6 +1755,10 @@ async fn preview(
         drafting::seen(owner).await;
         if let Some(content) = result.content {
             next = revision(&content);
+            // Given back as it was where nothing changed, so then nobody wrote it here.
+            if result.repaired.is_none() && content != *raw {
+                joining::wrote(next.clone());
+            }
             slot.store(&key, saved, content).await?;
             preview_changed(&key, sink)?;
         } else if draft.is_some_and(|draft| draft.waiting.is_some()) {
@@ -2558,38 +2566,52 @@ mod preview_tests {
         Ok(())
     }
 
-    /// Only a join that read all three as they stand may vouch for them, or the next one would let
-    /// through what it has never looked at.
+    /// A layer copied without being read has to be one an engine wrote and found sound, or a join would
+    /// save what it would have refused.
     #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
     #[tokio::test]
-    async fn a_join_vouches_only_for_canvases_it_found_sound() -> Result<()> {
-        if in_own_home("a_join_vouches_only_for_canvases_it_found_sound")?.is_none() {
+    async fn only_a_draft_an_engine_wrote_here_is_joined_by_its_changes() -> Result<()> {
+        let Some(base) = in_own_home("only_a_draft_an_engine_wrote_here_is_joined_by_its_changes")? else {
             return Ok(());
-        }
-        let known = |text: &str| SOUND.lock().unwrap().contains(&revision(text));
+        };
+        let at = Restarts::new(&base).await?;
         let canvas = |names: [&str; 3]| steps::tests::canvas(&[(0, names[0]), (1, names[1]), (2, names[2])]);
-        let (base, draft, saved) = (canvas(["a", "b", "c"]), canvas(["drafted", "b", "c"]), canvas(["a", "b", "saved"]));
-        // A layer twice in the file is repaired, so neither it nor what came of it is vouched for.
-        let copy = "{\"id\":\"l1\",\n\"page\":\"p1\",\"parent\":null,\"name\":\"b\",\"kind\":\"Rectangle\",\"text\":\"\",\"x\":1,\"y\":0,\"style\":{},\"effects\":[]\n}";
-        assert!(saved.contains(copy));
-        let damaged = saved.replace(copy, &format!("{copy}\n,{copy}"));
-        let merged = merge_draft(base.clone(), draft.clone(), damaged.clone()).await?;
-        assert_eq!(merged, canvas(["drafted", "b", "saved"]));
-        assert!([&base, &draft, &damaged, &merged].iter().all(|text| !known(text)));
+        let written = |text: &str| joining::was_written(&revision(text));
+        let rename = json!({"group":"preview","args":{"session":"agent","action":{"op":"layer","args":{"op":"rename","id":"l0","name":"drafted"}}}});
+        at.canvas("Home", None).await?;
+        std::fs::write(at.path("Home"), canvas(["a", "b", "c"]))?;
+        at.run("", "Home", rename.clone()).await?;
+        rest_previews("agent").await;
+        assert!(written(&canvas(["drafted", "b", "c"])) && !written(&canvas(["a", "b", "c"])));
 
-        let refused = base.replace("\"style\":{}", "\"style\":{\"width\":1}");
-        assert!(merge_draft(refused.clone(), draft.clone(), saved.clone()).await.is_err());
-        assert!([&refused, &draft, &saved].iter().all(|text| !known(text)));
+        at.edit("Home", &canvas(["a", "b", "saved"]), false).await?;
+        assert_eq!(at.offered("", "Home").await, Some(canvas(["drafted", "b", "saved"])));
+        assert!(written(&canvas(["drafted", "b", "saved"])) && !written(&canvas(["a", "b", "saved"])));
 
-        for _ in 0..2 {
-            assert_eq!(merge_draft(base.clone(), draft.clone(), saved.clone()).await?, merged);
-            assert!([&base, &draft, &saved, &merged].iter().all(|text| known(text)));
-        }
-        // Beside two it knows, one it does not is still looked into.
-        assert!(merge_draft(base, merged, saved.replace("\"style\":{}", "\"style\":{\"width\":1}")).await.is_err());
-        found_sound((0..SOUND_KEPT).map(|n| n.to_string()));
-        assert_eq!(SOUND.lock().unwrap().len(), SOUND_KEPT);
-        assert!(!known(&saved));
+        // On disk it can have been written by other rules, so it is read whole once.
+        at.restart().await;
+        assert!(!written(&canvas(["drafted", "b", "saved"])));
+        at.edit("Home", &canvas(["a", "again", "saved"]), false).await?;
+        assert_eq!(at.offered("", "Home").await, Some(canvas(["drafted", "again", "saved"])));
+        assert!(written(&canvas(["drafted", "again", "saved"])));
+        at.answer("", "Home", true).await?;
+        assert_eq!(at.raw("Home"), canvas(["drafted", "again", "saved"]));
+
+        // Neither a repaired canvas nor one with a layer that is refused is ever taken for sound.
+        let sound = canvas(["a", "b", "c"]);
+        let (_, layer) = sound.split_once("\n,").unwrap();
+        let layer = layer.split("\n,").next().unwrap();
+        let damaged = sound.replace(layer, &format!("{layer}\n,{layer}"));
+        let merged = merge_draft(sound.clone(), canvas(["drafted", "b", "c"]), damaged).await?;
+        assert_eq!(merged, canvas(["drafted", "b", "c"]));
+        joining::forget();
+        let refused = |names| canvas(names).replacen("\"style\":{}", "\"style\":{\"width\":1}", 1);
+        assert!(merge_draft(refused(["a", "b", "c"]), refused(["a", "drafted", "c"]), refused(["a", "b", "saved"])).await.is_err());
+        std::fs::write(at.path("Home"), sound.replace(layer, &format!("{layer}\n,{layer}")))?;
+        joining::forget();
+        at.run("", "Home", rename).await?;
+        let held = DRAFTS.lock().await.values().next().unwrap().held().unwrap();
+        assert!(!joining::was_written(&held.note.content.revision));
         Ok(())
     }
 
@@ -3618,6 +3640,7 @@ mod preview_tests {
             DRAFTS.lock().await.clear();
             STOPPED.lock().unwrap().clear();
             *HISTORY.lock().await = Default::default();
+            joining::forget();
             restore_drafts(self.sink.clone()).await;
         }
 

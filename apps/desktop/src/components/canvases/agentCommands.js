@@ -31,11 +31,11 @@ function requireValue(ok, message) {
 }
 
 /**
- * A draft put onto the canvas that was saved under it, by the same rules the editor follows. `sound`
- * names those of the three an earlier merge has read, and `data` answers whether all of them were sound.
+ * A draft put onto the canvas that was saved under it, by the same rules the editor follows. `data`
+ * says whether all three were sound as they stand.
  */
-export function merge(base, draft, saved, sound = "[]") {
-  const read = openVersions([base, draft, saved], JSON.parse(sound));
+export function merge(base, draft, saved) {
+  const read = openVersions([base, draft, saved]);
   const repaired = version => version.repairs.length > 0;
   // A repaired document is not what its file says, so there the file is read again.
   const was = repaired(read[2]) ? undefined : read[2].doc.elements;

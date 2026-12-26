@@ -269,10 +269,9 @@ describe("versions of one canvas", () => {
     }
   });
 
-  it("are looked into layer by layer unless found sound before", () => {
+  it("are looked into, every layer of each", () => {
     const refused = canvas(a, b).replace('"opacity":"100%"', '"opacity":1');
     expect(() => openVersions([refused, canvas(a)])).toThrow("unsupported data");
-    expect(() => openVersions([refused, canvas(a)], [false, true])).toThrow("unsupported data");
-    expect(openVersions([refused, canvas(a)], [true, false])).toHaveLength(2);
+    expect(() => openVersions([canvas(a, b), refused])).toThrow("unsupported data");
   });
 });

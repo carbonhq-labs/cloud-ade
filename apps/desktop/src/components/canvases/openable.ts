@@ -31,16 +31,15 @@ const LAYERS = '\n  "elements": [\n', END = "\n  ]", HERE = "layers go here";
 
 /**
  * Versions of one canvas, each opened as `openDocument` opens it. A layer whose text is in several is
- * read and checked once, and is the same object in all of them. `sound` are the versions an earlier
- * read by this very check found sound, whose layers are not checked again.
+ * read and checked once, and is the same object in all of them.
  */
-export function openVersions(raws: string[], sound: boolean[] = []): { doc: Document; repairs: string[] }[] {
+export function openVersions(raws: string[]): { doc: Document; repairs: string[] }[] {
   const read = new Map<string, Layer>();
-  return raws.map((raw, i) => sharingLayers(raw, read, !!sound[i]) ?? openDocument(raw));
+  return raws.map((raw) => sharingLayers(raw, read) ?? openDocument(raw));
 }
 
 /** Null for a file in another layout than `canvasContent` writes, and for any that is not sound. */
-function sharingLayers(raw: string, read: Map<string, Layer>, sound: boolean) {
+function sharingLayers(raw: string, read: Map<string, Layer>) {
   const from = raw.indexOf(LAYERS) + LAYERS.length, to = raw.indexOf(END, from);
   if (from < LAYERS.length || to < 0) return null;
   try {
@@ -54,7 +53,7 @@ function sharingLayers(raw: string, read: Map<string, Layer>, sound: boolean) {
       if (!layer) unread.set(text, (layer = JSON.parse(text) as Layer));
       return layer;
     });
-    checkDocument(doc, sound ? [] : [...unread.values()]);
+    checkDocument(doc, [...unread.values()]);
     for (const [text, layer] of unread) read.set(text, layer);
     return { doc: doc as Document, repairs: [] };
   } catch {

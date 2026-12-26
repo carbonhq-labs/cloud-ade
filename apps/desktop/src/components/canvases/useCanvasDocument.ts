@@ -502,7 +502,7 @@ export class CanvasSession {
     return !!next && !!lock && crossesLock(lock, this.snapshot.doc!, next);
   }
   private nextStep(redo: boolean) {
-    if (this.loading || !this.snapshot.doc || this.stepHeld(redo)) return;
+    if (this.loading || this.snapshot.joining || !this.snapshot.doc || this.stepHeld(redo)) return;
     return (redo ? this.future : this.history).at(-1);
   }
   travel(redo: boolean) {

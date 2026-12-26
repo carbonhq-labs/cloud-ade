@@ -3636,15 +3636,14 @@ var CanvasAgent = (function(exports) {
 	var HERE = "layers go here";
 	/**
 	* Versions of one canvas, each opened as `openDocument` opens it. A layer whose text is in several is
-	* read and checked once, and is the same object in all of them. `sound` are the versions an earlier
-	* read by this very check found sound, whose layers are not checked again.
+	* read and checked once, and is the same object in all of them.
 	*/
-	function openVersions(raws, sound = []) {
+	function openVersions(raws) {
 		const read = /* @__PURE__ */ new Map();
-		return raws.map((raw, i) => sharingLayers(raw, read, !!sound[i]) ?? openDocument(raw));
+		return raws.map((raw) => sharingLayers(raw, read) ?? openDocument(raw));
 	}
 	/** Null for a file in another layout than `canvasContent` writes, and for any that is not sound. */
-	function sharingLayers(raw, read, sound) {
+	function sharingLayers(raw, read) {
 		const from = raw.indexOf(LAYERS) + 17, to = raw.indexOf(END, from);
 		if (from < 17 || to < 0) return null;
 		try {
@@ -3656,7 +3655,7 @@ var CanvasAgent = (function(exports) {
 				if (!layer) unread.set(text, layer = JSON.parse(text));
 				return layer;
 			});
-			checkDocument(doc, sound ? [] : [...unread.values()]);
+			checkDocument(doc, [...unread.values()]);
 			for (const [text, layer] of unread) read.set(text, layer);
 			return {
 				doc,
@@ -32794,15 +32793,15 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		if (!ok) throw Error(message);
 	}
 	/**
-	* A draft put onto the canvas that was saved under it, by the same rules the editor follows. `sound`
-	* names those of the three an earlier merge has read, and `data` answers whether all of them were sound.
+	* A draft put onto the canvas that was saved under it, by the same rules the editor follows. `data`
+	* says whether all three were sound as they stand.
 	*/
-	function merge(base, draft, saved, sound = "[]") {
+	function merge(base, draft, saved) {
 		const read = openVersions([
 			base,
 			draft,
 			saved
-		], JSON.parse(sound));
+		]);
 		const repaired = (version) => version.repairs.length > 0;
 		const was = repaired(read[2]) ? void 0 : read[2].doc.elements;
 		return reply(saved, {
