@@ -215,7 +215,7 @@ try {
   // The same slide is the same page however many come before it.
   const slide = id("layer", "add", "Frame", capturePage), title = id("layer", "add", "Text", capturePage, "--parent", slide);
   run(["layer", "style", slide, "width=1920px", "height=1080px", "overflow=visible"]);
-  run(["layer", "text", title, "Growth in every region, up"]);
+  run(["layer", "text", title, "Growth in every region, up again this year"]);
   run(["layer", "style", title, "width=max-content", "fontSize=140px", "lineHeight=1"]);
   run(["layer", "move", title, "40", "0"]);
   withEffect(title, "Text stroke", { width: "4px" });
