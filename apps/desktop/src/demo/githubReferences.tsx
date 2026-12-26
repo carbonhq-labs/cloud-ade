@@ -40,7 +40,9 @@ let offline = false;
 
 (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
   transformCallback: () => 0,
-  invoke: async (_: string, { cmd, args }: { cmd?: string; args?: { repo: string | null; numbers: number[] } }) => {
+  invoke: async (outer: string, { cmd, args }: { cmd?: string; args?: { repo: string | null; numbers: number[] } }) => {
+    if (outer === "plugin:event|listen") return 0;
+    if (outer === "browser_tabs") return [];
     if (cmd !== "github_references" || !args) throw new Error("demo: no server");
     say(`asked GitHub for ${args.numbers.join(", ")} in ${args.repo ?? "the thread's repository"}`);
     await new Promise((done) => setTimeout(done, 400));

@@ -16,7 +16,7 @@ export type ReferenceTarget = {
 };
 
 /// A reply being streamed says `#2` and `#25` on its way to `#259`. Waiting this
-/// long lets those go before anything is asked.
+/// long lets most of those go before anything is asked.
 const SETTLE_MS = 250;
 const SETTLED_FRESH_MS = 10 * 60_000;
 /// For what can still change: an open one, a number not there yet, a failed read.
