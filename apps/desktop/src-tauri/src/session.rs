@@ -256,6 +256,8 @@ pub struct StatusTracker {
     joining: bool,
     /// Why the child stopped, once its reader has ended.
     gone: Option<String>,
+    /// The agent set itself a timer, which lives in the child and dies with it.
+    holds_timer: bool,
 }
 
 impl StatusTracker {
@@ -308,6 +310,10 @@ impl StatusTracker {
             // and its own per-task Stop.
             AgentEventPayload::BackgroundTasksChanged { tasks } => {
                 self.background_tasks = tasks.iter().map(|t| t.task_id.clone()).collect();
+                None
+            }
+            AgentEventPayload::ToolCallStarted { name, .. } if matches!(name.as_str(), "ScheduleWakeup" | "CronCreate") => {
+                self.holds_timer = true;
                 None
             }
             _ => None,
@@ -707,6 +713,11 @@ async fn drop_exited(slot: &mut Option<Session>) {
     }
 }
 
+/// Per session, the child and turn last seen by [`SessionManager::stop_idle`] and
+/// when it first saw them.
+#[derive(Default)]
+pub(crate) struct IdleMarks(HashMap<String, (usize, u64, std::time::Instant)>);
+
 /// One session's child, or `None` while it has none. The lock is what orders
 /// that session's own sends, stops and replies against each other.
 type Slot = Arc<Mutex<Option<Session>>>;
@@ -991,6 +1002,47 @@ impl SessionManager {
         .await;
         #[cfg(windows)]
         PROCESS_TREES.lock().unwrap().clear();
+    }
+
+    /// Ends every Claude Code child that `marks` has seen do nothing for `idle`,
+    /// and answers how many. The child alone, as a respawn does, so a server the
+    /// agent detached keeps running.
+    pub(crate) async fn stop_idle(&self, marks: &mut IdleMarks, idle: std::time::Duration) -> usize {
+        let slots: Vec<(String, Slot)> = self.sessions.lock().await.iter().map(|(id, slot)| (id.clone(), slot.clone())).collect();
+        let mut stopped = 0;
+        for (id, slot) in slots {
+            // Held by a send, which is about to move the turn anyway.
+            let Ok(mut guard) = slot.try_lock() else { continue };
+            let Some(session) = guard.as_ref().filter(|session| session.harness == Harness::ClaudeCode) else {
+                marks.0.remove(&id);
+                continue;
+            };
+            let (resting, epoch) = {
+                let tracker = session.status.lock().await;
+                (!tracker.has_outstanding_work() && !tracker.holds_timer, tracker.epoch())
+            };
+            let asking = !session.pending_permissions.lock().unwrap().is_empty();
+            if !resting || asking || !session.queued.lock().await.is_empty() {
+                marks.0.remove(&id);
+                continue;
+            }
+            let child = Arc::as_ptr(&session.status) as usize;
+            let seen = marks.0.entry(id.clone()).or_insert((child, epoch, std::time::Instant::now()));
+            if (seen.0, seen.1) != (child, epoch) {
+                *seen = (child, epoch, std::time::Instant::now());
+            }
+            if seen.2.elapsed() < idle {
+                continue;
+            }
+            marks.0.remove(&id);
+            if let Some(session) = guard.take() {
+                match session.kill().await {
+                    Ok(()) => stopped += 1,
+                    Err(error) => eprintln!("[idle agents err] {id}: {error:#}"),
+                }
+            }
+        }
+        stopped
     }
 
     /// Whether any session has a turn running, which is what a server restart
@@ -5134,6 +5186,52 @@ mod tests {
 
         let same = tokio::time::timeout(Duration::from_millis(50), manager.stop_task("busy", "t")).await;
         assert!(same.is_err(), "ran over its own session's send");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn only_an_agent_with_nothing_left_to_do_is_stopped_for_being_idle() {
+        use std::time::Duration;
+        let manager = SessionManager::default();
+        let add = |id: &'static str, harness: Harness| {
+            let mut child = tokio::process::Command::new("/bin/sh").args(["-c", "sleep 30"])
+                .stdin(std::process::Stdio::piped()).kill_on_drop(true).spawn().unwrap();
+            let stdin = Transport::Lines(Arc::new(Mutex::new(child.stdin.take().unwrap())));
+            let status = Arc::new(Mutex::new(StatusTracker::default()));
+            let session = Session {
+                mcp: None, id: id.into(), child, stdin, harness, model: ModelId::default(),
+                effort: None, permission_mode: ApprovalPolicy::Auto, fast: false, seq: Default::default(),
+                status: status.clone(), pending_permissions: Default::default(), queued: Default::default(),
+            };
+            let manager = &manager;
+            async move { *manager.slot(id).await.lock().await = Some(session); status }
+        };
+        let tool = |name: &str| AgentEventPayload::ToolCallStarted {
+            call_id: "c".into(), name: name.into(), tool_type: crate::events::ToolType::Other,
+            input: serde_json::json!({}), raw_input: None, title: None,
+        };
+        add("resting", Harness::ClaudeCode).await;
+        add("other_agent", Harness::Codex).await;
+        add("in_turn", Harness::ClaudeCode).await.lock().await.on_send();
+        add("dev_server", Harness::ClaudeCode).await.lock().await.on_event(&AgentEventPayload::BackgroundTasksChanged {
+            tasks: vec![crate::events::BackgroundTask { task_id: "t".into(), task_type: "local_bash".into(), description: String::new() }],
+        });
+        add("timer", Harness::ClaudeCode).await.lock().await.on_event(&tool("ScheduleWakeup"));
+        let used = add("used", Harness::ClaudeCode).await;
+
+        let mut marks = IdleMarks::default();
+        let idle = Duration::from_millis(200);
+        assert_eq!(manager.stop_idle(&mut marks, idle).await, 0, "nothing has been idle yet");
+        tokio::time::sleep(idle).await;
+        used.lock().await.on_send();
+        used.lock().await.on_event(&turn_completed());
+        assert_eq!(manager.stop_idle(&mut marks, idle).await, 1);
+
+        for (id, alive) in [("resting", false), ("other_agent", true), ("in_turn", true), ("dev_server", true), ("timer", true), ("used", true)] {
+            assert_eq!(manager.slot(id).await.lock().await.is_some(), alive, "{id}");
+        }
+        tokio::time::sleep(idle).await;
+        assert_eq!(manager.stop_idle(&mut marks, idle).await, 1, "the used one rests from its last turn");
     }
 
     #[cfg(unix)]
