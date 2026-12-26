@@ -2385,7 +2385,8 @@ export async function runChecks({
   // where the pointer went, never with the editor's own sums.
   // `brief` runs the cases of which frame takes the layer, where more than one could or none does (#240).
   for (const brief of [false, true]) for (const z of [1, 0.1, 4]) await step(`${brief ? "choosing a frame" : "drawing in frames"} at ${z * 100}%`, async () => {
-    const was = doc(), page = "drawing";
+    // A step before may have reopened the canvas, which draws a new board.
+    const was = doc(), page = "drawing", board = document.querySelector(".cs-board")!;
     api().write((d) => ({ ...d, pages: [...d.pages, { id: page, name: "Drawing", background: "#e4e2dd" }] }));
     api().setPage(page);
     await frame();
@@ -2498,11 +2499,11 @@ export async function runChecks({
       const locked = { ...over, id: "locked-over", locked: true as const }, hidden = make("Frame", "Hidden", null, 60 * s, 60 * s, { ...size, visibility: "hidden" });
       chosen.push(["a frame under a locked one", [outer, locked, whole("Frame", "In a locked one", locked)], outer]);
       chosen.push(["a frame under a hidden one", [outer, hidden, whole("Frame", "In a hidden one", hidden)], outer]);
-      // Frames round the spot pressed, given by their size on screen.
+      // Frames round the spot pressed, given by their size on screen and put on whole page pixels.
       const round = (name: string, parent: Layer | null, w: number, h: number, style: Record<string, string> = {}, ...borders: string[]) => {
-        let x = 160 - w / 2, y = 140 - h / 2;
-        for (let at = parent; at; at = layersOf.get(at) ?? null) [x, y] = [x - at.x * z, y - at.y * z];
-        const l = make("Frame", name, parent, x * s, y * s, { width: w * s + "px", height: h * s + "px", ...style }, ...borders);
+        let x = Math.round((160 - w / 2) * s), y = Math.round((140 - h / 2) * s);
+        for (let at = parent; at; at = layersOf.get(at) ?? null) [x, y] = [x - at.x, y - at.y];
+        const l = make("Frame", name, parent, x, y, { width: w * s + "px", height: h * s + "px", ...style }, ...borders);
         layersOf.set(l, parent);
         return l;
       };
@@ -2514,9 +2515,9 @@ export async function runChecks({
       chosen.push(["a frame smaller than the layer over one it is not in", [outer, lone], null, lone]);
       const large = { ...open, id: "large", style: { ...open.style, width: 100 * s + "px", height: 100 * s + "px" } }, loose = round("Loose", large, 40, 30);
       chosen.push(["a frame smaller than the layer, sticking out of a larger one", [large, loose], null, loose]);
-      for (const [what, w, h] of [["narrower", 40, 100], ["lower", 120, 30], ["as large", 80, 52]] as const) {
+      for (const [what, w, h] of [["narrower than the layer alone", 40, 100], ["lower than the layer alone", 120, 30], ["as large as the layer", 80, 52]] as const) {
         const near = round("Near", outer, w, h);
-        chosen.push([`a frame ${what} than the layer${what === "as large" ? " is" : " alone"}`, [outer, near], near]);
+        chosen.push([`a frame ${what}`, [outer, near], near]);
       }
       const across = round("Across", outer, 60, 40, { rotate: "90deg" }), along = round("Along", outer, 45, 70, { rotate: "90deg", scale: "-1 1" });
       chosen.push(["a turned frame the layer is only longer than", [outer, across], across]);
@@ -2651,7 +2652,7 @@ export async function runChecks({
   });
   // The rest of #240: what a press, a key and an undo do around the frame a layer goes into.
   await step("frame a drawing goes into", async () => {
-    const was = doc(), page = "into";
+    const was = doc(), page = "into", board = document.querySelector(".cs-board")!;
     api().write((d) => ({ ...d, pages: [...d.pages, { id: page, name: "Into", background: "#e4e2dd" }] }));
     api().setPage(page);
     await frame();
