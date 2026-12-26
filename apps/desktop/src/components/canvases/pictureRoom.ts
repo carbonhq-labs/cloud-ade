@@ -128,9 +128,10 @@ function readLine(node: Text, { top, bottom }: Edges) {
   return { text, left, right };
 }
 
-/** What finding a text's ink may still cost one export. Past it, a line counts by its box and a margin. */
+/** What finding its texts' ink may still cost one page. Past it, a line counts by the bounds of its glyphs, or by its box. */
 export type Effort = { lines: number; pixels: number };
-export const fullEffort = (): Effort => ({ lines: 500, pixels: 60e6 });
+/** One page's share: a page alone gets the most, and a long export splits a whole evenly, so equal pages come out equal. */
+export const effortOf = (pages: number): Effort => ({ lines: Math.min(500, Math.floor(4000 / pages)), pixels: Math.min(60e6, Math.floor(300e6 / pages)) });
 
 /**
  * Where a line's glyphs have ink, within `near` and from its origin, with the line starting `from` right of
@@ -198,7 +199,7 @@ function textShapes(el: HTMLElement, place: Place, box: Edges, matters: (shape: 
       // Glyphs reach past their line by far less than the size of their font.
       const loose = shown(boxShape(widened(at, px(own.fontSize) + 2 * stroke)));
       if (!loose || !matters(loose)) continue;
-      if (effort.lines <= 0 || effort.pixels <= 0) {
+      if (effort.lines <= 0) {
         const about = shown(boxShape(widened(at, px(own.fontSize) / 4 + 2 * stroke)));
         if (about && matters(about)) keep(about);
         continue;
@@ -220,9 +221,9 @@ function textShapes(el: HTMLElement, place: Place, box: Edges, matters: (shape: 
       const most = shown(moved(boxShape(near), whole, y)), width = near.right - near.left, height = near.bottom - near.top;
       const limit = Math.min(8192 / width, 8192 / height, Math.sqrt(4e6 / (width * height)));
       // Drawn on the output's own pixels, the ink is exact but for the quarter pixel Chromium sets a glyph to sideways.
-      // Else it is found to a quarter pixel, and the page sets a glyph up to half a pixel from there. What may only be
+      // Else it is found to a pixel of its own zoom, and the page sets a glyph up to half a pixel from there. What may only be
       // that is no reason to grow, but where a picture grows it must not cost a glyph its edge.
-      const exact = grid > 0 && grid <= limit;
+      const exact = grid > 0 && grid <= limit, zoom = exact ? grid : Math.min(Math.max(2, Math.min(4, 240 / px(own.fontSize))), limit);
       const loosened = (shape: Shape) => (exact ? [...moved(shape, -0.25, 0), ...moved(shape, 0.25, 0)] : grown(shape, 0.5));
       const add = (part: Shape, sure: number) => {
         const seen = part.length ? shown(part) : null;
@@ -230,8 +231,8 @@ function textShapes(el: HTMLElement, place: Place, box: Edges, matters: (shape: 
         else if (seen) brush(stroke ? loosened(seen) : grown(seen, -sure));
       };
       if (most && matters(most)) {
-        const ink = inkOf(ctx!, text, stroke, near, x - whole, exact ? grid : Math.min(4, limit), effort) ?? [];
-        add(moved(ink, whole, y), exact ? 0 : 0.25);
+        if (effort.pixels > 0) add(moved(inkOf(ctx!, text, stroke, near, x - whole, zoom, effort) ?? [], whole, y), exact ? 0 : 1 / zoom);
+        else keep(most);
       }
       if (own.textDecorationLine !== "none") {
         const thick = parseFloat(own.textDecorationThickness) || Math.max(1, px(own.fontSize) / 10);
@@ -242,8 +243,16 @@ function textShapes(el: HTMLElement, place: Place, box: Edges, matters: (shape: 
   }
 }
 
+/** What a clipping frame shows through: its box and, with round corners, their shape and how far that lands. `back` leads from the frame's space to the picture's. */
+type Hole = { back: Matrix; box: Edges; rounded?: Shape; most?: Edges };
 /** How far the picture is known to reach, and the clips a shape still meets on its way there, the nearest first. */
-type Reach = { known: Edges; sure: boolean; holes: { into: Matrix; back: Matrix; hole: Edges }[] };
+type Reach = { known: Edges; sure: boolean; holes: (Hole & { into: Matrix })[] };
+
+/** What a frame leaves of a shape. Round corners cut too: what is left reaches no further than they do. */
+export function through(shape: Shape, { back, box, rounded, most }: Hole): Shape | null {
+  const left = clipped(shape, box);
+  return left && rounded && most && past(edgesOf([transformed(left, back)]), most) ? rounded : left;
+}
 
 const both = (a: Edges, b: Edges): Edges =>
   ({ left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) });
@@ -315,10 +324,10 @@ export function pictureOf(scene: HTMLElement, target: HTMLElement, effort: Effor
       /** Where a shape ends up in the picture, or null where the frames around it hide it all. */
       const landed = (shape: Shape, { holes }: Reach) => {
         let seen: Shape | null = transformed(shape, matrix);
-        for (const { into, back, hole } of holes) {
-          seen = clipped(transformed(seen, into), hole);
+        for (const hole of holes) {
+          seen = through(transformed(seen, hole.into), hole);
           if (!seen) return null;
-          seen = transformed(seen, back);
+          seen = transformed(seen, hole.back);
         }
         return edgesOf([seen]);
       };
@@ -338,10 +347,18 @@ export function pictureOf(scene: HTMLElement, target: HTMLElement, effort: Effor
       const reach: Reach = el.style.filter ? { known: nowhere(), sure: around.sure && !around.holes.length, holes: [] } : around;
       if (el === target && reach.sure && !spread) Object.assign(reach.known, edge);
 
-      const hole = css.overflow === "visible" ? undefined : { left: box.left + px(css.borderLeftWidth), top: box.top + px(css.borderTopWidth),
-        right: box.right - px(css.borderRightWidth), bottom: box.bottom - px(css.borderBottomWidth) };
-      const showing = !hole || matters(boxShape(hole), reach);
-      const under: Reach = hole ? { ...reach, holes: [{ into: inverse(matrix), back: matrix, hole }, ...reach.holes] } : reach;
+      let hole: Hole | undefined;
+      if (css.overflow !== "visible") {
+        const [t, r, b, l] = [css.borderTopWidth, css.borderRightWidth, css.borderBottomWidth, css.borderLeftWidth].map(px);
+        hole = { back: matrix, box: { left: box.left + l, top: box.top + t, right: box.right - r, bottom: box.bottom - b } };
+        const corners = radii(css, box).map(([h, v], i): [number, number] => [Math.max(0, h - (i === 0 || i === 3 ? l : r)), Math.max(0, v - (i < 2 ? t : b))]);
+        if (corners.some(([h, v]) => h && v)) {
+          hole.rounded = boxShape(hole.box, corners);
+          hole.most = edgesOf([transformed(hole.rounded, matrix)]);
+        }
+      }
+      const showing = !hole || matters(hole.rounded ?? boxShape(hole.box), reach);
+      const under: Reach = hole ? { ...reach, holes: [{ ...hole, into: inverse(matrix) }, ...reach.holes] } : reach;
       const { kind } = el.dataset;
       let shapes: Shape[] = [], inside: Shape[] = [];
       const keep = keeping(shapes, reach), slack = (shape: Shape) => (loose && matters(shape, reach) ? grown(shape, 0.5) : shape);
@@ -370,16 +387,7 @@ export function pictureOf(scene: HTMLElement, target: HTMLElement, effort: Effor
         if (!at) continue;
         for (const shape of drawn(child as HTMLElement, place.x + at.left - rect.left, place.y + at.top - rect.top, matrix, under, loose)) inside.push(shape);
       }
-      if (hole && inside.length) {
-        inside = inside.map((shape) => clipped(shape, hole)).filter((shape) => shape !== null);
-        // Round corners cut too: what is left reaches no further than the rounded hole does.
-        const corners = radii(css, box).map(([h, v], i): [number, number] =>
-          [Math.max(0, h - px(i === 0 || i === 3 ? css.borderLeftWidth : css.borderRightWidth)), Math.max(0, v - px(i < 2 ? css.borderTopWidth : css.borderBottomWidth))]);
-        if (corners.some(([h, v]) => h && v)) {
-          const rounded = boxShape(hole, corners), most = edgesOf([transformed(rounded, matrix)]);
-          inside = inside.map((shape) => (past(edgesOf([transformed(shape, matrix)]), most) ? rounded : shape));
-        }
-      }
+      if (hole) inside = inside.map((shape) => through(shape, hole)).filter((shape) => shape !== null);
       for (const shape of inside) shapes.push(shape);
       if (el.style.filter) {
         const spread = filtered(shapes, css.filter);

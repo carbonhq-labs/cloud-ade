@@ -200,7 +200,29 @@ try {
     assert.equal((await drawnSize(terms))[0], width, `an underlined link in ${width}px`);
   }
   run(["layer", "move", dent, "20000", "10"]);
-  run(["export", open, "--format", "png", "--out", path.join(home, "far.png")], /20040×60, with what shows outside.*lower the scale, or set overflow=hidden/i);
+  run(["export", open, "--format", "png", "--out", path.join(home, "far.png")], /20040×60, with what shows outside.*lower the scale, or shrink or clip/i);
+  // A round frame hides its square's corners, so a neighbour just past it still counts.
+  const wall = id("layer", "add", "Frame", capturePage), photo = id("layer", "add", "Frame", capturePage, "--parent", wall);
+  run(["layer", "style", wall, "width=200px", "height=200px", "overflow=visible"]);
+  run(["layer", "style", photo, "width=120px", "height=120px", "borderRadius=60px", "rotate=45deg"]);
+  run(["layer", "move", photo, "100", "50"]);
+  for (const [parent, x, y, width, height] of [[photo, 0, 0, 120, 120], [wall, 160, 10, 80, 30]]) {
+    const tile = id("layer", "add", "Rectangle", capturePage, "--parent", parent);
+    run(["layer", "style", tile, `width=${width}px`, `height=${height}px`]);
+    run(["layer", "move", tile, String(x), String(y)]);
+  }
+  assert.deepEqual(await drawnSize(wall), [240, 200], "a badge beside a turned round photo is whole");
+  // The same slide is the same page however many come before it.
+  const slide = id("layer", "add", "Frame", capturePage), title = id("layer", "add", "Text", capturePage, "--parent", slide);
+  run(["layer", "style", slide, "width=1920px", "height=1080px", "overflow=visible"]);
+  run(["layer", "text", title, "Growth in every region, up"]);
+  run(["layer", "style", title, "width=max-content", "fontSize=140px", "lineHeight=1"]);
+  run(["layer", "move", title, "40", "0"]);
+  withEffect(title, "Text stroke", { width: "4px" });
+  const deck = path.join(home, "deck.pdf");
+  run(["export", ...Array(40).fill(slide), "--format", "pdf", "--out", deck]);
+  const sheets = new Set(pdfPages(await readFile(deck)).map(page => `${page.width}×${page.height}`));
+  assert.equal(sheets.size, 1, `equal slides print as ${[...sheets].join(" and ")}`);
   const square = await snapshot(rounded);
   run(["layer", "style", rounded, "borderRadius", "20px"]);
   const uniform = await snapshot(rounded);

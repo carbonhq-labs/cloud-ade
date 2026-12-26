@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { boxShape, edgesOf } from "./drawnShapes";
-import { boxShapes, filtered, lineBand, pictureFrame } from "./pictureRoom";
+import { boxShape, edgesOf, moved, multiply, transformed, type Matrix } from "./drawnShapes";
+import { boxShapes, effortOf, filtered, lineBand, pictureFrame, through } from "./pictureRoom";
 
 const plain = {
   boxShadow: "none", outlineStyle: "none", outlineColor: "rgb(0, 0, 255)", outlineWidth: "0px", outlineOffset: "0px",
@@ -74,4 +74,27 @@ it("places a text's lines where Chromium draws them", () => {
   expect(lineBand("overline", "solid", 2.8, 25)).toEqual({ top: -27, bottom: -25 });
   expect(lineBand("underline", "double", 6, 54).bottom).toBe(16);
   expect(lineBand("underline", "wavy", 6, 54).bottom).toBeGreaterThanOrEqual(20);
+});
+
+it("counts no more of what a turned round frame clips than its circle shows", () => {
+  // A circle of 120 turned by 45°, whose square would reach 25px further than it does.
+  const at = Math.SQRT1_2, back = multiply(multiply([1, 0, 0, 1, 60, 60], [at, at, -at, at, 0, 0] as Matrix), [1, 0, 0, 1, -60, -60]);
+  const square = box(120, 120), rounded = boxShape(square, [[60, 60], [60, 60], [60, 60], [60, 60]]);
+  const hole = { back, box: square, rounded, most: edgesOf([transformed(rounded, back)]) };
+  const landed = (shape: typeof rounded) => Object.values(edgesOf([transformed(through(shape, hole)!, back)])).map((n) => Math.round(n) + 0);
+  expect(landed(boxShape(square))).toEqual([0, 0, 120, 120]);
+  // A small shape in the middle stays as it is, and one outside is gone.
+  const small = moved(boxShape(box(20, 20)), 50, 50);
+  expect(through(small, hole)).toBe(small);
+  expect(through(moved(small, 200, 0), hole)).toBeNull();
+});
+
+it("gives equal pages an equal share of the effort, and a page alone the most", () => {
+  expect(effortOf(1)).toEqual({ lines: 500, pixels: 60e6 });
+  expect(effortOf(5)).toEqual(effortOf(1));
+  for (const pages of [40, 256]) {
+    expect(effortOf(pages).lines).toBeGreaterThan(0);
+    expect(effortOf(pages).lines * pages).toBeLessThanOrEqual(4000);
+    expect(effortOf(pages).pixels * pages).toBeLessThanOrEqual(300e6);
+  }
 });

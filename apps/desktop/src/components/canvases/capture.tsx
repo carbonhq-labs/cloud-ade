@@ -8,7 +8,7 @@ import { ReactFrame } from "./ReactFrame";
 import { createFrameStatuses, FrameStatuses } from "./reactStatus";
 import { segments, spanStyle } from "./textRuns.js";
 import { redrawShadows } from "./pdfShadows";
-import { fullEffort, pictureOf } from "./pictureRoom";
+import { effortOf, pictureOf } from "./pictureRoom";
 import { VectorShape } from "./VectorShape";
 
 type Selection = { id?: string; layers?: string[]; page?: string; format?: string; scale: number };
@@ -142,7 +142,6 @@ export async function prepare(doc: Document, board: HTMLElement, group: string, 
     }
   }
   const unit = png ? 1 : pxPerPt;
-  const effort = fullEffort();
   let width = 0, height = 0, pixels = 0;
   for (const [index, path] of paths.entries()) {
     const selected = path[path.length - 1];
@@ -174,7 +173,7 @@ export async function prepare(doc: Document, board: HTMLElement, group: string, 
     Object.assign(scene.style, { visibility: "hidden", position: "absolute" });
     await mount(scene, onPage(tree), pending);
     const target = scene.querySelector<HTMLElement>(`[data-layer="${CSS.escape(selected.id)}"]`)!;
-    const { x, y, width: across, height: down, room, spare } = pictureOf(scene, target, effort, png && Number.isInteger(scale) ? scale : 0);
+    const { x, y, width: across, height: down, room, spare } = pictureOf(scene, target, effortOf(paths.length), png && Number.isInteger(scale) ? scale : 0);
     if (!png) {
       printText(scene);
       redrawShadows(scene);
@@ -188,7 +187,7 @@ export async function prepare(doc: Document, board: HTMLElement, group: string, 
     if (width > 16384 || height > 16384 || width * height > 64_000_000) {
       const grew = left || top || room.right || room.bottom;
       throw Error(`Invalid export dimensions: ${width}×${height}${grew ? ", with what shows outside the layer" : ""}. ` +
-        `A picture holds 16384 pixels a side and 64 megapixels. Lower the scale${grew ? ", or set overflow=hidden on the frame to leave out what sticks out of it" : ""}.`);
+        `A picture holds 16384 pixels a side and 64 megapixels. Lower the scale${grew ? ", or shrink or clip what sticks out" : ""}.`);
     }
     pixels += width * height;
     if (pixels > 256_000_000) throw Error("Export exceeds 256 megapixels. Reduce the scale or export fewer pages.");
