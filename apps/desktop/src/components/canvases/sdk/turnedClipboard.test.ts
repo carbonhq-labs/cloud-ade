@@ -215,12 +215,29 @@ it("works out each parent once, however many layers it holds", () => {
   expect(frames.map((f) => reads.get(f.id))).toEqual(frames.map(() => 1));
 });
 
-/** Draws with a tool from one page point to another, as a drag on the board does, and answers the new layer. */
-function drawn(tool: "Rectangle" | "Frame" | "Text" | "Line" | "Arrow" | "Ellipse", from: number[], to: number[], document = doc) {
+/** The frames a page point is in, the last drawn first, as the browser's hit test answers. */
+function under(doc: Document, x: number, y: number) {
+  return doc.elements.filter((l) => {
+    const [w, h] = size(l), [a, b, c, d, e, f] = matrix(doc, l), dx = x - e, dy = y - f, det = a * d - b * c;
+    const at = [(d * dx - c * dy) / det, (a * dy - b * dx) / det];
+    return l.kind === "Frame" && at[0] >= 0 && at[1] >= 0 && at[0] <= w && at[1] <= h;
+  }).reverse().map((l) => l.id);
+}
+
+/** Draws with a tool from one page point to another, as a drag on the board does, and answers the new layer. `hits` is what the browser finds under a point. */
+function drawn(tool: "Rectangle" | "Frame" | "Text" | "Line" | "Arrow" | "Ellipse", from: number[], to: number[], document = doc, hits = (x: number, y: number) => under(document, x, y)) {
   const { api, destroy } = canvasEditor({ id: "drawn", document });
+  const board = window.document.createElement("div");
+  const els = new Map(document.elements.map((l) => {
+    const el = window.document.createElement("div");
+    el.dataset.layer = l.id;
+    board.append(el);
+    return [l.id, el];
+  }));
+  window.document.elementsFromPoint = (x, y) => [...hits(x, y).map((id) => els.get(id)!), board];
   const event = ([x, y]: number[]) => ({ clientX: x, clientY: y, pointerId: 1 }) as PointerEvent;
   api.setTool(tool);
-  api.startDrawing(event(from), window.document.createElement("div"));
+  api.startDrawing(event(from), board);
   api.followDrawing(event(to), true);
   const next = api.view().doc;
   destroy();
@@ -263,13 +280,31 @@ it("keeps every digit of what is drawn in a frame with no border and no turn", (
   expect(layer.parent).toBe(plain.id);
   // An arrow's head reaches past its line by a long fraction, which rounding would cut.
   expect(layer.y).not.toBe(Math.round(layer.y * 100) / 100);
-  expect(layer).toEqual({ ...drawnLayer(only, "p", "Arrow", { x: 740, y: 80 }, { x: 63, y: 3 }), id: layer.id, effects: layer.effects });
+  expect(layer).toEqual({ ...drawnLayer(only, "p", "Arrow", { x: 740, y: 80 }, { x: 63, y: 3 }, { id: plain.id, origin: { x: 700.3, y: plain.y } }), id: layer.id, effects: layer.effects });
 });
 
-it("draws past a hidden frame into what shows under it", () => {
-  const hidden = { ...card, id: "Hidden", style: { ...card.style, visibility: "hidden" } };
-  for (const tool of ["Rectangle", "Ellipse"] as const) {
-    expect(drawn(tool, [720, 520], [790, 560], { ...doc, elements: [card, hidden] }).layer.parent).toBe(card.id);
-    expect(drawn(tool, [720, 520], [790, 560], { ...doc, elements: [hidden] }).layer.parent).toBeNull();
-  }
+it("draws into the innermost frame under the press, past what covers it, groups and locked frames", () => {
+  const into = (elements: Layer[], hits: Layer[]) => {
+    const parents = (["Rectangle", "Text", "Ellipse"] as const).map((tool) =>
+      drawn(tool, [740, 550], [780, 580], { ...doc, elements }, () => hits.map((l) => l.id)).layer.parent);
+    expect(new Set(parents).size).toBe(1);
+    return parents[0];
+  };
+  const cover = make("Rectangle", "Cover", null, 700, 500, { width: "300px", height: "200px" });
+  const group = make("Frame", "Group", fine, 0, 0, { width: "50px", height: "50px" }, { group: true });
+  expect(into([card, fine], [fine, card])).toBe(fine.id);
+  expect(into([card, fine, cover], [cover, fine, card])).toBe(fine.id);
+  expect(into([card, fine, group], [group, fine, card])).toBe(fine.id);
+  expect(into([{ ...group, parent: null }], [group])).toBeNull();
+  expect(into([card, { ...fine, locked: true }], [fine, card])).toBe(card.id);
+  expect(into([{ ...card, locked: true }, fine], [fine, card])).toBeNull();
+  // A frame drawn away from the point is not under it, whatever the document says of its place.
+  expect(into([card, fine], [])).toBeNull();
+});
+
+it("keeps to the frame under the press wherever the drag ends, and looks for it once", () => {
+  let asked = 0;
+  const once = () => (asked++ ? [] : [card.id]);
+  expect(drawn("Rectangle", [720, 520], [1400, 900], { ...doc, elements: [card] }, once).layer.parent).toBe(card.id);
+  expect(asked).toBe(1);
 });
