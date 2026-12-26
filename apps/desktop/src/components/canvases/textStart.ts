@@ -13,15 +13,18 @@ const sizing = [...axes, "display", "padding", "fontFamily", "fontSize", "fontWe
 const sideOf = (l: Layer, tokens: Document["tokens"]) =>
   ({ center: 0.5, right: 1, end: 1 })[resolve(l.style.textAlign, tokens) ?? ""] ?? 0;
 
+const turnOf = ({ style }: Layer) => ({ ...mirrorSigns(style.scale), angle: degrees(style.rotate) });
+export const isTurnedText = (l: Layer) => l.kind === "Text" && turns(turnOf(l));
+
 /** Whether a text turns about a center that moves as it grows. An auto layout places its own children, so there it doesn't count. */
-export function turnsAsItGrows(doc: Document, l: Layer) {
-  return l.kind === "Text" && turns({ ...mirrorSigns(l.style.scale), angle: degrees(l.style.rotate) }) &&
+function turnsAsItGrows(doc: Document, l: Layer) {
+  return isTurnedText(l) &&
     axes.some((axis) => !(pixels(resolve(l.style[axis], doc.tokens)) >= 0)) && !(l.parent && usesFlow(byId(doc).get(l.parent)));
 }
 
 /** Where the top of a text's own side is drawn, in its parent's coordinates. */
 function startOf(l: Layer, { width, height }: Size, side: number): Point {
-  const from = boardDelta({ ...mirrorSigns(l.style.scale), angle: degrees(l.style.rotate) }, (side - 0.5) * width, -height / 2);
+  const from = boardDelta(turnOf(l), (side - 0.5) * width, -height / 2);
   return { x: l.x + width / 2 + from.x, y: l.y + height / 2 + from.y };
 }
 

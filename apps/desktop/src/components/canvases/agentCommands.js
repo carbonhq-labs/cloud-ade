@@ -15,6 +15,7 @@ import { dragHandle, drawnVector, editablePaths, editedLayer, split, sub, toggle
 import { mergeDraft } from "./draftMerge";
 import { editLayer } from "./layerEdit";
 import { layouts, movedUnseen } from "./layerMove";
+import { isTurnedText, withStartsHeld } from "./textStart";
 import { wrapSelection } from "./layerSelection";
 import { fitPaths, reparent, subtree } from "./sdk/doc";
 import { flipSelection } from "./sdk/transform";
@@ -219,6 +220,25 @@ function moveTo(doc, a, board) {
   return { doc: next, data: { id: layer.id } };
 }
 
+const sizesText = new Set(["text", "styled-text", "text-range", "style", "sizing"]);
+/** The rotated or flipped texts a command can resize, which it then has to put back. The server's `may_need_renderer` lists the same commands. */
+function textsSized(doc, { group, args: a }) {
+  const ids = group === "layer" && sizesText.has(a.op) ? [a.id, ...(a.also ?? [])] : group === "token" && a.op === "apply" ? [a.layer] : [];
+  return doc.elements.filter(l => ids.includes(l.id) && isTurnedText(l));
+}
+
+/** `apply`, with the start of each text it resized left where it was. Commands edit layers in place, so the texts are copied first. */
+function applyHeld(doc, command, input, board, unmeasured) {
+  const was = new Map((unmeasured ? [] : textsSized(doc, command)).map(l => [l.id, JSON.parse(JSON.stringify(l))]));
+  if (!was.size) return apply(doc, command, input, board);
+  const before = { ...doc, elements: doc.elements.map(l => was.get(l.id) ?? l) };
+  const outcome = apply(doc, command, input, board);
+  return outcome.doc ? { ...outcome, doc: withStartsHeld(before, outcome.doc, (drawn, layers) => {
+    if (!board) throw new NeedsBoard("Only a browser can measure this text.");
+    return measureExport(drawn, layers, board);
+  }) } : outcome;
+}
+
 function apply(doc, command, input, board) {
   const { group, args: a } = command;
   if (group === "fill-image") return { data: fillImage(selected(doc, a.id), a.effect) };
@@ -378,12 +398,12 @@ function apply(doc, command, input, board) {
   return { doc, data: { id: layer.id } };
 }
 
-function runSound(raw, command, input) {
+function runSound(raw, command, input, unmeasured) {
   const doc = readDocument(raw);
   command = JSON.parse(command);
   const one = (doc, command, input) => {
     const locked = lockedIn(doc, command);
-    return withLocks(locked, apply(doc, command, input, null));
+    return withLocks(locked, applyHeld(doc, command, input, null, unmeasured === true));
   };
   if (command.group !== "batch") return reply(raw, one(doc, command, input));
   const edits = batch(doc, command.args, JSON.parse(input));
@@ -440,7 +460,8 @@ async function renderEdit(doc, command, input, board) {
 async function renderOne(doc, command, input, board) {
   const { group, args } = command;
   // measureExport reads synchronously, so its first layout must already have the app's webfonts.
-  const geometry = ["styles", "export-svg"].includes(group) || ["measure", "align", "sizing", "flow", "media", "group", "frame"].includes(args.op) || (args.op === "parent" && args.x == null);
+  const geometry = ["styles", "export-svg"].includes(group) || ["measure", "align", "sizing", "flow", "media", "group", "frame"].includes(args.op) || (args.op === "parent" && args.x == null)
+    || textsSized(doc, command).length > 0;
   if (geometry) await loadBoardFonts(doc);
   if (group === "layer" && args.op === "html") return { doc, data: { ids: importHtml(doc, args) } };
   if (group === "layer" && args.op === "media") {
@@ -457,7 +478,7 @@ async function renderOne(doc, command, input, board) {
     doc.elements.push(...layers);
     return { doc, data: { id: root, layers: layers.map(l => l.id), dropped } };
   }
-  return apply(doc, command, input, board);
+  return applyHeld(doc, command, input, board);
 }
 
 /**
@@ -487,6 +508,9 @@ export function run(raw, ...rest) {
     throw error;
   }
 }
+
+/** `run` where there is no browser to ask: a rotated text is edited all the same, and turns about its new center. */
+export const runUnmeasured = (raw, command, input) => run(raw, command, input, true);
 
 export async function render(raw, ...rest) {
   try {

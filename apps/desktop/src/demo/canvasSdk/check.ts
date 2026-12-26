@@ -2012,6 +2012,68 @@ export async function runChecks({
     await look(near);
   });
 
+  await step("typing in turned text", async () => {
+    const was = doc(), page = layer("Home").page;
+    api().setPage(page);
+    const frameLayer = { ...newLayer("Frame", page, null, 0, 1100), name: "Turned frame" };
+    Object.assign(frameLayer.style, { width: "600px", height: "300px", rotate: "30deg", scale: "-1 1", overflow: "visible" });
+    const looks: [string, Record<string, string>, string | null][] = [
+      ["30°", { rotate: "30deg" }, null], ["180°", { rotate: "180deg" }, null], ["flipped", { scale: "-1 1" }, null],
+      ["right, 90°", { rotate: "90deg", textAlign: "right" }, null], ["centered, 30°", { rotate: "30deg", textAlign: "center" }, null],
+      ["wrapped, 200°", { rotate: "200deg", width: "90px" }, null], ["in a turned frame", { rotate: "50deg" }, frameLayer.id], ["level", {}, null],
+    ];
+    const texts = looks.map(([name, style, parent]) => {
+      const l = { ...newLayer("Text", page, parent, 300, parent ? 100 : 1250), name, text: "Start" };
+      l.style = { ...l.style, width: "max-content", ...style };
+      return l;
+    });
+    api().write((d) => ({ ...d, elements: [...was.elements, frameLayer, ...texts] }));
+    await frame();
+    /** Where the top of the side a text grows from is drawn, in canvas units. */
+    const start = (l: Layer) => {
+      const el = elOf(l.name) as HTMLElement, { x, y } = center(el), css = getComputedStyle(el), z = zoom();
+      const side = { center: 0, right: 0.5 }[l.style.textAlign] ?? -0.5;
+      const p = layerOrientation(el).transformPoint({ x: side * parseFloat(css.width), y: -parseFloat(css.height) / 2 });
+      return { x: x / z + p.x, y: y / z + p.y };
+    };
+    for (const z of [0.1, 1, 4]) {
+      api().viewport.setViewport({ x: 400 - 330 * z, y: 300 - 1250 * z, zoom: z });
+      await frame();
+      const moved: string[] = [];
+      // WebKit draws a turned box up to half a pixel off on each axis, so two readings can be twice 0.72 apart.
+      const still = (what: string, l: Layer, from: At) => {
+        const to = start(l), by = Math.hypot(to.x - from.x, to.y - from.y);
+        if (!(by < 1.44)) moved.push(`${l.name} ${what} by ${by.toFixed(2)}`);
+      };
+      for (const l of texts) {
+        const from = start(l), before = layer(l.name);
+        api().select([l.id]);
+        api().edit(l.id);
+        await frame();
+        getSelection()!.collapseToEnd();
+        for (const word of [" and", " several", " words\nover", " two lines"]) {
+          document.execCommand("insertText", false, word);
+          still("while typing", l, from);
+        }
+        (document.activeElement as HTMLElement).blur();
+        await frame();
+        still("once it is typed", l, from);
+        if (!layer(l.name).text.endsWith("two lines")) moved.push(l.name + " was not typed in");
+        api().undo();
+        await frame();
+        if (JSON.stringify(layer(l.name)) !== JSON.stringify(before)) moved.push(l.name + " is not as it was after one undo");
+        api().setStyle(l.id, { fontSize: "29px" });
+        await frame();
+        still("in a larger size", l, from);
+        api().undo();
+        await frame();
+      }
+      ok(`the start of a turned text stays still at ${z * 100}%`, !moved.length, moved.join("; "));
+    }
+    api().write((d) => ({ ...d, elements: was.elements }));
+    await frame();
+  });
+
   // What commands answer comes off `measureExport`, so it has to lay a page out as the board draws it.
   await step("measuring shows the board", async () => {
     const page = layer("Home").page, was = doc(), board = document.querySelector<HTMLElement>(".cs-board")!;
