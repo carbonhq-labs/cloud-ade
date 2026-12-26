@@ -1,5 +1,6 @@
 packages:
   - "apps/*"
+  - "tools/*"
 
 allowBuilds:
   # Arrives under posthog-js. Its postinstall only prints a funding notice, so
