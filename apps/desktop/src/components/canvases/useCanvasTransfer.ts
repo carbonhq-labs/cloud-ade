@@ -49,8 +49,10 @@ export function useCanvasTransfer({
   // Which elements are the board and the layers list, since each editor draws its own. A locked
   // surface takes nothing in, so an agent's preview never gets a layer written under it. A layer it
   // `holds` takes nothing in either, and what is pasted lands beside it. A frame's children start
-  // inside its border, which `borderOf` measures.
-  surface: { board: string; layers: string; locked?: boolean; holds?: (id: string) => boolean; borderOf: (frame: string) => { t: number; r: number; b: number; l: number } };
+  // inside its border, which `borderOf` measures. `hostAt` answers the frame a file dropped at a point
+  // of the screen goes into, and `placerInto` puts a layer placed on the page into it.
+  surface: { board: string; layers: string; locked?: boolean; holds?: (id: string) => boolean; borderOf: (frame: string) => { t: number; r: number; b: number; l: number };
+    hostAt: (board: Element, x: number, y: number) => string | null; placerInto: (frame: string) => (layer: Layer) => Layer };
 }) {
   const [notice, setNotice] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -67,14 +69,18 @@ export function useCanvasTransfer({
     if (!page || !board || !sources.length || surface.locked) return;
     const view = camera.latest(),
       parent = !point && selected?.kind === "Frame" && !(doc && isLocked(doc, selected.id)) && !surface.holds?.(selected.id) ? selected : undefined;
+    const over = point && surface.hostAt(point.board, point.x, point.y),
+      // Taken before the files are read, as the drop's own place is.
+      under = over && !surface.holds?.(over) ? { id: over, place: surface.placerInto(over) } : undefined,
+      into = parent?.id ?? under?.id ?? null;
     const parentElement =
       parent && root.current?.querySelector<HTMLElement>(`[data-layer="${CSS.escape(parent.id)}"]`);
     const border = parent && surface.borderOf(parent.id);
     checkMediaBytes(sources.reduce((total, source) => total +
       (typeof source === "string" || mediaType(source.name, source.type) === "image/svg+xml" ? 0 : source.size), 0));
     const batch = await Promise.all(sources.map(source => typeof source === "string"
-      ? importSvg(source, { page, parent: parent?.id })
-      : importMedia(source, page, parent?.id ?? null)));
+      ? importSvg(source, { page, parent: into ?? undefined })
+      : importMedia(source, page, into)));
     batch.forEach((data, i) => {
       const frame = data.layers[0];
       const availableW = parent ? parentElement?.clientWidth || parseFloat(parent.style.width) : board.width / view.zoom;
@@ -93,8 +99,9 @@ export function useCanvasTransfer({
             parseFloat(frame.style[size]) / 2;
         frame[axis] += i * 16;
       }
+      if (under) data.layers[0] = under.place(frame);
     });
-    await session.importLayers(page, parent?.id ?? null, batch.flatMap(b => b.layers));
+    await session.importLayers(page, into, batch.flatMap(b => b.layers));
     if (active.current !== context) return;
     select(batch[batch.length - 1].root);
     const names: Record<string, string> = {

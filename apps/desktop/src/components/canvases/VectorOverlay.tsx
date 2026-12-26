@@ -48,7 +48,8 @@ export type Tool = "Select" | "Hand" | "Pen" | "Pencil" | "Ask" | ShapeTool | "F
 
 type Event = PE<HTMLDivElement>;
 export type VectorControls = {
-  down(e: Event, parent: string | null, transform: DOMMatrix, hit?: Layer): boolean;
+  /** `host` answers the frame a path begun here goes into, and where its children are drawn on the page. */
+  down(e: Event, host: () => Pick<Draft, "parent" | "transform">, hit?: Layer): boolean;
   move(e: Event): void;
   up(e: Event): void;
   cancel(pointer: number): void;
@@ -342,7 +343,7 @@ export function VectorOverlay({
     paint();
   }
   useImperativeHandle(controls, () => ({
-    down(e, parent, transform, hit) {
+    down(e, host, hit) {
       if (gesture.current) return true;
       const drawingTool = tool === "Pen" || tool === "Pencil";
       if (!editing && !drawingTool) return false;
@@ -360,8 +361,7 @@ export function VectorOverlay({
         const g = (draft.current ??= {
           paths: [{ points: [], closed: false }],
           index: 0,
-          parent,
-          transform,
+          ...host(),
           pencil: tool === "Pencil",
         });
         const p = local(e);

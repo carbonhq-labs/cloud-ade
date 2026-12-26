@@ -55,6 +55,7 @@ import {
   rowsOf,
   shownRows,
   subtree,
+  takesLayers,
   topmost,
   underFrames,
   update,
@@ -67,7 +68,7 @@ import {
   type ShownRow,
 } from "./doc";
 import { alignments, distances, shift, snapEdges, snapMove, union, type Line, type Rect } from "./guides";
-import { boardAngle, flipSelection, insideTransform, localDelta, localResize, parentTransform, snapProportionally, turns } from "./transform";
+import { boardAngle, flipSelection, localDelta, localResize, parentTransform, snapProportionally } from "./transform";
 import { SHARED, scaledBox, shareBox, spread, withShared, type Shared } from "./sharedResize";
 import { focusBoard } from "./boardFocus";
 import { borders } from "./frameClip";
@@ -85,8 +86,8 @@ export type Tool = "select" | "hand" | "Ask" | "Pen" | "Pencil" | DrawTool;
 const isDrawTool = (tool: Tool): tool is DrawTool => isShapeTool(tool) || tool === "Frame" || tool === "Rectangle" || tool === "Text";
 /** A lasso drag, in board pixels, and the page-level layers it touches. */
 type Lasso = { left: number; top: number; right: number; bottom: number; start: Point; base: string[]; keys: string[]; moved: boolean; pointer: number };
-/** A drag making a new layer, in canvas units. */
-type Drawing = { tool: DrawTool; start: Point; end: Point; pointer: number };
+/** A drag making a new layer, in canvas units, and the frame it was pressed over. */
+type Drawing = { tool: DrawTool; start: Point; end: Point; pointer: number; host: string | null };
 
 /**
  * The document is the owner's, never the editor's: an agent or another window can change the
@@ -1072,33 +1073,43 @@ export const canvasEditor = definePrimitive({
       if (over) hoverPicked();
     };
 
-    const bordered = (key: string) => Object.values(borderOf(key)).some((width) => width > 0);
-    /** A point on the page as a turned frame's own box has it, about the centre it turns on. */
-    const turnedBack = (frame: Layer, at: Point): Point => {
-      const turn = insideTransform(get().doc, frame.id);
-      if (!turns(turn)) return at;
-      const { width, height } = sizeOf(frame.id), x = frame.x + width / 2, y = frame.y + height / 2;
-      const from = localDelta(turn, at.x - x, at.y - y);
-      return { x: x + from.x, y: y + from.y };
-    };
     /**
-     * A layer `drawnLayer` made, put inside its frame's border and turned against the frame, so it
-     * shows where it was drawn. A frame with neither keeps `drawnLayer`'s numbers to the last digit.
+     * The frame a layer made at a point of the screen goes into: the innermost one the board shows
+     * there, whatever covers it, or none for the page. Every tool and a dropped file asks this, once,
+     * where the press or the drop is.
      */
-    const underPointer = (layer: Layer): Layer => {
-      const frame = layer.parent && layers().get(layer.parent);
-      if (!frame || (!bordered(frame.id) && !turns(insideTransform(get().doc, frame.id)))) return layer;
-      const { doc } = get(), inside = insideOf(frame.id), onPage = { ...layer, parent: null, x: frame.x + layer.x, y: frame.y + layer.y };
+    const hostAt = (board: Element, x: number, y: number): string | null => {
+      for (const el of document.elementsFromPoint(x, y)) {
+        const key = el.getAttribute("data-layer");
+        if (key && board.contains(el) && takesLayers(get().doc, key)) return key;
+      }
+      return null;
+    };
+    /** Puts a layer placed on the page into a frame as the frame is drawn now, showing where it did. */
+    const placerInto = (frame: string) => {
+      const inside = insideOf(frame);
+      return (layer: Layer, shown?: { width: number; height: number }): Layer => {
+        const placed = placeIn(inside, layer, shown);
+        return { ...placed, parent: frame, x: round(placed.x), y: round(placed.y) };
+      };
+    };
+    /** The layer a drag with a drawing tool made, in the frame it was pressed over. */
+    const drawnIn = (d: Drawing): Layer => {
+      const { doc, page, viewport: { zoom } } = get(), size = dragged(d, zoom);
+      const onPage = drawnLayer(doc, page, d.tool, d.start, size);
+      // An agent can delete or lock the frame while the drag runs.
+      if (!d.host || !takesLayers(doc, d.host)) return onPage;
+      const inside = insideOf(d.host);
+      if (!inside.turn && !inside.fine) return drawnLayer(doc, page, d.tool, d.start, size, { id: d.host, origin: inside.origin });
       const board = context.element("board") as HTMLElement | null | undefined;
       // A text is as high as its words, which only a layout says, and it turns about its centre.
-      const shown = inside.turn && board && !(pixels(layer.style.height) > 0) ? layouts(layer.id, null, board, (l) => sizeOf(l.id))({ ...doc, elements: [...doc.elements, onPage] }) : undefined;
-      const placed = placeIn(inside, onPage, shown);
-      return { ...placed, parent: frame.id, x: round(placed.x), y: round(placed.y) };
+      const shown = inside.turn && board && !(pixels(onPage.style.height) > 0) ? layouts(onPage.id, null, board, (l) => sizeOf(l.id))({ ...doc, elements: [...doc.elements, onPage] }) : undefined;
+      return placerInto(d.host)(onPage, shown);
     };
 
     /** Ends a drag made with a drawing tool: a drag sizes the layer, a click places the default size. */
     function finishDrawing(d: Drawing) {
-      const layer = underPointer(drawnLayer(get().doc, get().page, d.tool, d.start, dragged(d, get().viewport.zoom), turnedBack));
+      const layer = drawnIn(d);
       if (!commit({ ...get().doc, elements: [...get().doc.elements, layer] }, { selected: [layer.id], tool: "select", drawing: null })) {
         context.store.set({ drawing: null });
         return;
@@ -1474,7 +1485,7 @@ export const canvasEditor = definePrimitive({
         if (frozen() || !isDrawTool(tool)) return;
         const at = viewport.toCanvas(event.clientX, event.clientY);
         el.setPointerCapture?.(event.pointerId);
-        context.store.set({ drawing: { tool, start: at, end: at, pointer: event.pointerId } });
+        context.store.set({ drawing: { tool, start: at, end: at, pointer: event.pointerId, host: hostAt(el, event.clientX, event.clientY) } });
       },
       followDrawing(event: PointerEvent, done: boolean) {
         const d = get().drawing;
@@ -1490,6 +1501,9 @@ export const canvasEditor = definePrimitive({
       open,
       frameOf,
       borderOf,
+      hostAt,
+      insideOf: (frame: string) => insideOf(frame),
+      placerInto,
       /**
        * A frame's box for its name. Boxes are in canvas units, so only these fields move one; a pan,
        * zoom or hover reuses the last, and a page of frames measures nothing per pan step.
