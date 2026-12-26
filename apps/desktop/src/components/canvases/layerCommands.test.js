@@ -2,6 +2,7 @@
 import { applyAttrs, attrs, bind } from "@ui-sdk/core/renderer";
 import { expect, it, vi } from "vitest";
 import { run, render } from "./agentCommands.js";
+import { importHtml } from "./htmlImport.js";
 import { newLayer, readDocument } from "./document";
 import { reparent } from "./sdk/doc";
 import { canvasEditor } from "./sdk/primitive";
@@ -201,4 +202,14 @@ it("answers about a damaged canvas whose names hold half an emoji", async () => 
   // Chromium would drop the whole message such an error arrives in, and the command waits for it.
   const refused = render(raw(documentWith({ ...layer("a"), name: "Hi \ud83d" }, layer("b"))), command({ op: "parent", id: "b", parent: "a" }), "", [1, 1]);
   await expect(refused).rejects.toThrow('"Hi \ufffd" is a Rectangle layer');
+});
+
+it("hugs a text without wrapping it, and places one from HTML on the page the same way", () => {
+  const sized = edit(documentWith(layer("t", "Text"), layer("r", "React")), { op: "sizing", id: "t", axis: "width", mode: "hug" }).doc;
+  expect(sized.elements[0].style.width).toBe("max-content");
+  expect(edit(sized, { op: "sizing", id: "r", axis: "width", mode: "hug" }).doc.elements[1].style.width).toBe("fit-content");
+  const doc = documentWith();
+  importHtml(doc, { page, markup: "<p>Several words that wrap</p>" });
+  importHtml(doc, { page, markup: "<div><p>Several words that wrap</p></div>" });
+  expect(doc.elements.map(l => [l.kind, l.style.width])).toEqual([["Text", "max-content"], ["Frame", "fit-content"], ["Text", "fit-content"]]);
 });

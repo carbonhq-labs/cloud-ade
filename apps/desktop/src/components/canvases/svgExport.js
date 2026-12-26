@@ -22,12 +22,19 @@ const attrs = (fields) =>
     .join("");
 const element = (tag, fields, body) =>
   "<" + tag + attrs(fields) + (body === undefined ? "/>" : ">" + body + "</" + tag + ">");
-function textLines(layer, defs) {
+function textLines(layer, defs, wraps = []) {
   const lines = [""];
-  for (const {text, style} of segments(layer)) {
+  // A soft hyphen shows only where the text breaks, and an SVG never shows one.
+  const shown = wraps.reduce((text, at) => (text[at - 1] === "\u00ad" ? text.slice(0, at - 1) + "-" + text.slice(at) : text), layer.text);
+  for (const {start, end, text, style} of segments({ ...layer, text: shown })) {
     const attrs = Object.fromEntries(Object.entries(style ?? {}).map(([key, value]) => [
       key === "color" ? "fill" : key.replace(/[A-Z]/g, c => "-" + c.toLowerCase()), value,
     ]));
+    // Browsers read this one from a style alone.
+    if (style?.textTransform) {
+      attrs.style = "text-transform:" + style.textTransform;
+      delete attrs["text-transform"];
+    }
     const stroke = /^(\S+)\s+(.+)$/.exec(style?.WebkitTextStroke ?? "");
     if (stroke) {
       attrs["stroke-width"] = stroke[1];
@@ -41,7 +48,9 @@ function textLines(layer, defs) {
       attrs.fill = "url(#" + id + ")";
       delete attrs["background-image"];
     }
-    text.split("\n").forEach((line, i) => {
+    const cuts = [start, ...wraps.filter(at => at >= start && at < end), end];
+    const wrapped = cuts.slice(1).map((cut, i) => text.slice(cuts[i] - start, cut - start)).join("\n");
+    wrapped.split("\n").forEach((line, i) => {
       if (i) lines.push("");
       lines[lines.length-1] += style && line ? element("tspan", attrs, escape(line)) : escape(line);
     });
@@ -186,7 +195,7 @@ export function exportSvg(doc, layerId, measured) {
           "font-size": style.fontSize,
           "font-weight": style.fontWeight,
         },
-        textLines(layer, defs),
+        textLines(layer, defs, box.wraps),
       );
     let contents = (children.get(layer.id) ?? []).map(draw).join("");
     if (style.overflow === "hidden") {

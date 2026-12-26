@@ -440,7 +440,7 @@ order"
   halved.pages[0].name += "\ud83d";
   const halfNamed = { ...halved.elements[0], id: "hugging", page: halved.pages[0].id, parent: null, group: undefined, path: undefined, shape: undefined, kind: "React", name: "Hug \ud83d", text: "", runs: undefined,
     code: "export default () => null", effects: [], style: { width: "fit-content", height: "10px" } };
-  const cut = { ...halfNamed, id: "cut", kind: "Text", code: undefined, name: "Cut", text: "Hi \ud83d" };
+  const cut = { ...halfNamed, id: "cut", kind: "Text", code: undefined, name: "Cut", text: "Hi \ud83d", style: { ...halfNamed.style, width: "max-content" } };
   halved.elements.push(halfNamed, cut);
   const halvedText = JSON.stringify(halved);
   await writeFile(canvasFile, halvedText);
@@ -529,6 +529,53 @@ order"
   assert.equal(draft().find(l => l.id === hugging[1]).style.height, "fit-content");
   assert.deepEqual([measured(around).width, measured(around).height], [170, 40]);
   run(["preview", "layer", "remove", hugging[0]]);
+  // The board gives a page no room, so a text there that may wrap does at every word, whatever the board's size.
+  const crowd = id("layer", "add", "Text", page), aside = id("layer", "add", "Frame", page);
+  const tight = id("layer", "add", "Text", page, "--parent", aside);
+  for (const layer of [crowd, tight]) {
+    run(["layer", "text", layer, "Several words that wrap"]);
+    run(["layer", "style", layer, "width=fit-content"]);
+  }
+  run(["layer", "flow", aside, "horizontal"]);
+  run(["layer", "style", aside, "width=fit-content", "height=fit-content"]);
+  for (const [prefix, options] of [[[], []], [["preview"], []], [[], ["--viewport", "900x700", "--board-size", "600x500"]], [["preview"], ["--viewport", "900x700"]]]) {
+    const ask = (...args) => run([...options, ...prefix, ...args]);
+    const four = ask("layer", "measure", crowd).data;
+    assert.ok(four.width < 90 && four.height > 85, JSON.stringify(four));
+    for (const layer of [aside, tight]) assert.deepEqual([ask("layer", "measure", layer).data].map(b => [b.width, b.height]), [[four.width, four.height]]);
+    if (!prefix.length) assert.equal(ask("styles", crowd).data[crowd].width, Number(four.width.toPrecision(6)) + "px");
+    const shot = await readFile(ask("screenshot", crowd, "--out", path.join(home, "crowd.png")));
+    assert.deepEqual([shot.readUInt32BE(16), shot.readUInt32BE(20)], [Math.ceil(four.width), Math.ceil(four.height)]);
+  }
+  assert.equal(run(["export-svg", crowd]).data.markup.match(/<tspan x="0"/g).length, 4);
+  const shownWidth = Math.ceil(run(["layer", "measure", crowd]).data.width * 100) / 100 + "px";
+  run(["layer", "sizing", crowd, "width", "fixed"]);
+  run(["layer", "sizing", tight, "width", "hug"]);
+  assert.deepEqual([crowd, tight].map(key => run(["read"]).data.elements.find(l => l.id === key).style.width), [shownWidth, "max-content"]);
+  assert.ok(run(["layer", "measure", tight]).data.height < 30);
+  // A width a fraction short of the text's own would wrap it.
+  for (const words of ["Several words that wrap", "Quarterly report", "It is ill in a hall"]) {
+    run(["batch", "--edits", `layer text ${tight} "${words}"\nlayer sizing ${tight} width hug\nlayer sizing ${tight} width fixed`]);
+    assert.ok(run(["layer", "measure", tight]).data.height < 30, words);
+  }
+  // The app's page is in standards mode, its tabs four spaces wide.
+  const size = (text, ...style) => {
+    run(["layer", "text", crowd, text]);
+    run(["layer", "style", crowd, "width=max-content", ...style]);
+    return run(["layer", "measure", crowd]).data;
+  };
+  // In a font Carbon ships, since a Mac's system font draws a tab wider than four spaces.
+  const mono = "fontFamily='Geist Mono Variable'";
+  assert.equal(size("\tx", mono).width, size("    x", mono).width);
+  const plain = size("Title\nCaption").height;
+  run(["layer", "text-range", crowd, "6", "13", '{"fontSize":"10px"}']);
+  assert.equal(run(["layer", "measure", crowd]).data.height, plain);
+  run(["layer", "text", crowd, "Several words that wrap"]);
+  run(["layer", "style", crowd, "width=100px"]);
+  assert.ok(run(["export-svg", crowd]).data.markup.match(/<tspan x="0"/g).length > 1);
+  run(["layer", "style", crowd, "width=50%"]);
+  assert.equal(run(["--board-size", "800x600", "layer", "measure", crowd]).data.width, 0);
+  run(["layer", "remove", crowd, aside]);
   run(["preview", "layer", "style", word, second, "opacity=40%"], /use --also/);
   assert.deepEqual(run(["preview", "layer", "style", word, "--also", second, "opacity=40%", "borderRadius=3px"]).data, { ids: [word, second] });
   run(["preview", "layer", "flip", row, "horizontal"]);
@@ -594,7 +641,9 @@ order"
   run(["batch", "--edits", `layer media ${page} wide.png\nlayer media ${page} wide.png\npage list`],
     /Edit 2 \(line 2, layer media\) failed.*too large together.*at most 78 MB/i);
   await rm(path.join(project, "wide.png"));
-  const grid = id("preview", "layer", "add", "Frame", page);
+  const sheet = id("preview", "layer", "add", "Frame", page);
+  run(["preview", "layer", "resize", sheet, "800px", "600px"]);
+  const grid = id("preview", "layer", "add", "Frame", page, "--parent", sheet);
   const childId = id("preview", "layer", "add", "Rectangle", page, "--parent", grid, "--x", "-200");
   const star = id("preview", "layer", "shape", "Star", page, "--parent", grid, "--count", "7");
   const edit = (...args) => run(["preview","layer", ...args]).data;
