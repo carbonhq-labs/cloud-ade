@@ -130,12 +130,14 @@ export function useCanvasTransfer({
   }
   function svgMarkup() {
     if (!doc || !selected) throw Error("Select a layer to export.");
-    const board = root.current?.querySelector<HTMLElement>(surface.board);
-    return exportSvg(doc, selected.id, board ? measureSvg(doc, selected, board, runningSizes(board)) : undefined);
+    const board = root.current?.querySelector<HTMLElement>(surface.board), warnings = new Set<string>();
+    const markup = exportSvg(doc, selected.id, board ? measureSvg(doc, selected, board, runningSizes(board)) : undefined, warnings);
+    return { markup, warned: Array.from(warnings, (warning) => warning + ".").join(" ") };
   }
   async function copy() {
-    await navigator.clipboard.writeText(svgMarkup());
-    setNotice("Copied as SVG.");
+    const { markup, warned } = svgMarkup();
+    await navigator.clipboard.writeText(markup);
+    setNotice(["Copied as SVG.", warned].filter(Boolean).join(" "));
   }
   async function save(format: "png" | "svg" | "pdf") {
     if (!doc || !selected || exporting) return;
@@ -144,7 +146,8 @@ export function useCanvasTransfer({
     try {
       let blob: Blob;
       if (format === "svg") {
-        const markup = svgMarkup();
+        const { markup, warned } = svgMarkup();
+        setNotice(warned);
         if (isNative()) {
           await invoke("save_svg_file", { title: selected.name, markup }, LOCAL);
           return;

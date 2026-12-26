@@ -1,4 +1,5 @@
 import { flowDisplay } from "./model.js";
+import { borderWidths } from "./svgStrokes.js";
 
 function length(value, basis, fallback = 0) {
   const match = /^(-?(?:\d+\.?\d*|\.\d+))(px|%|rem)?$/.exec(value ?? "");
@@ -11,15 +12,7 @@ function length(value, basis, fallback = 0) {
 function insets(frame, style, basis, resolve) {
   const [top, right = top, bottom = top, left = right] = (style.padding || "0").trim().split(/\s+/);
   const padding = [top, right, bottom, left];
-  return ["Top", "Right", "Bottom", "Left"].map((side, i) => {
-    const border = frame.effects.find(
-      (e) =>
-        e.enabled &&
-        e.kind === "Border" &&
-        (!e.fields.sides || e.fields.sides === "All" || e.fields.sides === side),
-    );
-    return length(padding[i], basis) + (border ? length(resolve(border.fields.width), 0) : 0);
-  });
+  return borderWidths(frame, resolve).map((border, i) => length(padding[i], basis) + border);
 }
 
 function aligned(value, space, reversed = false) {
@@ -155,7 +148,9 @@ export function exportBoxes(doc, root, children, resolve) {
     }
     const flow = flowDisplay(style.display);
     if (!flow) {
-      for (const child of kids) visit(child, { ...size(child, box.width, box.height), x: child.x, y: child.y }, box.width);
+      const [t, r, b, l] = borderWidths(layer, resolve);
+      const inner = [box.width - l - r, box.height - t - b];
+      for (const child of kids) visit(child, { ...size(child, ...inner), x: l + child.x, y: t + child.y }, inner[0]);
       return;
     }
     const [top, right, bottom, left] = insets(layer, style, containingWidth, resolve);
