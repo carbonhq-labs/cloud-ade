@@ -33,9 +33,9 @@ function Wait-CarbonServer {
 }
 
 function Test-StopDuringBackoff {
-    # Only the disposable hosted runner can exercise the installed CLI's default home.
-    if ($env:GITHUB_ACTIONS -ne 'true' -or $env:CARBON_TEST_RUNNER -ne 'github-hosted') {
-        throw 'This test requires an isolated GitHub-hosted runner'
+    # Only a disposable runner can exercise the installed CLI's default home.
+    if ($env:GITHUB_ACTIONS -ne 'true' -or $env:CARBON_TEST_RUNNER -ne 'disposable') {
+        throw 'This test requires an isolated, disposable runner'
     }
     $previous = $env:CARBON_HOME
     $receipt = Join-Path $env:USERPROFILE '.carbon/serve-port'

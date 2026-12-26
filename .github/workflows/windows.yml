@@ -16,6 +16,11 @@ on:
       - "!apps/desktop/src/demo/**"
       - "!apps/desktop/*.md"
   workflow_dispatch:
+    inputs:
+      rented:
+        description: Try this check on the runners releases use (costs money)
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       release:
@@ -100,7 +105,7 @@ jobs:
   # The two programs the installer carries beside the app. On its own runner: a
   # release spends 9 minutes on them, and the desktop build shares none of it.
   server:
-    runs-on: windows-2022
+    runs-on: ${{ (inputs.release || inputs.rented) && vars.RELEASE_RUNNER_WINDOWS || 'windows-2022' }}
     timeout-minutes: 60
     env:
       CARGO_INCREMENTAL: 0
@@ -143,7 +148,7 @@ jobs:
             apps/desktop/src-tauri/target/release/carbon-serve.exe
 
   installer:
-    runs-on: windows-2022
+    runs-on: ${{ (inputs.release || inputs.rented) && vars.RELEASE_RUNNER_WINDOWS || 'windows-2022' }}
     timeout-minutes: 90
     env:
       CARGO_INCREMENTAL: 0
@@ -273,7 +278,8 @@ jobs:
       - name: Install, start, reconnect and uninstall
         working-directory: apps/desktop
         env:
-          CARBON_TEST_RUNNER: ${{ runner.environment }}
+          # A rented runner is as disposable as GitHub's but may not call itself hosted.
+          CARBON_TEST_RUNNER: ${{ ((inputs.release || inputs.rented) && vars.RELEASE_RUNNER_WINDOWS || runner.environment == 'github-hosted') && 'disposable' || runner.environment }}
         run: ./scripts/windows-smoke.ps1
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && !inputs.release }}

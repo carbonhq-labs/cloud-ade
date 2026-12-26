@@ -19,6 +19,11 @@ on:
       - "!apps/desktop/src/demo/**"
       - "!apps/desktop/*.md"
   workflow_dispatch:
+    inputs:
+      rented:
+        description: Try this check on the runners releases use (costs money)
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       release:
@@ -52,10 +57,10 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - runner: ubuntu-22.04
+          - runner: ${{ (inputs.release || inputs.rented) && vars.RELEASE_RUNNER_LINUX_X64 || 'ubuntu-22.04' }}
             target: x86_64-unknown-linux-gnu
             arch: x86_64
-          - runner: ubuntu-22.04-arm
+          - runner: ${{ (inputs.release || inputs.rented) && vars.RELEASE_RUNNER_LINUX_ARM64 || 'ubuntu-22.04-arm' }}
             target: aarch64-unknown-linux-gnu
             arch: aarch64
     runs-on: ${{ matrix.runner }}
