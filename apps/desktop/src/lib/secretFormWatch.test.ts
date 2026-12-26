@@ -94,7 +94,7 @@ describe.each([0, 5000])("cleaned up after %ims", (wait) => {
       autofilled: () => {
         const el = field();
         const matches = el.matches.bind(el);
-        el.matches = (at: string) => at === ":autofill" || matches(at);
+        vi.spyOn(el, "matches").mockImplementation((at: string) => at === ":autofill" || matches(at));
         trusted(el, new Event("keydown", { bubbles: true }));
         el.value = "mine 42";
         trusted(el, new Event("input", { bubbles: true }));
@@ -197,6 +197,8 @@ describe.each([0, 5000])("cleaned up after %ims", (wait) => {
       draw(`<input id="p" name="otp">${BOXES}`);
       await refuse(CODE, () => { field().value = ""; spread(CODE); });
       field("#b0").addEventListener("paste", (e) => { e.preventDefault(); spread(code); });
+      // The watcher has looked by then, and knows the boxes.
+      await vi.advanceTimersByTimeAsync(300);
       select(field("#b0"));
       paste(field("#b0"), code);
       await later();
@@ -243,6 +245,13 @@ describe.each([0, 5000])("cleaned up after %ims", (wait) => {
     field("#other").value = "";
     expect(await watcher().clear(-1)).toBe(true);
     expect(await later()).toBe(false);
+  });
+
+  it("keeps the tab private over a value the page masked and unmarked", async () => {
+    draw();
+    await refuse(CODE, () => { void watcher().clear(-1); field().removeAttribute("data-carbon-secret"); field().value = "••••••"; });
+    expect(await watcher().clear(-1)).toBe(true);
+    expect([await later(), field().value]).toEqual([false, ""]);
   });
 
   it("empties a value the page puts back, also under someone's typing", async () => {

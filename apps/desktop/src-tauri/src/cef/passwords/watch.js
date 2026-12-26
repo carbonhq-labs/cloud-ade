@@ -136,21 +136,19 @@
   const carries = (text, secrets = given) => loose(secrets).some((bare) => flat(text).includes(bare));
   // Fields that read as one of these, alone or one after the other.
   const reading = (fields, texts) =>
-    loose(texts).flatMap((bare) =>
-      fields.flatMap((_, from) => {
-        let run = "";
-        for (let to = from; to < fields.length && bare.startsWith(run); ) {
-          run += flat(fields[to++].value);
-          if (run === bare) return fields.slice(from, to);
-        }
-        return [];
-      }));
+    loose(texts).flatMap((bare) => fields.flatMap((_, from) => {
+      for (let to = from, run = ""; to < fields.length && bare.startsWith(run); ) {
+        run += flat(fields[to++].value);
+        if (run === bare) return fields.slice(from, to);
+      }
+      return [];
+    }));
   // The fields whose text is, or was made from, what Carbon filled.
   const ours = () => {
     const all = inputs().filter((el) => el.value);
     for (const el of reading(all.filter((el) => already.get(el) !== el.value), given)) seen.add(el);
     // A code someone pasted, which the page spread over its boxes.
-    if (!carries(pasted)) for (const el of reading(all, [pasted])) typed.set(el, { text: el.value, now: el.value, clean: true });
+    if (!carries(pasted)) for (const el of reading(all, [pasted])) keep(el);
     return all.filter((el) => given.has(el.value) || marked(el) || seen.has(el));
   };
 
@@ -159,16 +157,16 @@
   // is what stood there as they began, and `clean` says that was theirs too.
   // `stained` where an undo could still bring Carbon's back.
   const typed = new WeakMap();
+  const keep = (el, stained) => typed.set(el, { text: el.value, now: el.value, clean: true, stained });
   let pasted = "";
   // What a page may add to group it, but for any that is in a secret.
   const gaps = new Set(" -._/()");
-  const plain = (text) => [...text.toLowerCase()].filter((letter) => !gaps.has(letter));
+  const plain = (text) => [...gaps].reduce((left, gap) => left.replaceAll(gap, ""), text.toLowerCase());
   const fits = (value, text) => {
-    // As a rule, and at once however long it is.
-    if (value === text) return true;
-    let at = 0;
     const from = plain(text);
-    return plain(value).every((letter) => (at = from.indexOf(letter, at) + 1) > 0);
+    let at = 0;
+    for (const letter of plain(value)) if (!(at = from.indexOf(letter, at) + 1)) return false;
+    return true;
   };
   // A page may group, cut or capitalise what they typed. Anything it adds may be
   // Carbon's, and so may Carbon's value spelled with letters from all over theirs.
@@ -183,9 +181,9 @@
   const typing = (e, text) => {
     const el = e.target;
     if (!fill || !e.isTrusted || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return;
-    // Before the edit makes Carbon's value unlike itself.
-    ours();
     const now = el.value;
+    // Before the edit makes Carbon's value unlike itself.
+    if (typed.get(el)?.now !== now) ours();
     const by = typed.get(el);
     const clean = !now || theirs(el);
     // A script's write empties the undo list, so only edits since then count.
@@ -196,19 +194,13 @@
   // field itself.
   addEventListener("keydown", (e) => typing(e, e.key), true);
   addEventListener("beforeinput", (e) => typing(e, e.data ?? ""), true);
-  addEventListener("paste", (e) => {
-    if (!e.isTrusted) return;
-    pasted = e.clipboardData.getData("text/plain");
-    typing(e, pasted);
-  }, true);
+  addEventListener("paste", (e) => e.isTrusted && typing(e, (pasted = e.clipboardData.getData("text/plain"))), true);
   // And this one after it, before the page answers: what stands there is theirs.
   addEventListener("input", ({ target: el, isTrusted }) => {
-    if (!fill || !isTrusted || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return;
-    const now = el.value;
+    if (!isTrusted) return;
     const by = typed.get(el);
     // The browser's own autofill sends no `beforeinput`.
-    if (by?.undo || (by && fits(now, by.text) && (by.clean || !carries(now))) || el.matches(":autofill"))
-      typed.set(el, { text: now, now, clean: true, stained: by?.stained });
+    if (by?.undo || el.matches(":autofill") || (by && fits(el.value, by.text) && (by.clean || !carries(el.value)))) keep(el, by?.stained);
   }, true);
   const held = () => {
     let some = false;
