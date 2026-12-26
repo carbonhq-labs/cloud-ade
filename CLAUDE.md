@@ -235,7 +235,7 @@ The baseline rides on `user_message.baseline`, the closing head on `turn_complet
 - **Two `cat-file` passes per file, and the split is about memory.** `--batch` is one spawn but drains stdout whole, so a 2GB blob is read in before `MAX_BLOB` could reject it; `--batch-check` returns headers only. Input is NUL-delimited (`-z`), since a rev embeds a path and a path may contain a newline. Both parsers always answer exactly as many entries as asked for, or one file's contents render under another's name.
 - **Every `git diff` here ends in `--`**, or a working-tree file *named* like a sha makes it die with "ambiguous argument". Covered by test.
 
-**Filtering `cargo test` rewrites generated TS.** ts-rs regenerates `src/types/events.ts` from whatever exports ran, so `cargo test git::` leaves only git's types and breaks the frontend build. **Always follow a filtered run with a bare `cargo test`.**
+**Filtering `cargo test` rewrites generated TS.** ts-rs regenerates `src/types/events.ts` from whatever exports ran, so `cargo test git::` leaves only git's types and breaks the frontend build. **Send a filtered run's types elsewhere: `TS_RS_EXPORT_DIR=/tmp/carbon-ts cargo test git::`.** The checked-in file then stays as it is, with no bare run needed to put it back. Finish the work with one bare `cargo test`, which is also what updates the types after a change to one.
 
 ### Indicators and failed turns
 
