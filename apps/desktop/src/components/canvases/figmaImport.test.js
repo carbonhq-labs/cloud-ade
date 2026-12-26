@@ -76,7 +76,8 @@ it("keeps embedded image fills, blur and shadows when a variable cannot be read"
     cornerRadius: 8,
     boundVariables: { topLeftRadius: { id: "unavailable" } },
     effects: [
-      { type: "LAYER_BLUR", radius: 2 },
+      { type: "LAYER_BLUR", radius: 4 },
+      { type: "BACKGROUND_BLUR", radius: 5 },
       {
         type: "DROP_SHADOW",
         offset: { x: 1, y: 2 },
@@ -89,6 +90,7 @@ it("keeps embedded image fills, blur and shadows when a variable cannot be read"
   expect(result.layers[0].effects).toMatchObject([
     { kind: "Fill", fields: { type: "Image", image, fit: "contain" } },
     { kind: "Filter", fields: { type: "blur", amount: "2px" } },
+    { kind: "Backdrop filter", fields: { type: "blur", amount: "2.5px" } },
     { kind: "Shadow", fields: { color: "#00000080", blur: "4px" } },
   ]);
   expect(result.layers[0].style.borderRadius).toBe("8px");

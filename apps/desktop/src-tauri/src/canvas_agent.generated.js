@@ -2741,12 +2741,16 @@ var CanvasAgent = (function(exports) {
 		return css;
 	}
 	function vectorShadowFilter(layer, tokens) {
-		return layer.effects.filter((e) => e.enabled && e.kind === "Shadow").map(({ fields }) => "drop-shadow(" + [
-			"x",
-			"y",
-			"blur",
-			"color"
-		].map((k) => resolve(fields[k], tokens)).join(" ") + ")").join(" ");
+		return layer.effects.filter((e) => e.enabled && e.kind === "Shadow").map(({ fields }) => {
+			const [x, y, blur, color] = [
+				"x",
+				"y",
+				"blur",
+				"color"
+			].map((k) => resolve(fields[k], tokens));
+			const radius = !blur || blur === "0" ? 0 : pixels(blur);
+			return `drop-shadow(${x} ${y} ${Number.isFinite(radius) ? `${radius / 2}px` : `calc(${blur} / 2)`} ${color})`;
+		}).join(" ");
 	}
 	function boardLayerStyle(layer, tokens, inFlow, clipText = false) {
 		return {
@@ -4594,7 +4598,7 @@ var CanvasAgent = (function(exports) {
 					layer.effects.push(shadow);
 				} else if (p.type === "LAYER_BLUR" || p.type === "BACKGROUND_BLUR") {
 					const blur = newEffect(p.type === "LAYER_BLUR" ? "Filter" : "Backdrop filter");
-					blur.fields.amount = px(p.radius);
+					blur.fields.amount = px((p.radius ?? 0) / 2);
 					layer.effects.push(blur);
 				} else warnings.add("Skipped effect: " + p.type);
 			}
