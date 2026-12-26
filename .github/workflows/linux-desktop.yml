@@ -41,7 +41,8 @@ jobs:
     steps:
       - name: Free space for Chromium and the three Linux installers
         if: runner.environment == 'github-hosted' && runner.arch == 'X64'
-        run: sudo rm -rf /usr/local/lib/android/sdk
+        # In the background: it takes 95 seconds, and the space is only needed once the build fills the disk.
+        run: nohup sudo rm -rf /usr/local/lib/android/sdk >/dev/null 2>&1 &
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
         with:
           persist-credentials: false
