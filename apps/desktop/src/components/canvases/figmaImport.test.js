@@ -341,3 +341,43 @@ it("allows texts a fraction wider than their slots, however many there are", () 
   spaced.children.forEach(({ absoluteBoundingBox: box }, i) => (box.x += i < 6 ? 0 : i === 6 ? 1 : 2));
   expect(drawn(spaced).padding).toBeNull();
 });
+
+/** A "space between" row of 40px squares, `size` wide, placed at these lefts. */
+function spreadRow(size, lefts, more) {
+  const { style } = importFigma({ node: {
+    type: "FRAME", name: "Row", layoutMode: "HORIZONTAL", primaryAxisAlignItems: "SPACE_BETWEEN", itemSpacing: 10,
+    layoutSizingHorizontal: "FIXED", layoutSizingVertical: "HUG",
+    absoluteBoundingBox: { x: 0, y: 0, width: size, height: 40 },
+    children: lefts.map((x) => at(x, 0, 40, 40)),
+    ...more,
+  } }, { page: "p" }).layers[0];
+  return [style.gap, style.justifyContent, style.width];
+}
+
+it("gives a \"space between\" frame no minimum from the gap set before Auto", () => {
+  const variable = { boundVariables: { itemSpacing: { id: "gap" } } };
+  for (const [size, lefts] of [[180, [0, 140]], [85, [0, 45]], [80, [0, 40]], [65, [0, 40]]])
+    for (const more of [{}, variable]) expect(spreadRow(size, lefts, more)).toEqual(["0px", "space-between", size + "px"]);
+  expect(spreadRow(180, [0, 50], { primaryAxisAlignItems: "MIN" })).toEqual(["10px", "flex-start", "180px"]);
+});
+
+it("keeps the gap between the wrapped rows of a \"space between\" frame", () => {
+  const wrapped = { layoutWrap: "WRAP", counterAxisSpacing: 6 };
+  expect(spreadRow(85, [0, 45], wrapped)[0]).toBe("6px 0px");
+  expect(spreadRow(85, [0, 45], { ...wrapped, layoutMode: "VERTICAL" })[0]).toBe("0px 6px");
+  expect(spreadRow(85, [0, 45], { ...wrapped, counterAxisSpacing: 0 })[0]).toBe("0px");
+});
+
+it("puts the only child of a \"space between\" frame where the file has it", () => {
+  expect(spreadRow(180, [0])).toEqual(["0px", "space-between", "180px"]);
+  expect(spreadRow(180, [70])).toEqual(["10px", "center", "180px"]);
+  expect(spreadRow(20, [0])).toEqual(["0px", "space-between", "20px"]);
+});
+
+it("reads the gap of a hugging \"space between\" frame off its children", () => {
+  const hugging = { layoutSizingHorizontal: "HUG" };
+  expect(spreadRow(80, [0, 40], hugging)).toEqual(["0px", "space-between", "fit-content"]);
+  expect(spreadRow(90, [0, 50], hugging)).toEqual(["10px", "space-between", "fit-content"]);
+  // A minimum width, which Carbon doesn't read, leaves room to share.
+  expect(spreadRow(200, [0, 160], { ...hugging, minWidth: 200 })).toEqual(["0px", "space-between", "200px"]);
+});

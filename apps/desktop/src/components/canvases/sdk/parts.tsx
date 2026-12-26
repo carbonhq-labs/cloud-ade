@@ -72,6 +72,7 @@ import { boardLayerStyle, degrees, percent, pixels, resolve, uid, type Document,
 import {
   columnsValue,
   flowOf,
+  autoGap,
   gridColumns,
   padValue,
   paddingPatch,
@@ -1722,7 +1723,7 @@ function LayoutSection({ doc, layer, api, ratio }: { doc: Document; layer: Layer
             </Field>
             <div className="cs-stack">
               <Field label="Gap">
-                <Num label="Gap" icon={flow === "vertical" ? <AlignVerticalSpaceBetween /> : <AlignHorizontalSpaceBetween />} value={pixels(resolve(layer.style.gap, doc.tokens)) || 0} min={0} onCommit={(g) => api.setStyle(layer.id, { gap: g + "px" }, `${layer.id}:gap`)} />
+                <Num label="Gap" icon={flow === "vertical" ? <AlignVerticalSpaceBetween /> : <AlignHorizontalSpaceBetween />} value={pixels(resolve(layer.style.gap, doc.tokens)) || 0} min={0} onCommit={(g) => api.setStyle(layer.id, { gap: g + "px", ...(autoGap(layer.style) && { justifyContent: "flex-start" }) }, `${layer.id}:gap`)} />
               </Field>
               {flow === "grid" && (
                 <Field label="Columns">

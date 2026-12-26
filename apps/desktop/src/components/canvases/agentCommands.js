@@ -377,7 +377,13 @@ function apply(doc, command, input, board) {
       requireValue(flow === "grid" || wraps || axis === main, "Enable wrapping to set the cross-axis gap.");
       requireValue(a.value.toLowerCase() !== "auto" || (flow !== "grid" && axis === main), "Auto gap requires the main flex axis.");
       const value = a.value.toLowerCase() === "auto" ? "auto" : lengthField(a.value, "column-gap", "Spacing", doc.tokens);
-      style(gapPatch(layer.style, doc.tokens, axis, value));
+      const along = flow === "horizontal" ? "width" : "height";
+      // A frame that hugs has no room to share out. Figma fixes its size when Gap turns to Auto.
+      const px = value === "auto" && sizingOf(layer, along, parent && flowOf(parent.style)) === "hug" ? measure().get(layer.id)[along] : undefined;
+      update(l => {
+        const next = { ...l, style: { ...l.style, ...gapPatch(l.style, doc.tokens, axis, value) } };
+        return px === undefined ? next : withSizing(next, along, "fixed", px);
+      });
       break;
     }
     case "layout-align":
@@ -486,7 +492,7 @@ async function renderEdit(doc, command, input, board) {
 async function renderOne(doc, command, input, board) {
   const { group, args } = command;
   // measureExport reads synchronously, so its first layout must already have the app's webfonts.
-  const geometry = ["styles", "export-svg"].includes(group) || ["measure", "align", "sizing", "flow", "media", "group", "frame"].includes(args.op) || (args.op === "parent" && args.x == null)
+  const geometry = ["styles", "export-svg"].includes(group) || ["measure", "align", "sizing", "flow", "gap", "media", "group", "frame"].includes(args.op) || (args.op === "parent" && args.x == null)
     || textsSized(doc, command).length > 0;
   if (geometry) await loadBoardFonts(doc);
   if (group === "layer" && args.op === "html") return { doc, data: { ids: importHtml(doc, args) } };

@@ -227,6 +227,12 @@ export function switchFlow(
     style.display = "flex";
     const reversed = (style.flexDirection ?? "").endsWith("-reverse");
     style.flexDirection = (next === "horizontal" ? "row" : "column") + (reversed ? "-reverse" : "");
+    if (autoGap(style)) {
+      const [row, column] = gaps(style.gap, doc.tokens);
+      // A grid's gap is a plain one, which Auto would keep as a minimum. A flow's follows its axes.
+      if (flowOf(frame.style) === "grid") Object.assign(style, gapPatch(style, doc.tokens, next === "horizontal" ? 1 : 0, "auto"));
+      else if (row !== column && flowOf({ ...frame.style, display: "flex" }) !== next) style.gap = joinGaps([column, row], doc.tokens);
+    }
   }
   let updated: Layer = { ...frame, style };
   const boxes = new Map<string, Box>();
@@ -279,15 +285,21 @@ export function flipVector(l: Layer, horizontal: boolean): Layer {
   return { ...l, style: { ...l.style, rotate: rotated("0deg", angle) }, path };
 }
 
+/**
+ * The patch one Gap field writes. CSS keeps `gap` as a minimum under `space-between`, and Figma's
+ * automatic gap has none, so Auto writes a gap of 0 along the main axis.
+ */
 export function gapPatch(style: Style, tokens: Token[], index: 0 | 1, value: string): Style {
-  if (value.toLowerCase() === "auto") return { justifyContent: "space-between" };
+  const auto = value.toLowerCase() === "auto";
+  const size = auto ? "0px" : value;
   const flow = flowOf(style);
   const next = gaps(style.gap, tokens);
-  next[index] = value;
+  next[index] = size;
   const single = flow !== "grid" && (!style.flexWrap || style.flexWrap === "nowrap");
   return {
-    gap: single ? value : joinGaps(next, tokens),
-    ...(autoGap(style) && index === (flow === "horizontal" ? 1 : 0) ? { justifyContent: "flex-start" } : {}),
+    gap: single ? size : joinGaps(next, tokens),
+    ...(auto ? { justifyContent: "space-between" }
+      : autoGap(style) && index === (flow === "horizontal" ? 1 : 0) ? { justifyContent: "flex-start" } : {}),
   };
 }
 

@@ -64,6 +64,31 @@ function layoutError(n, box, hugs, [top, right, bottom, left]) {
 }
 
 /**
+ * How a "space between" frame's gap and alignment are written, and whether its hugging main axis is
+ * fixed. Figma keeps the number set before Auto in `itemSpacing` and draws no minimum from it.
+ */
+function autoSpacing(n, box, hugs, insets) {
+  const row = n.layoutMode === "HORIZONTAL";
+  const [pos, size, start, end] = row ? ["x", "width", insets[3], insets[1]] : ["y", "height", insets[0], insets[2]];
+  const boxes = childBoxes(n), between = boxes.length - 1, plain = Math.max(0, n.itemSpacing ?? 0);
+  if (n.layoutWrap === "WRAP") {
+    const across = px(n.counterAxisSpacing);
+    return { gap: across === "0px" ? across : row ? across + " 0px" : "0px " + across };
+  }
+  if (!between) {
+    // Older auto layout centers an only child, and the updated one starts with it.
+    const [child] = boxes, off = child[pos] - box[pos] - start, free = box[size] - start - end - child[size];
+    return Math.abs(free) > 1 && Math.abs(off - free / 2) < Math.abs(off) ? { gap: px(plain), centered: true } : { gap: "0px" };
+  }
+  if (!hugs || between < 0) return { gap: "0px" };
+  // Hugging leaves no room to share, so children that stand apart have the plain gap, or a minimum size's room.
+  const last = boxes[between];
+  const apart = (last[pos] + last[size] - boxes[0][pos] - boxes.reduce((sum, c) => sum + c[size], 0)) / between;
+  const near = (gap) => Math.abs(apart - gap) < 1;
+  return near(0) ? { gap: "0px" } : near(plain) ? { gap: px(plain) } : { gap: "0px", fixed: true };
+}
+
+/**
  * The paddings that keep the children still once a border of these widths takes its room, and the
  * hugging axes that must be `measured` for it, or null where nothing does.
  */
@@ -238,8 +263,12 @@ export function importFigma(
       );
     if (mixed) warnings.add("Frames with absolutely positioned children use fixed positions");
     const row = n.layoutMode === "HORIZONTAL";
+    const mainSize = row ? "width" : "height";
     const hug = (mode, main) =>
       mode === "HUG" || (!mode && (main ? n.primaryAxisSizingMode : n.counterAxisSizingMode) === "AUTO");
+    const hugs = flow && !mixed
+      ? { width: hug(n.layoutSizingHorizontal, row), height: hug(n.layoutSizingVertical, !row) }
+      : undefined;
     const stroke = kind === "Vector" || kind === "Text"
       ? {
           kind: kind === "Vector" ? "Stroke" : "Text stroke",
@@ -249,19 +278,19 @@ export function importFigma(
           warning: (n.strokeAlign ?? "CENTER") !== "CENTER" &&
             "Inside and outside strokes on vectors and text are drawn centered",
         }
-      : boxStroke(n, box, flow && !mixed
-          ? { width: hug(n.layoutSizingHorizontal, row), height: hug(n.layoutSizingVertical, !row) }
-          : undefined);
+      : boxStroke(n, box, hugs);
     const fixed = mixed || (flow && stroke.still);
     if (fixed && !mixed) warnings.add("Auto layout frames that cannot hold their strokes use fixed positions");
+    const auto = flow && !fixed && n.primaryAxisAlignItems === "SPACE_BETWEEN" &&
+      autoSpacing(n, box, hugs[mainSize] && !stroke.measured.includes(mainSize), stroke.padding.map((p, i) => p + stroke.border[i]));
     if (flow && !fixed) {
       Object.assign(s, {
         display: "flex",
         flexDirection: n.layoutMode === "HORIZONTAL" ? "row" : "column",
-        gap: bound(n.boundVariables?.itemSpacing, "Spacing", px(n.itemSpacing)),
+        gap: auto ? auto.gap : bound(n.boundVariables?.itemSpacing, "Spacing", px(n.itemSpacing)),
         padding: stroke.padding.map(px).join(" "),
         alignItems: alignment[n.counterAxisAlignItems] ?? "flex-start",
-        justifyContent: alignment[n.primaryAxisAlignItems] ?? "flex-start",
+        justifyContent: auto?.centered ? "center" : alignment[n.primaryAxisAlignItems] ?? "flex-start",
       });
     }
     if (!fixed && kind !== "Vector") {
@@ -288,6 +317,10 @@ export function importFigma(
         s[axis] = px(box[axis]);
         warnings.add("Hugging frames that cannot hold their strokes use measured dimensions");
       }
+    if (auto?.fixed) {
+      s[mainSize] = px(box[mainSize]);
+      warnings.add("Hugging frames with room between their children use measured dimensions");
+    }
     if (flow && !fixed && n.layoutWrap === "WRAP") s.flexWrap = "wrap";
     if (kind === "Text") {
       layer.text = n.characters ?? "";

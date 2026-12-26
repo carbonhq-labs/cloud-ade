@@ -213,3 +213,14 @@ it("hugs a text without wrapping it, and places one from HTML on the page the sa
   importHtml(doc, { page, markup: "<div><p>Several words that wrap</p></div>" });
   expect(doc.elements.map(l => [l.kind, l.style.width])).toEqual([["Text", "max-content"], ["Frame", "fit-content"], ["Text", "fit-content"]]);
 });
+
+it("turns a row's gap to Auto with no minimum, and back to a number, in one edit each", () => {
+  const row = layer("row", "Frame");
+  Object.assign(row.style, { display: "flex", flexDirection: "row", width: "200px", gap: "12px" });
+  const doc = documentWith(row);
+  const auto = edit(doc, { op: "gap", id: "row", axis: "main", value: "auto" }).doc;
+  expect(auto.elements[0].style).toEqual({ ...row.style, gap: "0px", justifyContent: "space-between" });
+  const style = { op: "style", id: "row", property: "gap", value: "8px" };
+  // `layer style` writes plain CSS, where a gap beside space-between is the least room between children.
+  expect(edit(auto, style).doc.elements[0].style).toMatchObject({ gap: "8px", justifyContent: "space-between" });
+});

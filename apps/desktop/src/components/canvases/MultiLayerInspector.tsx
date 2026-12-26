@@ -10,6 +10,7 @@ import { Choice, Field } from "./EditorControls";
 import type { Change } from "./CanvasTheme";
 import type { PageLayers } from "./pageLayers";
 import { editLayers } from "./layerEdit";
+import { autoGap } from "./layoutModel";
 import { AddMenu, Heading, StrokeStyle, effectOptions, strokeOptions } from "./LayerEffects";
 import { fillTypes, filterUnit, percentValue } from "./effectOrder";
 import { SelectionColors } from "./SelectionColors";
@@ -37,6 +38,7 @@ export function MultiLayerInspector({ doc, layers, ids, tree, change, ratio }: {
       if (key === "width" || key === "height") return withDimension(l, key, v, doc.tokens);
       const style = { ...l.style, [key]: v };
       if (key === "borderRadius") for (const corner of cornerKeys) delete style[corner];
+      if (key === "gap" && autoGap(style)) style.justifyContent = "flex-start";
       return { ...l, style };
     }
     const keys = key === "borderRadius" ? [key, ...cornerKeys] : [key];
