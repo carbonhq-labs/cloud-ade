@@ -15,6 +15,7 @@ import Spinner from "@/components/ui/spinner";
 import type { useIntegrations } from "@/hooks/useIntegrations";
 import { useMcpLogin } from "@/hooks/useMcpLogin";
 import { useMcpServers } from "@/hooks/useMcpServers";
+import { useBoardEnabled } from "@/lib/board/enabled";
 import { appFor, CALLBACK_URL, CATEGORIES, findServer, INTEGRATIONS, matchIntegrations, serverFor, serviceOf, withKey, type Service } from "@/lib/integrationCatalog";
 import { invoke, listen, LOCAL } from "@/lib/transport";
 import { cn } from "@/lib/utils";
@@ -182,18 +183,19 @@ export function IntegrationsList({ integrations, query, onQuery, opened, reveal,
   onOpen: (id: string) => void;
 }) {
   const mcp = useMcpTools();
-  const board = useBoardOn();
+  const boardRunning = useBoardOn();
+  const boardEnabled = useBoardEnabled();
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => { if (reveal) onQuery(""); }, [reveal, onQuery]);
 
-  const rows = matchIntegrations(INTEGRATIONS, query).map(item => {
+  const rows = matchIntegrations(INTEGRATIONS, query).filter(item => boardEnabled || item.id !== "board").map(item => {
     const service = serviceOf(item.id);
     if (service) {
       const state = mcp.state(service);
       const status = toolStatus(service, state);
       return { ...item, status, connected: !!state.projects.length || !!status && status.tone !== "off" && !state.foreign };
     }
-    const connected = item.id === "board" ? !!board : !!integrations.integrations?.[item.id as "github" | "linear"];
+    const connected = item.id === "board" ? !!boardRunning : !!integrations.integrations?.[item.id as "github" | "linear"];
     const status: Status | null = connected ? { tone: "on", label: item.id === "board" ? "On" : "Connected" } : null;
     return { ...item, status, connected };
   });
@@ -202,7 +204,7 @@ export function IntegrationsList({ integrations, query, onQuery, opened, reveal,
     ...CATEGORIES.map(title => ({ title, rows: rows.filter(r => !r.connected && r.category === title) })),
   ].filter(s => s.rows.length);
   // Drawn once both reads land, or a connected row jumps between sections.
-  const ready = (mcp.sources !== null || !!mcp.error) && board !== null;
+  const ready = (mcp.sources !== null || !!mcp.error) && boardRunning !== null;
   useEffect(() => {
     if (!ready || !opened || reveal) return;
     const row = list.current?.querySelector<HTMLElement>(`[data-integration="${opened}"]`);

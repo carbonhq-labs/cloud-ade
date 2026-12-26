@@ -50,6 +50,8 @@ function boardNow(a: Automation) {
       return `Waiting for tasks in ${board.channel}`;
     case "working":
       return "Working on a task";
+    case "off":
+      return "Waiting. Board is off in Settings → Experiments.";
     case "error":
       return `Board: ${live.detail ?? "not answering"}. Retrying.`;
     case "disconnected":

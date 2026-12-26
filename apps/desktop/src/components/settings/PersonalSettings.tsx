@@ -33,7 +33,7 @@ export function PersonalProfile({ profile, onSave }: {
             <UserAvatar profile={profile} className="size-12" />
             <div className="min-w-0 flex-1 text-ui">
               <p className="truncate font-medium">{profile.name || "Your name"}</p>
-              <p className="text-muted-foreground">Shown in Carbon and on your Board.</p>
+              <p className="text-muted-foreground">Shown in Carbon.</p>
             </div>
             <Button size="sm" variant="outline" onClick={() => edit(true)}>Edit profile</Button>
           </div>}

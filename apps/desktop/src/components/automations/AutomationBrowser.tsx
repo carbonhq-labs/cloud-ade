@@ -1,5 +1,6 @@
 import { useState, type ReactNode, type RefObject } from "react";
 import { ListFilter, Plus, Search, SlidersHorizontal, UserRoundPen, X } from "lucide-react";
+import { useBoardEnabled } from "@/lib/board/enabled";
 import { sources, templates, type Filters, type Template, type View } from "./templates";
 import { createPortal } from "react-dom";
 import TabStrip from "@/components/layout/TabStrip";
@@ -45,12 +46,13 @@ export function AutomationBrowser({ page, state, projects, personal, create, cho
   children: ReactNode;
 }) {
   const { details, setDetails, library, setLibrary, filters, setFilters, search, setSearch, sorted, setSorted } = state;
-  const views: View[] = personal ? ["My automations", "All automations", "Scheduled"] : ["All automations", "Scheduled", "Board"];
+  const boardOn = useBoardEnabled();
+  const views: View[] = personal ? ["My automations", "All automations", "Scheduled"] : ["All automations", "Scheduled", ...boardOn ? ["Board" as const] : []];
   const patch = (values: Partial<Filters>) => setFilters(prev => ({ ...prev, ...values }));
   const projectName = (path: string) => projects.find(p => p.path === path)?.name ?? path;
   const shown = templates.filter(t => [t.name, t.description, t.source].join(" ").toLowerCase().includes(filters.query.trim().toLowerCase()));
   const groups = [
-    { key: "source", name: "Trigger", options: personal ? sources : ["Schedule", "Board"] },
+    { key: "source", name: "Trigger", options: personal ? sources : ["Schedule", ...boardOn ? ["Board"] : []] },
     { key: "project", name: "Project", options: projects.map(p => p.path) },
     { key: "status", name: "Status", options: personal ? ["Active", "Paused"] : ["Active", "Paused", "Finished"] },
   ] as const;

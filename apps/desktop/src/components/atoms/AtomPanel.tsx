@@ -7,6 +7,7 @@ import { HeaderIconButton } from "@/components/layout/IssueTabs";
 import AtomProfile, { type AtomProfileProps } from "./AtomProfile";
 import ConversationLibrary, { type LibrarySession } from "./ConversationLibrary";
 import { ScheduleFields } from "@/components/automations/AutomationEditor";
+import { useBoardEnabled } from "@/lib/board/enabled";
 import { BOARD_MESSAGE_OPTIONS, blankBoardTrigger, boardCadence, cadence, pausedNote, stamp, type BoardTrigger, type Schedule } from "@/components/automations/types";
 import {
   AlertDialog,
@@ -63,6 +64,7 @@ export default function AtomPanel({ tasks, onOpenSession, open, session, ...prof
   session?: LibrarySession;
   onOpenSession: (id: string) => void;
 }) {
+  const boardOn = useBoardEnabled();
   const [query, setQuery] = useState("");
   const [alphabetical, setAlphabetical] = useState(false);
   const filter = query.trim().toLocaleLowerCase();
@@ -80,7 +82,7 @@ export default function AtomPanel({ tasks, onOpenSession, open, session, ...prof
             widest truncated line and pushed the panel's content past its edge. */}
         <Tabs.Content value="activity" className="grid grid-cols-1 gap-4">
           <Routines atom={profile.atom} act={profile.act} />
-          {profile.atom.board && <Board atom={profile.atom} board={profile.atom.board} act={profile.act} />}
+          {boardOn && profile.atom.board && <Board atom={profile.atom} board={profile.atom.board} act={profile.act} />}
           <section><h3 className="atom-section-label" title="Tasks">Tasks</h3><Tasks tasks={tasks} onOpenSession={onOpenSession} /></section>
         </Tabs.Content>
         <Tabs.Content value="library" className="grid grid-cols-1 gap-4">
@@ -147,8 +149,8 @@ const lastRun = (last: NonNullable<Routine["last"]>) =>
   `Last: ${outcomeLabel[last.outcome]}${last.detail ? ` · ${last.detail}` : ""}`;
 const cadenceLine = (r: Routine) =>
   r.board ? boardCadence(r.board) : cadence(r.schedule) + (r.check ? " · when the check changes" : "");
-const nextRunLine = (r: Routine) =>
-  !r.enabled ? r.pausedFor ? pausedNote(r.pausedFor.channel) : "Paused" : r.board ? "On each matching message" : r.nextRun ? stamp(r.nextRun, r.schedule.timezone) : "Finished";
+const nextRunLine = (r: Routine, boardOn: boolean) =>
+  r.enabled && r.board && !boardOn ? "Waiting. Board is off in Settings → Experiments." : !r.enabled ? r.pausedFor ? pausedNote(r.pausedFor.channel) : "Paused" : r.board ? "On each matching message" : r.nextRun ? stamp(r.nextRun, r.schedule.timezone) : "Finished";
 
 /** The Atom's channel, with who can read it as the board answers now, never assumed. */
 function ChannelLine({ channel, access }: { channel: string; access: ChannelAccess }) {
@@ -273,6 +275,7 @@ function Board({ atom, board, act }: { atom: Atom; board: NonNullable<Atom["boar
 }
 
 function Routines({ atom, act }: { atom: Atom; act: AtomPanelAct }) {
+  const boardOn = useBoardEnabled();
   const [editing, setEditing] = useState<Routine | "new" | null>(null);
   const [error, setError] = useState("");
   const run = async (command: string, args: Record<string, unknown>) => {
@@ -304,7 +307,7 @@ function Routines({ atom, act }: { atom: Atom; act: AtomPanelAct }) {
           <p className="text-ui text-muted-foreground @max-[18rem]:truncate" title={cadenceLine(r)}>{cadenceLine(r)}</p>
           <p className="flex items-center gap-1 text-ui text-muted-foreground">
             <Clock3 className="size-3 shrink-0 @max-[6rem]:hidden" />
-            <span className="min-w-0 @max-[18rem]:truncate" title={nextRunLine(r)}>{nextRunLine(r)}</span>
+            <span className="min-w-0 @max-[18rem]:truncate" title={nextRunLine(r, boardOn)}>{nextRunLine(r, boardOn)}</span>
           </p>
           {r.last && (
             <p className={cn("truncate text-ui", r.last.outcome === "failed" ? "text-destructive" : "text-muted-foreground")} title={lastRun(r.last)}>
@@ -375,6 +378,7 @@ function RoutineEditor({ routine, onClose, onSave }: {
   }, [schedule]);
   const next = preview?.schedule === schedule ? preview.at : null;
   const board = spec.board;
+  const boardOn = useBoardEnabled();
   return (
     <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
       <DialogContent aria-describedby={undefined} className="max-h-[90vh] max-w-lg overflow-y-auto">
@@ -408,7 +412,7 @@ function RoutineEditor({ routine, onClose, onSave }: {
           <fieldset className="grid gap-1.5 text-ui font-medium">
             <legend className="mb-1.5">Runs</legend>
             <div role="radiogroup" className="flex gap-1">
-              {([["On a schedule", null], ["On Board messages", blankBoardTrigger()]] as const).map(([label, value]) => (
+              {([["On a schedule", null], ["On Board messages", blankBoardTrigger()]] as const).filter(([, value]) => !value || boardOn || board).map(([label, value]) => (
                 <Button
                   key={label}
                   type="button"

@@ -532,6 +532,11 @@ prFeedback: PrFeedback,
  */
 highRefreshRate: boolean, 
 /**
+ * Settings → Experiments' Board. Here because the server runs Board, a headless
+ * one included.
+ */
+boardEnabled: boolean, 
+/**
  * Settings → Threads. Here because the server titles, archives and starts
  * crew members, a headless one included.
  */

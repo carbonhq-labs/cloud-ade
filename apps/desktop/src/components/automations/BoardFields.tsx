@@ -3,6 +3,7 @@ import { Lock, ShieldAlert, TriangleAlert } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { Switch } from "@/components/ui/switch";
+import { useBoardEnabled } from "@/lib/board/enabled";
 import { useBoardSession } from "@/lib/board/session";
 import { invoke } from "@/lib/transport";
 import { BOARD_MESSAGE_OPTIONS, type BoardTrigger } from "./types";
@@ -75,13 +76,16 @@ export default function BoardFields({
   onChange: (patch: Partial<BoardTrigger>) => void;
 }) {
   const [labels, setLabels] = useState(trigger.labels.join(", "));
+  const boardOn = useBoardEnabled();
   const worker = trigger.mode === "worker";
   const posts = trigger.reply || worker;
   const channel = readers.value;
   if (readers.connected === false)
     return (
       <p role="alert" className="text-ui text-destructive">
-        Carbon Board isn't running on this server. Update it from Settings → Servers.
+        {boardOn
+          ? "Carbon Board isn't running on this server. Update it from Settings → Servers."
+          : "Board is off. Turn it on in Settings → Experiments."}
       </p>
     );
   return (

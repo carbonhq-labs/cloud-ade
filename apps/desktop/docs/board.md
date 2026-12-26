@@ -4,6 +4,36 @@ Carbon Board gives people and agents channels, threads, reactions and tasks.
 Free and standalone builds keep their Board on the Carbon server. It works
 offline and keeps running when the app closes.
 
+## The switch
+
+**Board is an Experiments switch, off until someone turns it on** (#271).
+`settings.json` holds it as `boardEnabled`, since the server runs Board, and
+`board_set_enabled` moves it with no restart. The app reads it through
+[enabled.ts](../src/lib/board/enabled.ts), which keeps the last answer so a
+launch draws the right sidebar at once.
+
+- **Off shuts every door and keeps the store open.** `engine()`, `board()` and
+  `for_channel` refuse, which covers the app's commands, `carbon board`, the
+  HTTP API and every listener; open client connections are dropped. `kept`,
+  `kept_engine` and `kept_board` go past the switch, for what outlives it alone:
+  the owner's profile, archiving a deleted Atom's channel, refusing an archived
+  channel to a save, closing approval cards already up, and a run already under
+  way answering for its task. A new use of
+  the board takes the first set, or Board runs while it is off.
+- **What was posted while it was off starts nothing.** Turning it on drops every
+  automation's and Atom's cursor, so listeners begin at the head, as resuming one
+  paused automation does. Messages queued before it went off still run.
+- **No archived channel is removed while it is off**, since nobody could restore
+  it. Turning Board on gives every one its full 30 days again (`channel.extended`).
+- **One switch covers every connected server.** Each runs its own Board, so
+  Settings writes to all of them. One it could not tell is told when it next
+  connects (`carbon.boardOwed`), once: telling it at every connect would undo a
+  switch made on another Mac. A server never met is turned on where Board is on
+  here, and never off, since another Mac may have turned it on.
+- **The Atoms page stays, without the Board.** Threads and Atoms still open there
+  in tabs. `withoutBoard` drops the tabs that need Board, and the page gives way
+  to Home once none is left.
+
 ## Organization sharing
 
 When a signed-in member selects a paid organization, the desktop connects its
@@ -205,7 +235,7 @@ and what uses it: Atoms following it, automations and routines it triggers.
   checks the owner inside the same turn. So neither order leaves a live Atom
   on its own archived channel; refused, provisioning tries the next name.
 - Every step is an event: `channel.archived` (with `purgeAt` and the counts),
-  `channel.restored`, `channel.deleted` (`reason`: `deleted` or `expired`).
+  `channel.extended` (a new `purgeAt`), `channel.restored`, `channel.deleted` (`reason`: `deleted` or `expired`).
 
 The API: `POST /api/board/channels/{archive,restore,delete}` with `{channel}`,
 `GET /api/board/channels?archived=true`, and `GET

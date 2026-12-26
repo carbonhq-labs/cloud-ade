@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { SelectField } from "@/components/ui/select-field";
 import { Switch } from "@/components/ui/switch";
+import { useBoardEnabled } from "@/lib/board/enabled";
 import { useFeatureFlags } from "@/hooks/useFeatureFlags";
 import { engines, setTaskPreferences, useTaskPreferences } from "@/lib/taskPreferences";
 import { invoke } from "@/lib/transport";
@@ -32,6 +33,7 @@ const destinations = [
 
 export function InterfaceSettings() {
   const { pagesEnabled } = useFeatureFlags();
+  const boardOn = useBoardEnabled();
   const { hiddenPages, prLinks } = useTaskPreferences();
   return <section className="settings-section" data-setting="Interface">
     <h2>Interface</h2>
@@ -46,7 +48,7 @@ export function InterfaceSettings() {
           <DialogContent className="max-w-sm">
             <DialogTitle>Sidebar pages</DialogTitle>
             <DialogDescription>Hidden pages still open with keyboard shortcuts.</DialogDescription>
-            {["Atoms", "Spaces", "Automations", "Design", "Issues"].filter(page => page !== "Spaces" || pagesEnabled).map(page =>
+            {["Atoms", "Spaces", "Automations", "Design", "Issues"].filter(page => page === "Spaces" ? pagesEnabled : page !== "Atoms" || boardOn).map(page =>
               <SettingRow key={page} id={"show-" + page} label={page === "Atoms" ? "Board" : page}>
                 <Switch id={"show-" + page} checked={!hiddenPages.includes(page)} onCheckedChange={show =>
                   setTaskPreferences({ hiddenPages: show ? hiddenPages.filter(p => p !== page) : [...hiddenPages, page] })} />

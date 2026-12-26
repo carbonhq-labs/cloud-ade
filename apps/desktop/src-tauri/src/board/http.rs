@@ -31,12 +31,17 @@ pub fn is_route(line: &str) -> bool {
 pub async fn serve(stream: TcpStream, token: Arc<str>) {
     let Some(engine) = super::engine() else {
         let service = hyper::service::service_fn(|_req: Request<Incoming>| async {
-            Ok::<_, Infallible>(error(BoardError::new(503, "unavailable", "Carbon Board didn't start. Check the Carbon server log.")))
+            let why = if super::is_off() { super::OFF_MESSAGE } else { "Carbon Board didn't start. Check the Carbon server log." };
+            Ok::<_, Infallible>(error(BoardError::new(503, "unavailable", why)))
         });
         let _ = hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(stream), service).await;
         return;
     };
-    serve_with(stream, engine, token).await
+    // A kept-alive connection or an open event stream would otherwise outlive the switch.
+    tokio::select! {
+        _ = serve_with(stream, engine, token) => {}
+        _ = super::until_off() => {}
+    }
 }
 
 pub(super) async fn serve_with(stream: TcpStream, engine: Arc<Engine>, token: Arc<str>) {
