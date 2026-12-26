@@ -14,10 +14,11 @@ import { type Layer } from "./document";
 import type { CanvasSession } from "./useCanvasDocument";
 import { initialView, layerOrientation, type CanvasCamera } from "./canvasCamera";
 import type { ShapeTool } from "./shapeTools";
-import { pathBounds, serializePath, type Point, type Subpath } from "./vectorPath";
-import { anchor, drawnVector, length, networkLayer, snap, sub } from "./vectorEdit";
+import { pathBounds, serializePath, transformPath, type Point, type Subpath } from "./vectorPath";
+import { anchor, drawnVector, editablePaths, length, networkLayer, snap, sub } from "./vectorEdit";
 import { placeAnchor, shapeAnchor } from "./penTool";
 import { pencilFit } from "./pencilFit";
+import { outgrows } from "./sdk/transform";
 import {
   bend,
   cutSegment,
@@ -48,19 +49,21 @@ export type Tool = "Select" | "Hand" | "Pen" | "Pencil" | "Ask" | ShapeTool | "F
 
 type Event = PE<HTMLDivElement>;
 export type VectorControls = {
-  down(e: Event, parent: string | null, transform: DOMMatrix, hit?: Layer): boolean;
+  /** `hosts` answers the frames a path begun here may go into, innermost first, and then the page. */
+  down(e: Event, hosts: () => PathHost[], hit?: Layer): boolean;
   move(e: Event): void;
   up(e: Event): void;
   cancel(pointer: number): void;
   key(e: React.KeyboardEvent): boolean;
   double(e: React.MouseEvent, layer?: Layer): void;
 };
-/** A new path being drawn with Pen or Pencil, before it is a layer. */
+/** A frame a path may go into, where its children are drawn on the page, and its size; the page has none. */
+type PathHost = { parent: string | null; transform: DOMMatrix; size?: { width: number; height: number } };
+/** A new path being drawn with Pen or Pencil, before it is a layer, in the coordinates of its first host. */
 type Draft = {
   paths: Subpath[];
   index: number;
-  parent: string | null;
-  transform: DOMMatrix;
+  hosts: PathHost[];
   pencil: boolean;
 };
 type Gesture = {
@@ -92,6 +95,19 @@ const grey = "var(--ce-vector-handle,#b3b3b3)";
 const red = "var(--ce-vector-erase,#f24822)";
 const cursors: Record<EditTool, string> = { move: "", lasso: "crosshair", paint: "cell", bend: "crosshair", cut: "crosshair", erase: "crosshair" };
 
+/** The drawn path as a layer. A Pencil stroke larger than the frame it began in goes further out, where it shows the same; Pen grows a path in place. */
+function settledPath(page: string, { hosts, paths, index, pencil }: Draft) {
+  const [first, ...outer] = hosts;
+  let layer = drawnVector(page, first.parent, paths, index, pencil),
+    { size } = first;
+  for (const host of outer) {
+    if (!pencil || !size || !outgrows(layer, size)) break;
+    const { a, b, c, d, e, f } = host.transform.inverse().multiply(first.transform);
+    layer = drawnVector(page, host.parent, editablePaths(transformPath(serializePath(paths), [a, b, c, d, e, f])), index, pencil);
+    size = host.size;
+  }
+  return layer;
+}
 function segmentPath(net: Network, s: number) {
   const g = net.segments[s],
     a = net.vertices[g.a],
@@ -216,7 +232,7 @@ export function VectorOverlay({
         .translate(-selected.path.width / 2, -selected.path.height / 2);
     }
     const matrix = new DOMMatrix().translate(view.x, view.y).scale(z);
-    return draft.current ? matrix.multiply(draft.current.transform) : matrix;
+    return draft.current ? matrix.multiply(draft.current.hosts[0].transform) : matrix;
   }
   const local = (e: { clientX: number; clientY: number }) => {
     const r = box();
@@ -271,7 +287,7 @@ export function VectorOverlay({
       const path = g.paths[g.index];
       if (g.pencil) g.paths[g.index] = pencilFit(path.points, z);
       if (g.paths[g.index].points.length >= 2) {
-        const result = drawnVector(page, g.parent, g.paths, g.index, g.pencil);
+        const result = settledPath(page, g);
         session.change((d) => ({ ...d, elements: [...d.elements, result] }));
         select(result.id);
       }
@@ -342,7 +358,7 @@ export function VectorOverlay({
     paint();
   }
   useImperativeHandle(controls, () => ({
-    down(e, parent, transform, hit) {
+    down(e, hosts, hit) {
       if (gesture.current) return true;
       const drawingTool = tool === "Pen" || tool === "Pencil";
       if (!editing && !drawingTool) return false;
@@ -360,8 +376,7 @@ export function VectorOverlay({
         const g = (draft.current ??= {
           paths: [{ points: [], closed: false }],
           index: 0,
-          parent,
-          transform,
+          hosts: hosts(),
           pencil: tool === "Pencil",
         });
         const p = local(e);

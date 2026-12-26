@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { editedContent, newLayer, readDocument, type Document, type Layer } from "../document";
 import { HELD, type DraftLock } from "../draftLock";
 import { copyLayers, readLayers } from "../layerClipboard";
-import { drawnLayer } from "./doc";
+import { takesLayers } from "./doc";
 import { canvasEditor, chord } from "./primitive";
 
 const make = (id: string, kind: Layer["kind"], parent: string | null, more: Partial<Layer> = {}): Layer => ({ ...newLayer(kind, "p", parent, 0, 0), id, name: id, ...more });
@@ -116,9 +116,8 @@ it("stops editing a layer once it is locked", () => {
 });
 
 it("puts nothing new inside a locked frame", () => {
-  const at = { x: 5, y: 5 };
-  expect(drawnLayer(doc, "p", "Rectangle", at).parent).toBe("card");
-  expect(drawnLayer({ ...doc, elements: doc.elements.slice(0, 2) }, "p", "Rectangle", at).parent).toBeNull();
+  expect(takesLayers(doc, "card")).toBe(true);
+  expect(takesLayers(doc, "backdrop")).toBe(false);
   e.api.select(["backdrop"]);
   expect(e.api.pasteTarget(() => false).parent).toBeNull();
   e.api.select(["art"]);

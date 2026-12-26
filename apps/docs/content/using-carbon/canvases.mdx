@@ -25,6 +25,8 @@ Press **⇧2** to fill the view with the selected layers. The percentage at the 
 
 Open **Shapes** for Rectangle (**R**), Line (**L**), Arrow (**Shift+L**), Ellipse (**O**), Polygon and Star. Click for a default size or drag to draw. Arrows point toward the end of the drag. Polygon starts with three sides and Star with five points. Change **Sides** or **Points** in the inspector.
 
+A new layer goes into the frame where you start drawing. That is the innermost frame shown there, also when another layer covers it. Groups, locked frames and hidden frames are passed over. A layer both wider and taller than that frame goes into the next frame around it with room, or onto the page. A click or a **Pen** path always stays in the frame you clicked. An auto-layout frame puts the new layer last.
+
 Select a frame and choose **Grid** under **Auto layout**. Set the column count, gap and padding. Children fill each row in layer order. Adding a fourth child to a three-column frame starts a second row. Use the alignment pad to position children within their cells.
 
 The composer sits at the lower right. Pick a canvas conversation from its header, or click the header beside the picker to read the transcript. Drag the card’s top or left edge to resize it.
@@ -75,7 +77,7 @@ While an agent drafts on a canvas, the board shows its work and locks the frame 
 
 ## Place images, videos and SVGs
 
-Choose **Image/video/SVG…** in Shapes (**⇧⌘K** on Mac), or drop files on the board. Images and video clips are embedded in the canvas. If an import would make the canvas too large to save, Carbon asks you to choose smaller files. A video shows a still preview until you select it and press play. Deselect it to pause.
+Choose **Image/video/SVG…** in Shapes (**⇧⌘K** on Mac), or drop files on the board. A dropped file goes into the frame under the pointer, as a drawn layer does. Images and video clips are embedded in the canvas. If an import would make the canvas too large to save, Carbon asks you to choose smaller files. A video shows a still preview until you select it and press play. Deselect it to pause.
 
 You can also paste SVG artwork. Each SVG becomes a frame with editable vector layers. Paste into a selected frame to centre the artwork inside it. Carbon reports skipped artwork such as text, images and clipping paths.
 

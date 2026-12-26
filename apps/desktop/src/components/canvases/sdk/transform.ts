@@ -1,6 +1,7 @@
 import { degrees, pixels, resolve, type Document, type Layer } from "../document";
 import { flipVector, rotated, type Axis } from "../layoutModel";
 import { rotate } from "../vectorEdit";
+import { pathBounds, transformPath } from "../vectorPath";
 import { byId, inFlow, topmost, type Box } from "./doc";
 import { union, type Rect } from "./guides";
 
@@ -81,6 +82,18 @@ export function turnedIn(layer: Layer, { x, y, angle }: Turn): Layer {
   const half = x < 0 && y < 0;
   const next = { ...layer, style: { ...layer.style, rotate: rotated(layer.style.rotate, -angle - (half ? 180 : 0)) } };
   return half || (x > 0 && y > 0) ? next : reflected(next, x < 0);
+}
+
+/**
+ * Whether a new layer is larger than a frame both ways, along the frame's own sides, so it doesn't
+ * go into it, as in Figma. One that is only wider or only taller does. `turn` is how the frame turns
+ * what it holds, for a layer placed on the page.
+ */
+export function outgrows(layer: Pick<Layer, "path" | "style">, frame: { width: number; height: number }, turn?: Turn) {
+  const w = pixels(layer.style.width), h = pixels(layer.style.height), r = (-(turn?.angle ?? 0) * Math.PI) / 180;
+  const box = pathBounds(transformPath(layer.path?.d ?? `M0 0 L${w} 0 L${w} ${h} L0 ${h} Z`, [Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0]));
+  // A turn, and a size the browser worked out, come back a hair off.
+  return box.w > frame.width + 0.01 && box.h > frame.height + 0.01;
 }
 
 /** The turn that takes a layer from the children of a frame turning them by `from` to one turning them by `to`, drawn the same. */
