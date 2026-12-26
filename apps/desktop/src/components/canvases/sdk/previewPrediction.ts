@@ -20,6 +20,11 @@ function overlaps(a: Area, b: Area) {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 }
 
+/** A pinch alone can't move both edges in the same direction with the pointer on screen. */
+function sharedPan(a: number, b: number) {
+  return a * b > 0 ? Math.sign(a) * Math.min(Math.abs(a), Math.abs(b)) : 0;
+}
+
 /** All four edges must overlap the frame at the same time, even on a diagonal pan. */
 function firstEntry(view: Area, step: Area, frame: Area, limit: number) {
   let enter = 0, leave = limit;
@@ -61,15 +66,39 @@ export function predictPreviews(samples: readonly PreviewSample[], viewport: Siz
   const dy = Math.max(Math.abs(step.top), Math.abs(step.bottom));
   if (Math.max(dx, dy) * now.zoom < 0.5) return [];
   const intervals = LOOKAHEAD_MS / elapsed;
-  const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, now.zoom * scale ** intervals));
+  const target = now.zoom * scale ** intervals;
+  const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, target));
   const travel = scale === 1 ? intervals : (now.zoom / zoom - 1) / (1 - scale);
-  const limit = Math.min(travel, (view.right - view.left) / dx, (view.bottom - view.top) / dy);
-  if (!(limit > 0)) return [];
+  const width = view.right - view.left, height = view.bottom - view.top;
+  const limit = Math.min(travel, width / dx, height / dy);
+
+  // Wheel pans continue after zoom clamps, spending only the remaining time and distance.
+  let pan: { view: Area; step: Area; limit: number } | undefined;
+  if (zoom !== target && scale !== 1 && limit === travel && travel >= 0) {
+    const remaining = intervals - Math.log(zoom / now.zoom) / Math.log(scale);
+    const x = sharedPan(step.left, step.right) * prev.zoom / zoom;
+    const y = sharedPan(step.top, step.bottom) * prev.zoom / zoom;
+    if (x || y) {
+      pan = {
+        view: {
+          left: view.left + step.left * limit, right: view.right + step.right * limit,
+          top: view.top + step.top * limit, bottom: view.bottom + step.bottom * limit,
+        },
+        step: { left: x, right: x, top: y, bottom: y },
+        limit: Math.min(remaining,
+          x ? (width - dx * limit) / Math.abs(x) : Infinity,
+          y ? (height - dy * limit) / Math.abs(y) : Infinity,
+        ),
+      };
+    }
+  }
+  if (!(limit > 0) && !pan) return [];
 
   const best: { id: string; entry: number }[] = [];
   for (const frame of frames) {
     if (overlaps(view, frame) || !(frame.left < frame.right && frame.top < frame.bottom)) continue;
-    const entry = firstEntry(view, step, frame, limit);
+    let entry = firstEntry(view, step, frame, limit);
+    if (entry === Infinity && pan) entry = limit + firstEntry(pan.view, pan.step, frame, pan.limit);
     if (entry === Infinity) continue;
     let index = best.length;
     while (index && entry < best[index - 1].entry) index--;

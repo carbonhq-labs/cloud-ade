@@ -58,6 +58,32 @@ describe("predictPreviews", () => {
     expect(predictPreviews([start, next], viewport, frames)).toEqual(["ahead"]);
   });
 
+  it.each([
+    { zoom: 15, dy: -5, left: 80 },
+    { zoom: 0.053, dy: 5, left: 22000 },
+  ])("keeps panning when a pinch from $zoom hits a zoom limit", ({ zoom, dy, left }) => {
+    const from = sample(0, 0, 0, zoom);
+    const move = (view: PreviewSample) => {
+      const pan = { dx: 80, dy: 0, zoom: false, x: 0, y: 0 };
+      return pinch({ ...foldWheel(view, [pan], 0.05, 16), timeMs: view.timeMs }, dy);
+    };
+    const now = move(from);
+    const later = move(move(now));
+    const right = (viewport.width - now.x) / now.zoom;
+    expect(right).toBeLessThan(left);
+    expect((viewport.width - later.x) / later.zoom).toBeGreaterThan(left);
+    const frames = [frame("past", right + viewport.width / now.zoom, 10, 1), frame("ahead", left, 10, 1)];
+    expect(predictPreviews([from, now], viewport, frames)).toEqual(["ahead"]);
+  });
+
+  it("uses only the remaining screen of pan when the latest step already hit the clamp", () => {
+    const from = sample(0, 0, 0, 0.051);
+    const now = pinch(sample(300, 0, 0, from.zoom), 10);
+    const left = -now.x / now.zoom;
+    const frames = [frame("too far", left - 20100), frame("later", left - 19000), frame("next", left - 100)];
+    expect(predictPreviews([from, now], viewport, frames)).toEqual(["next", "later"]);
+  });
+
   it("stops the zoom forecast at the editor's minimum zoom", () => {
     const from = sample(0, 0, 0, 0.06);
     const out = pinch(from, 10);
