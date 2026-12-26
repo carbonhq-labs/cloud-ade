@@ -272,7 +272,7 @@ function Demo() {
     <TooltipProvider>
       <div className="app-shell flex h-screen flex-col bg-background">
         <div className="flex items-center gap-2 border-b border-border px-3 py-2 text-ui">
-          <strong>Canvas on UI SDK</strong>
+          <strong className="shrink-0">Canvas on UI SDK</strong>
           <span className="truncate text-muted-foreground">V H F R T C · Space-drag pans · ⌘Z · ⌘D · Delete</span>
           {open ? <Status /> : <span className="ml-auto text-muted-foreground">closed</span>}
           <Button size="sm" variant="outline" onClick={() => void disk.edit(moveNote, true)}>

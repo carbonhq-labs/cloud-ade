@@ -49,6 +49,8 @@ it("refuses imports into frames that have moved to a different page", async () =
   const doc = session.get().doc;
   await expect(session.importLayers(page.id, frame.id, [newLayer("Text", page.id, frame.id, 0, 0)]))
     .rejects.toThrow(/destination/);
+  await expect(session.importLayers(page.id, null, [newLayer("Text", page.id, null, 0, 0), newLayer("Text", page.id, frame.id, 0, 0)]))
+    .rejects.toThrow(/destination/);
   expect(session.get().doc).toBe(doc);
 });
 

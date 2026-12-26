@@ -33,7 +33,7 @@ it("goes on editing a text when a component nobody entered grabs focus", async (
   document.body.innerHTML = '<div class="cs-board"><div></div><iframe inert srcdoc="<p>"></iframe></div>';
   const frame = document.querySelector("iframe")!;
   const leave = vi.fn(), write = vi.fn();
-  const api = { attach: () => () => {}, leave, write } as unknown as CanvasSdkApi;
+  const api = { attach: () => () => {}, holdStart: () => {}, leave, write } as unknown as CanvasSdkApi;
   const root = createRoot(document.querySelector(".cs-board > div")!);
   await act(async () => root.render(<LayerNode layer={layer} doc={doc} childMap={new Map([[null, [layer]]])} editing={layer.id} api={api} />));
   const text = document.querySelector<HTMLElement>(".cs-text")!;

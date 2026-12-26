@@ -3,7 +3,7 @@ import { boardLayerStyle, newLayer, readDocument, type Document, type Layer } fr
 import { exportSvg } from "../svgExport";
 import { withBoxes } from "./doc";
 import { paintBounds } from "./paintBounds";
-import { boardAngle, flipSelection, localResize, parentTransform, snapProportionally, withDimension } from "./transform";
+import { boardAngle, flipSelection, localResize, outgrows, parentTransform, snapProportionally, withDimension } from "./transform";
 
 function documentWith(...elements: Layer[]): Document {
   return { version: 1, pages: [{ id: "p", name: "Page", background: "#fff" }], elements, tokens: [] };
@@ -124,4 +124,21 @@ it("reads a rotate of none as no turn, and a flip leaves it", () => {
   expect(readDocument(JSON.stringify(documentWith(none))).elements[0].style.rotate).toBe("none");
   const once = flipSelection(documentWith(none), [none.id], true, boxes);
   expect(flipSelection(once, [none.id], true, boxes).elements).toEqual([none]);
+});
+
+it("calls a layer larger than a frame only where it is both wider and taller, along the frame's own sides", () => {
+  const box = (width: number, height: number) => ({ style: { width: width + "px", height: height + "px" } });
+  const turn = (angle: number, x = 1) => ({ x, y: 1, angle });
+  expect(outgrows(box(81, 53), { width: 80, height: 52 })).toBe(true);
+  expect(outgrows(box(80, 52), { width: 80, height: 52 })).toBe(false);
+  expect(outgrows(box(900, 52), { width: 80, height: 52 })).toBe(false);
+  expect(outgrows(box(80, 900), { width: 80, height: 52 })).toBe(false);
+  // Turned a quarter, the layer's height runs along the frame's width.
+  expect(outgrows(box(80, 52), { width: 60, height: 40 }, turn(90))).toBe(false);
+  expect(outgrows(box(80, 52), { width: 45, height: 70 }, turn(-90, -1))).toBe(true);
+  expect(outgrows(box(80, 52), { width: 80, height: 52 }, turn(180))).toBe(false);
+  // A path counts by its own points: a line along a frame's side is only long.
+  const line = { ...box(100, 100), path: { d: "M0 0 L100 100", width: 100, height: 100, fillRule: "nonzero" as const } };
+  expect(outgrows(line, { width: 50, height: 50 })).toBe(true);
+  expect(outgrows(line, { width: 50, height: 50 }, turn(45))).toBe(false);
 });

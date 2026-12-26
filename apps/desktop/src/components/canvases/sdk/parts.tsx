@@ -1,5 +1,5 @@
 import { shortcutCaps } from "@/lib/platform";
-import { createContext, memo, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type MutableRefObject, type ReactNode, type RefObject } from "react";
+import { createContext, memo, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type MutableRefObject, type ReactNode, type RefObject } from "react";
 import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import { Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator } from "@ui-sdk/react/toolbar";
 import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle";
@@ -543,11 +543,18 @@ function Board({ file }: { file: CanvasFile }) {
     return warmRoots(warm, reactRoots, inView, (id, limit) => (running.has(id) ? countLayers(children, id, limit) : Infinity));
   }, [warm, reactRoots, inView, children, doc, frames.statuses]);
   if (nextWarm !== warm) setWarm(nextWarm);
+  // A frame being drawn in is measured on release, however far the view went by then. Named only once
+  // it is out of view, so a press and the moves after it render nothing.
+  const drawingIn = useSyncExternalStore(api.drawingIn.subscribe, () => {
+    const root = api.drawingIn.get();
+    return root && !inView.has(root) ? root : null;
+  });
   const drawn = useMemo(() => {
     const kept = new Set((editing ? [...selected, editing] : selected).map(id => ancestorsOf(doc, id).at(-1) ?? id));
     for (const id of nextWarm) kept.add(id);
+    if (drawingIn) kept.add(drawingIn);
     return (children.get(null) ?? []).filter((l) => inView.has(l.id) || kept.has(l.id));
-  }, [children, doc, inView, selected, editing, nextWarm]);
+  }, [children, doc, inView, selected, editing, nextWarm, drawingIn]);
   const placed = useMemo(() => {
     const ids = new Set(drawn.map((l) => l.id));
     return steady.places ? steady.layers.filter((l) => ids.has(l.id)) : drawn;
@@ -1000,6 +1007,10 @@ function TextBody({ layer, editing, api }: { layer: Layer; editing: boolean; api
   // The layer as typed so far; the DOM is the browser's while editing, so React stays out of it.
   const typed = useRef<Layer | null>(null);
   const asked = useRef(false);
+  // Before paint both ways: it goes in the commit that draws the text where the edit put it.
+  useLayoutEffect(() => {
+    if (editing) return api?.holdStart(ref.current!.parentElement!, layer);
+  }, [editing, api, layer]);
   useEffect(() => {
     const el = ref.current;
     if (!editing || !el) return;

@@ -49,8 +49,10 @@ export function useCanvasTransfer({
   // Which elements are the board and the layers list, since each editor draws its own. A locked
   // surface takes nothing in, so an agent's preview never gets a layer written under it. A layer it
   // `holds` takes nothing in either, and what is pasted lands beside it. A frame's children start
-  // inside its border, which `borderOf` measures.
-  surface: { board: string; layers: string; locked?: boolean; holds?: (id: string) => boolean; borderOf: (frame: string) => { t: number; r: number; b: number; l: number } };
+  // inside its border, which `borderOf` measures. `hostsAt` answers the frames a file dropped at a
+  // point of the screen may go into, and `settle` puts a layer placed on the page into one it fits.
+  surface: { board: string; layers: string; locked?: boolean; holds?: (id: string) => boolean; borderOf: (frame: string) => { t: number; r: number; b: number; l: number };
+    hostsAt: (board: Element, x: number, y: number) => string[]; settle: (hosts: string[], layer: Layer) => Layer };
 }) {
   const [notice, setNotice] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -66,7 +68,9 @@ export function useCanvasTransfer({
     const board = (point?.board ?? root.current?.querySelector(surface.board))?.getBoundingClientRect();
     if (!page || !board || !sources.length || surface.locked) return;
     const view = camera.latest(),
-      parent = !point && selected?.kind === "Frame" && !(doc && isLocked(doc, selected.id)) && !surface.holds?.(selected.id) ? selected : undefined;
+      parent = !point && selected?.kind === "Frame" && !selected.group && !(doc && isLocked(doc, selected.id)) && !surface.holds?.(selected.id) ? selected : undefined;
+    // Asked before the files are read, as the drop's own place is.
+    const hosts = (point ? surface.hostsAt(point.board, point.x, point.y) : []).filter((id) => !surface.holds?.(id));
     const parentElement =
       parent && root.current?.querySelector<HTMLElement>(`[data-layer="${CSS.escape(parent.id)}"]`);
     const border = parent && surface.borderOf(parent.id);
@@ -93,6 +97,7 @@ export function useCanvasTransfer({
             parseFloat(frame.style[size]) / 2;
         frame[axis] += i * 16;
       }
+      if (hosts.length) data.layers[0] = surface.settle(hosts, frame);
     });
     await session.importLayers(page, parent?.id ?? null, batch.flatMap(b => b.layers));
     if (active.current !== context) return;

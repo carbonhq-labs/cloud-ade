@@ -2,7 +2,6 @@ import { useContext, useEffect, useMemo, useRef, type RefObject } from "react";
 import { VectorEdit } from "../vectorEditState";
 import type { Document, Layer } from "@/components/canvases/document";
 import { VectorOverlay, type Tool as BoardTool, type VectorControls } from "../VectorOverlay";
-import { layerOrientation } from "../canvasCamera";
 import type { CanvasSdkApi } from "./parts";
 import { typing, type Tool } from "./primitive";
 import { soleLayer } from "./doc";
@@ -59,19 +58,16 @@ export function VectorTools({
       const { tool, pointEditing } = latest.current;
       if (!pointEditing && tool !== "Pen" && tool !== "Pencil") return;
       const hit = layerAt(e.target);
-      const parent = hit?.kind === "Frame" ? hit : latest.current.doc.elements.find((l) => l.id === hit?.parent);
-      const transform = new DOMMatrix();
-      const frame = parent && api.frameOf(parent.id);
-      const parentEl = parent && el.querySelector<HTMLElement>(`[data-layer="${CSS.escape(parent.id)}"]`);
-      if (frame && parentEl) {
-        // `clientLeft` rounds a border to whole pixels.
-        const { l, t } = api.borderOf(parent.id);
-        transform.translateSelf(frame.left + frame.width / 2, frame.top + frame.height / 2)
-          .multiplySelf(layerOrientation(parentEl))
-          .translateSelf(l - frame.width / 2, t - frame.height / 2);
-      }
+      const hosts = () => [...api.hostsAt(el, e.clientX, e.clientY), null].map((parent) => {
+        const transform = new DOMMatrix();
+        if (!parent) return { parent, transform };
+        const { origin, turn } = api.insideOf(parent);
+        transform.translateSelf(origin.x, origin.y);
+        if (turn) transform.rotateSelf(turn.angle).scaleSelf(turn.x, turn.y);
+        return { parent, transform, size: api.sizeOf(parent) };
+      });
       const event = e as unknown as Parameters<VectorControls["down"]>[0];
-      if (controls.current?.down(event, parent?.id ?? null, transform, hit)) {
+      if (controls.current?.down(event, hosts, hit)) {
         e.stopPropagation();
         e.preventDefault();
       }
