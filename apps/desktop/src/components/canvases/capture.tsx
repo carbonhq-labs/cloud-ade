@@ -8,7 +8,7 @@ import { ReactFrame } from "./ReactFrame";
 import { createFrameStatuses, FrameStatuses } from "./reactStatus";
 import { segments, spanStyle } from "./textRuns.js";
 import { redrawShadows } from "./pdfShadows";
-import { pictureRoom } from "./pictureRoom";
+import { fullEffort, pictureOf } from "./pictureRoom";
 import { VectorShape } from "./VectorShape";
 
 type Selection = { id?: string; layers?: string[]; page?: string; format?: string; scale: number };
@@ -142,6 +142,7 @@ export async function prepare(doc: Document, board: HTMLElement, group: string, 
     }
   }
   const unit = png ? 1 : pxPerPt;
+  const effort = fullEffort();
   let width = 0, height = 0, pixels = 0;
   for (const [index, path] of paths.entries()) {
     const selected = path[path.length - 1];
@@ -173,21 +174,25 @@ export async function prepare(doc: Document, board: HTMLElement, group: string, 
     Object.assign(scene.style, { visibility: "hidden", position: "absolute" });
     await mount(scene, onPage(tree), pending);
     const target = scene.querySelector<HTMLElement>(`[data-layer="${CSS.escape(selected.id)}"]`)!;
-    const rect = target.getBoundingClientRect(), origin = page.getBoundingClientRect();
-    const room = pictureRoom(scene, target);
+    const { x, y, width: across, height: down, room, spare } = pictureOf(scene, target, effort);
     if (!png) {
       printText(scene);
       redrawShadows(scene);
     }
     // Whole pixels of room, so the layer itself is drawn as it would be with none.
-    const pixel = (size: number) => Math.ceil(size * scale - 0.02);
+    const pixel = (size: number) => Math.ceil(size * scale - spare);
     const left = pixel(room.left), top = pixel(room.top);
-    width = left + (room.right ? pixel(rect.width + room.right) : Math.ceil(rect.width * scale));
-    height = top + (room.bottom ? pixel(rect.height + room.bottom) : Math.ceil(rect.height * scale));
-    if (!(width > 0 && height > 0 && width <= 16384 && height <= 16384 && width * height <= 64_000_000)) throw Error(`Invalid export dimensions: ${width}×${height}${left || top || room.right || room.bottom ? ", with what shows outside the layer" : ""}`);
+    width = left + pixel(across + room.right);
+    height = top + pixel(down + room.bottom);
+    if (!(width > 0 && height > 0)) throw Error("Invalid export dimensions");
+    if (width > 16384 || height > 16384 || width * height > 64_000_000) {
+      const grew = left || top || room.right || room.bottom;
+      throw Error(`Invalid export dimensions: ${width}×${height}${grew ? ", with what shows outside the layer" : ""}. ` +
+        `A picture holds 16384 pixels a side and 64 megapixels. Lower the scale${grew ? ", or set overflow=hidden on the frame to leave out what sticks out of it" : ""}.`);
+    }
     pixels += width * height;
     if (pixels > 256_000_000) throw Error("Export exceeds 256 megapixels. Reduce the scale or export fewer pages.");
-    Object.assign(scene.style, { transformOrigin: "0 0", transform: `translate(${left * unit}px,${top * unit}px) scale(${scale * unit}) translate(${origin.x - rect.x}px,${origin.y - rect.y}px)` });
+    Object.assign(scene.style, { transformOrigin: "0 0", transform: `translate(${left * unit}px,${top * unit}px) scale(${scale * unit}) translate(${-x}px,${-y}px)` });
     Object.assign(page.style, { width: width * unit + "px", height: height * unit + "px", page: "canvas"+index });
     sheet.sheet!.insertRule(`@page canvas${index} {size:${width}${png ? "px" : "pt"} ${height}${png ? "px" : "pt"};margin:0}`);
   }

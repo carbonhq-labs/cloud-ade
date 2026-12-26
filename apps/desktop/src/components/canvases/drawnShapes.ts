@@ -13,14 +13,23 @@ export const dot = (x: number, y: number, r = 0): Dot => ({ x, y, a: 0, b: 0, c:
 
 /** A box with elliptical corners, given as `cornerRadii` gives them. */
 export function boxShape({ left, top, right, bottom }: Edges, corners?: Point[]): Shape {
-  const [tl, tr, br, bl] = corners ?? [[0, 0], [0, 0], [0, 0], [0, 0]];
-  const corner = (x: number, y: number, [h, v]: Point): Dot => ({ x, y, a: h, b: 0, c: 0, d: v, r: 0 });
-  return [
-    corner(left + tl[0], top + tl[1], tl), corner(right - tr[0], top + tr[1], tr),
-    corner(right - br[0], bottom - br[1], br), corner(left + bl[0], bottom - bl[1], bl),
-  ];
+  const radii = corners ?? [[0, 0], [0, 0], [0, 0], [0, 0]];
+  const even = radii.every(([h, v]) => h === radii[0][0] && v === radii[0][1]);
+  return radii.flatMap(([h, v], i) => {
+    const across = i === 0 || i === 3 ? -1 : 1, down = i < 2 ? -1 : 1;
+    const x = across < 0 ? left + h : right - h, y = down < 0 ? top + v : bottom - v;
+    // Where the corners match, a whole ellipse stays inside the box. A corner of its own size may reach far past it.
+    if (even || !h || !v) return [{ x, y, a: h, b: 0, c: 0, d: v, r: 0 }];
+    // Points within a hundredth of a pixel of the arc, the two that touch the box exact.
+    const steps = Math.ceil(5.6 * Math.sqrt(Math.max(h, v, 1)));
+    return Array.from({ length: steps + 1 }, (_, k) => {
+      const angle = (k / steps) * (Math.PI / 2);
+      return dot(x + across * h * (k === steps ? 0 : Math.cos(angle)), y + down * v * Math.sin(angle));
+    });
+  });
 }
 
+/** The convex hull of points. */
 export function hull(points: Point[]): Shape {
   const sorted = [...points].sort((p, q) => p[1] - q[1] || p[0] - q[0]);
   return [1, -1].flatMap((way) => {
@@ -50,6 +59,11 @@ export function transformed(shape: Shape, [a, b, c, d, e, f]: Matrix): Shape {
 
 export const multiply = ([a, b, c, d, e, f]: Matrix, [g, h, i, j, k, l]: Matrix): Matrix =>
   [a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j, a * k + c * l + e, b * k + d * l + f];
+
+export function inverse([a, b, c, d, e, f]: Matrix): Matrix {
+  const by = 1 / (a * d - b * c);
+  return [d * by, -b * by, -c * by, a * by, (c * f - d * e) * by, (b * e - a * f) * by];
+}
 
 export function edgesOf(shapes: Shape[]): Edges {
   const edges = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
