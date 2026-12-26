@@ -600,11 +600,13 @@ async fn restore_as(
     let log = prepare_log(&id, &mut checkpoint.history)?;
     let root = Path::new(project);
     if in_place {
-        ensure!(
-            !cfg!(feature = "desktop")
-                && root == std::env::home_dir().context(CONFLICT)?.join("project"),
-            "{CONFLICT}"
-        );
+        ensure!(!cfg!(feature = "desktop"), "{CONFLICT}");
+        // Projects are recorded by real path, so a home behind a link is resolved to match one.
+        let home = fs::canonicalize(std::env::home_dir().context(CONFLICT)?)
+            .await
+            .context(CONFLICT)?;
+        let home = crate::paths::plain_path(home.to_str().context(CONFLICT)?);
+        ensure!(root == Path::new(&home).join("project"), "{CONFLICT}");
     }
     ensure!(target(project).await? == checkpoint.head, "{CONFLICT}");
     checkout_root(project)?;
@@ -731,6 +733,66 @@ mod tests {
         assert!(!serde_json::to_string(&clean).unwrap().contains("private"));
     }
 
+    /// Runs one test again in a process of its own, since `HOME` is shared by every test here.
+    /// False unless that test ran and passed: a name matching nothing also exits cleanly.
+    #[cfg(all(unix, not(feature = "desktop")))]
+    fn rerun(test: &str, home: &Path) -> Result<bool> {
+        let run = std::process::Command::new(std::env::current_exe()?)
+            .args(["--exact", &format!("continuation::managed::tests::{test}")])
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("HOME", home)
+            .env("CARBON_HOME", home.join("carbon"))
+            .env("CARBON_MANAGED_TEST_HOME", home)
+            .output()?;
+        let out = String::from_utf8_lossy(&run.stdout);
+        print!("{out}{}", String::from_utf8_lossy(&run.stderr));
+        Ok(run.status.success() && out.contains("test result: ok. 1 passed;"))
+    }
+
+    #[cfg(all(unix, not(feature = "desktop")))]
+    #[tokio::test]
+    async fn restores_in_place_under_a_linked_home() -> Result<()> {
+        use std::os::unix::fs::symlink;
+        let Some(home) = std::env::var_os("CARBON_MANAGED_TEST_HOME") else {
+            let base = std::env::temp_dir().join(format!("carbon-managed-{}", Uuid::new_v4()));
+            fs::create_dir_all(base.join("real")).await?;
+            symlink(base.join("real"), base.join("home"))?;
+            let passed = rerun("restores_in_place_under_a_linked_home", &base.join("home"))?;
+            fs::remove_dir_all(base).await?;
+            assert!(passed);
+            return Ok(());
+        };
+        let link = Path::new(&home).join("project");
+        let repo = Repository::init(&link)?;
+        let who = git2::Signature::now("Carbon test", "test@example.invalid")?;
+        let tree = repo.find_tree(repo.index()?.write_tree()?)?;
+        repo.commit(Some("HEAD"), &who, &who, "fixture", &tree, &[])?;
+        let real = link.canonicalize()?;
+        assert_ne!(real, link);
+        let cwd = real.to_str().unwrap();
+        crate::projects::add_project(cwd).await?;
+        let sink = Sink::new(|_, _| {});
+        let mut checkpoint = fixture("continue");
+        checkpoint.head = target(cwd).await?;
+        let wire = serde_json::to_value(&checkpoint)?;
+        let restored = restore(cwd, checkpoint, true, sink.clone()).await?;
+        assert_eq!(restored.index_item.cwd, cwd);
+
+        // Only the home folder may sit behind a link, never the project itself.
+        let moved = real.with_file_name("elsewhere");
+        fs::rename(&real, &moved).await?;
+        symlink(&moved, &real)?;
+        let cwd = moved.to_str().unwrap();
+        crate::projects::add_project(cwd).await?;
+        assert!(target(cwd).await.is_ok());
+        for path in [cwd, real.to_str().unwrap()] {
+            let checkpoint = serde_json::from_value(wire.clone())?;
+            assert!(restore(path, checkpoint, true, sink.clone()).await.is_err());
+        }
+        Ok(())
+    }
+
     #[cfg(all(unix, not(feature = "desktop")))]
     #[tokio::test]
     async fn moves_only_reviewed_files_and_dialogue() -> Result<()> {
@@ -738,19 +800,9 @@ mod tests {
         let Some(home) = std::env::var_os("CARBON_MANAGED_TEST_HOME") else {
             let home = std::env::temp_dir().join(format!("carbon-managed-{}", Uuid::new_v4()));
             fs::create_dir(&home).await?;
-            let status = std::process::Command::new(std::env::current_exe()?)
-                .args([
-                    "--exact",
-                    "continuation::managed::tests::moves_only_reviewed_files_and_dialogue",
-                ])
-                .env_clear()
-                .env("PATH", std::env::var_os("PATH").unwrap())
-                .env("HOME", &home)
-                .env("CARBON_HOME", home.join("carbon"))
-                .env("CARBON_MANAGED_TEST_HOME", &home)
-                .status()?;
+            let passed = rerun("moves_only_reviewed_files_and_dialogue", &home)?;
             fs::remove_dir_all(home).await?;
-            assert!(status.success());
+            assert!(passed);
             return Ok(());
         };
         let home = Path::new(&home).canonicalize()?;
