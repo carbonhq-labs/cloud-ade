@@ -1447,6 +1447,23 @@ async fn listing_tabs_does_not_claim_the_readers_page() {
 #[cfg(test)]
 #[tokio::test]
 #[ignore = "requires Carbon's installed Chromium runtime"]
+async fn snapshot_cuts_before_an_emoji_and_leaves_what_fits() {
+    use carbon_proto::BrowserAction::{Eval, Snapshot, TabNew};
+    let session = uuid::Uuid::now_v7().to_string();
+    let run = |action| automation::run(&session, action, false);
+    run(TabNew { url: None }).await.unwrap();
+    let js = "document.body.innerHTML = '<button></button><button></button><input>'; const [long, own] = document.querySelectorAll('button'); \
+        long.textContent = 'a'.repeat(79) + '😀'; own.textContent = 'own \\ud83d'; document.querySelector('input').value = 'b'.repeat(59) + '😀'";
+    run(Eval { js: js.into() }).await.unwrap();
+    let (text, _) = run(Snapshot { interactive: true, compact: false, selector: None }).await.unwrap();
+    close_session(&session);
+    let named = [format!("button \"{}\"", "a".repeat(79)), "button \"own \u{fffd}\"".into(), format!("value=\"{}\"", "b".repeat(59))];
+    assert!(named.iter().all(|name| text.contains(name)), "{text}");
+}
+
+#[cfg(test)]
+#[tokio::test]
+#[ignore = "requires Carbon's installed Chromium runtime"]
 async fn open_reuses_a_discarded_tab_without_requesting_its_old_page() {
     use axum::{routing::get, Router};
     use carbon_proto::BrowserAction::Open;

@@ -1803,10 +1803,12 @@ const HELPERS_JS: &str = r#"
     return cs.visibility !== 'hidden' && cs.display !== 'none';
   };
   const __text = (s) => (s || '').trim().replace(/\s+/g, ' ');
-  const __name = (el) => __text(el.getAttribute('aria-label')
+  // Never through the middle of an emoji, which the agent would read as U+FFFD.
+  const __cut = (s, n) => s.length > n ? s.slice(0, n).replace(/[\ud800-\udbff]$/, '') : s;
+  const __name = (el) => __cut(__text(el.getAttribute('aria-label')
     || (el.labels && el.labels[0] && el.labels[0].innerText)
     || el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('alt')
-    || el.innerText || el.textContent || el.getAttribute('name')).slice(0, 80);
+    || el.innerText || el.textContent || el.getAttribute('name')), 80);
   const __role = (el) => {
     const r = el.getAttribute('role');
     if (r) return r;
@@ -1891,7 +1893,7 @@ const HELPERS_JS: &str = r#"
       el.setAttribute('data-carbon-ref', ref);
       let line = '@' + ref + ' ' + r + ' "' + label + '"';
       if (r === 'link' && el.href) line += ' → ' + el.href;
-      if ((r === 'textbox' || r === 'combobox') && 'value' in el && el.value && el.type !== 'password' && !el.hasAttribute('data-carbon-secret')) line += ' value="' + String(el.value).slice(0, 60) + '"';
+      if ((r === 'textbox' || r === 'combobox') && 'value' in el && el.value && el.type !== 'password' && !el.hasAttribute('data-carbon-secret')) line += ' value="' + __cut(String(el.value), 60) + '"';
       if (r === 'checkbox' || r === 'radio' || r === 'switch') line += (el.checked || el.getAttribute('aria-checked') === 'true') ? ' [checked]' : ' [ ]';
       if (el.disabled) line += ' [disabled]';
       lines.push(line);

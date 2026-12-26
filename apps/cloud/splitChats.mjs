@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { chatSpend } from "./carbon.mjs";
-import { now, requireThat } from "./plans.mjs";
+import { cut, now, requireThat } from "./plans.mjs";
 
 export const chatSchema = `CREATE TABLE IF NOT EXISTS split_chats(
   machine TEXT PRIMARY KEY REFERENCES machines ON DELETE CASCADE, payload BYTEA NOT NULL
@@ -17,7 +17,7 @@ export function splitChats(store, secret) {
     for (const { role, text } of chat.messages.toReversed()) {
       if (!["assistant","user","system"].includes(role) || typeof text !== "string") continue;
       if (remaining <= 0 || messages.length >= 60) break;
-      messages.unshift({ role, text: text.length > remaining ? text.slice(0, remaining) + "…" : text });
+      messages.unshift({ role, text: text.length > remaining ? cut(text, remaining) + "…" : text });
       remaining -= text.length;
     }
     const spend = chatSpend(chat.spend);

@@ -170,7 +170,7 @@ const signsIn = () => {
 };
 if (request.action === 'prepare') {
   window.__carbonSecretDocument ??= nonce;
-  return {ok:true,document:window.__carbonSecretDocument,url:location.href,form:fingerprint,label:(button.innerText || button.value || button.getAttribute('aria-label') || '').trim().slice(0,160),login:agrees(loginKind()),signsIn:signsIn()};
+  return {ok:true,document:window.__carbonSecretDocument,url:location.href,form:fingerprint,label:(button.innerText || button.value || button.getAttribute('aria-label') || '').trim().slice(0,160).replace(/[\ud800-\udbff]$/, ''),login:agrees(loginKind()),signsIn:signsIn()};
 }
 if (request.alone && !signsIn()) return {ok:false};
 if (request.login && loginKind() !== prepared.login) return {ok:false};
