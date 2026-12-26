@@ -304,6 +304,7 @@ function pen(outer, sides) {
   return [inset(outer, Array(4).fill(width / 2)), { stroke: color, "stroke-width": width }];
 }
 
+const dashed = (side) => side.width > 0 && ["dashed", "dotted"].includes(side.style);
 const painted = (sides) => sides.some((side) => side.width > 0 && side.rgba?.[3] !== 0);
 
 /** Every line as `[tag, attributes]`, bottom first. */
@@ -346,8 +347,9 @@ export function strokePlan(strokes, { width, height }) {
     border: lines(outer, sides),
     stroke: null,
     outline: [],
-    reach: painted(sides) ? outer : null,
-    dashed: [...sides, ...(outline ? [outline] : [])].some((side) => side.width && ["dashed", "dotted"].includes(side.style)),
+    reaches: painted(sides) ? [outer] : [],
+    dashed: [...sides, ...(outline ? [outline] : [])].some(dashed),
+    uneven: outer.corners.some(([h]) => h) && sides.some(dashed) && new Set(sides.map((side) => side.width).filter(Boolean)).size > 1,
     automatic: strokes.outline?.style === "auto" && strokes.outline.width > 0,
   };
   const stroked = hides && bordered && pen(outer, sides);
@@ -358,8 +360,9 @@ export function strokePlan(strokes, { width, height }) {
     // Moved in too far, an outline closes on itself and stays two lines thick.
     const by = [height, width, height, width].map((size) => -Math.max(out, outline.width - size / 2));
     const around = inset(outer, by);
+    plan.closed = outline.width - Math.min(width, height) / 2 > out;
     plan.outline = lines(around, Array(4).fill(outline));
-    if (plan.outline.length && out > 0) plan.reach = around;
+    if (plan.outline.length) plan.reaches.push(around);
   }
   return plan;
 }

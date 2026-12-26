@@ -189,7 +189,7 @@ export function exportSvg(doc, layerId, measured, warnings = new Set()) {
     }
     if (style.scale) matrix = compose(matrix, [sx, 0, 0, sy, sx < 0 ? w : 0, sy < 0 ? h : 0]);
     const hidden = ["hidden", "collapse"].includes(style.visibility ?? (within.hidden ? "hidden" : "visible"));
-    if (plan?.reach && !hidden) reaches.push(overlap(extent(matrix, plan.reach), within.clip));
+    if (plan && !hidden) for (const box of plan.reaches) reaches.push(overlap(extent(matrix, box), within.clip));
     const clips = style.overflow === "hidden";
     const inside = { matrix, hidden, clip: clips ? overlap(extent(matrix, area), within.clip) : within.clip };
     const shadow = effect("Shadow");
@@ -268,6 +268,9 @@ export function exportSvg(doc, layerId, measured, warnings = new Set()) {
   /** A layer with a border or an outline, whose fill, border and outline can each need a shape. */
   function drawLined(layer, box, plan, { style, fill, f, fillAttrs, common, area, inside }) {
     if (plan.dashed && box.strokes?.webkit) warnings.add("Dashes and dots are spaced as in a PNG export, which differs from this board");
+    else if (plan.uneven) warnings.add("Dashes around rounded corners can shift where the sides differ in width");
+    if (common.filter && !fill && layer.kind !== "Video") warnings.add("The shadow of a layer with no fill is drawn from its border alone");
+    if (plan.closed && box.strokes?.webkit) warnings.add("Outlines moved in past the middle are drawn as in a PNG export, which differs from this board");
     if (plan.automatic) warnings.add("Automatic outlines are drawn solid");
     const parts = [];
     const { padding } = plan, translate = padding.x || padding.y ? `translate(${padding.x} ${padding.y})` : undefined;
@@ -306,7 +309,8 @@ export function exportSvg(doc, layerId, measured, warnings = new Set()) {
       contents = element("g", { "clip-path": "url(#" + id + ")" }, contents);
     }
     const total = parts.length + plan.outline.length;
-    if (total === 1 && !contents) {
+    // A shadow is the box's, so an outline that is alone here must not take its filter.
+    if (total === 1 && !contents && (parts.length || !common.filter)) {
       const [tag, attributes, body] = [...parts, ...plan.outline][0];
       return element(tag, { ...common, ...attributes, transform: [common.transform, attributes.transform].filter(Boolean).join(" ") }, body);
     }

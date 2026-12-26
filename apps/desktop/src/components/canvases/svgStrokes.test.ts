@@ -44,6 +44,9 @@ describe("borders and outlines in an SVG export", () => {
     group.style.overflow = "hidden";
     expect(viewBox(svg(group, child))).toBe("0 0 90 60");
   });
+  it("grows for an outline that closes on itself past a small layer's edge", () => {
+    expect(viewBox(svg(frame([outline({ width: "20px", offset: "-30px" })], { width: "10px", height: "60px" })))).toBe("-15 0 40 60");
+  });
   it("turns an outline's room with the layer", () => {
     const [x, y, width, height] = viewBox(svg(frame([outline()], { rotate: "90deg" }))).split(" ").map(Number);
     expect([x, y, width, height]).toEqual([9, -21, 72, 102]);
@@ -104,15 +107,28 @@ describe("borders and outlines in an SVG export", () => {
     const markup = svg(frame([fill, border({ width: "40px" }), outline(), effect("Shadow", { x: "0px", y: "4px", blur: "12px" })], { width: "100px", height: "100px" }));
     expect(markup).toContain('filterUnits="userSpaceOnUse" x="-18" y="-14" width="136" height="136"');
     expect(markup).toMatch(/<g filter="[^"]+"><rect[^>]+><\/g><rect[^>]+stroke="#2040d0"/);
+    // With nothing but an outline to draw, the shadow has no box to follow.
+    expect(svg(frame([outline({ width: "20px" }), effect("Shadow", {})])).split("</defs>")[1]).not.toContain("filter=");
   });
   it("names what it can't show", () => {
-    const warned = (...effects: Layer["effects"]) => {
-      const layer = frame(effects), warnings = new Set<string>();
+    const warnedOn = (style: Record<string, string>, ...effects: Layer["effects"]) => {
+      const layer = frame(effects, style), warnings = new Set<string>();
       exportSvg(saved(layer), layer.id, undefined, warnings);
       return [...warnings];
     };
+    const warned = (...effects: Layer["effects"]) => warnedOn({}, ...effects);
     expect(warned(border(), outline({ style: "dashed" }))).toEqual([]);
+    const small = frame([outline({ offset: "-40px" })]), mac = new Set<string>(), read = { width: 6, style: "solid", color: "#2040d0", rgba: [32, 64, 208, 1] };
+    const strokes = { sides: Array(4).fill({ ...read, width: 0 }), outline: { ...read, offset: -40 }, corners: Array(4).fill([0, 0]), webkit: true };
+    exportSvg(saved(small), small.id, new Map([[small.id, { x: 0, y: 0, width: 90, height: 60, strokes }]]), mac);
+    expect([...mac]).toEqual(["Outlines moved in past the middle are drawn as in a PNG export, which differs from this board"]);
     expect(warned(outline({ style: "auto" }))).toEqual(["Automatic outlines are drawn solid"]);
+    const uneven = "Dashes around rounded corners can shift where the sides differ in width";
+    expect(warned(border({ style: "dashed", sides: "Top" }), border({ width: "4px" }))).toEqual([]);
+    expect(warnedOn({ borderRadius: "16px" }, border({ style: "dashed", sides: "Top" }), border({ width: "4px" }))).toEqual([uneven]);
+    expect(warnedOn({ borderRadius: "16px" }, border({ style: "dashed" }))).toEqual([]);
+    expect(warned(border(), effect("Shadow", {}))).toEqual(["The shadow of a layer with no fill is drawn from its border alone"]);
+    expect(warned(fill, border(), effect("Shadow", {}))).toEqual([]);
     const image = effect("Fill", { type: "Image", image: "data:image/png;base64,AA==", fit: "cover" });
     expect(warned(image, border())).toEqual([]);
     expect(warned(image, border({ style: "double" }))).toEqual(["Image fills stop at the inner edge of a see-through border"]);

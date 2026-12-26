@@ -4992,6 +4992,7 @@ var CanvasAgent = (function(exports) {
 			"stroke-width": width
 		}];
 	}
+	var dashed = (side) => side.width > 0 && ["dashed", "dotted"].includes(side.style);
 	var painted = (sides) => sides.some((side) => side.width > 0 && side.rgba?.[3] !== 0);
 	/** Every line as `[tag, attributes]`, bottom first. */
 	function lines(outer, sides) {
@@ -5036,8 +5037,9 @@ var CanvasAgent = (function(exports) {
 			border: lines(outer, sides),
 			stroke: null,
 			outline: [],
-			reach: painted(sides) ? outer : null,
-			dashed: [...sides, ...outline ? [outline] : []].some((side) => side.width && ["dashed", "dotted"].includes(side.style)),
+			reaches: painted(sides) ? [outer] : [],
+			dashed: [...sides, ...outline ? [outline] : []].some(dashed),
+			uneven: outer.corners.some(([h]) => h) && sides.some(dashed) && new Set(sides.map((side) => side.width).filter(Boolean)).size > 1,
 			automatic: strokes.outline?.style === "auto" && strokes.outline.width > 0
 		};
 		const stroked = hides && bordered && pen(outer, sides);
@@ -5054,8 +5056,9 @@ var CanvasAgent = (function(exports) {
 				height,
 				width
 			].map((size) => -Math.max(out, outline.width - size / 2)));
+			plan.closed = outline.width - Math.min(width, height) / 2 > out;
 			plan.outline = lines(around, Array(4).fill(outline));
-			if (plan.outline.length && out > 0) plan.reach = around;
+			if (plan.outline.length) plan.reaches.push(around);
 		}
 		return plan;
 	}
@@ -5525,7 +5528,7 @@ var CanvasAgent = (function(exports) {
 				sy < 0 ? h : 0
 			]);
 			const hidden = ["hidden", "collapse"].includes(style.visibility ?? (within.hidden ? "hidden" : "visible"));
-			if (plan?.reach && !hidden) reaches.push(overlap(extent(matrix, plan.reach), within.clip));
+			if (plan && !hidden) for (const box of plan.reaches) reaches.push(overlap(extent(matrix, box), within.clip));
 			const clips = style.overflow === "hidden";
 			const inside = {
 				matrix,
@@ -5632,6 +5635,9 @@ var CanvasAgent = (function(exports) {
 		/** A layer with a border or an outline, whose fill, border and outline can each need a shape. */
 		function drawLined(layer, box, plan, { style, fill, f, fillAttrs, common, area, inside }) {
 			if (plan.dashed && box.strokes?.webkit) warnings.add("Dashes and dots are spaced as in a PNG export, which differs from this board");
+			else if (plan.uneven) warnings.add("Dashes around rounded corners can shift where the sides differ in width");
+			if (common.filter && !fill && layer.kind !== "Video") warnings.add("The shadow of a layer with no fill is drawn from its border alone");
+			if (plan.closed && box.strokes?.webkit) warnings.add("Outlines moved in past the middle are drawn as in a PNG export, which differs from this board");
 			if (plan.automatic) warnings.add("Automatic outlines are drawn solid");
 			const parts = [];
 			const { padding } = plan, translate = padding.x || padding.y ? `translate(${padding.x} ${padding.y})` : void 0;
@@ -5711,7 +5717,7 @@ var CanvasAgent = (function(exports) {
 				defs.push(element("clipPath", { id }, element(...shape(padding))));
 				contents = element("g", { "clip-path": "url(#" + id + ")" }, contents);
 			}
-			if (parts.length + plan.outline.length === 1 && !contents) {
+			if (parts.length + plan.outline.length === 1 && !contents && (parts.length || !common.filter)) {
 				const [tag, attributes, body] = [...parts, ...plan.outline][0];
 				return element(tag, {
 					...common,
@@ -32846,21 +32852,21 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		return wraps;
 	}
 	/** Colors other programs and an SVG import read as they are written. */
-	var portable = /^(?:#[\da-f]{3,8}|(?!currentcolor$)[a-z]+|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([a-z\d.%+ /,-]+\))$/i;
-	/** A layer's border, outline and corners as the browser draws them: units, `thick` and rounding settled. */
-	function strokesOf(node, layer, doc) {
-		const color = boardLayerStyle(layer, doc.tokens, false).color;
-		if (color) node.style.color = color;
-		const css = getComputedStyle(node), { width, height } = node.getBoundingClientRect();
-		const probe = node.ownerDocument.createElement("span");
-		function channels(value) {
+	var portable = /^(?!.*currentcolor)(?:#[\da-f]{3,8}|[a-z]+|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([a-z\d.%+ /,-]+\))$/i;
+	/**
+	* Reads computed colors into channels. `host` takes the one element this needs, outside the layers and
+	* never drawn, since one put in a layer costs a layout of all of them.
+	*/
+	function colorReader(host) {
+		const probe = host.appendChild(document.createElement("span")), seen = /* @__PURE__ */ new Map();
+		probe.style.display = "none";
+		const css = getComputedStyle(probe);
+		function read(value) {
 			let plain = /^rgba?\(([^)]+)\)$/.exec(value);
 			let scale = 1;
 			if (!plain) {
 				probe.style.color = `color-mix(in srgb, ${value}, ${value})`;
-				node.append(probe);
-				plain = /^color\(srgb ([^)]+)\)$/.exec(getComputedStyle(probe).color);
-				probe.remove();
+				plain = /^color\(srgb ([^)]+)\)$/.exec(css.color);
 				scale = 255;
 			}
 			if (!plain) return null;
@@ -32871,6 +32877,14 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				b
 			].map((n) => Math.min(255, Math.max(0, n * scale))).concat(a);
 		}
+		return (value) => {
+			if (!seen.has(value)) seen.set(value, read(value));
+			return seen.get(value);
+		};
+	}
+	/** A layer's border, outline and corners as the browser draws them: units, `thick` and rounding settled. */
+	function strokesOf(node, layer, doc, channels) {
+		const css = getComputedStyle(node), { width, height } = node.getBoundingClientRect();
 		function line(name, effect) {
 			const style = css.getPropertyValue(name + "-style"), rgba = channels(css.getPropertyValue(name + "-color"));
 			const written = resolve(effect?.fields.color ?? "", doc.tokens).trim();
@@ -32918,9 +32932,20 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				rotate: "none",
 				scale: "none"
 			});
-			for (const layer of doc.elements) {
+			const lined = doc.elements.flatMap((layer) => {
 				const node = !layer.path && layer.effects.some((e) => e.enabled && ["Border", "Outline"].includes(e.kind)) && nodes.get(layer.id);
-				if (node && nodes.get(selected.id).contains(node)) strokes.set(layer.id, strokesOf(node, layer, doc));
+				return node && nodes.get(selected.id).contains(node) ? [{
+					layer,
+					node
+				}] : [];
+			});
+			if (lined.length) {
+				for (const { layer, node } of lined) {
+					const color = boardLayerStyle(layer, doc.tokens, false).color;
+					if (color) node.style.color = color;
+				}
+				const channels = colorReader(nodes.get(selected.id).closest("[inert]"));
+				for (const { layer, node } of lined) strokes.set(layer.id, strokesOf(node, layer, doc, channels));
 			}
 			const texts = doc.elements.flatMap(({ id, kind }) => kind === "Text" && nodes.get(selected.id).contains(nodes.get(id) ?? null) ? {
 				id,

@@ -161,28 +161,37 @@ function wrapsOf(node: HTMLElement) {
 }
 
 /** Colors other programs and an SVG import read as they are written. */
-const portable = /^(?:#[\da-f]{3,8}|(?!currentcolor$)[a-z]+|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([a-z\d.%+ /,-]+\))$/i;
+const portable = /^(?!.*currentcolor)(?:#[\da-f]{3,8}|[a-z]+|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([a-z\d.%+ /,-]+\))$/i;
 
-/** A layer's border, outline and corners as the browser draws them: units, `thick` and rounding settled. */
-function strokesOf(node: HTMLElement, layer: Layer, doc: Document): LayerStrokes {
-  const color = boardLayerStyle(layer, doc.tokens, false).color;
-  if (color) node.style.color = color;
-  const css = getComputedStyle(node), { width, height } = node.getBoundingClientRect();
-  const probe = node.ownerDocument.createElement("span");
-  function channels(value: string) {
+/**
+ * Reads computed colors into channels. `host` takes the one element this needs, outside the layers and
+ * never drawn, since one put in a layer costs a layout of all of them.
+ */
+function colorReader(host: HTMLElement) {
+  const probe = host.appendChild(document.createElement("span")), seen = new Map<string, number[] | null>();
+  probe.style.display = "none";
+  const css = getComputedStyle(probe);
+  function read(value: string) {
     let plain = /^rgba?\(([^)]+)\)$/.exec(value);
     let scale = 1;
     if (!plain) {
       probe.style.color = `color-mix(in srgb, ${value}, ${value})`;
-      node.append(probe);
-      plain = /^color\(srgb ([^)]+)\)$/.exec(getComputedStyle(probe).color);
-      probe.remove();
+      plain = /^color\(srgb ([^)]+)\)$/.exec(css.color);
       scale = 255;
     }
     if (!plain) return null;
     const [r, g, b, a = 1] = plain[1].split(/[\s,/]+/).map(Number);
     return [r, g, b].map((n) => Math.min(255, Math.max(0, n * scale))).concat(a);
   }
+  return (value: string) => {
+    if (!seen.has(value)) seen.set(value, read(value));
+    return seen.get(value)!;
+  };
+}
+
+/** A layer's border, outline and corners as the browser draws them: units, `thick` and rounding settled. */
+function strokesOf(node: HTMLElement, layer: Layer, doc: Document, channels: (color: string) => number[] | null): LayerStrokes {
+  const css = getComputedStyle(node), { width, height } = node.getBoundingClientRect();
   function line(name: string, effect: Effect | undefined) {
     const style = css.getPropertyValue(name + "-style"), rgba = channels(css.getPropertyValue(name + "-color"));
     const written = resolve(effect?.fields.color ?? "", doc.tokens).trim();
@@ -209,9 +218,18 @@ export function measureSvg(doc: Document, selected: Layer, board: HTMLElement, i
   const wraps = new Map<string, number[]>(), strokes = new Map<string, LayerStrokes>();
   const boxes = measureExport(doc, selected, board, "border", (nodes) => {
     for (const node of nodes.values()) Object.assign(node.style, { rotate: "none", scale: "none" });
-    for (const layer of doc.elements) {
+    const lined = doc.elements.flatMap((layer) => {
       const node = !layer.path && layer.effects.some((e) => e.enabled && ["Border", "Outline"].includes(e.kind)) && nodes.get(layer.id);
-      if (node && nodes.get(selected.id)!.contains(node)) strokes.set(layer.id, strokesOf(node, layer, doc));
+      return node && nodes.get(selected.id)!.contains(node) ? [{ layer, node }] : [];
+    });
+    if (lined.length) {
+      // `currentcolor` is the board's text color, which this copy leaves transparent.
+      for (const { layer, node } of lined) {
+        const color = boardLayerStyle(layer, doc.tokens, false).color;
+        if (color) node.style.color = color;
+      }
+      const channels = colorReader(nodes.get(selected.id)!.closest<HTMLElement>("[inert]")!);
+      for (const { layer, node } of lined) strokes.set(layer.id, strokesOf(node, layer, doc, channels));
     }
     const texts = doc.elements.flatMap(({ id, kind }) => (kind === "Text" && nodes.get(selected.id)!.contains(nodes.get(id) ?? null) ? { id, node: nodes.get(id)! } : []));
     // Every read comes before the writes and after them, or each text would cost a layout of its own.
