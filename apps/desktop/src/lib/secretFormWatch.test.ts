@@ -121,6 +121,9 @@ describe.each([0, 5000])("cleaned up after %ims", (wait) => {
     for (const [during, change] of [[() => {}, off], [() => {}, () => { off(); on(); }], [off, on]]) {
       draw();
       await refuse(CODE, during);
+      // A second fill, over the first one's mark.
+      document.querySelector("form")!.action = "/session";
+      await refuse(CODE, during);
       type(field(), "my own password");
       change();
       await vi.advanceTimersByTimeAsync(1);

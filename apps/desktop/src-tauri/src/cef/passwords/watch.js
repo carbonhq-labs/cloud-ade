@@ -163,7 +163,7 @@
   const gaps = new Set(" -._/()");
   const plain = (text) => [...gaps].reduce((left, gap) => left.replaceAll(gap, ""), text.toLowerCase());
   const fits = (value, text) => {
-    if (text.includes(value)) return true;
+    if (text.startsWith(value)) return true;
     const from = plain(text);
     let at = 0;
     for (const letter of plain(value)) if (!(at = from.indexOf(letter, at) + 1)) return false;
