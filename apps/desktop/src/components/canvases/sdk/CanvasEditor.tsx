@@ -237,7 +237,7 @@ export function CanvasEditor({
       {joining && !error && (
         <div className="cs-notice" role="status" data-testid="canvas-draft-loading">
           <span className="cs-agent-dot" style={{ background: agent?.color }} />
-          <span>Loading {agent?.name ? `${agent.name}’s` : "an agent’s"} draft. You can edit once it’s here.</span>
+          <span className="min-w-0 flex-1">Loading {agent?.name ? `${agent.name}’s` : "an agent’s"} draft. You can edit once it’s here.</span>
         </div>
       )}
       {waiting ? (
