@@ -23,6 +23,8 @@
 pub mod automation;
 #[path = "download.rs"]
 mod download;
+#[path = "cookies.rs"]
+mod cookies;
 
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
@@ -109,9 +111,13 @@ static NEXT_CALL: AtomicI32 = AtomicI32::new(OWN);
 /// fails its own calls and never a successor's.
 static CALLS: LazyLock<Mutex<HashMap<i32, (u64, oneshot::Sender<Result<Value, String>>)>>> =
     LazyLock::new(Default::default);
-/// One launch at a time, so two verbs arriving together start one Chromium. Holds the last
-/// failure: whoever waited through it takes it, rather than each waiting out a launch of its own.
-static LAUNCH: tokio::sync::Mutex<Option<(String, Instant, String)>> = tokio::sync::Mutex::const_new(None);
+/// One launch at a time.
+static LAUNCH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Held by a session while its Chromium is got ready, so two verbs arriving together start one, and a
+/// wait for the keyring holds up no other session. Each keeps its last failure: whoever waited through
+/// it takes it, rather than waiting out one of its own.
+static STARTS: LazyLock<Mutex<HashMap<String, Starting>>> = LazyLock::new(Default::default);
+type Starting = Arc<tokio::sync::Mutex<Option<(Instant, String)>>>;
 /// The canvas renderer's last failed start, so each command does not wait out another. Kept until any
 /// Chromium starts. Agent browsers never read it: whoever mends one should not be told an old failure.
 static CANVAS_DOWN: Mutex<Option<Down>> = Mutex::new(None);
@@ -131,6 +137,9 @@ const EDIT_WAIT: Duration = Duration::from_secs(2);
 const RETRY_SOON: Duration = Duration::from_secs(3);
 /// One that failed twice in a row, or never answered, is likely to do so again.
 const RETRY_LATER: Duration = Duration::from_secs(5 * 60);
+/// How long the desktop keyring may take to give its key. One that is locked asks in a dialog, which
+/// a server may have no screen for, and Chromium holds every page request until it is answered.
+const KEYRING_WAIT: Duration = Duration::from_secs(10);
 
 // --- What `carbon browser` reads ----------------------------------------------
 
@@ -688,6 +697,13 @@ fn remove_tab(session: &str, id: i32) {
     }
 }
 
+fn start_of(session: &str) -> Starting {
+    let mut starts = STARTS.lock().unwrap();
+    // A failure is for those waiting, and they hold it.
+    starts.retain(|_, s| Arc::strong_count(s) > 1);
+    starts.entry(session.to_string()).or_default().clone()
+}
+
 /// The session's Chromium, launched if it is not running.
 async fn chrome_for(session: &str) -> Result<(), String> {
     let ready = || CHROMES.lock().unwrap().get(session).is_some_and(|c| c.ready);
@@ -705,11 +721,12 @@ async fn chrome_for(session: &str) -> Result<(), String> {
             return Err(why);
         }
     }
-    let mut failed = LAUNCH.lock().await;
+    let starting = start_of(session);
+    let mut failed = starting.lock().await;
     if ready() {
         return Ok(());
     }
-    if let Some((_, _, why)) = failed.as_ref().filter(|(s, at, _)| s == session && *at > asked) {
+    if let Some((_, why)) = failed.as_ref().filter(|(at, _)| *at > asked) {
         return Err(why.clone());
     }
     let exe = download::binary().await?;
@@ -717,8 +734,145 @@ async fn chrome_for(session: &str) -> Result<(), String> {
     start_sweep();
     let profile = browser_dir().join(if canvas { "canvas-renderer" } else { session });
     std::fs::create_dir_all(&profile).map_err(|e| format!("could not create {}: {e}", profile.display()))?;
-    let binary = installed(&exe);
-    let asked = tokio::time::Instant::now();
+    let key = if canvas { Ok(CookieKey::built_in()) } else { cookie_key(&exe, &profile).await };
+    let key = match key {
+        Ok(key) => key,
+        Err(why) => {
+            *failed = Some((Instant::now(), why.clone()));
+            return Err(why);
+        }
+    };
+    let mut launched = {
+        let _one = LAUNCH.lock().await;
+        let binary = installed(&exe);
+        let asked = tokio::time::Instant::now();
+        let launched = start(session, &exe, &profile, key).await;
+        let mut down = CANVAS_DOWN.lock().unwrap();
+        match &launched {
+            Ok(()) => *down = None,
+            Err(why) if canvas => {
+                let again = asked.elapsed() >= TIMEOUT || down.as_ref().is_some_and(|d| d.binary == binary);
+                let wait = if again { RETRY_LATER } else { RETRY_SOON };
+                *down = Some(Down { at: Instant::now(), wait, binary, why: why.clone() });
+            }
+            Err(_) => {}
+        }
+        launched
+    };
+    if launched.is_ok() && key == CookieKey::Keyring {
+        launched = take_key(session).await;
+    }
+    if let Err(why) = &launched {
+        *failed = Some((Instant::now(), why.clone()));
+    }
+    launched
+}
+
+/// Has Chromium ask for the keyring's key now: on its own it asks on its first page, and the keyring
+/// may lock before. No other verb uses it until then.
+async fn take_key(session: &str) -> Result<(), String> {
+    let read = call(session, None, "Storage.getCookies", json!({}));
+    let read = tokio::time::timeout(KEYRING_WAIT, read).await.unwrap_or_else(|_| Err(keyring_locked()));
+    let mut chromes = CHROMES.lock().unwrap();
+    if let Err(why) = read {
+        chromes.remove(session);
+        return Err(why);
+    }
+    chromes.get_mut(session).ok_or("Chromium exited")?.ready = true;
+    Ok(())
+}
+
+/// The key a profile's cookies are saved with.
+#[derive(Clone, Copy, PartialEq)]
+enum CookieKey {
+    /// Chromium's own choice, the only one off Linux.
+    Default,
+    /// The one built into Chromium, which every version reads whatever the desktop offers.
+    BuiltIn,
+    /// The desktop keyring's. A Chromium that starts without it deletes the cookies it can't read.
+    Keyring,
+}
+
+impl CookieKey {
+    fn built_in() -> Self {
+        if cfg!(target_os = "linux") { Self::BuiltIn } else { Self::Default }
+    }
+}
+
+const NEW_SESSION: &str = "A new Carbon session has a browser of its own, with no saved logins, and opens pages without the keyring.";
+
+fn keyring_locked() -> String {
+    format!(
+        "This session's browser has logins saved with this machine's desktop keyring, and the keyring is locked or not \
+         answering. No page was opened, and the logins are kept. Unlock the keyring on this machine, then run the command \
+         again. With GNOME Keyring and no screen, run this there in bash and type the keyring's password: {UNLOCK} \
+         {NEW_SESSION}"
+    )
+}
+
+/// The daemon already running takes no password without `--replace`, nor one with a line end.
+const UNLOCK: &str = r#"`read -rs p; printf %s "$p" | gnome-keyring-daemon --replace --unlock`."#;
+
+fn giving_up(profile: &Path) -> String {
+    format!(
+        "To give up this session's saved logins instead, move {} away: that signs it out everywhere, and its browser opens \
+         pages again.",
+        profile.join("Default/Cookies").display()
+    )
+}
+
+/// The Chromium that tries the keyring, and the copy it reads. Both go however the check ends.
+struct Check<'a> {
+    session: String,
+    profile: &'a Path,
+}
+
+impl Drop for Check<'_> {
+    fn drop(&mut self) {
+        CHROMES.lock().unwrap().remove(&self.session);
+        let _ = std::fs::remove_dir_all(cookies::copied(self.profile));
+    }
+}
+
+/// Decided by the cookies already there, never by the desktop of the day, so a profile keeps its key.
+/// Where they need the keyring's, a Chromium of its own first tries it on a copy of them.
+async fn cookie_key(exe: &Path, profile: &Path) -> Result<CookieKey, String> {
+    if !cfg!(target_os = "linux") {
+        return Ok(CookieKey::Default);
+    }
+    // What a check that was killed left.
+    let _ = std::fs::remove_dir_all(cookies::copied(profile));
+    let sealed = cookies::sealed(profile).map_err(|why| {
+        format!(
+            "Carbon can't tell how the logins in {} were saved: {why}. No page was opened, and they were left as they were. \
+             {NEW_SESSION} {}",
+            profile.display(),
+            giving_up(profile)
+        )
+    })?;
+    if sealed.is_empty() {
+        return Ok(CookieKey::BuiltIn);
+    }
+    let check = Check { session: uuid::Uuid::new_v4().to_string(), profile };
+    let copy = cookies::copy(profile).map_err(|e| format!("could not check the saved logins in {}: {e}", profile.display()))?;
+    start(&check.session, exe, &copy, CookieKey::Default).await?;
+    let read = call(&check.session, None, "Storage.getCookies", json!({}));
+    let read = tokio::time::timeout(KEYRING_WAIT, read).await.map_err(|_| keyring_locked())??;
+    let kept = read["cookies"].as_array().into_iter().flatten().any(|c| {
+        sealed.iter().any(|s| c["name"] == s.name.as_str() && c["domain"] == s.host.as_str())
+    });
+    if kept {
+        return Ok(CookieKey::Keyring);
+    }
+    Err(format!(
+        "This session's browser has logins saved with a desktop keyring that Chromium can't open now. No page was opened, \
+         since that would delete them. Start this server where that keyring runs and is unlocked, then run the command \
+         again. If the keyring was reset since, nothing can read them any more. {NEW_SESSION} {}",
+        giving_up(profile)
+    ))
+}
+
+async fn start(session: &str, exe: &Path, profile: &Path, key: CookieKey) -> Result<(), String> {
     // Chromium refuses to run as root with its sandbox, and a non-root user on
     // Ubuntu 23.10+ is refused the user namespaces it needs by AppArmor —
     // both measured on a real VPS. So the sandbox is tried where it can work
@@ -730,33 +884,26 @@ async fn chrome_for(session: &str) -> Result<(), String> {
     #[cfg(windows)]
     let root = false;
     let sandboxed = !root && !NO_SANDBOX.load(Ordering::Relaxed);
-    let launched = match launch(session, &exe, &profile, sandboxed).await {
+    match launch(session, exe, profile, sandboxed, key).await {
         Err(e) if sandboxed && e.contains("No usable sandbox") => {
             eprintln!("[headless] Chromium has no usable sandbox here; running it without one");
             NO_SANDBOX.store(true, Ordering::Relaxed);
-            launch(session, &exe, &profile, false).await
+            launch(session, exe, profile, false, key).await
         }
         other => other,
-    };
-    let mut down = CANVAS_DOWN.lock().unwrap();
-    match &launched {
-        Ok(()) => *down = None,
-        Err(why) => {
-            *failed = Some((session.to_string(), Instant::now(), why.clone()));
-            if canvas {
-                let again = asked.elapsed() >= TIMEOUT || down.as_ref().is_some_and(|d| d.binary == binary);
-                let wait = if again { RETRY_LATER } else { RETRY_SOON };
-                *down = Some(Down { at: Instant::now(), wait, binary, why: why.clone() });
-            }
-        }
     }
-    drop(down);
-    launched
 }
 
-async fn launch(session: &str, exe: &Path, profile: &Path, sandboxed: bool) -> Result<(), String> {
+async fn launch(session: &str, exe: &Path, profile: &Path, sandboxed: bool, key: CookieKey) -> Result<(), String> {
     let asked = tokio::time::Instant::now();
-    let (child, to_chrome, from_chrome, stderr) = spawn_chromium(exe, profile, sandboxed)?;
+    let mut flags = Vec::new();
+    if !sandboxed {
+        flags.push("--no-sandbox");
+    }
+    if key == CookieKey::BuiltIn {
+        flags.push("--password-store=basic");
+    }
+    let (child, to_chrome, from_chrome, stderr) = spawn_chromium(exe, profile, &flags)?;
 
     let generation = GENERATION.fetch_add(1, Ordering::Relaxed);
     let (out, outgoing) = mpsc::channel::<Vec<u8>>();
@@ -839,13 +986,13 @@ async fn launch(session: &str, exe: &Path, profile: &Path, sandboxed: bool) -> R
         return Err(format!("Chromium did not start: {why}"));
     }
     if let Some(chrome) = CHROMES.lock().unwrap().get_mut(session) {
-        chrome.ready = true;
+        chrome.ready = key != CookieKey::Keyring;
     }
     Ok(())
 }
 
 #[cfg(unix)]
-fn spawn_chromium(exe: &Path, profile: &Path, sandboxed: bool) -> Result<(Child, std::io::PipeWriter, std::io::PipeReader, Arc<Mutex<String>>), String> {
+fn spawn_chromium(exe: &Path, profile: &Path, flags: &[&str]) -> Result<(Child, std::io::PipeWriter, std::io::PipeReader, Arc<Mutex<String>>), String> {
     let (to_chrome, chrome_reads) = {
         let (r, w) = std::io::pipe().map_err(|e| e.to_string())?;
         (w, r)
@@ -860,13 +1007,11 @@ fn spawn_chromium(exe: &Path, profile: &Path, sandboxed: bool) -> Result<(Child,
         .arg("--remote-debugging-pipe")
         .arg({ let mut arg = std::ffi::OsString::from("--user-data-dir="); arg.push(profile); arg })
         .args([WINDOW, "--no-first-run", "--no-default-browser-check", "--mute-audio"])
+        .args(flags)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    if !sandboxed {
-        command.arg("--no-sandbox");
-    }
     // First, or it would take back the pair handed over below.
     crate::local_servers::own_files_only(&mut command);
     // fd 3 is what Chromium reads, fd 4 what it writes. Copied clear of 3 and
@@ -1323,6 +1468,129 @@ async fn open_does_not_silently_leave_the_recorded_tab() {
     assert_eq!(tabs.as_array().unwrap().len(), 1);
     assert_eq!(tabs[0]["id"], first["id"]);
     assert_eq!(tabs[0]["active"], true);
+}
+
+/// With a bus and a keyring of its own, so this machine's are never asked.
+#[cfg(all(test, target_os = "linux"))]
+#[tokio::test]
+#[ignore = "requires Carbon's installed Chromium runtime, dbus-daemon and gnome-keyring-daemon"]
+async fn logins_outlive_every_state_of_the_keyring() {
+    use axum::http::{header, HeaderMap};
+    use axum::routing::get;
+    use carbon_proto::BrowserAction::Open;
+    use std::process::{Child, Command};
+    const DIR: &str = "CARBON_KEYRING_TEST_DIR";
+    let Some(dir) = std::env::var_os(DIR).map(PathBuf::from) else {
+        // The bus is named by the environment, which the other tests share.
+        let dir = std::env::temp_dir().join(format!("carbon-keyring-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let run = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "headless::logins_outlive_every_state_of_the_keyring", "--ignored"])
+            .env(DIR, &dir)
+            .env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={}/bus", dir.display()))
+            .output()
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let said = String::from_utf8_lossy(&run.stdout);
+        assert!(run.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&run.stderr));
+        return;
+    };
+
+    struct Daemon(Child);
+    impl Daemon {
+        fn signal(&self, signal: i32) {
+            unsafe { libc::kill(self.0.id() as i32, signal) };
+        }
+    }
+    impl Drop for Daemon {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let config = dir.join("bus.conf");
+    std::fs::write(&config, format!(
+        r#"<busconfig><type>session</type><listen>unix:path={}/bus</listen><policy context="default">
+        <allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>"#,
+        dir.display()
+    )).unwrap();
+    let _bus = Daemon(Command::new("dbus-daemon").arg("--nofork").arg(format!("--config-file={}", config.display())).spawn().unwrap());
+    let unlocked = || {
+        let mut daemon = Command::new("gnome-keyring-daemon")
+            .args(["--foreground", "--components=secrets", "--unlock"])
+            .arg(format!("--control-directory={}", dir.display()))
+            .env("HOME", &dir)
+            .env("XDG_DATA_HOME", dir.join("data"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        daemon.stdin.take().unwrap().write_all(b"password").unwrap();
+        std::thread::sleep(Duration::from_secs(1));
+        Daemon(daemon)
+    };
+
+    let sent = Arc::new(Mutex::new(String::new()));
+    let seen = sent.clone();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let app = axum::Router::new()
+        .route("/login", get(|| async { ([(header::SET_COOKIE, "login=yes; Max-Age=86400")], "signed in") }))
+        .route("/", get(move |headers: HeaderMap| async move {
+            *seen.lock().unwrap() = headers.get(header::COOKIE).map(|c| c.to_str().unwrap().to_string()).unwrap_or_default();
+            "home"
+        }));
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let open = async |session: &str, path: &str| {
+        sent.lock().unwrap().clear();
+        automation::run(session, Open { url: format!("{origin}{path}") }, false).await.map(|_| sent.lock().unwrap().clone())
+    };
+    // Closed as by a quit, which writes the cookies out.
+    let quit = async |session: &str| {
+        let _ = call(session, None, "Browser.close", json!({})).await;
+        while alive(session) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        close_session(session);
+    };
+    let exe = download::binary().await.unwrap();
+    let [old, new] = [0, 1].map(|_| uuid::Uuid::now_v7().to_string());
+    let profile = |session: &str| browser_dir().join(session);
+    // Chromium as the version before this rule started it.
+    let before = async |session: &str| {
+        std::fs::create_dir_all(profile(session)).unwrap();
+        start(session, &exe, &profile(session), CookieKey::Default).await.unwrap();
+    };
+
+    let keyring = unlocked();
+    before(&old).await;
+    open(&old, "/login").await.unwrap();
+    quit(&old).await;
+    assert_eq!(cookies::sealed(&profile(&old)).unwrap().len(), 1);
+
+    keyring.signal(libc::SIGSTOP);
+    let asked = Instant::now();
+    let why = open(&old, "/").await.unwrap_err();
+    assert!(why.contains("keyring is locked") && asked.elapsed() < Duration::from_secs(15), "{:?} {why}", asked.elapsed());
+    open(&new, "/login").await.unwrap();
+    quit(&new).await;
+    drop(keyring);
+    let why = open(&old, "/").await.unwrap_err();
+    assert!(why.contains("can't open now"), "{why}");
+    assert_eq!(open(&new, "/").await.unwrap(), "login=yes");
+    quit(&new).await;
+
+    let _keyring = unlocked();
+    for session in [&old, &old, &new] {
+        assert_eq!(open(session, "/").await.unwrap(), "login=yes");
+        quit(session).await;
+    }
+    for session in [&old, &new] {
+        before(session).await;
+        assert_eq!(open(session, "/").await.unwrap(), "login=yes");
+        quit(session).await;
+        std::fs::remove_dir_all(profile(session)).unwrap();
+    }
 }
 
 #[cfg(test)]
