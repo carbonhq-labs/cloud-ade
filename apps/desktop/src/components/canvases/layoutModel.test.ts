@@ -6,6 +6,7 @@ import {
   columnsValue,
   cssParts,
   flowOf,
+  gapPatch,
   gaps,
   gridColumns,
   joinGaps,
@@ -98,6 +99,35 @@ describe("sides and gaps", () => {
     expect(gaps("@s")).toEqual(["@s", "@s"]);
     expect(joinGaps(["@s", "4px"], tokens)).toBe("8px 4px");
     expect(joinGaps(["@s", "@s"], tokens)).toBe("@s");
+  });
+});
+
+describe("Auto gap", () => {
+  const row = { display: "flex", flexDirection: "row", gap: "@s" };
+  it("has no minimum, and leaves the gap between wrapped rows alone", () => {
+    expect(gapPatch(row, tokens, 1, "auto")).toEqual({ gap: "0px", justifyContent: "space-between" });
+    expect(gapPatch({ ...row, flexWrap: "wrap" }, tokens, 1, "auto")).toEqual({ gap: "8px 0px", justifyContent: "space-between" });
+    expect(gapPatch({ ...row, flexDirection: "column", flexWrap: "wrap" }, tokens, 0, "Auto")).toEqual({ gap: "0px 8px", justifyContent: "space-between" });
+  });
+  it("ends when a number is given for it, not for the gap between rows", () => {
+    const auto = { ...row, flexWrap: "wrap", gap: "8px 0px", justifyContent: "space-between" };
+    expect(gapPatch(auto, tokens, 0, "4px")).toEqual({ gap: "4px 0px" });
+    expect(gapPatch(auto, tokens, 1, "4px")).toEqual({ gap: "8px 4px", justifyContent: "flex-start" });
+  });
+  it("follows the main axis when the flow changes, and takes no minimum from a grid", () => {
+    const flowed = (style: Record<string, string>, next: "vertical" | "horizontal") => {
+      const frame = frameWith(style);
+      const doc = { version: 1, pages: [], tokens, elements: [frame] } as unknown as Document;
+      return switchFlow(doc, frame.id, next, () => undefined).elements[0].style.gap;
+    };
+    const auto = { ...row, justifyContent: "space-between" };
+    expect(flowed({ ...auto, flexWrap: "wrap", gap: "8px 0px" }, "vertical")).toBe("0px 8px");
+    expect(flowed({ ...auto, flexWrap: "wrap", gap: "8px 0px", display: "block" }, "horizontal")).toBe("8px 0px");
+    expect(flowed({ ...auto, display: "grid" }, "horizontal")).toBe("0px");
+    expect(flowed({ ...auto, display: "grid", flexWrap: "wrap" }, "vertical")).toBe("0px 8px");
+    // A gap set by hand beside space-between is CSS's minimum, and stays one.
+    expect(flowed(auto, "vertical")).toBe("@s");
+    for (const display of ["flex", "grid"]) expect(flowed({ ...row, display, flexWrap: "wrap", gap: "8px 4px" }, "vertical")).toBe("8px 4px");
   });
 });
 

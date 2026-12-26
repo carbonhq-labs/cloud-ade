@@ -1006,6 +1006,9 @@ function presenter(): Claim | null {
   return winner;
 }
 
+/// The sheet's own `rounded-[8px]`, in CSS pixels.
+const SHEET_RADIUS = 8;
+
 function present() {
   const winner = presenter();
   if (winner && modalOpen && occluded === null && !shown) return;
@@ -1027,6 +1030,7 @@ function present() {
       y: r.top * z,
       width: r.width * z,
       height: r.height * z,
+      radius: SHEET_RADIUS * z,
       visible: true,
       hole: hole && {
         x: hole.x * z,
