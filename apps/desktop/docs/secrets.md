@@ -66,7 +66,7 @@ Use [`secret-request.html`](../demo/secret-request.html) for card states and
 [`secret_form.js`](../src-tauri/src/browser/secret_form.js) for browser
 validation rules. Frontend tests cover form, dotenv and reconciliation logic;
 Rust tests cover claims, real environment delivery, redaction, files and
-cleanup. Run bare `cargo test` after a filtered Rust run, then the headless
+cleanup. Finish with one bare `cargo test`, then the headless
 check and frontend build in the [engineering index](README.md).
 
 For runtime checks, use an isolated server and invented values. Cover a
