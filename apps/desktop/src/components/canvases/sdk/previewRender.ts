@@ -33,11 +33,15 @@ const unsupported = [
   '[style*="url("]', '[style*="backdrop-filter"]',
 ].join(",");
 
+export const maxSnapshotElements = 1024;
+// The editor also embeds still images in the serialized frame.
+export const maxSnapshotChars = 1024 * 1024;
+
 /** Layout inside an SVG image is indivisible. A 3,300-element frame took over 80ms in Chromium. */
-function fitsSnapshot(element: HTMLElement) {
+export function fitsSnapshot(element: HTMLElement) {
   const tree = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT);
   let count = 1;
-  while (tree.nextNode()) if (++count > 1024) return false;
+  while (tree.nextNode()) if (++count > maxSnapshotElements) return false;
   return true;
 }
 

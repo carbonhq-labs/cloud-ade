@@ -1,6 +1,7 @@
 import { pixels, resolve, type Layer, type Token } from "../document";
 import { sameSubtree } from "./layerMemo";
 import { sides } from "./frameClip";
+import { maxSnapshotChars, maxSnapshotElements } from "./previewRender";
 
 export type { PreviewResolution as PreviewSize } from "./previewResolution";
 export type FrameSource = { layer: Layer; width: number; height: number; revision: string };
@@ -68,9 +69,12 @@ function coversBackdrop(root: Layer, tokens: Token[]) {
 /** Exact paint identity for sharing copies within a batch. Built off the camera path, never stored in the file. */
 export function previewContent({ tree, tokens }: Index, root: Layer) {
   const rows: unknown[] = [];
+  let remaining = maxSnapshotChars;
   const dynamic = (v: string) => /(?:\d(?:[sld]?v[wh]|vmin|vmax|rem)\b|currentcolor|light-dark\(|env\()/i.test(resolve(v, tokens));
   const visit = (l: Layer): boolean => {
-    if (l.kind === "Video" || l.kind === "React") return false;
+    if (rows.length >= maxSnapshotElements || l.kind === "Video" || l.kind === "React") return false;
+    remaining -= l.text?.length ?? 0;
+    if (remaining < 0) return false;
     if (Object.values(l.style).some(dynamic) || l.runs?.some(run => Object.values(run.style).some(dynamic))) return false;
     const value = (s: string) => resolve(s, tokens);
     if ((value(l.style.mixBlendMode) || "normal") !== "normal" || /auto|scroll/.test(value(l.style.overflow))) return false;
@@ -78,7 +82,11 @@ export function previewContent({ tree, tokens }: Index, root: Layer) {
       if (!e.enabled) continue;
       if (Object.keys(e.fields).some(k => k !== "image" && dynamic(e.fields[k])) || e.stops?.some(s => dynamic(s.color))) return false;
       if (e.kind === "Backdrop filter" && (l === root || value(e.fields.type) !== "blur" || !coversBackdrop(root, tokens))) return false;
-      if (value(e.fields.type) === "Image" && !still(value(e.fields.image))) return false;
+      if (value(e.fields.type) === "Image") {
+        const image = value(e.fields.image);
+        remaining -= image?.length ?? 0;
+        if (remaining < 0 || !still(image)) return false;
+      }
     }
     const kids = tree.get(l.id) ?? [];
     rows.push([kids.length, l.kind, l === root ? null : [l.x, l.y], l.style, l.text, l.runs, l.path,

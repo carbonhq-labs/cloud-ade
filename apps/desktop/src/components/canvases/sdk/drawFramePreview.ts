@@ -1,4 +1,5 @@
 import type { FrameSource, PreviewSize } from "./framePreview";
+import { fitsSnapshot, maxSnapshotChars } from "./previewRender";
 
 const style = `
 * { box-sizing:border-box; border:0 solid; margin:0; padding:0 }
@@ -26,11 +27,13 @@ export async function drawFramePreview(node: HTMLElement, frame: FrameSource, si
   signal.throwIfAborted();
   let html = previous && originals.get(previous);
   if (!html) {
+    if (!fitsSnapshot(node)) throw Error("Frame too large");
     const transient = "[data-preview],[data-drafted],[data-lifted],[data-building],[contenteditable]";
     if (!node.isConnected || node.matches(transient) || node.querySelector(transient)) throw Error("Frame is changing");
     const copy = node.cloneNode(true) as HTMLElement;
     Object.assign(copy.style, { left: "0", top: "0", rotate: "none", scale: "none", opacity: "1", translate: "none" });
     html = new XMLSerializer().serializeToString(copy);
+    if (html.length > maxSnapshotChars) throw Error("Frame too large");
   }
   const css = await (fonts ??= faces());
   signal.throwIfAborted();

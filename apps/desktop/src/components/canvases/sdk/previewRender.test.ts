@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, expectTypeOf, it, vi } from "vitest";
 import { createPreviewQueue } from "./previewQueue";
+import { newLayer } from "../document";
+import { drawFramePreview } from "./drawFramePreview";
 import { renderPreview } from "./previewRender";
 
 const size = { width: 120, height: 80 };
@@ -137,4 +139,23 @@ it("queues HTML images at their natural size and releases them without changing 
   expect(image.outerHTML).toBe(before);
   expect(queue.stats()).toMatchObject({ decodedBytes: 0, reservedBytes: 0, peakBytes: bytes });
   queue.dispose();
+});
+
+it("keeps oversized frames live before cloning or decoding an editor preview", async () => {
+  const { element, width, height } = frame();
+  const source = { layer: newLayer("Frame", "p", null, 0, 0), width, height, revision: "a" };
+  const render = () => drawFramePreview(element, source, { ...size, edge: size.width }, new AbortController().signal);
+  const clone = vi.spyOn(element, "cloneNode");
+  const decode = browser();
+  document.body.append(element);
+  try {
+    element.innerHTML = "<div></div>".repeat(3300);
+    await expect(render()).rejects.toThrow("Frame too large");
+    expect(clone).not.toHaveBeenCalled();
+    element.textContent = "x".repeat(1024 * 1024);
+    await expect(render()).rejects.toThrow("Frame too large");
+    expect(decode).not.toHaveBeenCalled();
+  } finally {
+    element.remove();
+  }
 });
