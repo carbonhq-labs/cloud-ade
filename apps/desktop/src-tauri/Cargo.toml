@@ -15,7 +15,9 @@ default-run = "carbon"
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "ade_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# Tauri's template adds "staticlib" and "cdylib" for its mobile targets. Carbon
+# has none, and they put 1.4 GB more on disk with every debug build.
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [], optional = true }
@@ -316,3 +318,12 @@ required-features = ["desktop"]
 [dev-dependencies]
 # Paused-clock tests for the engine's idle unload; a real ten-minute sleep is untestable.
 tokio = { version = "1", features = ["test-util"] }
+
+# Enough for file and line in a backtrace of Carbon's own code. Full debug info
+# is what filled disks: macOS keeps the object files of every past build for it.
+# For a debugger: CARGO_PROFILE_DEV_DEBUG=full.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
