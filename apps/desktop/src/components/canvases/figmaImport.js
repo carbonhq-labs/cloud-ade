@@ -424,7 +424,8 @@ export function importFigma(
         layer.effects.push(shadow);
       } else if (p.type === "LAYER_BLUR" || p.type === "BACKGROUND_BLUR") {
         const blur = newEffect(p.type === "LAYER_BLUR" ? "Filter" : "Backdrop filter");
-        blur.fields.amount = px(p.radius);
+        // CSS blur takes the standard deviation, half Figma's radius.
+        blur.fields.amount = px((p.radius ?? 0) / 2);
         layer.effects.push(blur);
       } else warnings.add("Skipped effect: " + p.type);
     }

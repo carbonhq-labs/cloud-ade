@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { tokenDefaults, effectTypes, resolve, percent, flowDisplay } from "./model.js";
+import { tokenDefaults, effectTypes, resolve, percent, flowDisplay, pixels } from "./model.js";
 export * from "./model.js";
 
 export type TokenKind = keyof typeof tokenDefaults;
@@ -247,9 +247,13 @@ export function layerAppearance(layer: Layer, tokens: Token[], clipText = false)
 }
 
 export function vectorShadowFilter(layer: Layer, tokens: Token[]) {
-  return layer.effects.filter(e => e.enabled && e.kind === "Shadow").map(({ fields }) =>
-    "drop-shadow(" + ["x", "y", "blur", "color"].map(k => resolve(fields[k], tokens)).join(" ") + ")"
-  ).join(" ");
+  return layer.effects.filter(e => e.enabled && e.kind === "Shadow").map(({ fields }) => {
+    const [x, y, blur, color] = ["x", "y", "blur", "color"].map(k => resolve(fields[k], tokens));
+    // drop-shadow takes half the box-shadow radius. Exported tokens stay live as CSS variables.
+    const radius = !blur || blur === "0" ? 0 : pixels(blur);
+    const deviation = Number.isFinite(radius) ? `${radius / 2}px` : `calc(${blur} / 2)`;
+    return `drop-shadow(${x} ${y} ${deviation} ${color})`;
+  }).join(" ");
 }
 
 export function boardLayerStyle(layer: Layer, tokens: Token[], inFlow: boolean, clipText = false): CSSProperties {

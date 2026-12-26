@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { vectorShadowFilter } from "./document";
+import { layerAppearance, vectorShadowFilter } from "./document";
 import { exportCode, fillImage } from "./codeExport";
 import { newLayer } from "./model.js";
 
@@ -25,11 +25,20 @@ it("extracts the selected image even when that fill is disabled", () => {
   expect(() => fillImage(layer, "missing")).toThrow();
 });
 
-it("retains every enabled SVG shadow and its linked lengths", () => {
-  const shadow = enabled => ({ kind: "Shadow", enabled, fields: { x: "@gap", y: "4px", blur: "6px", color: "black" } });
-  const layer = { effects: [shadow(true), shadow(false), shadow(true)] };
+it("converts enabled vector shadow radii to deviations while keeping length tokens live", () => {
+  const shadow = (blur, enabled = true) => ({ kind: "Shadow", enabled, fields: { x: "@gap", y: "4px", blur, color: "black" } });
+  const layer = { effects: [shadow("6px"), shadow("4px", false), shadow("@gap"), shadow("0")] };
   const tokens = [{ id: "gap", value: "var(--gap)" }];
-  expect(vectorShadowFilter(layer, tokens)).toBe("drop-shadow(var(--gap) 4px 6px black) drop-shadow(var(--gap) 4px 6px black)");
+  expect(vectorShadowFilter(layer, tokens)).toBe(
+    "drop-shadow(var(--gap) 4px 3px black) drop-shadow(var(--gap) 4px calc(var(--gap) / 2) black) drop-shadow(var(--gap) 4px 0px black)",
+  );
+});
+
+it("leaves a drop-shadow typed as CSS at its original deviation", () => {
+  const layer = newLayer("Vector", "page", null, 0, 0);
+  layer.effects.push({ kind: "Filter", enabled: true, fields: { type: "drop-shadow", amount: "0 0 6px black" } });
+  expect(layerAppearance(layer, []).filter).toBe("drop-shadow(0 0 6px black)");
+  expect(vectorShadowFilter(layer, [])).toBe("");
 });
 
 it("writes half an emoji as a replacement character, and text that spells an escape as it is", () => {
