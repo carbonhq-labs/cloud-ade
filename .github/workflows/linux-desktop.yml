@@ -126,7 +126,9 @@ jobs:
           if [[ -n ${LINUX_BETA_TAG:-} ]]; then
             python3 scripts/linux-packaging/beta.py package "$LINUX_BETA_TAG" "$release/bundle"
           fi
-      - name: Test Ubuntu installation and removal
+      # Mostly package downloads, in two containers that share nothing. Dictation
+      # stays on its own: it listens in real time and wants the CPU.
+      - name: Test Ubuntu and Fedora installation
         run: |
           scripts="$PWD/apps/desktop/scripts/linux-packaging"
           bundle="$PWD/apps/desktop/src-tauri/target/$TARGET/release/bundle"
@@ -140,17 +142,27 @@ jobs:
             python3 -B /tests/test-server.py /usr/bin/carbon-desktop
             apt-get purge -y "$name"
             test ! -e /usr/bin/carbon-desktop
-          '
-      - name: Test Fedora installation
-        run: |
-          scripts="$PWD/apps/desktop/scripts/linux-packaging"
-          bundle="$PWD/apps/desktop/src-tauri/target/$TARGET/release/bundle"
+          ' > "$RUNNER_TEMP/ubuntu.log" 2>&1 &
+          ubuntu=$!
           docker run --rm -v "$bundle/rpm:/packages:ro" -v "$scripts:/tests:ro" fedora:43 bash -ec '
             dnf install -y --setopt=install_weak_deps=False /packages/*.rpm python3-websocket-client
             rpm -V "$(rpm -qp --qf "%{NAME}" /packages/*.rpm)"
             carbon-cli --version
             python3 -B /tests/test-server.py /usr/bin/carbon-desktop
-          '
+          ' > "$RUNNER_TEMP/fedora.log" 2>&1 &
+          fedora=$!
+          failed=
+          wait "$ubuntu" || failed="$failed Ubuntu"
+          wait "$fedora" || failed="$failed Fedora"
+          for distro in ubuntu fedora; do
+            echo "::group::$distro"
+            cat "$RUNNER_TEMP/$distro.log"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::Package test failed on:$failed"
+            exit 1
+          fi
       - name: Test dictation on a virtual microphone
         working-directory: apps/desktop
         run: bash scripts/linux-packaging/test-dictation.sh "src-tauri/target/$TARGET/release/bundle/deb"
