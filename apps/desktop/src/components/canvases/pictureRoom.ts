@@ -46,7 +46,7 @@ function boxShapes(css: CSSStyleDeclaration, box: Edges, painted: boolean): Shap
     shapes.push(...around(shadow.spread, shadow.x, shadow.y).map((shape) => grown(shape, shadow.blur)));
   }
   const outline = css.outlineStyle === "none" || clear(css.outlineColor) ? 0 : px(css.outlineWidth);
-  if (outline && px(css.outlineOffset) + outline > 0) shapes.push(...around(px(css.outlineOffset) + outline));
+  if (outline) shapes.push(...around(px(css.outlineOffset) + outline));
   return shapes;
 }
 
@@ -91,22 +91,27 @@ function linesOf(node: Text) {
   return lines;
 }
 
-/** Where a line's glyphs have ink, from the start of its baseline, with the stroke around them. */
+/**
+ * Where a line's glyphs have ink, from the start of its baseline, with the stroke around them. Drawn
+ * to find out: only that tells how far a stroke's mitres reach at a glyph's corners.
+ */
 function inkOf(ctx: CanvasRenderingContext2D, text: string, stroke: number): Edges | null {
   const { actualBoundingBoxLeft: l, actualBoundingBoxRight: r, actualBoundingBoxAscent: t, actualBoundingBoxDescent: b } = ctx.measureText(text);
   if (!(l + r > 0 && t + b > 0)) return null;
-  const ink = { left: -l, top: -t, right: r, bottom: b };
-  if (!stroke) return ink;
-  // Only drawing it tells how far the stroke's mitres reach at the corners of the glyphs.
   const pad = 2 * stroke + 2, width = l + r + 2 * pad, height = t + b + 2 * pad;
   const zoom = Math.min(4, 8192 / width, 8192 / height, Math.sqrt(16e6 / (width * height)));
   const { canvas } = ctx, { font, letterSpacing, wordSpacing, fontKerning, textRendering, direction } = ctx;
+  // Resizing a canvas clears its settings too.
   canvas.width = Math.ceil(width * zoom);
   canvas.height = Math.ceil(height * zoom);
-  Object.assign(ctx, { font, letterSpacing, wordSpacing, fontKerning, textRendering, direction, textAlign: "left", lineWidth: stroke, lineJoin: "miter", miterLimit: 4 });
+  Object.assign(ctx, { font, letterSpacing, wordSpacing, fontKerning, textRendering, direction, textAlign: "left", lineJoin: "miter", miterLimit: 4 });
   ctx.setTransform(zoom, 0, 0, zoom, (pad + l) * zoom, (pad + t) * zoom);
-  ctx.strokeText(text, 0, 0);
-  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  ctx.fillText(text, 0, 0);
+  if (stroke) {
+    ctx.lineWidth = stroke;
+    ctx.strokeText(text, 0, 0);
+  }
+  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height), ink = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
   for (let i = 3, p = 0; i < data.length; i += 4, p++) {
     if (data[i] < 32) continue;
     const x = (p % canvas.width) / zoom - pad - l, y = Math.floor(p / canvas.width) / zoom - pad - t;
@@ -115,7 +120,7 @@ function inkOf(ctx: CanvasRenderingContext2D, text: string, stroke: number): Edg
     ink.right = Math.max(ink.right, x + 1 / zoom);
     ink.bottom = Math.max(ink.bottom, y + 1 / zoom);
   }
-  return ink;
+  return ink.right > ink.left ? ink : null;
 }
 
 /**
@@ -146,12 +151,15 @@ function textShapes(el: HTMLElement, place: Place, box: Edges, matters: (shape: 
     const ascent = Math.round(ctx.measureText("M").fontBoundingBoxAscent);
     for (const { text, rect, right } of linesOf(node)) {
       const ink = inkOf(ctx, cased[own.textTransform]?.(text) ?? text, stroke);
+      // A baseline is drawn on a whole pixel, either way from a layout that is not on one.
       const x = rect.left + dx, y = rect.top + dy + ascent;
-      const parts = ink ? [boxShape({ left: x + ink.left, top: y + ink.top, right: x + ink.right, bottom: y + ink.bottom })] : [];
+      const parts = ink ? [boxShape({ left: x + ink.left, top: Math.floor(y) + ink.top, right: x + ink.right, bottom: Math.ceil(y) + ink.bottom })] : [];
       if (own.textDecorationLine !== "none") parts.push(boxShape({ left: x, top: rect.top + dy, right: right + dx, bottom: rect.bottom + dy }));
       for (const part of parts) {
         const shown = free ? part : clipped(part, box);
-        if (shown) shapes.push(shown);
+        // The ink is found to a quarter pixel, and the page sets a glyph up to half a pixel from where a
+        // canvas does: less than the one is no reason to grow, and the other must not cost a stroke its edge.
+        if (shown && matters(grown(shown, -0.25))) shapes.push(stroke ? grown(shown, 0.5) : shown);
       }
     }
   }
@@ -163,12 +171,16 @@ function textShapes(el: HTMLElement, place: Place, box: Edges, matters: (shape: 
  * blurs and children that stick out, less what a clipping frame hides. Zero where it doesn't.
  */
 export function pictureRoom(scene: HTMLElement, target: HTMLElement): Edges {
-  const layers = Array.from(scene.querySelectorAll<HTMLElement>("[data-layer]"));
+  const spread = target.closest<HTMLElement>("[data-layer][style*=filter]");
+  // A frame that clips holds its children in, so they need no look unless a filter spreads them.
+  const held = !spread && getComputedStyle(target).overflow !== "visible";
+  const layers = Array.from(scene.querySelectorAll<HTMLElement>("[data-layer]")).filter((el) => !held || el === target || !target.contains(el));
   const turned = new Map<HTMLElement, { rotate: string; scale: string; matrix: Matrix }>();
   for (const el of layers) {
+    // A layer's own style is read here and below where it can answer: a computed one costs far more.
+    if ((!parseFloat(el.style.rotate) || el.style.rotate === "none") && ["", "none", "1", "1 1"].includes(el.style.scale)) continue;
     const { rotate, scale } = getComputedStyle(el);
     const angle = (parseFloat(rotate) || 0) * Math.PI / 180, [sx = 1, sy = sx] = scale === "none" ? [] : scale.split(" ").map(Number);
-    if (!angle && sx === 1 && sy === 1) continue;
     const cos = Math.cos(angle), sin = Math.sin(angle);
     turned.set(el, { rotate: el.style.rotate, scale: el.style.scale, matrix: [cos * sx, sin * sx, -sin * sy, cos * sy, 0, 0] });
   }
@@ -181,9 +193,9 @@ export function pictureRoom(scene: HTMLElement, target: HTMLElement): Edges {
 
     /** What a layer and its children draw, in the space of `matrix`, where the layer starts at `x`, `y`. */
     function drawn(el: HTMLElement, x: number, y: number, matrix: Matrix, changed: boolean): Shape[] {
+      if (el.style.display === "none" || parseFloat(el.style.opacity) === 0) return [];
       const css = getComputedStyle(el), rect = rects.get(el)!;
       const place = { x, y, width: rect.width, height: rect.height };
-      if (css.display === "none" || !parseFloat(css.opacity)) return [];
       const turn = turned.get(el)?.matrix;
       let back: Matrix | undefined;
       if (turn) {
@@ -193,37 +205,45 @@ export function pictureRoom(scene: HTMLElement, target: HTMLElement): Edges {
         matrix = multiply(matrix, back);
         place.x = place.y = 0;
       }
-      const box = snapped(place);
-      if (el === target) edge = edgesOf([transformed(boxShape(box), matrix)]);
-      changed ||= css.filter !== "none";
-      const visible = css.visibility === "visible", text = css.backgroundClip === "text" || el.dataset.kind === "Text";
-      let shapes = visible ? boxShapes(css, box, el.dataset.kind === "Video" || el.dataset.kind === "React" ||
-        (!text && !(clear(css.backgroundColor) && clear(css.backgroundImage)))) : [];
-      const svg = el.querySelector<SVGSVGElement>(":scope > svg");
-      if (svg && visible) shapes.push(...pathShapes(svg, box, matrix));
-      let inside: Shape[] = [];
-      for (const child of el.children) {
-        const at = rects.get(child as HTMLElement);
-        if (at) inside.push(...drawn(child as HTMLElement, place.x + at.left - rect.left, place.y + at.top - rect.top, matrix, changed));
-      }
-      if (text && visible) inside.push(...textShapes(el, place, box, (shape) => {
+      const box = snapped(place), whole = boxShape(box);
+      if (el === target) edge = edgesOf([transformed(whole, matrix)]);
+      changed ||= !!el.style.filter;
+      /** Whether a shape could make the picture larger. One inside the layer can't, unless a filter spreads it. */
+      const matters = (shape: Shape) => {
         if (changed || !edge) return true;
         const { left, top, right, bottom } = edgesOf([transformed(shape, matrix)]);
         return left < edge.left || top < edge.top || right > edge.right || bottom > edge.bottom;
-      }));
-      if (css.overflow !== "visible" && inside.length) {
-        const hole = { left: box.left + px(css.borderLeftWidth), top: box.top + px(css.borderTopWidth),
-          right: box.right - px(css.borderRightWidth), bottom: box.bottom - px(css.borderBottomWidth) };
-        inside = inside.map((shape) => clipped(shape, hole)).filter((shape) => shape !== null);
+      };
+      const hole = css.overflow === "visible" ? undefined : { left: box.left + px(css.borderLeftWidth), top: box.top + px(css.borderTopWidth),
+        right: box.right - px(css.borderRightWidth), bottom: box.bottom - px(css.borderBottomWidth) };
+      const showing = !hole || matters(boxShape(hole));
+      const { kind } = el.dataset;
+      let shapes: Shape[] = [], inside: Shape[] = [];
+      const out = matters(whole), svg = kind === "Vector" && el.querySelector<SVGSVGElement>(":scope > svg");
+      if ((out || svg || kind === "Text" || el.style.boxShadow || el.style.outline) && css.visibility === "visible") {
+        if (out || el.style.boxShadow || el.style.outline) shapes = boxShapes(css, box, out && (kind === "Video" || kind === "React" ||
+          (kind !== "Text" && !(clear(css.backgroundColor) && clear(css.backgroundImage)))));
+        if (svg) shapes.push(...pathShapes(svg, box, matrix));
+        if (kind === "Text" && showing) inside = textShapes(el, place, box, matters);
+        shapes = shapes.filter(matters);
       }
-      shapes.push(...inside);
-      shapes = filtered(shapes, css.filter);
+      for (const child of showing ? el.children : []) {
+        const at = rects.get(child as HTMLElement);
+        if (!at) continue;
+        for (const shape of drawn(child as HTMLElement, place.x + at.left - rect.left, place.y + at.top - rect.top, matrix, changed)) inside.push(shape);
+      }
+      if (hole && inside.length) inside = inside.map((shape) => clipped(shape, hole)).filter((shape) => shape !== null);
+      for (const shape of inside) shapes.push(shape);
+      if (el.style.filter) shapes = filtered(shapes, css.filter);
+      // A turned child that starts between pixels may be drawn half a pixel off.
+      if (back && edge && el !== target && (x % 1 || y % 1)) shapes = shapes.map((shape) => (matters(shape) ? grown(shape, 0.5) : shape));
       return back ? shapes.map((shape) => transformed(shape, back)) : shapes;
     }
 
     const top = layers[0], first = rects.get(top)!;
-    const all = edgesOf(drawn(top, first.left - start.left, first.top - start.top, [1, 0, 0, 1, 0, 0], false));
-    const own = edge ?? { left: 0, top: 0, right: 0, bottom: 0 };
+    const shapes = drawn(top, first.left - start.left, first.top - start.top, [1, 0, 0, 1, 0, 0], false);
+    if (!edge || !shapes.length) return { left: 0, top: 0, right: 0, bottom: 0 };
+    const own: Edges = edge, all = edgesOf(shapes);
     const left = wanted.left - start.left, up = wanted.top - start.top;
     // The layer's own box may be drawn part of a pixel off its layout. That is no room.
     const room = (past: number, from: number) => (past > 0.02 ? Math.max(0, from) : 0);
