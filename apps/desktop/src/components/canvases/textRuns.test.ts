@@ -34,6 +34,33 @@ it("round trips mixed SVG text, line breaks and a gradient", () => {
   expect(imported.runs).toEqual(layer.runs);
 });
 
+it("exports a run's capitals as a style, which browsers draw, and reads them back", () => {
+  const layer = newLayer("Text", "page-1", null, 0, 0);
+  layer.text = "one two";
+  layer.runs = styleRange(layer, 0, 3, { textTransform: "uppercase", fontWeight: "700" });
+  const markup = exportSvg(readDocument(JSON.stringify({ version: 1, elements: [layer] })), layer.id);
+  expect(markup).toContain('style="text-transform:uppercase"');
+  expect(markup).not.toContain('text-transform="');
+  expect(importSvg(markup, { page: layer.page }).layers[1].runs).toEqual(layer.runs);
+});
+
+it("breaks SVG lines where the board wrapped the text, inside a styled run too", () => {
+  const layer = newLayer("Text", "page-1", null, 0, 0);
+  layer.text = "one two\nthree four";
+  layer.runs = styleRange(layer, 2, 11, { fontWeight: "700" });
+  const doc = readDocument(JSON.stringify({ version: 1, elements: [layer] }));
+  const lines = (wraps?: number[]) => {
+    const svg = exportSvg(doc, layer.id, new Map([[layer.id, { x: 0, y: 0, width: 50, height: 90, wraps }]]));
+    return svg.split('<tspan x="0"').slice(1).map((line) => line.slice(line.indexOf(">") + 1).replace(/<[^>]*>/g, ""));
+  };
+  expect(lines()).toEqual(["one two", "three four"]);
+  expect(lines([4, 14])).toEqual(["one ", "two", "three ", "four"]);
+  layer.text = "hy\u00adphen\u00adation";
+  layer.runs = styleRange(layer, 0, 3, { fontWeight: "700" });
+  doc.elements = [layer];
+  expect(lines([3])).toEqual(["hy-", "phen\u00adation"]);
+});
+
 it("keeps the surviving character's style when equal characters are edited", () => {
   const layer = newLayer("Text", "page-1", null, 0, 0);
   layer.text = "AA";
