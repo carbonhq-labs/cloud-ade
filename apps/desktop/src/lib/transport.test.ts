@@ -129,6 +129,11 @@ describe("invoke", () => {
     expect(calls[0].cmd).toBe("notify_session");
   });
 
+  it("sends half an emoji as a replacement character, since Rust refuses the call otherwise", async () => {
+    await invoke("save_svg_file", { title: "Hi \ud83d", markup: "<svg>\ude00 😀</svg>" });
+    expect(calls[0].args).toEqual({ title: "Hi \ufffd", markup: "<svg>\ufffd 😀</svg>" });
+  });
+
   it("refuses one call naming two servers", async () => {
     await expect(invoke("x", { a: "carbon://one/a", b: "carbon://two/b" })).rejects.toThrow(/two servers/);
   });
