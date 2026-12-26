@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { SelectField } from "@/components/ui/select-field";
 import { invoke } from "@/lib/transport";
+import { localOnlyBuild } from "@/lib/workspaceCloud";
 import { defaults, useTaskPreferences, setTaskPreferences, type TaskPreferences } from "@/lib/taskPreferences";
 import { useChord } from "@/hooks/useShortcuts";
 import { defaultChord, formatChord, sameChord } from "@/lib/shortcuts";
@@ -114,7 +115,7 @@ export function NotificationSettings() {
       <h2>Notify for</h2>
       <div className="settings-card settings-rows">
         <Toggle name="local" label="Local tasks" description="Tasks running on this computer." />
-        <Toggle name="remote" label="Remote tasks" description="Tasks on attached servers, plus Cloud tasks and Atoms you follow." />
+        <Toggle name="remote" label="Remote tasks" description={localOnlyBuild ? "Tasks on attached servers." : "Tasks on attached servers, plus Cloud tasks and Atoms you follow."} />
       </div>
     </section>
   </>;

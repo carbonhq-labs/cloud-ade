@@ -114,7 +114,7 @@ export function useVisibleSettingsTabs() {
 const BROWSER_ROWS = new Set(["Browser", "Browsing data", "Saved passwords", "Import from another browser", "Browser extensions"]);
 const MAC_BROWSER_ROWS = new Set(["Saved passwords", "Import from another browser", "Browser extensions"]);
 const HOSTED_ROWS = new Set([
-  "Organization connections", "Members", "When included usage runs out",
+  "Organization connections", "Members", "When included usage runs out", "Session access on this Mac",
   "Organization instructions", "Project instructions", "Use your instructions in Cloud", "Sync personal skills",
 ]);
 

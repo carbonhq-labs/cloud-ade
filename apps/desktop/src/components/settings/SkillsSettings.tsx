@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { open as openFolder } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
+import { localOnlyBuild } from "@/lib/workspaceCloud";
 import AgentIcon from "@/components/AgentIcon";
 import CarbonIcon from "@/components/CarbonIcon";
 import {
@@ -147,7 +148,7 @@ export default function SkillsSettings({ focus, onFocused }: {
 
       {!mode && <section className="settings-card p-4">
         <SettingRow id="skill-sync" label="Sync personal skills"
-          description="Sync skills and scripts both ways with connected servers and private Carbon Cloud machines. Edits and deletions carry over. Project skills stay in Git.">
+          description={`Sync skills and scripts both ways with connected servers${localOnlyBuild ? "" : " and private Carbon Cloud machines"}. Edits and deletions carry over. Project skills stay in Git.`}>
           {sync.busy && <Spinner className="size-3.5" />}
           <Switch id="skill-sync" checked={sync.enabled} onCheckedChange={sync.setEnabled} />
         </SettingRow>
