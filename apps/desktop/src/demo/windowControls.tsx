@@ -1,5 +1,4 @@
-/// The frameless window's own buttons on Windows and Linux: Carbon's toolbar
-/// fills the top edge and minimize, maximize and close sit at its right end.
+/// The frameless window's buttons sit on the left on Windows and the right on Linux.
 /// `?platform=linux` draws the Linux set; Windows is the default.
 
 const PLATFORM = new URLSearchParams(location.search).get("platform") === "linux" ? "Linux x86_64" : "Win32";
