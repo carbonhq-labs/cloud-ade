@@ -1765,7 +1765,7 @@ export const canvasEditor = definePrimitive({
       edit: (editing: string | null) => context.store.set({ editing: editing && (frozen() || held(editing) || pinned(editing)) ? null : editing }),
       /** Whether an agent's draft holds any of these layers. */
       holds: (keys: string[]) => keys.some(held),
-      /** Keeps the start of a turned text still while it is typed in, which the board draws before any code runs. The cleanup lets go. */
+      /** Keeps the start of a turned text still while it is typed in. By CSS, so no key press waits for a correction. The cleanup lets go. */
       holdStart(el: HTMLElement, layer: Layer) {
         const held = context.element("board") && heldStart(get().doc, layer, laidOut);
         if (!held) return;

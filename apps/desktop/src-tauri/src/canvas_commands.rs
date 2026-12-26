@@ -126,7 +126,7 @@ fn may_need_renderer(command: &Cmd) -> bool {
         Cmd::Batch(batch) => batch.edits.iter().any(|edit| may_need_renderer(&edit.command)),
         command => places_layer(command) || matches!(
             command,
-            // These can change the size of a rotated text, whose start then has to be put back.
+            // These can change the size of a rotated text, whose start then has to be put back. `textsSized` in agentCommands.js lists them too.
             Cmd::Layer(
                 LayerAction::Text { .. }
                     | LayerAction::StyledText { .. }
@@ -138,7 +138,7 @@ fn may_need_renderer(command: &Cmd) -> bool {
     }
 }
 
-/// Whether the edit is nothing without the place Chromium measures. The others land without it, a rotated text turned about its new center.
+/// Whether the edit means nothing without the place Chromium measures. The others land without it, a rotated text turned about its new center.
 fn places_layer(command: &Cmd) -> bool {
     match command {
         Cmd::Batch(batch) => batch.edits.iter().any(|edit| places_layer(&edit.command)),
@@ -187,8 +187,10 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
     let renders = false;
     if unmeasured && !renders {
         let (original, source, output) = in_quickjs("runUnmeasured", raw, &req.command, input).await?;
+        // Copies too large to save unchecked still go to the editor's size check, as above.
+        let unchecked = |o: &Outcome| duplicate.is_some() && o.content.as_ref().is_some_and(|s| s.len() >= 1 << 20);
         match output {
-            Ok(output) if output.measure => {}
+            Ok(output) if output.measure || unchecked(&output) => {}
             output => return Ok((original, whole(&req.command, output?)?)),
         }
         (raw, input) = (original, source);
