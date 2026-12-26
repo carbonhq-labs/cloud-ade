@@ -16,6 +16,7 @@ import { EmbeddedCanvas } from "@/lib/canvasWindow";
 import { agentBuildsPoster } from "@/demo/canvasSdk/agentRun";
 import { posterLayers } from "@/demo/canvasSdk/poster";
 import { runChecks, type Disk } from "@/demo/canvasSdk/check";
+import { DraftReplies, revisionOf } from "@/demo/canvasSdk/draftReplies";
 import { Button } from "@/components/ui/button";
 import "../App.css";
 
@@ -113,6 +114,9 @@ const rebase = () => {
   const read = (raw: string) => JSON.parse(raw) as Document;
   stored.draft = { ...draft, base: content, content: JSON.stringify(mergeDraft(read(draft.base), read(draft.content), read(content))) };
 };
+const replies = new DraftReplies();
+/** How each draft went out, for the checks: whole, or as what changed since the version the editor holds. */
+const sent: string[] = [];
 let threadCrop = "";
 // `?load=/abs/path.canvas.json` starts the faked file from a real canvas, to reproduce what a reader sees.
 const load = new URLSearchParams(location.search).get("load");
@@ -150,6 +154,7 @@ const disk: Disk = {
   threadCrop: () => threadCrop,
   read: () => JSON.parse(stored.content) as Document,
   saves: () => stored.saves,
+  sent,
   // An edit made behind the editor's back, as an agent's `carbon canvas layer …` would. Seen, the
   // session re-reads, as it does on `doc_changed`; unseen, the editor's next save conflicts.
   async edit(apply, seen) {
@@ -191,10 +196,15 @@ const disk: Disk = {
     if (cmd === "read_canvas_document") {
       rebase();
       const { draft } = stored;
-      const fits = draft?.base === stored.content;
-      return args.includePreview && draft && (fits || draft.waiting)
-        ? { content: stored.content, preview: fits ? draft.content : undefined, owner: draft.owner, waiting: draft.waiting, merges: fits && disk.merges }
-        : stored.content;
+      const { content } = stored;
+      const fits = draft?.base === content;
+      // One that can't merge is from before drafts came in steps, and sends each whole.
+      const known = disk.merges && args.known === (await revisionOf(content));
+      const reply = known ? { unchanged: true } : { content };
+      if (!args.includePreview || !draft || (!fits && !draft.waiting)) return known ? reply : content;
+      const drafted = fits ? await replies.reply(content, draft.content, disk.merges ? args : {}) : {};
+      if (fits) sent.push("steps" in drafted ? "steps" : "whole");
+      return { ...reply, ...drafted, owner: draft.owner, waiting: draft.waiting, merges: fits && disk.merges };
     }
     if (cmd === "settle_canvas_draft") {
       if (!stored.draft || stored.draft.waiting !== args.waiting) throw Error("The agent has continued this draft. Look at it again.");

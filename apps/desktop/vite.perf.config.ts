@@ -12,7 +12,7 @@ import base from "./vite.config";
 
 export default async (env: { command: "build" | "serve"; mode: string }) =>
   mergeConfig(await (base as (e: typeof env) => Promise<object>)(env), {
-    build: { target: "esnext", minify: false, outDir: "/tmp/render-perf-build", emptyOutDir: true, rollupOptions: { input: ["demo/render-perf.html", "demo/page-perf.html", "demo/canvas-perf.html", "demo/switch-perf.html"] } },
+    build: { target: "esnext", minify: false, outDir: "/tmp/render-perf-build", emptyOutDir: true, rollupOptions: { input: ["demo/render-perf.html", "demo/page-perf.html", "demo/canvas-perf.html", "demo/canvas-draft.html", "demo/switch-perf.html"] } },
     // Lets `perf.profile` sample with the JS Self-Profiling API.
     preview: { headers: { "Document-Policy": "js-profiling" } },
   });

@@ -1,6 +1,7 @@
 import { inflateCanvasGzip, type CanvasSavePayload } from "./canvasSave";
 import { request, requireCanvasAccess } from "@/lib/workspaceCloud";
 import { invoke } from "@/lib/transport";
+import type { SentDraft } from "./canvasDraft";
 
 export type CanvasLocation = { projectPath: string; folder: string; name: string; archived: boolean };
 
@@ -22,38 +23,41 @@ export async function readCanvas(args: CanvasLocation) {
   return decodeCanvas(raw);
 }
 
-type CanvasReply = string | { content?: string; unchanged?: boolean; preview?: string; owner?: string; waiting?: string; merges?: boolean };
+type CanvasReply = string | { content?: string; unchanged?: boolean; preview?: string; steps?: Extract<SentDraft, { from: string }>; owner?: string; waiting?: string; merges?: boolean };
 
 /** What the caller already holds: a file goes by its hash, a shared canvas by the service's revision. */
-type KnownCanvas = { sharedRevision?: number; revision(): Promise<string | undefined> };
+type KnownCanvas = { sharedRevision?: number; draftRevision?: string; revision(): Promise<string | undefined> };
 
 /**
  * The saved canvas and any draft over it. `content` is null when the canvas is still at `known`,
  * which spares sending it. A server from before that argument ignores it and sends the canvas.
+ *
+ * `draft` comes as what changed since the version `known` holds, which with none is the saved canvas.
+ * `wholeDraft` asks for all of it, as does an app that names no version, and older servers send no other.
  */
-export async function readCanvasWithPreview(args: CanvasLocation, known?: KnownCanvas) {
+export async function readCanvasWithPreview(args: CanvasLocation, known?: KnownCanvas, wholeDraft = false) {
   const shared = sharedCanvas(args.projectPath);
   if (shared) {
     requireCanvasAccess(shared.user, shared.workspace);
     const reply = await request<{ body?: string; revision?: number; unchanged?: boolean }>("sharedRead", { ...shared, known: known?.sharedRevision });
-    return { content: reply.unchanged ? null : reply.body!, sharedRevision: reply.revision, preview: null, owner: null, waiting: null, merges: false };
+    return { content: reply.unchanged ? null : reply.body!, sharedRevision: reply.revision, draft: null, owner: null, waiting: null, merges: false };
   }
+  const revision = await known?.revision();
   const result = await invoke<CanvasReply>("read_canvas_document", {
     ...args,
     gzip: typeof DecompressionStream !== "undefined",
     includePreview: true,
     includeWaiting: true,
-    known: await known?.revision(),
+    known: revision,
+    knownDraft: wholeDraft ? undefined : (known?.draftRevision ?? revision),
   });
-  if (typeof result === "string") return { content: await decodeCanvas(result), preview: null, owner: null, waiting: null, merges: false };
-  const [content, preview] = await Promise.all([
-    result.unchanged ? null : decodeCanvas(result.content!),
-    result.preview ? decodeCanvas(result.preview) : null,
-  ]);
+  if (typeof result === "string") return { content: await decodeCanvas(result), draft: null, owner: null, waiting: null, merges: false };
+  const content = result.unchanged ? null : await decodeCanvas(result.content!);
+  const draft: SentDraft | null = result.steps ?? (result.preview ? { whole: result.preview } : null);
   // `owner` is the session drafting the preview; a server from before CBN-269 sends none.
   // `waiting` names a draft its agent left unfinished. Without a preview, the canvas has changed since.
   // `merges`: this server keeps a draft whose canvas changes under it (#175). An older one ends it.
-  return { content, preview, owner: result.owner ?? null, waiting: result.waiting ?? null, merges: result.merges ?? false };
+  return { content, draft, owner: result.owner ?? null, waiting: result.waiting ?? null, merges: result.merges ?? false };
 }
 
 /** Keeps or discards the unfinished draft `waiting` names. */

@@ -809,7 +809,7 @@ async fn a_draft_and_the_edit_under_it_both_survive_a_merge_whose_chromium_fails
     let preview = |action: Value| run(json!({ "group": "preview", "args": { "session": "agent", "action": action } }));
     let nudge = |id: &str| json!({ "op": "nudge", "id": id, "dx": 1, "dy": 0 });
     let read = || async {
-        editor_document(project.clone(), String::new(), "Big".into(), false, true, true, false, None).await.map_err(|_| "read failed").unwrap()
+        editor_document(project.clone(), String::new(), "Big".into(), false, true, true, false, None, None).await.map_err(|_| "read failed").unwrap()
     };
     let at = |doc: &str| {
         let doc: Value = serde_json::from_str(doc).unwrap();

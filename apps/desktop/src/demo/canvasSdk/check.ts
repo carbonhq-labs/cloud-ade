@@ -104,6 +104,8 @@ const shown = (selector: string) => [...document.querySelectorAll<HTMLElement>(s
 export type Disk = {
   read(): Document;
   saves(): number;
+  /** How each draft was sent, oldest first: `whole`, or as `steps` onto the version the editor held. */
+  sent: string[];
   threadCrop(): string;
   /** `seen` tells the session, as the server's `doc_changed` does; unseen, the next save conflicts. */
   edit(apply: (doc: Document) => Document, seen: boolean): Promise<void>;
@@ -1049,6 +1051,7 @@ export async function runChecks({
   await step("agent preview", async () => {
     let finished = false;
     const saves = disk.saves();
+    const sentBefore = disk.sent.length;
     const known = new Set(doc().elements.map((l) => l.id));
     const firstAppearance = new Map<string, boolean>();
     const board = document.querySelector(".cs-board")!;
@@ -1094,6 +1097,8 @@ export async function runChecks({
     const built = (d: Document) => d.elements.filter((l) => l.page === "page-poster").length;
     ok("saving the preview writes the file", built(disk.read()) === expected && built(doc()) === expected, `${built(disk.read())} layers on disk`);
     ok("the preview did not go through the editor's save", disk.saves() === saves, `${disk.saves() - saves} editor saves`);
+    const whole = disk.sent.slice(sentBefore).filter((how) => how === "whole").length;
+    ok("each draft came as what changed, never whole", disk.sent.length > sentBefore && !whole, `${whole} of ${disk.sent.length - sentBefore} whole`);
 
     const posterLayer = (d: Document, name: string) => d.elements.find((l) => l.page === "page-poster" && l.name === name)!;
     const title = posterLayer(doc(), "Title");
@@ -2497,8 +2502,10 @@ export async function runChecks({
     await frame();
     ok("a video survives reopen", disk.read().elements.find((l) => l.id === clip.id)?.video === clip.video);
     // An agent's new video stays under its skeleton until the agent's cursor has reached it.
-    await disk.draft((d) => ({ ...d, elements: [...d.elements, { ...d.elements.find((l) => l.id === clip.id)!, id: "agent-clip", name: "Agent clip", x: 40 }] }));
+    // Its page is up first: the cursor passes over a layer the board has not drawn yet.
     api().setPage("videos");
+    await frame();
+    await disk.draft((d) => ({ ...d, elements: [...d.elements, { ...d.elements.find((l) => l.id === clip.id)!, id: "agent-clip", name: "Agent clip", x: 40 }] }));
     await until(() => !!document.querySelector('[data-layer="agent-clip"][data-building]'), 3000);
     const building = document.querySelector<HTMLElement>('[data-layer="agent-clip"][data-building] > .cs-video');
     ok("a video an agent is still building stays hidden", !!building && getComputedStyle(building).visibility === "hidden", building ? getComputedStyle(building).visibility : "no skeleton");

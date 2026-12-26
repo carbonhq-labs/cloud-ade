@@ -29,6 +29,9 @@ use crate::headless::Unrendered;
 mod fonts;
 #[path = "canvas_history.rs"]
 mod history;
+#[path = "canvas_steps.rs"]
+#[cfg_attr(not(any(feature = "desktop", feature = "serve")), allow(dead_code))]
+mod steps;
 #[path = "canvas_drafts.rs"]
 mod drafts;
 
@@ -919,6 +922,8 @@ async fn merge_in_chromium(_: &Value) -> Result<Result<Outcome, String>> {
 /// A draft read for one use. What a slot holds between uses is `Held`.
 struct Draft {
     content: String,
+    /// How `content` came about, for an editor that holds an earlier version.
+    steps: steps::Steps,
     /// False where it could not be put onto the saved canvas, and so came without its content.
     fits: bool,
     /// Set once the owner has stopped working: the reader can keep or discard the draft. Names what it
@@ -930,6 +935,8 @@ struct Draft {
 #[derive(Clone)]
 struct Held {
     note: drafts::Note,
+    /// Up to `note.content`, in memory alone: after a restart an editor is sent what changed since the canvas.
+    steps: steps::Steps,
     waiting: bool,
 }
 
@@ -1079,16 +1086,27 @@ impl PreviewSlot {
     /// Hold `content`, drafted on `saved`. Stored first, so a server that dies from here on still has it.
     async fn store(self: &Arc<Self>, key: &CanvasKey, saved: String, content: String) -> Result<()> {
         let files = self.files.clone();
-        let content = tokio::task::spawn_blocking(move || files.write_text(&content)).await??;
+        let (text, content) = tokio::task::spawn_blocking(move || files.write_text(&content).map(|stored| (Arc::<str>::from(content), stored))).await??;
         let saved: Arc<str> = saved.into();
         let stored = async {
             loop {
                 let was = self.held();
-                let (files, saved) = (self.files.clone(), saved.clone());
-                let held = was.as_ref().map(|was| was.note.base.clone());
-                let (base, written) = tokio::task::spawn_blocking(move || match held {
-                    Some(base) if base.revision == revision(&saved) => Ok((base, false)),
-                    _ => files.write_text(&saved).map(|base| (base, true)),
+                let (files, saved, text) = (self.files.clone(), saved.clone(), text.clone());
+                let (held, to) = (was.clone(), content.revision.clone());
+                let (base, written, steps) = tokio::task::spawn_blocking(move || {
+                    let (base, written) = match &held {
+                        Some(held) if held.note.base.revision == revision(&saved) => (held.note.base.clone(), false),
+                        _ => (files.write_text(&saved)?, true),
+                    };
+                    let steps = match &held {
+                        None => steps::Steps::at(base.revision.clone()).then(&saved, &text, to),
+                        Some(held) => match files.read_text(&held.note.content) {
+                            Ok(last) => held.steps.then(&last, &text, to),
+                            // Without the version before, nobody can be told what changed since it.
+                            Err(_) => steps::Steps::at(to),
+                        },
+                    };
+                    anyhow::Ok((base, written, steps))
                 })
                 .await??;
                 let mut note = drafts::Note::new(key, &self.owner, base.clone(), content.clone());
@@ -1099,7 +1117,7 @@ impl PreviewSlot {
                     let slots = DRAFTS.lock().await;
                     refuse_stopped(key, &self.owner)?;
                     ensure!(slots.get(key).is_some_and(|slot| Arc::ptr_eq(slot, self)), "Canvas preview ended. Read it again.");
-                    self.swap(&was, Some(Held { note, waiting: false }))
+                    self.swap(&was, Some(Held { note, steps, waiting: false }))
                 }
                 .await;
                 if written && !matches!(swapped, Ok(true)) {
@@ -1126,16 +1144,17 @@ impl PreviewSlot {
             let held = self.held();
             let Some(was) = &held else { return Ok(None) };
             // Boxed to keep the renderer's future out of every command that reads a draft.
-            let content = Box::pin(self.put_on(&held, was, saved)).await;
+            let put = Box::pin(self.put_on(&held, was, saved)).await;
             // Replaced while it was read, which took its files too.
-            if content.is_err() && !is_same(&held, &self.held()) {
+            if put.is_err() && !is_same(&held, &self.held()) {
                 continue;
             }
-            return Ok(Some(Draft { content: content?, fits: true, waiting: was.waiting() }));
+            let (content, steps) = put?;
+            return Ok(Some(Draft { content, steps, fits: true, waiting: was.waiting() }));
         }
     }
 
-    async fn put_on(&self, held: &Option<Arc<Held>>, was: &Arc<Held>, saved: &str) -> Result<String> {
+    async fn put_on(&self, held: &Option<Arc<Held>>, was: &Arc<Held>, saved: &str) -> Result<(String, steps::Steps)> {
         let (files, note, saved) = (self.files.clone(), was.note.clone(), saved.to_owned());
         let (base, content, saved) = tokio::task::spawn_blocking(move || {
             let moved_on = saved.len() as u64 != note.base.bytes || revision(&saved) != note.base.revision;
@@ -1145,11 +1164,17 @@ impl PreviewSlot {
         .await?
         // A disk that fails now may answer later, so nobody may take the draft for one past merging.
         .map_err(|err| MergeLater(format!("{err:#}")))?;
-        let Some(base) = base else { return Ok(content) };
-        let merged = merge_draft(base, content, saved.clone()).await?;
+        let Some(base) = base else { return Ok((content, was.steps.clone())) };
+        let merged = merge_draft(base, content.clone(), saved.clone()).await?;
+        let steps = was.steps.clone();
+        let (merged, steps) = tokio::task::spawn_blocking(move || {
+            let steps = steps.then(&content, &merged, revision(&merged));
+            (merged, steps)
+        })
+        .await?;
         // One being kept is on its way out, and must still name the canvas it was made on.
         if was.note.keeping {
-            return Ok(merged);
+            return Ok((merged, steps));
         }
         let files = self.files.clone();
         let (texts, merged) = tokio::task::spawn_blocking(move || {
@@ -1160,6 +1185,7 @@ impl PreviewSlot {
         let stored = texts.and_then(|(base, content)| {
             let mut next = Held::clone(was);
             (next.note.base, next.note.content) = (base.clone(), content.clone());
+            next.steps = steps.clone();
             next.note.look();
             let swapped = self.swap(held, Some(next));
             if !matches!(swapped, Ok(true)) {
@@ -1172,7 +1198,7 @@ impl PreviewSlot {
         if let Err(err) = stored {
             eprintln!("[store merged canvas draft] {err:#}");
         }
-        Ok(merged)
+        Ok((merged, steps))
     }
 }
 
@@ -1216,6 +1242,7 @@ pub(crate) async fn render_selection(
 /// Return a matching saved revision and preview together, including on reconnect.
 /// A preview comes with `owner`, the session drafting it, so the editor can name the agent.
 /// `known` is the revision the editor already holds: a file still at it is not sent again.
+/// `known_draft` is the version of the draft it holds, or `known` with none: it is sent what changed since.
 #[cfg(any(feature = "desktop", feature = "serve"))]
 pub(crate) async fn editor_document(
     project: String,
@@ -1226,6 +1253,7 @@ pub(crate) async fn editor_document(
     include_waiting: bool,
     gzip: bool,
     known: Option<String>,
+    known_draft: Option<String>,
 ) -> Result<Value, crate::Fail> {
     let key = (project, folder, name);
     let mut raw = library::read(key.0.clone(), key.1.clone(), key.2.clone(), archived).await?;
@@ -1243,7 +1271,7 @@ pub(crate) async fn editor_document(
     } else {
         None
     };
-    encode_editor_document(raw, slot.as_deref(), include_waiting, gzip, unchanged).await
+    encode_editor_document(raw, slot.as_deref(), include_waiting, gzip, unchanged, known_draft).await
 }
 
 /// Send a draft put onto the saved revision. A waiting one that could not be comes without its
@@ -1257,12 +1285,13 @@ async fn encode_editor_document(
     include_waiting: bool,
     gzip: bool,
     unchanged: bool,
+    known_draft: Option<String>,
 ) -> Result<Value, crate::Fail> {
     let draft = match slot {
         Some(slot) => {
             let draft = slot.draft_on(&raw).await.unwrap_or_else(|err| {
                 eprintln!("[merge canvas draft] {err:#}");
-                slot.held().map(|held| Draft { content: String::new(), fits: false, waiting: held.waiting() })
+                slot.held().map(|held| Draft { content: String::new(), steps: held.steps.clone(), fits: false, waiting: held.waiting() })
             });
             draft.map(|draft| (draft, &slot.owner))
         }
@@ -1272,7 +1301,7 @@ async fn encode_editor_document(
         Some(_) => include_waiting,
         None => draft.fits,
     });
-    let content = if unchanged { None } else { Some(library::encode_wire(raw, gzip).await?) };
+    let (content, saved) = if unchanged { (None, Some(raw)) } else { (Some(library::encode_wire(raw, gzip).await?), None) };
     let mut reply = match (content, &shown) {
         (Some(content), None) => return Ok(Value::String(content)),
         (Some(content), Some(_)) => json!({ "content": content }),
@@ -1281,7 +1310,14 @@ async fn encode_editor_document(
     if let Some((draft, owner)) = shown {
         reply["owner"] = json!(owner);
         if draft.fits {
-            reply["preview"] = library::encode_wire(draft.content, gzip).await?.into();
+            let steps = match known_draft {
+                Some(held) => draft.steps.reply(held, saved.as_deref(), &draft.content, gzip).await?,
+                None => None,
+            };
+            match steps {
+                Some(steps) => reply["steps"] = steps,
+                None => reply["preview"] = library::encode_wire(draft.content, gzip).await?.into(),
+            }
             reply["merges"] = json!(true);
         }
         if let Some(waiting) = &draft.waiting {
@@ -1577,7 +1613,8 @@ async fn restore(left: drafts::Left, sink: &Sink) -> Result<()> {
     if let Err(err) = slot.files.write_note(&note) {
         eprintln!("[restore canvas draft] {err:#}");
     }
-    slot.draft.send_replace(Some(Arc::new(Held { note, waiting: ours })));
+    let steps = steps::Steps::at(note.content.revision.clone());
+    slot.draft.send_replace(Some(Arc::new(Held { note, steps, waiting: ours })));
     drafts.insert(key.clone(), Arc::new(slot));
     drop(drafts);
     if !ours {
@@ -2372,7 +2409,8 @@ mod preview_tests {
         let slot = PreviewSlot::new(owner.into(), sink.clone(), drafts::Files::new(DIR.clone()));
         let text = |text: &str| slot.files.write_text(text).unwrap();
         let note = drafts::Note::new(&(String::new(), String::new(), String::new()), owner, text(base), text(content));
-        assert!(slot.swap(&None, Some(Held { note, waiting })).unwrap());
+        let steps = steps::Steps::at(revision(base)).then(base, content, revision(content));
+        assert!(slot.swap(&None, Some(Held { note, steps, waiting })).unwrap());
         slot
     }
 
@@ -2382,19 +2420,19 @@ mod preview_tests {
         let slot = drafting("session-a", "saved", "draft", false, &Sink::new(|_, _| {}));
         for include_waiting in [false, true] {
             assert_eq!(
-                encode_editor_document("saved".into(), Some(&slot), include_waiting, false, false).await?,
+                encode_editor_document("saved".into(), Some(&slot), include_waiting, false, false, None).await?,
                 json!({"content":"saved","preview":"draft","merges":true,"owner":"session-a"})
             );
             assert_eq!(
-                encode_editor_document("saved".into(), Some(&slot), include_waiting, false, true).await?,
+                encode_editor_document("saved".into(), Some(&slot), include_waiting, false, true, None).await?,
                 json!({"unchanged":true,"preview":"draft","merges":true,"owner":"session-a"})
             );
             assert_eq!(
-                encode_editor_document("saved".into(), None, include_waiting, false, true).await?,
+                encode_editor_document("saved".into(), None, include_waiting, false, true, None).await?,
                 json!({"unchanged":true})
             );
             assert_eq!(
-                encode_editor_document("new revision".into(), Some(&slot), include_waiting, false, false).await?,
+                encode_editor_document("new revision".into(), Some(&slot), include_waiting, false, false, None).await?,
                 json!("new revision")
             );
         }
@@ -2407,7 +2445,7 @@ mod preview_tests {
     async fn a_waiting_draft_reaches_only_an_app_that_can_end_it() -> anyhow::Result<()> {
         let slot = drafting("session-a", "saved", "draft", true, &Sink::new(|_, _| {}));
         let left = slot.waiting().unwrap();
-        let read = |raw: &str, include_waiting, unchanged| encode_editor_document(raw.to_owned(), Some(&slot), include_waiting, false, unchanged);
+        let read = |raw: &str, include_waiting, unchanged| encode_editor_document(raw.to_owned(), Some(&slot), include_waiting, false, unchanged, None);
         assert_eq!(
             read("saved", true, false).await?,
             json!({"content":"saved","preview":"draft","merges":true,"owner":"session-a","waiting":left})
@@ -2427,6 +2465,51 @@ mod preview_tests {
             json!({"unchanged":true,"owner":"session-a","waiting":left})
         );
         assert_eq!(read("saved", false, true).await?, json!({"unchanged":true}));
+        slot.end()?;
+        Ok(())
+    }
+
+    #[cfg(any(feature = "desktop", feature = "serve"))]
+    #[tokio::test]
+    async fn an_editor_beside_a_draft_is_sent_what_changed() -> anyhow::Result<()> {
+        let canvas = |names: [&str; 3]| steps::tests::canvas(&[(0, names[0]), (1, names[1]), (2, names[2])]);
+        let (saved, content) = (canvas(["a", "b", "c"]), canvas(["drafted", "b", "c"]));
+        let slot = drafting("session-a", &saved, &content, false, &Sink::new(|_, _| {}));
+        let read = |raw: &str, unchanged, held: &str| encode_editor_document(raw.to_owned(), Some(&slot), true, false, unchanged, Some(revision(held)));
+        let reply = read(&saved, true, &saved).await?;
+        assert!(reply.get("content").is_none() && reply.get("preview").is_none(), "{reply}");
+        assert_eq!(reply["steps"]["to"], revision(&content).as_str());
+        assert_eq!(read(&saved, true, &content).await?["steps"]["patches"], "[]");
+        // An editor that holds another canvas and no version of the draft gets both whole.
+        let reply = read(&saved, false, "something else").await?;
+        assert_eq!((&reply["content"], &reply["preview"]), (&json!(saved), &json!(content)));
+        // The draft goes onto a canvas saved under it, and its editor is still sent only the change.
+        let moved = canvas(["a", "b", "moved"]);
+        let reply = read(&moved, true, &content).await?;
+        assert!(reply.get("preview").is_none(), "{reply}");
+        assert_eq!(steps::tests::caught_up_by(&reply, &[&moved, &content]), canvas(["drafted", "b", "moved"]));
+        slot.end()?;
+        Ok(())
+    }
+
+    /// A version whose text is gone leads nowhere. Told that nothing changed since, an editor would
+    /// keep showing it.
+    #[cfg(any(feature = "desktop", feature = "serve"))]
+    #[tokio::test]
+    async fn a_draft_that_cannot_be_read_says_nothing_of_what_changed() -> anyhow::Result<()> {
+        let canvas = |name| steps::tests::canvas(&[(0, name), (1, "b")]);
+        let (saved, first, second) = (canvas("a"), canvas("first"), canvas("second"));
+        let key = ("unreadable".to_owned(), String::new(), "Home".to_owned());
+        let slot = Arc::new(drafting("session-a", &saved, &first, false, &Sink::new(|_, _| {})));
+        DRAFTS.lock().await.insert(key.clone(), slot.clone());
+        let read = |held: &str| encode_editor_document(saved.clone(), Some(&slot), true, false, true, Some(revision(held)));
+        slot.files.remove_text(&slot.held().unwrap().note.content);
+        assert!(slot.draft_on(&saved).await.is_err_and(|err| err.is::<MergeLater>()));
+        assert!(read(&first).await?.get("steps").is_none());
+        slot.store(&key, saved.clone(), second.clone()).await?;
+        let reply = read(&first).await?;
+        assert_eq!(steps::tests::caught_up_by(&reply, &[&saved, &first]), second);
+        remove_slot(&slot).await;
         slot.end()?;
         Ok(())
     }
@@ -3064,7 +3147,7 @@ mod preview_tests {
         let token = |name: &str| json!({"op":"token","args":{"op":"add","kind":"Color","name":name,"value":"#112233"}});
         let save = || json!({"op":"save"});
         let shown = |canvas: &str| {
-            let read = editor_document(project.clone(), String::new(), canvas.to_owned(), false, true, true, false, None);
+            let read = editor_document(project.clone(), String::new(), canvas.to_owned(), false, true, true, false, None, None);
             async move { read.await.map_err(|_| anyhow!("Could not read the canvas")) }
         };
         let waiting = |canvas: &str| {
@@ -3406,8 +3489,15 @@ mod preview_tests {
             restore_drafts(self.sink.clone()).await;
         }
 
+        /// What a board that holds the canvas at `known` and a draft over it is sent.
+        async fn sent(&self, known: &str, draft: &str) -> Result<Value> {
+            editor_document(self.project.clone(), String::new(), "Home".into(), false, true, true, true, Some(revision(known)), Some(revision(draft)))
+                .await
+                .map_err(|_| anyhow!("Could not read the canvas"))
+        }
+
         async fn shown(&self, folder: &str, canvas: &str) -> Result<Value> {
-            editor_document(self.project.clone(), folder.into(), canvas.into(), false, true, true, false, None)
+            editor_document(self.project.clone(), folder.into(), canvas.into(), false, true, true, false, None, None)
                 .await
                 .map_err(|_| anyhow!("Could not read the canvas"))
         }
@@ -3461,6 +3551,40 @@ mod preview_tests {
     #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
     fn has(doc: &str, names: &[&str]) -> bool {
         names.iter().all(|name| doc.contains(&format!("\"{name}\"")))
+    }
+
+    #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
+    #[tokio::test]
+    async fn a_board_catches_up_with_a_draft_across_restarts() -> Result<()> {
+        use steps::tests::caught_up_by;
+        let Some(base) = in_own_home("a_board_catches_up_with_a_draft_across_restarts")? else { return Ok(()) };
+        let at = Restarts::new(&base).await?;
+        at.canvas("Home", Some("own")).await?;
+        let saved = at.raw("Home");
+        at.draft("Home", "first").await?;
+        let first = at.offered("", "Home").await.unwrap();
+        // Focusing the window sends no draft again, from the server that made it or the next one.
+        for _ in 0..2 {
+            let reply = at.sent(&saved, &first).await?;
+            assert_eq!(reply["steps"]["patches"], "[]", "{reply}");
+            assert!(reply["unchanged"] == true && reply["waiting"].is_string() && reply.get("preview").is_none() && reply.to_string().len() < 400, "{reply}");
+            at.restart().await;
+        }
+        // The next server knows how the draft goes on, and not how it came about.
+        at.preview("agent", "Home", "second").await?;
+        let second = at.shown("", "Home").await?["preview"].as_str().unwrap().to_owned();
+        let reply = at.sent(&saved, &first).await?;
+        assert_eq!(reply["steps"]["from"], revision(&first).as_str());
+        assert_eq!(caught_up_by(&reply, &[&first]), second);
+        at.restart().await;
+        assert_eq!(caught_up_by(&at.sent(&saved, &first).await?, &[&saved, &first]), second);
+        // A canvas saved before the board's first read after a restart takes the draft along.
+        at.direct("Home", "beside").await?;
+        let moved = at.raw("Home");
+        let merged = caught_up_by(&at.sent(&moved, &second).await?, &[&moved, &second]);
+        assert!(has(&merged, &["own", "first", "second", "beside"]));
+        assert_eq!(at.shown("", "Home").await?["preview"], merged.as_str());
+        Ok(())
     }
 
     #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
@@ -4077,7 +4201,7 @@ mod preview_tests {
         let draft = |id: &'static str| preview(id, json!({"op":"token","args":{"op":"add","kind":"Color","name":uuid::Uuid::new_v4().to_string(),"value":"#112233"}}));
         let refused = |result: Result<Value>| result.is_err_and(|err| err.to_string().contains("The user stopped this draft"));
         let waiting = || async {
-            let read = editor_document(project.clone(), String::new(), canvas.to_owned(), false, true, true, false, None).await;
+            let read = editor_document(project.clone(), String::new(), canvas.to_owned(), false, true, true, false, None, None).await;
             read.unwrap_or_else(|_| panic!("Could not read the canvas"))["waiting"].as_str().map(str::to_owned)
         };
         let stop = || stop_draft(project.clone(), String::new(), canvas.to_owned());
