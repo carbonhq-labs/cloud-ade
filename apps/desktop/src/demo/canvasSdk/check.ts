@@ -1,6 +1,6 @@
 import { clearAnnotations, readAnnotations } from "@/hooks/useAnnotations";
 import { settle } from "@ui-sdk/core/testing";
-import { canvasContent, newEffect, newLayer, readDocument, type Document, type Layer } from "@/components/canvases/document";
+import { canvasContent, newEffect, newLayer, pixels, readDocument, type Document, type Layer } from "@/components/canvases/document";
 import { runningSizes } from "@/components/canvases/layerSelection";
 import { canvasBoardMetrics, measureExport, measureSvg } from "@/components/canvases/measureExport";
 import { layerOrientation } from "@/components/canvases/canvasCamera";
@@ -2056,11 +2056,13 @@ export async function runChecks({
     const drawn = apart([text, row, component, inside]);
     ok("layers that hug on the page measure as drawn", drawn.worst < 0.05 && shown(text.id).offsetHeight > 60, `${drawn.name} off by ${drawn.worst.toFixed(2)}px`);
 
-    const size = () => { const css = getComputedStyle(shown(text.id)); return { width: parseFloat(css.width), height: parseFloat(css.height) }; };
+    // Off a copy, since a computed style has six digits in Chromium.
+    const size = () => measureExport(doc(), layer("Hugs"), board).get(text.id)!;
     api().select([text.id]);
     // Each text is a fraction of a pixel wider than whole, in one font or another, so rounding it down would wrap it.
     const lost: string[] = [];
-    for (const words of ["Several words that wrap", "Quarterly report", "It is ill in a hall", ...["one", "two", "three", "four", "five", "six"].map((n) => "Many more words, ".repeat(9) + "wider than a thousand pixels by " + n)]) {
+    for (const words of ["Several words that wrap", "Quarterly report", "It is ill in a hall", ...["one", "two", "three", "four", "five", "six"].map((n) => "Many more words, ".repeat(9) + "wider than a thousand pixels by " + n),
+      ...["one", "two", "three", "four", "five", "six"].map((n) => "Many more words, ".repeat(95) + "wider than ten thousand by " + n)]) {
       api().write((d) => ({ ...d, elements: d.elements.map((l) => (l.id === text.id ? { ...l, text: words } : l)) }));
       api().setSizing(text.id, "width", "hug");
       await frame();
@@ -2068,7 +2070,9 @@ export async function runChecks({
       if (hugged.height > 30) lost.push(`${words}: Hug wraps it`);
       api().setSizing(text.id, "width", "fixed");
       await frame();
-      if (!layer("Hugs").style.width.endsWith("px") || size().height !== hugged.height || Math.abs(size().width - hugged.width) > 0.02) lost.push(`${words}: ${hugged.width} → ${layer("Hugs").style.width}, ${size().height} high`);
+      // Rounded up to a hundredth: never narrower than the text, and less than a hundredth wider.
+      const over = pixels(layer("Hugs").style.width) - hugged.width;
+      if (!(over >= 0 && over < 0.01) || size().width < hugged.width || shown(text.id).offsetHeight > 30) lost.push(`${words}: ${hugged.width} → ${layer("Hugs").style.width}, ${size().height} high`);
     }
     ok("Hug gives a text one line, and Fixed keeps it", !lost.length, lost.join("; "));
 
