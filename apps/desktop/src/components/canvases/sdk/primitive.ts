@@ -20,7 +20,8 @@ import { degrees, duplicateLayer, pixels, usesFlow, type Document, type Layer, t
 import { copyLayers, placeIn, type PasteTarget } from "@/components/canvases/layerClipboard";
 import { toggleHidden, toggleLocked } from "@/components/canvases/layerEdit";
 import { insideOf as insideOfIn, layouts, movedInto, pageAt as pageAtIn, type Inside, type Look as DrawnLook } from "@/components/canvases/layerMove";
-import { rotatedBounds, wrapSelection } from "@/components/canvases/layerSelection";
+import { rotatedBounds, runningSizes, wrapSelection } from "@/components/canvases/layerSelection";
+import { measureExport } from "@/components/canvases/measureExport";
 import { isShapeTool, shapeGeometry, type ShapeTool } from "@/components/canvases/shapeTools";
 import { IS_MAC } from "@/lib/platform";
 import {
@@ -532,6 +533,20 @@ export const canvasEditor = definePrimitive({
         css = el && getComputedStyle(el),
         b = boxOf(layers().get(key)!, measured.get(key));
       return { width: parseFloat(css?.width ?? "") || b.width, height: parseFloat(css?.height ?? "") || b.height };
+    };
+    /**
+     * Reads drawn widths without losing a fraction, for writing one down. Chromium's computed style
+     * has six digits, so from 1000px on the width comes off the copy `layer sizing` measures.
+     */
+    const exactWidths = () => {
+      let copy: ReturnType<typeof measureExport> | undefined;
+      return (key: string) => {
+        const { width } = sizeOf(key),
+          board = context.element("board") as HTMLElement | null | undefined;
+        if (width < 1000 || !board) return width;
+        copy ??= measureExport(get().doc, layers().get(key)!, board, "border", undefined, runningSizes(board));
+        return copy.get(key)?.width ?? width;
+      };
     };
     /** A frame's border widths. Read off the board where it is drawn, which resolves any unit and rounds as the browser does. */
     const borderOf = (key: string) => {
@@ -1640,11 +1655,15 @@ export const canvasEditor = definePrimitive({
         commit(flipSelection(doc, selected, horizontal, id => rectAt(get(), id) ?? pageBox(byId(doc).get(id)!, at)));
       },
       setFlow(id: string, flow: Flow) {
-        commit(switchFlow(get().doc, id, flow, local));
+        const widthOf = exactWidths();
+        commit(switchFlow(get().doc, id, flow, (key) => {
+          const box = local(key);
+          return box && { ...box, w: widthOf(key) };
+        }));
       },
       setSizing(id: string, axis: Axis, mode: Sizing) {
-        const size = local(id);
-        commit(update(get().doc, id, (l) => withSizing(l, axis, mode, size && (axis === "width" ? size.w : size.h))));
+        const size = element(id) && (axis === "width" ? exactWidths()(id) : sizeOf(id).height);
+        commit(update(get().doc, id, (l) => withSizing(l, axis, mode, size)));
       },
       setPad(id: string, x: Place, y: Place) {
         commit(update(get().doc, id, (l) => ({ ...l, style: { ...l.style, ...padPatch(l.style, flowOf(l.style), x, y) } })));

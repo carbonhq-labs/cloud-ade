@@ -252,7 +252,8 @@ export function importHtml(doc, { page, parent = null, markup, replace = null })
     layers.push(layer);
     const defaultFill = layer.effects.find((e) => e.kind === "Fill");
     const textStyle = { ...inherited };
-    if (kind !== "Rectangle" && kind !== "Video") Object.assign(layer.style, { width: "fit-content", height: "fit-content" });
+    // The page has no width to wrap a text to, so one placed there keeps its lines.
+    if (kind !== "Rectangle" && kind !== "Video") Object.assign(layer.style, { width: kind === "Text" && !owner ? "max-content" : "fit-content", height: "fit-content" });
     if (kind === "Frame") {
       Object.assign(layer.style, { display: "flex", flexDirection: "column", alignItems: "stretch" });
       defaultFill.fields.color = "transparent";

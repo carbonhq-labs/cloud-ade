@@ -22,11 +22,18 @@ function hugs(layer: Layer) {
   return sizingOf(layer, "width", undefined) === "hug" || sizingOf(layer, "height", undefined) === "hug";
 }
 
+/** As the board draws it: at least a character wide, and with the empty line a trailing break makes. */
 function styledText(layer: Layer) {
-  return layer.runs?.length
-    ? segments(layer).map(part => <span key={part.start} style={spanStyle(part.style)}>{part.text}</span>)
-    : layer.text;
+  return <span style={{ display: "block", minWidth: "1ch" }}>
+    {layer.runs?.length
+      ? segments(layer).map(part => <span key={part.start} style={spanStyle(part.style)}>{part.text}</span>)
+      : layer.text}
+    {layer.text.endsWith("\n") && <br/>}
+  </span>;
 }
+
+/** The board's page, a box of no size, so a page-level layer that hugs gets no room. */
+const onPage = (tree: ReactNode) => <div style={{ position: "absolute", left: 0, top: 0 }}>{tree}</div>;
 
 export async function prepare(doc: Document, board: HTMLElement, group: string, args: Selection) {
   const png = group === "screenshot" || args.format === "png";
@@ -114,7 +121,7 @@ export async function prepare(doc: Document, board: HTMLElement, group: string, 
         style={{ ...boardLayerStyle(layer, doc.tokens, flow), rotate: "none", scale: "none" }}>{content}</div>;
     }
     const roots = new Set(paths.filter(p => p.length > 1).map(p => p[0]));
-    const mounted = await mount(board, Array.from(roots, root => layout(root, false)), pending);
+    const mounted = await mount(board, onPage(Array.from(roots, root => layout(root, false))), pending);
     for (const [id, el] of measured) {
       const parent = el.parentElement!;
       const rect = el.getBoundingClientRect(), origin = parent.getBoundingClientRect();
@@ -162,7 +169,7 @@ export async function prepare(doc: Document, board: HTMLElement, group: string, 
     // let Chromium shrink every page to fit it and spill it onto pages of its own.
     Object.assign(page.style, { position: "relative", overflow: "hidden", contain: "strict", breakAfter: "page" });
     Object.assign(scene.style, { visibility: "hidden", position: "absolute" });
-    await mount(scene, tree, pending);
+    await mount(scene, onPage(tree), pending);
     if (!png) redrawShadows(scene);
     const target = scene.querySelector<HTMLElement>(`[data-layer="${CSS.escape(selected.id)}"]`)!;
     const rect = target.getBoundingClientRect(), origin = page.getBoundingClientRect();
