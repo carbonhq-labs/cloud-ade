@@ -4100,7 +4100,10 @@ var CanvasAgent = (function(exports) {
 	function reachesEdge(n, box, band) {
 		return childBoxes(n).some((c) => c.x < box.x + band || c.y < box.y + band || c.x + c.width > box.x + box.width - band || c.y + c.height > box.y + box.height - band);
 	}
-	/** How far an auto layout frame's children, and its size where it hugs, are from what these paddings would make. */
+	/**
+	* How far off, for each child, an auto layout frame's places and hugging size are from what these paddings
+	* would make. Texts a fraction wider than their slots add up over a row, so a total is shared out.
+	*/
 	function layoutError(n, box, hugs, [top, right, bottom, left]) {
 		const boxes = childBoxes(n);
 		if (!boxes.length || n.layoutWrap === "WRAP") return 0;
@@ -4123,12 +4126,14 @@ var CanvasAgent = (function(exports) {
 		let gap = n.itemSpacing ?? 0;
 		const free = room(main) - boxes.reduce((sum, c) => sum + c[main.size], gap * (boxes.length - 1));
 		if (n.primaryAxisAlignItems === "SPACE_BETWEEN" && boxes.length > 1) gap = Math.max(0, gap + free / (boxes.length - 1));
-		let at = box[main.pos] + main.start + lead(n.primaryAxisAlignItems, free), error = main.hugs ? Math.abs(free) : 0;
-		if (cross.hugs) error = Math.max(error, Math.abs(room(cross) - Math.max(...boxes.map((c) => c[cross.size]))));
-		for (const c of boxes) {
-			error = Math.max(error, Math.abs(c[main.pos] - at));
-			at += c[main.size] + gap;
-			if (n.counterAxisAlignItems === "BASELINE") continue;
+		let at = box[main.pos] + main.start + lead(n.primaryAxisAlignItems, free), error = main.hugs ? Math.abs(free) / boxes.length : 0;
+		const baseline = n.counterAxisAlignItems === "BASELINE";
+		if (cross.hugs && !baseline) error = Math.max(error, Math.abs(room(cross) - Math.max(...boxes.map((c) => c[cross.size]))));
+		for (const [i, c] of boxes.entries()) {
+			const packed = i === 0 && lead(n.primaryAxisAlignItems, 1);
+			error = Math.max(error, Math.abs(c[main.pos] - at) / (packed ? boxes.length : 1));
+			at = c[main.pos] + c[main.size] + gap;
+			if (baseline) continue;
 			const side = box[cross.pos] + cross.start + lead(n.counterAxisAlignItems, room(cross) - c[cross.size]);
 			error = Math.max(error, Math.abs(c[cross.pos] - side));
 		}
@@ -4188,11 +4193,11 @@ var CanvasAgent = (function(exports) {
 		const align = n.strokeAlign ?? "INSIDE";
 		if (hugs) {
 			const included = !!n.strokesIncludedInLayout, outward = strokedOutward(n);
-			const [best, error] = (!painted || outward && !included ? [0] : outward ? [
+			const [best, error] = (!painted || !included ? [0] : outward ? [
 				0,
 				.5,
 				1
-			] : included ? [1, 0] : [0, 1]).map((share) => padding.map((p, i) => p + widths[i] * share)).map((p) => [p, layoutError(n, box, hugs, p)]).reduce((a, b) => b[1] < a[1] - .01 ? b : a);
+			] : [1]).map((share) => padding.map((p, i) => p + widths[i] * share)).map((p) => [p, layoutError(n, box, hugs, p)]).reduce((a, b) => b[1] < a[1] - .01 ? b : a);
 			padding = best;
 			still = included && error > .5 && (outward || !!n.children?.some((child) => shown(child) && strokedOutward(child)));
 		}

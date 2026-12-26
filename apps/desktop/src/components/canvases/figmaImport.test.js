@@ -291,3 +291,53 @@ it("reads off the children how an older file counted its strokes", () => {
   const spread = row("INSIDE", 1, { ...included, strokes: [], children: [at(16, 16, 20, 20, child), at(50, 12, 20, 20)] });
   expect(drawn(spread)).toMatchObject({ padding: null, children: [[16, 16], [50, 12]] });
 });
+
+it("takes the frame's word on whether its inside stroke counts", () => {
+  // 32px and 12px texts on one baseline: neither starts at the padding, and together they are taller than either.
+  const baseline = row("INSIDE", 4, {
+    counterAxisAlignItems: "BASELINE",
+    absoluteBoundingBox: { x: 0, y: 0, width: 134, height: 69 },
+    children: [at(12, 12, 60, 38), at(82, 17, 40, 40)],
+  });
+  expect(drawn(baseline)).toMatchObject({ strokes: ["Border 4px"], size: hug, padding: "8px 8px 8px 8px", warnings: [] });
+  // Older auto layout centers the only child of a "space between" frame.
+  const single = row("INSIDE", 6, {
+    layoutMode: "VERTICAL",
+    primaryAxisAlignItems: "SPACE_BETWEEN",
+    layoutSizingVertical: "FIXED",
+    absoluteBoundingBox: { x: 0, y: 0, width: 44, height: 56 },
+    children: [at(12, 18, 20, 20)],
+  });
+  expect(drawn(single)).toMatchObject({ strokes: ["Border 6px"], padding: "6px 6px 6px 6px", warnings: [] });
+  // Counted, and children that would fit the other reading change nothing.
+  expect(drawn(row("INSIDE", 5, { strokesIncludedInLayout: true })).padding).toBe("12px 12px 12px 12px");
+});
+
+it("keeps a baseline row's auto layout when its center or outside stroke counts", () => {
+  const texts = (room) => ({
+    strokesIncludedInLayout: true,
+    counterAxisAlignItems: "BASELINE",
+    absoluteBoundingBox: { x: 0, y: 0, width: 134 + 2 * room, height: 69 + 2 * room },
+    children: [at(12 + room, 12 + room, 60, 38), at(82 + room, 17 + room, 40, 40)],
+  });
+  for (const align of ["CENTER", "OUTSIDE"])
+    expect(drawn(row(align, 6, texts(0)))).toMatchObject({ size: hug, padding: "12px 12px 12px 12px", warnings: [exportCut] });
+  // An older file's row still tells along its main axis.
+  expect(drawn(row("CENTER", 6, texts(3))).padding).toBe("15px 15px 15px 15px");
+});
+
+it("allows texts a fraction wider than their slots, however many there are", () => {
+  const texts = (count, more) => row("CENTER", 4, {
+    strokesIncludedInLayout: true,
+    absoluteBoundingBox: { x: 0, y: 0, width: 24 + count * 30 - 10, height: 44 },
+    children: Array.from({ length: count }, (_, i) => at(12 + i * 30, 12, 20.3, 20, more?.(i))),
+  });
+  for (const count of [2, 3, 12])
+    for (const primaryAxisAlignItems of ["MIN", "CENTER", "MAX", "SPACE_BETWEEN"])
+      expect(drawn({ ...texts(count), primaryAxisAlignItems })).toMatchObject({ size: hug, padding: "12px 12px 12px 12px" });
+  // Room for one child's 1px stroke still shows in a long row.
+  const spaced = texts(12, (i) => i === 6 && { strokes: red, strokeWeight: 1, strokeAlign: "OUTSIDE" });
+  spaced.absoluteBoundingBox.width += 2;
+  spaced.children.forEach(({ absoluteBoundingBox: box }, i) => (box.x += i < 6 ? 0 : i === 6 ? 1 : 2));
+  expect(drawn(spaced).padding).toBeNull();
+});

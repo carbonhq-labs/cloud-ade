@@ -32,7 +32,10 @@ function reachesEdge(n, box, band) {
     c.x + c.width > box.x + box.width - band || c.y + c.height > box.y + box.height - band);
 }
 
-/** How far an auto layout frame's children, and its size where it hugs, are from what these paddings would make. */
+/**
+ * How far off, for each child, an auto layout frame's places and hugging size are from what these paddings
+ * would make. Texts a fraction wider than their slots add up over a row, so a total is shared out.
+ */
 function layoutError(n, box, hugs, [top, right, bottom, left]) {
   const boxes = childBoxes(n);
   if (!boxes.length || n.layoutWrap === "WRAP") return 0;
@@ -45,12 +48,15 @@ function layoutError(n, box, hugs, [top, right, bottom, left]) {
   const free = room(main) - boxes.reduce((sum, c) => sum + c[main.size], gap * (boxes.length - 1));
   if (n.primaryAxisAlignItems === "SPACE_BETWEEN" && boxes.length > 1) gap = Math.max(0, gap + free / (boxes.length - 1));
   let at = box[main.pos] + main.start + lead(n.primaryAxisAlignItems, free),
-    error = main.hugs ? Math.abs(free) : 0;
-  if (cross.hugs) error = Math.max(error, Math.abs(room(cross) - Math.max(...boxes.map((c) => c[cross.size]))));
-  for (const c of boxes) {
-    error = Math.max(error, Math.abs(c[main.pos] - at));
-    at += c[main.size] + gap;
-    if (n.counterAxisAlignItems === "BASELINE") continue;
+    error = main.hugs ? Math.abs(free) / boxes.length : 0;
+  // A baseline row's height and places come from its texts' baselines, which the file doesn't give.
+  const baseline = n.counterAxisAlignItems === "BASELINE";
+  if (cross.hugs && !baseline) error = Math.max(error, Math.abs(room(cross) - Math.max(...boxes.map((c) => c[cross.size]))));
+  for (const [i, c] of boxes.entries()) {
+    const packed = i === 0 && lead(n.primaryAxisAlignItems, 1);
+    error = Math.max(error, Math.abs(c[main.pos] - at) / (packed ? boxes.length : 1));
+    at = c[main.pos] + c[main.size] + gap;
+    if (baseline) continue;
     const side = box[cross.pos] + cross.start + lead(n.counterAxisAlignItems, room(cross) - c[cross.size]);
     error = Math.max(error, Math.abs(c[cross.pos] - side));
   }
@@ -98,11 +104,10 @@ function boxStroke(n, box, hugs) {
   const painted = !!n.strokes?.some(shown), widths = painted ? strokeWidths(n) : none;
   const align = n.strokeAlign ?? "INSIDE";
   if (hugs) {
-    // Figma's updated auto layout counts inside strokes, where the frame says so, and no others. A file
-    // from before it may count others, a child's too, and nothing in the file says which it is. So the
-    // children's places decide, and what the frame says comes first where they fit both.
+    // The frame says whether its inside stroke counts. Figma's updated auto layout counts no others, but
+    // a file from before it may, a child's too, and nothing says which it is, so the places decide.
     const included = !!n.strokesIncludedInLayout, outward = strokedOutward(n);
-    const shares = !painted || (outward && !included) ? [0] : outward ? [0, 0.5, 1] : included ? [1, 0] : [0, 1];
+    const shares = !painted || !included ? [0] : outward ? [0, 0.5, 1] : [1];
     const [best, error] = shares
       .map((share) => padding.map((p, i) => p + widths[i] * share))
       .map((p) => [p, layoutError(n, box, hugs, p)])
