@@ -2730,6 +2730,7 @@ export async function runChecks({
       for (const [what, change, want] of [
         ["deleted", (d: Document) => ({ ...d, elements: d.elements.filter((l) => l.id !== left.id) }), "the page"],
         ["locked", (d: Document) => ({ ...d, elements: d.elements.map((l) => (l.id === left.id ? { ...l, locked: true as const } : l)) }), "the page"],
+        ["hidden", (d: Document) => ({ ...d, elements: d.elements.map((l) => (l.id === left.id ? { ...l, style: { ...l.style, visibility: "hidden" } } : l)) }), "the page"],
         ["moved", (d: Document) => ({ ...d, elements: d.elements.map((l) => (l.id === left.id ? { ...l, x: 20 } : l)) }), "Left"],
       ] as const) {
         await fresh("Rectangle");
@@ -2740,6 +2741,26 @@ export async function runChecks({
         await done();
         const l = added()[0], r = l && board.querySelector(`[data-layer="${l.id}"]`)!.getBoundingClientRect();
         ok(`a frame ${what} under a drag leaves the layer where it was drawn`, into() === want && Math.abs(r.left - b.left - 100) < 0.5 && Math.abs(r.top - b.top - 100) < 0.5, `${into()} at ${r && r.left - b.left}`);
+      }
+
+      // The view leaves the frame far behind, whose place in its auto layout only the board can say.
+      for (const far of [650, 1300, 5000]) {
+        await fresh("Rectangle");
+        const pad = make("Frame", "Pad", null, 40, 500, 400, 300, { display: "flex", padding: "100px" }), within = make("Frame", "Within", pad, 0, 0, 150, 80);
+        api().write((d) => ({ ...d, elements: [...d.elements, pad, within] }));
+        api().viewport.setViewport({ x: 0, y: -400, zoom: 1 });
+        await frame();
+        const done = await hold(board, at(160, 220), 20, 20);
+        board.dispatchEvent(new WheelEvent("wheel", { deltaX: far, clientX: at(300, 300).x, clientY: at(300, 300).y, bubbles: true, cancelable: true }));
+        await until(() => api().viewport.get().x === -far);
+        await new Promise((r) => setTimeout(r, 400));
+        await done();
+        api().viewport.setViewport({ x: 0, y: -400, zoom: 1 });
+        await until(() => !!board.querySelector(`[data-layer="${within.id}"]`));
+        await frame();
+        const l = doc().elements.find((l) => l.id === api().view().selected[0]), r = l && board.querySelector(`[data-layer="${l.id}"]`)?.getBoundingClientRect();
+        ok(`a pan of ${far}px during a drag leaves the layer where it was pressed`, l?.parent === within.id && !!r && Math.abs(r.left - b.left - 160) < 0.5 && Math.abs(r.top - b.top - 220) < 0.5,
+          `${layers.concat(pad, within).find((f) => f.id === l?.parent)?.name ?? "the page"} at ${r && r.left - b.left}, ${r && r.top - b.top}`);
       }
 
       // A layer larger than its frame goes onto the page, and nothing moves as the pointer lets go.

@@ -1095,7 +1095,7 @@ export const canvasEditor = definePrimitive({
     const drawnIn = (d: Drawing): Layer => {
       const { doc, page, viewport: { zoom } } = get(), size = dragged(d, zoom);
       const onPage = drawnLayer(doc, page, d.tool, d.start, size);
-      // An agent can delete or lock the frame while the drag runs.
+      // An agent can delete, lock or hide the frame while the drag runs.
       const hosts = d.hosts.filter((key) => takesLayers(doc, key));
       // A click has no size of its own, so it goes into the frame clicked, as in Figma.
       const host = size ? roomFor(hosts, onPage) : hosts[0];
@@ -1496,6 +1496,16 @@ export const canvasEditor = definePrimitive({
         else context.store.set({ drawing: next });
       },
       cancelDraw: () => context.store.set({ drawing: null }),
+      /** The top-level layer over the frame a drag is drawing in, while one runs. */
+      drawingIn: {
+        get: () => {
+          const host = get().drawing?.hosts[0];
+          return host ? rootOf(get().doc, host) : null;
+        },
+        subscribe: (notify: () => void) => context.store.subscribe((_, __, changed) => {
+          if (changed.includes("drawing")) notify();
+        }),
+      },
       fit,
       zoomToSelection,
       focusBoard: giveFocus,

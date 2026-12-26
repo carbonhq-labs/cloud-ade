@@ -119,13 +119,17 @@ it("draws a dragged box from whichever corner the drag ended at, and a shape as 
   expect(ellipse.path).toMatchObject({ width: 40, height: 20 });
 });
 
-it("lets a frame take new layers, but not a group, a shape or anything locked", () => {
+it("lets a frame take new layers, but not a group, a shape or anything locked or hidden", () => {
   const group = { ...named(newLayer("Frame", "p", inner.id, 0, 0), "group"), group: true as const };
   const deep = named(newLayer("Frame", "p", group.id, 0, 0), "deep");
   const nested = { ...doc, elements: [...doc.elements, group, deep] };
   const takes = (d: Document) => d.elements.filter((l) => takesLayers(d, l.id)).map((l) => l.name).join();
   expect(takes(nested)).toBe("frame,inner,deep");
   expect(takes({ ...nested, elements: nested.elements.map((l) => (l.id === inner.id ? { ...l, locked: true as const } : l)) })).toBe("frame");
+  const hide = (id: string) => ({ ...nested, elements: nested.elements.map((l) => (l.id === id ? { ...l, style: { ...l.style, visibility: "hidden" } } : l)) });
+  expect(takes(hide(inner.id))).toBe("frame");
+  expect(takes(hide(frame.id))).toBe("");
+  expect(takes(hide(group.id))).toBe("frame,inner");
   expect(takesLayers(doc, "gone")).toBe(false);
 });
 

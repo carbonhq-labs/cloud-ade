@@ -332,10 +332,11 @@ export function reparent(doc: Document, id: string, parent: string | null, index
   return { ...doc, elements: [...rest.slice(0, at), ...moving, ...rest.slice(at)] };
 }
 
-/** Whether a layer made over this one goes into it: a frame does, but not a group, nor a frame locked by itself or by one round it. */
+/** Whether a layer made over this one goes into it: a frame does, but not a group, nor one locked or hidden, by itself or by a frame round it. */
 export const takesLayers = (doc: Document, id: string) => {
   const layer = byId(doc).get(id);
-  return layer?.kind === "Frame" && !layer.group && !isLocked(doc, id);
+  return layer?.kind === "Frame" && !layer.group && !isLocked(doc, id) &&
+    ![id, ...ancestorsOf(doc, id)].some((key) => byId(doc).get(key)?.style.visibility === "hidden");
 };
 
 /** The frame a new layer goes into, and where on the page its children start. */
