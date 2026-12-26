@@ -53,6 +53,7 @@ fn sent(written: &mpsc::Receiver<Vec<u8>>) -> Option<Value> {
 struct Held {
     id: Value,
     page: String,
+    expression: String,
 }
 
 impl Held {
@@ -77,7 +78,8 @@ fn play(written: mpsc::Receiver<Vec<u8>>, held: fn(&Value) -> bool) -> Unbounded
         for bytes in written {
             let call: Value = serde_json::from_slice(&bytes[..bytes.len() - 1]).unwrap();
             if held(&call) {
-                let _ = tx.send(Held { id: call["id"].clone(), page: call["sessionId"].as_str().unwrap_or_default().into() });
+                let _ = tx.send(Held { id: call["id"].clone(), page: call["sessionId"].as_str().unwrap_or_default().into(),
+                    expression: call["params"]["expression"].as_str().unwrap_or_default().into() });
                 continue;
             }
             let result = if call["method"] == "Target.createTarget" {
@@ -590,6 +592,74 @@ async fn any_chromium_that_starts_ends_the_wait_and_a_folder_error_starts_none()
     std::fs::remove_file(&browsers).unwrap();
     start_canvas_renderer().await.unwrap();
     close_session(&CANVAS_PROFILE);
+}
+
+/// A canvas in an attached project, for a test in a home of its own.
+async fn canvas(layers: Value) -> (String, PathBuf) {
+    let project = crate::store::get_home_app_dir().await.unwrap().join("project");
+    std::fs::create_dir_all(project.join("canvases")).unwrap();
+    let project = std::fs::canonicalize(project).unwrap();
+    crate::projects::add_project(&project.to_string_lossy()).await.unwrap();
+    let file = project.join("canvases/Test.canvas.json");
+    std::fs::write(&file, json!({ "version": 1, "elements": layers }).to_string()).unwrap();
+    (project.to_string_lossy().into_owned(), file)
+}
+
+fn edit(project: &str, command: Value) -> tokio::task::JoinHandle<anyhow::Result<Value>> {
+    let req = json!({ "project": project, "folder": "", "canvas": "Test", "revision": null, "command": command });
+    tokio::spawn(async move { crate::canvas_commands::request(serde_json::from_value(req).unwrap(), &crate::sink::Sink::new(|_, _| {})).await })
+}
+
+fn text_layer(id: &str, rotate: &str) -> Value {
+    json!({ "id": id, "page": "page-1", "parent": null, "name": id, "kind": "Text", "text": "Hi", "x": 10, "y": 20,
+        "style": { "width": "max-content", "height": "fit-content", "rotate": rotate }, "effects": [] })
+}
+
+fn saved(file: &Path) -> Vec<Value> {
+    let doc: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    doc["elements"].as_array().unwrap().clone()
+}
+
+/// Which commands ask to be measured is listed twice, in `may_need_renderer` and in agentCommands.js.
+#[tokio::test]
+async fn a_command_that_asks_to_be_measured_unlisted_is_run_again_and_saved() {
+    if with_chromium("a_command_that_asks_to_be_measured_unlisted_is_run_again_and_saved", "exit 1\n").is_none() { return };
+    let (_running, written) = chromium(&CANVAS_PROFILE, true);
+    let mut held = play(written, renders);
+    let mut long = text_layer("long", "0deg");
+    long["text"] = json!("a".repeat(1 << 20));
+    // Large enough to go to Chromium first. A rename is on neither list.
+    let (project, file) = canvas(json!([long])).await;
+    let renamed = edit(&project, json!({ "group": "layer", "args": { "op": "rename", "id": "long", "name": "Renamed" } }));
+    let first = next(&mut held).await;
+    assert!(first.expression.starts_with("CanvasAgent.run("));
+    first.answer(json!({ "result": { "value": r#"{"data":null,"measure":true}"# } }));
+    let second = next(&mut held).await;
+    assert!(second.expression.starts_with("CanvasAgent.render("));
+    let mut doc: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    doc["elements"][0]["name"] = json!("Renamed");
+    let answer = json!({ "data": { "id": "long" }, "content": doc.to_string() }).to_string();
+    second.answer(json!({ "result": { "value": answer } }));
+    assert_eq!(renamed.await.unwrap().unwrap()["data"]["id"], "long");
+    assert_eq!(saved(&file)[0]["name"], "Renamed");
+}
+
+#[tokio::test]
+async fn a_batch_whose_chromium_dies_lands_once_with_a_note_of_the_text_it_could_not_hold() {
+    if with_chromium("a_batch_whose_chromium_dies_lands_once_with_a_note_of_the_text_it_could_not_hold", "exit 1\n").is_none() { return };
+    let (_running, written) = chromium(&CANVAS_PROFILE, true);
+    let mut held = play(written, renders);
+    let (project, file) = canvas(json!([text_layer("turned", "30deg"), text_layer("level", "0deg")])).await;
+    let edits = [json!({ "op": "duplicate", "id": "level", "count": 1 }), json!({ "op": "text", "id": "turned", "text": "Hello there" })];
+    let edits: Vec<_> = edits.map(|args| json!({ "command": { "group": "layer", "args": args } })).into();
+    let batch = edit(&project, json!({ "group": "batch", "args": { "edits": edits } }));
+    next(&mut held).await.crash();
+    let reply = batch.await.unwrap().unwrap();
+    assert!(reply["data"]["results"][1]["note"].as_str().unwrap().contains("turned"), "{reply}");
+    let layers = saved(&file);
+    assert_eq!(layers.len(), 3);
+    assert_eq!(layers.iter().find(|l| l["id"] == "turned").unwrap()["text"], "Hello there");
+    none_more(&mut held).await;
 }
 
 #[tokio::test(start_paused = true)]

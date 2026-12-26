@@ -32811,20 +32811,41 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			return !(size >= 0) || size === pixels(resolve(was.style[axis], before.tokens));
 		});
 	}
-	/** `doc`, edited from `before`, with each turned text whose size the edit changed put where its start stays still. */
-	function withStartsHeld(before, doc, sizes) {
-		if (before.elements === doc.elements) return doc;
-		const texts = doc.elements.flatMap((l, i) => {
+	/** The texts an edit from `before` left to grow or shrink by themselves, each with what it was. */
+	function grownTexts(before, doc) {
+		if (before.elements === doc.elements) return [];
+		return doc.elements.flatMap((l, i) => {
 			if (l.kind !== "Text" || l === before.elements[i]) return [];
 			const was = before.elements[i]?.id === l.id ? before.elements[i] : byId$1(before).get(l.id);
 			return grew(before, doc, was, l) ? [{
 				l,
-				was: {
-					...was,
-					id: "was:" + l.id
-				}
+				was
 			}] : [];
 		});
+	}
+	/** The size styles of each character, which runs of another colour don't change. */
+	var runSizes = ({ text, runs }) => {
+		const out = Array(text.length).fill("");
+		for (const { start, end, style } of runs ?? []) out.fill(sizing.map((key) => style[key] ?? "").join("|").replace(/^\|+$/, ""), start, end);
+		return out.join();
+	};
+	/** The ids of turned texts whose start an edit moved unless it is put back, as far as the document alone can say. */
+	var unheldTexts = (before, doc) => grownTexts(before, doc).filter(({ l, was }) => sizedBy({
+		...was,
+		runs: void 0
+	}) !== sizedBy({
+		...l,
+		runs: void 0
+	}) || runSizes(was) !== runSizes(l)).map(({ l }) => l.id);
+	/** `doc`, edited from `before`, with each turned text whose size the edit changed put where its start stays still. */
+	function withStartsHeld(before, doc, sizes) {
+		const texts = grownTexts(before, doc).map(({ l, was }) => ({
+			l,
+			was: {
+				...was,
+				id: "was:" + l.id
+			}
+		}));
 		if (!texts.length) return doc;
 		const old = texts.map(({ was }) => was);
 		const tokens = before.tokens === doc.tokens ? doc.tokens : [...doc.tokens, ...before.tokens];
@@ -33439,22 +33460,36 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		const ids = group === "layer" && sizesText.has(a.op) ? [a.id, ...a.also ?? []] : group === "token" && a.op === "apply" ? [a.layer] : [];
 		return doc.elements.filter((l) => ids.includes(l.id) && isTurnedText(l));
 	}
-	/** `apply`, with the start of each text it resized left where it was. Commands edit layers in place, so the texts are copied first. */
+	/**
+	* `apply`, with the start of each text it resized left where it was, or a note of those it couldn't
+	* hold. Commands edit layers in place, so the texts are copied first.
+	*/
 	function applyHeld(doc, command, input, board, unmeasured) {
-		const was = new Map((unmeasured ? [] : textsSized(doc, command)).map((l) => [l.id, JSON.parse(JSON.stringify(l))]));
+		const was = new Map(textsSized(doc, command).map((l) => [l.id, JSON.parse(JSON.stringify(l))]));
 		if (!was.size) return apply(doc, command, input, board);
 		const before = {
 			...doc,
 			elements: doc.elements.map((l) => was.get(l.id) ?? l)
 		};
 		const outcome = apply(doc, command, input, board);
-		return outcome.doc ? {
+		if (!outcome.doc) return outcome;
+		if (unmeasured) {
+			const ids = unheldTexts(before, outcome.doc);
+			return ids.length ? {
+				...outcome,
+				data: {
+					...outcome.data,
+					note: "Chromium was not available to measure rotated text, so its start may have moved: " + ids.join(", ")
+				}
+			} : outcome;
+		}
+		return {
 			...outcome,
 			doc: withStartsHeld(before, outcome.doc, (drawn, layers) => {
 				if (!board) throw new NeedsBoard("Only a browser can measure this text.");
 				return measureExport(drawn, layers, board);
 			})
-		} : outcome;
+		};
 	}
 	function apply(doc, command, input, board) {
 		const { group, args: a } = command;

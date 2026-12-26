@@ -63,15 +63,31 @@ function grew(before: Document, doc: Document, was: Layer | undefined, l: Layer)
     });
 }
 
-/** `doc`, edited from `before`, with each turned text whose size the edit changed put where its start stays still. */
-export function withStartsHeld(before: Document, doc: Document, sizes: Sizes): Document {
-  if (before.elements === doc.elements) return doc;
+/** The texts an edit from `before` left to grow or shrink by themselves, each with what it was. */
+function grownTexts(before: Document, doc: Document) {
+  if (before.elements === doc.elements) return [];
   // By position first, as `fitPaths` does: an index of the page per edit costs a walk of it.
-  const texts = doc.elements.flatMap((l, i) => {
+  return doc.elements.flatMap((l, i) => {
     if (l.kind !== "Text" || l === before.elements[i]) return [];
     const was = before.elements[i]?.id === l.id ? before.elements[i] : byId(before).get(l.id);
-    return grew(before, doc, was, l) ? [{ l, was: { ...was, id: "was:" + l.id } }] : [];
+    return grew(before, doc, was, l) ? [{ l, was }] : [];
   });
+}
+
+/** The size styles of each character, which runs of another colour don't change. */
+const runSizes = ({ text, runs }: Layer) => {
+  const out: string[] = Array(text.length).fill("");
+  for (const { start, end, style } of runs ?? []) out.fill(sizing.map((key) => style[key] ?? "").join("|").replace(/^\|+$/, ""), start, end);
+  return out.join();
+};
+
+/** The ids of turned texts whose start an edit moved unless it is put back, as far as the document alone can say. */
+export const unheldTexts = (before: Document, doc: Document) =>
+  grownTexts(before, doc).filter(({ l, was }) => sizedBy({ ...was, runs: undefined }) !== sizedBy({ ...l, runs: undefined }) || runSizes(was) !== runSizes(l)).map(({ l }) => l.id);
+
+/** `doc`, edited from `before`, with each turned text whose size the edit changed put where its start stays still. */
+export function withStartsHeld(before: Document, doc: Document, sizes: Sizes): Document {
+  const texts = grownTexts(before, doc).map(({ l, was }) => ({ l, was: { ...was, id: "was:" + l.id } }));
   if (!texts.length) return doc;
   const old = texts.map(({ was }) => was);
   // A token the edit removed still says how large the text was.

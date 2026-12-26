@@ -15,7 +15,7 @@ import { dragHandle, drawnVector, editablePaths, editedLayer, split, sub, toggle
 import { mergeDraft } from "./draftMerge";
 import { editLayer } from "./layerEdit";
 import { layouts, movedUnseen } from "./layerMove";
-import { isTurnedText, withStartsHeld } from "./textStart";
+import { isTurnedText, unheldTexts, withStartsHeld } from "./textStart";
 import { wrapSelection } from "./layerSelection";
 import { fitPaths, reparent, subtree } from "./sdk/doc";
 import { flipSelection } from "./sdk/transform";
@@ -238,16 +238,24 @@ function textsSized(doc, { group, args: a }) {
   return doc.elements.filter(l => ids.includes(l.id) && isTurnedText(l));
 }
 
-/** `apply`, with the start of each text it resized left where it was. Commands edit layers in place, so the texts are copied first. */
+/**
+ * `apply`, with the start of each text it resized left where it was, or a note of those it couldn't
+ * hold. Commands edit layers in place, so the texts are copied first.
+ */
 function applyHeld(doc, command, input, board, unmeasured) {
-  const was = new Map((unmeasured ? [] : textsSized(doc, command)).map(l => [l.id, JSON.parse(JSON.stringify(l))]));
+  const was = new Map(textsSized(doc, command).map(l => [l.id, JSON.parse(JSON.stringify(l))]));
   if (!was.size) return apply(doc, command, input, board);
   const before = { ...doc, elements: doc.elements.map(l => was.get(l.id) ?? l) };
   const outcome = apply(doc, command, input, board);
-  return outcome.doc ? { ...outcome, doc: withStartsHeld(before, outcome.doc, (drawn, layers) => {
+  if (!outcome.doc) return outcome;
+  if (unmeasured) {
+    const ids = unheldTexts(before, outcome.doc);
+    return ids.length ? { ...outcome, data: { ...outcome.data, note: "Chromium was not available to measure rotated text, so its start may have moved: " + ids.join(", ") } } : outcome;
+  }
+  return { ...outcome, doc: withStartsHeld(before, outcome.doc, (drawn, layers) => {
     if (!board) throw new NeedsBoard("Only a browser can measure this text.");
     return measureExport(drawn, layers, board);
-  }) } : outcome;
+  }) };
 }
 
 function apply(doc, command, input, board) {

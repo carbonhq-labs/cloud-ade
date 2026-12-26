@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // @ts-expect-error The agent bundle's entry has no types.
-import { render, run } from "./agentCommands.js";
+import { render, run, runUnmeasured } from "./agentCommands.js";
 import { canvasContent, newEffect, newLayer, type Document, type Layer } from "./document";
 import { heldStart, withStartsHeld, type Sizes } from "./textStart";
 
@@ -130,6 +130,23 @@ describe("on a page that lays text out", () => {
     if (args.op !== "text-range") near(drawn(now, 0), drawn(doc.elements[0], 0));
     // Level text never leaves the server's own engine.
     expect(JSON.parse(run(...agent(make(text()), args))).content).toBeTruthy();
+  });
+
+  it("notes a text it couldn't hold where there is no browser, and nothing else", async () => {
+    const doc = make(text({ rotate: "180deg" }, { runs: [{ start: 0, end: 5, style: { fontSize: "20px" } }] }), { ...text(), id: "level" });
+    const said = (reply: string) => (({ data, content }) => (expect(content).toBeTruthy(), data))(JSON.parse(reply));
+    const alone = (args: object, group?: string, from = doc) => said(runUnmeasured(...agent(from, args, group)));
+    const bigger = { op: "style", property: "fontSize", value: "32px" };
+    const moves = [{ op: "text", id: "text", text: "Hello there" }, { op: "text-range", id: "text", start: 0, end: 2, style: '{"fontWeight":"700"}' }, { ...bigger, id: "level", also: ["text"] }];
+    for (const args of moves) expect(alone(args).note).toMatch(/may have moved: text$/);
+    for (const args of [
+      { op: "text-range", id: "text", start: 0, end: 2, style: '{"color":"#abcdef"}' }, { op: "style", id: "text", property: "opacity", value: "50%" },
+      { op: "style", id: "text", property: "rotate", value: "20deg" }, { ...bigger, id: "level" },
+    ]) expect(alone(args), args.op).not.toHaveProperty("note");
+    for (const args of moves) expect(said(await render(...agent(doc, args)))).not.toHaveProperty("note");
+    const edits = [{ ...bigger, id: "level" }, moves[0]].map((args) => ({ command: { group: "layer", args } }));
+    const { results } = said(runUnmeasured(canvasContent(doc), JSON.stringify({ group: "batch", args: { edits } }), '["",""]'));
+    expect(results.map((r: object) => "note" in r)).toEqual([false, true]);
   });
 
   it("holds it through a batch, and leaves the layers beside it as they were", async () => {
