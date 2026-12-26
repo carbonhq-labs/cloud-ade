@@ -22,6 +22,7 @@ import { toggleHidden, toggleLocked } from "@/components/canvases/layerEdit";
 import { insideOf as insideOfIn, layouts, movedInto, pageAt as pageAtIn, type Inside, type Look as DrawnLook } from "@/components/canvases/layerMove";
 import { rotatedBounds, runningSizes, wrapSelection } from "@/components/canvases/layerSelection";
 import { measureExport } from "@/components/canvases/measureExport";
+import { heldStart, withStartsHeld, type Sizes } from "@/components/canvases/textStart";
 import { isShapeTool, shapeGeometry, type ShapeTool } from "@/components/canvases/shapeTools";
 import { IS_MAC } from "@/lib/platform";
 import {
@@ -369,6 +370,7 @@ export const canvasEditor = definePrimitive({
     function commit(doc: Document, extra: Partial<State> = {}, group?: string) {
       if (frozen()) return false;
       doc = fitPaths(doc, get().doc);
+      if (context.element("board")) doc = withStartsHeld(get().doc, doc, laidOut);
       const { lock } = context.options();
       if (lock && doc !== get().doc && crossesLock(lock, get().doc, doc)) {
         context.store.set({ notice: HELD });
@@ -548,6 +550,13 @@ export const canvasEditor = definePrimitive({
         return copy.get(key)?.width ?? width;
       };
     };
+    /** Sizes off a copy laid out for the purpose, for a document not drawn yet. */
+    const laidOut: Sizes = (doc, layers) =>
+      measureExport(doc, layers, context.element("board") as HTMLElement, "border", undefined, (l) => {
+        if (l.kind !== "React") return;
+        const { width, height } = sizeOf(l.id);
+        return { width: width + "px", height: height + "px" };
+      });
     /** A frame's border widths. Read off the board where it is drawn, which resolves any unit and rounds as the browser does. */
     const borderOf = (key: string) => {
       const el = element(key),
@@ -1756,6 +1765,13 @@ export const canvasEditor = definePrimitive({
       edit: (editing: string | null) => context.store.set({ editing: editing && (frozen() || held(editing) || pinned(editing)) ? null : editing }),
       /** Whether an agent's draft holds any of these layers. */
       holds: (keys: string[]) => keys.some(held),
+      /** Keeps the start of a turned text still while it is typed in, which the board draws before any code runs. The cleanup lets go. */
+      holdStart(el: HTMLElement, layer: Layer) {
+        const held = context.element("board") && heldStart(get().doc, layer, laidOut);
+        if (!held) return;
+        Object.assign(el.style, held);
+        return () => void Object.assign(el.style, { transformOrigin: "", translate: "" });
+      },
       /** Stops editing this layer, or does nothing where another has been opened since. */
       leave: (key: string) => void (get().editing === key && context.store.set({ editing: null })),
       /** Inspector writes. Typing into one field joins one undo step. */
