@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boxShape, edgesOf, moved, multiply, transformed, type Matrix } from "./drawnShapes";
+import { boxShape, edgesOf, inverse, moved, multiply, transformed, type Matrix } from "./drawnShapes";
 import { boxShapes, effortOf, filtered, lineBand, pictureFrame, through } from "./pictureRoom";
 
 const plain = {
@@ -80,9 +80,11 @@ it("counts no more of what a turned round frame clips than its circle shows", ()
   // A circle of 120 turned by 45°, whose square would reach 25px further than it does.
   const at = Math.SQRT1_2, back = multiply(multiply([1, 0, 0, 1, 60, 60], [at, at, -at, at, 0, 0] as Matrix), [1, 0, 0, 1, -60, -60]);
   const square = box(120, 120), rounded = boxShape(square, [[60, 60], [60, 60], [60, 60], [60, 60]]);
-  const hole = { back, box: square, rounded, most: edgesOf([transformed(rounded, back)]) };
+  const hole = { back, into: inverse(back), box: square, most: edgesOf([transformed(rounded, back)]) };
   const landed = (shape: typeof rounded) => Object.values(edgesOf([transformed(through(shape, hole)!, back)])).map((n) => Math.round(n) + 0);
   expect(landed(boxShape(square))).toEqual([0, 0, 120, 120]);
+  // One that sticks out on one side is cut on that side alone.
+  expect(landed(boxShape({ left: 60, top: 60, right: 120, bottom: 120 }))).toEqual([18, 60, 102, 120]);
   // A small shape in the middle stays as it is, and one outside is gone.
   const small = moved(boxShape(box(20, 20)), 50, 50);
   expect(through(small, hole)).toBe(small);

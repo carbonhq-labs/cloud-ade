@@ -243,15 +243,19 @@ function textShapes(el: HTMLElement, place: Place, box: Edges, matters: (shape: 
   }
 }
 
-/** What a clipping frame shows through: its box and, with round corners, their shape and how far that lands. `back` leads from the frame's space to the picture's. */
-type Hole = { back: Matrix; box: Edges; rounded?: Shape; most?: Edges };
+/** What a clipping frame shows through: its box and, with round corners, how far those let it reach in the picture. `back` leads there from the frame's space, and `into` the other way. */
+type Hole = { back: Matrix; into: Matrix; box: Edges; most?: Edges };
 /** How far the picture is known to reach, and the clips a shape still meets on its way there, the nearest first. */
-type Reach = { known: Edges; sure: boolean; holes: (Hole & { into: Matrix })[] };
+type Reach = { known: Edges; sure: boolean; holes: Hole[] };
 
 /** What a frame leaves of a shape. Round corners cut too: what is left reaches no further than they do. */
-export function through(shape: Shape, { back, box, rounded, most }: Hole): Shape | null {
+export function through(shape: Shape, { back, into, box, most }: Hole): Shape | null {
   const left = clipped(shape, box);
-  return left && rounded && most && past(edgesOf([transformed(left, back)]), most) ? rounded : left;
+  if (!left || !most) return left;
+  const landed = transformed(left, back);
+  if (!past(edgesOf([landed]), most)) return left;
+  const cut = clipped(landed, most);
+  return cut && transformed(cut, into);
 }
 
 const both = (a: Edges, b: Edges): Edges =>
@@ -350,15 +354,12 @@ export function pictureOf(scene: HTMLElement, target: HTMLElement, effort: Effor
       let hole: Hole | undefined;
       if (css.overflow !== "visible") {
         const [t, r, b, l] = [css.borderTopWidth, css.borderRightWidth, css.borderBottomWidth, css.borderLeftWidth].map(px);
-        hole = { back: matrix, box: { left: box.left + l, top: box.top + t, right: box.right - r, bottom: box.bottom - b } };
+        hole = { back: matrix, into: inverse(matrix), box: { left: box.left + l, top: box.top + t, right: box.right - r, bottom: box.bottom - b } };
         const corners = radii(css, box).map(([h, v], i): [number, number] => [Math.max(0, h - (i === 0 || i === 3 ? l : r)), Math.max(0, v - (i < 2 ? t : b))]);
-        if (corners.some(([h, v]) => h && v)) {
-          hole.rounded = boxShape(hole.box, corners);
-          hole.most = edgesOf([transformed(hole.rounded, matrix)]);
-        }
+        if (corners.some(([h, v]) => h && v)) hole.most = edgesOf([transformed(boxShape(hole.box, corners), matrix)]);
       }
-      const showing = !hole || matters(hole.rounded ?? boxShape(hole.box), reach);
-      const under: Reach = hole ? { ...reach, holes: [{ ...hole, into: inverse(matrix) }, ...reach.holes] } : reach;
+      const showing = !hole || matters(boxShape(hole.box), { ...reach, holes: [hole, ...reach.holes] });
+      const under: Reach = hole ? { ...reach, holes: [hole, ...reach.holes] } : reach;
       const { kind } = el.dataset;
       let shapes: Shape[] = [], inside: Shape[] = [];
       const keep = keeping(shapes, reach), slack = (shape: Shape) => (loose && matters(shape, reach) ? grown(shape, 0.5) : shape);
