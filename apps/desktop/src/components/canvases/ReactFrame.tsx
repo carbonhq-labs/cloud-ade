@@ -4,6 +4,7 @@ import { sizingOf } from "./layoutModel";
 import { compiledLayer, type CompileError } from "./reactCompile";
 import { frameDocument, isFrameMessage, maxHug } from "./reactFrameDocument";
 import { FrameStatuses, type FrameStatus } from "./reactStatus";
+import { shorten } from "./textRuns.js";
 
 // By element, not by window: moving a frame among its siblings gives it a new window.
 const receivers = new Map<HTMLIFrameElement, (message: MessageEvent) => void>();
@@ -76,7 +77,7 @@ export function ReactFrame({ layer, live, exit, mayFocus }: { layer: Layer; live
         }
         case "error": {
           if (current.status.state === "failed") return;
-          const text = message.message.slice(0, 2000) || "Unknown error";
+          const text = shorten(message.message, 2000) || "Unknown error";
           if (message.fatal) setFailure(text);
           publish(message.fatal ? { state: "failed", error: text } : { ...current.status, error: text });
           break;
