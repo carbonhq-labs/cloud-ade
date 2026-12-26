@@ -87,6 +87,12 @@ pub(super) fn cut<'a>([base, draft, saved]: [&'a str; 3]) -> Option<Cut<'a>> {
     if rows.iter().zip(&by_id).any(|(rows, by_id)| rows.len() != by_id.len()) {
         return None;
     }
+    // The one rule of a whole file that nothing else here covers. What is around the layers is the
+    // draft's, and so is the place of each layer that is left out and of every parent it has here.
+    let has_parent = |rows: &HashMap<_, _>, row: &Row| row.1.parent.as_ref().is_none_or(|parent| rows.contains_key(&**parent));
+    if rows.iter().zip(&by_id).any(|(rows, by_id)| !rows.iter().all(|row| has_parent(by_id, row))) {
+        return None;
+    }
     // A layer moved, restacked, or added on both sides needs more around it than is looked for here.
     let shared = |of: usize, with: usize| rows[of].iter().map(|row| row.1).filter(|place| by_id[with].contains_key(&*place.id)).collect::<Vec<_>>();
     if shared(0, 1) != shared(1, 0) || shared(0, 2) != shared(2, 0) || shared(1, 2).iter().any(|place| !by_id[0].contains_key(&*place.id)) {
@@ -184,7 +190,7 @@ pub(super) fn forget() {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{join, join_changes};
+    use super::super::{join, join_changes, run_join};
     use super::*;
 
     #[derive(Clone)]
@@ -245,17 +251,26 @@ mod tests {
         };
         let base = frames(40);
         let mut joined = 0;
-        for _ in 0..30 {
-            let [mut draft, mut saved] = [base.clone(), base.clone()];
+        let mut refused = 0;
+        for round in 0..40 {
+            let [mut was, mut draft, mut saved] = [base.clone(), base.clone(), base.clone()];
             work_on(&mut draft, 1000, &mut random);
             work_on(&mut saved, 2000, &mut random);
-            let docs = [&base, &draft, &saved].map(|layers| canvas(layers));
+            // A file that lost a frame and kept what was in it.
+            if round % 4 == 0 {
+                let file = if round % 8 == 0 { &mut was } else { &mut saved };
+                let frame = file.iter().filter_map(|layer| layer.parent).nth(random(20)).unwrap();
+                file.retain(|layer| layer.id != frame);
+            }
+            let docs = [&was, &draft, &saved].map(|layers| canvas(layers));
+            let whole = join(docs.clone()).await.ok().map(|joined| joined.text);
+            refused += usize::from(whole.is_none());
             // Nothing where a deleted frame took new layers with it, or both sides are alike.
             let Some(changes) = join_changes(&docs) else { continue };
-            assert_eq!(changes.text, join(docs.clone()).await.unwrap().text, "{docs:?}");
+            assert_eq!(Some(changes.text), whole, "{docs:?}");
             joined += 1;
         }
-        assert!(joined > 20, "only {joined}");
+        assert!(joined > 20 && refused > 5, "{joined} joined, {refused} refused");
     }
 
     #[test]
@@ -293,6 +308,50 @@ mod tests {
         assert!(cut([&was, &was, &was]).is_none(), "nothing to do");
         let both = |name: usize| changed(&|layers| layers.push(Layer { id: 99, parent: None, name }));
         assert!(cut([&was, &both(1), &both(2)]).is_none(), "added on both sides");
+    }
+
+    /// The layers left out are never read, so what the strict read asks of a file as a whole has to be
+    /// seen here, even where the damage is far from what changed.
+    #[test]
+    fn a_file_damaged_as_a_whole_is_left_to_the_whole_join() {
+        let base = frames(30);
+        let mut drafted = base.clone();
+        drafted[3].name = 1;
+        let [sound, draft] = [&base, &drafted].map(|layers| canvas(layers));
+        let layers = |change: &dyn Fn(&mut Vec<Layer>)| {
+            let mut layers = base.clone();
+            change(&mut layers);
+            canvas(&layers)
+        };
+        let frame = |from: &str, to: &str| {
+            let row = sound.split("\n,").find(|row| row.contains("\"id\":\"l10\"")).unwrap();
+            sound.replacen(row, &row.replacen(from, to, 1), 1)
+        };
+        let page = "{\"id\":\"p1\",\n\"name\":\"One\",\"background\":\"#fff\"\n}";
+        for (what, damaged) in [
+            ("a frame gone from around its layers", layers(&|layers| drop(layers.remove(10)))),
+            ("a parent that is no frame", frame("Frame", "Text")),
+            ("a frame on another page than its layers", frame("\"page\":\"p1\"", "\"page\":\"p2\"")),
+            ("a frame inside itself", layers(&|layers| layers[10].parent = Some(10))),
+            ("two frames inside each other", layers(&|layers| (layers[10].parent, layers[20].parent) = (Some(20), Some(10)))),
+            ("a layer twice", layers(&|layers| layers.push(layers[14].clone()))),
+            ("another version", sound.replace("\"version\": 1", "\"version\": 2")),
+            ("no pages", sound.replace(page, "")),
+            ("a page twice", sound.replace(page, &format!("{page}\n,{page}"))),
+            ("the page under another id", sound.replace("{\"id\":\"p1\"", "{\"id\":\"p3\"")),
+            ("a token twice", sound.replace("\"tokens\": []", "\"tokens\": [\n{\"id\":\"t\"}\n,{\"id\":\"t\"}\n  ]")),
+            ("a divider that is a page", sound.replace("\"tokens\": []", "\"tokens\": [],\n  \"dividers\": [\n{\"id\":\"p1\",\n\"index\":0\n}\n  ]")),
+        ] {
+            assert_ne!(damaged, sound, "{what}");
+            // With something of its own to join, so the damage alone is what stops it.
+            let edited = damaged.replacen("\"é0\"", "\"é2\"", 1);
+            for docs in [[&sound, &draft, &edited], [&damaged, &draft, &sound]] {
+                assert!(cut(docs.map(|doc| &doc[..])).is_none(), "{what}");
+                let whole = run_join(&docs.map(String::clone));
+                assert!(!whole.is_ok_and(|joined| joined.data == true), "{what} is no damage");
+            }
+        }
+        assert!(cut([&sound, &draft, &sound.replacen("\"é0\"", "\"é2\"", 1)]).is_some());
     }
 
     #[test]

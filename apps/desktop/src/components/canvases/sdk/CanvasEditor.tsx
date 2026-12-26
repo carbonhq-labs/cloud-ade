@@ -265,7 +265,7 @@ export function CanvasEditor({
       {error && (
         <div role="alert" className="cs-notice">
           {error}
-          <RetrySave session={session} conflict={conflict} />
+          <RetrySave session={session} conflict={conflict} joining={joining} />
           <Button
             size="sm"
             variant="secondary"
@@ -408,10 +408,10 @@ function WaitingDraft({ session, agent, stale }: { session: CanvasSession; agent
   );
 }
 
-function RetrySave({ session, conflict }: { session: CanvasSession; conflict: boolean }) {
+function RetrySave({ session, conflict, joining }: { session: CanvasSession; conflict: boolean; joining: boolean }) {
   return (
     <Button size="sm" disabled={useCanvasSaving(session)} onClick={() => void (conflict ? session.keepMine() : session.flush())}>
-      {conflict ? "Keep my edits" : "Retry save"}
+      {conflict ? "Keep my edits" : joining ? "Load the draft again" : "Retry save"}
     </Button>
   );
 }

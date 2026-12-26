@@ -553,6 +553,12 @@ export class CanvasSession {
     this.timer = undefined;
     if (this.writing) return this.writing;
     if (this.loading || this.snapshot.conflict) return;
+    if (this.snapshot.joining) {
+      // Nothing can be edited yet, so what there is to try again is the read of the draft.
+      if (this.reading) return this.reading;
+      this.update({ error: "" });
+      return this.load(true);
+    }
     this.writing = this.saveChanges().finally(() => {
       this.writing = null;
       this.update({ saving: false });

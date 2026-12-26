@@ -377,7 +377,7 @@ const EVAL_STACK: usize = 64 << 20;
 async fn in_quickjs(entry: &'static str, raw: String, command: &Cmd, input: String) -> Result<(String, String, Result<Outcome>)> {
     let command = command.clone();
     Ok(tokio::task::spawn_blocking(move || {
-        let output = serde_json::to_string(&command).map_err(Into::into).and_then(|command| call_agent(entry, [&raw, &command, &input]));
+        let output = serde_json::to_string(&command).map_err(Into::into).and_then(|command| call_agent(entry, &[&raw, &command, &input], 256 << 20, Duration::from_secs(10)));
         (raw, input, output)
     })
     .await?)
@@ -2662,6 +2662,45 @@ mod preview_tests {
         Ok(())
     }
 
+    /// What was in the frame is nowhere near what changed, so only the file as a whole shows the loss.
+    #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
+    #[tokio::test]
+    async fn a_draft_outlives_a_canvas_that_lost_a_frame() -> Result<()> {
+        let Some(base) = in_own_home("a_draft_outlives_a_canvas_that_lost_a_frame")? else { return Ok(()) };
+        let at = Restarts::new(&base).await?;
+        let layers = [(0, "frame"), (1, "inside"), (2, "between"), (3, "beside"), (4, "last")];
+        let canvas = |layers: &[(usize, &str)]| {
+            steps::tests::canvas(layers)
+                .replace("\"name\":\"frame\",\"kind\":\"Rectangle\"", "\"name\":\"frame\",\"kind\":\"Frame\"")
+                .replace("\"parent\":null,\"name\":\"inside\"", "\"parent\":\"l0\",\"name\":\"inside\"")
+        };
+        let mut drafted = layers;
+        drafted[4].1 = "drafted";
+        let mut edited = layers;
+        edited[3].1 = "edited";
+        at.canvas("Home", None).await?;
+        std::fs::write(at.path("Home"), canvas(&layers))?;
+        let rename = json!({"op":"layer","args":{"op":"rename","id":"l4","name":"drafted"}});
+        at.run("", "Home", json!({"group":"preview","args":{"session":"agent","action":rename}})).await?;
+        rest_previews("agent").await;
+        assert!(joining::was_written(&revision(&canvas(&drafted))));
+
+        let lost = canvas(&edited[1..]);
+        std::fs::write(at.path("Home"), &lost)?;
+        assert!(at.answer("", "Home", true).await.is_err());
+        assert_eq!(at.raw("Home"), lost);
+        assert!(at.shown("", "Home").await?["waiting"].is_string());
+
+        at.restart().await;
+        std::fs::write(at.path("Home"), canvas(&edited))?;
+        let mut both = edited;
+        both[4].1 = "drafted";
+        assert_eq!(at.offered("", "Home").await, Some(canvas(&both)));
+        at.answer("", "Home", true).await?;
+        assert_eq!(at.raw("Home"), canvas(&both));
+        Ok(())
+    }
+
     #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
     #[tokio::test]
     async fn a_large_canvas_opens_ahead_of_the_join_with_its_draft() -> Result<()> {
@@ -2864,7 +2903,7 @@ mod preview_tests {
             assert!(evaluate(&raw, &of("level"), "").unwrap().content.is_some());
             let asked = evaluate(&raw, &of("turned"), "").unwrap();
             assert!(asked.measure && asked.content.is_none());
-            let landed = call_agent("runUnmeasured", [&raw, &serde_json::to_string(&of("turned")).unwrap(), ""]).unwrap();
+            let landed = call_agent("runUnmeasured", &[&raw, &serde_json::to_string(&of("turned")).unwrap(), ""], 256 << 20, Duration::from_secs(10)).unwrap();
             assert!(!landed.measure && landed.content.unwrap() != raw);
             assert!(landed.data["note"].as_str().unwrap().contains("turned"));
         }
