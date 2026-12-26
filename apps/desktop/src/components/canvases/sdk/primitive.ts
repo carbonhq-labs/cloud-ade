@@ -1719,11 +1719,14 @@ export const canvasEditor = definePrimitive({
         commit(flipSelection(doc, selected, horizontal, id => rectAt(get(), id) ?? pageBox(byId(doc).get(id)!, at)));
       },
       setFlow(id: string, flow: Flow) {
-        commit(switchFlow(get().doc, id, flow, local));
+        commit(switchFlow(get().doc, id, flow, (key) => {
+          const box = local(key);
+          return box && { ...box, w: sizeOf(key).width };
+        }));
       },
       setSizing(id: string, axis: Axis, mode: Sizing) {
-        const size = local(id);
-        commit(update(get().doc, id, (l) => withSizing(l, axis, mode, size && (axis === "width" ? size.w : size.h))));
+        const size = element(id) && sizeOf(id);
+        commit(update(get().doc, id, (l) => withSizing(l, axis, mode, size?.[axis])));
       },
       setPad(id: string, x: Place, y: Place) {
         commit(update(get().doc, id, (l) => ({ ...l, style: { ...l.style, ...padPatch(l.style, flowOf(l.style), x, y) } })));

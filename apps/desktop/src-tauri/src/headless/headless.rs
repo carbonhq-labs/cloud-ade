@@ -463,7 +463,12 @@ async fn render_in_tab(engine: &str, entry: &str, args: &Value, size: [u16; 2], 
         on_page(automation::cdp(tab, "Emulation.setDeviceMetricsOverride", json!({
             "width": size[0], "height": size[1], "deviceScaleFactor": 1, "mobile": false,
         }))).await?;
+        // about:blank is in quirks mode, which lays small text out shorter, and its tabs are twice as wide as the app's.
         let setup = r#"(() => {
+            document.open();
+            document.write('<!doctype html>');
+            document.close();
+            document.documentElement.style.tabSize = '4';
             const meta = document.createElement('meta');
             meta.httpEquiv = 'Content-Security-Policy';
             meta.content = "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; media-src data: blob:; CAPTURE_POLICY";

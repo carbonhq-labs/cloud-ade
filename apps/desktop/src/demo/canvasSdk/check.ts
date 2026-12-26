@@ -2,7 +2,7 @@ import { clearAnnotations, readAnnotations } from "@/hooks/useAnnotations";
 import { settle } from "@ui-sdk/core/testing";
 import { newEffect, newLayer, readDocument, type Document, type Layer } from "@/components/canvases/document";
 import { runningSizes } from "@/components/canvases/layerSelection";
-import { measureExport } from "@/components/canvases/measureExport";
+import { measureExport, measureSvg } from "@/components/canvases/measureExport";
 import { layerOrientation } from "@/components/canvases/canvasCamera";
 import { exportCode } from "@/components/canvases/codeExport";
 import { importHtml } from "@/components/canvases/htmlImport";
@@ -2055,14 +2055,53 @@ export async function runChecks({
     const drawn = apart([text, row, component, inside]);
     ok("layers that hug on the page measure as drawn", drawn.worst < 0.05 && shown(text.id).offsetHeight > 60, `${drawn.name} off by ${drawn.worst.toFixed(2)}px`);
 
-    const width = shown(text.id).offsetWidth;
+    const size = () => { const css = getComputedStyle(shown(text.id)); return { width: parseFloat(css.width), height: parseFloat(css.height) }; };
     api().select([text.id]);
-    api().setSizing(text.id, "width", "fixed");
+    // Each text is a fraction of a pixel wider than whole, in one font or another, so rounding it down would wrap it.
+    const lost: string[] = [];
+    for (const words of ["Several words that wrap", "Quarterly report", "It is ill in a hall", "Many more words, ".repeat(9) + "wider than a thousand pixels"]) {
+      api().write((d) => ({ ...d, elements: d.elements.map((l) => (l.id === text.id ? { ...l, text: words } : l)) }));
+      api().setSizing(text.id, "width", "hug");
+      await frame();
+      const hugged = size();
+      if (hugged.height > 30) lost.push(`${words}: Hug wraps it`);
+      api().setSizing(text.id, "width", "fixed");
+      await frame();
+      if (!layer("Hugs").style.width.endsWith("px") || size().height !== hugged.height || Math.abs(size().width - hugged.width) > 0.02) lost.push(`${words}: ${hugged.width} → ${layer("Hugs").style.width}, ${size().height} high`);
+    }
+    ok("Hug gives a text one line, and Fixed keeps it", !lost.length, lost.join("; "));
+
+    const held = ["Several words that wrap", "Quarterly report", "It is ill in a hall"].map((t, i) => {
+      const f = make("Frame", "Holder " + i, null, 200, 1100 + i * 60, { ...hug, display: "flex", flexDirection: "row" });
+      return [f, make("Text", "Held " + i, f, 0, 0, { width: "max-content", height: "fit-content" }, { text: t })];
+    });
+    await put(held.flat());
+    api().write((d) => ({ ...d, elements: d.elements.map((l) => (l.name.startsWith("Held") ? { ...l, style: { ...l.style, width: "100%" } } : l)) }));
     await frame();
-    ok("Fixed keeps the width a text shows", layer("Hugs").style.width === width + "px" && shown(text.id).offsetWidth === width, layer("Hugs").style.width);
-    api().setSizing(text.id, "width", "hug");
+    const high = held.map(([, t]) => shown(t.id).offsetHeight);
+    for (const [f] of held) api().setFlow(f.id, "free");
     await frame();
-    ok("Hug gives a text one line", shown(text.id).offsetHeight < 30 && shown(text.id).offsetWidth > 100, `${shown(text.id).offsetWidth} × ${shown(text.id).offsetHeight}`);
+    ok("Free keeps the lines of the text a frame hugs", held.every(([, t], i) => shown(t.id).offsetHeight === high[i]), held.map(([f, t], i) => `${layer(f.name).style.width}: ${high[i]} → ${shown(t.id).offsetHeight}`).join("; "));
+
+    // On the page every word takes a line of its own, so where a text wraps is known without its font.
+    const big = [{ start: 6, end: 9, style: { fontSize: "32px" } }], line = { width: "max-content", height: "fit-content" };
+    const wrapping: [string, Layer, number[]][] = [
+      ["a large word between small ones", make("Text", "Mixed", null, 200, 1100, hug, { text: "Up to 50% off", runs: big }), [6, 10]],
+      ["sizes mixed on one line", make("Text", "Line", null, 400, 1100, line, { text: "Up to 50% off", runs: big }), []],
+      ["a soft hyphen", make("Text", "Hyphen", null, 600, 1100, hug, { text: "hy\u00adphen" }), [3]],
+      ["a fixed width", make("Text", "Fixed", null, 200, 1300, { width: "1px" }, { text: "one two\nthree four" }), [4, 14]],
+      ["a word after a letter that grows in capitals", make("Text", "Grown", null, 600, 1300, { ...hug, textTransform: "uppercase" }, { text: "straße straße straße" }), [7, 14]],
+      ["a turned text", make("Text", "Turned", null, 400, 1300, { ...hug, rotate: "70deg", scale: "-1 1" }, { text: "one two" }), [4]],
+    ];
+    await put(wrapping.map(([, l]) => l));
+    const mixed = make("Text", "Mixed scripts", null, 200, 1100, { ...hug, fontSize: "20px", fontWeight: "700" }, { text: "straße  日本語のテキスト Up  50% and/or", runs: [{ start: 7, end: 21, style: { textTransform: "uppercase" } }] });
+    for (const [what, l, at] of wrapping) {
+      const got = measureSvg(doc(), layer(l.name), board).get(l.id)!.wraps;
+      ok(`an SVG breaks ${what} where the board does`, JSON.stringify(got) === JSON.stringify(at), JSON.stringify(got));
+    }
+
+    await put([mixed]);
+    ok("a styled text in two scripts measures as drawn", apart([mixed]).worst < 0.05, apart([mixed]).worst.toFixed(2) + "px");
 
     const count = Number(ask.get("cases")) || 60, bad: string[] = [];
     for (let n = 0; n < count; n++) {
@@ -2075,7 +2114,7 @@ export async function runChecks({
           ...(kind === "Vector" ? { width: "60px", height: "50px" } : kind === "Rectangle" ? { width: one(["40px", "50%"]), height: "30px" }
             : { width: one(["fit-content", "fit-content", "max-content", "auto", "120px", "70%"]), height: one(["fit-content", "fit-content", "auto", "80px"]), padding: one(["0px", "0px", "9px", "4%"]) }),
           ...(kind === "Frame" && { display: one(["block", "flex", "flex", "grid"]), flexDirection: one(["row", "column"]), flexWrap: one(["nowrap", "nowrap", "wrap"]), alignItems: one(["flex-start", "center", "stretch"]), gap: one(["0px", "8px"]) }),
-        }, kind === "Text" ? { text: one([words.text, "l", "Ends in Enter\n", "Two\nlines, the second longer"]) }
+        }, kind === "Text" ? { text: one([words.text, "l", "Ends in Enter\n", "Two\nlines, the second longer"]), ...(random() < 0.3 && { runs: [{ start: 0, end: 1, style: { fontSize: "24px" } }] }) }
           : kind === "Vector" ? { path: { d: normalizePath("M0 0L60 0L60 50Z"), width: 60, height: 50, fillRule: "nonzero" } } : {});
         if (kind === "Frame" && random() < 0.4) {
           const border = newEffect("Border");

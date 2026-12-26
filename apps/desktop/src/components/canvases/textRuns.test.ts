@@ -45,6 +45,10 @@ it("breaks SVG lines where the board wrapped the text, inside a styled run too",
   };
   expect(lines()).toEqual(["one two", "three four"]);
   expect(lines([4, 14])).toEqual(["one ", "two", "three ", "four"]);
+  layer.text = "hy\u00adphen\u00adation";
+  layer.runs = styleRange(layer, 0, 3, { fontWeight: "700" });
+  doc.elements = [layer];
+  expect(lines([3])).toEqual(["hy-", "phen\u00adation"]);
 });
 
 it("keeps the surviving character's style when equal characters are edited", () => {

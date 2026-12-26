@@ -24,7 +24,9 @@ const element = (tag, fields, body) =>
   "<" + tag + attrs(fields) + (body === undefined ? "/>" : ">" + body + "</" + tag + ">");
 function textLines(layer, defs, wraps = []) {
   const lines = [""];
-  for (const {start, end, text, style} of segments(layer)) {
+  // A soft hyphen shows only where the text breaks, and an SVG never shows one.
+  const shown = wraps.reduce((text, at) => (text[at - 1] === "\u00ad" ? text.slice(0, at - 1) + "-" + text.slice(at) : text), layer.text);
+  for (const {start, end, text, style} of segments({ ...layer, text: shown })) {
     const attrs = Object.fromEntries(Object.entries(style ?? {}).map(([key, value]) => [
       key === "color" ? "fill" : key.replace(/[A-Z]/g, c => "-" + c.toLowerCase()), value,
     ]));

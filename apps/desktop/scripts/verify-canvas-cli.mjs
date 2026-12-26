@@ -501,11 +501,29 @@ order"
     assert.deepEqual([shot.readUInt32BE(16), shot.readUInt32BE(20)], [Math.ceil(four.width), Math.ceil(four.height)]);
   }
   assert.equal(run(["export-svg", crowd]).data.markup.match(/<tspan x="0"/g).length, 4);
-  const shownWidth = Math.round(run(["layer", "measure", crowd]).data.width) + "px";
+  const shownWidth = Math.ceil(run(["layer", "measure", crowd]).data.width * 100) / 100 + "px";
   run(["layer", "sizing", crowd, "width", "fixed"]);
   run(["layer", "sizing", tight, "width", "hug"]);
   assert.deepEqual([crowd, tight].map(key => run(["read"]).data.elements.find(l => l.id === key).style.width), [shownWidth, "max-content"]);
   assert.ok(run(["layer", "measure", tight]).data.height < 30);
+  // A width a fraction short of the text's own would wrap it.
+  for (const words of ["Several words that wrap", "Quarterly report", "It is ill in a hall"]) {
+    run(["batch", "--edits", `layer text ${tight} "${words}"\nlayer sizing ${tight} width hug\nlayer sizing ${tight} width fixed`]);
+    assert.ok(run(["layer", "measure", tight]).data.height < 30, words);
+  }
+  // The app's page is in standards mode, its tabs four spaces wide.
+  const size = (text, ...style) => {
+    run(["layer", "text", crowd, text]);
+    run(["layer", "style", crowd, "width=max-content", ...style]);
+    return run(["layer", "measure", crowd]).data;
+  };
+  assert.equal(size("\tx").width, size("    x").width);
+  const plain = size("Title\nCaption").height;
+  run(["layer", "text-range", crowd, "6", "13", '{"fontSize":"10px"}']);
+  assert.equal(run(["layer", "measure", crowd]).data.height, plain);
+  run(["layer", "text", crowd, "Several words that wrap"]);
+  run(["layer", "style", crowd, "width=100px"]);
+  assert.ok(run(["export-svg", crowd]).data.markup.match(/<tspan x="0"/g).length > 1);
   run(["layer", "style", crowd, "width=50%"]);
   assert.equal(run(["--board-size", "800x600", "layer", "measure", crowd]).data.width, 0);
   run(["layer", "remove", crowd, aside]);

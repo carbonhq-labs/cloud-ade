@@ -118,6 +118,9 @@ describe("sizing", () => {
   it("hugs a text without wrapping it", () => {
     const text: Layer = { ...newLayer("Text", "p", null, 0, 0), style: { width: "120px", height: "40px" } };
     expect(withSizing(withSizing(text, "width", "hug"), "height", "hug").style).toEqual({ width: "max-content", height: "fit-content" });
+    // A fraction short, one line becomes two.
+    expect(withSizing(withSizing(text, "width", "fixed", 195.1875), "height", "fixed", 22.39).style).toEqual({ width: "195.19px", height: "22px" });
+    expect(withSizing(text, "width", "fixed", 195).style.width).toBe("195px");
   });
 });
 
@@ -155,6 +158,12 @@ describe("switchFlow", () => {
     expect(style.gridTemplateColumns).toBe("repeat(3, minmax(0, 1fr))");
     expect(style.justifyItems).toBe("start");
     expect(padValue(style, "grid")).toEqual({ x: "start", y: "start" });
+  });
+
+  it("gives a frame that hugged a text its whole width, which a fraction less would wrap", () => {
+    const hugging = { ...doc, elements: [{ ...frame, style: { ...frame.style, display: "flex", width: "fit-content", height: "auto" } }, a, b] };
+    const style = switchFlow(hugging, frame.id, "free", () => ({ x: 0, y: 0, w: 195.1875, h: 22.39 })).elements[0].style;
+    expect([style.width, style.height]).toEqual(["195.19px", "22px"]);
   });
 
   it("refuses to leave a flow while a child is not drawn", () => {

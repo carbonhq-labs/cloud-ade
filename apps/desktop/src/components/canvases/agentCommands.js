@@ -17,7 +17,7 @@ import { editLayer } from "./layerEdit";
 import { wrapSelection } from "./layerSelection";
 import { fitPaths } from "./sdk/doc";
 import { flipSelection } from "./sdk/transform";
-import { measureExport, measureSvg } from "./measureExport";
+import { giveRoom, measureExport, measureSvg } from "./measureExport";
 import { exportCode, fillImage } from "./codeExport";
 import { exportSvg } from "./svgExport";
 import { fitMedia, importMedia } from "./mediaImport";
@@ -199,6 +199,7 @@ function apply(doc, command, input, board) {
     });
     validateMeasurement(doc, requested, false);
     for (const id of remaining) measureExport(doc, layers.get(id), board, "border", nodes => {
+      giveRoom(nodes);
       for (const [key, node] of nodes) {
         if (!remaining.delete(key)) continue;
         const css = getComputedStyle(node);
