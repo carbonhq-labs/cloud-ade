@@ -120,16 +120,91 @@
   let fill = 0;
   // An approved hand-off is about to fill, from the page's own world.
   let awaited = false;
-  let handedOff = false;
+  let handedOff = 0;
   const inputs = () => [...document.querySelectorAll("input, textarea")];
-  const ours = (el) => given.has(el.value) || (handedOff && el.value && el.hasAttribute("data-carbon-secret"));
+  const marked = (el) => handedOff && el.hasAttribute("data-carbon-secret");
+  // Every field seen to hold it, wherever the page put it, and what stood in
+  // the others before Carbon filled anything.
+  const seen = new WeakSet();
+  const before = new WeakMap();
+  const flat = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  // As it was filled or as a page rewrites it: in groups, in capitals, with
+  // more around it. A short one is in too much by chance.
+  const carries = (text) =>
+    [...given].some((secret) => {
+      const bare = flat(secret);
+      return text === secret || (secret.length >= 6 && text.includes(secret)) ||
+        (bare.length >= 4 && flat(text) === bare) || (bare.length >= 6 && flat(text).includes(bare));
+    });
+  // Fields that hold it between them, one after the other.
+  const split = (fields) => {
+    const found = [];
+    for (const bare of [...given].map(flat).filter((secret) => secret.length >= 4)) {
+      fields.forEach((_, from) => {
+        let run = "";
+        for (let to = from; to < fields.length && bare.startsWith(run); to++) {
+          run += flat(fields[to].value);
+          if (bare.length < 6 ? run === bare : run.startsWith(bare)) return void found.push(...fields.slice(from, to + 1));
+          if (!run) return;
+        }
+      });
+    }
+    return found;
+  };
+  // The fields that may hold what Carbon filled. Any of them keeps the tab
+  // private, whoever wrote what is in it now.
+  const ours = () => {
+    const all = inputs().filter((el) => el.value);
+    const fresh = all.filter((el) => !/^(submit|button|reset|image|checkbox|radio|file)$/.test(el.type) && (marked(el) || before.get(el) !== el.value));
+    for (const el of fresh) if (carries(el.value)) seen.add(el);
+    for (const el of split(fresh.filter((el) => el.type !== "hidden"))) seen.add(el);
+    return all.filter((el) => given.has(el.value) || marked(el) || seen.has(el));
+  };
+
+  // What someone put in a field themselves once Carbon had filled one, which is
+  // never taken out. Kept here, where the page can't read it: `text` holds all the
+  // letters that are theirs, and `was` what of Carbon's stood there before.
+  const typed = new WeakMap();
+  const plain = (text) => text.toLowerCase().replace(/[\s\-._/()]+/g, "");
+  // Whether each letter is one of theirs, in order. A page may group, cut or
+  // capitalise what they typed; anything it adds may be Carbon's.
+  const theirs = (el) => {
+    const by = typed.get(el);
+    if (!by || (by.was !== undefined && (el.value === by.was || carries(el.value)))) return false;
+    // One that reads as Carbon's must be what they typed in one piece.
+    if (carries(el.value) && !flat(by.text).includes(flat(el.value))) return false;
+    let at = 0;
+    const text = plain(by.text);
+    return [...plain(el.value)].every((letter) => (at = text.indexOf(letter, at) + 1) > 0);
+  };
+  // Only a person's own events are trusted, and they come before the change.
+  const typing = (e, text) => {
+    const el = e.target;
+    if (!fill || !e.isTrusted || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return;
+    const now = el.value;
+    typed.set(el, !now || theirs(el) ? { text: now + text + now } : { text, was: now });
+  };
+  // The first and the last are for a page that takes the event and writes the
+  // field itself.
+  addEventListener("keydown", (e) => e.key?.length === 1 && !e.ctrlKey && !e.metaKey && typing(e, e.key), true);
+  addEventListener("beforeinput", (e) => typing(e, e.data ?? e.dataTransfer?.getData("text/plain") ?? ""), true);
+  addEventListener("paste", (e) => typing(e, e.clipboardData?.getData("text/plain") ?? ""), true);
+  addEventListener("input", ({ target: el, isTrusted }) => {
+    if (!fill || !(el instanceof HTMLInputElement) || !el.value) return;
+    const again = carries(el.value);
+    // Seen as it is filled, before the page rewrites it or drops the mark.
+    if (marked(el) || again) seen.add(el);
+    if (again && !isTrusted) typed.delete(el);
+    // The browser's own autofill sends no `beforeinput`.
+    if (!again && isTrusted && el.matches(":autofill")) typed.set(el, { text: el.value });
+  }, true);
   const held = () => {
     let some = false;
     for (const el of filledIn) {
       if (!el.value) filledIn.delete(el);
       else if (el.isConnected) some = true;
     }
-    some ||= inputs().some(ours);
+    if (ours().length) some = true;
     if (some) awaited = false;
     return some || awaited;
   };
@@ -186,10 +261,17 @@
     set(el, value);
   };
   const set = (el, value) => {
-    el.focus();
+    typed.delete(el);
+    // Emptying one must not take the caret from where someone is typing.
+    if (value) el.focus();
     el.value = value;
     el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertReplacementText" }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const starting = (id) => {
+    const already = new Set([...filledIn, ...ours()]);
+    for (const el of inputs()) already.has(el) ? before.delete(el) : before.set(el, el.value);
+    fill = id;
   };
   globalThis.__carbon = {
     next: () =>
@@ -202,26 +284,30 @@
     again: () => {
       last = "";
       soon();
+      // Rust gave up on emptying this page when it was left.
+      if (handedOff && handedOff === fill) globalThis.__carbon.clear(fill);
     },
     // Answers what it filled, or null, and whether a secret is in the page.
     fill: ({ id, ...login }) => {
-      fill = id;
+      starting(id);
       const what = fillIn(login);
       return { what, held: held() };
     },
     // The same promise for a hand-off, which fills the form itself.
     expect: ({ id, secret }) => {
-      fill = id;
+      starting(id);
       given.add(secret);
-      awaited = handedOff = true;
+      handedOff = id;
+      awaited = true;
       soon();
       return true;
     },
-    // Takes out what is left of one fill. Answers whether any of it stayed.
+    // Takes out what is left of one fill, and nothing someone typed. Answers
+    // whether the page may still hold any of it.
     clear: async (id) => {
       if (id !== fill) return held();
       awaited = false;
-      for (const el of new Set([...filledIn, ...inputs().filter(ours)])) if (el.value) set(el, "");
+      for (const el of new Set([...filledIn, ...ours()])) if (el.value && !theirs(el)) set(el, "");
       // A page may put its own copy back.
       await new Promise((done) => setTimeout(done, 200));
       return held();
