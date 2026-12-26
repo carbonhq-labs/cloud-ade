@@ -17,6 +17,10 @@ function clear(value: string) {
 const snapped = ({ x, y, width, height }: Place): Edges =>
   ({ left: Math.round(x), top: Math.round(y), right: Math.round(x + width), bottom: Math.round(y + height) });
 
+const past = (a: Edges, b: Edges) => a.left < b.left || a.top < b.top || a.right > b.right || a.bottom > b.bottom;
+const radii = (css: CSSStyleDeclaration, box: Edges) =>
+  cornerRadii([css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomRightRadius, css.borderBottomLeftRadius], box.right - box.left, box.bottom - box.top);
+
 /** What `filter` makes of shapes. Figma gives a blur the room of twice its deviation, its own blur radius. */
 function filtered(shapes: Shape[], filter: string): Shape[] {
   if (!filter || filter === "none") return shapes;
@@ -32,8 +36,7 @@ function filtered(shapes: Shape[], filter: string): Shape[] {
 
 /** A border box with what its own CSS paints: its background and borders, its outer shadows and its outline. */
 function boxShapes(css: CSSStyleDeclaration, box: Edges, painted: boolean): Shape[] {
-  const shapes: Shape[] = [], width = box.right - box.left, height = box.bottom - box.top;
-  const corners = cornerRadii([css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomRightRadius, css.borderBottomLeftRadius], width, height);
+  const shapes: Shape[] = [], corners = radii(css, box);
   const around = (by: number, x = 0, y = 0) => {
     const spread = { left: box.left - by + x, top: box.top - by + y, right: box.right + by + x, bottom: box.bottom + by + y };
     if (spread.right <= spread.left || spread.bottom <= spread.top) return [];
@@ -151,15 +154,15 @@ function textShapes(el: HTMLElement, place: Place, box: Edges, matters: (shape: 
     const ascent = Math.round(ctx.measureText("M").fontBoundingBoxAscent);
     for (const { text, rect, right } of linesOf(node)) {
       const ink = inkOf(ctx, cased[own.textTransform]?.(text) ?? text, stroke);
+      const x = rect.left + dx, y = rect.top + dy + ascent;
       // A baseline is drawn on a whole pixel.
-      const x = rect.left + dx, y = Math.round(rect.top + dy + ascent);
-      const parts = ink ? [moved(ink, x, y)] : [];
+      const parts = ink ? [moved(ink, x, Math.round(y))] : [];
       if (own.textDecorationLine !== "none") parts.push(boxShape({ left: x, top: rect.top + dy, right: right + dx, bottom: rect.bottom + dy }));
       for (const part of parts) {
         const shown = free ? part : clipped(part, box);
         // The ink is found to a quarter pixel, and the page sets a glyph up to half a pixel from where a
-        // canvas does: less than the one is no reason to grow, and the other must not cost a stroke its edge.
-        if (shown && matters(grown(shown, -0.25))) shapes.push(stroke ? grown(shown, 0.5) : shown);
+        // canvas does: less than the one is no reason to grow, and the other must not cost a glyph its edge.
+        if (shown && matters(grown(shown, -0.25))) shapes.push(grown(shown, 0.5));
       }
     }
   }
@@ -200,19 +203,19 @@ export function pictureRoom(scene: HTMLElement, target: HTMLElement): Edges {
       let back: Matrix | undefined;
       if (turn) {
         const w = place.width / 2, h = place.height / 2;
-        // Chromium turns a layer from the whole pixel nearest its corner.
+        // Chromium turns a layer from the whole pixel nearest its corner, and keeps the rest only along an axis no flip or angle touches.
         back = multiply(multiply([1, 0, 0, 1, Math.round(x) + w, Math.round(y) + h], turn), [1, 0, 0, 1, -w, -h]);
         matrix = multiply(matrix, back);
-        place.x = place.y = 0;
+        const straight = Math.abs(turn[1]) < 1e-9 && Math.abs(turn[2]) < 1e-9;
+        place.x = straight && turn[0] > 0 ? x - Math.round(x) : 0;
+        place.y = straight && turn[3] > 0 ? y - Math.round(y) : 0;
       }
       const box = snapped(place), whole = boxShape(box);
       if (el === target) edge = edgesOf([transformed(whole, matrix)]);
       changed ||= !!el.style.filter;
       /** Whether a shape could make the picture larger. One inside the layer can't, unless a filter spreads it. */
       const matters = (shape: Shape) => {
-        if (changed || !edge) return true;
-        const { left, top, right, bottom } = edgesOf([transformed(shape, matrix)]);
-        return left < edge.left || top < edge.top || right > edge.right || bottom > edge.bottom;
+        return changed || !edge || past(edgesOf([transformed(shape, matrix)]), edge);
       };
       const hole = css.overflow === "visible" ? undefined : { left: box.left + px(css.borderLeftWidth), top: box.top + px(css.borderTopWidth),
         right: box.right - px(css.borderRightWidth), bottom: box.bottom - px(css.borderBottomWidth) };
@@ -232,7 +235,15 @@ export function pictureRoom(scene: HTMLElement, target: HTMLElement): Edges {
         if (!at) continue;
         for (const shape of drawn(child as HTMLElement, place.x + at.left - rect.left, place.y + at.top - rect.top, matrix, changed)) inside.push(shape);
       }
-      if (hole && inside.length) inside = inside.map((shape) => clipped(shape, hole)).filter((shape) => shape !== null);
+      if (hole && inside.length) {
+        inside = inside.map((shape) => clipped(shape, hole)).filter((shape) => shape !== null);
+        // Round corners cut too: what is left reaches no further than the rounded hole does.
+        const corners = radii(css, box);
+        if (corners.some(([h, v]) => h && v)) {
+          const rounded = boxShape(hole, corners), most = edgesOf([transformed(rounded, matrix)]);
+          inside = inside.map((shape) => (past(edgesOf([transformed(shape, matrix)]), most) ? rounded : shape));
+        }
+      }
       for (const shape of inside) shapes.push(shape);
       if (el.style.filter) shapes = filtered(shapes, css.filter);
       // A turned child that starts between pixels may be drawn half a pixel off.
