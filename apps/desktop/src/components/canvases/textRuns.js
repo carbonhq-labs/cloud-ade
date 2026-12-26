@@ -30,9 +30,6 @@ export const inlineKeys = [
 const splitsEmoji = (text, at) =>
   (text.charCodeAt(at - 1) & 0xfc00) === 0xd800 && (text.charCodeAt(at) & 0xfc00) === 0xdc00;
 
-/** The first `length` units of `text`, without half an emoji at the end. */
-export const shorten = (text, length) => text.slice(0, splitsEmoji(text, length) ? length - 1 : length);
-
 /**
  * Runs that take in the whole of an emoji they start or end inside. Where two meet inside one, it
  * goes to the first. Runs `validRuns` refuses for another reason are still refused.

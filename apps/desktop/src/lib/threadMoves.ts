@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { readLocalStorage, writeLocalStorage } from "@/hooks/useLocalStorage";
 import { channel } from "./channel";
+import { shorten } from "./shorten";
 import { invoke, LOCAL } from "./transport";
 import { currentTransferScope, transferScope, transferThread, type Workspace } from "./workspaceCloud";
 import type { Project, SessionIndexItem } from "@/types/events";
@@ -61,7 +62,7 @@ export async function syncThreads(scope: string, repos: string[], live: () => bo
       if (!restored.has(marker) && !readLocalStorage(marker,false)) {
         const { checkpoint, repo } = await transferThread<{checkpoint:{ title:string }; repo:string}>(scope,{ method:"get", ...ref });
         if (!live() || repo !== ref.repo) return;
-        checkpoint.title = "From Cloud · " + checkpoint.title.slice(0,800);
+        checkpoint.title = "From Cloud · " + shorten(checkpoint.title, 800);
         await invoke("managed_restore", { cwd:matches[0].path, checkpoint, inPlace:false }, LOCAL);
         restored.add(marker);
         writeLocalStorage(marker,true);

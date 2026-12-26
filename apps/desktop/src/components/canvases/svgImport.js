@@ -366,6 +366,7 @@ const named = {
   yellow: "#ffff00",
   yellowgreen: "#9acd32",
 };
+export { color as svgColor };
 export function importSvg(markup, { page, parent = null, x = 0, y = 0 }, tokenPaint, inherited = {}) {
   const paintColor = (value, opacity, current) => {
     const paint = tokenPaint && value?.toLowerCase() === "currentcolor" ? current : value;

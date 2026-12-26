@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { shorten } from "@/lib/shorten";
 import { request, type Chat, type Transcript } from "@/lib/workspaceCloud";
 
 export function SharedTranscript({ workspace, item, close, access }: {
@@ -35,7 +36,7 @@ export function SharedTranscript({ workspace, item, close, access }: {
     <p className="text-muted-foreground">Read-only · Updates while the creator’s Mac is connected</p>
     {error ? <p role="alert">{error}</p> : !messages?.length ? <p>Waiting for messages…</p> :
       messages.map(({ role, text }, index) => role === "output" || role === "tool" ?
-        <details key={index}><summary className="cursor-pointer truncate text-muted-foreground">{role === "tool" ? "Tool call" : "Tool output"} · {text.slice(0, 60)}</summary>
+        <details key={index}><summary className="cursor-pointer truncate text-muted-foreground">{role === "tool" ? "Tool call" : "Tool output"} · {shorten(text, 60)}</summary>
           <pre className="mt-1 max-h-80 overflow-auto rounded-xl bg-muted p-3 whitespace-pre-wrap break-all">{text}</pre></details> :
         <div key={index}><h3 className="mb-1 font-medium capitalize">{role}</h3><p className="whitespace-pre-wrap break-words">{text}</p></div>)}
   </section>;

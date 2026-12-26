@@ -28,6 +28,11 @@ describe("what a click on the still means", () => {
     });
   });
 
+  it("never quotes half an emoji of a long label", () => {
+    const label = "a".repeat(199) + "😀";
+    expect(hitFor({ ...still.elements[2], label }, { x: 0, y: 0, scale: 1 }).target).toMatchObject({ text: "a".repeat(199) });
+  });
+
   it("is cut to the screen", () => {
     expect(onScreen({ x: -10, y: 790, width: 50, height: 50 }, still)).toEqual({ x: 0, y: 790, width: 40, height: 10 });
     expect(onScreen({ x: 410, y: 0, width: 5, height: 5 }, still)).toBeNull();

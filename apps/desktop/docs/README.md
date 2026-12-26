@@ -48,9 +48,10 @@ from that directory.
 | Public docs | `apps/docs` | `pnpm build`; inspect affected routes through `carbon browser` |
 | iOS wire or shared native views | `apps/ios` | Follow the [native checks](../../ios/README.md#validation) |
 
-Rust tests regenerate `src/types/events.ts` through ts-rs. After any filtered
-Rust test, run bare `cargo test` before checking the frontend. Do not repair the
-generated file by hand. Ignored tests often require real signed-in CLIs,
+Rust tests regenerate `src/types/events.ts` through ts-rs. A filtered run
+would leave it holding only that run's types, so send those elsewhere:
+`TS_RS_EXPORT_DIR=/tmp/carbon-ts cargo test git::`. Finish the work with one bare
+`cargo test`, and do not repair the generated file by hand. Ignored tests often require real signed-in CLIs,
 servers or provider fixtures; inspect their setup before opting in.
 
 Use [kept demo pages](../demo) ([catalog](demos.md)) for isolated UI checks, then verify the real

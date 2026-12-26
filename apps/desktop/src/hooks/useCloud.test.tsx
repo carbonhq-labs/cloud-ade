@@ -133,9 +133,11 @@ it("holds the draft through setup, ignores late results and routes only this tas
   await click("Check again");
   expect(pending).toHaveLength(3);
   expect(app.activeServer).toBe(pending[2].server);
-  await act(async () => { expect(await app.handleSendMsg("edited")).toBe(true); });
+  const prompt = "edited ".padEnd(59, "a");
+  await act(async () => { expect(await app.handleSendMsg(prompt + "😀")).toBe(true); });
+  expect(app.selectedSession?.title).toBe(prompt);
   expect(sends[0]).toMatchObject({ server: pending[2].server, args: {
-    prompt: "edited", cwd: remote, branch: "topic", useWorktree: false, isNewSession: true,
+    prompt: prompt + "😀", cwd: remote, branch: "topic", useWorktree: false, isNewSession: true,
   } });
   expect(discarded).not.toContain(pending[2].server);
   await act(async () => { await app.handleSendMsg("follow-up"); });

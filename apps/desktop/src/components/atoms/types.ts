@@ -1,5 +1,6 @@
 import { parseAtomReply } from "@/lib/atomReply";
 import type { MessageReaction } from "@/lib/messageReactions";
+import { shorten } from "@/lib/shorten";
 import type { BoardTrigger, Schedule } from "@/components/automations/types";
 import type { AgentEvent, Harness, SessionIndexItem, SessionStatus } from "@/types/events";
 
@@ -130,6 +131,6 @@ export function atomPreview(events: readonly AgentEvent[] = []) {
     if (!text?.trim()) continue;
     const reply = payload.type === "user_message" && !payload.from ? parseAtomReply(text) : null;
     const preview = (reply?.message ?? text).trim();
-    if (preview) return preview.slice(0, 160);
+    if (preview) return shorten(preview, 160);
   }
 }

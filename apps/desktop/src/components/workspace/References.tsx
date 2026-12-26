@@ -1,5 +1,5 @@
 import { useContext, type ComponentProps, type ReactNode } from "react";
-import { CircleDot, GitCommitHorizontal, Globe, MessageSquare, PanelsTopLeft, PenTool } from "lucide-react";
+import { CircleCheck, CircleDot, GitCommitHorizontal, Globe, MessageSquare, PanelsTopLeft, PenTool } from "lucide-react";
 import { PreviewNavigation } from "@/components/WorkspacePreview";
 import PrStateIcon, { prStateLabel } from "@/components/PrStateIcon";
 import { Anchor } from "@/components/chat/Markdown";
@@ -11,11 +11,13 @@ import { activateTab, useBrowserTabs } from "@/lib/browser";
 import { canvasPath } from "@/lib/canvasFile";
 import { basename } from "@/lib/format";
 import { folderNameOf } from "@/lib/projectFolders";
+import { useGithubReference, type ReferenceTarget } from "@/lib/githubReferences";
 import { openIssue } from "@/lib/issue";
 import { safeLinkUrl } from "@/lib/linkMark";
 import { linkUsesSystem, openLink } from "@/lib/openLink";
 import { openSurface } from "@/lib/surfaceOpen";
 import { sessionBranch } from "@/lib/pr";
+import type { IssueRef } from "@/types/events";
 import { WorkspaceData } from "./data";
 import { shorthand } from "./threadReferences";
 
@@ -48,19 +50,71 @@ export function Reference({ href, children, icon, name, title, detail, onOpen, i
   </Tooltip>;
 }
 
+/// The browser tab already on `url`, and an opener that goes back to it where the tab setting allows.
+function useBrowserLink(id: string, url: string) {
+  const tab = useBrowserTabs(id)?.find(t => t.url === url);
+  return { tab, open: async () => {
+    if (!tab || taskPreferences().reuseTabs === "never" || linkUsesSystem(url)) return openLink(url);
+    if (!tab.active) await activateTab(id, tab.id);
+    openSurface({ kind: "browser", sessionId: id, url: null });
+  } };
+}
+
 function BrowserLink({ id, url, children }: { id: string; url: URL; children: ReactNode }) {
-  const tab = useBrowserTabs(id)?.find(t => t.url === url.href);
+  const { tab, open } = useBrowserLink(id, url.href);
   const Icon = tab ? PanelsTopLeft : Globe;
   return <Reference href={url.href} icon={<Icon size={12}/>} name={tab ? "Browser tab" : "Browser"}
-    title={url.host + url.pathname + url.search} onOpen={async () => {
-      if (!tab || taskPreferences().reuseTabs === "never" || linkUsesSystem(url.href)) return openLink(url.href);
-      if (!tab.active) await activateTab(id, tab.id);
-      openSurface({ kind: "browser", sessionId: id, url: null });
-    }}>{children}</Reference>;
+    title={url.host + url.pathname + url.search} onOpen={open}>{children}</Reference>;
 }
 
 function githubSlug(remote: string | null | undefined) {
   return /^github\.com\/([\w.-]+\/[\w.-]+)$/i.exec(remote ?? "")?.[1];
+}
+
+function LineCounts({ additions, deletions }: { additions?: number | null; deletions?: number | null }) {
+  return additions != null && deletions != null && <span className="flex gap-1 font-mono text-xs">
+    <span className="text-accent-add">+{additions}</span><span className="text-destructive">−{deletions}</span></span>;
+}
+
+function IssueLink({ issue, target, children }: { issue: IssueRef; target: ReferenceTarget | null; children: ReactNode }) {
+  const closed = useGithubReference(target)?.state === "CLOSED";
+  return <Reference href={issue.url} name={issue.identifier.split("/").at(-1)!} title={issue.title}
+    icon={closed ? <CircleCheck className="size-3 text-accent-merged" aria-label="Closed"/>
+      : <CircleDot className="size-3 text-accent-add"/>}
+    onOpen={() => openIssue(issue)}>{children}</Reference>;
+}
+
+/// A number no thread here is about, drawn as `fallback` until GitHub says what it is.
+function GithubLink({ id, target, fallback, children }: { id: string; target: ReferenceTarget; fallback: ReactNode; children: ReactNode }) {
+  const found = useGithubReference(target);
+  const { open } = useBrowserLink(id, found?.url ?? "");
+  const slug = found && /^https:\/\/[^/]+\/([^/]+\/[^/]+)\//.exec(found.url)?.[1];
+  if (!found || !slug) return fallback;
+  if (found.kind === "issue") return <IssueLink target={target} issue={{ tracker: "github", id: found.id,
+    identifier: slug + "#" + found.number, title: found.title, url: found.url }}>{children}</IssueLink>;
+  return <Reference href={found.url} name={basename(slug) + "#" + found.number} title={found.title}
+    icon={<PrStateIcon pr={found} className="size-3"/>} detail={<LineCounts {...found}/>}
+    onOpen={open}>{children}</Reference>;
+}
+
+function PlainLink({ label, slug, sessionId, ...props }: ComponentProps<"a"> & { href: string; label?: string; slug?: string; sessionId: string }) {
+  const { href, children } = props;
+  if (label) {
+    const qualified = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(label);
+    if (qualified && !qualified[1].split("/").some(part => /^\.+$/.test(part))) {
+      const link = `https://github.com/${qualified[1]}/issues/${qualified[2]}`;
+      return <Reference href={link} name="GitHub" title={label} icon={<CircleDot size={12}/>}
+        onOpen={() => openLink(link)}>{children}</Reference>;
+    }
+    if (slug && /^[a-f\d]{7,40}$/i.test(label) && /[a-f]/i.test(label)) {
+      const link = `https://github.com/${slug}/commit/${label}`;
+      return <Reference href={link} name={slug} title={label} onOpen={() => openLink(link)}>{children}</Reference>;
+    }
+    return children;
+  }
+  const url = safeLinkUrl(href);
+  if (url && /^https?:$/.test(url.protocol)) return <BrowserLink id={sessionId} url={url}>{children}</BrowserLink>;
+  return <Anchor {...props}/>;
 }
 
 function Link(props: ComponentProps<"a">) {
@@ -84,12 +138,17 @@ function Link(props: ComponentProps<"a">) {
   }
   const issue = thread.issues?.find(i => i.url === href || (ref?.kind === "issue" && i.identifier === ref.id) ||
     label === i.identifier || label === i.identifier.split("/").at(-1) || label === "#" + i.id);
-  if (issue) return <Reference href={issue.url} name={issue.identifier.split("/").at(-1)!} title={issue.title}
-    icon={<CircleDot className="size-3 text-accent-add"/>} onOpen={() => openIssue(issue)}>{children}</Reference>;
+  if (issue) {
+    const [repo, number] = issue.identifier.split("#");
+    return <IssueLink issue={issue} target={issue.tracker === "github"
+      ? { cwd: thread.projectPath, repo, number: Number(number) } : null}>{children}</IssueLink>;
+  }
   const slugFor = (path: string) => githubSlug(data.projects.find(p => p.path === path)?.remote);
-  const github = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)\/?$/i.exec(href);
+  const github = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:pull|issues)\/(\d+)\/?$/i.exec(href);
   const number = Number(github?.[2] ?? label?.split("#")[1]);
-  if (number) {
+  const plain = <PlainLink {...props} href={href} label={label} slug={slugFor(thread.projectPath)} sessionId={sessionId}/>;
+  // GitHub's numbers are 32-bit, and one past that fails the whole lookup.
+  if (number && number < 2 ** 31) {
     const qualifier = (github?.[1] ?? label?.split("#")[0])?.toLowerCase();
     const candidates = [thread, ...data.items.filter(i => i.parentSessionId === sessionId && !i.archived)];
     const matches = candidates.flatMap(t => {
@@ -108,28 +167,18 @@ function Link(props: ComponentProps<"a">) {
       const slug = slugFor(t.projectPath);
       const url = pr?.url ?? (slug ? `https://github.com/${slug}/pull/${number}` : href);
       return <Reference href={url} name={name + "#" + number} title={pull.title ?? t.title}
-        icon={<PrStateIcon pr={pull} className="size-3"/>} detail={pull.additions != null && pull.deletions != null && <span className="flex gap-1 font-mono text-xs">
-          <span className="text-accent-add">+{pull.additions}</span><span className="text-destructive">−{pull.deletions}</span></span>}
+        icon={<PrStateIcon pr={pull} className="size-3"/>} detail={<LineCounts {...pull}/>}
         onOpen={() => taskPreferences().prLinks === "system" && /^https?:/.test(url) ? openLink(url) : open(t.sessionId, { pull: number })}>{children}</Reference>;
     }
+    const own = slugFor(thread.projectPath);
+    const slugs = [own, ...data.projects.map(p => githubSlug(p.remote))];
+    // Unqualified, the server names the repository, since a fork's pull requests live in its parent.
+    const repo = !qualifier ? null : qualifier.includes("/") ? qualifier
+      : slugs.find(slug => slug && basename(slug).toLowerCase() === qualifier);
+    if (qualifier ? repo : own) return <GithubLink id={sessionId} target={{ cwd: thread.projectPath, repo: repo ?? null, number }}
+      fallback={plain}>{children}</GithubLink>;
   }
-  if (label) {
-    const qualified = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(label);
-    if (qualified && !qualified[1].split("/").some(part => /^\.+$/.test(part))) {
-      const link = `https://github.com/${qualified[1]}/issues/${qualified[2]}`;
-      return <Reference href={link} name="GitHub" title={label} icon={<CircleDot size={12}/>}
-        onOpen={() => openLink(link)}>{children}</Reference>;
-    }
-    const slug = slugFor(thread.projectPath);
-    if (slug && /^[a-f\d]{7,40}$/i.test(label) && /[a-f]/i.test(label)) {
-      const link = `https://github.com/${slug}/commit/${label}`;
-      return <Reference href={link} name={slug} title={label} onOpen={() => openLink(link)}>{children}</Reference>;
-    }
-    return children;
-  }
-  const url = safeLinkUrl(href);
-  if (url && /^https?:$/.test(url.protocol)) return <BrowserLink id={sessionId} url={url}>{children}</BrowserLink>;
-  return <Anchor {...props}/>;
+  return plain;
 }
 
 export const referenceComponents = { a: Link };

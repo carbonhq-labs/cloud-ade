@@ -121,8 +121,9 @@ port and a separate data home for each worktree. `pnpm dev` inside
 The embedded CEF browser needs the extra setup in
 [browser.md](apps/desktop/docs/browser.md).
 
-`cargo test` regenerates `apps/desktop/src/types/events.ts`. Always follow a
-filtered run with a bare `cargo test`.
+`cargo test` regenerates `apps/desktop/src/types/events.ts`. Send a filtered
+run's types elsewhere, as in `TS_RS_EXPORT_DIR=/tmp/carbon-ts cargo test git::`,
+and finish with one bare `cargo test`.
 
 The [engineering docs](apps/desktop/docs/README.md) map subsystems and checks.
 See the [docs app guide](apps/docs/README.md) for its build and rewrite setup,

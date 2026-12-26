@@ -31,3 +31,4 @@ export function lookup(map: MapLike, line: number, column: number): { map: MapLi
 export function sourcePath(map: MapLike, index: number, base: string): string | null;
 export function fromAttributes(node: Element): (Located & { components: string[] }) | null;
 export function stackSource(stack: string, maps: Map<string, unknown>): Promise<Located | "vendored" | null>;
+export function cut(text: string, length: number): string;

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { decodeMappings, fromAttributes, sourcePath, stackSource } from "./askOverlay.js";
+import { cut, decodeMappings, fromAttributes, sourcePath, stackSource } from "./askOverlay.js";
 import turbopack from "./fixtures/turbopack_hero.map.json";
 import vite from "./fixtures/vite_react19_hero.map.json";
 
@@ -24,6 +24,10 @@ afterEach(() => vi.unstubAllGlobals());
 function maps(entries: Record<string, unknown>) {
   return new Map(Object.entries(entries).map(([url, map]) => [url, Promise.resolve({ map, base: url })]));
 }
+
+test("never sends half an emoji, which would lose the whole annotation", () => {
+  expect([1, 2, 3].map((length) => cut("a😀b", length))).toEqual(["a", "a", "a😀"]);
+});
 
 test("decodes VLQ segments into absolute positions", () => {
   expect(decodeMappings("AAAA,EAAE;AACA;;IAAC")).toEqual([[[0, 0, 0, 0], [2, 0, 0, 2]], [[0, 0, 1, 2]], [], [[4, 0, 1, 3]]]);

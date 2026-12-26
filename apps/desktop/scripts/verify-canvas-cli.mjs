@@ -600,6 +600,24 @@ order"
   run(["layer", "sizing", tight, "width", "hug"]);
   assert.deepEqual([crowd, tight].map(key => run(["read"]).data.elements.find(l => l.id === key).style.width), [shownWidth, "max-content"]);
   assert.ok(run(["layer", "measure", tight]).data.height < 30);
+  // Units, corners and rounding come from the browser that draws the canvas.
+  {
+    const lined = id("layer", "add", "Frame", page), held = id("layer", "add", "Rectangle", page, "--parent", lined);
+    run(["layer", "style", lined, "width=90px", "height=60px", "borderRadius=10%", "fontSize=20px"]);
+    run(["layer", "style", held, "width=50%", "height=100%"]);
+    run(["layer", "move", held, "0", "0"]);
+    const edge = id("effect", "add", lined, "Border"), around = id("effect", "add", lined, "Outline");
+    for (const [effect, key, value] of [[edge, "width", "thick"], [edge, "color", "#d04020"], [around, "width", "0.2em"], [around, "color", "color-mix(in srgb, red 50%, blue)"]]) run(["effect", "set", lined, effect, key, value]);
+    const strokes = run(["export-svg", lined]).data;
+    assert.match(strokes.markup, /viewBox="-4 -4 98 68"/);
+    assert.match(strokes.markup, /translate\(5 5\)[^>]* width="40" height="50"/);
+    assert.match(strokes.markup, /A9 6 0 0 1 [^"]*" fill="#d04020"/);
+    assert.match(strokes.markup, /fill="#800080"/);
+    assert.equal(strokes.warnings, undefined);
+    run(["effect", "set", lined, around, "style", "auto"]);
+    assert.deepEqual(run(["export-svg", lined, "--out", path.join(home, "lined.svg")]).data.warnings, ["Automatic outlines are drawn solid"]);
+    run(["layer", "remove", lined]);
+  }
   // A width a fraction short of the text's own would wrap it.
   for (const words of ["Several words that wrap", "Quarterly report", "It is ill in a hall"]) {
     run(["batch", "--edits", `layer text ${tight} "${words}"\nlayer sizing ${tight} width hug\nlayer sizing ${tight} width fixed`]);

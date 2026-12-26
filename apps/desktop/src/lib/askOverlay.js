@@ -205,7 +205,7 @@ function mountAsk(surface) {
     const { x: left, y: top, width, height } = node.getBoundingClientRect();
     return { node, rect: { x: left, y: top, width, height }, target: {
       kind: "element", selector: selectorOf(node), tag: node.tagName.toLowerCase(),
-      text: (node.innerText || node.textContent || "").trim().replace(/\s+/g, " ").slice(0, 200),
+      text: cut((node.innerText || node.textContent || "").trim().replace(/\s+/g, " "), 200),
     } };
   });
 
@@ -658,12 +658,16 @@ function* ancestors(node) {
   for (let e = node; e; e = e.parentElement ?? e.getRootNode?.().host ?? null) yield e;
 }
 
+/// `shorten` without its import, which a page's plain script cannot have. Rust refuses a line that
+/// holds half an emoji.
+const cut = (text, length) => text.slice(0, length).replace(/[\ud800-\udbff]$/, "");
+
 function located(file, line, column, components = []) {
   file = typeof file === "string" ? file.replace(/[?#].*$/, "") : "";
   if (!SOURCE_FILE.test(file)) return null;
   const n = (v) => (v != null && /^\d{1,7}$/.test(String(v)) && Number(v) > 0 ? Number(v) : null);
   const at = n(line);
-  const names = components.filter((c) => typeof c === "string" && c).map((c) => c.slice(0, 100)).slice(0, 4);
+  const names = components.filter((c) => typeof c === "string" && c).map((c) => cut(c, 100)).slice(0, 4);
   return { file, line: at, column: at ? n(column) : null, components: names };
 }
 
@@ -941,5 +945,5 @@ function fromSvelte(node) {
   return null;
 }
 
-export { decodeMappings, fromAttributes, lookup, sourcePath, stackSource };
+export { cut, decodeMappings, fromAttributes, lookup, sourcePath, stackSource };
 export default mountAsk;

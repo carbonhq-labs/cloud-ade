@@ -2440,17 +2440,20 @@ wrap_dev_tools_message_observer! {
             success: ::std::os::raw::c_int,
             result: Option<&[u8]>,
         ) {
-            let value = result
-                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok())
-                .unwrap_or(serde_json::Value::Null);
+            let value = match result {
+                Some(bytes) if !bytes.is_empty() => automation::read(bytes),
+                _ => Ok(serde_json::Value::Null),
+            };
             let reply = if success != 0 {
-                Ok(value)
+                value
             } else {
-                Err(value
-                    .get("message")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("the page refused the command")
-                    .to_string())
+                value.and_then(|value| {
+                    Err(value
+                        .get("message")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("the page refused the command")
+                        .to_string())
+                })
             };
             automation::answer(self.tab, message_id, reply);
         }

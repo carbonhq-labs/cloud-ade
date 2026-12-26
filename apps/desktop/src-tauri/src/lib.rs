@@ -108,6 +108,7 @@ pub mod notifications;
 pub mod deep_link;
 pub mod orchestration;
 pub(crate) mod peer;
+mod idle_agents;
 mod idle_archive;
 pub(crate) mod pr_watch;
 pub mod recovery;

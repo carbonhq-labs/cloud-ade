@@ -335,8 +335,6 @@ var CanvasAgent = (function(exports) {
 	];
 	/** Whether `at` falls between the two halves of one emoji. */
 	var splitsEmoji = (text, at) => (text.charCodeAt(at - 1) & 64512) === 55296 && (text.charCodeAt(at) & 64512) === 56320;
-	/** The first `length` units of `text`, without half an emoji at the end. */
-	var shorten = (text, length) => text.slice(0, splitsEmoji(text, length) ? length - 1 : length);
 	/**
 	* Runs that take in the whole of an emoji they start or end inside. Where two meet inside one, it
 	* goes to the first. Runs `validRuns` refuses for another reason are still refused.
@@ -435,7 +433,7 @@ var CanvasAgent = (function(exports) {
 	});
 	var len = (p) => Math.hypot(p.x, p.y);
 	var unit$1 = (p) => scale$1(p, 1 / (len(p) || 1));
-	var dot$1 = (a, b) => a.x * b.x + a.y * b.y;
+	var dot$2 = (a, b) => a.x * b.x + a.y * b.y;
 	var mix$1 = (a, b, t) => add$1(a, scale$1(sub$1(b, a), t));
 	/** A short fingerprint of a path string, so a network can tell whether `d` is still its own. */
 	function pathHash(d) {
@@ -543,7 +541,7 @@ var CanvasAgent = (function(exports) {
 			const ca = curves[i], cb = curves[(i + 1) % n];
 			const toIn = sub$1(len(sub$1(ca.c[2], V[v])) > near$1 ? ca.c[2] : ca.c[1], V[v]), toOut = sub$1(len(sub$1(cb.c[1], V[v])) > near$1 ? cb.c[1] : cb.c[2], V[v]);
 			if (len(toIn) < near$1 || len(toOut) < near$1) continue;
-			const theta = Math.acos(Math.max(-1, Math.min(1, dot$1(unit$1(toIn), unit$1(toOut)))));
+			const theta = Math.acos(Math.max(-1, Math.min(1, dot$2(unit$1(toIn), unit$1(toOut)))));
 			if (theta < .001 || theta > Math.PI - .001) continue;
 			const chord = (c) => len(sub$1(c.c[3], c.c[0]));
 			const t = Math.min(r / Math.tan(theta / 2), chord(ca) / 2, chord(cb) / 2);
@@ -1571,7 +1569,7 @@ var CanvasAgent = (function(exports) {
 		x,
 		y
 	];
-	function compose([a, b, c, d, e, f], [g, h, i, j, k, l]) {
+	function compose$1([a, b, c, d, e, f], [g, h, i, j, k, l]) {
 		return [
 			a * g + c * h,
 			b * g + d * h,
@@ -1613,7 +1611,7 @@ var CanvasAgent = (function(exports) {
 						0,
 						0
 					];
-					if (y !== void 0) m = compose(compose(translate$1(y, z), m), translate$1(-y, -z));
+					if (y !== void 0) m = compose$1(compose$1(translate$1(y, z), m), translate$1(-y, -z));
 					break;
 				case "skewX":
 					m = [
@@ -1637,7 +1635,7 @@ var CanvasAgent = (function(exports) {
 					break;
 				default: throw Error("Unknown SVG transform: " + op);
 			}
-			matrix = compose(matrix, m);
+			matrix = compose$1(matrix, m);
 		}
 		return matrix;
 	}
@@ -1744,7 +1742,7 @@ var CanvasAgent = (function(exports) {
 			]
 		};
 	}
-	function shape(tag, a) {
+	function shape$1(tag, a) {
 		const n = (k) => length$3(a[k]);
 		switch (tag) {
 			case "path": return a.d;
@@ -2033,18 +2031,18 @@ var CanvasAgent = (function(exports) {
 				"marker-mid",
 				"marker-end"
 			]) if (local[key] && local[key] !== "none") dropped.add(key);
-			m = compose(m, transform$1(a.transform));
+			m = compose$1(m, transform$1(a.transform));
 			alpha *= fraction(local.opacity);
 			if (tag === "use") {
 				const ref = a.href ?? a["xlink:href"];
 				const target = ref?.startsWith("#") && ids.get(ref.slice(1));
 				if (target) {
 					let place = translate$1(length$3(a.x), length$3(a.y));
-					if (target.tag === "symbol") place = compose(place, viewport({
+					if (target.tag === "symbol") place = compose$1(place, viewport({
 						...target.a,
 						...a
 					}).m);
-					visit(target, compose(m, place), s, alpha, depth + 1, true);
+					visit(target, compose$1(m, place), s, alpha, depth + 1, true);
 				}
 				return;
 			}
@@ -2054,7 +2052,7 @@ var CanvasAgent = (function(exports) {
 				"g",
 				"a"
 			].includes(tag)) {
-				if (tag === "svg") m = compose(m, compose(node === root ? identity : translate$1(length$3(a.x), length$3(a.y)), viewport(a).m));
+				if (tag === "svg") m = compose$1(m, compose$1(node === root ? identity : translate$1(length$3(a.x), length$3(a.y)), viewport(a).m));
 				for (const child of node.children) visit(child, m, s, alpha, depth + 1);
 				return;
 			}
@@ -2133,7 +2131,7 @@ var CanvasAgent = (function(exports) {
 				layers.push(layer);
 				return;
 			}
-			const source = shape(tag, a);
+			const source = shape$1(tag, a);
 			if (!source) return;
 			if (layers.length > 5e3) throw Error("SVG exceeds 5 000 shapes.");
 			pathBytes += source.length;
@@ -2181,7 +2179,7 @@ var CanvasAgent = (function(exports) {
 					let basis = m;
 					if (v.gradientUnits !== "userSpaceOnUse") {
 						const box = rebasePath(original);
-						basis = compose(m, [
+						basis = compose$1(m, [
 							box.width,
 							0,
 							0,
@@ -2190,7 +2188,7 @@ var CanvasAgent = (function(exports) {
 							0
 						]);
 					}
-					const [a, b, c, e] = compose(basis, transform$1(v.gradientTransform));
+					const [a, b, c, e] = compose$1(basis, transform$1(v.gradientTransform));
 					fill.fields.angle = Number((Math.atan2(a * dx + c * dy, -b * dx - e * dy) * 180 / Math.PI).toFixed(4)) + "deg";
 				}
 				layer.effects.push(fill);
@@ -2221,6 +2219,18 @@ var CanvasAgent = (function(exports) {
 			root: frame.id,
 			dropped: [...dropped]
 		};
+	}
+	//#endregion
+	//#region src/lib/shorten.ts
+	var whole$1 = typeof Intl === "undefined" || !Intl.Segmenter ? null : new Intl.Segmenter();
+	/**
+	* The first `length` units of `text`, less an emoji the cut would split. A family, a flag or a skin
+	* tone goes whole, unless it is all there is room for.
+	*/
+	function shorten(text, length) {
+		if (text.length <= length) return text;
+		const start = whole$1?.segment(text.slice(0, length + 2)).containing(length)?.index;
+		return text.slice(0, start || length).replace(/[\ud800-\udbff]$/, "");
 	}
 	//#endregion
 	//#region src/components/canvases/jsxMarkup.js
@@ -2597,7 +2607,7 @@ var CanvasAgent = (function(exports) {
 		return fillPaint(f.color, percent(f.opacity || "100%"));
 	}
 	/** Whether a colour is certainly opaque; anything this can't read counts as not. */
-	function opaque(color) {
+	function opaque$1(color) {
 		const c = color.trim().toLowerCase();
 		const hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(c)?.[1];
 		if (hex) return hex.length === 3 || hex.length === 6 || /^(f|ff)$/.test(hex.slice(hex.length === 4 ? 3 : 6));
@@ -2636,7 +2646,7 @@ var CanvasAgent = (function(exports) {
 		if (colourGlyphs.test(layer.text)) return;
 		if (layer.effects.some((e) => e.enabled && paintedOverFill.has(e.kind))) return;
 		const color = solidTextColor(layer, tokens);
-		if (color && opaque(color) && (typeof CSS === "undefined" || CSS.supports("color", color))) return color;
+		if (color && opaque$1(color) && (typeof CSS === "undefined" || CSS.supports("color", color))) return color;
 	}
 	/**
 	* A layer's paint as CSS. `clipText` keeps every text fill clipped to the text, the paint from
@@ -2871,7 +2881,7 @@ var CanvasAgent = (function(exports) {
 		"inset",
 		"outset"
 	]);
-	var sideNames$1 = {
+	var sideNames$2 = {
 		borderTop: "Top",
 		borderRight: "Right",
 		borderBottom: "Bottom",
@@ -3150,8 +3160,8 @@ var CanvasAgent = (function(exports) {
 				});
 				(key === "filter" ? filters : backdrops).push(effect);
 			}
-			else if (key === "border" || key in sideNames$1) {
-				if (value !== "none") borders.push(line(value, "Border", { sides: key === "border" ? "All" : sideNames$1[key] }));
+			else if (key === "border" || key in sideNames$2) {
+				if (value !== "none") borders.push(line(value, "Border", { sides: key === "border" ? "All" : sideNames$2[key] }));
 			} else if (key === "outline") outline = value === "none" ? null : value;
 			else if (key === "outlineOffset") outlineOffset = value;
 			else if (key === "WebkitTextStroke") stroke = value;
@@ -4137,7 +4147,7 @@ var CanvasAgent = (function(exports) {
 		SPACE_BETWEEN: "space-between",
 		BASELINE: "baseline"
 	};
-	var sideNames = [
+	var sideNames$1 = [
 		"Top",
 		"Right",
 		"Bottom",
@@ -4338,7 +4348,7 @@ var CanvasAgent = (function(exports) {
 			kind: "Border",
 			parts: even ? [{ width }] : widths.map((w, i) => ({
 				width: w,
-				side: sideNames[i]
+				side: sideNames$1[i]
 			})).filter((part) => part.width),
 			border: widths,
 			padding: kept?.padding ?? padding,
@@ -4608,6 +4618,460 @@ var CanvasAgent = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region src/components/canvases/svgStrokes.js
+	var sideNames = [
+		"Top",
+		"Right",
+		"Bottom",
+		"Left"
+	];
+	var drawn = /* @__PURE__ */ new Set([
+		"solid",
+		"dashed",
+		"dotted",
+		"double",
+		"groove",
+		"ridge",
+		"inset",
+		"outset"
+	]);
+	var seeThrough = /* @__PURE__ */ new Set([
+		"dashed",
+		"dotted",
+		"double"
+	]);
+	var round = (n) => Number(n.toFixed(3)) || 0;
+	/** The enabled Border that draws a side: the first that names it, as on the board. */
+	function borderOf(layer, side) {
+		return layer.effects.find((e) => e.enabled && e.kind === "Border" && (!e.fields.sides || ["All", side].includes(e.fields.sides)));
+	}
+	var outlineOf = (layer) => layer.effects.findLast((e) => e.enabled && e.kind === "Outline");
+	function lineWidth(value, font) {
+		const named = {
+			thin: 1,
+			medium: 3,
+			thick: 5
+		}[value];
+		const match = /^(\d+\.?\d*|\.\d+)(px|em|rem)$/.exec(value ?? "");
+		const n = named ?? (match ? Number(match[1]) * ({
+			em: font,
+			rem: 16
+		}[match[2]] ?? 1) : 0);
+		return n > 0 ? Math.max(1, Math.floor(n)) : 0;
+	}
+	function lineOf(effect, resolve, font) {
+		const style = resolve(effect?.fields.style);
+		const width = drawn.has(style) || style === "auto" ? lineWidth(resolve(effect.fields.width), font) : 0;
+		const color = resolve(effect?.fields.color) || "#000000";
+		const hex = /^#(..)(..)(..)(..)?$/.exec(color$1(color));
+		return {
+			width,
+			style,
+			color,
+			rgba: hex && hex.slice(1).map((part, i) => part ? parseInt(part, 16) / (i === 3 ? 255 : 1) : 1)
+		};
+	}
+	/** How wide a frame's border is on each side, top first, without a browser to ask. */
+	function borderWidths(layer, resolve) {
+		const font = parseFloat(resolve(layer.style.fontSize)) || 16;
+		return sideNames.map((side) => lineOf(borderOf(layer, side), resolve, font).width);
+	}
+	/** A layer's border, outline and corners read off its fields, for an export with no board to measure. */
+	function savedStrokes(layer, resolve, { width, height }) {
+		const font = parseFloat(resolve(layer.style.fontSize)) || 16;
+		const outline = outlineOf(layer);
+		const [tl = "0px", tr = tl, br = tl, bl = tr] = (resolve(layer.style.borderRadius) ?? "").split("/")[0].trim().split(/\s+/).filter(Boolean);
+		const corners = [
+			"TopLeft",
+			"TopRight",
+			"BottomRight",
+			"BottomLeft"
+		].map((corner, i) => {
+			const value = resolve(layer.style["border" + corner + "Radius"]) ?? [
+				tl,
+				tr,
+				br,
+				bl
+			][i];
+			const n = parseFloat(value) || 0;
+			if (value.endsWith("%")) return [n * width / 100, n * height / 100];
+			return Array(2).fill(n * (value.endsWith("rem") ? 16 : value.endsWith("em") ? font : 1));
+		});
+		return {
+			sides: sideNames.map((side) => lineOf(borderOf(layer, side), resolve, font)),
+			outline: outline && {
+				...lineOf(outline, resolve, font),
+				offset: Math.trunc(parseFloat(resolve(outline.fields.offset)) || 0)
+			},
+			corners
+		};
+	}
+	/** A rectangle whose corners, from the top left on, are `[across, down]` radii that fit it. */
+	function rounded(x, y, width, height, corners) {
+		const [tl, tr, br, bl] = corners;
+		const fit = Math.min(1, ...[
+			[width, tl[0] + tr[0]],
+			[width, bl[0] + br[0]],
+			[height, tl[1] + bl[1]],
+			[height, tr[1] + br[1]]
+		].map(([room, used]) => used > 0 ? room / used : 1));
+		return {
+			x,
+			y,
+			width,
+			height,
+			corners: corners.map(([h, v]) => h > 0 && v > 0 ? [h * fit, v * fit] : [0, 0])
+		};
+	}
+	/** `box` with its sides moved in, or out where negative. A square corner stays square. */
+	function inset(box, [top, right, bottom, left]) {
+		const by = [
+			[left, top],
+			[right, top],
+			[right, bottom],
+			[left, bottom]
+		];
+		return {
+			x: box.x + left,
+			y: box.y + top,
+			width: Math.max(0, box.width - left - right),
+			height: Math.max(0, box.height - top - bottom),
+			corners: box.corners.map(([h, v], i) => h > by[i][0] && v > by[i][1] && h ? [h - by[i][0], v - by[i][1]] : [0, 0])
+		};
+	}
+	function onCorner(box, i, quarters) {
+		const [h, v] = box.corners[i], angle = quarters * Math.PI / 2;
+		const x = i === 0 || i === 3 ? box.x + h : box.x + box.width - h;
+		const y = i < 2 ? box.y + v : box.y + box.height - v;
+		return [x + h * Math.cos(angle), y + v * Math.sin(angle)];
+	}
+	function pointAt(box, at) {
+		const step = Math.floor(at), part = at - step, piece = (step % 8 + 8) % 8, side = piece >> 1;
+		if (piece % 2) return onCorner(box, (side + 1) % 4, side - 1 + part);
+		const a = onCorner(box, side, side - 1), b = onCorner(box, (side + 1) % 4, side - 1);
+		return [a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part];
+	}
+	/** The edge of a box from one place to another, either way round. */
+	function trace(box, from, to) {
+		let out = "", at = from, last = pointAt(box, from);
+		const forward = to > from;
+		while (forward ? at < to : at > to) {
+			const step = forward ? Math.floor(at) : Math.ceil(at) - 1;
+			at = forward ? Math.min(step + 1, to) : Math.max(step, to);
+			const next = pointAt(box, at);
+			if (Math.hypot(next[0] - last[0], next[1] - last[1]) < 1e-4) continue;
+			const piece = (step % 8 + 8) % 8;
+			const [h, v] = box.corners[((piece >> 1) + 1) % 4];
+			out += piece % 2 ? `A${round(h)} ${round(v)} 0 0 ${forward ? 1 : 0} ${next.map(round).join(" ")}` : "L" + next.map(round).join(" ");
+			last = next;
+		}
+		return out;
+	}
+	var outlineOfBox = (box) => "M" + pointAt(box, 0).map(round).join(" ") + trace(box, 0, 8) + "Z";
+	var ring = (outer, inner) => outlineOfBox(outer) + (inner.width > 0 && inner.height > 0 ? outlineOfBox(inner) : "");
+	/** What lies between two boxes, from one place to another on each. */
+	function band(outer, inner, [from, to], [innerFrom, innerTo]) {
+		return "M" + pointAt(outer, from).map(round).join(" ") + trace(outer, from, to) + "L" + pointAt(inner, innerTo).map(round).join(" ") + trace(inner, innerTo, innerFrom) + "Z";
+	}
+	/** The place on `inner` beside one on `outer`. */
+	function beside(outer, inner, at) {
+		const step = Math.floor(at), piece = (step % 8 + 8) % 8;
+		if (piece % 2) return at;
+		const axis = piece % 4 ? 1 : 0, a = pointAt(inner, step)[axis], b = pointAt(inner, step + 1 - 1e-9)[axis];
+		return a === b ? step : step + Math.min(1 - 1e-9, Math.max(0, (pointAt(outer, at)[axis] - a) / (b - a)));
+	}
+	/** Where a side meets the next on `box`: on the line through the outer and the inner corner of the border. */
+	function join(box, outer, widths, side) {
+		const i = (side + 1) % 4, [h, v] = box.corners[i], [cx, cy] = outer.corners[i];
+		if (!h) return 2 * side + 1.5;
+		const dx = widths[i === 0 || i === 3 ? 3 : 1], dy = widths[i < 2 ? 0 : 2];
+		const a = (dx / h) ** 2 + (dy / v) ** 2, b = -2 * (cx * dx / h ** 2 + cy * dy / v ** 2), c = (cx / h) ** 2 + (cy / v) ** 2 - 1;
+		const k = (-b - Math.sqrt(Math.max(0, b * b - 4 * a * c))) / (2 * a);
+		const part = Math.min(1, Math.max(0, Math.atan2((cy - k * dy) / v, (cx - k * dx) / h) / (Math.PI / 2)));
+		return 2 * side + 1 + (i % 2 ? 1 - part : part);
+	}
+	var arcSteps = 24;
+	/** How long a box's edge is, and the place that lies some way along it. */
+	function measured(box) {
+		const stops = [[0, 0]];
+		for (let piece = 0; piece < 8; piece++) {
+			const steps = piece % 2 ? arcSteps : 1;
+			for (let i = 1; i <= steps; i++) {
+				const at = piece + i / steps, [x, y] = pointAt(box, at), [px, py] = pointAt(box, stops.at(-1)[1]);
+				stops.push([stops.at(-1)[0] + Math.hypot(x - px, y - py), at]);
+			}
+		}
+		return {
+			length: stops.at(-1)[0],
+			place(distance) {
+				const i = Math.max(1, stops.findIndex(([d]) => d >= distance)), [d0, a0] = stops[i - 1], [d1, a1] = stops[i] ?? stops.at(-1);
+				return a0 + (d1 > d0 ? (distance - d0) / (d1 - d0) * (a1 - a0) : 0);
+			}
+		};
+	}
+	/** Chromium's gap: the one nearest `gap` that lets a line end with a dash, or a loop close evenly. */
+	function bestGap(length, dash, gap, closed) {
+		const fewer = Math.floor((closed ? length : length + gap) / (dash + gap)), gaps = closed ? fewer : fewer - 1;
+		const wide = (length - fewer * dash) / gaps, tight = (length - (fewer + 1) * dash) / (gaps + 1);
+		return tight <= 0 || Math.abs(wide - gap) < Math.abs(tight - gap) ? wide : tight;
+	}
+	var roundDots = ({ style, width }) => style === "dotted" && width > 3;
+	/** Where the dashes of a line lie along it, or the centers of its round dots. The lengths are Chromium's. */
+	function pattern(line, length, closed) {
+		const { width, style } = line;
+		if (roundDots(line)) {
+			if (length <= 2 * width) return [[closed ? 0 : width / 2]];
+			const step = bestGap(length, width, width, closed) + width - .01;
+			return Array.from({ length: Math.max(1, Math.round((closed ? length : length - width) / step) + (closed ? 0 : 1)) }, (_, i) => [i * step + (closed ? 0 : width / 2)]);
+		}
+		let dash = width * (style === "dotted" ? 1 : width >= 3 ? 2 : 3), gap = width * (style === "dotted" || width >= 3 ? 1 : 2);
+		if (!closed && length <= 2 * dash) return [[0, length]];
+		if (!closed && length <= 2 * dash + gap) {
+			const scale = length / (2 * dash + gap);
+			dash *= scale;
+			gap *= scale;
+		} else gap = bestGap(length, dash, gap, closed);
+		const out = [];
+		for (let at = 0; at < length - .01; at += dash + gap) out.push([at, Math.min(length, at + dash)]);
+		return out;
+	}
+	var dot$1 = (x, y, r) => `M${round(x - r)} ${round(y)}a${round(r)} ${round(r)} 0 1 0 ${round(2 * r)} 0a${round(r)} ${round(r)} 0 1 0 ${round(-2 * r)} 0Z`;
+	/** The part of a polygon where `keep`, a signed distance, is not negative. */
+	function cut(points, keep) {
+		return points.flatMap((p, i) => {
+			const q = points[(i + 1) % points.length], a = keep(p), b = keep(q);
+			const crossing = a * b < 0 ? [[p[0] + (q[0] - p[0]) * a / (a - b), p[1] + (q[1] - p[1]) * a / (a - b)]] : [];
+			return a >= 0 ? [p, ...crossing] : crossing;
+		});
+	}
+	/** A dashed or dotted side with square inner corners: a line of its own, corners included. */
+	function straightDashes(outer, sides, i) {
+		const line = sides[i], { width } = line, length = i % 2 ? outer.height : outer.width;
+		const { x, y, width: w, height: h } = outer;
+		const place = ([u, v]) => [
+			[x + u, y + v],
+			[x + w - v, y + u],
+			[x + w - u, y + h - v],
+			[x + v, y + h - u]
+		][i];
+		const splits = (other) => other.width > 0 && (other.style !== line.style || other.color !== line.color) ? other.width / width : null;
+		const before = splits(sides[(i + 3) % 4]), after = splits(sides[(i + 1) % 4]);
+		return pattern(line, length, false).map(([from, to]) => {
+			if (to === void 0) return dot$1(...place([from, width / 2]), width / 2);
+			let points = [
+				[from, 0],
+				[to, 0],
+				[to, width],
+				[from, width]
+			];
+			if (before !== null) points = cut(points, ([u, v]) => u - v * before);
+			if (after !== null) points = cut(points, ([u, v]) => length - u - v * after);
+			const [starts, ends] = [i, (i + 1) % 4].map((corner) => outer.corners[corner]).map(([h, v]) => i % 2 ? [v, h] : [h, v]);
+			const drawn = points.flatMap(([u, v]) => {
+				if (v === 0 && u === 0 && starts[0]) return before === null ? [[0, starts[1]], [
+					starts[0],
+					0,
+					starts
+				]] : [[starts[0] * .3, starts[1] * .3], [
+					starts[0],
+					0,
+					starts
+				]];
+				if (v === 0 && u === length && ends[0]) return after === null ? [[length - ends[0], 0], [
+					length,
+					ends[1],
+					ends
+				]] : [[length - ends[0], 0], [
+					length - ends[0] * .3,
+					ends[1] * .3,
+					ends
+				]];
+				return [[u, v]];
+			});
+			return drawn.map(([u, v, radii], n) => (radii ? `A${(i % 2 ? [radii[1], radii[0]] : radii).map(round).join(" ")} 0 0 1 ` : n ? "L" : "M") + place([u, v]).map(round).join(" ")).join("") + (drawn.length ? "Z" : "");
+		}).join("");
+	}
+	var lightness = (channels) => channels.map((n) => n / 255).map((n) => n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4).reduce((sum, n, i) => sum + n * [
+		.2126,
+		.7152,
+		.0722
+	][i], 0);
+	var [nearBlack, nearWhite] = [32, 235].map((n) => lightness([
+		n,
+		n,
+		n
+	]));
+	/** The shade browsers give the lit and the dark sides of a bevelled line: a step of 84 either way, or two lighter ones near black. */
+	function shade({ color, rgba }, dark) {
+		if (!rgba) return color;
+		const channels = rgba.slice(0, 3), light = lightness(channels), top = Math.max(...channels);
+		const step = light <= nearBlack ? dark ? 84 : 168 : dark ? -84 : light > nearWhite ? 0 : 84;
+		return "#" + [...channels.map((n) => top ? n * Math.min(255, Math.max(0, top + step)) / top : step), ...rgba[3] < 1 ? [rgba[3] * 255] : []].map((n) => Math.round(n).toString(16).padStart(2, "0")).join("");
+	}
+	/** A side's color at its outer edge: the top and left of a bevel are its dark ones, or its lit ones when raised. */
+	function edgeColor(side, i) {
+		if (![
+			"inset",
+			"outset",
+			"groove",
+			"ridge"
+		].includes(side.style)) return side.color;
+		return shade(side, i % 3 === 0 === ["inset", "groove"].includes(side.style));
+	}
+	var inward = (sides, part) => sides.map((side) => part(side.width));
+	var opaque = (side) => side.rgba?.[3] === 1;
+	/** What the lines around `outer` draw, as filled paths to lay over each other in order. */
+	function linePaths(outer, sides) {
+		const widths = inward(sides, (w) => w), inner = inset(outer, widths), curved = outer.corners.some(([h]) => h);
+		const [first] = sides;
+		if (sides.every((s) => s.width > 0 && s.style === "solid" && s.color === first.color)) return [{
+			d: ring(outer, inner),
+			fill: first.color,
+			"fill-rule": "evenodd"
+		}];
+		const under = /* @__PURE__ */ new Map(), over = /* @__PURE__ */ new Map();
+		const base = sides.every((side) => side.width > 0 && opaque(side) && !seeThrough.has(side.style)) ? edgeColor(sides[2], 2) : null;
+		const add = (to, color, d) => d && !(to === under && color === base) && to.set(color, (to.get(color) ?? "") + d);
+		const boxAt = (part) => inset(outer, inward(sides, part));
+		sides.forEach((side, i) => {
+			if (!side.width) return;
+			const { style, color } = side;
+			const range = (box) => [join(box, outer, widths, (i + 3) % 4) - (i ? 0 : 8), join(box, outer, widths, i)];
+			const between = (a, b) => band(a, b, range(a), range(b));
+			if ([
+				"solid",
+				"inset",
+				"outset"
+			].includes(style)) add(under, edgeColor(side, i), between(outer, inner));
+			else if (style === "double") {
+				const third = (w) => Math.round(w / 3);
+				add(under, color, between(outer, boxAt(third)) + between(boxAt((w) => w - third(w)), inner));
+			} else if (style === "groove" || style === "ridge") {
+				const half = boxAt((w) => curved ? Math.floor(w / 2) : Math.ceil(w / 2));
+				add(under, edgeColor(side, i), between(outer, opaque(side) ? inner : half));
+				add(opaque(side) ? over : under, shade(side, i % 3 === 0 !== (style === "groove")), between(half, inner));
+			} else if (!inner.corners[i][0] && !inner.corners[(i + 1) % 4][0]) add(under, color, straightDashes(outer, sides, i));
+			else {
+				const [from, to] = range(outer), dots = roundDots(side);
+				const middle = boxAt((w) => w / 2), path = measured(middle);
+				for (const [start, end] of pattern(side, path.length, true)) {
+					const a = path.place(start), b = dots ? a : path.place(end);
+					for (const turn of [-8, 0]) {
+						const s = Math.max(from, a + turn), e = Math.min(to, b + turn);
+						if (dots ? a + turn >= from && a + turn < to : e > s) {
+							if (dots) {
+								const [x, y] = pointAt(middle, a), [ox, oy] = pointAt(outer, beside(middle, outer, a)), [ix, iy] = pointAt(inner, beside(middle, inner, a));
+								add(under, color, dot$1(x, y, Math.min(side.width, Math.hypot(ox - ix, oy - iy)) / 2));
+							} else add(under, color, band(outer, inner, [s, e], [beside(outer, inner, s), beside(outer, inner, e)]));
+						}
+					}
+				}
+			}
+		});
+		return [...base ? [{
+			d: ring(outer, inner),
+			fill: base,
+			"fill-rule": "evenodd"
+		}] : [], ...[under, over].flatMap((paths) => Array.from(paths, ([fill, d]) => ({
+			d,
+			fill
+		})))];
+	}
+	/** A box as an SVG shape. */
+	function shape(box) {
+		const [[h, v]] = box.corners;
+		if (!box.corners.every(([a, b]) => Math.abs(a - h) < .001 && Math.abs(b - h) < .001 && Math.abs(v - h) < .001)) return ["path", { d: outlineOfBox(box) }];
+		return ["rect", {
+			...Object.fromEntries(["x", "y"].filter((k) => round(box[k])).map((k) => [k, round(box[k])])),
+			width: round(box.width),
+			height: round(box.height),
+			...round(h) && { rx: round(h) }
+		}];
+	}
+	/**
+	* The same lines as one stroked shape, where a centered stroke draws them. An odd width would put the
+	* shape on half a pixel, where an SVG import places a layer and Chromium then blurs a 1px line.
+	*/
+	function pen(outer, sides) {
+		const [{ width, style, color }] = sides;
+		if (style !== "solid" || width % 2 || !sides.every((s) => s.width === width && s.style === style && s.color === color)) return null;
+		if (!outer.corners.every(([h, v]) => Math.abs(h - v) < .001 && (!h || h > width / 2))) return null;
+		return [inset(outer, Array(4).fill(width / 2)), {
+			stroke: color,
+			"stroke-width": width
+		}];
+	}
+	var dashed = (side) => side.width > 0 && ["dashed", "dotted"].includes(side.style);
+	var painted = (sides) => sides.some((side) => side.width > 0 && side.rgba?.[3] !== 0);
+	/** Every line as `[tag, attributes]`, bottom first. */
+	function lines(outer, sides) {
+		if (!painted(sides)) return [];
+		const stroked = pen(outer, sides);
+		if (!stroked) return linePaths(outer, sides).map((path) => ["path", path]);
+		const [tag, attributes] = shape(stroked[0]);
+		return [[tag, {
+			...attributes,
+			fill: "none",
+			...stroked[1]
+		}]];
+	}
+	function plain(side) {
+		const { style, width } = side;
+		return style === "auto" || style === "double" && width < 3 || ["groove", "ridge"].includes(style) && width < 2 ? {
+			...side,
+			style: "solid"
+		} : side;
+	}
+	/**
+	* How to draw a layer's box with its border and outline, or null where it shows neither.
+	* `padding` is the box inside the border, and `fillOn` the box its fill covers.
+	*/
+	function strokePlan(strokes, { width, height }) {
+		const sides = strokes.sides.map(plain), outline = strokes.outline && plain(strokes.outline);
+		if (!sides.some((side) => side.width) && !outline?.width) return null;
+		const outer = rounded(0, 0, width, height, strokes.corners);
+		const padding = inset(outer, inward(sides, (w) => w));
+		const bordered = sides.some((side) => side.width);
+		const half = inset(outer, inward(sides, (w) => Math.floor(w / 2)));
+		const under = rounded(half.x, half.y, half.width, half.height, half.corners.map(([h, v], i) => {
+			const thin = Math.min(sides[(i + 3) % 4].width, sides[i].width);
+			return h && thin < 2 ? [h + 1.2 * thin, v + 1.2 * thin] : [h, v];
+		}));
+		const hides = sides.every((side) => !side.width || opaque(side) && !seeThrough.has(side.style));
+		const plan = {
+			padding,
+			hides,
+			bordered,
+			fillOn: hides ? under : outer,
+			border: lines(outer, sides),
+			stroke: null,
+			outline: [],
+			reaches: painted(sides) ? [outer] : [],
+			dashed: [...sides, ...outline ? [outline] : []].some(dashed),
+			uneven: outer.corners.some(([h]) => h) && sides.some(dashed) && new Set(sides.map((side) => side.width).filter(Boolean)).size > 1,
+			automatic: strokes.outline?.style === "auto" && strokes.outline.width > 0
+		};
+		const stroked = hides && bordered && pen(outer, sides);
+		if (stroked) Object.assign(plan, {
+			stroke: stroked[1],
+			border: [],
+			fillOn: stroked[0]
+		});
+		if (outline?.width) {
+			const out = outline.offset + outline.width;
+			const around = inset(outer, [
+				height,
+				width,
+				height,
+				width
+			].map((size) => -Math.max(out, outline.width - size / 2)));
+			plan.closed = outline.width - Math.min(width, height) / 2 > out;
+			plan.outline = lines(around, Array(4).fill(outline));
+			if (plan.outline.length) plan.reaches.push(around);
+		}
+		return plan;
+	}
+	//#endregion
 	//#region src/components/canvases/svgLayout.js
 	function length$2(value, basis, fallback = 0) {
 		const match = /^(-?(?:\d+\.?\d*|\.\d+))(px|%|rem)?$/.exec(value ?? "");
@@ -4624,15 +5088,7 @@ var CanvasAgent = (function(exports) {
 			bottom,
 			left
 		];
-		return [
-			"Top",
-			"Right",
-			"Bottom",
-			"Left"
-		].map((side, i) => {
-			const border = frame.effects.find((e) => e.enabled && e.kind === "Border" && (!e.fields.sides || e.fields.sides === "All" || e.fields.sides === side));
-			return length$2(padding[i], basis) + (border ? length$2(resolve(border.fields.width), 0) : 0);
-		});
+		return borderWidths(frame, resolve).map((border, i) => length$2(padding[i], basis) + border);
 	}
 	function aligned(value, space, reversed = false) {
 		if (reversed && value === "start") return space;
@@ -4755,11 +5211,13 @@ var CanvasAgent = (function(exports) {
 			}
 			const flow = flowDisplay(style.display);
 			if (!flow) {
+				const [t, r, b, l] = borderWidths(layer, resolve);
+				const inner = [box.width - l - r, box.height - t - b];
 				for (const child of kids) visit(child, {
-					...size(child, box.width, box.height),
-					x: child.x,
-					y: child.y
-				}, box.width);
+					...size(child, ...inner),
+					x: l + child.x,
+					y: t + child.y
+				}, inner[0]);
 				return;
 			}
 			const [top, right, bottom, left] = insets(layer, style, containingWidth, resolve);
@@ -4882,11 +5340,66 @@ var CanvasAgent = (function(exports) {
 	function degrees(s) {
 		return (parseFloat(s) || 0) * (s?.endsWith("turn") ? 360 : s?.endsWith("grad") ? .9 : s?.endsWith("rad") ? 180 / Math.PI : 1);
 	}
+	function shadowRoom({ x, y, blur }, width, height) {
+		const [dx, dy, soft] = [
+			x,
+			y,
+			blur
+		].map((v) => parseFloat(v) || 0);
+		const left = Math.min(0, dx - 1.5 * soft), top = Math.min(0, dy - 1.5 * soft);
+		return {
+			x: left,
+			y: top,
+			width: Math.max(width, width + dx + 1.5 * soft) - left,
+			height: Math.max(height, height + dy + 1.5 * soft) - top
+		};
+	}
 	function vectorStrokeOutset(layer, tokens) {
 		const stroke = layer.path && layer.effects.find((effect) => effect.enabled && effect.kind === "Stroke");
 		return stroke ? (parseFloat(resolve(stroke.fields.width, tokens)) || 0) / 2 : 0;
 	}
-	function exportSvg(doc, layerId, measured) {
+	/** Places a gradient's stops, made for `area`, on the line it takes across the larger box `onto`. */
+	function movedStops(stops, area, onto, along) {
+		if (!onto) return stops;
+		const { from, length } = along(area), whole = along(onto);
+		return stops.map(([at, color]) => {
+			const n = parseFloat(at) / (at.endsWith("%") ? 100 : length);
+			return [decimal((from - whole.from + n * length) / whole.length * 100) + "%", color];
+		});
+	}
+	var decimal = (n) => Number(n.toFixed(3)) || 0;
+	var compose = ([a, b, c, d, e, f], [g, h, i, j, k, l]) => [
+		a * g + c * h,
+		b * g + d * h,
+		a * i + c * j,
+		b * i + d * j,
+		a * k + c * l + e,
+		b * k + d * l + f
+	];
+	/** The room a box takes once moved by a matrix, as left, top, right and bottom. */
+	function extent([a, b, c, d, e, f], { x, y, width, height }) {
+		const points = [
+			[x, y],
+			[x + width, y],
+			[x, y + height],
+			[x + width, y + height]
+		].map(([x, y]) => [a * x + c * y + e, b * x + d * y + f]);
+		const [xs, ys] = [0, 1].map((axis) => points.map((p) => p[axis]));
+		return [
+			Math.min(...xs),
+			Math.min(...ys),
+			Math.max(...xs),
+			Math.max(...ys)
+		];
+	}
+	var overlap = (a, b) => b ? [
+		Math.max(a[0], b[0]),
+		Math.max(a[1], b[1]),
+		Math.min(a[2], b[2]),
+		Math.min(a[3], b[3])
+	] : a;
+	/** `warnings` is a Set that takes a sentence for each thing the SVG shows differently. */
+	function exportSvg(doc, layerId, measured, warnings = /* @__PURE__ */ new Set()) {
 		const root = doc.elements.find((l) => l.id === layerId);
 		if (!root) throw Error("Unknown layer.");
 		const defs = [], children = /* @__PURE__ */ new Map();
@@ -4897,30 +5410,74 @@ var CanvasAgent = (function(exports) {
 		const resolved = (fields) => Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, resolve(v, doc.tokens)]));
 		const rootStyle = resolved(root.style);
 		const boxes = measured ?? exportBoxes(doc, root, children, (value) => resolve(value, doc.tokens));
-		function draw(layer) {
+		const reaches = [];
+		function draw(layer, within = { matrix: [
+			1,
+			0,
+			0,
+			1,
+			0,
+			0
+		] }) {
 			const box = boxes.get(layer.id);
 			const style = resolved(layer.style);
 			const { width: w, height: h } = box;
 			const effect = (k) => layer.effects.find((e) => e.enabled && e.kind === k);
 			const fill = effect("Fill"), f = resolved(fill?.fields ?? {}), s = resolved(effect("Stroke")?.fields ?? {});
+			const plan = !layer.path && layer.effects.some((e) => e.enabled && ["Border", "Outline"].includes(e.kind)) ? strokePlan(box.strokes ?? savedStrokes(layer, (value) => resolve(value, doc.tokens), box), box) : null;
+			const area = plan ? {
+				...plan.padding,
+				...layer.kind === "Text" && {
+					x: 0,
+					y: 0
+				}
+			} : {
+				x: 0,
+				y: 0,
+				width: w,
+				height: h
+			};
+			const onto = plan?.bordered && plan.hides && layer.kind !== "Text" ? plan.fillOn : void 0;
 			let paint = f.color ?? "none";
 			if (["Linear", "Radial"].includes(f.type)) {
 				const id = "gradient" + defs.length;
-				const stops = [
+				let stops = [
 					[f.startAt || "0%", f.color],
 					...(fill.stops ?? []).map((stop) => [stop.at, resolve(stop.color, doc.tokens)]),
 					[f.endAt || "100%", f.end]
 				];
-				const angle = degrees(f.angle) * Math.PI / 180, dx = Math.sin(angle), dy = -Math.cos(angle), len = Math.abs(dx) * w + Math.abs(dy) * h;
+				const angle = degrees(f.angle) * Math.PI / 180, dx = Math.sin(angle), dy = -Math.cos(angle), reach = ({ width, height }) => Math.abs(dx) * width + Math.abs(dy) * height;
+				const line = onto ?? area, len = reach(line);
+				let radial;
+				if (f.type === "Linear") stops = movedStops(stops, area, onto, (box) => ({
+					from: dx * (box.x + box.width / 2) + dy * (box.y + box.height / 2) - reach(box) / 2,
+					length: reach(box)
+				}));
+				else if (plan) {
+					const share = onto ? Math.sqrt(area.width * area.height / (onto.width * onto.height)) || 1 : 1;
+					stops = movedStops(stops, area, onto, () => ({
+						from: 0,
+						length: 1
+					})).map(([at, color]) => [decimal(parseFloat(at) * share) + "%", color]);
+					const scale = [area.width, area.height].map((n) => decimal(n * Math.SQRT1_2 / share));
+					radial = {
+						gradientUnits: "userSpaceOnUse",
+						cx: 0,
+						cy: 0,
+						r: 1,
+						gradientTransform: `translate(${decimal(area.x + area.width / 2)} ${decimal(area.y + area.height / 2)}) scale(${scale.join(" ")})`
+					};
+				}
 				defs.push(element(f.type === "Linear" ? "linearGradient" : "radialGradient", {
 					id,
 					...f.type === "Linear" && {
 						gradientUnits: "userSpaceOnUse",
-						x1: (w - len * dx) / 2,
-						y1: (h - len * dy) / 2,
-						x2: (w + len * dx) / 2,
-						y2: (h + len * dy) / 2
-					}
+						x1: line.x + (line.width - len * dx) / 2,
+						y1: line.y + (line.height - len * dy) / 2,
+						x2: line.x + (line.width + len * dx) / 2,
+						y2: line.y + (line.height + len * dy) / 2
+					},
+					...radial
 				}, stops.map(([offset, color]) => element("stop", {
 					offset,
 					"stop-color": color
@@ -4936,8 +5493,10 @@ var CanvasAgent = (function(exports) {
 					height: h,
 					patternUnits: "userSpaceOnUse"
 				}, element("image", {
-					width: w,
-					height: h,
+					x: area.x || void 0,
+					y: area.y || void 0,
+					width: area.width,
+					height: area.height,
 					href: f.image,
 					preserveAspectRatio: fit
 				})));
@@ -4950,10 +5509,49 @@ var CanvasAgent = (function(exports) {
 				visibility: style.visibility,
 				opacity: style.opacity
 			};
+			let matrix = compose(within.matrix, [
+				1,
+				0,
+				0,
+				1,
+				layer === root ? 0 : box.x,
+				layer === root ? 0 : box.y
+			]);
+			if (angle) {
+				const [cos, sin] = [Math.cos(angle * Math.PI / 180), Math.sin(angle * Math.PI / 180)];
+				matrix = compose(matrix, [
+					cos,
+					sin,
+					-sin,
+					cos,
+					(w - cos * w + sin * h) / 2,
+					(h - sin * w - cos * h) / 2
+				]);
+			}
+			if (style.scale) matrix = compose(matrix, [
+				sx,
+				0,
+				0,
+				sy,
+				sx < 0 ? w : 0,
+				sy < 0 ? h : 0
+			]);
+			const hidden = ["hidden", "collapse"].includes(style.visibility ?? (within.hidden ? "hidden" : "visible"));
+			if (plan && !hidden) for (const box of plan.reaches) reaches.push(overlap(extent(matrix, box), within.clip));
+			const clips = style.overflow === "hidden";
+			const inside = {
+				matrix,
+				hidden,
+				clip: clips ? overlap(extent(matrix, area), within.clip) : within.clip
+			};
 			const shadow = effect("Shadow");
 			if (shadow) {
 				const id = "shadow" + defs.length, sh = resolved(shadow.fields);
-				defs.push(element("filter", { id }, element("feDropShadow", {
+				defs.push(element("filter", plan ? {
+					id,
+					filterUnits: "userSpaceOnUse",
+					...shadowRoom(sh, w, h)
+				} : { id }, element("feDropShadow", {
 					dx: parseFloat(sh.x),
 					dy: parseFloat(sh.y),
 					stdDeviation: parseFloat(sh.blur) / 2,
@@ -4965,6 +5563,15 @@ var CanvasAgent = (function(exports) {
 				fill: paint,
 				"fill-opacity": f.opacity
 			};
+			if (plan) return drawLined(layer, box, plan, {
+				style,
+				fill,
+				f,
+				fillAttrs,
+				common,
+				area,
+				inside
+			});
 			if (layer.path) {
 				const strokeAttrs = {
 					stroke: s.color,
@@ -5023,7 +5630,7 @@ var CanvasAgent = (function(exports) {
 				"font-size": style.fontSize,
 				"font-weight": style.fontWeight
 			}, textLines(layer, defs, box.wraps));
-			let contents = (children.get(layer.id) ?? []).map(draw).join("");
+			let contents = (children.get(layer.id) ?? []).map((child) => draw(child, inside)).join("");
 			if (style.overflow === "hidden") {
 				const id = "clip" + defs.length;
 				defs.push(element("clipPath", { id }, element("rect", rect)));
@@ -5034,17 +5641,120 @@ var CanvasAgent = (function(exports) {
 				...rect
 			}) : "") + contents);
 		}
+		/** A layer with a border or an outline, whose fill, border and outline can each need a shape. */
+		function drawLined(layer, box, plan, { style, fill, f, fillAttrs, common, area, inside }) {
+			if (plan.dashed && box.strokes?.webkit) warnings.add("Dashes and dots are spaced as in a PNG export, which differs from this board");
+			else if (plan.uneven) warnings.add("Dashes around rounded corners can shift where the sides differ in width");
+			if (common.filter && !fill && layer.kind !== "Video") warnings.add("The shadow of a layer with no fill is drawn from its border alone");
+			if (plan.closed && box.strokes?.webkit) warnings.add("Outlines moved in past the middle are drawn as in a PNG export, which differs from this board");
+			if (plan.automatic) warnings.add("Automatic outlines are drawn solid");
+			const parts = [];
+			const { padding } = plan, translate = padding.x || padding.y ? `translate(${padding.x} ${padding.y})` : void 0;
+			const cut = plan.bordered && !plan.hides;
+			if (layer.kind === "Text") parts.push([
+				"text",
+				{
+					transform: translate,
+					...fillAttrs,
+					"xml:space": "preserve",
+					"font-family": style.fontFamily,
+					"font-size": style.fontSize,
+					"font-weight": style.fontWeight
+				},
+				textLines(layer, defs, box.wraps)
+			]);
+			else if (layer.kind === "Video") {
+				if (!layer.poster) throw Error("This video has no still preview to export.");
+				parts.push(["image", {
+					x: padding.x || void 0,
+					y: padding.y || void 0,
+					width: area.width,
+					height: area.height,
+					href: layer.poster
+				}]);
+			} else if (plan.stroke || fill) {
+				const shapeOf = (shape$2, attributes) => {
+					const [tag, size] = shape(shape$2);
+					parts.push([tag, {
+						...size,
+						...attributes
+					}]);
+				};
+				const paint = fill ? fillAttrs : { fill: "none" };
+				if (cut && f.type === "Image" && f.fit === "cover") warnings.add("Image fills stop at the inner edge of a see-through border");
+				if (cut && ["Linear", "Radial"].includes(f.type)) {
+					shapeOf(padding, paint);
+					const id = "tile" + defs.length, { x, y, width, height } = padding;
+					defs.push(element("pattern", {
+						id,
+						x,
+						y,
+						width,
+						height,
+						patternUnits: "userSpaceOnUse"
+					}, element("rect", {
+						x,
+						y,
+						width,
+						height,
+						fill: paint.fill,
+						transform: `translate(${-x} ${-y})`
+					})));
+					parts.push(["path", {
+						d: ring(plan.fillOn, padding),
+						...paint,
+						fill: "url(#" + id + ")",
+						"fill-rule": "evenodd"
+					}]);
+				} else shapeOf(plan.fillOn, {
+					...paint,
+					...plan.stroke
+				});
+			}
+			if (["Text", "Video"].includes(layer.kind) && plan.stroke) {
+				const [tag, size] = shape(plan.fillOn);
+				parts.push([tag, {
+					...size,
+					fill: "none",
+					...plan.stroke
+				}]);
+			}
+			parts.push(...plan.border);
+			let contents = (children.get(layer.id) ?? []).map((child) => draw(child, inside)).join("");
+			if (contents && style.overflow === "hidden") {
+				const id = "clip" + defs.length;
+				defs.push(element("clipPath", { id }, element(...shape(padding))));
+				contents = element("g", { "clip-path": "url(#" + id + ")" }, contents);
+			}
+			if (parts.length + plan.outline.length === 1 && !contents && (parts.length || !common.filter)) {
+				const [tag, attributes, body] = [...parts, ...plan.outline][0];
+				return element(tag, {
+					...common,
+					...attributes,
+					transform: [common.transform, attributes.transform].filter(Boolean).join(" ")
+				}, body);
+			}
+			const { filter, ...rest } = common, draws = (list) => list.map((part) => element(...part)).join("");
+			return element("g", rest, (filter && parts.length ? element("g", { filter }, draws(parts)) : draws(parts)) + draws(plan.outline) + contents);
+		}
 		const body = draw(root);
 		const { width: w, height: h } = boxes.get(root.id);
 		const angle = degrees(rootStyle.rotate) * Math.PI / 180;
 		const bleed = 2 * vectorStrokeOutset(root, doc.tokens);
-		const width = Math.abs(Math.cos(angle)) * w + Math.abs(Math.sin(angle)) * h + bleed;
-		const height = Math.abs(Math.sin(angle)) * w + Math.abs(Math.cos(angle)) * h + bleed;
+		let width = Math.abs(Math.cos(angle)) * w + Math.abs(Math.sin(angle)) * h + bleed;
+		let height = Math.abs(Math.sin(angle)) * w + Math.abs(Math.cos(angle)) * h + bleed;
+		let x = (w - width) / 2, y = (h - height) / 2;
+		for (const [left, top, right, bottom] of reaches) {
+			if (!(right > left && bottom > top) || left >= x - .001 && top >= y - .001 && right <= x + width + .001 && bottom <= y + height + .001) continue;
+			const [x0, y0] = [Math.min(x, left), Math.min(y, top)];
+			[width, height] = [decimal(Math.max(x + width, right) - x0), decimal(Math.max(y + height, bottom) - y0)];
+			[x, y] = [decimal(x0), decimal(y0)];
+		}
 		return element("svg", {
 			xmlns: "http://www.w3.org/2000/svg",
 			width,
 			height,
-			viewBox: `${(w - width) / 2} ${(h - height) / 2} ${width} ${height}`
+			viewBox: `${x} ${y} ${width} ${height}`
 		}, (defs.length ? element("defs", {}, defs.join("")) : "") + body);
 	}
 	//#endregion
@@ -31028,7 +31738,13 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	function edit(doc, { group, args }, input) {
 		let data;
 		switch (group) {
-			case "export-svg": return { data: { markup: exportSvg(doc, args.id) } };
+			case "export-svg": {
+				const warnings = /* @__PURE__ */ new Set();
+				return { data: {
+					markup: exportSvg(doc, args.id, void 0, warnings),
+					...warnings.size && { warnings: [...warnings] }
+				} };
+			}
 			case "import-figma": {
 				item(doc.pages, args.page);
 				const { layers, tokens, root, warnings } = importFigma(JSON.parse(input), args);
@@ -31938,6 +32654,65 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		};
 	}
 	//#endregion
+	//#region src/components/canvases/paintColor.ts
+	var parsed = /* @__PURE__ */ new Map();
+	var context;
+	/** Reads any CSS color into channels, through a 2D context for anything that is not hex. */
+	function parseColor(value) {
+		const v = value?.trim();
+		if (!v) return null;
+		const hit = parsed.get(v);
+		if (hit !== void 0) return hit;
+		let out = null;
+		const short = /^#([\da-f])([\da-f])([\da-f])([\da-f])?$/i.exec(v);
+		const long = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})([\da-f]{2})?$/i.exec(v);
+		if (short || long) {
+			const parts = (short ? short.slice(1).map((p) => p && p + p) : long.slice(1)).map((p) => p ? parseInt(p, 16) : 255);
+			out = {
+				r: parts[0],
+				g: parts[1],
+				b: parts[2],
+				a: parts[3] / 255
+			};
+		} else if (typeof document !== "undefined" && CSS.supports("color", v)) {
+			context ??= document.createElement("canvas").getContext("2d");
+			if (context) {
+				context.fillStyle = "#000";
+				context.fillStyle = v;
+				const s = String(context.fillStyle);
+				const rgba = /^rgba?\(([^)]+)\)$/.exec(s);
+				if (s.startsWith("#")) out = parseColor(s);
+				else if (rgba) {
+					const [r, g, b, a = "1"] = rgba[1].split(",").map((p) => p.trim());
+					out = {
+						r: +r,
+						g: +g,
+						b: +b,
+						a: +a
+					};
+				}
+			}
+		}
+		if (parsed.size > 500) parsed.clear();
+		parsed.set(v, out);
+		return out;
+	}
+	var byte = (n) => Math.round(Math.min(255, Math.max(0, n))).toString(16).padStart(2, "0");
+	/** Writes channels as `#rrggbb`, adding the alpha byte only when it is not opaque. */
+	function toHex(c, alpha = c.a) {
+		return "#" + byte(c.r) + byte(c.g) + byte(c.b) + (alpha >= 1 ? "" : byte(alpha * 255));
+	}
+	/** One spelling per color, so `#FFF` and `#ffffffff` group together. */
+	function colorKey(value) {
+		const c = parseColor(value);
+		return c ? toHex(c) : value.trim().toLowerCase();
+	}
+	/** The same color at a new alpha, or null for one that cannot be read. */
+	function withAlpha(value, tokens, percent) {
+		const c = parseColor(resolve(value, tokens));
+		return c ? toHex(c, percent / 100) : null;
+	}
+	//#endregion
 	//#region src/components/canvases/measureExport.ts
 	function measureExport(doc, selected, board, origin = "border", inspect, intrinsicStyle) {
 		const layers = new Map(doc.elements.map((layer) => [layer.id, layer]));
@@ -32085,14 +32860,102 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		}
 		return wraps;
 	}
-	/** The boxes `exportSvg` draws, with where each text wraps, which SVG text can't do itself. */
+	/** Colors other programs and an SVG import read as they are written. */
+	var portable = /^(?!.*currentcolor)(?:#[\da-f]{3,8}|[a-z]+|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([a-z\d.%+ /,-]+\))$/i;
+	/**
+	* Reads computed colors into channels. `host` takes the one element this needs, outside the layers and
+	* never drawn, since one put in a layer costs a layout of all of them.
+	*/
+	function colorReader(host) {
+		const probe = host.appendChild(document.createElement("span")), seen = /* @__PURE__ */ new Map();
+		probe.style.display = "none";
+		const css = getComputedStyle(probe);
+		function read(value) {
+			let plain = /^rgba?\(([^)]+)\)$/.exec(value);
+			let scale = 1;
+			if (!plain) {
+				probe.style.color = `color-mix(in srgb, ${value}, ${value})`;
+				plain = /^color\(srgb ([^)]+)\)$/.exec(css.color);
+				scale = 255;
+			}
+			if (!plain) return null;
+			const [r, g, b, a = 1] = plain[1].split(/[\s,/]+/).map(Number);
+			return [
+				r,
+				g,
+				b
+			].map((n) => Math.min(255, Math.max(0, n * scale))).concat(a);
+		}
+		return (value) => {
+			if (!seen.has(value)) seen.set(value, read(value));
+			return seen.get(value);
+		};
+	}
+	/** A layer's border, outline and corners as the browser draws them: units, `thick` and rounding settled. */
+	function strokesOf(node, layer, doc, channels) {
+		const css = getComputedStyle(node), { width, height } = node.getBoundingClientRect();
+		function line(name, effect) {
+			const style = css.getPropertyValue(name + "-style"), rgba = channels(css.getPropertyValue(name + "-color"));
+			const written = resolve(effect?.fields.color ?? "", doc.tokens).trim();
+			return {
+				width: ["none", "hidden"].includes(style) ? 0 : parseFloat(css.getPropertyValue(name + "-width")) || 0,
+				style,
+				rgba,
+				color: portable.test(written) || !rgba ? written : toHex({
+					r: rgba[0],
+					g: rgba[1],
+					b: rgba[2],
+					a: rgba[3]
+				})
+			};
+		}
+		const corners = [
+			"top-left",
+			"top-right",
+			"bottom-right",
+			"bottom-left"
+		].map((corner) => {
+			const [across, down = across] = css.getPropertyValue(`border-${corner}-radius`).split(" ");
+			return [[across, width], [down, height]].map(([value, size]) => parseFloat(String(value)) * (String(value).endsWith("%") ? Number(size) / 100 : 1) || 0);
+		});
+		return {
+			sides: [
+				"Top",
+				"Right",
+				"Bottom",
+				"Left"
+			].map((side) => line("border-" + side.toLowerCase(), borderOf(layer, side))),
+			outline: {
+				...line("outline", outlineOf(layer)),
+				offset: parseFloat(css.outlineOffset) || 0
+			},
+			corners,
+			webkit: navigator.vendor.startsWith("Apple")
+		};
+	}
+	/** The boxes `exportSvg` draws, with their strokes, and where each text wraps, which SVG text can't do itself. */
 	function measureSvg(doc, selected, board, intrinsicStyle) {
-		const wraps = /* @__PURE__ */ new Map();
+		const wraps = /* @__PURE__ */ new Map(), strokes = /* @__PURE__ */ new Map();
 		const boxes = measureExport(doc, selected, board, "border", (nodes) => {
 			for (const node of nodes.values()) Object.assign(node.style, {
 				rotate: "none",
 				scale: "none"
 			});
+			const lined = doc.elements.flatMap((layer) => {
+				const node = !layer.path && layer.effects.some((e) => e.enabled && ["Border", "Outline"].includes(e.kind)) && nodes.get(layer.id);
+				return node && nodes.get(selected.id).contains(node) ? [{
+					layer,
+					node
+				}] : [];
+			});
+			if (lined.length) {
+				for (const { layer, node } of lined) {
+					const color = boardLayerStyle(layer, doc.tokens, false).color;
+					if (color) node.style.color = color;
+				}
+				const channels = colorReader(nodes.get(selected.id).closest("[inert]"));
+				for (const { layer, node } of lined) strokes.set(layer.id, strokesOf(node, layer, doc, channels));
+			}
 			const texts = doc.elements.flatMap(({ id, kind }) => kind === "Text" && nodes.get(selected.id).contains(nodes.get(id) ?? null) ? {
 				id,
 				node: nodes.get(id)
@@ -32107,7 +32970,8 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		}, intrinsicStyle);
 		return new Map(Array.from(boxes, ([id, box]) => [id, {
 			...box,
-			wraps: wraps.get(id)
+			wraps: wraps.get(id),
+			strokes: strokes.get(id)
 		}]));
 	}
 	//#endregion
@@ -32520,65 +33384,6 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			...l,
 			style
 		};
-	}
-	//#endregion
-	//#region src/components/canvases/paintColor.ts
-	var parsed = /* @__PURE__ */ new Map();
-	var context;
-	/** Reads any CSS color into channels, through a 2D context for anything that is not hex. */
-	function parseColor(value) {
-		const v = value?.trim();
-		if (!v) return null;
-		const hit = parsed.get(v);
-		if (hit !== void 0) return hit;
-		let out = null;
-		const short = /^#([\da-f])([\da-f])([\da-f])([\da-f])?$/i.exec(v);
-		const long = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})([\da-f]{2})?$/i.exec(v);
-		if (short || long) {
-			const parts = (short ? short.slice(1).map((p) => p && p + p) : long.slice(1)).map((p) => p ? parseInt(p, 16) : 255);
-			out = {
-				r: parts[0],
-				g: parts[1],
-				b: parts[2],
-				a: parts[3] / 255
-			};
-		} else if (typeof document !== "undefined" && CSS.supports("color", v)) {
-			context ??= document.createElement("canvas").getContext("2d");
-			if (context) {
-				context.fillStyle = "#000";
-				context.fillStyle = v;
-				const s = String(context.fillStyle);
-				const rgba = /^rgba?\(([^)]+)\)$/.exec(s);
-				if (s.startsWith("#")) out = parseColor(s);
-				else if (rgba) {
-					const [r, g, b, a = "1"] = rgba[1].split(",").map((p) => p.trim());
-					out = {
-						r: +r,
-						g: +g,
-						b: +b,
-						a: +a
-					};
-				}
-			}
-		}
-		if (parsed.size > 500) parsed.clear();
-		parsed.set(v, out);
-		return out;
-	}
-	var byte = (n) => Math.round(Math.min(255, Math.max(0, n))).toString(16).padStart(2, "0");
-	/** Writes channels as `#rrggbb`, adding the alpha byte only when it is not opaque. */
-	function toHex(c, alpha = c.a) {
-		return "#" + byte(c.r) + byte(c.g) + byte(c.b) + (alpha >= 1 ? "" : byte(alpha * 255));
-	}
-	/** One spelling per color, so `#FFF` and `#ffffffff` group together. */
-	function colorKey(value) {
-		const c = parseColor(value);
-		return c ? toHex(c) : value.trim().toLowerCase();
-	}
-	/** The same color at a new alpha, or null for one that cannot be read. */
-	function withAlpha(value, tokens, percent) {
-		const c = parseColor(resolve(value, tokens));
-		return c ? toHex(c, percent / 100) : null;
 	}
 	//#endregion
 	//#region src/components/canvases/sdk/frameClip.ts
@@ -33689,7 +34494,11 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		const measure = () => measureHeadless(doc, layer, board);
 		if (group === "export-svg") {
 			validateMeasurement(doc, [layer], true);
-			return { data: { markup: exportSvg(doc, layer.id, measureSvg(doc, layer, board)) } };
+			const warnings = /* @__PURE__ */ new Set();
+			return { data: {
+				markup: exportSvg(doc, layer.id, measureSvg(doc, layer, board), warnings),
+				...warnings.size && { warnings: [...warnings] }
+			} };
 		}
 		switch (a.op) {
 			case "measure": {
