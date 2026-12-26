@@ -30,8 +30,7 @@ if (fullscreenWindow) {
 /// Windows 11 opens snap layouts after this long on a native maximize button.
 const SNAP_HOVER_MS = 500;
 
-/// Minimize, maximize and close for the frameless window on Windows and Linux,
-/// drawn on the right in each platform's style. The Mac keeps its traffic lights.
+/// The Mac keeps its native traffic lights.
 export function WindowControls({ className }: { className?: string }) {
   const [win] = useState(appWindow);
   const [maximized, setMaximized] = useState(false);
@@ -76,9 +75,14 @@ export function WindowControls({ className }: { className?: string }) {
     },
     { id: "close", label: "Close", onClick: () => void win.close(), icon: <CloseGlyph />, close: true },
   ];
+  if (IS_WINDOWS) buttons.reverse();
 
   return (
-    <div role="group" aria-label="Window" className={cn("window-controls flex h-(--titlebar-h) shrink-0 items-stretch", !IS_WINDOWS && "items-center gap-2.5 pr-3 pl-1", className)}>
+    <div role="group" aria-label="Window" className={cn(
+      "window-controls flex h-(--titlebar-h) shrink-0",
+      IS_WINDOWS ? "absolute top-0 left-0 z-10 items-stretch" : "items-center gap-2.5 pr-3 pl-1",
+      className,
+    )}>
       {buttons.map(({ id, label, icon, close, ...handlers }) => (
         <button
           key={id}
@@ -88,7 +92,7 @@ export function WindowControls({ className }: { className?: string }) {
           className={cn(
             "flex cursor-default items-center justify-center text-foreground/80 transition-colors outline-none focus-visible:ring-1 focus-visible:ring-ring",
             IS_WINDOWS
-              ? cn("w-[46px] hover:bg-foreground/10 active:bg-foreground/15", close && "hover:bg-[#c42b1c] hover:text-white active:bg-[#c42b1c]/90 active:text-white")
+              ? cn("w-(--windows-button-w) hover:bg-foreground/10 active:bg-foreground/15", close && "hover:bg-[#c42b1c] hover:text-white active:bg-[#c42b1c]/90 active:text-white")
               : "size-6 rounded-full bg-foreground/10 hover:bg-foreground/15 active:bg-foreground/20",
           )}
         >

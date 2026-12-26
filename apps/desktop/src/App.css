@@ -1183,6 +1183,7 @@
     /* Native light spacing varies with macOS. Leave enough room after the
        group to match the visible gaps between the navigation glyphs. */
     --traffic-lights-w: 82px;
+    --windows-button-w: 46px;
   }
 
   /* The one surface that reaches the window edge, and the only thing in the app
