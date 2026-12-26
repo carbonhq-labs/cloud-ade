@@ -358,8 +358,12 @@ Run `carbon canvas --canvas NAME import-figma PAGE_ID "FRAME_URL"`. The returned
 are editable. Supported frame layout, text, paths, solid, gradient and image fills, strokes, shadows and blur map to canvas
 properties. Components and instances become ordinary layers. Prototype interactions are omitted.
 Hug sizing stays editable. Fill-container sizing uses the measured dimensions. Frames mixing auto layout
-and absolutely positioned children keep their measured child positions. Check the returned warnings for
-layout fallbacks, unsupported paints and effects, and unavailable variables.
+and absolutely positioned children keep their measured child positions. A stroke moves nothing inside
+its frame: an inside stroke becomes a Border, with the child positions and padding written to allow for
+the room it takes, or an Outline with a negative offset where a Border has no room. Center and outside
+strokes become Outlines, or Borders inside the frame where they differ by side. Check the returned
+warnings for layout fallbacks, strokes drawn differently, unsupported paints and effects, and
+unavailable variables.
 
 Use `carbon canvas projects` to find attached project paths. Inside an attached project, `carbon canvas list` lists its library. Use `--project PATH` and `--folder FOLDER` to target another location. `create` returns a name. Pass it back with `--canvas NAME`. `rename NEW_NAME` renames the target canvas; use the new name after it. Document reads and edits return JSON with a revision. Pass `--revision REV` when an edit depends on a previous read.
 
@@ -395,7 +399,7 @@ When implementing a canvas design in a codebase, use the exact exported layout, 
 - Commands that read or edit the saved document wait for the open editor's pending saves. A save conflict, error, or timeout stops the command. A closed canvas can still be read or edited. `view selection` lists layers selected on the active page.
 - `carbon canvas view selection` lists the layers the user has selected in the open editor: page, and each layer's id, name, kind and parent. Read it when the user says "this" or "the selected frame".
 - Reads and edits include what the user changed in the open editor a moment ago: each command saves the editor first.
-- `carbon canvas styles ID [ID…]` returns computed CSS keyed by layer ID. Pass `--board-size`, `--viewport` and `--board-font` to match the target layout when measuring percentages and content-sized layers.
+- `carbon canvas styles ID [ID…]` returns computed CSS keyed by layer ID. Pass `--board-size`, `--viewport` and `--board-font` to match the target layout.
 - `carbon canvas fill-image LAYER [--effect ID] --out PATH` saves the original image bytes locally. Omit the effect ID to select the first enabled image fill.
 
 After each meaningful section, run `canvas screenshot LAYER` (or `canvas preview screenshot LAYER` for unsaved edits). Open the printed PNG path with your image tool. Check spacing, type, contrast, alignment and clipping. Fix any problems and screenshot again before moving on. Use `--scale 2` for detail or `--out PATH` to keep a named copy. Headless capture runs React layers offline. Use bundled React, inline CSS and embedded assets. A layer that imports an npm package or a remote stylesheet is refused there and runs only on the board of the open editor, so ask the user to look at it. Match the editor with `--viewport`, `--board-size` and `--board-font`.
@@ -419,7 +423,7 @@ Use `layer shape Star PAGE --count 7` for an editable star. `layer shape-count` 
 
 Create a live React component with `layer add React PAGE`, then write it with `layer code ID --file Card.tsx` (or `-` for stdin). The file is one TSX module whose default export is the component; relative imports are refused. Import npm packages by name, optionally `name@version`; they load from esm.sh when the open editor's board draws the layer. React is built in, Tailwind classes work, and `import "pkg/style.css"` loads a stylesheet. `layer css ID --file card.css` adds CSS beside it. Code and CSS each accept up to 512 KiB of UTF-8. A compile error leaves the previous code in place. A runtime error shows on the layer in the open editor, not in the command's result, so check the component with `canvas screenshot` where it uses no packages. The component runs in a sandboxed frame with no access to Carbon, storage or cookies, and gets the pointer and keys only while the user has gone into it with a double-click or Enter. An `autoFocus` waits until then. Never write a loop that may not end: the component shares the page's thread, so it freezes Carbon for the user. `layer sizing ID height hug` sizes the layer to the component; the CLI cannot run components, so measuring around a hugging React layer is refused.
 
-Use `layer flow ID grid --columns 3`, `layout-align`, `gap`, `padding`, and `sizing` for inspector layout. `layer measure ID` returns unrotated bounds in parent coordinates. `layer align`, Fixed sizing, switching to Free, and SVG export use headless Chromium. For a matching desktop, pass `viewportSize`, `boardSize` and `boardFont` from `view state` as `--viewport WIDTHxHEIGHT --board-size WIDTHxHEIGHT --board-font FONT`. Both sizes default to 1440x900. Font metrics depend on the fonts installed on the target machine.
+Use `layer flow ID grid --columns 3`, `layout-align`, `gap`, `padding`, and `sizing` for inspector layout. `layer measure ID` returns unrotated bounds in parent coordinates, as the open board draws them. The page itself has no size, so a layer on it whose width is `fit-content` wraps its text at every word, and one sized in percent shows nothing. Use `sizing ID width hug` on a text to keep its lines whole (`max-content`), or give the layer a width in pixels. `layer align`, Fixed sizing, switching to Free, and SVG export use headless Chromium. For a matching desktop, pass `viewportSize`, `boardSize` and `boardFont` from `view state` as `--viewport WIDTHxHEIGHT --board-size WIDTHxHEIGHT --board-font FONT`. Both sizes default to 1440x900. Font metrics depend on the fonts installed on the target machine.
 
 Use `layer colors`, `replace-color`, `color-opacity`, and `radius` for selection appearance. `effect opacity` edits paint opacity, `effect kind` switches compatible shadow or filter kinds, and `effect reorder` moves a paint within its inspector section. With the desktop open, `view annotate NOTE` adds an Ask screenshot to the conversation draft. Pass `--x` and `--y` for a layer, plus `--width` and `--height` for a region, in visible board pixels.
 

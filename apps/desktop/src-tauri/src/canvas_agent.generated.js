@@ -2847,7 +2847,7 @@ var CanvasAgent = (function(exports) {
 		"inset",
 		"outset"
 	]);
-	var sideNames = {
+	var sideNames$1 = {
 		borderTop: "Top",
 		borderRight: "Right",
 		borderBottom: "Bottom",
@@ -3126,8 +3126,8 @@ var CanvasAgent = (function(exports) {
 				});
 				(key === "filter" ? filters : backdrops).push(effect);
 			}
-			else if (key === "border" || key in sideNames) {
-				if (value !== "none") borders.push(line(value, "Border", { sides: key === "border" ? "All" : sideNames[key] }));
+			else if (key === "border" || key in sideNames$1) {
+				if (value !== "none") borders.push(line(value, "Border", { sides: key === "border" ? "All" : sideNames$1[key] }));
 			} else if (key === "outline") outline = value === "none" ? null : value;
 			else if (key === "outlineOffset") outlineOffset = value;
 			else if (key === "WebkitTextStroke") stroke = value;
@@ -3483,7 +3483,7 @@ var CanvasAgent = (function(exports) {
 			const defaultFill = layer.effects.find((e) => e.kind === "Fill");
 			const textStyle = { ...inherited };
 			if (kind !== "Rectangle" && kind !== "Video") Object.assign(layer.style, {
-				width: "fit-content",
+				width: kind === "Text" && !owner ? "max-content" : "fit-content",
 				height: "fit-content"
 			});
 			if (kind === "Frame") {
@@ -4113,6 +4113,176 @@ var CanvasAgent = (function(exports) {
 		SPACE_BETWEEN: "space-between",
 		BASELINE: "baseline"
 	};
+	var sideNames = [
+		"Top",
+		"Right",
+		"Bottom",
+		"Left"
+	];
+	var shown = (item) => item.visible !== false;
+	var paddings = (n) => [
+		n.paddingTop,
+		n.paddingRight,
+		n.paddingBottom,
+		n.paddingLeft
+	].map((v) => v ?? 0);
+	var childBoxes = (n) => (n.children ?? []).filter(shown).map((child) => child.absoluteBoundingBox).filter(Boolean);
+	var strokedOutward = (n) => !!n.strokes?.some(shown) && (n.strokeAlign ?? "INSIDE") !== "INSIDE";
+	function strokeWidths(n) {
+		const each = n.individualStrokeWeights;
+		return each ? [
+			each.top,
+			each.right,
+			each.bottom,
+			each.left
+		].map((w) => w ?? 0) : Array(4).fill(n.strokeWeight ?? 1);
+	}
+	/** Whether a child reaches into the band of this width along the inside of the frame's edge. */
+	function reachesEdge(n, box, band) {
+		return childBoxes(n).some((c) => c.x < box.x + band || c.y < box.y + band || c.x + c.width > box.x + box.width - band || c.y + c.height > box.y + box.height - band);
+	}
+	/**
+	* How far off, for each child, an auto layout frame's places and hugging size are from what these paddings
+	* would make. Texts a fraction wider than their slots add up over a row, so a total is shared out.
+	*/
+	function layoutError(n, box, hugs, [top, right, bottom, left]) {
+		const boxes = childBoxes(n);
+		if (!boxes.length || n.layoutWrap === "WRAP") return 0;
+		const across = {
+			pos: "x",
+			size: "width",
+			start: left,
+			end: right,
+			hugs: hugs.width && !n.minWidth && !n.maxWidth
+		}, down = {
+			pos: "y",
+			size: "height",
+			start: top,
+			end: bottom,
+			hugs: hugs.height && !n.minHeight && !n.maxHeight
+		};
+		const [main, cross] = n.layoutMode === "HORIZONTAL" ? [across, down] : [down, across];
+		const lead = (align, free) => align === "CENTER" ? free / 2 : align === "MAX" ? free : 0;
+		const room = (axis) => box[axis.size] - axis.start - axis.end;
+		let gap = n.itemSpacing ?? 0;
+		const free = room(main) - boxes.reduce((sum, c) => sum + c[main.size], gap * (boxes.length - 1));
+		if (n.primaryAxisAlignItems === "SPACE_BETWEEN" && boxes.length > 1) gap = Math.max(0, gap + free / (boxes.length - 1));
+		let at = box[main.pos] + main.start + lead(n.primaryAxisAlignItems, free), error = main.hugs ? Math.abs(free) / boxes.length : 0;
+		const baseline = n.counterAxisAlignItems === "BASELINE";
+		if (cross.hugs && !baseline) error = Math.max(error, Math.abs(room(cross) - Math.max(...boxes.map((c) => c[cross.size]))));
+		for (const [i, c] of boxes.entries()) {
+			const packed = i === 0 && lead(n.primaryAxisAlignItems, 1);
+			error = Math.max(error, Math.abs(c[main.pos] - at) / (packed ? boxes.length : 1));
+			at = c[main.pos] + c[main.size] + gap;
+			if (baseline) continue;
+			const side = box[cross.pos] + cross.start + lead(n.counterAxisAlignItems, room(cross) - c[cross.size]);
+			error = Math.max(error, Math.abs(c[cross.pos] - side));
+		}
+		return error;
+	}
+	/**
+	* The paddings that keep the children still once a border of these widths takes its room, and the
+	* hugging axes that must be `measured` for it, or null where nothing does.
+	*/
+	function insideBorder(n, box, border, padding, hugs) {
+		const left = padding.map((p, i) => p - border[i]), measured = [];
+		for (const [axis, start, end] of [[
+			"width",
+			3,
+			1
+		], [
+			"height",
+			0,
+			2
+		]]) {
+			if (!hugs) left[start] = left[end] = 0;
+			else if (left[start] < 0 || left[end] < 0) {
+				const align = (axis === "width" === (n.layoutMode === "HORIZONTAL") ? n.primaryAxisAlignItems : n.counterAxisAlignItems) ?? "MIN";
+				if (n.layoutWrap === "WRAP") return null;
+				if (hugs[axis]) measured.push(axis);
+				if (align === "CENTER") {
+					const more = left[start] - left[end];
+					left[start] = Math.max(0, more);
+					left[end] = Math.max(0, -more);
+				} else if (align === "MIN" && left[start] >= 0) left[end] = 0;
+				else if (align === "MAX" && left[end] >= 0) left[start] = 0;
+				else return null;
+			}
+			const taken = border[start] + border[end] + left[start] + left[end];
+			if ((!hugs?.[axis] || measured.includes(axis)) && taken > box[axis]) return null;
+		}
+		return {
+			padding: left,
+			measured
+		};
+	}
+	/**
+	* How to draw the stroke of a box so that nothing inside moves: a Figma stroke takes no room and a
+	* Border does. `hugs` says which axes of an auto layout hug, and is absent without one. Answers the
+	* effect's kind, its width or one for each side, the `border` it takes from the children, the paddings
+	* left, the axes `measured` instead of hugging, and `still` where the auto layout can't be kept.
+	*/
+	function boxStroke(n, box, hugs) {
+		const none = [
+			0,
+			0,
+			0,
+			0
+		];
+		let padding = hugs ? paddings(n) : none, still = false;
+		const painted = !!n.strokes?.some(shown), widths = painted ? strokeWidths(n) : none;
+		const align = n.strokeAlign ?? "INSIDE";
+		if (hugs) {
+			const included = !!n.strokesIncludedInLayout, outward = strokedOutward(n);
+			const [best, error] = (!painted || !included ? [0] : outward ? [
+				0,
+				.5,
+				1
+			] : [1]).map((share) => padding.map((p, i) => p + widths[i] * share)).map((p) => [p, layoutError(n, box, hugs, p)]).reduce((a, b) => b[1] < a[1] - .01 ? b : a);
+			padding = best;
+			still = included && error > .5 && (outward || !!n.children?.some((child) => shown(child) && strokedOutward(child)));
+		}
+		const even = widths.every((w) => w === widths[0]), [width] = widths;
+		const outline = {
+			kind: "Outline",
+			parts: [{ width }],
+			border: none,
+			padding,
+			measured: [],
+			still
+		};
+		if (!n.strokes?.some((p) => shown(p) && p.type === "SOLID")) return outline;
+		if (even && align === "OUTSIDE") return {
+			...outline,
+			offset: 0
+		};
+		if (even && align === "CENTER") {
+			const covered = n.clipsContent && reachesEdge(n, box, width / 2);
+			return {
+				...outline,
+				offset: -width / 2,
+				warning: covered && "Center strokes on clipped frames are drawn under the layers that reach them"
+			};
+		}
+		const kept = still ? null : insideBorder(n, box, widths, padding, hugs);
+		const rounded = !!n.children?.length && widths.some((w) => w % 1);
+		if (even && (!kept || kept.measured.length || rounded) && !(n.clipsContent && reachesEdge(n, box, width))) return {
+			...outline,
+			offset: -width
+		};
+		return {
+			kind: "Border",
+			parts: even ? [{ width }] : widths.map((w, i) => ({
+				width: w,
+				side: sideNames[i]
+			})).filter((part) => part.width),
+			border: widths,
+			padding: kept?.padding ?? padding,
+			measured: kept?.measured ?? [],
+			still: still || !kept,
+			warning: align !== "INSIDE" && "Center and outside strokes that differ by side are drawn inside the layer"
+		};
+	}
 	function importFigma({ node, images = {}, variables = {} }, { page, parent = null, x = 0, y = 0 }) {
 		const layers = [], tokens = [], warnings = /* @__PURE__ */ new Set(), bindings = /* @__PURE__ */ new Map();
 		function bound(alias, kind, value) {
@@ -4199,20 +4369,34 @@ var CanvasAgent = (function(exports) {
 			const flow = n.layoutMode === "HORIZONTAL" || n.layoutMode === "VERTICAL";
 			const mixed = flow && n.children?.some((child) => child.visible !== false && child.layoutPositioning === "ABSOLUTE");
 			if (mixed) warnings.add("Frames with absolutely positioned children use fixed positions");
-			if (flow && !mixed) Object.assign(s, {
+			const row = n.layoutMode === "HORIZONTAL";
+			const hug = (mode, main) => mode === "HUG" || !mode && (main ? n.primaryAxisSizingMode : n.counterAxisSizingMode) === "AUTO";
+			const stroke = kind === "Vector" || kind === "Text" ? {
+				kind: kind === "Vector" ? "Stroke" : "Text stroke",
+				parts: [{ width: n.strokeWeight ?? 1 }],
+				border: [
+					0,
+					0,
+					0,
+					0
+				],
+				measured: [],
+				warning: (n.strokeAlign ?? "CENTER") !== "CENTER" && "Inside and outside strokes on vectors and text are drawn centered"
+			} : boxStroke(n, box, flow && !mixed ? {
+				width: hug(n.layoutSizingHorizontal, row),
+				height: hug(n.layoutSizingVertical, !row)
+			} : void 0);
+			const fixed = mixed || flow && stroke.still;
+			if (fixed && !mixed) warnings.add("Auto layout frames that cannot hold their strokes use fixed positions");
+			if (flow && !fixed) Object.assign(s, {
 				display: "flex",
 				flexDirection: n.layoutMode === "HORIZONTAL" ? "row" : "column",
 				gap: bound(n.boundVariables?.itemSpacing, "Spacing", px(n.itemSpacing)),
-				padding: [
-					n.paddingTop,
-					n.paddingRight,
-					n.paddingBottom,
-					n.paddingLeft
-				].map(px).join(" "),
+				padding: stroke.padding.map(px).join(" "),
 				alignItems: alignment[n.counterAxisAlignItems] ?? "flex-start",
 				justifyContent: alignment[n.primaryAxisAlignItems] ?? "flex-start"
 			});
-			if (!mixed && kind !== "Vector") {
+			if (!fixed && kind !== "Vector") {
 				const horizontal = n.layoutMode === "HORIZONTAL";
 				const sizing = [[
 					"width",
@@ -4224,11 +4408,15 @@ var CanvasAgent = (function(exports) {
 					horizontal ? n.counterAxisSizingMode : n.primaryAxisSizingMode
 				]];
 				for (const [axis, mode, legacy] of sizing) {
-					if (mode === "HUG" || !mode && flow && legacy === "AUTO") s[axis] = "fit-content";
+					if (mode === "HUG" || !mode && flow && legacy === "AUTO") s[axis] = kind === "Text" && axis === "width" ? "max-content" : "fit-content";
 					if (mode === "FILL") warnings.add("Fill-container sizing uses measured dimensions");
 				}
 			}
-			if (flow && !mixed && n.layoutWrap === "WRAP") s.flexWrap = "wrap";
+			if (!fixed) for (const axis of stroke.measured) {
+				s[axis] = px(box[axis]);
+				warnings.add("Hugging frames that cannot hold their strokes use measured dimensions");
+			}
+			if (flow && !fixed && n.layoutWrap === "WRAP") s.flexWrap = "wrap";
 			if (kind === "Text") {
 				layer.text = n.characters ?? "";
 				const t = n.style ?? {};
@@ -4291,13 +4479,23 @@ var CanvasAgent = (function(exports) {
 					warnings.add("Skipped stroke: " + p.type);
 					continue;
 				}
-				const stroke = newEffect(kind === "Vector" ? "Stroke" : kind === "Text" ? "Text stroke" : "Border");
-				stroke.fields.color = bound(p.boundVariables?.color, "Color", color({
+				if (stroke.warning) warnings.add(stroke.warning);
+				if (n === node && stroke.kind === "Outline" && stroke.offset > -stroke.parts[0].width) warnings.add("PNG and PDF exports of the imported frame cut off the part of its stroke outside it");
+				if (n.strokeDashes?.length) warnings.add("Dashed strokes are drawn solid");
+				const paint = bound(p.boundVariables?.color, "Color", color({
 					...p.color,
 					a: p.opacity ?? 1
 				}));
-				stroke.fields.width = px(n.strokeWeight ?? 1);
-				layer.effects.push(stroke);
+				for (const { width, side } of stroke.parts) {
+					const effect = newEffect(stroke.kind);
+					Object.assign(effect.fields, {
+						color: paint,
+						width: px(width)
+					});
+					if (side) effect.fields.sides = side;
+					if (stroke.offset) effect.fields.offset = px(stroke.offset);
+					layer.effects.push(effect);
+				}
 			}
 			if (n.rotation) warnings.add("Rotated layers use their bounding boxes");
 			if (n.isMask) warnings.add("Mask clipping was omitted");
@@ -4320,7 +4518,11 @@ var CanvasAgent = (function(exports) {
 					layer.effects.push(blur);
 				} else warnings.add("Skipped effect: " + p.type);
 			}
-			for (const child of n.children ?? []) visit(child, layer.id, box);
+			const [top, , , left] = stroke.border;
+			for (const child of n.children ?? []) visit(child, layer.id, {
+				x: box.x + left,
+				y: box.y + top
+			});
 		}
 		if (!node.absoluteBoundingBox) throw Error("Choose a Figma frame with bounds.");
 		visit(node, parent, {
@@ -4562,10 +4764,18 @@ var CanvasAgent = (function(exports) {
 	})[c]);
 	var attrs = (fields) => Object.entries(fields).filter(([, v]) => v !== void 0 && v !== "").map(([k, v]) => " " + k + "=\"" + escape(v) + "\"").join("");
 	var element = (tag, fields, body) => "<" + tag + attrs(fields) + (body === void 0 ? "/>" : ">" + body + "</" + tag + ">");
-	function textLines(layer, defs) {
+	function textLines(layer, defs, wraps = []) {
 		const lines = [""];
-		for (const { text, style } of segments(layer)) {
+		const shown = wraps.reduce((text, at) => text[at - 1] === "­" ? text.slice(0, at - 1) + "-" + text.slice(at) : text, layer.text);
+		for (const { start, end, text, style } of segments({
+			...layer,
+			text: shown
+		})) {
 			const attrs = Object.fromEntries(Object.entries(style ?? {}).map(([key, value]) => [key === "color" ? "fill" : key.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()), value]));
+			if (style?.textTransform) {
+				attrs.style = "text-transform:" + style.textTransform;
+				delete attrs["text-transform"];
+			}
 			const stroke = /^(\S+)\s+(.+)$/.exec(style?.WebkitTextStroke ?? "");
 			if (stroke) {
 				attrs["stroke-width"] = stroke[1];
@@ -4584,7 +4794,12 @@ var CanvasAgent = (function(exports) {
 				attrs.fill = "url(#" + id + ")";
 				delete attrs["background-image"];
 			}
-			text.split("\n").forEach((line, i) => {
+			const cuts = [
+				start,
+				...wraps.filter((at) => at >= start && at < end),
+				end
+			];
+			cuts.slice(1).map((cut, i) => text.slice(cuts[i] - start, cut - start)).join("\n").split("\n").forEach((line, i) => {
 				if (i) lines.push("");
 				lines[lines.length - 1] += style && line ? element("tspan", attrs, escape(line)) : escape(line);
 			});
@@ -4737,7 +4952,7 @@ var CanvasAgent = (function(exports) {
 				"font-family": style.fontFamily,
 				"font-size": style.fontSize,
 				"font-weight": style.fontWeight
-			}, textLines(layer, defs));
+			}, textLines(layer, defs, box.wraps));
 			let contents = (children.get(layer.id) ?? []).map(draw).join("");
 			if (style.overflow === "hidden") {
 				const id = "clip" + defs.length;
@@ -30942,12 +31157,14 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		if (flow === "grid" && value === "100%") return "fill";
 		return HUG.includes(value) ? "hug" : "fixed";
 	}
-	/** Rewrites one axis to a sizing mode. `px` is the size Fixed lands on. */
+	/** `px` as a width to write down, never narrower: a text short of a fraction of a pixel wraps. */
+	var widthFor = (px) => Math.max(1, Math.ceil(px * 100) / 100) + "px";
+	/** Rewrites one axis to a sizing mode. `px` is the size Fixed lands on. A text that hugs never wraps, as in Figma. */
 	function withSizing(layer, axis, mode, px) {
 		const style = { ...layer.style };
 		if (mode === "fill") style[axis] = "100%";
-		else if (mode === "hug") style[axis] = "fit-content";
-		else if (px !== void 0 && Number.isFinite(px)) style[axis] = Math.max(1, Math.round(px)) + "px";
+		else if (mode === "hug") style[axis] = layer.kind === "Text" && axis === "width" ? "max-content" : "fit-content";
+		else if (px !== void 0 && Number.isFinite(px)) style[axis] = layer.kind === "Text" && axis === "width" ? widthFor(px) : Math.max(1, Math.round(px)) + "px";
 		else if (HUG.includes(style[axis] ?? "") || style[axis] === "100%") style[axis] = "100px";
 		return {
 			...layer,
@@ -31017,9 +31234,14 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				boxes.set(id, box);
 			}
 			const frameBox = boxes.get(frame.id);
-			if (frameBox) {
-				for (const axis of ["width", "height"]) if (HUG.includes(style[axis] ?? "")) updated = withSizing(updated, axis, "fixed", axis === "width" ? frameBox.w : frameBox.h);
-			}
+			if (frameBox && HUG.includes(style.height ?? "")) updated = withSizing(updated, "height", "fixed", frameBox.h);
+			if (frameBox && HUG.includes(style.width ?? "")) updated = {
+				...updated,
+				style: {
+					...updated.style,
+					width: widthFor(frameBox.w)
+				}
+			};
 		}
 		const [top, right, bottom, left] = sides$1(resolve(frame.style.padding, doc.tokens));
 		const padded = (value) => !/^0(?:\.0+)?(?:px|%|rem|em)?$/.test(value);
@@ -31602,7 +31824,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	}
 	//#endregion
 	//#region src/components/canvases/measureExport.ts
-	function measureExport(doc, selected, board, origin = "border", inspect, intrinsicStyle, asDrawn = false) {
+	function measureExport(doc, selected, board, origin = "border", inspect, intrinsicStyle) {
 		const layers = new Map(doc.elements.map((layer) => [layer.id, layer]));
 		const children = /* @__PURE__ */ new Map();
 		for (const layer of doc.elements) {
@@ -31627,8 +31849,8 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			contain: "strict"
 		});
 		host.inert = true;
-		const page = asDrawn ? host.appendChild(document.createElement("div")) : host;
-		if (asDrawn) Object.assign(page.style, {
+		const page = host.appendChild(document.createElement("div"));
+		Object.assign(page.style, {
 			position: "absolute",
 			left: "0",
 			top: "0"
@@ -31646,19 +31868,19 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				scale: "none"
 			});
 			if (layer.kind === "Text") {
-				const text = asDrawn ? node.appendChild(document.createElement("span")) : node;
-				if (asDrawn) Object.assign(text.style, {
+				const text = node.appendChild(document.createElement("span"));
+				Object.assign(text.style, {
 					display: "block",
 					minWidth: "1ch"
 				});
-				for (const part of segments(layer)) if (!part.style) text.append(part.text);
-				else {
+				if (!layer.runs?.length) text.append(layer.text);
+				else for (const part of segments(layer)) {
 					const span = document.createElement("span");
 					Object.assign(span.style, spanStyle(part.style));
 					span.textContent = part.text;
 					text.append(span);
 				}
-				if (asDrawn && layer.text.endsWith("\n")) text.append(document.createElement("br"));
+				if (layer.text.endsWith("\n")) text.append(document.createElement("br"));
 			}
 			parent.append(node);
 			nodes.set(layer.id, node);
@@ -31697,6 +31919,81 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		} finally {
 			host.remove();
 		}
+	}
+	/**
+	* Gives the page under a copy's one root the board's room where that changes nothing, since
+	* `layer styles` has always read `right` and `bottom` off the board.
+	*/
+	function giveRoom(nodes) {
+		const [root] = nodes.values(), page = root.parentElement;
+		const look = () => getComputedStyle(root).padding + Array.from(nodes.values(), (node) => Object.values(node.getBoundingClientRect().toJSON())).join();
+		const drawn = look();
+		Object.assign(page.style, {
+			width: "100%",
+			height: "100%"
+		});
+		if (look() !== drawn) Object.assign(page.style, {
+			width: "",
+			height: ""
+		});
+	}
+	var FAR = 9999;
+	/**
+	* Puts each word of a text in a node of its own where changing case can change its length. WebKit
+	* counts characters as drawn, so an ß drawn as SS puts every later one in its node off by one.
+	*/
+	function splitWords(node) {
+		const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+		for (let text = walk.nextNode(); text; text = walk.nextNode()) {
+			if (getComputedStyle(text.parentElement).textTransform === "none") continue;
+			if (![...text.data].some((c) => c.toUpperCase().length !== c.length || c.toLowerCase().length !== c.length)) continue;
+			const next = /\s(?=\S)/.exec(text.data);
+			if (next) text.splitText(next.index + 1);
+		}
+	}
+	/** Where a text whose lines are `FAR` apart wraps, as offsets into its characters. */
+	function wrapsOf(node) {
+		const wraps = [], range = document.createRange(), walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+		let offset = 0, last;
+		for (let text = walk.nextNode(); text; text = walk.nextNode()) for (let i = 0; i < text.length; i++, offset++) {
+			if (text.data[i] === "\n") {
+				last = void 0;
+				continue;
+			}
+			range.setStart(text, i);
+			range.setEnd(text, i + 1);
+			const rect = [...range.getClientRects()].at(-1);
+			if (!rect?.height) continue;
+			const middle = rect.top + rect.height / 2;
+			if (last !== void 0 && middle - last > FAR / 2) wraps.push(offset);
+			last = middle;
+		}
+		return wraps;
+	}
+	/** The boxes `exportSvg` draws, with where each text wraps, which SVG text can't do itself. */
+	function measureSvg(doc, selected, board, intrinsicStyle) {
+		const wraps = /* @__PURE__ */ new Map();
+		const boxes = measureExport(doc, selected, board, "border", (nodes) => {
+			for (const node of nodes.values()) Object.assign(node.style, {
+				rotate: "none",
+				scale: "none"
+			});
+			const texts = doc.elements.flatMap(({ id, kind }) => kind === "Text" && nodes.get(selected.id).contains(nodes.get(id) ?? null) ? {
+				id,
+				node: nodes.get(id)
+			} : []);
+			const widths = texts.map(({ node }) => node.getBoundingClientRect().width);
+			texts.forEach(({ node }, i) => {
+				node.style.width = widths[i] + "px";
+				for (const span of node.querySelectorAll("span")) span.style.lineHeight = "9999px";
+			});
+			for (const { node } of texts) splitWords(node);
+			for (const { id, node } of texts) wraps.set(id, wrapsOf(node));
+		}, intrinsicStyle);
+		return new Map(Array.from(boxes, ([id, box]) => [id, {
+			...box,
+			wraps: wraps.get(id)
+		}]));
 	}
 	//#endregion
 	//#region src/components/canvases/layerSelection.ts
@@ -31846,15 +32143,9 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			throw Error(inFlow ? "Wrapping would move layers in this auto layout. Select adjacent layers or switch the parent to Free." : "Wrapping would move or resize these layers. Give them fixed sizes first.");
 		}
 	}
-	/**
-	* Every layer of the page-level layers holding `layers`, laid out as the board draws them. A React
-	* layer that hugs is sized off the board's running copy. A board with none passes `onHug`, which
-	* throws where that size matters.
-	*/
-	function drawnBoxes(doc, layers, board, onHug, inspect) {
-		const boxes = /* @__PURE__ */ new Map();
-		if (!layers.length) return boxes;
-		const measured = measureExport(doc, layers, board, "padding", inspect, (layer) => {
+	/** Sizes a React layer that hugs, for a copy that runs no component. */
+	function runningSizes(board, onHug) {
+		return (layer) => {
 			if (layer.kind !== "React") return;
 			const style = {};
 			for (const axis of ["width", "height"]) {
@@ -31868,7 +32159,17 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				style[axis] = axis === "width" ? el.offsetWidth + "px" : el.offsetHeight + "px";
 			}
 			return style;
-		}, true);
+		};
+	}
+	/**
+	* Every layer of the page-level layers holding `layers`, laid out as the board draws them. A React
+	* layer that hugs is sized off the board's running copy. A board with none passes `onHug`, which
+	* throws where that size matters.
+	*/
+	function drawnBoxes(doc, layers, board, onHug, inspect) {
+		const boxes = /* @__PURE__ */ new Map();
+		if (!layers.length) return boxes;
+		const measured = measureExport(doc, layers, board, "padding", inspect, runningSizes(board, onHug));
 		const byId = new Map(doc.elements.map((l) => [l.id, l]));
 		for (const [id, b] of measured) {
 			const l = byId.get(id);
@@ -32311,7 +32612,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 					...width && { width: width + "px" },
 					...height && { height: height + "px" }
 				};
-			}, true).get(key);
+			}).get(key);
 			const place = {
 				at: {
 					x: at.x - width / 2,
@@ -32965,8 +33266,8 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			}
 		}
 	}
-	function measureHeadless(doc, layer, board, origin = "padding", exporting = false) {
-		validateMeasurement(doc, [layer], exporting);
+	function measureHeadless(doc, layer, board, origin = "padding") {
+		validateMeasurement(doc, [layer], false);
 		return measureExport(doc, layer, board, origin);
 	}
 	/** The editor's own Group and Frame, measured on the headless board. */
@@ -33033,6 +33334,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			});
 			validateMeasurement(doc, requested, false);
 			for (const id of remaining) measureExport(doc, layers.get(id), board, "border", (nodes) => {
+				giveRoom(nodes);
 				for (const [key, node] of nodes) {
 					if (!remaining.delete(key)) continue;
 					const css = getComputedStyle(node);
@@ -33089,7 +33391,10 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			}
 		}));
 		const measure = () => measureHeadless(doc, layer, board);
-		if (group === "export-svg") return { data: { markup: exportSvg(doc, layer.id, measureHeadless(doc, layer, board, "border", true)) } };
+		if (group === "export-svg") {
+			validateMeasurement(doc, [layer], true);
+			return { data: { markup: exportSvg(doc, layer.id, measureSvg(doc, layer, board)) } };
+		}
 		switch (a.op) {
 			case "measure": {
 				const box = measure().get(layer.id);
