@@ -1,6 +1,15 @@
 name: Windows standalone CLI
 
 on:
+  pull_request:
+    paths:
+      - ".github/actions/rust/**"
+      - ".github/workflows/windows-cli.yml"
+      - "apps/web/public/install.ps1"
+      - "apps/desktop/src-tauri/src/ssh/connect-windows.ps1"
+      - "apps/cli/**"
+      - "crates/carbon-proto/**"
+      - "apps/desktop/src-tauri/src/bin/carbon_serve.rs"
   workflow_dispatch:
 
 permissions:
@@ -13,7 +22,7 @@ env:
 
 concurrency:
   group: windows-cli-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   package:

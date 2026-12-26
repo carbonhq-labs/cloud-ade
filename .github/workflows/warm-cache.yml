@@ -18,13 +18,24 @@ name: Warm cache
 # Linux and Windows warm the same way: their own check runs save a cache only on
 # `main`, and a release reads it.
 #
-# Started by hand, on `main`, before a release. Skipped, the release compiles
-# whatever the last cache lacks, or everything once GitHub has evicted it.
+# Runs on every push to `main` that touches what gets compiled. While one runs,
+# only the newest push waits for its turn.
 #
 # The cache key, paths and everything feeding them live in
 # .github/actions/desktop-setup, which the release job runs too.
 
 on:
+  push:
+    branches: [main]
+    # Frontend-only commits have nothing to warm.
+    paths:
+      - ".github/actions/**"
+      - ".github/workflows/warm-cache.yml"
+      - ".github/workflows/linux-desktop.yml"
+      - ".github/workflows/windows.yml"
+      - "apps/desktop/src-tauri/**"
+      - "apps/cli/**"
+      - "crates/carbon-proto/**"
   workflow_dispatch:
     inputs:
       runner:
