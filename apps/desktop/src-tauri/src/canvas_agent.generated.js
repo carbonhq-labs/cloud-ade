@@ -4561,7 +4561,6 @@ var CanvasAgent = (function(exports) {
 					continue;
 				}
 				if (stroke.warning) warnings.add(stroke.warning);
-				if (n === node && stroke.kind === "Outline" && stroke.offset > -stroke.parts[0].width) warnings.add("PNG and PDF exports of the imported frame cut off the part of its stroke outside it");
 				if (n.strokeDashes?.length) warnings.add("Dashed strokes are drawn solid");
 				const paint = bound(p.boundVariables?.color, "Color", color({
 					...p.color,

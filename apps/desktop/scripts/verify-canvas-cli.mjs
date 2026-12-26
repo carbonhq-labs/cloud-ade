@@ -126,7 +126,103 @@ try {
   const lineStroke = run(["effect", "list", line]).data.find(effect => effect.kind === "Stroke");
   run(["effect", "set", line, lineStroke.id, "width", "10px"]);
   const linePng = await readFile(run(["export", line, "--format", "png", "--out", path.join(home, "line.png")]));
-  assert.deepEqual([linePng.readUInt32BE(16), linePng.readUInt32BE(20)], [100, 11]);
+  assert.deepEqual([linePng.readUInt32BE(16), linePng.readUInt32BE(20)], [90, 10]);
+  // A picture grows to hold what is drawn outside the layer, and only then.
+  const drawnSize = async (layer, format = "png", ...more) => {
+    const bytes = await readFile(run(["export", layer, "--format", format, ...more, "--out", path.join(home, "drawn." + format)]));
+    if (format === "png") return [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
+    // Chromium rounds a page to the nearest 1/300 inch.
+    return pdfPages(bytes).flatMap(page => [Math.round(page.width), Math.round(page.height)]);
+  };
+  const badged = id("layer", "add", "Frame", capturePage), badge = id("layer", "add", "Rectangle", capturePage, "--parent", badged);
+  run(["layer", "resize", badged, "100px", "100px"]);
+  run(["layer", "resize", badge, "40px", "40px"]);
+  run(["layer", "move", badge, "80", "30"]);
+  assert.deepEqual(await drawnSize(badged), [100, 100], "a clipping frame holds its child in");
+  const ring = run(["effect", "add", badge, "Outline"]).data.id;
+  run(["effect", "set", badge, ring, "width", "6px"]);
+  assert.deepEqual(await drawnSize(badge), [46, 52], "a clipping frame around the layer hides its outline on the right");
+  run(["layer", "style", badged, "overflow", "visible"]);
+  assert.deepEqual(await drawnSize(badged), [126, 100]);
+  assert.deepEqual(await drawnSize(badge), [52, 52]);
+  assert.deepEqual(await drawnSize(badge, "png", "--scale", "3"), [156, 156]);
+  assert.deepEqual(await drawnSize(badge, "pdf"), [52, 52]);
+  const shot = await readFile(run(["screenshot", badge, "--out", path.join(home, "badge.png")]));
+  assert.deepEqual([shot.readUInt32BE(16), shot.readUInt32BE(20)], [52, 52]);
+  const { width: badgeWidth, height: badgeHeight } = run(["layer", "measure", badge]).data;
+  assert.deepEqual([badgeWidth, badgeHeight], [40, 40]);
+  run(["effect", "set", badge, ring, "offset", "--", "-6px"]);
+  assert.deepEqual(await drawnSize(badge), [40, 40], "a stroke inside the edge takes no room");
+  const glow = run(["effect", "add", badge, "Shadow"]).data.id;
+  for (const [field, value] of [["x", "3px"], ["y", "4px"], ["blur", "7px"], ["spread", "6px"]]) run(["effect", "set", badge, glow, field, value]);
+  assert.deepEqual(await drawnSize(badge), [66, 66], "a shadow gets its blur and spread on each side");
+  const plate = (width, height, ...pairs) => {
+    const layer = id("layer", "add", "Rectangle", capturePage);
+    run(["layer", "style", layer, `width=${width}px`, `height=${height}px`, ...pairs]);
+    return layer;
+  };
+  const withEffect = (layer, kind, fields) => {
+    const effect = run(["effect", "add", layer, kind]).data.id;
+    for (const [field, value] of Object.entries(fields)) run(["effect", "set", layer, effect, field, "--", value]);
+    return layer;
+  };
+  const leaf = withEffect(plate(60, 60, "borderTopLeftRadius=60px"), "Outline", { width: "2px", offset: "-2px" });
+  assert.deepEqual(await drawnSize(leaf), [60, 60], "one large corner stays inside its box");
+  const cast = withEffect(plate(80, 60), "Filter", { type: "drop-shadow", amount: "0px 0px 20px #000000" });
+  assert.deepEqual(await drawnSize(cast), [160, 140], "a drop-shadow filter gets twice its blur");
+  const bar = withEffect(plate(60, 4), "Outline", { width: "3px", offset: "-3px" });
+  assert.deepEqual(await drawnSize(bar), [60, 6], "an inside stroke too deep for its layer is drawn outside it");
+  // Chromium draws a box on whole pixels, so one that lies between them must export as sharp as one that doesn't.
+  const hairline = id("layer", "add", "Vector", capturePage, "--path", "M0 0.5 L90 0.5");
+  const thin = withEffect(plate(40, 40), "Outline", { width: "1px", offset: "-0.5px" });
+  for (const layer of [hairline, thin]) {
+    run(["layer", "move", layer, "20", "20"]);
+    const whole = await snapshot(layer);
+    for (const at of ["20.3", "20.5", "20.7"]) {
+      run(["layer", "move", layer, at, at]);
+      assert.deepEqual(await snapshot(layer), whole, `a thin stroke at ${at} is whole`);
+    }
+  }
+  const open = id("layer", "add", "Frame", capturePage), dent = id("layer", "add", "Rectangle", capturePage, "--parent", open);
+  run(["layer", "style", open, "width=60px", "height=60px", "overflow=visible"]);
+  run(["layer", "style", dent, "width=40px", "height=40px"]);
+  run(["layer", "move", dent, "40", "10"]);
+  for (const { id: fill } of run(["effect", "list", dent]).data) run(["effect", "remove", dent, fill]);
+  assert.deepEqual(await drawnSize(open), [60, 60], "a child that draws nothing takes no room");
+  withEffect(dent, "Inner shadow", { x: "4px" });
+  assert.deepEqual(await drawnSize(open), [80, 60], "an inner shadow is drawn without a fill");
+  // The space that hangs at the end of a line is not underlined.
+  const terms = id("layer", "add", "Text", capturePage);
+  run(["layer", "text", terms, "Read the full terms here before you sign the form", "--runs",
+    JSON.stringify([{ start: 5, end: 40, style: { color: "#2060e0", textDecoration: "underline" } }])]);
+  for (let width = 70; width <= 140; width += 10) {
+    run(["layer", "style", terms, `width=${width}px`]);
+    assert.equal((await drawnSize(terms))[0], width, `an underlined link in ${width}px`);
+  }
+  run(["layer", "move", dent, "20000", "10"]);
+  run(["export", open, "--format", "png", "--out", path.join(home, "far.png")], /20040×60, with what shows outside.*lower the scale, or shrink or clip/i);
+  // A round frame hides its square's corners, so a neighbour just past it still counts.
+  const wall = id("layer", "add", "Frame", capturePage), photo = id("layer", "add", "Frame", capturePage, "--parent", wall);
+  run(["layer", "style", wall, "width=200px", "height=200px", "overflow=visible"]);
+  run(["layer", "style", photo, "width=120px", "height=120px", "borderRadius=60px", "rotate=45deg"]);
+  run(["layer", "move", photo, "100", "50"]);
+  for (const [parent, x, y, width, height] of [[photo, 0, 0, 120, 120], [wall, 160, 10, 80, 30]]) {
+    const tile = id("layer", "add", "Rectangle", capturePage, "--parent", parent);
+    run(["layer", "style", tile, `width=${width}px`, `height=${height}px`]);
+    run(["layer", "move", tile, String(x), String(y)]);
+  }
+  assert.deepEqual(await drawnSize(wall), [240, 200], "a badge beside a turned round photo is whole");
+  // The same slide is the same page however many come before it.
+  const slide = id("layer", "add", "Frame", capturePage), title = id("layer", "add", "Text", capturePage, "--parent", slide);
+  run(["layer", "style", slide, "width=1920px", "height=1080px", "overflow=visible"]);
+  run(["layer", "text", title, "Growth in every region, up again this year"]);
+  run(["layer", "style", title, "width=max-content", "fontSize=140px", "lineHeight=1"]);
+  run(["layer", "move", title, "40", "0"]);
+  withEffect(title, "Text stroke", { width: "4px" });
+  const deck = path.join(home, "deck.pdf");
+  run(["export", ...Array(40).fill(slide), "--format", "pdf", "--out", deck]);
+  const sheets = new Set(pdfPages(await readFile(deck)).map(page => `${page.width}×${page.height}`));
+  assert.equal(sheets.size, 1, `equal slides print as ${[...sheets].join(" and ")}`);
   const square = await snapshot(rounded);
   run(["layer", "style", rounded, "borderRadius", "20px"]);
   const uniform = await snapshot(rounded);

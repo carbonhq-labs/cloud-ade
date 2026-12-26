@@ -152,6 +152,8 @@ Import packages by name, for example `import { motion } from "motion/react"`. Th
 
 `canvas screenshot` and PNG or PDF export run components offline. They refuse a layer that imports an npm package or a remote stylesheet, so open the canvas in the editor to see one.
 
+Each picture or PDF page is the layer's size, and grows to hold what shows outside the layer: strokes, shadows, blurs, and children that stick out of a frame that doesn't clip. A frame around the layer still hides what it clips. The layer then starts a whole number of pixels in from the picture's corner. `layer measure` always answers the layer's own size.
+
 The CLI can't run components. `layer measure`, `layer align`, Fixed sizing, switching a frame to Free, and `export-svg` can refuse geometry that depends on a React layer set to Hug contents. Give that React layer explicit dimensions first, for example `layer resize ID 320px 180px`.
 
 ## Preview a frame before saving
