@@ -1,3 +1,4 @@
+import { previewTarget } from "./previewHit";
 import { useContext, useEffect, useMemo, useRef, type RefObject } from "react";
 import { VectorEdit } from "../vectorEditState";
 import type { Document, Layer } from "@/components/canvases/document";
@@ -57,7 +58,7 @@ export function VectorTools({
       if (latest.current.locked || e.button !== 0) return;
       const { tool, pointEditing } = latest.current;
       if (!pointEditing && tool !== "Pen" && tool !== "Pencil") return;
-      const hit = layerAt(e.target);
+      const hit = layerAt(previewTarget(e));
       const hosts = () => [...api.hostsAt(el, e.clientX, e.clientY), null].map((parent) => {
         const transform = new DOMMatrix();
         if (!parent) return { parent, transform };
@@ -77,7 +78,7 @@ export function VectorTools({
     const cancel = (e: PointerEvent) => controls.current?.cancel(e.pointerId);
     const dblclick = (e: MouseEvent) => {
       if (latest.current.locked) return;
-      const hit = layerAt(e.target);
+      const hit = layerAt(previewTarget(e));
       const onPoint = (e.target as Element).closest?.("[data-vpoint],[data-vseg]");
       // A nested path opens once it is the one selected; until then the board steps down to it.
       if (!onPoint && !(hit?.path && latest.current.tool === "select" && api.view().selected.includes(hit.id))) return;

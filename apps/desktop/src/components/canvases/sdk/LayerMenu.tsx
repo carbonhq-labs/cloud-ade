@@ -1,3 +1,4 @@
+import { previewTarget } from "./previewHit";
 import { useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, BringToFront, Copy, CopyPlus, Eye, EyeOff, Group, Lock, LockOpen, PencilLine, SendToBack, Trash2 } from "lucide-react";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
@@ -16,7 +17,7 @@ function layerAt(target: Element, selected: string[]) {
 
 /** What a right-click on the board is on, locked layers too: any other press goes through them to what lies under. */
 function reached(event: MouseEvent) {
-  const target = event.target as Element,
+  const target = previewTarget(event.nativeEvent),
     board = target.closest(".cs-board");
   // The menu key names the layer with focus itself.
   if (!board || !(event.button === 2 || event.ctrlKey)) return target;
