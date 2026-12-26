@@ -605,7 +605,7 @@ async fn restore_as(
         let home = fs::canonicalize(std::env::home_dir().context(CONFLICT)?)
             .await
             .context(CONFLICT)?;
-        let home = crate::paths::plain_path(&home.to_string_lossy());
+        let home = crate::paths::plain_path(home.to_str().context(CONFLICT)?);
         ensure!(root == Path::new(&home).join("project"), "{CONFLICT}");
     }
     ensure!(target(project).await? == checkpoint.head, "{CONFLICT}");
@@ -734,16 +734,20 @@ mod tests {
     }
 
     /// Runs one test again in a process of its own, since `HOME` is shared by every test here.
+    /// False unless that test ran and passed: a name matching nothing also exits cleanly.
     #[cfg(all(unix, not(feature = "desktop")))]
-    fn rerun(test: &str, home: &Path) -> Result<std::process::ExitStatus> {
-        Ok(std::process::Command::new(std::env::current_exe()?)
+    fn rerun(test: &str, home: &Path) -> Result<bool> {
+        let run = std::process::Command::new(std::env::current_exe()?)
             .args(["--exact", &format!("continuation::managed::tests::{test}")])
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap())
             .env("HOME", home)
             .env("CARBON_HOME", home.join("carbon"))
             .env("CARBON_MANAGED_TEST_HOME", home)
-            .status()?)
+            .output()?;
+        let out = String::from_utf8_lossy(&run.stdout);
+        print!("{out}{}", String::from_utf8_lossy(&run.stderr));
+        Ok(run.status.success() && out.contains("test result: ok. 1 passed;"))
     }
 
     #[cfg(all(unix, not(feature = "desktop")))]
@@ -754,9 +758,9 @@ mod tests {
             let base = std::env::temp_dir().join(format!("carbon-managed-{}", Uuid::new_v4()));
             fs::create_dir_all(base.join("real")).await?;
             symlink(base.join("real"), base.join("home"))?;
-            let status = rerun("restores_in_place_under_a_linked_home", &base.join("home"))?;
+            let passed = rerun("restores_in_place_under_a_linked_home", &base.join("home"))?;
             fs::remove_dir_all(base).await?;
-            assert!(status.success());
+            assert!(passed);
             return Ok(());
         };
         let link = Path::new(&home).join("project");
@@ -796,9 +800,9 @@ mod tests {
         let Some(home) = std::env::var_os("CARBON_MANAGED_TEST_HOME") else {
             let home = std::env::temp_dir().join(format!("carbon-managed-{}", Uuid::new_v4()));
             fs::create_dir(&home).await?;
-            let status = rerun("moves_only_reviewed_files_and_dialogue", &home)?;
+            let passed = rerun("moves_only_reviewed_files_and_dialogue", &home)?;
             fs::remove_dir_all(home).await?;
-            assert!(status.success());
+            assert!(passed);
             return Ok(());
         };
         let home = Path::new(&home).canonicalize()?;
