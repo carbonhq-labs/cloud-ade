@@ -897,8 +897,7 @@ struct Joined {
 /// left to the whole join too, which finds it again or finds that there is none.
 fn join_changes(docs: &[String; 3]) -> Option<Joined> {
     let cut = joining::cut(docs.each_ref().map(String::as_str))?;
-    let [base, draft, saved] = &cut.parts;
-    let output = call_agent("merge", &[base, draft, saved], JOIN_MEMORY.load(Ordering::Relaxed), JOIN_TIME).ok()?;
+    let output = run_join(&cut.parts).ok()?;
     let text = cut.whole(&output.content.filter(|_| output.data == true)?)?;
     let written = text != docs[2];
     Some(Joined { text, written })
@@ -912,16 +911,20 @@ static JOIN_MEMORY: AtomicUsize = AtomicUsize::new(1 << 30);
 const JOIN_TIME: Duration = Duration::from_secs(30);
 
 /// Always in QuickJS: it is as fast here as Chromium, and a frozen Chromium cannot hold it up.
-/// Large joins take turns, since memory grows with them.
+/// Large joins take turns, since memory grows with them. Blocks, so call it off the async threads.
+fn run_join(docs: &[String; 3]) -> Result<Outcome> {
+    static LARGE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = docs.iter().any(|doc| doc.len() >= LARGE_JOIN).then(|| LARGE.lock());
+    let [base, draft, saved] = docs;
+    call_agent("merge", &[base, draft, saved], JOIN_MEMORY.load(Ordering::Relaxed), JOIN_TIME)
+}
+
+/// The join of the whole canvases.
 async fn join(docs: [String; 3]) -> Result<Joined> {
-    static LARGE: Mutex<()> = Mutex::const_new(());
-    let turn = if docs.iter().any(|doc| doc.len() >= LARGE_JOIN) { Some(LARGE.lock().await) } else { None };
     let output = tokio::task::spawn_blocking(move || {
-        let _turn = turn;
-        let [base, draft, saved] = &docs;
-        let output = call_agent("merge", &[base, draft, saved], JOIN_MEMORY.load(Ordering::Relaxed), JOIN_TIME)?;
+        let output = run_join(&docs)?;
         let text = output.content.context("The merge returned no canvas")?;
-        let written = output.data == true && text != *saved;
+        let written = output.data == true && text != docs[2];
         anyhow::Ok(Joined { text, written })
     })
     .await?;
