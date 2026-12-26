@@ -144,6 +144,7 @@ pub async fn serve(app: Sink) -> Result<()> {
     inbox::start(app.clone()).await?;
     crate::pr_watch::start();
     crate::idle_archive::start(app.clone());
+    crate::idle_agents::start();
     #[cfg(any(feature = "serve", feature = "desktop"))]
     collect::start(app.clone());
 
