@@ -3599,9 +3599,11 @@ export default () => {
 
     /** `corners` after a move, which may put a layer on the page above the view, where the board draws none. */
     const landed = async (id: string) => {
-      if (!undrawn(id)) return corners(id);
-      const { x, y } = find(id);
-      await look({ x: 600 - x * 0.83, y: 400 - y * 0.83, zoom: 0.83 });
+      if (await until(() => !undrawn(id), 300)) return corners(id);
+      let top = find(id);
+      while (top.parent) top = find(top.parent);
+      await look({ x: 600 - top.x * 0.83, y: 400 - top.y * 0.83, zoom: 0.83 });
+      await until(() => !undrawn(id));
       const found = corners(id);
       await look(near);
       return found;
