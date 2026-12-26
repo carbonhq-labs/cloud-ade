@@ -17,6 +17,11 @@ on:
 permissions:
   contents: read
 
+# Still opt-level 3. The default also optimizes across Carbon's own 16 codegen
+# units, which is up to half of its release compile. A Mac gains nothing from skipping it.
+env:
+  CARGO_PROFILE_RELEASE_LTO: "off"
+
 jobs:
   package:
     strategy:

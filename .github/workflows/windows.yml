@@ -17,6 +17,11 @@ on:
 permissions:
   contents: read
 
+# Still opt-level 3. The default also optimizes across Carbon's own 16 codegen
+# units, which is a fifth of its release compile. A Mac gains nothing from skipping it.
+env:
+  CARGO_PROFILE_RELEASE_LTO: "off"
+
 # A release must never be cancelled by a check on the same ref.
 concurrency:
   group: windows-${{ github.ref }}-${{ inputs.release && 'release' || 'check' }}
