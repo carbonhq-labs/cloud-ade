@@ -1,8 +1,10 @@
 import { clearAnnotations, readAnnotations } from "@/hooks/useAnnotations";
 import { settle } from "@ui-sdk/core/testing";
-import { canvasContent, newEffect, newLayer, readDocument, type Document, type Layer } from "@/components/canvases/document";
-import { canvasBoardMetrics, measureExport } from "@/components/canvases/measureExport";
+import { canvasContent, newEffect, newLayer, pixels, readDocument, type Document, type Layer } from "@/components/canvases/document";
+import { runningSizes } from "@/components/canvases/layerSelection";
+import { canvasBoardMetrics, measureExport, measureSvg } from "@/components/canvases/measureExport";
 import { layerOrientation } from "@/components/canvases/canvasCamera";
+import { exportSvg } from "@/components/canvases/svgExport.js";
 import { exportCode } from "@/components/canvases/codeExport";
 import { importHtml } from "@/components/canvases/htmlImport";
 import { flushCanvasDocument, openCanvasDocument } from "@/components/canvases/useCanvasDocument";
@@ -12,6 +14,7 @@ import { canvasWindowPart, type ViewAction } from "@/lib/canvasWindow";
 import type { CanvasFile } from "@/lib/canvasFile";
 import { agentBuildsPoster } from "./agentRun";
 import { posterLayers } from "./poster";
+import { normalizePath } from "@/components/canvases/vectorPath";
 import { editablePaths } from "@/components/canvases/vectorEdit";
 import { degrees as vertexDegrees, networkOf } from "@/components/canvases/vectorNetwork";
 
@@ -561,6 +564,16 @@ export async function runChecks({
   const until = async (test: () => boolean, ms = 4000) => {
     for (const end = Date.now() + ms; !test() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 25));
     return test();
+  };
+  /** What `read` answers once it has held for a fifth of a second, as after a page switch, when the board still settles. */
+  const steady = async (read: () => string, ms = 4000) => {
+    let last = read(), since = Date.now();
+    for (const end = since + ms; Date.now() - since < 200 && Date.now() < end; ) {
+      await nextFrame();
+      const now = read();
+      if (now !== last) [last, since] = [now, Date.now()];
+    }
+    return last;
   };
   const onDisk = (name: string) => disk.read().elements.find((l) => l.name === name)!;
   const moved = (name: string, dx: number) => (d: Document): Document => ({ ...d, elements: d.elements.map((l) => (l.name === name ? { ...l, x: l.x + dx } : l)) });
@@ -1676,7 +1689,7 @@ export async function runChecks({
       const r = elOf(n).getBoundingClientRect();
       return [r.left, r.top, r.width, r.height].map((v) => Math.round(v)).join(",");
     };
-    const before = rect("Row 1") + " " + rect("Row 2");
+    const before = await steady(() => rect("Row 1") + " " + rect("Row 2"));
     await click(row("Row 1"));
     await click(row("Row 2"), { shiftKey: true });
     ok("multi-layer inspector shows", !!document.querySelector('.cs-inspector [aria-label="Opacity"]'), selectedNames().join(", "));
@@ -1997,6 +2010,137 @@ export async function runChecks({
     ok(`${wrapped} random wraps leave every layer in place, ${refused} were refused and ${absent} not drawn`, !bad.length && wrapped > 0 && (absent > 0 || count < 30), `worst ${worst.toFixed(3)}px; ${bad.length} wrong ${bad.slice(0, 12).join("; ")}`);
     api().write(() => was);
     await look(near);
+  });
+
+  // What commands answer comes off `measureExport`, so it has to lay a page out as the board draws it.
+  await step("measuring shows the board", async () => {
+    const page = layer("Home").page, was = doc(), board = document.querySelector<HTMLElement>(".cs-board")!;
+    api().setPage(page);
+    const ask = new URLSearchParams(location.search);
+    let seed = Number(ask.get("seed")) || 231;
+    const random = () => ((seed = (seed * 48271) % 2147483647), seed / 2147483647);
+    const one = <T,>(from: readonly T[]) => from[Math.floor(random() * from.length)];
+    const make = (kind: Layer["kind"], name: string, parent: Layer | null, x: number, y: number, style: Record<string, string> = {}, more: Partial<Layer> = {}) => {
+      const l = { ...newLayer(kind, page, parent?.id ?? null, x, y), name, ...more };
+      l.style = { ...l.style, ...style };
+      return l;
+    };
+    const put = async (layers: Layer[]) => {
+      api().select([]);
+      api().write((d) => ({ ...d, elements: [...was.elements, ...layers] }));
+      api().viewport.setViewport({ x: 100, y: -1080 * 0.83, zoom: 0.83 });
+      await frame();
+      await until(() => layers.every((l) => document.querySelector(`.cs-board [data-layer="${l.id}"]`)));
+    };
+    const shown = (id: string) => document.querySelector<HTMLElement>(`.cs-board [data-layer="${id}"]`)!;
+    /** The furthest any layer's measured size, or place in its auto layout, is from the one drawn. */
+    const apart = (layers: Layer[]) => {
+      let worst = 0, name = "";
+      const roots = layers.filter((l) => !l.parent), boxes = measureExport(doc(), roots, board, "padding", undefined, runningSizes(board));
+      for (const l of layers) {
+        const el = shown(l.id), css = getComputedStyle(el), box = boxes.get(l.id)!;
+        // `offsetLeft` is a whole pixel, so a place is only compared to within one.
+        const place = l.parent ? Math.max(Math.abs(box.x - el.offsetLeft), Math.abs(box.y - el.offsetTop)) - 1 : 0;
+        const by = Math.max(Math.abs(box.width - parseFloat(css.width)), Math.abs(box.height - parseFloat(css.height)), place);
+        if (by > worst) [worst, name] = [by, l.name];
+      }
+      return { worst, name };
+    };
+    const hug = { width: "fit-content", height: "fit-content" }, words = { text: "Several words that wrap" };
+    const text = make("Text", "Hugs", null, 200, 1100, hug, words);
+    const row = make("Frame", "Row", null, 400, 1100, { ...hug, display: "flex", flexDirection: "row", padding: "7px", rotate: "20deg", scale: "-1 1" });
+    const component = make("React", "Component", row, 0, 0, hug, { code: "export default () => <div style={{ width: 90, height: 30 }} />;" });
+    const inside = make("Text", "Inside", row, 0, 0, hug, words);
+    await put([text, row, component, inside]);
+    ok("the component runs", await until(() => shown(component.id).offsetWidth === 90, 15000), shown(component.id).offsetWidth + "px");
+    const drawn = apart([text, row, component, inside]);
+    ok("layers that hug on the page measure as drawn", drawn.worst < 0.05 && shown(text.id).offsetHeight > 60, `${drawn.name} off by ${drawn.worst.toFixed(2)}px`);
+
+    // Off a copy, since a computed style has six digits in Chromium.
+    const size = () => measureExport(doc(), layer("Hugs"), board).get(text.id)!;
+    api().select([text.id]);
+    // Each text is a fraction of a pixel wider than whole, in one font or another, so rounding it down would wrap it.
+    const lost: string[] = [];
+    for (const words of ["Several words that wrap", "Quarterly report", "It is ill in a hall", ...["one", "two", "three", "four", "five", "six"].map((n) => "Many more words, ".repeat(9) + "wider than a thousand pixels by " + n),
+      ...["one", "two", "three", "four", "five", "six"].map((n) => "Many more words, ".repeat(95) + "wider than ten thousand by " + n)]) {
+      api().write((d) => ({ ...d, elements: d.elements.map((l) => (l.id === text.id ? { ...l, text: words } : l)) }));
+      api().setSizing(text.id, "width", "hug");
+      await frame();
+      const hugged = size();
+      if (hugged.height > 30) lost.push(`${words}: Hug wraps it`);
+      api().setSizing(text.id, "width", "fixed");
+      await frame();
+      // Rounded up to a hundredth: never narrower than the text, and less than a hundredth wider.
+      const over = pixels(layer("Hugs").style.width) - hugged.width;
+      if (!(over >= 0 && over < 0.01) || size().width < hugged.width || shown(text.id).offsetHeight > 30) lost.push(`${words}: ${hugged.width} → ${layer("Hugs").style.width}, ${size().height} high`);
+    }
+    ok("Hug gives a text one line, and Fixed keeps it", !lost.length, lost.join("; "));
+
+    const held = ["Several words that wrap", "Quarterly report", "It is ill in a hall"].map((t, i) => {
+      const f = make("Frame", "Holder " + i, null, 200, 1100 + i * 60, { width: "max-content", height: "fit-content", display: "flex", flexDirection: "row" });
+      return [f, make("Text", "Held " + i, f, 0, 0, hug, { text: t })];
+    });
+    await put(held.flat());
+    const high = held.map(([, t]) => shown(t.id).offsetHeight);
+    for (const [f] of held) api().setFlow(f.id, "free");
+    await frame();
+    ok("Free keeps the lines of the text a frame hugs", held.every(([, t], i) => shown(t.id).offsetHeight === high[i]), held.map(([f, t], i) => `${layer(f.name).style.width}: ${high[i]} → ${shown(t.id).offsetHeight}`).join("; "));
+
+    // On the page every word takes a line of its own, so where a text wraps is known without its font.
+    const big = [{ start: 6, end: 9, style: { fontSize: "32px" } }], line = { width: "max-content", height: "fit-content" };
+    const wrapping: [string, Layer, number[]][] = [
+      ["a large word between small ones", make("Text", "Mixed", null, 200, 1100, hug, { text: "Up to 50% off", runs: big }), [6, 10]],
+      ["sizes mixed on one line", make("Text", "Line", null, 400, 1100, line, { text: "Up to 50% off", runs: big }), []],
+      ["a soft hyphen", make("Text", "Hyphen", null, 600, 1100, hug, { text: "hy\u00adphen" }), [3]],
+      ["a fixed width", make("Text", "Fixed", null, 200, 1300, { width: "1px" }, { text: "one two\nthree four" }), [4, 14]],
+      ["a word after a letter that grows in capitals", make("Text", "Grown", null, 600, 1300, { ...hug, textTransform: "uppercase" }, { text: "straße straße straße" }), [7, 14]],
+      ["a turned text", make("Text", "Turned", null, 400, 1300, { ...hug, rotate: "70deg", scale: "-1 1" }, { text: "one two" }), [4]],
+    ];
+    await put(wrapping.map(([, l]) => l));
+    const mixed = make("Text", "Mixed scripts", null, 200, 1100, { ...hug, fontSize: "20px", fontWeight: "700" }, { text: "straße  日本語のテキスト Up  50% and/or", runs: [{ start: 7, end: 21, style: { textTransform: "uppercase" } }] });
+    for (const [what, l, at] of wrapping) {
+      const got = measureSvg(doc(), layer(l.name), board).get(l.id)!.wraps;
+      ok(`an SVG breaks ${what} where the board does`, JSON.stringify(got) === JSON.stringify(at), JSON.stringify(got));
+    }
+
+    const cased = make("Text", "Cased", null, 200, 1100, line, { text: "small words here", runs: [{ start: 6, end: 16, style: { textTransform: "uppercase" } }] });
+    await put([cased]);
+    const drawing = document.body.appendChild(document.createElement("div"));
+    drawing.innerHTML = exportSvg(doc(), cased.id, measureSvg(doc(), layer("Cased"), board));
+    const long = drawing.querySelector("text")!.getComputedTextLength(), wide = parseFloat(getComputedStyle(shown(cased.id)).width);
+    drawing.remove();
+    ok("an SVG draws a run in capitals as the board does", Math.abs(long - wide) < 1, `${long.toFixed(1)} against ${wide}`);
+
+    await put([mixed]);
+    ok("a styled text in two scripts measures as drawn", apart([mixed]).worst < 0.05, apart([mixed]).worst.toFixed(2) + "px");
+
+    const count = Number(ask.get("cases")) || 60, bad: string[] = [];
+    for (let n = 0; n < count; n++) {
+      const layers: Layer[] = [], frames: Layer[] = [];
+      for (let i = 0; i < 14; i++) {
+        const parent = i && random() < 0.85 && frames.length ? one(frames) : null;
+        const kind = i < 4 ? "Frame" : one(["Text", "Text", "Text", "Rectangle", "Vector"] as const);
+        const l = make(kind, kind + i, parent, (parent ? 0 : 200) + Math.round(random() * 200), (parent ? 0 : 1100) + Math.round(random() * 200), {
+          rotate: random() < 0.25 ? Math.round(random() * 359) + "deg" : "0deg", ...(kind !== "Vector" && random() < 0.15 && { scale: one(["-1 1", "1 -1"]) }),
+          ...(kind === "Vector" ? { width: "60px", height: "50px" } : kind === "Rectangle" ? { width: one(["40px", "50%"]), height: "30px" }
+            : { width: one(["fit-content", "fit-content", "max-content", "auto", "120px", "70%"]), height: one(["fit-content", "fit-content", "auto", "80px"]), padding: one(["0px", "0px", "9px", "4%"]) }),
+          ...(kind === "Frame" && { display: one(["block", "flex", "flex", "grid"]), flexDirection: one(["row", "column"]), flexWrap: one(["nowrap", "nowrap", "wrap"]), alignItems: one(["flex-start", "center", "stretch"]), gap: one(["0px", "8px"]) }),
+        }, kind === "Text" ? { text: one([words.text, "l", "Ends in Enter\n", "Two\nlines, the second longer"]), ...(random() < 0.3 && { runs: [{ start: 0, end: 1, style: { fontSize: "24px" } }] }) }
+          : kind === "Vector" ? { path: { d: normalizePath("M0 0L60 0L60 50Z"), width: 60, height: 50, fillRule: "nonzero" } } : {});
+        if (kind === "Frame" && random() < 0.4) {
+          const border = newEffect("Border");
+          l.effects = [...l.effects, { ...border, fields: { ...border.fields, width: one(["1px", "5px"]), sides: one(["All", "Left", "Top"]) } }];
+        }
+        if (kind === "Frame") frames.push(l);
+        layers.push(l);
+      }
+      await put(layers);
+      const { worst, name } = apart(layers);
+      if (worst >= 0.05) bad.push(`${n}: ${name} ${worst.toFixed(2)}px`);
+    }
+    ok(`${count} random pages measure as drawn`, !bad.length, bad.slice(0, 12).join("; "));
+    api().write(() => was);
+    await frame();
   });
 
   await step("vector camera", async () => {

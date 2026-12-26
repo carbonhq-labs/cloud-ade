@@ -135,7 +135,7 @@ it("keeps hug sizing and resolves typography alias arrays", () => {
     { node, variables: { size: { name: "Size" }, space: { name: "Tracking" } } },
     { page: "p" },
   );
-  expect(layers.map((l) => l.style.width)).toEqual(["fit-content", "fit-content"]);
+  expect(layers.map((l) => l.style.width)).toEqual(["fit-content", "max-content"]);
   expect(layers[1].style.fontSize).toBe("@" + tokens[0].id);
   expect(layers[1].style.letterSpacing).toBe("@" + tokens[1].id);
   node.children.push({
