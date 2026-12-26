@@ -8,8 +8,9 @@ on:
         type: boolean
         default: false
     secrets:
+      # Only a release signs with it, and fails there without it.
       TAURI_SIGNING_PRIVATE_KEY:
-        required: true
+        required: false
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
         required: false
 
