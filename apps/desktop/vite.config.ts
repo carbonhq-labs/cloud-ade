@@ -1,6 +1,7 @@
 import { reactFrameRuntime } from "./scripts/reactFrameRuntime";
 import { execFileSync } from "node:child_process";
 import { cpSync, readdirSync, readFileSync } from "node:fs";
+import { availableParallelism, loadavg } from "node:os";
 import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig, type Plugin } from "vitest/config";
 import { copyPreviewFonts } from "@openpresentation/opf-render/preview-fonts-node";
@@ -68,6 +69,15 @@ function devBranch(): string | null {
   }
 }
 
+/// Test workers for the cores nobody is using. Several agents test at once on one
+/// machine, and a full set of workers from each made every run slower and timed
+/// tests out. An idle machine keeps Vitest's own count, as does Windows, which
+/// reports no load.
+function testWorkers(): number {
+  const most = Math.max(1, availableParallelism() - 1);
+  return Math.max(Math.min(4, most), Math.floor(most - loadavg()[0]));
+}
+
 // https://vite.dev/config/
 export default defineConfig(async ({ command }) => ({
   plugins: [react(), tailwindcss(), fileIcons(), reactFrameRuntime(), {
@@ -103,6 +113,10 @@ export default defineConfig(async ({ command }) => ({
     // repo. Their test files resolve `@` against *this* tree's src, so a stale
     // copy fails against code it was never written for.
     exclude: [...configDefaults.exclude, "**/.claude/**"],
+    maxWorkers: testWorkers(),
+    // The default 5s failed sound tests whenever other builds held the cores,
+    // and each of those cost a whole second run.
+    testTimeout: 20_000,
   },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
