@@ -1,6 +1,23 @@
 name: Validate Linux desktop packages
 
 on:
+  # Pull requests only. On main, warm-cache.yml runs this and keeps the cache.
+  pull_request:
+    paths:
+      - ".github/actions/rust/**"
+      - ".github/workflows/linux-desktop.yml"
+      - ".github/workflows/release-linux-beta.yml"
+      - ".github/scripts/*linux*"
+      - "apps/desktop/**"
+      - "apps/cli/**"
+      - "crates/carbon-proto/**"
+      - "apps/web/src/lib/linux-download.ts"
+      - "pnpm-lock.yaml"
+      # Nothing here reaches a build.
+      - "!apps/desktop/docs/**"
+      - "!apps/desktop/demo/**"
+      - "!apps/desktop/src/demo/**"
+      - "!apps/desktop/*.md"
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -21,6 +38,12 @@ permissions:
 # units, which is up to half of its release compile. A Mac gains nothing from skipping it.
 env:
   CARGO_PROFILE_RELEASE_LTO: "off"
+
+# A new push to a pull request replaces its check. Nothing else is cancelled: a
+# release must finish, and a run on main leaves the cache.
+concurrency:
+  group: linux-${{ github.ref }}-${{ inputs.release && 'release' || 'check' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   package:

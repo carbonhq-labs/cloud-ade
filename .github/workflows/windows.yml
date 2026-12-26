@@ -1,6 +1,20 @@
 name: Windows desktop
 
 on:
+  # Pull requests only. On main, warm-cache.yml runs this and keeps the cache.
+  pull_request:
+    paths:
+      - ".github/actions/rust/**"
+      - ".github/workflows/windows.yml"
+      - "apps/desktop/**"
+      - "apps/cli/**"
+      - "crates/carbon-proto/**"
+      - "pnpm-lock.yaml"
+      # Nothing here reaches a build.
+      - "!apps/desktop/docs/**"
+      - "!apps/desktop/demo/**"
+      - "!apps/desktop/src/demo/**"
+      - "!apps/desktop/*.md"
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -24,10 +38,11 @@ permissions:
 env:
   CARGO_PROFILE_RELEASE_LTO: "off"
 
-# A release must never be cancelled by a check on the same ref.
+# A new push to a pull request replaces its check. Nothing else is cancelled: a
+# release must finish, and a run on main leaves the cache.
 concurrency:
   group: windows-${{ github.ref }}-${{ inputs.release && 'release' || 'check' }}
-  cancel-in-progress: ${{ !inputs.release }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   cli:

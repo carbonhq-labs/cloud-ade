@@ -1,6 +1,20 @@
 name: Windows core tests
 
 on:
+  pull_request:
+    paths:
+      - ".github/actions/rust/**"
+      - ".github/workflows/windows-core.yml"
+      - "apps/desktop/src-tauri/**"
+      - "crates/carbon-proto/**"
+  # For the cache pull requests read.
+  push:
+    branches: [main]
+    paths:
+      - ".github/actions/rust/**"
+      - ".github/workflows/windows-core.yml"
+      - "apps/desktop/src-tauri/**"
+      - "crates/carbon-proto/**"
   workflow_dispatch:
 
 permissions:
@@ -8,7 +22,7 @@ permissions:
 
 concurrency:
   group: windows-core-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   storage-and-processes:
