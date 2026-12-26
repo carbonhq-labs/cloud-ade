@@ -163,6 +163,7 @@
   const gaps = new Set(" -._/()");
   const plain = (text) => [...gaps].reduce((left, gap) => left.replaceAll(gap, ""), text.toLowerCase());
   const fits = (value, text) => {
+    if (text.includes(value)) return true;
     const from = plain(text);
     let at = 0;
     for (const letter of plain(value)) if (!(at = from.indexOf(letter, at) + 1)) return false;
@@ -185,7 +186,7 @@
     // Before the edit makes Carbon's value unlike itself.
     if (typed.get(el)?.now !== now) ours();
     const by = typed.get(el);
-    const clean = !now || theirs(el);
+    const clean = !now || (by?.clean && by.now === now) || theirs(el);
     // A script's write empties the undo list, so only edits since then count.
     const stained = !clean || (by?.stained && by.now === now);
     typed.set(el, { text: clean ? now + text + now : text, now, clean, stained, undo: !stained && /^history/.test(e.inputType) });
@@ -248,15 +249,20 @@
     }, 200);
   };
   new MutationObserver((changes) => {
-    for (const { attributeName, target } of changes) {
-      if (attributeName !== "data-carbon-secret" || !handedOff) continue;
+    let filled = false;
+    for (const { attributeName, target, oldValue } of changes) {
+      if (attributeName !== "data-carbon-secret" || !coming) continue;
       // Filled, whatever the page made of it since.
       given.add(coming);
       seen.add(target);
       typed.delete(target);
+      // A mark only taken off may be an earlier one, with the fill to come.
+      filled ||= oldValue === null || target.hasAttribute(attributeName);
     }
+    // From here on a mark that changes is the page's doing.
+    if (filled) coming = "";
     soon();
-  }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style", "type", "hidden", "disabled", "data-carbon-secret"] });
+  }).observe(document, { subtree: true, childList: true, attributes: true, attributeOldValue: true, attributeFilter: ["class", "style", "type", "hidden", "disabled", "data-carbon-secret"] });
   addEventListener("input", soon, true);
   // A stylesheet can show or hide a form with nothing in the page changing.
   setInterval(() => (pressed || fill || !/^none.*false$/.test(last)) && soon(), 1000);

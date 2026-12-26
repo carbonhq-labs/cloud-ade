@@ -25,9 +25,13 @@ function draw(input = '<input id="p" name="otp">') {
   (0, eval)(watch);
 }
 /// Fills with nobody asked. The page then changes, so the send is refused.
-async function refuse(secret = CODE, meanwhile = () => {}) {
+async function refuse(secret = CODE, meanwhile = () => {}, before?: () => void) {
   const prepared = run({ action: "prepare" });
   watcher().expect({ id: ++fills, secret });
+  if (before) {
+    before();
+    await vi.advanceTimersByTimeAsync(1);
+  }
   const login = { code: secret, password: secret };
   expect(run({ action: "submit", prepared, login, alone: true }).ok).toBe(true);
   expect(field().value).not.toBe("");
@@ -108,6 +112,41 @@ describe.each([0, 5000])("cleaned up after %ims", (wait) => {
       for (let again = 0; again < 5; again++) expect([how, await later(), field().value]).toEqual([how, true, "mine 42"]);
       field().value = "";
       expect([how, await later()]).toEqual([how, false]);
+    }
+  });
+
+  it("keeps what someone typed where the page then takes the mark off, or puts it back", async () => {
+    const off = () => field().removeAttribute("data-carbon-secret");
+    const on = () => field().setAttribute("data-carbon-secret", "");
+    for (const [during, change] of [[() => {}, off], [() => {}, () => { off(); on(); }], [off, on]]) {
+      draw();
+      await refuse(CODE, during);
+      type(field(), "my own password");
+      change();
+      await vi.advanceTimersByTimeAsync(1);
+      await later();
+      expect(field().value).toBe("my own password");
+    }
+  });
+
+  it("empties a second fill, whatever the page did to the first one's mark", async () => {
+    const strip = () => field().removeAttribute("data-carbon-secret");
+    const orders: Record<string, [after: () => void, before: () => void, during: () => void]> = {
+      "off after the first": [strip, () => {}, () => {}],
+      "off before the second": [() => {}, strip, strip],
+      "off during the second": [() => {}, () => {}, strip],
+      "another change before the second": [() => {}, () => { field().className = "x"; }, strip],
+    };
+    for (const secret of [CODE, "605721"]) for (const [how, [after, before, during]] of Object.entries(orders)) {
+      draw();
+      await refuse();
+      type(field(), secret);
+      after();
+      await vi.advanceTimersByTimeAsync(1);
+      document.querySelector("form")!.action = "/session";
+      await refuse(secret, () => { during(); field().value = grouped(secret); }, before);
+      expect([secret, how, field().value]).toEqual([secret, how, grouped(secret)]);
+      expect([secret, how, await later(), field().value]).toEqual([secret, how, false, ""]);
     }
   });
 
