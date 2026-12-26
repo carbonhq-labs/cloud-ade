@@ -1,5 +1,6 @@
 import { parseAtomReply } from "@/lib/atomReply";
 import type { MessageReaction } from "@/lib/messageReactions";
+import { isWindowsPath, relativePath, splitMachinePath } from "@/lib/paths";
 import { shorten } from "@/lib/shorten";
 import type { BoardTrigger, Schedule } from "@/components/automations/types";
 import type { AgentEvent, Harness, SessionIndexItem, SessionStatus } from "@/types/events";
@@ -82,14 +83,14 @@ export type AtomInventory = { root: string; sharedFolder?: string; atoms: Atom[]
 
 export type MemoryFile = { path: string; text: string | null; modified: string | null };
 
-/// An Atom's folder on any server: `<home>/atoms/<v7 id>`. Read off the shape
-/// because every server runs Atoms and `root` names only This Mac's home.
+/// The local inventory cannot identify remote chats, so also recognize `<home>/atoms/<v7 id>`.
 const ATOM_FOLDER = /\/atoms\/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/// True for a session that is an Atom's own chat, current or reset, on this
-/// server or another. Those live in the Atoms page and never in the Tasks sidebar.
+/// Current and reset Atom chats belong under Atoms, outside the Threads list.
 export function isAtomSession(item: Pick<SessionIndexItem, "projectPath">, root: string | null): boolean {
-  return (!!root && item.projectPath.startsWith(root + "/")) || ATOM_FOLDER.test(item.projectPath);
+  if (root && relativePath(item.projectPath, root)) return true;
+  const { path } = splitMachinePath(item.projectPath);
+  return ATOM_FOLDER.test(isWindowsPath(path) ? path.replaceAll("\\", "/") : path);
 }
 
 /// What a session an Atom started looks like from the Atom's side.

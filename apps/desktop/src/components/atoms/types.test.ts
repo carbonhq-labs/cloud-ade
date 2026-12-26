@@ -6,12 +6,29 @@ import { atomPresence, atomPreview, channelAccess, isAtomSession, rosterPresence
 const id = "01a2485b-e7bc-7623-9b50-40e739b2304f";
 
 describe("isAtomSession", () => {
+  const windowsRoot = String.raw`C:\Users\a\.carbon\atoms`;
+
   it("knows This Mac's Atoms by their root", () => {
     expect(isAtomSession({ projectPath: `/Users/a/.carbon/atoms/${id}` }, "/Users/a/.carbon/atoms")).toBe(true);
   });
 
   it("knows another server's Atoms by their folder's shape", () => {
     expect(isAtomSession({ projectPath: `/home/b/.carbon/atoms/${id}` }, "/Users/a/.carbon/atoms")).toBe(true);
+  });
+
+  it("recognizes Windows Atom chats with or without the local inventory", () => {
+    const projectPath = `${windowsRoot}\\${id}`;
+    const remote = `carbon-windows://pc/${encodeURIComponent(projectPath)}`;
+    expect(isAtomSession({ projectPath }, windowsRoot)).toBe(true);
+    expect(isAtomSession({ projectPath }, null)).toBe(true);
+    expect(isAtomSession({ projectPath: remote }, "/Users/a/.carbon/atoms")).toBe(true);
+  });
+
+  it("matches the Windows root only at a folder boundary", () => {
+    const matches = (projectPath: string) => isAtomSession({ projectPath }, windowsRoot);
+    expect(matches(`${windowsRoot}\\legacy`)).toBe(true);
+    expect(matches(`${windowsRoot}-tools\\legacy`)).toBe(false);
+    expect(matches(`C:\\Users\\a\\.carbon\\tasks\\${id}`)).toBe(false);
   });
 
   it("leaves an ordinary project alone", () => {
