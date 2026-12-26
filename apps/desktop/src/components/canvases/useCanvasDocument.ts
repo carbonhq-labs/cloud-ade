@@ -452,9 +452,12 @@ export class CanvasSession {
     this.replace(doc, preview);
   };
   async importLayers(page: string, parent: string | null, layers: Layer[]) {
+    // Files dropped together can go into different frames, each named on its own layer.
+    const own = new Set(layers.map(l => l.id));
+    const parents = new Set([parent, ...layers.map(l => l.parent)].filter(id => id !== null && !own.has(id)));
     await this.checkedLayerEdit(doc => {
       if (!doc.pages.some(p => p.id === page) ||
-          (parent && !doc.elements.some(l => l.id === parent && l.kind === "Frame" && l.page === page))) {
+          [...parents].some(id => !doc.elements.some(l => l.id === id && l.kind === "Frame" && l.page === page))) {
         throw Error("The import destination has been removed or moved.");
       }
       return { elements: [...doc.elements, ...layers], value: undefined };

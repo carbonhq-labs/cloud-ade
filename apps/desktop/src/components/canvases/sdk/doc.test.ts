@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { newLayer, type Document, type Layer } from "../document";
-import { boxOf, drawnLayer, duplicate, place, placeOfRow, remove, reorder, reparent, rowsOf, shownRows, topmost, underFrames, withBoxes, withPositions } from "./doc";
+import { boxOf, drawnLayer, duplicate, place, placeOfRow, remove, reorder, reparent, rowsOf, shownRows, takesLayers, topmost, underFrames, withBoxes, withPositions } from "./doc";
 
 const named = (layer: Layer, name: string) => ({ ...layer, name });
 const frame = named(newLayer("Frame", "p", null, 100, 50), "frame");
@@ -102,8 +102,10 @@ it("writes only the boxes and positions that changed, and leaves content-sized t
   expect(sized.style).toMatchObject({ width: "65px", height: "10px" });
 });
 
-it("places a new layer inside the frame under the point, in that frame's coordinates", () => {
-  const within = place(doc, "p", "Rectangle", { x: 130, y: 70 });
+const host = { id: frame.id, origin: { x: 100, y: 50 } };
+
+it("places a new layer inside the frame it is given, in that frame's coordinates", () => {
+  const within = place(doc, "p", "Rectangle", { x: 130, y: 70 }, undefined, host);
   expect(within).toMatchObject({ parent: frame.id, x: 30, y: 20 });
   expect(place(doc, "p", "Rectangle", { x: 900, y: 900 })).toMatchObject({ parent: null, x: 900, y: 900 });
 });
@@ -112,9 +114,23 @@ it("draws a dragged box from whichever corner the drag ended at, and a shape as 
   expect(drawnLayer(doc, "p", "Rectangle", { x: 900, y: 900 }, { x: -90, y: -60 })).toMatchObject({
     parent: null, x: 810, y: 840, style: expect.objectContaining({ width: "90px", height: "60px" }),
   });
-  const ellipse = drawnLayer(doc, "p", "Ellipse", { x: 130, y: 70 }, { x: 40, y: 20 });
+  const ellipse = drawnLayer(doc, "p", "Ellipse", { x: 130, y: 70 }, { x: 40, y: 20 }, host);
   expect(ellipse).toMatchObject({ kind: "Vector", parent: frame.id, x: 30, y: 20, name: "Ellipse 1" });
   expect(ellipse.path).toMatchObject({ width: 40, height: 20 });
+});
+
+it("lets a frame take new layers, but not a group, a shape or anything locked or hidden", () => {
+  const group = { ...named(newLayer("Frame", "p", inner.id, 0, 0), "group"), group: true as const };
+  const deep = named(newLayer("Frame", "p", group.id, 0, 0), "deep");
+  const nested = { ...doc, elements: [...doc.elements, group, deep] };
+  const takes = (d: Document) => d.elements.filter((l) => takesLayers(d, l.id)).map((l) => l.name).join();
+  expect(takes(nested)).toBe("frame,inner,deep");
+  expect(takes({ ...nested, elements: nested.elements.map((l) => (l.id === inner.id ? { ...l, locked: true as const } : l)) })).toBe("frame");
+  const hide = (id: string) => ({ ...nested, elements: nested.elements.map((l) => (l.id === id ? { ...l, style: { ...l.style, visibility: "hidden" } } : l)) });
+  expect(takes(hide(inner.id))).toBe("frame");
+  expect(takes(hide(frame.id))).toBe("");
+  expect(takes(hide(group.id))).toBe("frame,inner");
+  expect(takesLayers(doc, "gone")).toBe(false);
 });
 
 const stack = (letters: string): Document => ({
