@@ -25,7 +25,7 @@ runs:
         cache: pnpm
 
     - id: rust
-      uses: dtolnay/rust-toolchain@stable
+      uses: ./.github/actions/rust
       with:
         targets: aarch64-apple-darwin,x86_64-apple-darwin
 

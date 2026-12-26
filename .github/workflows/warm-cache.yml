@@ -15,6 +15,9 @@ name: Warm cache
 # every time — and every build compiled the dependency tree from cold. That was
 # ~19 of the ~20 minutes. `main` is the one scope a tag build can read.
 #
+# Linux and Windows warm the same way: their own check runs save a cache only on
+# `main`, and a release reads it.
+#
 # Started by hand, on `main`, before a release. Skipped, the release compiles
 # whatever the last cache lacks, or everything once GitHub has evicted it.
 #
@@ -40,6 +43,11 @@ on:
 concurrency:
   group: warm-cache
   cancel-in-progress: false
+
+permissions:
+  contents: read
+  # windows.yml may ask for this, and a called workflow gets no more than its caller has.
+  actions: read
 
 env:
   # Incremental artifacts are worthless across machines and are most of what a
@@ -76,3 +84,9 @@ jobs:
         with:
           path: ${{ steps.setup.outputs.cache-path }}
           key: ${{ steps.setup.outputs.cache-key }}
+
+  linux:
+    uses: ./.github/workflows/linux-desktop.yml
+
+  windows:
+    uses: ./.github/workflows/windows.yml
