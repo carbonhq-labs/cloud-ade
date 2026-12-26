@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@/lib/transport";
 import { CanvasSession, openCanvasDocument, releaseParkedCanvases } from "./useCanvasDocument";
 import { CanvasSaveState, type CanvasSaveRequest } from "./canvasSave";
@@ -516,4 +516,111 @@ it("puts a damaged file back through the worker, and never writes one that canno
   expect(disk).toBe(saved + " ".repeat(1 << 19));
   await client.save(args, background("blue")(doc));
   expect(readDocument(disk).pages[0].background).toBe("blue");
+});
+
+describe("a worker that never answers", () => {
+  const args = { projectPath: "/studio", folder: "", name: "worker", archived: false };
+  const small = canvasContent({ ...readDocument(original), elements: [newLayer("Rectangle", "page-1", null, 0, 0)] });
+  const never = new Promise<void>(() => {});
+  const realTimeout = setTimeout;
+  const pause = () => new Promise((resolve) => realTimeout(resolve, 5));
+  /** The request types left unanswered. */
+  let silent: string[];
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    silent = [];
+    const request = CanvasSaveState.prototype.request;
+    vi.spyOn(CanvasSaveState.prototype, "request").mockImplementation(async function (this: CanvasSaveState, message) {
+      if (silent.includes(message.type)) await never;
+      return request.call(this, message);
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  /** Lets `ms` pass while `work` goes on, hashing and gzip included, which no timer drives. */
+  const within = async <T,>(work: Promise<T>, ms: number): Promise<T> => {
+    let done = false;
+    const settled = work.finally(() => (done = true));
+    settled.catch(() => {});
+    for (let passed = 0; passed < ms && !done; passed += 100) {
+      await vi.advanceTimersByTimeAsync(100);
+      await pause();
+    }
+    if (!done) throw Error(`Still waiting after ${ms} ms`);
+    return settled;
+  };
+  const saves = () => vi.mocked(invoke).mock.calls.filter(([command]) => command.startsWith("save_canvas_document")).length;
+
+  it.each(["reset", "draft"])("holds up neither a small canvas's draft nor its saves: %s", async (type) => {
+    disk = small;
+    silent = [type];
+    const drafted = small.replace('"name":"Rectangle"', '"name":"Drafted"');
+    vi.mocked(invoke).mockImplementation(async (command, sent) => {
+      if (command === "read_canvas_document") return sent?.includePreview ? { content: disk, preview: drafted, owner: "agent", merges: true } : disk;
+      if (sent?.previous !== disk) throw Error("Canvas changed on disk");
+      disk = String(sent?.content);
+    });
+    const session = new CanvasSession(file);
+    await within(session.load(), 8000);
+    expect(SaveWorker.instances).toHaveLength(1);
+    expect(SaveWorker.instances[0].terminated).toBe(true);
+    expect(session.get()).toMatchObject({ error: "", previewOwner: "agent" });
+    expect(session.get().preview!.elements[0].name).toBe("Drafted");
+    session.change(background("red"));
+    await within(session.flush(), 1000);
+    expect(readDocument(disk).pages[0].background).toBe("red");
+  });
+
+  it("saves once, though its answer comes in the end", async () => {
+    const client = new CanvasSaveClient(disk, readDocument(disk));
+    const doc = readDocument(disk);
+    const [worker] = SaveWorker.instances;
+    silent = ["prepare"];
+    await within(client.save(args, background("red")(doc)), 8000);
+    expect([saves(), worker.terminated]).toEqual([1, true]);
+    const saved = disk;
+    for (let id = 1; id < 9; id++) worker.onmessage!({ data: { id, result: { previous: "late", content: "late" } } });
+    worker.onmessage!({ data: { id: 2, error: "late" } });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect([saves(), disk]).toEqual([1, saved]);
+    await within(client.save(args, background("blue")(doc)), 1000);
+    expect(readDocument(disk).pages[0].background).toBe("blue");
+    expect(saves()).toBe(2);
+  });
+
+  it("is given up on while a save is being written, and the save after goes onto that one", async () => {
+    const doc = readDocument(disk);
+    const client = new CanvasSaveClient(disk, doc);
+    await within(client.revision(), 1000);
+    let written!: () => void;
+    holdWrite = () => new Promise((resolve) => (written = resolve));
+    const saving = client.save(args, background("red")(doc));
+    await vi.waitFor(async () => {
+      await pause();
+      expect(written).toBeDefined();
+    });
+    silent = ["draft"];
+    expect(await within(client.draft({ from: "a", to: "b", patches: "[]" }), 8000)).toBeNull();
+    written();
+    await within(saving, 1000);
+    holdWrite = undefined;
+    expect(readDocument(disk).pages[0].background).toBe("red");
+    await within(client.save(args, background("blue")(doc)), 1000);
+    expect(readDocument(disk).pages[0].background).toBe("blue");
+  });
+
+  it("gets as long as a large canvas takes", async () => {
+    const large = original + " ".repeat(30 << 20);
+    const client = new CanvasSaveClient(large, readDocument(large));
+    let release!: () => void;
+    matchGate = new Promise((resolve) => (release = resolve));
+    const matching = client.matches(large);
+    await vi.advanceTimersByTimeAsync(20_000);
+    release();
+    expect(await within(matching, 1000)).toBe(true);
+    expect(SaveWorker.instances[0].terminated).toBe(false);
+    client.dispose();
+  });
 });

@@ -2,6 +2,7 @@ import { editedSlot } from "./layerEdit";
 import { canvasContent, savedContent } from "./model.js";
 import { checkOpens, openDocument } from "./openable";
 import type { Document, Layer } from "./document";
+import { DraftText, type DraftReply, type SentDraft } from "./canvasDraft";
 
 export type CanvasSavePayload = { previous: string; content: string; gzip?: boolean };
 export type CanvasPatch = {
@@ -40,8 +41,10 @@ export function applyCanvasPatch(doc: Document, patch: CanvasPatch): Document {
       const delta = arrays.get(key);
       const value = previous[key];
       if (delta && Array.isArray(value)) {
-        value.length = delta.length;
-        for (const [index, item] of delta.entries) value[index] = item;
+        // A draft's document can share this list.
+        const list = value.slice(0, delta.length);
+        for (const [index, item] of delta.entries) list[index] = item;
+        return [key, list];
       }
       return [key, value];
     }),
@@ -82,9 +85,10 @@ export async function checkCanvasImportSize(doc: Document, location: import("./c
 }
 
 /** The server's name for this exact file content, or nothing where the page has no crypto. */
-export async function canvasRevision(raw: string) {
+export async function canvasRevision(raw: string | Uint8Array) {
   if (!globalThis.crypto?.subtle) return undefined;
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
+  const bytes = typeof raw === "string" ? new TextEncoder().encode(raw) : (raw as Uint8Array<ArrayBuffer>);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -128,14 +132,18 @@ export type CanvasSaveRequest =
   | { type: "previous"; raw: string }
   | { type: "matches"; raw: string }
   | { type: "revision" }
-  | { type: "plain" };
-export type CanvasSaveReply = CanvasSavePayload | string | boolean | undefined;
+  | { type: "plain" }
+  | { type: "draft"; sent: SentDraft }
+  | { type: "draftText" }
+  | { type: "forgetDraft" };
+export type CanvasSaveReply = CanvasSavePayload | DraftReply | string | boolean | null | undefined;
 
 export class CanvasSaveState {
   private doc!: Document;
   private previous = "";
   private content = "";
   private revision?: Promise<string | undefined>;
+  private draft = new DraftText();
   // Asked for after each save and again by the next one, so one hash serves both.
   private previousRevision = () => (this.revision ??= canvasRevision(this.previous));
   private setPrevious(raw: string) {
@@ -169,6 +177,13 @@ export class CanvasSaveState {
         return this.previousRevision();
       case "plain":
         return { previous: this.previous, content: this.content };
+      case "draft":
+        return this.draft.take(request.sent, { raw: this.previous, revision: this.previousRevision, doc: this.doc });
+      case "draftText":
+        return this.draft.text();
+      case "forgetDraft":
+        this.draft.forget();
+        return;
     }
   }
 }

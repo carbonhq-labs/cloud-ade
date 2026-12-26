@@ -106,6 +106,8 @@ const shown = (selector: string) => [...document.querySelectorAll<HTMLElement>(s
 export type Disk = {
   read(): Document;
   saves(): number;
+  /** How each draft was sent, oldest first: `whole`, or as `steps` onto the version the editor held. */
+  sent: string[];
   threadCrop(): string;
   /** `seen` tells the session, as the server's `doc_changed` does; unseen, the next save conflicts. */
   edit(apply: (doc: Document) => Document, seen: boolean): Promise<void>;
@@ -1061,6 +1063,7 @@ export async function runChecks({
   await step("agent preview", async () => {
     let finished = false;
     const saves = disk.saves();
+    const sentBefore = disk.sent.length;
     const known = new Set(doc().elements.map((l) => l.id));
     const firstAppearance = new Map<string, boolean>();
     const board = document.querySelector(".cs-board")!;
@@ -1106,6 +1109,8 @@ export async function runChecks({
     const built = (d: Document) => d.elements.filter((l) => l.page === "page-poster").length;
     ok("saving the preview writes the file", built(disk.read()) === expected && built(doc()) === expected, `${built(disk.read())} layers on disk`);
     ok("the preview did not go through the editor's save", disk.saves() === saves, `${disk.saves() - saves} editor saves`);
+    const whole = disk.sent.slice(sentBefore).filter((how) => how === "whole").length;
+    ok("each draft came as what changed, never whole", disk.sent.length > sentBefore && !whole, `${whole} of ${disk.sent.length - sentBefore} whole`);
 
     const posterLayer = (d: Document, name: string) => d.elements.find((l) => l.page === "page-poster" && l.name === name)!;
     const title = posterLayer(doc(), "Title");
@@ -2312,6 +2317,187 @@ export async function runChecks({
     ok("point edits survive reopen", !!pen && disk.read().elements.find((l) => l.id === pen.id)?.path?.d === edited, edited ?? "no pen path");
     ok("drawn layers survive reopen", ["Ellipse", "Line", "Arrow", "Rectangle"].every((n) => saved.some((name) => name.startsWith(n + " "))) && saved.length >= 7, saved.join(", "));
   });
+  // What a tool draws belongs under the pointer, so these compare the points the browser draws with
+  // where the pointer went, never with the editor's own sums.
+  for (const z of [1, 0.1, 4]) await step(`drawing in frames at ${z * 100}%`, async () => {
+    const was = doc(), page = "drawing";
+    api().write((d) => ({ ...d, pages: [...d.pages, { id: page, name: "Drawing", background: "#e4e2dd" }] }));
+    api().setPage(page);
+    await frame();
+    await nextFrame();
+    const base = doc(), world = () => document.querySelector(".cs-world")!.getBoundingClientRect(), b = board.getBoundingClientRect();
+    type Spot = [x: number, y: number];
+    const make = (kind: Layer["kind"], name: string, parent: Layer | null, x: number, y: number, style: Record<string, string>, ...borders: string[]) => {
+      const l = { ...newLayer(kind, page, parent?.id ?? null, x, y), name };
+      l.style = { ...l.style, overflow: "visible", ...style };
+      for (const border of borders) {
+        const [width, sides = "All"] = border.split(" "), edge = newEffect("Border");
+        l.effects.push({ ...edge, fields: { ...edge.fields, width, sides } });
+      }
+      return l;
+    };
+    /** Where points of a layer's border box show on the page, given as shares of its width and height; `inner` takes the box inside the border. */
+    const drawnAt = (id: string, shares: Spot[], inner = false) => {
+      const el = board.querySelector<HTMLElement>(`[data-layer="${id}"]`)!, css = getComputedStyle(el), at = world();
+      const px = (side: string) => (inner ? 0 : parseFloat(css.getPropertyValue(`border-${side}-width`)));
+      return shares.map(([x, y]): Spot => {
+        const mark = document.createElement("i");
+        Object.assign(mark.style, { position: "absolute", width: "0", height: "0",
+          left: `calc(${x * 100}% + ${x * px("right") - (1 - x) * px("left")}px)`, top: `calc(${y * 100}% + ${y * px("bottom") - (1 - y) * px("top")}px)` });
+        el.append(mark);
+        const r = mark.getBoundingClientRect();
+        mark.remove();
+        return [(r.left - at.left) / zoom(), (r.top - at.top) / zoom()];
+      });
+    };
+    const gap = (a: Spot, c: Spot) => Math.hypot(a[0] - c[0], a[1] - c[1]);
+    const corners: Spot[] = [[0, 0], [1, 0], [0, 1], [1, 1]];
+    const chrome = / Chrome\//.test(navigator.userAgent);
+    const picture = await new Promise<Blob>((done) => {
+      const c = document.createElement("canvas");
+      c.width = 24;
+      c.height = 16;
+      c.getContext("2d")!.fillRect(0, 0, 24, 16);
+      c.toBlob((made) => done(made!), "image/png");
+    });
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="16"><rect width="24" height="16" fill="#2393f1"/></svg>';
+    const files = (kind: string) => {
+      const data = new DataTransfer();
+      data.items.add(kind === "SVG" ? new File([svg], "a.svg", { type: "image/svg+xml" }) : new File([picture], "a.png", { type: "image/png" }));
+      return data;
+    };
+
+    // The frames cover the same part of the screen at every zoom, with borders of the same page width.
+    const s = 1 / z, size = { width: 320 * s + "px", height: 240 * s + "px" };
+    const free = (style: Record<string, string>, ...borders: string[]) => [make("Frame", "Framed", null, 40 * s, 40 * s, { ...size, ...style }, ...borders)];
+    const inside = (outer: Layer[], ...more: ((parent: Layer) => Layer)[]) => more.reduce((all, one) => [...all, one(all.at(-1)!)], outer);
+    const nested = (style: Record<string, string>, ...borders: string[]) => (parent: Layer) =>
+      make("Frame", "Nested", parent, 20 * s, 20 * s, { width: 280 * s + "px", height: 200 * s + "px", ...style }, ...borders);
+    const cases: Record<string, Layer[]> = {
+      "no border": free({}),
+      "a 6px border": free({}, "6px"),
+      "a border on the left": free({}, "10px Left"),
+      "a 1.5px border": free({}, "1.5px"),
+      "a thick border": free({}, "thick"),
+      "an em border": free({ fontSize: "20px" }, "0.35em"),
+      "a rotated frame": free({ rotate: "30deg" }, "6px Left", "3px Top"),
+      "a flipped frame": free({ scale: "-1 1" }, "6px Left"),
+      "a frame rotated and flipped": free({ rotate: "-20deg", scale: "1 -1" }, "1.5px"),
+      "a nested frame": inside(free({}, "6px"), nested({}, "4px")),
+      "a frame nested in a rotated and flipped one": inside(free({ rotate: "15deg", scale: "-1 1" }, "6px Top"), nested({ rotate: "10deg" }, "1.5px")),
+      "a frame that hugs": free({ width: "fit-content", height: "fit-content", padding: 130 * s + "px" }, "6px"),
+      "a frame in an auto layout": inside(free({ display: "flex", padding: 20 * s + "px" }, "6px"), nested({}, "3px Left")),
+      "a rotated frame with no border": free({ rotate: "30deg" }),
+      "a flipped frame with no border": free({ scale: "-1 1" }),
+    };
+    for (const [name, frames] of Object.entries(cases)) {
+      const inFrame = frames.at(-1)!.id, all = new Set(frames.map((l) => l.id));
+      const fresh = async () => {
+        api().edit(null);
+        api().select([]);
+        api().setTool("select");
+        api().write(() => ({ ...base, elements: [...base.elements, ...frames] }));
+        api().viewport.setViewport({ x: 20, y: 20, zoom: z });
+        await frame();
+      };
+      // On the board: on whole page pixels at all three zooms, and inside every frame above.
+      const from: Spot = [180, 160], to: Spot = [260, 212];
+      const onPage = ([x, y]: Spot): Spot => [(x - 20) / z, (y - 20) / z];
+      const target = ([x, y]: Spot) => document.elementFromPoint(b.left + x, b.top + y)!;
+      const wrong: string[] = [];
+      let worst = 0;
+      // WebKit places boxes on whole device pixels before it turns them.
+      const limit = chrome ? 0.05 : Math.max(0.05, 0.75 / devicePixelRatio);
+      const check = (what: string, want: Spot[], got: Spot[]) => {
+        const by = want.length === got.length ? Math.max(...want.map((p, i) => gap(p, got[i]))) : Infinity;
+        worst = Math.max(worst, by);
+        if (!(by < limit)) wrong.push(`${what} ${by.toFixed(2)}px`);
+      };
+      const added = () => doc().elements.find((l) => l.id === api().view().selected[0] && !all.has(l.id));
+      /** Picks Pen or Pencil, whose overlay hears of it a render later. */
+      const picked = async (tool: "Pen" | "Pencil") => {
+        api().setTool(tool);
+        await until(() => board.getAttribute("data-tool") === tool);
+        await nextFrame();
+        await frame();
+      };
+      /** A path's own points, or a box's corners from the top left as the page shows them. */
+      const seen = (l: Layer): Spot[] => {
+        if (l.path) return drawnAt(l.id, editablePaths(l.path.d).flatMap((p) => p.points).map((p): Spot => [p.x / l.path!.width, p.y / l.path!.height]));
+        return drawnAt(l.id, corners).sort((p, q) => p[1] - q[1] || p[0] - q[0]);
+      };
+      const box = ([x, y]: Spot, w: number, h: number): Spot[] => [[x, y], [x + w, y], [x, y + h], [x + w, y + h]];
+
+      // Auto layout places what is drawn over it.
+      const placesShapes = frames[0].style.display !== "flex";
+      for (const tool of !placesShapes ? [] : z === 1 ? (["Rectangle", "Text", "Line", "Frame", "Arrow", "Ellipse", "Polygon", "Star"] as const) : (["Rectangle", "Text", "Line"] as const))
+        for (const [how, start, end] of [["dragged up and left", to, from], ["dragged", from, to], ["clicked", from, from]] as const) {
+          // The rest are placed as one of the first three is, so one drag each will do.
+          if (how !== "dragged up and left" && !["Rectangle", "Text", "Line"].includes(tool)) continue;
+          await fresh();
+          api().setTool(tool);
+          await drag(target(start), { x: b.left + start[0], y: b.top + start[1] }, end[0] - start[0], end[1] - start[1]);
+          const l = added();
+          if (!l) {
+            wrong.push(`${tool} ${how} drew nothing`);
+            continue;
+          }
+          const [p, q] = [onPage(start), onPage(end)], what = `${tool} ${how}`;
+          if (tool === "Line") check(what, [p, how === "clicked" ? [p[0] + 100, p[1]] : q], seen(l));
+          // An arrow's own line comes first in its path; the rest take their box from the corners.
+          else if (tool === "Arrow") check(what, [p, how === "clicked" ? [p[0] + 100, p[1]] : q], seen(l).slice(0, 2));
+          else {
+            const w = parseFloat(l.style.width), h = parseFloat(getComputedStyle(board.querySelector(`[data-layer="${l.id}"]`)!).height);
+            const sized = how === "clicked" || (w === Math.abs(q[0] - p[0]) && h === Math.abs(q[1] - p[1]));
+            if (!sized) wrong.push(`${what} is ${w}×${h}`);
+            // A mirrored corner comes back a hair off its neighbour, which would shuffle a sort.
+            const tidy = seen({ ...l, path: undefined }).map(([x, y]): Spot => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
+            const want = box([Math.min(p[0], q[0]), Math.min(p[1], q[1])], w, h);
+            check(what, want, want.map((c) => tidy.reduce((near, t) => (gap(c, t) < gap(c, near) ? t : near))));
+          }
+        }
+
+      await fresh();
+      await picked("Pen");
+      const clicks: Spot[] = [from, to, [180, 212]];
+      for (const spot of clicks) await drag(target(spot), { x: b.left + spot[0], y: b.top + spot[1] }, 0, 0);
+      key(board, "Enter");
+      await frame();
+      const pen = added();
+      check("Pen", clicks.map(onPage), pen ? seen(pen) : []);
+      if (pen && pen.parent !== inFrame) wrong.push("Pen missed the frame");
+      await fresh();
+      await picked("Pencil");
+      await drag(target(from), { x: b.left + from[0], y: b.top + from[1] }, 80, 52);
+      const pencil = added(), ends = pencil ? seen(pencil) : [];
+      check("Pencil", [from, to].map(onPage), ends.length ? [ends[0], ends.at(-1)!] : []);
+
+      for (const kind of ["SVG", "image"]) {
+        await fresh();
+        // A drop's place is whole screen pixels, which the board need not start on.
+        const clientX = Math.round(b.left + from[0]), clientY = Math.round(b.top + from[1]);
+        target(from).dispatchEvent(new DragEvent("drop", { dataTransfer: files(kind), clientX, clientY, bubbles: true, cancelable: true }));
+        await until(() => !!added(), 2000);
+        await frame();
+        const dropped = added();
+        check(`${kind} dropped`, [onPage([clientX - b.left, clientY - b.top])], dropped ? drawnAt(dropped.id, [[0, 0]]) : []);
+        await fresh();
+        api().select([inFrame]);
+        await frame();
+        board.dispatchEvent(new ClipboardEvent("paste", { clipboardData: files(kind), bubbles: true, cancelable: true }));
+        await until(() => !!added(), 2000);
+        await frame();
+        const pasted = added();
+        check(`${kind} pasted`, drawnAt(inFrame, [[0.5, 0.5]], true), pasted ? drawnAt(pasted.id, [[0.5, 0.5]]) : []);
+      }
+      ok(`every tool lands under the pointer in ${name} at ${z * 100}%`, !wrong.length, `worst ${worst.toFixed(3)}px${wrong.length ? "; " + wrong.join(", ") : ""}`);
+    }
+    api().select([]);
+    api().write(() => was);
+    api().setPage(was.pages[0].id);
+    await frame();
+  });
+
   await step("video", async () => {
     api().write((d) => ({ ...d, pages: [...d.pages, { id: "videos", name: "Videos", background: "#e4e2dd" }] }));
     api().setPage("videos");
@@ -2410,8 +2596,10 @@ export async function runChecks({
     await frame();
     ok("a video survives reopen", disk.read().elements.find((l) => l.id === clip.id)?.video === clip.video);
     // An agent's new video stays under its skeleton until the agent's cursor has reached it.
-    await disk.draft((d) => ({ ...d, elements: [...d.elements, { ...d.elements.find((l) => l.id === clip.id)!, id: "agent-clip", name: "Agent clip", x: 40 }] }));
+    // Its page is up first: the cursor passes over a layer the board has not drawn yet.
     api().setPage("videos");
+    await frame();
+    await disk.draft((d) => ({ ...d, elements: [...d.elements, { ...d.elements.find((l) => l.id === clip.id)!, id: "agent-clip", name: "Agent clip", x: 40 }] }));
     await until(() => !!document.querySelector('[data-layer="agent-clip"][data-building]'), 3000);
     const building = document.querySelector<HTMLElement>('[data-layer="agent-clip"][data-building] > .cs-video');
     ok("a video an agent is still building stays hidden", !!building && getComputedStyle(building).visibility === "hidden", building ? getComputedStyle(building).visibility : "no skeleton");
