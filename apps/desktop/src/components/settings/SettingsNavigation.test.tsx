@@ -155,6 +155,18 @@ it.each([
   }
 });
 
+it.each([true, false])("keeps session import and Cloud wording out of the free version ($0)", async localOnly => {
+  backend.localOnly = localOnly;
+  for (const [row, page, cloud] of [["Import history", "Import", "Carbon Cloud stores"], ["Remote tasks", "Notifications", "plus Cloud tasks"]]) {
+    await type(row);
+    await press("Enter");
+    expect(title()).toBe(page);
+    expect(host.textContent!.includes(cloud)).toBe(!localOnly);
+  }
+  await type("Session access");
+  expect(host.querySelector("nav")!.textContent!.includes("Session access on")).toBe(!localOnly);
+});
+
 it("opens an integration's page and leaves it for a search result", async () => {
   await type("integrations slack");
   await press("Enter");

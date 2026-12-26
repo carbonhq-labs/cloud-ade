@@ -8,7 +8,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { LOCAL_MACHINE_LOWER as here } from "@/lib/platform";
 import { groupSessions, startImport, useImportProgress, type Batch, type Source, type SourceAgent } from "@/lib/sessionImports";
 import { invoke, LOCAL } from "@/lib/transport";
-import { transferScope, useCloudAccount, type Workspace } from "@/lib/workspaceCloud";
+import { localOnlyBuild, transferScope, useCloudAccount, type Workspace } from "@/lib/workspaceCloud";
 import type { Project } from "@/types/events";
 import TranscriptImport from "./TranscriptImport";
 
@@ -19,7 +19,12 @@ const hint = "mt-0.5 block text-xs text-muted-foreground";
 const panel = "session-picker flex max-h-[76dvh] w-[calc(100vw-32px)] max-w-xl flex-col gap-4 text-ui";
 const date = (value: string | number) => new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
+/// Importing sessions as threads needs a Cloud model to summarize them, so the free version only saves them to Pages.
 export default function ImportSettings() {
+  return localOnlyBuild ? <TranscriptImport /> : <SessionImport />;
+}
+
+function SessionImport() {
   const { w, overview } = useCloudAccount(true);
   const scope = transferScope(overview?.user.id ?? "", w?.id ?? "");
   return <Access key={scope} scope={scope} settings={w?.modelSettings} />;

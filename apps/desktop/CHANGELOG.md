@@ -33,6 +33,56 @@ reads:
   roadmap's vote store from `apps/web/.env.local` (`vercel env pull`) and
   freezes the counts here.
 
+## 0.1.6 · 2026-12-26
+
+### New
+
+- **iOS Simulator beside the chat.** On a Mac with Xcode, threads and Atoms get a Simulator tab with a live iPhone you can tap, scroll and type on. **Run** builds your Xcode, Expo or React Native app and runs it again after each turn that changed files. Agents use the same simulator with `carbon simulator`.
+- **The browser remembers you.** Sign in to a site once and every thread stays signed in, also after a restart. You sign in once more after this update.
+- **Passwords and extensions in the browser, on the Mac.** Carbon offers to save passwords, fills them when you click, and imports them from Chrome, Arc, Brave, Edge, Vivaldi or Chromium. Extensions install from the Chrome Web Store.
+- **144 more integrations.** Settings → Integrations lists services your agents can connect to, by category and with search.
+- **React components on the canvas.** They run on the board again. Double-click one to use it, and see its errors on the layer.
+- **Agent drafts you can keep or discard.** An unfinished canvas draft waits on the board, even after a restart. You can edit everything the draft doesn't touch meanwhile.
+- **More ways to edit a canvas.** Copy, cut and paste layers across canvases, ⌥-drag to duplicate, resize or spread several at once, flip, lock, rename, search and zoom to the selection. Right-click a layer for a menu.
+- **Continue with another agent.** When a login expires or work stops, pick another agent and model and carry on in the same thread and folder.
+- **Thread settings that work.** Settings → Threads can add your rules to titles, rewrite a title as the work changes, archive idle threads, and limit how many crew members run.
+- **Atoms manage their own routines.** Ask an Atom to check something every morning and it sets that up from the chat.
+- **Project icons.** Change a project's icon and color, or upload an image, in Settings → Projects.
+
+### Improved
+
+- The background server no longer uses CPU while nothing runs, and long chats, Git reads and usage pages do far less work.
+- A Claude Code agent nobody has used for an hour is stopped to free memory. Your next prompt brings it back where it was.
+- Deleting a thread no longer waits for its worktree to be removed.
+- Canvas files are 38% smaller, and two branches that edit neighboring layers can merge.
+- Agents can edit canvases of 24 MB and more, change several layers in one step, and undo per canvas.
+- PNG, PDF and SVG exports show strokes, shadows, borders and outlines that reach past a layer's edge.
+- Figma imports keep layers, strokes, spacing and blurs where Figma has them.
+- Git and pull request settings reach threads on other servers and threads started from a canvas.
+- Any thread, Atom or crew member can message any other.
+- Automations open on their own page with a table of runs.
+- Pairing an iPhone is one press from Settings → Devices.
+- On Windows, the window buttons sit at the top left.
+- Board is now an experiment and starts off. Turn it on in Settings → Experiments. Everything in it is kept.
+
+### Fixed
+
+- Starting many agents at once, or an agent that dies, no longer leaves a thread running forever or half saved.
+- Canvases damaged by moving layers in the layers list open again and say what was repaired. Layers dropped or grouped there now land where you put them.
+- Canvas undo keeps working after an agent or another window saves.
+- About Carbon no longer opens when an agent presses a shortcut in the browser.
+- Pages load on Linux servers whose keyring is locked, and saved logins stay.
+- Text you type after Carbon refuses to send a sign-in stays in the field.
+- Dictating an answer to a question no longer puts it in the thread's draft.
+- Threads without a project no longer show an id as if it were one.
+- Atom conversations no longer appear twice in the Windows sidebar.
+- Older pull requests and issues named in a reply get their icon and link.
+- Settings no longer offers imports and options that need Carbon Cloud.
+
+### Contributors
+
+@matthieu-pm, @saiganesh2713
+
 ## 0.1.5 · 2026-12-22
 
 ### New
