@@ -12,9 +12,9 @@ type Spend = {
 function Breakdown({ spend }: { spend: Spend }) {
   const { total, api, credits, rows, input, output, cached, writes, hit } = spend;
   return <>
-    <dl className="grid grid-cols-3 gap-2 px-3 py-2.5 text-xs">
+    <dl className={`grid ${credits == null ? "grid-cols-2" : "grid-cols-3"} gap-2 px-3 py-2.5 text-xs`}>
       <div><dt>Tokens</dt><dd className="text-lg font-medium text-foreground">{tokens(total)}</dd></div>
-      <div><dt>AI credits spent</dt><dd className="text-lg font-medium text-foreground">{credits == null ? "Unavailable" : amount(credits)}</dd></div>
+      {credits != null && <div><dt>AI credits spent</dt><dd className="text-lg font-medium text-foreground">{amount(credits)}</dd></div>}
       <div><dt>Est. API value</dt><dd className="text-lg font-medium">{api}</dd></div>
     </dl>
     <div className="border-y border-foreground/10 px-3 py-2">
@@ -56,13 +56,14 @@ export function SpendPopover({ spend, value }: { spend: Spend; value: string | n
     if (mode === "hover") timer.current = window.setTimeout(() => setMode(null), 180);
   }
   const { total, credits, api } = spend;
+  const spent = credits == null ? "" : ` · ${amount(credits)} AI credits spent`;
 
   return <Popover.Root open={!!mode} onOpenChange={open => {
     cancel();
     setMode(open ? "pinned" : null);
   }}>
     <Popover.Trigger type="button"
-      aria-label={`Usage · ${tokens(total)} tokens · ${credits == null ? "Unavailable" : amount(credits)} AI credits spent · ${api} estimated API value`}
+      aria-label={`Usage · ${tokens(total)} tokens${spent} · ${api} estimated API value`}
       className="flex h-6 shrink-0 items-baseline gap-1 whitespace-nowrap rounded-full px-2 leading-6 tabular-nums hover:bg-foreground/5 aria-expanded:bg-foreground/10"
       onPointerEnter={event => {
         cancel();
