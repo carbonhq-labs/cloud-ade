@@ -547,7 +547,9 @@ order"
     run(["layer", "style", crowd, "width=max-content", ...style]);
     return run(["layer", "measure", crowd]).data;
   };
-  assert.equal(size("\tx").width, size("    x").width);
+  // In a font Carbon ships, since a Mac's system font draws a tab wider than four spaces.
+  const mono = "fontFamily='Geist Mono Variable'";
+  assert.equal(size("\tx", mono).width, size("    x", mono).width);
   const plain = size("Title\nCaption").height;
   run(["layer", "text-range", crowd, "6", "13", '{"fontSize":"10px"}']);
   assert.equal(run(["layer", "measure", crowd]).data.height, plain);
