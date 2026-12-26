@@ -35,6 +35,16 @@ describe("merging a draft with a canvas that changed under it", () => {
     expect(get(out, "total")).toBe(get(saved, "total"));
   });
 
+  it("orders what both sides did between ends that stayed alike", () => {
+    const rows = doc(["a", "b", "c", "d", "e", "f"].map((id) => layer(id)));
+    const at = (d: Document, i: number, id: string) => ({ ...d, elements: d.elements.toSpliced(i, 0, layer(id)) });
+    expect(ids(merge(rows, at(rows, 3, "draft"), at(rows, 3, "saved")))).toEqual(["a", "b", "c", "draft", "saved", "d", "e", "f"]);
+    expect(ids(merge(rows, at(rows, 0, "draft"), at(rows, 6, "saved")))).toEqual(["draft", "a", "b", "c", "d", "e", "f", "saved"]);
+    expect(ids(merge(rows, at(without(rows, "c"), 2, "draft"), without(rows, "b")))).toEqual(["a", "draft", "d", "e", "f"]);
+    const swapped = { ...rows, elements: ["a", "d", "c", "b", "e", "f"].map((id) => layer(id)) };
+    expect(ids(merge(rows, swapped, at(rows, 5, "saved")))).toEqual(["a", "d", "c", "b", "e", "saved", "f"]);
+  });
+
   it("gives back the saved objects where the draft changed nothing", () => {
     const saved = edit(base, "total", { x: 5 });
     const out = merge(base, JSON.parse(JSON.stringify(base)), saved);

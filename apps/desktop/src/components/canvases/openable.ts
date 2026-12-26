@@ -27,6 +27,42 @@ export function openDocument(raw: string): { doc: Document; repairs: string[] } 
   }
 }
 
+const LAYERS = '\n  "elements": [\n', END = "\n  ]", HERE = "layers go here";
+
+/**
+ * Versions of one canvas, each opened as `openDocument` opens it. A layer whose text is in several is
+ * read and checked once, and is the same object in all of them. `sound` are the versions an earlier
+ * read by this very check found sound, whose layers are not checked again.
+ */
+export function openVersions(raws: string[], sound: boolean[] = []): { doc: Document; repairs: string[] }[] {
+  const read = new Map<string, Layer>();
+  return raws.map((raw, i) => sharingLayers(raw, read, !!sound[i]) ?? openDocument(raw));
+}
+
+/** Null for a file in another layout than `canvasContent` writes, and for any that is not sound. */
+function sharingLayers(raw: string, read: Map<string, Layer>, sound: boolean) {
+  const from = raw.indexOf(LAYERS) + LAYERS.length, to = raw.indexOf(END, from);
+  if (from < LAYERS.length || to < 0) return null;
+  try {
+    // No string holds a raw line break. So where the file reads without its layers and each of them
+    // reads by itself, the two together are the file.
+    const doc = JSON.parse(raw.slice(0, from) + JSON.stringify(HERE) + raw.slice(to));
+    if (doc.elements.length !== 1 || doc.elements[0] !== HERE) return null;
+    const unread = new Map<string, Layer>();
+    doc.elements = raw.slice(from, to).split("\n,").map((text) => {
+      let layer = read.get(text) ?? unread.get(text);
+      if (!layer) unread.set(text, (layer = JSON.parse(text) as Layer));
+      return layer;
+    });
+    checkDocument(doc, sound ? [] : [...unread.values()]);
+    for (const [text, layer] of unread) read.set(text, layer);
+    return { doc: doc as Document, repairs: [] };
+  } catch {
+    // `openDocument` repairs it, or says what is wrong.
+    return null;
+  }
+}
+
 const named = (layer: Layer) => `“${layer.name}”`;
 /** What a copy looks like: all but its place, and the effect ids an ⌥ drag draws anew. */
 const look = (layer: Layer) =>

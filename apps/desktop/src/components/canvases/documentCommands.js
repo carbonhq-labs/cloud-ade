@@ -474,8 +474,8 @@ export function edit(doc, { group, args }, input) {
 }
 
 /** What the server reads back. `raw` is the text the document was read from. */
-export function reply(raw, { doc, data = null, failed }) {
-  return JSON.stringify({ data, failed, content: doc && editedContent(raw, doc) });
+export function reply(raw, { doc, data = null, failed, was }) {
+  return JSON.stringify({ data, failed, content: doc && editedContent(raw, doc, was) });
 }
 
 export function execute(raw, command, input) {

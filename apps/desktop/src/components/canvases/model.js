@@ -311,11 +311,13 @@ export function readDocument(raw) {
 /**
  * The text of a document edited from `raw`, which `readDocument` has already accepted. Checks the
  * layers whose saved text the edit changed, and the pages, tokens, ids and parents of them all.
+ * `was` is the layers of `raw`, from a caller that still holds them as they were read.
  */
-export function editedContent(raw, doc) {
-  const before = new Map(JSON.parse(raw).elements.map((l) => [l.id, l]));
+export function editedContent(raw, doc, was = JSON.parse(raw).elements) {
+  const before = new Map(was.map((l) => [l.id, l]));
   const changed = [];
   for (const layer of doc.elements) {
+    if (layer === before.get(layer.id)) continue;
     const text = JSON.stringify(layer);
     // Read back from its text, which drops undefined and turns NaN into null.
     if (text !== JSON.stringify(before.get(layer.id))) changed.push(JSON.parse(text));
@@ -356,6 +358,11 @@ export function checkDocument(doc, unchecked = doc?.elements) {
     Object.values(record).every((v) => typeof v === "string");
   const unique = (items) => new Set(items.map((i) => i.id)).size === items.length;
   const normalized = new Set();
+  const localStyle = (style) => {
+    if (style == null || typeof style !== "object" || Array.isArray(style)) return false;
+    for (const key in style) if (typeof style[key] !== "string" || !styleKeys.has(key) || !localCssValue(style[key])) return false;
+    return true;
+  };
   const validEffect = (e) =>
     e &&
     validId(e.id) &&
@@ -453,10 +460,9 @@ export function checkDocument(doc, unchecked = doc?.elements) {
           && Number.isInteger(l.shape.count) && l.shape.count >= 3 && l.shape.count <= 1024)) &&
         (l.locked === undefined || typeof l.locked === "boolean") &&
         (l.lockedRatio === undefined || (Number.isFinite(l.lockedRatio) && l.lockedRatio > 0)) &&
-        strings(l.style) &&
+        localStyle(l.style) &&
         (l.style.scale === undefined || (!l.path && mirrorScales.has(l.style.scale))) &&
         validPath(l, normalized) &&
-        Object.entries(l.style).every(([key, value]) => styleKeys.has(key) && localCssValue(value)) &&
         Array.isArray(l.effects) &&
         l.effects.every(validEffect) &&
         unique(l.effects),

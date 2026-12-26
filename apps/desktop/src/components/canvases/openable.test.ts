@@ -3,7 +3,7 @@ import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { canvasPatch, CanvasSaveState } from "./canvasSave";
 import { canvasContent, newLayer, readDocument, type Document, type Layer, type LayerKind } from "./document";
-import { editRefusal, openDocument } from "./openable";
+import { editRefusal, openDocument, openVersions } from "./openable";
 
 /**
  * All written by the app as it was before #218. `reparent` made the first two: "Label" dropped on the
@@ -217,5 +217,62 @@ describe("the commands", () => {
     const raw = text(layer("Rectangle", "r", null), layer("Text", "t", null));
     expect(run(raw, "read", {})).not.toHaveProperty("repaired");
     expect(message(() => run(raw, "layer", { op: "add", kind: "Text", page: "page-1", parent: "r" }))).toBe("Invalid layer hierarchy.");
+  });
+});
+
+describe("versions of one canvas", () => {
+  const canvas = (...elements: Layer[]) => canvasContent(readDocument(text(...elements)));
+  const [a, b, c] = [layer("Rectangle", "a", null), layer("Text", "b", null), layer("Text", "c", null)];
+  const alone = (raw: string) => {
+    try {
+      return openDocument(raw);
+    } catch (error) {
+      return String(error);
+    }
+  };
+
+  it("share the layers they write alike, and read as each does alone", () => {
+    const raws = [canvas(a, b, c), canvas(a, { ...b, text: "☕\n,{" }, c), canvas(c, a)];
+    const read = openVersions(raws);
+    expect(read).toEqual(raws.map(openDocument));
+    const [first, second, third] = read.map(({ doc }) => doc.elements);
+    expect([second[0], second[2], third[1], third[0]].every((l, i) => l === [first[0], first[2], first[0], first[2]][i])).toBe(true);
+    expect(second[1]).not.toBe(first[1]);
+  });
+
+  it("read as each does alone whatever the file looks like", () => {
+    const sound = canvas(a, b);
+    const odd = [
+      JSON.stringify(JSON.parse(sound)),
+      sound.replaceAll("\n", "\r\n"),
+      sound.replace('"x":0', '"x":0.0'),
+      sound.replace(/\}\n$/, ',\n  "elements": []\n}\n'),
+      sound.replace("{\n", '{\n  "elements": [\n1\n  ],\n'),
+      sound.replace('  "version": 1,', '  "version": 1,\n  "more": {\n  "elements": [\n1\n  ]\n},'),
+      canvas(a, b).replace('"effects":[', '"effects":[\n,'),
+      sound.slice(0, -9),
+      canvasContent({ ...readDocument(sound), elements: [a, a, b] }),
+      canvasContent({ ...readDocument(sound), elements: [a, { ...b, parent: "gone" }] }),
+      canvasContent({ ...readDocument(sound), elements: [a, { ...b, style: undefined as never }] }),
+      dropped,
+      twice,
+    ];
+    for (const raw of odd) {
+      const read = (() => {
+        try {
+          return openVersions([sound, raw])[1];
+        } catch (error) {
+          return String(error);
+        }
+      })();
+      expect(read, raw).toEqual(alone(raw));
+    }
+  });
+
+  it("are looked into layer by layer unless found sound before", () => {
+    const refused = canvas(a, b).replace('"opacity":"100%"', '"opacity":1');
+    expect(() => openVersions([refused, canvas(a)])).toThrow("unsupported data");
+    expect(() => openVersions([refused, canvas(a)], [false, true])).toThrow("unsupported data");
+    expect(openVersions([refused, canvas(a)], [true, false])).toHaveLength(2);
   });
 });
