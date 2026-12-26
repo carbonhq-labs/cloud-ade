@@ -12,6 +12,7 @@ import { convertFileSrc, invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { emit as tauriEmit, listen as tauriListen, type Event, type UnlistenFn } from "@tauri-apps/api/event";
 import { isAbsolutePath, isRemotePath, isWindowsPath, REMOTE_SCHEME, splitMachinePath, stripVerbatim, WINDOWS_REMOTE_SCHEME } from "@/lib/paths";
 import { IS_WINDOWS } from "@/lib/platform";
+import { wellFormed } from "@/lib/wellFormed";
 
 /// `"local"` for the in-process core, an id from `servers.json` for a remote one.
 export type ServerId = string;
@@ -346,7 +347,8 @@ export const ACTIONS: ReadonlySet<string> = new Set([
   "update_agent_in_terminal", "update_issue", "update_server",
 ]);
 
-async function route<T>(cmd: string, args?: Rec, server?: ServerId): Promise<T> {
+async function route<T>(cmd: string, given?: Rec, server?: ServerId): Promise<T> {
+  const args = given && wellFormed(given);
   // Terminal input may contain a literal carbon:// URL. Only the session determines its server.
   const unwrapped = cmd.startsWith("terminal_") ? { args: args ?? {}, server: null } : unwrapArgs(args ?? {});
   const sessionId = typeof unwrapped.args.sessionId === "string" ? unwrapped.args.sessionId : null;
@@ -517,9 +519,9 @@ export async function listenLocalRequest<T>(event: string, answer: (request: T) 
     }
     try {
       const data = await answer(payload.request);
-      await tauriEmit(payload.reply, { data: data ?? { ok: true } });
+      await tauriEmit(payload.reply, { data: wellFormed(data ?? { ok: true }) });
     } catch (err) {
-      await tauriEmit(payload.reply, { error: String(err) });
+      await tauriEmit(payload.reply, { error: wellFormed(String(err)) });
     }
   });
 }

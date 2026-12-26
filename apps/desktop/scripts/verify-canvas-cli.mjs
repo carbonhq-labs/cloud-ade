@@ -435,6 +435,23 @@ order"
     run(["read"], /Unsupported canvas format/);
     run(["layer", "add", "Frame", page], /Unsupported canvas format/);
   }
+  // Half an emoji in a name or a text, as a program that cuts one leaves it.
+  const halved = JSON.parse(onDisk);
+  halved.pages[0].name += "\ud83d";
+  const halfNamed = { ...halved.elements[0], id: "hugging", page: halved.pages[0].id, parent: null, group: undefined, path: undefined, shape: undefined, kind: "React", name: "Hug \ud83d", text: "", runs: undefined,
+    code: "export default () => null", effects: [], style: { width: "fit-content", height: "10px" } };
+  const cut = { ...halfNamed, id: "cut", kind: "Text", code: undefined, name: "Cut", text: "Hi \ud83d", style: { ...halfNamed.style, width: "max-content" } };
+  halved.elements.push(halfNamed, cut);
+  const halvedText = JSON.stringify(halved);
+  await writeFile(canvasFile, halvedText);
+  assert.equal(run(["read"]).data.elements.find(l => l.id === "cut").text, "Hi \ufffd");
+  assert.ok(run(["page", "list"]).data[0].name.endsWith("\ufffd"));
+  assert.equal(run(["layer", "find", "--text", "Hi "]).data[0].text, "Hi \ufffd");
+  assert.match(run(["export-svg", "cut"]).data.markup, /Hi \ufffd/);
+  assert.match(run(["export-jsx", "cut"]).data.jsx, /\{"Hi \ufffd"\}/);
+  // An error quoting such a name never reached the server, which waited 30 seconds for it.
+  run(["layer", "measure", "hugging"], /"Hug \ufffd" is a React layer/);
+  assert.equal(await readFile(canvasFile, "utf8"), halvedText);
   await writeFile(canvasFile, onDisk);
   run(["--revision", onePage.revision, "layer", "remove", reactCard]);
   run(["effect", "set", frame, effect, "type", "Linear"]);

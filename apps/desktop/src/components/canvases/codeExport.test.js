@@ -31,3 +31,10 @@ it("retains every enabled SVG shadow and its linked lengths", () => {
   const tokens = [{ id: "gap", value: "var(--gap)" }];
   expect(vectorShadowFilter(layer, tokens)).toBe("drop-shadow(var(--gap) 4px 6px black) drop-shadow(var(--gap) 4px 6px black)");
 });
+
+it("writes half an emoji as a replacement character, and text that spells an escape as it is", () => {
+  const layer = { ...newLayer("Text", "page", null, 0, 0), name: "Hi \ud83d", text: "Bye \ude00 \\ud83d" };
+  const { jsx } = exportCode({ elements: [layer], tokens: [] }, layer, {});
+  expect(jsx).toContain('data-name={"Hi \ufffd"}');
+  expect(jsx).toContain('{"Bye \ufffd \\\\ud83d"}');
+});
