@@ -1,4 +1,5 @@
 import type { AskHit } from "@/lib/askOverlay.js";
+import { shorten } from "@/lib/shorten";
 import type { AnnotationRect } from "@/types/events";
 import type { SimulatorElement, SimulatorStill } from "@/types/simulator";
 
@@ -36,7 +37,7 @@ export function elementUnder(still: SimulatorStill, x: number, y: number): Simul
 /// snapshot` does so the agent finds the same one.
 export function hitFor(element: SimulatorElement, placed: Placed): AskHit {
   const [x, y, width, height] = element.frame;
-  const text = says(element).slice(0, 200);
+  const text = shorten(says(element), 200);
   return {
     rect: toBoard({ x, y, width, height }, placed),
     target: { kind: "element", tag: element.role, text, selector: text ? `${element.role} "${text}"` : element.role },

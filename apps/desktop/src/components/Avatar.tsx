@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { initial } from "@/lib/shorten";
 
 import { cn } from "@/lib/utils";
 
@@ -30,7 +31,7 @@ export default function Avatar({
         className,
       )}
     >
-      {name.slice(0, 1)}
+      {initial(name)}
       {src && !failed && (
         <img
           src={src}

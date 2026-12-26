@@ -134,6 +134,55 @@ pub(super) fn answer(tab: i32, id: i32, reply: Reply) {
     }
 }
 
+/// The same for an answer that could not be read. Its id is all there is to go by, and no two tabs
+/// share one.
+#[allow(dead_code)] // The app's browser names the tab beside the answer.
+pub(super) fn refuse(id: i32, why: String) {
+    let mut pending = PENDING.lock().unwrap();
+    let Some(m) = pending.as_mut() else { return };
+    let Some(asked) = m.keys().find(|(_, asked)| *asked == id).copied() else { return };
+    if let Some(tx) = m.remove(&asked) {
+        let _ = tx.send(Err(why));
+    }
+}
+
+/// How every error from `read` begins.
+pub(super) const UNREADABLE: &str = "the browser's answer could not be read";
+
+/// One DevTools message or result. JavaScript can hold half an emoji and Rust cannot, so a half reads
+/// as U+FFFD. Only a message that was refused is searched for them.
+pub(super) fn read(bytes: &[u8]) -> Reply {
+    serde_json::from_slice(bytes)
+        .or_else(|e| match without_halves(bytes) {
+            Some(whole) => serde_json::from_slice(&whole),
+            None => Err(e),
+        })
+        .map_err(|e| format!("{UNREADABLE}: {e}"))
+}
+
+/// `json` with each lone `\ud800`–`\udfff` as `\ufffd`, or `None` where it holds none.
+fn without_halves(json: &[u8]) -> Option<Vec<u8>> {
+    let unit = |at: usize| {
+        let hex = json.get(at..at + 6)?.strip_prefix(b"\\u")?;
+        u16::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()
+    };
+    let mut whole = None;
+    let mut at = 0;
+    while let Some(found) = json.get(at..).and_then(|rest| rest.iter().position(|b| *b == b'\\')) {
+        at += found;
+        at += match unit(at) {
+            Some(0xd800..=0xdbff) if matches!(unit(at + 6), Some(0xdc00..=0xdfff)) => 12,
+            Some(0xd800..=0xdfff) => {
+                whole.get_or_insert_with(|| json.to_vec())[at + 2..at + 6].copy_from_slice(b"fffd");
+                6
+            }
+            // Past the escaped letter too, or the second of two backslashes would start an escape.
+            _ => 2,
+        };
+    }
+    whole
+}
+
 /// Whether a screenshot holds the capture lock. `sweep` waits it out rather
 /// than close a tab mid-shot.
 pub(super) fn capturing() -> bool {
@@ -1878,6 +1927,34 @@ mod tests {
         assert!(write_nofollow(&link, b"new").is_err());
         assert_eq!(std::fs::read(&target).unwrap(), b"original");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn half_an_emoji_reads_as_the_replacement_character_and_nothing_else_moves() {
+        for (json, text) in [
+            (r#""a\ud83d""#, "a\u{fffd}"),
+            (r#""\uDE00b""#, "\u{fffd}b"),
+            (r#""\ud83d\ud83d\ude00\ude00""#, "\u{fffd}😀\u{fffd}"),
+            (r#""\ud83d\n\u0041\ud83dx""#, "\u{fffd}\nA\u{fffd}x"),
+            // Text that spells an escape, and a half after an escaped backslash.
+            (r#""\\ud83d \\\ud83d \\\\ud83d""#, "\\ud83d \\\u{fffd} \\\\ud83d"),
+            (r#""\ud83d é 😀 👨‍👩‍👧 \"""#, "\u{fffd} é 😀 👨‍👩‍👧 \""),
+        ] {
+            assert_eq!(read(json.as_bytes()), Ok(json!(text)), "{json}");
+        }
+        assert_eq!(read(br#"{"\ud83d":["\ude00",1]}"#), Ok(json!({ "\u{fffd}": ["\u{fffd}", 1] })));
+        for whole in [r#""\ud83d\ude00""#, r#""\\ud83d""#, r#""C:\\users""#, "\"\\", "\"\\ud8"] {
+            assert_eq!(without_halves(whole.as_bytes()), None, "{whole}");
+        }
+    }
+
+    #[test]
+    fn a_message_that_stays_broken_says_so() {
+        let deep = "[".repeat(200) + r#""\ud83d""# + &"]".repeat(200);
+        for broken in ["", "{\"a\":", r#"{"a":"\ud83d"#, r#""\ud83g""#, &deep] {
+            assert!(read(broken.as_bytes()).unwrap_err().starts_with(UNREADABLE), "{broken}");
+        }
+        assert!(read(b"\"\xed\xa0\xbd\"").is_err());
     }
 
     #[test]

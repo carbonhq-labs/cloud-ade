@@ -307,6 +307,20 @@ var CanvasAgent = (function(exports) {
 		enumerable: true
 	}) : target, mod));
 	//#endregion
+	//#region src/lib/shorten.ts
+	var whole$1 = typeof Intl === "undefined" || !Intl.Segmenter ? null : new Intl.Segmenter();
+	/** Whether `at` falls between the two halves of one emoji. */
+	var splitsEmoji = (text, at) => (text.charCodeAt(at - 1) & 64512) === 55296 && (text.charCodeAt(at) & 64512) === 56320;
+	/**
+	* The first `length` units of `text`, less an emoji the cut would split. A family, a flag or a skin
+	* tone goes whole, unless it is all there is room for.
+	*/
+	function shorten(text, length) {
+		if (text.length <= length) return text;
+		const start = whole$1?.segment(text.slice(0, length + 2)).containing(length)?.index;
+		return text.slice(0, start || (splitsEmoji(text, length) ? length - 1 : length));
+	}
+	//#endregion
 	//#region src/components/canvases/textRuns.js
 	var hex$1 = "(#[0-9a-f]{3,4}|#[0-9a-f]{6}|#[0-9a-f]{8})";
 	var gradientPattern = new RegExp("^linear-gradient\\(90deg,\\s*" + hex$1 + ",\\s*" + hex$1 + "\\)$", "i");
@@ -333,10 +347,6 @@ var CanvasAgent = (function(exports) {
 		"textDecoration",
 		"WebkitTextStroke"
 	];
-	/** Whether `at` falls between the two halves of one emoji. */
-	var splitsEmoji = (text, at) => (text.charCodeAt(at - 1) & 64512) === 55296 && (text.charCodeAt(at) & 64512) === 56320;
-	/** The first `length` units of `text`, without half an emoji at the end. */
-	var shorten = (text, length) => text.slice(0, splitsEmoji(text, length) ? length - 1 : length);
 	/**
 	* Runs that take in the whole of an emoji they start or end inside. Where two meet inside one, it
 	* goes to the first. Runs `validRuns` refuses for another reason are still refused.

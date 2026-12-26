@@ -65,6 +65,11 @@ impl Held {
         dispatch(&CANVAS_PROFILE, &json!({ "id": self.id, "sessionId": self.page, "error": { "message": "refused" } }));
     }
 
+    /// Cut short on its way, so no part of it can be believed.
+    fn garble(self) {
+        hear(&CANVAS_PROFILE, format!(r#"{{"id":{},"result":{{"result":{{"value":"{{\"data\":null,"#, self.id).as_bytes());
+    }
+
     fn crash(self) {
         dispatch(&CANVAS_PROFILE, &json!({ "method": "Target.targetCrashed", "params": { "targetId": self.page } }));
     }
@@ -161,6 +166,59 @@ async fn chromium_exiting_fails_every_call_in_flight() {
     .await
     .expect("a call outlived its Chromium");
     assert!(answers.0.is_err() && answers.1.is_err());
+}
+
+/// What Chromium writes for the call `sent`, with `result` as it stands.
+fn reply(sent: &Value, result: &str) -> Vec<u8> {
+    format!(r#"{{"id":{},"result":{result},"sessionId":{}}}"#, sent["id"], sent["sessionId"]).into_bytes()
+}
+
+#[tokio::test]
+async fn half_an_emoji_in_an_answer_is_replaced_and_in_an_event_too() {
+    let session = uuid::Uuid::now_v7().to_string();
+    let (_running, written) = chromium(&session, true);
+    let [tab, _] = open_tabs(&session);
+    let answer = async {
+        let call = sent(&written).unwrap();
+        hear(&session, format!(r#"{{"method":"Runtime.consoleAPICalled","params":{{"type":"error","args":[{{"value":"log \ud83d"}}]}},"sessionId":"cdp-{tab}"}}"#).as_bytes());
+        hear(&session, &reply(&call, r#"{"result":{"value":"\ud83d \\ud83d \ud83d\ude00"}}"#));
+    };
+    let (value, ()) = tokio::join!(automation::eval(tab, "1"), answer);
+    assert_eq!(value.unwrap(), "\u{fffd} \\ud83d 😀");
+    set_active(&session, Some(tab));
+    let (text, _) = automation::run(&session, carbon_proto::BrowserAction::Errors, false).await.unwrap();
+    assert_eq!(text, "[error] log \u{fffd}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unreadable_answer_fails_its_own_call_at_once_and_no_other() {
+    let session = uuid::Uuid::now_v7().to_string();
+    let (_running, written) = chromium(&session, true);
+    let ids = open_tabs(&session);
+    let asked = tokio::time::Instant::now();
+    let other = tokio::spawn(async move { automation::eval(ids[1], "1").await });
+    turn(5).await;
+    let theirs = sent(&written).unwrap();
+    // Each names the other call's id, in the page's own text and as a key of it.
+    let bait = format!(r#""id":{0},"a":"\"id\":{0},""#, theirs["id"]);
+    for result in [format!(r#"{{{bait},"b":{}1{}}}"#, "[".repeat(200), "]".repeat(200)), format!("{{{bait},"), format!(r#"{{{bait},"b":"\ud83"#)] {
+        let answer = async { hear(&session, &reply(&sent(&written).unwrap(), &result)) };
+        let (mine, ()) = tokio::join!(automation::eval(ids[0], "1"), answer);
+        assert!(mine.unwrap_err().starts_with(automation::UNREADABLE), "{result}");
+    }
+    // This module's own calls are filed apart.
+    let answer = async { hear(&session, &reply(&sent(&written).unwrap(), "{")) };
+    let (own, ()) = tokio::join!(call(&session, None, "Target.getTargets", json!({})), answer);
+    assert!(own.unwrap_err().starts_with(automation::UNREADABLE));
+    // Nothing says whose these are, so nobody is answered.
+    for stray in ["", "{", r#"{"method":"Runtime.consoleAPICalled","params":{"#, r#"{"id":"#, r#"{"id":7"#, r#"{"id":99999999999,"#] {
+        hear(&session, stray.as_bytes());
+    }
+    hear(&session, format!(r#"{{"method":"x","params":{{{bait}"#).as_bytes());
+    assert!(!other.is_finished() && alive(&session) && live(ids[0]));
+    hear(&session, &reply(&theirs, r#"{"result":{"value":"theirs"}}"#));
+    assert_eq!(other.await.unwrap().unwrap(), "theirs");
+    assert_eq!(asked.elapsed(), Duration::ZERO);
 }
 
 #[tokio::test]
@@ -642,6 +700,26 @@ async fn a_command_that_asks_to_be_measured_unlisted_is_run_again_and_saved() {
     second.answer(json!({ "result": { "value": answer } }));
     assert_eq!(renamed.await.unwrap().unwrap()["data"]["id"], "long");
     assert_eq!(saved(&file)[0]["name"], "Renamed");
+}
+
+#[tokio::test]
+async fn an_edit_whose_answer_cannot_be_read_is_saved_once_by_the_built_in_engine() {
+    if with_chromium("an_edit_whose_answer_cannot_be_read_is_saved_once_by_the_built_in_engine", "exit 1\n").is_none() { return };
+    let (_running, written) = chromium(&CANVAS_PROFILE, true);
+    let mut held = play(written, renders);
+    let mut long = text_layer("long", "0deg");
+    long["text"] = json!("a".repeat(1 << 20));
+    let (project, file) = canvas(json!([long])).await;
+    let nudge = |id: &str| json!({ "command": { "group": "layer", "args": { "op": "nudge", "id": id, "dx": 1, "dy": 0 } } });
+    for (edits, x) in [([nudge("long"), nudge("long")], 12), ([nudge("long"), nudge("gone")], 12)] {
+        let batch = edit(&project, json!({ "group": "batch", "args": { "edits": edits } }));
+        next(&mut held).await.garble();
+        let done = tokio::time::timeout(Duration::from_secs(20), batch).await.expect("waited for its time limit").unwrap();
+        assert_eq!(done.is_ok(), edits[1] == edits[0], "{done:?}");
+        assert_eq!(saved(&file)[0]["x"], x);
+        none_more(&mut held).await;
+    }
+    assert!(alive(&CANVAS_PROFILE) && tabs_of(&CANVAS_PROFILE).is_empty());
 }
 
 #[tokio::test]

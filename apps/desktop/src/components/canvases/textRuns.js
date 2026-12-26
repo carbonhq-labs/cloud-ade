@@ -1,4 +1,5 @@
 import { localCssValue } from "./model.js";
+import { splitsEmoji } from "../../lib/shorten";
 const hex = "(#[0-9a-f]{3,4}|#[0-9a-f]{6}|#[0-9a-f]{8})";
 const gradientPattern = new RegExp(
   "^linear-gradient\\(90deg,\\s*" + hex + ",\\s*" + hex + "\\)$",
@@ -25,13 +26,6 @@ export const inlineKeys = [
   "textDecoration",
   "WebkitTextStroke",
 ];
-
-/** Whether `at` falls between the two halves of one emoji. */
-const splitsEmoji = (text, at) =>
-  (text.charCodeAt(at - 1) & 0xfc00) === 0xd800 && (text.charCodeAt(at) & 0xfc00) === 0xdc00;
-
-/** The first `length` units of `text`, without half an emoji at the end. */
-export const shorten = (text, length) => text.slice(0, splitsEmoji(text, length) ? length - 1 : length);
 
 /**
  * Runs that take in the whole of an emoji they start or end inside. Where two meet inside one, it

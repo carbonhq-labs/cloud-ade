@@ -18,6 +18,7 @@ import { BOARD_TOOL_ROW } from "@/lib/linkRoute";
 import { MESSAGE_REACTIONS, isMessageReaction } from "@/lib/messageReactions";
 import { OPENS_TAB } from "@/lib/newTabIntent";
 import { openLink } from "@/lib/openLink";
+import { initial } from "@/lib/shorten";
 import { cn } from "@/lib/utils";
 import type { BoardMention } from "./BoardComposer";
 import { BoardAskCard } from "./BoardAskCard";
@@ -55,7 +56,7 @@ export function BoardAvatar({ author, mentions = [], size = 28 }: {
     return <span aria-label={author.name} className="shrink-0"><AtomAvatar look={look ?? "molecule"} presence="idle" size={size} /></span>;
   }
   return <span aria-label={author.name} className="board-person" style={{ width: size, height: size, fontSize: Math.round(size / 2) }}>
-    {author.name.slice(0, 1).toLocaleUpperCase()}
+    {initial(author.name).toLocaleUpperCase()}
   </span>;
 }
 

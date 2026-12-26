@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { messageTime, relativeTime } from "@/lib/format";
 import { IS_MAC } from "@/lib/platform";
+import { initial } from "@/lib/shorten";
 import { BoardOwnerAvatar, useBoardOwner } from "@/components/board/BoardOwner";
 import type { BoardAuthor, BoardChannel, BoardPost, BoardTaskState } from "@/lib/board/types";
 import "./boardViews.css";
@@ -54,7 +55,7 @@ function BoardViewAvatar({ author, atomLooks, size }: {
       className="grid shrink-0 place-items-center rounded-full bg-slate-600 font-semibold text-white dark:bg-slate-500"
       style={{ width: size, height: size, fontSize: Math.round(size / 2) }}
     >
-      {Array.from(author.name.trim())[0]?.toLocaleUpperCase() ?? "?"}
+      {initial(author.name.trim()).toLocaleUpperCase() || "?"}
     </span>
   );
 }
