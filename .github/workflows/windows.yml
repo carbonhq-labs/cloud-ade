@@ -131,7 +131,10 @@ jobs:
       - name: Skip optimizing Carbon in a check
         if: ${{ !inputs.release }}
         shell: bash
-        run: printf '\n[profile.release.package.carbon]\nopt-level = 0\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+        # Depot's Windows image has no .cargo folder until cargo first runs.
+        run: |
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+          printf '\n[profile.release.package.carbon]\nopt-level = 0\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
       - name: Build CLI
         working-directory: apps/cli
         run: cargo build --locked --release --target-dir ../target/cli
@@ -203,7 +206,10 @@ jobs:
       - name: Skip optimizing Carbon in a check
         if: ${{ !inputs.release && steps.setup.outputs.cache-hit != 'true' }}
         shell: bash
-        run: printf '\n[profile.release.package.carbon]\nopt-level = 0\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+        # Depot's Windows image has no .cargo folder until cargo first runs.
+        run: |
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+          printf '\n[profile.release.package.carbon]\nopt-level = 0\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
       # Compiles carbon-helper.exe too: `tauri build` builds every [[bin]] its
       # features allow. A cargo build of the helper alone has other features on
       # and recompiles the whole app for it.
