@@ -7,6 +7,7 @@ import { DROP_ATTR } from "@/lib/dragSession";
 import { cn } from "@/lib/utils";
 import { EMPTY_VIEW } from "@/lib/groups";
 import { RAIL_W } from "@/components/layout/Rail";
+import { PanelHandleSlot } from "@/components/ResizeHandle";
 import { WindowControls } from "@/components/layout/WindowControls";
 
 type AppShellProps = {
@@ -335,12 +336,16 @@ export function PanelCard({
   tall?: boolean;
   resizeHandle?: ReactNode;
 }) {
+  const [handleSlot, setHandleSlot] = useState<HTMLElement | null>(null);
   return (
     <div className={cn("flex shrink-0", left && "flex-row-reverse", className)}>
       <div className="w-1.5 shrink-0 bg-surface-frame" />
       <div className="relative flex min-w-0">
         {resizeHandle}
-        <Sheet tall={tall}>{children}</Sheet>
+        <div ref={setHandleSlot} className="contents" />
+        <Sheet tall={tall}>
+          <PanelHandleSlot value={handleSlot}>{children}</PanelHandleSlot>
+        </Sheet>
       </div>
     </div>
   );
