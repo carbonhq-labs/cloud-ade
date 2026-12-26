@@ -178,10 +178,12 @@ const valueOf = (name, el) => request.login ? request.login[partOf(el)] : reques
 if (fields.some(({name,el}) => !valueOf(name, el))) return {ok:false};
 const given = held?.given ?? [];
 // Once, and only what still holds what was put there: the rest is the reader's.
-const clear = held?.clear ?? (() => {
+// `all` is for the step that filled, where nobody can have typed since and
+// another value is the page's own spelling of it.
+const clear = held?.clear ?? (all => {
   if (window.__carbonSecretHandoff?.given === given) delete window.__carbonSecretHandoff;
   for (const {el, value} of given.splice(0)) {
-    if (el.value !== value) continue;
+    if (all === true ? !el.value : el.value !== value) continue;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'');
     el.dispatchEvent(new Event('input',{bubbles:true}));
     el.dispatchEvent(new Event('change',{bubbles:true}));
@@ -189,7 +191,7 @@ const clear = held?.clear ?? (() => {
 });
 const send = () => {
   if (location.origin !== target.origin || window.__carbonSecretDocument !== prepared.document || !form.isConnected || !button.isConnected || fields.some(({el})=>!el.isConnected) || JSON.stringify([form.action,form.method,button.getAttribute('formaction'),button.getAttribute('formmethod')]) !== fingerprint || new URL(button.getAttribute('formaction') || form.action,location.href).origin !== target.origin || (request.alone && !signsIn())
-    || (button.getAttribute('formmethod') || form.method).toLowerCase() !== 'post' || !form.reportValidity()) { clear(); return {ok:false}; }
+    || (button.getAttribute('formmethod') || form.method).toLowerCase() !== 'post' || !form.reportValidity()) { clear(!held); return {ok:false}; }
   // Unasked, Rust looks for closed roots once more before it says to commit.
   if (request.alone && request.action !== 'commit') Object.defineProperty(window, '__carbonSecretHandoff', { value: { nonce, form, button, given, clear }, configurable: true });
   else { delete window.__carbonSecretHandoff; form.requestSubmit(button); }
@@ -212,5 +214,5 @@ try {
     if (el.value) put.value = el.value;
   }
   return send();
-} catch (_) { clear(); return {ok:false}; }
+} catch (_) { clear(!held); return {ok:false}; }
 }
