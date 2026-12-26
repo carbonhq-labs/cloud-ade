@@ -156,6 +156,51 @@ try {
   const glow = run(["effect", "add", badge, "Shadow"]).data.id;
   for (const [field, value] of [["x", "3px"], ["y", "4px"], ["blur", "7px"], ["spread", "6px"]]) run(["effect", "set", badge, glow, field, value]);
   assert.deepEqual(await drawnSize(badge), [66, 66], "a shadow gets its blur and spread on each side");
+  const plate = (width, height, ...pairs) => {
+    const layer = id("layer", "add", "Rectangle", capturePage);
+    run(["layer", "style", layer, `width=${width}px`, `height=${height}px`, ...pairs]);
+    return layer;
+  };
+  const withEffect = (layer, kind, fields) => {
+    const effect = run(["effect", "add", layer, kind]).data.id;
+    for (const [field, value] of Object.entries(fields)) run(["effect", "set", layer, effect, field, "--", value]);
+    return layer;
+  };
+  const leaf = withEffect(plate(60, 60, "borderTopLeftRadius=60px"), "Outline", { width: "2px", offset: "-2px" });
+  assert.deepEqual(await drawnSize(leaf), [60, 60], "one large corner stays inside its box");
+  const cast = withEffect(plate(80, 60), "Filter", { type: "drop-shadow", amount: "0px 0px 20px #000000" });
+  assert.deepEqual(await drawnSize(cast), [160, 140], "a drop-shadow filter gets twice its blur");
+  const bar = withEffect(plate(60, 4), "Outline", { width: "3px", offset: "-3px" });
+  assert.deepEqual(await drawnSize(bar), [60, 6], "an inside stroke too deep for its layer is drawn outside it");
+  // Chromium draws a box on whole pixels, so one that lies between them must export as sharp as one that doesn't.
+  const hairline = id("layer", "add", "Vector", capturePage, "--path", "M0 0.5 L90 0.5");
+  const thin = withEffect(plate(40, 40), "Outline", { width: "1px", offset: "-0.5px" });
+  for (const layer of [hairline, thin]) {
+    run(["layer", "move", layer, "20", "20"]);
+    const whole = await snapshot(layer);
+    for (const at of ["20.3", "20.5", "20.7"]) {
+      run(["layer", "move", layer, at, at]);
+      assert.deepEqual(await snapshot(layer), whole, `a thin stroke at ${at} is whole`);
+    }
+  }
+  const open = id("layer", "add", "Frame", capturePage), dent = id("layer", "add", "Rectangle", capturePage, "--parent", open);
+  run(["layer", "style", open, "width=60px", "height=60px", "overflow=visible"]);
+  run(["layer", "style", dent, "width=40px", "height=40px"]);
+  run(["layer", "move", dent, "40", "10"]);
+  for (const { id: fill } of run(["effect", "list", dent]).data) run(["effect", "remove", dent, fill]);
+  assert.deepEqual(await drawnSize(open), [60, 60], "a child that draws nothing takes no room");
+  withEffect(dent, "Inner shadow", { x: "4px" });
+  assert.deepEqual(await drawnSize(open), [80, 60], "an inner shadow is drawn without a fill");
+  // The space that hangs at the end of a line is not underlined.
+  const terms = id("layer", "add", "Text", capturePage);
+  run(["layer", "text", terms, "Read the full terms here before you sign the form", "--runs",
+    JSON.stringify([{ start: 5, end: 40, style: { color: "#2060e0", textDecoration: "underline" } }])]);
+  for (let width = 70; width <= 140; width += 10) {
+    run(["layer", "style", terms, `width=${width}px`]);
+    assert.equal((await drawnSize(terms))[0], width, `an underlined link in ${width}px`);
+  }
+  run(["layer", "move", dent, "20000", "10"]);
+  run(["export", open, "--format", "png", "--out", path.join(home, "far.png")], /20040×60, with what shows outside.*lower the scale, or set overflow=hidden/i);
   const square = await snapshot(rounded);
   run(["layer", "style", rounded, "borderRadius", "20px"]);
   const uniform = await snapshot(rounded);

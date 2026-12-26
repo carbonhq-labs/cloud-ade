@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boxShape, clipped, edgesOf, grown, hull, moved, multiply, pathShape, transformed, type Matrix, type Shape } from "./drawnShapes";
+import { boxShape, clipped, edgesOf, grown, hull, inverse, moved, multiply, pathShape, transformed, type Matrix, type Shape } from "./drawnShapes";
 
 const square = { left: 0, top: 0, right: 40, bottom: 40 };
 const flat: Matrix = [1, 0, 0, 1, 0, 0];
@@ -17,6 +17,16 @@ describe("boxes", () => {
     expect(edges(transformed(boxShape(square), turn(45, 20, 20)))).toEqual([-8.284, -8.284, 48.284, 48.284]);
   });
 
+  it("rounds each corner by itself, however large", () => {
+    const leaf = boxShape(square, [[40, 40], [0, 0], [10, 10], [0, 0]]);
+    expect(edges(leaf)).toEqual([0, 0, 40, 40]);
+    // Turned, the round corner reaches as far as its arc and the sharp ones to their tips.
+    const [left, top, right, bottom] = edges(transformed(leaf, turn(45, 20, 20)));
+    expect(top).toBeCloseTo(20 + 20 * Math.SQRT2 - 40, 1);
+    expect([left, right]).toEqual([-8.284, 48.284]);
+    expect(bottom).toBeCloseTo(20 + 20 * Math.SQRT2 - 10 * (Math.SQRT2 - 1), 1);
+  });
+
   it("gives a shadow the room Figma does: radius and spread, less or more by its offset", () => {
     // Figma's own file: 100×100, offset 3 4, radius 7, spread 6, whose render bounds reach 10 9 16 17 past it.
     const shadow = grown(moved(boxShape({ left: -6, top: -6, right: 106, bottom: 106 }), 3, 4), 7);
@@ -26,6 +36,11 @@ describe("boxes", () => {
   it("keeps a blur's reach the same whichever way it is turned", () => {
     expect(edges(transformed(grown([boxShape(square)[0]], 8), turn(30, 0, 0)))).toEqual([-8, -8, 8, 8]);
   });
+});
+
+it("undoes a turn", () => {
+  const at = multiply(turn(30, 20, 20), [-1, 0, 0, 1, 7, 3]);
+  expect(edges(transformed(transformed(boxShape(square), at), inverse(at)))).toEqual([0, 0, 40, 40]);
 });
 
 describe("clipped", () => {
