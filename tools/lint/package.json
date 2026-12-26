@@ -1,0 +1,11 @@
+{
+  "name": "@carbon/lint",
+  "private": true,
+  "license": "UNLICENSED",
+  "version": "0.0.0",
+  "type": "module",
+  "devDependencies": {
+    "oxlint": "1.99.0",
+    "oxlint-tsgolint": "7.1.2000"
+  }
+}
