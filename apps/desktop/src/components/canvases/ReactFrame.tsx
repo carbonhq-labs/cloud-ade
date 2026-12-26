@@ -4,7 +4,7 @@ import { sizingOf } from "./layoutModel";
 import { compiledLayer, type CompileError } from "./reactCompile";
 import { frameDocument, isFrameMessage, maxHug } from "./reactFrameDocument";
 import { FrameStatuses, type FrameStatus } from "./reactStatus";
-import { shorten } from "./textRuns.js";
+import { shorten } from "../../lib/shorten";
 
 // By element, not by window: moving a frame among its siblings gives it a new window.
 const receivers = new Map<HTMLIFrameElement, (message: MessageEvent) => void>();

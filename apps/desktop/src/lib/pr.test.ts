@@ -357,6 +357,10 @@ describe("firstLine", () => {
     );
   });
 
+  it("ends a very long line before an emoji it would cut", () => {
+    expect(firstLine("a".repeat(3999) + "😀")).toBe("a".repeat(3999));
+  });
+
   it("is empty for a body with nothing in it", () => {
     expect(firstLine("\n\n")).toBe("");
   });

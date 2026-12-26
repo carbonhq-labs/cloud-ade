@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import { readLocalStorage, writeLocalStorage } from "@/hooks/useLocalStorage";
 import { channel } from "@/lib/channel";
 import { addListTab, newListTabId, updateListTab, type IssueTabsState } from "@/lib/issueTabs";
+import { shorten } from "@/lib/shorten";
 import type { IssueQuery } from "@/types/events";
 
 export type SavedIssueView = { id: string; name: string; query: IssueQuery };
@@ -29,7 +30,7 @@ export function coerceIssueViews(raw: unknown): SavedIssueView[] {
     const query = coerceIssueQuery(value.query);
     if (!query || typeof value.id !== "string" || !value.id || seen.has(value.id) || typeof value.name !== "string" || !value.name.trim()) return [];
     seen.add(value.id);
-    return [{ id: value.id, name: value.name.trim().slice(0, 80), query }];
+    return [{ id: value.id, name: shorten(value.name.trim(), 80), query }];
   });
 }
 

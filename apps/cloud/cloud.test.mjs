@@ -325,8 +325,9 @@ test("a private cloud task only becomes visible after sharing and stays in its w
   await owner.call("connect", { provider: "anthropic" });
   const guest = await account("guest");
   await join(guest);
-  const name = "Check this change. ".repeat(20).trim();
+  const name = "a".repeat(79) + "😀 Check this change.";
   const { id } = await owner.call("create", { workspace, kind: "task", name, size: "default" });
+  assert.equal((await owner.call("overview")).workspaces[0].machines[0].name, "a".repeat(79));
   await guest.call("read", { workspace, id }, 403);
   await owner.call("share", { workspace, id, audience: "specific", users: [guest.id] });
   assert((await guest.call("read", { workspace, id })).messages.some(m => m.text === name));

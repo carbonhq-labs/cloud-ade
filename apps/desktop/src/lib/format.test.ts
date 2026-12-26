@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { calendarDay, elapsedWords, messageTime } from "@/lib/format";
+import { calendarDay, elapsedWords, messageTime, truncate } from "@/lib/format";
 
 /// Fixed so "today" is a known afternoon rather than whenever the suite runs —
 /// every case here is about which side of a midnight a timestamp falls on, and
 /// a real clock would make half of them flip depending on the hour.
 const NOW = new Date(2026, 7, 27, 14, 0, 0); // 27 Aug 2026, local
+
+it("truncates before an emoji it would cut, and nothing that fits", () => {
+  expect(["ab😀c", "ab😀"].map((text) => [truncate(text, 3), truncate(text, 5)])).toEqual([["ab…", "ab😀c"], ["ab…", "ab😀"]]);
+});
 
 describe("calendarDay", () => {
   beforeEach(() => {

@@ -76,7 +76,7 @@
     }
   };
   const door = () => [...document.querySelectorAll(BUTTON)].some((el) => serviceOf(el) && shown(el));
-  const page = () => ({ url: location.origin + location.pathname, title: document.title.slice(0, 200) });
+  const page = () => ({ url: location.origin + location.pathname, title: document.title.slice(0, 200).replace(/[\ud800-\udbff]$/, "") });
 
   // Which of several filled fields holds the password to keep: the new one,
   // on a form that asks for the old one first or for the new one twice.

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { requireThat } from "./plans.mjs";
+import { cut, requireThat } from "./plans.mjs";
 import { modelGateway, routeProvider, sealSettings, unsealSettings } from "./modelSettings.mjs";
 
 export const threadSchema = `CREATE TABLE IF NOT EXISTS workspace_threads(
@@ -61,7 +61,7 @@ async function summarize(gateway, w, member, { pin, model, id, messages }) {
   const summary = reply.output?.find(item => item.type === "message")?.content?.find(c => c.type === "output_text")?.text ??
     reply.content?.find(c => c.type === "text")?.text ?? reply.choices?.[0]?.message?.content;
   requireThat(typeof summary === "string" && summary.trim(), "The model returned an empty summary.", 502);
-  return summary.trim().slice(0,900);
+  return cut(summary.trim(), 900);
 }
 
 export async function transfer(store, secret, w, member, action, gateway = modelGateway(store, secret)) {

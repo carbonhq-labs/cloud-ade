@@ -2,7 +2,7 @@ import { agentFor, routeProvider } from "./modelSettings.mjs";
 import { personalAgent } from "./hostedLogins.mjs";
 import { saveLabels } from "./tasks.mjs";
 import { randomUUID } from "node:crypto";
-import { field, requireThat, sizes, Refusal } from "./plans.mjs";
+import { cut, field, requireThat, sizes, Refusal } from "./plans.mjs";
 import { agents } from "./connections.mjs";
 import { now } from "./store.mjs";
 import { sharedInstructions } from "./settings.mjs";
@@ -92,7 +92,7 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
     const size = (driver.sizes ?? sizes).find(s => s.id === data.size);
     requireThat(size, "Choose a size.");
     const id = randomUUID();
-    const name = field(data.name, "name", kind === "task" ? 16000 : 80).slice(0, 80);
+    const name = cut(field(data.name, "name", kind === "task" ? 16000 : 80), 80);
     const repo = data.project ? await project(w.id, uid, field(data.project, "project")) : null;
     const audience = data.audience === "workspace" ? "workspace" : "private";
     await run(`INSERT INTO machines(id,workspace,creator,name,project,kind,size,weight,state,created,audience,harness,"modelProvider")

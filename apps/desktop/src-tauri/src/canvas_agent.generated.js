@@ -335,8 +335,6 @@ var CanvasAgent = (function(exports) {
 	];
 	/** Whether `at` falls between the two halves of one emoji. */
 	var splitsEmoji = (text, at) => (text.charCodeAt(at - 1) & 64512) === 55296 && (text.charCodeAt(at) & 64512) === 56320;
-	/** The first `length` units of `text`, without half an emoji at the end. */
-	var shorten = (text, length) => text.slice(0, splitsEmoji(text, length) ? length - 1 : length);
 	/**
 	* Runs that take in the whole of an emoji they start or end inside. Where two meet inside one, it
 	* goes to the first. Runs `validRuns` refuses for another reason are still refused.
@@ -2221,6 +2219,18 @@ var CanvasAgent = (function(exports) {
 			root: frame.id,
 			dropped: [...dropped]
 		};
+	}
+	//#endregion
+	//#region src/lib/shorten.ts
+	var whole$1 = typeof Intl === "undefined" || !Intl.Segmenter ? null : new Intl.Segmenter();
+	/**
+	* The first `length` units of `text`, less an emoji the cut would split. A family, a flag or a skin
+	* tone goes whole, unless it is all there is room for.
+	*/
+	function shorten(text, length) {
+		if (text.length <= length) return text;
+		const start = whole$1?.segment(text.slice(0, length + 2)).containing(length)?.index;
+		return text.slice(0, start || length).replace(/[\ud800-\udbff]$/, "");
 	}
 	//#endregion
 	//#region src/components/canvases/jsxMarkup.js

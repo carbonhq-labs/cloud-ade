@@ -2,6 +2,7 @@ import { channel } from "./channel";
 import type { CloudRepositoryProps } from "@/components/composer/CloudRepositories";
 import { useEffect } from "react";
 import { readLocalStorage, writeLocalStorage } from "@/hooks/useLocalStorage";
+import { shorten } from "./shorten";
 import { invoke, listen, LOCAL } from "./transport";
 import { hasWorkspace, request, type Overview, type Workspace, type Resource, type TaskLabels } from "./workspaceCloud";
 import type { AgentEvent, BranchList, Project, SessionSnapshot } from "@/types/events";
@@ -91,7 +92,7 @@ export async function publishTask(sessionId: string, name: string, options: Task
   if (!hasWorkspace(options.user, options.workspace)) throw new Error("Return to the original account to share.");
   const key = syncKey(options.user, options.workspace);
   const { id } = await request<{ id: string }>("transcriptCreate", {
-    workspace: options.workspace, name: name.trim().slice(0, 80) || "Local task", audience: options.audience,
+    workspace: options.workspace, name: shorten(name.trim(), 80) || "Local task", audience: options.audience,
     users: options.users ?? [], labels: sharedLabels(options),
   });
   const shares = readLocalStorage<Record<string, string>>(key, {});

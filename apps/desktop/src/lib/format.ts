@@ -1,4 +1,5 @@
 import { pathBasename } from "@/lib/paths";
+import { shorten } from "@/lib/shorten";
 /// Compact relative time for session rows — "now", "4m", "3h", "2d", then a date.
 export function relativeTime(iso: string): string {
   const then = Date.parse(iso);
@@ -150,7 +151,7 @@ export function formatBytes(n: number): string {
 
 /// Cuts `s` to `max` chars with an ellipsis, or returns it whole.
 export function truncate(s: string, max: number): string {
-  return s.length > max ? `${s.slice(0, max)}…` : s;
+  return s.length > max ? `${shorten(s, max)}…` : s;
 }
 
 /// Trailing path segment, for showing a project as its folder name.

@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { useSubscriptionUsage } from "@/hooks/useSubscriptionUsage";
 import { relativeTime } from "@/lib/format";
+import { initial } from "@/lib/shorten";
 import { resetLabel, subscriptionRemaining } from "@/lib/subscriptionUsage";
 import { hasTaskAccess, loadOverview, openCloudSettings, selectWorkspace, type Overview, type Workspace } from "@/lib/workspaceCloud";
 import SettingsHeaderAction from "../headerAction";
@@ -108,7 +109,7 @@ function AllowanceTable({ rows, size, w, plan }: { rows: Interval[]; size: (id: 
 }
 
 function Member({ name }: { name: string }) {
-  return <><span aria-hidden className="usage-initial">{name[0]?.toUpperCase()}</span>{name}</>;
+  return <><span aria-hidden className="usage-initial">{initial(name).toUpperCase()}</span>{name}</>;
 }
 
 function Breakdown({ data, range, titles, member, plan, w, size, intervals }: {
