@@ -2418,11 +2418,13 @@ export async function runChecks({
     const gap = (a: Spot, c: Spot) => Math.hypot(a[0] - c[0], a[1] - c[1]);
     const corners: Spot[] = [[0, 0], [1, 0], [0, 1], [1, 1]];
     const chrome = / Chrome\//.test(navigator.userAgent);
+    // Files as large as a drag, where a layer's size says which frame it goes into.
+    const s = 1 / z, [fileW, fileH] = brief ? [80 * s, 52 * s] : [24, 16];
     const picture = await new Promise<Blob>((done) => {
       const c = document.createElement("canvas");
-      c.width = 24;
-      c.height = 16;
-      c.getContext("2d")!.fillRect(0, 0, 24, 16);
+      c.width = fileW;
+      c.height = fileH;
+      c.getContext("2d")!.fillRect(0, 0, fileW, fileH);
       c.toBlob((made) => done(made!), "image/png");
     });
     const pixel = await new Promise<string>((done) => {
@@ -2430,15 +2432,14 @@ export async function runChecks({
       read.onload = () => done(String(read.result));
       read.readAsDataURL(picture);
     });
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="16"><rect width="24" height="16" fill="#2393f1"/></svg>';
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${fileW}" height="${fileH}"><rect width="${fileW}" height="${fileH}" fill="#2393f1"/></svg>`;
     const files = (kind: string) => {
       const data = new DataTransfer();
       data.items.add(kind === "SVG" ? new File([svg], "a.svg", { type: "image/svg+xml" }) : new File([picture], "a.png", { type: "image/png" }));
       return data;
     };
-
     // The frames cover the same part of the screen at every zoom, with borders of the same page width.
-    const s = 1 / z, size = { width: 320 * s + "px", height: 240 * s + "px" };
+    const size = { width: 320 * s + "px", height: 240 * s + "px" };
     const free = (style: Record<string, string>, ...borders: string[]) => [make("Frame", "Framed", null, 40 * s, 40 * s, { ...size, ...style }, ...borders)];
     const inside = (outer: Layer[], ...more: ((parent: Layer) => Layer)[]) => more.reduce((all, one) => [...all, one(all.at(-1)!)], outer);
     const nested = (style: Record<string, string>, ...borders: string[]) => (parent: Layer) =>
@@ -2463,7 +2464,8 @@ export async function runChecks({
     // The spot pressed is in the middle of each of these.
     const whole = (kind: Layer["kind"], name: string, parent: Layer | null, style: Record<string, string> = {}) => make(kind, name, parent, parent ? 0 : 40 * s, parent ? 0 : 40 * s, { ...size, ...style });
     const group = (parent: Layer | null) => ({ ...whole("Frame", "Group", parent), effects: [], group: true as const });
-    const chosen: [name: string, layers: Layer[], into: Layer | null][] = [];
+    // `pressed` takes a click and a Pen path, which have no size at the press, where a layer 80 by 52 on screen goes further out.
+    const chosen: [name: string, layers: Layer[], into: Layer | null, pressed?: Layer][] = [];
     {
       const [outer] = free({});
       const wide = { ...make("Frame", "Sized by a token", null, 40 * s, 40 * s, { ...size, width: "@drawing-width" }) };
@@ -2496,19 +2498,48 @@ export async function runChecks({
       const locked = { ...over, id: "locked-over", locked: true as const }, hidden = make("Frame", "Hidden", null, 60 * s, 60 * s, { ...size, visibility: "hidden" });
       chosen.push(["a frame under a locked one", [outer, locked, whole("Frame", "In a locked one", locked)], outer]);
       chosen.push(["a frame under a hidden one", [outer, hidden, whole("Frame", "In a hidden one", hidden)], outer]);
+      // Frames round the spot pressed, given by their size on screen.
+      const round = (name: string, parent: Layer | null, w: number, h: number, style: Record<string, string> = {}, ...borders: string[]) => {
+        let x = 160 - w / 2, y = 140 - h / 2;
+        for (let at = parent; at; at = layersOf.get(at) ?? null) [x, y] = [x - at.x * z, y - at.y * z];
+        const l = make("Frame", name, parent, x * s, y * s, { width: w * s + "px", height: h * s + "px", ...style }, ...borders);
+        layersOf.set(l, parent);
+        return l;
+      };
+      const layersOf = new Map<Layer, Layer | null>();
+      const little = round("Little", outer, 40, 30), middle = round("Middle", outer, 60, 40), inner = round("Inner", middle, 40, 30), lone = round("Lone", null, 40, 30);
+      chosen.push(["a frame smaller than the layer, in a larger one", [outer, little], outer, little]);
+      chosen.push(["two frames smaller than the layer, in a larger one", [outer, middle, inner], outer, inner]);
+      chosen.push(["a frame on the page smaller than the layer", [lone], null, lone]);
+      chosen.push(["a frame smaller than the layer over one it is not in", [outer, lone], null, lone]);
+      const large = { ...open, id: "large", style: { ...open.style, width: 100 * s + "px", height: 100 * s + "px" } }, loose = round("Loose", large, 40, 30);
+      chosen.push(["a frame smaller than the layer, sticking out of a larger one", [large, loose], null, loose]);
+      for (const [what, w, h] of [["narrower", 40, 100], ["lower", 120, 30], ["as large", 80, 52]] as const) {
+        const near = round("Near", outer, w, h);
+        chosen.push([`a frame ${what} than the layer${what === "as large" ? " is" : " alone"}`, [outer, near], near]);
+      }
+      const across = round("Across", outer, 60, 40, { rotate: "90deg" }), along = round("Along", outer, 45, 70, { rotate: "90deg", scale: "-1 1" });
+      chosen.push(["a turned frame the layer is only longer than", [outer, across], across]);
+      chosen.push(["a turned and flipped frame smaller than the layer", [outer, along], outer, along]);
+      const fits = { width: "fit-content", height: "fit-content" };
+      const hugs = round("Hugs little", outer, 40, 30, { ...fits, padding: `${15 * s}px ${20 * s}px` }), bordered = round("Its border counts", outer, 84, 54, { ...fits, padding: `${21 * s}px ${36 * s}px` }, 6 * s + "px");
+      chosen.push(["a frame that hugs less than the layer", [outer, hugs], outer, hugs]);
+      chosen.push(["a frame whose border makes it large enough", [outer, bordered], bordered]);
+      const token = round("Small by a token", outer, 40, 30, { width: "@small-width" });
+      chosen.push(["a frame a token makes smaller than the layer", [outer, token], outer, token]);
     }
-    for (const [name, frames, into] of brief ? chosen : Object.entries(cases).map(([name, frames]) => [name, frames, frames.at(-1)!] as const)) {
+    for (const [name, frames, into, pressed = into] of brief ? chosen : Object.entries(cases).map(([name, frames]) => [name, frames, frames.at(-1)!, undefined] as const)) {
       const inFrame = into?.id ?? null, all = new Set(frames.map((l) => l.id));
       const fresh = async () => {
         api().edit(null);
         api().select([]);
         api().setTool("select");
-        api().write(() => ({ ...base, tokens: [...base.tokens, { id: "drawing-width", kind: "Spacing" as const, name: "Drawing width", value: size.width }], elements: [...base.elements, ...frames] }));
+        api().write(() => ({ ...base, tokens: [...base.tokens, { id: "drawing-width", kind: "Spacing" as const, name: "Drawing width", value: size.width }, { id: "small-width", kind: "Spacing" as const, name: "Small width", value: 40 * s + "px" }], elements: [...base.elements, ...frames] }));
         api().viewport.setViewport({ x: 20, y: 20, zoom: z });
         await frame();
       };
       // On the board: on whole page pixels at all three zooms, and inside every frame above.
-      const from: Spot = [180, 160], to: Spot = [260, 212];
+      const from: Spot = [180, 160], to: Spot = [260, 212], back: Spot = [100, 108];
       const onPage = ([x, y]: Spot): Spot => [(x - 20) / z, (y - 20) / z];
       // The layer, not what it draws: a component's stand-in leaves the board as the component starts.
       const target = ([x, y]: Spot) => {
@@ -2541,11 +2572,11 @@ export async function runChecks({
 
       // Auto layout places what is drawn over it.
       const placesShapes = brief || frames[0].style.display !== "flex";
-      const goesInto = (what: string, l: Layer | undefined) => {
-        if (l && l.parent !== inFrame) wrong.push(`${what} went into ${frames.find((f) => f.id === l.parent)?.name ?? "the page"}`);
+      const goesInto = (what: string, l: Layer | undefined, want = inFrame) => {
+        if (l && l.parent !== want) wrong.push(`${what} went into ${frames.find((f) => f.id === l.parent)?.name ?? "the page"}`);
       };
       for (const tool of !placesShapes ? [] : z === 1 ? (["Rectangle", "Text", "Line", "Frame", "Arrow", "Ellipse", "Polygon", "Star"] as const) : (["Rectangle", "Text", "Line"] as const))
-        for (const [how, start, end] of [["dragged up and left", to, from], ["dragged", from, to], ["clicked", from, from]] as const) {
+        for (const [how, start, end] of [["dragged up and left", brief ? from : to, brief ? back : from], ["dragged", from, to], ["clicked", from, from]] as const) {
           // The rest are placed as one of the first three is, so one drag each will do.
           if (how !== "dragged up and left" && !["Rectangle", "Text", "Line"].includes(tool)) continue;
           if (brief && how === "dragged") continue;
@@ -2558,7 +2589,7 @@ export async function runChecks({
             continue;
           }
           const [p, q] = [onPage(start), onPage(end)], what = `${tool} ${how}`;
-          goesInto(what, l);
+          goesInto(what, l, how === "clicked" ? (pressed?.id ?? null) : inFrame);
           if (tool === "Line") check(what, [p, how === "clicked" ? [p[0] + 100, p[1]] : q], seen(l));
           // An arrow's own line comes first in its path; the rest take their box from the corners.
           else if (tool === "Arrow") check(what, [p, how === "clicked" ? [p[0] + 100, p[1]] : q], seen(l).slice(0, 2));
@@ -2581,7 +2612,7 @@ export async function runChecks({
       await frame();
       const pen = added();
       check("Pen", clicks.map(onPage), pen ? seen(pen) : []);
-      goesInto("Pen", pen);
+      goesInto("Pen", pen, pressed?.id ?? null);
       await fresh();
       await picked("Pencil");
       await drag(target(from), { x: b.left + from[0], y: b.top + from[1] }, 80, 52);
@@ -2708,6 +2739,47 @@ export async function runChecks({
         await done();
         const l = added()[0], r = l && board.querySelector(`[data-layer="${l.id}"]`)!.getBoundingClientRect();
         ok(`a frame ${what} under a drag leaves the layer where it was drawn`, into() === want && Math.abs(r.left - b.left - 100) < 0.5 && Math.abs(r.top - b.top - 100) < 0.5, `${into()} at ${r && r.left - b.left}`);
+      }
+
+      // A layer larger than its frame goes onto the page, and nothing moves as the pointer lets go.
+      for (const tool of ["Rectangle", "Ellipse", "Pencil"] as const) {
+        await fresh(tool);
+        const elements = doc().elements.length, done = await hold(over(60, 60), at(60, 60), 240, 230);
+        const shape = () => board.querySelector(tool === "Pencil" ? '[aria-label="Vector controls"] path' : ".cs-draft")?.getBoundingClientRect();
+        const before = shape();
+        await done();
+        const l = added()[0], after = l && board.querySelector(`[data-layer="${l.id}"]`)!.getBoundingClientRect();
+        const by = before && after ? Math.max(Math.abs(before.left - after.left), Math.abs(before.top - after.top), Math.abs(before.right - after.right), Math.abs(before.bottom - after.bottom)) : Infinity;
+        ok(`${tool} larger than its frame lands on the page where the drag showed it`, into() === "the page" && by < 1, `${into()}, ${by.toFixed(2)}px off`);
+        api().undo();
+        await frame();
+        ok(`and one undo takes the ${tool} away`, doc().elements.length === elements && !added().length);
+      }
+
+      await fresh("select");
+      const two = new DataTransfer(), file = (w: number) => new File([`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${w}"><rect width="${w}" height="${w}"/></svg>`], w + ".svg", { type: "image/svg+xml" });
+      two.items.add(file(50));
+      two.items.add(file(250));
+      over(100, 100).dispatchEvent(new DragEvent("drop", { dataTransfer: two, clientX: at(100, 100).x, clientY: at(100, 100).y, bubbles: true, cancelable: true }));
+      await until(() => added().filter((l) => l.kind === "Frame").length === 2);
+      const files = added().filter((l) => l.kind === "Frame").map((l) => `${parseFloat(l.style.width)} in ${layers.find((f) => f.id === l.parent)?.name ?? "the page"}`).join();
+      ok("of two files dropped together, the one larger than the frame goes onto the page", files === "50 in Left,250 in the page", files);
+      api().undo();
+      await frame();
+      ok("and one undo takes both away", !added().length);
+
+      for (const parent of [null, left]) {
+        await fresh("select");
+        const group = { ...make("Frame", "Group", parent, 20, 20, 60, 60), group: true as const };
+        api().write((d) => ({ ...d, elements: [...d.elements, group] }));
+        api().select([group.id]);
+        await frame();
+        const clip = new DataTransfer();
+        clip.items.add(file(50));
+        board.dispatchEvent(new ClipboardEvent("paste", { clipboardData: clip, bubbles: true, cancelable: true }));
+        const pasted = () => added().find((l) => l.name !== "Group" && !added().some((p) => p.id === l.parent && p.name !== "Group"));
+        await until(() => !!pasted());
+        ok(`an SVG pasted with a group${parent ? " in a frame" : ""} selected doesn't go into the group`, !!pasted() && pasted()!.parent !== group.id);
       }
 
       // One look at the press, however far the pointer goes.

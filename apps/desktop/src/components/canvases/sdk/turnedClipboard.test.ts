@@ -305,6 +305,23 @@ it("draws into the innermost frame under the press, past what covers it, groups 
 it("keeps to the frame under the press wherever the drag ends, and looks for it once", () => {
   let asked = 0;
   const once = () => (asked++ ? [] : [card.id]);
-  expect(drawn("Rectangle", [720, 520], [1400, 900], { ...doc, elements: [card] }, once).layer.parent).toBe(card.id);
+  expect(drawn("Rectangle", [720, 520], [1400, 600], { ...doc, elements: [card] }, once).layer.parent).toBe(card.id);
   expect(asked).toBe(1);
+});
+
+it("puts a layer larger than the frame under the press into one round it with room, else onto the page", () => {
+  const into = (to: number[], elements: Layer[] = [card, fine], hits = [fine, card]) =>
+    drawn("Rectangle", [740, 550], to, { ...doc, elements }, () => hits.map((l) => l.id)).layer.parent;
+  // Fine is 200 by 120 and Card, round it, 300 by 200.
+  expect(into([940, 670])).toBe(fine.id);
+  expect(into([941, 671])).toBe(card.id);
+  expect(into([1041, 751])).toBeNull();
+  expect(into([2000, 600])).toBe(fine.id);
+  expect(into([760, 2000])).toBe(fine.id);
+  // A click has no size of its own.
+  expect(into([740, 550], [{ ...card, style: { ...card.style, width: "30px", height: "30px" } }], [card])).toBe(card.id);
+  // A frame behind the one pressed is not round it, and one not shown at the press is no place either.
+  const behind = make("Frame", "Behind", null, 600, 400, { width: "900px", height: "900px" });
+  expect(into([1041, 751], [behind, card, fine], [fine, card, behind])).toBeNull();
+  expect(into([941, 671], [card, fine], [fine])).toBeNull();
 });

@@ -58,18 +58,16 @@ export function VectorTools({
       const { tool, pointEditing } = latest.current;
       if (!pointEditing && tool !== "Pen" && tool !== "Pencil") return;
       const hit = layerAt(e.target);
-      const host = () => {
-        const parent = api.hostAt(el, e.clientX, e.clientY);
+      const hosts = () => [...api.hostsAt(el, e.clientX, e.clientY), null].map((parent) => {
         const transform = new DOMMatrix();
-        if (parent) {
-          const { origin, turn } = api.insideOf(parent);
-          transform.translateSelf(origin.x, origin.y);
-          if (turn) transform.rotateSelf(turn.angle).scaleSelf(turn.x, turn.y);
-        }
-        return { parent, transform };
-      };
+        if (!parent) return { parent, transform };
+        const { origin, turn } = api.insideOf(parent);
+        transform.translateSelf(origin.x, origin.y);
+        if (turn) transform.rotateSelf(turn.angle).scaleSelf(turn.x, turn.y);
+        return { parent, transform, size: api.sizeOf(parent) };
+      });
       const event = e as unknown as Parameters<VectorControls["down"]>[0];
-      if (controls.current?.down(event, host, hit)) {
+      if (controls.current?.down(event, hosts, hit)) {
         e.stopPropagation();
         e.preventDefault();
       }
