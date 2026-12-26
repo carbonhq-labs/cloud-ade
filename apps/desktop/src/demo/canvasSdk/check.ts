@@ -1288,6 +1288,13 @@ export async function runChecks({
       ok("a shape drawn over the drafted frame is refused, and the notice says why", drew() === layersThen && [...document.querySelectorAll(".cs-notice")].some((n) => n.textContent!.includes("locked until")));
       api().setTool("select");
       await frame();
+      const dropped = new DataTransfer();
+      dropped.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>'], "a.svg", { type: "image/svg+xml" }));
+      document.elementFromPoint(spot.x, spot.y)!.dispatchEvent(new DragEvent("drop", { dataTransfer: dropped, clientX: spot.x, clientY: spot.y, bubbles: true, cancelable: true }));
+      const lands = await until(() => drew() > layersThen), landed = api().view().doc.elements.find((l) => l.id === api().view().selected[0]);
+      ok("a file dropped on it lands on the page beside it", lands && landed?.parent === null, landed?.name);
+      api().undo();
+      ok("and undo takes the file away", await until(() => drew() === layersThen));
       ok("the agent drafts on over the edit", await until(() => on("Title").text === "Drafted more") && on("Note").x > x && onDisk("Note").x > x);
       const edited = on("Note").x;
 
