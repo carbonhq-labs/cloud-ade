@@ -8,7 +8,7 @@ import { ReactFrame } from "./ReactFrame";
 import { createFrameStatuses, FrameStatuses } from "./reactStatus";
 import { segments, spanStyle } from "./textRuns.js";
 import { redrawShadows } from "./pdfShadows";
-import { vectorStrokeOutset } from "./svgExport.js";
+import { pictureRoom } from "./pictureRoom";
 import { VectorShape } from "./VectorShape";
 
 type Selection = { id?: string; layers?: string[]; page?: string; format?: string; scale: number };
@@ -133,11 +133,13 @@ export async function prepare(doc: Document, board: HTMLElement, group: string, 
 
   // Chromium's PDF output loses most of a background clipped to text and paints the rest as a solid
   // box over the glyphs, so a PDF paints a solid text fill as the text's own colour.
-  function printedText(layer: Layer): CSSProperties | undefined {
-    const color = !png && solidTextColor(layer, doc.tokens);
-    // The board clips plain text to its box to match its old gradient paint; PDFs never clipped it.
-    const overflow = resolve(layer.style.overflow, doc.tokens) || "visible";
-    return color ? { color, background: "none", backgroundClip: "border-box", WebkitBackgroundClip: "border-box", overflow } : undefined;
+  function printText(scene: HTMLElement) {
+    for (const el of scene.querySelectorAll<HTMLElement>("[data-layer]")) {
+      const layer = byId.get(el.dataset.layer!)!, color = solidTextColor(layer, doc.tokens);
+      // The board clips plain text to its box to match its old gradient paint; PDFs never clipped it.
+      const overflow = resolve(layer.style.overflow, doc.tokens) || "visible";
+      if (color) Object.assign(el.style, { color, background: "none", backgroundClip: "border-box", WebkitBackgroundClip: "border-box", overflow });
+    }
   }
   const unit = png ? 1 : pxPerPt;
   let width = 0, height = 0, pixels = 0;
@@ -152,7 +154,7 @@ export async function prepare(doc: Document, board: HTMLElement, group: string, 
       else if (layer.video) body = <video src={layer.video} poster={layer.poster} muted preload="auto" style={{width:"100%",height:"100%",objectFit:"contain"}}/>;
       else if (layer.kind === "Text") body = styledText(layer);
       else body = children.get(layer.id)?.map(child => paint(child, usesFlow(layer)));
-      return <div key={layer.id} data-layer={layer.id} style={{ ...boardLayerStyle(layer, doc.tokens, flow), ...printedText(layer), ...fixed }}>{body}</div>;
+      return <div key={layer.id} data-layer={layer.id} data-kind={layer.kind} style={{ ...boardLayerStyle(layer, doc.tokens, flow), ...fixed }}>{body}</div>;
     }
     const hidden = path.some(l => l.style.visibility === "hidden");
     let tree = paint(selected, false, { ...(path.length > 1 && boxes.get(selected.id)), visibility: hidden ? "hidden" : "visible" });
@@ -170,16 +172,22 @@ export async function prepare(doc: Document, board: HTMLElement, group: string, 
     Object.assign(page.style, { position: "relative", overflow: "hidden", contain: "strict", breakAfter: "page" });
     Object.assign(scene.style, { visibility: "hidden", position: "absolute" });
     await mount(scene, onPage(tree), pending);
-    if (!png) redrawShadows(scene);
     const target = scene.querySelector<HTMLElement>(`[data-layer="${CSS.escape(selected.id)}"]`)!;
     const rect = target.getBoundingClientRect(), origin = page.getBoundingClientRect();
-    const outset = vectorStrokeOutset(selected, doc.tokens);
-    width = Math.ceil((rect.width + 2 * outset) * scale);
-    height = Math.ceil((rect.height + 2 * outset) * scale);
+    const room = pictureRoom(scene, target);
+    if (!png) {
+      printText(scene);
+      redrawShadows(scene);
+    }
+    // Whole pixels of room, so the layer itself is drawn as it would be with none.
+    const pixel = (size: number) => Math.ceil(size * scale - 0.02);
+    const left = pixel(room.left), top = pixel(room.top);
+    width = left + (room.right ? pixel(rect.width + room.right) : Math.ceil(rect.width * scale));
+    height = top + (room.bottom ? pixel(rect.height + room.bottom) : Math.ceil(rect.height * scale));
     if (!(width > 0 && height > 0 && width <= 16384 && height <= 16384 && width * height <= 64_000_000)) throw Error("Invalid export dimensions");
     pixels += width * height;
     if (pixels > 256_000_000) throw Error("Export exceeds 256 megapixels. Reduce the scale or export fewer pages.");
-    Object.assign(scene.style, { transformOrigin: "0 0", transform: `scale(${scale * unit}) translate(${origin.x - rect.x + outset}px,${origin.y - rect.y + outset}px)` });
+    Object.assign(scene.style, { transformOrigin: "0 0", transform: `translate(${left * unit}px,${top * unit}px) scale(${scale * unit}) translate(${origin.x - rect.x}px,${origin.y - rect.y}px)` });
     Object.assign(page.style, { width: width * unit + "px", height: height * unit + "px", page: "canvas"+index });
     sheet.sheet!.insertRule(`@page canvas${index} {size:${width}${png ? "px" : "pt"} ${height}${png ? "px" : "pt"};margin:0}`);
   }
