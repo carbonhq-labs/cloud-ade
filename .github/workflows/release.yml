@@ -283,6 +283,10 @@ jobs:
   # Not Authenticode-signed yet, so SmartScreen warns on first run. The
   # updater's own signature still covers in-app updates.
   windows:
+    # A called workflow gets no more than its caller grants.
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/windows.yml
     with:
       release: true
