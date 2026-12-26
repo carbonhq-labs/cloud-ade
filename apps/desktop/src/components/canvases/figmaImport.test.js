@@ -183,12 +183,11 @@ function drawn(node) {
     warnings,
   };
 }
-const exportCut = "PNG and PDF exports of the imported frame cut off the part of its stroke outside it";
 
 it("keeps a child where Figma has it, whichever side of the edge the stroke is on", () => {
   expect(drawn(stroked("INSIDE", 6))).toMatchObject({ strokes: ["Border 6px"], children: [[4, 4]], warnings: [] });
-  expect(drawn(stroked("CENTER", 6))).toMatchObject({ strokes: ["Outline 6px -3px"], children: [[10, 10]], warnings: [exportCut] });
-  expect(drawn(stroked("OUTSIDE", 6))).toMatchObject({ strokes: ["Outline 6px 0px"], children: [[10, 10]], warnings: [exportCut] });
+  expect(drawn(stroked("CENTER", 6))).toMatchObject({ strokes: ["Outline 6px -3px"], children: [[10, 10]], warnings: [] });
+  expect(drawn(stroked("OUTSIDE", 6))).toMatchObject({ strokes: ["Outline 6px 0px"], children: [[10, 10]], warnings: [] });
   // A border is rounded to whole device pixels, which would move the child.
   expect(drawn(stroked("INSIDE", 1.5))).toMatchObject({ strokes: ["Outline 1.5px -1.5px"], children: [[10, 10]] });
   // A border would make this frame 2px high.
@@ -321,7 +320,7 @@ it("keeps a baseline row's auto layout when its center or outside stroke counts"
     children: [at(12 + room, 12 + room, 60, 38), at(82 + room, 17 + room, 40, 40)],
   });
   for (const align of ["CENTER", "OUTSIDE"])
-    expect(drawn(row(align, 6, texts(0)))).toMatchObject({ size: hug, padding: "12px 12px 12px 12px", warnings: [exportCut] });
+    expect(drawn(row(align, 6, texts(0)))).toMatchObject({ size: hug, padding: "12px 12px 12px 12px", warnings: [] });
   // An older file's row still tells along its main axis.
   expect(drawn(row("CENTER", 6, texts(3))).padding).toBe("15px 15px 15px 15px");
 });

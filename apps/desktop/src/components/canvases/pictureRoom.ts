@@ -1,5 +1,5 @@
 import { cornerRadii, parseShadows } from "./pdfShadows";
-import { boxShape, clipped, edgesOf, grown, moved, multiply, pathShape, transformed, type Edges, type Matrix, type Shape } from "./drawnShapes";
+import { boxShape, clipped, edgesOf, grown, hull, moved, multiply, pathShape, transformed, type Edges, type Matrix, type Shape } from "./drawnShapes";
 
 type Place = { x: number; y: number; width: number; height: number };
 
@@ -95,7 +95,7 @@ function linesOf(node: Text) {
  * Where a line's glyphs have ink, from the start of its baseline, with the stroke around them. Drawn
  * to find out: only that tells how far a stroke's mitres reach at a glyph's corners.
  */
-function inkOf(ctx: CanvasRenderingContext2D, text: string, stroke: number): Edges | null {
+function inkOf(ctx: CanvasRenderingContext2D, text: string, stroke: number): Shape | null {
   const { actualBoundingBoxLeft: l, actualBoundingBoxRight: r, actualBoundingBoxAscent: t, actualBoundingBoxDescent: b } = ctx.measureText(text);
   if (!(l + r > 0 && t + b > 0)) return null;
   const pad = 2 * stroke + 2, width = l + r + 2 * pad, height = t + b + 2 * pad;
@@ -111,16 +111,16 @@ function inkOf(ctx: CanvasRenderingContext2D, text: string, stroke: number): Edg
     ctx.lineWidth = stroke;
     ctx.strokeText(text, 0, 0);
   }
-  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height), ink = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
-  for (let i = 3, p = 0; i < data.length; i += 4, p++) {
-    if (data[i] < 32) continue;
-    const x = (p % canvas.width) / zoom - pad - l, y = Math.floor(p / canvas.width) / zoom - pad - t;
-    ink.left = Math.min(ink.left, x);
-    ink.top = Math.min(ink.top, y);
-    ink.right = Math.max(ink.right, x + 1 / zoom);
-    ink.bottom = Math.max(ink.bottom, y + 1 / zoom);
+  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height), sides: [number, number][] = [];
+  for (let row = 0; row < canvas.height; row++) {
+    const at = (x: number) => data[(row * canvas.width + x) * 4 + 3] >= 32;
+    let from = 0, to = canvas.width;
+    while (from < to && !at(from)) from++;
+    if (from === to) continue;
+    while (!at(to - 1)) to--;
+    for (const x of [from, to]) for (const y of [row, row + 1]) sides.push([x / zoom - pad - l, y / zoom - pad - t]);
   }
-  return ink.right > ink.left ? ink : null;
+  return sides.length ? hull(sides) : null;
 }
 
 /**
@@ -151,9 +151,9 @@ function textShapes(el: HTMLElement, place: Place, box: Edges, matters: (shape: 
     const ascent = Math.round(ctx.measureText("M").fontBoundingBoxAscent);
     for (const { text, rect, right } of linesOf(node)) {
       const ink = inkOf(ctx, cased[own.textTransform]?.(text) ?? text, stroke);
-      // A baseline is drawn on a whole pixel, either way from a layout that is not on one.
-      const x = rect.left + dx, y = rect.top + dy + ascent;
-      const parts = ink ? [boxShape({ left: x + ink.left, top: Math.floor(y) + ink.top, right: x + ink.right, bottom: Math.ceil(y) + ink.bottom })] : [];
+      // A baseline is drawn on a whole pixel.
+      const x = rect.left + dx, y = Math.round(rect.top + dy + ascent);
+      const parts = ink ? [moved(ink, x, y)] : [];
       if (own.textDecorationLine !== "none") parts.push(boxShape({ left: x, top: rect.top + dy, right: right + dx, bottom: rect.bottom + dy }));
       for (const part of parts) {
         const shown = free ? part : clipped(part, box);

@@ -21,6 +21,21 @@ export function boxShape({ left, top, right, bottom }: Edges, corners?: Point[])
   ];
 }
 
+export function hull(points: Point[]): Shape {
+  const sorted = [...points].sort((p, q) => p[1] - q[1] || p[0] - q[0]);
+  return [1, -1].flatMap((way) => {
+    const side: Point[] = [];
+    for (const p of sorted) {
+      for (; side.length > 1; side.pop()) {
+        const [a, b] = side.slice(-2);
+        if (((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) * way > 0) break;
+      }
+      side.push(p);
+    }
+    return side.map(([x, y]) => dot(x, y));
+  });
+}
+
 export const grown = (shape: Shape, by: number): Shape => (by ? shape.map((p) => ({ ...p, r: p.r + by })) : shape);
 export const moved = (shape: Shape, x: number, y: number): Shape => shape.map((p) => ({ ...p, x: p.x + x, y: p.y + y }));
 

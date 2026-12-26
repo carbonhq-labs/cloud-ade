@@ -126,7 +126,36 @@ try {
   const lineStroke = run(["effect", "list", line]).data.find(effect => effect.kind === "Stroke");
   run(["effect", "set", line, lineStroke.id, "width", "10px"]);
   const linePng = await readFile(run(["export", line, "--format", "png", "--out", path.join(home, "line.png")]));
-  assert.deepEqual([linePng.readUInt32BE(16), linePng.readUInt32BE(20)], [100, 11]);
+  assert.deepEqual([linePng.readUInt32BE(16), linePng.readUInt32BE(20)], [90, 10]);
+  // A picture grows to hold what is drawn outside the layer, and only then.
+  const drawnSize = async (layer, format = "png", ...more) => {
+    const bytes = await readFile(run(["export", layer, "--format", format, ...more, "--out", path.join(home, "drawn." + format)]));
+    if (format === "png") return [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
+    // Chromium rounds a page to the nearest 1/300 inch.
+    return pdfPages(bytes).flatMap(page => [Math.round(page.width), Math.round(page.height)]);
+  };
+  const holder = id("layer", "add", "Frame", capturePage), badge = id("layer", "add", "Rectangle", capturePage, "--parent", holder);
+  run(["layer", "resize", holder, "100px", "100px"]);
+  run(["layer", "resize", badge, "40px", "40px"]);
+  run(["layer", "move", badge, "80", "30"]);
+  assert.deepEqual(await drawnSize(holder), [100, 100], "a clipping frame holds its child in");
+  const ring = run(["effect", "add", badge, "Outline"]).data.id;
+  run(["effect", "set", badge, ring, "width", "6px"]);
+  assert.deepEqual(await drawnSize(badge), [26, 52], "a clipping frame around the layer hides the rest of it");
+  run(["layer", "style", holder, "overflow", "visible"]);
+  assert.deepEqual(await drawnSize(holder), [126, 100]);
+  assert.deepEqual(await drawnSize(badge), [52, 52]);
+  assert.deepEqual(await drawnSize(badge, "png", "--scale", "3"), [156, 156]);
+  assert.deepEqual(await drawnSize(badge, "pdf"), [52, 52]);
+  const shot = await readFile(run(["screenshot", badge, "--out", path.join(home, "badge.png")]));
+  assert.deepEqual([shot.readUInt32BE(16), shot.readUInt32BE(20)], [52, 52]);
+  const { width: badgeWidth, height: badgeHeight } = run(["layer", "measure", badge]).data;
+  assert.deepEqual([badgeWidth, badgeHeight], [40, 40]);
+  run(["effect", "set", badge, ring, "offset", "-6px"]);
+  assert.deepEqual(await drawnSize(badge), [40, 40], "a stroke inside the edge takes no room");
+  const glow = run(["effect", "add", badge, "Shadow"]).data.id;
+  for (const [field, value] of [["x", "3px"], ["y", "4px"], ["blur", "7px"], ["spread", "6px"]]) run(["effect", "set", badge, glow, field, value]);
+  assert.deepEqual(await drawnSize(badge), [66, 66], "a shadow gets its blur and spread on each side");
   const square = await snapshot(rounded);
   run(["layer", "style", rounded, "borderRadius", "20px"]);
   const uniform = await snapshot(rounded);
