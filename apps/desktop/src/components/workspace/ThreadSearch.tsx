@@ -139,8 +139,8 @@ export function ThreadSearch(props: Props) {
   items.push(
     { group: "Actions", label: "New Thread", icon: <SquarePen />, keywords: "task", run: () => onNew("") },
     { group: "Actions", label: "New Atom", icon: <AtomIcon />, run: () => props.onAtom(null) },
-    { group: "Actions", label: "Open Board", icon: <MessagesSquare />, run: props.onBoard },
   );
+  if (props.onBoard) items.push({ group: "Actions", label: "Open Board", icon: <MessagesSquare />, run: props.onBoard });
   if (props.pages) {
     items.push(
       { group: "Actions", label: "Open Home", icon: <House />, run: props.pages.home },

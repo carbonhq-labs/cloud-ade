@@ -82,6 +82,10 @@ pub struct AppSettings {
     /// reads the cap when a page loads, so it must be set before the frontend is.
     #[serde(default)]
     pub high_refresh_rate: bool,
+    /// Settings → Experiments' Board. Here because the server runs Board, a headless
+    /// one included.
+    #[serde(default)]
+    pub board_enabled: bool,
     /// Settings → Threads. Here because the server titles, archives and starts
     /// crew members, a headless one included.
     #[serde(default)]
@@ -275,6 +279,7 @@ impl Default for AppSettings {
             pages_enabled: true,
             pr_feedback: PrFeedback::default(),
             high_refresh_rate: false,
+            board_enabled: false,
             threads: ThreadSettings::default(),
             idle_archive_since: None,
         }
@@ -447,6 +452,7 @@ mod tests {
             read_agent_records: Some(true),
             pr_feedback: PrFeedback { bots: true, bot_list: vec!["coderabbitai".into()], ..PrFeedback::default() },
             high_refresh_rate: true,
+            board_enabled: true,
             threads: ThreadSettings { archive_days: 7, crew_limit: 3, ..ThreadSettings::default() },
             idle_archive_since: Some("2026-12-23T10:00:00Z".into()),
         };

@@ -73,7 +73,7 @@ export default function ProfilePage({ profile, onSave, onClose, rail, navigation
           }}>
           <DialogHeader>
             <DialogTitle>Edit profile</DialogTitle>
-            <DialogDescription>Shown on Board and in every Carbon app using this server.</DialogDescription>
+            <DialogDescription>Shown in every Carbon app using this server.</DialogDescription>
           </DialogHeader>
           {editing && <ProfileEditor profile={profile} onCancel={() => setEditing(false)} onSave={async next => {
             const opening = opened.current;

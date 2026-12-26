@@ -113,6 +113,14 @@ fn runtime() -> std::sync::MutexGuard<'static, Runtime> {
     RUNTIME.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Leaves what was posted while Board was off unread by the Atoms.
+pub(crate) async fn skip_missed() -> Result<()> {
+    match CURSORS.get() {
+        Some(cursors) => cursors.skip_missed().await,
+        None => Ok(()),
+    }
+}
+
 /// The panel's word on one Atom.
 pub(crate) fn live(atom: &str) -> Live {
     runtime().live.get(atom).cloned().unwrap_or(Live { state: "off", detail: None })
@@ -127,7 +135,7 @@ pub(super) fn start(service: &'static Service) {
         loop {
             supervise(service).await;
             // Carbon Board may start after the Atoms; look again soon until it is up.
-            let wait = if backend().is_some() { 60 } else { 5 };
+            let wait = if backend().is_some() || crate::board::is_off() { 60 } else { 5 };
             tokio::select! {
                 _ = RECONCILE.notified() => {}
                 _ = tokio::time::sleep(Duration::from_secs(wait)) => {}
@@ -461,6 +469,9 @@ struct Position {
     cursor: Option<String>,
     #[serde(default)]
     handled: VecDeque<String>,
+    /// Begin at the head, whatever point the follow was registered at: Board was off since.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    from_head: bool,
 }
 
 impl Cursors {
@@ -485,11 +496,23 @@ impl Cursors {
         }
         let position = state.follows.entry(key.to_owned()).or_default();
         position.cursor = Some(cursor.to_owned());
+        position.from_head = false;
         if let Some(id) = handled {
             position.handled.push_back(id.to_owned());
             while position.handled.len() > HANDLED_CAP {
                 position.handled.pop_front();
             }
+        }
+        crate::store::write_private_atomic(&self.path, &serde_json::to_vec(&*state)?)?;
+        Ok(())
+    }
+
+    /// Has every listener start again at its board's head.
+    async fn skip_missed(&self) -> Result<()> {
+        let mut state = self.state.lock().await;
+        for position in state.follows.values_mut() {
+            position.cursor = None;
+            position.from_head = true;
         }
         crate::store::write_private_atomic(&self.path, &serde_json::to_vec(&*state)?)?;
         Ok(())
@@ -721,6 +744,9 @@ async fn prospective_channel(backend: &dyn Board, subjects: &[Subject], name: &s
 
 /// Capture the shared log position before saving a follow, so the first post cannot race the listener.
 pub(super) async fn shared_follow_point(channel: &str) -> Result<Option<super::FollowFrom>> {
+    if crate::board::is_off() {
+        return Ok(None);
+    }
     let Some(board) = crate::board::backend::organization::for_channel(channel) else { return Ok(None) };
     ensure!(board.channel_exists(channel).await?, "This channel is unavailable.");
     Ok(Some(super::FollowFrom { generation: board.generation().await?, after: board.head().await?.parse()? }))
@@ -795,11 +821,12 @@ async fn follow_once(service: &'static Service, backend: &dyn Board, me: &Me, on
 /// A post landing between the Atom's save and the listener's start is then
 /// read, and a channel's history before any follow never is.
 async fn start_cursor(cursors: &Cursors, backend: &dyn Board, on: &str, key: &str, floor: Option<u64>) -> Result<String> {
-    if let Some(cursor) = cursors.position(on, key).await.cursor {
+    let position = cursors.position(on, key).await;
+    if let Some(cursor) = position.cursor {
         return Ok(cursor);
     }
     let head = backend.head().await?;
-    let start = match (floor, head.parse::<u64>()) {
+    let start = match (floor.filter(|_| !position.from_head), head.parse::<u64>()) {
         (Some(floor), Ok(head)) if floor < head => floor.to_string(),
         _ => head,
     };
@@ -1485,7 +1512,7 @@ fn pairs(labels: &[String]) -> Result<std::collections::BTreeMap<String, String>
 /// `carbon board …` uses the caller's Board identity without handing out credentials.
 pub(crate) async fn request(request: carbon_proto::BoardRequest) -> Result<Value> {
     let service = super::service()?;
-    let backend = backend().context("Carbon Board is off on this server.")?;
+    let backend = crate::board::board()?;
     if let carbon_proto::BoardAction::Scope = request.action {
         // Exceptions only for a caller the kernel shows running under the session it
         // names; anyone else gets Carbon's data refused whole.
@@ -2339,6 +2366,12 @@ mod tests {
 
         // A listener with a saved cursor on this log keeps it.
         assert_eq!(start_cursor(&cursors, b, ON, &key, Some(0)).await.unwrap(), start);
+        // Board off and on again skips to the head, even past where the follow was registered.
+        cursors.skip_missed().await.unwrap();
+        let cursors = Cursors::load(s.dir.join("atom-cursors.json"));
+        let resumed = start_cursor(&cursors, b, ON, &key, floor).await.unwrap();
+        assert_eq!(resumed, b.head().await.unwrap());
+        assert!(tail(b, "dev", &resumed).await.is_empty());
         // No follow registered on this log: the head, as before.
         assert_eq!(registered_floor(&subjects[2..], &follow, generation.as_deref()), None);
     }

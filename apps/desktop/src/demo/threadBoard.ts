@@ -48,6 +48,8 @@ export function boardCommand(cmd: string, args: Record<string, unknown>) {
       profile = { name: String(args.name).trim(), avatar: typeof args.avatar === "string" ? args.avatar : null };
       changed();
       return profile;
+    case "board_enabled": return true;
+    case "board_set_enabled": return null;
     case "board_status": return { on: true, url: null, channels: channels.length, following: 0, working: 0, tokens: [] };
     case "board_channel": return { channel: args.channel, exists: channels.some(c => c.path === args.channel),
       private: true, others: [], allowed: true };

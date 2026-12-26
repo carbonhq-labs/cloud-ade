@@ -192,20 +192,22 @@ pub(super) fn start(home: PathBuf) {
             let next = tokio::select! {
                 next = rx.recv() => next,
                 _ = tick.tick() => {
-                    if let Some(board) = super::board::backend() {
+                    if let Ok(board) = crate::board::kept_board() {
                         publish_all(board.as_ref()).await;
                     }
                     continue;
                 }
             };
             let Some((event, value)) = next else { return };
-            let Some(board) = super::board::backend() else { continue };
+            let Ok(board) = crate::board::kept_board() else { continue };
             if event == ANSWERED {
                 finish(board.as_ref(), str_of(&value, "message"), Outcome::of(&value)).await;
                 continue;
             }
             let Ok(service) = super::service() else { continue };
-            let subjects = super::subjects(service).await;
+            // With Board off no Atom has a channel to post a card in, while the cards
+            // already up still settle, or they would come back asking for nothing.
+            let subjects = if crate::board::is_off() { vec![] } else { super::subjects(service).await };
             let ctx = Ctx { board: board.as_ref(), subjects: &subjects, on: super::board::ON };
             let origin = match value["sessionId"].as_str() {
                 Some(session) if opens(&event, &value) => origin(session).await,
@@ -973,7 +975,7 @@ pub(crate) fn board_ask_plan(session: &str) -> Option<String> {
 
 /// Answers a card from the app's Board view, which writes as the user.
 pub(crate) async fn board_answer_ask(id: String, option_id: Option<String>, answers: Option<HashMap<String, String>>, deny_secret: Option<bool>) -> Result<Answered> {
-    let board = super::board::backend().ok_or_else(|| anyhow::anyhow!("Carbon Board is off."))?;
+    let board = crate::board::board()?;
     let given = match (option_id, answers, deny_secret) {
         (Some(id), None, _) => Answer::Option(id),
         (None, Some(answers), _) => Answer::Questions(answers),

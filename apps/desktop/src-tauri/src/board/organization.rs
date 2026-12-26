@@ -82,6 +82,10 @@ fn select_at(args: Value, endpoint: &str) -> Result<()> {
         tokio::spawn(async move {
             let mut last = None;
             while board.current() {
+                if crate::board::is_off() {
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    continue;
+                }
                 let revision = board.head().await.ok();
                 if revision != last {
                     changed();
@@ -412,6 +416,9 @@ pub(crate) async fn route(command: &str, args: &Value) -> Option<Result<Value>> 
     ) {
         return None;
     }
+    if crate::board::is_off() {
+        return None;
+    }
     let board = active();
     if let Some(scope) = args["boardScope"].as_str() {
         if board.as_ref().map(Organization::scope).as_deref().unwrap_or("") != scope {
@@ -462,7 +469,7 @@ mod tests {
         let data: Value = serde_json::from_str(&lines.next_line().await?.context("Cloud did not start.")?)?;
         let endpoint = data["endpoint"].as_str().unwrap();
         let sink = crate::sink::Sink::new(|_, _| {});
-        crate::board::start(&home, sink.clone()).await?;
+        crate::board::start(&home, sink.clone(), true).await?;
         crate::atoms::start(&home, sink).await?;
         let local = crate::board::board()?;
         local.create_private_channel("general").await?;

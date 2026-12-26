@@ -61,7 +61,8 @@ export type PreviewSearchProps = {
   onUnread: (id: string) => void;
   onAtom: (item: SessionIndexItem | null) => void;
   pages?: { home: () => void; design: () => void; issues: () => void; spaces?: () => void };
-  onBoard: () => void;
+  /// Absent while Board is off.
+  onBoard?: () => void;
   onAutomations: (id?: string) => void;
   onSettings: (tab: SettingsTab) => void;
   onError: (error: string) => void;

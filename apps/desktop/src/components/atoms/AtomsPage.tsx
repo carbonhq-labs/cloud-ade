@@ -35,6 +35,7 @@ import { invoke, LOCAL } from "@/lib/transport";
 
 export type AtomsPageProps = {
   sidebarCollapsed: boolean;
+  /// The Board's own list. Left out while Board is off.
   boardSections?: ReactNode;
   boardCurrentAtomId?: string;
   detailsOpen: boolean;
@@ -96,7 +97,7 @@ export default function AtomsPage({ active = true, fullView = false, mainHost, b
   boardActive?: boolean;
 }) {
   const workspace = useWorkspacePreview();
-  const preview = workspace && (workspace.demo || boardActive);
+  const preview = workspace && !!props.boardSections && (workspace.demo || boardActive);
   const { inventory, error, selectedId } = props;
   const selected = rosterOf(props).find((row) => row.atom.id === selectedId);
   const [creating, setCreating] = useState(false);

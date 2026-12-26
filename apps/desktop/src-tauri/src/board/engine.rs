@@ -425,6 +425,11 @@ impl State {
                     c.since = index;
                 }
             }
+            "channel.extended" => {
+                if let Some(a) = self.channels.get_mut(p["channel"].as_str().unwrap_or_default()).and_then(|c| c.archived.as_mut()) {
+                    a.purge_at = str_of(p, "purgeAt");
+                }
+            }
             "channel.restored" => {
                 if let Some(c) = self.channels.get_mut(p["channel"].as_str().unwrap_or_default()) {
                     c.archived = None;

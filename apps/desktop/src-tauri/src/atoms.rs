@@ -1278,7 +1278,7 @@ pub(crate) async fn delete(id: String) -> Result<(), Fail> {
     // First, or the delete takes every hidden session it started with it.
     store::detach_children(&atom.session_id).await?;
     session::manager().delete(&atom.session_id).await?;
-    remove_atom(service, crate::board::engine().as_deref(), &id).await?;
+    remove_atom(service, crate::board::kept_engine().as_deref(), &id).await?;
     Ok(())
 }
 

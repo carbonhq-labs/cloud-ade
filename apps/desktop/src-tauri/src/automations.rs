@@ -397,9 +397,7 @@ impl State {
         }
         if resuming && a.spec.board.is_some() {
             // A pause means what was posted meanwhile is not this automation's.
-            let board = a.board.get_or_insert_default();
-            board.cursor = None;
-            board.organization_cursors.clear();
+            a.board.get_or_insert_default().rewind();
             return Ok(());
         }
         if resuming {
@@ -739,6 +737,9 @@ impl Service {
 
     /// Starts the next queued Board message, if the automation is free.
     async fn launch_queued(&self, id: &str) {
+        if crate::board::is_off() {
+            return;
+        }
         match self.update(|s| s.next_queued(id, Utc::now())).await {
             Ok(Some(job)) => launch(job, self.sink.clone()),
             Ok(None) => {}
@@ -1219,6 +1220,20 @@ pub(crate) async fn subscriptions() -> Vec<Subscription> {
         .collect()
 }
 
+/// Has every Board automation start again at its board's head, as `enable` does for
+/// one: what was posted while Board was off is not theirs.
+pub(crate) async fn skip_missed() -> Result<()> {
+    let Some(service) = SERVICE.get() else { return Ok(()) };
+    service
+        .update(|s| {
+            for board in s.automations.iter_mut().filter_map(|a| a.board.as_mut()) {
+                board.rewind();
+            }
+            Ok(())
+        })
+        .await
+}
+
 /// Resume queued messages only once their original Board is active again.
 pub(crate) async fn resume_board_queue() {
     let Some(service) = SERVICE.get() else { return };
@@ -1251,6 +1266,12 @@ impl BoardState {
         } else {
             self.cursor = Some(cursor.into());
         }
+    }
+
+    /// Forgets every place, so the next listener starts at the head.
+    fn rewind(&mut self) {
+        self.cursor = None;
+        self.organization_cursors.clear();
     }
 
     fn position(&self, scope: Option<&str>) -> Option<String> {
