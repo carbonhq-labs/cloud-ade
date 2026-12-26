@@ -2,7 +2,7 @@ import { importHtml } from "./htmlImport.js";
 import sansFaces from "../../assets/fonts/carbon-sans.css?inline";
 import legacySansFaces from "@fontsource-variable/geist/index.css?inline";
 import monoFaces from "@fontsource-variable/geist-mono/index.css?inline";
-import { boardLayerStyle, degrees, localCssValue, readDocument, usesFlow } from "./document";
+import { boardLayerStyle, degrees, localCssValue, readDocument, resolve, usesFlow } from "./document";
 import { checkCanvasImportSize } from "./canvasSave";
 import { maybeLayerDamage, openDocument } from "./openable";
 import { batch } from "./batch.js";
@@ -14,8 +14,9 @@ import { pencilFit } from "./pencilFit";
 import { dragHandle, drawnVector, editablePaths, editedLayer, split, sub, togglePoint, translate } from "./vectorEdit";
 import { mergeDraft } from "./draftMerge";
 import { editLayer } from "./layerEdit";
+import { layouts, movedUnseen } from "./layerMove";
 import { wrapSelection } from "./layerSelection";
-import { fitPaths } from "./sdk/doc";
+import { fitPaths, reparent, subtree } from "./sdk/doc";
 import { flipSelection } from "./sdk/transform";
 import { giveRoom, measureExport, measureSvg } from "./measureExport";
 import { exportCode, fillImage } from "./codeExport";
@@ -145,9 +146,16 @@ function effectEdit(doc, a) {
  * measures as nothing. Refuse when one could change the answer, rather than report zero.
  */
 function validateMeasurement(doc, requested, exporting) {
-  const hugs = l => l.kind === "React" && ["width", "height"].some(axis => sizingOf(l, axis) === "hug");
+  const layers = new Map(doc.elements.map(l => [l.id, l]));
+  const size = (l, axis) => resolve(l.style[axis], doc.tokens) ?? "";
+  // A percentage of an auto layout that hugs leaves the layer its content's size too.
+  const open = (l, axis) => sizingOf({ style: { [axis]: size(l, axis) } }, axis) === "hug" || shares(l, axis);
+  const shares = (l, axis) => {
+    const parent = size(l, axis).includes("%") && layers.get(l.parent);
+    return !!parent && usesFlow(parent) && open(parent, axis);
+  };
+  const hugs = l => l.kind === "React" && ["width", "height"].some(axis => open(l, axis));
   if (doc.elements.some(hugs)) {
-    const layers = new Map(doc.elements.map(l => [l.id, l]));
     const children = new Map();
     for (const l of doc.elements) {
       if (!children.has(l.parent)) children.set(l.parent, []);
@@ -162,7 +170,7 @@ function validateMeasurement(doc, requested, exporting) {
     for (const l of exported) for (const child of children.get(l.id) ?? []) exported.add(child);
     for (const l of exported) pending.add(l);
     for (const l of pending) {
-      if (hugs(l)) throw Error(`"${l.name}" is a React layer that hugs its content, which only the open board can measure. Give it a fixed size with layer resize first.`);
+      if (hugs(l)) throw Error(`"${l.name}" is a React layer that ${["width", "height"].some(axis => shares(l, axis)) ? "is sized in % of a frame that hugs" : "hugs its content"}, which only the open board can measure. Give it a fixed size with layer resize first.`);
       if (usesFlow(l)) for (const child of children.get(l.id) ?? []) pending.add(child);
     }
   }
@@ -182,6 +190,33 @@ function wrap(doc, a, board) {
   const wrapped = wrapSelection(doc, layers[0].page, ids, board, a.op === "group" ? "Group" : "Frame",
     () => validateMeasurement(doc, layers, false));
   return { doc: fitPaths(wrapped.doc, doc), data: { ids: wrapped.ids } };
+}
+
+/** An edit whose answer only a browser can measure, met where there is none. */
+class NeedsBoard extends Error {}
+
+/** The layers list's own move, or a raw position where the agent gives one. */
+function moveTo(doc, a, board) {
+  const layer = selected(doc, a.id), id = a.parent;
+  const parent = id && selected(doc, id);
+  if (parent) {
+    requireValue(parent.kind === "Frame", `"${parent.name}" is a ${parent.kind} layer. Choose a frame.`);
+    requireValue(parent.page === layer.page, `"${parent.name}" is on another page. Choose a frame on the layer's own page.`);
+    requireValue(!subtree(doc, [layer.id]).has(id), "A layer can't go inside itself. Choose a frame outside it.");
+  }
+  requireValue((a.x == null) === (a.y == null), "Give both x and y, or neither to keep the layer in place.");
+  if (a.x != null) {
+    const placed = { ...layer, x: a.x, y: a.y };
+    if (id === layer.parent) return { doc: editLayer(doc, layer, () => placed), data: { id: layer.id } };
+    return { doc: reparent(doc, layer.id, id, Infinity, placed), data: { id: layer.id } };
+  }
+  const lay = board && layouts(layer.id, id, board, () => undefined);
+  const next = movedUnseen(doc, layer.id, id, drawn => {
+    if (!lay) throw new NeedsBoard("Only a browser can measure this move.");
+    validateMeasurement(drawn, drawn.elements.filter(l => l.id === layer.id || l.id === id), false);
+    return lay(drawn);
+  });
+  return { doc: next, data: { id: layer.id } };
 }
 
 function apply(doc, command, input, board) {
@@ -222,6 +257,7 @@ function apply(doc, command, input, board) {
   if (group !== "layer" && !(group === "export-svg" && board)) return edit(doc, command, input);
   if (["shape","pen","pencil"].includes(a.op)) return draw(doc, a);
   if (["group","frame"].includes(a.op)) return wrap(doc, a, board);
+  if (a.op === "parent") return moveTo(doc, a, board);
   const handled = ["measure", "points", "point", "shape-count", "fill-rule", "flip", "rotate", "align", "flow", "padding", "gap", "layout-align", "sizing", "colors", "color-opacity", "radius", "replace-color"];
   if (group !== "export-svg" && !handled.includes(a.op)) return edit(doc, command, input);
 
@@ -358,6 +394,7 @@ function runSound(raw, command, input) {
     try {
       outcome = one(doc, command, input);
     } catch (error) {
+      if (error instanceof NeedsBoard) throw error;
       step = edits.throw(error);
       continue;
     }
@@ -403,7 +440,7 @@ async function renderEdit(doc, command, input, board) {
 async function renderOne(doc, command, input, board) {
   const { group, args } = command;
   // measureExport reads synchronously, so its first layout must already have the app's webfonts.
-  const geometry = ["styles", "export-svg"].includes(group) || ["measure", "align", "sizing", "flow", "media", "group", "frame"].includes(args.op);
+  const geometry = ["styles", "export-svg"].includes(group) || ["measure", "align", "sizing", "flow", "media", "group", "frame"].includes(args.op) || (args.op === "parent" && args.x == null);
   if (geometry) await loadBoardFonts(doc);
   if (group === "layer" && args.op === "html") return { doc, data: { ids: importHtml(doc, args) } };
   if (group === "layer" && args.op === "media") {
@@ -437,11 +474,17 @@ function retry(error, raw, attempt) {
   return reply instanceof Promise ? reply.then(said) : said(reply);
 }
 
+/** Answers `measure` alone where an edit needs the board, for the server to ask `render` instead. */
 export function run(raw, ...rest) {
   try {
-    return runSound(raw, ...rest);
+    try {
+      return runSound(raw, ...rest);
+    } catch (error) {
+      return retry(error, raw, sound => runSound(sound, ...rest));
+    }
   } catch (error) {
-    return retry(error, raw, sound => runSound(sound, ...rest));
+    if (error instanceof NeedsBoard) return JSON.stringify({ data: null, measure: true });
+    throw error;
   }
 }
 

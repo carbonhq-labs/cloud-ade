@@ -1681,13 +1681,13 @@ var CanvasAgent = (function(exports) {
 		mm: 96 / 25.4,
 		cm: 96 / 2.54
 	};
-	function length$2(s, fallback = 0) {
+	function length$3(s, fallback = 0) {
 		const m = String(s).trim().match(/^([+-]?(?:\d*\.\d+|\d+\.?\d*)(?:e[+-]?\d+)?)(px|pt|pc|mm|cm|in)?$/i);
 		return m ? Number(m[1]) * units[m[2] ?? ""] : fallback;
 	}
 	function viewport(a) {
 		const [x, y, w, h] = numbers(a.viewBox);
-		const width = length$2(a.width, w), height = length$2(a.height, h);
+		const width = length$3(a.width, w), height = length$3(a.height, h);
 		if (!(w > 0 && h > 0)) return {
 			width,
 			height,
@@ -1714,7 +1714,7 @@ var CanvasAgent = (function(exports) {
 		};
 	}
 	function shape(tag, a) {
-		const n = (k) => length$2(a[k]);
+		const n = (k) => length$3(a[k]);
 		switch (tag) {
 			case "path": return a.d;
 			case "line": return `M${n("x1")} ${n("y1")} L${n("x2")} ${n("y2")}`;
@@ -1729,7 +1729,7 @@ var CanvasAgent = (function(exports) {
 			case "rect": {
 				const x = n("x"), y = n("y"), w = n("width"), h = n("height");
 				if (w <= 0 || h <= 0) break;
-				const rx = Math.min(w / 2, length$2(a.rx, n("ry"))), ry = Math.min(h / 2, length$2(a.ry, n("rx")));
+				const rx = Math.min(w / 2, length$3(a.rx, n("ry"))), ry = Math.min(h / 2, length$3(a.ry, n("rx")));
 				if (!(rx > 0 && ry > 0)) return `M${x} ${y} h${w} v${h} h${-w} Z`;
 				const arc = `a${rx} ${ry} 0 0 1`;
 				return `M${x + rx} ${y} h${w - 2 * rx} ${arc} ${rx} ${ry} v${h - 2 * ry} ${arc} ${-rx} ${ry} h${2 * rx - w} ${arc} ${-rx} ${-ry} v${2 * ry - h} ${arc} ${rx} ${-ry} Z`;
@@ -2008,7 +2008,7 @@ var CanvasAgent = (function(exports) {
 				const ref = a.href ?? a["xlink:href"];
 				const target = ref?.startsWith("#") && ids.get(ref.slice(1));
 				if (target) {
-					let place = translate$1(length$2(a.x), length$2(a.y));
+					let place = translate$1(length$3(a.x), length$3(a.y));
 					if (target.tag === "symbol") place = compose(place, viewport({
 						...target.a,
 						...a
@@ -2023,7 +2023,7 @@ var CanvasAgent = (function(exports) {
 				"g",
 				"a"
 			].includes(tag)) {
-				if (tag === "svg") m = compose(m, compose(node === root ? identity : translate$1(length$2(a.x), length$2(a.y)), viewport(a).m));
+				if (tag === "svg") m = compose(m, compose(node === root ? identity : translate$1(length$3(a.x), length$3(a.y)), viewport(a).m));
 				for (const child of node.children) visit(child, m, s, alpha, depth + 1);
 				return;
 			}
@@ -2031,13 +2031,13 @@ var CanvasAgent = (function(exports) {
 			if (tag === "text") {
 				if (layers.length > 5e3) throw Error("SVG exceeds 5 000 shapes.");
 				if (m[0] !== 1 || m[1] !== 0 || m[2] !== 0 || m[3] !== 1) dropped.add("text transform");
-				if ([a.x, a.y].some((v) => v && !Number.isFinite(length$2(v, NaN))) || [
+				if ([a.x, a.y].some((v) => v && !Number.isFinite(length$3(v, NaN))) || [
 					a.dx,
 					a.dy,
 					a.rotate
 				].some((v) => v !== void 0)) dropped.add("text positioning");
-				const fontSize = length$2(s["font-size"], 16);
-				const x = length$2(a.x), y = length$2(a.y) - (a.y === void 0 ? 0 : fontSize);
+				const fontSize = length$3(s["font-size"], 16);
+				const x = length$3(a.x), y = length$3(a.y) - (a.y === void 0 ? 0 : fontSize);
 				const layer = newLayer("Text", page, frame.id, m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]);
 				layer.text = "";
 				layer.style.opacity = pct(alpha);
@@ -2049,7 +2049,7 @@ var CanvasAgent = (function(exports) {
 						const value = fields[key === "color" ? "fill" : key.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())];
 						if (value && localCssValue(value) && !/[;{}]/.test(value)) style[key] = ["fontSize", "letterSpacing"].includes(key) && /^-?[\d.]+$/.test(value) ? value + "px" : value;
 					}
-					if (!style.WebkitTextStroke && fields.stroke && fields.stroke !== "none" && localCssValue(fields.stroke)) style.WebkitTextStroke = length$2(fields["stroke-width"], 1) + "px " + color$1(fields.stroke);
+					if (!style.WebkitTextStroke && fields.stroke && fields.stroke !== "none" && localCssValue(fields.stroke)) style.WebkitTextStroke = length$3(fields["stroke-width"], 1) + "px " + color$1(fields.stroke);
 					const fill = paintRef(fields.fill);
 					if (fill?.type === "Linear" && fill.stops.length === 2) {
 						const [first, last] = fill.stops;
@@ -2143,7 +2143,7 @@ var CanvasAgent = (function(exports) {
 					let dx = coord(v.x2, 1) - coord(v.x1, 0), dy = coord(v.y2, 0) - coord(v.y1, 0);
 					if (v.gradientUnits === "userSpaceOnUse") {
 						const vb = numbers(root.a.viewBox);
-						const dimension = (n, k, defaultValue) => n?.endsWith("%") || n == null ? coord(n, defaultValue) * (vb[k === 0 ? 2 : 3] || (k === 0 ? view.width : view.height) || 1) : length$2(n);
+						const dimension = (n, k, defaultValue) => n?.endsWith("%") || n == null ? coord(n, defaultValue) * (vb[k === 0 ? 2 : 3] || (k === 0 ? view.width : view.height) || 1) : length$3(n);
 						dx = dimension(v.x2, 0, 1) - dimension(v.x1, 0, 0);
 						dy = dimension(v.y2, 1, 0) - dimension(v.y1, 1, 0);
 					}
@@ -2169,7 +2169,7 @@ var CanvasAgent = (function(exports) {
 				const first = paintRef(s.stroke)?.stops[0];
 				Object.assign(stroke.fields, {
 					color: paintColor(first?.color ?? s.stroke, s["stroke-opacity"], s.color),
-					width: Math.max(0, length$2(s["stroke-width"], 1) * scale) + "px",
+					width: Math.max(0, length$3(s["stroke-width"], 1) * scale) + "px",
 					cap: ["round", "square"].includes(s["stroke-linecap"]) ? s["stroke-linecap"] : "butt",
 					join: ["round", "bevel"].includes(s["stroke-linejoin"]) ? s["stroke-linejoin"] : "miter",
 					dash: numbers(s["stroke-dasharray"]).map((n) => Number((Math.max(0, n) * scale).toFixed(3))).join(" ")
@@ -2828,7 +2828,7 @@ var CanvasAgent = (function(exports) {
 		"justifyItems"
 	]);
 	var lengthPattern = /^-?(?:\d*\.)?\d+(?:px|em|rem|%|pt|vw|vh)?$/i;
-	var borderStyles = /* @__PURE__ */ new Set([
+	var borderStyles$1 = /* @__PURE__ */ new Set([
 		"none",
 		"hidden",
 		"dotted",
@@ -3072,7 +3072,7 @@ var CanvasAgent = (function(exports) {
 		function line(value, kind, extra = {}) {
 			const effect = newEffect(kind);
 			const parts = splitTop(value, " ");
-			const width = parts.find((p) => isLength(p)), style = parts.find((p) => borderStyles.has(p.toLowerCase()));
+			const width = parts.find((p) => isLength(p)), style = parts.find((p) => borderStyles$1.has(p.toLowerCase()));
 			const rest = parts.filter((p) => p !== width && p !== style);
 			Object.assign(effect.fields, {
 				width: field(width ?? "1px"),
@@ -4296,7 +4296,7 @@ var CanvasAgent = (function(exports) {
 	}
 	//#endregion
 	//#region src/components/canvases/svgLayout.js
-	function length$1(value, basis, fallback = 0) {
+	function length$2(value, basis, fallback = 0) {
 		const match = /^(-?(?:\d+\.?\d*|\.\d+))(px|%|rem)?$/.exec(value ?? "");
 		if (!match) return fallback;
 		const n = Number(match[1]);
@@ -4318,7 +4318,7 @@ var CanvasAgent = (function(exports) {
 			"Left"
 		].map((side, i) => {
 			const border = frame.effects.find((e) => e.enabled && e.kind === "Border" && (!e.fields.sides || e.fields.sides === "All" || e.fields.sides === side));
-			return length$1(padding[i], basis) + (border ? length$1(resolve(border.fields.width), 0) : 0);
+			return length$2(padding[i], basis) + (border ? length$2(resolve(border.fields.width), 0) : 0);
 		});
 	}
 	function aligned(value, space, reversed = false) {
@@ -4378,8 +4378,8 @@ var CanvasAgent = (function(exports) {
 		}
 		function size(layer, parentWidth, parentHeight) {
 			const style = styleOf(layer);
-			let width = length$1(style.width, parentWidth, NaN);
-			let height = length$1(style.height, parentHeight, NaN);
+			let width = length$2(style.width, parentWidth, NaN);
+			let height = length$2(style.height, parentHeight, NaN);
 			if (Number.isFinite(width) && Number.isFinite(height)) return {
 				width,
 				height
@@ -4392,7 +4392,7 @@ var CanvasAgent = (function(exports) {
 			if (flow) {
 				const [t, r, b, l] = insets(layer, style, parentWidth, resolve);
 				const [rowGap, colGap = rowGap] = (style.gap || "0").trim().split(/\s+/);
-				const gx = length$1(colGap, width) || 0, gy = length$1(rowGap, height) || 0;
+				const gx = length$2(colGap, width) || 0, gy = length$2(rowGap, height) || 0;
 				const measures = kids.map((child) => size(child, null, null));
 				if (flow === "grid") {
 					const cols = columns(style);
@@ -4412,8 +4412,8 @@ var CanvasAgent = (function(exports) {
 					if (!Number.isFinite(height)) height = t + b + (row ? cross : main);
 				}
 			} else {
-				const font = length$1(style.fontSize, 16, 16);
-				const leading = /^[\d.]+$/.test(style.lineHeight) ? font * Number(style.lineHeight) : length$1(style.lineHeight, font, font * 1.4);
+				const font = length$2(style.fontSize, 16, 16);
+				const leading = /^[\d.]+$/.test(style.lineHeight) ? font * Number(style.lineHeight) : length$2(style.lineHeight, font, font * 1.4);
 				const [t, r, b, l] = insets(layer, style, parentWidth, resolve);
 				const lines = layer.kind === "Text" ? layer.text.split("\n") : [];
 				if (!Number.isFinite(width)) width = l + r + lines.reduce((longest, line) => Math.max(longest, line.length * font * .5), 0);
@@ -4452,7 +4452,7 @@ var CanvasAgent = (function(exports) {
 			const [top, right, bottom, left] = insets(layer, style, containingWidth, resolve);
 			const width = Math.max(0, box.width - left - right), height = Math.max(0, box.height - top - bottom);
 			const [rowGap, colGap = rowGap] = (style.gap || "0").trim().split(/\s+/);
-			const gx = length$1(colGap, width), gy = length$1(rowGap, height);
+			const gx = length$2(colGap, width), gy = length$2(rowGap, height);
 			if (flow === "grid") {
 				const cols = columns(style);
 				const track = Math.max(0, (width - (cols - 1) * gx) / cols);
@@ -30153,6 +30153,17 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			elements
 		} : next;
 	}
+	function subtree$1(doc, ids) {
+		const out = new Set(ids);
+		for (let grew = true; grew;) {
+			grew = false;
+			for (const l of doc.elements) if (l.parent && out.has(l.parent) && !out.has(l.id)) {
+				out.add(l.id);
+				grew = true;
+			}
+		}
+		return out;
+	}
 	/**
 	* Restacks layers among their siblings, each with its children; later siblings paint in front. A step
 	* passes one unchosen sibling, so layers chosen together keep their own order. Answers `doc` itself
@@ -30203,6 +30214,26 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		const step = to === "forward" ? 1 : -1;
 		for (let i = to === "forward" ? out.length - 2 : 1; out[i]; i -= step) if (chosen(out[i]) && !chosen(out[i + step])) [out[i], out[i + step]] = [out[i + step], out[i]];
 		return out;
+	}
+	/** Moves a layer under `parent` at `index` among its siblings. `placed` is the layer as it reads there, which only the board can say. */
+	function reparent(doc, id, parent, index, placed = byId$1(doc).get(id)) {
+		const family = subtree$1(doc, [id]);
+		const moving = doc.elements.filter((l) => family.has(l.id)).map((l) => l.id === id ? {
+			...placed,
+			parent
+		} : l);
+		const rest = doc.elements.filter((l) => !family.has(l.id));
+		const siblings = rest.filter((l) => l.page === placed.page && l.parent === parent);
+		const last = siblings.at(-1);
+		const at = index < siblings.length ? rest.indexOf(siblings[index]) : last ? rest.indexOf(last) + 1 : rest.length;
+		return {
+			...doc,
+			elements: [
+				...rest.slice(0, at),
+				...moving,
+				...rest.slice(at)
+			]
+		};
 	}
 	//#endregion
 	//#region src/components/canvases/documentCommands.js
@@ -30401,9 +30432,6 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 					width: a.width,
 					height: a.height
 				});
-				break;
-			case "parent":
-				l.parent = a.parent;
 				break;
 			case "style": {
 				const stray = (a.property.includes("=") ? [
@@ -30834,7 +30862,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		return parts;
 	}
 	/** CSS box shorthand as [top, right, bottom, left]. A single-value token binds every side. */
-	function sides(value, tokens = []) {
+	function sides$1(value, tokens = []) {
 		const [t = "0px", r = t, b = t, l = r] = shorthand(value, tokens);
 		return [
 			t,
@@ -30968,7 +30996,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				}
 			};
 		}
-		const [top, right, bottom, left] = sides(resolve(frame.style.padding, doc.tokens));
+		const [top, right, bottom, left] = sides$1(resolve(frame.style.padding, doc.tokens));
 		const padded = (value) => !/^0(?:\.0+)?(?:px|%|rem|em)?$/.test(value);
 		const grid = flowOf(frame.style) === "grid";
 		const elements = doc.elements.map((l) => {
@@ -31052,7 +31080,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		};
 	}
 	function paddingPatch(style, tokens, which, value) {
-		const next = sides(style.padding, tokens);
+		const next = sides$1(style.padding, tokens);
 		for (const i of which) next[i] = value;
 		return { padding: joinSides(next, tokens) };
 	}
@@ -31070,8 +31098,8 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		x: p.x * k,
 		y: p.y * k
 	});
-	var length = (p) => Math.hypot(p.x, p.y);
-	var unit = (p) => scale(p, 1 / (length(p) || 1));
+	var length$1 = (p) => Math.hypot(p.x, p.y);
+	var unit = (p) => scale(p, 1 / (length$1(p) || 1));
 	var anchor = ({ x, y }) => ({
 		x,
 		y,
@@ -31095,8 +31123,8 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	}
 	function dragHandle(p, side, dest, alt) {
 		const other = side === "in" ? "out" : "in", old = p[side], opposite = p[other];
-		const smooth = old && opposite && length(add(unit(sub(old, p)), unit(sub(opposite, p)))) < .002;
-		if (!alt && smooth && opposite) p[other] = add(p, scale(unit(sub(p, dest)), length(sub(opposite, p))));
+		const smooth = old && opposite && length$1(add(unit(sub(old, p)), unit(sub(opposite, p)))) < .002;
+		if (!alt && smooth && opposite) p[other] = add(p, scale(unit(sub(p, dest)), length$1(sub(opposite, p))));
 		p[side] = dest;
 	}
 	function togglePoint(path, i) {
@@ -31106,7 +31134,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			return;
 		}
 		const prev = pts[i - 1] ?? (path.closed ? pts.at(-1) : p), next = pts[i + 1] ?? (path.closed ? pts[0] : p);
-		const a = length(sub(prev, p)), b = length(sub(next, p));
+		const a = length$1(sub(prev, p)), b = length$1(sub(next, p));
 		const v = scale(unit(sub(next, prev)), Math.min(a || b, b || a) / 3);
 		p.in = sub(p, v);
 		p.out = add(p, v);
@@ -31179,7 +31207,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		let max = tolerance, index = 0;
 		for (let i = 1; i < points.length - 1; i++) {
 			const t = Math.max(0, Math.min(1, dot(sub(points[i], first), v) / (dot(v, v) || 1)));
-			const error = length(sub(points[i], mix(first, last, t)));
+			const error = length$1(sub(points[i], mix(first, last, t)));
 			if (error > max) {
 				max = error;
 				index = i;
@@ -31188,8 +31216,8 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		return index ? [...simplify(points.slice(0, index + 1), tolerance).slice(0, -1), ...simplify(points.slice(index), tolerance)] : [first, last];
 	}
 	function pencilFit(samples, zoom) {
-		const clean = samples.filter((p, i) => !i || length(sub(p, samples[i - 1])) > 1e-4);
-		const closed = clean.length > 2 && length(sub(clean[0], clean.at(-1))) * zoom <= 8;
+		const clean = samples.filter((p, i) => !i || length$1(sub(p, samples[i - 1])) > 1e-4);
+		const closed = clean.length > 2 && length$1(sub(clean[0], clean.at(-1))) * zoom <= 8;
 		if (clean.length < 2) return {
 			points: clean.map(anchor),
 			closed: false
@@ -31198,7 +31226,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		const points = simplify(clean, .35 / zoom), result = [anchor(points[0])];
 		function fit(start, end, left, right) {
 			const a = points[start], b = points[end], u = [0];
-			for (let i = start + 1; i <= end; i++) u.push(u.at(-1) + length(sub(points[i], points[i - 1])));
+			for (let i = start + 1; i <= end; i++) u.push(u.at(-1) + length$1(sub(points[i], points[i - 1])));
 			const total = u.at(-1);
 			let xx = 0, xy = 0, yy = 0, vx = 0, vy = 0;
 			for (let i = 0; i < u.length; i++) {
@@ -31212,12 +31240,12 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			}
 			const det = xx * yy - xy * xy;
 			let alpha = (vx * yy - vy * xy) / det, beta = (vy * xx - vx * xy) / det;
-			if (!(alpha > 0 && beta > 0)) alpha = beta = length(sub(b, a)) / 3;
+			if (!(alpha > 0 && beta > 0)) alpha = beta = length$1(sub(b, a)) / 3;
 			const h = add(a, scale(left, alpha)), k = add(b, scale(right, beta));
 			let worst = 1.15 / zoom, at = 0;
 			for (let i = 1; i < u.length - 1; i++) {
 				const t = u[i] / total;
-				const err = length(sub(mix(mix(mix(a, h, t), mix(h, k, t), t), mix(mix(h, k, t), mix(k, b, t), t), t), points[start + i]));
+				const err = length$1(sub(mix(mix(mix(a, h, t), mix(h, k, t), t), mix(mix(h, k, t), mix(k, b, t), t), t), points[start + i]));
 				if (err > worst) {
 					worst = err;
 					at = start + i;
@@ -32024,6 +32052,14 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			y: parent.y * p.y
 		};
 	}
+	/** `localDelta` the other way: a step inside a frame, as the page shows it. */
+	function boardDelta(parent, x, y) {
+		return rotate({
+			x: parent.x * x,
+			y: parent.y * y
+		}, parent.angle);
+	}
+	var turns = (t) => t.x < 0 || t.y < 0 || t.angle % 360 !== 0;
 	function reflected(layer, horizontal) {
 		if (layer.path) return flipVector(layer, horizontal);
 		const style = {
@@ -32037,6 +32073,29 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		return {
 			...layer,
 			style
+		};
+	}
+	/**
+	* A layer from a frame that turns it by `turn`, drawn the same with no such frame round it. Both
+	* signs at once are half a turn, which leaves a vector's path as it was.
+	*/
+	function turnedOut(layer, { x, y, angle }) {
+		const half = x < 0 && y < 0;
+		const next = half || x > 0 && y > 0 ? layer : reflected(layer, x < 0);
+		return {
+			...next,
+			style: {
+				...next.style,
+				rotate: rotated(next.style.rotate, angle + (half ? 180 : 0))
+			}
+		};
+	}
+	/** The turn that takes a layer from the children of a frame turning them by `from` to one turning them by `to`, drawn the same. */
+	function turnBetween(from, to) {
+		return {
+			x: from.x * to.x,
+			y: from.y * to.y,
+			angle: to.x * to.y * (from.angle - to.angle)
 		};
 	}
 	/** Mirror the selection about its rendered center. Flow controls its children's positions. */
@@ -32067,6 +32126,362 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			...doc,
 			elements
 		};
+	}
+	//#endregion
+	//#region src/components/canvases/layerClipboard.ts
+	var hundredths = (n) => Math.round(n * 100) / 100;
+	/**
+	* A size its parent gave the layer, `100%` or a stretched `auto`, written as the pixels it showed.
+	* With no such parent it would draw at nothing.
+	*/
+	function ownSize(l, shown, tokens) {
+		const style = { ...l.style };
+		for (const axis of ["width", "height"]) {
+			const value = resolve(style[axis], tokens) || "auto";
+			if (value === "auto" || value.includes("%")) style[axis] = Math.max(1, shown.turned ? hundredths(shown[axis]) : Math.round(shown[axis])) + "px";
+		}
+		return {
+			...l,
+			style
+		};
+	}
+	//#endregion
+	//#region src/components/canvases/paintColor.ts
+	var parsed = /* @__PURE__ */ new Map();
+	var context;
+	/** Reads any CSS color into channels, through a 2D context for anything that is not hex. */
+	function parseColor(value) {
+		const v = value?.trim();
+		if (!v) return null;
+		const hit = parsed.get(v);
+		if (hit !== void 0) return hit;
+		let out = null;
+		const short = /^#([\da-f])([\da-f])([\da-f])([\da-f])?$/i.exec(v);
+		const long = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})([\da-f]{2})?$/i.exec(v);
+		if (short || long) {
+			const parts = (short ? short.slice(1).map((p) => p && p + p) : long.slice(1)).map((p) => p ? parseInt(p, 16) : 255);
+			out = {
+				r: parts[0],
+				g: parts[1],
+				b: parts[2],
+				a: parts[3] / 255
+			};
+		} else if (typeof document !== "undefined" && CSS.supports("color", v)) {
+			context ??= document.createElement("canvas").getContext("2d");
+			if (context) {
+				context.fillStyle = "#000";
+				context.fillStyle = v;
+				const s = String(context.fillStyle);
+				const rgba = /^rgba?\(([^)]+)\)$/.exec(s);
+				if (s.startsWith("#")) out = parseColor(s);
+				else if (rgba) {
+					const [r, g, b, a = "1"] = rgba[1].split(",").map((p) => p.trim());
+					out = {
+						r: +r,
+						g: +g,
+						b: +b,
+						a: +a
+					};
+				}
+			}
+		}
+		if (parsed.size > 500) parsed.clear();
+		parsed.set(v, out);
+		return out;
+	}
+	var byte = (n) => Math.round(Math.min(255, Math.max(0, n))).toString(16).padStart(2, "0");
+	/** Writes channels as `#rrggbb`, adding the alpha byte only when it is not opaque. */
+	function toHex(c, alpha = c.a) {
+		return "#" + byte(c.r) + byte(c.g) + byte(c.b) + (alpha >= 1 ? "" : byte(alpha * 255));
+	}
+	/** One spelling per color, so `#FFF` and `#ffffffff` group together. */
+	function colorKey(value) {
+		const c = parseColor(value);
+		return c ? toHex(c) : value.trim().toLowerCase();
+	}
+	/** The same color at a new alpha, or null for one that cannot be read. */
+	function withAlpha(value, tokens, percent) {
+		const c = parseColor(resolve(value, tokens));
+		return c ? toHex(c, percent / 100) : null;
+	}
+	//#endregion
+	//#region src/components/canvases/sdk/frameClip.ts
+	/** A length in page pixels; `0` counts, anything relative or computed does not. */
+	function length(value) {
+		const m = /^(-?(?:\d+\.?\d*|\.\d+))(px)?$/.exec(value?.trim() ?? "");
+		return m && (m[2] || Number(m[1]) === 0) ? Number(m[1]) : null;
+	}
+	/** Each of 1–4 space-separated lengths, as CSS's shorthand repeats them: top, right, bottom, left. */
+	function sides(value) {
+		const parts = (value ?? "0").trim().split(/\s+/).map(length);
+		if (parts.length > 4 || parts.some((p) => p === null)) return null;
+		const [t, r = t, b = t, l = r] = parts;
+		return {
+			t,
+			r,
+			b,
+			l
+		};
+	}
+	[...[
+		"borderRadius",
+		"borderTopLeftRadius",
+		"borderTopRightRadius",
+		"borderBottomRightRadius",
+		"borderBottomLeftRadius"
+	].slice(1)];
+	/** Each side's border width as the board draws it: the first enabled Border naming that side wins. */
+	function borders(effects, tokens) {
+		const out = {};
+		for (const effect of effects) {
+			if (!effect.enabled || effect.kind !== "Border") continue;
+			const f = (k) => resolve(effect.fields[k], tokens);
+			const width = ["none", "hidden"].includes(f("style")) ? 0 : length(f("width"));
+			if (width === null) return null;
+			const named = f("sides");
+			for (const [key, side] of [
+				["t", "Top"],
+				["r", "Right"],
+				["b", "Bottom"],
+				["l", "Left"]
+			]) if (!named || named === "All" || named === side) out[key] ??= width;
+		}
+		return {
+			t: out.t ?? 0,
+			r: out.r ?? 0,
+			b: out.b ?? 0,
+			l: out.l ?? 0
+		};
+	}
+	//#endregion
+	//#region src/components/canvases/layerMove.ts
+	/**
+	* The corner of a layer's own box on the page, as if it were not rotated. Off the document, so it is
+	* exact at any zoom. Only an auto layout child is looked at, since the document does not say where
+	* it sits. `seen` keeps each parent's answer, for a caller asking about many layers at once.
+	*/
+	function pageAt(doc, look, key, seen = /* @__PURE__ */ new Map()) {
+		const l = byId$1(doc).get(key);
+		const box = inFlow(doc, l) ? look.box(key) : void 0;
+		if (box) {
+			const { width, height } = look.size(key);
+			return {
+				x: box.x + (box.width - width) / 2,
+				y: box.y + (box.height - height) / 2
+			};
+		}
+		if (!l.parent) return {
+			x: l.x,
+			y: l.y
+		};
+		const { origin: from, turn } = insideOf(doc, look, l.parent, seen);
+		if (!turn) return {
+			x: from.x + l.x,
+			y: from.y + l.y
+		};
+		const { width, height } = look.size(key);
+		const centre = boardDelta(turn, l.x + width / 2, l.y + height / 2);
+		return {
+			x: from.x + centre.x - width / 2,
+			y: from.y + centre.y - height / 2
+		};
+	}
+	/**
+	* Where a frame's children start on the page, inside its border, and how it and the frames
+	* round it turn them, if they do.
+	*/
+	function insideOf(doc, look, key, seen = /* @__PURE__ */ new Map()) {
+		const known = seen.get(key);
+		if (known) return known;
+		const at = pageAt(doc, look, key, seen), { parent } = byId$1(doc).get(key), turn = insideTransform(doc, key), border = look.border(key);
+		const inside = { origin: {
+			x: at.x + border.l,
+			y: at.y + border.t
+		} };
+		if (turns(turn)) {
+			const { width, height } = look.size(key);
+			const corner = boardDelta(turn, border.l - width / 2, border.t - height / 2);
+			inside.origin = {
+				x: at.x + width / 2 + corner.x,
+				y: at.y + height / 2 + corner.y
+			};
+			inside.turn = turn;
+		}
+		if (border.l % 1 || border.t % 1 || parent && insideOf(doc, look, parent, seen).fine) inside.fine = true;
+		seen.set(key, inside);
+		return inside;
+	}
+	/**
+	* Answers a `Place` off a copy laid out for the purpose, for a document not drawn yet and for layers
+	* no board shows. `reactSize` is what a component draws at, since the copy runs none.
+	*/
+	function layouts(key, frame, board, reactSize) {
+		const known = /* @__PURE__ */ new Map();
+		return (doc) => {
+			const last = known.get(doc);
+			if (last) return last;
+			const all = byId$1(doc);
+			let at = {
+				x: 0,
+				y: 0
+			}, start = {
+				x: 0,
+				y: 0
+			};
+			const { width, height } = measureExport(doc, [key, ...frame ? [frame] : []].map((id) => all.get(id)), board, "border", (drawn) => {
+				const page = drawn.get(ancestorsOf(doc, key).at(-1) ?? key).parentElement.getBoundingClientRect();
+				const centre = (r) => ({
+					x: (r.left + r.right) / 2 - page.left,
+					y: (r.top + r.bottom) / 2 - page.top
+				});
+				at = centre(drawn.get(key).getBoundingClientRect());
+				if (!frame) return;
+				const mark = document.createElement("div");
+				Object.assign(mark.style, {
+					position: "absolute",
+					left: "0",
+					top: "0"
+				});
+				drawn.get(frame).append(mark);
+				start = centre(mark.getBoundingClientRect());
+			}, (l) => {
+				if (l.kind !== "React") return;
+				const { width, height } = reactSize(l) ?? {};
+				return {
+					...width && { width: width + "px" },
+					...height && { height: height + "px" }
+				};
+			}).get(key);
+			const place = {
+				at: {
+					x: at.x - width / 2,
+					y: at.y - height / 2
+				},
+				width,
+				height,
+				start
+			};
+			known.set(doc, place);
+			return place;
+		};
+	}
+	/**
+	* The document with a layer moved to another parent and drawn the same there. An auto layout places
+	* it, so there only its angle and flip hold. `lay` measures a document no board shows; without it, a
+	* layer that hugs keeps hugging and a frame that shifts as the layer leaves is not followed.
+	*/
+	function movedInto(doc, key, parent, index, place, lay) {
+		const layers = byId$1(doc), l = layers.get(key);
+		if (l.parent === parent) return reparent(doc, key, parent, index);
+		const to = insideTransform(doc, parent);
+		const turn = turnBetween(parentTransform(doc, key), to);
+		const drawn = turns(turn) ? turnedOut(l, turn) : l;
+		if (parent && usesFlow(layers.get(parent))) return reparent(doc, key, parent, index, drawn);
+		const { at, width, height, start: origin } = place();
+		let sized = !width || !height ? drawn : ownSize(drawn, {
+			width,
+			height,
+			turned: true
+		}, doc.tokens);
+		const placed = (dx = 0, dy = 0) => {
+			const centre = localDelta(to, at.x + width / 2 - origin.x - dx, at.y + height / 2 - origin.y - dy);
+			const hundredths = (n) => Math.round(n * 100) / 100;
+			return reparent(doc, key, parent, index, {
+				...sized,
+				x: hundredths(centre.x - width / 2),
+				y: hundredths(centre.y - height / 2)
+			});
+		};
+		const next = placed();
+		const shifts = leavingShifts(doc, l, parent);
+		if (!lay || !(hugs(sized, doc) || shifts)) return next;
+		const after = lay(next);
+		if (width && Math.abs(after.width - width) > .02) sized = {
+			...sized,
+			style: {
+				...sized.style,
+				width: Math.ceil(width * 100) / 100 + "px"
+			}
+		};
+		if (!shifts) return placed();
+		const { start } = lay(doc);
+		return placed(after.start.x - start.x, after.start.y - start.y);
+	}
+	var hugs = (l, doc) => !(pixels(resolve(l.style.width, doc.tokens)) >= 0);
+	/** Taking a layer out of an auto layout closes the gap it leaves, which can move the frame it goes to. */
+	var leavingShifts = (doc, l, parent) => !!parent && inFlow(doc, l) && [parent, ...ancestorsOf(doc, parent)].some((id) => inFlow(doc, byId$1(doc).get(id)));
+	var borderStyles = /* @__PURE__ */ new Set([
+		"none",
+		"hidden",
+		"dotted",
+		"dashed",
+		"solid",
+		"double",
+		"groove",
+		"ridge",
+		"inset",
+		"outset"
+	]);
+	var unknown = {
+		x: NaN,
+		y: NaN,
+		width: NaN,
+		height: NaN
+	};
+	/** Looks at the document alone. What only a browser can say is NaN, which carries into every place that depends on it. */
+	function written(doc) {
+		const value = (key, name) => resolve(byId$1(doc).get(key).style[name], doc.tokens);
+		const border = (key) => {
+			const { effects } = byId$1(doc).get(key);
+			const b = effects.every(({ enabled, kind, fields }) => !enabled || kind !== "Border" || borderStyles.has(resolve(fields.style, doc.tokens)) && parseColor(resolve(fields.color, doc.tokens))) ? borders(effects, doc.tokens) : null;
+			return b && Object.values(b).every((n) => Number.isInteger(n) && n >= 0) ? b : {
+				t: NaN,
+				r: NaN,
+				b: NaN,
+				l: NaN
+			};
+		};
+		return {
+			border,
+			box: () => unknown,
+			size(key) {
+				const b = border(key), pad = sides(value(key, "padding"));
+				const fits = (size, inset) => size >= inset ? size : NaN;
+				return !pad ? unknown : {
+					width: fits(pixels(value(key, "width")), b.l + b.r + pad.l + pad.r),
+					height: fits(pixels(value(key, "height")), b.t + b.b + pad.t + pad.b)
+				};
+			}
+		};
+	}
+	/**
+	* `movedInto` with no open board to look at: in front of the layers already in `parent`, which is
+	* last in an auto layout. `lay` is asked only for what the document does not say.
+	*/
+	function movedUnseen(doc, key, parent, lay) {
+		const l = byId$1(doc).get(key);
+		if (l.parent === parent) return doc;
+		return movedInto(doc, key, parent, Infinity, () => {
+			const look = written(doc), seen = /* @__PURE__ */ new Map();
+			const at = pageAt(doc, look, key, seen), start = parent ? insideOf(doc, look, parent, seen).origin : {
+				x: 0,
+				y: 0
+			}, size = look.size(key);
+			const sized = ["width", "height"].some((axis) => /^$|^auto$|%/.test(resolve(l.style[axis], doc.tokens) ?? "")) || hugs(l, doc) || turns(parentTransform(doc, key)) || turns(insideTransform(doc, parent));
+			const known = (p) => Number.isFinite(p.x) && Number.isFinite(p.y);
+			if (known(at) && known(start) && !(sized && Number.isNaN(size.width + size.height))) return {
+				at,
+				start,
+				width: size.width || 0,
+				height: size.height || 0
+			};
+			const laid = lay(doc);
+			return {
+				...laid,
+				at: known(at) ? at : laid.at,
+				start: known(start) ? start : laid.start
+			};
+		}, lay);
 	}
 	//#endregion
 	//#region src/components/canvases/codeExport.js
@@ -32320,65 +32735,6 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		layer.style.height = Math.max(1, Math.round(height * scale)) + "px";
 	}
 	//#endregion
-	//#region src/components/canvases/paintColor.ts
-	var parsed = /* @__PURE__ */ new Map();
-	var context;
-	/** Reads any CSS color into channels, through a 2D context for anything that is not hex. */
-	function parseColor(value) {
-		const v = value?.trim();
-		if (!v) return null;
-		const hit = parsed.get(v);
-		if (hit !== void 0) return hit;
-		let out = null;
-		const short = /^#([\da-f])([\da-f])([\da-f])([\da-f])?$/i.exec(v);
-		const long = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})([\da-f]{2})?$/i.exec(v);
-		if (short || long) {
-			const parts = (short ? short.slice(1).map((p) => p && p + p) : long.slice(1)).map((p) => p ? parseInt(p, 16) : 255);
-			out = {
-				r: parts[0],
-				g: parts[1],
-				b: parts[2],
-				a: parts[3] / 255
-			};
-		} else if (typeof document !== "undefined" && CSS.supports("color", v)) {
-			context ??= document.createElement("canvas").getContext("2d");
-			if (context) {
-				context.fillStyle = "#000";
-				context.fillStyle = v;
-				const s = String(context.fillStyle);
-				const rgba = /^rgba?\(([^)]+)\)$/.exec(s);
-				if (s.startsWith("#")) out = parseColor(s);
-				else if (rgba) {
-					const [r, g, b, a = "1"] = rgba[1].split(",").map((p) => p.trim());
-					out = {
-						r: +r,
-						g: +g,
-						b: +b,
-						a: +a
-					};
-				}
-			}
-		}
-		if (parsed.size > 500) parsed.clear();
-		parsed.set(v, out);
-		return out;
-	}
-	var byte = (n) => Math.round(Math.min(255, Math.max(0, n))).toString(16).padStart(2, "0");
-	/** Writes channels as `#rrggbb`, adding the alpha byte only when it is not opaque. */
-	function toHex(c, alpha = c.a) {
-		return "#" + byte(c.r) + byte(c.g) + byte(c.b) + (alpha >= 1 ? "" : byte(alpha * 255));
-	}
-	/** One spelling per color, so `#FFF` and `#ffffffff` group together. */
-	function colorKey(value) {
-		const c = parseColor(value);
-		return c ? toHex(c) : value.trim().toLowerCase();
-	}
-	/** The same color at a new alpha, or null for one that cannot be read. */
-	function withAlpha(value, tokens, percent) {
-		const c = parseColor(resolve(value, tokens));
-		return c ? toHex(c, percent / 100) : null;
-	}
-	//#endregion
 	//#region src/components/canvases/selectionPaint.ts
 	function paintKeys(effect) {
 		if (!effect.enabled || !effect.fields.color) return [];
@@ -32614,9 +32970,15 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	* measures as nothing. Refuse when one could change the answer, rather than report zero.
 	*/
 	function validateMeasurement(doc, requested, exporting) {
-		const hugs = (l) => l.kind === "React" && ["width", "height"].some((axis) => sizingOf(l, axis) === "hug");
+		const layers = new Map(doc.elements.map((l) => [l.id, l]));
+		const size = (l, axis) => resolve(l.style[axis], doc.tokens) ?? "";
+		const open = (l, axis) => sizingOf({ style: { [axis]: size(l, axis) } }, axis) === "hug" || shares(l, axis);
+		const shares = (l, axis) => {
+			const parent = size(l, axis).includes("%") && layers.get(l.parent);
+			return !!parent && usesFlow(parent) && open(parent, axis);
+		};
+		const hugs = (l) => l.kind === "React" && ["width", "height"].some((axis) => open(l, axis));
 		if (doc.elements.some(hugs)) {
-			const layers = new Map(doc.elements.map((l) => [l.id, l]));
 			const children = /* @__PURE__ */ new Map();
 			for (const l of doc.elements) {
 				if (!children.has(l.parent)) children.set(l.parent, []);
@@ -32628,7 +32990,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			for (const l of exported) for (const child of children.get(l.id) ?? []) exported.add(child);
 			for (const l of exported) pending.add(l);
 			for (const l of pending) {
-				if (hugs(l)) throw Error(`"${l.name}" is a React layer that hugs its content, which only the open board can measure. Give it a fixed size with layer resize first.`);
+				if (hugs(l)) throw Error(`"${l.name}" is a React layer that ${["width", "height"].some((axis) => shares(l, axis)) ? "is sized in % of a frame that hugs" : "hugs its content"}, which only the open board can measure. Give it a fixed size with layer resize first.`);
 				if (usesFlow(l)) for (const child of children.get(l.id) ?? []) pending.add(child);
 			}
 		}
@@ -32647,6 +33009,43 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		return {
 			doc: fitPaths(wrapped.doc, doc),
 			data: { ids: wrapped.ids }
+		};
+	}
+	/** An edit whose answer only a browser can measure, met where there is none. */
+	var NeedsBoard = class extends Error {};
+	/** The layers list's own move, or a raw position where the agent gives one. */
+	function moveTo(doc, a, board) {
+		const layer = selected(doc, a.id), id = a.parent;
+		const parent = id && selected(doc, id);
+		if (parent) {
+			requireValue(parent.kind === "Frame", `"${parent.name}" is a ${parent.kind} layer. Choose a frame.`);
+			requireValue(parent.page === layer.page, `"${parent.name}" is on another page. Choose a frame on the layer's own page.`);
+			requireValue(!subtree$1(doc, [layer.id]).has(id), "A layer can't go inside itself. Choose a frame outside it.");
+		}
+		requireValue(a.x == null === (a.y == null), "Give both x and y, or neither to keep the layer in place.");
+		if (a.x != null) {
+			const placed = {
+				...layer,
+				x: a.x,
+				y: a.y
+			};
+			if (id === layer.parent) return {
+				doc: editLayer(doc, layer, () => placed),
+				data: { id: layer.id }
+			};
+			return {
+				doc: reparent(doc, layer.id, id, Infinity, placed),
+				data: { id: layer.id }
+			};
+		}
+		const lay = board && layouts(layer.id, id, board, () => void 0);
+		return {
+			doc: movedUnseen(doc, layer.id, id, (drawn) => {
+				if (!lay) throw new NeedsBoard("Only a browser can measure this move.");
+				validateMeasurement(drawn, drawn.elements.filter((l) => l.id === layer.id || l.id === id), false);
+				return lay(drawn);
+			}),
+			data: { id: layer.id }
 		};
 	}
 	function apply(doc, command, input, board) {
@@ -32689,6 +33088,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			"pencil"
 		].includes(a.op)) return draw(doc, a);
 		if (["group", "frame"].includes(a.op)) return wrap(doc, a, board);
+		if (a.op === "parent") return moveTo(doc, a, board);
 		if (group !== "export-svg" && ![
 			"measure",
 			"points",
@@ -32922,6 +33322,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			try {
 				outcome = one(doc, command, input);
 			} catch (error) {
+				if (error instanceof NeedsBoard) throw error;
 				step = edits.throw(error);
 				continue;
 			}
@@ -32973,7 +33374,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			"media",
 			"group",
 			"frame"
-		].includes(args.op)) await loadBoardFonts(doc);
+		].includes(args.op) || args.op === "parent" && args.x == null) await loadBoardFonts(doc);
 		if (group === "layer" && args.op === "html") return {
 			doc,
 			data: { ids: importHtml(doc, args) }
@@ -33016,11 +33417,20 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		const reply = attempt(JSON.stringify(doc));
 		return reply instanceof Promise ? reply.then(said) : said(reply);
 	}
+	/** Answers `measure` alone where an edit needs the board, for the server to ask `render` instead. */
 	function run(raw, ...rest) {
 		try {
-			return runSound(raw, ...rest);
+			try {
+				return runSound(raw, ...rest);
+			} catch (error) {
+				return retry(error, raw, (sound) => runSound(sound, ...rest));
+			}
 		} catch (error) {
-			return retry(error, raw, (sound) => runSound(sound, ...rest));
+			if (error instanceof NeedsBoard) return JSON.stringify({
+				data: null,
+				measure: true
+			});
+			throw error;
 		}
 	}
 	async function render(raw, ...rest) {

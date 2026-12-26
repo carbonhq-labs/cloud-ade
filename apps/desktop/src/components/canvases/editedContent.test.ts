@@ -78,7 +78,6 @@ it.each<[string, (layer: Layer, all: Layer[]) => void]>([
 it.each([
   ["layer", { op: "style", id: "v0", property: "fontFamily", value: "url(https://example.com/x)" }],
   ["layer", { op: "move", id: "v0", x: null, y: 0 }],
-  ["layer", { op: "parent", id: "v0", parent: "gone" }],
   ["layer", { op: "parent", id: "v0", parent: "v1" }],
   ["layer", { op: "parent", id: "v0" }],
   ["layer", { op: "parent", id: "frame", parent: "frame" }],

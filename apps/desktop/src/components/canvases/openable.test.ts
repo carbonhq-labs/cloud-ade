@@ -216,6 +216,6 @@ describe("the commands", () => {
   it("say nothing of repairs on a sound canvas, and refuse a bad edit with the same message", () => {
     const raw = text(layer("Rectangle", "r", null), layer("Text", "t", null));
     expect(run(raw, "read", {})).not.toHaveProperty("repaired");
-    expect(message(() => run(raw, "layer", { op: "parent", id: "t", parent: "r" }))).toBe("Invalid layer hierarchy.");
+    expect(message(() => run(raw, "layer", { op: "add", kind: "Text", page: "page-1", parent: "r" }))).toBe("Invalid layer hierarchy.");
   });
 });

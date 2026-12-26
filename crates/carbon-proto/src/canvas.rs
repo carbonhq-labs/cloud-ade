@@ -736,8 +736,19 @@ pub enum LayerAction {
         width: String,
         height: String,
     },
-    /// Place a layer inside a frame or at the page root.
-    Parent { id: String, parent: Option<String> },
+    /// Move a layer into a frame, or onto the page with no PARENT. It stays where it is on the board
+    /// and looks the same, in front of the layers already there. In auto layout it goes last in the flow.
+    Parent {
+        id: String,
+        parent: Option<String>,
+        /// Put it at this position in its new parent instead. Its size, rotation and flip are left as they are.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "clap", arg(long, requires = "y", allow_negative_numbers = true))]
+        x: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "clap", arg(long, requires = "x", allow_negative_numbers = true))]
+        y: Option<f64>,
+    },
     /// Set PROPERTY VALUE or several PROPERTY=VALUE pairs.
     Style {
         id: String,
@@ -1100,6 +1111,20 @@ impl CanvasCommand {
     /// What a batch takes: the commands a preview does, so both forms accept the same lines.
     pub fn fits_batch(&self) -> bool {
         matches!(self, Self::Page(_) | Self::Layer(_) | Self::Effect(_) | Self::Token(_) | Self::ImportSvg(_))
+    }
+
+    /// Moving a layer to another parent. A server before v51 would keep the raw `x` and `y`, ignore
+    /// the ones given, and answer success.
+    pub fn needs_move_in_place(&self) -> bool {
+        match self {
+            Self::Batch(batch) | Self::Preview { action: PreviewAction::Batch(batch), .. } => {
+                batch.edits.iter().any(|edit| edit.command.needs_move_in_place())
+            }
+            Self::Layer(action) | Self::Preview { action: PreviewAction::Layer(action), .. } => {
+                matches!(action, LayerAction::Parent { .. })
+            }
+            _ => false,
+        }
     }
 
     /// Restacking, wrapping, and edits of several layers at once. A server before v49 cannot parse

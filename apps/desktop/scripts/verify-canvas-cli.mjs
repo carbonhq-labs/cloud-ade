@@ -323,7 +323,37 @@ order"
   run(["layer", "move", frame, "-5", "2"]);
   run(["layer", "nudge", frame, "3", "-2"]);
   run(["layer", "resize", frame, "375px", "812px"]);
-  run(["layer", "parent", frame, frame], /hierarchy/i);
+  run(["layer", "parent", frame, frame], /inside itself/i);
+  // A move to another parent leaves the layer where it is drawn, in a draft, saved, and several to a batch.
+  const place = layer => run(["preview", "layer", "info", layer]).data;
+  const holder = id("preview", "layer", "add", "Frame", page, "--x", "100", "--y", "100");
+  const mover = id("preview", "layer", "add", "Rectangle", page, "--x", "150", "--y", "150");
+  run(["preview", "layer", "parent", mover, holder]);
+  assert.deepEqual([place(mover).x, place(mover).y, place(mover).parent], [50, 50, holder]);
+  run(["preview", "layer", "rotate", holder, "90"]);
+  run(["preview", "layer", "parent", mover]);
+  // 375 by 300 about 287.5,250: the rectangle's centre, 110,90 in the frame, turns to 347.5,172.5.
+  assert.deepEqual([place(mover).x, place(mover).y, place(mover).style.rotate], [287.5, 132.5, "90deg"]);
+  run(["preview", "layer", "parent", mover, holder, "--x", "-7", "--y", "8.5"]);
+  assert.deepEqual([place(mover).x, place(mover).y, place(mover).style.rotate], [-7, 8.5, "90deg"]);
+  run(["preview", "layer", "parent", mover, holder, "--x", "7"], /--y/);
+  const strip = run(["preview", "layer", "html", page, "--markup",
+    '<div style="display:flex;gap:10px;padding:5px;width:300px;height:60px"><div style="width:20px;height:20px"></div><span>Some words</span></div>']).data.ids;
+  run(["preview", "layer", "move", strip[0], "40", "70"]);
+  run(["preview", "layer", "rotate", holder, "-90"]);
+  const label = run(["preview", "layer", "measure", strip[2]]).data;
+  run(["preview", "batch", "--edits", `layer parent ${strip[2]} ${holder}\nlayer parent ${strip[2]}\nlayer parent ${strip[1]} ${holder}\nlayer parent ${holder} ${strip[0]}`]);
+  const loose = place(strip[2]);
+  assert.ok(Math.abs(loose.x - 40 - label.x) < 0.02 && Math.abs(loose.y - 70 - label.y) < 0.02, `${loose.x},${loose.y} from ${label.x},${label.y}`);
+  assert.deepEqual([place(strip[1]).x, place(strip[1]).y], [-55, -25]);
+  assert.equal(place(holder).parent, strip[0]);
+  const elsewhere = id("preview", "page", "add", "Elsewhere");
+  const far = id("preview", "layer", "add", "Frame", elsewhere);
+  for (const at of [[], ["--x", "1", "--y", "1"]]) {
+    run(["preview", "layer", "parent", mover, far, ...at], /another page/i);
+    run(["preview", "layer", "parent", mover, strip[2], ...at], /is a Text layer/i);
+  }
+  run(["preview", "cancel"]);
   const component = id("layer", "add", "React", page, "--parent", frame);
   run(["layer", "sizing", component, "height", "hug"]);
   for (const ids of [[text, component], [component, text]])
@@ -592,9 +622,9 @@ order"
   run(["batch", "--edits", `layer media ${page} wide.png\nlayer media ${page} wide.png\npage list`],
     /Edit 2 \(line 2, layer media\) failed.*too large together.*at most 78 MB/i);
   await rm(path.join(project, "wide.png"));
-  const holder = id("preview", "layer", "add", "Frame", page);
-  run(["preview", "layer", "resize", holder, "800px", "600px"]);
-  const grid = id("preview", "layer", "add", "Frame", page, "--parent", holder);
+  const sheet = id("preview", "layer", "add", "Frame", page);
+  run(["preview", "layer", "resize", sheet, "800px", "600px"]);
+  const grid = id("preview", "layer", "add", "Frame", page, "--parent", sheet);
   const childId = id("preview", "layer", "add", "Rectangle", page, "--parent", grid, "--x", "-200");
   const star = id("preview", "layer", "shape", "Star", page, "--parent", grid, "--count", "7");
   const edit = (...args) => run(["preview","layer", ...args]).data;

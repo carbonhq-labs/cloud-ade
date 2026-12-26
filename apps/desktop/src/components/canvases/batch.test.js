@@ -74,7 +74,7 @@ it("names the edit that fails and returns no document", () => {
   expect(fails([edit("effect", { op: "add", layer: "{card}", kind: "Shadow" }, "s"), edit("effect", { op: "set", layer: "{card}", id: "{s}", field: "color", value: "url(http://x)" }), rename])).toMatchObject({ edit: 2 });
   expect(fails([add("Frame", "lost", { page: "nowhere" }), rename])).toMatchObject({ edit: 1, message: expect.stringMatching(/page/) });
   // A loop of parents would hang a later edit that walks up them.
-  expect(fails([add("Frame", "inner", { parent: "{card}" }), edit("layer", { op: "parent", id: "{card}", parent: "{inner}" }), rename])).toMatchObject({ edit: 2, message: expect.stringMatching(/hierarchy/) });
+  expect(fails([add("Frame", "inner", { parent: "{card}" }), edit("layer", { op: "parent", id: "{card}", parent: "{inner}" }), rename])).toMatchObject({ edit: 2, message: expect.stringMatching(/inside itself/) });
 });
 
 it("refuses a name that is unknown, taken or without an ID", () => {
