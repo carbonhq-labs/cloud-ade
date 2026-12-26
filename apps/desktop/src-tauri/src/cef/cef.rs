@@ -153,6 +153,8 @@ struct Layout {
     y: f64,
     width: f64,
     height: f64,
+    /// The sheet's corner, which the page's two bottom corners follow.
+    radius: f64,
     visible: bool,
     hole: Option<Hole>,
     cuts: Vec<Cut>,
@@ -1124,8 +1126,8 @@ fn apply_layout() {
                 );
                 view.setFrame(frame);
                 cut_hole(view, layout, parent_height);
+                round_foot(view, layout.radius);
             }
-            round_foot(view, 8.0);
             if let Some(host) = browser.host() {
                 host.notify_move_or_resize_started();
             }
@@ -2753,11 +2755,14 @@ pub fn browser_layout(
     width: f64,
     height: f64,
     visible: bool,
+    radius: Option<f64>,
     hole: Option<Hole>,
     cuts: Option<Vec<Cut>>,
 ) -> Result<(), String> {
     let cuts = cuts.unwrap_or_default();
-    let was = LAYOUT.lock().unwrap().replace((session_id.clone(), Layout { x, y, width, height, visible, hole, cuts }));
+    // Absent only from a layout that hides the page.
+    let radius = radius.unwrap_or_default();
+    let was = LAYOUT.lock().unwrap().replace((session_id.clone(), Layout { x, y, width, height, radius, visible, hole, cuts }));
     // Another session on screen is another window in front.
     #[cfg(target_os = "macos")]
     if was.is_none_or(|(session, layout)| session != session_id || layout.visible != visible) {

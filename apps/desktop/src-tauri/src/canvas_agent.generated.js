@@ -4215,6 +4215,46 @@ var CanvasAgent = (function(exports) {
 		return error;
 	}
 	/**
+	* How a "space between" frame's gap and alignment are written, and whether its hugging main axis is
+	* fixed. Figma keeps the number set before Auto in `itemSpacing` and draws no minimum from it.
+	*/
+	function autoSpacing(n, box, hugs, insets) {
+		const row = n.layoutMode === "HORIZONTAL";
+		const [pos, size, start, end] = row ? [
+			"x",
+			"width",
+			insets[3],
+			insets[1]
+		] : [
+			"y",
+			"height",
+			insets[0],
+			insets[2]
+		];
+		const boxes = childBoxes(n), between = boxes.length - 1, plain = Math.max(0, n.itemSpacing ?? 0);
+		if (n.layoutWrap === "WRAP") {
+			const across = px(n.counterAxisSpacing);
+			return { gap: across === "0px" ? across : row ? across + " 0px" : "0px " + across };
+		}
+		if (!between) {
+			const [child] = boxes, off = child[pos] - box[pos] - start, free = box[size] - start - end - child[size];
+			return Math.abs(free) > 1 && Math.abs(off - free / 2) < Math.abs(off) ? {
+				gap: px(plain),
+				centered: true
+			} : { gap: "0px" };
+		}
+		if (!hugs || between < 0) return { gap: "0px" };
+		const last = boxes[between];
+		const room = last[pos] + last[size] - boxes[0][pos] - boxes.reduce((sum, c) => sum + c[size], 0);
+		const miss = (gap) => Math.abs(room - gap * between);
+		const gap = miss(plain) < miss(0) ? plain : 0;
+		const texts = (row ? n.minWidth : n.minHeight) ? 0 : n.children.filter((child) => shown(child) && child.type === "TEXT").length;
+		return miss(gap) <= 1 + texts / 2 ? { gap: px(gap) } : {
+			gap: "0px",
+			fixed: true
+		};
+	}
+	/**
 	* The paddings that keep the children still once a border of these widths takes its room, and the
 	* hugging axes that must be `measured` for it, or null where nothing does.
 	*/
@@ -4404,7 +4444,12 @@ var CanvasAgent = (function(exports) {
 			const mixed = flow && n.children?.some((child) => child.visible !== false && child.layoutPositioning === "ABSOLUTE");
 			if (mixed) warnings.add("Frames with absolutely positioned children use fixed positions");
 			const row = n.layoutMode === "HORIZONTAL";
+			const mainSize = row ? "width" : "height";
 			const hug = (mode, main) => mode === "HUG" || !mode && (main ? n.primaryAxisSizingMode : n.counterAxisSizingMode) === "AUTO";
+			const hugs = flow && !mixed ? {
+				width: hug(n.layoutSizingHorizontal, row),
+				height: hug(n.layoutSizingVertical, !row)
+			} : void 0;
 			const stroke = kind === "Vector" || kind === "Text" ? {
 				kind: kind === "Vector" ? "Stroke" : "Text stroke",
 				parts: [{ width: n.strokeWeight ?? 1 }],
@@ -4416,19 +4461,17 @@ var CanvasAgent = (function(exports) {
 				],
 				measured: [],
 				warning: (n.strokeAlign ?? "CENTER") !== "CENTER" && "Inside and outside strokes on vectors and text are drawn centered"
-			} : boxStroke(n, box, flow && !mixed ? {
-				width: hug(n.layoutSizingHorizontal, row),
-				height: hug(n.layoutSizingVertical, !row)
-			} : void 0);
+			} : boxStroke(n, box, hugs);
 			const fixed = mixed || flow && stroke.still;
 			if (fixed && !mixed) warnings.add("Auto layout frames that cannot hold their strokes use fixed positions");
+			const auto = flow && !fixed && n.primaryAxisAlignItems === "SPACE_BETWEEN" && autoSpacing(n, box, hugs[mainSize] && !stroke.measured.includes(mainSize), stroke.padding.map((p, i) => p + stroke.border[i]));
 			if (flow && !fixed) Object.assign(s, {
 				display: "flex",
 				flexDirection: n.layoutMode === "HORIZONTAL" ? "row" : "column",
-				gap: bound(n.boundVariables?.itemSpacing, "Spacing", px(n.itemSpacing)),
+				gap: auto ? auto.gap : bound(n.boundVariables?.itemSpacing, "Spacing", px(n.itemSpacing)),
 				padding: stroke.padding.map(px).join(" "),
 				alignItems: alignment[n.counterAxisAlignItems] ?? "flex-start",
-				justifyContent: alignment[n.primaryAxisAlignItems] ?? "flex-start"
+				justifyContent: auto?.centered ? "center" : alignment[n.primaryAxisAlignItems] ?? "flex-start"
 			});
 			if (!fixed && kind !== "Vector") {
 				const horizontal = n.layoutMode === "HORIZONTAL";
@@ -4449,6 +4492,10 @@ var CanvasAgent = (function(exports) {
 			if (!fixed) for (const axis of stroke.measured) {
 				s[axis] = px(box[axis]);
 				warnings.add("Hugging frames that cannot hold their strokes use measured dimensions");
+			}
+			if (auto?.fixed) {
+				s[mainSize] = px(box[mainSize]);
+				warnings.add("Hugging frames with room between their children use measured dimensions");
 			}
 			if (flow && !fixed && n.layoutWrap === "WRAP") s.flexWrap = "wrap";
 			if (kind === "Text") {
@@ -31287,6 +31334,14 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			style.display = "flex";
 			const reversed = (style.flexDirection ?? "").endsWith("-reverse");
 			style.flexDirection = (next === "horizontal" ? "row" : "column") + (reversed ? "-reverse" : "");
+			if (autoGap(style)) {
+				const [row, column] = gaps(style.gap, doc.tokens);
+				if (flowOf(frame.style) === "grid") Object.assign(style, gapPatch(style, doc.tokens, next === "horizontal" ? 1 : 0, "auto"));
+				else if (row !== column && flowOf({
+					...frame.style,
+					display: "flex"
+				}) !== next) style.gap = joinGaps([column, row], doc.tokens);
+			}
 		}
 		let updated = {
 			...frame,
@@ -31382,14 +31437,19 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			path
 		};
 	}
+	/**
+	* The patch one Gap field writes. CSS keeps `gap` as a minimum under `space-between`, and Figma's
+	* automatic gap has none, so Auto writes a gap of 0 along the main axis.
+	*/
 	function gapPatch(style, tokens, index, value) {
-		if (value.toLowerCase() === "auto") return { justifyContent: "space-between" };
+		const auto = value.toLowerCase() === "auto";
+		const size = auto ? "0px" : value;
 		const flow = flowOf(style);
 		const next = gaps(style.gap, tokens);
-		next[index] = value;
+		next[index] = size;
 		return {
-			gap: flow !== "grid" && (!style.flexWrap || style.flexWrap === "nowrap") ? value : joinGaps(next, tokens),
-			...autoGap(style) && index === (flow === "horizontal" ? 1 : 0) ? { justifyContent: "flex-start" } : {}
+			gap: flow !== "grid" && (!style.flexWrap || style.flexWrap === "nowrap") ? size : joinGaps(next, tokens),
+			...auto ? { justifyContent: "space-between" } : autoGap(style) && index === (flow === "horizontal" ? 1 : 0) ? { justifyContent: "flex-start" } : {}
 		};
 	}
 	function paddingPatch(style, tokens, which, value) {
@@ -33758,7 +33818,12 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 				requireValue(flow === "grid" || wraps || axis === main, "Enable wrapping to set the cross-axis gap.");
 				requireValue(a.value.toLowerCase() !== "auto" || flow !== "grid" && axis === main, "Auto gap requires the main flex axis.");
 				const value = a.value.toLowerCase() === "auto" ? "auto" : lengthField(a.value, "column-gap", "Spacing", doc.tokens);
-				style(gapPatch(layer.style, doc.tokens, axis, value));
+				const along = flow === "horizontal" ? "width" : "height";
+				const px = value === "auto" && sizingOf(layer, along, parent && flowOf(parent.style)) === "hug" ? measure().get(layer.id)[along] : void 0;
+				style({
+					...gapPatch(layer.style, doc.tokens, axis, value),
+					...px !== void 0 && { [along]: widthFor(px) }
+				});
 				break;
 			}
 			case "layout-align":
@@ -33889,6 +33954,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 			"align",
 			"sizing",
 			"flow",
+			"gap",
 			"media",
 			"group",
 			"frame"

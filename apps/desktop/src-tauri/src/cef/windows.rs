@@ -226,7 +226,7 @@ pub(super) fn apply_layout() {
 fn cut_hole(view: HWND, layout: &Layout, scale: f64) {
     let width = pixel(layout.width, scale).max(1);
     let height = pixel(layout.height, scale).max(1);
-    let radius = pixel(8.0, scale).max(1);
+    let radius = pixel(layout.radius, scale).max(1);
     unsafe {
         let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius * 2, radius * 2);
         if region.is_null() {

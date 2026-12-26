@@ -7,6 +7,7 @@ import { DROP_ATTR } from "@/lib/dragSession";
 import { cn } from "@/lib/utils";
 import { EMPTY_VIEW } from "@/lib/groups";
 import { RAIL_W } from "@/components/layout/Rail";
+import { PanelHandleSlot } from "@/components/ResizeHandle";
 import { WindowControls } from "@/components/layout/WindowControls";
 
 type AppShellProps = {
@@ -335,12 +336,16 @@ export function PanelCard({
   tall?: boolean;
   resizeHandle?: ReactNode;
 }) {
+  const [handleSlot, setHandleSlot] = useState<HTMLElement | null>(null);
   return (
     <div className={cn("flex shrink-0", left && "flex-row-reverse", className)}>
       <div className="w-1.5 shrink-0 bg-surface-frame" />
       <div className="relative flex min-w-0">
         {resizeHandle}
-        <Sheet tall={tall}>{children}</Sheet>
+        <div ref={setHandleSlot} className="contents" />
+        <Sheet tall={tall}>
+          <PanelHandleSlot value={handleSlot}>{children}</PanelHandleSlot>
+        </Sheet>
       </div>
     </div>
   );
@@ -367,16 +372,17 @@ function Sheet({
   const corner = "pointer-events-none absolute z-20 size-2";
   return (
     <div className={cn("relative flex min-h-0 min-w-0", className)}>
-      {/* Its own box over the panes rather than a shadow on them, which would
-          clip at their edge. Inert, so every click passes through. */}
-      <span
-        aria-hidden
-        className="pointer-events-none absolute inset-0 z-20 rounded-[8px] shadow-(--shadow-sheet)"
-      />
       <span aria-hidden className={cn(corner, "top-0 left-0 bg-[radial-gradient(circle_at_100%_100%,transparent_8px,var(--surface-frame)_8.5px)]")} />
       <span aria-hidden className={cn(corner, "top-0 right-0 bg-[radial-gradient(circle_at_0%_100%,transparent_8px,var(--surface-frame)_8.5px)]")} />
       <span aria-hidden className={cn(corner, "bottom-0 left-0 bg-[radial-gradient(circle_at_100%_0%,transparent_8px,var(--surface-frame)_8.5px)]")} />
       <span aria-hidden className={cn(corner, "right-0 bottom-0 bg-[radial-gradient(circle_at_0%_0%,transparent_8px,var(--surface-frame)_8.5px)]")} />
+      {/* Its own box over the panes rather than a shadow on them, which would
+          clip at their edge. Inert, so every click passes through.
+          After the corners, whose scrim would darken it round each curve. */}
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-0 z-20 rounded-[8px] shadow-(--shadow-sheet)"
+      />
       <div
         className={cn(
           "flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-[8px] bg-(--surface-sheet)",

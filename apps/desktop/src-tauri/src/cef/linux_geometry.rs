@@ -59,6 +59,22 @@ pub(super) fn cut_rows(
     rows
 }
 
+/// What to cut off the page's two bottom corners, so it stays inside the rounded sheet.
+pub(super) fn foot_rows(radius: f64, width: u32, height: u32) -> Vec<(i16, i16, u16)> {
+    let r = radius.max(0.0).min(width as f64 / 2.0).min(height as f64);
+    let straight = height as f64 - r;
+    let mut rows = Vec::new();
+    for row in (straight.floor() as u32)..height {
+        let below = (row as f64 + 0.5 - straight).max(0.0);
+        let inset = (r - (r * r - below * below).max(0.0).sqrt()).round() as u32;
+        if inset > 0 {
+            rows.push((0, row as i16, inset as u16));
+            rows.push(((width - inset) as i16, row as i16, inset as u16));
+        }
+    }
+    rows
+}
+
 #[cfg(test)]
 mod clipping_tests {
     use super::*;
@@ -76,5 +92,20 @@ mod clipping_tests {
         assert!(rows[0].0 > rows[4].0);
         assert!(rows[0].2 < rows[4].2);
         assert_eq!(rows[0].2, rows[9].2);
+    }
+    #[test]
+    fn page_foot_loses_both_corners_and_nothing_above_them() {
+        let rows = foot_rows(8.0, 100, 50);
+        assert!(rows.iter().all(|r| r.1 >= 42));
+        for pair in rows.chunks(2) {
+            assert_eq!(pair[0].0, 0);
+            assert_eq!(pair[1].0 as u16 + pair[1].2, 100);
+            assert_eq!((pair[0].1, pair[0].2), (pair[1].1, pair[1].2));
+        }
+        assert!(rows.windows(3).all(|w| w[0].2 <= w[2].2));
+        assert_eq!(rows.last().unwrap().1, 49);
+        assert!(foot_rows(16.0, 100, 50).len() > rows.len());
+        assert!(foot_rows(0.0, 100, 50).is_empty());
+        foot_rows(8.0, 1, 1);
     }
 }
