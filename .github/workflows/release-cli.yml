@@ -98,7 +98,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       # As in linux-desktop.yml; "false" is the default, kept for the Mac.
-      CARGO_PROFILE_RELEASE_LTO: ${{ matrix.os == 'macos-latest' && 'false' || 'off' }}
+      CARGO_PROFILE_RELEASE_LTO: ${{ contains(matrix.target, 'apple') && 'false' || 'off' }}
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
