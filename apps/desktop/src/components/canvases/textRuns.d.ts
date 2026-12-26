@@ -13,7 +13,6 @@ export function styleRange(
 ): TextRun[];
 export function validRuns(text: string, runs: unknown): boolean;
 export function wholeRuns(text: string, runs: unknown): unknown;
-export function shorten(text: string, length: number): string;
 export function editText(layer: Layer, text: string, caret: number, selection?: {start: number; end: number}): Layer;
 export function spanStyle(
   style?: Record<string, string>,

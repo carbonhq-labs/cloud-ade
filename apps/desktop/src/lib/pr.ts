@@ -1,4 +1,5 @@
 import { basename } from "@/lib/format";
+import { shorten } from "@/lib/shorten";
 import type { PrCheck, PrMark, PullRequest } from "@/types/events";
 
 /// The branch a session's work lands on, for the PR lookup and the header.
@@ -474,7 +475,7 @@ function plain(line: string): string {
 /// stays, since there the words are the sentence. A body that is *only* links
 /// falls back to them, a name being better than a blank row.
 export function firstLine(body: string): string {
-  const head = body.slice(0, PREVIEW_LIMIT);
+  const head = shorten(body, PREVIEW_LIMIT);
   // Links are blanked where they stand, newlines kept, rather than each line
   // being searched on its own — an anchor wrapped across lines would otherwise
   // leave its text on a line of its own looking like prose.

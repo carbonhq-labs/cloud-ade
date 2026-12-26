@@ -438,6 +438,10 @@ async fn on_page(call: impl std::future::Future<Output = automation::Reply>) -> 
     call.await.map_err(|e| {
         if asked.elapsed() >= TIMEOUT {
             Unrendered::TimedOut(format!("Chromium did not finish this canvas within {}s. Nothing was saved.", TIMEOUT.as_secs()))
+        } else if e.starts_with(automation::UNREADABLE) {
+            // Chromium's failure, not the command's, so it is run elsewhere as after a crash. Words
+            // are enough here: an error that only quotes these is given again by the second run.
+            Unrendered::Lost(format!("{e}. Nothing was saved."))
         } else {
             Unrendered::Refused(e)
         }
@@ -943,9 +947,7 @@ async fn launch(session: &str, exe: &Path, profile: &Path, sandboxed: bool, key:
                         if CHROMES.lock().unwrap().get(&owner).is_none_or(|c| c.generation != generation) {
                             break;
                         }
-                        if let Ok(message) = serde_json::from_slice::<Value>(&buf) {
-                            dispatch(&owner, &message);
-                        }
+                        hear(&owner, &buf);
                     }
                 }
             }
@@ -1088,6 +1090,33 @@ fn discard_tabs(session: &str) {
     for t in TABS.lock().unwrap().iter_mut().filter(|t| t.session == session) {
         t.discard();
     }
+}
+
+/// One message as it came off the pipe. One that can't be read fails the call it answers.
+fn hear(session: &str, bytes: &[u8]) {
+    let why = match automation::read(bytes) {
+        Ok(message) => return dispatch(session, &message),
+        Err(why) => why,
+    };
+    let id = answered(bytes);
+    eprintln!("[headless] {why} (call {id:?}, {} bytes)", bytes.len());
+    match id {
+        Some(id) if id >= OWN => {
+            if let Some((_, tx)) = CALLS.lock().unwrap().remove(&id) {
+                let _ = tx.send(Err(why));
+            }
+        }
+        Some(id) => automation::refuse(id, why),
+        None => {}
+    }
+}
+
+/// The call an unreadable message answers. Chromium writes the id ahead of everything a page can put
+/// in a message, so nothing past it is looked at.
+fn answered(bytes: &[u8]) -> Option<i32> {
+    let rest = bytes.strip_prefix(b"{\"id\":")?;
+    let end = rest.iter().position(|b| matches!(b, b',' | b'}'))?;
+    std::str::from_utf8(&rest[..end]).ok()?.parse().ok()
 }
 
 /// One message off the pipe. A reply goes to whoever asked; an event updates
@@ -1413,6 +1442,23 @@ async fn listing_tabs_does_not_claim_the_readers_page() {
     let (_, tabs) = automation::run(&session, carbon_proto::BrowserAction::Tabs, false).await.unwrap();
     close_session(&session);
     assert_eq!(tabs[1]["active"], true, "{tabs}");
+}
+
+#[cfg(test)]
+#[tokio::test]
+#[ignore = "requires Carbon's installed Chromium runtime"]
+async fn snapshot_cuts_before_an_emoji_and_leaves_what_fits() {
+    use carbon_proto::BrowserAction::{Eval, Snapshot, TabNew};
+    let session = uuid::Uuid::now_v7().to_string();
+    let run = |action| automation::run(&session, action, false);
+    run(TabNew { url: None }).await.unwrap();
+    let js = "document.body.innerHTML = '<button></button><button></button><input>'; const [long, own] = document.querySelectorAll('button'); \
+        long.textContent = 'a'.repeat(79) + '😀'; own.textContent = 'own \\ud83d'; document.querySelector('input').value = 'b'.repeat(59) + '😀'";
+    run(Eval { js: js.into() }).await.unwrap();
+    let (text, _) = run(Snapshot { interactive: true, compact: false, selector: None }).await.unwrap();
+    close_session(&session);
+    let named = [format!("button \"{}\"", "a".repeat(79)), "button \"own \u{fffd}\"".into(), format!("value=\"{}\"", "b".repeat(59))];
+    assert!(named.iter().all(|name| text.contains(name)), "{text}");
 }
 
 #[cfg(test)]

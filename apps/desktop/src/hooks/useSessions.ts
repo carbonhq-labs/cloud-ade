@@ -59,6 +59,7 @@ import { usePendingSecretSessions, type SecretHandoff } from "@/lib/secrets";
 import { mergeMissed, missedEvents, replayedQueueIds, resetToTail, type LiveState, type SessionRecovery } from "@/lib/resync";
 import { forgetTranscript, keepTranscript, takeTranscript } from "@/lib/keptTranscripts";
 import { getSessions, setSessions, setWorking, similar, useSessionDerived, useSessionShapes, type SessionShape } from "@/lib/sessionStore";
+import { shorten } from "@/lib/shorten";
 import { playNotification } from "@/lib/sound";
 import { moveProjectPath, orderProjects, PROJECT_ORDER_KEY } from "@/lib/space";
 import { FIRST_MOUNT } from "@/lib/turnWindow";
@@ -989,7 +990,7 @@ const handleSendMsg = async (
       // Provisional. The backend truncates its own way and `session_title`
       // overwrites it again once generation lands, so this only has to be
       // better than an empty header for the seconds in between.
-      title: typed.trim().replace(/\n/g, " ").slice(0, 60),
+      title: shorten(typed.trim().replace(/\n/g, " "), 60),
       titleLocked: false,
       model: modelId,
       effort,

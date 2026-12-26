@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust
       - name: Test protocol and named pipe access
         working-directory: crates/carbon-proto
         run: cargo test --locked --message-format short
@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
@@ -147,7 +147,7 @@ jobs:
         with:
           path: apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
           key: ${{ steps.inputs.outputs.key }}
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust
         if: steps.setup.outputs.cache-hit != 'true'
       - uses: ilammy/msvc-dev-cmd@v1
         if: steps.setup.outputs.cache-hit != 'true'

@@ -30,6 +30,9 @@ export function field(value, name, limit = 80) {
   return value.trim();
 }
 
+/** The first `length` units of `text`, without half an emoji at the end. */
+export const cut = (text, length) => text.length > length ? text.slice(0, length).replace(/[\ud800-\udbff]$/, "") : text;
+
 export function canRun(plan, size) {
   return plans.findIndex(p => p.id === plan) >= plans.findIndex(p => p.id === size.plan) && size.available !== false;
 }
