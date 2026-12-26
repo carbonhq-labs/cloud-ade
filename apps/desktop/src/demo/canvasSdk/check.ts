@@ -2489,7 +2489,7 @@ export async function runChecks({
       const over = make("Frame", "Over", null, 60 * s, 60 * s, size);
       chosen.push(["the upper of two frames", [outer, over], over]);
       const small = (overflow: string) => make("Frame", "Small", null, 40 * s, 40 * s, { width: 60 * s + "px", height: 60 * s + "px", overflow });
-      const clips = small("hidden"), open = small("visible"), out = (parent: Layer) => make("Frame", "Sticks out", parent, 10 * s, 10 * s, size);
+      const clips = small("hidden"), open = small("visible"), out = (parent: Layer) => make("Frame", "Sticks out", parent, 12 * s, 12 * s, size);
       const cut = out(clips), sticks = out(open);
       chosen.push(["the part of a frame its parent cuts off", [clips, cut], null]);
       chosen.push(["the part of a frame that sticks out of its parent", [open, sticks], sticks]);
