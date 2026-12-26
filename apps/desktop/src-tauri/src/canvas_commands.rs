@@ -910,7 +910,7 @@ const LARGE_JOIN: usize = 1 << 20;
 static JOIN_MEMORY: AtomicUsize = AtomicUsize::new(1 << 30);
 const JOIN_TIME: Duration = Duration::from_secs(30);
 
-/// Always in QuickJS: it is as fast here as Chromium, and a frozen Chromium cannot hold it up.
+/// Always in QuickJS, so a frozen Chromium cannot hold it up.
 /// Large joins take turns, since memory grows with them. Blocks, so call it off the async threads.
 fn run_join(docs: &[String; 3]) -> Result<Outcome> {
     static LARGE: std::sync::Mutex<()> = std::sync::Mutex::new(());
