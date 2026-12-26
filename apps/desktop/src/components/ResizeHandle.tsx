@@ -1,4 +1,5 @@
 import {
+  createContext,
   useCallback,
   useEffect,
   useRef,
@@ -13,6 +14,10 @@ import { readLocalStorage, writeLocalStorage } from "@/hooks/useLocalStorage";
 import { channel } from "@/lib/channel";
 import { paneBounds, snapWidth, takenBy } from "@/lib/resize";
 import { cn } from "@/lib/utils";
+
+/// Where a pane inside a `PanelCard` puts its handle: beside the card's rounded
+/// clip, which would cut off the half that overhangs the edge.
+export const PanelHandleSlot = createContext<HTMLElement | null>(null);
 
 /// Which edge of the pane the strip sits on. Dragging *away* from the pane
 /// widens it, which is the opposite direction on each side.

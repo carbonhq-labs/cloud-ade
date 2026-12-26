@@ -103,7 +103,16 @@ fn clip(d: *mut c_void, view: usize, layout: &Layout, scale: f64, width: u32, he
             cuts.push((o.x, o.y, o.diameter, o.diameter, o.diameter / 2.0));
         }
     }
-    let mut rows = Vec::new();
+    let row = |(x, y, width)| XRectangle {
+        x,
+        y,
+        width,
+        height: 1,
+    };
+    let mut rows: Vec<XRectangle> = coordinates::foot_rows(layout.radius * scale, width, height)
+        .into_iter()
+        .map(row)
+        .collect();
     for (x, y, w, h, r) in cuts {
         let x = (x - layout.x) * scale;
         let y = (y - layout.y) * scale;
@@ -112,12 +121,7 @@ fn clip(d: *mut c_void, view: usize, layout: &Layout, scale: f64, width: u32, he
         rows.extend(
             coordinates::cut_rows(x, y, w, h, r * scale, width, height)
                 .into_iter()
-                .map(|(x, y, width)| XRectangle {
-                    x,
-                    y,
-                    width,
-                    height: 1,
-                }),
+                .map(row),
         );
     }
     if !rows.is_empty() {

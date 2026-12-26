@@ -1,4 +1,5 @@
-import { Suspense, useRef, useState } from "react";
+import { Suspense, useContext, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { RefreshCw } from "lucide-react";
 
 import OpenInButton from "@/components/OpenInButton";
@@ -7,7 +8,7 @@ import PanelRightIcon from "@/components/icons/PanelRightIcon";
 import { Button } from "@/components/ui/button";
 import ShortcutKeys from "@/components/ShortcutKeys";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useResizable } from "@/components/ResizeHandle";
+import { PanelHandleSlot, useResizable } from "@/components/ResizeHandle";
 import { useSwipe } from "@/lib/swipe";
 import { cn } from "@/lib/utils";
 
@@ -227,7 +228,8 @@ export function MountOnce({ when, children }: { when: boolean; children: React.R
   return seen || when ? <Suspense fallback={null}>{children}</Suspense> : null;
 }
 
-/// The frame every right-hand inspector shares: one border, one row of tabs.
+/// The frame every right-hand inspector shares: one row of tabs, in a card
+/// whose outline belongs to `PanelCard`.
 /// Bodies render inside it and own no chrome of their own, so adding a third
 /// view is a tab and a component rather than another panel competing for the
 /// same slot.
@@ -236,9 +238,7 @@ export function MountOnce({ when, children }: { when: boolean; children: React.R
 /// for the same action inside the thing it dismisses is the one the eye has to
 /// skip past on every read.
 ///
-/// No titlebar spacer either, unlike the main column. This pane reaches the top
-/// of the window and its tab row is what sits there; the traffic lights are on
-/// the far side, so nothing needs clearing.
+/// No titlebar spacer either: the shell starts the card below the titlebar.
 /// The panel's floor, and what the crew counts on it holding when it judges
 /// whether there is room to stand beside the chat.
 export const PANEL_MIN = 320;
@@ -274,6 +274,7 @@ export default function RightPanel({
   children,
 }: RightPanelProps) {
   const { style, handle } = usePanelResize(open, side, widthKey);
+  const handleSlot = useContext(PanelHandleSlot);
 
   // A swipe over the pane steps its tabs, wrapping, the way ⌘⇧[ ] does.
   const asideRef = useRef<HTMLElement>(null);
@@ -294,7 +295,7 @@ export default function RightPanel({
         open ? "flex" : "hidden",
       )}
     >
-      {handle}
+      {handleSlot ? open && createPortal(handle, handleSlot) : handle}
       <div
         // `overflow-hidden` for the reason the app header carries it: this
         // pane can be dragged narrow, and what runs out of room has to clip
