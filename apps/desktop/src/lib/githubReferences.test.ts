@@ -28,10 +28,36 @@ it("asks again for an open one, and keeps it through a failed read", async () =>
   const drop = [wantReference(at(1)), wantReference(at(2))];
   await vi.advanceTimersByTimeAsync(300);
   drop.forEach(d => d());
-  await vi.advanceTimersByTimeAsync(31_000);
+  await vi.advanceTimersByTimeAsync(11_000);
   const again = [at(1), at(2)].map(wantReference);
   await vi.advanceTimersByTimeAsync(300);
   expect(invoke.mock.calls[1][1].numbers).toEqual([1]);
   expect(readReference(at(1))).toEqual(answer(1, "OPEN"));
   again.forEach(d => d());
+});
+
+it("catches a merge said right after the number was last read as open", async () => {
+  invoke.mockResolvedValueOnce([answer(3, "OPEN")]).mockResolvedValueOnce([answer(3)]);
+  const drop = [wantReference(at(3))];
+  await vi.advanceTimersByTimeAsync(3_000);
+  drop.push(wantReference(at(3)));
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(readReference(at(3))).toEqual(answer(3));
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(invoke).toHaveBeenCalledTimes(2);
+  drop.forEach(d => d());
+});
+
+it("does not ask for a number still being typed when another is due", async () => {
+  invoke.mockResolvedValue([]);
+  const first = wantReference(at(10));
+  await vi.advanceTimersByTimeAsync(240);
+  const partial = wantReference(at(25));
+  await vi.advanceTimersByTimeAsync(20);
+  partial();
+  const whole = wantReference(at(259));
+  await vi.advanceTimersByTimeAsync(300);
+  expect(invoke.mock.calls.map(c => c[1].numbers)).toEqual([[10], [259]]);
+  first();
+  whole();
 });

@@ -20,7 +20,7 @@ export type ReferenceTarget = {
 const SETTLE_MS = 250;
 const SETTLED_FRESH_MS = 10 * 60_000;
 /// For what can still change: an open one, a number not there yet, a failed read.
-const FRESH_MS = 30_000;
+const FRESH_MS = 10_000;
 /// The backend's `REFERENCES_CAP`.
 const BATCH = 50;
 
@@ -28,38 +28,43 @@ const BATCH = 50;
 type Entry = { found?: GithubReference | null; at: number };
 
 const entries = new Map<string, Entry>();
-const wanted = new Map<string, { target: ReferenceTarget; count: number }>();
+const wanted = new Map<string, { target: ReferenceTarget; count: number; since: number }>();
 const asking = new Set<string>();
 const changed = channel<void>();
-let timer: ReturnType<typeof setTimeout> | undefined;
 
 const keyOf = ({ cwd, repo, number }: ReferenceTarget) =>
   JSON.stringify([cwd, repo?.toLowerCase() ?? null, number]);
 
-function isFresh(entry: Entry | undefined) {
-  if (!entry) return false;
-  const settled = entry.found && entry.found.state !== "OPEN";
-  return Date.now() - entry.at < (settled ? SETTLED_FRESH_MS : FRESH_MS);
+const isSettled = (entry: Entry | undefined) => !!entry?.found && entry.found.state !== "OPEN";
+
+/// How long the answer for `key` still counts, zero where it is due.
+function freshFor(key: string) {
+  const entry = entries.get(key);
+  return entry ? Math.max(0, entry.at + (isSettled(entry) ? SETTLED_FRESH_MS : FRESH_MS) - Date.now()) : 0;
 }
 
 /// Counts one more reader of `target` until the returned function is called.
 export function wantReference(target: ReferenceTarget): () => void {
   const key = keyOf(target);
-  const want = wanted.get(key) ?? { target, count: 0 };
+  const want = wanted.get(key) ?? { target, count: 0, since: Date.now() };
   want.count += 1;
   wanted.set(key, want);
-  if (!isFresh(entries.get(key))) timer ??= setTimeout(ask, SETTLE_MS);
+  // "Merging #259" and "#259 is merged" can come seconds apart, so a mention of
+  // something still open waits out the last answer rather than settling for it.
+  const wait = freshFor(key);
+  const timer = wait && isSettled(entries.get(key)) ? undefined : setTimeout(ask, Math.max(wait, SETTLE_MS));
   return () => {
+    clearTimeout(timer);
     want.count -= 1;
     if (!want.count) wanted.delete(key);
   };
 }
 
 function ask() {
-  timer = undefined;
   const groups = new Map<string, ReferenceTarget[]>();
-  for (const [key, { target }] of wanted) {
-    if (asking.has(key) || isFresh(entries.get(key))) continue;
+  for (const [key, { target, since }] of wanted) {
+    // Half, so mentions drawn together share a read while one still being typed waits.
+    if (asking.has(key) || freshFor(key) || Date.now() - since < SETTLE_MS / 2) continue;
     asking.add(key);
     const group = JSON.stringify([target.cwd, target.repo?.toLowerCase() ?? null]);
     groups.set(group, [...(groups.get(group) ?? []), target]);

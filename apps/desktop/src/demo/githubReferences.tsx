@@ -39,6 +39,7 @@ const say = (line: string) => { log.unshift(line); window.dispatchEvent(new Even
 let offline = false;
 
 (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
+  transformCallback: () => 0,
   invoke: async (_: string, { cmd, args }: { cmd?: string; args?: { repo: string | null; numbers: number[] } }) => {
     if (cmd !== "github_references" || !args) throw new Error("demo: no server");
     say(`asked GitHub for ${args.numbers.join(", ")} in ${args.repo ?? "the thread's repository"}`);

@@ -292,6 +292,8 @@ impl<R: DeserializeOwned> Response<R> {
 struct GraphQlError {
     #[serde(default)]
     message: String,
+    #[serde(rename = "type", default)]
+    kind: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1312,13 +1314,14 @@ fn references_query(numbers: &[u64]) -> String {
 fn read_references(out: &str) -> Result<Vec<GithubReference>, String> {
     let response: Response<HashMap<String, Option<GithubReference>>> =
         serde_json::from_str(out).map_err(|e| format!("could not read GitHub's answer: {e}"))?;
+    // Any other error leaves a null that says nothing about whether it exists.
+    let missing = |e: &GraphQlError| e.kind.as_deref() == Some("NOT_FOUND");
+    let failed = response.errors.iter().find(|e| !missing(e));
     match response.data.and_then(|d| d.repository) {
-        Some(found) => Ok(found.into_values().flatten().collect()),
-        None => Err(response
-            .errors
-            .into_iter()
-            .next()
-            .map_or_else(|| "GitHub sent no answer".to_string(), |e| e.message)),
+        Some(found) if failed.is_none() => Ok(found.into_values().flatten().collect()),
+        _ => Err(failed
+            .or(response.errors.first())
+            .map_or_else(|| "GitHub sent no answer".to_string(), |e| e.message.clone())),
     }
 }
 
@@ -2331,8 +2334,6 @@ mod tests {
         assert!(read_pr_marks(out).is_err());
     }
 
-    /// A repo with nothing on one side answers a null connection, not an empty
-    /// one — on each half independently.
     /// The live answer to 259, 248 and 99999, trimmed to the fields asked for.
     #[test]
     fn a_missing_reference_costs_only_itself() {
@@ -2353,6 +2354,13 @@ mod tests {
         assert_eq!(serde_json::to_value(&found[1]).unwrap()["kind"], "pull_request");
     }
 
+    /// Read as missing, a number GitHub merely failed on would lose its link.
+    #[test]
+    fn a_reference_github_failed_on_is_not_a_missing_one() {
+        let out = r#"{"data":{"repository":{"r0":null}},"errors":[{"type":"SERVICE_UNAVAILABLE","message":"Something went wrong"}]}"#;
+        assert_eq!(read_references(out).unwrap_err(), "Something went wrong");
+    }
+
     #[test]
     fn references_in_an_unknown_repository_are_an_error() {
         let out = r#"{"data":{"repository":null},"errors":[{"type":"NOT_FOUND","path":["repository"],"message":"Could not resolve to a Repository"}]}"#;
@@ -2360,6 +2368,8 @@ mod tests {
         assert!(read_references("").is_err());
     }
 
+    /// A repo with nothing on one side answers a null connection, not an empty
+    /// one — on each half independently.
     #[test]
     fn no_pr_marks_reads_as_empty() {
         let out = r#"{"data":{"repository":{"open":{"nodes":null},"merged":{"nodes":null}}}}"#;
