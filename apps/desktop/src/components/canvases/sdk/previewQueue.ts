@@ -228,6 +228,11 @@ export function createPreviewQueue<T extends PreviewImage = ImageBitmap>({
 
   return {
     request, invalidate, dispose,
+    /** Re-rank cached and pending work without scheduling another delivery. */
+    setPriority(key: string, priority: number) {
+      const job = jobs.get(key);
+      if (job && Number.isFinite(priority)) job.priority = priority;
+    },
     /** RGBA8 bytes held, including undelivered results. Reserved bytes also include renders. */
     stats: () => ({ running, reservedBytes: reserved, decodedBytes: decoded, peakBytes, generated, generationMs }),
   };

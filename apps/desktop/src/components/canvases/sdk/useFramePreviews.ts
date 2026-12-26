@@ -6,7 +6,7 @@ import type { CanvasSdkApi } from "./parts";
 import { frameSources, previewContent, type PreviewSize } from "./framePreview";
 import { drawFramePreview } from "./drawFramePreview";
 import { intersects } from "./paintBounds";
-import { restoreHit } from "./previewHit";
+import { bindPreviewReveal, restoreHit } from "./previewHit";
 import { previewResolution, previewToShow } from "./previewResolution";
 import { createPreviewQueue } from "./previewQueue";
 import { createPreviewPrediction } from "./previewPrediction";
@@ -27,6 +27,7 @@ function usePreviewInput(board: RefObject<HTMLElement | null>) {
   const [focused, setFocused] = useState<string | null>(null);
   useLayoutEffect(() => {
     const el = board.current!;
+    const unbind = bindPreviewReveal(el, id => flushSync(() => setPointed(id)));
     const root = (target: EventTarget | null) => target instanceof Element && el.contains(target)
       ? target.closest<HTMLElement>(".cs-layers > [data-layer]") : null;
     const promote = (e: MouseEvent) => {
@@ -46,6 +47,7 @@ function usePreviewInput(board: RefObject<HTMLElement | null>) {
     el.addEventListener("pointerleave", leave);
     el.ownerDocument.addEventListener("focusin", focus);
     return () => {
+      unbind();
       el.removeEventListener("pointerdown", promote, true);
       el.removeEventListener("dblclick", promote, true);
       el.ownerDocument.removeEventListener("contextmenu", promote, true);
@@ -54,7 +56,7 @@ function usePreviewInput(board: RefObject<HTMLElement | null>) {
       el.ownerDocument.removeEventListener("focusin", focus);
     };
   }, [board]);
-  return { pointed, focused, reveal: (id: string) => flushSync(() => setPointed(id)) };
+  return { pointed, focused };
 }
 
 export function useFramePreviews(
@@ -65,7 +67,7 @@ export function useFramePreviews(
   const previous = useRef<ReturnType<typeof frameSources> | undefined>(undefined);
   const index = useMemo(() => frameSources(tree, tokens, previous.current), [tree, tokens]);
   useLayoutEffect(() => { previous.current = index; }, [index]);
-  const { pointed, focused, reveal } = usePreviewInput(board);
+  const { pointed, focused } = usePreviewInput(board);
   const [cache, setCache] = useState(new Map<string, Cached>());
   const page = api.view().page;
   const [settled, setSettled] = useState(0);
@@ -109,7 +111,7 @@ export function useFramePreviews(
   }, [candidates, active]);
 
   useEffect(() => {
-    const worker = createPreviewQueue<HTMLImageElement>({ maxBytes, isInteracting: () => moving.current });
+    const worker = createPreviewQueue<HTMLImageElement>({ maxBytes, isInteracting: () => moving.current || api.dragging() });
     queue.current = worker;
     setCache(old => old.size ? new Map() : old);
     const prediction = createPreviewPrediction(ids => { predictions.current = ids; });
@@ -169,13 +171,30 @@ export function useFramePreviews(
     const predicted = predictions.current;
     const rank = (r: Root) => intersects(r.bounds, visible) ? 0 : (predicted.indexOf(r.layer.id) + 1 || 6);
     const ordered = roots.filter(r => sizes.has(r.layer.id) && !active.has(r.layer.id)).sort((a, b) => rank(a) - rank(b));
-    const shared = new Map<string, HTMLImageElement>();
+    const priorities = new Map<string, number>();
     let bytes = 0;
-    for (const [priority, { layer }] of ordered.slice(0, maxPreviews).entries()) {
-      const id = layer.id, target = sizes.get(id)!;
+    for (const { layer } of ordered) {
+      const { width, height } = sizes.get(layer.id)!;
+      const cost = 4 * width * height;
+      if (bytes + cost > maxBytes) continue;
+      bytes += cost;
+      priorities.set(layer.id, priorities.size);
+      if (priorities.size === maxPreviews) break;
+    }
+    for (const [id, entry] of known) worker.setPriority(jobKey(entry), priorities.get(id) ?? maxPreviews);
+    for (const [id, job] of jobs) {
+      const priority = priorities.get(id);
+      if (priority !== undefined) worker.setPriority(jobKey(job), priority);
+      else {
+        jobs.delete(id);
+        worker.invalidate(jobKey(job));
+      }
+    }
+    const shared = new Map<string, HTMLImageElement>();
+    for (const [id, priority] of priorities) {
+      const target = sizes.get(id)!;
       const { revision, width, height } = target;
-      bytes += 4 * width * height;
-      if (bytes > maxBytes) break;
+      const frame = index.frames.get(id)!;
       const old = known.get(id);
       const key = jobKey(target);
       if ((old && jobKey(old) === key) || jobs.has(id)) continue;
@@ -183,12 +202,12 @@ export function useFramePreviews(
       void worker.request({ key, revision, width, height, priority }, async signal => {
         const node = api.element(id);
         if (!node || previous.current?.frames.get(id)?.revision !== revision || scene.current.active.has(id)) return null;
-        const content = previewContent(index, layer);
+        const content = previewContent(index, frame.layer);
         if (!content) return null;
         const identity = width + "x" + height + content;
         const hit = shared.get(identity);
         if (hit) return hit;
-        const image = await drawFramePreview(node, index.frames.get(id)!, target, signal, old?.image);
+        const image = await drawFramePreview(node, frame, target, signal, old?.image);
         if (!signal.aborted) shared.set(identity, image);
         return image;
       }).then(result => {
@@ -198,7 +217,7 @@ export function useFramePreviews(
         const entry = { ...target, image: result.bitmap, signal: result.signal };
         track(entry);
         if (known.size > maxPreviews) {
-          const victim = [...known.values()].find(item => !sizes.has(item.key)) ?? known.values().next().value!;
+          const victim = [...known.values()].find(item => !priorities.has(item.key)) ?? known.values().next().value!;
           worker.invalidate(jobKey(victim));
         }
         if (old) worker.invalidate(jobKey(old));
@@ -212,5 +231,5 @@ export function useFramePreviews(
     const shown = previewToShow(sizes.get(id) ?? null, entry, null);
     if (shown) previews.set(id, shown.image);
   }
-  return { previews, reveal };
+  return previews;
 }

@@ -87,6 +87,7 @@ import {
 } from "@/components/canvases/layoutModel";
 import { canvasEditor, guideSlots, handles, hugePage, spreadable, type CanvasEditorOptions, type Tool } from "./primitive";
 import { keepBoardFocus } from "./boardFocus";
+import { layersAt } from "./previewHit";
 import { useFramePreviews } from "./useFramePreviews";
 import { useRelayout } from "./useRelayout";
 import { captureBoard } from "./captureBoard";
@@ -563,7 +564,7 @@ function Board({ file }: { file: CanvasFile }) {
     return live;
   }, [doc, kept, lock, building, target]);
   const drawn = useMemo(() => (children.get(null) ?? []).filter(l => inView.has(l.id) || kept.has(l.id)), [children, inView, kept]);
-  const { previews, reveal } = useFramePreviews(api, board, roots, drawn, children, doc.tokens, active, view);
+  const previews = useFramePreviews(api, board, roots, drawn, children, doc.tokens, active, view);
   const placed = useMemo(() => {
     const ids = new Set(drawn.map((l) => l.id));
     return steady.places ? steady.layers.filter((l) => ids.has(l.id)) : drawn;
@@ -585,13 +586,7 @@ function Board({ file }: { file: CanvasFile }) {
     const root = board.current;
     if (!root) return null;
     const origin = root.getBoundingClientRect();
-    const at = () => document.elementsFromPoint(origin.left + x, origin.top + y)
-      .find(node => node.hasAttribute("data-layer") && root.contains(node));
-    let el = at();
-    if (el?.hasAttribute("data-preview")) {
-      reveal(el.getAttribute("data-layer")!);
-      el = at();
-    }
+    const [el] = layersAt(root, origin.left + x, origin.top + y);
     const layer = el && byId(doc).get(el.getAttribute("data-layer")!);
     if (!el || !layer) return null;
     const box = el.getBoundingClientRect();

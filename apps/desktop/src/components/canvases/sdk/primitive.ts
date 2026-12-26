@@ -1,4 +1,4 @@
-import { previewTarget } from "./previewHit";
+import { layersAt, previewTarget } from "./previewHit";
 import {
   createChange,
   createMove,
@@ -1090,7 +1090,7 @@ export const canvasEditor = definePrimitive({
      */
     const hostsAt = (board: Element, x: number, y: number): string[] => {
       const { doc } = get();
-      const hit = document.elementsFromPoint(x, y).flatMap((el) => (board.contains(el) && el.getAttribute("data-layer")) || []);
+      const hit = layersAt(board, x, y, id => takesLayers(doc, id)).map(el => el.getAttribute("data-layer")!);
       const inner = hit.find((key) => takesLayers(doc, key));
       return inner ? [inner, ...ancestorsOf(doc, inner).filter((key) => hit.includes(key) && takesLayers(doc, key))] : [];
     };

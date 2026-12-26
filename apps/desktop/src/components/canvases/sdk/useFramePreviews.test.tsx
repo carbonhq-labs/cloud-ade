@@ -18,7 +18,7 @@ const frame = newLayer("Frame", "p", null, 0, 0);
 const text = newLayer("Text", "p", frame.id, 0, 0);
 const initial: Document = { version: 1, pages: [{ id: "p", name: "One", background: "#fff" }], elements: [frame, text], tokens: [] };
 const ref = { current: null as CanvasSdkApi | null };
-const image = (width = 64, height = 51) => Object.defineProperties(new Image(), {
+const image = (width = 64, height = 51) => Object.defineProperties(Object.assign(new Image(), { src: "/preview.png" }), {
   naturalWidth: { value: width }, naturalHeight: { value: height },
 });
 const current = () => document.querySelector<HTMLElement>(".cs-layers > [data-layer]")!;
@@ -193,4 +193,39 @@ it("refreshes the short side even when the longest edge stays the same", async (
   expect(current().querySelector("img")?.src).toBe(first.src);
   await advance();
   expect(current().querySelector("img")?.src).toBe(next.src);
+});
+
+it("evicts an inactive cached image before any of the current preview targets at the byte limit", async () => {
+  const frames = Array.from({ length: 5 }, (_, i) => newLayer("Frame", "p", null, i * 500, 0));
+  const layers = frames.flatMap((f, i) => [f, { ...newLayer("Text", "p", f.id, 0, 0), text: String(i) }]);
+  vi.spyOn(framePreviewAdapters, "resolution").mockReturnValue({ edge: 2048, width: 2048, height: 2048 });
+  vi.mocked(drawFramePreview).mockResolvedValue(image(2048, 2048));
+  await show({ ...initial, elements: layers });
+  await advance();
+  const shown = () => frames.map(f => !!api().element(f.id)?.hasAttribute("data-preview"));
+  expect(shown()).toEqual([true, true, true, true, false]);
+  await act(async () => api().select([frames[0].id]));
+  await advance();
+  expect(shown()).toEqual([false, true, true, true, true]);
+});
+
+it("finds a nested drop target without a preceding pointer move or press", async () => {
+  const inner = newLayer("Frame", "p", frame.id, 12, 20);
+  await show({ ...initial, elements: [frame, inner] });
+  await advance();
+  const shell = current();
+  expect(shell.hasAttribute("data-preview")).toBe(true);
+  const original = document.elementsFromPoint;
+  document.elementsFromPoint = () => {
+    const child = shell.querySelector("[data-layer]");
+    return child ? [child, shell] : [shell];
+  };
+  const board = document.querySelector(".cs-board")!;
+  try {
+    await act(async () => {
+      expect(api().hostsAt(board, 4, 5)).toEqual([inner.id, frame.id]);
+    });
+  } finally {
+    document.elementsFromPoint = original;
+  }
 });
