@@ -81,18 +81,18 @@ jobs:
         # Mac with no Carbon app can be a server too.
         include:
           - target: aarch64-apple-darwin
-            os: macos-latest
+            os: ${{ vars.RELEASE_RUNNER_MACOS || 'macos-latest' }}
             serve: true
           - target: x86_64-apple-darwin
-            os: macos-latest
+            os: ${{ vars.RELEASE_RUNNER_MACOS || 'macos-latest' }}
             serve: true
           # 22.04, not latest: a binary needs the glibc it linked against or
           # newer, so this is what lets Ubuntu 22.04 and Debian 12 run it.
           - target: x86_64-unknown-linux-gnu
-            os: ubuntu-22.04
+            os: ${{ vars.RELEASE_RUNNER_LINUX_X64 || 'ubuntu-22.04' }}
             serve: true
           - target: aarch64-unknown-linux-gnu
-            os: ubuntu-22.04-arm
+            os: ${{ vars.RELEASE_RUNNER_LINUX_ARM64 || 'ubuntu-22.04-arm' }}
             serve: true
 
     runs-on: ${{ matrix.os }}
@@ -171,7 +171,7 @@ jobs:
   # The same pair windows-cli.yml tests, zipped for install.ps1. Its own job
   # because the Windows build wants MSVC and PowerShell, not tar.
   windows:
-    runs-on: windows-2022
+    runs-on: ${{ vars.RELEASE_RUNNER_WINDOWS || 'windows-2022' }}
     timeout-minutes: 60
     env:
       CARGO_INCREMENTAL: 0

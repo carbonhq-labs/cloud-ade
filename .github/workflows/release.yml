@@ -21,7 +21,7 @@ jobs:
     env:
       VITE_CARBON_LOCAL_ONLY: "1"
       VITE_CARBON_CLOUD_URL: ""
-    runs-on: macos-latest
+    runs-on: ${{ vars.RELEASE_RUNNER_MACOS || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/desktop-setup
@@ -49,7 +49,7 @@ jobs:
     env:
       VITE_CARBON_LOCAL_ONLY: "1"
       VITE_CARBON_CLOUD_URL: ""
-    runs-on: macos-latest
+    runs-on: ${{ vars.RELEASE_RUNNER_MACOS || 'macos-latest' }}
     permissions:
       contents: write
       # To find the Intel artifact while this run is still going.
