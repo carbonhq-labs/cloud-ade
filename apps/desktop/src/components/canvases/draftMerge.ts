@@ -23,7 +23,18 @@ export function same(a: unknown, b: unknown): boolean {
  * The order of `kept`: the draft's where it reordered the rows all three share, else the saved
  * one's. A row only the other side has goes after the row it followed there.
  */
-function mergeOrder(base: string[], draft: string[], saved: string[], kept: Set<string>) {
+function mergeOrder(base: string[], draft: string[], saved: string[], kept: Set<string>): string[] {
+  // The start and the end are mostly alike on all sides and stay as they are, whatever is between them.
+  const least = Math.min(base.length, draft.length, saved.length);
+  const fromEnd = (ids: string[], n: number) => ids[ids.length - 1 - n];
+  let head = 0, tail = 0;
+  while (head < least && draft[head] === saved[head] && base[head] === saved[head]) head++;
+  while (tail < least - head && fromEnd(draft, tail) === fromEnd(saved, tail) && fromEnd(base, tail) === fromEnd(saved, tail)) tail++;
+  if (head || tail) {
+    const between = (ids: string[]) => ids.slice(head, ids.length - tail);
+    const left = (ids: string[]) => ids.filter((id) => kept.has(id));
+    return [...left(saved.slice(0, head)), ...mergeOrder(between(base), between(draft), between(saved), kept), ...left(saved.slice(saved.length - tail))];
+  }
   const [b, d, s] = [new Set(base), new Set(draft), new Set(saved)];
   const shared = (ids: string[]) => ids.filter((id) => b.has(id) && d.has(id) && s.has(id));
   const was = shared(base);

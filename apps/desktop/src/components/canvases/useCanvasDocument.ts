@@ -21,6 +21,8 @@ type Snapshot = {
   waiting: string | null;
   /** Whether the draft survives the reader's edits. Not on an older server, so there the whole canvas locks. */
   merges: boolean;
+  /** `doc` is on the board ahead of a draft still being put onto it. What the draft holds is not known yet, so all of it is held. */
+  joining: boolean;
   error: string;
   saving: boolean;
   conflict: boolean;
@@ -74,7 +76,7 @@ const watchedCanvases = new Map<symbol, string>();
 const updateCanvasWatch = () => watchDocs("canvas", [...new Set(watchedCanvases.values())]);
 
 export class CanvasSession {
-  private snapshot: Snapshot = { doc: null, preview: null, previewOwner: null, waiting: null, merges: false, error: "", saving: false, conflict: false, repairs: NONE, refused: "" };
+  private snapshot: Snapshot = { doc: null, preview: null, previewOwner: null, waiting: null, merges: false, joining: false, error: "", saving: false, conflict: false, repairs: NONE, refused: "" };
   private listeners = new Set<() => void>();
   private writer: CanvasSaveClient | null = null;
   private persisted: Document | null = null;
@@ -231,7 +233,7 @@ export class CanvasSession {
       await this.writing;
       return this.load(refresh);
     }
-    this.reading = this.read(refresh).finally(() => {
+    this.reading = this.read(refresh).then(() => (this.snapshot.joining && !refresh ? this.read(true) : undefined)).finally(() => {
       this.reading = null;
       this.refreshIfQueued();
       this.release();
@@ -281,7 +283,7 @@ export class CanvasSession {
     let landed = false;
     try {
       const known = refresh && before && writer ? writer : undefined;
-      let result = await readCanvasWithPreview(this.args(), known, whole);
+      let result = await readCanvasWithPreview(this.args(), known, whole, !refresh);
       let drafted: Document | null = null;
       if (result.draft && "from" in result.draft) {
         drafted = writer && (await writer.draft(result.draft));
@@ -307,12 +309,12 @@ export class CanvasSession {
       // Sharing what it can with the board's last one: a draft that says the same thing stays the same object.
       const over = doc ?? before!;
       const shown = drafted && reuseUnchanged(this.snapshot.preview ?? over, drafted);
-      const { owner: previewOwner, waiting, merges } = result;
+      const { owner: previewOwner, waiting, merges, joining } = result;
       const typing = refresh && shown && merges ? this.typingIn?.(this.lockOver(over, shown), over, shown) : undefined;
       if (!doc) {
         if (this.saveTyping(typing)) return;
         if (writer) writer.sharedRevision = result.sharedRevision;
-        this.update({ preview: shown, previewOwner, waiting, merges, error: "" });
+        this.update({ preview: shown, previewOwner, waiting, merges, joining: false, error: "" });
         return;
       }
       const { repairs } = read!;
@@ -338,7 +340,7 @@ export class CanvasSession {
         flushSync(() => this.update({ doc, preview, repairs: repaired }));
         if (this.saveTyping(typing)) return;
       }
-      flushSync(() => this.update({ doc, preview: shown, previewOwner, waiting, merges, error: "", conflict: false, saving: false, repairs: repaired, refused: "" }));
+      flushSync(() => this.update({ doc, preview: shown, previewOwner, waiting, merges, joining, error: "", conflict: false, saving: false, repairs: repaired, refused: "" }));
     } catch (err) {
       if (key === this.key() && (!refresh || before === this.snapshot.doc)) this.update({ error: String(err) });
     } finally {
@@ -436,7 +438,7 @@ export class CanvasSession {
   }
   change = (apply: (doc: Document) => Document, group?: string | Element, preview?: Document) => {
     const old = this.snapshot.doc;
-    if (!old || this.loading || this.discardingDraft) return;
+    if (!old || this.loading || this.discardingDraft || this.snapshot.joining) return;
     const doc = apply(old);
     if (old === doc) return;
     const refused = editRefusal(old, doc);
@@ -470,6 +472,7 @@ export class CanvasSession {
     });
   }
   private refuseDuringDraft() {
+    if (this.snapshot.joining) throw Error("Wait for the agent's draft to load before editing layers.");
     if (!this.snapshot.preview || this.snapshot.merges) return;
     throw Error(this.snapshot.waiting ? "Keep or discard the unfinished draft before editing layers." : "Wait for the canvas preview to finish before editing layers.");
   }
@@ -502,7 +505,7 @@ export class CanvasSession {
     return !!next && !!lock && crossesLock(lock, this.snapshot.doc!, next);
   }
   private nextStep(redo: boolean) {
-    if (this.loading || !this.snapshot.doc || this.stepHeld(redo)) return;
+    if (this.loading || this.snapshot.joining || !this.snapshot.doc || this.stepHeld(redo)) return;
     return (redo ? this.future : this.history).at(-1);
   }
   travel(redo: boolean) {
@@ -550,6 +553,12 @@ export class CanvasSession {
     this.timer = undefined;
     if (this.writing) return this.writing;
     if (this.loading || this.snapshot.conflict) return;
+    if (this.snapshot.joining) {
+      // Nothing can be edited yet, so what there is to try again is the read of the draft.
+      if (this.reading) return this.reading;
+      this.update({ error: "" });
+      return this.load(true);
+    }
     this.writing = this.saveChanges().finally(() => {
       this.writing = null;
       this.update({ saving: false });

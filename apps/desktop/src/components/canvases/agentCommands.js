@@ -4,7 +4,7 @@ import legacySansFaces from "@fontsource-variable/geist/index.css?inline";
 import monoFaces from "@fontsource-variable/geist-mono/index.css?inline";
 import { boardLayerStyle, degrees, localCssValue, readDocument, resolve, usesFlow } from "./document";
 import { checkCanvasImportSize } from "./canvasSave";
-import { maybeLayerDamage, openDocument } from "./openable";
+import { maybeLayerDamage, openDocument, openVersions } from "./openable";
 import { batch } from "./batch.js";
 import { edit, reply } from "./documentCommands";
 import { lockedIn, withLocks } from "./layerStructure.js";
@@ -32,10 +32,17 @@ function requireValue(ok, message) {
   if (!ok) throw Error(message);
 }
 
-/** A draft put onto the canvas that was saved under it, by the same rules the editor follows. */
+/**
+ * A draft put onto the canvas that was saved under it, by the same rules the editor follows. `data`
+ * says whether all three were sound as they stand.
+ */
 export function merge(base, draft, saved) {
   try {
-    return reply(saved, { doc: mergeDraft(...[base, draft, saved].map(raw => openDocument(raw).doc)) });
+    const read = openVersions([base, draft, saved]);
+    const repaired = version => version.repairs.length > 0;
+    // A repaired document is not what its file says, so there the file is read again.
+    const was = repaired(read[2]) ? undefined : read[2].doc.elements;
+    return reply(saved, { doc: mergeDraft(...read.map(version => version.doc)), data: !read.some(repaired), was });
   } catch (error) {
     throw readable(error);
   }

@@ -10,7 +10,10 @@ use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, LazyLock, Weak},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, LazyLock, Weak,
+    },
     time::{Duration, Instant},
 };
 use tokio::sync::{watch, Mutex, MutexGuard, OwnedMutexGuard};
@@ -34,6 +37,8 @@ mod history;
 mod steps;
 #[path = "canvas_drafts.rs"]
 mod drafts;
+#[path = "canvas_join.rs"]
+mod joining;
 
 type CanvasKey = (String, String, String);
 
@@ -372,7 +377,7 @@ const EVAL_STACK: usize = 64 << 20;
 async fn in_quickjs(entry: &'static str, raw: String, command: &Cmd, input: String) -> Result<(String, String, Result<Outcome>)> {
     let command = command.clone();
     Ok(tokio::task::spawn_blocking(move || {
-        let output = serde_json::to_string(&command).map_err(Into::into).and_then(|command| call_agent(entry, [&raw, &command, &input]));
+        let output = serde_json::to_string(&command).map_err(Into::into).and_then(|command| call_agent(entry, &[&raw, &command, &input], 256 << 20, Duration::from_secs(10)));
         (raw, input, output)
     })
     .await?)
@@ -380,26 +385,26 @@ async fn in_quickjs(entry: &'static str, raw: String, command: &Cmd, input: Stri
 
 /// Run the same document validator, layer defaults and token resolver as the editor.
 fn evaluate(raw: &str, command: &Cmd, input: &str) -> Result<Outcome> {
-    call_agent("run", [raw, &serde_json::to_string(command)?, input])
+    call_agent("run", &[raw, &serde_json::to_string(command)?, input], 256 << 20, Duration::from_secs(10))
 }
 
-fn call_agent(entry: &str, args: [&str; 3]) -> Result<Outcome> {
+fn call_agent(entry: &str, args: &[&str], memory: usize, time: Duration) -> Result<Outcome> {
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .name("canvas-quickjs".into())
             .stack_size(EVAL_STACK)
-            .spawn_scoped(scope, || call_agent_here(entry, args))?
+            .spawn_scoped(scope, || call_agent_here(entry, args, memory, time))?
             .join()
             .map_err(|_| anyhow!("Canvas command crashed"))?
     })
 }
 
-fn call_agent_here(entry: &str, args: [&str; 3]) -> Result<Outcome> {
+fn call_agent_here(entry: &str, args: &[&str], memory: usize, time: Duration) -> Result<Outcome> {
     let runtime = rquickjs::Runtime::new()?;
-    runtime.set_memory_limit(256 << 20);
+    runtime.set_memory_limit(memory);
     // Headroom below the thread's real stack, so QuickJS reports the overflow before the OS does.
     runtime.set_max_stack_size(EVAL_STACK - (8 << 20));
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + time;
     runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() > deadline)));
     let context = rquickjs::Context::full(&runtime)?;
     let output = context.with(|ctx| {
@@ -424,7 +429,7 @@ fn call_agent_here(entry: &str, args: [&str; 3]) -> Result<Outcome> {
             ctx.globals()
                 .get::<_, rquickjs::Object>("CanvasAgent")?
                 .get::<_, Function>(entry)?
-                .call((args[0], args[1], args[2]))
+                .call((rquickjs::function::Rest(args.to_vec()),))
         };
         run().catch(&ctx).map_err(|e| match &e {
             // Out of memory reaches here as null when not even its error object could be allocated.
@@ -845,7 +850,7 @@ fn data_url(source: &str, start: usize) -> Option<DataUrl> {
 }
 
 /// Embedded files are most of a big canvas and never merge, so each is swapped for its hash and put
-/// back after. Three copies of a canvas of images would otherwise be past what either engine takes.
+/// back after. Three copies of a canvas of images would otherwise be past what the engine takes.
 struct Embedded(HashMap<String, String>);
 
 impl Embedded {
@@ -904,81 +909,73 @@ fn unmergeable(error: anyhow::Error, meaning: &'static str) -> anyhow::Error {
 /// Put what a draft changed onto the canvas that was saved under it. The rules live in
 /// `draftMerge.ts`, which the editor follows too, so the board shows what this will save.
 async fn merge_draft(base: String, draft: String, saved: String) -> Result<String> {
-    let (embedded, docs) = tokio::task::spawn_blocking(move || {
+    let (embedded, docs, joined) = tokio::task::spawn_blocking(move || {
+        let known = joining::was_written(&revision(&draft));
         let mut embedded = Embedded(HashMap::new());
-        let docs = [base, draft, saved].map(|doc| Value::String(embedded.take(&doc)));
-        (embedded, Arc::new(Value::from(docs.to_vec())))
+        let docs = [base, draft, saved].map(|doc| embedded.take(&doc));
+        let joined = if known { join_changes(&docs) } else { None };
+        (embedded, docs, joined)
     })
     .await?;
-    let output = merge_docs(docs).await?;
-    let merged = output.content.context("The merge returned no canvas")?;
-    Ok(tokio::task::spawn_blocking(move || embedded.restore(&merged)).await?)
-}
-
-fn texts(docs: &Value) -> [&str; 3] {
-    [0, 1, 2].map(|at| docs[at].as_str().unwrap_or_default())
-}
-
-/// Each engine gets the documents once at most. Nothing is saved here, so the second may start over.
-async fn merge_docs(docs: Arc<Value>) -> Result<Outcome> {
-    let large = texts(&docs).iter().any(|doc| doc.len() >= CHROMIUM_FROM);
-    let mut lost = None;
-    if large && merge_fits_chromium(&docs) && merge_starts_chromium().await {
-        match merge_in_chromium(&docs).await? {
-            Ok(output) => return Ok(output),
-            Err(reason) => lost = Some(reason),
+    let merged = match joined {
+        Some(merged) => merged,
+        None => join(docs).await?,
+    };
+    Ok(tokio::task::spawn_blocking(move || {
+        let text = embedded.restore(&merged.text);
+        if merged.written {
+            joining::wrote(revision(&text));
         }
-    }
-    let read = docs.clone();
-    let output = tokio::task::spawn_blocking(move || call_agent("merge", texts(&read))).await?;
-    match output {
-        Err(error) if error.is::<Outgrown>() && merge_fits_chromium(&docs) => {
-            if lost.is_none() && merge_starts_chromium().await {
-                match merge_in_chromium(&docs).await? {
-                    Ok(output) => return Ok(output),
-                    Err(reason) => lost = Some(reason),
-                }
-            }
-            let unavailable = || "This canvas is too large to merge with its draft while Chromium is unavailable. Nothing was saved, so you can try again.".into();
-            Err(MergeLater(lost.unwrap_or_else(unavailable)).into())
-        }
-        output => output,
-    }
+        text
+    })
+    .await?)
 }
 
-#[cfg(any(feature = "serve", feature = "desktop"))]
-fn merge_fits_chromium(docs: &Value) -> bool {
-    crate::headless::fits_canvas_renderer(&texts(docs))
+struct Joined {
+    text: String,
+    /// Whether the engine wrote every layer of it from sound canvases, for the next join to copy.
+    written: bool,
 }
 
-#[cfg(any(feature = "serve", feature = "desktop"))]
-async fn merge_starts_chromium() -> bool {
-    crate::headless::canvas_renderer_starts().await
+/// The join of what changed alone, or nothing where only the whole canvases can tell. An error is
+/// left to the whole join too, which finds it again or finds that there is none.
+fn join_changes(docs: &[String; 3]) -> Option<Joined> {
+    let cut = joining::cut(docs.each_ref().map(String::as_str))?;
+    let output = run_join(&cut.parts).ok()?;
+    let text = cut.whole(&output.content.filter(|_| output.data == true)?)?;
+    let written = text != docs[2];
+    Some(Joined { text, written })
 }
 
-/// The inner error is Chromium's own failure, which says nothing about the documents.
-#[cfg(any(feature = "serve", feature = "desktop"))]
-async fn merge_in_chromium(docs: &Value) -> Result<Result<Outcome, String>> {
-    match crate::headless::render_canvas(AGENT, "merge", docs, [1440, 900], None).await {
-        Ok(output) => Ok(Ok(serde_json::from_str(&output)?)),
-        Err(Unrendered::Refused(error)) => Err(anyhow!(error)),
-        Err(Unrendered::Lost(reason) | Unrendered::TimedOut(reason)) => Ok(Err(reason)),
-    }
+/// Joining canvases smaller than this takes about 0.1 s, too little to work around.
+const LARGE_JOIN: usize = 1 << 20;
+/// Enough for the largest canvases Chromium could take, where a join ran before #242, with no two
+/// layers alike. Chromium itself took more. A static so that a test can lower it.
+static JOIN_MEMORY: AtomicUsize = AtomicUsize::new(1 << 30);
+const JOIN_TIME: Duration = Duration::from_secs(30);
+
+/// Always in QuickJS, so a frozen Chromium cannot hold it up.
+/// Large joins take turns, since memory grows with them. Blocks, so call it off the async threads.
+fn run_join(docs: &[String; 3]) -> Result<Outcome> {
+    static LARGE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = docs.iter().any(|doc| doc.len() >= LARGE_JOIN).then(|| LARGE.lock());
+    let [base, draft, saved] = docs;
+    call_agent("merge", &[base, draft, saved], JOIN_MEMORY.load(Ordering::Relaxed), JOIN_TIME)
 }
 
-#[cfg(not(any(feature = "serve", feature = "desktop")))]
-fn merge_fits_chromium(_: &Value) -> bool {
-    false
-}
-
-#[cfg(not(any(feature = "serve", feature = "desktop")))]
-async fn merge_starts_chromium() -> bool {
-    false
-}
-
-#[cfg(not(any(feature = "serve", feature = "desktop")))]
-async fn merge_in_chromium(_: &Value) -> Result<Result<Outcome, String>> {
-    anyhow::bail!("Merging this canvas needs a server with headless rendering")
+/// The join of the whole canvases.
+async fn join(docs: [String; 3]) -> Result<Joined> {
+    let output = tokio::task::spawn_blocking(move || {
+        let output = run_join(&docs)?;
+        let text = output.content.context("The merge returned no canvas")?;
+        let written = output.data == true && text != docs[2];
+        anyhow::Ok(Joined { text, written })
+    })
+    .await?;
+    output.map_err(|error| match error.is::<Outgrown>() {
+        true => MergeLater("This canvas is too large to merge with its draft right now. Nothing was saved, so you can try again.".into()).into(),
+        false => error,
+    })
 }
 
 /// A draft read for one use. What a slot holds between uses is `Held`.
@@ -1219,7 +1216,7 @@ impl PreviewSlot {
     async fn put_on(&self, held: &Option<Arc<Held>>, was: &Arc<Held>, saved: &str) -> Result<(String, steps::Steps)> {
         let (files, note, saved) = (self.files.clone(), was.note.clone(), saved.to_owned());
         let (base, content, saved) = tokio::task::spawn_blocking(move || {
-            let moved_on = saved.len() as u64 != note.base.bytes || revision(&saved) != note.base.revision;
+            let moved_on = moved_on(&note, &saved);
             let base = if moved_on { Some(files.read_text(&note.base)?) } else { None };
             anyhow::Ok((base, files.read_text(&note.content)?, saved))
         })
@@ -1264,6 +1261,11 @@ impl PreviewSlot {
     }
 }
 
+/// Whether the canvas is no longer the one the draft was last put onto.
+fn moved_on(note: &drafts::Note, saved: &str) -> bool {
+    saved.len() as u64 != note.base.bytes || revision(saved) != note.base.revision
+}
+
 static DRAFTS: LazyLock<Mutex<HashMap<CanvasKey, Arc<PreviewSlot>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -1305,6 +1307,8 @@ pub(crate) async fn render_selection(
 /// A preview comes with `owner`, the session drafting it, so the editor can name the agent.
 /// `known` is the revision the editor already holds: a file still at it is not sent again.
 /// `known_draft` is the version of the draft it holds, or `known` with none: it is sent what changed since.
+/// `join_later` is from an editor with nothing on screen yet: where a large canvas must first be joined with
+/// its draft, it gets the canvas at once, marked `joining`, and holds all of it until it has read again.
 #[cfg(any(feature = "desktop", feature = "serve"))]
 pub(crate) async fn editor_document(
     project: String,
@@ -1316,6 +1320,7 @@ pub(crate) async fn editor_document(
     gzip: bool,
     known: Option<String>,
     known_draft: Option<String>,
+    join_later: bool,
 ) -> Result<Value, crate::Fail> {
     let key = (project, folder, name);
     let mut raw = library::read(key.0.clone(), key.1.clone(), key.2.clone(), archived).await?;
@@ -1333,6 +1338,11 @@ pub(crate) async fn editor_document(
     } else {
         None
     };
+    if let Some(slot) = slot.as_ref().filter(|_| join_later && include_waiting && raw.len() >= LARGE_JOIN) {
+        if slot.held().is_some_and(|held| moved_on(&held.note, &raw)) {
+            return Ok(json!({ "content": library::encode_wire(raw, gzip).await?, "owner": slot.owner, "joining": true }));
+        }
+    }
     encode_editor_document(raw, slot.as_deref(), include_waiting, gzip, unchanged, known_draft).await
 }
 
@@ -1792,6 +1802,10 @@ async fn preview(
         drafting::seen(owner).await;
         if let Some(content) = result.content {
             next = revision(&content);
+            // Given back as it was where nothing changed, so then nobody wrote it here.
+            if result.repaired.is_none() && content != *raw {
+                joining::wrote(next.clone());
+            }
             slot.store(&key, saved, content).await?;
             preview_changed(&key, sink)?;
         } else if draft.is_some_and(|draft| draft.waiting.is_some()) {
@@ -2599,13 +2613,141 @@ mod preview_tests {
         Ok(())
     }
 
-    /// Past QuickJS with no Chromium to turn to, which is no fault of the draft's.
+    /// A layer copied without being read has to be one an engine wrote and found sound, or a join would
+    /// save what it would have refused.
     #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
     #[tokio::test]
-    async fn a_draft_no_engine_can_merge_yet_is_not_another_agents_to_take() -> Result<()> {
-        let Some(base) = in_own_home("a_draft_no_engine_can_merge_yet_is_not_another_agents_to_take")? else {
+    async fn only_a_draft_an_engine_wrote_here_is_joined_by_its_changes() -> Result<()> {
+        let Some(base) = in_own_home("only_a_draft_an_engine_wrote_here_is_joined_by_its_changes")? else {
             return Ok(());
         };
+        let at = Restarts::new(&base).await?;
+        let canvas = |names: [&str; 3]| steps::tests::canvas(&[(0, names[0]), (1, names[1]), (2, names[2])]);
+        let written = |text: &str| joining::was_written(&revision(text));
+        let rename = json!({"group":"preview","args":{"session":"agent","action":{"op":"layer","args":{"op":"rename","id":"l0","name":"drafted"}}}});
+        at.canvas("Home", None).await?;
+        std::fs::write(at.path("Home"), canvas(["a", "b", "c"]))?;
+        at.run("", "Home", rename.clone()).await?;
+        rest_previews("agent").await;
+        assert!(written(&canvas(["drafted", "b", "c"])) && !written(&canvas(["a", "b", "c"])));
+
+        at.edit("Home", &canvas(["a", "b", "saved"]), false).await?;
+        assert_eq!(at.offered("", "Home").await, Some(canvas(["drafted", "b", "saved"])));
+        assert!(written(&canvas(["drafted", "b", "saved"])) && !written(&canvas(["a", "b", "saved"])));
+
+        // On disk it can have been written by other rules, so it is read whole once.
+        at.restart().await;
+        assert!(!written(&canvas(["drafted", "b", "saved"])));
+        at.edit("Home", &canvas(["a", "again", "saved"]), false).await?;
+        assert_eq!(at.offered("", "Home").await, Some(canvas(["drafted", "again", "saved"])));
+        assert!(written(&canvas(["drafted", "again", "saved"])));
+        at.answer("", "Home", true).await?;
+        assert_eq!(at.raw("Home"), canvas(["drafted", "again", "saved"]));
+
+        // Neither a repaired canvas nor one with a layer that is refused is ever taken for sound.
+        let sound = canvas(["a", "b", "c"]);
+        let (_, layer) = sound.split_once("\n,").unwrap();
+        let layer = layer.split("\n,").next().unwrap();
+        let damaged = sound.replace(layer, &format!("{layer}\n,{layer}"));
+        let merged = merge_draft(sound.clone(), canvas(["drafted", "b", "c"]), damaged).await?;
+        assert_eq!(merged, canvas(["drafted", "b", "c"]));
+        joining::forget();
+        let refused = |names| canvas(names).replacen("\"style\":{}", "\"style\":{\"width\":1}", 1);
+        assert!(merge_draft(refused(["a", "b", "c"]), refused(["a", "drafted", "c"]), refused(["a", "b", "saved"])).await.is_err());
+        std::fs::write(at.path("Home"), sound.replace(layer, &format!("{layer}\n,{layer}")))?;
+        joining::forget();
+        at.run("", "Home", rename).await?;
+        let held = DRAFTS.lock().await.values().next().unwrap().held().unwrap();
+        assert!(!joining::was_written(&held.note.content.revision));
+        Ok(())
+    }
+
+    /// What was in the frame is nowhere near what changed, so only the file as a whole shows the loss.
+    #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
+    #[tokio::test]
+    async fn a_draft_outlives_a_canvas_that_lost_a_frame() -> Result<()> {
+        let Some(base) = in_own_home("a_draft_outlives_a_canvas_that_lost_a_frame")? else { return Ok(()) };
+        let at = Restarts::new(&base).await?;
+        let layers = [(0, "frame"), (1, "inside"), (2, "between"), (3, "beside"), (4, "last")];
+        let canvas = |layers: &[(usize, &str)]| {
+            steps::tests::canvas(layers)
+                .replace("\"name\":\"frame\",\"kind\":\"Rectangle\"", "\"name\":\"frame\",\"kind\":\"Frame\"")
+                .replace("\"parent\":null,\"name\":\"inside\"", "\"parent\":\"l0\",\"name\":\"inside\"")
+        };
+        let mut drafted = layers;
+        drafted[4].1 = "drafted";
+        let mut edited = layers;
+        edited[3].1 = "edited";
+        at.canvas("Home", None).await?;
+        std::fs::write(at.path("Home"), canvas(&layers))?;
+        let rename = json!({"op":"layer","args":{"op":"rename","id":"l4","name":"drafted"}});
+        at.run("", "Home", json!({"group":"preview","args":{"session":"agent","action":rename}})).await?;
+        rest_previews("agent").await;
+        assert!(joining::was_written(&revision(&canvas(&drafted))));
+
+        let lost = canvas(&edited[1..]);
+        std::fs::write(at.path("Home"), &lost)?;
+        assert!(at.answer("", "Home", true).await.is_err());
+        assert_eq!(at.raw("Home"), lost);
+        assert!(at.shown("", "Home").await?["waiting"].is_string());
+
+        at.restart().await;
+        std::fs::write(at.path("Home"), canvas(&edited))?;
+        let mut both = edited;
+        both[4].1 = "drafted";
+        assert_eq!(at.offered("", "Home").await, Some(canvas(&both)));
+        at.answer("", "Home", true).await?;
+        assert_eq!(at.raw("Home"), canvas(&both));
+        Ok(())
+    }
+
+    #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
+    #[tokio::test]
+    async fn a_large_canvas_opens_ahead_of_the_join_with_its_draft() -> Result<()> {
+        let Some(home) = in_own_home("a_large_canvas_opens_ahead_of_the_join_with_its_draft")? else {
+            return Ok(());
+        };
+        let project = std::fs::canonicalize(home.join("project"))?.to_string_lossy().into_owned();
+        crate::projects::add_project(&project).await?;
+        std::fs::create_dir_all(home.join("project/canvases"))?;
+        let sink = Sink::new(|_, _| {});
+        for (name, bulk) in [("Large", "x".repeat(LARGE_JOIN)), ("Small", "x".into())] {
+            let canvas = |names: [&str; 2]| steps::tests::canvas(&[(0, names[0]), (1, names[1]), (2, &bulk)]);
+            let (base, draft, saved) = (canvas(["a", "b"]), canvas(["drafted", "b"]), canvas(["a", "saved"]));
+            let joined = canvas(["drafted", "saved"]);
+            let key = (project.clone(), String::new(), name.to_owned());
+            std::fs::write(home.join(format!("project/canvases/{name}.canvas.json")), &saved)?;
+            let slot = Arc::new(drafting("agent", &base, &draft, true, &sink));
+            DRAFTS.lock().await.insert(key, slot.clone());
+            let read = |known: Option<String>, later| {
+                let project = project.clone();
+                async move {
+                    editor_document(project, String::new(), name.into(), false, true, true, false, known.clone(), known, later).await.map_err(|_| anyhow!("read failed"))
+                }
+            };
+            if name == "Large" {
+                assert_eq!(read(None, true).await?, json!({"content": saved, "owner": "agent", "joining": true}));
+                assert_eq!(slot.held().unwrap().note.content.revision, revision(&draft));
+                let reply = read(Some(revision(&saved)), false).await?;
+                assert_eq!((&reply["unchanged"], &reply["joining"]), (&json!(true), &Value::Null));
+                assert_eq!(steps::tests::caught_up_by(&reply, &[&saved]), joined);
+            }
+            // Small, or joined by now, there is nothing to wait for.
+            let reply = read(None, true).await?;
+            assert_eq!((&reply["preview"], &reply["waiting"], &reply["joining"]), (&json!(joined), &json!(slot.waiting()), &Value::Null), "{name}");
+            slot.end()?;
+        }
+        Ok(())
+    }
+
+    /// Past the memory a join may use, which is no fault of the draft's.
+    #[cfg(all(unix, any(feature = "desktop", feature = "serve")))]
+    #[tokio::test]
+    async fn a_draft_that_cannot_be_joined_yet_is_not_another_agents_to_take() -> Result<()> {
+        let Some(base) = in_own_home("a_draft_that_cannot_be_joined_yet_is_not_another_agents_to_take")? else {
+            return Ok(());
+        };
+        JOIN_MEMORY.store(128 << 20, Ordering::Relaxed);
         let project = std::fs::canonicalize(base.join("project"))?.to_string_lossy().into_owned();
         crate::projects::add_project(&project).await?;
         std::fs::create_dir_all(base.join("project/canvases"))?;
@@ -2622,7 +2764,7 @@ mod preview_tests {
             assert_eq!(holds(), !taken, "{name}");
             if !taken {
                 let said = settle_draft(project.clone(), String::new(), name.into(), kept.waiting().unwrap(), true, &sink).await.unwrap_err().to_string();
-                assert!(said.contains("while Chromium is unavailable") && said.contains("try again"), "{said}");
+                assert!(said.contains("too large to merge") && said.contains("try again"), "{said}");
                 assert!(holds());
             }
             kept.end()?;
@@ -2761,7 +2903,7 @@ mod preview_tests {
             assert!(evaluate(&raw, &of("level"), "").unwrap().content.is_some());
             let asked = evaluate(&raw, &of("turned"), "").unwrap();
             assert!(asked.measure && asked.content.is_none());
-            let landed = call_agent("runUnmeasured", [&raw, &serde_json::to_string(&of("turned")).unwrap(), ""]).unwrap();
+            let landed = call_agent("runUnmeasured", &[&raw, &serde_json::to_string(&of("turned")).unwrap(), ""], 256 << 20, Duration::from_secs(10)).unwrap();
             assert!(!landed.measure && landed.content.unwrap() != raw);
             assert!(landed.data["note"].as_str().unwrap().contains("turned"));
         }
@@ -3317,7 +3459,7 @@ mod preview_tests {
         let token = |name: &str| json!({"op":"token","args":{"op":"add","kind":"Color","name":name,"value":"#112233"}});
         let save = || json!({"op":"save"});
         let shown = |canvas: &str| {
-            let read = editor_document(project.clone(), String::new(), canvas.to_owned(), false, true, true, false, None, None);
+            let read = editor_document(project.clone(), String::new(), canvas.to_owned(), false, true, true, false, None, None, false);
             async move { read.await.map_err(|_| anyhow!("Could not read the canvas")) }
         };
         let waiting = |canvas: &str| {
@@ -3656,18 +3798,19 @@ mod preview_tests {
             DRAFTS.lock().await.clear();
             STOPPED.lock().unwrap().clear();
             *HISTORY.lock().await = Default::default();
+            joining::forget();
             restore_drafts(self.sink.clone()).await;
         }
 
         /// What a board that holds the canvas at `known` and a draft over it is sent.
         async fn sent(&self, known: &str, draft: &str) -> Result<Value> {
-            editor_document(self.project.clone(), String::new(), "Home".into(), false, true, true, true, Some(revision(known)), Some(revision(draft)))
+            editor_document(self.project.clone(), String::new(), "Home".into(), false, true, true, true, Some(revision(known)), Some(revision(draft)), false)
                 .await
                 .map_err(|_| anyhow!("Could not read the canvas"))
         }
 
         async fn shown(&self, folder: &str, canvas: &str) -> Result<Value> {
-            editor_document(self.project.clone(), folder.into(), canvas.into(), false, true, true, false, None, None)
+            editor_document(self.project.clone(), folder.into(), canvas.into(), false, true, true, false, None, None, false)
                 .await
                 .map_err(|_| anyhow!("Could not read the canvas"))
         }
@@ -4371,7 +4514,7 @@ mod preview_tests {
         let draft = |id: &'static str| preview(id, json!({"op":"token","args":{"op":"add","kind":"Color","name":uuid::Uuid::new_v4().to_string(),"value":"#112233"}}));
         let refused = |result: Result<Value>| result.is_err_and(|err| err.to_string().contains("The user stopped this draft"));
         let waiting = || async {
-            let read = editor_document(project.clone(), String::new(), canvas.to_owned(), false, true, true, false, None, None).await;
+            let read = editor_document(project.clone(), String::new(), canvas.to_owned(), false, true, true, false, None, None, false).await;
             read.unwrap_or_else(|_| panic!("Could not read the canvas"))["waiting"].as_str().map(str::to_owned)
         };
         let stop = || stop_draft(project.clone(), String::new(), canvas.to_owned());

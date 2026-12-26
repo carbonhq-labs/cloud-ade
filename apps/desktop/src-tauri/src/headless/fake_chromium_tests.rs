@@ -893,11 +893,11 @@ async fn a_batch_is_applied_once_or_not_at_all_wherever_its_chromium_fails() {
     assert!(saved().to_string().contains("#667788"));
 }
 
-/// The merge waits for the same six calls as an edit.
+/// A join asks nothing of Chromium, so one that is frozen can neither delay it nor lose it.
 #[tokio::test(start_paused = true)]
-async fn a_draft_and_the_edit_under_it_both_survive_a_merge_whose_chromium_fails() {
+async fn a_draft_and_the_edit_under_it_are_joined_beside_a_frozen_chromium() {
     use crate::canvas_commands::{editor_document, request, settle_draft};
-    let Some(exe) = with_chromium("a_draft_and_the_edit_under_it_both_survive_a_merge_whose_chromium_fails", "exit 1\n") else { return };
+    let Some(exe) = with_chromium("a_draft_and_the_edit_under_it_are_joined_beside_a_frozen_chromium", "exit 1\n") else { return };
     let folder = exe.with_file_name("project");
     std::fs::create_dir_all(folder.join("canvases")).unwrap();
     let project = std::fs::canonicalize(folder).unwrap().to_string_lossy().into_owned();
@@ -919,7 +919,7 @@ async fn a_draft_and_the_edit_under_it_both_survive_a_merge_whose_chromium_fails
     let preview = |action: Value| run(json!({ "group": "preview", "args": { "session": "agent", "action": action } }));
     let nudge = |id: &str| json!({ "op": "nudge", "id": id, "dx": 1, "dy": 0 });
     let read = || async {
-        editor_document(project.clone(), String::new(), "Big".into(), false, true, true, false, None, None).await.map_err(|_| "read failed").unwrap()
+        editor_document(project.clone(), String::new(), "Big".into(), false, true, true, false, None, None, false).await.map_err(|_| "read failed").unwrap()
     };
     let at = |doc: &str| {
         let doc: Value = serde_json::from_str(doc).unwrap();
@@ -927,44 +927,36 @@ async fn a_draft_and_the_edit_under_it_both_survive_a_merge_whose_chromium_fails
     };
     let raw = || std::fs::read_to_string(&file).unwrap();
 
-    let kills = (0..STEPS).map(|step| (Fault::Kill, step));
-    let faults: Vec<_> = kills.chain([0, 4, 5].map(|step| (Fault::Freeze, step))).collect();
     for route in ["save", "keep", "read"] {
-        for &(fault, step) in &faults {
-            let case = format!("{route}, {fault:?} at step {step}");
-            let [drafted, edited] = at(&raw());
-            preview(json!({ "op": "layer", "args": nudge("drafted") })).await.unwrap();
-            crate::canvas_commands::rest_previews("agent").await;
-            let waiting = read().await["waiting"].as_str().unwrap().to_owned();
-            run(json!({ "group": "layer", "args": nudge("edited") })).await.unwrap();
-            let both = [drafted + 1, edited + 1];
-            assert_eq!(at(&raw()), [drafted, edited + 1], "{case}");
-            let mut merged: Value = serde_json::from_str(&raw()).unwrap();
-            merged["elements"][0]["x"] = json!(drafted + 1);
-            let count = saves.load(Ordering::Relaxed);
-            let keep = || settle_draft(project.clone(), String::new(), "Big".into(), waiting.clone(), true, &sink);
+        let [drafted, edited] = at(&raw());
+        preview(json!({ "op": "layer", "args": nudge("drafted") })).await.unwrap();
+        crate::canvas_commands::rest_previews("agent").await;
+        let waiting = read().await["waiting"].as_str().unwrap().to_owned();
+        run(json!({ "group": "layer", "args": nudge("edited") })).await.unwrap();
+        let both = [drafted + 1, edited + 1];
+        assert_eq!(at(&raw()), [drafted, edited + 1], "{route}");
+        let count = saves.load(Ordering::Relaxed);
+        let keep = || settle_draft(project.clone(), String::new(), "Big".into(), waiting.clone(), true, &sink);
 
-            let (running, written) = chromium(&CANVAS_PROFILE, true);
-            let failed = fail_at(written, running.generation, step, fault, json!({ "data": null, "content": merged.to_string() }).to_string());
-            match route {
-                "save" => drop(through(&failed, preview(json!({ "op": "save" }))).await.unwrap_or_else(|why| panic!("{case}: {why:#}"))),
-                "keep" => through(&failed, keep()).await.unwrap_or_else(|why| panic!("{case}: {why:#}")),
-                _ => {
-                    let shown = through(&failed, read()).await;
-                    assert_eq!(at(shown["preview"].as_str().unwrap()), both, "{case}");
-                    assert_eq!(shown["waiting"], json!(waiting), "{case}");
-                    assert_eq!((at(&raw()), saves.load(Ordering::Relaxed)), ([drafted, edited + 1], count), "{case}");
-                }
+        let (running, written) = chromium(&CANVAS_PROFILE, true);
+        match route {
+            "save" => drop(preview(json!({ "op": "save" })).await.unwrap_or_else(|why| panic!("{route}: {why:#}"))),
+            "keep" => keep().await.unwrap_or_else(|why| panic!("{route}: {why:#}")),
+            _ => {
+                let shown = read().await;
+                assert_eq!(at(shown["preview"].as_str().unwrap()), both, "{route}");
+                assert_eq!(shown["waiting"], json!(waiting), "{route}");
+                assert_eq!((at(&raw()), saves.load(Ordering::Relaxed)), ([drafted, edited + 1], count), "{route}");
             }
-            assert!(failed.load(Ordering::SeqCst) && !alive(&CANVAS_PROFILE), "{case}");
-            drop(running);
-            if route == "read" {
-                keep().await.unwrap();
-            }
-            assert_eq!((at(&raw()), saves.load(Ordering::Relaxed)), (both, count + 1), "{case}");
-            // Neither is there to save a second time.
-            assert!(preview(json!({ "op": "save" })).await.is_err() && keep().await.is_err(), "{case}");
-            assert_eq!(read().await, json!(raw()), "{case}");
         }
+        assert!(sent(&written).is_none() && alive(&CANVAS_PROFILE), "{route}");
+        drop(running);
+        if route == "read" {
+            keep().await.unwrap();
+        }
+        assert_eq!((at(&raw()), saves.load(Ordering::Relaxed)), (both, count + 1), "{route}");
+        // Neither is there to save a second time.
+        assert!(preview(json!({ "op": "save" })).await.is_err() && keep().await.is_err(), "{route}");
+        assert_eq!(read().await, json!(raw()), "{route}");
     }
 }

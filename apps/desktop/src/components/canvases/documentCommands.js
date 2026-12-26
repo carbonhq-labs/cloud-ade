@@ -478,8 +478,8 @@ export function edit(doc, { group, args }, input) {
  * What the server reads back. `raw` is the text the document was read from. Half an emoji is replaced
  * in `data` alone, since `content` is JSON already and holds it as an escape of its own.
  */
-export function reply(raw, { doc, data = null, failed }) {
-  return jsonText({ data, failed, content: doc && editedContent(raw, doc) });
+export function reply(raw, { doc, data = null, failed, was }) {
+  return jsonText({ data, failed, content: doc && editedContent(raw, doc, was) });
 }
 
 export function execute(raw, command, input) {

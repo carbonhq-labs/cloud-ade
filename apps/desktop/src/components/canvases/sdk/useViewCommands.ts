@@ -31,9 +31,9 @@ export function useViewCommands({ api, root, focusedField, session, mode, setMod
   useCanvasWindowPart("editor", async ({ command }) => {
     if (command.group !== "view") throw Error("Choose a view command.");
     const a = command.args;
-    const { doc, preview, waiting, saving, conflict, error } = session.get();
+    const { doc, preview, waiting, joining, saving, conflict, error } = session.get();
     const editor = doc ? api.current : null;
-    const locked = waiting ? "Keep or discard the unfinished draft on the canvas first." : "The canvas is locked while an agent is editing.";
+    const locked = joining ? "The agent's draft on this canvas is still loading. Try again in a moment." : waiting ? "Keep or discard the unfinished draft on the canvas first." : "The canvas is locked while an agent is editing.";
     if (a.op === "state") {
       const shown = editor?.view();
       return {
@@ -66,7 +66,7 @@ export function useViewCommands({ api, root, focusedField, session, mode, setMod
       };
     }
     if (!editor && a.op !== "reload") throw Error(error || "Canvas is loading.");
-    const frozen = !!preview && !session.lock();
+    const frozen = joining || (!!preview && !session.lock());
     if (frozen && (a.op === "undo" || a.op === "redo" || a.op === "keep-mine"))
       throw Error(locked);
     // A field still holding a typed value commits it on blur, before the command reads the document.

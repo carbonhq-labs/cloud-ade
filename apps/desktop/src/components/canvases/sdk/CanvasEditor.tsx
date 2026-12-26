@@ -62,7 +62,7 @@ export function CanvasEditor({
   rememberView?: boolean;
 }) {
   const embedded = useContext(EmbeddedCanvas);
-  const { doc, preview, previewOwner, waiting, error, conflict, repairs, refused, session } = useCanvasDocument(file);
+  const { doc, preview, previewOwner, waiting, joining, error, conflict, repairs, refused, session } = useCanvasDocument(file);
   const target = useContext(CanvasCommentTarget);
   const composer = useContext(CanvasComposerSlot);
   useEditorStatus(canvasKey(file), !!doc, doc ? "" : error);
@@ -80,9 +80,9 @@ export function CanvasEditor({
   const api = apiRef ?? own;
   const draft = doc ? preview : null;
   const lock = session.lock();
-  const frozen = !!draft && !lock;
+  const frozen = joining || (!!draft && !lock);
   const themeLocked = frozen || !!lock?.tokens.size;
-  const agent = usePreviewAgent(draft || waiting ? previewOwner : null, file.project);
+  const agent = usePreviewAgent(draft || waiting || joining ? previewOwner : null, file.project);
   useAgentPresence(api, doc, draft, previewOwner, agent, !!waiting);
   useLayoutEffect(() => {
     session.typingIn = (lock, saved, next) => {
@@ -234,6 +234,12 @@ export function CanvasEditor({
       <EditorNotice />
       <TransferNotice />
       <ComponentsNotice file={session.file} />
+      {joining && !error && (
+        <div className="cs-notice" role="status" data-testid="canvas-draft-loading">
+          <span className="cs-agent-dot" style={{ background: agent?.color }} />
+          <span className="min-w-0 flex-1">Loading {agent?.name ? `${agent.name}’s` : "an agent’s"} draft. You can edit once it’s here.</span>
+        </div>
+      )}
       {waiting ? (
         <WaitingDraft key={waiting} session={session} agent={agent} stale={!draft} />
       ) : draft && (
@@ -259,7 +265,7 @@ export function CanvasEditor({
       {error && (
         <div role="alert" className="cs-notice">
           {error}
-          <RetrySave session={session} conflict={conflict} />
+          <RetrySave session={session} conflict={conflict} joining={joining} />
           <Button
             size="sm"
             variant="secondary"
@@ -402,10 +408,10 @@ function WaitingDraft({ session, agent, stale }: { session: CanvasSession; agent
   );
 }
 
-function RetrySave({ session, conflict }: { session: CanvasSession; conflict: boolean }) {
+function RetrySave({ session, conflict, joining }: { session: CanvasSession; conflict: boolean; joining: boolean }) {
   return (
     <Button size="sm" disabled={useCanvasSaving(session)} onClick={() => void (conflict ? session.keepMine() : session.flush())}>
-      {conflict ? "Keep my edits" : "Retry save"}
+      {conflict ? "Keep my edits" : joining ? "Load the draft again" : "Retry save"}
     </Button>
   );
 }

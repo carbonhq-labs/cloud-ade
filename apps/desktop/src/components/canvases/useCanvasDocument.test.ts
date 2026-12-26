@@ -665,6 +665,57 @@ describe("editing beside a draft", () => {
   };
   const shown = (session: CanvasSession) => session.get().preview ?? session.get().doc!;
 
+  describe("on a large canvas that changed under it", () => {
+    let join: () => void, lost: (error: Error) => void;
+    beforeEach(() => {
+      join = lost = undefined as never;
+      const answer = vi.mocked(invoke).getMockImplementation()!;
+      vi.mocked(invoke).mockImplementation(async (command, args) => {
+        if (command !== "read_canvas_document") return answer(command, args);
+        if (args?.joinLater) return { content: disk, owner: "agent", joining: true };
+        await new Promise<void>((resolve, reject) => [join, lost] = [resolve, reject]);
+        return answer(command, args);
+      });
+    });
+
+    it("opens before the draft is joined, and takes no edit until it is", async () => {
+      const session = new CanvasSession(file);
+      const loading = session.load();
+      await vi.waitFor(() => expect(session.get().joining).toBe(true));
+      const { doc } = session.get();
+      expect(session.get()).toMatchObject({ preview: null, previewOwner: "agent", error: "" });
+      expect(at(doc, "home")).toBe(0);
+      session.change(move("cart", 9));
+      expect(session.edit(move("home", 9)(doc!), doc!)).toBe(false);
+      await expect(session.importLayers("page-1", null, [frame("more")])).rejects.toThrow("Wait for the agent's draft");
+      expect(session.get().doc).toBe(doc);
+      await vi.waitFor(() => join());
+      await loading;
+      expect(session.get()).toMatchObject({ joining: false, merges: true });
+      expect([at(session.get().doc, "home"), at(session.get().preview, "home")]).toEqual([0, 50]);
+      expect(session.edit(move("cart", 9)(session.get().preview!), session.get().preview!)).toBe(true);
+      await session.flush();
+      expect(parse(disk).elements.map((l) => l.x)).toEqual([0, 9]);
+    });
+
+    it("stays held where the draft did not come, until a later read brings it", async () => {
+      const session = new CanvasSession(file);
+      const loading = session.load();
+      await vi.waitFor(() => lost(Error("The server went away.")));
+      await loading;
+      expect(session.get()).toMatchObject({ joining: true, error: expect.stringContaining("went away") });
+      const { doc } = session.get();
+      session.change(move("cart", 9));
+      expect(session.get().doc).toBe(doc);
+      lost = undefined as never;
+      const again = session.load(true);
+      await vi.waitFor(() => { expect(lost).toBeDefined(); join(); });
+      await again;
+      expect(session.get()).toMatchObject({ joining: false, error: "" });
+      expect(at(session.get().preview, "home")).toBe(50);
+    });
+  });
+
   it("saves the reader's edit without the draft, and shows both", async () => {
     const session = await opened();
     expect(session.edit(move("cart", 9)(shown(session)), shown(session))).toBe(true);

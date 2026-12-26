@@ -1326,11 +1326,13 @@ var CanvasAgent = (function(exports) {
 	/**
 	* The text of a document edited from `raw`, which `readDocument` has already accepted. Checks the
 	* layers whose saved text the edit changed, and the pages, tokens, ids and parents of them all.
+	* `was` is the layers of `raw`, from a caller that still holds them as they were read.
 	*/
-	function editedContent(raw, doc) {
-		const before = new Map(JSON.parse(raw).elements.map((l) => [l.id, l]));
+	function editedContent(raw, doc, was = JSON.parse(raw).elements) {
+		const before = new Map(was.map((l) => [l.id, l]));
 		const changed = [];
 		for (const layer of doc.elements) {
+			if (layer === before.get(layer.id)) continue;
 			const text = JSON.stringify(layer);
 			if (text !== JSON.stringify(before.get(layer.id))) changed.push(JSON.parse(text));
 		}
@@ -1365,6 +1367,11 @@ var CanvasAgent = (function(exports) {
 		const strings = (record) => record != null && typeof record === "object" && !Array.isArray(record) && Object.values(record).every((v) => typeof v === "string");
 		const unique = (items) => new Set(items.map((i) => i.id)).size === items.length;
 		const normalized = /* @__PURE__ */ new Set();
+		const localStyle = (style) => {
+			if (style == null || typeof style !== "object" || Array.isArray(style)) return false;
+			for (const key in style) if (typeof style[key] !== "string" || !styleKeys.has(key) || !localCssValue(style[key])) return false;
+			return true;
+		};
 		const validEffect = (e) => e && validId(e.id) && effectTypes.includes(e.kind) && typeof e.enabled === "boolean" && strings(e.fields) && (e.kind !== "Stroke" || validStroke(e.fields)) && Object.entries(e.fields).every(([key, value]) => key === "image" ? !value || embeddedImage.test(value) : localCssValue(value)) && (e.stops === void 0 || Array.isArray(e.stops) && e.stops.every((s) => s && validId(s.id) && typeof s.color === "string" && typeof s.at === "string" && localCssValue(s.color) && localCssValue(s.at)) && unique(e.stops));
 		if (!Array.isArray(doc.pages) || !doc.pages.length || !Array.isArray(doc.tokens) || !doc.pages.every((p) => p && validId(p.id) && (p.icon === void 0 || pageIcons.includes(p.icon)) && typeof p.name === "string" && typeof p.background === "string" && localCssValue(p.background) && (p.strokes === void 0 || Array.isArray(p.strokes) && p.strokes.every((s) => s && validId(s.id) && Array.isArray(s.points) && s.points.length > 0 && s.points.every((pt) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite))) && unique(p.strokes)) && (p.comments === void 0 || Array.isArray(p.comments) && p.comments.every((c) => c && validId(c.id) && Number.isFinite(c.x) && Number.isFinite(c.y) && typeof c.text === "string" && (c.status === void 0 || ["open", "resolved"].includes(c.status)) && (c.author == null || typeof c.author === "string") && (c.timestamp == null || typeof c.timestamp === "string") && (c.replies === void 0 || Array.isArray(c.replies) && c.replies.every((r) => r && typeof r.text === "string" && typeof r.author === "string" && typeof r.timestamp === "string"))) && unique(p.comments)) && (p.opacity === void 0 || typeof p.opacity === "string" && localCssValue(p.opacity))) || !doc.tokens.every((t) => t && validId(t.id) && Object.hasOwn(tokenDefaults, t.kind) && typeof t.value === "string" && localCssValue(t.value) && typeof t.name === "string") || !unchecked.every((l) => l && validId(l.id) && (l.parent === null || validId(l.parent)) && typeof l.name === "string" && typeof l.text === "string" && (l.group === void 0 || l.group === true && l.kind === "Frame") && (l.runs === void 0 || l.kind === "Text" && validRuns(l.text, l.runs)) && Number.isFinite(l.x) && Number.isFinite(l.y) && [
 			"Frame",
@@ -1373,7 +1380,7 @@ var CanvasAgent = (function(exports) {
 			"Vector",
 			"Video",
 			"React"
-		].includes(l.kind) && (l.kind === "React" ? validReactSource(l.code) : l.code === void 0) && (l.css === void 0 || l.kind === "React" && validReactSource(l.css)) && (l.kind === "Video" ? typeof l.video === "string" && /^data:video\/(?:mp4|webm|quicktime);base64,[A-Za-z0-9+/]+={0,2}$/.test(l.video) : l.video === void 0) && (l.poster === void 0 || l.kind === "Video" && typeof l.poster === "string" && embeddedImage.test(l.poster)) && (l.shape === void 0 || l.kind === "Vector" && ["Polygon", "Star"].includes(l.shape?.kind) && Number.isInteger(l.shape.count) && l.shape.count >= 3 && l.shape.count <= 1024) && (l.locked === void 0 || typeof l.locked === "boolean") && (l.lockedRatio === void 0 || Number.isFinite(l.lockedRatio) && l.lockedRatio > 0) && strings(l.style) && (l.style.scale === void 0 || !l.path && mirrorScales.has(l.style.scale)) && validPath(l, normalized) && Object.entries(l.style).every(([key, value]) => styleKeys.has(key) && localCssValue(value)) && Array.isArray(l.effects) && l.effects.every(validEffect) && unique(l.effects)) || !unique(doc.tokens)) throw Error("This canvas contains unsupported data.");
+		].includes(l.kind) && (l.kind === "React" ? validReactSource(l.code) : l.code === void 0) && (l.css === void 0 || l.kind === "React" && validReactSource(l.css)) && (l.kind === "Video" ? typeof l.video === "string" && /^data:video\/(?:mp4|webm|quicktime);base64,[A-Za-z0-9+/]+={0,2}$/.test(l.video) : l.video === void 0) && (l.poster === void 0 || l.kind === "Video" && typeof l.poster === "string" && embeddedImage.test(l.poster)) && (l.shape === void 0 || l.kind === "Vector" && ["Polygon", "Star"].includes(l.shape?.kind) && Number.isInteger(l.shape.count) && l.shape.count >= 3 && l.shape.count <= 1024) && (l.locked === void 0 || typeof l.locked === "boolean") && (l.lockedRatio === void 0 || Number.isFinite(l.lockedRatio) && l.lockedRatio > 0) && localStyle(l.style) && (l.style.scale === void 0 || !l.path && mirrorScales.has(l.style.scale)) && validPath(l, normalized) && Array.isArray(l.effects) && l.effects.every(validEffect) && unique(l.effects)) || !unique(doc.tokens)) throw Error("This canvas contains unsupported data.");
 		const layers = new Map(doc.elements.map((l) => [l.id, l]));
 		const pages = new Set(doc.pages.map((p) => p.id));
 		if (doc.dividers !== void 0 && !(Array.isArray(doc.dividers) && unique(doc.dividers) && doc.dividers.every((d, i) => d && validId(d.id) && !pages.has(d.id) && Number.isSafeInteger(d.index) && d.index >= 0 && (!i || d.index > doc.dividers[i - 1].index)))) throw Error("Invalid canvas page dividers.");
@@ -3646,6 +3653,40 @@ var CanvasAgent = (function(exports) {
 				};
 			} catch {}
 			throw error;
+		}
+	}
+	var LAYERS = "\n  \"elements\": [\n";
+	var END = "\n  ]";
+	var HERE = "layers go here";
+	/**
+	* Versions of one canvas, each opened as `openDocument` opens it. A layer whose text is in several is
+	* read and checked once, and is the same object in all of them.
+	*/
+	function openVersions(raws) {
+		const read = /* @__PURE__ */ new Map();
+		return raws.map((raw) => sharingLayers(raw, read) ?? openDocument(raw));
+	}
+	/** Null for a file in another layout than `canvasContent` writes, and for any that is not sound. */
+	function sharingLayers(raw, read) {
+		const from = raw.indexOf(LAYERS) + 17, to = raw.indexOf(END, from);
+		if (from < 17 || to < 0) return null;
+		try {
+			const doc = JSON.parse(raw.slice(0, from) + JSON.stringify(HERE) + raw.slice(to));
+			if (doc.elements.length !== 1 || doc.elements[0] !== HERE) return null;
+			const unread = /* @__PURE__ */ new Map();
+			doc.elements = raw.slice(from, to).split("\n,").map((text) => {
+				let layer = read.get(text) ?? unread.get(text);
+				if (!layer) unread.set(text, layer = JSON.parse(text));
+				return layer;
+			});
+			checkDocument(doc, [...unread.values()]);
+			for (const [text, layer] of unread) read.set(text, layer);
+			return {
+				doc,
+				repairs: []
+			};
+		} catch {
+			return null;
 		}
 	}
 	var named = (layer) => `“${layer.name}”`;
@@ -31018,11 +31059,11 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	* What the server reads back. `raw` is the text the document was read from. Half an emoji is replaced
 	* in `data` alone, since `content` is JSON already and holds it as an escape of its own.
 	*/
-	function reply(raw, { doc, data = null, failed }) {
+	function reply(raw, { doc, data = null, failed, was }) {
 		return jsonText({
 			data,
 			failed,
-			content: doc && editedContent(raw, doc)
+			content: doc && editedContent(raw, doc, was)
 		});
 	}
 	var HUG = [
@@ -31551,6 +31592,20 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	* one's. A row only the other side has goes after the row it followed there.
 	*/
 	function mergeOrder(base, draft, saved, kept) {
+		const least = Math.min(base.length, draft.length, saved.length);
+		const fromEnd = (ids, n) => ids[ids.length - 1 - n];
+		let head = 0, tail = 0;
+		while (head < least && draft[head] === saved[head] && base[head] === saved[head]) head++;
+		while (tail < least - head && fromEnd(draft, tail) === fromEnd(saved, tail) && fromEnd(base, tail) === fromEnd(saved, tail)) tail++;
+		if (head || tail) {
+			const between = (ids) => ids.slice(head, ids.length - tail);
+			const left = (ids) => ids.filter((id) => kept.has(id));
+			return [
+				...left(saved.slice(0, head)),
+				...mergeOrder(between(base), between(draft), between(saved), kept),
+				...left(saved.slice(saved.length - tail))
+			];
+		}
 		const [b, d, s] = [
 			new Set(base),
 			new Set(draft),
@@ -33223,14 +33278,24 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	function requireValue(ok, message) {
 		if (!ok) throw Error(message);
 	}
-	/** A draft put onto the canvas that was saved under it, by the same rules the editor follows. */
+	/**
+	* A draft put onto the canvas that was saved under it, by the same rules the editor follows. `data`
+	* says whether all three were sound as they stand.
+	*/
 	function merge(base, draft, saved) {
 		try {
-			return reply(saved, { doc: mergeDraft(...[
+			const read = openVersions([
 				base,
 				draft,
 				saved
-			].map((raw) => openDocument(raw).doc)) });
+			]);
+			const repaired = (version) => version.repairs.length > 0;
+			const was = repaired(read[2]) ? void 0 : read[2].doc.elements;
+			return reply(saved, {
+				doc: mergeDraft(...read.map((version) => version.doc)),
+				data: !read.some(repaired),
+				was
+			});
 		} catch (error) {
 			throw readable(error);
 		}
