@@ -391,7 +391,7 @@ Use `layer group A B` or `layer frame A B` to wrap two or more layers of one pag
 
 Send several edits in one command with `canvas batch -`, `--file edits.txt` or `--edits STRING`, one per line, each written as after `carbon canvas`. It takes page, layer, effect, token and import-svg lines, also as `canvas preview batch`. `card = layer add Frame PAGE` lets later lines write `{card}` for that ID. The batch saves once and undoes as one step. If one line fails, none apply and the error names it. Run `canvas batch --help` for an example. Requires v50.
 
-Use `canvas import-svg PAGE --file PATH`, `--markup STRING`, or `-` for stdin to import editable shapes. Use `canvas export-svg LAYER --out PATH` to save locally, or omit `--out` for JSON markup. Both commands also work under `canvas preview`.
+Use `canvas import-svg PAGE --file PATH`, `--markup STRING`, or `-` for stdin to import editable shapes. Use `canvas export-svg LAYER --out PATH` to save locally, or omit `--out` for JSON markup. `warnings` in its reply names some differences in borders and outlines only, so compare the SVG with a screenshot. Both commands also work under `canvas preview`.
 
 When implementing a canvas design in a codebase, use the exact exported layout, CSS and assets. Translate these values into the project's components, tokens and styling conventions. Use screenshots for visual verification. Do not estimate dimensions or colors from pixels.
 

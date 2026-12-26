@@ -313,7 +313,8 @@ function apply(doc, command, input, board) {
   const measure = () => measureHeadless(doc, layer, board);
   if (group === "export-svg") {
     validateMeasurement(doc, [layer], true);
-    return { data: { markup: exportSvg(doc, layer.id, measureSvg(doc, layer, board)) } };
+    const warnings = new Set(), markup = exportSvg(doc, layer.id, measureSvg(doc, layer, board), warnings);
+    return { data: { markup, ...(warnings.size && { warnings: [...warnings] }) } };
   }
   switch (a.op) {
     case "measure": {

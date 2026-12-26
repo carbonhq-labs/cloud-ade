@@ -410,8 +410,10 @@ function strokeAction(doc, a) {
 export function edit(doc, { group, args }, input) {
   let data;
   switch (group) {
-    case "export-svg":
-      return { data: { markup: exportSvg(doc, args.id) } };
+    case "export-svg": {
+      const warnings = new Set(), markup = exportSvg(doc, args.id, undefined, warnings);
+      return { data: { markup, ...(warnings.size && { warnings: [...warnings] }) } };
+    }
     case "import-figma": {
       item(doc.pages, args.page);
       const { layers, tokens, root, warnings } = importFigma(JSON.parse(input), args);
