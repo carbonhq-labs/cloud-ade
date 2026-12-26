@@ -1,5 +1,5 @@
 import { layerStructure, lockedIn, withLocks } from "./layerStructure.js";
-import { validRuns, styleRange } from "./textRuns.js";
+import { validRuns, styleRange, wholeRuns } from "./textRuns.js";
 import { importFigma } from "./figmaImport.js";
 import { importSvg } from "./svgImport.js";
 import { exportSvg } from "./svgExport.js";
@@ -24,6 +24,7 @@ import { normalizePath, rebasePath, resizePath } from "./vectorPath.js";
 import { normalizeToken, parseTokens } from "./tokenModel.js";
 import { compileReact } from "./reactCompile";
 import { reorder } from "./sdk/doc";
+import { jsonText } from "../../lib/wellFormed";
 
 function item(items, id) {
   const found = items.find((entry) => entry.id === id);
@@ -155,7 +156,7 @@ function layerAction(doc, a) {
     case "text":
       if (l.kind !== "Text") throw Error("Choose a text layer.");
       if (a.runs != null) {
-        const runs = JSON.parse(a.runs);
+        const runs = wholeRuns(a.text, JSON.parse(a.runs));
         if (!validRuns(a.text, runs)) throw Error("Invalid inline text runs.");
         l.runs = runs;
       } else delete l.runs;
@@ -473,9 +474,12 @@ export function edit(doc, { group, args }, input) {
   return { doc, data };
 }
 
-/** What the server reads back. `raw` is the text the document was read from. */
+/**
+ * What the server reads back. `raw` is the text the document was read from. Half an emoji is replaced
+ * in `data` alone, since `content` is JSON already and holds it as an escape of its own.
+ */
 export function reply(raw, { doc, data = null, failed }) {
-  return JSON.stringify({ data, failed, content: doc && editedContent(raw, doc) });
+  return jsonText({ data, failed, content: doc && editedContent(raw, doc) });
 }
 
 export function execute(raw, command, input) {

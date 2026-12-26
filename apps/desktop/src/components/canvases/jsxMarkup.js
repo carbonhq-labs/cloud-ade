@@ -2,6 +2,8 @@
 // This turns that JSX into the HTML the importer reads. Attribute and child expressions must
 // be literals: the source comes from an agent, so nothing in it is ever evaluated.
 
+import { shorten } from "./textRuns.js";
+
 // React's own list, so a number reads here the way it renders in React.
 const unitless = new Set([
   "animationIterationCount", "aspectRatio", "columnCount", "columns", "flex", "flexGrow", "flexShrink", "flexOrder",
@@ -114,7 +116,7 @@ export function jsxToHtml(source) {
       }
     }
     const match = /^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|^(?:true|false|null|undefined)\b/.exec(source.slice(i, i + 64));
-    if (!match) fail("Only literal values are allowed: " + JSON.stringify(source.slice(i, i + 24)));
+    if (!match) fail("Only literal values are allowed: " + JSON.stringify(shorten(source.slice(i), 24)));
     i += match[0].length;
     const word = match[0];
     return word === "true" ? true : word === "false" ? false : word === "null" || word === "undefined" ? null : Number(word);

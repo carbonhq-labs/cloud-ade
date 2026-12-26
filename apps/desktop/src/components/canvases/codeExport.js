@@ -2,6 +2,7 @@ import { boardLayerStyle, usesFlow, vectorShadowFilter } from "./document";
 import { exportSvg } from "./svgExport";
 import { codeStyle, tokenVariables } from "./layerCss.js";
 import { segments, spanStyle } from "./textRuns.js";
+import { jsonText } from "../../lib/wellFormed";
 
 export function fillImage(layer, effectId) {
   const fill = layer.effects.find(effect => effect.kind === "Fill" && effect.fields.type === "Image" &&
@@ -11,7 +12,7 @@ export function fillImage(layer, effectId) {
   return { mime: match[1], base64: match[2] };
 }
 
-const prop = (value) => "{" + JSON.stringify(value) + "}";
+const prop = (value) => "{" + jsonText(value) + "}";
 const kebab = key => key.replace(/[A-Z]/g, c => "-" + c.toLowerCase());
 
 function attributes(style, tailwind) {
