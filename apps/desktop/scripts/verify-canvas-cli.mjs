@@ -376,6 +376,24 @@ order"
   assert.ok(Math.abs(loose.x - 40 - label.x) < 0.02 && Math.abs(loose.y - 70 - label.y) < 0.02, `${loose.x},${loose.y} from ${label.x},${label.y}`);
   assert.deepEqual([place(strip[1]).x, place(strip[1]).y], [-55, -25]);
   assert.equal(place(holder).parent, strip[0]);
+  // Auto shares out the room there is and has no minimum. A row that hugs first takes the size it showed.
+  const packed = run(["preview", "layer", "html", page, "--markup",
+    '<div style="display:flex;gap:10px;width:fit-content;height:20px"><div style="width:20px;height:20px"></div><div style="width:20px;height:20px"></div></div>']).data.ids;
+  const secondX = () => run(["preview", "layer", "measure", packed[2]]).data.x;
+  run(["preview", "layer", "gap", packed[0], "main", "auto"]);
+  assert.deepEqual([place(packed[0]).style.width, place(packed[0]).style.gap, secondX()], ["50px", "0px", 30]);
+  run(["preview", "layer", "style", packed[0], "width", "45px"]);
+  assert.equal(secondX(), 25);
+  run(["preview", "layer", "gap", packed[0], "main", "10"]);
+  assert.equal(secondX(), 30);
+  // Fixed a fraction of a pixel short, a row breaks its only text onto a second line.
+  for (const words of ["Total amount", "Order summary", "Design review", "Sign in", "Payment method"]) {
+    const [hugging, only] = run(["preview", "layer", "html", page, "--markup",
+      `<div style="display:flex;width:fit-content;height:fit-content"><span style="width:fit-content">${words}</span></div>`]).data.ids;
+    const { height } = run(["preview", "layer", "measure", only]).data;
+    run(["preview", "layer", "gap", hugging, "main", "auto"]);
+    assert.equal(run(["preview", "layer", "measure", only]).data.height, height, words);
+  }
   const elsewhere = id("preview", "page", "add", "Elsewhere");
   const far = id("preview", "layer", "add", "Frame", elsewhere);
   for (const at of [[], ["--x", "1", "--y", "1"]]) {

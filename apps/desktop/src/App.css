@@ -303,8 +303,8 @@
      spread — a shadow with an offset in x reads as a light source the rest of
      the app doesn't have. */
   --shadow-button: 0 1px 4px oklch(0 0 0 / 45%);
-  /* The panes' sheet under the titlebar: the button's shadow turned upward,
-     since the strip is what sits behind it. */
+  /* The sheets' outline. Light adds a soft shadow turned upward, since the
+     titlebar is what sits behind it. */
   --shadow-sheet: 0 0 0 1px var(--hairline);
 
   /* A surface floating at the window's edge — the composer, and whatever else
