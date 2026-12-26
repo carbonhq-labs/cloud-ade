@@ -2376,7 +2376,8 @@ export async function runChecks({
   });
   // What a tool draws belongs under the pointer, so these compare the points the browser draws with
   // where the pointer went, never with the editor's own sums.
-  for (const z of [1, 0.1, 4]) await step(`drawing in frames at ${z * 100}%`, async () => {
+  // `brief` runs the cases of which frame takes the layer, where more than one could or none does (#240).
+  for (const brief of [false, true]) for (const z of [1, 0.1, 4]) await step(`${brief ? "choosing a frame" : "drawing in frames"} at ${z * 100}%`, async () => {
     const was = doc(), page = "drawing";
     api().write((d) => ({ ...d, pages: [...d.pages, { id: page, name: "Drawing", background: "#e4e2dd" }] }));
     api().setPage(page);
@@ -2452,7 +2453,7 @@ export async function runChecks({
       "a rotated frame with no border": free({ rotate: "30deg" }),
       "a flipped frame with no border": free({ scale: "-1 1" }),
     };
-    // Which frame takes the layer, where more than one could or none does (#240). The spot pressed is in the middle of each.
+    // The spot pressed is in the middle of each of these.
     const whole = (kind: Layer["kind"], name: string, parent: Layer | null, style: Record<string, string> = {}) => make(kind, name, parent, parent ? 0 : 40 * s, parent ? 0 : 40 * s, { ...size, ...style });
     const group = (parent: Layer | null) => ({ ...whole("Frame", "Group", parent), effects: [], group: true as const });
     const chosen: [name: string, layers: Layer[], into: Layer | null][] = [];
@@ -2489,7 +2490,7 @@ export async function runChecks({
       chosen.push(["a frame under a locked one", [outer, locked, whole("Frame", "In a locked one", locked)], outer]);
       chosen.push(["a frame under a hidden one", [outer, hidden, whole("Frame", "In a hidden one", hidden)], outer]);
     }
-    for (const [name, frames, into, brief] of [...Object.entries(cases).map(([name, frames]) => [name, frames, frames.at(-1)!, false] as const), ...chosen.map((c) => [...c, true] as const)]) {
+    for (const [name, frames, into] of brief ? chosen : Object.entries(cases).map(([name, frames]) => [name, frames, frames.at(-1)!] as const)) {
       const inFrame = into?.id ?? null, all = new Set(frames.map((l) => l.id));
       const fresh = async () => {
         api().edit(null);
@@ -2502,7 +2503,11 @@ export async function runChecks({
       // On the board: on whole page pixels at all three zooms, and inside every frame above.
       const from: Spot = [180, 160], to: Spot = [260, 212];
       const onPage = ([x, y]: Spot): Spot => [(x - 20) / z, (y - 20) / z];
-      const target = ([x, y]: Spot) => document.elementFromPoint(b.left + x, b.top + y)!;
+      // The layer, not what it draws: a component's stand-in leaves the board as the component starts.
+      const target = ([x, y]: Spot) => {
+        const el = document.elementFromPoint(b.left + x, b.top + y)!;
+        return el.closest(".cs-layer") ?? el;
+      };
       const wrong: string[] = [];
       let worst = 0;
       // WebKit places boxes on whole device pixels before it turns them.
