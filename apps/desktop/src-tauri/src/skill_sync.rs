@@ -10,10 +10,12 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{hash_map::DefaultHasher, BTreeMap, HashMap};
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 
 const MAX_BYTES: usize = 32 << 20;
 const MAX_FILES: usize = 8192;
@@ -129,6 +131,56 @@ fn digest(bytes: &[u8]) -> String {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
+}
+
+/// Each skill's version beside the stamps of the files it was read from. Every
+/// connected server asks for all of them twice a minute.
+static VERSIONS: LazyLock<Mutex<HashMap<PathBuf, (u64, String)>>> = LazyLock::new(Default::default);
+
+/// Hashes the names and stamps of every file a [`Folder`] would read, opening none.
+fn stamps(dir: &Path, into: &mut DefaultHasher) -> Result<()> {
+    let mut entries = fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let meta = entry.path().symlink_metadata()?;
+        let name = entry.file_name();
+        (&name, meta.is_dir(), is_link(&meta)).hash(into);
+        if !name.to_str().is_some_and(allowed) || is_link(&meta) {
+            continue;
+        }
+        if meta.is_dir() {
+            stamps(&entry.path(), into)?;
+            continue;
+        }
+        (meta.len(), meta.modified()?, executable(&meta)).hash(into);
+        // Moves on an edit that puts the old modified time back.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            (meta.ino(), meta.ctime(), meta.ctime_nsec()).hash(into);
+        }
+    }
+    Ok(())
+}
+
+/// [`snapshot`]'s version alone, from memory while no file of the skill has moved.
+fn version(path: &Path) -> Result<Option<String>> {
+    // Taken before the read, so a file changed between the two costs another read.
+    let mut hasher = DefaultHasher::new();
+    let stamp = match path.symlink_metadata() {
+        Ok(meta) if meta.is_dir() && !is_link(&meta) => stamps(path, &mut hasher).ok().map(|()| hasher.finish()),
+        _ => None,
+    };
+    if let (Some(stamp), Some((known, version))) = (stamp, VERSIONS.lock().unwrap().get(path)) {
+        if *known == stamp {
+            return Ok(Some(version.clone()));
+        }
+    }
+    let version = snapshot(path)?.map(|s| s.version);
+    if let (Some(stamp), Some(version)) = (stamp, &version) {
+        VERSIONS.lock().unwrap().insert(path.to_owned(), (stamp, version.clone()));
+    }
+    Ok(version)
 }
 
 struct Snapshot {
@@ -367,9 +419,9 @@ impl Roots {
                 if !path.join("SKILL.md").try_exists()? {
                     continue;
                 }
-                match snapshot(&path) {
-                    Ok(Some(s)) => {
-                        versions.insert(key, s.version);
+                match version(&path) {
+                    Ok(Some(version)) => {
+                        versions.insert(key, version);
                     }
                     _ => blocked.push(key),
                 }
@@ -426,4 +478,47 @@ pub(crate) async fn run(request: Request) -> Result<Value, Fail> {
     })
     .await
     .context("Skill sync failed")??)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_remembered_version_is_the_one_reading_the_files_gives() {
+        let home = std::env::temp_dir().join(format!("carbon-skill-version-{}", uuid::Uuid::now_v7()));
+        let skill = home.join("review");
+        fs::create_dir_all(skill.join("scripts")).unwrap();
+        fs::write(skill.join("SKILL.md"), "one").unwrap();
+        let check = |what: &str, before: &str| {
+            let now = version(&skill).unwrap().unwrap();
+            assert_eq!(now, snapshot(&skill).unwrap().unwrap().version, "{what}");
+            assert_ne!(now, before, "{what}");
+            assert_eq!(version(&skill).unwrap().unwrap(), now, "{what}, asked again");
+            now
+        };
+        let v = check("first read", "");
+        let modified = fs::metadata(skill.join("SKILL.md")).unwrap().modified().unwrap();
+        fs::write(skill.join("SKILL.md"), "two").unwrap();
+        let v = check("same length", &v);
+        fs::write(skill.join("scripts/run.sh"), "x").unwrap();
+        let v = check("new nested file", &v);
+        #[cfg(unix)]
+        let v = {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(skill.join("scripts/run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+            let v = check("made executable", &v);
+            fs::write(skill.join("SKILL.md"), "six").unwrap();
+            fs::File::options().write(true).open(skill.join("SKILL.md")).unwrap().set_modified(modified).unwrap();
+            check("old modified time put back", &v)
+        };
+        #[cfg(not(unix))]
+        let _ = modified;
+        fs::remove_file(skill.join("scripts/run.sh")).unwrap();
+        check("file removed", &v);
+        fs::remove_file(skill.join("SKILL.md")).unwrap();
+        assert!(version(&skill).is_err(), "a folder that is no skill any more is not remembered as one");
+        fs::remove_dir_all(home).unwrap();
+        assert!(version(&skill).unwrap().is_none());
+    }
 }
