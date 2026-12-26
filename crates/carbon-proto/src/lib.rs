@@ -101,7 +101,10 @@ use std::path::PathBuf;
 /// success. v48 was never used.
 /// v50 adds `canvas batch` and `canvas preview batch`, which an older app cannot parse. Any edit
 /// inside one goes out as v50 too.
-pub const PROTOCOL_VERSION: u32 = 50;
+/// v51 has `layer parent` keep the layer in place, and adds `--x` and `--y` to it. An older app
+/// keeps the raw position either way and answers success, so every form of it requires v51, and so
+/// does a batch holding one.
+pub const PROTOCOL_VERSION: u32 = 51;
 
 /// The version a request needs once the server must hold it under the calling
 /// session's permission ceiling. One name, so a renumber is one edit.
@@ -206,6 +209,7 @@ impl Request {
             | Request::ListShares(_) => 10,
             Request::SetRemoteAccess(_) => 11,
             Request::WriteIssue(_) => 13,
+            Request::Canvas(canvas) if canvas.command.needs_move_in_place() => 51,
             Request::Canvas(canvas) if canvas.command.is_batch() => 50,
             Request::Canvas(canvas) if canvas.command.needs_layer_arranging() => 49,
             Request::Canvas(canvas) if canvas.command.needs_partial_read() => 47,
@@ -2221,6 +2225,19 @@ mod tests {
             project: ".".into(), folder: String::new(), canvas: None, revision: None, command,
         }));
         assert_eq!(batches.each_ref().map(Request::version), [50, 50]);
+        let moving = canvas::CanvasCommand::Layer(canvas::LayerAction::Parent { id: "a".into(), parent: None, x: None, y: None });
+        let moves = canvas::Batch {
+            text: None, file: None, stdin: None,
+            edits: vec![canvas::BatchEdit { name: None, line: None, command: moving }],
+        };
+        let moves = [
+            canvas::CanvasCommand::Batch(moves.clone()),
+            canvas::CanvasCommand::Preview { session: None, action: canvas::PreviewAction::Batch(moves) },
+        ].map(|command| Request::Canvas(canvas::CanvasRequest {
+            session_id: None, viewport: None, board_size: None, board_font: None,
+            project: ".".into(), folder: String::new(), canvas: None, revision: None, command,
+        }));
+        assert_eq!(moves.each_ref().map(Request::version), [51, 51]);
         let grouping = Request::Canvas(canvas::CanvasRequest {
             session_id: None, viewport: None, board_size: None, board_font: None,
             project: ".".into(), folder: String::new(), canvas: None, revision: None,
@@ -2265,6 +2282,7 @@ mod tests {
             .chain([&Request::Routine(RoutineRequest { session_id: None, atom: None, action: RoutineAction::List })])
             .chain([&scoped_read, &grouping])
             .chain(&batches)
+            .chain(&moves)
             .map(Request::version)
             .max();
         assert_eq!(newest, Some(PROTOCOL_VERSION));
@@ -2476,6 +2494,8 @@ mod tests {
             (LayerAction::Order { id: id.clone(), to: Some("front".into()), before: None, after: None }, 49, 49),
             (LayerAction::Group { ids: vec![id.clone(), "b".into()] }, 49, 49),
             (LayerAction::Frame { ids: vec![id.clone(), "b".into()] }, 49, 49),
+            (LayerAction::Parent { id: id.clone(), parent: None, x: None, y: None }, 51, 51),
+            (LayerAction::Parent { id: id.clone(), parent: Some("b".into()), x: Some(1.), y: Some(2.) }, 51, 51),
             (LayerAction::Remove { id: id.clone(), also: vec![] }, 23, 24),
             (LayerAction::Remove { id: id.clone(), also: vec!["b".into()] }, 49, 49),
             (LayerAction::Style { id: id.clone(), property: "width".into(), value: Some("1px".into()), pairs: vec![], also: vec![] }, 23, 24),

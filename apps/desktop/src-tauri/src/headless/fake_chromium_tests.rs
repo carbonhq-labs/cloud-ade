@@ -657,6 +657,46 @@ async fn an_edit_whose_chromium_died_is_applied_once_by_the_built_in_engine() {
     assert_eq!((x(), saves.load(Ordering::Relaxed)), (Some(1.0), 1));
 }
 
+/// `run` is asked again where Chromium died, and there answers only that it has to measure.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_whose_chromium_died_while_measuring_fails_and_says_how_to_go_without() {
+    let Some(exe) = with_chromium("a_move_whose_chromium_died_while_measuring_fails_and_says_how_to_go_without", DIES_IN_USE) else { return };
+    let project = exe.with_file_name("project");
+    std::fs::create_dir_all(project.join("canvases")).unwrap();
+    let project = std::fs::canonicalize(project).unwrap();
+    crate::projects::add_project(&project.to_string_lossy()).await.unwrap();
+    let layer = |id: &str, kind: &str, width: &str, name: String| json!({ "id": id, "page": "page-1", "parent": null, "name": name,
+        "kind": kind, "text": "", "x": 150, "y": 150, "style": { "width": width, "height": "80px" }, "effects": [] });
+    let saves = Arc::new(AtomicU64::new(0));
+    let counted = saves.clone();
+    let sink = crate::sink::Sink::new(move |event, _| {
+        counted.fetch_add(u64::from(event == "canvas_changed"), Ordering::Relaxed);
+    });
+    // Chromium gets a big canvas at once, and a small one only after the built-in engine gives up on it.
+    for (canvas, name) in [("Big", "x".repeat(1100 << 10)), ("Small", "x".into())] {
+        let file = project.join(format!("canvases/{canvas}.canvas.json"));
+        let layers = [layer("frame", "Frame", "300px", name), layer("words", "Text", "fit-content", "w".into()), layer("box", "Rectangle", "40px", "b".into())];
+        std::fs::write(&file, json!({ "version": 1, "elements": layers }).to_string()).unwrap();
+        let before = std::fs::read(&file).unwrap();
+        let count = saves.load(Ordering::Relaxed);
+        let run = |command: Value| {
+            let request = json!({ "project": project, "folder": "", "canvas": canvas, "revision": null, "command": command });
+            crate::canvas_commands::request(serde_json::from_value(request).unwrap(), &sink)
+        };
+        let parent = |id: &str| json!({ "group": "layer", "args": { "op": "parent", "id": id, "parent": "frame" } });
+        for command in [parent("words"), json!({ "group": "batch", "args": { "edits": [{ "command": parent("box") }, { "command": parent("words") }] } })] {
+            let why = run(command).await.unwrap_err().to_string();
+            assert!(why.contains("Chromium") && why.contains("--x and --y"), "{canvas}: {why}");
+            assert_eq!((std::fs::read(&file).unwrap(), saves.load(Ordering::Relaxed)), (before.clone(), count), "{canvas}");
+        }
+        // One the file answers alone needs no Chromium, dead or not.
+        run(parent("box")).await.unwrap();
+        let doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let moved = doc["elements"].as_array().unwrap().iter().find(|l| l["id"] == "box").unwrap();
+        assert_eq!((&moved["parent"], &moved["x"], saves.load(Ordering::Relaxed)), (&json!("frame"), &json!(0), count + 1), "{canvas}");
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Fault {
     Kill,

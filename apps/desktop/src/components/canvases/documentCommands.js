@@ -204,9 +204,6 @@ function layerAction(doc, a) {
     case "resize":
       Object.assign(l.style, { width: a.width, height: a.height });
       break;
-    case "parent":
-      l.parent = a.parent;
-      break;
     case "style": {
       const words = a.property.includes("=") ? [a.property, a.value, ...(a.pairs ?? [])] : [a.property];
       const stray = words.find(word => !styleKeys.has(word) && doc.elements.some(layer => layer.id === word));

@@ -62,6 +62,9 @@ struct Outcome {
     /// What was repaired in a damaged canvas before the command ran on it, a sentence each.
     repaired: Option<Value>,
     failed: Option<FailedEdit>,
+    /// QuickJS met an edit that only Chromium can measure, and changed nothing.
+    #[serde(default)]
+    measure: bool,
 }
 
 /// The edit that stopped a batch.
@@ -117,6 +120,14 @@ fn needs_renderer(command: &Cmd) -> bool {
     }
 }
 
+/// Whether the document decides if this needs Chromium. QuickJS tries it first and says when it does.
+fn may_need_renderer(command: &Cmd) -> bool {
+    match command {
+        Cmd::Batch(batch) => batch.edits.iter().any(|edit| may_need_renderer(&edit.command)),
+        command => matches!(command, Cmd::Layer(LayerAction::Parent { x: None, .. })),
+    }
+}
+
 async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Result<(String, Outcome)> {
     let copies = |command: &Cmd| match command {
         Cmd::Layer(LayerAction::Duplicate { count, .. }) => Some(*count as usize),
@@ -129,12 +140,14 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
     let batch = matches!(req.command, Cmd::Batch(_));
     let measured = needs_renderer(&req.command);
     let mut outgrown = false;
+    let mut unmeasured = false;
     if !measured
         && duplicate.is_none_or(|n| raw.len().saturating_mul(n + 1) < 1 << 20)
         && !prefers_chromium(&raw, &input).await
     {
         let (original, source, output) = in_quickjs(raw, &req.command, input).await?;
         match output {
+            Ok(output) if output.measure => unmeasured = true,
             // Below 1 MiB even the escaped two-copy save fits a frame. Larger copies need the editor’s size check.
             Ok(output)
                 if duplicate.is_none()
@@ -213,8 +226,8 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
             _ => None,
         };
         // `run` is what QuickJS calls: no board, no fonts, the same answer.
-        let portable = !measured && duplicate.is_none();
-        let entry = if portable { "run" } else { "render" };
+        let portable = !measured && !unmeasured && duplicate.is_none();
+        let entry = if portable && !may_need_renderer(&req.command) { "run" } else { "render" };
         let rendered = match crate::headless::start_canvas_renderer().await {
             Ok(()) => crate::headless::render_canvas(AGENT, entry, &args, size, capture).await,
             Err(reason) => Err(Unrendered::Lost(reason)),
@@ -230,19 +243,24 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
             let (original, _, output) = in_quickjs(raw, &req.command, given.unwrap_or(input)).await?;
             match output {
                 Err(error) if error.is::<Outgrown>() => outgrown = true,
+                // Answered as done, the edit would be lost without a word.
+                Ok(output) if output.measure => {}
                 output => return Ok((original, whole(&req.command, output?)?)),
             }
             raw = original;
         }
+        let positioned = !measured && may_need_renderer(&req.command);
         match unrendered {
             Unrendered::TimedOut(_) if batch => anyhow::bail!(BATCH_TOO_LONG),
             Unrendered::Lost(reason) if outgrown && batch => anyhow::bail!("This batch takes too long or too much memory without Chromium, which is unavailable: {reason} None of its edits were applied. Split it into smaller ones."),
             Unrendered::Lost(reason) if outgrown => anyhow::bail!("This canvas is too large ({} MB) to use without Chromium, which is unavailable: {reason}", raw.len() / 1_000_000),
+            Unrendered::Lost(reason) if positioned => anyhow::bail!("{reason} To move a layer without Chromium, give layer parent its new position with --x and --y."),
             Unrendered::Lost(reason) | Unrendered::TimedOut(reason) | Unrendered::Refused(reason) => anyhow::bail!(reason),
         }
     }
     #[cfg(not(any(feature = "serve", feature = "desktop")))]
     {
+        let _ = unmeasured;
         ensure!(!outgrown || !batch, "{BATCH_TOO_LONG}");
         ensure!(!outgrown, "This canvas is too large ({} MB) to edit on this server", raw.len() / 1_000_000);
         anyhow::bail!("Canvas command requires a server with headless rendering")
@@ -2644,6 +2662,42 @@ mod preview_tests {
         assert_eq!(left.iter().map(|l| &l["id"]).collect::<Vec<_>>(), [&ids[1]]);
         let group = serde_json::from_value(json!({"group":"layer","args":{"op":"group","ids":[ids[0], ids[1]]}})).unwrap();
         assert!(needs_renderer(&group));
+    }
+
+    #[test]
+    fn a_move_to_another_parent_leaves_quickjs_only_when_the_file_cannot_say_where() {
+        let layer = |id: &str, kind: &str, x: i32, width: &str| json!({"id":id, "page":"page-1", "parent":null, "name":id,
+            "kind":kind, "text":"", "x":x, "y":0, "style":{"width":width, "height":"80px"}, "effects":[]});
+        let raw = json!({"version":1, "elements":[
+            layer("frame", "Frame", 100, "300px"), layer("box", "Rectangle", 150, "40px"), layer("words", "Text", 150, "fit-content"),
+        ]}).to_string();
+        let parent = |id: &str, more: Value| {
+            let mut args = json!({"op":"parent", "id":id, "parent":"frame"});
+            args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            serde_json::from_value::<Cmd>(json!({"group":"layer", "args":args})).unwrap()
+        };
+        let left = |output: Outcome, id: &str| {
+            let doc: Value = serde_json::from_str(&output.content.unwrap()).unwrap();
+            doc["elements"].as_array().unwrap().iter().find(|l| l["id"] == id).unwrap()["x"].clone()
+        };
+
+        let fixed = parent("box", json!({}));
+        assert!(may_need_renderer(&fixed) && !needs_renderer(&fixed));
+        let moved = evaluate(&raw, &fixed, "").unwrap();
+        assert!(!moved.measure);
+        assert_eq!(left(moved, "box"), 50);
+
+        let hugs = parent("words", json!({}));
+        let output = evaluate(&raw, &hugs, "").unwrap();
+        assert!(output.measure && output.content.is_none());
+        let batch: Cmd = serde_json::from_value(json!({"group":"batch", "args":{"edits":[{"command":fixed}, {"command":hugs}]}})).unwrap();
+        assert!(may_need_renderer(&batch));
+        let output = evaluate(&raw, &batch, r#"["",""]"#).unwrap();
+        assert!(output.measure && output.failed.is_none() && output.content.is_none());
+
+        let given = parent("words", json!({"x":-3, "y":4}));
+        assert!(!may_need_renderer(&given));
+        assert_eq!(left(evaluate(&raw, &given, "").unwrap(), "words"), -3);
     }
 
     #[test]

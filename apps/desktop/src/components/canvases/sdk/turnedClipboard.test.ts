@@ -1,8 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, it } from "vitest";
 import { newEffect, newLayer, readDocument, type Document, type Layer } from "../document";
-// @ts-expect-error Plain JS, shared with the agent bundle, with no declarations.
-import { execute } from "../documentCommands.js";
 import { pasteLayers, readLayers } from "../layerClipboard";
 import { byId, drawnLayer, rowsOf, subtree } from "./doc";
 import { canvasEditor } from "./primitive";
@@ -135,12 +133,10 @@ it("takes on the turn between its two parents and no more", () => {
   expect([back.style.rotate, back.style.scale]).toEqual(["30deg", undefined]);
 });
 
-it("moves a frame with a layer an agent put in it, which the document stores ahead of the frame", () => {
+it("moves a frame with a layer an older command put in it, which the document stores ahead of the frame", () => {
   const early = make("Rectangle", "Early", null, 5, 5, { width: "20px", height: "20px" });
   const late = make("Frame", "Late", null, 500, 500, { width: "100px", height: "100px" });
-  const before = { ...turned, elements: [early, late, plain] };
-  const document: Document = JSON.parse(JSON.parse(execute(JSON.stringify(before), JSON.stringify({ group: "layer", args: { op: "parent", id: early.id, parent: late.id } }))).content);
-  expect(document.elements.map((l) => l.id)).toEqual([early.id, late.id, plain.id]);
+  const document: Document = { ...turned, elements: [{ ...early, parent: late.id }, late, plain] };
   for (const into of [plain.id, null]) {
     const next = dropRow(late.id, into, into ? document : { ...document, elements: document.elements.map((l) => (l.id === late.id ? { ...l, parent: plain.id } : l)) });
     expect(next.elements.map((l) => l.id).sort()).toEqual([early.id, late.id, plain.id].sort());
