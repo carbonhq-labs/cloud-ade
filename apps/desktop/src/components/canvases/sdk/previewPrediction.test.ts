@@ -1,0 +1,115 @@
+import { describe, expect, it, vi } from "vitest";
+import { createPreviewPrediction, predictPreviews, type PreviewSample } from "./previewPrediction";
+import { foldWheel } from "./wheelFrame";
+
+const viewport = { width: 1000, height: 600 };
+const frame = (id: string, left: number, top = 100, size = 10) => ({ id, left, top, right: left + size, bottom: top + size });
+const sample = (x: number, timeMs: number, y = 0, zoom = 1) => ({ x, y, zoom, timeMs });
+const start = sample(0, 0);
+const pan = sample(-100, 20);
+
+function pinch(from: PreviewSample, dy: number) {
+  const view = foldWheel(from, [{ dx: 0, dy, zoom: true, x: 900, y: 90 }], 0.05, 16);
+  return { ...view, timeMs: from.timeMs + 20 };
+}
+
+describe("predictPreviews", () => {
+  it("orders by first entry in board units and leaves even partly visible frames to visible work", () => {
+    const samples = [sample(0, 0, 0, 0.5), sample(-100, 20, 0, 0.5)];
+    const frames = [
+      frame("later", 2800), frame("visible", 2199), frame("behind", 100), frame("outside", 2240, 1201),
+      frame("next", 2230), frame("enclosing", -30, -30, 5000),
+    ];
+    expect(predictPreviews(samples, viewport, frames)).toEqual(["next", "later"]);
+  });
+
+  it("bounds slow pans by time and flings by one screen", () => {
+    const frames = [frame("soon", 1050), frame("late", 1150), frame("far", 2500)];
+    expect(predictPreviews([start, sample(-10, 20)], viewport, frames)).toEqual(["soon"]);
+    expect(predictPreviews([start, sample(-400, 8)], viewport, [...frames, frame("near", 2399)])).toEqual(["near"]);
+  });
+
+  it("includes brief crossings between endpoints and skips corners outside a diagonal path", () => {
+    const frames = [frame("miss", 200, 50), frame("brief", 130, 45), frame("later", 170, 190)];
+    expect(predictPreviews([start, sample(-20, 20, -20)], { width: 100, height: 100 }, frames)).toEqual(["brief", "later"]);
+  });
+
+  it("follows an off-centre pinch, including the slow edge, and drops it on zoom-in", () => {
+    const out = pinch(start, -100 * Math.log(0.8));
+    const frames = [frame("right", 1100), frame("left", -360), frame("above", 800, -200), frame("below", 400, 900)];
+    expect(predictPreviews([start, out], viewport, frames)).toEqual(["left", "below", "right"]);
+    expect(predictPreviews([start, out, pinch(out, -5)], viewport, frames)).toEqual([]);
+  });
+
+  it("reaches the same edge as another 200 ms of wheel zoom on a translated board", () => {
+    const from = sample(-4000, 0);
+    const dy = -100 * Math.log(0.98);
+    const out = pinch(from, dy);
+    let end = out;
+    for (let i = 0; i < 10; i++) end = pinch(end, dy);
+    const left = -end.x / end.zoom;
+    const frames = [frame("inside", left + 1), frame("outside", left - 11)];
+    expect(predictPreviews([from, out], viewport, frames)).toEqual(["inside"]);
+  });
+
+  it("can still approach new frames while panning and zooming in together", () => {
+    const next = pinch(sample(-80, 0), -8);
+    const frames = [frame("ahead", 1200), frame("behind", 10)];
+    expect(predictPreviews([start, next], viewport, frames)).toEqual(["ahead"]);
+  });
+
+  it("stops the zoom forecast at the editor's minimum zoom", () => {
+    const from = sample(0, 0, 0, 0.06);
+    const out = pinch(from, 10);
+    expect(predictPreviews([from, out], viewport, [frame("reachable", -2500), frame("past", -3100)])).toEqual(["reachable"]);
+    expect(predictPreviews([out, pinch(out, 10)], viewport, [frame("past", -3100)])).toEqual([]);
+  });
+
+  it("reverses on the newest sample even after a much longer pan the other way", () => {
+    const frames = [frame("west", -100), frame("east", 1200)];
+    expect(predictPreviews([start, pan], viewport, frames)).toEqual(["east"]);
+    expect(predictPreviews([start, pan, sample(-75, 40)], viewport, frames)).toEqual(["west"]);
+  });
+
+  it("keeps a bounded shortlist with stable ties without moving the camera or reordering frames", () => {
+    const frames = Object.freeze([frame("far", 1500), frame("a", 1200), frame("b", 1200), frame("c", 1200), frame("d", 1200), frame("near", 1150)]);
+    const samples = Object.freeze([Object.freeze(start), Object.freeze(pan)]);
+    expect(predictPreviews(samples, viewport, frames)).toEqual(["near", "a", "b", "c"]);
+  });
+
+  it("abandons stale motion, discontinuities, invalid observations and subpixel jitter", () => {
+    const frames = [frame("next", 1101)];
+    for (const before of [
+      pan, sample(-99.9, 0), sample(0, -300), sample(0, 20), sample(0, 21), sample(NaN, 0),
+      sample(3000, 0), sample(0, 0, 0, 4), sample(0, 0, 0, 0), { ...start, pageId: "old" },
+    ]) expect(predictPreviews([start, before, pan], viewport, frames)).toEqual([]);
+    expect(predictPreviews([pan], viewport, frames)).toEqual([]);
+    expect(predictPreviews([start, pan], { width: 0, height: 600 }, frames)).toEqual([]);
+  });
+});
+
+it("replaces guesses on page changes, silence and teardown even without a stationary event", () => {
+  vi.useFakeTimers();
+  try {
+    const updates: string[][] = [];
+    const prediction = createPreviewPrediction((ids) => updates.push(ids));
+    const move = (x: number, pageId: string) => {
+      vi.advanceTimersByTime(20);
+      prediction.update({ ...sample(x, Date.now()), pageId }, viewport, [frame("ahead", 1500)]);
+    };
+    move(0, "a");
+    move(-100, "a");
+    move(-200, "b");
+    move(-300, "b");
+    expect(updates).toEqual([[], ["ahead"], [], ["ahead"]]);
+    vi.advanceTimersByTime(150);
+    expect(updates.at(-1)).toEqual([]);
+    move(-100, "b");
+    move(-200, "b");
+    prediction.reset();
+    vi.runAllTimers();
+    expect(updates.slice(5)).toEqual([[], ["ahead"], []]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
