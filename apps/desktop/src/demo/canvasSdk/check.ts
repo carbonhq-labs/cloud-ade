@@ -8,7 +8,7 @@ import { exportSvg } from "@/components/canvases/svgExport.js";
 import { exportCode } from "@/components/canvases/codeExport";
 import { importHtml } from "@/components/canvases/htmlImport";
 import { flushCanvasDocument, openCanvasDocument } from "@/components/canvases/useCanvasDocument";
-import { rowsOf } from "@/components/canvases/sdk/doc";
+import { byId, inFlow, rowsOf } from "@/components/canvases/sdk/doc";
 import type { CanvasSdkApi } from "@/components/canvases/sdk/parts";
 import { canvasWindowPart, type ViewAction } from "@/lib/canvasWindow";
 import type { CanvasFile } from "@/lib/canvasFile";
@@ -3735,18 +3735,41 @@ export default () => {
 
     const board = document.querySelector<HTMLElement>(".cs-board")!;
     const at = (id: string) => board.querySelector<HTMLElement>(`[data-layer="${id}"]`)!;
+    const drawnBox = (el: HTMLElement, w: number, h: number) => {
+      const c = center(el), world = document.querySelector(".cs-world")!.getBoundingClientRect(), z = zoom();
+      return new DOMMatrix().translate((c.x - world.left) / z, (c.y - world.top) / z).multiply(layerOrientation(el)).translate(-w / 2, -h / 2);
+    };
+    // Compose the document's coordinates independently of copy and paste. CSS resolves sizes and borders.
+    const savedBox = (id: string): DOMMatrix => {
+      const l = byId(doc()).get(id)!, el = at(id), css = getComputedStyle(el);
+      const w = parseFloat(css.width), h = parseFloat(css.height);
+      // A child in auto layout has no stored position. Copy must preserve its centre on the board.
+      if (inFlow(doc(), l)) return drawnBox(el, w, h);
+      let parent = new DOMMatrix();
+      if (l.parent) {
+        const border = getComputedStyle(at(l.parent));
+        parent = savedBox(l.parent).translate(parseFloat(border.borderLeftWidth), parseFloat(border.borderTopWidth));
+      }
+      const [x, y] = (l.style.scale ?? "1 1").split(" ").map(Number);
+      return parent.translate(l.x + w / 2, l.y + h / 2).rotate(parseFloat(l.style.rotate) || 0).scale(x, y).translate(-w / 2, -h / 2);
+    };
+    const savedCenter = (id: string) => {
+      const css = getComputedStyle(at(id));
+      return savedBox(id).transformPoint({ x: parseFloat(css.width) / 2, y: parseFloat(css.height) / 2 });
+    };
     const marks = (id: string) => {
-      const el = at(id), world = document.querySelector(".cs-world")!.getBoundingClientRect(), z = zoom();
+      const el = at(id), css = getComputedStyle(el), w = parseFloat(css.width), h = parseFloat(css.height);
       const path = el.querySelector<SVGPathElement>(":scope > svg path");
-      const m = path?.getScreenCTM();
-      const seen = path && m ? [0, 60, 125].map((n) => path.getPointAtLength(n).matrixTransform(m)) : (() => {
-        const c = center(el), turn = layerOrientation(el), css = getComputedStyle(el), w = parseFloat(css.width) / 2, h = parseFloat(css.height) / 2;
-        return [[-w, -h], [w, -h], [-w, h]].map(([x, y]) => new DOMPoint(x, y).matrixTransform(turn)).map((p) => ({ x: c.x + p.x * z, y: c.y + p.y * z }));
-      })();
-      return seen.map((p) => ({ x: (p.x - world.left) / z, y: (p.y - world.top) / z }));
+      // WebKit's getScreenCTM can omit the HTML ancestors' transforms. Read the path in its SVG viewport.
+      const points = path
+        ? [0, 60, 125].map((n) => path.getPointAtLength(n).matrixTransform(path.getCTM()!))
+        : [new DOMPoint(0, 0), new DOMPoint(w, 0), new DOMPoint(0, h)];
+      const project = (matrix: DOMMatrix) => points.map((p) => matrix.transformPoint(p));
+      return { saved: project(savedBox(id)), drawn: project(drawnBox(el, w, h)) };
     };
     type Marks = ReturnType<typeof marks>;
-    const off = (a: Marks, b: Marks) => Math.max(...a.map((p, i) => Math.hypot(p.x - b[i].x, p.y - b[i].y)));
+    const gap = (a: At, b: At) => Math.hypot(a.x - b.x, a.y - b.y);
+    const off = (a: At[], b: At[]) => Math.max(...a.map((p, i) => gap(p, b[i])));
     const clip = async (ids: string[], cut = false) => {
       api().select(ids);
       board.focus();
@@ -3771,10 +3794,18 @@ export default () => {
       await frame();
     };
     const full = doc().elements.length;
-    const parentOf = (id: string) => doc().elements.find((l) => l.id === id)?.parent;
+    // WebKit rounds fractional boxes to device pixels before turning them.
+    const webkit = /AppleWebKit/.test(navigator.userAgent) && !/ Chrome\//.test(navigator.userAgent);
+    const drawnLimit = webkit ? Math.max(0.05, 0.75 / devicePixelRatio) : 0.05;
+    const checkPosition = (name: string, saved: number, drawn: number, limit: number) =>
+      ok(name, saved < 0.01 && drawn < limit, `saved off by ${saved.toFixed(4)}px, drawn by ${drawn.toFixed(3)}px`);
     const same = (name: string, before: Marks[], ids: string[], parent: string | null) => {
-      const by = ids.map((id, i) => off(before[i], marks(id)));
-      ok(name, ids.length === before.length && ids.every((id) => parentOf(id) === parent) && Math.max(...by) < 0.05, `off by ${by.map((n) => n.toFixed(3)).join(", ")}px`);
+      if (ids.length !== before.length || ids.some((id) => byId(doc()).get(id)?.parent !== parent)) {
+        return ok(name, false, "wrong layer count or parent");
+      }
+      const after = ids.map(marks);
+      const worst = (key: keyof Marks) => Math.max(...before.map((m, i) => off(m[key], after[i][key])));
+      checkPosition(name, worst("saved"), worst("drawn"), drawnLimit);
     };
 
     for (const part of [...parts, nested]) {
@@ -3785,6 +3816,14 @@ export default () => {
       same(`${part.name} pasted into another turned frame stays put`, before, await paste(copied, [other.id]), other.id);
       await undo();
     }
+    const half = parts.find((l) => l.name === "Half")!;
+    const start = [marks(half.id)];
+    let copy = [half.id];
+    const destinations = [[other.id], [], [other.id], [], [other.id], []];
+    for (const into of destinations) copy = await paste(await clip(copy), into);
+    same("a half-width layer stays put through six successive copies", start, copy, null);
+    for (const _ of destinations) await undo();
+
     // In the document's order, which is the order a clip keeps.
     const loose = [nested, ...parts.filter((l) => l.parent === outer.id)], ids = loose.map((l) => l.id);
     const before = ids.map(marks);
@@ -3794,7 +3833,7 @@ export default () => {
     ok("a cut takes the layers out of the turned frame", ids.every((id) => !at(id)));
     same("cut layers land where they were", before, await paste(cut), null);
     await undo();
-    ok("undoing the paste and the cut puts the layers back", (await undo(), doc().elements.length === full && off(before[0], marks(ids[0])) < 0.001));
+    ok("undoing the paste and the cut puts the layers back", (await undo(), doc().elements.length === full && off(before[0].drawn, marks(ids[0]).drawn) < 0.001));
     const plain = parts[0].id, tilted = parts[1].id;
     same("a paste beside the copied layer lands on it", [marks(tilted)], await paste(await clip([tilted]), [tilted]), nested.id);
     const twin = doc().elements.find((l) => l.id === api().view().selected[0])!;
@@ -3807,7 +3846,7 @@ export default () => {
     same("a straight layer pasted into a turned frame stays straight", noteAt, await paste(await clip([note]), [outer.id]), outer.id);
     await undo();
     await undo();
-    ok("the turned frame's own layers are untouched", off(before[1], marks(plain)) < 0.001);
+    ok("the turned frame's own layers are untouched", off(before[1].drawn, marks(plain).drawn) < 0.001);
     // Borders in every unit the inspector takes, on a straight frame and a turned one.
     for (const width of ["1px", "1.5px", "thick", "0.5em", "0.25rem", "3pt"]) for (const rotate of ["0deg", "30deg"]) {
       const framed = make("Frame", "Framed", null, 1300, 150, { width: "300px", height: "200px", rotate, fontSize: "20px", overflow: "visible" });
@@ -3825,8 +3864,9 @@ export default () => {
       same(`a layer pasted into a ${name} stays put`, [marks(over.id)], await paste(await clip([over.id]), [framed.id]), framed.id);
       await undo();
       const [id] = await paste(await clip([away.id]), [framed.id]);
-      const a = center(at(framed.id)), b = center(at(id)), by = Math.hypot(a.x - b.x, a.y - b.y) / zoom();
-      ok(`a paste from far away lands in the middle of a ${name}`, by < 0.05, `off by ${by.toFixed(3)}px`);
+      const saved = gap(savedCenter(framed.id), savedCenter(id));
+      const drawn = gap(center(at(framed.id)), center(at(id))) / zoom();
+      checkPosition(`a paste from far away lands in the middle of a ${name}`, saved, drawn, 0.05);
       await undo();
       await undo();
     }
