@@ -152,13 +152,19 @@ jobs:
       - name: Package per-user installer
         if: steps.setup.outputs.cache-hit != 'true'
         working-directory: apps/desktop
+        env:
+          RELEASE: ${{ inputs.release }}
         run: |
           $config = Get-Content src-tauri/windows/bundle.json -Raw | ConvertFrom-Json
           $resources = $config.bundle.resources.psobject.Properties.Name
           foreach ($file in @('target/release/CarbonDesktop.exe') + $resources) {
             Get-Item -LiteralPath (Join-Path 'src-tauri' $file) -ErrorAction Stop
           }
-          pnpm tauri bundle --features cef --bundles nsis --config src-tauri/windows/bundle.json --ci
+          # LZMA is most of this step and a check throws its installer away. Releases keep it.
+          $compression = if ($env:RELEASE -eq 'true') { 'lzma' } else { 'zlib' }
+          $config.bundle | Add-Member windows @{ nsis = @{ compression = $compression } }
+          $config | ConvertTo-Json -Depth 10 | Set-Content "$env:RUNNER_TEMP/bundle.json"
+          pnpm tauri bundle --features cef --bundles nsis --config "$env:RUNNER_TEMP/bundle.json" --ci
       # The updater signs the installer itself. Pull requests prove the path
       # with a throwaway key; only a release holds the real one.
       - name: Sign the installer for in-app updates
