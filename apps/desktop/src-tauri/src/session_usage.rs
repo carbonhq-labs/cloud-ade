@@ -74,8 +74,9 @@ struct Reading {
     usage: Counts,
 }
 
-/// New input, output, cache reads and cache writes.
-type Figures = [u64; 4];
+/// Input not read from cache, output, and cache reads. Cache writes are in the
+/// first: Carbon logged them there before it told them apart.
+pub(crate) type Figures = [u64; 3];
 
 impl Reading {
     /// The Codex thread's running total, where the reading carries one.
@@ -83,9 +84,13 @@ impl Reading {
         if self.at == 0 || self.harness != Harness::Codex {
             return None;
         }
-        let of = |c: &Counts| [c.input_tokens, c.output_tokens, c.cached_input_tokens, c.cache_write_tokens].map(Option::unwrap_or_default);
+        let of = |c: &Counts| {
+            let [input, output, reads, writes] =
+                [c.input_tokens, c.output_tokens, c.cached_input_tokens, c.cache_write_tokens].map(Option::unwrap_or_default);
+            [input + writes, output, reads]
+        };
         let total = self.usage.per_model.first().map_or_else(|| of(&self.usage), of);
-        (total != [0; 4]).then(|| (self.at.div_euclid(QUARTER_MS), total))
+        (total != [0; 3]).then(|| (self.at.div_euclid(QUARTER_MS), total))
     }
 }
 
@@ -280,6 +285,15 @@ impl CodexRun<'_> {
     }
 }
 
+/// How much of a rollout a session's log already counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Counted {
+    Nothing,
+    /// The thread's running total when the log last held it.
+    UpTo(Figures),
+    All,
+}
+
 /// Whether the rollout ends on one of these totals.
 fn ends(totals: &[(i64, Figures)], run: &CodexRun) -> bool {
     totals.iter().any(|(_, total)| Some(*total) == run.total)
@@ -301,38 +315,46 @@ fn threads(turns: &[Reading]) -> Vec<Vec<(i64, Figures)>> {
 }
 
 impl CodexLogs {
-    /// Whether a log already counts this rollout's tokens, `all` being every
-    /// rollout there is.
+    /// How much of this rollout a log already counts, `all` being every rollout
+    /// there is.
     ///
     /// A log from before it carried Codex's total counts nothing, so its
     /// thread is left to the rollout. That is asked per thread, since one
     /// session can hold an old thread and a new one.
-    pub(crate) fn count<'a>(&self, run: &CodexRun, all: impl Iterator<Item = &'a CodexRun<'a>> + Clone) -> bool {
+    pub(crate) fn count<'a>(&self, run: &CodexRun, all: impl Iterator<Item = &'a CodexRun<'a>> + Clone) -> Counted {
         let Some(owners) = self.owners.get(run.thread) else {
             // A session that left Codex before `past_threads` was kept names its
             // thread nowhere. Only a rollout Carbon opened, ending when a turn
-            // did and on all four of its figures, is taken for that thread.
-            return run.by_carbon
+            // did and on all of its figures, is taken for that thread.
+            let ended = run.by_carbon
                 && self.sessions.iter().flat_map(|log| &log.threads).flatten().any(|(at, total)| {
                     Some(*total) == run.total && (run.last..=run.last + 1).contains(at)
                 });
+            return if ended { Counted::All } else { Counted::Nothing };
         };
-        owners.iter().any(|owner| {
+        let mut last: Option<Figures> = None;
+        for owner in owners {
             let log = &self.sessions[*owner];
             if log.unread || log.running.as_deref() == Some(run.thread) || log.threads.iter().any(|totals| ends(totals, run)) {
-                return true;
+                return Counted::All;
             }
             // Its last turn may never have closed, leaving the rollout past what
-            // the log holds. An earlier total still shows it was counted, unless
-            // that belongs to another of the session's threads.
+            // the log holds. The newest total it could have stood at says how
+            // far it was counted, unless that is another of the session's threads.
             let others = all.clone().filter(|other| {
                 other.thread != run.thread && self.owners.get(other.thread).is_some_and(|owners| owners.contains(owner))
             });
-            log.threads.iter().any(|totals| {
+            for totals in &log.threads {
                 let others = others.clone().filter(|other| ends(totals, other));
-                totals.iter().any(|total| run.may_have(total) && !others.clone().any(|other| other.may_have(total)))
-            })
-        })
+                let held = totals.iter().filter(|total| run.may_have(total) && !others.clone().any(|other| other.may_have(total)));
+                last = last.into_iter().chain(held.map(|(_, total)| *total)).max_by_key(|total| total.iter().sum::<u64>());
+            }
+        }
+        match (last, run.total) {
+            (None, _) => Counted::Nothing,
+            (Some(_), None) => Counted::All,
+            (Some(logged), Some(_)) => Counted::UpTo(logged),
+        }
     }
 
     /// Whether only deleted sessions name it, whose folder went with them.
@@ -367,6 +389,50 @@ pub(crate) fn codex_logs(home: &Path, sessions: &Path, items: &[SessionIndexItem
         logs.file(std::iter::once(&entry.id).chain(&entry.threads), log);
     }
     Ok(logs)
+}
+
+/// When each Claude Code thread's turns ended, in Unix milliseconds, and
+/// whether the log got what they spent: a turn whose agent died reports nothing.
+#[derive(Default)]
+pub(crate) struct ClaudeTurns(HashMap<String, Vec<(i64, bool)>>);
+
+impl ClaudeTurns {
+    /// Whether a log counts what the thread spent at `at`.
+    pub(crate) fn count(&self, thread: &str, at: i64) -> bool {
+        let turns = self.0.get(thread).into_iter().flatten();
+        turns.filter(|(ended, _)| *ended >= at).min_by_key(|(ended, _)| *ended).is_some_and(|(_, counted)| *counted)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn of(thread: &str, turns: &[(i64, bool)]) -> Self {
+        Self(HashMap::from([(thread.to_owned(), turns.to_vec())]))
+    }
+}
+
+/// Reads the logs of these threads alone, whatever their age. A deleted
+/// session kept only the turns that reported.
+pub(crate) fn claude_turns(home: &Path, sessions: &Path, items: &[SessionIndexItem], threads: &HashSet<&str>) -> anyhow::Result<ClaudeTurns> {
+    let mut found = ClaudeTurns::default();
+    if threads.is_empty() {
+        return Ok(found);
+    }
+    let mut file = |ids: Vec<&String>, turns: Vec<(i64, bool)>| {
+        for id in ids.into_iter().filter(|id| threads.contains(id.as_str())) {
+            found.0.entry(id.clone()).or_default().extend(&turns);
+        }
+    };
+    for item in items.iter().filter(|item| ids(item).any(|id| threads.contains(id.as_str()))) {
+        let turns = session_log::with(&log_path(sessions, item), |log| {
+            let turns = log.turns().iter().filter(|turn| turn.main && turn.harness == Harness::ClaudeCode);
+            turns.filter_map(|turn| Some((turn.at?.timestamp_millis(), turn.usage.is_some()))).collect()
+        })?;
+        file(ids(item).collect(), turns.unwrap_or_default());
+    }
+    for entry in read_deleted(&home.join(DELETED_FILE), items)? {
+        let turns = entry.turns.iter().filter(|turn| turn.harness == Harness::ClaudeCode).map(|turn| (turn.at, true)).collect();
+        file(std::iter::once(&entry.id).chain(&entry.threads).collect(), turns);
+    }
+    Ok(found)
 }
 
 /// Asked of the file first, so a log from before the window is never read.
@@ -579,11 +645,11 @@ mod tests {
 
     /// A rollout that spent from hour `first` to hour `last` and ended on `total`.
     fn run(thread: &str, first: i64, last: i64, total: u64) -> CodexRun<'_> {
-        CodexRun { thread, by_carbon: true, first: first * 4, last: last * 4, total: Some([total, 0, 0, 0]) }
+        CodexRun { thread, by_carbon: true, first: first * 4, last: last * 4, total: Some([total, 0, 0]) }
     }
 
     fn counts(logs: &CodexLogs, run: CodexRun) -> bool {
-        logs.count(&run, std::iter::once(&run))
+        logs.count(&run, std::iter::once(&run)) != Counted::Nothing
     }
 
     #[test]
@@ -594,11 +660,11 @@ mod tests {
         session.past_threads = vec!["died".into()];
         let logs = codex_logs(&dir, &dir, &[session], 1).unwrap();
         let runs = [run("died", BORN, BORN, 80), run("thread-s", BORN, BORN, 100)];
-        assert_eq!(runs.each_ref().map(|run| logs.count(run, runs.iter())), [false, true]);
+        assert_eq!(runs.each_ref().map(|run| logs.count(run, runs.iter())), [Counted::Nothing, Counted::All]);
     }
 
     #[test]
-    fn a_thread_that_died_part_counted_is_not_added_whole() {
+    fn a_thread_that_died_part_counted_adds_only_the_rest() {
         let dir = tempdir();
         let mut session = item("s");
         session.past_threads = vec!["died".into()];
@@ -611,8 +677,19 @@ mod tests {
         ] {
             std::fs::write(dir.join("s.jsonl"), log).unwrap();
             let logs = codex_logs(&dir, &dir, std::slice::from_ref(&session), 1).unwrap();
-            assert_eq!(runs.each_ref().map(|run| logs.count(run, runs.iter())), [true, true]);
+            assert_eq!(runs.each_ref().map(|run| logs.count(run, runs.iter())), [Counted::UpTo([50, 0, 0]), Counted::All]);
         }
+    }
+
+    #[test]
+    fn cache_writes_count_as_input_whichever_way_the_log_has_them() {
+        let reading = |usage: serde_json::Value| {
+            serde_json::from_value::<Reading>(serde_json::json!({ "at": 1, "harness": "codex", "usage": { "perModel": [usage] } })).unwrap()
+        };
+        let apart = reading(serde_json::json!({ "inputTokens": 94, "outputTokens": 5, "cachedInputTokens": 7, "cacheWriteTokens": 6 }));
+        let within = reading(serde_json::json!({ "inputTokens": 100, "outputTokens": 5, "cachedInputTokens": 7 }));
+        assert_eq!(apart.codex_total(), Some((0, [100, 5, 7])));
+        assert_eq!(apart.codex_total(), within.codex_total());
     }
 
     #[test]
