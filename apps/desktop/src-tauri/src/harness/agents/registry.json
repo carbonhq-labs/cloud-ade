@@ -1,21 +1,6 @@
 {
  "agents": [
   {
-   "id": "agoragentic-acp",
-   "name": "Agoragentic",
-   "description": "Agent marketplace with 174+ AI capabilities. Browse, invoke, and pay for agent services settled in USDC on Base L2.",
-   "website": "https://agoragentic.com",
-   "icon": "https://cdn.agentclientprotocol.com/registry/v1/latest/agoragentic-acp.svg",
-   "distribution": {
-    "npx": {
-     "package": "agoragentic-mcp@1.3.0",
-     "args": [
-      "--acp"
-     ]
-    }
-   }
-  },
-  {
    "id": "amp-acp",
    "name": "Amp",
    "description": "ACP wrapper for Amp - the frontier coding agent",
