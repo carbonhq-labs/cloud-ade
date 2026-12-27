@@ -122,11 +122,11 @@ struct Tally {
     /// it into a second transcript, so each request counts once, here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     requests: Vec<u64>,
-    /// Claude Code: requests a Carbon thread holds that a run outside Carbon
-    /// counted first, while one of the two would not open. Both are read again
-    /// once they will.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    owed: Vec<u64>,
+    /// Claude Code, a Carbon thread's file: the requests in it that a run
+    /// outside Carbon counted first, by hash. They stay counted there, so
+    /// [`outside`] takes them off, Carbon's own log holding them already.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    shared: HashMap<u64, Shared>,
     /// Codex: the thread's last running total, which the next reading is diffed against.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     total: Option<u64>,
@@ -145,6 +145,15 @@ struct Tally {
     model: Option<String>,
     #[serde(default, skip_serializing_if = "Starter::is_other")]
     starter: Starter,
+}
+
+/// What one request spent.
+#[derive(Clone, Serialize, Deserialize)]
+struct Shared {
+    cwd: String,
+    model: String,
+    quarter: i64,
+    split: Split,
 }
 
 /// Codex: who opened the thread.
@@ -181,6 +190,39 @@ impl Tally {
         let kept = models.entry(model).or_default().entry(quarter).or_default();
         for (kept, spent) in kept.iter_mut().zip(split) {
             *kept += spent;
+        }
+    }
+
+    /// Takes a request counted here back out of what was spent, from its own
+    /// folder first: a copy can name another. `by_cwd` is left as it is where
+    /// `detail` holds the count.
+    fn take_off(&mut self, request: &Shared) {
+        let Shared { cwd, model, quarter, split } = request;
+        match &mut self.detail {
+            Some(detail) => {
+                let mut left = *split;
+                let mut take = |models: &mut HashMap<String, BTreeMap<i64, Split>>| {
+                    let Some(kept) = models.get_mut(model).and_then(|quarters| quarters.get_mut(quarter)) else { return };
+                    for (kept, left) in kept.iter_mut().zip(&mut left) {
+                        let taken = (*kept).min(*left);
+                        *kept -= taken;
+                        *left -= taken;
+                    }
+                };
+                detail.get_mut(cwd).into_iter().for_each(&mut take);
+                detail.values_mut().for_each(take);
+            }
+            None => {
+                let mut left: u64 = split.iter().sum();
+                let mut take = |hours: &mut Hours| {
+                    let Some(kept) = hours.get_mut(&quarter.div_euclid(4)) else { return };
+                    let taken = (*kept).min(left);
+                    *kept -= taken;
+                    left -= taken;
+                };
+                self.by_cwd.get_mut(cwd).into_iter().for_each(&mut take);
+                self.by_cwd.values_mut().for_each(take);
+            }
         }
     }
 }
@@ -281,8 +323,8 @@ pub(crate) async fn outside_usage(since: i64) -> Result<OutsideUsage, Fail> {
     Ok(usage)
 }
 
-fn outside<'a>(ledger: &'a Ledger, carbon: &HashSet<String>, logs: &CodexLogs, since: i64) -> Vec<OutsideRuns> {
-    let threads: Vec<(CodexRun, &'a Tally)> = ledger
+fn outside(ledger: &Ledger, carbon: &HashSet<String>, logs: &CodexLogs, since: i64) -> Vec<OutsideRuns> {
+    let threads: Vec<(CodexRun, &Tally)> = ledger
         .files
         .iter()
         .filter_map(|(key, tally)| {
@@ -297,15 +339,40 @@ fn outside<'a>(ledger: &'a Ledger, carbon: &HashSet<String>, logs: &CodexLogs, s
         let starter = if ours { Starter::Carbon } else { tally.starter };
         (true, starter, ours && logs.deleted(run.thread), *tally)
     });
-    let claude = ledger.files.iter().filter_map(|(key, tally)| {
-        let ("claude", thread) = run_of(key)? else { return None };
-        (!carbon.contains(thread)).then_some((false, tally.starter, false, tally))
-    });
+
+    let claude: Vec<(bool, &Tally)> = ledger
+        .files
+        .iter()
+        .filter_map(|(key, tally)| {
+            let ("claude", thread) = run_of(key)? else { return None };
+            Some((carbon.contains(thread), tally))
+        })
+        .collect();
+    let shared: HashMap<u64, &Shared> =
+        claude.iter().filter(|(ours, _)| *ours).flat_map(|(_, tally)| &tally.shared).map(|(request, spent)| (*request, spent)).collect();
+    // Those holding a request Carbon's log counts too, with it taken off.
+    let mut trimmed: Vec<Tally> = Vec::new();
+    let mut whole: Vec<&Tally> = Vec::new();
+    for (_, tally) in claude.into_iter().filter(|(ours, _)| !ours) {
+        let held: Vec<&Shared> = match shared.is_empty() {
+            true => Vec::new(),
+            false => tally.requests.iter().filter_map(|request| shared.get(request).copied()).collect(),
+        };
+        if held.is_empty() {
+            whole.push(tally);
+            continue;
+        }
+        let mut tally = tally.clone();
+        held.into_iter().for_each(|request| tally.take_off(request));
+        trimmed.push(tally);
+    }
+    let claude = whole.into_iter().chain(&trimmed).map(|tally| (false, tally.starter, false, tally));
 
     let mut runs: BTreeMap<(bool, Starter, &str), BTreeMap<(i64, &str), Split>> = BTreeMap::new();
     for (codex, starter, deleted, tally) in claude.chain(threads) {
-        let mut add = |cwd: &'a str, quarter: i64, model: &'a str, split: Split| {
-            if quarter * QUARTER_MS < since {
+        let mut add = |cwd, quarter: i64, model, split: Split| {
+            // A request taken off can leave nothing behind.
+            if quarter * QUARTER_MS < since || split == Split::default() {
                 return;
             }
             let cwd = if deleted { "" } else { cwd };
@@ -576,91 +643,36 @@ struct Seen {
     ours: bool,
 }
 
-/// Which file counts a shared request is decided by order, and Carbon's own
-/// come first: a terminal fork holds a copy of its parent's requests, and
-/// counting them there would add them to what the parent's log already says. A
-/// fork whose parent Claude Code deleted before this order was kept keeps them,
-/// since nothing on the disk says whose they were.
+/// A request belongs to the first file that counted it, and never moves: that
+/// file may be gone or may not open by the time another holds it too. A Carbon
+/// thread notes what it finds counted outside Carbon ([`Tally::shared`]).
+/// Carbon's own are read first only to have less to note.
 fn refresh_claude(ledger: &mut Ledger, claude: Vec<&Found>, carbon: &HashSet<String>, stop: &dyn Fn() -> bool) -> bool {
-    let mut claude: Vec<(&Found, Stat, bool)> = claude
+    let is_ours = |key: &str| run_of(key).is_some_and(|(_, thread)| carbon.contains(thread));
+    let mut stale: Vec<(&Found, Stat, bool)> = claude
         .into_iter()
-        .filter_map(|file| Some((file, stat(&file.path)?, run_of(&file.key).is_some_and(|(_, thread)| carbon.contains(thread)))))
+        .filter_map(|file| Some((file, stat(&file.path)?, is_ours(&file.key))))
+        .filter(|(file, stat, _)| !ledger.files.get(&file.key).is_some_and(|tally| current(tally, file, *stat)))
         .collect();
-    claude.sort_by_key(|(_, _, ours)| !ours);
+    if stale.is_empty() {
+        return false;
+    }
+    stale.sort_by_key(|(_, _, ours)| !ours);
 
+    let mut seen = Seen::default();
+    for (key, tally) in &ledger.files {
+        let outside = !is_ours(key);
+        seen.held.extend(tally.requests.iter().map(|request| (*request, outside)));
+    }
     let mut changed = false;
-    let mut failed: HashSet<&str> = HashSet::new();
-    loop {
-        // What Carbon's threads are owed, and the files outside it that hold any.
-        let owed: HashSet<u64> = ledger.files.values().flat_map(|tally| tally.owed.iter().copied()).collect();
-        let holds = |tally: &Tally| !owed.is_empty() && tally.requests.iter().any(|request| owed.contains(request));
-        let stale: Vec<(&Found, Stat, bool, bool)> = claude
-            .iter()
-            .filter(|(file, ..)| !failed.contains(file.key.as_str()))
-            .filter_map(|&(file, stat, ours)| {
-                let tally = ledger.files.get(&file.key);
-                let from_start = tally.is_none_or(|tally| {
-                    !reads_on(tally, file, stat) || !tally.owed.is_empty() || (!ours && holds(tally))
-                });
-                (from_start || !tally.is_some_and(|tally| current(tally, file, stat))).then_some((file, stat, ours, from_start))
-            })
-            .collect();
-        if stale.is_empty() {
+    for (file, stat, ours) in stale {
+        if stop() {
             break;
         }
-
-        let before: Vec<Tally> = stale.iter().map(|(file, ..)| ledger.files.get(&file.key).cloned().unwrap_or_default()).collect();
-        // A file read from the start gives its requests up before any is read,
-        // so the first in order can take them.
-        let from_start: HashSet<&str> = stale.iter().filter(|(.., from_start)| *from_start).map(|(file, ..)| file.key.as_str()).collect();
-        let mut seen = Seen::default();
-        for (key, tally) in ledger.files.iter().filter(|(key, _)| !from_start.contains(key.as_str())) {
-            let outside = !run_of(key).is_some_and(|(_, thread)| carbon.contains(thread));
-            seen.held.extend(tally.requests.iter().map(|request| (*request, outside)));
-        }
-        let mut lost = false;
-        for ((file, stat, ours, from_start), before) in stale.iter().zip(&before) {
-            if stop() {
-                return changed;
-            }
-            seen.ours = *ours;
-            if update(ledger.files.entry(file.key.clone()).or_default(), file, *stat, *from_start, &mut seen) {
-                changed = true;
-            } else {
-                failed.insert(&file.key);
-                lost |= !before.requests.is_empty();
-            }
-        }
-        if lost {
-            // One that failed keeps its old count, and another file may have
-            // taken a request out of it by now. All go back, and the rest are
-            // read again with what it holds left to it.
-            for ((file, ..), tally) in stale.iter().zip(before) {
-                ledger.files.insert(file.key.clone(), tally);
-            }
-            continue;
-        }
-
-        let owed: HashSet<u64> = ledger.files.values().flat_map(|tally| tally.owed.iter().copied()).collect();
-        if owed.is_empty() {
-            break;
-        }
-        // Held by a file that is there, they are settled now, or by the next
-        // read if it would not open. Held by one that is gone, never.
-        let holders: Vec<(&str, &Tally)> = claude
-            .iter()
-            .filter(|(.., ours)| !ours)
-            .filter_map(|(file, ..)| Some((file.key.as_str(), ledger.files.get(&file.key)?)))
-            .filter(|(_, tally)| tally.requests.iter().any(|request| owed.contains(request)))
-            .collect();
-        let again = holders.iter().any(|(key, _)| !failed.contains(key));
-        let reachable: HashSet<u64> = holders.iter().flat_map(|(_, tally)| tally.requests.iter().copied()).collect();
-        for tally in ledger.files.values_mut() {
-            tally.owed.retain(|request| reachable.contains(request));
-        }
-        if !again {
-            break;
-        }
+        seen.ours = ours;
+        let tally = ledger.files.entry(file.key.clone()).or_default();
+        let from_start = !reads_on(tally, file, stat);
+        changed |= update(tally, file, stat, from_start, &mut seen);
     }
     changed
 }
@@ -687,16 +699,22 @@ fn reads_on(tally: &Tally, file: &Found, (len, _): Stat) -> bool {
 
 /// Reads on from where the tally stopped, or from the start. A file that is
 /// gone keeps its tally, and so does one that fails a read from the start.
-/// Answers whether it was read. `seen` no longer holds the requests of a file
-/// to be read from the start.
+/// Answers whether it was read.
 fn update(tally: &mut Tally, file: &Found, stat: Stat, from_start: bool, seen: &mut Seen) -> bool {
     let before = from_start.then(|| {
+        for request in &tally.requests {
+            seen.held.remove(request);
+        }
         let fresh = Tally { path: file.path.clone(), detail: Some(Detail::default()), ..Tally::default() };
         std::mem::replace(tally, fresh)
     });
     if let Err(e) = read_lines(tally, file, seen) {
         eprintln!("[token ledger] {}: {e}", file.path.display());
         if let Some(before) = before {
+            for request in &tally.requests {
+                seen.held.remove(request);
+            }
+            seen.held.extend(before.requests.iter().map(|request| (*request, !seen.ours)));
             *tally = before;
         }
         return false;
@@ -795,23 +813,24 @@ fn claude_line(tally: &mut Tally, line: &[u8], seen: &mut Seen) {
     }
     let Some(Message { id, model, usage: Some(usage) }) = parsed.message else { return };
     let Some(quarter) = parsed.timestamp.as_deref().and_then(quarter_of) else { return };
+    let split = [usage.input_tokens, usage.output_tokens, usage.cache_read_input_tokens, usage.cache_creation_input_tokens, None]
+        .map(Option::unwrap_or_default);
+    let (cwd, model) = (parsed.cwd.unwrap_or_default(), model.unwrap_or_default());
     if let (Some(id), Some(request)) = (&id, &parsed.request_id) {
         let key = fnv(&[id, request]);
         if let Some(outside) = seen.held.get(&key) {
-            // A request repeats once per content block, on lines in a row.
-            if *outside && seen.ours && tally.owed.last() != Some(&key) {
-                tally.owed.push(key);
+            // A request repeats once per content block, and its first is the one counted.
+            if *outside && seen.ours {
+                tally.shared.entry(key).or_insert(Shared { cwd, model, quarter, split });
             }
             return;
         }
         seen.held.insert(key, !seen.ours);
         tally.requests.push(key);
     }
-    let split = [usage.input_tokens, usage.output_tokens, usage.cache_read_input_tokens, usage.cache_creation_input_tokens, None]
-        .map(Option::unwrap_or_default);
     let tokens = split.iter().sum();
     if tokens > 0 {
-        tally.count(parsed.cwd.unwrap_or_default(), model.unwrap_or_default(), quarter, split, tokens);
+        tally.count(cwd, model, quarter, split, tokens);
     }
 }
 
@@ -1306,39 +1325,51 @@ mod tests {
             assert_eq!(ledger.files[forked].requests.len(), 1);
         }
 
-        // Once it opens, the request goes back to the parent, whose log counts it.
+        // Whether or not it opens, what Carbon's log counts is not outside it.
+        assert!(outside(&ledger, &carbon, &CodexLogs::default(), 0).is_empty());
         refresh(&mut ledger, &files(dir.join("fork.jsonl")), &carbon, &|| false);
         assert_eq!(total(&ledger), 116 + 216);
-        assert!(ledger.files[forked].requests.is_empty());
         assert!(outside(&ledger, &carbon, &CodexLogs::default(), 0).is_empty());
         assert!(!refresh(&mut ledger, &files(dir.join("fork.jsonl")), &carbon, &|| false), "settled, neither is read again");
     }
 
     #[test]
-    fn a_carbon_thread_read_after_its_fork_takes_its_requests_back() {
+    fn what_a_fork_counted_first_is_not_outside_once_carbon_has_it_too() {
         const OURS: &str = "11111111-1111-7111-8111-111111111111";
         let dir = tempdir();
         let copied = assistant("m1", "r1", "2026-12-01T10:00:00Z", 100);
         let fork = write(&dir, "fork.jsonl", &[copied.clone(), assistant("m2", "r2", "2026-12-01T10:00:00Z", 200)]);
-        let forked = || Found { key: "claude:-a/22222222-2222-4222-8222-222222222222.jsonl".into(), path: fork.clone(), source: Source::Claude };
+        let forked = |path: &Path| Found { key: "claude:-a/22222222-2222-4222-8222-222222222222.jsonl".into(), path: path.into(), source: Source::Claude };
         let carbon = HashSet::from([OURS.to_owned()]);
         // Twice, as a request is written once per content block.
         let parent = write(&dir, "parent.jsonl", &[copied.clone(), copied]);
         let ours = || Found { key: format!("claude:-b/{OURS}.jsonl"), path: parent.clone(), source: Source::Claude };
-        let spent = |ledger: &Ledger| outside(ledger, &carbon, &CodexLogs::default(), 0).iter().flat_map(|r| &r.spent).map(|s| s.2 + s.3 + s.4 + s.5 + s.6).sum::<u64>();
+        let spent = |ledger: &Ledger| {
+            let runs = outside(ledger, &carbon, &CodexLogs::default(), 0);
+            (runs.iter().flat_map(|r| &r.spent).map(|s| s.2 + s.3 + s.4 + s.5 + s.6).sum::<u64>(), total(ledger))
+        };
+        let broken = dir.join("fork.jsonl.zst");
+        std::fs::write(&broken, "not compressed").unwrap();
 
-        let mut ledger = Ledger::default();
-        refresh(&mut ledger, &[forked()], &carbon, &|| false);
-        assert_eq!(spent(&ledger), 116 + 216);
-        refresh(&mut ledger, &[forked(), ours()], &carbon, &|| false);
-        assert_eq!((spent(&ledger), total(&ledger)), (216, 116 + 216));
-
-        // With the fork gone for good, the parent is not read again at every look.
-        let mut ledger = Ledger::default();
-        refresh(&mut ledger, &[forked()], &carbon, &|| false);
-        refresh(&mut ledger, &[ours()], &carbon, &|| false);
-        assert_eq!(total(&ledger), 116 + 216);
-        assert!(!refresh(&mut ledger, &[ours()], &carbon, &|| false));
+        // The fork still there, gone, or not opening, and counted with models or without.
+        for detailed in [true, false] {
+            for later in [vec![forked(&fork), ours()], vec![ours()], vec![forked(&broken), ours()]] {
+                let mut ledger = Ledger::default();
+                refresh(&mut ledger, &[forked(&fork)], &carbon, &|| false);
+                assert_eq!(spent(&ledger), (116 + 216, 116 + 216));
+                if !detailed {
+                    ledger.files.values_mut().for_each(|tally| tally.detail = None);
+                }
+                refresh(&mut ledger, &later, &carbon, &|| false);
+                assert_eq!(spent(&ledger), (216, 116 + 216));
+                assert!(!refresh(&mut ledger, &later, &carbon, &|| false), "nothing is left to read again");
+                // The parent goes too, and what it noted stays.
+                refresh(&mut ledger, &[], &carbon, &|| false);
+                let mut ledger: Ledger = serde_json::from_slice(&serde_json::to_vec(&ledger).unwrap()).unwrap();
+                refresh(&mut ledger, &[forked(&fork)], &carbon, &|| false);
+                assert_eq!(spent(&ledger), (216, 116 + 216));
+            }
+        }
     }
 
     #[test]

@@ -252,8 +252,10 @@ pub(crate) struct CodexLogs {
 }
 
 struct CodexLog {
-    /// The thread's running total at each turn's end, and the quarter hour it ended in.
-    totals: Vec<(i64, Figures)>,
+    /// The running total at each turn's end, and the quarter hour it ended in.
+    /// One list for each thread the turns show: a total never falls within a
+    /// thread, and one does not go on past another agent's turn.
+    threads: Vec<Vec<(i64, Figures)>>,
     /// The thread a turn is running on, whose tokens the log counts when it ends.
     running: Option<String>,
     /// Not written to since the window opened, so nothing its threads did falls inside it.
@@ -278,10 +280,24 @@ impl CodexRun<'_> {
     }
 }
 
-impl CodexLog {
-    fn ends(&self, run: &CodexRun) -> bool {
-        self.totals.iter().any(|(_, total)| Some(*total) == run.total)
+/// Whether the rollout ends on one of these totals.
+fn ends(totals: &[(i64, Figures)], run: &CodexRun) -> bool {
+    totals.iter().any(|(_, total)| Some(*total) == run.total)
+}
+
+fn threads(turns: &[Reading]) -> Vec<Vec<(i64, Figures)>> {
+    let mut threads: Vec<Vec<(i64, Figures)>> = vec![Vec::new()];
+    for turn in turns {
+        let total = turn.codex_total();
+        let last = threads.last().and_then(|totals| totals.last());
+        let fell = last.zip(total).is_some_and(|((_, last), (_, now))| last.iter().zip(now).any(|(last, now)| now < *last));
+        if turn.harness != Harness::Codex || fell {
+            threads.push(Vec::new());
+        }
+        threads.last_mut().into_iter().for_each(|totals| totals.extend(total));
     }
+    threads.retain(|totals| !totals.is_empty());
+    threads
 }
 
 impl CodexLogs {
@@ -297,22 +313,25 @@ impl CodexLogs {
             // thread nowhere. Only a rollout Carbon opened, ending when a turn
             // did and on all four of its figures, is taken for that thread.
             return run.by_carbon
-                && self.sessions.iter().flat_map(|log| &log.totals).any(|(at, total)| {
+                && self.sessions.iter().flat_map(|log| &log.threads).flatten().any(|(at, total)| {
                     Some(*total) == run.total && (run.last..=run.last + 1).contains(at)
                 });
         };
         owners.iter().any(|owner| {
             let log = &self.sessions[*owner];
-            if log.unread || log.running.as_deref() == Some(run.thread) || log.ends(run) {
+            if log.unread || log.running.as_deref() == Some(run.thread) || log.threads.iter().any(|totals| ends(totals, run)) {
                 return true;
             }
             // Its last turn may never have closed, leaving the rollout past what
             // the log holds. An earlier total still shows it was counted, unless
-            // that belongs to the session's other thread of the time.
+            // that belongs to another of the session's threads.
             let others = all.clone().filter(|other| {
-                other.thread != run.thread && self.owners.get(other.thread).is_some_and(|owners| owners.contains(owner)) && log.ends(other)
+                other.thread != run.thread && self.owners.get(other.thread).is_some_and(|owners| owners.contains(owner))
             });
-            log.totals.iter().any(|total| run.may_have(total) && !others.clone().any(|other| other.may_have(total)))
+            log.threads.iter().any(|totals| {
+                let others = others.clone().filter(|other| ends(totals, other));
+                totals.iter().any(|total| run.may_have(total) && !others.clone().any(|other| other.may_have(total)))
+            })
         })
     }
 
@@ -331,21 +350,20 @@ impl CodexLogs {
 
 /// Reads the logs written to since `since`, the same ones the page itself asks for.
 pub(crate) fn codex_logs(home: &Path, sessions: &Path, items: &[SessionIndexItem], since: i64) -> anyhow::Result<CodexLogs> {
-    let totals = |turns: &[Reading]| turns.iter().filter_map(Reading::codex_total).collect();
     let mut logs = CodexLogs::default();
     for item in items {
         let path = log_path(sessions, item);
         let unread = untouched_since(&path, since);
         let turns = if unread { None } else { session_log::with(&path, |log| readings(log.turns(), created(item)))? };
         logs.file(ids(item), CodexLog {
-            totals: totals(&turns.unwrap_or_default()),
+            threads: threads(&turns.unwrap_or_default()),
             running: item.thread_id.clone().filter(|_| item.status == SessionStatus::InProgress),
             unread,
             deleted: false,
         });
     }
     for entry in read_deleted(&home.join(DELETED_FILE), items)? {
-        let log = CodexLog { totals: totals(&entry.turns), running: None, unread: false, deleted: true };
+        let log = CodexLog { threads: threads(&entry.turns), running: None, unread: false, deleted: true };
         logs.file(std::iter::once(&entry.id).chain(&entry.threads), log);
     }
     Ok(logs)
@@ -538,7 +556,11 @@ mod tests {
 
     /// A log of Codex turns, each the hour it ended in and the thread's total after it.
     fn codex_log(dir: &Path, id: &str, turns: &[(i64, Option<u64>)]) {
-        let lines: String = turns
+        std::fs::write(dir.join(format!("{id}.jsonl")), codex_turns(turns)).unwrap();
+    }
+
+    fn codex_turns(turns: &[(i64, Option<u64>)]) -> String {
+        turns
             .iter()
             .map(|(hour, total)| {
                 let usage = match total {
@@ -549,8 +571,7 @@ mod tests {
                 let line = serde_json::json!({ "ts": at, "harness": "codex", "subagent": null, "payload": { "type": "turn_completed", "usage": usage } });
                 format!("{line}\n")
             })
-            .collect();
-        std::fs::write(dir.join(format!("{id}.jsonl")), lines).unwrap();
+            .collect()
     }
 
     /// The hour every session here was created in.
@@ -574,6 +595,24 @@ mod tests {
         let logs = codex_logs(&dir, &dir, &[session], 1).unwrap();
         let runs = [run("died", BORN, BORN, 80), run("thread-s", BORN, BORN, 100)];
         assert_eq!(runs.each_ref().map(|run| logs.count(run, runs.iter())), [false, true]);
+    }
+
+    #[test]
+    fn a_thread_that_died_part_counted_is_not_added_whole() {
+        let dir = tempdir();
+        let mut session = item("s");
+        session.past_threads = vec!["died".into()];
+        let runs = [run("died", BORN, BORN, 80), run("thread-s", BORN, BORN, 100)];
+        // Told apart by another agent's turn between them, or by a total that fell.
+        let claude = codex_turns(&[(BORN, None)]).replace("codex", "claude_code");
+        for log in [
+            codex_turns(&[(BORN, Some(50))]) + &claude + &codex_turns(&[(BORN, Some(100))]),
+            codex_turns(&[(BORN, Some(50)), (BORN, Some(20)), (BORN, Some(100))]),
+        ] {
+            std::fs::write(dir.join("s.jsonl"), log).unwrap();
+            let logs = codex_logs(&dir, &dir, std::slice::from_ref(&session), 1).unwrap();
+            assert_eq!(runs.each_ref().map(|run| logs.count(run, runs.iter())), [true, true]);
+        }
     }
 
     #[test]
