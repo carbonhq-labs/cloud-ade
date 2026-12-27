@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createPreviewPrediction, predictPreviews, type PreviewSample } from "./previewPrediction";
+import { createPreviewPrediction, predictPreviews, previewPriorities, type PreviewSample } from "./previewPrediction";
 import { foldWheel } from "./wheelFrame";
 
 const viewport = { width: 1000, height: 600 };
@@ -138,4 +138,16 @@ it("replaces guesses on page changes, silence and teardown even without a statio
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("spends the count and byte budgets on visible frames before ranked guesses", () => {
+  const view = { left: 0, top: 0, right: 1000, bottom: 600 };
+  const frames = [frame("later", 1200), frame("next", 1150), frame("visible", 999), frame("behind", -100)]
+    .map(bounds => ({ id: bounds.id, bounds, width: 10, height: 10 }));
+  const predicted = ["next", "later"];
+  const order = (count: number, bytes: number) => [...previewPriorities(frames, view, predicted, count, bytes).priorities.keys()];
+  expect(order(64, 800)).toEqual(["visible", "next"]);
+  expect(order(1, 2000)).toEqual(["visible"]);
+  expect(order(64, 2000)).toEqual(["visible", "next", "later"]);
+  expect([...previewPriorities(frames, view, [], 64, 2000).priorities.keys()]).toEqual(["visible"]);
 });

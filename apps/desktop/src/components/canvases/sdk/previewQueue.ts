@@ -29,8 +29,8 @@ type Options = {
   maxBytes?: number;
   concurrency?: number;
   perFrame?: number;
-  /** A DOM capture cannot be preempted once started. Hold starts through a gesture. */
-  isInteracting?: () => boolean;
+  /** A fallback task after paint has no guaranteed idle time. */
+  isInteracting?: (idleMs: number) => boolean;
 };
 
 function delivery<T extends PreviewImage>() {
@@ -39,7 +39,7 @@ function delivery<T extends PreviewImage>() {
   return { promise, resolve };
 }
 
-function background(run: () => void) {
+function background(run: (deadline?: IdleDeadline) => void) {
   if (typeof requestIdleCallback === "function") {
     const id = requestIdleCallback(run);
     return () => cancelIdleCallback(id);
@@ -126,11 +126,11 @@ export function createPreviewQueue<T extends PreviewImage = ImageBitmap>({
     schedule();
   }
 
-  function start() {
+  function start(deadline?: IdleDeadline) {
     cancelStart = undefined;
     const job = next(waiting);
     if (!job || disposed || running >= concurrency) return;
-    if (isInteracting?.()) {
+    if (isInteracting?.(deadline?.timeRemaining() ?? 0)) {
       const id = requestAnimationFrame(startAfterPaint);
       cancelStart = () => cancelAnimationFrame(id);
       return;

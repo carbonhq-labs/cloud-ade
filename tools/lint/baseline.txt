@@ -114,8 +114,6 @@ apps/desktop/src/components/canvases/sdk/previewQueue.test.ts typescript(no-floa
 apps/desktop/src/components/canvases/sdk/previewQueue.test.ts typescript(no-floating-promises) dcb7ca1783ead767
 apps/desktop/src/components/canvases/sdk/previewQueue.test.ts typescript(no-floating-promises) e3ffaae73eb14b01
 apps/desktop/src/components/canvases/sdk/previewQueue.test.ts typescript(no-floating-promises) ff63a4ceb3c86851
-apps/desktop/src/components/canvases/sdk/useFramePreviews.ts react-hooks(exhaustive-deps) 071bf9ed3d8727ea
-apps/desktop/src/components/canvases/sdk/useFramePreviews.ts react-hooks(exhaustive-deps) eab2ba881de2c466
 apps/desktop/src/components/canvases/useCanvasTransfer.ts typescript(no-misused-promises) 26c1bba9f0f9ceec
 apps/desktop/src/components/chat/DiffView.tsx react-hooks(exhaustive-deps) 96f738882798e49b
 apps/desktop/src/components/chat/EventRow.tsx eslint(no-fallthrough) 0a4c1690a3a85662

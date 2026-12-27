@@ -67,3 +67,14 @@ it("keeps dynamic media, blending, external backdrops and unconstrained frames l
   }
   expect(sources([{ ...root, effects: [newEffect("Shadow")] }, inner]).frames.size).toBe(0);
 });
+
+it("does not serialize unrelated tokens or disabled image data during a gesture", () => {
+  const payload = "x".repeat(100_000);
+  const fill = { ...newEffect("Fill"), enabled: false, fields: { type: "Image", image: payload } };
+  const kid = { ...box, parent: root.id, effects: [fill] };
+  const index = sources([root, kid]);
+  const tokens = [{ id: "unused", name: "Unused", kind: "Color" as const, value: payload }];
+  const key = previewContent({ ...index, tokens }, root, true);
+  expect(key).toBeTruthy();
+  expect(key!.length).toBeLessThan(4096);
+});
