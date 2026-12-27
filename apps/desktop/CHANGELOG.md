@@ -33,6 +33,12 @@ reads:
   roadmap's vote store from `apps/web/.env.local` (`vercel env pull`) and
   freezes the counts here.
 
+## Unreleased
+
+### Improved
+
+- **Carbon for Mac now needs Apple silicon.** 0.1.8 is the last version for Intel Macs. It keeps working there but gets no more updates, and you can still get it from the [download page](https://carbonhq.sh/download).
+
 ## 0.1.8 · 2026-12-27
 
 ### New

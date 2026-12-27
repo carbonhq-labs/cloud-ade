@@ -20,6 +20,8 @@ set -eu
 REPO="carbonhq-labs/cloud-ade"
 INSTALL_DIR="${CARBON_INSTALL_DIR:-$HOME/.local/bin}"
 CHANNEL="${CARBON_CHANNEL:-stable}"
+# The last release built for Intel Macs, which is what they get on any channel.
+LAST_INTEL_MAC="cli-v0.1.8"
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'install: %s\n' "$*" >&2; exit 1; }
@@ -34,6 +36,11 @@ detect_target() {
     Linux)  os_part="unknown-linux-gnu" ;;
     *) die "unsupported OS: $os. carbon builds for macOS and Linux." ;;
   esac
+
+  # A shell under Rosetta says x86_64 on a Mac that runs the native build.
+  if [ "$os" = Darwin ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null)" = 1 ]; then
+    arch=arm64
+  fi
 
   case "$arch" in
     # `arm64` is what macOS reports, `aarch64` what Linux does. Same target.
@@ -121,6 +128,7 @@ newest_of() {
 
 # A beta tag carries a `-` after the version (`cli-v0.12.0-beta.1`).
 resolve_version() {
+  case "$TARGET" in x86_64-apple-darwin) printf '%s' "$LAST_INTEL_MAC"; return ;; esac
   tags=$(cli_tags) || return 1
   stable=$(printf '%s\n' "$tags" | grep -v '^cli-v[^-]*-' | head -n 1)
   [ "$CHANNEL" = beta ] || { printf '%s' "$stable"; return; }
@@ -202,7 +210,10 @@ if [ -z "$VERSION" ] || [ "$VERSION" = "latest" ]; then
   # installing something ancient is the failure mode this replaced.
   [ -n "$VERSION" ] || die "could not find a carbon release.
     Set CARBON_VERSION to a tag from https://github.com/$REPO/releases and re-run."
-  say "Latest is $VERSION."
+  case "$TARGET" in
+    x86_64-apple-darwin) say "Newer releases need Apple silicon. $VERSION is the last one for Intel Macs." ;;
+    *) say "Latest is $VERSION." ;;
+  esac
 
   # Inside the resolve branch alone, so an explicit CARBON_VERSION stays what it
   # has always been: a forced install of exactly that tag, reinstall and

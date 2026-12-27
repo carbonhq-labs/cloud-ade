@@ -1,11 +1,14 @@
 import { CLOUD_ADE_REPO } from "@/lib/links";
 
 const STABLE_MANIFEST = "https://carbonhq-labs.github.io/cloud-ade/stable.json";
-const MACOS_FALLBACK = `${CLOUD_ADE_REPO}/releases/download/v0.1.8/Carbon_0.1.8_universal.dmg`;
+
+/// The last version for Intel Macs. It runs on Apple silicon too, so it also stands in
+/// while Pages or GitHub is unreachable.
+export const INTEL_MAC_DOWNLOAD = `${CLOUD_ADE_REPO}/releases/download/v0.1.8/Carbon_0.1.8_universal.dmg`;
 
 /// Keep a known stable installer available if Pages or GitHub is unreachable.
 export async function macosDownload(): Promise<string> {
-  return (await stableDownload()) ?? MACOS_FALLBACK;
+  return (await stableDownload()) ?? INTEL_MAC_DOWNLOAD;
 }
 
 /// The stable manifest selects the desktop release independently of CLI tags.
@@ -19,7 +22,7 @@ async function stableDownload(): Promise<string | null> {
     if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) return null;
 
     const mirror = process.env.DOWNLOADS_URL?.replace(/\/$/, "");
-    if (mirror) return `${mirror}/Carbon_universal.dmg`;
+    if (mirror) return `${mirror}/Carbon_aarch64.dmg`;
 
     const repo = new URL(CLOUD_ADE_REPO).pathname.slice(1);
     const release = await fetch(`https://api.github.com/repos/${repo}/releases/tags/v${version}`, {
@@ -30,7 +33,8 @@ async function stableDownload(): Promise<string | null> {
     const { assets } = await release.json() as {
       assets: { name: string; browser_download_url: string }[];
     };
-    return assets.find((asset) => asset.name.endsWith("_universal.dmg"))?.browser_download_url ?? null;
+    // Up to 0.1.8 the one Mac installer was universal.
+    return assets.find((asset) => /_(aarch64|universal)\.dmg$/.test(asset.name))?.browser_download_url ?? null;
   } catch {
     return null;
   }

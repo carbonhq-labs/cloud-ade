@@ -38,11 +38,6 @@ const MAC_ARM64: Zip = Zip {
     size: 102_429_510,
     sha256: "b3e093c06001c41e68decbc8dd4a62f9efe4bf4e4dd247a686ea531863448d75",
 };
-const MAC_X64: Zip = Zip {
-    platform: "mac-x64",
-    size: 107_758_350,
-    sha256: "6338a784c691f42dd1ed6aeeef650171c7d72cf74bdb8450d0079864e72a8074",
-};
 
 const WINDOWS_X64: Zip = Zip {
     platform: "win64",
@@ -56,7 +51,6 @@ fn zip() -> Option<&'static Zip> {
         ("linux", "x86_64") => Some(&LINUX_X64),
         ("linux", "aarch64") => Some(&LINUX_ARM64),
         ("macos", "aarch64") => Some(&MAC_ARM64),
-        ("macos", "x86_64") => Some(&MAC_X64),
         _ => None,
     }
 }
@@ -273,7 +267,7 @@ mod tests {
         );
         assert_eq!(binary_in(Path::new("runtime"), &WINDOWS_X64),
             Path::new("runtime").join("chrome-headless-shell-win64/chrome-headless-shell.exe"));
-        for z in [&LINUX_X64, &LINUX_ARM64, &MAC_ARM64, &MAC_X64, &WINDOWS_X64] {
+        for z in [&LINUX_X64, &LINUX_ARM64, &MAC_ARM64, &WINDOWS_X64] {
             assert_eq!(z.sha256.len(), 64);
             assert!(z.sha256.bytes().all(|b| b.is_ascii_hexdigit()));
         }

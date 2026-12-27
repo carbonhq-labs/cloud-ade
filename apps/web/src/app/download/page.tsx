@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 import { MarketingFooter } from "@/components/home/MarketingFooter";
 import { MarketingNav } from "@/components/home/MarketingNav";
-import { macosDownload, windowsDownload } from "@/lib/download";
+import { INTEL_MAC_DOWNLOAD, macosDownload, windowsDownload } from "@/lib/download";
 import { linuxDownloads } from "@/lib/linux-download";
 
 import { PlatformDownloads } from "./client";
@@ -30,7 +30,7 @@ export default async function Download() {
             <p className="mt-3 text-[16px] leading-6 text-white/60 light:text-black/55">
               Free and open source. Pick your platform.
             </p>
-            <PlatformDownloads macos={url} linux={linux} windows={windows} />
+            <PlatformDownloads macos={url} intelMac={INTEL_MAC_DOWNLOAD} linux={linux} windows={windows} />
           </div>
         </div>
       </header>

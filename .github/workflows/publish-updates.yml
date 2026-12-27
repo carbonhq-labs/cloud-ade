@@ -31,9 +31,12 @@ jobs:
           for channel in beta stable; do
             file="$channel.json"
             [ -f "$file" ] || continue
+            # Up to 0.1.8 a manifest names Intel Macs too, so every Mac entry is
+            # checked and only the Apple silicon one is required.
             jq -e '
               (.version | type == "string" and test("^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$")) and
-              (.platforms | [.["darwin-aarch64"], .["darwin-x86_64"]] |
+              (.platforms | has("darwin-aarch64")) and
+              ([.platforms | to_entries[] | select(.key | startswith("darwin-")) | .value] |
                 all((.url | type == "string" and startswith("https://")) and
                     (.signature | type == "string" and length > 0)))
             ' "$file" >/dev/null

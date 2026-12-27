@@ -4,7 +4,7 @@
 
 ### Installation and accounts
 
-- The universal macOS download supports Apple silicon and Intel. Install the app in Applications. The minimum system version is macOS 11.
+- The macOS download is for Apple silicon. Carbon 0.1.8 is the last version for Intel Macs. Install the app in Applications. The minimum system version is macOS 11.
 - Install and sign in to a supported agent CLI. Each agent uses its own provider account, subscription, or API key. The open-source edition is available under Apache License 2.0. Provider access and billing depend on the agent.
 - Git enables branch and worktree features. You can also attach a folder without Git. Sign in to the GitHub CLI (`gh`) for GitHub repository discovery and pull request features.
 - The five built-in integrations are Anthropic Claude Code, OpenAI Codex, pi, Vercel fx, and xAI Grok Build. Settings → Agents also lets you enable agents from the public Agent Client Protocol (ACP) registry or add a custom ACP executable. Model, effort, fast mode, permissions, and attachment support depend on the agent and model.
@@ -52,7 +52,7 @@
 ## Project and downloads
 
 - [Carbon website](https://carbonhq.sh/): Product overview and download.
-- [Download for macOS](https://carbonhq.sh/download): Universal installer and release channels.
+- [Download for macOS](https://carbonhq.sh/download): Apple silicon installer, and the last version for Intel Macs.
 - [Server and CLI installer](https://carbonhq.sh/install.sh): Shell installer for the standalone CLI and Linux server.
 - [Changelog](https://carbonhq.sh/changelog): Published changes by release.
 - [Roadmap](https://carbonhq.sh/roadmap): Shipped and planned work by area.
