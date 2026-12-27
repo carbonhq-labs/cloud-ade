@@ -1,9 +1,7 @@
 //! In-app updates over the Tauri updater plugin.
 //!
-//! Two channels, one manifest each, both served from the repo's GitHub Pages
-//! branch. The channel is chosen per check rather than in `tauri.conf.json`,
-//! so switching it needs no rebuild — the config endpoint is only the fallback
-//! for a caller that names no channel.
+//! The stable endpoint in `tauri.conf.json` names the release repository.
+//! The beta manifest lives beside it, so a repository move takes one edit.
 
 use std::sync::Mutex;
 
@@ -15,9 +13,6 @@ use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 use ts_rs::TS;
 
 use crate::analytics;
-
-const STABLE_MANIFEST: &str = "https://carbonhq-labs.github.io/cloud-ade/stable.json";
-const BETA_MANIFEST: &str = "https://carbonhq-labs.github.io/cloud-ade/beta.json";
 
 /// The app menu's "Check for Updates…" item.
 pub const CHECK_UPDATE_ID: &str = "check_update";
@@ -37,13 +32,16 @@ pub enum UpdateChannel {
 }
 
 impl UpdateChannel {
-    fn manifest(self) -> &'static str {
+    fn manifest(self, config: &tauri::Config) -> Result<tauri::Url, String> {
+        let endpoint = config.plugins.0.get("updater")
+            .and_then(|updater| updater["endpoints"][0].as_str())
+            .ok_or("Missing stable update endpoint")?;
+        let stable = tauri::Url::parse(endpoint).map_err(|e| e.to_string())?;
         match self {
-            Self::Stable => STABLE_MANIFEST,
-            Self::Beta => BETA_MANIFEST,
+            Self::Stable => Ok(stable),
+            Self::Beta => stable.join("beta.json").map_err(|e| e.to_string()),
         }
     }
-
 }
 
 /// What the sidebar row draws. There is no idle variant: nothing is emitted
@@ -141,7 +139,7 @@ pub async fn check_update(
 
     let updater = app
         .updater_builder()
-        .endpoints(vec![channel.manifest().parse().map_err(|e| format!("{e}"))?])
+        .endpoints(vec![channel.manifest(app.config())?])
         .map_err(|e| e.to_string())?
         .version_comparator(move |running, release| {
             release.version > version_to_beat(running, pending.as_deref())
@@ -356,10 +354,22 @@ fn emit_status(app: &AppHandle, channel: UpdateChannel, status: UpdateStatus) {
     }
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 mod tests {
+    #[cfg(target_os = "macos")]
     use super::bundle_of;
+    use super::UpdateChannel;
+    #[cfg(target_os = "macos")]
     use std::path::Path;
+
+    #[test]
+    fn both_channels_use_the_current_release_repository() {
+        let config = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let stable = UpdateChannel::Stable.manifest(&config).unwrap();
+        let beta = UpdateChannel::Beta.manifest(&config).unwrap();
+        assert_eq!(stable.as_str(), "https://carbonhq-labs.github.io/cloud-ade/stable.json");
+        assert_eq!(beta.as_str(), "https://carbonhq-labs.github.io/cloud-ade/beta.json");
+    }
 
     /// A ready bundle must not be fetched again, nor replaced by anything but a
     /// newer release — a stable one older than a beta already downloaded
@@ -379,6 +389,7 @@ mod tests {
         assert!(newer("0.29.13", Some("not a version")));
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn finds_the_bundle_an_executable_sits_in() {
         assert_eq!(
@@ -403,6 +414,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn a_bare_binary_has_no_bundle() {
         // What `pnpm tauri dev` runs, and what the `open` branch must not take.

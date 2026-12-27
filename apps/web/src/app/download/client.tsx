@@ -39,6 +39,12 @@ export function PlatformDownloads({ macos, linux, windows }: {
             <AppleGlyph className="size-4" />
             Download for macOS
           </a>
+          <a
+            href="/docs/get-started/updates#updating-an-older-mac-install"
+            className="text-[13px] leading-5 text-white/70 underline underline-offset-4 light:text-black/60"
+          >
+            Updating from 1.0.x or 0.33.x?
+          </a>
         </Column>
 
         <Column name="Linux" beta={linuxBeta} mine={platform === "linux"} note="Signed packages">
