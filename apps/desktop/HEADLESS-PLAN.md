@@ -92,8 +92,8 @@ screen   reveal_for_input  relayout  cover  uncover  emit  browser_dir
   That is what the required `cargo check --no-default-features --features
   serve` compiles on the Mac, so the headless half is type-checked where
   everyone builds; and a Mac `carbon-serve` gets a browser too, which is how it
-  is tried locally. Downloads are pinned for linux64, linux-arm64, mac-arm64
-  and mac-x64.
+  is tried locally. Downloads are pinned for linux64, linux-arm64
+  and mac-arm64.
 
 **What stays Mac-only, behind `cef`:** the `NSView`, occlusion, the shutter and
 its still, `reveal`, the pump, popups as native views, the element picker,
