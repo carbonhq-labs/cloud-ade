@@ -20,7 +20,7 @@ type Page = Session[] | { rows: Session[]; next: string | null };
 
 /// Years of turns come a page at a time, a session cut by a page's end going on in the next. A server from before
 /// pages answers with all of them.
-async function localUsage(since: number, cancelled: () => boolean) {
+async function localUsage(since: number, before: Session[], cancelled: () => boolean) {
   const byId = new Map<string, Session>();
   let after: string | null = "";
   try {
@@ -36,6 +36,9 @@ async function localUsage(since: number, cancelled: () => boolean) {
     }
     return { sessions: [...byId.values()], failed: false };
   } catch {
+    // What an earlier load holds stands in for the rest, and for a session cut off halfway.
+    const cut = after?.split("#")[0];
+    for (const session of before) if (session.id === cut || !byId.has(session.id)) byId.set(session.id, session);
     return { sessions: [...byId.values()], failed: true };
   }
 }
@@ -78,12 +81,9 @@ export function useUsage(w: Workspace | undefined, overview: Overview | undefine
     setLoading(true);
     setCounting(true);
     const split = !!(overview?.sandbox || overview?.hosted);
-    const local = localUsage(since, cancelled).then(({ sessions, failed }) => {
-      if (!failed) return sessions;
-      const read = new Set(sessions.map(session => session.id));
-      const kept = [...sessions, ...data?.local.filter(session => !read.has(session.id)) ?? []];
-      notes.push(kept.length ? "Some local session usage couldn’t be loaded." : "Local session usage is unavailable.");
-      return kept;
+    const local = localUsage(since, data?.local ?? [], cancelled).then(({ sessions, failed }) => {
+      if (failed) notes.push(sessions.length ? "Some local session usage couldn’t be loaded." : "Local session usage is unavailable.");
+      return sessions;
     });
     void invoke<Outside>("outside_usage", { since }, LOCAL).catch(error => String(error).includes("unknown command")
       ? "Runs outside Carbon appear once Carbon’s background server restarts." : "Usage outside Carbon is unavailable.",

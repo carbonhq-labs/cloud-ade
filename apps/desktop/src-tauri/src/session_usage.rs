@@ -271,13 +271,27 @@ pub(crate) struct CodexRun<'a> {
     pub total: Option<Figures>,
 }
 
+impl CodexRun<'_> {
+    /// Whether the thread could have stood at this total then.
+    fn may_have(&self, (at, total): &(i64, Figures)) -> bool {
+        (self.first..=self.last + 1).contains(at) && self.total.is_none_or(|last| total.iter().zip(last).all(|(then, last)| *then <= last))
+    }
+}
+
+impl CodexLog {
+    fn ends(&self, run: &CodexRun) -> bool {
+        self.totals.iter().any(|(_, total)| Some(*total) == run.total)
+    }
+}
+
 impl CodexLogs {
-    /// Whether a log already counts this rollout's tokens.
+    /// Whether a log already counts this rollout's tokens, `all` being every
+    /// rollout there is.
     ///
     /// A log from before it carried Codex's total counts nothing, so its
     /// thread is left to the rollout. That is asked per thread, since one
     /// session can hold an old thread and a new one.
-    pub(crate) fn count(&self, run: &CodexRun) -> bool {
+    pub(crate) fn count<'a>(&self, run: &CodexRun, all: impl Iterator<Item = &'a CodexRun<'a>> + Clone) -> bool {
         let Some(owners) = self.owners.get(run.thread) else {
             // A session that left Codex before `past_threads` was kept names its
             // thread nowhere. Only a rollout Carbon opened, ending when a turn
@@ -287,10 +301,18 @@ impl CodexLogs {
                     Some(*total) == run.total && (run.last..=run.last + 1).contains(at)
                 });
         };
-        owners.iter().map(|owner| &self.sessions[*owner]).any(|log| {
-            log.unread
-                || log.running.as_deref() == Some(run.thread)
-                || log.totals.iter().any(|(at, total)| Some(*total) == run.total || (run.first..=run.last + 1).contains(at))
+        owners.iter().any(|owner| {
+            let log = &self.sessions[*owner];
+            if log.unread || log.running.as_deref() == Some(run.thread) || log.ends(run) {
+                return true;
+            }
+            // Its last turn may never have closed, leaving the rollout past what
+            // the log holds. An earlier total still shows it was counted, unless
+            // that belongs to the session's other thread of the time.
+            let others = all.clone().filter(|other| {
+                other.thread != run.thread && self.owners.get(other.thread).is_some_and(|owners| owners.contains(owner)) && log.ends(other)
+            });
+            log.totals.iter().any(|total| run.may_have(total) && !others.clone().any(|other| other.may_have(total)))
         })
     }
 
@@ -539,6 +561,21 @@ mod tests {
         CodexRun { thread, by_carbon: true, first: first * 4, last: last * 4, total: Some([total, 0, 0, 0]) }
     }
 
+    fn counts(logs: &CodexLogs, run: CodexRun) -> bool {
+        logs.count(&run, std::iter::once(&run))
+    }
+
+    #[test]
+    fn a_thread_that_died_uncounted_is_not_covered_by_the_one_after_it() {
+        let dir = tempdir();
+        codex_log(&dir, "s", &[(BORN, None), (BORN, Some(50)), (BORN, Some(100))]);
+        let mut session = item("s");
+        session.past_threads = vec!["died".into()];
+        let logs = codex_logs(&dir, &dir, &[session], 1).unwrap();
+        let runs = [run("died", BORN, BORN, 80), run("thread-s", BORN, BORN, 100)];
+        assert_eq!(runs.each_ref().map(|run| logs.count(run, runs.iter())), [false, true]);
+    }
+
     #[test]
     fn a_thread_is_left_to_its_rollout_only_where_no_log_counted_it() {
         let dir = tempdir();
@@ -552,13 +589,13 @@ mod tests {
         file_deleted(&dir.join(DELETED_FILE), &kept("gone", vec![])).unwrap();
         let logs = codex_logs(&dir, &dir, &[item("old"), both, running], 1).unwrap();
 
-        assert!(!logs.count(&run("thread-old", BORN, BORN + 1, 80)));
-        assert!(!logs.count(&run("before", BORN, BORN + 1, 80)));
-        assert!(logs.count(&run("thread-both", BORN + 8, BORN + 9, 100)));
+        assert!(!counts(&logs, run("thread-old", BORN, BORN + 1, 80)));
+        assert!(!counts(&logs, run("before", BORN, BORN + 1, 80)));
+        assert!(counts(&logs, run("thread-both", BORN + 8, BORN + 9, 100)));
         // Its last turn never closed, so the rollout went past what the log holds.
-        assert!(logs.count(&run("thread-both", BORN + 8, BORN + 20, 130)));
-        assert!(logs.count(&run("thread-running", BORN, BORN + 1, 5)));
-        assert!(!logs.count(&run("thread-gone", BORN, BORN + 1, 80)));
+        assert!(counts(&logs, run("thread-both", BORN + 8, BORN + 20, 130)));
+        assert!(counts(&logs, run("thread-running", BORN, BORN + 1, 5)));
+        assert!(!counts(&logs, run("thread-gone", BORN, BORN + 1, 80)));
         assert!(logs.deleted("thread-gone") && !logs.deleted("thread-old"));
     }
 
@@ -571,11 +608,11 @@ mod tests {
         fork.created = "2026-01-05T00:00:00Z".into();
         fork.thread_id = Some("thread-parent".into());
         let logs = codex_logs(&dir, &dir, &[item("parent"), fork], 1).unwrap();
-        assert!(logs.count(&run("thread-parent", BORN, BORN + 1, 100)));
+        assert!(counts(&logs, run("thread-parent", BORN, BORN + 1, 100)));
         // Deleted unsent, it still names the parent's thread.
         file_deleted(&dir.join(DELETED_FILE), &Deleted { threads: vec!["thread-parent".into()], ..kept("fork", vec![]) }).unwrap();
         let logs = codex_logs(&dir, &dir, &[item("parent")], 1).unwrap();
-        assert!(logs.count(&run("thread-parent", BORN, BORN + 1, 100)));
+        assert!(counts(&logs, run("thread-parent", BORN, BORN + 1, 100)));
         assert!(!logs.deleted("thread-parent"));
     }
 
@@ -588,9 +625,9 @@ mod tests {
         // Its turn with the next agent is running, which hides nothing it did before.
         left.status = SessionStatus::InProgress;
         let logs = codex_logs(&dir, &dir, &[left], 1).unwrap();
-        assert!(logs.count(&run("lost", BORN, BORN + 2, 100)));
-        assert!(!logs.count(&CodexRun { by_carbon: false, ..run("terminal", BORN, BORN + 2, 100) }));
-        assert!(!logs.count(&run("later", BORN, BORN + 7, 100)));
-        assert!(!logs.count(&run("other", BORN, BORN + 2, 110)));
+        assert!(counts(&logs, run("lost", BORN, BORN + 2, 100)));
+        assert!(!counts(&logs, CodexRun { by_carbon: false, ..run("terminal", BORN, BORN + 2, 100) }));
+        assert!(!counts(&logs, run("later", BORN, BORN + 7, 100)));
+        assert!(!counts(&logs, run("other", BORN, BORN + 2, 110)));
     }
 }

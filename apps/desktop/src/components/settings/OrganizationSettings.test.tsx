@@ -267,7 +267,7 @@ it("reads local usage a page at a time and keeps what it has when a page fails",
   invoke.mockImplementation(async (cmd, args) => {
     if (cmd === "outside_usage") return nothingOutside;
     if (cmd !== "session_usage") return [];
-    if ((args as { after: string }).after === "") return { rows: [row("a", broken ? 700 : 100)], next: "a" };
+    if ((args as { after: string }).after === "") return { rows: [row("a", broken ? 700 : 100)], next: "a#1" };
     if (broken) throw "Reply exceeds the available stream budget.";
     // The first page ended inside "a".
     const [{ turns, ...a }] = [row("a", 50)];
@@ -282,7 +282,8 @@ it("reads local usage a page at a time and keeps what it has when a page fails",
   await pick("Date range", "Last 90 days");
   expect(text()).toContain("Some local session usage couldn’t be loaded.");
   expect(text()).toContain("Thread b");
-  expect(text()).toContain("900");
+  // "a" was cut off halfway, so what was already loaded of it stays: 150 and not 700.
+  expect(text()).toContain("350");
 });
 
 it("shows only accessible activity and loads usage on request without showing messages", async () => {
