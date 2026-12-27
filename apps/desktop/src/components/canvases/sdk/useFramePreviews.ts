@@ -16,7 +16,7 @@ const minIdleMs = 6;
 const maxBytes = 64 * 1024 * 1024;
 type Root = { layer: Layer; bounds?: Bounds };
 type Target = PreviewSize & { key: string; revision: string };
-type Job = Target & { speculative: boolean };
+type Job = Target & { speculative: boolean; state: "queued" | "capturing" | "ready" };
 type Cached = Target & { image: HTMLImageElement; signal: AbortSignal };
 
 function jobKey({ revision, width, height }: Target) {
@@ -105,7 +105,6 @@ export function useFramePreviews(
     const known = new Map<string, Cached>();
     const jobs = new Map<string, Job>();
     const deferred = new Map<string, string>();
-    let capturing: Job | undefined;
     let priorities = new Map<string, number>();
     setCache(old => old.size ? new Map() : old);
     const publish = () => {
@@ -153,16 +152,20 @@ export function useFramePreviews(
       for (const [id, priority] of priorities) {
         if (priority >= plan.visibleCount) break;
         const target = targets.get(id)!;
-        if (known.get(id)?.revision !== target.revision) {
-          visibleWaiting = true;
-          break;
-        }
+        const job = jobs.get(id);
+        if (job?.state === "ready" && jobKey(job) === jobKey(target)) continue;
+        if (known.get(id)?.revision === target.revision) continue;
+        visibleWaiting = true;
+        break;
       }
       for (const [id, job] of jobs) {
         const priority = priorities.get(id);
         const offscreen = priority !== undefined && priority >= plan.visibleCount;
-        const retire = offscreen && ((!moving && job.speculative) || (job === capturing && visibleWaiting));
-        if (!retire && priority !== undefined && deferred.get(id) !== jobKey(job) && jobKey(targets.get(id)!) === jobKey(job)) {
+        const key = jobKey(job);
+        // A stopped prediction also lies in the area warmed at rest. Don't immediately restart it.
+        if (offscreen && !moving && job.speculative) deferred.set(id, key);
+        const yieldSlot = offscreen && job.state === "capturing" && visibleWaiting;
+        if (!yieldSlot && priority !== undefined && deferred.get(id) !== key && jobKey(targets.get(id)!) === key) {
           job.speculative = moving && offscreen;
           worker.setPriority(jobKey(job), priority);
         } else {
@@ -185,22 +188,21 @@ export function useFramePreviews(
         const key = jobKey(target);
         if ((old && jobKey(old) === key) || jobs.has(id) || deferred.get(id) === key) continue;
         // A canceled request can settle after a reversal has queued the same size again.
-        const job = { ...target, speculative: moving && priority >= visibleCount };
+        const job: Job = { ...target, speculative: moving && priority >= visibleCount, state: "queued" };
         jobs.set(id, job);
         void worker.request({ key, revision, width, height, priority }, async signal => {
-          capturing = job;
+          job.state = "capturing";
           const node = api.element(id);
           if (!node || scene.current.index.frames.get(id)?.revision !== revision || scene.current.active.has(id)) return null;
           const content = previewContent(index, frame.layer, moving);
           if (!content) return null;
           const identity = width + "x" + height + content;
           const hit = shared.get(identity);
-          if (hit) return hit;
-          const image = await drawFramePreview(node, frame, target, signal, old?.image);
-          if (!signal.aborted) shared.set(identity, image);
+          const image = hit ?? await drawFramePreview(node, frame, target, signal, old?.image);
+          job.state = "ready";
+          if (!hit && !signal.aborted) shared.set(identity, image);
           return image;
         }).then(result => {
-          if (capturing === job) capturing = undefined;
           if (jobs.get(id) !== job) return;
           jobs.delete(id);
           if (!result || result.signal.aborted) {
@@ -219,6 +221,7 @@ export function useFramePreviews(
 
     let timer: ReturnType<typeof setTimeout>;
     function moved(isGesture: boolean) {
+      if (!moving) deferred.clear();
       moving = true;
       gesture = isGesture;
       if (!gesture) prediction.reset();

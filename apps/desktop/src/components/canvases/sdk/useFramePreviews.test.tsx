@@ -301,6 +301,10 @@ it.each(["reverse", "jump", "stop", "promote"])("handles a %s during a speculati
   if (action === "promote") await step(70);
   expect(signal.aborted).toBe(action !== "promote");
   await act(async () => finish(image()));
+  if (action === "stop") {
+    await advance(30);
+    expect(draw).toHaveBeenCalledOnce();
+  }
   if (action === "promote") {
     await advance(20);
     expect(draw).toHaveBeenCalledOnce();
@@ -344,4 +348,20 @@ it("yields the render slot when a new visible frame competes with the current pr
   await act(async () => finish(image()));
   await advance(16);
   expect(draw.mock.calls[1][1].layer.id).toBe(frames[1].id);
+});
+
+it("keeps a preload while a finished visible capture awaits its paint", async () => {
+  const { frames, doc } = strip(900, 200);
+  await show(doc);
+  const draw = vi.mocked(drawFramePreview);
+  draw.mockClear();
+  await step(10);
+  await advance(5);
+  await step(10);
+  await advance(5);
+  expect(draw).toHaveBeenCalledTimes(2);
+  await step(10);
+  await advance(24);
+  expect(draw).toHaveBeenCalledTimes(2);
+  expect(api().element(frames[0].id)?.hasAttribute("data-preview")).toBe(true);
 });

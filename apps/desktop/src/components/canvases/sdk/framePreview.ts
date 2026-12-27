@@ -93,8 +93,9 @@ export function previewContent({ tree, tokens }: Index, root: Layer, moving = fa
     }
     const kids = tree.get(l.id) ?? [];
     rows.push([kids.length, l.kind, l === root ? null : [l.x, l.y], l.style, l.text, l.runs, l.path,
-      l.effects.map(e => [e.kind, e.enabled, e.fields, e.stops?.map(s => [s.color, s.at])])]);
+      l.effects.map(e => e.enabled ? [e.kind, e.fields, e.stops?.map(s => [s.color, s.at])] : null)]);
     return kids.every(visit);
   };
-  return visit(root) ? JSON.stringify([tokens, rows]) : null;
+  // Gesture captures share only within one batch, whose frames all resolve the same tokens.
+  return visit(root) ? JSON.stringify(moving ? rows : [tokens, rows]) : null;
 }
