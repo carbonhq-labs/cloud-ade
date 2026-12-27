@@ -4,7 +4,8 @@
 # release-cli's test job runs it under Ubuntu's dash as well as macOS's sh.
 set -eu
 src="$1"
-eval "$(sed -n '/^newer() {/,/^}/p;/^newest_of() {/,/^}/p;/^resolve_version() {/,/^}/p' "$src")"
+eval "$(sed -n '/^newer() {/,/^}/p;/^newest_of() {/,/^}/p;/^resolve_version() {/,/^}/p;/^detect_target() {/,/^}/p;/^LAST_INTEL_MAC=/p' "$src")"
+TARGET=aarch64-apple-darwin
 check() { # channel tags expected
   CHANNEL=$1; TAGS=$2
   cli_tags() { printf '%s\n' $TAGS; }
@@ -22,6 +23,25 @@ check beta   "cli-v0.9.5 cli-v0.10.0-beta.1" cli-v0.10.0-beta.1
 check beta   "cli-v0.11.0" cli-v0.11.0
 check beta   "cli-v0.12.0-beta.1" cli-v0.12.0-beta.1
 check stable "cli-v0.12.0-beta.1" ""
+
+# Intel Macs stay on the last release built for them; Intel Linux does not.
+TARGET=x86_64-apple-darwin
+check stable "cli-v0.2.0 cli-v0.1.8" cli-v0.1.8
+check beta   "cli-v0.2.0-beta.1 cli-v0.1.8" cli-v0.1.8
+TARGET=x86_64-unknown-linux-gnu
+check stable "cli-v0.2.0 cli-v0.1.8" cli-v0.2.0
+
+target() { # os arch translated expected
+  OS=$1; ARCH=$2; TRANSLATED=$3
+  uname() { if [ "$1" = -s ]; then echo "$OS"; else echo "$ARCH"; fi; }
+  sysctl() { echo "$TRANSLATED"; }
+  got=$(detect_target)
+  [ "$got" = "$4" ] && echo "ok   $1 $2 $3: $got" || { echo "FAIL $1 $2 $3: got $got want $4"; exit 1; }
+}
+target Darwin arm64  0 aarch64-apple-darwin
+target Darwin x86_64 0 x86_64-apple-darwin
+target Darwin x86_64 1 aarch64-apple-darwin
+target Linux  x86_64 "" x86_64-unknown-linux-gnu
 
 # Whether an update installs the resolved tag over the one running: the
 # installer stops unless it is newer, so leaving beta never downgrades.

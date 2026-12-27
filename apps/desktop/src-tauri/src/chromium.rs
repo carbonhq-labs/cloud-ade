@@ -25,7 +25,7 @@ mod windows_archive;
 
 /// The CEF version the `cef` crate in Cargo.toml binds. Framework and
 /// bindings have to agree, so bumping the crate means re-pinning [`ARM64`]
-/// and [`X64`] below from the matching GodwinMix release as well.
+/// below from the matching GodwinMix release as well.
 pub const VERSION: &str = "154.0.34";
 const BUILD: &str = "154.0.34+g14c5a08+chromium-154.0.8037.98";
 
@@ -58,12 +58,6 @@ const ARM64: Tarball = Tarball {
     sha256: "c81e0ad863984d5f7e48705400e39bc3af52d272c3cc3c83a72a9307e5bd3b8a",
 };
 
-const X64: Tarball = Tarball {
-    platform: "macosx64",
-    size: 139_508_309,
-    sha256: "1f5e0a900470f0e7ba09dc3c0002db6d7a7b57775ed5bb04d74b9b31d5ab144a",
-};
-
 const WINDOWS_X64: Tarball = Tarball {
     platform: "windows64",
     size: 172_752_666,
@@ -74,7 +68,6 @@ fn tarball() -> Option<&'static Tarball> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("windows", "x86_64") => Some(&WINDOWS_X64),
         ("macos", "aarch64") => Some(&ARM64),
-        ("macos", "x86_64") => Some(&X64),
         _ => None,
     }
 }
@@ -397,10 +390,6 @@ mod tests {
             ARM64.url(),
             "https://github.com/psmux/godwinmix-cef/releases/download/cef-154.0.34/cef_binary_154.0.34%2Bg14c5a08%2Bchromium-154.0.8037.98_macosarm64_minimal.tar.bz2"
         );
-        assert_eq!(
-            X64.url(),
-            "https://github.com/psmux/godwinmix-cef/releases/download/cef-154.0.34/cef_binary_154.0.34%2Bg14c5a08%2Bchromium-154.0.8037.98_macosx64_minimal.tar.bz2"
-        );
         assert_eq!(WINDOWS_X64.name(),
             "cef_binary_154.0.34+g14c5a08+chromium-154.0.8037.98_windows64_minimal.tar.bz2");
         assert!(WINDOWS_X64.url().starts_with("https://cef-builds.spotifycdn.com/cef_binary_154.0.34%2B"));
@@ -441,7 +430,7 @@ mod tests {
 
     #[test]
     fn hashes_are_sha256_hex() {
-        for t in [&ARM64, &X64, &WINDOWS_X64] {
+        for t in [&ARM64, &WINDOWS_X64] {
             assert_eq!(t.sha256.len(), 64);
             assert!(t.sha256.bytes().all(|b| b.is_ascii_hexdigit()));
         }

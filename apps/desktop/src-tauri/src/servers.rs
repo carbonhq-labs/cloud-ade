@@ -1347,10 +1347,13 @@ pub async fn server_invoke(server: String, cmd: String, args: Value) -> Result<V
 
 /// Asks `server` to update itself on its own channel. Answers `"restarting"` —
 /// marked on the row at once, since nothing else will say so until the
-/// restart — or `"current"`, where the channel had nothing newer.
+/// restart — or `"current"`, where the channel had nothing newer for it. An
+/// Intel Mac stays on 0.1.8 whatever is out, so the release it was offered is
+/// then ignored, or its row would offer that one for good.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn update_server(server: String) -> Result<String, String> {
-    let beta = conns().iter().find(|c| c.saved.id == server).is_some_and(|c| c.saved.beta);
+    let (beta, offered) =
+        conns().iter().find(|c| c.saved.id == server).map_or((false, None), |c| (c.saved.beta, latest(c)));
     let channel = if beta { "beta" } else { "stable" };
     let reply = server_invoke(server.clone(), "update_server".into(), json!({ "channel": channel })).await;
     let answer = match reply {
@@ -1369,6 +1372,8 @@ pub async fn update_server(server: String) -> Result<String, String> {
             met.stale = true;
         }
         announce();
+    } else if let Some(version) = offered.filter(|_| answer == "current") {
+        ignore_server_update(server, version).await?;
     }
     Ok(answer)
 }

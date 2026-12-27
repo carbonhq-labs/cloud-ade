@@ -18,7 +18,7 @@ export function DownloadButton({
   useEffect(() => { setMac(/Macintosh|MacIntel/i.test(navigator.userAgent)); }, []);
   return (
     <a
-      href={mac ? "/download/macos" : "/download"}
+      href="/download"
       onClick={() =>
         posthog.capture("download", { platform: mac ? "macos" : "selection", from }, { transport: "sendBeacon" })
       }

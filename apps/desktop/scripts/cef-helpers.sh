@@ -6,7 +6,6 @@
 #
 #   cef-helpers.sh <out-dir>
 #     PROFILE=release        cargo profile (default debug)
-#     TARGETS="t1 t2"        build each triple and lipo them (default: host)
 #     SIGN_IDENTITY=...      codesign each app: hardened runtime, helper
 #                            entitlements. Tauri's bundler signs nothing it
 #                            did not copy itself, and codesign refuses an app
@@ -32,12 +31,9 @@ PROFILE=${PROFILE:-debug}
 if [ -n "$TAURI_ENV_TARGET_TRIPLE" ]; then
   PROFILE=release
   [ "$TAURI_ENV_DEBUG" = true ] && PROFILE=debug
-  case "$TAURI_ENV_TARGET_TRIPLE" in
-    universal-apple-darwin) TARGETS="aarch64-apple-darwin x86_64-apple-darwin" ;;
-    # No `--target` reports the host triple, whose binary sits in the plain
-    # profile dir; an explicit one puts it under the triple. Tried in that order.
-    *) TARGETS="" ; TRIPLE=$TAURI_ENV_TARGET_TRIPLE ;;
-  esac
+  # An explicit `--target` puts the binary under the triple; none reports the
+  # host triple too, with the binary in the plain profile dir.
+  TRIPLE=$TAURI_ENV_TARGET_TRIPLE
   # The bundler's identity. Only a debug build may fall back to ad-hoc: an
   # ad-hoc helper passes `codesign --verify` and the entitlements grep, so a
   # release missing the secret would go green here and fail on a user's Mac.
@@ -51,7 +47,7 @@ FLAG=""
 [ "$PROFILE" = release ] && FLAG=--release
 
 build() {
-  [ -n "$TAURI_ENV_TARGET_TRIPLE" ] || cargo build $FLAG --bin carbon-helper --features cef "$@"
+  [ -n "$TAURI_ENV_TARGET_TRIPLE" ] || cargo build $FLAG --bin carbon-helper --features cef
 }
 
 # Hardened-runtime codesign, or nothing without SIGN_IDENTITY. An ad-hoc
@@ -65,28 +61,9 @@ sign() {
 
 cd "$ROOT/src-tauri"
 mkdir -p "$OUT"
-if [ -n "$TARGETS" ]; then
-  BINS=""
-  for t in $TARGETS; do
-    build --target "$t"
-    BINS="$BINS target/$t/$PROFILE/carbon-helper"
-  done
-  BIN="$OUT/carbon-helper"
-  lipo -create $BINS -output "$BIN"
-  # Tauri's universal build lipos the app binary alone, then its bundler
-  # demands every [[bin]] in the package at that same path — so a universal
-  # release fails on a helper the host-arch build gets for free. Signed here
-  # for the same reason the app bundles are: the bundler signs nothing it did
-  # not build, and an unsigned Mach-O in Contents/MacOS fails notarization.
-  UNI="target/universal-apple-darwin/$PROFILE"
-  mkdir -p "$UNI"
-  cp "$BIN" "$UNI/carbon-helper"
-  sign "$UNI/carbon-helper"
-else
-  build
-  BIN="target/$PROFILE/carbon-helper"
-  [ -n "$TRIPLE" ] && [ -e "target/$TRIPLE/$PROFILE/carbon-helper" ] && BIN="target/$TRIPLE/$PROFILE/carbon-helper"
-fi
+build
+BIN="target/$PROFILE/carbon-helper"
+[ -n "$TRIPLE" ] && [ -e "target/$TRIPLE/$PROFILE/carbon-helper" ] && BIN="target/$TRIPLE/$PROFILE/carbon-helper"
 
 for suffix in "" " (GPU)" " (Renderer)" " (Plugin)" " (Alerts)"; do
   name="Carbon Helper$suffix"

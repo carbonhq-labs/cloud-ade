@@ -70,7 +70,7 @@
             annotations: { readOnlyHint: true },
             execute() {
                 return {
-                    macOS: { downloadUrl: url("/download/macos"), guideUrl: url("/docs/get-started/install") },
+                    macOS: { downloadUrl: url("/download"), guideUrl: url("/docs/get-started/install") },
                     linux: { installerUrl: url("/install.sh"), guideUrl: url("/docs/server") },
                     cliGuideUrl: url("/docs/cli"),
                 };

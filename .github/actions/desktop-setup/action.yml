@@ -1,8 +1,8 @@
 name: Desktop build setup
 description: >
-  pnpm, Rust with both Apple targets, the cargo cache and the CEF build tools.
+  pnpm, Rust, the cargo cache and the CEF build tools.
   One place, so release.yml and warm-cache.yml meet on the same cache key —
-  runner, toolchain and target list all feed it.
+  toolchain and lockfile both feed it.
 
 outputs:
   cache-key:
@@ -27,7 +27,7 @@ runs:
     - id: rust
       uses: ./.github/actions/rust
       with:
-        targets: aarch64-apple-darwin,x86_64-apple-darwin
+        targets: aarch64-apple-darwin
 
     # Plain `actions/cache` rather than `swatinem/rust-cache`, for one path in
     # this list: `registry/src`. rust-cache deletes it before saving, since
@@ -55,19 +55,20 @@ runs:
     # that nothing reads again. The version bump in every release changes
     # Cargo.lock, so the exact key misses once per release by design and the
     # prefix restore carries the tree across; only `carbon` itself moved.
+    # `arm64` in the key leaves behind the caches that held an Intel build too.
     - id: cache
       uses: actions/cache/restore@v4
       with:
         path: ${{ steps.paths.outputs.paths }}
-        key: darwin-cargo-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
-        restore-keys: darwin-cargo-${{ steps.rust.outputs.cachekey }}-
+        key: darwin-arm64-cargo-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+        restore-keys: darwin-arm64-cargo-${{ steps.rust.outputs.cachekey }}-
 
     - shell: bash
       run: pnpm install --frozen-lockfile
 
     # The browser's bindings compile against the CEF SDK: headers plus a C++
     # wrapper that `cef-dll-sys`'s build script builds with CMake and Ninja,
-    # downloading the SDK into CEF_PATH first (one per target), where the cache
+    # downloading the SDK into CEF_PATH first, where the cache
     # above keeps it. The framework inside is never copied anywhere — the app
     # fetches its own after install, see chromium.rs.
     - shell: bash

@@ -26,15 +26,9 @@ permissions:
   contents: read
 
 jobs:
-  # Native, and separate from the matrix on purpose. `macos-latest` is arm64,
-  # so `cargo test --target x86_64-apple-darwin` there has to *execute* an x86
-  # binary — which needs Rosetta, and the arm runners do not ship it. Testing
-  # per-target would fail that leg every release while passing on any developer
-  # machine that happens to have Rosetta installed.
-  #
-  # Nothing here is platform-specific: the tests cover argument parsing, the
-  # wire types and the embedded skill. The sockets are exercised against a
-  # running app, not in unit tests.
+  # Separate from the matrix on purpose. Nothing here is platform-specific: the
+  # tests cover argument parsing, the wire types and the embedded skill. The
+  # sockets are exercised against a running app, not in unit tests.
   test:
     runs-on: ubuntu-latest
 
@@ -78,12 +72,10 @@ jobs:
       fail-fast: false
       matrix:
         # Every target ships `carbon-serve`, the server `carbon setup` installs: a
-        # Mac with no Carbon app can be a server too.
+        # Mac with no Carbon app can be a server too. Intel Macs stop at 0.1.8,
+        # where install.sh keeps them.
         include:
           - target: aarch64-apple-darwin
-            os: ${{ vars.RELEASE_RUNNER_MACOS || 'macos-latest' }}
-            serve: true
-          - target: x86_64-apple-darwin
             os: ${{ vars.RELEASE_RUNNER_MACOS || 'macos-latest' }}
             serve: true
           # 22.04, not latest: a binary needs the glibc it linked against or

@@ -16,8 +16,9 @@ const secondary =
 
 /// Three platforms side by side, the reader's own marked. Architecture stays an explicit
 /// choice: browser user agents often hide ARM hardware.
-export function PlatformDownloads({ macos, linux, windows }: {
+export function PlatformDownloads({ macos, intelMac, linux, windows }: {
   macos: string;
+  intelMac: string;
   linux: LinuxDownloads;
   windows: { installer: string; checksum: string };
 }) {
@@ -34,11 +35,16 @@ export function PlatformDownloads({ macos, linux, windows }: {
   return (
     <div className="mt-10 font-sans">
       <div className="grid divide-y divide-white/20 border-y border-white/20 bg-white/[0.04] md:grid-cols-3 md:divide-x md:divide-y-0 md:border-x light:divide-black/10 light:border-black/10 light:bg-white">
-        <Column name="macOS" beta={false} mine={platform === "macos"} note="Apple silicon and Intel">
-          <a href={macos} className={primary}>
-            <AppleGlyph className="size-4" />
-            Download for macOS
-          </a>
+        <Column name="macOS" beta={false} mine={platform === "macos"} note="Apple silicon">
+          <div className="flex flex-col items-start gap-3">
+            <a href={intelMac} className="text-[13px] leading-5 text-white/70 underline underline-offset-4 light:text-black/60">
+              Intel Mac? Get 0.1.8, its last version
+            </a>
+            <a href={macos} className={primary}>
+              <AppleGlyph className="size-4" />
+              Download for macOS
+            </a>
+          </div>
         </Column>
 
         <Column name="Linux" beta={linuxBeta} mine={platform === "linux"} note="Signed packages">
