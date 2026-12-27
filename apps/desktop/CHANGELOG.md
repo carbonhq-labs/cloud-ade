@@ -33,6 +33,27 @@ reads:
   roadmap's vote store from `apps/web/.env.local` (`vercel env pull`) and
   freezes the counts here.
 
+## 0.1.8 · 2026-12-27
+
+### New
+
+- **Usage beyond 30 days.** Settings → Usage can show the last 90 days, the last 12 months or all time. Long ranges group their bars by week or month.
+- **Runs outside Carbon in Usage.** Claude Code and Codex runs you start in a terminal show up too, with their models, if you let Carbon read those agents' records in Settings → Accounts.
+
+### Improved
+
+- **Deleted threads keep their usage.** Dates, models and token counts stay on your device, without the thread's title, folder or messages. Threads you deleted before this update don't come back.
+- **Prices for Opus 5.6 and Sonnet 5.6.** Usage now estimates what they cost.
+- **Steadier canvas previews.** As you pan and zoom, frames on screen load first and keep their old picture until the new one is ready.
+
+### Fixed
+
+- **Security updates.** Carbon now uses patched versions of many packages it's built on.
+
+### Contributors
+
+@matthieu-pm
+
 ## 0.1.7 · 2026-12-27
 
 ### New
