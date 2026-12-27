@@ -10,6 +10,7 @@
 
 use clap::{Args, CommandFactory, Parser, Subcommand};
 
+mod artifact;
 mod automation;
 mod board;
 mod canvas;
@@ -121,6 +122,9 @@ enum Command {
     /// Save a finished MP4 to Spaces → Videos for the user to edit.
     #[command(subcommand, arg_required_else_help = true)]
     Video(video::VideoCommand),
+    /// Check an HTML visual privately, then keep it for this session's reply.
+    #[command(subcommand, arg_required_else_help = true)]
+    Artifact(artifact::ArtifactCommand),
     /// Drive this session's browser: open pages, read them, click and type.
     Browser(BrowserCommand),
     /// Drive this session's iOS simulator: run the app, read its screen, tap
@@ -609,6 +613,7 @@ fn run() -> Result<(), String> {
         Command::Pages(command) => pages::run(command),
         Command::Secret(command) => secret::run(command),
         Command::Video(command) => video::run(command),
+        Command::Artifact(command) => artifact::run(command),
         Command::Browser(args) => browser(args),
         Command::Simulator(args) => simulator::run(args),
         Command::Share(args) => share(args),

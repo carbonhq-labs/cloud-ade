@@ -1880,6 +1880,7 @@ async fn dispatch_core(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<
         stop_share(session_id: String, port: u16) => ok(crate::share::stop_share(session_id, port));
         share_ready() => ok(crate::share::share_ready().await);
         read_attachments(paths: Vec<String>) => ok(crate::attachments::read_attachments(paths).await);
+        read_chat_artifact(session_id: String, id: String) => crate::chat_artifacts::read(&session_id, &id).await.map_err(crate::Fail::from);
         list_drafts() => crate::drafts::list_drafts().await;
         save_draft(draft: Value) => crate::drafts::save_draft(draft).await;
         delete_draft(id: String) => crate::drafts::delete_draft(id).await;

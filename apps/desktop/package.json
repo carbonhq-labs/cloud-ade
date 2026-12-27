@@ -64,6 +64,7 @@
     "html2canvas-pro": "^2.6.4",
     "img-fx": "^0.5.1",
     "katex": "0.19.1",
+    "katex-streamdown": "npm:katex@0.16.47",
     "lucide-react": "^1.60.0",
     "marked": "18.1.0",
     "posthog-js": "^1.438.13",

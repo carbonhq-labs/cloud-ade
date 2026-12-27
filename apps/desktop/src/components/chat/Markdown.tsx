@@ -1,11 +1,13 @@
 import { isWindowsPath } from "@/lib/paths";
 import { displayPath, fileSrc, invoke, qualify, serverOfSession, splitPath } from "@/lib/transport";
-import { memo, useContext, useEffect, useMemo, useState } from "react";
-import { Streamdown, type Components, type ThemeInput } from "streamdown";
+import { isValidElement, memo, useContext, useEffect, useMemo, useState } from "react";
+import { Streamdown, type Components, type CustomRenderer, type StreamdownProps, type ThemeInput } from "streamdown";
 
 import { AtomConversation } from "@/components/atoms/AtomConversation";
 import AtomLink from "@/components/atoms/AtomLink";
 import FileLink from "@/components/chat/FileLink";
+import { richRenderers } from "@/components/chat/RichBlocks";
+import { guardMath, loadedMath, loadMath } from "@/components/chat/richMath";
 import { MarkdownTable } from "@/components/chat/MarkdownTable";
 import VideoPlayer from "@/components/chat/VideoPlayer";
 import { useCodeTheme } from "@/hooks/useCodeTheme";
@@ -43,6 +45,14 @@ type MarkdownProps = {
   /// come from somebody else's checkout, so a link there would offer to open a
   /// file the reader has not got.
   linkFilePaths?: boolean;
+  /// Draw Mermaid, SVG and Markdown fences as what they describe, and math
+  /// with KaTeX. For the assistant's own replies alone: elsewhere a `$` is far
+  /// likelier a price than an equation someone meant to typeset.
+  rich?: boolean;
+  /// Fence renderers of the caller's, ahead of the rich ones so they win a
+  /// language both claim. Keep the array stable: a new one re-parses.
+  renderers?: CustomRenderer[];
+  animated?: StreamdownProps["animated"];
   className?: string;
 };
 
@@ -79,6 +89,27 @@ function codePlugin(pair: CodeThemePair, streaming: boolean) {
 // tabbed to either.
 const CONTROLS = { table: false, code: { copy: true, download: false } };
 
+const REMEND_RICH = { katex: false };
+
+// Built once: Streamdown compares renderers by identity, and the preview is
+// plain Markdown so a fence inside a fence stays source.
+const RICH_RENDERERS = richRenderers((text) => <Markdown>{text}</Markdown>);
+
+/// KaTeX once some message needs it. Loaded per app rather than per message,
+/// so a message mounting after the first load draws its math on first paint.
+function useMath(needed: boolean) {
+  const [plugin, setPlugin] = useState(loadedMath);
+  useEffect(() => {
+    if (!needed || plugin) return;
+    let live = true;
+    loadMath().then((next) => live && setPlugin(next), () => {});
+    return () => {
+      live = false;
+    };
+  }, [needed, plugin]);
+  return needed ? plugin : undefined;
+}
+
 // A link opens in Carbon's browser; ⌘-click leaves for the system one.
 // Passing `a` replaces Streamdown's renderer and its classes with it, so the
 // look is restated here — the same classes `FileLink` copies for a file link.
@@ -109,6 +140,9 @@ function MarkdownImpl({
   components,
   rehypePlugins,
   linkFilePaths = false,
+  rich = false,
+  renderers,
+  animated,
   className,
 }: MarkdownProps) {
   // Shiki takes a [light, dark] pair and picks by the `.dark` class our theme
@@ -118,7 +152,16 @@ function MarkdownImpl({
     (): [ThemeInput, ThemeInput] => [pair.light as ThemeInput, pair.dark as ThemeInput],
     [pair.light, pair.dark],
   );
-  const plugins = useMemo(() => ({ code: codePlugin(pair, streaming) }), [pair, streaming]);
+  const guarded = useMemo(() => (rich ? guardMath(children) : null), [rich, children]);
+  const math = useMath(!!guarded?.math);
+  const plugins = useMemo(() => {
+    const fences = [...(renderers ?? []), ...(rich ? RICH_RENDERERS : [])];
+    return {
+      code: codePlugin(pair, streaming),
+      ...(math ? { math } : null),
+      ...(fences.length ? { renderers: fences } : null),
+    };
+  }, [pair, streaming, math, renderers, rich]);
 
   // The caller's own overrides win, so a surface needing its own `span` or
   // `table` is not quietly handed this one instead.
@@ -136,6 +179,10 @@ function MarkdownImpl({
     <Streamdown
       mode={streaming ? "streaming" : "static"}
       isAnimating={streaming}
+      animated={animated}
+      // `guardMath` already escaped an unclosed `$$`; closing it again would
+      // draw a stray pair of dollars at the end of a streaming reply.
+      remend={rich ? REMEND_RICH : undefined}
       plugins={plugins}
       components={overrides}
       controls={CONTROLS}
@@ -233,7 +280,7 @@ function MarkdownImpl({
         className,
       )}
     >
-      {children}
+      {guarded ? guarded.text : children}
     </Streamdown>
   );
 }
@@ -249,13 +296,14 @@ const RECORDING = /\/\.carbon(?:-dev|-worktrees\/[^/]+)?\/browser(-dev)?\/record
 /// element in markdown output and taking it over wholesale would swallow
 /// whatever else put one there.
 function FilePathSpan({
+  node: _node,
   className,
   title,
   children,
   "data-line": dataLine,
   "data-alone": dataAlone,
   ...props
-}: React.ComponentProps<"span"> & { "data-line"?: string; "data-alone"?: string }) {
+}: React.ComponentProps<"span"> & { node?: unknown; "data-line"?: string; "data-alone"?: string }) {
   // The path rides `title`, since a converted markdown link's text is its own
   // label rather than the path. Re-checked here rather than trusted: the class
   // is a plain attribute, and raw HTML in agent output can carry one.
@@ -386,6 +434,7 @@ function AgentVideo({ path, sessionId }: { path: string; sessionId: string }) {
 /// array, so both shapes are read.
 function textOf(node: React.ReactNode): string | null {
   if (typeof node === "string") return node;
+  if (isValidElement<{ "data-sd-animate"?: string; children?: React.ReactNode }>(node) && "data-sd-animate" in node.props) return textOf(node.props.children);
   if (Array.isArray(node) && node.length === 1) return textOf(node[0]);
   return null;
 }

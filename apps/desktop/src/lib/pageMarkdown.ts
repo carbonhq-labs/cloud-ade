@@ -2,6 +2,30 @@ import type { MarkdownParseHelpers, MarkdownToken } from "@tiptap/core";
 
 export const PAGE_TABLE_CELL_CONTENT = "paragraph";
 
+const closingFence = /^ {0,3}(~{3,})[ \t]*$/gm;
+
+export function artifactPageMarkdown(html: string): string {
+  // A chart may contain Markdown examples or JavaScript template strings.
+  let length = 3;
+  for (const match of html.matchAll(closingFence)) length = Math.max(length, match[1].length + 1);
+  const fence = "~".repeat(length);
+  return `${fence}carbon-html\n${html}\n${fence}`;
+}
+
+/// Only a complete, standalone artifact Page opens as a live document.
+export function artifactPageSource(markdown: string): string | null {
+  const opening = /^(~{3,})carbon-html(\r?\n)/.exec(markdown);
+  if (!opening) return null;
+  const body = markdown.slice(opening[0].length).trimEnd();
+  for (const match of body.matchAll(closingFence)) {
+    if (match[1].length < opening[1].length) continue;
+    if (match.index + match[0].length !== body.length) return null;
+    const source = body.slice(0, match.index);
+    return source.endsWith(opening[2]) ? source.slice(0, -opening[2].length) : source;
+  }
+  return null;
+}
+
 /// The rich editor must not rewrite constructs its Markdown schema cannot preserve.
 export function richMarkdownReason(markdown: string): string | null {
   if (/^\uFEFF?(?:---|\+\+\+)\s*\r?\n/.test(markdown)) return "This Page contains frontmatter. Edit its source to preserve it.";
@@ -14,7 +38,11 @@ export function richMarkdownReason(markdown: string): string | null {
       if (marker && marker[0] === fence[0] && marker.length >= fence.length && !line.slice(line.indexOf(marker) + marker.length).trim()) fence = null;
       continue;
     }
-    if (marker) { fence = marker; continue; }
+    if (marker) {
+      if (/^ {0,3}~{3,}carbon-html\s*$/.test(line)) return "Edit the HTML between the fence lines, then choose Preview to see your changes.";
+      fence = marker;
+      continue;
+    }
     prose.push(line.replace(/(`+)[\s\S]*?\1/g, ""));
   }
   const text = prose.join("\n");

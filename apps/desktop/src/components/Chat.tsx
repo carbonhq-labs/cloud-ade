@@ -1217,6 +1217,6 @@ function ChatImpl({
 function StreamingPreview({ sessionId, atom }: { sessionId: string; atom: boolean }) {
   const block = useStreamingBlock(sessionId);
   if (!block?.text || block.type !== "text") return null;
-  const message = <AssistantMessage text={block.text} streaming />;
+  const message = <AssistantMessage key={`${sessionId}:${block.ts}:${block.index}`} text={block.text} streaming />;
   return atom ? <div className="atom-message">{message}</div> : message;
 }

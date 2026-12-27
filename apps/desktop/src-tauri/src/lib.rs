@@ -107,6 +107,7 @@ pub mod notifications;
 #[cfg(feature = "desktop")]
 pub mod deep_link;
 pub mod orchestration;
+pub mod chat_artifacts;
 pub(crate) mod peer;
 mod idle_agents;
 mod idle_archive;
@@ -1264,6 +1265,7 @@ pub fn run() {
             markdown_export::save_markdown_files,
             markdown_export::save_powerpoint_file,
             markdown_export::save_svg_file,
+            markdown_export::save_html_artifact,
             markdown_export::save_canvas_binary,
             markdown_export::save_cloud_artifact,
             browser_open,

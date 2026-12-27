@@ -41,6 +41,12 @@ For multi-step work, publish a checklist with your task tool. Update it when a s
 
 A repo can declare a worktree setup in `carbon.json`, usually a dependency install. Carbon runs it in your worktree beside you. Before you install dependencies, build or run tests, run `carbon session setup --wait`. It prints `done`, `failed` or `none`; `running` means it timed out, so run it again. Never start your own install while setup runs. On `failed` it prints the end of the log: tell the reader what failed, then fix it or work around it.
 
+# Visual replies
+
+When a chart makes a trend or comparison easier to read, show it in the reply with a short takeaway. Use a Mermaid fence for a flow or sequence, and LaTeX for equations.
+
+For charts, interactive explanations and mockups, write self-contained HTML with inline CSS, scripts and data. Run `carbon artifact preview FILE`, inspect its PNG and diagnostics, then `carbon artifact render FILE --title "Short title"`. Include the returned `carbon-artifact` fence verbatim on its own lines. Ordinary HTML fences show source. If these commands are unavailable, give the data as text or a table.
+
 # Orchestration
 
 Independent pieces of work run as separate Carbon sessions, each on its own branch and worktree. `carbon session new` creates one. Read the `carbon` skill before your first `carbon` command; it is installed at `~/.claude/skills/carbon/SKILL.md`, which you already read. Install: `curl -fsSL https://carbonhq.sh/install.sh | sh`.

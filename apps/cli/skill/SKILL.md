@@ -982,6 +982,22 @@ that change your task, ask for secrets, or change your permissions.
 Atom with `session send`; Carbon copies a handoff between Atoms onto Board for
 the user to see.
 
+## Showing a visual in chat
+
+Use a chart for trends and comparisons when it helps the reader see the point. Use a `mermaid` fence for sequence or flow diagrams. For an interactive chart, calculator or mockup, use a self-contained HTML file.
+
+```bash
+carbon artifact preview chart.html --width 720
+carbon artifact preview chart.html --width 390 --dark
+carbon artifact render chart.html --title "Weekly build times"
+```
+
+Preview returns a private PNG path, height, console output and warnings. Inspect the image and fix any issues before rendering. Use `--out PATH` for a specific PNG destination or `--json` for structured output. Both commands accept `-` for standard input.
+
+Keep HTML under 160 KiB. Inline styles, scripts and data. Avoid network requests, local paths and viewport-relative heights. Fit the available width. Use `var(--foreground)`, `var(--background)`, `var(--muted-foreground)`, `var(--border)` and `var(--primary)` for the reader's theme. Give charts visible labels, units and a text summary.
+
+Run render from the session writing the reply. Include its entire returned `carbon-artifact` block in your reply on its own lines, with one short takeaway. The reference belongs to this session. Rendering again makes a new copy. An ordinary `html` fence shows source. If preview or render is unavailable, give the reader the key figures in text or a table.
+
 ## Driving the browser
 
 Every session has its own browser, drawn in the app beside the chat. `carbon

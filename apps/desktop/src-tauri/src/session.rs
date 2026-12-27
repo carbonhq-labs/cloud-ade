@@ -2817,6 +2817,9 @@ impl SessionManager {
         if let Err(e) = attachments::delete_session_attachments(session_id).await {
             eprintln!("could not delete attachments for {session_id}: {e}");
         }
+        if let Err(e) = crate::chat_artifacts::delete(session_id).await {
+            eprintln!("could not delete artifacts for {session_id}: {e}");
+        }
         // Files on this disk whichever browser made them, so both are swept
         // whether or not the app that filmed one is open.
         #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux", windows)))]

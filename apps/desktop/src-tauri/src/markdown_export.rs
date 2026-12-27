@@ -62,13 +62,29 @@ pub async fn save_powerpoint_file(
 /// Let the reader choose where the canvas export is written.
 #[tauri::command]
 pub async fn save_svg_file(app: tauri::AppHandle, title: String, markup: String) -> Result<(), String> {
+    save_markup(app, title, markup, "SVG", "svg").await
+}
+
+/// HTML export is an explicit user action, separate from passive Cloud downloads.
+#[tauri::command]
+pub async fn save_html_artifact(app: tauri::AppHandle, title: String, html: String) -> Result<(), String> {
+    save_markup(app, title, html, "HTML", "html").await
+}
+
+async fn save_markup(
+    app: tauri::AppHandle, title: String, markup: String, label: &'static str, extension: &'static str,
+) -> Result<(), String> {
     tokio::task::spawn_blocking(move || {
         if let Some(picked) = app.dialog().file()
-            .set_file_name(format!("{}.svg", file_name(&title)))
-            .add_filter("SVG", &["svg"])
+            .set_file_name(format!("{}.{extension}", file_name(&title)))
+            .add_filter(label, &[extension])
             .blocking_save_file()
         {
-            std::fs::write(picked.into_path().map_err(|e| e.to_string())?, markup).map_err(|e| e.to_string())?;
+            let path = picked.into_path().map_err(|e| e.to_string())?;
+            if extension == "html" && !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("html")) {
+                return Err("Choose an .html file.".into());
+            }
+            std::fs::write(path, markup).map_err(|e| e.to_string())?;
         }
         Ok(())
     }).await.map_err(|e| e.to_string())?

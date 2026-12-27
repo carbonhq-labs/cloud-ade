@@ -539,6 +539,98 @@ async fn render_in_tab(engine: &str, entry: &str, args: &Value, size: [u16; 2], 
     result
 }
 
+/// What `carbon artifact preview` saw of a page.
+pub(crate) struct ArtifactShot {
+    /// Base64 PNG.
+    pub png: String,
+    /// The page's whole height in CSS pixels, past any cut.
+    pub height: u32,
+    pub clipped: bool,
+    /// `(error, text)` per line the page logged or threw.
+    pub console: Vec<(bool, String)>,
+}
+
+/// The tallest preview. A taller page is cut there and says so.
+pub(crate) const ARTIFACT_MAX_HEIGHT: u32 = 8000;
+/// The window's height while the page lays out, small so it never pads a short page.
+const ARTIFACT_PROBE_HEIGHT: u32 = 100;
+/// Time for a chart's entry animation to finish before the picture.
+const ARTIFACT_SETTLE_MS: u32 = 400;
+
+/// Writes `page` into a blank tab of the canvas renderer, offline, and photographs it at `width`.
+/// `page` carries its own Content-Security-Policy, and offline is the second wall: a page that
+/// navigates itself away reaches nothing and fails the preview. `background` stands in for the chat
+/// behind a transparent page.
+pub(crate) async fn render_artifact(page: &str, width: u32, background: [u8; 3]) -> Result<ArtifactShot, String> {
+    start_canvas_renderer().await?;
+    tokio::select! {
+        result = artifact_in_tab(page, width, background) => result,
+        never = close_when_frozen() => never,
+    }
+}
+
+async fn artifact_in_tab(page: &str, width: u32, background: [u8; 3]) -> Result<ArtifactShot, String> {
+    let _slot = CANVAS_RENDERS.acquire().await.map_err(|e| e.to_string())?;
+    let tab = NEXT_TAB.fetch_add(1, Ordering::SeqCst);
+    let result = async {
+        create_tab(&CANVAS_PROFILE, "about:blank", Some(tab)).await?;
+        touch(tab);
+        tokio::time::timeout(TIMEOUT, async {
+            while !live(tab) {
+                if tab_state(tab).is_none_or(|(_, _, loading)| !loading) {
+                    return Err("Chromium exited before the preview opened".to_string());
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Ok(())
+        }).await.map_err(|_| "The preview renderer did not attach".to_string())??;
+        automation::cdp(tab, "Network.enable", json!({})).await?;
+        automation::cdp(tab, "Network.emulateNetworkConditions", json!({
+            "offline": true, "latency": 0, "downloadThroughput": -1, "uploadThroughput": -1,
+        })).await?;
+        automation::cdp(tab, "Emulation.setDeviceMetricsOverride", json!({
+            "width": width, "height": ARTIFACT_PROBE_HEIGHT, "deviceScaleFactor": 1, "mobile": false,
+        })).await?;
+        let [r, g, b] = background;
+        automation::cdp(tab, "Emulation.setDefaultBackgroundColorOverride", json!({"color": {"r": r, "g": g, "b": b, "a": 1}})).await?;
+        let page = serde_json::to_string(page).map_err(|e| e.to_string())?;
+        // A page script that throws is logged, not answered, so only a stuck one fails this.
+        automation::eval(tab, &format!("document.open(); document.write({page}); document.close(); 0"))
+            .await
+            .map_err(|e| artifact_failure("load", &e))?;
+        // `scrollHeight` never reads below the window, so a page shorter than it is measured by its box.
+        let measured = automation::eval(tab, &format!(r#"new Promise(done => {{
+            const root = document.documentElement;
+            const ready = document.fonts ? document.fonts.ready : Promise.resolve();
+            ready.then(() => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() =>
+                done(Math.ceil(root.scrollHeight > innerHeight ? root.scrollHeight : root.getBoundingClientRect().height)))),
+                {ARTIFACT_SETTLE_MS}));
+        }})"#)).await.map_err(|e| artifact_failure("settle", &e))?;
+        let height = measured.as_u64().and_then(|h| u32::try_from(h).ok()).unwrap_or(0).max(1);
+        let shown = height.min(ARTIFACT_MAX_HEIGHT);
+        let reply = automation::cdp(tab, "Page.captureScreenshot", json!({
+            "format": "png", "captureBeyondViewport": true,
+            "clip": {"x": 0, "y": 0, "width": width, "height": shown, "scale": 1},
+        })).await?;
+        let png = reply["data"].as_str().ok_or("Chromium returned no picture")?.to_string();
+        Ok(ArtifactShot { png, height, clipped: height > shown, console: automation::take_console(tab) })
+    }.await;
+    automation::take_console(tab);
+    let _ = close_tab(&CANVAS_PROFILE, tab).await;
+    result
+}
+
+/// A failed preview step in words an agent can act on.
+fn artifact_failure(step: &str, error: &str) -> String {
+    if error.contains("navigated") {
+        "The page navigated away, which the chat blocks. Keep everything in one page, with no redirects or links that load in place.".into()
+    } else if error.contains("timed out") {
+        format!("The page did not {step} within {}s. Look for a script that never ends.", automation::TIMEOUT.as_secs())
+    } else {
+        format!("The page did not {step}: {error}")
+    }
+}
+
 async fn activate_tab(session: &str, id: i32) -> Result<(), String> {
     if session_of(id).as_deref() == Some(session) {
         set_active(session, Some(id));

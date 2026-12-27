@@ -2,6 +2,8 @@ import { memo, useEffect, useMemo, useState, useSyncExternalStore, type Componen
 import { Streamdown, type Components, type MathPlugin, type DiagramPlugin, type StreamdownProps, type ThemeInput } from "streamdown";
 import { Download, File, FileImage, FileText, Loader2 } from "lucide-react";
 import { IssueFile, IssueImage } from "@/components/IssueAsset";
+import HtmlArtifact from "@/components/chat/HtmlArtifact";
+import { artifactPageSource } from "@/lib/pageMarkdown";
 import { MarkdownTable } from "@/components/chat/MarkdownTable";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -18,7 +20,7 @@ import type { IssueAsset } from "@/types/events";
 import "katex/dist/katex.min.css";
 import "./page-preview.css";
 
-type Props = { markdown: string; server: string; assets: PageAsset[]; onOpenPage?: (target: PageTarget) => void };
+type Props = { title?: string; markdown: string; server: string; assets: PageAsset[]; onOpenPage?: (target: PageTarget) => void };
 type Hast = { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: Hast[] };
 const ASSET_IMAGE_PREFIX = "https://carbon-asset.invalid/";
 const ASSET_FRAGMENT = "#carbon-asset=";
@@ -208,7 +210,13 @@ export function previewPageTarget(target: PageTarget, server: string): PageTarge
 }
 
 /// Page previews reuse Carbon's Markdown rendering stack with document-scoped media and rich plugins.
-function PagePreview({ markdown, server, assets, onOpenPage }: Props) {
+function PagePreview(props: Props) {
+  const html = artifactPageSource(props.markdown);
+  if (html !== null) return <HtmlArtifact title={props.title || "HTML preview"} html={html} />;
+  return <MarkdownPreview {...props} />;
+}
+
+function MarkdownPreview({ markdown, server, assets, onOpenPage }: Props) {
   const { pair, resolvedMode } = useCodeThemeWithMode();
   const [math, setMath] = useState<MathPlugin>();
   const [mermaid, setMermaid] = useState<DiagramPlugin>();

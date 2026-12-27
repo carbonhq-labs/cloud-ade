@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useHotkey } from "@/hooks/useHotkey";
 import { editPageDraft, markPageDraftPending, pageDraft, persistPageDraft, refreshPageDraft, resolvePageDraft, savePageDraft, usePageDocument } from "@/hooks/usePageDocument";
 import { openPage, pageUrl, referencePageInTask, startChatWithPages, readPage, type LocatedPage, type Page } from "@/lib/pages";
-import { richMarkdownReason } from "@/lib/pageMarkdown";
+import { artifactPageSource, richMarkdownReason } from "@/lib/pageMarkdown";
 import { invoke, serverOfPath } from "@/lib/transport";
 import { serverName } from "@/lib/servers";
 import { cn } from "@/lib/utils";
@@ -40,9 +40,10 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
   const fileInput = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState<number | null>(null);
   const [linkPickerOpen, setLinkPickerOpen] = useState(false);
+  const artifact = artifactPageSource(draft.markdown) !== null;
   const reason = richMarkdownReason(draft.markdown);
   const [preferred] = useMarkdownView();
-  const [mode, setMode] = useState<Mode>(() => reason && preferred === "rich" ? "source" : preferred);
+  const [mode, setMode] = useState<Mode>(() => artifact ? "preview" : reason && preferred === "rich" ? "source" : preferred);
   const [editorPending, setEditorPending] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
@@ -216,6 +217,9 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
       </DropdownMenuContent></DropdownMenu>
       <div className="spaces-document-meta">
         <span role="status" className="spaces-document-status">{status}</span>
+        {artifact && !draft.base.trashed && <Button size="sm" variant="ghost" onClick={() => switchMode(mode === "source" ? "preview" : "source")}>
+          {mode === "source" ? <><Eye />Preview</> : <><Code2 />Edit source</>}
+        </Button>}
         {isDirty && <Button size="sm" variant="ghost" onClick={() => void save()} disabled={draft.saving || draft.conflict}>Save</Button>}
         <DropdownMenu><DropdownMenuTrigger asChild><Button size="sm" variant="ghost" aria-label="Document display options and metadata"><SlidersHorizontal /><span className="spaces-document-edited">Edited {new Date(draft.base.modified).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-60">
           <DropdownMenuLabel>Display options</DropdownMenuLabel>
@@ -239,7 +243,7 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
         <div className="spaces-document-icon"><FileText aria-hidden="true" /></div>
         <textarea ref={title} rows={1} className="spaces-document-title" value={draft.title} onChange={(e) => editPageDraft(page, { title: e.target.value.replace(/\n/g, " ") })} placeholder="Untitled" aria-label="Page title" readOnly={draft.base.trashed} />
         {mode === "source" && reason && <p className="mb-5 text-xs text-muted-foreground">{reason}</p>}
-        {mode === "preview" || draft.base.trashed ? <PagePreview markdown={draft.markdown || "*This Page is empty.*"} server={page.server} assets={assets} onOpenPage={openPage} /> : mode === "source" ?
+        {mode === "preview" || draft.base.trashed ? <PagePreview title={draft.title} markdown={draft.markdown || "*This Page is empty.*"} server={page.server} assets={assets} onOpenPage={openPage} /> : mode === "source" ?
           <textarea ref={source} className="spaces-source" value={draft.markdown} onChange={(e) => editPageDraft(page, { markdown: e.target.value })} aria-label="Page Markdown" placeholder="Start writing in Markdown…" spellCheck={false} /> :
           <Suspense fallback={<div className="flex items-center gap-2 py-4 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Opening editor…</div>}><RichPageEditor key={editorGeneration} ref={editor} showToolbar={formatting} markdown={draft.markdown} resolveImage={(src) => resolvePageImage(src, page.server, assets)} onAttach={() => fileInput.current?.click()} onOpenPage={(target) => openPage({ ...target, server: target.relative ? page.server : target.server })} onEdit={() => { richEdited.current = true; markPageDraftPending(page); setEditorPending(true); }} onChange={(markdown) => { editPageDraft(page, { markdown }); persistPageDraft(page); richEdited.current = false; setEditorPending(false); }} /></Suspense>}
         <LinearSyncPanel page={draft.base} dirty={isDirty} active={active} onPageUpdated={() => { void refreshPageDraft(page); }} />
