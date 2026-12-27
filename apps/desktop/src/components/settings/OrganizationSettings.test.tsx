@@ -13,6 +13,9 @@ type Section = ComponentProps<typeof OrganizationSettings>["section"];
 const text = () => document.body.textContent;
 const button = (label: string) => [...document.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") || b.textContent) === label);
 const click = (label: string) => act(async () => button(label)!.click());
+const nothingOutside = { readsAgentRecords: true, runs: [] };
+const local = (rows: unknown[] = [], outside: unknown = nothingOutside) =>
+  vi.spyOn(transport, "invoke").mockImplementation(async cmd => cmd === "session_usage" ? rows : cmd === "outside_usage" ? outside : []);
 
 let root: ReturnType<typeof createRoot>;
 afterEach(async () => {
@@ -126,8 +129,7 @@ it("combines local and authorized Cloud readings without sending local details",
   w.period = Math.floor(at / 1000) - 60;
   const model = "gpt-6.1-sol";
   const usage = { model, inputTokens: 100000, outputTokens: 0, perModel: [] };
-  const local = { id: "local", title: "Device only", model, turns: [{ at, harness: "codex", usage }] };
-  const invoke = vi.spyOn(transport, "invoke").mockImplementation(async cmd => cmd === "session_usage" ? [local] : []);
+  const invoke = local([{ id: "local", title: "Device only", model, turns: [{ at, harness: "codex", usage }] }]);
   request.mockResolvedValueOnce([{ machine: "task", creator: "owner", size: "small", kind: "task",
     started: w.period, seconds: 60, weight: 1 }]).mockResolvedValueOnce({ spend: { model, turns: [{ at, ...usage }] } });
   await render("workspaceUsage");
@@ -149,7 +151,7 @@ it("combines local and authorized Cloud readings without sending local details",
 it("keeps local usage available without a Cloud account", async () => {
   const { render, account, request } = fixture();
   account.mockReturnValue({ hasSession: false, ready: true, signup: null, overview: undefined, w: undefined, plan: undefined });
-  vi.spyOn(transport, "invoke").mockResolvedValue([]);
+  local();
   await render("workspaceUsage");
   expect(text()).toContain("Your subscriptions");
   expect(text()).toContain("Est. API value");
@@ -161,7 +163,7 @@ it("drops a late usage snapshot after access is removed", async () => {
   const { render, w, request } = fixture();
   const at = Date.now() - 1000;
   w.period = Math.floor(at / 1000) - 60;
-  vi.spyOn(transport, "invoke").mockResolvedValue([]);
+  local();
   let resolve!: (value: unknown) => void;
   request.mockResolvedValueOnce([]).mockReturnValueOnce(new Promise(done => { resolve = done; })).mockResolvedValue([]);
   await render("workspaceUsage");
@@ -170,6 +172,65 @@ it("drops a late usage snapshot after access is removed", async () => {
   await act(async () => resolve({ spend: { model: "opus", turns: [{ at, costUsd: 99, perModel: [] }] } }));
   expect(text()).not.toContain("$99");
   expect(text()).not.toContain("Build");
+});
+
+async function pick(label: string, option: string) {
+  await act(async () => {
+    const trigger = document.querySelector<HTMLElement>(`[aria-label="${label}"]`)!;
+    trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }));
+    trigger.click();
+  });
+  await act(async () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(o => o.textContent === option)!.click());
+}
+
+it("asks for earlier billing periods only of a Cloud that has them, and never counts them against the plan", async () => {
+  const { render, request, w, overview } = fixture();
+  const now = Date.now();
+  w.period = Math.floor(now / 1000) - 7200;
+  w.machines = [];
+  const row = { machine: "task", creator: "owner", size: "small", kind: "task", weight: 1 };
+  const current = { ...row, period: w.period, started: w.period, seconds: 60 };
+  const past = { ...row, period: w.period - 2592000, started: w.period - 86400 * 20, seconds: 36000 };
+  const invoke = local([{ id: "gone", title: "", deleted: true, model: "gpt-6.1-sol",
+    turns: [{ at: now - 86400000 * 40, harness: "codex", usage: { model: "gpt-6.1-sol", inputTokens: 500000, outputTokens: 0 } }] }]);
+  request.mockImplementation(async (_, body) => (body as { since?: number }).since === undefined ? [current] : [current, past]);
+  await render("workspaceUsage");
+  await pick("Date range", "Last 90 days");
+  expect(request.mock.calls).toEqual([["usage", { workspace: "org" }], ["usage", { workspace: "org" }]]);
+  expect(text()).toContain("can’t show earlier billing periods yet");
+  expect(text()).toContain("Deleted thread");
+  expect(text()).toContain("per week");
+
+  overview.usageHistory = true;
+  await render("workspaceIssues");
+  await render("workspaceUsage");
+  await pick("Date range", "Last 90 days");
+  const since = (invoke.mock.calls.filter(call => call[0] === "session_usage").at(-1)![1] as { since: number }).since;
+  expect(request).toHaveBeenLastCalledWith("usage", { workspace: "org", since: Math.floor(since / 1000) });
+  expect(text()).not.toContain("can’t show earlier billing periods yet");
+  expect(text()).toContain("601");
+  await click("Plan allowance");
+  expect(text()).toContain("small1 min1");
+});
+
+it("marks runs outside Carbon, and says what is missing while they are not read", async () => {
+  const { render, account } = fixture();
+  account.mockReturnValue({ hasSession: false, ready: true, signup: null, overview: undefined, w: undefined, plan: undefined });
+  const hour = Math.floor(Date.now() / 3600000);
+  const invoke = local([], { readsAgentRecords: true, runs: [{ harness: "claude_code", starter: "other", cwd: "/code/shop/.claude/worktrees/a",
+    hours: [[hour, "claude-opus-5-5", 1000000, 0, 0, 0, 0], [hour, "", 0, 0, 0, 0, 2000]] }] });
+  await render("workspaceUsage");
+  expect(text()).toContain("shop · Claude Code");
+  expect(text()).toContain("Outside Carbon$4.00+");
+  expect(text()).toContain("recorded only a token total");
+  invoke.mockImplementation(async cmd => cmd === "outside_usage" ? { readsAgentRecords: false, runs: [] } : []);
+  await render("workspaceIssues");
+  await render("workspaceUsage");
+  expect(text()).toContain("runs outside Carbon aren’t counted");
+  invoke.mockImplementation(async cmd => { if (cmd === "outside_usage") throw "unknown command: outside_usage"; return []; });
+  await render("workspaceIssues");
+  await render("workspaceUsage");
+  expect(text()).toContain("once Carbon’s background server restarts");
 });
 
 it("shows only accessible activity and loads usage on request without showing messages", async () => {

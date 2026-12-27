@@ -352,7 +352,7 @@ The UTC daily limit covers starts from every source. Choose **Skip** or queue up
 
 ## Workspace settings
 
-Open the profile menu to switch workspaces or open Workspace settings. General shows the workspace ID and sharing defaults for new projects and Atoms. Owners can rename a workspace, set defaults, issue and revoke invitations, remove members and manage billing. Each person can override the default before sharing. Projects and Cloud machines show only resources the current member can access. Usage shows shared weighted minutes for the current period.
+Open the profile menu to switch workspaces or open Workspace settings. General shows the workspace ID and sharing defaults for new projects and Atoms. Owners can rename a workspace, set defaults, issue and revoke invitations, remove members and manage billing. Each person can override the default before sharing. Projects and Cloud machines show only resources the current member can access. Usage shows shared weighted minutes for the current period, and machine time from earlier periods when a longer range is picked.
 
 To leave, stop your machines and confirm the workspace name. Owners must cancel billing and wait for checkout and active machines to settle before confirming deletion. Deletion removes stopped machines for all members.
 

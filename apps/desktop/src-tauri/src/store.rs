@@ -158,6 +158,11 @@ pub struct SessionIndexItem {
     /// a switch back needs a fresh one to avoid reopening an earlier thread.
     #[serde(default)]
     pub thread_id: Option<String>,
+    /// The ids its earlier agents knew it by, so their records are never taken
+    /// for a run outside Carbon.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(skip)]
+    pub past_threads: Vec<String>,
     /// An ACP agent's own permission mode, by the agent's id for it. ACP agents
     /// name their own stances, which `permission_mode`'s closed set cannot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1335,6 +1340,7 @@ impl SessionIndexItem {
         self.agent_config.clear();
         self.pending_agent_config = None;
         self.handoff_pending = true;
+        self.past_threads.extend(self.thread_id.take());
         self.thread_id = matches!(harness, Harness::ClaudeCode | Harness::Pi | Harness::Grok)
             .then(|| Uuid::now_v7().to_string());
     }
@@ -1363,6 +1369,7 @@ impl SessionIndexItem {
             // Nothing has spawned yet, so no harness has minted anything. A
             // Codex session fills this when `thread/start` answers.
             thread_id: None,
+            past_threads: Vec::new(),
             agent_mode: None,
             agent_config: Default::default(),
             pending_agent_config: None,
@@ -1434,6 +1441,7 @@ impl SessionIndexItem {
             // the parent's here would make the fork's first send resume the
             // parent's thread and write into the conversation it copied.
             thread_id: None,
+            past_threads: Vec::new(),
             agent_mode: None,
             agent_config: Default::default(),
             pending_agent_config: None,
@@ -2548,7 +2556,11 @@ pub async fn rename_session(session_id: &str, title: &str) -> Result<Option<Sess
 /// deleted while its child was starting — answers `Ok` rather than erroring:
 /// there is nothing to record it on and nothing has gone wrong.
 pub async fn set_session_thread_id(session_id: &str, thread_id: &str) -> Result<()> {
-    update_item(session_id, |item| item.thread_id = Some(thread_id.to_string())).await?;
+    update_item(session_id, |item| {
+        let before = item.thread_id.replace(thread_id.to_string());
+        item.past_threads.extend(before.filter(|before| before != thread_id));
+    })
+    .await?;
     Ok(())
 }
 
@@ -2686,6 +2698,7 @@ pub(crate) async fn save_agent(pick: &SessionIndexItem) -> Result<()> {
         item.agent_config = pick.agent_config.clone();
         item.pending_agent_config = pick.pending_agent_config.clone();
         item.thread_id = pick.thread_id.clone();
+        item.past_threads = pick.past_threads.clone();
         item.handoff_pending = pick.handoff_pending;
     }).await?.context("Conversation no longer exists.")
 }

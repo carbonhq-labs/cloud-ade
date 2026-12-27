@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, RefreshCw } from "lucide-react";
 import AgentIcon from "@/components/AgentIcon";
+import AgentRecordsNote from "@/components/AgentRecordsNote";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
@@ -12,15 +13,30 @@ import { hasTaskAccess, loadOverview, openCloudSettings, selectWorkspace, type O
 import SettingsHeaderAction from "../headerAction";
 import { OrganizationTasks } from "../OrganizationTasks";
 import { date, Filter, format, Meter, number, Segments } from "./controls";
-import { day, machineEntries, report, sessionEntries, shift, type Group, type Interval, type Metric, type Report } from "./report";
+import { day, machineEntries, outsideEntries, outsideThread, report, sessionEntries, shift, type Group, type Interval, type Metric, type Report } from "./report";
 import { Spend } from "./Spend";
 import { useUsage, visibleMachines } from "./useUsage";
 import "./usage.css";
 
 type Props = { w?: Workspace; overview?: Overview };
 type Plan = Overview["plans"][number];
+type Period = "Current period" | "Today" | "Last 7 days" | "Last 30 days" | "Last 90 days" | "Last 12 months" | "All time";
 const line = "usage-line";
 const muted = "text-muted-foreground";
+
+function startOf(period: Period, now: number, w?: Workspace) {
+  const today = day(now);
+  switch (period) {
+    case "Current period": return w?.period ? w.period * 1000 : shift(today, -29);
+    case "Today": return today;
+    case "Last 7 days": return shift(today, -6);
+    case "Last 30 days": return shift(today, -29);
+    case "Last 90 days": return shift(today, -89);
+    case "Last 12 months": return new Date(new Date(today).getFullYear(), new Date(today).getMonth() - 11).getTime();
+    // A reading at 0 is only a baseline, so the widest window starts after it.
+    case "All time": return 1;
+  }
+}
 
 function Allowances({ w, plan }: { w: Workspace; plan: Plan }) {
   const end = w.expires && w.expires * 1000;
@@ -145,7 +161,7 @@ function Breakdown({ data, range, titles, member, plan, w, size, intervals }: {
           {tab === "Threads" ? threads.map(([key, row]) => <tr key={key}>
             <th>{titles.get(key)}</th>{machines && <td><Member name={member(row.owner)} /></td>}
             <td>{relativeTime(new Date(row.last).toISOString())}</td>{machines && <td>{format("minutes", row.minutes)}</td>}
-            <td>{format("tokens", row.tokens)}</td><td>{machines && <small className="usage-badge">{row.source}</small>}{format("usd", row.usd, row.unpriced)}</td>
+            <td>{format("tokens", row.tokens)}</td><td>{(machines || row.source === "Outside Carbon") && <small className="usage-badge">{row.source}</small>}{format("usd", row.usd, row.unpriced)}</td>
           </tr>) : members.map(([key, row]) => <tr key={key}>
             <th><Member name={member(key)} /></th><td>{row.threads.size}</td><td>{format("minutes", row.minutes)}</td>
             <td>{format("tokens", row.tokens)}</td><td>{format("usd", row.usd, row.unpriced)}</td>
@@ -166,15 +182,14 @@ export default function UsageSettings({ w, overview }: Props) {
 function Dashboard({ w, overview, plan }: Props & { plan?: Plan }) {
   const [revision, reload] = useState(0);
   const [error, setError] = useState(false);
-  const { data, loading } = useUsage(w, overview, revision);
+  const [period, setPeriod] = useState<Period>(w?.period ? "Current period" : "Last 7 days");
+  const [oldest, setOldest] = useState(() => startOf("Current period", Date.now(), w));
+  const { data, loading, outside, counting } = useUsage(w, overview, revision, oldest);
   const [metric, setMetric] = useState<Metric>(plan ? "minutes" : "usd");
   const [group, setGroup] = useState<Group>(plan ? "Machines" : "Models");
   const [source, setSource] = useState("All sources");
-  const [period, setPeriod] = useState(w?.period ? "Current period" : "Last 7 days");
   const now = data?.now ?? Date.now();
-  const since = w?.period ? w.period * 1000 : shift(day(now), -29);
-  const start = period === "Current period" ? since : Math.max(since, shift(day(now), period === "Today" ? 0 : period === "Last 7 days" ? -6 : -29));
-  const range = day(start) === day(now) ? date(now) : date(start) + " – " + date(now);
+  const since = data?.since ?? oldest;
   const size = (id: string) => {
     const match = overview?.sizes.find(s => s.id === id);
     return match ? match.cpu + " CPU / " + match.ram + " GB" : id;
@@ -184,19 +199,30 @@ function Dashboard({ w, overview, plan }: Props & { plan?: Plan }) {
   const { entries, titles } = useMemo(() => {
     const machines = new Map(visibleMachines(w, overview).map(m => [m.id, m]));
     const titles = new Map<string, string>();
+    const runs = typeof outside === "object" ? outside.runs : [];
     for (const m of machines.values()) titles.set("cloud:" + m.id, m.name);
     const entries = machineEntries(data?.intervals ?? [], machines, since, now);
     for (const session of data?.local ?? []) {
-      titles.set("local:" + session.id, session.title || "Untitled thread");
+      titles.set("local:" + session.id, session.title || (session.deleted ? "Deleted thread" : "Untitled thread"));
       entries.push(...sessionEntries(session, since));
     }
     for (const session of data?.cloud ?? []) {
       const m = machines.get(session.id);
       if (m) entries.push(...sessionEntries(session, since, m));
     }
+    for (const run of runs) {
+      const { id, title } = outsideThread(run);
+      titles.set(id, title);
+      entries.push(...outsideEntries(run));
+    }
     return { entries, titles };
-  }, [data, w, overview, since, now]);
+  }, [data, outside, w, overview, since, now]);
+  // Until a wider range loads, only what is here is drawn and dated.
+  const from = Math.max(since, startOf(period, now, w));
+  const start = period === "All time" ? entries.reduce((first, row) => row.at >= from ? Math.min(first, row.at) : first, now) : from;
+  const range = day(start) === day(now) ? date(now) : date(start) + " – " + date(now);
   const result = useMemo(() => report(entries, start, now, source, metric, group), [entries, start, now, source, metric, group]);
+  const hasOutside = entries.some(row => row.source === "Outside Carbon");
   const groups = (m: Metric): Group[] => [
     "Total", ...m === "minutes" ? ["Machines", "Type"] as const : ["Models"] as const,
     ...plan ? ["Members", "Private work"] as const : [], ...m === "tokens" ? ["Token type"] as const : [],
@@ -204,6 +230,10 @@ function Dashboard({ w, overview, plan }: Props & { plan?: Plan }) {
   function select(m: Metric) {
     setMetric(m);
     if (!groups(m).includes(group)) setGroup(m === "minutes" ? "Machines" : "Models");
+  }
+  function pick(value: Period) {
+    setPeriod(value);
+    setOldest(at => Math.min(at, startOf(value, Date.now(), w)));
   }
   async function refresh() {
     setError(false);
@@ -221,22 +251,28 @@ function Dashboard({ w, overview, plan }: Props & { plan?: Plan }) {
       <header className={line}>
         <div className="flex flex-wrap items-center gap-2"><h2>Spend and tokens</h2><span className={muted}>{range}</span></div>
         <div className="flex flex-wrap">
-          <Filter label="Date range" value={period} change={setPeriod} values={[...w?.period ? ["Current period"] : ["Last 30 days"], "Last 7 days", "Today"]} />
-          {w && <Filter label="Source" value={source} values={["All sources", "Local", "Cloud", "Subscription", "API key"]}
-            change={v => { setSource(v); if (v === "Local" && metric === "minutes") select("usd"); }} />}
+          <Filter label="Date range" value={period} change={pick}
+            values={[...w?.period ? ["Current period" as const] : [], "Today", "Last 7 days", "Last 30 days", "Last 90 days", "Last 12 months", "All time"]} />
+          {(w || hasOutside) && <Filter label="Source" value={source}
+            values={["All sources", "Local", ...hasOutside ? ["Outside Carbon"] : [], ...w ? ["Cloud", "Subscription", "API key"] : []]}
+            change={v => { setSource(v); if ((v === "Local" || v === "Outside Carbon") && metric === "minutes") select("usd"); }} />}
         </div>
       </header>
       {loading && <p role="status" className="px-4 text-muted-foreground">Loading usage…</p>}
       {error && <p role="alert" className="px-4">Couldn’t refresh workspace.</p>}
-      {data && <Spend data={result} metric={metric} metrics={plan && source !== "Local" ? ["minutes", "usd", "tokens"] : ["usd", "tokens"]}
+      {data && <Spend data={result} metric={metric} metrics={plan && source !== "Local" && source !== "Outside Carbon" ? ["minutes", "usd", "tokens"] : ["usd", "tokens"]}
         select={select} group={group} groups={groups(metric)} setGroup={setGroup} name={name} />}
       {w && data && <p className="px-4 text-xs text-muted-foreground">
         {plan ? (w.owner || w.admin ? "Workspace machine time" : "Your machine time") + " and model usage from accessible threads." : "The owner covers machine time for shared tasks."} Local usage stays on this device.
       </p>}
+      {counting || typeof outside === "string"
+        ? <p role="status" className="px-4 text-xs text-muted-foreground">{counting ? "Counting runs outside Carbon…" : outside as string}</p>
+        : outside && !outside.readsAgentRecords && <AgentRecordsNote className="px-4" onSettings={() => openCloudSettings.emit("models")} />}
+      {result.unsplit && <p className="px-4 text-xs text-muted-foreground">Some runs recorded only a token total, so they have no estimated value.</p>}
       {data?.notes.map(note => <p role="status" className="px-4 text-xs text-muted-foreground" key={note}>{note}</p>)}
     </section>
     <Subscriptions />
-    {data && <Breakdown data={result} range={range} member={member} titles={titles} w={w} plan={plan} size={size} intervals={data.intervals} />}
+    {data && <Breakdown data={result} range={range} member={member} titles={titles} w={w} plan={plan} size={size} intervals={data.intervals.filter(row => row.period == null || row.period === w?.period)} />}
     {w && overview?.privateTasks && !w.period && <OrganizationTasks w={w} overview={overview} usage />}
   </div>;
 }

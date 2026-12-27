@@ -59,6 +59,8 @@ export type Catalog = {
   apiAccess?: boolean;
   taskActivity?: boolean;
   activityReport?: boolean;
+  /// `usage` takes `since` and answers earlier billing periods.
+  usageHistory?: boolean;
   organizationBoard?: boolean;
   boardHandle?: string;
   artifacts?: boolean; artifactCapture?: boolean;

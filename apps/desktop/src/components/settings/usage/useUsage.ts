@@ -1,13 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import type { TurnUsage } from "@/lib/apiCost";
 import { invoke, LOCAL } from "@/lib/transport";
 import { isCloudConversation, request, type Machine, type Overview, type Workspace } from "@/lib/workspaceCloud";
-import { day, shift, type Interval, type Session } from "./report";
+import type { Interval, OutsideRuns, Session } from "./report";
 
 type Snapshot = { spend?: { model: string; partial?: boolean; turns: (TurnUsage & { at?: number })[] }; pending?: boolean };
+type Outside = { readsAgentRecords: boolean; runs: OutsideRuns[] };
 type Data = {
   local: Session[]; cloud: Session[]; intervals: Interval[];
-  notes: string[]; now: number;
+  notes: string[]; now: number; since: number;
 };
 
 export function visibleMachines(w?: Workspace, overview?: Overview) {
@@ -37,35 +38,51 @@ async function taskUsage(w: Workspace, split: boolean, machines: Machine[], canc
   return { sessions, missing };
 }
 
-export function useUsage(w: Workspace | undefined, overview: Overview | undefined, revision: number) {
+/// Usage from `since` on. `outside` comes on its own: the first read of the agents' records can take minutes.
+export function useUsage(w: Workspace | undefined, overview: Overview | undefined, revision: number, since: number) {
   const [data, setData] = useState<Data>();
   const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    let cancelled = false;
+  const [outside, setOutside] = useState<Outside | string>();
+  const [counting, setCounting] = useState(true);
+  const load = useEffectEvent((cancelled: () => boolean) => {
     const now = Date.now();
-    const since = w?.period ? w.period * 1000 : shift(day(now), -29);
     const notes: string[] = [];
     setLoading(true);
+    setCounting(true);
     const split = !!(overview?.sandbox || overview?.hosted);
     const local = invoke<Session[]>("session_usage", { since }, LOCAL).catch(() => {
       notes.push("Local session usage is unavailable.");
       return [];
     });
-    const intervals = w && (!split || w.period) ? request<Interval[]>("usage", { workspace: w.id }).catch(() => {
+    void invoke<Outside>("outside_usage", { since }, LOCAL).catch(error => String(error).includes("unknown command")
+      ? "Runs outside Carbon appear once Carbon’s background server restarts." : "Usage outside Carbon is unavailable.",
+    ).then(answer => {
+      if (cancelled()) return;
+      setOutside(answer);
+      setCounting(false);
+    });
+    const past = !!w?.period && since < w.period * 1000;
+    const history = past && overview?.usageHistory ? { since: Math.floor(since / 1000) } : {};
+    if (past && !overview?.usageHistory) notes.push("This Carbon Cloud can’t show earlier billing periods yet.");
+    const intervals = w && (!split || w.period) ? request<Interval[]>("usage", { workspace: w.id, ...history }).catch(() => {
       notes.push("Machine breakdown unavailable.");
       return [];
     }) : [];
     const machines = visibleMachines(w, overview);
-    const cloud = w && (w.period || !w.plan) ? taskUsage(w, split, machines, () => cancelled) : { sessions: [], missing: false };
+    const cloud = w && (w.period || !w.plan) ? taskUsage(w, split, machines, cancelled) : { sessions: [], missing: false };
     void Promise.all([local, intervals, cloud]).then(([sessions, rows, tasks]) => {
-      if (cancelled) return;
+      if (cancelled()) return;
       if (tasks.missing) notes.push("Some Cloud tasks have incomplete usage history.");
       if (w && !split && machines.length) notes.push("Cloud model totals cover the latest 30 turns on running machines.");
       if (w?.plan && !w.period) notes.push("Update Carbon Cloud for dated task usage.");
-      setData({ local: sessions ?? [], cloud: tasks.sessions, intervals: rows, notes, now });
+      setData({ local: sessions ?? [], cloud: tasks.sessions, intervals: rows, notes, now, since });
       setLoading(false);
     });
+  });
+  useEffect(() => {
+    let cancelled = false;
+    load(() => cancelled);
     return () => { cancelled = true; };
-  }, [revision]);
-  return { data, loading };
+  }, [revision, since]);
+  return { data, loading, outside, counting };
 }

@@ -121,7 +121,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
     ? previewGateway({ url, store, fleet, driver, environment }) : null;
   const collaborate = await shared(store, fleet);
   const catalog = { preview: !!previewCode, compute: !driver.disabled, publishing, lifecycle: !driver.disabled, jobs: fleet.jobEnabled,
-    artifacts: true, artifactCapture: setupEnabled && !!driver.captureArtifact, activityReport: true, taskActivity: activityEnabled, apiAccess: activityEnabled,
+    artifacts: true, artifactCapture: setupEnabled && !!driver.captureArtifact, activityReport: true, usageHistory: true, taskActivity: activityEnabled, apiAccess: activityEnabled,
     checkoutReviews: setupEnabled && !!driver.reviewCheckout, automationEvents: setupEnabled && !!driver.requiresModel, delegation,
     inspection: setupEnabled && !!driver.inspect, handoff: setupEnabled && !!driver.capture && !!driver.restore, portPreviews: !!ports,
     projectSetup: true, setupBuilds: setupEnabled && driver.savedSnapshots !== false,
@@ -225,7 +225,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
     if (action === "activity") return auditRows(store, w, uid);
     if (action === "syncActivity") return syncActivity(store, id, uid, data);
     if (action === "activityReport") return activityReport(store, id, uid);
-    if (action === "usage") return usageRows(store, w, uid);
+    if (action === "usage") return usageRows(store, w, uid, data.since);
     if (action === "workflow") return setWorkflow(store, w, data);
     if (action === "gitDefaults") return setGitDefaults(store, w, data);
     if (action === "role") {

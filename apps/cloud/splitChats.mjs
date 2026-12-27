@@ -23,12 +23,10 @@ export function splitChats(store, secret) {
     const spend = chatSpend(chat.spend);
     const dated = spend?.turns.filter(turn => turn.at) ?? [];
     const previous = await snapshot(m);
-    const cutoff = (now() - 35 * 86400) * 1000;
     const readings = new Map((previous?.history ?? []).map(turn => [turn.seq, turn]));
     for (const turn of dated) readings.set(turn.seq, turn);
     const ordered = [...readings.values()].sort((a, b) => a.seq - b.seq);
-    // Keep the preceding cumulative counter even when its own day has expired.
-    const history = ordered.slice(Math.max(0, ordered.findLastIndex(turn => turn.at < cutoff))).slice(-4096);
+    const history = ordered.slice(-4096);
     const partial = history.length > 0 && (history.length < ordered.length ||
       (previous?.history?.length ? previous.partial === true : spend?.partial === true));
     const nonce = randomBytes(12);

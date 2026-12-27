@@ -2836,6 +2836,11 @@ impl SessionManager {
             eprintln!("could not delete pi's session file for {session_id}: {e}");
         }
 
+        // Best-effort: usage that could not be kept must not keep the session.
+        if let Err(e) = crate::session_usage::keep_deleted(session_id).await {
+            eprintln!("could not keep usage for {session_id}: {e:#}");
+        }
+
         let removed = match delete_session(session_id).await {
             Ok(removed) => removed,
             Err(e) => {

@@ -1737,6 +1737,7 @@ async fn dispatch_core(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<
         local_activity() => crate::organization_activity::local_activity().await;
         activity_pulls(repo: String) => crate::organization_activity::activity_pulls(repo).await;
         token_activity() => crate::token_ledger::token_activity().await;
+        outside_usage(since: i64) => crate::token_ledger::outside_usage(since).await;
         agent_records_reading() => crate::token_ledger::agent_records_reading().await;
         set_agent_records_reading(on: bool) => crate::token_ledger::set_agent_records_reading(on).await;
         pr_feedback() => crate::settings::pr_feedback().await;
