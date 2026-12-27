@@ -12,7 +12,7 @@ const MAX_CANDIDATES = 4;
 const MIN_ZOOM = 0.05, MAX_ZOOM = 16;
 
 /** The board under the viewport, before any overscan for drawing layers. */
-function visible({ x, y, zoom }: PreviewSample, { width, height }: Size): Area {
+export function previewArea({ x, y, zoom }: Viewport, { width, height }: Size): Area {
   return { left: -x / zoom, top: -y / zoom, right: (width - x) / zoom, bottom: (height - y) / zoom };
 }
 
@@ -53,7 +53,7 @@ export function predictPreviews(samples: readonly PreviewSample[], viewport: Siz
   if (!(elapsed > 0 && elapsed < IDLE_MS && viewport.width > 0 && viewport.height > 0)) return [];
   const scale = now.zoom / prev.zoom;
   if (!(now.zoom > 0 && scale > 0.5 && scale < 2)) return [];
-  const before = visible(prev, viewport), view = visible(now, viewport);
+  const before = previewArea(prev, viewport), view = previewArea(now, viewport);
   if (!overlaps(before, view)) return [];
 
   // Each edge's distance from a fixed pointer scales with 1/zoom. All four edges
@@ -128,4 +128,32 @@ export function createPreviewPrediction(replace: (ids: string[]) => void) {
     },
     reset,
   };
+}
+
+type Candidate = { id: string; width: number; height: number; bounds?: Area };
+
+/** While moving, spend only spare capacity on the forecast. At rest warm the remaining drawn area. */
+export function previewPriorities(
+  frames: readonly Candidate[], view: Area, predicted: readonly string[] | null, maxCount: number, maxBytes: number,
+) {
+  const priorities = new Map<string, number>();
+  const add = ({ id, width, height }: Candidate) => {
+    const bytes = 4 * width * height;
+    if (priorities.size >= maxCount || bytes > maxBytes || priorities.has(id)) return;
+    maxBytes -= bytes;
+    priorities.set(id, priorities.size);
+  };
+  for (const frame of frames) {
+    if (!frame.bounds || overlaps(view, frame.bounds)) add(frame);
+  }
+  const visibleCount = priorities.size;
+  if (predicted) {
+    for (const id of predicted) {
+      const frame = frames.find(f => f.id === id);
+      if (frame) add(frame);
+    }
+  } else {
+    for (const frame of frames) add(frame);
+  }
+  return { priorities, visibleCount };
 }

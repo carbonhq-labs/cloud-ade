@@ -7,6 +7,7 @@ import { newLayer, type Document } from "../document";
 import { EditorRoot, EditorStage, type CanvasSdkApi } from "./parts";
 import { captureBoard } from "./captureBoard";
 import { framePreviewAdapters } from "./useFramePreviews";
+import { foldWheel } from "./wheelFrame";
 import { drawFramePreview } from "./drawFramePreview";
 
 vi.mock("virtual:react-frame-runtime", () => ({ runtime: "", tailwind: "" }));
@@ -35,9 +36,9 @@ const zoom = (zoom: number) => act(async () => { api().viewport.setViewport({ x:
 const advance = (n = 300) => act(async () => { await vi.advanceTimersByTimeAsync(n); });
 
 beforeEach(async () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("requestIdleCallback", (run: () => void) => setTimeout(run, 1));
+  idle(10);
   vi.stubGlobal("cancelIdleCallback", clearTimeout);
   vi.stubGlobal("requestAnimationFrame", (run: () => void) => setTimeout(run, 16));
   vi.stubGlobal("cancelAnimationFrame", clearTimeout);
@@ -52,6 +53,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount());
   document.body.replaceChildren();
+  framePreviewAdapters.prediction = true;
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.resetAllMocks();
@@ -228,4 +230,118 @@ it("finds a nested drop target without a preceding pointer move or press", async
   } finally {
     document.elementsFromPoint = original;
   }
+});
+
+function idle(ms: number) {
+  vi.stubGlobal("requestIdleCallback", (run: IdleRequestCallback) => setTimeout(() => {
+    run({ didTimeout: false, timeRemaining: () => ms });
+  }, 1));
+}
+
+function strip(...positions: number[]) {
+  const frames = positions.map(x => newLayer("Frame", "p", null, x * 10, 0));
+  const elements = frames.flatMap((f, i) => [f, { ...newLayer("Text", "p", f.id, 0, 0), text: String(i) }]);
+  return { frames, doc: { ...initial, elements } };
+}
+
+async function step(dx: number, pinch = 0) {
+  const next = foldWheel(api().camera.get(), [{ dx, dy: pinch, zoom: pinch !== 0, x: 100, y: 100 }], 0.05, 16);
+  await act(async () => { api().viewport.setViewport(next, { reason: "wheel" }); });
+  expect(api().camera.get()).toEqual(next);
+}
+
+it.each([false, true])("replays the same pan and pointer zoom with prediction %s", async prediction => {
+  framePreviewAdapters.prediction = prediction;
+  idle(10);
+  const { frames, doc } = strip(1180, 1080, 980, 900, 200);
+  await show(doc);
+  const draw = vi.mocked(drawFramePreview);
+  draw.mockClear();
+  const order = () => draw.mock.calls.map(([, frame]) => frames.indexOf(frame.layer));
+  const shown = (i: number) => api().element(frames[i].id)?.hasAttribute("data-preview");
+  await step(20);
+  expect(order()).toEqual([]);
+  await advance(16);
+  expect(order()).toEqual([4]);
+  for (let i = 0; i < 3; i++) {
+    await step(20);
+    await advance(16);
+  }
+  expect(shown(4)).toBe(true);
+  expect(shown(3)).toBe(prediction);
+  expect(order()).toEqual(prediction ? [4, 3, 2, 1] : [4]);
+  await step(0, 4);
+  await advance(16);
+  await step(0, 4);
+  await advance(32);
+  expect(shown(3)).toBe(true);
+  expect(shown(0)).toBe(prediction);
+  await step(0, -4);
+  await advance(16);
+  expect(order()).toEqual(prediction ? [4, 3, 2, 1, 0] : [4, 3]);
+});
+
+it.each(["reverse", "jump", "stop", "promote"])("handles a %s during a speculative capture", async action => {
+  idle(10);
+  const { frames, doc } = strip(900);
+  await show(doc);
+  let finish!: (value: HTMLImageElement) => void;
+  const draw = vi.mocked(drawFramePreview);
+  draw.mockClear().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await step(20);
+  await advance(16);
+  await step(20);
+  await advance(16);
+  expect(draw).toHaveBeenCalledOnce();
+  const signal = draw.mock.calls[0][3];
+  expect(signal.aborted).toBe(false);
+  if (action === "reverse") await step(-10);
+  if (action === "jump") await act(async () => { api().viewport.panBy(-10, 0); });
+  if (action === "stop") await advance(65);
+  if (action === "promote") await step(70);
+  expect(signal.aborted).toBe(action !== "promote");
+  await act(async () => finish(image()));
+  if (action === "promote") {
+    await advance(20);
+    expect(draw).toHaveBeenCalledOnce();
+    expect(api().element(frames[0].id)?.hasAttribute("data-preview")).toBe(true);
+  }
+});
+
+it("waits for idle time and leaves heavy captures until the camera stops", async () => {
+  const { frames, doc } = strip(100, 200, 300);
+  frames[0].style.width = "3000px";
+  for (let i = 0; i < 30; i++) doc.elements.push(newLayer("Text", "p", frames[1].id, 0, 0));
+  idle(1);
+  await show(doc);
+  const draw = vi.mocked(drawFramePreview);
+  draw.mockClear();
+  await step(10);
+  await advance(30);
+  expect(draw).not.toHaveBeenCalled();
+  idle(10);
+  await step(10);
+  await advance(40);
+  expect(draw.mock.calls.map(([, frame]) => frame.layer.id)).toEqual([frames[2].id]);
+  await advance(200);
+  expect(draw).toHaveBeenCalledTimes(3);
+});
+
+it("yields the render slot when a new visible frame competes with the current prediction", async () => {
+  const { frames, doc } = strip(1050, 860);
+  await show({ ...doc, elements: doc.elements.slice(0, 2) });
+  const draw = vi.mocked(drawFramePreview);
+  let finish!: (value: HTMLImageElement) => void;
+  draw.mockClear().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await step(30);
+  await advance(16);
+  await step(30);
+  await advance(16);
+  expect(draw.mock.calls[0][1].layer.id).toBe(frames[0].id);
+  await step(30);
+  await show(doc);
+  expect(draw.mock.calls[0][3].aborted).toBe(true);
+  await act(async () => finish(image()));
+  await advance(16);
+  expect(draw.mock.calls[1][1].layer.id).toBe(frames[1].id);
 });

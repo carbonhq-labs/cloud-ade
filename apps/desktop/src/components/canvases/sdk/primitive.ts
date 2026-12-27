@@ -815,7 +815,13 @@ export const canvasEditor = definePrimitive({
       onDestroy: context.onDestroy,
     };
 
+    let gestureView: Viewport | undefined;
     const viewport = createViewport(context, {
+      set(value, { reason }) {
+        gestureView = reason === "wheel" || reason === "drag" || reason === "pinch" ? value : undefined;
+        context.store.set({ viewport: value });
+        return true;
+      },
       key: "viewport",
       surface: () => context.element("board"),
       minZoom: () => MIN_ZOOM,
@@ -1450,8 +1456,8 @@ export const canvasEditor = definePrimitive({
       },
       camera: {
         get: viewport.get,
-        subscribe: (notify: () => void) => context.store.subscribe((_, __, changed) => {
-          if (changed.includes("viewport")) notify();
+        subscribe: (notify: (gesture: boolean) => void) => context.store.subscribe((_, __, changed) => {
+          if (changed.includes("viewport")) notify(viewport.get() === gestureView);
         }),
       },
       selection,

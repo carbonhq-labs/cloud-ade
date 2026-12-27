@@ -67,12 +67,14 @@ function coversBackdrop(root: Layer, tokens: Token[]) {
 }
 
 /** Exact paint identity for sharing copies within a batch. Built off the camera path, never stored in the file. */
-export function previewContent({ tree, tokens }: Index, root: Layer) {
+export function previewContent({ tree, tokens }: Index, root: Layer, moving = false) {
   const rows: unknown[] = [];
-  let remaining = maxSnapshotChars;
+  const limit = moving ? 24 : maxSnapshotElements;
+  let remaining = moving ? 4096 : maxSnapshotChars;
   const dynamic = (v: string) => /(?:\d(?:[sld]?v[wh]|vmin|vmax|rem)\b|currentcolor|light-dark\(|env\()/i.test(resolve(v, tokens));
   const visit = (l: Layer): boolean => {
-    if (rows.length >= maxSnapshotElements || l.kind === "Video" || l.kind === "React") return false;
+    if (rows.length >= limit || l.kind === "Video" || l.kind === "React") return false;
+    if (moving && (l.runs?.length || l.path || l.effects.some(e => e.enabled && e.kind !== "Fill"))) return false;
     remaining -= l.text?.length ?? 0;
     if (remaining < 0) return false;
     if (Object.values(l.style).some(dynamic) || l.runs?.some(run => Object.values(run.style).some(dynamic))) return false;
@@ -83,6 +85,7 @@ export function previewContent({ tree, tokens }: Index, root: Layer) {
       if (Object.keys(e.fields).some(k => k !== "image" && dynamic(e.fields[k])) || e.stops?.some(s => dynamic(s.color))) return false;
       if (e.kind === "Backdrop filter" && (l === root || value(e.fields.type) !== "blur" || !coversBackdrop(root, tokens))) return false;
       if (value(e.fields.type) === "Image") {
+        if (moving) return false;
         const image = value(e.fields.image);
         remaining -= image?.length ?? 0;
         if (remaining < 0 || !still(image)) return false;
