@@ -15,8 +15,7 @@ export function guardMath(markdown: string): { text: string; math: boolean } {
     prose = [];
   };
   for (const line of markdown.split("\n")) {
-    // Any indent and list marker, since a fence nested in a list is still one.
-    const marker = /^\s*(?:(?:[-*+]|\d+[.)])\s+)*(`{3,}|~{3,})/.exec(line)?.[1];
+    const marker = /^\s*(?:>\s*|(?:[-*+]|\d+[.)])\s+)*(`{3,}|~{3,})/.exec(line)?.[1];
     if (fence) {
       out.push(line);
       if (marker && marker[0] === fence.char && marker.length >= fence.size && !line.slice(line.indexOf(marker) + marker.length).trim()) fence = null;
@@ -41,6 +40,7 @@ export function guardMath(markdown: string): { text: string; math: boolean } {
 
 function guardProse(text: string): { text: string; math: boolean } {
   let math = false;
+  const url = /(?:https?:\/\/|www\.)[^\s<>`]+/iy;
   let out = "";
   let i = 0;
   while (i < text.length) {
@@ -57,6 +57,16 @@ function guardProse(text: string): { text: string; math: boolean } {
       out += text.slice(i, end);
       i = end;
       continue;
+    }
+    // GFM includes a backslash in a bare link's destination.
+    if (/[hw]/i.test(char)) {
+      url.lastIndex = i;
+      const link = url.exec(text);
+      if (link) {
+        out += link[0];
+        i = url.lastIndex;
+        continue;
+      }
     }
     if (char !== "$") {
       out += char;
@@ -92,11 +102,12 @@ function guardProse(text: string): { text: string; math: boolean } {
 /// Where the single `$` at `open` closes, or -1 where it is no math at all.
 function closesInline(text: string, open: number): number {
   const first = text[open + 1];
-  if (!first || /\s/.test(first)) return -1;
+  if (!first || /\s/.test(first) || text[open - 1] === "/") return -1;
   const close = nextDollar(text, open + 1, true, 1);
   if (close === -1 || text[close + 1] === "$") return -1;
-  if (/\s/.test(text[close - 1]) || /\d/.test(text[close + 1] ?? "")) return -1;
-  if (/\d/.test(first) && /^[\d,.]+\s/.test(text.slice(open + 1, close))) return -1;
+  if (/\s/.test(text[close - 1]) || /[\p{L}\d_]/u.test(text[close + 1] ?? "")) return -1;
+  // A price can precede a formula. Keep "$5 for $x$" separate while accepting "$2 + 3$".
+  if (/\d/.test(first) && /^[\d,.]+\s+[\p{L}\d]/u.test(text.slice(open + 1, close))) return -1;
   return close;
 }
 
@@ -108,6 +119,7 @@ function nextDollar(text: string, from: number, paragraph: boolean, size: number
       i++;
       continue;
     }
+    if (text[i] === "`") return -1;
     if (paragraph && text[i] === "\n" && /^\n[ \t]*(?:\n|$)/.test(text.slice(i, i + 80))) return -1;
     if (text[i] === "$" && runOf(text, i, "$") >= size) return i;
   }

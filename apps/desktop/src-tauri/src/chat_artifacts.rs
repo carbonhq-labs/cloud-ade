@@ -19,6 +19,7 @@ const WIDTHS: std::ops::RangeInclusive<u32> = 240..=1600;
 /// The fence's language, which the transcript matches.
 pub const FENCE: &str = "carbon-artifact";
 const CSP: &str = include_str!("../../src/components/chat/artifactPolicy.txt");
+const GUARD: &str = include_str!("../../src/components/chat/artifactGuard.js");
 const BASE_STYLE: &str = include_str!("../../src/components/chat/artifactBase.css");
 
 /// What `read_chat_artifact` answers.
@@ -82,6 +83,47 @@ async fn read_in(root: &Path, session_id: &str, id: &str) -> Result<ChatArtifact
     let stored: Stored = serde_json::from_slice(&fs::read(&path).await?).with_context(|| format!("artifact {id} is damaged"))?;
     ensure!(stored.html.len() <= MAX_HTML, "artifact {id} is too large");
     Ok(ChatArtifact { title: stored.title, html: stored.html })
+}
+
+/// A fork replays the original IDs even after the parent session is deleted.
+pub(crate) async fn copy_for_fork(from: &str, to: &str, events: &[crate::events::AgentEvent]) -> Result<()> {
+    let mut ids = std::collections::HashSet::new();
+    for event in events {
+        let crate::events::AgentEventPayload::AssistantText { text, .. } = &event.payload else { continue };
+        for (offset, _) in text.match_indices(FENCE) {
+            let prefix = text[..offset].trim_end_matches([' ', '\t']);
+            if !prefix.ends_with("```") && !prefix.ends_with("~~~") { continue; }
+            let tail = &text[offset + FENCE.len()..];
+            let Some((_, body)) = tail.split_once('\n') else { continue };
+            let Some(token) = body.trim_start_matches([' ', '\t', '\r', '\n', '>']).split_whitespace().next() else { continue };
+            if let Ok(id) = uuid::Uuid::parse_str(token) {
+                ids.insert(id);
+            }
+        }
+    }
+    if ids.is_empty() { return Ok(()); }
+    let root = root().await?;
+    let parent = session_dir(&root, from)?;
+    let fork = session_dir(&root, to)?;
+    for id in ids {
+        let name = format!("{id}.json");
+        let source = parent.join(&name);
+        match fs::symlink_metadata(&source).await {
+            Ok(meta) if meta.is_file() && meta.len() <= MAX_FILE => {}
+            Ok(_) => continue,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        }
+        fs::create_dir_all(&fork).await?;
+        let mut target = match fs::File::create_new(fork.join(name)).await {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.into()),
+        };
+        let mut input = fs::File::open(source).await?;
+        tokio::io::copy(&mut input, &mut target).await.context("could not copy the chart into the fork")?;
+    }
+    Ok(())
 }
 
 /// Removes a deleted session's artifacts.
@@ -161,8 +203,9 @@ fn theme(dark: bool) -> (&'static str, [u8; 3]) {
 fn preview_page(html: &str, dark: bool) -> String {
     let (vars, _) = theme(dark);
     let policy = CSP.trim();
+    let source = serde_json::to_string(html).expect("a string serializes").replace('<', "\\u003c");
     format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"{policy}\"><meta http-equiv=\"x-dns-prefetch-control\" content=\"off\"><style>{vars}{BASE_STYLE}</style><script>for(const key of ['RTCPeerConnection','webkitRTCPeerConnection'])Reflect.deleteProperty(window,key);addEventListener('securitypolicyviolation',e=>console.error('Blocked '+(e.blockedURI||'a request')+' ('+e.effectiveDirective+'). The chat allows no network or outside files.'));addEventListener('error',e=>{{const t=e.target;if(t&&t!==window&&t.tagName)console.error('Could not load <'+t.tagName.toLowerCase()+'> '+(t.src||t.href||''))}},true);</script></head>{html}"
+        "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"{policy}\"><meta http-equiv=\"Content-Security-Policy\" content=\"require-trusted-types-for 'script'; trusted-types default\"><meta http-equiv=\"x-dns-prefetch-control\" content=\"off\"><style>{vars}{BASE_STYLE}</style><script>addEventListener('securitypolicyviolation',e=>console.error('Blocked '+(e.blockedURI||'a request')+' ('+e.effectiveDirective+'). The chat allows no network or outside files.'));addEventListener('error',e=>{{const t=e.target;if(t&&t!==window&&t.tagName)console.error('Could not load <'+t.tagName.toLowerCase()+'> '+(t.src||t.href||''))}},true);({GUARD})(window,{source});</script>"
     )
 }
 
@@ -241,9 +284,37 @@ mod tests {
         let page = preview_page("<!doctype html><html><head><title>t</title></head><body>x</body></html>", true);
         let policy = page.find("Content-Security-Policy").unwrap();
         let theme = page.find("color-scheme:dark").unwrap();
-        let artifact = page.find("<title>").unwrap();
+        let artifact = page.find("\\u003ctitle>").unwrap();
+        assert!(page.contains(GUARD));
+        assert_eq!(page.matches("</script>").count(), 1);
         assert!(policy < theme && theme < artifact);
         assert!(preview_page("x", false).contains("color-scheme:light"));
+    }
+
+    #[tokio::test]
+    async fn a_fork_keeps_only_referenced_visuals_after_parent_deletion() {
+        use crate::store;
+        let parent = uuid::Uuid::new_v4().to_string();
+        let fork = uuid::Uuid::new_v4().to_string();
+        let dir = root().await.unwrap();
+        let chart = render(&dir, &parent, "Chart", "<p>published</p>").await.unwrap();
+        let draft = render(&dir, &parent, "Draft", "<p>unused</p>").await.unwrap();
+        let event = serde_json::from_value(json!({
+            "id": uuid::Uuid::new_v4().to_string(), "sessionId": parent, "seq": 0,
+            "harness": "codex", "ts": "",
+            "payload": { "type": "assistant_text", "text": chart["fence"] }
+        })).unwrap();
+        store::append_session_event(&parent, event).await.unwrap();
+        store::copy_session_log(&parent, &fork, "/p").await.unwrap();
+        delete(&parent).await.unwrap();
+        let kept = read(&fork, chart["id"].as_str().unwrap()).await;
+        let unused = read(&fork, draft["id"].as_str().unwrap()).await;
+        delete(&fork).await.unwrap();
+        for id in [&parent, &fork] {
+            fs::remove_file(store::get_session_path(id).await.unwrap()).await.unwrap();
+        }
+        assert_eq!(kept.unwrap().html, "<p>published</p>");
+        assert!(unused.is_err());
     }
 
     #[tokio::test]

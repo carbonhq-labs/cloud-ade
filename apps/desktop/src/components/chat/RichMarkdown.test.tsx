@@ -90,11 +90,29 @@ describe("rich math", () => {
     expect(container.textContent).toContain("It costs $5 and $10, or $1,200 a year.");
   });
 
+  it("keeps quoted shell examples literal alongside numeric equations and prices", async () => {
+    await draw({ rich: true, children: "> ~~~sh\n> echo $HOME\n> ~~~\n\nPay $5 for $2 + 3$ items." });
+    expect(container.querySelector("[data-streamdown=code-block]")?.textContent).toContain("echo $HOME");
+    expect(container.textContent).toContain("Pay $5 for");
+    expect(container.querySelector(".katex annotation")?.textContent).toBe("2 + 3");
+  });
+
   it("shows a display equation still streaming as text, with no stray closer", async () => {
     await draw({ rich: true, streaming: true, children: "Here:\n\n$$\n\\frac{1}{" });
     expect(container.querySelector(".katex")).toBeNull();
     expect(container.textContent).toContain("$$");
     expect(container.textContent?.trim().endsWith("\\frac{1}{")).toBe(true);
+  });
+
+  it("keeps variables, paths and URL parameters literal alongside a formula", async () => {
+    const link = "https://x.com/a?$top=5";
+    await draw({ rich: true, children: "Set $FOO or use `$BAR`\n\nroutes/$id.tsx and routes/$slug.tsx\n\n" + link + " and $y^2$" });
+    expect(container.querySelector("[data-streamdown=inline-code]")?.textContent).toBe("$BAR");
+    expect(container.textContent).toContain("Set $FOO or use $BAR");
+    expect(container.textContent).toContain("routes/$id.tsx and routes/$slug.tsx");
+    expect(container.querySelector("a")?.getAttribute("href")).toBe(link);
+    expect(container.querySelectorAll(".katex")).toHaveLength(1);
+    expect(container.querySelector(".katex annotation")?.textContent).toBe("y^2");
   });
 
   it("leaves dollars in code alone", async () => {
@@ -135,6 +153,16 @@ describe("rich Mermaid", () => {
     await act(async () => button("Zoom out", document.body).click());
     await act(async () => button("Zoom out", document.body).click());
     expect(zoomed()?.getAttribute("data-mermaid-zoom")).toBe("0.75");
+  });
+
+  it("encodes Mermaid HTML labels as XML for the SVG image", async () => {
+    mermaidRender.mockResolvedValue({ svg: '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><div>Install<br>two&nbsp;deps</div></foreignObject></svg>' });
+    await draw({ rich: true, children: "```mermaid\nflowchart LR\n A[Install<br/>two&nbsp;deps] --> B\n```" });
+    const src = container.querySelector("[data-mermaid-diagram] img")?.getAttribute("src") ?? "";
+    const xml = decodeURIComponent(src.slice(src.indexOf(",") + 1));
+    expect(xml).toContain("Install");
+    expect(xml).not.toContain("&nbsp;");
+    expect(xml).not.toContain("<br>two");
   });
 
   it("falls back to the source when Mermaid refuses the diagram", async () => {

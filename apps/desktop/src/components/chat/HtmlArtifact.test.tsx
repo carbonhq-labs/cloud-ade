@@ -44,7 +44,7 @@ it("runs the visual in an opaque, scripts-only frame and never in the app's DOM"
   expect(iframe.getAttribute("title")).toBe("Revenue");
   const shell = iframe.getAttribute("srcdoc")!;
   expect(shell).toContain(`content="${ARTIFACT_CSP}"`);
-  expect(shell).toContain(JSON.stringify(CHART).slice(1, -1).replace(/</g, "\\u003c"));
+  expect(shell).toContain(JSON.stringify(JSON.stringify(CHART).replace(/</g, "\\u003c")).slice(1, -1));
   expect(shell).not.toContain(CHART);
   expect(document.querySelector("[data-chart-marker]")).toBeNull();
   expect(document.querySelector("script")).toBeNull();
@@ -108,7 +108,7 @@ it("shows script errors, blocked requests and links as text", async () => {
   await fromFrame({ carbonArtifact: true, type: "link" });
   const text = document.querySelector("figure")!.textContent!;
   expect(text).toContain("The visual hit an error: <b>boom</b>");
-  expect(text).toContain("visuals run offline");
+  expect(text).toContain("Carbon blocked an external request");
   expect(text).toContain("Links don't open");
   expect(document.querySelector("figure b")).toBeNull();
 });
@@ -138,7 +138,7 @@ it("exports the visual's own offline document under its title", async () => {
   expect(title).toBe("Revenue");
   expect(exported).toContain(`content="${ARTIFACT_CSP}"`);
   expect(exported).toContain("html{background:Canvas}");
-  expect(exported).toContain(JSON.stringify(CHART).slice(1, -1).replace(/</g, "\\u003c"));
+  expect(exported).toContain(JSON.stringify(JSON.stringify(CHART).replace(/</g, "\\u003c")).slice(1, -1));
   expect(exported).not.toContain(CHART);
   expect(document.querySelector('[role="status"]')?.textContent).toBe("");
 });

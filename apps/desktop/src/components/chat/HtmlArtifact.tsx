@@ -18,7 +18,7 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 
 /**
  * A self-contained HTML visual the agent wrote, run in an opaque-origin frame under a strict
- * offline CSP. Its markup only ever reaches the frame's `srcdoc`, never the app's DOM.
+ * content security policy. Its markup only ever reaches the frame's `srcdoc`, never the app's DOM.
  */
 export default function HtmlArtifact({ html, title, onSave }: {
   html: string; title: string; onSave?: () => Promise<void>;
@@ -128,7 +128,7 @@ export default function HtmlArtifact({ html, title, onSave }: {
           <DialogContent className="flex h-[85vh] w-[min(1200px,94vw)] max-w-none flex-col gap-3">
             <DialogHeader className="pr-8">
               <DialogTitle className="truncate">{label}</DialogTitle>
-              <DialogDescription className="sr-only">An interactive visual, running offline in a sandbox.</DialogDescription>
+              <DialogDescription className="sr-only">An interactive visual running in a sandbox.</DialogDescription>
             </DialogHeader>
             <div className="min-h-0 flex-1 overflow-hidden rounded-lg border bg-card">
               <ArtifactFrame key={`${run}:${srcdoc}`} srcdoc={srcdoc} theme={theme} label={label} fill
@@ -199,7 +199,7 @@ function ArtifactFrame({ srcdoc, theme, label, fill, onEscape, onRerun }: {
     return (
       <div role="alert" className={cn("flex flex-col items-center justify-center gap-2 p-6 text-center text-ui text-muted-foreground", fill && "h-full")}>
         <ShieldAlert className="size-5"/>
-        <p>This visual tried to open another page, so Carbon stopped it. Visuals run offline.</p>
+        <p>This visual tried to open another page, so Carbon stopped it.</p>
         <Button type="button" size="sm" variant="outline" onClick={onRerun}><RotateCcw/>Run again</Button>
       </div>
     );
@@ -225,7 +225,7 @@ function ArtifactFrame({ srcdoc, theme, label, fill, onEscape, onRerun }: {
       {(error !== null || blocked || link) && (
         <div role="status" aria-live="polite" className="border-t">
           {error !== null && <StatusLine tone="error">{error ? `The visual hit an error: ${error}` : "The visual hit a script error."}</StatusLine>}
-          {blocked && <StatusLine tone="info">Carbon blocked a request: visuals run offline.</StatusLine>}
+          {blocked && <StatusLine tone="info">Carbon blocked an external request.</StatusLine>}
           {link && <StatusLine tone="info">Links don't open from inside a visual.</StatusLine>}
         </div>
       )}

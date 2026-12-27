@@ -3139,6 +3139,7 @@ pub async fn copy_session_log(from: &str, to: &str, from_cwd: &str) -> Result<Ve
     let from_dir = attachments.join(from);
     let to_dir = attachments.join(to);
     copy_dir(&from_dir, &to_dir, true).await?;
+    crate::chat_artifacts::copy_for_fork(from, to, &events).await?;
 
     repoint_events(&mut events, to, &from_dir, &to_dir, from_cwd);
 

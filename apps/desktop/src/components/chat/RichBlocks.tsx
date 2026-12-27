@@ -107,8 +107,13 @@ export function drawMermaid(code: string, dark: boolean): Promise<string> {
   if (hit !== undefined) return Promise.resolve(hit);
   const run = queue.then(async () => {
     const mermaid = (await loadMermaid()).getMermaid({ theme: dark ? "dark" : "default" });
-    const { svg } = await mermaid.render(`carbon-mermaid-${++renders}`, code);
-    if (!svg) throw new Error("Mermaid drew nothing");
+    const { svg: markup } = await mermaid.render(`carbon-mermaid-${++renders}`, code);
+    // Mermaid emits HTML labels with <br> and named entities. An SVG image requires XML.
+    const template = document.createElement("template");
+    template.innerHTML = markup;
+    const diagram = template.content.querySelector("svg");
+    if (!diagram) throw new Error("Mermaid drew nothing");
+    const svg = new XMLSerializer().serializeToString(diagram).replaceAll("&nbsp;", "&#160;");
     drawn.set(key, svg);
     if (drawn.size > DRAWN_LIMIT) drawn.delete(drawn.keys().next().value!);
     return svg;

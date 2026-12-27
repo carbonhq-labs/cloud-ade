@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import guard from "./artifactGuard.js?raw";
 import { Window as HappyWindow } from "happy-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -46,8 +47,10 @@ describe("the frame document", () => {
     const runtime = doc.indexOf("<script>(");
     expect(csp).toBeGreaterThan(0);
     expect(csp).toBeLessThan(runtime);
-    expect(doc.indexOf(html)).toBeGreaterThan(runtime);
-    expect(doc.endsWith(html)).toBe(true);
+    expect(doc.indexOf(guard)).toBeGreaterThan(runtime);
+    expect(doc.indexOf("\\u003c!doctype html>")).toBeGreaterThan(doc.indexOf(guard));
+    expect(doc).not.toContain(html);
+    expect(doc.match(/<\/script>/g)).toHaveLength(1);
     expect(doc).toContain('<meta http-equiv="x-dns-prefetch-control" content="off">');
   });
 
@@ -56,8 +59,9 @@ describe("the frame document", () => {
     const parsed = new win.DOMParser().parseFromString(artifactDocument('<!doctype html><html lang="en"><head><title>T</title></head><body><p id="v">v</p></body></html>', theme), "text/html");
     const metas = [...parsed.head.querySelectorAll("meta[http-equiv]")];
     expect(metas[0].getAttribute("http-equiv")).toBe("Content-Security-Policy");
-    expect(parsed.documentElement.getAttribute("lang")).toBe("en");
-    expect(parsed.getElementById("v")?.parentElement?.localName).toBe("body");
+    expect(metas[1].getAttribute("content")).toContain("require-trusted-types-for");
+    expect(parsed.querySelector("script")?.textContent).toContain("\\u003chtml lang=");
+    expect(parsed.getElementById("v")).toBeNull();
     win.close();
   });
 
@@ -213,7 +217,13 @@ describe("the runtime inside the frame", () => {
   it("removes peer connections, which reach STUN hosts whatever the CSP says", () => {
     win = new HappyWindow();
     Object.assign(win, { RTCPeerConnection: class {}, webkitRTCPeerConnection: class {} });
-    artifactRuntime(win as never, theme, { postMessage: vi.fn() } as never);
+    const write = vi.spyOn(win.document, "write").mockImplementation(() => {});
+    const run = new Function("win", "html", `(${guard})(win, html)`);
+    run(win, '<LINK rel=preconnect><iframe srcdoc="nested"></iframe><meta http-equiv=refresh><p>Chart</p>');
+    expect(write.mock.calls[0][0]).toBe('<carbon-LINK rel=preconnect><carbon-iframe srcdoc="nested"></carbon-iframe><carbon-meta http-equiv=refresh><p>Chart</p>');
+    expect(win.document.createElement("iframe").localName).toBe("carbon-iframe");
+    expect(win.document.createElement("link").localName).toBe("carbon-link");
+    expect(win.document.createElement("canvas").localName).toBe("canvas");
     expect("RTCPeerConnection" in win).toBe(false);
     expect("webkitRTCPeerConnection" in win).toBe(false);
   });

@@ -1,3 +1,4 @@
+import guard from "./artifactGuard.js?raw";
 import policy from "./artifactPolicy.txt?raw";
 import baseStyle from "./artifactBase.css?raw";
 import type { ArtifactTheme } from "./htmlArtifactTheme";
@@ -49,15 +50,6 @@ export function artifactRuntime(win: Window, theme: unknown, host: Window = win.
     const data = event.data;
     if (host !== win && event.source === host && data && data.carbonArtifact === true && data.type === "theme") paint(data.theme);
   });
-
-  // A peer connection reaches any STUN host whatever the CSP says.
-  for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection"]) {
-    try {
-      Reflect.deleteProperty(win, name);
-    } catch {
-      // Not configurable in this engine; the CSP still covers every other channel.
-    }
-  }
 
   // A link would navigate the frame away from its CSP. `#id` resolves against the app's URL
   // inside `srcdoc`, so even a fragment link is scrolled here rather than followed.
@@ -119,6 +111,7 @@ export function artifactRuntime(win: Window, theme: unknown, host: Window = win.
 }
 
 const json = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");
+const GUARD = "(" + guard + ")";
 const RUNTIME = "(" + artifactRuntime.toString().replace(/<\/script/gi, "<\\/script") + ")";
 
 /**
@@ -130,11 +123,11 @@ export function artifactDocument(html: string, theme: ArtifactTheme): string {
   return (
     '<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">' +
     `<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}">` +
+    '<meta http-equiv="Content-Security-Policy" content="require-trusted-types-for \'script\'; trusted-types default">' +
     '<meta http-equiv="x-dns-prefetch-control" content="off">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
     "<style>" + baseStyle + "</style>" +
-    "<script>" + RUNTIME + "(window," + json(theme) + ");</script>" +
-    html
+    "<script>" + RUNTIME + "(window," + json(theme) + ");" + GUARD + "(window," + json(html) + ");</script>"
   );
 }
 
