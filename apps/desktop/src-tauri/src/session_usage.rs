@@ -75,8 +75,8 @@ struct Reading {
 }
 
 /// Input not read from cache, output, cache reads, and how much of the first was
-/// written to the cache. Two totals are compared without the last, since Carbon
-/// logged writes as plain input before it told them apart.
+/// written to the cache. Two totals are compared without the last, since
+/// Carbon's log of a Codex turn has writes as plain input.
 pub(crate) type Figures = [u64; 4];
 
 fn same(a: Figures, b: Figures) -> bool {

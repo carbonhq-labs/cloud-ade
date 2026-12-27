@@ -232,9 +232,14 @@ impl Tally {
     /// its newest spending back.
     fn past(&self, logged: Figures) -> Tally {
         let [fresh, output, reads, writes] = self.total_split.map(figures).unwrap_or_default();
-        let fresh = fresh.saturating_sub(logged[0]);
-        let writes = writes.saturating_sub(logged[3]).min(fresh);
-        let mut left: Split = [fresh - writes, output.saturating_sub(logged[1]), reads.saturating_sub(logged[2]), writes, 0];
+        // Input and cache writes together, as most logs have them. Told apart
+        // first, writes the log held as input would be taken from an older day.
+        let mut left: Figures = [
+            fresh.saturating_sub(logged[0]),
+            output.saturating_sub(logged[1]),
+            reads.saturating_sub(logged[2]),
+            writes.saturating_sub(logged[3]),
+        ];
         let mut spent: Vec<(i64, bool, &String, &String, Split)> = Vec::new();
         for (cwd, models) in self.detail.iter().flatten() {
             for (model, quarters) in models {
@@ -246,8 +251,11 @@ impl Tally {
         spent.sort_by(|a, b| b.cmp(a));
         let mut past = Tally { starter: self.starter, detail: Some(Detail::default()), ..Tally::default() };
         for (quarter, _, cwd, model, split) in spent {
-            let taken: Split = std::array::from_fn(|i| split[i].min(left[i]));
-            left.iter_mut().zip(taken).for_each(|(left, taken)| *left -= taken);
+            let [input, output, reads, writes, _] = split;
+            let fresh = (input + writes).min(left[0]);
+            let written = writes.min(left[3]).min(fresh).max(fresh.saturating_sub(input));
+            let taken = [fresh - written, output.min(left[1]), reads.min(left[2]), written, 0];
+            left = [left[0] - fresh, left[1] - taken[1], left[2] - taken[2], left[3].saturating_sub(written)];
             past.count(cwd.clone(), model.clone(), quarter, taken, taken.iter().sum());
         }
         past
@@ -1494,6 +1502,13 @@ mod tests {
         assert_eq!((past["/p"]["astra"][&41], past["/p"]["sol"][&41]), ([10, 2, 0, 10, 0], [10, 1, 0, 0, 0]));
         let past = tally.past([75, 8, 0, 5]).detail.unwrap();
         assert_eq!((past["/p"]["astra"][&41], past["/p"]["sol"][&41]), ([0, 0, 0, 5, 0], [0; 5]));
+
+        // Writes the log held as input stay on the day they were spent.
+        let mut tally = Tally { total_split: Some([45, 15, 0, 20, 0]), ..Tally::default() };
+        tally.count("/p".into(), "sol".into(), 95, [20, 10, 0, 20, 0], 50);
+        tally.count("/p".into(), "sol".into(), 96, [25, 5, 0, 0, 0], 30);
+        let past = tally.past([40, 10, 0, 0]).detail.unwrap();
+        assert_eq!((past["/p"]["sol"][&95], past["/p"]["sol"][&96]), ([0; 5], [25, 5, 0, 0, 0]));
     }
 
     #[test]
