@@ -1,6 +1,6 @@
 [package]
 name = "carbon"
-version = "0.1.7"
+version = "0.1.8"
 edition = "2021"
 license-file = "../../LICENSE"
 description = "Run and manage Carbon sessions from the command line."
