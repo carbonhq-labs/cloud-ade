@@ -1733,7 +1733,7 @@ async fn dispatch_core(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<
         set_auto_continue(session_id: String, on: bool) => crate::auto_continue::set_auto_continue(session_id, on, sink).await;
         list_session_index_items(archived: bool) => store::list_session_index_items(archived).await;
         profile_usage() => crate::profile_usage::profile_usage().await;
-        session_usage(since: i64) => crate::session_usage::session_usage(since).await;
+        session_usage(since: i64, after: Option<String>) => crate::session_usage::session_usage(since, after).await;
         local_activity() => crate::organization_activity::local_activity().await;
         activity_pulls(repo: String) => crate::organization_activity::activity_pulls(repo).await;
         token_activity() => crate::token_ledger::token_activity().await;

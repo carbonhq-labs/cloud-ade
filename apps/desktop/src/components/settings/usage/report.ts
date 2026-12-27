@@ -8,14 +8,14 @@ export type Session = {
   id: string; title: string; model: string; deleted?: boolean;
   turns: { at: number; harness: string; usage: TurnUsage }[];
 };
-/// What one agent spent in one folder outside Carbon's own threads. Each hour counts from the epoch, and its last
-/// figure is tokens the record never split by kind. An empty model was not recorded.
+/// What one agent spent in one folder outside Carbon's own threads. Each quarter hour counts from the epoch, and the
+/// last figure is tokens the record never split by kind. An empty model was not recorded.
 export type OutsideRuns = {
   harness: Harness; cwd: string;
-  /// Carbon's own are threads it no longer lists, deleted or from another build, and Codex subagents, whose tokens
-  /// their session's log leaves out.
+  /// Carbon's own are threads it deleted before it kept their usage or ran before it counted, and Codex subagents,
+  /// whose tokens their session's log leaves out.
   starter: "other" | "carbon" | "carbonSubagent";
-  hours: [hour: number, model: string, input: number, output: number, cached: number, writes: number, unsplit: number][];
+  spent: [quarter: number, model: string, input: number, output: number, cached: number, writes: number, unsplit: number][];
 };
 export type Interval = {
   period?: number; machine?: string; creator: string; size: string; kind: string; started: number; seconds: number; weight: number;
@@ -30,10 +30,12 @@ type Entry = Amount & {
   model?: string; size?: string; kind?: string; input?: number; output?: number; writes?: number; unsplit?: number;
 };
 
-export const day = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
+export const day = (ms: number) => shift(ms, 0);
+/// The start of the day `days` away. Built from the calendar, never moved along it: where the clocks go forward at
+/// midnight a day starts at 01:00, and a date carried on from there keeps that hour.
 export function shift(ms: number, days: number) {
   const d = new Date(ms);
-  return d.setDate(d.getDate() + days);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime();
 }
 const empty = (): Amount => ({ minutes: 0, usd: 0, tokens: 0, cached: 0, unpriced: false });
 const sourceOf = (m: Machine): Source => usesSubscription(m) ? "Subscription" :
@@ -59,7 +61,7 @@ export function sessionEntries(session: Session, since: number, machine?: Machin
 /// One row per agent and project: a worktree belongs to the project it was cut from.
 export function outsideThread({ harness, starter, cwd }: OutsideRuns) {
   const folder = cwd.replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/, "");
-  const agent = AGENT_NAMES[harness] + { other: "", carbon: " (unlisted threads)", carbonSubagent: " subagents" }[starter];
+  const agent = AGENT_NAMES[harness] + { other: "", carbon: " (earlier threads)", carbonSubagent: " subagents" }[starter];
   return { id: ["outside", agent, folder].join(":"), title: (basename(folder) || "Unknown folder") + " · " + agent };
 }
 
@@ -67,8 +69,8 @@ export function outsideEntries(runs: OutsideRuns) {
   const entries: Entry[] = [];
   const shared = { minutes: 0, thread: outsideThread(runs).id, owner: "", privacy: "Private",
     source: runs.starter === "other" ? "Outside Carbon" as const : "Local" as const };
-  for (const [hour, model, inputTokens, outputTokens, cachedInputTokens, cacheWriteTokens, unsplit] of runs.hours) {
-    const at = hour * 3600000;
+  for (const [quarter, model, inputTokens, outputTokens, cachedInputTokens, cacheWriteTokens, unsplit] of runs.spent) {
+    const at = quarter * 900000;
     if (unsplit) entries.push({ ...empty(), ...shared, at, model: model || "Unknown model", tokens: unsplit, unsplit, unpriced: true });
     const counts = { model, inputTokens, outputTokens, cachedInputTokens, cacheWriteTokens, costUsd: null };
     usageSpend(model, [{ at, harness: runs.harness, usage: { ...counts, perModel: [] } }], part => {
@@ -121,14 +123,10 @@ function groups(row: Entry, group: Group): [string, Amount][] {
 }
 
 /// The bar a moment falls in, by its first day. Weeks start on Monday.
-function barOf(ms: number, unit: Unit) {
-  const d = new Date(day(ms));
-  if (unit === "week") return shift(d.getTime(), -((d.getDay() + 6) % 7));
-  return unit === "month" ? d.setDate(1) : d.getTime();
-}
-function nextBar(ms: number, unit: Unit) {
-  const d = new Date(barOf(ms, unit));
-  return unit === "month" ? d.setMonth(d.getMonth() + 1) : shift(d.getTime(), unit === "week" ? 7 : 1);
+function barOf(ms: number, unit: Unit, ahead = 0) {
+  const d = new Date(ms);
+  if (unit === "month") return new Date(d.getFullYear(), d.getMonth() + ahead).getTime();
+  return unit === "week" ? shift(ms, ahead * 7 - (d.getDay() + 6) % 7) : shift(ms, ahead);
 }
 
 export function report(entries: Entry[], start: number, now: number, source: string, metric: Metric, group: Group) {
@@ -141,7 +139,7 @@ export function report(entries: Entry[], start: number, now: number, source: str
   const threads = new Map<string, Amount & { last: number; owner: string; source: Source }>();
   const members = new Map<string, Amount & { threads: Set<string> }>();
   let unsplit = false;
-  for (let d = first; d <= now; d = nextBar(d, unit)) bars.set(d, new Map());
+  for (let d = first; d <= now; d = barOf(d, unit, 1)) bars.set(d, new Map());
   for (const row of entries) {
     if (row.at < start || row.at > now) continue;
     if (source !== "All sources" && source !== row.source && !(source === "Cloud" && row.source !== "Local" && row.source !== "Outside Carbon")) continue;

@@ -2,6 +2,7 @@
 import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
+import { setAgentRecords } from "@/lib/agentRecords";
 import * as transport from "@/lib/transport";
 import * as cloud from "@/lib/workspaceCloud";
 import * as flow from "@/components/cloud/PrivateWorkflow";
@@ -133,7 +134,7 @@ it("combines local and authorized Cloud readings without sending local details",
   request.mockResolvedValueOnce([{ machine: "task", creator: "owner", size: "small", kind: "task",
     started: w.period, seconds: 60, weight: 1 }]).mockResolvedValueOnce({ spend: { model, turns: [{ at, ...usage }] } });
   await render("workspaceUsage");
-  expect(invoke).toHaveBeenCalledWith("session_usage", { since: w.period * 1000 }, transport.LOCAL);
+  expect(invoke).toHaveBeenCalledWith("session_usage", { since: w.period * 1000, after: "" }, transport.LOCAL);
   expect(request.mock.calls).toEqual([
     ["usage", { workspace: "org" }],
     ["desktop/read", { workspace: "org", id: "task", project: "project", usageOnly: true }],
@@ -216,9 +217,9 @@ it("asks for earlier billing periods only of a Cloud that has them, and never co
 it("marks runs outside Carbon, and says what is missing while they are not read", async () => {
   const { render, account } = fixture();
   account.mockReturnValue({ hasSession: false, ready: true, signup: null, overview: undefined, w: undefined, plan: undefined });
-  const hour = Math.floor(Date.now() / 3600000);
+  const quarter = Math.floor(Date.now() / 900000);
   const invoke = local([], { readsAgentRecords: true, runs: [{ harness: "claude_code", starter: "other", cwd: "/code/shop/.claude/worktrees/a",
-    hours: [[hour, "claude-opus-5-5", 1000000, 0, 0, 0, 0], [hour, "", 0, 0, 0, 0, 2000]] }] });
+    spent: [[quarter, "claude-opus-5-5", 1000000, 0, 0, 0, 0], [quarter, "", 0, 0, 0, 0, 2000]] }] });
   await render("workspaceUsage");
   expect(text()).toContain("shop · Claude Code");
   expect(text()).toContain("Outside Carbon$4.00+");
@@ -231,6 +232,51 @@ it("marks runs outside Carbon, and says what is missing while they are not read"
   await render("workspaceIssues");
   await render("workspaceUsage");
   expect(text()).toContain("once Carbon’s background server restarts");
+});
+
+it("drops outside runs, their filter and a late answer once the reader says no", async () => {
+  const { render, account } = fixture();
+  account.mockReturnValue({ hasSession: false, ready: true, signup: null, overview: undefined, w: undefined, plan: undefined });
+  const now = Date.now();
+  const counted = { readsAgentRecords: true, runs: [{ harness: "claude_code", starter: "other", cwd: "/code/shop", spent: [[Math.floor(now / 900000), "", 0, 0, 0, 0, 2000]] }] };
+  const rows = [{ id: "local", title: "Device only", model: "gpt-6.1-sol", turns: [{ at: now - 1000, harness: "codex", usage: { model: "gpt-6.1-sol", inputTokens: 500, outputTokens: 0 } }] }];
+  const invoke = local(rows, counted);
+  await render("workspaceUsage");
+  await pick("Source", "Outside Carbon");
+  expect(text()).not.toContain("Device only");
+
+  let late = (_: unknown) => {};
+  invoke.mockImplementation(async cmd => cmd === "session_usage" ? rows : cmd === "outside_usage" ? new Promise(resolve => { late = resolve; }) : []);
+  await act(async () => { await setAgentRecords(true, []); });
+  invoke.mockImplementation(async cmd => cmd === "session_usage" ? rows : cmd === "outside_usage" ? { readsAgentRecords: false, runs: [] } : []);
+  await act(async () => { await setAgentRecords(false, []); });
+  await act(async () => late(counted));
+  expect(text()).not.toContain("shop · Claude Code");
+  expect(text()).toContain("Device only");
+});
+
+it("reads local usage a page at a time and keeps what it has when a page fails", async () => {
+  const { render, account } = fixture();
+  account.mockReturnValue({ hasSession: false, ready: true, signup: null, overview: undefined, w: undefined, plan: undefined });
+  const row = (id: string, inputTokens: number) => ({ id, title: "Thread " + id, model: "gpt-6.1-sol",
+    turns: [{ at: Date.now() - 1000, harness: "codex", usage: { model: "gpt-6.1-sol", inputTokens, outputTokens: 0 } }] });
+  let broken = false;
+  const invoke = local();
+  invoke.mockImplementation(async (cmd, args) => {
+    if (cmd === "outside_usage") return nothingOutside;
+    if (cmd !== "session_usage") return [];
+    if ((args as { after: string }).after === "") return { rows: [row("a", broken ? 700 : 100)], next: "a" };
+    if (broken) throw "Reply exceeds the available stream budget.";
+    return { rows: [row("b", 200)], next: null };
+  });
+  await render("workspaceUsage");
+  expect(text()).toContain("Thread a");
+  expect(text()).toContain("Thread b");
+  broken = true;
+  await pick("Date range", "Last 90 days");
+  expect(text()).toContain("Some local session usage couldn’t be loaded.");
+  expect(text()).toContain("Thread b");
+  expect(text()).toContain("900");
 });
 
 it("shows only accessible activity and loads usage on request without showing messages", async () => {

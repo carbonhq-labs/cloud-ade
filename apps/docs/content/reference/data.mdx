@@ -70,7 +70,7 @@ Deleting a session removes, from the machine that owns it:
 - its worktree and the worktree's branch, if it had one,
 - any hidden sessions it started that only appear in its crew.
 
-Its dates, models and token counts stay in `deleted-usage.jsonl`, and Settings → Usage shows them as **Deleted thread**. Delete that file to forget them.
+Its dates, models and token counts stay in `deleted-usage.jsonl`, and Settings → Usage shows them as **Deleted thread**. Delete that file to forget them. If you let Carbon count runs outside it, tokens from the agents' own records can then appear under the folder's name. Turn that off in **Settings → Accounts** to forget those too.
 
 It does not remove the agent's own record of the conversation. Claude Code, Codex, fx, Mistral Vibe and Grok Build keep their own transcripts in their own folders (below). A pushed branch and any pull request stay on GitHub.
 

@@ -187,7 +187,7 @@ function Dashboard({ w, overview, plan }: Props & { plan?: Plan }) {
   const { data, loading, outside, counting } = useUsage(w, overview, revision, oldest);
   const [metric, setMetric] = useState<Metric>(plan ? "minutes" : "usd");
   const [group, setGroup] = useState<Group>(plan ? "Machines" : "Models");
-  const [source, setSource] = useState("All sources");
+  const [picked, setSource] = useState("All sources");
   const now = data?.now ?? Date.now();
   const since = data?.since ?? oldest;
   const size = (id: string) => {
@@ -221,8 +221,11 @@ function Dashboard({ w, overview, plan }: Props & { plan?: Plan }) {
   const from = Math.max(since, startOf(period, now, w));
   const start = period === "All time" ? entries.reduce((first, row) => row.at >= from ? Math.min(first, row.at) : first, now) : from;
   const range = day(start) === day(now) ? date(now) : date(start) + " – " + date(now);
-  const result = useMemo(() => report(entries, start, now, source, metric, group), [entries, start, now, source, metric, group]);
   const hasOutside = entries.some(row => row.source === "Outside Carbon");
+  const sources = ["All sources", "Local", ...hasOutside ? ["Outside Carbon"] : [], ...w ? ["Cloud", "Subscription", "API key"] : []];
+  // A refresh can take the picked source away, and its filter with it.
+  const source = sources.includes(picked) ? picked : "All sources";
+  const result = useMemo(() => report(entries, start, now, source, metric, group), [entries, start, now, source, metric, group]);
   const groups = (m: Metric): Group[] => [
     "Total", ...m === "minutes" ? ["Machines", "Type"] as const : ["Models"] as const,
     ...plan ? ["Members", "Private work"] as const : [], ...m === "tokens" ? ["Token type"] as const : [],
@@ -254,7 +257,7 @@ function Dashboard({ w, overview, plan }: Props & { plan?: Plan }) {
           <Filter label="Date range" value={period} change={pick}
             values={[...w?.period ? ["Current period" as const] : [], "Today", "Last 7 days", "Last 30 days", "Last 90 days", "Last 12 months", "All time"]} />
           {(w || hasOutside) && <Filter label="Source" value={source}
-            values={["All sources", "Local", ...hasOutside ? ["Outside Carbon"] : [], ...w ? ["Cloud", "Subscription", "API key"] : []]}
+            values={sources}
             change={v => { setSource(v); if ((v === "Local" || v === "Outside Carbon") && metric === "minutes") select("usd"); }} />}
         </div>
       </header>

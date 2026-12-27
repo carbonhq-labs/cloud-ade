@@ -72,9 +72,9 @@ it("draws weeks and months on long ranges without losing or moving a token", () 
 });
 
 it("prices outside runs by model and keeps tokens of no known model unpriced", () => {
-  const hour = midnight / 3600000;
-  const runs = { harness: "codex" as const, starter: "other" as const, cwd: "/code/app", hours: [
-    [hour, model, 100000, 1000, 500000, 0, 0], [hour, "", 0, 0, 0, 0, 7000],
+  const quarter = midnight / 900000;
+  const runs = { harness: "codex" as const, starter: "other" as const, cwd: "/code/app", spent: [
+    [quarter, model, 100000, 1000, 500000, 0, 0], [quarter, "", 0, 0, 0, 0, 7000],
   ] as [number, string, number, number, number, number, number][] };
   const data = report(outsideEntries(runs), midnight, end, "Outside Carbon", "tokens", "Token type");
   expect(data.total).toMatchObject({ tokens: 608000, unpriced: true });
@@ -84,4 +84,25 @@ it("prices outside runs by model and keeps tokens of no known model unpriced", (
   expect(report(outsideEntries(runs), midnight, end, "Local", "tokens", "Total").total.tokens).toBe(0);
   expect(report(outsideEntries(runs), midnight, end, "Cloud", "tokens", "Total").total.tokens).toBe(0);
   expect(report(outsideEntries({ ...runs, starter: "carbonSubagent" }), midnight, end, "Local", "tokens", "Total").total.tokens).toBe(608000);
+});
+
+it("keeps every token where a day, week or month starts at 01:00", () => {
+  const zone = process.env.TZ;
+  // Clocks went forward at midnight on October 1, 2023, which was also a Sunday and a month's first day.
+  process.env.TZ = "America/Asuncion";
+  try {
+    const at = (month: number, date: number) => new Date(2023, month, date, 12).getTime();
+    expect(new Date(day(at(9, 1))).getHours()).toBe(1);
+    expect(new Date(shift(day(at(9, 1)), 1)).getHours()).toBe(0);
+    const spent = [at(8, 30), at(9, 1), at(9, 2), at(10, 1), at(10, 20)];
+    const entries = sessionEntries({ ...session, turns: spent.map((time, i) => turn(time, 100 * (i + 1))) }, 1);
+    for (const [start, unit] of [[at(9, 1), "week"], [at(9, 10), "day"], [new Date(2023, 0, 5).getTime(), "month"]] as const) {
+      const data = report(entries, start, at(10, 22), "All sources", "tokens", "Total");
+      expect(data.unit).toBe(unit);
+      expect(data.bars.reduce((sum, [, bar]) => sum + (bar.get("All") ?? 0), 0)).toBe(data.total.tokens);
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
 });

@@ -27,11 +27,11 @@ const sessions = Array.from({ length: 160 }, (_, i) => {
     turns: [0, 1, 2].map(n => ({ at: at - n * HOUR, harness: model.startsWith("gpt") ? "codex" : "claude_code", usage: { model,
       inputTokens: Math.round(random(i + n) * 900_000), outputTokens: Math.round(random(i * 2 + n) * 90_000), cachedInputTokens: Math.round(random(i * 3 + n) * 9_000_000) } })).reverse() };
 });
-const hour = Math.floor(now / HOUR);
+const quarter = Math.floor(now / HOUR * 4);
 const runs = [
-  { harness: "claude_code", starter: "other", cwd: "/code/shop/.claude/worktrees/brisk-fern", hours: Array.from({ length: 90 }, (_, i) =>
-    i < 60 ? [hour - i * 100, models[i % 2], 200_000, 40_000, 3_000_000, 100_000, 0] : [hour - i * 100, "", 0, 0, 0, 0, 4_000_000]) },
-  { harness: "codex", starter: "carbonSubagent", cwd: "/code/shop", hours: [[hour - 30, "gpt-6.1-sol", 300_000, 20_000, 900_000, 0, 0]] },
+  { harness: "claude_code", starter: "other", cwd: "/code/shop/.claude/worktrees/brisk-fern", spent: Array.from({ length: 90 }, (_, i) =>
+    i < 60 ? [quarter - i * 400, models[i % 2], 200_000, 40_000, 3_000_000, 100_000, 0] : [quarter - i * 400, "", 0, 0, 0, 0, 4_000_000]) },
+  { harness: "codex", starter: "carbonSubagent", cwd: "/code/shop", spent: [[quarter - 120, "gpt-6.1-sol", 300_000, 20_000, 900_000, 0, 0]] },
 ];
 
 Object.assign(window, { __TAURI_INTERNALS__: {

@@ -67,8 +67,8 @@ test("usage-only snapshots retain dated readings once across overlapping pages a
   const store = { run(_, id, bytes) { payload = bytes; }, one() { return { payload }; } };
   const chats = splitChats(store, randomBytes(32));
   const now = Date.now();
-  // The oldest is past any one billing period, and still counts.
-  const turns = Array.from({ length: 42 }, (_, seq) => ({ ...usage, seq, at: now - (seq ? (42 - seq) * 1000 : 90 * 86400000) }));
+  // The two oldest are past any one billing period, and both still count.
+  const turns = Array.from({ length: 42 }, (_, seq) => ({ ...usage, seq, at: now - (seq > 1 ? (42 - seq) * 1000 : (90 - seq) * 86400000) }));
   for (const page of [turns.slice(0, 30), turns.slice(12)]) {
     await chats.save(machine, { session: "main", messages: [{ role: "user", text: "private" }], spend: { model: "opus", turns: page, partial: page[0].seq > 0 } });
   }

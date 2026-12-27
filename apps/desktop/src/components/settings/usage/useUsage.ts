@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import type { TurnUsage } from "@/lib/apiCost";
+import { useAgentRecordsVersion } from "@/lib/agentRecords";
 import { invoke, LOCAL } from "@/lib/transport";
 import { isCloudConversation, request, type Machine, type Overview, type Workspace } from "@/lib/workspaceCloud";
 import type { Interval, OutsideRuns, Session } from "./report";
@@ -13,6 +14,25 @@ type Data = {
 
 export function visibleMachines(w?: Workspace, overview?: Overview) {
   return w?.machines.filter(m => isCloudConversation(m, overview, w) || (!overview?.privateTasks && m.kind === "atom")) ?? [];
+}
+
+type Page = Session[] | { rows: Session[]; next: string | null };
+
+/// Years of turns come a page at a time. A server from before pages answers with all of them.
+async function localUsage(since: number, cancelled: () => boolean) {
+  const sessions: Session[] = [];
+  let after: string | null = "";
+  try {
+    while (after !== null && !cancelled()) {
+      const page: Page = await invoke<Page>("session_usage", { since, after }, LOCAL);
+      const whole = Array.isArray(page);
+      sessions.push(...whole ? page : page.rows);
+      after = whole ? null : page.next;
+    }
+    return { sessions, failed: false };
+  } catch {
+    return { sessions, failed: true };
+  }
 }
 
 async function taskUsage(w: Workspace, split: boolean, machines: Machine[], cancelled: () => boolean) {
@@ -50,9 +70,12 @@ export function useUsage(w: Workspace | undefined, overview: Overview | undefine
     setLoading(true);
     setCounting(true);
     const split = !!(overview?.sandbox || overview?.hosted);
-    const local = invoke<Session[]>("session_usage", { since }, LOCAL).catch(() => {
-      notes.push("Local session usage is unavailable.");
-      return [];
+    const local = localUsage(since, cancelled).then(({ sessions, failed }) => {
+      if (!failed) return sessions;
+      const read = new Set(sessions.map(session => session.id));
+      const kept = [...sessions, ...data?.local.filter(session => !read.has(session.id)) ?? []];
+      notes.push(kept.length ? "Some local session usage couldn’t be loaded." : "Local session usage is unavailable.");
+      return kept;
     });
     void invoke<Outside>("outside_usage", { since }, LOCAL).catch(error => String(error).includes("unknown command")
       ? "Runs outside Carbon appear once Carbon’s background server restarts." : "Usage outside Carbon is unavailable.",
@@ -75,14 +98,16 @@ export function useUsage(w: Workspace | undefined, overview: Overview | undefine
       if (tasks.missing) notes.push("Some Cloud tasks have incomplete usage history.");
       if (w && !split && machines.length) notes.push("Cloud model totals cover the latest 30 turns on running machines.");
       if (w?.plan && !w.period) notes.push("Update Carbon Cloud for dated task usage.");
-      setData({ local: sessions ?? [], cloud: tasks.sessions, intervals: rows, notes, now, since });
+      setData({ local: sessions, cloud: tasks.sessions, intervals: rows, notes, now, since });
       setLoading(false);
     });
   });
+  // A no to reading the agents' records must also drop an answer still on its way.
+  const consent = useAgentRecordsVersion();
   useEffect(() => {
     let cancelled = false;
     load(() => cancelled);
     return () => { cancelled = true; };
-  }, [revision, since]);
+  }, [revision, since, consent]);
   return { data, loading, outside, counting };
 }
