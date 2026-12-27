@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // @ts-expect-error The agent bundle's entry has no types.
-import { render, run, runUnmeasured } from "./agentCommands.js";
+import { render, run, runInChromium, runUnmeasured } from "./agentCommands.js";
 import { canvasContent, newEffect, newLayer, type Document, type Layer } from "./document";
 import { heldStart, withStartsHeld, type Sizes } from "./textStart";
 
@@ -119,6 +119,30 @@ describe("on a page that lays text out", () => {
   const agent = (doc: Document, args: object, group = "layer") => [canvasContent(doc), JSON.stringify({ group, args }), "", [800, 600]] as const;
   const left = (reply: string) => (JSON.parse(JSON.parse(reply).content) as Document).elements.find((l) => l.id === "text")!;
 
+  it("skips board setup for a rename in Chromium, but measures a final text edit in the same pass", async () => {
+    const doc = make(text({ rotate: "180deg" }));
+    const rename = { op: "rename", id: "text", name: "Title" };
+    const before = document.body.childElementCount;
+    expect(left(await runInChromium(...agent(doc, rename))).name).toBe("Title");
+    expect(document.body.childElementCount).toBe(before);
+
+    const edits = [rename, { op: "text", id: "text", text: "Hello there" }].map(args => ({ command: { group: "layer", args } }));
+    const command = JSON.stringify({ group: "batch", args: { edits } });
+    const now = left(await runInChromium(canvasContent(doc), command, '["",""]', [800, 600]));
+    expect(now).toMatchObject({ name: "Title", text: "Hello there" });
+    near(drawn(now, 0), drawn(doc.elements[0], 0));
+  });
+
+  it("measures a font size applied by a token in Chromium", async () => {
+    const doc = make(text({ rotate: "180deg" }));
+    doc.tokens.push({ id: "size", kind: "Font size", name: "Size", value: "32px" });
+    const args = agent(doc, { op: "apply", id: "size", layer: "text", property: "fontSize" }, "token");
+    expect(JSON.parse(run(...args)).measure).toBe(true);
+    const now = left(await runInChromium(...args));
+    expect(now.style.fontSize).toBe("@size");
+    near(drawn({ ...now, style: { ...now.style, fontSize: "32px" } }, 0), drawn(doc.elements[0], 0));
+  });
+
   it.each([
     ["text", { op: "text", id: "text", text: "Hello there" }],
     ["a styled range", { op: "text-range", id: "text", start: 0, end: 5, style: '{"fontSize":"20px"}' }],
@@ -126,7 +150,7 @@ describe("on a page that lays text out", () => {
   ])("holds the start through an agent's %s, and asks for a browser where there is none", async (_, args) => {
     const doc = make(text({ rotate: "180deg" }));
     expect(JSON.parse(run(...agent(doc, args)))).toEqual({ data: null, measure: true });
-    const now = left(await render(...agent(doc, args)));
+    const now = left(await runInChromium(...agent(doc, args)));
     if (args.op !== "text-range") near(drawn(now, 0), drawn(doc.elements[0], 0));
     // Level text never leaves the server's own engine.
     expect(JSON.parse(run(...agent(make(text()), args))).content).toBeTruthy();

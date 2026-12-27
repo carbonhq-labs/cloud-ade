@@ -34388,10 +34388,14 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		"style",
 		"sizing"
 	]);
-	/** The rotated or flipped texts a command can resize, which it then has to put back. The server's `may_need_renderer` lists the same commands. */
-	function textsSized(doc, { group, args: a }) {
-		const ids = group === "layer" && sizesText.has(a.op) ? [a.id, ...a.also ?? []] : group === "token" && a.op === "apply" ? [a.layer] : [];
-		return doc.elements.filter((l) => ids.includes(l.id) && isTurnedText(l));
+	function textTargets({ group, args }) {
+		if (group === "layer" && sizesText.has(args.op)) return [args.id, ...args.also ?? []];
+		if (group === "token" && args.op === "apply") return [args.layer];
+		return null;
+	}
+	function textsSized(doc, command) {
+		const ids = textTargets(command);
+		return ids ? doc.elements.filter((l) => ids.includes(l.id) && isTurnedText(l)) : [];
 	}
 	/**
 	* `apply`, with the start of each text it resized left where it was, or a note of those it couldn't
@@ -34694,7 +34698,6 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	}
 	function runSound(raw, command, input, unmeasured) {
 		const doc = readDocument(raw);
-		command = JSON.parse(command);
 		const one = (doc, command, input) => {
 			return withLocks(lockedIn(doc, command), applyHeld(doc, command, input, null, unmeasured === true));
 		};
@@ -34804,7 +34807,8 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		return reply instanceof Promise ? reply.then(said) : said(reply);
 	}
 	/** Answers `measure` alone where an edit needs the board, for the server to ask `render` instead. */
-	function run(raw, ...rest) {
+	var run = (raw, command, input) => runCommand(raw, JSON.parse(command), input);
+	function runCommand(raw, ...rest) {
 		try {
 			try {
 				return runSound(raw, ...rest);
@@ -34820,8 +34824,13 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 		}
 	}
 	/** `run` where there is no browser to ask: a rotated text is edited all the same, and turns about its new center. */
-	var runUnmeasured = (raw, command, input) => run(raw, command, input, true);
-	async function render(raw, ...rest) {
+	var runUnmeasured = (raw, command, input) => runCommand(raw, JSON.parse(command), input, true);
+	function runInChromium(raw, command, input, ...board) {
+		const parsed = JSON.parse(command);
+		return (parsed.group === "batch" ? parsed.args.edits.some((edit) => textTargets(edit.command)) : textTargets(parsed)) ? renderCommand(raw, parsed, input, ...board) : runCommand(raw, parsed, input);
+	}
+	var render = (raw, command, ...rest) => renderCommand(raw, JSON.parse(command), ...rest);
+	async function renderCommand(raw, ...rest) {
 		try {
 			try {
 				return await renderSound(raw, ...rest);
@@ -34834,7 +34843,6 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	}
 	async function renderSound(raw, command, input, size, location, font) {
 		const doc = readDocument(raw);
-		command = JSON.parse(command);
 		const { group, args } = command;
 		const fonts = document.createElement("style");
 		fonts.textContent = carbon_sans_default + geist_default + geist_mono_default;
@@ -34873,6 +34881,7 @@ ${namesToRegister.map(({ variableName, uniqueLocalName }) => `  reactHotLoader.r
 	exports.merge = merge;
 	exports.render = render;
 	exports.run = run;
+	exports.runInChromium = runInChromium;
 	exports.runUnmeasured = runUnmeasured;
 	return exports;
 })({});

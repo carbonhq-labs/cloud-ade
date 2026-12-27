@@ -239,10 +239,15 @@ function moveTo(doc, a, board) {
 }
 
 const sizesText = new Set(["text", "styled-text", "text-range", "style", "sizing"]);
-/** The rotated or flipped texts a command can resize, which it then has to put back. The server's `may_need_renderer` lists the same commands. */
-function textsSized(doc, { group, args: a }) {
-  const ids = group === "layer" && sizesText.has(a.op) ? [a.id, ...(a.also ?? [])] : group === "token" && a.op === "apply" ? [a.layer] : [];
-  return doc.elements.filter(l => ids.includes(l.id) && isTurnedText(l));
+function textTargets({ group, args }) {
+  if (group === "layer" && sizesText.has(args.op)) return [args.id, ...(args.also ?? [])];
+  if (group === "token" && args.op === "apply") return [args.layer];
+  return null;
+}
+
+function textsSized(doc, command) {
+  const ids = textTargets(command);
+  return ids ? doc.elements.filter(l => ids.includes(l.id) && isTurnedText(l)) : [];
 }
 
 /**
@@ -430,7 +435,6 @@ function apply(doc, command, input, board) {
 
 function runSound(raw, command, input, unmeasured) {
   const doc = readDocument(raw);
-  command = JSON.parse(command);
   const one = (doc, command, input) => {
     const locked = lockedIn(doc, command);
     return withLocks(locked, applyHeld(doc, command, input, null, unmeasured === true));
@@ -526,7 +530,9 @@ function retry(error, raw, attempt) {
 }
 
 /** Answers `measure` alone where an edit needs the board, for the server to ask `render` instead. */
-export function run(raw, ...rest) {
+export const run = (raw, command, input) => runCommand(raw, JSON.parse(command), input);
+
+function runCommand(raw, ...rest) {
   try {
     try {
       return runSound(raw, ...rest);
@@ -540,9 +546,18 @@ export function run(raw, ...rest) {
 }
 
 /** `run` where there is no browser to ask: a rotated text is edited all the same, and turns about its new center. */
-export const runUnmeasured = (raw, command, input) => run(raw, command, input, true);
+export const runUnmeasured = (raw, command, input) => runCommand(raw, JSON.parse(command), input, true);
 
-export async function render(raw, ...rest) {
+// An earlier edit can create or rotate the text, so choose by command before reading the canvas.
+export function runInChromium(raw, command, input, ...board) {
+  const parsed = JSON.parse(command);
+  const measure = parsed.group === "batch" ? parsed.args.edits.some(edit => textTargets(edit.command)) : textTargets(parsed);
+  return measure ? renderCommand(raw, parsed, input, ...board) : runCommand(raw, parsed, input);
+}
+
+export const render = (raw, command, ...rest) => renderCommand(raw, JSON.parse(command), ...rest);
+
+async function renderCommand(raw, ...rest) {
   try {
     try {
       return await renderSound(raw, ...rest);
@@ -556,7 +571,6 @@ export async function render(raw, ...rest) {
 
 async function renderSound(raw, command, input, size, location, font) {
   const doc = readDocument(raw);
-  command = JSON.parse(command);
   const { group, args } = command;
   const fonts = document.createElement("style");
   fonts.textContent = sansFaces + legacySansFaces + monoFaces;

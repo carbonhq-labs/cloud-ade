@@ -245,3 +245,84 @@ it("does not let a late old page overwrite or remove its replacement with the sa
   expect((await cached)?.bitmap).toBe(current);
   queue.dispose();
 });
+
+const target = (key: string) => ({ key, revision: "a", width: 10, height: 5, edge: 10 });
+const view = { left: 0, top: 0, right: 100, bottom: 100 };
+function scene(visible: string[], predicted: string[]) {
+  const targets = new Map([...visible, ...predicted].map(id => [id, target(id)]));
+  const bounds = new Map(predicted.map(id => [id, { ...view, id, left: 120, right: 130 }]));
+  return { targets, frames: targets, bounds, view, active: new Set<string>(), prediction: predicted };
+}
+
+it("yields a preload to a visible frame and ignores its late result after a reversal", async () => {
+  const shown: string[][] = [];
+  const queue = createPreviewQueue({ maxBytes: 400, onChange: cache => shown.push([...cache.keys()]) });
+  const slow = held(), late = image(), order: string[] = [];
+  queue.update(scene([], ["a"]), (_, signal) => slow.render(signal));
+  await start();
+  const draw = ({ key }: { key: string }) => { order.push(key); return image(); };
+  queue.update(scene(["b"], ["a"]), draw);
+  expect(slow.render.mock.calls[0][0].aborted).toBe(true);
+  queue.update(scene(["b", "a"], []), draw);
+  await start();
+  expect(order).toEqual([]);
+  expect(queue.stats()).toMatchObject({ reservedBytes: 200, running: 1 });
+  slow.finish(late);
+  await Promise.resolve();
+  expect(late.close).toHaveBeenCalledOnce();
+  expect(queue.stats().reservedBytes).toBe(0);
+  await start();
+  await start();
+  await paint();
+  expect(order).toEqual(["b", "a"]);
+  expect(shown.at(-1)).toEqual(["b", "a"]);
+  queue.dispose();
+});
+
+it("keeps a preload while the visible frame is ready for paint and promotes it without another capture", async () => {
+  const queue = createPreviewQueue();
+  const slow = held();
+  const plan = scene(["a"], ["b"]);
+  const draw = vi.fn(({ key }: { key: string }, signal: AbortSignal) => key === "a" ? image() : slow.render(signal));
+  queue.update(plan, draw);
+  await start();
+  await start();
+  queue.update(plan, draw);
+  expect(slow.render.mock.calls[0][0].aborted).toBe(false);
+  queue.update(scene(["b", "a"], []), draw);
+  slow.finish(image());
+  await Promise.resolve();
+  await paint();
+  await start();
+  expect(draw).toHaveBeenCalledTimes(2);
+  expect(queue.stats().decodedBytes).toBe(400);
+  queue.dispose();
+});
+
+it("retains the shown size through a failed resize and retires it only when its replacement paints", async () => {
+  const small = image(), large = { ...image(), width: 20 };
+  const shown: ImageBitmap[] = [];
+  const queue = createPreviewQueue({ onChange: cache => {
+    const current = cache.get("a");
+    if (current) shown.push(current.image);
+  } });
+  const plan = { ...scene(["a"], []), prediction: null };
+  queue.update(plan, () => small);
+  await start();
+  await paint();
+  plan.targets.set("a", { ...target("a"), width: 20, edge: 20 });
+  queue.update(plan, () => null);
+  await start();
+  const draw = vi.fn(() => large);
+  queue.update(plan, draw);
+  await start();
+  expect(draw).toHaveBeenCalledWith(plan.targets.get("a"), expect.any(AbortSignal), small);
+  expect(shown).toEqual([small]);
+  expect(small.close).not.toHaveBeenCalled();
+  await paint();
+  expect(shown).toEqual([small, large]);
+  expect(small.close).toHaveBeenCalledOnce();
+  expect(queue.stats().reservedBytes).toBe(400);
+  queue.dispose();
+  expect(large.close).toHaveBeenCalledOnce();
+});
