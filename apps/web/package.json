@@ -28,7 +28,7 @@
     "posthog-js": "^1.438.13",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "zod": "^4.6.5"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.3",
