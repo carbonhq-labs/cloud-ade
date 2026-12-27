@@ -33,6 +33,22 @@ reads:
   roadmap's vote store from `apps/web/.env.local` (`vercel env pull`) and
   freezes the counts here.
 
+## 0.1.7 · 2026-12-27
+
+### New
+
+- **Interactive previews in chat.** Agents can put a chart, calculator or mockup right in a reply. Inspect the HTML, export it or save an editable copy to Pages. Fork a chat and its previews stay with it, even if you delete the original.
+- **Diagrams and equations.** Zoom in on Mermaid diagrams, read typeset math and preview SVG images and Markdown in chat.
+
+### Improved
+
+- **Smoother canvas navigation.** Carbon prepares previews of the frames you're moving toward as you pan and zoom. At a distance, large boards use smaller previews.
+- **Streaming replies.** New words fade in as they arrive. With Reduce Motion on, they appear immediately.
+
+### Contributors
+
+@matthieu-pm
+
 ## 0.1.6 · 2026-12-26
 
 ### New
