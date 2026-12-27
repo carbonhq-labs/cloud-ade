@@ -21,6 +21,27 @@ it("limits GitHub shorthand to the reference list that introduced it", () => {
   );
 });
 
+it("keeps parenthesized PRs distinct from parenthesized options", () => {
+  const node: HastNode = { type: "root", children: [text("PR (#1) implements option (#2).")] };
+  linkReferences(node);
+  expect(node.children?.map(child => child.value ?? child.properties?.href)).toEqual([
+    "PR (", shorthand + "#1", ") implements option (#2).",
+  ]);
+});
+
+it("continues a list after a GitHub link but not after an unrelated link", () => {
+  const link = (href: string): HastNode => ({
+    type: "element", tagName: "a", properties: { href }, children: [text("#1")],
+  });
+  const pr = "https://github.com/example/ade/pull/1";
+  const other = "https://example.com/options";
+  const node: HastNode = { type: "root", children: [
+    text("PRs "), link(pr), text(" and #2. Options "), link(other), text(" and #3."),
+  ] };
+  linkReferences(node);
+  expect(node.children?.flatMap(child => child.properties?.href ?? [])).toEqual([pr, shorthand + "#2", other]);
+});
+
 it("recognizes explicit references across emphasis without carrying context into another paragraph", () => {
   const bold = (value: string): HastNode => ({ type: "element", tagName: "strong", children: [text(value)] });
   const pr = bold("#1");

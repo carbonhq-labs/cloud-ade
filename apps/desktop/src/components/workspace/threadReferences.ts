@@ -1,8 +1,9 @@
 import { FILE_PATH_CLASS, REHYPE_PLUGINS_WITH_FILE_PATHS, type HastNode } from "@/lib/markdownPlugins";
 
 export const shorthand = "#thread-ref=";
+export const githubReferenceUrl = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:pull|issues)\/(\d+)\/?$/i;
 const candidates = /(?<![\w/#-])(?:(?:[\w.-]+\/)?[\w.-]+#\d+|#\d+|[a-f\d]{7,40})(?![\w/#-])/gi;
-const githubCue = /\b(?:prs?|pull requests?|issues?|fix(?:es|ed)?|close[sd]?|resolve[sd]?)(?:\s*:)?$/i;
+const githubCue = /\b(?:prs?|pull requests?|issues?|fix(?:es|ed)?|close[sd]?|resolve[sd]?)(?:\s*[:(])?$/i;
 const listSeparator = /^(?:,|(?:,\s*)?(?:and|or|&))$/i;
 
 export function linkReferences(node: HastNode) {
@@ -19,7 +20,8 @@ function linkChildren(node: HastNode, context: { before: string; inList: boolean
       else {
         linkReferences(child);
         context.before = "";
-        context.inList = false;
+        const href = child.properties?.href;
+        context.inList = child.tagName === "a" && typeof href === "string" && githubReferenceUrl.test(href);
       }
       return [child];
     }
