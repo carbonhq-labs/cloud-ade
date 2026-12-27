@@ -104,7 +104,8 @@ use std::path::PathBuf;
 /// v51 has `layer parent` keep the layer in place, and adds `--x` and `--y` to it. An older app
 /// keeps the raw position either way and answers success, so every form of it requires v51, and so
 /// does a batch holding one.
-pub const PROTOCOL_VERSION: u32 = 51;
+/// v52 adds `carbon artifact preview` and `render`, which an older app cannot parse.
+pub const PROTOCOL_VERSION: u32 = 52;
 
 /// The version a request needs once the server must hold it under the calling
 /// session's permission ceiling. One name, so a renumber is one edit.
@@ -231,6 +232,7 @@ impl Request {
             Request::Board(board) if board.action.carries_files() => 35,
             Request::Board(_) => 34,
             Request::Pr(_) => 40,
+            Request::Artifact(_) => 52,
             // v12 is when the wrapper itself arrived. A newer request inside it
             // has to stamp its own version, or a v12 app parses the wrapper and
             // then says it could not parse the line instead of naming the update.
@@ -284,7 +286,33 @@ pub enum Request {
     Video(VideoRequest),
     Board(BoardRequest),
     Pr(PrRequest),
+    Artifact(ArtifactRequest),
     OnMachine(OnMachine),
+}
+
+/// Leaves room for the Markdown fence and subsequent edits in a 256 KiB Page.
+pub const MAX_ARTIFACT_HTML: usize = 160 * 1024;
+
+/// `carbon artifact`: an HTML visual for a chat reply. The HTML crosses the
+/// wire whole, since the server that renders or keeps it may not share the
+/// caller's files.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub enum ArtifactRequest {
+    /// A private screenshot of the HTML, its height and what its console said.
+    /// Nothing is kept.
+    Preview {
+        html: String,
+        width: u32,
+        #[serde(default)]
+        dark: bool,
+    },
+    /// Keeps the HTML, immutable, for the calling session's reply to show.
+    Render {
+        session_id: String,
+        title: String,
+        html: String,
+    },
 }
 
 /// `carbon pr`: a session watching its own pull request, woken through its
@@ -1579,6 +1607,11 @@ pub enum Response {
     Board {
         data: serde_json::Value,
     },
+    /// `carbon artifact`'s answer: `{ id, fence, warnings }` for render, `{
+    /// png, width, height, clipped, console, warnings }` for preview.
+    Artifact {
+        data: serde_json::Value,
+    },
     /// `{ "watches": [...] }` for every `carbon pr` verb, plus `text` for the
     /// agent to read.
     Pr {
@@ -2283,6 +2316,7 @@ mod tests {
             .chain([&scoped_read, &grouping])
             .chain(&batches)
             .chain(&moves)
+            .chain([&Request::Artifact(ArtifactRequest::Preview { html: String::new(), width: 720, dark: false })])
             .map(Request::version)
             .max();
         assert_eq!(newest, Some(PROTOCOL_VERSION));

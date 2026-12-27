@@ -1,0 +1,6 @@
+:where(html) {
+  background: transparent;
+  color: var(--foreground);
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+:where(body) { margin: 0; padding: 12px; }

@@ -92,7 +92,7 @@ struct Recording {
 /// spent in its `cover`/`uncover`.
 pub(super) const SETTLE: Duration = Duration::from_millis(150);
 
-const TIMEOUT: Duration = Duration::from_secs(30);
+pub(super) const TIMEOUT: Duration = Duration::from_secs(30);
 pub(super) const LOAD_TIMEOUT: Duration = Duration::from_secs(20);
 /// Snapshots and page text are for a model to read; past this they cost more
 /// than they say.
@@ -393,6 +393,12 @@ pub(super) fn log(tab: i32, error: bool, text: String) {
         lines.remove(0);
     }
     lines.push((error, text));
+}
+
+/// What a tab has logged so far, taken off it.
+#[allow(dead_code)] // Artifact previews read it; CEF's copy of this module has none.
+pub(super) fn take_console(tab: i32) -> Vec<(bool, String)> {
+    CONSOLE.lock().unwrap().as_mut().and_then(|m| m.remove(&tab)).unwrap_or_default()
 }
 
 pub(super) fn forget(tab: i32) {

@@ -8,7 +8,7 @@ import TaskItem from "@tiptap/extension-task-item";
 import Image from "@tiptap/extension-image";
 import { Mathematics } from "@tiptap/extension-mathematics";
 import { getSchema } from "@tiptap/core";
-import { PAGE_TABLE_CELL_CONTENT, pageTablePasteReason, parsePageParagraph, richMarkdownReason } from "./pageMarkdown";
+import { artifactPageMarkdown, artifactPageSource, PAGE_TABLE_CELL_CONTENT, pageTablePasteReason, parsePageParagraph, richMarkdownReason } from "./pageMarkdown";
 
 const extensions = [StarterKit.configure({ paragraph: false, underline: false }), Paragraph.extend({ parseMarkdown: parsePageParagraph }), TableKit.configure({ tableCell: false, tableHeader: false }), TableCell.extend({ content: PAGE_TABLE_CELL_CONTENT }), TableHeader.extend({ content: PAGE_TABLE_CELL_CONTENT }), TaskList, TaskItem.configure({ nested: true }), Image.configure({ inline: true }), Mathematics];
 const manager = new MarkdownManager({
@@ -98,5 +98,20 @@ describe("rich Page Markdown", () => {
     const markdown = "## Notes\n\nCafé notes with **formatting**.\n\n".repeat(5_800).trimEnd();
     expect(richMarkdownReason(markdown)).toBeNull();
     expect(richMarkdownReason(markdown + "\n\n> [!NOTE]\n> Keep this")).toContain("callouts");
+  });
+});
+
+describe("interactive Pages", () => {
+  it.each(["<main>Chart — 42</main>", "~~~\n  ~~~~  \n```\n", "<script>const text = `x`;</script>\r\n"])("preserves the complete source of %j", (html) => {
+    const markdown = artifactPageMarkdown(html);
+    expect(artifactPageSource(markdown)).toBe(html);
+    expect(richMarkdownReason(markdown)).toMatch(/HTML/);
+    expect(artifactPageSource(markdown + "\n")).toBe(html);
+    expect(artifactPageSource(markdown + "\n\nExtra paragraph")).toBeNull();
+  });
+
+  it.each(["~~~html\n<p>sample</p>\n~~~", "~~~carbon-html\n<main>", "Prose\n~~~carbon-html\n<section>\n~~~",
+    "~~~carbon-html\n<p>One</p>\n~~~\n~~~carbon-html\n<p>Two</p>\n~~~"])("keeps ordinary, partial and multi-block Pages as Markdown", markdown => {
+    expect(artifactPageSource(markdown)).toBeNull();
   });
 });

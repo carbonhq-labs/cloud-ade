@@ -1058,6 +1058,24 @@
   }
 }
 
+@keyframes sd-carbonWord {
+  from { opacity: 0.35; }
+  to { opacity: 1; }
+}
+
+/* The initial snapshot may contain a whole reply when switching back to a live session. */
+.assistant-prose.stream-start [data-sd-animate],
+.assistant-prose.stream-start [data-sd-animate-marker]::marker {
+  animation-duration: 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-prose [data-sd-animate],
+  .assistant-prose [data-sd-animate-marker]::marker {
+    animation: none;
+  }
+}
+
 /* Streamdown puts the border and radius on the same element that scrolls
    horizontally, and a scrolling box paints its border unclipped by its own
    radius — the corners visibly break apart. The border has to move out to the

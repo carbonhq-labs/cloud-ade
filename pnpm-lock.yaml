@@ -166,6 +166,9 @@ importers:
       katex:
         specifier: 0.19.1
         version: 0.19.1
+      katex-streamdown:
+        specifier: npm:katex@0.16.47
+        version: katex@0.16.47
       lucide-react:
         specifier: ^1.60.0
         version: 1.61.0(@types/react@19.3.0)(react@19.3.1)

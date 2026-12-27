@@ -1085,6 +1085,7 @@ async fn dispatch_inner(
         }
         Request::Task(request) => tasks::request(request).await,
         Request::Pr(request) => crate::pr_watch::request(request).await,
+        Request::Artifact(request) => crate::chat_artifacts::request(request).await,
         Request::ReadSession(read) => transcript::read(read).await,
         Request::WaitSession(wait) => transcript::wait(wait).await,
         Request::Question(request) => questions::request(request, app).await,

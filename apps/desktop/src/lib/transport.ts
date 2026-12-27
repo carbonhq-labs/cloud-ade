@@ -224,6 +224,7 @@ export const APP_COMMANDS = new Set([
   "save_markdown_files",
   "save_powerpoint_file",
   "save_svg_file",
+  "save_html_artifact",
   "save_canvas_binary",
   "save_cloud_artifact",
   "browser_open",
@@ -335,7 +336,7 @@ export const ACTIONS: ReadonlySet<string> = new Set([
   "remove_custom_acp_agent", "remove_mcp_server", "remove_project", "remove_server", "remove_skill", "rename_server",
   "rename_session", "reopen_issue_review", "rerun_worktree_setup", "reset_agent_options", "respond_permission",
   "restart_server_now", "restore_page_version", "run_agent_login", "run_gh_login", "run_server_login",
-  "save_automation", "save_cloud_artifact", "save_custom_acp_agent", "save_hosted_login", "save_issue_review",
+  "save_automation", "save_cloud_artifact", "save_custom_acp_agent", "save_html_artifact", "save_hosted_login", "save_issue_review",
   "save_markdown_files", "save_mcp_server", "save_powerpoint_file", "save_recording_video", "save_skill",
   "save_space_video", "save_svg_file", "select_transcription_device", "select_transcription_model",
   "set_acp_agent_enabled", "set_acp_agent_executable", "set_auto_continue", "set_cloud_login_enabled",
@@ -349,12 +350,15 @@ export const ACTIONS: ReadonlySet<string> = new Set([
 
 async function route<T>(cmd: string, given?: Rec, server?: ServerId): Promise<T> {
   const args = given && wellFormed(given);
-  // Terminal input may contain a literal carbon:// URL. Only the session determines its server.
-  const unwrapped = cmd.startsWith("terminal_") ? { args: args ?? {}, server: null } : unwrapArgs(args ?? {});
+  // Terminal input and exported markup may contain literal carbon:// URLs.
+  const unwrapped = cmd.startsWith("terminal_") || cmd === "save_html_artifact" ? { args: args ?? {}, server: null } : unwrapArgs(args ?? {});
   const sessionId = typeof unwrapped.args.sessionId === "string" ? unwrapped.args.sessionId : null;
   const target = server ?? unwrapped.server ?? (onThisMac(cmd) ? LOCAL : serverOfSession(sessionId));
   if (cmd === "board_session" && (browser || target !== LOCAL)) {
     throw new Error("Only the local app can connect Board.");
+  }
+  if (cmd === "save_html_artifact" && (browser || target !== LOCAL)) {
+    throw new Error("HTML exports can only be saved on this device.");
   }
   if (cmd === "save_cloud_artifact" && (browser || target !== LOCAL)) {
     throw new Error("Cloud files can only be saved on this device.");
