@@ -19,7 +19,7 @@ import { openSurface } from "@/lib/surfaceOpen";
 import { sessionBranch } from "@/lib/pr";
 import type { IssueRef } from "@/types/events";
 import { WorkspaceData } from "./data";
-import { shorthand } from "./threadReferences";
+import { githubReferenceUrl, shorthand } from "./threadReferences";
 
 type LinkProps = {
   href: string; children: ReactNode; icon?: ReactNode; name: string; title: string; detail?: ReactNode;
@@ -144,7 +144,7 @@ function Link(props: ComponentProps<"a">) {
       ? { cwd: thread.projectPath, repo, number: Number(number) } : null}>{children}</IssueLink>;
   }
   const slugFor = (path: string) => githubSlug(data.projects.find(p => p.path === path)?.remote);
-  const github = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:pull|issues)\/(\d+)\/?$/i.exec(href);
+  const github = githubReferenceUrl.exec(href);
   const number = Number(github?.[2] ?? label?.split("#")[1]);
   const plain = <PlainLink {...props} href={href} label={label} slug={slugFor(thread.projectPath)} sessionId={sessionId}/>;
   // GitHub's numbers are 32-bit, and one past that fails the whole lookup.
