@@ -62,7 +62,9 @@ export function sessionEntries(session: Session, since: number, machine?: Machin
 export function outsideThread({ harness, starter, cwd }: OutsideRuns) {
   const folder = cwd.replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/, "");
   const agent = AGENT_NAMES[harness] + { other: "", carbon: " (earlier threads)", carbonSubagent: " subagents" }[starter];
-  return { id: ["outside", agent, folder].join(":"), title: (basename(folder) || "Unknown folder") + " · " + agent };
+  // Carbon gives no folder for a thread since deleted.
+  const place = basename(folder) || (starter === "carbon" ? "Deleted threads" : "Unknown folder");
+  return { id: ["outside", agent, folder].join(":"), title: place + " · " + agent };
 }
 
 export function outsideEntries(runs: OutsideRuns) {

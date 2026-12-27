@@ -248,6 +248,8 @@ it("drops outside runs, their filter and a late answer once the reader says no",
   let late = (_: unknown) => {};
   invoke.mockImplementation(async cmd => cmd === "session_usage" ? rows : cmd === "outside_usage" ? new Promise(resolve => { late = resolve; }) : []);
   await act(async () => { await setAgentRecords(true, []); });
+  // What was shown goes at once, not when the next answer comes.
+  expect(text()).not.toContain("shop · Claude Code");
   invoke.mockImplementation(async cmd => cmd === "session_usage" ? rows : cmd === "outside_usage" ? { readsAgentRecords: false, runs: [] } : []);
   await act(async () => { await setAgentRecords(false, []); });
   await act(async () => late(counted));
@@ -267,11 +269,15 @@ it("reads local usage a page at a time and keeps what it has when a page fails",
     if (cmd !== "session_usage") return [];
     if ((args as { after: string }).after === "") return { rows: [row("a", broken ? 700 : 100)], next: "a" };
     if (broken) throw "Reply exceeds the available stream budget.";
-    return { rows: [row("b", 200)], next: null };
+    // The first page ended inside "a".
+    const [{ turns, ...a }] = [row("a", 50)];
+    return { rows: [{ ...a, turns: [{ ...turns[0], at: turns[0].at + 1 }] }, row("b", 200)], next: null };
   });
   await render("workspaceUsage");
   expect(text()).toContain("Thread a");
   expect(text()).toContain("Thread b");
+  expect(text()).toMatch(/Threads\s2Thread/);
+  expect(text()).toContain("350");
   broken = true;
   await pick("Date range", "Last 90 days");
   expect(text()).toContain("Some local session usage couldn’t be loaded.");

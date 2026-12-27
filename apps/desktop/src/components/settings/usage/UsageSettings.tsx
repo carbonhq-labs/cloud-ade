@@ -202,18 +202,20 @@ function Dashboard({ w, overview, plan }: Props & { plan?: Plan }) {
     const runs = typeof outside === "object" ? outside.runs : [];
     for (const m of machines.values()) titles.set("cloud:" + m.id, m.name);
     const entries = machineEntries(data?.intervals ?? [], machines, since, now);
+    // One at a time: spread into one call, a long history is more arguments than an engine takes.
+    const add = (rows: typeof entries) => { for (const row of rows) entries.push(row); };
     for (const session of data?.local ?? []) {
       titles.set("local:" + session.id, session.title || (session.deleted ? "Deleted thread" : "Untitled thread"));
-      entries.push(...sessionEntries(session, since));
+      add(sessionEntries(session, since));
     }
     for (const session of data?.cloud ?? []) {
       const m = machines.get(session.id);
-      if (m) entries.push(...sessionEntries(session, since, m));
+      if (m) add(sessionEntries(session, since, m));
     }
     for (const run of runs) {
       const { id, title } = outsideThread(run);
       titles.set(id, title);
-      entries.push(...outsideEntries(run));
+      add(outsideEntries(run));
     }
     return { entries, titles };
   }, [data, outside, w, overview, since, now]);

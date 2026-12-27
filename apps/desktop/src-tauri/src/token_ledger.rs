@@ -40,12 +40,12 @@ use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::{events::usage::turns_since, harness::Harness, session_log, session_usage::{self, CodexLogs}, settings, store, Fail};
+use crate::{events::usage::turns_since, harness::Harness, session_log, session_usage::{self, CodexLogs, CodexRun}, settings, store, Fail};
 
 /// Raised when what a tally means changes, so every file is read again.
 const VERSION: u32 = 1;
 const LEDGER_FILE: &str = "token-ledger.json";
-const QUARTER_MS: i64 = 900_000;
+pub(crate) const QUARTER_MS: i64 = 900_000;
 
 /// Hours since the Unix epoch, UTC. An hour rather than a day so the reader
 /// can file each one under its own local calendar day.
@@ -94,6 +94,7 @@ pub(crate) struct OutsideUsage {
 struct OutsideRuns {
     harness: Harness,
     starter: Starter,
+    /// Empty for a session since deleted, whose folder is not shown again.
     cwd: String,
     /// `[quarter hour since the epoch, model, new input, output, cache reads,
     /// cache writes, tokens of no known kind]`. A count kept by the hour alone
@@ -160,6 +161,15 @@ impl Starter {
 }
 
 impl Tally {
+    /// The first and last quarter hours it spent in.
+    fn span(&self) -> Option<(i64, i64)> {
+        let quarters: Vec<i64> = match &self.detail {
+            Some(detail) => detail.values().flat_map(|models| models.values()).flat_map(|hours| hours.keys().copied()).collect(),
+            None => self.by_cwd.values().flat_map(|hours| hours.keys()).flat_map(|hour| [hour * 4, hour * 4 + 3]).collect(),
+        };
+        Some((*quarters.iter().min()?, *quarters.iter().max()?))
+    }
+
     fn count(&mut self, cwd: String, model: String, quarter: i64, split: Split, tokens: u64) {
         *self.by_cwd.entry(cwd.clone()).or_default().entry(quarter.div_euclid(4)).or_default() += tokens;
         let models = self.detail.get_or_insert_default().entry(cwd).or_default();
@@ -266,25 +276,31 @@ pub(crate) async fn outside_usage(since: i64) -> Result<OutsideUsage, Fail> {
     Ok(usage)
 }
 
-fn outside(ledger: &Ledger, carbon: &HashSet<String>, logs: &CodexLogs, since: i64) -> Vec<OutsideRuns> {
-    let mut runs: BTreeMap<(&str, Starter, &str), BTreeMap<(i64, &str), Split>> = BTreeMap::new();
+fn outside<'a>(ledger: &'a Ledger, carbon: &HashSet<String>, logs: &CodexLogs, since: i64) -> Vec<OutsideRuns> {
+    let mut runs: BTreeMap<(&'a str, Starter, &'a str), BTreeMap<(i64, &'a str), Split>> = BTreeMap::new();
     for (key, tally) in &ledger.files {
         let Some((agent, thread)) = run_of(key) else { continue };
+        let Some((first, last)) = tally.span() else { continue };
         let ours = carbon.contains(thread);
-        let counted = if ours {
-            agent != "codex" || !logs.uncounted.contains(thread)
-        } else {
-            // A subagent's total is its own, and no log holds it.
-            tally.starter != Starter::CarbonSubagent && tally.total.is_some_and(|total| logs.totals.contains(&total))
-        };
-        if counted {
+        let mut starter = tally.starter;
+        let mut forgotten = false;
+        if agent == "codex" {
+            let total = tally.total_split.map(|[input, output, reads, writes, _]| [input, output, reads, writes]);
+            if logs.count(&CodexRun { thread, by_carbon: starter == Starter::Carbon, first, last, total }) {
+                continue;
+            }
+            if ours {
+                starter = Starter::Carbon;
+                forgotten = logs.deleted(thread);
+            }
+        } else if ours {
             continue;
         }
-        let starter = if ours { Starter::Carbon } else { tally.starter };
-        let mut add = |cwd, quarter: i64, model, split: Split| {
+        let mut add = |cwd: &'a str, quarter: i64, model, split: Split| {
             if quarter * QUARTER_MS < since {
                 return;
             }
+            let cwd = if forgotten { "" } else { cwd };
             let spent = runs.entry((agent, starter, cwd)).or_default().entry((quarter, model)).or_default();
             for (kept, tokens) in spent.iter_mut().zip(split) {
                 *kept += tokens;
@@ -501,35 +517,57 @@ fn is_compressed(path: &Path) -> bool {
 /// `stop` answers true. Answers whether anything changed. `carbon` names the
 /// threads a session's log already counts.
 fn refresh(ledger: &mut Ledger, found: &[Found], carbon: &HashSet<String>, stop: &(dyn Fn() -> bool + Sync)) -> bool {
-    let mut seen: HashSet<u64> = ledger.files.values().flat_map(|t| t.requests.iter().copied()).collect();
-    let mut changed = false;
     let (mut claude, codex): (Vec<&Found>, Vec<&Found>) = found.iter().partition(|f| f.source == Source::Claude);
 
     // Claude Code first and in order, since which file counts a shared request
     // is decided by order. Carbon's own come first: a terminal fork holds a copy
     // of its parent's requests, and counting them there would add them to what
-    // the parent's log already says.
+    // the parent's log already says. A fork counted before this order was kept,
+    // whose parent Claude Code has since deleted, keeps them: nothing on the
+    // disk says whose they were.
     claude.sort_by_key(|file| !run_of(&file.key).is_some_and(|(_, thread)| carbon.contains(thread)));
-    let stale: Vec<(&Found, Stat)> = claude
+    let mut stale: Vec<(&Found, Stat)> = claude
         .into_iter()
-        .filter_map(|file| {
-            let stat = stat(&file.path)?;
-            let tally = ledger.files.entry(file.key.clone()).or_default();
-            if current(tally, file, stat) {
-                return None;
-            }
-            // Given up before any file is read, so the first in order can take them.
-            if !reads_on(tally, file, stat) {
-                tally.requests.iter().for_each(|request| { seen.remove(request); });
-            }
-            Some((file, stat))
-        })
+        .filter_map(|file| Some((file, stat(&file.path)?)))
+        .filter(|(file, stat)| !ledger.files.get(&file.key).is_some_and(|tally| current(tally, file, *stat)))
         .collect();
-    for (file, stat) in stale {
-        if stop() {
-            return changed;
+    let mut changed = false;
+    while !stale.is_empty() {
+        let before: Vec<Tally> = stale.iter().map(|(file, _)| ledger.files.get(&file.key).cloned().unwrap_or_default()).collect();
+        // A file read from the start gives its requests up before any is read,
+        // so the first in order can take them.
+        let from_start: HashSet<&str> = stale
+            .iter()
+            .zip(&before)
+            .filter(|((file, stat), tally)| !reads_on(tally, file, *stat))
+            .map(|((file, _), _)| file.key.as_str())
+            .collect();
+        let mut seen: HashSet<u64> = ledger
+            .files
+            .iter()
+            .filter(|(key, _)| !from_start.contains(key.as_str()))
+            .flat_map(|(_, tally)| tally.requests.iter().copied())
+            .collect();
+        let mut failed: HashSet<&str> = HashSet::new();
+        for (file, stat) in &stale {
+            if stop() {
+                return changed;
+            }
+            if !update(ledger.files.entry(file.key.clone()).or_default(), file, *stat, &mut seen) {
+                failed.insert(&file.key);
+            }
         }
-        changed |= update(ledger.files.entry(file.key.clone()).or_default(), file, stat, &mut seen);
+        if !stale.iter().zip(&before).any(|((file, _), tally)| failed.contains(file.key.as_str()) && !tally.requests.is_empty()) {
+            changed |= failed.len() < stale.len();
+            break;
+        }
+        // One that failed keeps its old count, and another file may have taken
+        // a request out of it by now. All go back, and the rest are read again
+        // with what it holds left to it.
+        for ((file, _), tally) in stale.iter().zip(before) {
+            ledger.files.insert(file.key.clone(), tally);
+        }
+        stale.retain(|(file, _)| !failed.contains(file.key.as_str()));
     }
 
     // Codex keeps no state across files, so its rollouts — most of the
@@ -590,8 +628,8 @@ fn reads_on(tally: &Tally, file: &Found, (len, _): Stat) -> bool {
 
 /// Reads on from where the tally stopped, or from the start. A file that is
 /// gone keeps its tally, and so does one that fails a read from the start.
-/// Answers whether the tally moved. `seen` no longer holds the requests of a
-/// file to be read from the start.
+/// Answers whether it was read. `seen` no longer holds the requests of a file
+/// to be read from the start.
 fn update(tally: &mut Tally, file: &Found, stat: Stat, seen: &mut HashSet<u64>) -> bool {
     let before = (!reads_on(tally, file, stat)).then(|| {
         let fresh = Tally { path: file.path.clone(), detail: Some(Detail::default()), ..Tally::default() };
@@ -600,10 +638,6 @@ fn update(tally: &mut Tally, file: &Found, stat: Stat, seen: &mut HashSet<u64>) 
     if let Err(e) = read_lines(tally, file, seen) {
         eprintln!("[token ledger] {}: {e}", file.path.display());
         if let Some(before) = before {
-            for request in &tally.requests {
-                seen.remove(request);
-            }
-            seen.extend(&before.requests);
             *tally = before;
         }
         return false;
@@ -1125,7 +1159,7 @@ mod tests {
         let mut seen = HashSet::new();
         let file = found(&packed, Source::Claude);
         assert!(!update(tally, &file, stat(&file.path).unwrap(), &mut seen));
-        assert_eq!((tally.requests.len(), seen.len()), (1, 1));
+        assert_eq!(tally.requests.len(), 1);
         assert_eq!(total(&ledger), 116);
     }
 
@@ -1170,7 +1204,6 @@ mod tests {
         file(format!("claude:-p/{OURS}/subagents/agent-a.jsonl"), Starter::Other, true, 2);
         file(format!("claude:-p/{THEIRS}.jsonl"), Starter::Other, true, 4);
         file(format!("claude:-p\\{THEIRS}\\subagents\\agent-b.jsonl"), Starter::Other, false, 8);
-        file(format!("codex:rollout-2026-12-01T10-00-00-{OURS}"), Starter::Other, false, 16);
         // Opened by Carbon, though no session names it any more.
         file(format!("codex:rollout-2026-12-01T10-00-00-{THEIRS}"), Starter::Carbon, true, 32);
         file("codex:rollout-2026-12-01T10-00-00-33333333-3333-7333-8333-333333333333".into(), Starter::CarbonSubagent, true, 64);
@@ -1182,16 +1215,30 @@ mod tests {
         assert_eq!(runs[0].spent, [(40, String::new(), 0, 0, 0, 0, 8), (40, "m".into(), 4, 0, 0, 0, 0)]);
         assert_eq!((runs[1].spent[0].2, runs[2].spent[0].2), (32, 64));
         assert!(outside(&ledger, &carbon, &none, 11 * 3_600_000).is_empty());
+    }
 
-        // A session whose log counted nothing leaves its own thread to the rollout, and no Claude Code one.
-        let uncounted = CodexLogs { uncounted: carbon.clone(), ..Default::default() };
-        assert_eq!(outside(&ledger, &carbon, &uncounted, 0)[1].spent, [(40, String::new(), 0, 0, 0, 0, 16), (40, "m".into(), 32, 0, 0, 0, 0)]);
+    #[test]
+    fn a_reread_that_fails_leaves_no_request_counted_twice() {
+        const OURS: &str = "11111111-1111-7111-8111-111111111111";
+        let dir = tempdir();
+        let copied = assistant("m1", "r1", "2026-12-01T10:00:00Z", 100);
+        let fork = write(&dir, "fork.jsonl", std::slice::from_ref(&copied));
+        let parent = write(&dir, "parent.jsonl", &[copied, assistant("m2", "r2", "2026-12-01T10:00:00Z", 200)]);
+        let forked = "claude:-a/22222222-2222-4222-8222-222222222222.jsonl";
+        let files = |fork: PathBuf| [
+            Found { key: forked.into(), path: fork, source: Source::Claude },
+            Found { key: format!("claude:-b/{OURS}.jsonl"), path: parent.clone(), source: Source::Claude },
+        ];
+        let mut ledger = Ledger::default();
+        refresh(&mut ledger, &files(fork), &HashSet::new(), &|| false);
+        ledger.files.values_mut().for_each(|tally| tally.detail = None);
 
-        // A session that left Codex before its threads were kept is known by the total in its log.
-        ledger.files.values_mut().for_each(|tally| tally.total = Some(100));
-        let left = CodexLogs { totals: HashSet::from([100]), ..Default::default() };
-        let codex: Vec<_> = outside(&ledger, &carbon, &left, 0).into_iter().filter(|r| r.harness == Harness::Codex).map(|r| r.starter).collect();
-        assert_eq!(codex, [Starter::CarbonSubagent]);
+        // The fork's file is there and will not open as what its name says.
+        let broken = dir.join("fork.jsonl.zst");
+        std::fs::write(&broken, "not compressed").unwrap();
+        refresh(&mut ledger, &files(broken), &HashSet::from([OURS.to_owned()]), &|| false);
+        assert_eq!(total(&ledger), 116 + 216);
+        assert_eq!(ledger.files[forked].requests.len(), 1);
     }
 
     #[test]

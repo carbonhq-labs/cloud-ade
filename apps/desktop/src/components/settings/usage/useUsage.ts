@@ -18,20 +18,25 @@ export function visibleMachines(w?: Workspace, overview?: Overview) {
 
 type Page = Session[] | { rows: Session[]; next: string | null };
 
-/// Years of turns come a page at a time. A server from before pages answers with all of them.
+/// Years of turns come a page at a time, a session cut by a page's end going on in the next. A server from before
+/// pages answers with all of them.
 async function localUsage(since: number, cancelled: () => boolean) {
-  const sessions: Session[] = [];
+  const byId = new Map<string, Session>();
   let after: string | null = "";
   try {
     while (after !== null && !cancelled()) {
       const page: Page = await invoke<Page>("session_usage", { since, after }, LOCAL);
       const whole = Array.isArray(page);
-      sessions.push(...whole ? page : page.rows);
+      for (const row of whole ? page : page.rows) {
+        const begun = byId.get(row.id);
+        if (begun) for (const turn of row.turns) begun.turns.push(turn);
+        else byId.set(row.id, { ...row, turns: [...row.turns] });
+      }
       after = whole ? null : page.next;
     }
-    return { sessions, failed: false };
+    return { sessions: [...byId.values()], failed: false };
   } catch {
-    return { sessions, failed: true };
+    return { sessions: [...byId.values()], failed: true };
   }
 }
 
@@ -62,8 +67,11 @@ async function taskUsage(w: Workspace, split: boolean, machines: Machine[], canc
 export function useUsage(w: Workspace | undefined, overview: Overview | undefined, revision: number, since: number) {
   const [data, setData] = useState<Data>();
   const [loading, setLoading] = useState(true);
-  const [outside, setOutside] = useState<Outside | string>();
+  const [answered, setAnswered] = useState<{ consent: number; outside: Outside | string }>();
   const [counting, setCounting] = useState(true);
+  // An answer stands only for the consent it was asked under: a no takes back one already shown or on its way.
+  const consent = useAgentRecordsVersion();
+  const outside = answered?.consent === consent ? answered.outside : undefined;
   const load = useEffectEvent((cancelled: () => boolean) => {
     const now = Date.now();
     const notes: string[] = [];
@@ -81,7 +89,7 @@ export function useUsage(w: Workspace | undefined, overview: Overview | undefine
       ? "Runs outside Carbon appear once Carbon’s background server restarts." : "Usage outside Carbon is unavailable.",
     ).then(answer => {
       if (cancelled()) return;
-      setOutside(answer);
+      setAnswered({ consent, outside: answer });
       setCounting(false);
     });
     const past = !!w?.period && since < w.period * 1000;
@@ -102,8 +110,6 @@ export function useUsage(w: Workspace | undefined, overview: Overview | undefine
       setLoading(false);
     });
   });
-  // A no to reading the agents' records must also drop an answer still on its way.
-  const consent = useAgentRecordsVersion();
   useEffect(() => {
     let cancelled = false;
     load(() => cancelled);
