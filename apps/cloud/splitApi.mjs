@@ -68,7 +68,7 @@ export async function hostedApi(config) {
   const { access } = machines(store, { disabled: true }, models, {}, { authSecret: config.identitySecret });
   const members = hosted && config.organizationId && !loginOnly && config.mail && hostedMembers(app, config.mail, invites);
   const enrollment = { enrollment: !!config.mail, checkout: !loginOnly && !!app.checkout };
-  const catalog = { activityReport: !loginOnly && !!app.chats, apiAccess: !loginOnly, compute: false, local: !hosted, demo: false, providers: [],
+  const catalog = { activityReport: !loginOnly && !!app.chats, usageHistory: !loginOnly, apiAccess: !loginOnly, compute: false, local: !hosted, demo: false, providers: [],
     ...hosted && !loginOnly ? { macLogins: true, modelSettings: true, claudeSubscriptions: config.claudeSubscriptions === true } : {},
     ...hosted ? { hosted: { ...enrollment, setup: !loginOnly, ...members && { membership: true } } } : { sandbox: enrollment },
     ...limitedBeta ? { agents: {}, plans: [], sizes: [] } : { agents: { claude_code: agents.claude_code }, plans, sizes } };
@@ -203,7 +203,7 @@ export async function hostedApi(config) {
         const w = await store.access(workspace, id);
         await billing.verifiedAccess(w);
         w.admin = await store.admin(workspace, id);
-        return json(await usageRows(store, w, id));
+        return json(await usageRows(store, w, id, body.since));
       }
       if (action === "activity") {
         const w = await store.access(workspace, id);

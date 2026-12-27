@@ -15,6 +15,8 @@ The folder is readable by your user alone. Connecting another device lets it rea
 |---|---|
 | `sessions/<session-id>.jsonl` | One file per session: the whole transcript, one event per line. The only copy Carbon keeps. |
 | `sessions/index.json` | The session list: each session's title, project, working directory, agent, model and flags. |
+| `token-ledger.json` | Token counts read from Claude Code's and Codex's own records, by hour, folder and model. Kept only while you allow it in Settings → Accounts. |
+| `deleted-usage.jsonl` | Dates, models and token counts of sessions you deleted, so Settings → Usage still counts them. No titles, folders or messages. |
 | `attachments/<session-id>/` | Copies of images you sent and images tools returned, so the transcript can show them after the originals are gone. Local non-image files are referenced by path. |
 | `attachments/uploads/` | Files uploaded from another device, including audio sent from an iPhone for transcription. |
 | `pages/<page-id>.md` | A Page's Markdown and metadata: title, project links, revision, favorites and Trash state. |
@@ -67,6 +69,8 @@ Deleting a session removes, from the machine that owns it:
 - pi's copy of the conversation, for a pi session,
 - its worktree and the worktree's branch, if it had one,
 - any hidden sessions it started that only appear in its crew.
+
+Its dates, models and token counts stay in `deleted-usage.jsonl`, and Settings → Usage shows them as **Deleted thread**. Delete that file to forget them. If you let Carbon count runs outside it, tokens from the agents' own records can then appear under the folder's name. Turn that off in **Settings → Accounts** to forget those too.
 
 It does not remove the agent's own record of the conversation. Claude Code, Codex, fx, Mistral Vibe and Grok Build keep their own transcripts in their own folders (below). A pushed branch and any pull request stay on GitHub.
 

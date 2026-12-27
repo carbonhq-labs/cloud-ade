@@ -852,6 +852,16 @@ test("project defaults, archive guard, encrypted folder copies and usage", async
   const { id: machine } = await owner.call("create", { workspace, project: id, kind: "task", name: "Hello" });
   assert.equal((await owner.call("usage", { workspace })).length, 1);
   assert.deepEqual(await reader.call("usage", { workspace }), []);
+  const { period } = await store.one("SELECT period FROM workspaces WHERE id=?", workspace);
+  await store.run(`INSERT INTO usage(machine,workspace,period,started,"end",weight) VALUES(?,?,?,?,?,?)`,
+    machine, workspace, period - 2592000, period - 5000, period - 4000, 1);
+  assert.equal((await owner.call("usage", { workspace })).length, 1);
+  const past = await owner.call("usage", { workspace, since: period - 6000 });
+  assert.deepEqual(past.map(r => r.period), [period, period - 2592000]);
+  assert.equal(past[1].seconds, 1000);
+  assert.equal((await owner.call("usage", { workspace, since: period - 3000 })).length, 1);
+  assert.deepEqual(await reader.call("usage", { workspace, since: 0 }), []);
+  await owner.call("usage", { workspace, since: "0" }, 400);
   await owner.call("projectSettings", { workspace, id, archived: true }, 409);
   await owner.call("stop", { workspace, id: machine });
   await owner.call("projectSettings", { workspace, id, archived: true });

@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
-import { date, format, labels, Segments } from "./controls";
-import type { Group, Metric, Report } from "./report";
+import { date, format, labels, month, Segments } from "./controls";
+import { shift, type Group, type Metric, type Report } from "./report";
 
 const colors = ["#00a397", "#df6368", "#248dd4", "#c78500", "#796cdb", "#c3579d", "#73a342", "#5981af"];
 const orange = ["#ea7a2e", "#f5a15f", "#c55d1a", "#ffc08f", "#a04a14"];
@@ -29,31 +29,37 @@ function modelName(key: string) {
 
 function Chart({ data, metric, names, palette }: { data: Report; metric: Metric; names: string[]; palette: string[] }) {
   const [active, setActive] = useState<number>();
-  const { days, series } = data;
-  const max = days.reduce((peak, [, bar]) => Math.max(peak, [...bar.values()].reduce((a, b) => a + b, 0)), 0);
+  const { bars, series, unit, end } = data;
+  const max = bars.reduce((peak, [, bar]) => Math.max(peak, [...bar.values()].reduce((a, b) => a + b, 0)), 0);
   if (!max) return <p className="usage-empty">No {metric === "usd" ? "priced usage" : labels[metric].toLowerCase()} for this selection.</p>;
   const step = 10 ** (Math.floor(Math.log10(max)) - (max < 10 ? 1 : 0));
   const ceiling = Math.max(metric === "tokens" ? 4 : metric === "minutes" ? 0.4 : 0.04, Math.ceil(max / step) * step);
-  const nth = Math.ceil(days.length / 7);
+  const nth = Math.ceil(bars.length / 7);
+  const covers = (i: number) => {
+    const from = bars[i][0];
+    if (unit !== "week") return unit === "month" ? month(from) : date(from);
+    const last = date(i + 1 < bars.length ? shift(bars[i + 1][0], -1) : end);
+    return last === date(from) ? last : date(from) + " – " + last;
+  };
   return <div className="usage-chart">
     {[0, 1, 2, 3, 4].map(tick => <div key={tick} className="usage-gridline" style={{ bottom: tick * 25 + "%" }}>
       <span>{format(metric, ceiling * tick / 4).replace(/\.00$/, "")}</span>
     </div>)}
-    {days.map(([time, bar], i) => {
+    {bars.map(([time, bar], i) => {
       const parts = series.flatMap(([key], j) => {
         const n = bar.get(key);
         return n ? [{ name: names[j], n, color: palette[j] }] : [];
       });
       const sum = parts.reduce((s, part) => s + part.n, 0);
       return <div key={time} className="usage-day" role="img" tabIndex={0}
-        aria-label={[date(time), format(metric, sum), ...parts.map(p => p.name + " " + format(metric, p.n))].join(", ")}
+        aria-label={[covers(i), format(metric, sum), ...parts.map(p => p.name + " " + format(metric, p.n))].join(", ")}
         onMouseEnter={() => setActive(time)} onMouseLeave={() => setActive(undefined)}
         onFocus={() => setActive(time)} onBlur={() => setActive(undefined)}
         onKeyDown={e => { if (e.key === "Escape") setActive(undefined); }}>
         {parts.map((p, index) => <div key={index} style={{ background: p.color, height: p.n / ceiling * 100 + "%" }} />)}
-        {i % nth === 0 && <span className={i % (nth * 2) === 0 ? "usage-tick" : "usage-tick minor"}>{date(time)}</span>}
-        {active === time && <div className="usage-tip" style={{ left: Math.min(77, Math.max(23, (i + 0.5) * 100 / days.length)) + "%" }}>
-          <strong>{date(time)} · {format(metric, sum)}</strong>
+        {i % nth === 0 && <span className={i % (nth * 2) === 0 ? "usage-tick" : "usage-tick minor"}>{unit === "month" ? month(time) : date(time)}</span>}
+        {active === time && <div className="usage-tip" style={{ left: Math.min(77, Math.max(23, (i + 0.5) * 100 / bars.length)) + "%" }}>
+          <strong>{covers(i)} · {format(metric, sum)}</strong>
           {parts.slice(0, 6).map((p, j) => <div className="flex items-center gap-2" key={j}>
             <i style={{ background: p.color }} /><span className="mr-auto truncate">{p.name}</span>{format(metric, p.n)}
           </div>)}
@@ -93,7 +99,7 @@ export function Spend({ data, metric, metrics, select, group, groups, setGroup, 
     </div>
     <div className="usage-plot">
       <div className="usage-line">
-        <p>{labels[metric]} per day{group !== "Total" && ", by " + label[group].toLowerCase()}</p>
+        <p>{labels[metric]} per {data.unit}{group !== "Total" && ", by " + label[group].toLowerCase()}</p>
         <Segments label="Group by" values={groups} value={group} change={setGroup} />
       </div>
       <Chart data={data} metric={metric} names={names} palette={palette} />
