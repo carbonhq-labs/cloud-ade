@@ -125,24 +125,6 @@ fn needs_renderer(command: &Cmd) -> bool {
     }
 }
 
-/// Whether the document decides if this needs Chromium. QuickJS tries it first and says when it does.
-fn may_need_renderer(command: &Cmd) -> bool {
-    match command {
-        Cmd::Batch(batch) => batch.edits.iter().any(|edit| may_need_renderer(&edit.command)),
-        command => places_layer(command) || matches!(
-            command,
-            // These can change the size of a rotated text, whose start then has to be put back. `textsSized` in agentCommands.js lists them too.
-            Cmd::Layer(
-                LayerAction::Text { .. }
-                    | LayerAction::StyledText { .. }
-                    | LayerAction::TextRange { .. }
-                    | LayerAction::Style { .. }
-                    | LayerAction::Sizing { .. }
-            ) | Cmd::Token(TokenAction::Apply { .. })
-        ),
-    }
-}
-
 /// Whether the edit means nothing without the place Chromium measures. The others land without it, a rotated text turned about its new center.
 fn places_layer(command: &Cmd) -> bool {
     match command {
@@ -263,8 +245,7 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
             }
             _ => None,
         };
-        // `run` is what QuickJS calls: no board, no fonts, the same answer.
-        let entry = if !measured && !unmeasured && duplicate.is_none() && !may_need_renderer(&req.command) { "run" } else { "render" };
+        let entry = if measured || unmeasured || duplicate.is_some() || places_layer(&req.command) { "render" } else { "runInChromium" };
         let rendered = match crate::headless::start_canvas_renderer().await {
             Ok(()) => in_chromium(entry, &args, size, capture).await,
             Err(reason) => Err(Unrendered::Lost(reason)),
@@ -304,8 +285,7 @@ async fn execute(mut raw: String, req: &CanvasRequest, mut input: String) -> Res
     }
 }
 
-/// Runs a command in Chromium. One `run` can't measure goes on to `render` even where
-/// `may_need_renderer` doesn't list it: taken as the answer, the edit would be lost without a word.
+/// A request for measurement is never a completed edit, even when Chromium was the first engine.
 #[cfg(any(feature = "serve", feature = "desktop"))]
 async fn in_chromium(entry: &str, args: &Value, size: [u16; 2], capture: Option<&str>) -> Result<Outcome, Unrendered> {
     let answer = |entry| async move {
@@ -2868,7 +2848,7 @@ mod preview_tests {
         };
 
         let fixed = parent("box", json!({}));
-        assert!(may_need_renderer(&fixed) && !needs_renderer(&fixed));
+        assert!(places_layer(&fixed) && !needs_renderer(&fixed));
         let moved = evaluate(&raw, &fixed, "").unwrap();
         assert!(!moved.measure);
         assert_eq!(left(moved, "box"), 50);
@@ -2877,12 +2857,12 @@ mod preview_tests {
         let output = evaluate(&raw, &hugs, "").unwrap();
         assert!(output.measure && output.content.is_none());
         let batch: Cmd = serde_json::from_value(json!({"group":"batch", "args":{"edits":[{"command":fixed}, {"command":hugs}]}})).unwrap();
-        assert!(may_need_renderer(&batch));
+        assert!(places_layer(&batch));
         let output = evaluate(&raw, &batch, r#"["",""]"#).unwrap();
         assert!(output.measure && output.failed.is_none() && output.content.is_none());
 
         let given = parent("words", json!({"x":-3, "y":4}));
-        assert!(!may_need_renderer(&given));
+        assert!(!places_layer(&given));
         assert_eq!(left(evaluate(&raw, &given, "").unwrap(), "words"), -3);
     }
 
@@ -2899,7 +2879,7 @@ mod preview_tests {
                 args["id"] = json!(id);
                 command(args)
             };
-            assert!(may_need_renderer(&of("turned")) && !places_layer(&of("turned")));
+            assert!(!needs_renderer(&of("turned")) && !places_layer(&of("turned")));
             assert!(evaluate(&raw, &of("level"), "").unwrap().content.is_some());
             let asked = evaluate(&raw, &of("turned"), "").unwrap();
             assert!(asked.measure && asked.content.is_none());

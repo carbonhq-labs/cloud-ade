@@ -678,19 +678,18 @@ fn saved(file: &Path) -> Vec<Value> {
     doc["elements"].as_array().unwrap().clone()
 }
 
-/// Which commands ask to be measured is listed twice, in `may_need_renderer` and in agentCommands.js.
 #[tokio::test]
-async fn a_command_that_asks_to_be_measured_unlisted_is_run_again_and_saved() {
-    if with_chromium("a_command_that_asks_to_be_measured_unlisted_is_run_again_and_saved", "exit 1\n").is_none() { return };
+async fn an_unexpected_measurement_request_is_retried_and_saved() {
+    if with_chromium("an_unexpected_measurement_request_is_retried_and_saved", "exit 1\n").is_none() { return };
     let (_running, written) = chromium(&CANVAS_PROFILE, true);
     let mut held = play(written, renders);
     let mut long = text_layer("long", "0deg");
     long["text"] = json!("a".repeat(1 << 20));
-    // Large enough to go to Chromium first. A rename is on neither list.
+    // Large enough to go to Chromium first. A rename normally needs no board.
     let (project, file) = canvas(json!([long])).await;
     let renamed = edit(&project, json!({ "group": "layer", "args": { "op": "rename", "id": "long", "name": "Renamed" } }));
     let first = next(&mut held).await;
-    assert!(first.expression.starts_with("CanvasAgent.run("));
+    assert!(first.expression.starts_with("CanvasAgent.runInChromium("));
     first.answer(json!({ "result": { "value": r#"{"data":null,"measure":true}"# } }));
     let second = next(&mut held).await;
     assert!(second.expression.starts_with("CanvasAgent.render("));
