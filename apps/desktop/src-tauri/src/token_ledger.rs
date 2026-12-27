@@ -122,9 +122,9 @@ struct Tally {
     /// it into a second transcript, so each request counts once, here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     requests: Vec<u64>,
-    /// Claude Code, a Carbon thread's file: the requests in it that a run
-    /// outside Carbon counted first, by hash. They stay counted there, so
-    /// [`outside`] takes off those Carbon's own log holds already.
+    /// Claude Code: the requests in this file that another had counted first,
+    /// where one of the two is a Carbon thread's and the other is not. They stay
+    /// counted there, and [`outside`] settles which of the two they are drawn for.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     shared: HashMap<u64, Shared>,
     /// Codex: the thread's last running total, which the next reading is diffed against.
@@ -231,24 +231,23 @@ impl Tally {
     /// Codex: what it spent past the total its session's log last held, from
     /// its newest spending back.
     fn past(&self, logged: Figures) -> Tally {
-        let mut left = self.total_split.map(figures).unwrap_or_default();
-        left.iter_mut().zip(logged).for_each(|(left, logged)| *left = left.saturating_sub(logged));
-        let mut spent: Vec<(i64, &String, &String, Split)> = Vec::new();
+        let [fresh, output, reads, writes] = self.total_split.map(figures).unwrap_or_default();
+        let fresh = fresh.saturating_sub(logged[0]);
+        let writes = writes.saturating_sub(logged[3]).min(fresh);
+        let mut left: Split = [fresh - writes, output.saturating_sub(logged[1]), reads.saturating_sub(logged[2]), writes, 0];
+        let mut spent: Vec<(i64, bool, &String, &String, Split)> = Vec::new();
         for (cwd, models) in self.detail.iter().flatten() {
             for (model, quarters) in models {
-                spent.extend(quarters.iter().map(|(quarter, split)| (*quarter, cwd, model, *split)));
+                // Within a quarter hour, the model it ended on came last.
+                let newest = self.model.as_ref() == Some(model);
+                spent.extend(quarters.iter().map(|(quarter, split)| (*quarter, newest, cwd, model, *split)));
             }
         }
         spent.sort_by(|a, b| b.cmp(a));
         let mut past = Tally { starter: self.starter, detail: Some(Detail::default()), ..Tally::default() };
-        for (quarter, cwd, model, split) in spent {
-            let mut take = |of: usize, tokens: u64| {
-                let taken = tokens.min(left[of]);
-                left[of] -= taken;
-                taken
-            };
-            let [input, output, reads, writes, _] = split;
-            let taken = [take(0, input), take(1, output), take(2, reads), take(0, writes), 0];
+        for (quarter, _, cwd, model, split) in spent {
+            let taken: Split = std::array::from_fn(|i| split[i].min(left[i]));
+            left.iter_mut().zip(taken).for_each(|(left, taken)| *left -= taken);
             past.count(cwd.clone(), model.clone(), quarter, taken, taken.iter().sum());
         }
         past
@@ -342,8 +341,7 @@ pub(crate) async fn outside_usage(since: i64) -> Result<OutsideUsage, Fail> {
         let carbon = session_usage::carbon_threads(&records.home, &items)?;
         let runs = records.read(&carbon, |ledger| {
             let logs = session_usage::codex_logs(&records.home, &sessions, &items, since)?;
-            let noted: HashSet<&str> =
-                ledger.files.iter().filter(|(_, tally)| !tally.shared.is_empty()).filter_map(|(key, _)| Some(run_of(key)?.1)).collect();
+            let noted: HashSet<&str> = shared(ledger, &carbon).iter().map(|(thread, ..)| *thread).collect();
             let turns = session_usage::claude_turns(&records.home, &sessions, &items, &noted)?;
             Ok(outside(ledger, &carbon, &logs, &turns, since))
         })?;
@@ -387,24 +385,32 @@ fn outside(ledger: &Ledger, carbon: &HashSet<String>, logs: &CodexLogs, turns: &
             _ => None,
         })
         .collect();
-    let shared: HashMap<u64, &Shared> = claude
-        .iter()
-        .filter(|(thread, _)| carbon.contains(*thread))
-        .flat_map(|(thread, tally)| tally.shared.iter().filter(|(_, spent)| turns.count(thread, spent.at)))
-        .map(|(request, spent)| (*request, spent))
-        .collect();
+    let shared = shared(ledger, carbon);
+    let counted: HashMap<u64, &Shared> =
+        shared.iter().filter(|(thread, _, spent)| turns.count(thread, spent.at)).map(|(_, request, spent)| (*request, *spent)).collect();
+    // What Carbon's threads counted first and no log got: drawn for one of the
+    // runs outside it, as where that run had counted it.
+    let mut missed: HashSet<u64> = shared.iter().map(|(_, request, _)| *request).filter(|request| !counted.contains_key(request)).collect();
     for (_, tally) in claude.into_iter().filter(|(thread, _)| !carbon.contains(*thread)) {
-        let held: Vec<&Shared> = match shared.is_empty() {
+        let held: Vec<&Shared> = match counted.is_empty() {
             true => Vec::new(),
-            false => tally.requests.iter().filter_map(|request| shared.get(request).copied()).collect(),
+            false => tally.requests.iter().filter_map(|request| counted.get(request).copied()).collect(),
         };
-        if held.is_empty() {
+        let missing: Vec<&Shared> = tally.shared.iter().filter(|(request, _)| missed.remove(request)).map(|(_, spent)| spent).collect();
+        if held.is_empty() && missing.is_empty() {
             whole.push((false, tally.starter, false, tally));
             continue;
         }
         let mut tally = tally.clone();
         held.into_iter().for_each(|request| tally.take_off(request));
         trimmed.push((false, tally.starter, false, tally));
+        if !missing.is_empty() {
+            let mut added = Tally::default();
+            for Shared { cwd, model, at, split } in missing {
+                added.count(cwd.clone(), model.clone(), at.div_euclid(QUARTER_MS), *split, split.iter().sum());
+            }
+            trimmed.push((false, Starter::Other, false, added));
+        }
     }
 
     let mut runs: BTreeMap<(bool, Starter, &str), BTreeMap<(i64, &str), Split>> = BTreeMap::new();
@@ -449,9 +455,30 @@ fn outside(ledger: &Ledger, carbon: &HashSet<String>, logs: &CodexLogs, turns: &
         .collect()
 }
 
+/// Every request that a Carbon thread's file and one outside Carbon both hold,
+/// with the Carbon thread. Twice where two of Carbon's hold it.
+fn shared<'a>(ledger: &'a Ledger, carbon: &HashSet<String>) -> Vec<(&'a str, u64, &'a Shared)> {
+    let claude = || {
+        ledger.files.iter().filter_map(|(key, tally)| match run_of(key)? {
+            ("claude", thread) => Some((thread, tally, carbon.contains(thread))),
+            _ => None,
+        })
+    };
+    let noted: HashMap<u64, &Shared> =
+        claude().filter(|(.., ours)| !ours).flat_map(|(_, tally, _)| &tally.shared).map(|(request, spent)| (*request, spent)).collect();
+    let mut found = Vec::new();
+    for (thread, tally, _) in claude().filter(|(.., ours)| *ours) {
+        found.extend(tally.shared.iter().map(|(request, spent)| (thread, *request, spent)));
+        if !noted.is_empty() {
+            found.extend(tally.requests.iter().filter_map(|request| Some((thread, *request, *noted.get(request)?))));
+        }
+    }
+    found
+}
+
 /// A thread's total as [`CodexLogs`] compares it.
 fn figures([input, output, reads, writes, _]: Split) -> Figures {
-    [input + writes, output, reads]
+    [input + writes, output, reads, writes]
 }
 
 fn unsplit(tokens: u64) -> Split {
@@ -689,12 +716,12 @@ struct Seen {
 }
 
 /// A request belongs to the first file that counted it, and never moves: that
-/// file may be gone or may not open by the time another holds it too. A Carbon
-/// thread notes what it finds counted outside Carbon ([`Tally::shared`]).
-/// Carbon's own are read first only to have less to note.
+/// file may be gone or may not open by the time another holds it too. The later
+/// one notes it where just one of them is Carbon's ([`Tally::shared`]), so the
+/// order they are read in changes nothing that is drawn.
 fn refresh_claude(ledger: &mut Ledger, claude: Vec<&Found>, carbon: &HashSet<String>, stop: &dyn Fn() -> bool) -> bool {
     let is_ours = |key: &str| run_of(key).is_some_and(|(_, thread)| carbon.contains(thread));
-    let mut stale: Vec<(&Found, Stat, bool)> = claude
+    let stale: Vec<(&Found, Stat, bool)> = claude
         .into_iter()
         .filter_map(|file| Some((file, stat(&file.path)?, is_ours(&file.key))))
         .filter(|(file, stat, _)| !ledger.files.get(&file.key).is_some_and(|tally| current(tally, file, *stat)))
@@ -702,7 +729,6 @@ fn refresh_claude(ledger: &mut Ledger, claude: Vec<&Found>, carbon: &HashSet<Str
     if stale.is_empty() {
         return false;
     }
-    stale.sort_by_key(|(_, _, ours)| !ours);
 
     let mut seen = Seen::default();
     for (key, tally) in &ledger.files {
@@ -868,7 +894,7 @@ fn claude_line(tally: &mut Tally, line: &[u8], seen: &mut Seen) {
         let key = fnv(&[id, request]);
         if let Some(outside) = seen.held.get(&key) {
             // A request repeats once per content block, and its first is the one counted.
-            if *outside && seen.ours {
+            if *outside == seen.ours {
                 tally.shared.entry(key).or_insert(Shared { cwd, model, at, split });
             }
             return;
@@ -1430,33 +1456,44 @@ mod tests {
         const OURS: &str = "11111111-1111-7111-8111-111111111111";
         let dir = tempdir();
         let copied = assistant("m1", "r1", "2026-12-01T10:00:00Z", 100);
-        let fork = write(&dir, "fork.jsonl", &[copied.clone(), assistant("m2", "r2", "2026-12-01T10:00:00Z", 200)]);
-        let parent = write(&dir, "parent.jsonl", &[copied]);
-        let forked = Found { key: "claude:-a/22222222-2222-4222-8222-222222222222.jsonl".into(), path: fork, source: Source::Claude };
-        let ours = Found { key: format!("claude:-b/{OURS}.jsonl"), path: parent, source: Source::Claude };
+        let mine = assistant("m2", "r2", "2026-12-01T10:00:00Z", 200);
+        let fork = write(&dir, "fork.jsonl", &[copied.clone(), copied.clone(), mine]);
+        let parent = write(&dir, "parent.jsonl", std::slice::from_ref(&copied));
+        let second = write(&dir, "second.jsonl", &[copied]);
+        let outer = |id: u8, path: &Path| Found { key: format!("claude:-a/{id}2222222-2222-4222-8222-222222222222.jsonl"), path: path.into(), source: Source::Claude };
+        let ours = || Found { key: format!("claude:-b/{OURS}.jsonl"), path: parent.clone(), source: Source::Claude };
         let carbon = HashSet::from([OURS.to_owned()]);
-        let mut ledger = Ledger::default();
-        refresh(&mut ledger, std::slice::from_ref(&forked), &carbon, &|| false);
-        refresh(&mut ledger, &[forked, ours], &carbon, &|| false);
         let at = millis_of("2026-12-01T10:00:00Z").unwrap();
-        let spent = |turns: &[(i64, bool)]| {
-            let runs = outside(&ledger, &carbon, &CodexLogs::default(), &ClaudeTurns::of(OURS, turns), 0);
-            runs.iter().flat_map(|r| &r.spent).map(|s| s.2 + s.3 + s.4 + s.5 + s.6).sum::<u64>()
-        };
-        assert_eq!(spent(&[(at - 1, true), (at + 1, true)]), 216);
-        // Its agent died, or is still at it.
-        assert_eq!(spent(&[(at - 1, true), (at + 1, false), (at + 2, true)]), 116 + 216);
-        assert_eq!(spent(&[(at - 1, true)]), 116 + 216);
+        // Two forks hold it, and whichever file is read first it counts once.
+        for order in [
+            [ours(), outer(2, &fork), outer(3, &second)],
+            [outer(2, &fork), ours(), outer(3, &second)],
+            [outer(3, &second), outer(2, &fork), ours()],
+        ] {
+            let mut ledger = Ledger::default();
+            refresh(&mut ledger, &order, &carbon, &|| false);
+            assert_eq!(total(&ledger), 116 + 216);
+            let spent = |turns: &[(i64, bool)]| {
+                let runs = outside(&ledger, &carbon, &CodexLogs::default(), &ClaudeTurns::of(OURS, turns), 0);
+                runs.iter().flat_map(|r| &r.spent).map(|s| s.2 + s.3 + s.4 + s.5 + s.6).sum::<u64>()
+            };
+            assert_eq!(spent(&[(at - 1, true), (at + 1, true)]), 216);
+            // Its agent died, or is still at it.
+            assert_eq!(spent(&[(at - 1, true), (at + 1, false), (at + 2, true)]), 116 + 216);
+            assert_eq!(spent(&[(at - 1, true)]), 116 + 216);
+        }
     }
 
     #[test]
     fn a_codex_thread_adds_only_what_its_log_never_got() {
-        let mut tally = Tally { total_split: Some([70, 8, 0, 10, 0]), ..Tally::default() };
-        tally.count("/p".into(), "sol".into(), 40, [60, 6, 0, 0, 0], 66);
+        let mut tally = Tally { total_split: Some([70, 8, 0, 10, 0]), model: Some("astra".into()), ..Tally::default() };
+        tally.count("/p".into(), "sol".into(), 41, [60, 6, 0, 0, 0], 66);
         tally.count("/p".into(), "astra".into(), 41, [10, 2, 0, 10, 0], 22);
-        let past = tally.past([50, 5, 0]);
-        assert_eq!(past.detail.as_ref().unwrap()["/p"]["astra"][&41], [10, 2, 0, 10, 0]);
-        assert_eq!(past.detail.unwrap()["/p"]["sol"][&40], [10, 1, 0, 0, 0]);
+        // Both in one quarter hour, and the model it ended on spent last.
+        let past = tally.past([50, 5, 0, 0]).detail.unwrap();
+        assert_eq!((past["/p"]["astra"][&41], past["/p"]["sol"][&41]), ([10, 2, 0, 10, 0], [10, 1, 0, 0, 0]));
+        let past = tally.past([75, 8, 0, 5]).detail.unwrap();
+        assert_eq!((past["/p"]["astra"][&41], past["/p"]["sol"][&41]), ([0, 0, 0, 5, 0], [0; 5]));
     }
 
     #[test]

@@ -74,9 +74,14 @@ struct Reading {
     usage: Counts,
 }
 
-/// Input not read from cache, output, and cache reads. Cache writes are in the
-/// first: Carbon logged them there before it told them apart.
-pub(crate) type Figures = [u64; 3];
+/// Input not read from cache, output, cache reads, and how much of the first was
+/// written to the cache. Two totals are compared without the last, since Carbon
+/// logged writes as plain input before it told them apart.
+pub(crate) type Figures = [u64; 4];
+
+fn same(a: Figures, b: Figures) -> bool {
+    a[..3] == b[..3]
+}
 
 impl Reading {
     /// The Codex thread's running total, where the reading carries one.
@@ -87,10 +92,10 @@ impl Reading {
         let of = |c: &Counts| {
             let [input, output, reads, writes] =
                 [c.input_tokens, c.output_tokens, c.cached_input_tokens, c.cache_write_tokens].map(Option::unwrap_or_default);
-            [input + writes, output, reads]
+            [input + writes, output, reads, writes]
         };
         let total = self.usage.per_model.first().map_or_else(|| of(&self.usage), of);
-        (total != [0; 3]).then(|| (self.at.div_euclid(QUARTER_MS), total))
+        (total != [0; 4]).then(|| (self.at.div_euclid(QUARTER_MS), total))
     }
 }
 
@@ -281,7 +286,7 @@ pub(crate) struct CodexRun<'a> {
 impl CodexRun<'_> {
     /// Whether the thread could have stood at this total then.
     fn may_have(&self, (at, total): &(i64, Figures)) -> bool {
-        (self.first..=self.last + 1).contains(at) && self.total.is_none_or(|last| total.iter().zip(last).all(|(then, last)| *then <= last))
+        (self.first..=self.last + 1).contains(at) && self.total.is_none_or(|last| total[..3].iter().zip(last).all(|(then, last)| *then <= last))
     }
 }
 
@@ -296,7 +301,7 @@ pub(crate) enum Counted {
 
 /// Whether the rollout ends on one of these totals.
 fn ends(totals: &[(i64, Figures)], run: &CodexRun) -> bool {
-    totals.iter().any(|(_, total)| Some(*total) == run.total)
+    totals.iter().any(|(_, total)| run.total.is_some_and(|last| same(*total, last)))
 }
 
 fn threads(turns: &[Reading]) -> Vec<Vec<(i64, Figures)>> {
@@ -304,7 +309,7 @@ fn threads(turns: &[Reading]) -> Vec<Vec<(i64, Figures)>> {
     for turn in turns {
         let total = turn.codex_total();
         let last = threads.last().and_then(|totals| totals.last());
-        let fell = last.zip(total).is_some_and(|((_, last), (_, now))| last.iter().zip(now).any(|(last, now)| now < *last));
+        let fell = last.zip(total).is_some_and(|((_, last), (_, now))| last[..3].iter().zip(now).any(|(last, now)| now < *last));
         if turn.harness != Harness::Codex || fell {
             threads.push(Vec::new());
         }
@@ -328,7 +333,7 @@ impl CodexLogs {
             // did and on all of its figures, is taken for that thread.
             let ended = run.by_carbon
                 && self.sessions.iter().flat_map(|log| &log.threads).flatten().any(|(at, total)| {
-                    Some(*total) == run.total && (run.last..=run.last + 1).contains(at)
+                    run.total.is_some_and(|last| same(*total, last)) && (run.last..=run.last + 1).contains(at)
                 });
             return if ended { Counted::All } else { Counted::Nothing };
         };
@@ -347,7 +352,7 @@ impl CodexLogs {
             for totals in &log.threads {
                 let others = others.clone().filter(|other| ends(totals, other));
                 let held = totals.iter().filter(|total| run.may_have(total) && !others.clone().any(|other| other.may_have(total)));
-                last = last.into_iter().chain(held.map(|(_, total)| *total)).max_by_key(|total| total.iter().sum::<u64>());
+                last = last.into_iter().chain(held.map(|(_, total)| *total)).max_by_key(|total| total[..3].iter().sum::<u64>());
             }
         }
         match (last, run.total) {
@@ -645,7 +650,7 @@ mod tests {
 
     /// A rollout that spent from hour `first` to hour `last` and ended on `total`.
     fn run(thread: &str, first: i64, last: i64, total: u64) -> CodexRun<'_> {
-        CodexRun { thread, by_carbon: true, first: first * 4, last: last * 4, total: Some([total, 0, 0]) }
+        CodexRun { thread, by_carbon: true, first: first * 4, last: last * 4, total: Some([total, 0, 0, 0]) }
     }
 
     fn counts(logs: &CodexLogs, run: CodexRun) -> bool {
@@ -677,7 +682,7 @@ mod tests {
         ] {
             std::fs::write(dir.join("s.jsonl"), log).unwrap();
             let logs = codex_logs(&dir, &dir, std::slice::from_ref(&session), 1).unwrap();
-            assert_eq!(runs.each_ref().map(|run| logs.count(run, runs.iter())), [Counted::UpTo([50, 0, 0]), Counted::All]);
+            assert_eq!(runs.each_ref().map(|run| logs.count(run, runs.iter())), [Counted::UpTo([50, 0, 0, 0]), Counted::All]);
         }
     }
 
@@ -688,8 +693,9 @@ mod tests {
         };
         let apart = reading(serde_json::json!({ "inputTokens": 94, "outputTokens": 5, "cachedInputTokens": 7, "cacheWriteTokens": 6 }));
         let within = reading(serde_json::json!({ "inputTokens": 100, "outputTokens": 5, "cachedInputTokens": 7 }));
-        assert_eq!(apart.codex_total(), Some((0, [100, 5, 7])));
-        assert_eq!(apart.codex_total(), within.codex_total());
+        let [apart, within] = [apart, within].map(|reading| reading.codex_total().unwrap().1);
+        assert_eq!((apart, within), ([100, 5, 7, 6], [100, 5, 7, 0]));
+        assert!(same(apart, within));
     }
 
     #[test]
