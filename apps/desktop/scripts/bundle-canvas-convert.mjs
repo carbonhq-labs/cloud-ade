@@ -1,4 +1,4 @@
-/** Builds the converter for canvases from before Sheet, which the server runs in QuickJS. */
+/** Builds the converter for canvases from before Design, which the server runs in QuickJS. */
 import { build } from "vite";
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";

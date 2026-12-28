@@ -1,34 +1,34 @@
-# Attributions & Third-Party Licenses
+# Design — Third-Party Licenses
 
-Sheet itself is open source under the [MIT License](LICENSE). Bundled third-party libraries, icons, fonts, shaders, and vendored crates carry their own licenses, summarized below.
+Design is based on [Sheet](https://github.com/DeepanshuMishraa/sheet) 1.7.1, distributed under the [MIT License](LICENSE). Bundled third-party libraries, icons, fonts, shaders, and vendored crates carry their own licenses, summarized below.
 
 ## Bundled icon sets and logos
 
 | Asset | Source | License |
 | --- | --- | --- |
-| **Hugeicons** (6,990 icons) | `crates/sheet-icons/data/` | [MIT License](crates/sheet-icons/data/LICENSE-hugeicons.md) |
-| **Lucide** (2,100 icons) | `crates/sheet-icons/data/` | [ISC License](crates/sheet-icons/data/LICENSE-lucide) |
-| **Phosphor** (1,512 icons, six weights) | `crates/sheet-icons/data/` | [MIT License](crates/sheet-icons/data/LICENSE-phosphor) |
-| **Agent brand logos** (Claude Code, Codex, Grok Build, GitHub Copilot, OpenCode, Antigravity, Pi) | [Lobe Icons](https://github.com/lobehub/lobe-icons) (`@lobehub/icons-static-svg` 1.106.0) — see [icons/agents/README.md](apps/sheet/icons/agents/README.md) | [LICENSE-LobeHub](apps/sheet/icons/agents/LICENSE-LobeHub) |
-| **Prime Agent icon** | Prime Intellect's [website logo](https://www.primeintellect.ai/backgrounds/refactor/logo.svg) — see [icons/agents/README.md](apps/sheet/icons/agents/README.md) | Prime Intellect's trademark; used to identify the agent |
-| **VS Code icon** | [Devicon v2.17.0](https://github.com/devicons/devicon) — see [icons/agents/README.md](apps/sheet/icons/agents/README.md) | [LICENSE-Devicon](apps/sheet/icons/agents/LICENSE-Devicon) |
+| **Hugeicons** (6,990 icons) | `crates/design-icons/data/` | [MIT License](crates/design-icons/data/LICENSE-hugeicons.md) |
+| **Lucide** (2,100 icons) | `crates/design-icons/data/` | [ISC License](crates/design-icons/data/LICENSE-lucide) |
+| **Phosphor** (1,512 icons, six weights) | `crates/design-icons/data/` | [MIT License](crates/design-icons/data/LICENSE-phosphor) |
+| **Agent brand logos** (Claude Code, Codex, Grok Build, GitHub Copilot, OpenCode, Antigravity, Pi) | [Lobe Icons](https://github.com/lobehub/lobe-icons) (`@lobehub/icons-static-svg` 1.106.0) — see [icons/agents/README.md](apps/design/icons/agents/README.md) | [LICENSE-LobeHub](apps/design/icons/agents/LICENSE-LobeHub) |
+| **Prime Agent icon** | Prime Intellect's [website logo](https://www.primeintellect.ai/backgrounds/refactor/logo.svg) — see [icons/agents/README.md](apps/design/icons/agents/README.md) | Prime Intellect's trademark; used to identify the agent |
+| **VS Code icon** | [Devicon v2.17.0](https://github.com/devicons/devicon) — see [icons/agents/README.md](apps/design/icons/agents/README.md) | [LICENSE-Devicon](apps/design/icons/agents/LICENSE-Devicon) |
 
 ## UI kits and Three.js
 
 | Asset | Location | License |
 | --- | --- | --- |
-| **shadcn/ui** components, and the packages in the kit runtime (Tailwind CSS, Sucrase, clsx, tailwind-merge, tailwind-variants, class-variance-authority) | `crates/sheet-kits/` | [License texts](crates/sheet-kits/LICENSE-bundled.txt) |
-| **Three.js** r180 | `crates/sheet-kits/src/three.js` | [MIT](crates/sheet-kits/LICENSE-bundled.txt) |
+| **shadcn/ui** components, and the packages in the kit runtime (Tailwind CSS, Sucrase, clsx, tailwind-merge, tailwind-variants, class-variance-authority) | `crates/design-kits/` | [License texts](crates/design-kits/LICENSE-bundled.txt) |
+| **Three.js** r180 | `crates/design-kits/src/three.js` | [MIT](crates/design-kits/LICENSE-bundled.txt) |
 | **QuickJS** ([quickjs-ng](https://github.com/quickjs-ng/quickjs)), which runs kits and scene builders | Built in through the `rquickjs` crate | MIT |
 
 ## Shaders and fonts
 
 | Asset | Location | License |
 | --- | --- | --- |
-| **Paper Shaders** (30 GLSL shaders) | `crates/sheet-shaders/data/` | [Apache License 2.0](crates/sheet-shaders/data/LICENSE-paper-shaders) |
-| **Stack Sans** (bundled desktop font) | `apps/sheet/fonts/` | [SIL Open Font License 1.1](apps/sheet/fonts/OFL.txt) |
-| **Canvas fonts** (listed below) | `crates/sheet-render/fonts/` | [Copyright notices and SIL Open Font License 1.1](crates/sheet-render/fonts/OFL.txt) |
-| **Allo Interface** (web editor; Allo Variable subset, renamed, roundness axis fixed) | `crates/sheet-server/web/allo-interface.ttf.gz` | [allo-license.txt](notices/allo-license.txt) |
+| **Paper Shaders** (30 GLSL shaders) | `crates/design-shaders/data/` | [Apache License 2.0](crates/design-shaders/data/LICENSE-paper-shaders) |
+| **Stack Sans** (bundled desktop font) | `apps/design/fonts/` | [SIL Open Font License 1.1](apps/design/fonts/OFL.txt) |
+| **Canvas fonts** (listed below) | `crates/design-render/fonts/` | [Copyright notices and SIL Open Font License 1.1](crates/design-render/fonts/OFL.txt) |
+| **Allo Interface** (web editor; Allo Variable subset, renamed, roundness axis fixed) | `crates/design-server/web/allo-interface.ttf.gz` | [allo-license.txt](notices/allo-license.txt) |
 
 The renderer bundles Allo Variable, Archivo, DM Sans, Fira Code, Geist, Geist Mono,
 [IBM Plex Mono](https://github.com/google/fonts/tree/main/ofl/ibmplexmono),
@@ -41,7 +41,7 @@ Display and Space Mono Bold contain the full, unmodified TTFs from
 [Google Fonts](https://github.com/google/fonts/tree/main/ofl). This preserves
 the original files for the families with reserved font names.
 
-`sheet-canvas-sans.ttf` is the bundled `inter-latin.ttf` 4.001 with a private
+`design-canvas-sans.ttf` is the bundled `inter-latin.ttf` 4.001 with a private
 family name for design text, so Rune’s static interface fonts do not shadow
 the variable face. Only name records 1, 3, 4 and 6 and the checksum were
 changed (fontTools 4.69.1); glyphs, metrics and axes are identical. The Plex

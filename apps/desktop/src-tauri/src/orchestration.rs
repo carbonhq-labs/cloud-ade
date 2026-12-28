@@ -3053,6 +3053,9 @@ mod tests {
         let tool = line(serde_json::json!({"group": "tool", "args": {"name": "context", "arguments": {"op": "getSelection"}}}));
         assert!(refusal_at(&tool, 52).unwrap().contains("speaks protocol v53, the app speaks v52 — update the Carbon app"));
         assert_eq!(refusal(&tool), None);
+        let write = line(serde_json::json!({"group": "tool", "args": {"name": "writeHtml", "arguments": {"html": "<i data-design-repeat='3'/>"}}}));
+        assert!(refusal_at(&write, 53).unwrap().contains("speaks protocol v54"));
+        assert_eq!(refusal(&write), None);
         assert_eq!(refusal_at(&line(serde_json::json!({"group": "rename", "args": {"name": "A"}})), 32), None);
     }
 

@@ -20,7 +20,7 @@ No photography, stock icons or external fonts needed.
 {"op":"createDesign","name":"Phase Shift · Opening night"}
 ```
 
-2. Call `edit` to set tokens. They are editable in Sheet’s Variables panel.
+2. Call `edit` to set tokens. They are editable in Design’s Variables panel.
 
 ```json
 {
@@ -105,7 +105,7 @@ For the frame above, call `inspect` to identify the button by its text and
 {"op":"getTreeSummary","designId":"D","rootId":"F","depth":6}
 ```
 
-`setText` can take the button's Sheet ID `B` because its only child is text.
+`setText` can take the button's Design ID `B` because its only child is text.
 If the button also held an icon, use the **text node** ID instead.
 
 ```json

@@ -1,4 +1,4 @@
-//! Runs `carbon-canvas`, the process that serves Sheet's editor for the canvases open on this
+//! Runs `carbon-canvas`, the process that serves Design's editor for the canvases open on this
 //! machine, and passes requests to it. It is started by the first canvas and ends with this server.
 //!
 //! A JSON object a line on its stdin and stdout; see `apps/canvas/crates/carbon-canvas`.
@@ -159,7 +159,7 @@ async fn convert(raw: String) -> Result<Value> {
     tokio::task::spawn_blocking(move || crate::canvas_convert::convert(&raw)).await?
 }
 
-/// Sends a request about a canvas file, with its conversion where it is one from before Sheet.
+/// Sends a request about a canvas file, with its conversion where it is one from before Design.
 async fn ask_of(path: &Path, mut request: Value, sink: &Sink) -> Result<Value> {
     request["path"] = json!(path);
     let answer = ask(request.clone(), sink).await?;
@@ -170,7 +170,7 @@ async fn ask_of(path: &Path, mut request: Value, sink: &Sink) -> Result<Value> {
     ask(request, sink).await
 }
 
-/// Opens a canvas file. One from before Sheet changes on disk at the first edit, not here.
+/// Opens a canvas file. One from before Design changes on disk at the first edit, not here.
 async fn open_path(path: PathBuf, sink: &Sink) -> Result<Opened> {
     let mut opened: Opened = serde_json::from_value(ask_of(&path, json!({ "do": "open" }), sink).await?)?;
     held(&PORTS).insert(opened.port);
@@ -196,7 +196,7 @@ pub(crate) async fn close(path: &Path, sink: &Sink) -> Result<()> {
     Ok(())
 }
 
-/// Runs one of Sheet's agent tools on a canvas and saves what it changed.
+/// Runs one of Design's agent tools on a canvas and saves what it changed.
 pub(crate) async fn tool(project: &str, folder: &str, canvas: &str, session: &str, name: &str, arguments: Value, sink: &Sink) -> Result<Value> {
     let Opened { path, .. } = open_file(project, folder, canvas, false, sink).await?;
     ask(json!({ "do": "tool", "path": path, "session": session, "client": "Carbon", "name": name, "arguments": arguments }), sink).await
@@ -275,7 +275,7 @@ pub(crate) mod shared {
         Ok(store::get_home_app_dir().await?.join("canvas/shared").join(id))
     }
 
-    /// Any version of a canvas in Sheet's form.
+    /// Any version of a canvas in Design's form.
     async fn current(text: &str) -> Result<String> {
         let old = serde_json::from_str::<Value>(text).is_ok_and(|v| v.get("document").is_none() && v["elements"].is_array());
         Ok(if old { convert(text.to_owned()).await?.to_string() } else { text.to_owned() })

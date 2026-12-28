@@ -1,0 +1,10 @@
+[package]
+name = "design-mcp-launcher"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+description = "The `design-mcp` shipped beside Design on macOS and Linux: runs `design mcp` from the app binary next to it."
+
+[[bin]]
+name = "design-mcp-launcher"
+path = "src/main.rs"

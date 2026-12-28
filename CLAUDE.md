@@ -69,7 +69,7 @@ apps/web/       marketing site: Next.js App Router, Tailwind 4, deploy Cloudflar
 apps/docs/      docs: Blume (Astro), own Cloudflare worker, served at carbonhq.sh/docs
 apps/cloud/     Carbon Cloud service: Node 24, Postgres or SQLite, Worker preview — read apps/cloud/README.md
 apps/cli/       `carbon` CLI: standalone Cargo crate sharing crates/carbon-proto, own cli-v* release
-apps/canvas/    the canvas editor: vendored Sheet, its own Cargo workspace — read apps/desktop/docs/canvas.md
+apps/canvas/    the canvas editor: Design, its own Cargo workspace — read apps/desktop/docs/canvas.md
 apps/ios/       SwiftUI client of carbon-serve, XcodeGen project — read apps/ios/PLAN.md
 ```
 
@@ -278,7 +278,7 @@ Two things that fail as a blank page with nothing in the dev server's output: **
 
 ## Canvas
 
-**The canvas editor is [Sheet](https://github.com/DeepanshuMishraa/sheet), vendored in `apps/canvas/`** (#329) and served by `carbon-canvas`, a process Carbon's server starts. Read [canvas.md](apps/desktop/docs/canvas.md) before touching a canvas, its file, its commands or `apps/canvas/`. Three things fail silently: the committed web bundle after an edit to the editor (`apps/canvas/scripts/build-web.sh`, then rebuild `carbon-canvas`), the converter's bundle (`node scripts/bundle-canvas-convert.mjs`), and a server packaged without `carbon-canvas` beside it.
+**The canvas editor is Design in `apps/canvas/`** (#329) and served by `carbon-canvas`, a process Carbon's server starts. Read [canvas.md](apps/desktop/docs/canvas.md) before touching a canvas, its file, its commands or `apps/canvas/`. Three things fail silently: the committed web bundle after an edit to the editor (`apps/canvas/scripts/build-web.sh`, then rebuild `carbon-canvas`), the converter's bundle (`node scripts/bundle-canvas-convert.mjs`), and a server packaged without `carbon-canvas` beside it.
 
 ## Persistence
 
@@ -363,7 +363,7 @@ Detail per subsystem lives in [apps/desktop/docs/](apps/desktop/docs/). **Read t
 - [repo-and-files-views.md](apps/desktop/docs/repo-and-files-views.md) — Diff view tab and Files view: tree, viewer, tabs, open-in.
 - [spaces.md](apps/desktop/docs/spaces.md) — Profiles (formerly Spaces): project tags, switching, notifications per profile.
 - [pages.md](apps/desktop/docs/pages.md) — Spaces and Markdown Pages: storage, editor, agent commands, history, attachments and Linear sync.
-- [canvas.md](apps/desktop/docs/canvas.md) — Canvas: Sheet's editor, the engine process, file format, conversion, agent tools, shipping.
+- [canvas.md](apps/desktop/docs/canvas.md) — Canvas: Design's editor, the engine process, file format, conversion, agent tools, shipping.
 - [videos.md](apps/desktop/docs/videos.md) — Spaces → Videos: saved recordings, the pinned OpenMotion Studio, `carbonstudio://`, export.
 - [issues.md](apps/desktop/docs/issues.md) — Linear + GitHub issues: credentials, tags and links, caching, uploads, issues page.
 - [file-opening.md](apps/desktop/docs/file-opening.md) — Open-in button, app detection, file links in the transcript.

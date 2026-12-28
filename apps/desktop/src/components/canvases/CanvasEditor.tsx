@@ -48,7 +48,7 @@ export function CanvasEditor({ file, shown, onUse, libraryError }: { file: Canva
 }
 
 /**
- * The editor itself: Sheet, built to WebAssembly, in a page its server hands out on a loopback port.
+ * The editor itself: Design, built to WebAssembly, in a page its server hands out on a loopback port.
  * It is a frame because it owns its whole page, and because WebKit gives a graphics device to a
  * loopback page alone. Everything the two say to each other goes through `postMessage`.
  */

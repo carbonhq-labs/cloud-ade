@@ -1,4 +1,4 @@
-//! One open canvas: a library of its own that Sheet's editor and tools work on, kept equal to its
+//! One open canvas: a library of its own that Design's editor and tools work on, kept equal to its
 //! file. The file is what lasts; the library is built from it at every open and thrown away after.
 
 use std::collections::{BTreeMap, HashSet};
@@ -8,11 +8,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
-use sheet_db::Db;
-use sheet_db::comments::ImageSize;
-use sheet_db::remote::{AssetInfo, Beside};
-use sheet_model::Document;
-use sheet_server::{Agents, web::Web};
+use design_db::Db;
+use design_db::comments::ImageSize;
+use design_db::remote::{AssetInfo, Beside};
+use design_model::Document;
+use design_server::{Agents, web::Web};
 
 use crate::file::{self, Asset, Contents, Unread};
 use crate::ports::Port;
@@ -94,7 +94,7 @@ pub struct Canvas {
 
 /// Fills the library with a file's contents. Pictures already there stay for undo.
 fn take(db: &Db, id: &str, contents: Contents) -> Result<(), String> {
-    let text = |e: sheet_db::DbError| e.to_string();
+    let text = |e: design_db::DbError| e.to_string();
     for (asset, held) in &contents.assets { db.keep_asset(id, asset, &held.name, &held.media_type, &held.bytes).map_err(text)?; }
     let mut beside = contents.beside;
     beside.assets = db.beside(id).map_err(text)?.assets;
@@ -105,13 +105,13 @@ fn take(db: &Db, id: &str, contents: Contents) -> Result<(), String> {
 }
 
 fn synced(db: &Db, id: &str) -> Result<Synced, String> {
-    let text = |e: sheet_db::DbError| e.to_string();
+    let text = |e: design_db::DbError| e.to_string();
     let assets = db.asset_stamp().map_err(text)?;
     let (revision, document) = db.live_document(id).map_err(text)?;
     Ok(Synced { revision, assets, document, beside: db.beside(id).map_err(text)? })
 }
 
-fn used(document: &Document) -> impl Iterator<Item = String> { sheet_model::assets::references(document).into_iter().map(|id| id.into_owned()) }
+fn used(document: &Document) -> impl Iterator<Item = String> { design_model::assets::references(document).into_iter().map(|id| id.into_owned()) }
 
 /// A library holding one canvas's file.
 struct Library {
@@ -127,7 +127,7 @@ struct Library {
 impl Library {
     fn of(path: &Path, home: &Path, converted: Option<Value>) -> Result<Library, Unread> {
         let name = name_of(path);
-        let id = sheet_model::new_id("canvas");
+        let id = design_model::new_id("canvas");
         let bytes = std::fs::read(path).map_err(|e| format!("{name} could not be read ({e})."))?;
         let digest = digest(&bytes);
         let (contents, original) = match (file::read(&bytes, &id, &name), converted) {
@@ -138,8 +138,8 @@ impl Library {
         let folder = std::fs::create_dir_all(&open)
             .and_then(|()| tempfile::Builder::new().prefix("canvas-").tempdir_in(&open))
             .map_err(|e| format!("Carbon's data folder could not be written ({e})."))?;
-        let db_path = folder.path().join("sheet.db");
-        let fail = |e: sheet_db::DbError| Unread::Broken(e.to_string());
+        let db_path = folder.path().join("design.db");
+        let fail = |e: design_db::DbError| Unread::Broken(e.to_string());
         let db = Db::open(&db_path).map_err(fail)?;
         db.seed(&id, &contents.document).map_err(fail)?;
         take(&db, &id, contents)?;
@@ -150,12 +150,12 @@ impl Library {
 /// Draws a canvas's file small, for a list, into `to`. An empty picture is a canvas that shows nothing.
 pub fn thumbnail(path: &Path, home: &Path, converted: Option<Value>, to: &Path) -> Result<(), Unread> {
     let library = Library::of(path, home, converted)?;
-    let png = sheet_server::web::thumbnail(&library.db_path, &library.id)?;
+    let png = design_server::web::thumbnail(&library.db_path, &library.id)?;
     std::fs::write(to, png).map_err(|e| format!("The picture could not be written ({e}).").into())
 }
 
 impl Canvas {
-    /// Opens the canvas at `path`. A file from before Sheet needs `converted`, and stays as it is
+    /// Opens the canvas at `path`. A file from before Design needs `converted`, and stays as it is
     /// until the first edit.
     pub fn open(path: &Path, home: &Path, converted: Option<Value>, say: Say) -> Result<Arc<Canvas>, Unread> {
         let stamp = Stamp::of(path);
@@ -175,7 +175,7 @@ impl Canvas {
             state: Mutex::new(State { used: used(&state.document).collect(), synced: state, stamp, fresh: Some(digest), original, error: None }),
             db: Mutex::new(db),
             closed: AtomicBool::new(false),
-            touched: AtomicI64::new(sheet_db::now_ms()),
+            touched: AtomicI64::new(design_db::now_ms()),
             say,
             _port: port,
             _home: folder,
@@ -186,12 +186,12 @@ impl Canvas {
         Ok(canvas)
     }
 
-    pub fn touch(&self) { self.touched.store(sheet_db::now_ms(), Ordering::Relaxed); }
+    pub fn touch(&self) { self.touched.store(design_db::now_ms(), Ordering::Relaxed); }
 
     /// How long nobody has looked at it or worked on it.
     pub fn idle(&self) -> Duration {
         if self.web.watched() { self.touch(); }
-        Duration::from_millis(sheet_db::now_ms().saturating_sub(self.touched.load(Ordering::Relaxed)).max(0) as u64)
+        Duration::from_millis(design_db::now_ms().saturating_sub(self.touched.load(Ordering::Relaxed)).max(0) as u64)
     }
 
     /// Writes what is not in the file yet and stops following it.
@@ -318,7 +318,7 @@ impl Canvas {
     }
 
     fn contents(&self, db: &Db, now: &Synced, used: &HashSet<String>) -> Result<Contents, String> {
-        let text = |e: sheet_db::DbError| e.to_string();
+        let text = |e: design_db::DbError| e.to_string();
         let drawn: HashSet<String> = self::used(&now.document).collect();
         let mut assets = BTreeMap::new();
         for AssetInfo { id, name, .. } in &now.beside.assets {
@@ -340,7 +340,7 @@ impl Canvas {
     /// A copy in Carbon's own folder of a file that is about to change for good.
     fn set_aside(&self, bytes: &[u8], folder: &str) -> Result<(), String> {
         let dir = self.kept.join(folder);
-        let file = dir.join(format!("{}-{}.canvas.json", name_of(&self.path), sheet_db::now_ms()));
+        let file = dir.join(format!("{}-{}.canvas.json", name_of(&self.path), design_db::now_ms()));
         std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&file, bytes))
             .map_err(|e| format!("Carbon could not keep a copy of this canvas ({e}), so it was not saved."))
     }
@@ -377,12 +377,12 @@ impl Synced {
 
 fn ids(beside: &Beside) -> HashSet<&str> { beside.assets.iter().map(|a| a.id.as_str()).collect() }
 
-/// What only makes sense where Sheet keeps many designs, or its cloud. Carbon has a file for each.
+/// What only makes sense where Design keeps many designs, or its cloud. Carbon has a file for each.
 const REFUSED: [&str; 9] = ["deleteDesign", "stopSharing", "shareDesign", "listShares", "createHandOffLink", "createDesign", "renameDesign", "openProject", "listDesigns"];
 
 /// The agents' tools without the refused ones, whole tools and the operations inside a grouped one.
 pub fn tools() -> Value {
-    let mut tools = sheet_server::Agents::tools();
+    let mut tools = design_server::Agents::tools();
     let Some(list) = tools.as_array_mut() else { return tools };
     list.retain(|tool| !REFUSED.iter().any(|name| tool["name"] == *name));
     for tool in list {

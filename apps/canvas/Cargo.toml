@@ -1,46 +1,46 @@
-# Sheet, native: the whole app in Rust on Rune.
+# Design, native: the whole app in Rust on Rune.
 #
-# crates/sheet-model   the web document (nodes, stylesheets, transactions), same JSON as the TS app
-# crates/sheet-css     CSS values, selectors and the cascade: computed style per node
-# crates/sheet-layout  our own CSS layout (block, flex, grid, inline text) on Taffy
-# crates/sheet-setup   connect agents: their MCP configs and the design skill
-# crates/sheet-db      the SQLite file the desktop app already keeps
-# crates/sheet-icons   Hugeicons, Lucide and Phosphor: search, svg nodes, restyling
-# crates/sheet-kits    UI kits from shadcn registries: read, drawn once, placed as layers
-# crates/sheet-shaders Paper shaders: registry, params, GLSL compiled by naga, GPU frames
-# crates/sheet-paper   layers copied in Paper, as HTML for the importer
-# crates/sheet-render  laid-out boxes drawn as Rune elements; offscreen PNG/JPG/WebP captures
-# crates/sheet-appkit  the few unsafe AppKit calls (macOS), behind safe functions
-# crates/sheet-mcp-launcher  the `sheet-mcp` shipped beside the app: runs `sheet mcp`
-# apps/sheet           the Rune desktop app
-# crates/sheet-web     the web version's connection to the desktop, and pictures
+# crates/design-model   the web document (nodes, stylesheets, transactions), same JSON as the TS app
+# crates/design-css     CSS values, selectors and the cascade: computed style per node
+# crates/design-layout  our own CSS layout (block, flex, grid, inline text) on Taffy
+# crates/design-setup   connect agents: their MCP configs and the design skill
+# crates/design-db      the SQLite file the desktop app already keeps
+# crates/design-icons   Hugeicons, Lucide and Phosphor: search, svg nodes, restyling
+# crates/design-kits    UI kits from shadcn registries: read, drawn once, placed as layers
+# crates/design-shaders Paper shaders: registry, params, GLSL compiled by naga, GPU frames
+# crates/design-paper   layers copied in Paper, as HTML for the importer
+# crates/design-render  laid-out boxes drawn as Rune elements; offscreen PNG/JPG/WebP captures
+# crates/design-appkit  the few unsafe AppKit calls (macOS), behind safe functions
+# crates/design-mcp-launcher  the `design-mcp` shipped beside the app: runs `design mcp`
+# apps/design           the Rune desktop app
+# crates/design-web     the web version's connection to the desktop, and pictures
 # apps/web-editor      the web version: the desktop app as WebAssembly
 
 [workspace]
 resolver = "3"
 exclude = [".rune"]
 members = [
-  "crates/sheet-appkit",
-  "crates/sheet-model",
-  "crates/sheet-jsx",
-  "crates/sheet-css",
-  "crates/sheet-layout",
-  "crates/sheet-db",
-  "crates/sheet-icons",
-  "crates/sheet-kits",
-  "crates/sheet-figma",
-  "crates/sheet-penpot",
-  "crates/sheet-sketch",
-  "crates/sheet-paper",
-  "crates/sheet-render",
-  "crates/sheet-shaders",
-  "crates/sheet-server",
-  "crates/sheet-mcp-launcher",
-  "crates/sheet-setup",
-  "crates/sheet-updates",
-  "crates/sheet-web",
+  "crates/design-appkit",
+  "crates/design-model",
+  "crates/design-jsx",
+  "crates/design-css",
+  "crates/design-layout",
+  "crates/design-db",
+  "crates/design-icons",
+  "crates/design-kits",
+  "crates/design-figma",
+  "crates/design-penpot",
+  "crates/design-sketch",
+  "crates/design-paper",
+  "crates/design-render",
+  "crates/design-shaders",
+  "crates/design-server",
+  "crates/design-mcp-launcher",
+  "crates/design-setup",
+  "crates/design-updates",
+  "crates/design-web",
   "crates/carbon-canvas",
-  "apps/sheet",
+  "apps/design",
   "apps/web-editor",
 ]
 
@@ -50,24 +50,24 @@ license = "MIT"
 version = "1.7.1"
 
 [workspace.dependencies]
-sheet-model = { path = "crates/sheet-model" }
-sheet-jsx = { path = "crates/sheet-jsx" }
-sheet-css = { path = "crates/sheet-css" }
-sheet-layout = { path = "crates/sheet-layout" }
-sheet-db = { path = "crates/sheet-db" }
-sheet-icons = { path = "crates/sheet-icons" }
-sheet-kits = { path = "crates/sheet-kits" }
-sheet-appkit = { path = "crates/sheet-appkit" }
-sheet-figma = { path = "crates/sheet-figma" }
-sheet-penpot = { path = "crates/sheet-penpot" }
-sheet-sketch = { path = "crates/sheet-sketch" }
-sheet-paper = { path = "crates/sheet-paper" }
-sheet-render = { path = "crates/sheet-render" }
-sheet-shaders = { path = "crates/sheet-shaders" }
-sheet-server = { path = "crates/sheet-server" }
-sheet-setup = { path = "crates/sheet-setup" }
-sheet-updates = { path = "crates/sheet-updates" }
-sheet-web = { path = "crates/sheet-web" }
+design-model = { path = "crates/design-model" }
+design-jsx = { path = "crates/design-jsx" }
+design-css = { path = "crates/design-css" }
+design-layout = { path = "crates/design-layout" }
+design-db = { path = "crates/design-db" }
+design-icons = { path = "crates/design-icons" }
+design-kits = { path = "crates/design-kits" }
+design-appkit = { path = "crates/design-appkit" }
+design-figma = { path = "crates/design-figma" }
+design-penpot = { path = "crates/design-penpot" }
+design-sketch = { path = "crates/design-sketch" }
+design-paper = { path = "crates/design-paper" }
+design-render = { path = "crates/design-render" }
+design-shaders = { path = "crates/design-shaders" }
+design-server = { path = "crates/design-server" }
+design-setup = { path = "crates/design-setup" }
+design-updates = { path = "crates/design-updates" }
+design-web = { path = "crates/design-web" }
 
 rune = { git = "https://github.com/anomalyco/rune", rev = "af5ce6e7c3c487d66afcb47040914f4d8419bacd", default-features = false, features = ["svg-text"] }
 rune-font = { git = "https://github.com/anomalyco/rune", rev = "af5ce6e7c3c487d66afcb47040914f4d8419bacd" }
@@ -100,29 +100,29 @@ opt-level = 2
 [profile.release]
 # Single codegen unit with thin LTO eliminates cross-crate dead code and duplicate
 # monomorphizations, shrinking the shipped binaries and enabling cross-crate inlining
-# across sheet-model, sheet-css, sheet-layout, sheet-render, and rune without stalling CI.
+# across design-model, design-css, design-layout, design-render, and rune without stalling CI.
 codegen-units = 1
 incremental = false
 lto = "thin"
 opt-level = 3
-# No unwind tables or landing pads: about 6 MiB off `sheet`. Image decodes stay bounded by
+# No unwind tables or landing pads: about 6 MiB off `design`. Image decodes stay bounded by
 # `IMAGE_LIMITS`, and a panic still prints its message before the process exits.
 panic = "abort"
 strip = true
 
 # Optimize cold importers, parsers, TLS/HTTP, and IPC dependencies for minimum binary size
 # while keeping hot canvas/layout/CSS/render/DB/MCP crates at opt-level = 3.
-[profile.release.package.sheet-mcp-launcher]
+[profile.release.package.design-mcp-launcher]
 opt-level = "z"
-[profile.release.package.sheet-figma]
+[profile.release.package.design-figma]
 opt-level = "z"
-[profile.release.package.sheet-sketch]
+[profile.release.package.design-sketch]
 opt-level = "z"
-[profile.release.package.sheet-jsx]
+[profile.release.package.design-jsx]
 opt-level = "z"
-[profile.release.package.sheet-setup]
+[profile.release.package.design-setup]
 opt-level = "z"
-[profile.release.package.sheet-icons]
+[profile.release.package.design-icons]
 opt-level = "z"
 [profile.release.package.tree-sitter]
 opt-level = "z"

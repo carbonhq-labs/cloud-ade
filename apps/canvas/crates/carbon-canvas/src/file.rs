@@ -4,9 +4,9 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
-use sheet_db::b64;
-use sheet_db::remote::Beside;
-use sheet_model::Document;
+use design_db::b64;
+use design_db::remote::Beside;
+use design_model::Document;
 
 pub const VERSION: u64 = 2;
 
@@ -28,7 +28,7 @@ pub struct Contents {
 
 #[derive(Debug, PartialEq)]
 pub enum Unread {
-    /// Written by Carbon's canvas before Sheet, which the caller converts.
+    /// Written by Carbon's canvas before Design, which the caller converts.
     Legacy,
     Broken(String),
 }
@@ -138,7 +138,7 @@ fn portable(document: &Document) -> Value {
 }
 
 pub fn write(contents: &Contents) -> String {
-    let mut out = format!("{{\n\"version\":{VERSION},\n\"document\":{{");
+    let mut out = format!("{{\n\"version\":{VERSION},\n\"editor\":\"design\",\n\"document\":{{");
     let document = portable(&contents.document);
     for (i, (k, v)) in document.as_object().map(sorted).unwrap_or_default().into_iter().enumerate() {
         if i > 0 { out.push(','); }
@@ -179,7 +179,7 @@ pub fn write(contents: &Contents) -> String {
     out
 }
 
-/// Whether the file is one from before Sheet: a list of `elements` and no document.
+/// Whether the file is one from before Design: a list of `elements` and no document.
 fn legacy(value: &Value) -> bool { value.get("document").is_none() && value.get("elements").is_some_and(Value::is_array) }
 
 /// Reads a canvas and gives it the id and name it goes by here.
@@ -198,6 +198,9 @@ pub fn parse(mut value: Value, id: &str, name: &str) -> Result<Contents, String>
     let version = value.get("version").and_then(Value::as_u64).unwrap_or(VERSION);
     if version > VERSION { return Err("This canvas was saved by a newer Carbon. Update Carbon to open it.".into()); }
     let mut document = value.get_mut("document").map(Value::take).ok_or("This file holds no canvas.")?;
+    if value.get("version").and_then(Value::as_u64) == Some(2) && value.get("editor").is_none() {
+        design_model::preserve_custom_page_attributes(&mut document);
+    }
     let map = document.as_object_mut().ok_or("This file holds no canvas.")?;
     map.insert("id".into(), id.into());
     map.insert("name".into(), name.into());
@@ -258,7 +261,7 @@ pub fn join_texts(base: &str, ours: &str, theirs: &str) -> Result<String, Unread
     theirs.document = merge(&base.document, &ours.document, &theirs.document)
         .ok_or_else(|| "Two people changed this canvas in ways that do not fit together.".to_owned())?;
     theirs.beside = merge_beside(&base.beside, &ours.beside, &theirs.beside);
-    let shown: std::collections::HashSet<_> = sheet_model::assets::references(&theirs.document).into_iter().map(|id| id.into_owned()).collect();
+    let shown: std::collections::HashSet<_> = design_model::assets::references(&theirs.document).into_iter().map(|id| id.into_owned()).collect();
     theirs.assets.extend(ours.assets.into_iter().filter(|(id, _)| shown.contains(id)));
     theirs.pictures.extend(ours.pictures);
     Ok(write(&theirs))
@@ -272,7 +275,7 @@ pub fn merge_beside(base: &Beside, ours: &Beside, theirs: &Beside) -> Beside {
     };
     let joined = join(Some(&by_id(base)), Some(&by_id(ours)), Some(&by_id(theirs))).unwrap_or_default();
     let threads = joined["threads"].as_object().into_iter().flat_map(|m| m.values()).filter_map(|t| serde_json::from_value(t.clone()).ok());
-    let mut threads: Vec<sheet_db::remote::Thread> = threads.collect();
+    let mut threads: Vec<design_db::remote::Thread> = threads.collect();
     threads.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
     Beside { threads, grids: serde_json::from_value(joined["grids"].clone()).unwrap_or_default(), assets: theirs.assets.clone() }
 }
@@ -302,6 +305,62 @@ mod tests {
         assert_eq!(again.assets, board.assets);
         assert_eq!(again.pictures, board.pictures);
         assert_eq!(write(&again), written);
+    }
+
+    #[test]
+    fn old_custom_page_attributes_do_not_create_or_rename_pages() {
+        let mut a = layer("a", "20px");
+        let mut b = layer("b", "30px");
+        a["attributes"] = json!({"data-design-page":"pricing"});
+        b["attributes"] = json!({"data-sheet-page":"Plans", "data-design-page":"plans"});
+        let file = json!({ "version": 2, "document": {
+            "model":"web", "schemaVersion":3, "nodes":{"a":a,"b":b}, "roots":["a","b"],
+            "stylesheets":{"s":{"id":"s","name":"Theme","order":1,"rules":{
+                "r":{"id":"r","order":1,"selector":"[data-sheet-page] [data-design-page]"}
+            }}}
+        }});
+        let board = parse(file, "d", "Board").unwrap();
+        let reopened = read(write(&board).as_bytes(), "d", "Board").ok().unwrap();
+        let doc = &reopened.document;
+        assert_eq!(doc.visible_roots(&None), ["a"]);
+        assert_eq!(doc.pages()[1].name, "Plans");
+        assert_eq!(doc.element("a").unwrap().attributes["data-user-design-page"], "pricing");
+        assert_eq!(doc.element("b").unwrap().attributes["data-user-design-page"], "plans");
+        assert_eq!(doc.stylesheets["s"].rules["r"].selector, "[data-design-page] [data-user-design-page]");
+        assert_eq!(doc, &board.document);
+    }
+
+    #[test]
+    fn old_canvas_properties_survive_an_edit_and_reopen() {
+        let mut frame = layer("a", "20px");
+        frame["attributes"] = json!({
+            "data-sheet-page": "Page 1", "data-sheet-interactions": "[]",
+            "data-sheet-custom": "user data", "data-name": "data-sheet-page",
+            "data-sheet-device": "old", "data-design-device": "new"
+        });
+        frame["styles"]["-sheet-material"] = json!("liquid-glass");
+        let file = json!({ "document": {
+            "model": "web", "schemaVersion": 3, "nodes": { "a": frame }, "roots": ["a"],
+            "stylesheets": { "s": { "id": "s", "name": "Theme", "order": 1, "rules": {
+                "r": { "id": "r", "order": 1, "selector": "[data-sheet-page] [data-sheet-page-custom]",
+                       "declarations": { "-sheet-material": "vibrancy-sidebar dark" } }
+            } } }
+        } });
+        let mut board = read(file.to_string().as_bytes(), "d", "Board").ok().unwrap();
+        board.document.name = "Edited".into();
+        let saved = write(&board);
+        let reopened = read(saved.as_bytes(), "d", "Edited").ok().unwrap();
+        assert_eq!(board.document, reopened.document);
+        let a = reopened.document.nodes.get("a").unwrap().as_element().unwrap();
+        assert_eq!(a.attributes["data-design-page"], "Page 1");
+        assert_eq!(a.attributes["data-design-interactions"], "[]");
+        assert_eq!(a.attributes["data-design-device"], "new");
+        assert_eq!(a.attributes["data-sheet-custom"], "user data");
+        assert_eq!(a.attributes["data-name"], "data-sheet-page");
+        assert_eq!(a.styles["-design-material"], "liquid-glass");
+        let rule = &reopened.document.stylesheets["s"].rules["r"];
+        assert_eq!(rule.selector, "[data-design-page] [data-sheet-page-custom]");
+        assert_eq!(rule.declarations["-design-material"], "vibrancy-sidebar dark");
     }
 
     #[test]

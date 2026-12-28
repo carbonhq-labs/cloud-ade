@@ -15,13 +15,13 @@
    repeat the same key, design, name and bytes in the same library to recover
    the original asset. Stop on a conflict, missing asset or unsupported key.
    If a deleted design was restored, reconcile the upload before starting
-   a new one. Sheet keeps a local fingerprint of used keys to block stale
+   a new one. Design keeps a local fingerprint of used keys to block stale
    retries when a restored project reuses a design ID.
    Without a key, save the IDs from `listAssets { designId }` first.
    If the reply is lost, list the same design again.
    Only new IDs matching the trimmed name, media type and byte size are
    candidates. Even a single match could be another caller’s upload. If
-   authorised, verify the bytes at the returned Sheet URL before reuse.
+   authorised, verify the bytes at the returned Design URL before reuse.
    Matching bytes prove content only. If ownership matters or you cannot
    verify a match, ask the user before choosing or retrying. Never retry
    automatically, even with no matches.
@@ -31,12 +31,12 @@
    Check the actual pixels. A valid box doesn't mean the intended image loaded.
 
 Large library files live alongside the database, so backups need both
-`sheet.db` and its adjacent `assets` directory.
+`design.db` and its adjacent `assets` directory.
 
 ## Three.js scenes
 
 Use `insert` with `op: "insertThree"`, `designId`, optional `parentId`, dimensions
-(default 640 × 480) and `code` containing a TypeScript function body. Sheet
+(default 640 × 480) and `code` containing a TypeScript function body. Design
 provides `THREE`, `scene` and a perspective `camera` at (0, 0, 5).
 
 ```ts
@@ -56,7 +56,7 @@ mesh materials. Transform meshes and groups. Add ambient, directional or
 point lights directly to the scene. Spin is optional, in radians per second.
 Stay within 256 objects, eight lights and 65,536 triangles. The builder runs
 once without imports, DOM, textures, network or a render loop. Keep the
-builder if you need its source. Sheet stores the scene it produced.
+builder if you need its source. Design stores the scene it produced.
 
 Pass the returned `nodeId` as `replaceId` for another iteration. Check
 `getWebScreenshot` and tell the person they can orbit and zoom in Play.
@@ -73,7 +73,7 @@ Pass the returned `nodeId` as `replaceId` for another iteration. Check
 | JSON | `exportDesign` with `format: "json"` for the **whole document** including other pages, regardless of `rootId`. Local assets stay references. Don't send it for a frame-only request. |
 | SVG / PDF | Use `exportDesign` with `format: "svg"` or `"pdf"` and optional `rootId`. SVG retains supported vectors. PDF captures the region as a flattened image on one page, including overlapping artwork. A device frame is captured alone, without artwork that overlaps it |
 
-An absolute `path` in an existing folder on **Sheet's machine** lets file
+An absolute `path` in an existing folder on **Design's machine** lets file
 exports return metadata instead of embedding content in the MCP response.
 
 For a **PDF deck**, check the current connection’s `exportDesign` schema
@@ -103,7 +103,7 @@ omitted markup and effects, and PDF `limitation` for rendering differences.
 
 Check `complete` on PNG, JPG and WebP exports, even when the file was saved.
 `skippedImages` lists affected node IDs and reasons. Host paths and `file:`
-URLs are blocked. Use Sheet assets, data URLs or accessible web images instead.
+URLs are blocked. Use Design assets, data URLs or accessible web images instead.
 If `limitation` reports missing effects, retry on a machine with a usable GPU
 rather than changing the design.
 

@@ -219,7 +219,7 @@ jobs:
           CANVAS="$APP/Contents/MacOS/carbon-canvas"
           codesign --verify --strict "$CANVAS"
           codesign -d --verbose=2 "$CANVAS" 2>&1 | grep -q 'flags=.*runtime'
-          "$CANVAS" --licenses | grep -q "Sheet"
+          "$CANVAS" --licenses | grep "^# Design " > /dev/null
 
       - name: Check first launch from the installed DMG
         env:

@@ -1,0 +1,78 @@
+[package]
+name = "design"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lib]
+name = "design"
+
+[[bin]]
+name = "design"
+path = "src/main.rs"
+doc = false
+
+[dependencies]
+design-model = { workspace = true }
+design-css = { workspace = true }
+design-layout = { workspace = true }
+design-db = { workspace = true }
+design-icons = { workspace = true }
+design-kits = { workspace = true }
+design-figma = { workspace = true }
+design-penpot = { workspace = true }
+design-sketch = { workspace = true }
+design-paper = { workspace = true }
+design-render = { workspace = true }
+design-shaders = { workspace = true }
+design-setup = { workspace = true }
+rune = { workspace = true, features = ["default"] }
+rune-kit-core = { workspace = true }
+rune-i18n = { workspace = true }
+design-server = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rune = { workspace = true, features = ["native-file-dialog"] }
+
+rune-update = { workspace = true }
+design-updates = { workspace = true }
+ureq = { version = "2.12", features = ["json"] }
+
+# The editor in a browser reads TSX components as the desktop does.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+design-jsx = { workspace = true, features = ["parser"] }
+design-web = { workspace = true }
+futures-channel = "0.3"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Event", "History", "Location", "MediaQueryList", "Storage", "Window"] }
+
+[build-dependencies]
+embed-resource = "3"
+rune-i18n = { workspace = true, features = ["codegen"] }
+
+[dev-dependencies]
+rusqlite = { workspace = true }
+tempfile = "3"
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
+
+[features]
+# Rune's headless tooling (--snap, --script, --trace) in release builds, for profiling.
+tooling = ["rune/tooling"]
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process"] }
+
+[target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
+rune-host = { workspace = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+rune-window = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+design-appkit = { workspace = true }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSColor", "NSHapticFeedback", "NSWindow", "NSVisualEffectView"] }
