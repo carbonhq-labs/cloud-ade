@@ -66,8 +66,10 @@ export function stepOlder(span: Span, keepEnd: boolean): Span {
 
 /// One step newer, for a reader nearing the bottom of a window cut off from
 /// the live end. The oldest turns past `MOUNT_CAP` unmount.
-export function stepNewer(span: Span, total: number): Span {
-  const end = Math.min(total, span.end + MOUNT_STEP);
+export function stepNewer(span: Span, total: number, measured = true): Span {
+  // After a rail jump, unmeasured replies each move the scroll origin.
+  // Mount one at a time so their corrections do not add up in one frame.
+  const end = Math.min(total, span.end + (measured ? MOUNT_STEP : 1));
   return { start: Math.max(span.start, end - MOUNT_CAP), end };
 }
 
@@ -96,4 +98,11 @@ export function resolveSpan(held: HeldSpan, turns: readonly { key: string }[]): 
 export function holdSpan(span: Span, turns: readonly { key: string }[]): HeldSpan | null {
   if (span.start >= turns.length) return null;
   return { start: turns[span.start].key, end: span.end >= turns.length ? null : turns[span.end - 1].key };
+}
+
+/// A shorter transcript can clamp the scroll position before the resize observer
+/// runs. Apply the shift from the original position only when that clamp occurred.
+export function anchoredScrollTop(previous: number, current: number, minimum: number, shift: number): number {
+  const clamped = previous < minimum && current <= minimum + 1;
+  return (clamped ? previous : current) + shift;
 }

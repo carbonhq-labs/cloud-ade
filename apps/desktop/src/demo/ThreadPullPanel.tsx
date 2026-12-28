@@ -389,7 +389,7 @@ function holdAction(row: HTMLElement) {
   const resize = new ResizeObserver(() => {
     if (width === scroll.clientWidth) return;
     width = scroll.clientWidth;
-    if (top >= 0 && top < scroll.clientHeight && scroll.scrollTop + scroll.clientHeight < scroll.scrollHeight - 1) {
+    if (top >= 0 && top < scroll.clientHeight && scroll.scrollTop < -1) {
       scroll.scrollTop += offset() - top;
     }
     remember();

@@ -119,7 +119,7 @@ body.session-drag.atom-drag-refused * { cursor: not-allowed !important; }
 }
 .atom-conversation .chat-messages { max-width: calc(var(--atom-column) + 2rem); padding-inline: 1rem; gap: 12px; }
 .atom-conversation .chat-scroll .chat-messages {
-  padding-top: calc(var(--atom-identity-height) + 2.5rem + var(--snap, 0px));
+  padding-top: calc(var(--atom-identity-height) + 2.5rem);
 }
 .atom-composer form { max-width: var(--atom-column); }
 :is(.atom-conversation, .live-atom) .assistant-prose, :is(.atom-conversation, .live-atom) .user-bubble {

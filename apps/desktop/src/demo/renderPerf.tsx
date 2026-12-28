@@ -484,11 +484,11 @@ async function longChat() {
       r();
     }));
     loafs = [];
-    for (let guard = 0; scroller.scrollTop > 0 && guard < 5000; guard++) {
+    for (let guard = 0; -scroller.scrollTop < scroller.scrollHeight - scroller.clientHeight - 1 && guard < 5000; guard++) {
       scroller.scrollTop -= step;
       await frame();
     }
-    for (let guard = 0; scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1 && guard < 5000; guard++) {
+    for (let guard = 0; scroller.scrollTop < -1 && guard < 5000; guard++) {
       scroller.scrollTop += step;
       await frame();
     }
@@ -513,7 +513,8 @@ async function longChat() {
 /// each frame and checking the text being read moves by exactly the scroll
 /// (#81). Read after the frame's resize observers ran, which is what paints:
 /// read straight after a commit, a correction still due that frame counts as a
-/// jump. Old turns mounting with a guessed height shoved the text up to 600px.
+/// jump. A scroll correction larger than the viewport can expose blank tiles
+/// in WebKit even if the text ends up in the right place (#355).
 async function scrollCheck(steps = 400, stepPx = 120) {
   await showAll();
   const item = byLength.find((i) => row(i.sessionId))!;
@@ -532,19 +533,21 @@ async function scrollCheck(steps = 400, stepPx = 120) {
   };
   const run = async (dir: 1 | -1) => {
     const gaps: number[] = [];
-    let jumps = 0, worstJump = 0, prev = performance.now();
+    let jumps = 0, worstJump = 0, largeCorrections = 0, prev = performance.now();
     for (let i = 0; i < steps; i++) {
       const node = atTop();
       const before = node?.getBoundingClientRect().top ?? 0;
-      const from = scroller.scrollTop;
-      scroller.scrollTop -= dir * stepPx;
+      const target = scroller.scrollTop - dir * stepPx;
+      scroller.scrollTop = target;
+      const requested = scroller.scrollTop;
       await new Promise((r) => requestAnimationFrame(r));
       await sleep(0);
       await painted();
+      if (Math.abs(scroller.scrollTop - requested) > scroller.clientHeight) largeCorrections++;
       const now = performance.now();
       gaps.push(now - prev);
       prev = now;
-      const clamped = from - dir * stepPx <= 0 || from - dir * stepPx >= scroller.scrollHeight - scroller.clientHeight;
+      const clamped = Math.abs(requested - target) > 1;
       if (node?.isConnected && !clamped) {
         const off = Math.abs(node.getBoundingClientRect().top - before - dir * stepPx);
         if (off > 2) {
@@ -555,13 +558,13 @@ async function scrollCheck(steps = 400, stepPx = 120) {
     }
     const sorted = gaps.sort((a, b) => a - b);
     return {
-      jumps, worstJump,
+      jumps, worstJump, largeCorrections,
       p50Ms: Math.round(sorted[Math.floor(sorted.length / 2)]),
       p95Ms: Math.round(sorted[Math.floor(sorted.length * 0.95)]),
       mounted: scroller.querySelectorAll("[data-turn]").length,
     };
   };
-  scroller.scrollTop = scroller.scrollHeight;
+  scroller.scrollTop = 0;
   await painted();
   const result = { name: `scroll check ${logs.get(item.sessionId)!.length} events`, up: await run(1), down: await run(-1) };
   report(result);
