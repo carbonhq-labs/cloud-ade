@@ -136,7 +136,12 @@ export function useUpdater() {
     };
 
     checkRef.current = check;
-    check();
+    // Only once the listener is in place: a bundle already downloaded is offered
+    // as the check starts, and an event nobody hears yet is lost.
+    let left = false;
+    void unlisten.then(() => {
+      if (!left) check();
+    });
     const checkIfStale = () => {
       if (Date.now() >= nextCheckAt.current) check();
     };
@@ -147,6 +152,7 @@ export function useUpdater() {
     const unlistenMenu = listen("check_update_requested", () => check(true));
 
     return () => {
+      left = true;
       void unlisten.then((f) => f());
       void unlistenMenu.then((f) => f());
       clearInterval(timer);
