@@ -23,7 +23,7 @@ Today: [more-panel.html](../demo/more-panel.html) for the More tab's checklist b
 
 [annotate.html](../demo/annotate.html) runs Ask's page script, `annotate.js`, in an iframe with the page standing in for `cef/annotate.rs`, and mounts the real annotation pill in composer and sent states. The heading carries react-dev-inspector's attributes and the cards code-inspector-plugin's, so a pin on either shows a source on the pill; the header and button carry none. Vite ignores `src-tauri`, so restart the dev server after editing the script.
 
-[browser-toolbar.html](../demo/browser-toolbar.html) mounts the browser pane's URL row in the full view over a dark and a light page, in the right panel at 512px and 320px, and with nothing open. The bridge logs what each control sends, and the `⋯` native menu is drawn as a list whose items fire their real actions.
+[browser-toolbar.html](../demo/browser-toolbar.html) mounts the browser pane's URL row in the full view over a dark and a light page, in the right panel at 512px and 320px, and with nothing open: no servers, three, and a long list that scrolls. The bridge logs what each control sends, and the `⋯` native menu is drawn as a list whose items fire their real actions.
 
 [update-rail.html](../demo/update-rail.html) mounts the real rail with the blue update button above usage, and the sidebar's update row beside it, in every update state: none, downloading with and without a size, ready, blocked by a running turn, and a failed install.
 

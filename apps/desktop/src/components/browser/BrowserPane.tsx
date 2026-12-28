@@ -24,6 +24,7 @@ import Favicon, { hostOf } from "@/components/browser/Favicon";
 import RecordingNotice from "@/components/browser/RecordingNotice";
 import SigninNotice from "@/components/browser/SigninNotice";
 import VaultButton from "@/components/browser/vault/VaultButton";
+import ScrollBlur from "@/components/ui/scroll-blur";
 import Spinner from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -1021,69 +1022,75 @@ function Servers({ sessionId, active }: { sessionId: string; active: boolean }) 
       .catch(() => undefined);
 
   // One column, one left edge: the heading, the rows and the hint all start
-  // at the same x, and the column as a whole sits in the middle.
+  // at the same x, and the column as a whole sits in the middle. Centred by
+  // its own margins, since `items-center` runs a tall column up over the URL
+  // bar, where no scroll can reach it.
   return (
-    <div className="flex h-full items-center justify-center p-8 text-ui">
-      <div className="flex w-full max-w-sm flex-col gap-4">
+    <div className="flex h-full overflow-y-auto p-8 text-ui">
+      <div className="m-auto flex w-full max-w-sm flex-col gap-4">
         {servers.length > 0 && (
           <section className="flex flex-col gap-1.5">
             <h3 className="px-2 pb-1 text-muted-foreground">
               {server === LOCAL ? "Running locally" : `Running on ${serverName(server)}`}
             </h3>
-            {servers.map((s) => (
-              // A bordered card per server, so a link under it reads as part
-              // of the same thing rather than as a second row.
-              <div key={s.port} className="flex flex-col rounded-lg border border-border">
-                <div className="flex min-h-9 items-center gap-1 p-1">
-                  <button
-                    type="button"
-                    onClick={() => open(s.port)}
-                    className="flex min-w-0 flex-1 items-center gap-2 px-1.5 py-1 text-left hover:underline"
-                  >
-                    <span className="font-mono">localhost:{s.port}</span>
-                    <span className="truncate text-muted-foreground">{s.process}</span>
-                    {s.mine && <span className="ml-auto shrink-0 text-muted-foreground">this session</span>}
-                  </button>
-                  {!s.share && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => share(s.port)}
-                          disabled={sharing !== null}
-                          // The pane is `--background`, the outline fill's own
-                          // colour, and on glass `--muted` hovers into it too.
-                          className={cn("shrink-0", TOOL_BTN)}
-                        >
-                          {sharing === s.port ? <Spinner className="size-3.5" /> : <Share2 />}
-                          {sharing !== s.port
-                            ? "Get public link"
-                            : fetching
-                              ? "Setting up tunnel…"
-                              : "Creating link…"}
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>A link anyone can open, until you stop it</TooltipContent>
-                    </Tooltip>
-                  )}
-                </div>
-                {s.share && (
-                  <SharedLink
-                    url={s.share}
-                    copied={copied === s.share}
-                    onOpen={(external) =>
-                      void (external
-                        ? openUrl(s.share!)
-                        : openInBrowser(sessionId, s.share!, true).then(() => trackBrowserOpen(s.share!))
-                      ).catch(() => undefined)
-                    }
-                    onCopy={() => void copy(s.share!)}
-                    onStop={() => unshare(s.port)}
-                  />
-                )}
+            <ScrollBlur className="max-h-80">
+              <div className="flex flex-col gap-1.5">
+                {servers.map((s) => (
+                  // A bordered card per server, so a link under it reads as part
+                  // of the same thing rather than as a second row.
+                  <div key={s.port} className="flex flex-col rounded-lg border border-border">
+                    <div className="flex min-h-9 items-center gap-1 p-1">
+                      <button
+                        type="button"
+                        onClick={() => open(s.port)}
+                        className="flex min-w-0 flex-1 items-center gap-2 px-1.5 py-1 text-left hover:underline"
+                      >
+                        <span className="font-mono">localhost:{s.port}</span>
+                        <span className="truncate text-muted-foreground">{s.process}</span>
+                        {s.mine && <span className="ml-auto shrink-0 text-muted-foreground">this session</span>}
+                      </button>
+                      {!s.share && (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => share(s.port)}
+                              disabled={sharing !== null}
+                              // The pane is `--background`, the outline fill's own
+                              // colour, and on glass `--muted` hovers into it too.
+                              className={cn("shrink-0", TOOL_BTN)}
+                            >
+                              {sharing === s.port ? <Spinner className="size-3.5" /> : <Share2 />}
+                              {sharing !== s.port
+                                ? "Get public link"
+                                : fetching
+                                  ? "Setting up tunnel…"
+                                  : "Creating link…"}
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>A link anyone can open, until you stop it</TooltipContent>
+                        </Tooltip>
+                      )}
+                    </div>
+                    {s.share && (
+                      <SharedLink
+                        url={s.share}
+                        copied={copied === s.share}
+                        onOpen={(external) =>
+                          void (external
+                            ? openUrl(s.share!)
+                            : openInBrowser(sessionId, s.share!, true).then(() => trackBrowserOpen(s.share!))
+                          ).catch(() => undefined)
+                        }
+                        onCopy={() => void copy(s.share!)}
+                        onStop={() => unshare(s.port)}
+                      />
+                    )}
+                  </div>
+                ))}
               </div>
-            ))}
+            </ScrollBlur>
           </section>
         )}
         {recent.length > 0 && (
