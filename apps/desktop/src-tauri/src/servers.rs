@@ -1737,7 +1737,7 @@ pub(crate) fn live(server: &str) -> Result<(String, String), String> {
 
 /// The `http(s)://` address and token of a connected server, for the routes
 /// it serves beside its socket.
-fn http_base(server: &str) -> Result<(String, String), String> {
+pub(crate) fn http_base(server: &str) -> Result<(String, String), String> {
     let (url, token) = live(server)?;
     let base = match url.strip_prefix("wss://") {
         Some(rest) => format!("https://{rest}"),

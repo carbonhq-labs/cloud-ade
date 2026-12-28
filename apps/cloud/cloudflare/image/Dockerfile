@@ -5,7 +5,7 @@ COPY patches/bot-avatars@0.2.2.patch patches/
 COPY apps/cloud/package.json apps/cloud/
 RUN --mount=type=cache,target=/root/.cache --mount=type=cache,target=/root/.local/share/pnpm/store \
     test "$(uname -m)" = x86_64 && corepack pnpm --filter carbon-cloud install --prod --no-optional --frozen-lockfile --ignore-scripts
-COPY apps/desktop/src/components/canvases/ apps/desktop/src/components/canvases/
+COPY apps/cloud/canvas/ apps/cloud/canvas/
 COPY apps/cloud/*.mjs apps/cloud/
 COPY apps/cloud/cloudflare/image/start.mjs apps/cloud/cloudflare/image/
 COPY carbon-build /opt/carbon/carbon-build

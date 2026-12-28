@@ -1,16 +1,16 @@
 import { TrackerIssues } from "./TrackerSources";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Cloud, FileText, Folder, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { SelectField } from "@/components/ui/select-field";
 import { channel } from "@/lib/channel";
 import { request, requireCanvasAccess, useCloudAccount, type Workspace } from "@/lib/workspaceCloud";
 import type { CanvasFile } from "@/lib/canvasFile";
+import { invoke } from "@/lib/transport";
+import { SharedCanvas } from "./SharedCanvas";
 
-const CanvasEditor = lazy(() => import("@/components/canvases/sdk/CanvasEditor").then(m => ({ default: m.CanvasEditor })));
 type Kind = "space" | "folder" | "canvas" | "page" | "issue";
 type Collection = "space" | "folder" | "issue";
 type Item = { labels?: string[]; number?: number; id: string; kind: Kind; title: string; parent: string | null; revision: number; creator: string; state: string; assignee: string | null };
@@ -45,14 +45,7 @@ export function CopyDialog() {
     try {
       if (page) await request("sharedWrite", { workspace, kind: "page", ...page });
       if (file) {
-        const { readCanvas } = await import("@/components/canvases/canvasWire");
-        const { flushCanvasDocument } = await import("@/components/canvases/useCanvasDocument");
-        await flushCanvasDocument(file);
-        const { openDocument } = await import("@/components/canvases/openable");
-        const raw = await readCanvas({ projectPath: file.project, folder: file.folder, name: file.name, archived: false });
-        // The service takes sound canvases alone, so a damaged one is shared as the editor shows it.
-        const { doc, repairs } = openDocument(raw);
-        const body = repairs.length ? JSON.stringify(doc) : raw;
+        const body = await invoke<string>("canvas_text", { projectPath: file.project, folder: file.folder, name: file.name });
         requireCanvasAccess(user, workspace);
         await request("sharedWrite", { workspace, kind: "canvas", title: file.name, body });
       }
@@ -206,34 +199,11 @@ function Library({ w, user, collection, search }: { w: Workspace; user: string; 
 }
 
 function LiveCanvas({ w, user, item, close }: { w: Workspace; user: string; item: Item; close: () => void }) {
-  const atoms = w.machines.filter(m => m.kind === "atom" && m.state === "running");
-  const [atom, select] = useState(atoms[0]?.id ?? "");
-  const [jobs, setJobs] = useState<Record<string, string>>({});
-  const file = { project: `carbon-cloud://${user}/${w.id}/${item.id}`, folder: "", name: item.title };
   return <Dialog open onOpenChange={open => { if (!open) close(); }}>
     <DialogContent aria-describedby={undefined} className="flex h-[96dvh] w-[97vw] max-w-none flex-col gap-0 overflow-hidden bg-background p-0">
       <DialogTitle className="truncate px-5 py-4 pr-12">{item.title} · {w.name}</DialogTitle>
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        <Suspense fallback={<p>Loading canvas…</p>}><CanvasEditor file={file} collapsed={false} projects={[]} /></Suspense>
-      </div>
-      <div className={`border-t border-border p-3 ${styles}`}>
-        {atoms.length ? <form className="flex items-center gap-2" onSubmit={e => {
-          e.preventDefault();
-          const prompt = String(new FormData(e.currentTarget).get("prompt"));
-          e.currentTarget.reset();
-          const tracking = (text: string) => setJobs(previous => ({ ...previous, [atom]: text }));
-          tracking("Editing…");
-          void import("@/components/canvases/useCanvasDocument").then(async ({ flushCanvasDocument }) => {
-            await flushCanvasDocument(file);
-            await request("canvasAgent", { workspace: w.id, id: item.id, atom, prompt });
-            tracking("Saved");
-          }).catch(e => tracking(String(e)));
-        }}>
-          <SelectField label="Cloud Atom" value={atom} onChange={select} options={atoms.map(m => ({ value: m.id, label: m.name }))} />
-          <Input name="prompt" required maxLength={2000} placeholder="Ask an Atom to edit this canvas" />
-          <Button disabled={!atom || jobs[atom] === "Editing…"}>Send</Button>
-        </form> : <p className="text-muted-foreground">Start a Cloud Atom to edit this canvas together.</p>}
-        {Object.entries(jobs).map(([id, status]) => <p role="status" key={id}>{atoms.find(m => m.id === id)?.name} · {status}</p>)}
+        <SharedCanvas key={item.id} user={user} workspace={w.id} id={item.id} />
       </div>
     </DialogContent>
   </Dialog>;

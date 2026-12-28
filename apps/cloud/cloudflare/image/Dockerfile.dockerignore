@@ -4,10 +4,10 @@
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
 !patches/bot-avatars@0.2.2.patch
-!apps/desktop/src/components/canvases/model.js
-!apps/desktop/src/components/canvases/textRuns.js
-!apps/desktop/src/components/canvases/vectorNetwork.js
-!apps/desktop/src/components/canvases/vectorPath.js
+!apps/cloud/canvas/model.js
+!apps/cloud/canvas/textRuns.js
+!apps/cloud/canvas/vectorNetwork.js
+!apps/cloud/canvas/vectorPath.js
 !apps/cloud/package.json
 !apps/cloud/cloudflare/image/start.mjs
 !apps/cloud/cloudflare/image/boat

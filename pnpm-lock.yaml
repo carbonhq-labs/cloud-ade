@@ -82,9 +82,6 @@ importers:
       '@streamdown/mermaid':
         specifier: 1.0.3
         version: 1.0.3(react@19.3.1)
-      '@tailwindcss/browser':
-        specifier: ^4.3.5
-        version: 4.3.5
       '@tauri-apps/api':
         specifier: ^2.12.4
         version: 2.12.4
@@ -127,12 +124,6 @@ importers:
       '@tiptap/starter-kit':
         specifier: 3.33.0
         version: 3.33.0
-      '@ui-sdk/core':
-        specifier: 0.1.0-beta.23
-        version: 0.1.0-beta.23
-      '@ui-sdk/react':
-        specifier: 0.1.0-beta.23
-        version: 0.1.0-beta.23(@types/react@19.3.0)(@ui-sdk/core@0.1.0-beta.23)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@xterm/addon-fit':
         specifier: ^0.11.0
         version: 0.11.0
@@ -154,9 +145,6 @@ importers:
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
-      es-module-lexer:
-        specifier: ^3.0.5
-        version: 3.0.5
       html2canvas-pro:
         specifier: ^2.6.4
         version: 2.6.4
@@ -196,9 +184,6 @@ importers:
       streamdown:
         specifier: ^2.7.1
         version: 2.7.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      sucrase:
-        specifier: ^3.35.1
-        version: 3.35.1
       tailwind-merge:
         specifier: ^3.7.0
         version: 3.7.0
@@ -3807,9 +3792,6 @@ packages:
   '@swc/helpers@0.5.23':
     resolution: {integrity: sha512-5lSsMOTXURePglDfvuAQUqkGek9Hg2kksOYay2m0+XR++b2NWYL/4sWyuvVBIs8oKnJaxkdi9whaL/sqN13afw==}
 
-  '@tailwindcss/browser@4.3.5':
-    resolution: {integrity: sha512-jm+efl1BzNaCMLSd1gSApQjaXYbuiwUtJLVPA2JVEZqN1MluOlZLR2LVnWvokY9B6Di1uJKq4SGMS/rupr0kbg==}
-
   '@tailwindcss/node@4.3.3':
     resolution: {integrity: sha512-/T8IKEsf9VTU6tLjgC7+sv2mOPtQxzE2jMw7u4Tt40Tx+QSZxpzh95/H6cMKoja9XuW7iMdLJYBB0o9G1CaAgg==}
 
@@ -4578,20 +4560,6 @@ packages:
     resolution: {integrity: sha512-gobLHQLmvQGJInFk31NvgMd1uYzRXsd8qgnOssyLD055R2QPnw1ubRbBQ4+T+5qC7IQVuYXdvNDE2G7tMDVHgw==}
     peerDependencies:
       typescript: '*'
-
-  '@ui-sdk/core@0.1.0-beta.23':
-    resolution: {integrity: sha512-lf+hlu/5gijnjXsPL/VtTPTSzzoL18lSt4WJ9jfUg7xdU3QN4WH/AjXs/z6Vdp6+Ctg2gqpliAqidlJkYg8omg==}
-
-  '@ui-sdk/react@0.1.0-beta.23':
-    resolution: {integrity: sha512-3ahRPFjaN5TgVV/lucbZ8mZ8G/vqmaEVPFS2EGAY0u5SsvvhW9BMTr5Mx5iiRcOvF5e/qd1WNmnj7wQs2o1ekQ==}
-    peerDependencies:
-      '@types/react': '>=19.2.10'
-      '@ui-sdk/core': ^0.1.0-beta.23
-      react: '>=19'
-      react-dom: '>=19'
-    peerDependenciesMeta:
-      '@types/react':
-        optional: true
 
   '@ungap/structured-clone@1.3.3':
     resolution: {integrity: sha512-60YRaenCQcVjYEKOcG824+DRGGIQ3VKErcBoAEDJZz5bKIs2ZG+X/H9Nk+Q6EVkwJk5QNApxbrc5QtBSwtrXAg==}
@@ -5806,9 +5774,6 @@ packages:
 
   es-module-lexer@3.0.3:
     resolution: {integrity: sha512-yWGe1O/j+almnV4hOYrmZo8u58JdnmXEMneRQAYkWtqSiT86yoMIEKF4rpqEDj52tbYl3xceBD3DQIBwcsC9Pw==}
-
-  es-module-lexer@3.0.5:
-    resolution: {integrity: sha512-RNq2lKJw53c7z9QRHeiKeA6Ez0oikOqiBGdmxQhKDxEiOX1g5QJR4IoFVwicn8uCZcRWNrXC3NZaJihgK7aEbg==}
 
   es-object-atoms@1.1.2:
     resolution: {integrity: sha512-HWcBoN6NileqtSydK2FqHbS/LoDd2pqrnQHLyJzBj4kOp/ky2MWMN694xOfkK8/SnUsW2DH7EfyVlydKCsm1Zw==}
@@ -12208,8 +12173,6 @@ snapshots:
     dependencies:
       tslib: 2.9.1
 
-  '@tailwindcss/browser@4.3.5': {}
-
   '@tailwindcss/node@4.3.3':
     dependencies:
       '@jridgewell/remapping': 2.3.5
@@ -12892,16 +12855,6 @@ snapshots:
       typescript: 6.0.3
     transitivePeerDependencies:
       - supports-color
-
-  '@ui-sdk/core@0.1.0-beta.23': {}
-
-  '@ui-sdk/react@0.1.0-beta.23(@types/react@19.3.0)(@ui-sdk/core@0.1.0-beta.23)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
-    dependencies:
-      '@ui-sdk/core': 0.1.0-beta.23
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
-    optionalDependencies:
-      '@types/react': 19.3.0
 
   '@ungap/structured-clone@1.3.3': {}
 
@@ -14155,8 +14108,6 @@ snapshots:
   es-module-lexer@2.3.2: {}
 
   es-module-lexer@3.0.3: {}
-
-  es-module-lexer@3.0.5: {}
 
   es-object-atoms@1.1.2:
     dependencies:

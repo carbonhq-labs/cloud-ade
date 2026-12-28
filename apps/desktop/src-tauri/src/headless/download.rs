@@ -120,13 +120,7 @@ pub async fn binary() -> Result<PathBuf, String> {
     Err(not_ready_reason())
 }
 
-/// Whether `binary` would answer now, asked without starting a download.
-pub(super) async fn on_disk() -> bool {
-    let (Some(zip), Ok(dir)) = (zip(), dir().await) else { return false };
-    binary_in(&dir.join(VERSION), zip).is_file()
-}
-
-/// Wait through first-use setup so a measured Canvas edit is applied once the renderer is ready.
+/// Wait through first-use setup so a preview is drawn once the renderer is ready.
 pub(crate) async fn prepare_canvas_renderer() -> Result<(), String> {
     let Err(reason) = binary().await else { return Ok(()) };
     let wait = async {

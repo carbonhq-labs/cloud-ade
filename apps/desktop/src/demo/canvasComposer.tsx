@@ -1,48 +1,25 @@
 import React, { useState } from "react";
 import ReactDOM from "react-dom/client";
-import { CanvasEditor } from "@/components/canvases/sdk/CanvasEditor";
+import { CanvasEditor } from "@/components/canvases/CanvasEditor";
 import { CanvasComposer } from "@/components/canvases/CanvasComposer";
-import { newEffect, newLayer } from "@/components/canvases/document";
 import { Button } from "@/components/ui/button";
 import DictateControl from "@/components/composer/DictateControl";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { CanvasSummary } from "@/components/canvases/CanvasSummary";
-import { CanvasCommentTarget, canvasDraftKey, CanvasComposerSlot, CanvasInspectorSlot, useCanvasChat } from "@/lib/canvasChat";
+import { CanvasComposerSlot, useCanvasChat } from "@/lib/canvasChat";
 import { canvasKey } from "@/lib/canvasFile";
 import DemoThemeBar from "@/demo/ThemeBar";
 import type { ApprovalPolicy, Attachment, Effort, Model, SessionIndexItem } from "@/types/events";
 import "../App.css";
 
 const file = { project: "/Users/demo/carbon", folder: "", name: "Home" };
-const frame = { ...newLayer("Frame", "page-1", null, 80, 60), name: "Home" };
-const card = { ...newLayer("Rectangle", "page-1", frame.id, 24, 24), name: "Card" };
-function vector(name: string, x: number, y: number, d: string, width: number, height: number) {
-  const layer = newLayer("Vector", "page-1", frame.id, x, y);
-  layer.name = name;
-  layer.path = { d, width, height, fillRule: "nonzero" };
-  Object.assign(layer.style, { width: width + "px", height: height + "px" });
-  return layer;
-}
-const wave = vector("Wave", 28, 155, "M0 30 C20 0 70 0 90 30 L90 75 L0 75 Z", 90, 75);
-Object.assign(wave.effects[0].fields, { type: "Linear", color: "#6840d6", end: "#fc85ab" });
-wave.effects.push(newEffect("Shadow"));
-const line = vector("Dashed line", 170, 65, "M0 40 C25 40 45 0 90 0", 90, 40);
-line.effects[0].enabled = false;
-Object.assign(line.effects[1].fields, { cap: "round", dash: "6 4" });
-const ring = vector("Cutout", 185, 155, "M0 0 L65 0 L65 65 L0 65 Z M15 15 L50 15 L50 50 L15 50 Z", 65, 65);
-ring.path!.fillRule = "evenodd";
-ring.style.rotate = "15deg";
-let saved = JSON.stringify({
-  version: 1,
-  pages: [{ id: "page-1", name: "Page 1", background: "#282828" }],
-  elements: [frame, card, wave, line, ring],
-  tokens: [],
-});
+/// A running engine's canvas, so the page in the frame is the real one:
+/// `?design=<id>&engine=<port>&key=<token>`, as `canvas_open` answers them.
+const engine = new URLSearchParams(location.search);
 
 const sessions = [
   { sessionId: "s-ruler", title: "Fix top ruler number spacing" },
   { sessionId: "s-tokens", title: "Port the colour tokens" },
-].map((s) => ({ ...s, projectPath: file.project, cwd: file.project, harness: "codex", branch: null, worktreeName: "canvas-summary", hidden: false, archived: false }) as unknown as SessionIndexItem);
+].map((s) => ({ ...s, projectPath: file.project, cwd: file.project, harness: "codex", branch: null, worktreeName: "canvas-ruler", hidden: false, archived: false }) as unknown as SessionIndexItem);
 
 const attachment = (path: string): Attachment => ({
   path,
@@ -66,15 +43,16 @@ const attachment = (path: string): Attachment => ({
     if (cmd === "list_slash_commands") return [{ name: "review", description: "Review the changes", argumentHint: "", aliases: [] }];
     if (cmd === "list_mcp_mentions") return [{ name: "design", scope: "project" }];
     if (cmd === "warm_file_index") return null;
-    if (cmd === "read_canvas_document") return saved;
-    if (cmd === "save_canvas_document") {
-      saved = String(args.content);
+    if (cmd === "canvas_open") {
+      if (!engine.has("engine")) throw "Name a running engine in the address to see the editor here.";
+      return { path: "Home", design: engine.get("design"), port: Number(engine.get("engine")), token: engine.get("key") };
+    }
+    if (cmd === "canvas_editor_port") return args.port;
+    if (cmd === "save_canvas_exports") {
+      console.log("exports", (args.files as { name: string }[]).map((f) => f.name).join(", "));
       return null;
     }
     if (cmd === "list_session_index_items") return sessions;
-    if (cmd === "work_status") return { branch: "worktree-canvas-summary", defaultBranch: "main" };
-    if (cmd === "prs_for_branch") return [{ number: 512, title: "Show the pinned summary in the canvas inspector", url: "https://github.com", state: "OPEN", isDraft: false, checks: [], reviews: [], comments: [], threads: [] }];
-    if (cmd === "context_breakdown") return null;
     if (cmd === "read_attachments") return (args.paths as string[]).map(attachment);
     if (cmd === "plugin:dialog|open") return ["/Users/demo/notes/ruler-spec.md"];
     if (cmd === "paste_attachments") return [];
@@ -93,11 +71,9 @@ const widths = { Wide: "100%", Medium: "1100px", Narrow: "760px", Tight: "380px"
 
 function Demo() {
   const dock = useCanvasChat(canvasKey(file))!;
-  const [width, setWidth] = useState<keyof typeof widths>("Wide");
+  const [width, setWidth] = useState<keyof typeof widths>((engine.get("width") as keyof typeof widths | null) ?? "Wide");
   const [busy, setBusy] = useState(false);
-  const [inspector, setInspector] = useState(true);
   const [fail, setFail] = useState(false);
-  const [summary, setSummary] = useState<"none" | "draft" | "live">("draft");
   const [modelId, setModelId] = useState(demoModels[0].id);
   const [effort, setEffort] = useState<Effort | null>("medium");
   const [permissionMode, setPermissionMode] = useState<ApprovalPolicy>("auto");
@@ -157,47 +133,21 @@ function Demo() {
               {w}
             </Button>
           ))}
-          <Button size="sm" variant={inspector ? "default" : "outline"} onClick={() => setInspector(!inspector)}>
-            Inspector
-          </Button>
           <Button size="sm" variant={busy ? "default" : "outline"} onClick={() => setBusy(!busy)}>
             Turn running
           </Button>
           <Button size="sm" variant={fail ? "default" : "outline"} onClick={() => setFail(!fail)}>
             Fail sends
           </Button>
-          {(["none", "draft", "live"] as const).map((s) => (
-            <Button key={s} size="sm" variant={s === summary ? "default" : "outline"} onClick={() => setSummary(s)}>
-              Summary: {s}
-            </Button>
-          ))}
           <span data-testid="log" className="truncate text-muted-foreground">
             {log.at(-1) ?? "Nothing sent yet"}
           </span>
         </div>
         <div className="flex min-h-0 flex-1">
           <div className="flex min-h-0 border-r border-hairline" style={{ width: widths[width] }}>
-            <CanvasCommentTarget.Provider value={{ draftKey: canvasDraftKey(file, dock), send: async () => {} }}>
             <CanvasComposerSlot.Provider value={composer}>
-            <CanvasInspectorSlot.Provider value={summary !== "none" && (
-              <CanvasSummary sessionId={summary === "live" ? sessions[0].sessionId : dock.active} draft={summary === "draft"}
-                item={summary === "live" ? sessions[0] : undefined}
-                pane={{ session: null, busy, working: null, backgroundTaskCount: 0, liveTaskIds: new Set(), compacting: false, apiRetry: null, queuedMessages: [] }}
-                project={file.project} projectName="carbon" environment="This Mac" harness="codex" ensureLoaded={() => {}}
-                onOpen={(tab) => setLog((l) => [...l, `open ${tab} in Tasks`])} />
-            )}>
-              <CanvasEditor
-                file={file}
-                projects={[]}
-                collapsed
-                controlsOpen={inspector}
-                sidebarStyle={{ width: 240 }}
-                resizeHandle={null}
-                libraryError=""
-              />
-            </CanvasInspectorSlot.Provider>
+              <CanvasEditor file={file} />
             </CanvasComposerSlot.Provider>
-            </CanvasCommentTarget.Provider>
           </div>
         </div>
         <div className="shrink-0 [&>div]:static [&>div]:flex-row [&>div]:items-center">

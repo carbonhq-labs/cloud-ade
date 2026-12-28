@@ -1,4 +1,4 @@
-//! What the canvas renderer does around Chromium, with the test playing Chromium's end of the pipe.
+//! What the preview renderer does around Chromium, with the test playing Chromium's end of the pipe.
 
 use super::*;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
@@ -53,21 +53,11 @@ fn sent(written: &mpsc::Receiver<Vec<u8>>) -> Option<Value> {
 struct Held {
     id: Value,
     page: String,
-    expression: String,
 }
 
 impl Held {
     fn answer(self, result: Value) {
         dispatch(&CANVAS_PROFILE, &json!({ "id": self.id, "sessionId": self.page, "result": result }));
-    }
-
-    fn refuse(self) {
-        dispatch(&CANVAS_PROFILE, &json!({ "id": self.id, "sessionId": self.page, "error": { "message": "refused" } }));
-    }
-
-    /// Cut short on its way, so no part of it can be believed.
-    fn garble(self) {
-        hear(&CANVAS_PROFILE, format!(r#"{{"id":{},"result":{{"result":{{"value":"{{\"data\":null,"#, self.id).as_bytes());
     }
 
     fn crash(self) {
@@ -83,8 +73,7 @@ fn play(written: mpsc::Receiver<Vec<u8>>, held: fn(&Value) -> bool) -> Unbounded
         for bytes in written {
             let call: Value = serde_json::from_slice(&bytes[..bytes.len() - 1]).unwrap();
             if held(&call) {
-                let _ = tx.send(Held { id: call["id"].clone(), page: call["sessionId"].as_str().unwrap_or_default().into(),
-                    expression: call["params"]["expression"].as_str().unwrap_or_default().into() });
+                let _ = tx.send(Held { id: call["id"].clone(), page: call["sessionId"].as_str().unwrap_or_default().into() });
                 continue;
             }
             let result = if call["method"] == "Target.createTarget" {
@@ -95,7 +84,7 @@ fn play(written: mpsc::Receiver<Vec<u8>>, held: fn(&Value) -> bool) -> Unbounded
                 }));
                 json!({ "targetId": page })
             } else {
-                json!({ "result": { "value": { "width": 1, "height": 1 } } })
+                json!({ "result": { "value": 1 }, "data": "AA==" })
             };
             dispatch(&CANVAS_PROFILE, &json!({ "id": call["id"], "sessionId": call["sessionId"], "result": result }));
         }
@@ -129,30 +118,17 @@ async fn none_more(held: &mut UnboundedReceiver<Held>) {
 }
 
 fn renders(call: &Value) -> bool {
-    call["params"]["expression"].as_str().is_some_and(|e| e.starts_with("CanvasAgent."))
+    call["params"]["expression"].as_str().is_some_and(|e| e.starts_with("document.open()"))
 }
 
-/// Starts a capture and brings it past its render, so all it has left to wait for is its turn. The
-/// clock may only move from there, or a setup call still on its way would time out.
-async fn capture(held: &mut UnboundedReceiver<Held>) -> tokio::task::JoinHandle<Result<String, Unrendered>> {
-    let capture = render(Some("png"));
-    next(held).await.answer(json!({ "result": { "value": { "width": 1, "height": 1 } } }));
-    capture
-}
-
-fn render(capture: Option<&'static str>) -> tokio::task::JoinHandle<Result<String, Unrendered>> {
-    render_doc("{}".into(), capture)
-}
-
-fn render_doc(doc: String, capture: Option<&'static str>) -> tokio::task::JoinHandle<Result<String, Unrendered>> {
-    tokio::spawn(async move { render_canvas("", "render", &json!([doc]), [1, 1], capture).await })
-}
-
-fn lost(result: Result<String, Unrendered>) -> String {
-    match result {
-        Err(Unrendered::Lost(why)) => why,
-        other => panic!("{other:?}"),
-    }
+/// A preview on a Chromium already running, watched as `render_artifact` does.
+fn render() -> tokio::task::JoinHandle<Result<ArtifactShot, String>> {
+    tokio::spawn(async {
+        tokio::select! {
+            shot = artifact_in_tab("", 1, [0, 0, 0]) => shot,
+            never = close_when_frozen() => never,
+        }
+    })
 }
 
 #[tokio::test]
@@ -246,11 +222,11 @@ async fn a_crashed_page_fails_its_own_calls_and_no_others() {
 }
 
 #[tokio::test]
-async fn three_canvases_render_at_once_and_a_crashed_one_gives_its_place_back() {
+async fn three_previews_render_at_once_and_a_crashed_one_gives_its_place_back() {
     let _alone = CANVAS.lock().await;
     let (_running, written) = chromium(&CANVAS_PROFILE, true);
     let mut held = play(written, renders);
-    let renders: Vec<_> = (0..5).map(|_| render(None)).collect();
+    let renders: Vec<_> = (0..5).map(|_| render()).collect();
     let [first, second, third] = [next(&mut held).await, next(&mut held).await, next(&mut held).await];
     none_more(&mut held).await;
     assert_eq!(tabs_of(&CANVAS_PROFILE).len(), 3);
@@ -273,42 +249,8 @@ async fn three_canvases_render_at_once_and_a_crashed_one_gives_its_place_back() 
     assert!(tabs_of(&CANVAS_PROFILE).is_empty());
 }
 
-/// However a capture ends, the next one starts, with its whole turn left.
-#[tokio::test(start_paused = true)]
-async fn captures_take_turns_and_every_ending_passes_the_turn_on() {
-    let _alone = CANVAS.lock().await;
-    let (_running, written) = chromium(&CANVAS_PROFILE, true);
-    let mut held = play(written, |call| renders(call) || call["method"] == "Page.captureScreenshot");
-    let png = || json!({ "data": "AA==" });
-    let almost = CAPTURE_TURN - Duration::from_secs(1);
-    for ending in ["answered", "refused", "crashed", "cancelled"] {
-        let first = capture(&mut held).await;
-        let shot = next(&mut held).await;
-        let second = capture(&mut held).await;
-        none_more(&mut held).await;
-        tokio::time::advance(almost).await;
-        turn(20).await;
-        assert!(!first.is_finished() && !second.is_finished(), "{ending}");
-        match ending {
-            "answered" => shot.answer(png()),
-            "refused" => shot.refuse(),
-            "crashed" => shot.crash(),
-            _ => first.abort(),
-        }
-        let shot = next(&mut held).await;
-        assert_eq!(matches!(first.await, Ok(Ok(_))), ending == "answered", "{ending}");
-        tokio::time::advance(almost).await;
-        turn(20).await;
-        assert!(!second.is_finished(), "{ending}");
-        shot.answer(png());
-        second.await.unwrap().unwrap();
-        assert!(CANVAS_CAPTURE.try_lock().is_ok(), "{ending}");
-        assert_eq!(CANVAS_RENDERS.available_permits(), CANVAS_SLOTS as usize, "{ending}");
-    }
-}
-
 #[tokio::test]
-async fn an_unused_chromium_stays_while_a_canvas_renders() {
+async fn an_unused_chromium_stays_while_a_preview_renders() {
     let _alone = CANVAS.lock().await;
     let (_running, _written) = chromium(&CANVAS_PROFILE, true);
     let rendering = CANVAS_RENDERS.acquire().await.unwrap();
@@ -317,45 +259,6 @@ async fn an_unused_chromium_stays_while_a_canvas_renders() {
     drop(rendering);
     close_unused(&CANVAS_PROFILE);
     assert!(!alive(&CANVAS_PROFILE));
-}
-
-/// A page that never makes its image gives up its turn and all but one place, yet keeps its own time.
-#[tokio::test(start_paused = true)]
-async fn a_stuck_image_holds_the_next_one_up_for_its_turn_alone() {
-    let _alone = CANVAS.lock().await;
-    let (_running, written) = chromium(&CANVAS_PROFILE, true);
-    let mut held = play(written, |call| renders(call) || call["method"] == "Page.captureScreenshot");
-    let size = || json!({ "result": { "value": { "width": 1, "height": 1 } } });
-    let stuck = render_doc("x".repeat(CANVAS_SLOTS as usize * CANVAS_SLOT_BYTES), Some("png"));
-    next(&mut held).await.answer(size());
-    let shot = next(&mut held).await;
-    let other = render(Some("png"));
-    tokio::time::advance(CAPTURE_TURN - Duration::from_secs(1)).await;
-    none_more(&mut held).await;
-    tokio::time::advance(Duration::from_secs(1)).await;
-    next(&mut held).await.answer(size());
-    next(&mut held).await.answer(json!({ "data": "AA==" }));
-    other.await.unwrap().unwrap();
-    assert!(!stuck.is_finished());
-    tokio::time::advance(TIMEOUT).await;
-    let ended = stuck.await.unwrap();
-    assert!(matches!(ended, Err(Unrendered::TimedOut(_))), "{ended:?}");
-    drop(shot);
-    assert!(tabs_of(&CANVAS_PROFILE).is_empty());
-    assert_eq!(CANVAS_RENDERS.available_permits(), CANVAS_SLOTS as usize);
-}
-
-/// A layer may be called anything, so an error's words never say whose fault it was.
-#[tokio::test]
-async fn a_commands_own_error_is_never_taken_for_chromiums() {
-    let _alone = CANVAS.lock().await;
-    let (_running, written) = chromium(&CANVAS_PROFILE, true);
-    let mut held = play(written, renders);
-    let command = render(None);
-    let said = "Error: Unknown Canvas ID: Runtime.evaluate timed out after 30s";
-    next(&mut held).await.answer(json!({ "exceptionDetails": { "exception": { "description": said } } }));
-    let ended = command.await.unwrap();
-    assert!(matches!(&ended, Err(Unrendered::Refused(why)) if why == said), "{ended:?}");
 }
 
 fn pings(call: &Value) -> bool {
@@ -369,7 +272,7 @@ async fn a_frozen_chromium_is_closed_with_its_tabs_and_a_busy_page_is_not() {
     {
         let (_running, written) = chromium(&CANVAS_PROFILE, true);
         let mut held = play(written, renders);
-        let busy = render(None);
+        let busy = render();
         let call = next(&mut held).await;
         for _ in 0..TIMEOUT.as_secs() - 2 {
             tokio::time::advance(Duration::from_secs(1)).await;
@@ -377,16 +280,16 @@ async fn a_frozen_chromium_is_closed_with_its_tabs_and_a_busy_page_is_not() {
         }
         assert!(alive(&CANVAS_PROFILE) && !busy.is_finished());
         call.answer(json!({ "result": { "value": "done" } }));
-        assert_eq!(busy.await.unwrap().unwrap(), "done");
+        assert!(busy.await.unwrap().is_ok());
     }
     let (_running, written) = chromium(&CANVAS_PROFILE, true);
     let mut held = play(written, |call| renders(call) || pings(call));
-    let commands = [render(None), render(None)];
+    let commands = [render(), render()];
     // Two pings and two renders, none of them answered.
     let _silent = [next(&mut held).await, next(&mut held).await, next(&mut held).await, next(&mut held).await];
     tokio::time::advance(FROZEN_AFTER).await;
     for command in commands {
-        assert!(lost(command.await.unwrap()).contains("Nothing was saved"));
+        assert!(command.await.unwrap().is_err());
     }
     assert!(!alive(&CANVAS_PROFILE));
     assert!(tabs_of(&CANVAS_PROFILE).is_empty());
@@ -597,10 +500,9 @@ fn later() {
 async fn a_failed_canvas_start_is_tried_again_soon_and_after_a_second_one_later() {
     let Some(exe) = with_chromium("a_failed_canvas_start_is_tried_again_soon_and_after_a_second_one_later", BROKEN) else { return };
     let refused = || async { start_canvas_renderer().await.unwrap_err() };
-    assert!(!canvas_renderer_starts().await);
+    refused().await;
     let why = refused().await;
     assert!(why.contains("FATAL: broken") && why.contains("tries again in a few seconds"), "{why}");
-    assert!(!canvas_renderer_starts().await);
     assert_eq!(starts(&exe), 1);
     for tries in [2, 3] {
         later();
@@ -650,390 +552,4 @@ async fn any_chromium_that_starts_ends_the_wait_and_a_folder_error_starts_none()
     std::fs::remove_file(&browsers).unwrap();
     start_canvas_renderer().await.unwrap();
     close_session(&CANVAS_PROFILE);
-}
-
-/// A canvas in an attached project, for a test in a home of its own.
-async fn canvas(layers: Value) -> (String, PathBuf) {
-    let project = crate::store::get_home_app_dir().await.unwrap().join("project");
-    std::fs::create_dir_all(project.join("canvases")).unwrap();
-    let project = std::fs::canonicalize(project).unwrap();
-    crate::projects::add_project(&project.to_string_lossy()).await.unwrap();
-    let file = project.join("canvases/Test.canvas.json");
-    std::fs::write(&file, json!({ "version": 1, "elements": layers }).to_string()).unwrap();
-    (project.to_string_lossy().into_owned(), file)
-}
-
-fn edit(project: &str, command: Value) -> tokio::task::JoinHandle<anyhow::Result<Value>> {
-    let req = json!({ "project": project, "folder": "", "canvas": "Test", "revision": null, "command": command });
-    tokio::spawn(async move { crate::canvas_commands::request(serde_json::from_value(req).unwrap(), &crate::sink::Sink::new(|_, _| {})).await })
-}
-
-fn text_layer(id: &str, rotate: &str) -> Value {
-    json!({ "id": id, "page": "page-1", "parent": null, "name": id, "kind": "Text", "text": "Hi", "x": 10, "y": 20,
-        "style": { "width": "max-content", "height": "fit-content", "rotate": rotate }, "effects": [] })
-}
-
-fn saved(file: &Path) -> Vec<Value> {
-    let doc: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
-    doc["elements"].as_array().unwrap().clone()
-}
-
-#[tokio::test]
-async fn an_unexpected_measurement_request_is_retried_and_saved() {
-    if with_chromium("an_unexpected_measurement_request_is_retried_and_saved", "exit 1\n").is_none() { return };
-    let (_running, written) = chromium(&CANVAS_PROFILE, true);
-    let mut held = play(written, renders);
-    let mut long = text_layer("long", "0deg");
-    long["text"] = json!("a".repeat(1 << 20));
-    // Large enough to go to Chromium first. A rename normally needs no board.
-    let (project, file) = canvas(json!([long])).await;
-    let renamed = edit(&project, json!({ "group": "layer", "args": { "op": "rename", "id": "long", "name": "Renamed" } }));
-    let first = next(&mut held).await;
-    assert!(first.expression.starts_with("CanvasAgent.runInChromium("));
-    first.answer(json!({ "result": { "value": r#"{"data":null,"measure":true}"# } }));
-    let second = next(&mut held).await;
-    assert!(second.expression.starts_with("CanvasAgent.render("));
-    let mut doc: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-    doc["elements"][0]["name"] = json!("Renamed");
-    let answer = json!({ "data": { "id": "long" }, "content": doc.to_string() }).to_string();
-    second.answer(json!({ "result": { "value": answer } }));
-    assert_eq!(renamed.await.unwrap().unwrap()["data"]["id"], "long");
-    assert_eq!(saved(&file)[0]["name"], "Renamed");
-}
-
-#[tokio::test]
-async fn an_edit_whose_answer_cannot_be_read_is_saved_once_by_the_built_in_engine() {
-    if with_chromium("an_edit_whose_answer_cannot_be_read_is_saved_once_by_the_built_in_engine", "exit 1\n").is_none() { return };
-    let (_running, written) = chromium(&CANVAS_PROFILE, true);
-    let mut held = play(written, renders);
-    let mut long = text_layer("long", "0deg");
-    long["text"] = json!("a".repeat(1 << 20));
-    let (project, file) = canvas(json!([long])).await;
-    let nudge = |id: &str| json!({ "command": { "group": "layer", "args": { "op": "nudge", "id": id, "dx": 1, "dy": 0 } } });
-    for (edits, x) in [([nudge("long"), nudge("long")], 12), ([nudge("long"), nudge("gone")], 12)] {
-        let batch = edit(&project, json!({ "group": "batch", "args": { "edits": edits } }));
-        next(&mut held).await.garble();
-        let done = tokio::time::timeout(Duration::from_secs(20), batch).await.expect("waited for its time limit").unwrap();
-        assert_eq!(done.is_ok(), edits[1] == edits[0], "{done:?}");
-        assert_eq!(saved(&file)[0]["x"], x);
-        none_more(&mut held).await;
-    }
-    assert!(alive(&CANVAS_PROFILE) && tabs_of(&CANVAS_PROFILE).is_empty());
-}
-
-#[tokio::test]
-async fn a_batch_whose_chromium_dies_lands_once_with_a_note_of_the_text_it_could_not_hold() {
-    if with_chromium("a_batch_whose_chromium_dies_lands_once_with_a_note_of_the_text_it_could_not_hold", "exit 1\n").is_none() { return };
-    let (_running, written) = chromium(&CANVAS_PROFILE, true);
-    let mut held = play(written, renders);
-    let (project, file) = canvas(json!([text_layer("turned", "30deg"), text_layer("level", "0deg")])).await;
-    let edits = [json!({ "op": "duplicate", "id": "level", "count": 1 }), json!({ "op": "text", "id": "turned", "text": "Hello there" })];
-    let edits: Vec<_> = edits.map(|args| json!({ "command": { "group": "layer", "args": args } })).into();
-    let batch = edit(&project, json!({ "group": "batch", "args": { "edits": edits } }));
-    next(&mut held).await.crash();
-    let reply = batch.await.unwrap().unwrap();
-    assert!(reply["data"]["results"][1]["note"].as_str().unwrap().contains("turned"), "{reply}");
-    let layers = saved(&file);
-    assert_eq!(layers.len(), 3);
-    assert_eq!(layers.iter().find(|l| l["id"] == "turned").unwrap()["text"], "Hello there");
-    none_more(&mut held).await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn an_edit_does_not_wait_for_a_chromium_that_never_answers() {
-    let Some(exe) = with_chromium("an_edit_does_not_wait_for_a_chromium_that_never_answers", "exec sleep 60\n") else { return };
-    let asked = tokio::time::Instant::now();
-    assert!(!canvas_renderer_starts().await);
-    assert!(asked.elapsed() < EDIT_WAIT + Duration::from_secs(1), "{:?}", asked.elapsed());
-    // A command only Chromium can run waits for the launch, which one that is only slow may need.
-    let why = start_canvas_renderer().await.unwrap_err();
-    assert!(why.contains("no answer within 30s"), "{why}");
-    assert!(!alive(&CANVAS_PROFILE));
-    let why = start_canvas_renderer().await.unwrap_err();
-    assert!(why.contains("tries again in 5 min"), "{why}");
-    // Reinstalled while a start hangs, it is tried again as soon as that one is given up.
-    later();
-    tokio::join!(async { start_canvas_renderer().await.unwrap_err() }, async {
-        while !alive(&CANVAS_PROFILE) {
-            turn(5).await;
-        }
-        install(&exe, BROKEN);
-    });
-    tokio::time::resume();
-    assert!(start_canvas_renderer().await.unwrap_err().contains("FATAL: broken"));
-}
-
-/// Answers what `launch` asks, then exits when a canvas wants its tab.
-const DIES_IN_USE: &str = r#"while IFS= read -r -d '' call <&3; do
-  id=${call#*\"id\":}; id=${id%%[,\}]*}
-  case $call in *createTarget*) exit 1;; esac
-  printf '{"id":%s,"result":{"targetInfos":[]}}\0' "$id" >&4
-done
-"#;
-
-#[tokio::test(flavor = "multi_thread")]
-async fn an_edit_whose_chromium_died_is_applied_once_by_the_built_in_engine() {
-    let Some(exe) = with_chromium("an_edit_whose_chromium_died_is_applied_once_by_the_built_in_engine", DIES_IN_USE) else { return };
-    let project = exe.with_file_name("project");
-    std::fs::create_dir_all(project.join("canvases")).unwrap();
-    let project = std::fs::canonicalize(project).unwrap();
-    crate::projects::add_project(&project.to_string_lossy()).await.unwrap();
-    let layer = json!({ "id": "a", "page": "page-1", "parent": null, "name": "x".repeat(1100 << 10), "kind": "Rectangle",
-        "text": "", "x": 0, "y": 0, "style": {}, "effects": [] });
-    let file = project.join("canvases/Big.canvas.json");
-    std::fs::write(&file, json!({ "version": 1, "elements": [layer] }).to_string()).unwrap();
-    let saves = Arc::new(AtomicU64::new(0));
-    let counted = saves.clone();
-    let sink = crate::sink::Sink::new(move |event, _| {
-        counted.fetch_add(u64::from(event == "canvas_changed"), Ordering::Relaxed);
-    });
-    let run = |command: Value| {
-        let request = json!({ "project": project, "folder": "", "canvas": "Big", "revision": null, "command": command });
-        crate::canvas_commands::request(serde_json::from_value(request).unwrap(), &sink)
-    };
-    let x = || serde_json::from_slice::<Value>(&std::fs::read(&file).unwrap()).unwrap()["elements"][0]["x"].as_f64();
-
-    run(json!({ "group": "layer", "args": { "op": "nudge", "id": "a", "dx": 1, "dy": 0 } })).await.unwrap();
-    assert_eq!((x(), starts(&exe), saves.load(Ordering::Relaxed)), (Some(1.0), 1, 1));
-    // An edit the layer refuses is refused once more, and not saved.
-    let missing = run(json!({ "group": "layer", "args": { "op": "nudge", "id": "b", "dx": 1, "dy": 0 } })).await;
-    assert!(missing.unwrap_err().to_string().contains("Unknown Canvas ID"));
-    // One that measures the page has no other engine.
-    let measured = run(json!({ "group": "layer", "args": { "op": "padding", "id": "a", "side": "all", "value": "4" } })).await;
-    assert!(measured.unwrap_err().to_string().contains("Chromium closed while working on this canvas"));
-    assert_eq!((x(), saves.load(Ordering::Relaxed)), (Some(1.0), 1));
-}
-
-/// `run` is asked again where Chromium died, and there answers only that it has to measure.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_move_whose_chromium_died_while_measuring_fails_and_says_how_to_go_without() {
-    let Some(exe) = with_chromium("a_move_whose_chromium_died_while_measuring_fails_and_says_how_to_go_without", DIES_IN_USE) else { return };
-    let project = exe.with_file_name("project");
-    std::fs::create_dir_all(project.join("canvases")).unwrap();
-    let project = std::fs::canonicalize(project).unwrap();
-    crate::projects::add_project(&project.to_string_lossy()).await.unwrap();
-    let layer = |id: &str, kind: &str, width: &str, name: String| json!({ "id": id, "page": "page-1", "parent": null, "name": name,
-        "kind": kind, "text": "", "x": 150, "y": 150, "style": { "width": width, "height": "80px" }, "effects": [] });
-    let saves = Arc::new(AtomicU64::new(0));
-    let counted = saves.clone();
-    let sink = crate::sink::Sink::new(move |event, _| {
-        counted.fetch_add(u64::from(event == "canvas_changed"), Ordering::Relaxed);
-    });
-    // Chromium gets a big canvas at once, and a small one only after the built-in engine gives up on it.
-    for (canvas, name) in [("Big", "x".repeat(1100 << 10)), ("Small", "x".into())] {
-        let file = project.join(format!("canvases/{canvas}.canvas.json"));
-        let layers = [layer("frame", "Frame", "300px", name), layer("words", "Text", "fit-content", "w".into()), layer("box", "Rectangle", "40px", "b".into())];
-        std::fs::write(&file, json!({ "version": 1, "elements": layers }).to_string()).unwrap();
-        let before = std::fs::read(&file).unwrap();
-        let count = saves.load(Ordering::Relaxed);
-        let run = |command: Value| {
-            let request = json!({ "project": project, "folder": "", "canvas": canvas, "revision": null, "command": command });
-            crate::canvas_commands::request(serde_json::from_value(request).unwrap(), &sink)
-        };
-        let parent = |id: &str| json!({ "group": "layer", "args": { "op": "parent", "id": id, "parent": "frame" } });
-        for command in [parent("words"), json!({ "group": "batch", "args": { "edits": [{ "command": parent("box") }, { "command": parent("words") }] } })] {
-            let why = run(command).await.unwrap_err().to_string();
-            assert!(why.contains("Chromium") && why.contains("--x and --y"), "{canvas}: {why}");
-            assert_eq!((std::fs::read(&file).unwrap(), saves.load(Ordering::Relaxed)), (before.clone(), count), "{canvas}");
-        }
-        // One the file answers alone needs no Chromium, dead or not.
-        run(parent("box")).await.unwrap();
-        let doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-        let moved = doc["elements"].as_array().unwrap().iter().find(|l| l["id"] == "box").unwrap();
-        assert_eq!((&moved["parent"], &moved["x"], saves.load(Ordering::Relaxed)), (&json!("frame"), &json!(0), count + 1), "{canvas}");
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-enum Fault {
-    Kill,
-    Freeze,
-}
-
-/// The calls a command waits for, in order: its tab, the page's size, the page's setup, the engine,
-/// the command and the tab's close.
-const STEPS: usize = 6;
-
-/// Plays a Chromium that works until `step`, answering the command with `output`.
-fn fail_at(written: mpsc::Receiver<Vec<u8>>, generation: u64, step: usize, fault: Fault, output: String) -> Arc<AtomicBool> {
-    let failed = Arc::new(AtomicBool::new(false));
-    let now = failed.clone();
-    tokio::task::spawn_blocking(move || {
-        let mut at = 0;
-        for bytes in written {
-            if now.load(Ordering::SeqCst) {
-                continue;
-            }
-            let call: Value = serde_json::from_slice(&bytes[..bytes.len() - 1]).unwrap();
-            let method = call["method"].as_str().unwrap();
-            let waited_for = ["Target.createTarget", "Emulation.setDeviceMetricsOverride", "Runtime.evaluate", "Target.closeTarget"].contains(&method);
-            if waited_for && at == step {
-                now.store(true, Ordering::SeqCst);
-                if matches!(fault, Fault::Kill) {
-                    gone(&CANVAS_PROFILE, generation);
-                }
-                continue;
-            }
-            let mut result = json!({ "result": { "value": if at == 4 { json!(output) } else { Value::Null } } });
-            if method == "Target.createTarget" {
-                let info = json!({ "type": "page", "targetId": "page", "url": "about:blank" });
-                dispatch(&CANVAS_PROFILE, &json!({
-                    "method": "Target.attachedToTarget", "params": { "sessionId": "cdp", "targetInfo": info },
-                }));
-                result = json!({ "targetId": "page" });
-            }
-            at += usize::from(waited_for);
-            dispatch(&CANVAS_PROFILE, &json!({ "id": call["id"], "sessionId": call["sessionId"], "result": result }));
-        }
-    });
-    failed
-}
-
-/// Runs `work` past `fail_at`'s fault, letting the time a silent Chromium is given go by.
-async fn through<T>(failed: &AtomicBool, work: impl std::future::Future<Output = T>) -> T {
-    tokio::pin!(work);
-    loop {
-        tokio::select! {
-            biased;
-            done = &mut work => return done,
-            _ = turn(5) => {}
-        }
-        if failed.load(Ordering::SeqCst) && alive(&CANVAS_PROFILE) {
-            tokio::time::advance(Duration::from_secs(1)).await;
-        }
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_batch_is_applied_once_or_not_at_all_wherever_its_chromium_fails() {
-    let Some(exe) = with_chromium("a_batch_is_applied_once_or_not_at_all_wherever_its_chromium_fails", "exit 1\n") else { return };
-    let project = exe.with_file_name("project");
-    std::fs::create_dir_all(project.join("canvases")).unwrap();
-    let project = std::fs::canonicalize(project).unwrap();
-    std::fs::write(project.join("DESIGN.md"), "---\ncolors:\n  primary: '#667788'\n---\n").unwrap();
-    crate::projects::add_project(&project.to_string_lossy()).await.unwrap();
-    let layer = json!({ "id": "a", "page": "page-1", "parent": null, "name": "x".repeat(1100 << 10), "kind": "Rectangle",
-        "text": "", "x": 0, "y": 0, "style": {}, "effects": [] });
-    let file = project.join("canvases/Big.canvas.json");
-    std::fs::write(&file, json!({ "version": 1, "elements": [layer] }).to_string()).unwrap();
-    let saves = Arc::new(AtomicU64::new(0));
-    let counted = saves.clone();
-    let sink = crate::sink::Sink::new(move |event, _| {
-        counted.fetch_add(u64::from(event == "canvas_changed"), Ordering::Relaxed);
-    });
-    let run = |command: Value| {
-        let request = json!({ "project": project, "folder": "", "canvas": "Big", "revision": null, "command": command });
-        crate::canvas_commands::request(serde_json::from_value(request).unwrap(), &sink)
-    };
-    let saved = || serde_json::from_slice::<Value>(&std::fs::read(&file).unwrap()).unwrap();
-    let x = || saved()["elements"][0]["x"].as_f64().unwrap();
-    let nudge = |id: &str| json!({ "command": { "group": "layer", "args": { "op": "nudge", "id": id, "dx": 1, "dy": 0 } } });
-    let tokens = json!({ "command": { "group": "token", "args": { "op": "import", "path": "DESIGN.md" } } });
-    let good = json!({ "edits": [nudge("a"), tokens] });
-    let bad = json!({ "edits": [nudge("a"), nudge("gone")] });
-
-    for fault in [Fault::Kill, Fault::Freeze] {
-        for (step, edits, preview) in (0..STEPS).flat_map(|step| [(step, &good, false), (step, &good, true), (step, &bad, false), (step, &bad, true)]) {
-            let at = format!("{fault:?} at step {step}, preview {preview}, {edits}");
-            let (before, count) = (x(), saves.load(Ordering::Relaxed));
-            let mut content = saved();
-            content["elements"][0]["x"] = json!(before + 1.0);
-            let output = if edits == &good {
-                json!({ "data": { "ids": {}, "results": [{}, {}] }, "content": content.to_string() })
-            } else {
-                json!({ "data": null, "content": null, "failed": { "edit": 1, "message": "Unknown Canvas ID: gone" } })
-            };
-            let (running, written) = chromium(&CANVAS_PROFILE, true);
-            let failed = fail_at(written, running.generation, step, fault, output.to_string());
-            let command = if preview {
-                json!({ "group": "preview", "args": { "session": "agent", "action": { "op": "batch", "args": edits } } })
-            } else {
-                json!({ "group": "batch", "args": edits })
-            };
-            let reply = through(&failed, run(command)).await;
-            assert!(failed.load(Ordering::SeqCst) && !alive(&CANVAS_PROFILE), "{at}");
-            assert!(tabs_of(&CANVAS_PROFILE).is_empty(), "{at}");
-            if edits == &bad {
-                let why = reply.unwrap_err().to_string();
-                assert!(why.contains("Edit 2 (layer nudge) failed, so none were applied: ") && why.contains("Unknown Canvas ID: gone"), "{at}: {why}");
-                assert_eq!((x(), saves.load(Ordering::Relaxed)), (before, count), "{at}");
-                continue;
-            }
-            reply.unwrap_or_else(|why| panic!("{at}: {why}"));
-            if preview {
-                assert_eq!((x(), saves.load(Ordering::Relaxed)), (before, count), "{at}");
-                run(json!({ "group": "preview", "args": { "session": "agent", "action": { "op": "save" } } })).await.unwrap();
-            }
-            assert_eq!((x(), saves.load(Ordering::Relaxed)), (before + 1.0, count + 1), "{at}");
-        }
-    }
-    assert!(saved().to_string().contains("#667788"));
-}
-
-/// A join asks nothing of Chromium, so one that is frozen can neither delay it nor lose it.
-#[tokio::test(start_paused = true)]
-async fn a_draft_and_the_edit_under_it_are_joined_beside_a_frozen_chromium() {
-    use crate::canvas_commands::{editor_document, request, settle_draft};
-    let Some(exe) = with_chromium("a_draft_and_the_edit_under_it_are_joined_beside_a_frozen_chromium", "exit 1\n") else { return };
-    let folder = exe.with_file_name("project");
-    std::fs::create_dir_all(folder.join("canvases")).unwrap();
-    let project = std::fs::canonicalize(folder).unwrap().to_string_lossy().into_owned();
-    crate::projects::add_project(&project).await.unwrap();
-    let layer = |id: &str, name: String| json!({ "id": id, "page": "page-1", "parent": null, "name": name, "kind": "Rectangle",
-        "text": "", "x": 0, "y": 0, "style": {}, "effects": [] });
-    let layers = json!([layer("drafted", "x".repeat(1100 << 10)), layer("edited", "Edited".into())]);
-    let file = PathBuf::from(&project).join("canvases/Big.canvas.json");
-    std::fs::write(&file, json!({ "version": 1, "elements": layers }).to_string()).unwrap();
-    let saves = Arc::new(AtomicU64::new(0));
-    let counted = saves.clone();
-    let sink = crate::sink::Sink::new(move |event, _| {
-        counted.fetch_add(u64::from(event == "canvas_changed"), Ordering::Relaxed);
-    });
-    let run = |command: Value| {
-        let command = json!({ "project": project, "folder": "", "canvas": "Big", "revision": null, "command": command });
-        request(serde_json::from_value(command).unwrap(), &sink)
-    };
-    let preview = |action: Value| run(json!({ "group": "preview", "args": { "session": "agent", "action": action } }));
-    let nudge = |id: &str| json!({ "op": "nudge", "id": id, "dx": 1, "dy": 0 });
-    let read = || async {
-        editor_document(project.clone(), String::new(), "Big".into(), false, true, true, false, None, None, false).await.map_err(|_| "read failed").unwrap()
-    };
-    let at = |doc: &str| {
-        let doc: Value = serde_json::from_str(doc).unwrap();
-        [0, 1].map(|layer| doc["elements"][layer]["x"].as_u64().unwrap())
-    };
-    let raw = || std::fs::read_to_string(&file).unwrap();
-
-    for route in ["save", "keep", "read"] {
-        let [drafted, edited] = at(&raw());
-        preview(json!({ "op": "layer", "args": nudge("drafted") })).await.unwrap();
-        crate::canvas_commands::rest_previews("agent").await;
-        let waiting = read().await["waiting"].as_str().unwrap().to_owned();
-        run(json!({ "group": "layer", "args": nudge("edited") })).await.unwrap();
-        let both = [drafted + 1, edited + 1];
-        assert_eq!(at(&raw()), [drafted, edited + 1], "{route}");
-        let count = saves.load(Ordering::Relaxed);
-        let keep = || settle_draft(project.clone(), String::new(), "Big".into(), waiting.clone(), true, &sink);
-
-        let (running, written) = chromium(&CANVAS_PROFILE, true);
-        match route {
-            "save" => drop(preview(json!({ "op": "save" })).await.unwrap_or_else(|why| panic!("{route}: {why:#}"))),
-            "keep" => keep().await.unwrap_or_else(|why| panic!("{route}: {why:#}")),
-            _ => {
-                let shown = read().await;
-                assert_eq!(at(shown["preview"].as_str().unwrap()), both, "{route}");
-                assert_eq!(shown["waiting"], json!(waiting), "{route}");
-                assert_eq!((at(&raw()), saves.load(Ordering::Relaxed)), ([drafted, edited + 1], count), "{route}");
-            }
-        }
-        assert!(sent(&written).is_none() && alive(&CANVAS_PROFILE), "{route}");
-        drop(running);
-        if route == "read" {
-            keep().await.unwrap();
-        }
-        assert_eq!((at(&raw()), saves.load(Ordering::Relaxed)), (both, count + 1), "{route}");
-        // Neither is there to save a second time.
-        assert!(preview(json!({ "op": "save" })).await.is_err() && keep().await.is_err(), "{route}");
-        assert_eq!(read().await, json!(raw()), "{route}");
-    }
 }

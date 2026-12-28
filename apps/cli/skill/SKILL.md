@@ -326,110 +326,27 @@ unless the user asks.
 
 ## Project canvases
 
-Before editing, read `carbon canvas guide` once per session. Revisit a section with `carbon canvas guide [workflow|styles|handoff|review]`.
+Read `carbon canvas guide` once per session before you design. It names the topics to read next, such as `carbon canvas guide tools`.
 
-The workflow in short: orient with `layer tree` and `screenshot`, build one group at a time with `preview layer html`, check each with `preview screenshot`, then `preview save`. Don't read whole canvases.
-
-Keep mixed typography on one Text layer. Pass a plain string and optional sorted, non-overlapping runs. Offsets count UTF-16 code units, start inclusive and end exclusive. A run that starts or ends inside an emoji takes all of it. Gaps inherit the layer style. Setting text without runs clears inline styles.
+A canvas is one `.canvas.json` file under the project's `canvases/` folder. Each layer is a web element with CSS.
 
 ```sh
-carbon canvas --canvas Demo layer text ID 'Hello world' --runs '[{"start":6,"end":11,"style":{"fontWeight":"700"}}]'
-carbon canvas --canvas Demo layer text-range ID 0 5 '{"color":"#df4040","fontSize":"24px"}'
-carbon canvas --canvas Demo layer info ID
+carbon canvas list
+carbon canvas --canvas Checkout create
+carbon canvas tools                      # the design tools; `tools NAME` prints one tool's fields
+carbon canvas --canvas Checkout tool context '{"op":"getSelection"}'
+carbon canvas --canvas Checkout tool writeHtml '{"preview":"final"}' --html card.html
+carbon canvas --canvas Checkout tool getWebScreenshot --out card.png
+carbon canvas --canvas Checkout view open
 ```
 
-Range edits merge properties with existing styles. Runs accept color, fontFamily, fontWeight, fontStyle, fontSize, letterSpacing, lineHeight, textTransform, textDecoration and WebkitTextStroke as CSS strings. Use backgroundImage with a horizontal two-color gradient such as `linear-gradient(90deg, #123456, #abcdef)`. `layer info` includes the ranges.
+Pass a tool's fields as one JSON object, or with `--file` or `--stdin`. Leave out `designId`: Carbon fills it in. A picture in an answer is saved and its path printed. Open it with your image tool.
 
-Before styling text, run `carbon canvas --canvas NAME fonts --used` and prefer those families.
-Check each candidate with `carbon canvas fonts "Helvetica Neue" "Carbon Sans Variable" system-ui`.
-The owning server reports availability, installation status and face weight ranges/styles.
-Generic families resolve per script and machine. The renderer embeds Carbon Sans Variable, Geist Variable, and
-Geist Mono Variable. It does not fetch Google Fonts. If server font enumeration fails,
-`inventoryError` explains the failure and `null` means the local status is unknown.
+Your edits save at once and show on the open board. There is no draft to save or cancel. The user can undo each one, so work on the frames the request covers and leave the rest. A canvas you create or `view open` from a conversation opens in that conversation's Design tab.
 
-To import a Figma frame, copy its link with the frame selected. From a Carbon session, run
-`carbon canvas connect-figma` and let the user enter their Figma personal access token in the
-secret card. The server saves it for later imports. Create the token in Figma account settings under
-Security → Personal access tokens. Select `file_content:read` for import and optionally
-`file_variables:read` for variable bindings where the account permits it.
-[Figma token setup](https://developers.figma.com/docs/rest-api/personal-access-tokens/).
+Use `--project PATH` and `--folder FOLDER` to target another location, and `carbon canvas projects` to find attached projects. `rename NEW_NAME`, `move`, `archive` and `restore` act on the canvas `--canvas` names. Everything but `view` works headless, also with `--machine`.
 
-Run `carbon canvas --canvas NAME import-figma PAGE_ID "FRAME_URL"`. The returned root and layer IDs
-are editable. Supported frame layout, text, paths, solid, gradient and image fills, strokes, shadows and blur map to canvas
-properties. Components and instances become ordinary layers. Prototype interactions are omitted.
-Hug sizing stays editable. Fill-container sizing uses the measured dimensions. Frames mixing auto layout
-and absolutely positioned children keep their measured child positions. A stroke moves nothing inside
-its frame: an inside stroke becomes a Border, with the child positions and padding written to allow for
-the room it takes, or an Outline with a negative offset where a Border has no room. Center and outside
-strokes become Outlines, or Borders inside the frame where they differ by side. Check the returned
-warnings for layout fallbacks, strokes drawn differently, unsupported paints and effects, and
-unavailable variables.
-
-Use `carbon canvas projects` to find attached project paths. Inside an attached project, `carbon canvas list` lists its library. Use `--project PATH` and `--folder FOLDER` to target another location. `create` returns a name. Pass it back with `--canvas NAME`. `rename NEW_NAME` renames the target canvas; use the new name after it. Document reads and edits return JSON with a revision. Pass `--revision REV` when an edit depends on a previous read.
-
-Use these compact layer queries rather than `read`: a whole read of a large canvas returns megabytes. All four work under `canvas preview layer` to include unsaved edits.
-
-- `layer tree [ID | --page PAGE] [--depth N]` returns rows in outline order. Depth zero shows roots. Sizes are authored CSS values.
-- `layer find [--name GLOB] [--kind KIND] [--text SUBSTRING] [--page PAGE] [--within ID]` combines case-sensitive filters. Quote name patterns (`*` and `?`). The subtree includes its root. Each match includes its page ID and ancestor path.
-- `layer info ID` returns the full layer, including effects, token references, parent ID and child IDs. An image, video or React layer can hold megabytes: add `--no-images`, here and on `effect list ID`.
-- `locked: true` in `layer tree`, `find`, `list --parent` and `layer info` means the user locked that layer, or a frame around it, against edits on the board. Your commands still change it and leave it locked, so change one only when the user's request covers it. An edit's reply lists the locked layers it named in `locked`: `{"id":"a","locked":["a"]}`.
-- `layer list --parent ID` returns summaries of direct children.
-
-When you need every layer, narrow the read. `read --page PAGE` returns `{page, layers, tokens}`: that page with its strokes and comments, its layers and the canvas tokens. `read --no-images` replaces each embedded image and video, and each data URL in a React layer's code or CSS, with a note such as `omitted image/png, 812 KB`. Use `screenshot` to see one. Alone it returns `{pages, layers, tokens}`. Both flags work together, and on `preview read` for your draft. Neither answer is a canvas file, so never write it back. React source with omitted files is incomplete: run `layer info ID` without the flag before editing it.
-
-Wrap sibling elements in one div and write one visual group per call with `canvas layer html PAGE [--parent ID] --file card.html`. It takes HTML or the JSX `export-jsx` writes. Use `--markup STRING` or `-` for stdin. For example, `canvas preview layer html PAGE --markup '<div style="display:flex;gap:12px;padding:8px"><span>Inbox</span><span>3</span></div>'` adds an editable row and returns its layer IDs in document order. Use divs for flex, grid or block frames, plain text, span or p for text, img with an embedded raster data URL for an image fill, and inline SVG for editable vectors. Text takes `<br>` and styled inner spans as runs. Use inline styles and bind a whole property to a named canvas token with `var(--name)`. A background of colors, gradients or embedded images becomes fills; box-shadow, filter, backdrop-filter, border, outline and -webkit-text-stroke become effects; `position: absolute` with pixel `left` and `top` places a layer in a free frame. Unsupported declarations fail the group.
-
-To change an existing group, run `canvas export-jsx ID`, edit `data.jsx`, then use `canvas layer html --replace ID --file card.jsx`. The group keeps its parent and position among its siblings. Elements that keep their exported `id` retain the layer and its authored sizing. Effects and gradient stops keep their IDs in order, and disabled effects stay in place. A vector keeps its path and paint, a video its file, and a React layer its code and CSS. A hand-written root with no `id` reuses the replaced layer's ID. Use one JSX element or a default-exported function that returns one directly. JSX values must be literals. JSX, `--replace`, and markup over 512 KiB require v31, including under `canvas preview`.
-
-Apply several edits at one revision with `layer style ID width=240px height=80px borderRadius=12px`. Quote a pair with spaces. The single-property form `layer style ID width 240px` still works. Add `--also ID` for each further layer to style them all in one edit: `layer style A --also B --also C opacity=60%`. `layer remove A B C` takes several IDs too. If any ID is unknown, nothing changes. All of these also work under `canvas preview`.
-
-Restack with `layer order ID forward|backward|front|back`, or place a layer with `--before SIBLING` or `--after SIBLING`. `layer tree` and `layer list` show siblings from back to front, so `--after` puts a layer in front of its sibling. In an auto-layout frame the same order is the flow, so `--before` moves a layer ahead. `layer order` stays within one parent.
-
-Change a layer's parent with `layer parent ID FRAME`, or `layer parent ID` for the page. The layer stays where it is on the board and looks the same, in front of the layers already there. In an auto-layout frame it goes last in the flow; `layer order` moves it from there. To place it yourself, add `--x X --y Y`, its position in the new parent. Requires v51.
-
-Use `layer group A B` or `layer frame A B` to wrap two or more layers of one page. It returns `ids`, one wrapper per parent. Every layer stays in place, and a size that hugs or is in percent becomes pixels only where it would draw differently. In auto layout, choose neighbors: a wrap that would move a layer is refused and changes nothing.
-
-Send several edits in one command with `canvas batch -`, `--file edits.txt` or `--edits STRING`, one per line, each written as after `carbon canvas`. It takes page, layer, effect, token and import-svg lines, also as `canvas preview batch`. `card = layer add Frame PAGE` lets later lines write `{card}` for that ID. The batch saves once and undoes as one step. If one line fails, none apply and the error names it. Run `canvas batch --help` for an example. Requires v50.
-
-Use `canvas import-svg PAGE --file PATH`, `--markup STRING`, or `-` for stdin to import editable shapes. Use `canvas export-svg LAYER --out PATH` to save locally, or omit `--out` for JSON markup. `warnings` in its reply names some differences in borders and outlines only, so compare the SVG with a screenshot. Both commands also work under `canvas preview`.
-
-When implementing a canvas design in a codebase, use the exact exported layout, CSS and assets. Translate these values into the project's components, tokens and styling conventions. Use screenshots for visual verification. Do not estimate dimensions or colors from pixels.
-
-- `carbon canvas export-jsx LAYER [--no-ids] [--tailwind] [--out PATH]` returns JSX in `data.jsx`. Reuse the exported CSS variables, including distinct aliases for same-name tokens. A fill can reference its Color and Opacity tokens separately. Tailwind mode uses arbitrary-property utilities with inline styles for complex values. Root and nested React layers are wrapped in `data.jsx`, with raw TSX and CSS in `data.files`. Read a React layer directly with `layer info ID`. With `--out`, choose an output directory with room for the companion files.
-- Commands that read or edit the saved document wait for the open editor's pending saves. A save conflict, error, or timeout stops the command. A closed canvas can still be read or edited. `view selection` lists layers selected on the active page.
-- `carbon canvas view selection` lists the layers the user has selected in the open editor: page, and each layer's id, name, kind and parent. Read it when the user says "this" or "the selected frame".
-- Reads and edits include what the user changed in the open editor a moment ago: each command saves the editor first.
-- `carbon canvas styles ID [ID…]` returns computed CSS keyed by layer ID. Pass `--board-size`, `--viewport` and `--board-font` to match the target layout.
-- `carbon canvas fill-image LAYER [--effect ID] --out PATH` saves the original image bytes locally. Omit the effect ID to select the first enabled image fill.
-
-After each meaningful section, run `canvas screenshot LAYER` (or `canvas preview screenshot LAYER` for unsaved edits). Open the printed PNG path with your image tool. Check spacing, type, contrast, alignment and clipping. Fix any problems and screenshot again before moving on. Use `--scale 2` for detail or `--out PATH` to keep a named copy. The picture is larger than the layer where something shows outside it, so don't read positions or sizes off it: `layer measure` answers the layer's own size. Headless capture runs React layers offline. Use bundled React, inline CSS and embedded assets. A layer that imports an npm package or a remote stylesheet is refused there and runs only on the board of the open editor, so ask the user to look at it. Match the editor with `--viewport`, `--board-size` and `--board-font`.
-
-Use `canvas export LAYER --format png --scale 2 --out cover.png` or `canvas export FRAME1 FRAME2 --format pdf --out deck.pdf`. PDF pages follow argument order, one per layer, each the layer's size in points: a 1080×1350 frame prints on a 1080×1350 pt page at `--scale 1`. As in Figma, a picture or page grows to hold what shows outside the layer: strokes, shadows, blurs, and children that stick out of a frame that doesn't clip. For slides that must share one size, set `overflow=hidden` on each frame and give the frame itself no outside stroke, shadow or blur. Each export supports up to 256 pages, 100,000 layer renders and 256 megapixels in total. Use `canvas export --page PAGE_ID --format pdf --out page.pdf` for every top-level layer on a page in document order.
-
-
-When editing a frame for a user, build it in view with `preview layer`, `preview effect`, `preview token` and `preview page`. Each command updates the open board. Use the returned IDs for subsequent edits. Check each section with `preview screenshot LAYER` and `preview layer tree LAYER`, which include your unsaved layers. Finish with `preview save` to commit the edits together or `preview cancel` to discard them. All Carbon harnesses supply the session ID.
-
-Save or cancel before you end your turn. A draft you leave stays on the board, its frames locked, until the user chooses Keep or Discard. You can continue it in a later turn with any `preview` command, `preview save` or `preview cancel`. If `preview save` finds no draft, the user has already answered: run `layer tree` again to see what the canvas holds now. The user can edit the rest of the canvas while you draft, and their edits join your draft, so `--revision` can be refused: read again and go on. Where a direct edit and the draft change the same value, the draft's is saved, so make your own changes through `preview` while you have one. If a command says the user stopped the draft, end your turn without drafting there again. If another agent's draft is waiting, ask the user to answer it. Cancel it only if they tell you to.
-
-Use the `page`, `layer`, `effect`, `token`, `stroke` and `comment` subcommands for document edits. Use `--help` on a group to discover its actions. Headless edits work on the target machine, including with `--machine`.
-
-Build one row inside an auto-layout frame, then run `preview layer duplicate ROW --count 3`. Copies follow the source in order. For each returned copy, use `idMap[originalTextId]` with `preview layer text` and `idMap[originalLayerId]` with `preview layer style`. Effect IDs are mapped under `effectIds[layerId]` and gradient stop IDs under `stopIds[layerId][effectId]`, keyed by original IDs. Use `--parent FRAME` to append in another frame, `--x X --y Y` to place each copy, or `--offset DX,DY` to step each copy from the source. The same flags work with saved `layer duplicate`.
-
-Read `page list` for display order, icons and divider IDs. Use `page move ID --before ID`, `--after ID` or `--index N` (zero-based, counting dividers). Set `page icon ID flag|globe|pen|none`. Append a separator with `page divider add`, place it with `--after ID`, or remove it with `page divider remove ID`. A divider can anchor a move but cannot own layers or be activated.
-
-Create a Vector with `layer add Vector PAGE --path "M10 10 L90 50"`. Replace its geometry with `layer path ID "…"` or use `layer resize ID 120px 80px` to scale its points while preserving stroke width.
-
-Use `layer shape Star PAGE --count 7` for an editable star. `layer shape-count` changes points or polygon sides. Use `layer pen`, `pencil`, `points`, `point`, and `fill-rule` for drawing and editing paths. `layer flip ID horizontal|vertical` mirrors any layer about its own center, children included. `layer media PAGE PATH` imports an image, video or SVG from the attached project.
-
-Create a live React component with `layer add React PAGE`, then write it with `layer code ID --file Card.tsx` (or `-` for stdin). The file is one TSX module whose default export is the component; relative imports are refused. Import npm packages by name, optionally `name@version`; they load from esm.sh when the open editor's board draws the layer. React is built in, Tailwind classes work, and `import "pkg/style.css"` loads a stylesheet. `layer css ID --file card.css` adds CSS beside it. Code and CSS each accept up to 512 KiB of UTF-8. A compile error leaves the previous code in place. A runtime error shows on the layer in the open editor, not in the command's result, so check the component with `canvas screenshot` where it uses no packages. The component runs in a sandboxed frame with no access to Carbon, storage or cookies, and gets the pointer and keys only while the user has gone into it with a double-click or Enter. An `autoFocus` waits until then. Never write a loop that may not end: the component shares the page's thread, so it freezes Carbon for the user. `layer sizing ID height hug` sizes the layer to the component; the CLI cannot run components, so measuring around a hugging React layer is refused.
-
-Use `layer flow ID grid --columns 3`, `layout-align`, `gap`, `padding`, and `sizing` for inspector layout. `layer measure ID` returns unrotated bounds in parent coordinates, as the open board draws them. The page itself has no size, so a layer on it whose width is `fit-content` wraps its text at every word, and one sized in percent shows nothing. Use `sizing ID width hug` on a text to keep its lines whole (`max-content`), or give the layer a width in pixels. `layer align`, Fixed sizing, switching to Free, and SVG export use headless Chromium. For a matching desktop, pass `viewportSize`, `boardSize` and `boardFont` from `view state` as `--viewport WIDTHxHEIGHT --board-size WIDTHxHEIGHT --board-font FONT`. Both sizes default to 1440x900. Font metrics depend on the fonts installed on the target machine.
-
-Use `layer colors`, `replace-color`, `color-opacity`, and `radius` for selection appearance. `effect opacity` edits paint opacity, `effect kind` switches compatible shadow or filter kinds, and `effect reorder` moves a paint within its inspector section. With the desktop open, `view annotate NOTE` adds an Ask screenshot to the conversation draft. Pass `--x` and `--y` for a layer, plus `--width` and `--height` for a region, in visible board pixels.
-
-A canvas you create or `view open` from a conversation is linked to it and opens in that conversation's Design tab, beside the chat. Only a Design canvas conversation's `view open` opens the Design workspace. Read `view state` to discover the active tab, page and selection. `view` also controls tools, panels and viewport. Use `view tool Pen` for vector paths and `view tool Pencil` for fitted freehand vectors. `chat` targets the canvas conversation. `comment send PIN_ID` sends the visible page's whole thread and a snapshot to that conversation. Sending a comment delivers a message immediately.
-
-Work through feedback with `carbon canvas --canvas NAME comment list --status open`. Use `comment show ID` to read the discussion. Fix the item, run `comment reply ID "What changed"`, then `comment resolve ID`. Replies from an agent carry its session ID. Use `comment list --status resolved` to review completed items or `comment reopen ID` to return one to the open list. An optional page ID scopes the list. If two pages contain the same pin ID, pass `--page PAGE_ID` to show, reply, resolve or reopen. Use `--status all` for both states.
+When you implement a design in a codebase, take exact values from `inspect` and `exportCode`, and translate them into the project's components and tokens. Use screenshots to check the result, not to measure it.
 
 ## Markdown Pages
 
@@ -1317,47 +1234,3 @@ the cure is safe.
   is behind, tell the user — you cannot update it from here. Updating the app
   first is the smoother order for exactly that reason: it leaves the CLI behind,
   which is the half that can fix itself.
-
-## Generate canvas images
-
-Generate only when the user explicitly asks. Before using `--accept-plan-usage`,
-show this disclosure: This starts a normal task with the selected agent, using
-its usual tools and permissions in this project, just as if you started it
-yourself. The agent's plan usage or connected provider charges apply.
-
-```bash
-carbon canvas --project /attached/project --canvas Artwork generate "A quiet forest at dawn" --accept-plan-usage
-carbon canvas --project /attached/project --canvas Artwork generate "Soft paper texture" --layer LAYER_ID --fill FILL_ID --accept-plan-usage
-```
-
-The image request runs in the selected agent's normal conversation. Its tools
-and permissions are unchanged; Carbon cannot enforce an image-only boundary.
-Carbon installs nothing and requests no keys. Native Codex requires enabled
-image generation and an existing ChatGPT login, with distinct feature, login
-and probe errors. Other agents must advertise an image-generation tool or have
-a successful image result in this conversation. Tool availability does not
-prove subscription billing; connected providers may charge separately.
-A fresh Codex conversation does not require a prior generated image.
-
-A successful Generate reply is `status: "submitted"`, `submitted: true`,
-`saved: false`, with the agent session ID. That means a task was submitted;
-it does not mean an image exists. Internal host envelopes are removed from the
-CLI result. An old host returning only `ok: true` is rejected with an update
-message; inspect the conversation before retrying to avoid duplicate tasks.
-
-After its image tool returns a PNG, the agent hands the bytes to Carbon:
-
-```bash
-carbon canvas --project /attached/project --canvas Artwork store-generated --file /path/to/tool-output.png --page PAGE_ID
-carbon canvas --project /attached/project --canvas Artwork store-generated --file /path/to/tool-output.png --page PAGE_ID --layer LAYER_ID --fill FILL_ID
-```
-
-Use the canvas's actual page ID. The CLI accepts up to 8 MiB per PNG to fit the
-transport frame. Carbon fully decodes the still PNG under a
-16 MiB input, 64 MiB decoded, 8192 pixels per dimension and 16 megapixel limit.
-It writes an exclusive file under `.carbon/canvas-media/` without following
-directory symlinks, then commits the layer or image fill. Failed placement
-removes the uncommitted media. Only its `status: "saved"`, `saved: true` receipt
-means both file and canvas edit completed. Do not write directly into the media
-directory or substitute another placement command. Report tool/account errors
-plainly, and generate no additional image without another explicit request.

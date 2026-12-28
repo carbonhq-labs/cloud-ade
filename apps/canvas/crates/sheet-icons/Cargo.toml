@@ -1,0 +1,10 @@
+[package]
+name = "sheet-icons"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+sheet-model = { workspace = true }
+serde_json = { workspace = true }
+miniz_oxide = "0.8"

@@ -35,6 +35,7 @@ on:
       - ".github/workflows/windows.yml"
       - "apps/desktop/src-tauri/**"
       - "apps/cli/**"
+      - "apps/canvas/**"
       - "crates/carbon-proto/**"
   workflow_dispatch:
 
@@ -79,6 +80,9 @@ jobs:
       # build step.
       - run: pnpm tauri build --no-bundle --target aarch64-apple-darwin --features cef
         working-directory: apps/desktop
+
+      # The CLI and the canvas editor, which the release builds beside the app.
+      - run: apps/desktop/scripts/cli-sidecar.sh apps/desktop/src-tauri/target/cli
 
       # The setup action only restores; this is the one job that writes.
       - if: steps.setup.outputs.cache-hit != 'true'

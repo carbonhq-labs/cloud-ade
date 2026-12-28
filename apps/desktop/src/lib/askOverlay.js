@@ -72,8 +72,9 @@ function mountAsk(surface) {
   const icon = (name) => {
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    for (const [tag, attrs] of ICONS[name]) {
+    const solid = surface?.icons?.[name];
+    svg.setAttribute("viewBox", solid ? "0 0 16 16" : "0 0 24 24");
+    for (const [tag, attrs] of solid ? [["path", { d: solid, fill: "currentColor", stroke: "none", "fill-rule": "evenodd" }]] : ICONS[name]) {
       const part = document.createElementNS(ns, tag);
       for (const [k, v] of Object.entries(attrs)) part.setAttribute(k, String(v));
       svg.append(part);
@@ -92,7 +93,8 @@ function mountAsk(surface) {
   // root keeps them off everything inside.
   const host = document.createElement("carbon-annotate");
   host.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none;";
-  if (board) Object.assign(host.style, { position: "absolute", transform: "translateZ(0)" });
+  // Without its scheme back, every `light-dark()` colour in here is the light one.
+  if (board) Object.assign(host.style, { position: "absolute", transform: "translateZ(0)", colorScheme: "inherit" });
   const root = host.attachShadow({ mode: board ? "open" : "closed" });
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(board ? CSS + `
@@ -105,6 +107,21 @@ function mountAsk(surface) {
     .send { background: var(--primary); color: var(--primary-foreground); box-shadow: var(--shadow-button); }
     .submit:not(:disabled) { background: var(--primary); color: var(--primary-foreground); }
     button:focus-visible { outline: 2px solid var(--ring); }
+    .canvas { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+    .canvas .bar, .canvas .comment { border: 0; background: var(--surface-card); box-shadow: var(--ce-float); }
+    .canvas .submit:not(:disabled) { color: var(--button-primary-foreground); background: var(--ce-gloss); box-shadow: var(--ce-gloss-edge); }
+    .canvas .bar { font-weight: 500; line-height: 1; border-radius: 24px; }
+    .canvas .bar .label { padding: 0 6px 0 0; font: inherit; font-variant-numeric: tabular-nums; }
+    .canvas .bar .grip { height: 36px; }
+    .canvas .bar :is(.ghost, .send) { height: 36px; border-radius: 18px; transition: scale .15s, background-color .15s, filter .15s; }
+    .canvas .bar .ghost { width: 36px; }
+    .canvas .bar .ghost:hover:not(:disabled) { background: color-mix(in srgb, var(--foreground) 6%, transparent); }
+    .canvas .bar :is(.ghost, .send):active:not(:disabled) { scale: .9; }
+    .canvas .bar .send { margin: 0; padding: 0 16px; font: inherit; color: var(--button-primary-foreground); background: var(--ce-gloss); box-shadow: var(--ce-gloss-edge); }
+    .canvas .bar .send:hover:not(:disabled) { filter: brightness(1.04); }
+    .canvas .bar .send:disabled { opacity: 1; color: var(--muted-foreground); background: color-mix(in srgb, var(--foreground) 6%, transparent); box-shadow: none; }
+    .divider { width: 1px; height: 20px; margin: 0 4px; background: light-dark(color-mix(in srgb, var(--foreground) 18%, transparent), color-mix(in srgb, var(--foreground) 9%, transparent)); }
+    @media (prefers-reduced-motion: reduce) { .canvas .bar button { transition: none; } }
   ` : CSS);
   root.adoptedStyleSheets = [sheet];
   const cursor = new CSSStyleSheet();
@@ -132,10 +149,11 @@ function mountAsk(surface) {
   const sendButton = button("send", "Send annotations to the chat", "Send");
   const closeButton = button("ghost", "Stop annotating", icon("x"));
   const grip = button("grip", "Move", icon("grip"));
-  const bar = el("div", "bar", [grip, label, shotButton, hideButton, clearButton, sendButton, closeButton]);
+  const divider = () => surface?.icons ? [el("span", "divider")] : [];
+  const bar = el("div", "bar", [grip, label, ...divider(), shotButton, hideButton, clearButton, ...divider(), sendButton, closeButton]);
 
-  if (board) Object.assign(bar.style, { width: "max-content", maxWidth: "calc(100% - 8px)", flexWrap: "wrap", height: "auto", minHeight: "44px", justifyContent: "center" });
-  const layer = el("div", "layer", [hoverBox, dragBox, selBox, markers, comment, bar]);
+  if (board) Object.assign(bar.style, { width: "max-content", maxWidth: "calc(100% - 8px)", flexWrap: "wrap", height: "auto", minHeight: surface.icons ? "48px" : "44px", justifyContent: "center" });
+  const layer = el("div", surface?.icons ? "layer canvas" : "layer", [hoverBox, dragBox, selBox, markers, comment, bar]);
   root.append(layer);
   (board ?? document.documentElement).appendChild(host);
 
@@ -250,15 +268,15 @@ function mountAsk(surface) {
       comment.style.display = "none";
     }
 
-    const bounds = surface?.toolbarBounds?.();
     if (barAt) {
       const size = viewport();
       bar.style.left = Math.max(0, Math.min(barAt.x, size.width - bar.offsetWidth - 4)) + "px";
-      bar.style.top = Math.max(bounds?.top ?? 0, Math.min(barAt.y, (bounds?.bottom ?? size.height - 4) - bar.offsetHeight)) + "px";
+      bar.style.top = Math.max(0, Math.min(barAt.y, size.height - 4 - bar.offsetHeight)) + "px";
       bar.style.transform = "";
     } else {
-      bar.style.left = "50%";
-      bar.style.top = (bounds?.top ?? (board ? 44 : viewport().height - 64)) + "px";
+      const rest = surface?.barRest?.(bar);
+      bar.style.left = rest ? rest.centre + "px" : "50%";
+      bar.style.top = (rest?.top ?? (board ? 44 : viewport().height - 64)) + "px";
       bar.style.transform = "translateX(-50%)";
     }
   }

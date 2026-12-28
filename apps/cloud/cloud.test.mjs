@@ -18,7 +18,7 @@ import { GRACE, recheckDomains } from "./domains.mjs";
 
 import pg from "pg";
 import { randomUUID } from "node:crypto";
-import { canvasContent } from "../desktop/src/components/canvases/model.js";
+import { canvasContent } from "./canvas/model.js";
 
 async function isolatedDatabase() {
   const host = process.env.CARBON_TEST_PG_SOCKET;
@@ -620,6 +620,25 @@ test("a shared canvas still at the reader's revision is answered without its doc
   await guest.call("sharedRead", { workspace, id, known: saved.revision }, 404);
   await owner.call("remove", { workspace, member: guest.id });
   await guest.call("sharedRead", { workspace, id, known: saved.revision }, 403);
+});
+
+test("a canvas in the current form is stored as sent, and never over someone else's change", async t => {
+  const { owner, workspace, pay, account, join } = await setup(t);
+  await pay();
+  const guest = await account("designer");
+  await join(guest);
+  const file = name => JSON.stringify({ version: 2, document: { name } });
+  const { id: copy } = await owner.call("sharedWrite", { workspace, kind: "canvas", title: "Copy", body: file("Copy") });
+  assert.equal((await guest.call("sharedRead", { workspace, id: copy })).body, file("Copy"));
+
+  const { id } = await owner.call("sharedWrite", { workspace, kind: "canvas", title: "Canvas" });
+  const { body: old } = await owner.call("sharedRead", { workspace, id });
+  await owner.call("canvasSave", { workspace, id, previous: old, content: file("First") });
+  await guest.call("canvasSave", { workspace, id, previous: old, content: file("Second") }, 409);
+  await guest.call("canvasSave", { workspace, id, previous: old, content: old }, 409);
+  await guest.call("canvasSave", { workspace, id, previous: file("First"), content: file("Second") });
+  assert.equal((await owner.call("sharedRead", { workspace, id })).body, file("Second"));
+  await guest.call("canvasSave", { workspace, id, previous: file("Second"), content: '{"version":2}' }, 409);
 });
 
 test("two people and two independent Cloud Atoms edit one canvas, conflicting writes never silently win", async t => {

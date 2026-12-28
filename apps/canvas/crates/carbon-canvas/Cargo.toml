@@ -1,0 +1,15 @@
+[package]
+name = "carbon-canvas"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+description = "Runs Sheet's editor on canvas files, for Carbon's server"
+
+[dependencies]
+sheet-db = { workspace = true }
+sheet-kits = { workspace = true }
+sheet-model = { workspace = true }
+sheet-server = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = "3"

@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from "react";
 import ReactDOM from "react-dom/client";
 
 import TurnBlock from "@/components/chat/TurnBlock";
-import { newLayer, type Document } from "@/components/canvases/document";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import DemoThemeBar from "@/demo/ThemeBar";
@@ -55,14 +54,12 @@ function frame(step: number, dialog: boolean): string {
 
 let canvasRevision = 0;
 
-function canvasDoc(): Document {
-  const elements = Array.from({ length: Math.min(canvasRevision, 4) + 1 }, (_, i) => {
-    const l = newLayer(i === 0 ? "Frame" : "Rectangle", "p1", null, i * 140, i === 0 ? 0 : 80);
-    l.style = { ...l.style, width: i === 0 ? "620px" : "120px", height: i === 0 ? "360px" : "120px", borderRadius: "16px" };
-    l.effects[0].fields.color = ["#f6f5f2", "#ff7a45", "#2f6bff", "#22a06b", "#7c5cff"][i];
-    return l;
-  });
-  return { version: 1, pages: [{ id: "p1", name: "Page 1", background: "#e4e2dd" }], elements, tokens: [] };
+/// Drawn by the canvas's server in the app, one more shape per command here.
+function canvasPicture(): string {
+  const shapes = ["#ff7a45", "#2f6bff", "#22a06b", "#7c5cff"].slice(0, canvasRevision)
+    .map((color, i) => `<rect x="${(i + 1) * 120 - 60}" y="120" width="100" height="120" rx="16" fill="${color}"/>`);
+  return "data:image/svg+xml," + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 360"><rect width="620" height="360" rx="16" fill="#f6f5f2"/>${shapes.join("")}</svg>`);
 }
 
 (window as unknown as { __TAURI_EVENT_PLUGIN_INTERNALS__: unknown }).__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
@@ -71,7 +68,7 @@ function canvasDoc(): Document {
   convertFileSrc: (path: string) => path,
   invoke: async (outer: string, outerArgs: Record<string, unknown>) => {
     const cmd = outer === "server_invoke" ? (outerArgs.cmd as string) : outer;
-    if (cmd === "read_canvas_document") return JSON.stringify(canvasDoc());
+    if (cmd === "canvas_thumbnail") return canvasPicture();
     return null;
   },
 };

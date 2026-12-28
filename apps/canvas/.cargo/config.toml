@@ -1,0 +1,76 @@
+# Link the C runtime into the Windows binaries. Without this they need VCRUNTIME140.dll from the
+# Visual C++ Redistributable, which Windows doesn't include, and exit before `main` when it is
+# missing (0xC0000135). A RUSTFLAGS environment variable replaces these flags.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+# scripts/rune.sh checks out this one commit; Cargo itself would fetch the whole history.
+[patch."https://github.com/anomalyco/rune"]
+rune = { path = ".rune/crates/rune" }
+rune-a11y = { path = ".rune/crates/rune-a11y" }
+rune-alloc = { path = ".rune/crates/rune-alloc" }
+rune-base64 = { path = ".rune/crates/rune-base64" }
+rune-codecs = { path = ".rune/crates/rune-codecs" }
+rune-core = { path = ".rune/crates/rune-core" }
+rune-cpu-boot = { path = ".rune/crates/rune-cpu-boot" }
+rune-dbus = { path = ".rune/crates/rune-dbus" }
+rune-deflate = { path = ".rune/crates/rune-deflate" }
+rune-devtools = { path = ".rune/crates/rune-devtools" }
+rune-edit = { path = ".rune/crates/rune-edit" }
+rune-el = { path = ".rune/crates/rune-el" }
+rune-font = { path = ".rune/crates/rune-font" }
+rune-fx = { path = ".rune/crates/rune-fx" }
+rune-gpu = { path = ".rune/crates/rune-gpu" }
+rune-headless = { path = ".rune/crates/rune-headless" }
+rune-highlights = { path = ".rune/crates/rune-highlights" }
+rune-host = { path = ".rune/crates/rune-host" }
+rune-http = { path = ".rune/crates/rune-http" }
+rune-hunspell = { path = ".rune/crates/rune-hunspell" }
+rune-i18n = { path = ".rune/crates/rune-i18n" }
+rune-image = { path = ".rune/crates/rune-image" }
+rune-jpeg = { path = ".rune/crates/rune-jpeg" }
+rune-json = { path = ".rune/crates/rune-json" }
+rune-justify = { path = ".rune/crates/rune-justify" }
+rune-kit-core = { path = ".rune/crates/rune-kit-core" }
+rune-layout = { path = ".rune/crates/rune-layout" }
+rune-media-av = { path = ".rune/crates/rune-media-av" }
+rune-media-surface = { path = ".rune/crates/rune-media-surface" }
+rune-motion = { path = ".rune/crates/rune-motion" }
+rune-objc = { path = ".rune/crates/rune-objc" }
+rune-paint = { path = ".rune/crates/rune-paint" }
+rune-patch = { path = ".rune/crates/rune-patch" }
+rune-present = { path = ".rune/crates/rune-present" }
+rune-preview = { path = ".rune/crates/rune-preview" }
+rune-rand = { path = ".rune/crates/rune-rand" }
+rune-render-core = { path = ".rune/crates/rune-render-core" }
+rune-render-fx = { path = ".rune/crates/rune-render-fx" }
+rune-runtime = { path = ".rune/crates/rune-runtime" }
+rune-runtime-a11y = { path = ".rune/crates/rune-runtime-a11y" }
+rune-runtime-paint = { path = ".rune/crates/rune-runtime-paint" }
+rune-sha = { path = ".rune/crates/rune-sha" }
+rune-shape = { path = ".rune/crates/rune-shape" }
+rune-shell = { path = ".rune/crates/rune-shell" }
+rune-spell = { path = ".rune/crates/rune-spell" }
+rune-staging = { path = ".rune/crates/rune-staging" }
+rune-svg = { path = ".rune/crates/rune-svg" }
+rune-text = { path = ".rune/crates/rune-text" }
+rune-text-fonts = { path = ".rune/crates/rune-text-fonts" }
+rune-text-raster = { path = ".rune/crates/rune-text-raster" }
+rune-text-types = { path = ".rune/crates/rune-text-types" }
+rune-time = { path = ".rune/crates/rune-time" }
+rune-transfer = { path = ".rune/crates/rune-transfer" }
+rune-unicode = { path = ".rune/crates/rune-unicode" }
+rune-unix = { path = ".rune/crates/rune-unix" }
+rune-update = { path = ".rune/crates/rune-update" }
+rune-vector = { path = ".rune/crates/rune-vector" }
+rune-vk-ffi = { path = ".rune/crates/rune-vk-ffi" }
+rune-wayland = { path = ".rune/crates/rune-wayland" }
+rune-webp = { path = ".rune/crates/rune-webp" }
+rune-wgsl = { path = ".rune/crates/rune-wgsl" }
+rune-wgsl-gpu = { path = ".rune/crates/rune-wgsl-gpu" }
+rune-win-com = { path = ".rune/crates/rune-win-com" }
+rune-win32 = { path = ".rune/crates/rune-win32" }
+rune-window = { path = ".rune/crates/rune-window" }
+rune-x11 = { path = ".rune/crates/rune-x11" }
+rune-xkb = { path = ".rune/crates/rune-xkb" }
+rune-zstd = { path = ".rune/crates/rune-zstd" }

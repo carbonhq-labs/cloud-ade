@@ -107,6 +107,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: |
             apps/cli
+            apps/canvas
             apps/desktop/src-tauri
           key: ${{ matrix.target }}
 
@@ -131,6 +132,16 @@ jobs:
           cp "target/${{ matrix.target }}/release/carbon-serve" "$GITHUB_WORKSPACE/apps/cli/target/${{ matrix.target }}/release/"
           strip "$GITHUB_WORKSPACE/apps/cli/target/${{ matrix.target }}/release/carbon-serve"
 
+      # The server starts it to open a canvas, and looks for it beside itself.
+      - name: Build carbon-canvas
+        if: matrix.serve
+        working-directory: apps/canvas
+        run: |
+          bash scripts/rune.sh
+          cargo build --release --locked -p carbon-canvas --target ${{ matrix.target }}
+          cp "target/${{ matrix.target }}/release/carbon-canvas" "$GITHUB_WORKSPACE/apps/cli/target/${{ matrix.target }}/release/"
+          strip "$GITHUB_WORKSPACE/apps/cli/target/${{ matrix.target }}/release/carbon-canvas"
+
       # Named after the target triple because that is what install.sh derives
       # from `uname`. Rename either and the installer 404s.
       #
@@ -143,7 +154,7 @@ jobs:
           set -euo pipefail
           archive="carbon-${{ matrix.target }}.tar.gz"
           bins=carbon
-          [ "${{ matrix.serve }}" = true ] && bins="carbon carbon-serve"
+          [ "${{ matrix.serve }}" = true ] && bins="carbon carbon-serve carbon-canvas"
           tar -czf "$archive" -C "target/${{ matrix.target }}/release" $bins
           if command -v sha256sum >/dev/null 2>&1; then
             sha256sum "$archive" > "$archive.sha256"
@@ -184,6 +195,7 @@ jobs:
           shared-key: windows-server
           workspaces: |
             apps/cli -> ../target/cli
+            apps/canvas
             apps/desktop/src-tauri
       - name: Build the CLI
         working-directory: apps/cli
@@ -194,6 +206,12 @@ jobs:
       - name: Build carbon-serve
         working-directory: apps/desktop/src-tauri
         run: cargo build --locked --release --no-default-features --features serve --bin carbon-serve
+      - name: Fetch the canvas editor's Rune sources
+        shell: bash
+        run: bash apps/canvas/scripts/rune.sh
+      - name: Build the canvas editor
+        working-directory: apps/canvas
+        run: cargo build --locked --release -p carbon-canvas
       - name: Package
         working-directory: apps/cli
         run: ./scripts/windows-package.ps1

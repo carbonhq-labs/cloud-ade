@@ -9,3 +9,8 @@ cd "$root/apps/cli"
 test "$(rustc -vV | sed -n 's/^host: //p')" = "$target"
 cargo build --locked --release --target "$target"
 install -Dm755 "target/$target/release/carbon" "$root/apps/desktop/src-tauri/target/cli/carbon-cli-$target"
+
+cd "$root/apps/canvas"
+bash scripts/rune.sh
+cargo build --locked --release --target "$target" -p carbon-canvas
+install -Dm755 "target/$target/release/carbon-canvas" "$root/apps/desktop/src-tauri/target/cli/carbon-canvas-$target"

@@ -331,6 +331,9 @@ mockIPC(
         return demoPick();
       case "paste_attachments":
         return [];
+      // Every server here shares this machine, so its editor's port needs no forwarding.
+      case "canvas_editor_port":
+        return a.port;
       case "servers_behind":
         return remotes.filter((r) => r.info.latest && (r.info.beta || !a.beta)).map((r) => r.info.id);
       case "server_invoke": {

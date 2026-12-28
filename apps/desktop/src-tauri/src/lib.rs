@@ -76,8 +76,8 @@ mod session_canvases;
 mod surfaces;
 mod reply_start;
 mod canvas_commands;
-mod canvas_drafting;
-mod canvas_media;
+mod canvas_convert;
+mod canvas_host;
 pub mod docs;
 pub mod pages;
 #[path = "videos/videos.rs"]
@@ -1264,9 +1264,9 @@ pub fn run() {
             files::read_file,
             markdown_export::save_markdown_files,
             markdown_export::save_powerpoint_file,
-            markdown_export::save_svg_file,
             markdown_export::save_html_artifact,
-            markdown_export::save_canvas_binary,
+            markdown_export::save_canvas_exports,
+            canvas_host::remote::canvas_editor_port,
             markdown_export::save_cloud_artifact,
             browser_open,
             #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux", windows)))]

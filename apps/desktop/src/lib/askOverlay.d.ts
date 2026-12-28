@@ -14,7 +14,10 @@ type Message =
 export default function mountAsk(): { stop(): void };
 export default function mountAsk(surface: {
   board: HTMLElement;
-  toolbarBounds?: () => { top: number; bottom: number };
+  /** Where the bar stands until the reader moves it. */
+  barRest?: (bar: HTMLElement) => { centre: number; top: number };
+  /** The canvas editor's solid glyphs, on a 16 grid. With them the bar looks like its tool bar (`editor.css`). */
+  icons?: Record<"focus" | "eye" | "eyeOff" | "trash" | "x", string>;
   init: { items: AskItem[]; bar: Point | null };
   title: string;
   url: string;

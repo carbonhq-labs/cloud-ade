@@ -24,7 +24,9 @@ export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
 
 say "Building $NAME"
 cd "$ROOT"
-pnpm tauri build "$@"
+# The app carries the CLI and the canvas editor as programs of their own.
+"$ROOT/scripts/cli-sidecar.sh" "$ROOT/src-tauri/target/cli"
+pnpm tauri build --config src-tauri/tauri.cli.conf.json "$@"
 
 # `--target` moves the bundle under target/<triple>/, so find it rather than
 # hardcoding target/release.

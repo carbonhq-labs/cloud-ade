@@ -1,23 +1,18 @@
-#[cfg(any(feature = "serve", feature = "desktop"))]
-use base64::{engine::general_purpose::STANDARD, Engine};
-#[cfg(any(feature = "serve", feature = "desktop"))]
-use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
-#[cfg(any(feature = "serve", feature = "desktop"))]
-use std::io::Read;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
 use crate::store::rename_exclusive;
 
 const EXT: &str = ".canvas.json";
+/// A new canvas, in the form the editor saves.
+const BLANK: &str = include_str!("../../../canvas/crates/carbon-canvas/blank.canvas.json");
 const ARCHIVE: &str = ".archive";
 static WRITES: Mutex<()> = Mutex::const_new(());
 
@@ -31,11 +26,6 @@ impl Library {
     /// Each canvas not archived, as its folder and name.
     pub(crate) fn live(self) -> impl Iterator<Item = (String, String)> {
         self.canvases.into_iter().filter(|c| !c.archived).map(|c| (c.folder, c.name))
-    }
-
-    /// Every canvas as its folder and name, spelled as they are on disk, and whether it is archived.
-    pub(crate) fn places(self) -> impl Iterator<Item = (String, String, bool)> {
-        self.canvases.into_iter().map(|c| (c.folder, c.name, c.archived))
     }
 
     /// Search the chosen folder and its descendants using the names shown in the library.
@@ -90,6 +80,9 @@ pub(crate) struct FolderRemoval {
 pub(crate) enum Action {
     Create {
         folder: String,
+        /// Left out, the canvas gets a random name.
+        #[serde(default)]
+        name: Option<String>,
     },
     Folder {
         folder: String,
@@ -443,22 +436,26 @@ fn apply(project: &Path, action: Action) -> Result<String> {
     let root = directory(project, "canvases", true)?;
     let _checkout = lock_library(&root)?;
     match action {
-        Action::Create { folder } => {
+        Action::Create { folder, name } => {
             let dir = folder_path(&root, &folder, false)?;
+            let wanted = name.map(|name| name.trim().to_owned());
+            if let Some(name) = &wanted {
+                check_name(name)?;
+            }
             for _ in 0..64 {
-                let name = crate::store::random_three_word_name();
+                let name = wanted.clone().unwrap_or_else(crate::store::random_three_word_name);
                 let path = dir.join(format!("{name}{EXT}"));
                 match File::create_new(&path) {
                     Ok(mut file) => {
-                        if let Err(err) =
-                            file.write_all(b"{\n  \"version\": 1,\n  \"elements\": []\n}\n")
-                        {
+                        if let Err(err) = file.write_all(BLANK.as_bytes()) {
                             fs::remove_file(path)?;
                             return Err(err.into());
                         }
                         return Ok(name);
                     }
-                    Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+                    Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                        ensure!(wanted.is_none(), "A canvas named {name} already exists here");
+                    }
                     Err(e) => return Err(e.into()),
                 }
             }
@@ -577,171 +574,8 @@ pub(crate) fn document_path(project: &Path, folder: &str, name: &str, archived: 
         root
     };
     let path = folder_path(&root, folder, false)?.join(format!("{name}{EXT}"));
-    ensure!(path.symlink_metadata()?.is_file(), "Canvas is unavailable");
+    ensure!(path.symlink_metadata().is_ok_and(|found| found.is_file()), "There is no canvas named “{name}” there");
     Ok(path)
-}
-
-/// Read a canvas from the attached project, including files created by the library alone.
-pub(crate) async fn read(
-    project_path: String,
-    folder: String,
-    name: String,
-    archived: bool,
-) -> Result<String, crate::Fail> {
-    let project = document_root(project_path).await?;
-    Ok(
-        tokio::fs::read_to_string(document_path(&project, &folder, &name, archived)?)
-            .await
-            .context("Could not read canvas")?,
-    )
-}
-
-/// Identifies the exact bytes a canvas edit was based on.
-pub(crate) fn revision(raw: &str) -> String {
-    Sha256::digest(raw.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
-/// Large documents travel compressed so a canvas can exceed one uncompressed WebSocket frame.
-#[cfg(any(feature = "serve", feature = "desktop"))]
-pub(crate) async fn encode_wire(raw: String, gzip: bool) -> Result<String, crate::Fail> {
-    if !gzip || raw.len() < 1 << 20 {
-        return Ok(raw);
-    }
-    Ok(tokio::task::spawn_blocking(move || -> Result<String> {
-        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
-        encoder.write_all(raw.as_bytes())?;
-        Ok(format!("gzip:{}", STANDARD.encode(encoder.finish()?)))
-    })
-    .await
-    .context("Canvas compression stopped")??)
-}
-
-/// Bound the expanded document before handing it to the editor or renderer.
-#[cfg(any(feature = "serve", feature = "desktop"))]
-pub(crate) fn decode_gzip(content: &str) -> Result<String> {
-    const MAX_BYTES: u64 = 256 << 20;
-    let compressed = STANDARD.decode(content)?;
-    let mut raw = String::new();
-    GzDecoder::new(&compressed[..])
-        .take(MAX_BYTES + 1)
-        .read_to_string(&mut raw)?;
-    ensure!(
-        raw.len() as u64 <= MAX_BYTES,
-        "Canvas exceeds the 256 MiB document limit"
-    );
-    Ok(raw)
-}
-
-/// Compare under the same library lock as an ordinary save, using the digest of the last read.
-#[cfg(any(feature = "serve", feature = "desktop"))]
-pub(crate) async fn save_gzip(
-    project_path: String,
-    folder: String,
-    name: String,
-    previous: String,
-    content: String,
-    archived: bool,
-    noting: impl FnOnce(&Path, &str) -> Result<()> + Send + 'static,
-) -> Result<(), crate::Fail> {
-    let project = document_root(project_path).await?;
-    Ok(tokio::task::spawn_blocking(move || -> Result<()> {
-        let _guard = WRITES.blocking_lock();
-        let raw = decode_gzip(&content)?;
-        save_checked(
-            &project,
-            &folder,
-            &name,
-            |disk| revision(disk) == previous,
-            &raw,
-            archived,
-            noting,
-        )
-    })
-    .await
-    .context("Canvas save stopped")??)
-}
-
-/// Compare the last read under the same lock as archive and move.
-#[cfg(test)]
-fn save_document(
-    project: &Path,
-    folder: &str,
-    name: &str,
-    previous: &str,
-    content: &str,
-    archived: bool,
-) -> Result<()> {
-    save_checked(
-        project,
-        folder,
-        name,
-        |disk| disk == previous,
-        content,
-        archived,
-        |_, _| Ok(()),
-    )
-}
-
-/// `noting` hears of the file about to become the canvas, and what it holds, once nothing but the
-/// rename is left. The file stays the same one through it. An error there leaves the canvas as it was.
-fn save_checked(
-    project: &Path,
-    folder: &str,
-    name: &str,
-    matches: impl FnOnce(&str) -> bool,
-    content: &str,
-    archived: bool,
-    noting: impl FnOnce(&Path, &str) -> Result<()>,
-) -> Result<()> {
-    let _checkout = lock_library(&directory(project, "canvases", false)?)?;
-    let path = document_path(project, folder, name, archived)?;
-    ensure!(
-        matches(&fs::read_to_string(&path)?),
-        "Canvas changed on disk. Reload the latest version before saving."
-    );
-    #[derive(Deserialize)]
-    struct Envelope {
-        version: u32,
-        #[serde(rename = "elements")]
-        _elements: Vec<serde::de::IgnoredAny>,
-    }
-    let data: Envelope = serde_json::from_str(content).context("Invalid canvas document")?;
-    ensure!(data.version == 1, "Invalid canvas document");
-    let tmp = path.with_file_name(format!(".{}.tmp", uuid::Uuid::new_v4()));
-    let mut file = File::create_new(&tmp)?;
-    let result = (|| {
-        file.set_permissions(path.metadata()?.permissions())?;
-        file.write_all(content.as_bytes())?;
-        drop(file);
-        noting(&tmp, content)?;
-        Ok(fs::rename(&tmp, &path)?)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    result
-}
-
-/// Replace a canvas only while its source revision is still current.
-pub(crate) async fn save(
-    project_path: String,
-    folder: String,
-    name: String,
-    previous: String,
-    content: String,
-    archived: bool,
-    noting: impl FnOnce(&Path, &str) -> Result<()> + Send + 'static,
-) -> Result<(), crate::Fail> {
-    let project = document_root(project_path).await?;
-    Ok(tokio::task::spawn_blocking(move || {
-        let _guard = WRITES.blocking_lock();
-        save_checked(&project, &folder, &name, |disk| disk == previous, &content, archived, noting)
-    })
-    .await
-    .context("Canvas save stopped")??)
 }
 
 #[cfg(test)]
@@ -818,11 +652,11 @@ mod tests {
     }
 
     #[test]
-    fn removing_a_folder_leaves_no_old_canvas_paths_for_stale_saves() -> Result<()> {
+    fn removing_a_folder_leaves_no_old_canvas_path_behind() -> Result<()> {
         let project = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let root = project.join("canvases");
         fs::create_dir_all(root.join("A/A"))?;
-        let original = r#"{"version":1,"elements":[]}"#;
+        let original = "original";
         fs::write(root.join("A/X.canvas.json"), original)?;
         fs::write(root.join("A/A/X.canvas.json"), original)?;
         let removal = lift_folder(&project, "A")?;
@@ -830,8 +664,7 @@ mod tests {
             removal.renamed_folders.get("A").map(String::as_str),
             Some("A (2)")
         );
-        let edited = r##"{"version":1,"elements":[],"pages":[{"background":"#abcdef"}]}"##;
-        assert!(save_document(&project, "A", "X", original, edited, false).is_err());
+        assert!(document_path(&project, "A", "X", false).is_err());
         assert_eq!(fs::read_to_string(root.join("X.canvas.json"))?, original);
         assert_eq!(
             fs::read_to_string(root.join("A (2)/X.canvas.json"))?,
@@ -889,47 +722,21 @@ mod tests {
     }
 
     #[test]
-    fn stale_edits_cannot_overwrite_or_recreate_a_moved_canvas() -> Result<()> {
-        let project = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        fs::create_dir(&project)?;
-        let name = apply(
-            &project,
-            Action::Create {
-                folder: String::new(),
-            },
-        )?;
-        let path = document_path(&project, "", &name, false)?;
-        let original = fs::read_to_string(&path)?;
-        let edited = r##"{"version":1,"elements":[],"pages":[{"background":"#abcdef"}]}"##;
-        save_document(&project, "", &name, &original, edited, false)?;
-        assert!(save_document(&project, "", &name, &original, &original, false).is_err());
-        assert_eq!(fs::read_to_string(&path)?, edited);
-        apply(
-            &project,
-            Action::Archive {
-                folder: String::new(),
-                name: name.clone(),
-            },
-        )?;
-        assert!(save_document(&project, "", &name, edited, &original, false).is_err());
-        save_document(&project, "", &name, edited, &original, true)?;
-        assert!(!path.exists());
-        fs::remove_dir_all(&project)?;
-        Ok(())
-    }
-
-    #[test]
     fn rename_keeps_the_file_and_refuses_a_taken_or_invalid_name() -> Result<()> {
         let project = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         fs::create_dir(&project)?;
-        let name = apply(&project, Action::Create { folder: "".into() })?;
-        let other = apply(&project, Action::Create { folder: "".into() })?;
+        let name = apply(&project, Action::Create { folder: "".into(), name: None })?;
+        let other = apply(&project, Action::Create { folder: "".into(), name: None })?;
         let rename = |name: &str, to: &str| Action::Rename {
             folder: "".into(),
             name: name.into(),
             to: to.into(),
         };
         let path = |name: &str| project.join("canvases").join(format!("{name}{EXT}"));
+        let named = |name: &str| Action::Create { folder: "".into(), name: Some(name.into()) };
+        assert_eq!(apply(&project, named(" Launch poster "))?, "Launch poster");
+        assert!(apply(&project, named("Launch poster")).is_err());
+        assert!(apply(&project, named("../up")).is_err());
         fs::write(path(&name), "mine")?;
         assert_eq!(apply(&project, rename(&name, "  Home page "))?, "Home page");
         assert!(!path(&name).exists());
@@ -963,13 +770,10 @@ mod tests {
         let project = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         fs::create_dir(&project)?;
         assert!(inventory(&project)?.canvases.is_empty());
-        let name = apply(&project, Action::Create { folder: "".into() })?;
+        let name = apply(&project, Action::Create { folder: "".into(), name: None })?;
         let bytes = fs::read(project.join("canvases").join(format!("{name}{EXT}")))?;
-        assert_eq!(
-            serde_json::from_slice::<serde_json::Value>(&bytes)?["elements"],
-            serde_json::json!([])
-        );
-        let another = apply(&project, Action::Create { folder: "".into() })?;
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&bytes)?["version"], 2);
+        let another = apply(&project, Action::Create { folder: "".into(), name: None })?;
         assert_ne!(name, another);
         apply(
             &project,
@@ -1014,7 +818,8 @@ mod tests {
         assert!(apply(
             &project,
             Action::Create {
-                folder: "../".into()
+                folder: "../".into(),
+                name: None,
             }
         )
         .is_err());
@@ -1024,7 +829,8 @@ mod tests {
             assert!(apply(
                 &project,
                 Action::Create {
-                    folder: "alias".into()
+                    folder: "alias".into(),
+                    name: None,
                 }
             )
             .is_err());

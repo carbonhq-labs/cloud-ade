@@ -21,7 +21,7 @@ import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 
 import { displayPath, invoke, listen, LOCAL, noteSession, serverOfPath, serverOfSession } from "@/lib/transport";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { ExternalLink, FileDiff, MessageSquare, Minimize2, Plus } from "lucide-react";
+import { ExternalLink, FileDiff, Minimize2, Plus } from "lucide-react";
 import { SessionToolBody, SessionToolIcon } from "@/components/layout/SessionToolTab";
 import { EMPTY_DOCK, dockTab, closeDockTab, expandTab, isTerminalView, terminalView, terminalLabel, reconcileTerminals, type TerminalView, type TerminalTab, type SessionDock } from "@/lib/sessionDock";
 
@@ -46,7 +46,6 @@ import { useInstallWithServers } from "@/components/ServerUpdateDialog";
 import MorePanel from "@/components/MorePanel";
 import PinnedSummary, { PinnedSummaryToggle } from "@/components/PinnedSummary";
 import { summarySources } from "@/lib/pinnedSummary";
-import { CanvasSummary } from "@/components/canvases/CanvasSummary";
 import { usePinnedSummary } from "@/hooks/usePinnedSummary";
 import { TerminalOutline18 } from "@/components/icons/nucleo/TerminalOutline18";
 import PlanPanel from "@/components/PlanPanel";
@@ -191,9 +190,8 @@ import { useSpaceTabs } from "@/lib/spaceTabs";
 import NavButtons from "@/components/layout/NavButtons";
 import { CanvasLibrary, CanvasTabs } from "@/components/canvases/CanvasLibrary";
 import {
-  CanvasCommentTarget,
+  CanvasAskTarget,
   CanvasComposerSlot,
-  CanvasInspectorSlot,
   canvasDraftKey,
   focusCanvasComposer,
   replaceDeletedCanvasChat,
@@ -201,6 +199,8 @@ import {
   type CanvasPick,
 } from "@/lib/canvasChat";
 import { CanvasComposer, NO_PLACE } from "@/components/canvases/CanvasComposer";
+import { CanvasEditor } from "@/components/canvases/CanvasEditor";
+import { CANVAS_LAYERS_W, CanvasRailSlot } from "@/components/canvases/CanvasBar";
 import { EmbeddedCanvas } from "@/lib/canvasWindow";
 import { canvasPath, type CanvasFile } from "@/lib/canvasFile";
 import { canvasKey, canvasRoot, useCanvasLibrary } from "@/hooks/useCanvasLibrary";
@@ -319,7 +319,6 @@ function SettingsReady({ onReady }: { onReady: (ready: boolean) => void }) {
   return null;
 }
 
-const SessionCanvasEditor = lazy(() => import("@/components/canvases/sdk/CanvasEditor").then(m => ({ default: m.CanvasEditor })));
 /// One empty set, so clearing the rail's open rows twice is one state change.
 const NO_ROWS: ReadonlySet<string> = new Set();
 
@@ -817,7 +816,6 @@ function App() {
   const [codingSpacesOpen, setSpacesOpen] = useState(false);
   const [designPlace, setDesignPlace] = useState<"home" | "spaces" | "issues">("home");
   const [canvasAttach, setCanvasAttach] = useState<{ onPicked?: (path: string) => void } | null>(null);
-  const [canvasControlsOpen, setCanvasControlsOpen] = useLocalStorage("carbon.canvas.controlsOpen", true);
   const [canvasHomeVisit, setCanvasHomeVisit] = useState(0);
   const issuesOpen = designOpen ? designPlace === "issues" : codingIssuesOpen;
   const spacesOpen = designOpen ? designPlace === "spaces" : codingSpacesOpen;
@@ -968,6 +966,11 @@ function App() {
   const changeAtomDock = (update: (dock: AtomDock) => AtomDock) => shownAtom && atomDocks.change(shownAtom, update);
   const [atomMainHost, setAtomMainHost] = useState<HTMLDivElement | null>(null);
   const [atomViewsHost, setAtomViewsHost] = useState<HTMLDivElement | null>(null);
+  const [canvasRailStart, setCanvasRailStart] = useState<HTMLElement | null>(null);
+  const [canvasRailEnd, setCanvasRailEnd] = useState<HTMLElement | null>(null);
+  // Until the first canvas says, the width its layers open at.
+  const [canvasLayersWidth, setCanvasLayersWidth] = useState(CANVAS_LAYERS_W);
+  const canvasRail = useMemo(() => ({ start: canvasRailStart, end: canvasRailEnd, sidebar: canvasLayersWidth, onSidebar: setCanvasLayersWidth }), [canvasRailStart, canvasRailEnd, canvasLayersWidth]);
   const atomFullView = boardShown ? !!boardToolView : !!shownAtomDock && shownAtomDock.main !== "chat";
   const toggleAtomDetails = () => changeAtomDock(atomDetailsToggled);
   useHotkey("panel.toggle", () => changeAtomDock(toggleAtomPane), { enabled: atomsOpen && !boardShown && !settingsOpen && !!shownAtom, page: true });
@@ -1005,8 +1008,6 @@ function App() {
     if (atomHarness) void loadModelsFor(LOCAL, atomHarness);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [atomHarness]);
-  const toggleCanvasControls = () => setCanvasControlsOpen(open => !open);
-  useHotkey("panel.toggle", toggleCanvasControls, { enabled: canvasEditorOpen, page: true });
   const openCanvasHome = () => {
     setDesignPlace("home");
     setCanvasHomeVisit((n) => n + 1);
@@ -2896,7 +2897,7 @@ function App() {
   };
   useHotkey("sidebar.toggle", toggleSidebar);
   // Full-window pages suspend the shell shortcuts and share the same sidebar switch.
-  useHotkey("sidebar.toggle", toggleSidebar, { enabled: !profileOpen && (spacesOpen || canvasHome || settingsOpen || atomChatOpen), page: true });
+  useHotkey("sidebar.toggle", toggleSidebar, { enabled: !profileOpen && !canvasEditorOpen && (spacesOpen || canvasHome || settingsOpen || atomChatOpen), page: true });
   // Takes the sidebar with it: the field lives there, and a chord that opened a
   // search nobody can see would be worse than no chord. `autoFocus` covers the
   // field this press mounts; the select covers the one already on screen, which
@@ -3330,7 +3331,7 @@ function App() {
     });
   };
   const canvasSending = useRef(new Set<string>());
-  const sendFromCanvas = async (text: string, capture?: () => Promise<string>, pinned: Attachment[] = [], annotations: PendingAnnotation[] = [], delivery?: PromptDelivery) => {
+  const sendFromCanvas = async (text: string, attachments: Attachment[], annotations: PendingAnnotation[], delivery?: PromptDelivery) => {
     if (!canvasFile || !canvasTab || !canvasDock) throw Error("Open a canvas conversation first.");
     const { id, draft } = canvasTab;
     if (canvasSending.current.has(id)) throw Error("Another message is being sent to this conversation.");
@@ -3342,8 +3343,6 @@ function App() {
       return destination;
     } : undefined;
     try {
-      const server = serverOfPath(canvasFile.project);
-      const attachments = capture ? [await invoke<Attachment>("canvas_snapshot", { png: await capture() }, server), ...pinned] : pinned;
       canvasDock.setOpen(true);
       await sendCanvasMessage(canvasFile, id, draft, text, attachments, replaceDeleted, annotations, canvasChatPicks[id], delivery);
       // The session's own record carries the picks from here.
@@ -3520,7 +3519,7 @@ function App() {
       modelTakesImages={canvasModel.model?.acceptsImages ?? true}
       issueTrackers={integrations.connected}
       busy={paneState(canvasDock.active).busy}
-      send={(text, attachments, annotations, delivery) => sendFromCanvas(text, undefined, attachments, annotations, delivery)}
+      send={sendFromCanvas}
       onStop={() => invoke("interrupt_session", { sessionId: canvasDock.active }, serverOfPath(canvasFile.project))}
       onOpenInTasks={canvasTab.draft ? undefined : () => goToSession(() => void handleSelectSessionIndexItem(canvasTab.id))}
       dictation={dictationServer === LOCAL && dictateControl}
@@ -3538,26 +3537,8 @@ function App() {
     />
   );
 
-  const canvasSummary = canvasEditorOpen && canvasFile && canvasTab && (
-    <CanvasSummary
-      sessionId={canvasTab.id}
-      draft={canvasTab.draft}
-      item={canvasItem}
-      pane={paneState(canvasTab.id)}
-      project={canvasFile.project}
-      projectName={projectNameOf(projects, canvasFile.project)}
-      environment={serverName(serverOfPath(canvasFile.project))}
-      harness={canvasModel?.harness ?? harness}
-      ensureLoaded={ensureLoaded}
-      onOpen={openCanvasSessionPanel}
-      onManageSources={serverOfPath(canvasFile.project) === LOCAL ? () => { setSettingsTab("mcp"); setSettingsOpen(true); } : undefined}
-    />
-  );
-
   useCanvasDesktop({
-    harness: canvasModel?.harness ?? harness,
-    library: canvasLibrary, dock: canvasDock, controls: canvasControlsOpen, visible: canvasHome && !settingsOpen,
-    sidebar: !collapsed, setSidebar: show => setCollapsed(!show), setControls: setCanvasControlsOpen,
+    library: canvasLibrary,
     design: path => {
       const project = projects.find(p => p.path === path);
       if (path && !project) throw Error("Attach the project before opening its canvas.");
@@ -3566,14 +3547,8 @@ function App() {
       setDesignPlace("home");
       closePeek();
     },
-    sessionCanvas: shownSession && visibleTool("design") ? selectedCanvas ?? null : null,
     visibleSession: sessionToolsVisible ? shownSession?.sessionId ?? null : null,
     openBeside: openCanvasBeside,
-    navigate: forward => {
-      if (!(forward ? canForward : canBack)) throw Error("No history in that direction.");
-      goHistory(forward ? 1 : -1);
-    },
-    send: sendFromCanvas,
   });
   const viewTitle = shownSession
     ? mainGroup
@@ -3635,7 +3610,7 @@ function App() {
       onForward={() => goHistory(1)}
     />
   );
-  const headerSidebarWidth = canvasHome ? (collapsed ? 0 : canvasSidebarWidth) : spacesOpen ? spacesDrawn : sidebarDrawn;
+  const headerSidebarWidth = canvasEditorOpen ? canvasLayersWidth : canvasHome ? (collapsed ? 0 : canvasSidebarWidth) : spacesOpen ? spacesDrawn : sidebarDrawn;
   const breadcrumb = !atomsOpen && !fullPageOpen && !designOpen && !spacesOpen && !issuesOpen && shownSession && hiddenParent;
   // A narrow sidebar can end inside the toolbar controls. Let the divider follow them there.
   const separatorX = !breadcrumb && headerSidebarWidth >= SIDEBAR_MIN ? RAIL_W + headerSidebarWidth : 0;
@@ -3709,6 +3684,7 @@ function App() {
     <AtomConversation value={atomContext}>
     <ChatInput
       floating={floating}
+      actionsBelow={canvasFullTab}
       inlineContext={conversation && <AddContext {...contextActions} />}
       placeholder={previewAtom ? `Message ${shownSession?.title}…` : !selectedSessionId && pendingIssue ? "Describe an issue. @files. /skills."
         : !floating && !shownSession ? "Ask anything, / for commands, @ for context" : undefined}
@@ -4075,18 +4051,15 @@ function App() {
       transcript={id => <Chat key={id} {...paneState(id)} {...paneChat} crowded rail={false} active={false} />}
       onOpen={id => goToSession(() => void selectAndLeaveCrew(id))} />,
     design: selectedCanvas && <EmbeddedCanvas.Provider value={true}>
-      <CanvasCommentTarget.Provider value={{ draftKey: shownSession.sessionId, reveal: () => {
+      <CanvasAskTarget.Provider value={{ draftKey: shownSession.sessionId, reveal: () => {
         if (viewTab === "design") revealFloatingComposer();
         else setViewTab("chat");
         focusComposerOnMount();
-      }, send: async (text, capture) => {
-        const image = await invoke<Attachment>("canvas_snapshot", { png: await capture() }, serverOfPath(selectedCanvas.project));
-        if (!await handleSendMsg(text, [image], null, undefined, [], selectedCanvas)) throw Error("Could not send the canvas comment.");
       } }}>
         <CanvasComposerSlot.Provider value={canvasFullTab ? floatingComposer : null}>
-          <SessionCanvasEditor key={canvasKey(selectedCanvas)} file={selectedCanvas} projects={projects} onUse={() => markCanvasUsed(selectedCanvas)} collapsed controlsOpen={false} />
+          <CanvasEditor key={canvasKey(selectedCanvas)} file={selectedCanvas} onUse={() => markCanvasUsed(selectedCanvas)} />
         </CanvasComposerSlot.Provider>
-      </CanvasCommentTarget.Provider>
+      </CanvasAskTarget.Provider>
     </EmbeddedCanvas.Provider>,
     more: <MorePanel todos={sessionTodos} live={busy} media={sessionAttachments} sessionId={shownSession.sessionId}
       subagents={{ runs: subagents, selectedId: selectedSubagentId, resultByCallId,
@@ -4576,24 +4549,25 @@ function App() {
           prefill={automationPrefill} onPrefillDone={() => setAutomationPrefill(null)} />}
         <MountOnce when={canvasHome || preview === "design"}>
           <div className={cn("min-w-0 flex-1", canvasHome ? "flex" : "hidden")}>
-            <CanvasCommentTarget.Provider value={canvasComposerKey ? {
-              draftKey: canvasComposerKey, send: async (text, capture) => { await sendFromCanvas(text, capture); },
-            } : null}>
+            <CanvasRailSlot.Provider value={canvasRail}>
+              <CanvasAskTarget.Provider value={canvasComposerKey && canvasDock ? { draftKey: canvasComposerKey, reveal: () => {
+                canvasDock.setOpen(true);
+                requestAnimationFrame(focusCanvasComposer);
+              } } : null}>
               <CanvasComposerSlot.Provider value={canvasComposer}>
-              <CanvasInspectorSlot.Provider value={canvasSummary}>
-                <CanvasLibrary key={canvasHomeVisit} library={canvasLibrary} projects={projects} collapsed={collapsed}
-                  controlsOpen={canvasControlsOpen} visible={canvasHome && !settingsOpen}
+                <CanvasLibrary visit={canvasHomeVisit} library={canvasLibrary} projects={projects} collapsed={collapsed}
+                  visible={canvasHome && !settingsOpen}
                   onPeekHover={preview === "design" ? over => hoverPeek("design", over) : undefined}
                   onPeekNavigate={preview === "design" ? () => {
                     setDesignOpen(true);
                     setDesignPlace("home");
                     closeSettings();
-                    if (!canvasLibrary.active) closePeek();
+                    closePeek();
                   } : undefined}
                   onSidebarWidth={setCanvasSidebarWidth} onAttach={(onPicked) => setCanvasAttach({ onPicked })} />
-              </CanvasInspectorSlot.Provider>
               </CanvasComposerSlot.Provider>
-            </CanvasCommentTarget.Provider>
+              </CanvasAskTarget.Provider>
+            </CanvasRailSlot.Provider>
           </div>
         </MountOnce>
         {pagesEnabled && (
@@ -4629,7 +4603,10 @@ function App() {
               so the toggle no longer has a strip of its own to live in. */}
           <div className="flex shrink-0 items-center">
             {navigation}
-            {(!automationsOpen || automationSidebar) && <SidebarToggle onToggle={toggleSidebar} expanded={!collapsed} />}
+            {/* An open canvas puts its own toggle here, from `CanvasBar`. */}
+            {canvasEditorOpen
+              ? <div ref={setCanvasRailStart} className="contents" />
+              : (!automationsOpen || automationSidebar) && <SidebarToggle onToggle={toggleSidebar} expanded={!collapsed} />}
           </div>
 
           {/* Divides the buttons from the tabs. Over the sidebar's edge it
@@ -4705,17 +4682,11 @@ function App() {
             <AtomToolButtons atom={shownAtom} dock={shownAtomDock} onDock={(update) => { clearBoardSelection(); changeAtomDock(update); }}
               onOpenTerminal={openBoardTerminal && (() => openBoardTerminal("pane"))} />
           )}
+          {canvasEditorOpen && <div ref={setCanvasRailEnd} className="contents" />}
           {canvasEditorOpen && canvasDock && (
             <HeaderIconButton label="Canvas chat" expanded={canvasChatVisible} onClick={() => canvasDock.setOpen(!canvasChatVisible)}>
-              <MessageSquare className="size-4" />
+              <ChatBubbleOvalLeftIcon className="size-4" />
             </HeaderIconButton>
-          )}
-          {canvasEditorOpen && (
-            <PanelToggle
-              label={canvasControlsOpen ? "Hide canvas controls" : "Show canvas controls"}
-              expanded={canvasControlsOpen}
-              onToggle={toggleCanvasControls}
-            />
           )}
           {fullPageOpen || spacesOpen || canvasHome ? null : issuesOpen
             ? (

@@ -111,7 +111,7 @@ enum Command {
     /// Post, reply, read and work tasks on this server's Carbon Board.
     #[command(subcommand, arg_required_else_help = true)]
     Board(board::BoardCommand),
-    /// Edit project canvases and drive the desktop Design workspace.
+    /// Design on a project's canvases. Start with `carbon canvas guide`.
     Canvas(canvas::CanvasArgs),
     /// Create and edit Pages and slide decks in Spaces.
     #[command(subcommand, arg_required_else_help = true)]

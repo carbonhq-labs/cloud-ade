@@ -65,8 +65,8 @@
     { "files": ["apps/cloud/**/*.mjs"], "rules": { "react/rules-of-hooks": "off" } }
   ],
   "ignorePatterns": [
-    "apps/desktop/src-tauri/src/canvas_agent.generated.js",
-    "apps/desktop/src-tauri/src/canvas_capture.generated.js",
+    "apps/desktop/src-tauri/src/canvas_convert.generated.js",
+    "apps/canvas/**",
     "apps/web/public/design-proposals/carbon-for-designers/vendor/canvas-demo.js",
     "apps/desktop/src-tauri/src/browser/secret_form.js",
     "apps/desktop/src-tauri/src/mcp/pi.mjs"

@@ -8,6 +8,7 @@ on:
       - ".github/workflows/windows.yml"
       - "apps/desktop/**"
       - "apps/cli/**"
+      - "apps/canvas/**"
       - "crates/carbon-proto/**"
       - "pnpm-lock.yaml"
       # Nothing here reaches a build.
@@ -102,7 +103,7 @@ jobs:
         working-directory: apps/desktop/src-tauri
         run: cargo check --locked --features cef --bins --message-format short
 
-  # The two programs the installer carries beside the app. On its own runner: a
+  # The three programs the installer carries beside the app. On its own runner: a
   # release spends 9 minutes on them, and the desktop build shares none of it.
   server:
     runs-on: ${{ (inputs.release || inputs.rented) && vars.RELEASE_RUNNER_WINDOWS || 'windows-2022' }}
@@ -123,6 +124,7 @@ jobs:
           shared-key: windows-server
           workspaces: |
             apps/cli -> ../target/cli
+            apps/canvas
             apps/desktop/src-tauri
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -141,6 +143,12 @@ jobs:
       - name: Build standalone server
         working-directory: apps/desktop/src-tauri
         run: cargo build --locked --release --no-default-features --features serve --bin carbon-serve
+      - name: Fetch the canvas editor's Rune sources
+        shell: bash
+        run: bash apps/canvas/scripts/rune.sh
+      - name: Build the canvas editor
+        working-directory: apps/canvas
+        run: cargo build --locked --release -p carbon-canvas
       - uses: actions/upload-artifact@v4
         with:
           name: windows-server
@@ -149,6 +157,7 @@ jobs:
           path: |
             apps/target/cli/release/carbon.exe
             apps/desktop/src-tauri/target/release/carbon-serve.exe
+            apps/canvas/target/release/carbon-canvas.exe
 
   installer:
     runs-on: ${{ (inputs.release || inputs.rented) && vars.RELEASE_RUNNER_WINDOWS || 'windows-2022' }}
@@ -218,7 +227,7 @@ jobs:
         working-directory: apps/desktop
         run: pnpm tauri build --features cef --no-bundle --ci
       # Polled rather than `needs`, so the two builds overlap.
-      - name: Collect the CLI and server
+      - name: Collect the CLI, server and canvas editor
         if: steps.setup.outputs.cache-hit != 'true'
         shell: bash
         env:

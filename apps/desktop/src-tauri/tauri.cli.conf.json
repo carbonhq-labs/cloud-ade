@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
-    "externalBin": ["target/cli/carbon-cli"]
+    "externalBin": ["target/cli/carbon-cli", "target/cli/carbon-canvas"]
   }
 }

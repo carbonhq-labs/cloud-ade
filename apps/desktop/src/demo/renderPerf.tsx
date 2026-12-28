@@ -608,7 +608,7 @@ type Trace = {
 
 /// Runs `body` under the JS Self-Profiling API and answers the functions with
 /// the most samples, self and inclusive. Needs the page served with
-/// `Document-Policy: js-profiling`, which `vite.probe.config.ts`'s preview sends.
+/// `Document-Policy: js-profiling`, which `vite.perf.config.ts`'s preview sends.
 async function profile(body: () => Promise<unknown>, top = 30) {
   const Ctor = (window as unknown as { Profiler?: new (o: object) => { stop(): Promise<Trace> } }).Profiler;
   if (!Ctor) throw new Error("no JS Self-Profiling here: serve the page with Document-Policy: js-profiling");

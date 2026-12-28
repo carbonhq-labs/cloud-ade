@@ -40,7 +40,7 @@ pub async fn save_markdown_files(
         };
         let dir = picked.into_path().map_err(|e| e.to_string())?;
         for file in &files {
-            let path = free_path(&dir, &file_name(&file.title));
+            let path = free_path(&dir, &file_name(&file.title), "md");
             std::fs::write(&path, &file.markdown).map_err(|e| e.to_string())?;
         }
         Ok(Some(dir.display().to_string()))
@@ -57,12 +57,6 @@ pub async fn save_powerpoint_file(
     data: String,
 ) -> Result<(), String> {
     save_binary(app, title, data, "PowerPoint", "pptx").await
-}
-
-/// Let the reader choose where the canvas export is written.
-#[tauri::command]
-pub async fn save_svg_file(app: tauri::AppHandle, title: String, markup: String) -> Result<(), String> {
-    save_markup(app, title, markup, "SVG", "svg").await
 }
 
 /// HTML export is an explicit user action, separate from passive Cloud downloads.
@@ -90,15 +84,51 @@ async fn save_markup(
     }).await.map_err(|e| e.to_string())?
 }
 
-/// Save a rendered Canvas selection to the destination chosen in the native sheet.
+#[derive(Debug, Deserialize)]
+pub struct CanvasExport {
+    pub name: String,
+    /// Base64.
+    pub data: String,
+}
+
+/// Saves what the canvas editor exported, whose frame cannot download by itself: a save sheet for
+/// one file, a folder for several.
 #[tauri::command]
-pub async fn save_canvas_binary(app: tauri::AppHandle, title: String, format: String, data: String) -> Result<(), String> {
-    let (label, extension) = match format.as_str() {
-        "png" => ("PNG", "png"),
-        "pdf" => ("PDF", "pdf"),
-        _ => return Err("Choose PNG or PDF".into()),
-    };
-    save_binary(app, title, data, label, extension).await
+pub async fn save_canvas_exports(app: tauri::AppHandle, files: Vec<CanvasExport>) -> Result<(), String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    tokio::task::spawn_blocking(move || {
+        let files = files
+            .into_iter()
+            .map(|file| {
+                let (stem, extension) = export_name(&file.name)?;
+                Ok((stem, extension, STANDARD.decode(file.data).map_err(|e| e.to_string())?))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let dialog = app.dialog().file();
+        if let [(stem, extension, bytes)] = files.as_slice() {
+            let picked = dialog
+                .set_file_name(format!("{stem}.{extension}"))
+                .add_filter(extension.to_uppercase(), &[extension])
+                .blocking_save_file();
+            let Some(picked) = picked else { return Ok(()) };
+            return std::fs::write(picked.into_path().map_err(|e| e.to_string())?, bytes).map_err(|e| e.to_string());
+        }
+        let Some(picked) = dialog.blocking_pick_folder() else { return Ok(()) };
+        let dir = picked.into_path().map_err(|e| e.to_string())?;
+        for (stem, extension, bytes) in files {
+            std::fs::write(free_path(&dir, &stem, extension), bytes).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// A safe stem, and an extension the canvas can export.
+fn export_name(name: &str) -> Result<(String, &'static str), String> {
+    let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
+    let known = ["png", "jpg", "webp", "svg", "pdf", "html", "json", "ts"].into_iter().find(|known| extension.eq_ignore_ascii_case(known));
+    Ok((file_name(stem), known.ok_or("The canvas cannot save that kind of file.")?))
 }
 
 /// Keep untrusted Cloud files on this device, at a destination chosen in the save sheet.
@@ -258,15 +288,15 @@ fn file_name_with_limit(title: &str, limit: usize) -> String {
     }
 }
 
-/// `<stem>.md`, numbered past anything already in the folder — two Pages can
+/// `<stem>.<extension>`, numbered past anything already in the folder — two Pages can
 /// share a title, and a folder pick must not overwrite what the reader had.
-fn free_path(dir: &Path, stem: &str) -> PathBuf {
-    let first = dir.join(format!("{stem}.md"));
+fn free_path(dir: &Path, stem: &str, extension: &str) -> PathBuf {
+    let first = dir.join(format!("{stem}.{extension}"));
     if !first.exists() {
         return first;
     }
     (2..)
-        .map(|n| dir.join(format!("{stem} {n}.md")))
+        .map(|n| dir.join(format!("{stem} {n}.{extension}")))
         .find(|path| !path.exists())
         .expect("an unbounded range finds a free name")
 }
@@ -287,12 +317,23 @@ mod tests {
     }
 
     #[test]
+    fn a_canvas_export_keeps_its_kind_and_no_other() {
+        assert_eq!(export_name("Hero/2x.PNG"), Ok(("Hero-2x".into(), "png")));
+        // Every `ext` of the engine's `Format`, or its Export button answers with an error.
+        for kind in ["png", "jpg", "webp", "svg", "pdf", "html", "ts", "json"] {
+            assert_eq!(export_name(&format!("Page.{kind}")), Ok(("Page".into(), kind)));
+        }
+        assert!(export_name("run.command").is_err());
+        assert!(export_name("png").is_err());
+    }
+
+    #[test]
     fn a_taken_name_is_numbered_rather_than_overwritten() {
         let dir = std::env::temp_dir().join(format!("carbon-export-{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("Notes.md"), "").unwrap();
-        assert_eq!(free_path(&dir, "Notes"), dir.join("Notes 2.md"));
-        assert_eq!(free_path(&dir, "Other"), dir.join("Other.md"));
+        assert_eq!(free_path(&dir, "Notes", "md"), dir.join("Notes 2.md"));
+        assert_eq!(free_path(&dir, "Other", "md"), dir.join("Other.md"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

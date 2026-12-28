@@ -22,7 +22,8 @@ Fix new findings first. Run `pnpm lint:js --prune` to remove resolved entries
 and include the deletions with your fix. The command can only remove entries.
 Rust and the Carbon checks have no baseline.
 
-Oxlint skips two generated Canvas bundles and a vendored demo. The runner wraps
+Oxlint skips the generated canvas converter, the vendored canvas engine in
+`apps/canvas` and a vendored demo. The runner wraps
 two JavaScript fragments the way Rust does at runtime so Oxlint can parse them.
 Node handles promises from test registration. JSX event handlers can be async.
 Floating promises inside both still get checked.
