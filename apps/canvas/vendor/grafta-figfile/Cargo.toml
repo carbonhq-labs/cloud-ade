@@ -1,0 +1,67 @@
+[package]
+edition = "2021"
+name = "grafta-figfile"
+version = "0.7.1"
+build = false
+autolib = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+description = "Reads the .fig container: ZIP archive, fig-kiwi chunks, blobs and images."
+homepage = "https://grafta.design"
+readme = "README.md"
+keywords = [
+    "figma",
+    "mcp",
+    "design",
+    "fig",
+    "agent",
+]
+categories = [
+    "command-line-utilities",
+    "parser-implementations",
+    "graphics",
+]
+license = "MIT"
+repository = "https://github.com/grafta-design/grafta"
+
+[lib]
+name = "figfile"
+path = "src/lib.rs"
+
+[dependencies.flate2]
+version = "1"
+
+[dependencies.kiwi]
+version = "0.7.1"
+package = "grafta-kiwi"
+
+[dependencies.ruzstd]
+version = "0.9.1"
+
+[dependencies.schema]
+version = "0.7.1"
+package = "grafta-schema"
+
+[dependencies.thiserror]
+version = "2"
+
+[dev-dependencies]
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies.lzma-sys]
+version = "0.1"
+features = ["static"]
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies.zip]
+version = "2"
+features = ["default"]
+default-features = false
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies.zstd]
+version = "0.13"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies.zip]
+version = "2"
+features = ["deflate"]
+default-features = false

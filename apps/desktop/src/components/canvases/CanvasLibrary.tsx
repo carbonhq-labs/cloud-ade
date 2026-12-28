@@ -1,8 +1,7 @@
 import { SharedItems, ShareCopy } from "@/components/cloud/SharedItems";
 import { canvasPath } from "@/lib/canvasFile";
 import { useCanvasActivity } from "@/lib/canvasActivity";
-import { useCanvasWindowPart } from "@/lib/canvasWindow";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Archive,
   ArchiveRestore,
@@ -44,9 +43,9 @@ import { relativeTime } from "@/lib/format";
 import { projectLabel } from "@/lib/servers";
 import { cn } from "@/lib/utils";
 import type { Project } from "@/types/events";
+import { CanvasEditor } from "./CanvasEditor";
+import CanvasThumbnail, { thumbnailArrived } from "./CanvasThumbnail";
 
-const CanvasEditor = lazy(() => import("./sdk/CanvasEditor").then(module => ({ default: module.CanvasEditor })));
-const CanvasThumbnail = lazy(() => import("./sdk/CanvasThumbnail"));
 
 type Library = ReturnType<typeof useCanvasLibrary>;
 type Location = { project: string; folder: string };
@@ -102,10 +101,10 @@ function editedAt(time: number) {
   return /^\d+[mhd]$/.test(age) ? `Edited ${age} ago` : `Edited ${age}`;
 }
 
-/** A card's preview slot. The canvas is read and drawn once the card nears the screen; until then, the glyph. */
+/** A card's preview slot. The picture is asked for once the card nears the screen; until then, nothing. */
 function CanvasPreview({ file, archived }: { file: CanvasFile & { modified: number }; archived: boolean }) {
   const slot = useRef<HTMLSpanElement>(null);
-  const [seen, setSeen] = useState(false);
+  const [seen, setSeen] = useState(() => thumbnailArrived(file, archived, file.modified));
   useEffect(() => {
     const element = slot.current;
     if (!element || seen) return;
@@ -115,14 +114,9 @@ function CanvasPreview({ file, archived }: { file: CanvasFile & { modified: numb
     watch.observe(element);
     return () => watch.disconnect();
   }, [seen]);
-  const glyph = <PenNib2Outline18 className="size-6 text-muted-foreground/35" />;
   return (
     <span ref={slot} className="relative flex aspect-[1.75] w-full items-center justify-center overflow-hidden rounded-md border border-hairline bg-background">
-      {seen ? (
-        <Suspense fallback={glyph}>
-          <CanvasThumbnail file={file} archived={archived} modified={file.modified} />
-        </Suspense>
-      ) : glyph}
+      {seen && <CanvasThumbnail file={file} archived={archived} modified={file.modified} />}
     </span>
   );
 }
@@ -196,11 +190,24 @@ export function CanvasTabs({ library, alignX }: { library: Library; alignX: numb
   );
 }
 
+/// How many canvases stay loaded, the one on screen included. Each is a whole editor: measured, 150 to 750MB.
+const KEPT = 3;
+
+/** The open tabs whose editors stay loaded: the last few looked at, in the order of the tabs. */
+function useKeptTabs({ tabs, active }: Library) {
+  const current = active && canvasKey(active);
+  const [recent, setRecent] = useState<string[]>([]);
+  const open = tabs.map(canvasKey);
+  const next = [...(current ? [current] : []), ...recent.filter((key) => key !== current && open.includes(key))].slice(0, KEPT);
+  if (next.join("\n") !== recent.join("\n")) setRecent(next);
+  return tabs.filter((tab) => next.includes(canvasKey(tab)));
+}
+
 export function CanvasLibrary({
   library,
+  visit = 0,
   projects,
   collapsed,
-  controlsOpen,
   visible,
   onAttach,
   onSidebarWidth,
@@ -208,9 +215,10 @@ export function CanvasLibrary({
   onPeekNavigate,
 }: {
   library: Library;
+  /** Goes up on each arrival at the library, which then starts afresh. Its open canvases stay. */
+  visit?: number;
   projects: Project[];
   collapsed: boolean;
-  controlsOpen: boolean;
   visible: boolean;
   onAttach: (onPicked?: (path: string) => void) => void;
   onSidebarWidth: (width: number) => void;
@@ -230,7 +238,19 @@ export function CanvasLibrary({
   const [destination, setDestination] = useState("");
   const [error, setError] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
-  const { style, handle, resize } = useSidebarResize();
+  const kept = useKeptTabs(library);
+  const [visited, setVisited] = useState(visit);
+  if (visited !== visit) {
+    setVisited(visit);
+    setQuery("");
+    setSearchOpen(false);
+    setCreation(null);
+    setMoving(null);
+    setRemoving(null);
+    setRenaming(null);
+    setError("");
+  }
+  const { style, handle } = useSidebarResize();
   const sidebarWidth = Number(style.width);
   useLayoutEffect(() => { onSidebarWidth(sidebarWidth); }, [onSidebarWidth, sidebarWidth]);
   const search = useRef<HTMLInputElement>(null);
@@ -299,19 +319,6 @@ export function CanvasLibrary({
     { enabled: visible, page: true },
   );
   useHotkey("session.new", () => create("create"), { enabled: visible });
-  useCanvasWindowPart("library", ({ command }) => {
-    if (command.group !== "view" || !visible) throw Error("Open the Canvas library first.");
-    const action = command.args;
-    if (action.op === "state") return { location: scope, layout, query, width: sidebarWidth };
-    if (action.op === "width") return resize(action.pixels);
-    if (action.op === "search") {
-      library.select(null);
-      setSearchOpen(true);
-      setQuery(action.query);
-    } else if (action.op === "layout" && (action.layout === "grid" || action.layout === "list")) {
-      setLayout(action.layout);
-    } else throw Error("Choose grid or list.");
-  });
   const activatePeekSearch = () => {
     onPeekNavigate?.();
     requestAnimationFrame(() => search.current?.focus());
@@ -341,8 +348,8 @@ export function CanvasLibrary({
     layout === "grid" ? "grid grid-cols-[repeat(auto-fill,minmax(min(100%,13.5rem),1fr))] gap-3" : "grid gap-1";
   const title = archived ? "Archive" : basename(scope.folder) || "Dashboard";
   return (
-    <main aria-label="Design workspace" className="flex min-h-0 min-w-0 flex-1">
-      {!library.active && (!collapsed || onPeekHover) && (
+    <main aria-label="Design workspace" className="relative flex min-h-0 min-w-0 flex-1">
+      {(onPeekHover || (!library.active && !collapsed)) && (
         <SidebarFrame onPeekHover={onPeekHover}>
           <aside
             aria-label="Canvas library navigation"
@@ -375,15 +382,20 @@ export function CanvasLibrary({
           </aside>
         </SidebarFrame>
       )}
-      {library.active ? (
-        <Suspense fallback={<p role="status" className="m-4 text-ui">Opening canvas…</p>}>
-          <CanvasEditor key={canvasKey(library.active)} file={library.active} projects={projects}
-            collapsed={collapsed} controlsOpen={controlsOpen} onPeekHover={onPeekHover} onPeekNavigate={onPeekNavigate} sidebarStyle={style} resizeHandle={handle}
-            libraryError={creation || moving || removing ? "" : error || library.renameError}
-            onRename={(name) => void library.rename(library.active!, name)} />
-        </Suspense>
-      ) : (
-        <section className="content-backdrop library-pane flex min-w-0 flex-1 flex-col overflow-hidden pt-8">
+      {/* Laid over the page, not in its row, so the library's sidebar coming and going never resizes them. */}
+      <div className={cn("absolute inset-0 overflow-hidden", !library.active && "pointer-events-none")}>
+        {kept.map((file) => {
+          const shown = !!library.active && canvasKey(library.active) === canvasKey(file);
+          return (
+            <div key={canvasKey(file)} className={cn("absolute inset-0 flex", !shown && "pointer-events-none")}>
+              <CanvasEditor file={file} shown={shown}
+                libraryError={!shown || creation || moving || removing ? "" : error || library.renameError} />
+            </div>
+          );
+        })}
+      </div>
+      {/* Hidden rather than taken down, so its pictures and its scroll are there on the way back. */}
+      <section className={cn("content-backdrop library-pane min-w-0 flex-1 flex-col overflow-hidden pt-8", library.active ? "hidden" : "flex")}>
           <div className="shrink-0 px-(--library-header-inset)">
             {collapsed && (
               <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -607,8 +619,7 @@ export function CanvasLibrary({
               </div>
             )}
           </div>
-        </section>
-      )}
+      </section>
       <Dialog
         open={visible && !!(creation || moving || removing)}
         onOpenChange={(open) => {

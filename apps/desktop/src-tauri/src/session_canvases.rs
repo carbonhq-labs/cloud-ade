@@ -103,6 +103,7 @@ fn historical_canvas_target(args: &[String]) -> Option<String> {
                 | "stroke"
                 | "comment"
                 | "view"
+                | "tool"
         )
     ) {
         return None;

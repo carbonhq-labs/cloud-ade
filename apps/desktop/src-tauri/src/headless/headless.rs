@@ -131,8 +131,6 @@ const WINDOW: &str = "--window-size=1440,900";
 /// The Mac's reason — one renderer reached 5.7GB in 20h — and a VPS has less.
 const DISCARD_AFTER: Duration = Duration::from_secs(30 * 60);
 const TIMEOUT: Duration = Duration::from_secs(30);
-/// How long an edit waits for a cold start before QuickJS takes it.
-const EDIT_WAIT: Duration = Duration::from_secs(2);
 /// A start that failed fast once may have met a passing fault, and another try costs little.
 const RETRY_SOON: Duration = Duration::from_secs(3);
 /// One that failed twice in a row, or never answered, is likely to do so again.
@@ -289,42 +287,11 @@ async fn close_tab(session: &str, id: i32) -> Result<(), String> {
 
 pub(crate) use download::prepare_canvas_renderer;
 
-/// Chromium's DevTools pipe buffers 100 MiB a message and stops reading at a longer one, which
-/// hangs every later call too. The rest is for the envelope and the other arguments.
-pub(crate) const MAX_ARGS: usize = (100 << 20) - (64 << 10);
-
-/// Whether these strings can be `render_canvas` arguments.
-pub(crate) fn fits_canvas_renderer(args: &[&str]) -> bool {
-    args.iter().map(|s| quoted_twice(s)).sum::<usize>() <= MAX_ARGS
-}
-
-/// A string's length inside a DevTools message: quoted into the expression, then with it again.
-fn quoted_twice(s: &str) -> usize {
-    s.bytes()
-        .map(|b| match b {
-            b'"' | b'\\' => 4,
-            8 | 9 | 10 | 12 | 13 => 3,
-            0..0x20 => 7,
-            _ => 1,
-        })
-        .sum()
-}
-
 static CANVAS_PROFILE: LazyLock<String> = LazyLock::new(|| uuid::Uuid::new_v4().to_string());
 
-/// Canvases rendered at once, each in a tab of the one warm Chromium. This bounds its memory;
-/// `lock_document` is what keeps one canvas's commands in order.
+/// Previews rendered at once, each in a tab of the one warm Chromium. This bounds its memory.
 const CANVAS_SLOTS: u32 = 3;
-/// Every further 16 MiB of document takes another slot, since a renderer's memory grows with it.
-const CANVAS_SLOT_BYTES: usize = 16 << 20;
 static CANVAS_RENDERS: Semaphore = Semaphore::const_new(CANVAS_SLOTS as usize);
-/// Held while an image or PDF is made. Memory peaks there, with the output's pixels rather than the
-/// document's size, so slots cannot bound it.
-static CANVAS_CAPTURE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-/// An image still being made by now lets the next one start: it may be stuck, and only its own time
-/// limit would tell.
-const CAPTURE_TURN: Duration = Duration::from_secs(10);
 /// A Chromium whose browser process is silent this long is frozen. A page at work never keeps that
 /// process from answering, but a document on its way there does: 1.4s for 90 MB on a busy machine.
 const FROZEN_AFTER: Duration = Duration::from_secs(10);
@@ -372,48 +339,10 @@ fn canvas_down(exe: &Path) -> Option<String> {
     Some(format!("{}. Carbon tries again in {minutes} min, or once Chromium is reinstalled.", down.why))
 }
 
-/// Why a canvas did not render.
-#[derive(Debug)]
-pub(crate) enum Unrendered {
-    /// Chromium died, froze or never started, which says nothing about the command.
-    Lost(String),
-    /// The page did not answer in time: it is stuck, or the command asks too much of it.
-    TimedOut(String),
-    /// The command's own error.
-    Refused(String),
-}
-
-fn canvas_slots(args: &Value) -> u32 {
-    let bytes: usize = args.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::len).sum();
-    u32::try_from(1 + bytes / CANVAS_SLOT_BYTES).unwrap_or(u32::MAX).min(CANVAS_SLOTS)
-}
-
-/// Whether the canvas renderer is on disk and runs, or starts within `EDIT_WAIT`. Never downloads it.
-pub(crate) async fn canvas_renderer_starts() -> bool {
-    if !download::on_disk().await {
-        return false;
-    }
-    // In a task of its own, so a slow start still finishes for the next command.
-    let (tx, started) = oneshot::channel();
-    crate::spawn(async move {
-        let _ = tx.send(chrome_for(&CANVAS_PROFILE).await.is_ok());
-    });
-    matches!(tokio::time::timeout(EDIT_WAIT, started).await, Ok(Ok(true)))
-}
-
 /// Start the canvas renderer, downloading it first where it is missing.
 pub(crate) async fn start_canvas_renderer() -> Result<(), String> {
     prepare_canvas_renderer().await?;
     chrome_for(&CANVAS_PROFILE).await
-}
-
-/// Run one of the engine's entry points in a blank tab isolated from agent browsing sessions.
-/// Saves nothing, so a command whose Chromium was lost can be run again elsewhere.
-pub(crate) async fn render_canvas(engine: &str, entry: &str, args: &Value, size: [u16; 2], capture: Option<&str>) -> Result<String, Unrendered> {
-    tokio::select! {
-        result = render_in_tab(engine, entry, args, size, capture) => result,
-        never = close_when_frozen() => never,
-    }
 }
 
 /// Closes the canvas Chromium once it stops answering, which fails every command on it at once.
@@ -429,114 +358,6 @@ async fn close_when_frozen() -> ! {
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
-}
-
-/// A call on a canvas's page, told apart by its time when it ran out, since a command's own error may
-/// say anything.
-async fn on_page(call: impl std::future::Future<Output = automation::Reply>) -> Result<Value, Unrendered> {
-    let asked = tokio::time::Instant::now();
-    call.await.map_err(|e| {
-        if asked.elapsed() >= TIMEOUT {
-            Unrendered::TimedOut(format!("Chromium did not finish this canvas within {}s. Nothing was saved.", TIMEOUT.as_secs()))
-        } else if e.starts_with(automation::UNREADABLE) {
-            // Chromium's failure, not the command's, so it is run elsewhere as after a crash. Words
-            // are enough here: an error that only quotes these is given again by the second run.
-            Unrendered::Lost(format!("{e}. Nothing was saved."))
-        } else {
-            Unrendered::Refused(e)
-        }
-    })
-}
-
-async fn render_in_tab(engine: &str, entry: &str, args: &Value, size: [u16; 2], capture: Option<&str>) -> Result<String, Unrendered> {
-    let mut slots = CANVAS_RENDERS.acquire_many(canvas_slots(args)).await.map_err(|e| Unrendered::Lost(e.to_string()))?;
-    let tab = NEXT_TAB.fetch_add(1, Ordering::SeqCst);
-    let result = async {
-        create_tab(&CANVAS_PROFILE, "about:blank", Some(tab)).await.map_err(Unrendered::Lost)?;
-        touch(tab);
-        tokio::time::timeout(TIMEOUT, async {
-            while !live(tab) {
-                // Chromium exited first, so this tab never attaches.
-                if tab_state(tab).is_none_or(|(_, _, loading)| !loading) {
-                    return Err("Chromium exited before the canvas opened");
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-            Ok(())
-        }).await.map_err(|_| Unrendered::Lost("Canvas renderer did not attach".into()))?.map_err(|e| Unrendered::Lost(e.into()))?;
-        on_page(automation::cdp(tab, "Emulation.setDeviceMetricsOverride", json!({
-            "width": size[0], "height": size[1], "deviceScaleFactor": 1, "mobile": false,
-        }))).await?;
-        // about:blank is in quirks mode, which lays small text out shorter, and its tabs are twice as wide as the app's.
-        let setup = r#"(() => {
-            document.open();
-            document.write('<!doctype html>');
-            document.close();
-            document.documentElement.style.tabSize = '4';
-            const meta = document.createElement('meta');
-            meta.httpEquiv = 'Content-Security-Policy';
-            meta.content = "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; media-src data: blob:; CAPTURE_POLICY";
-            document.head.append(meta);
-            // about:blank has secure random bytes but lacks the secure-context UUID convenience method.
-            crypto.randomUUID ??= () => {
-                const bytes = crypto.getRandomValues(new Uint8Array(16));
-                bytes[6] = (bytes[6] & 15) | 64;
-                bytes[8] = (bytes[8] & 63) | 128;
-                return bytes.toHex().replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, '$1-$2-$3-$4-$5');
-            };
-            document.body.style.margin = '0';
-            document.documentElement.style.height = '100%';
-        })()"#;
-        let policy = if capture.is_some() {
-            "frame-src about:; script-src 'unsafe-inline' blob:;"
-        } else {
-            ""
-        };
-        on_page(automation::eval(tab, &setup.replace("CAPTURE_POLICY", policy))).await?;
-        if capture.is_some() {
-            on_page(automation::eval(tab, include_str!("../canvas_capture.generated.js"))).await?;
-        }
-
-        on_page(automation::eval(tab, engine)).await?;
-        let value = on_page(automation::eval(tab, &format!("CanvasAgent.{entry}(...{args})"))).await?;
-        if let Some(format) = capture {
-            // Waited for out here, so the wait never counts against a call's own time limit.
-            let turn = CANVAS_CAPTURE.lock().await;
-            let made = async {
-                if format == "pdf" {
-                    return on_page(automation::cdp(tab, "Page.printToPDF", json!({
-                        "printBackground": true, "preferCSSPageSize": true, "displayHeaderFooter": false
-                    }))).await;
-                }
-                on_page(automation::cdp(tab, "Emulation.setDefaultBackgroundColorOverride",
-                    json!({"color":{"r":0,"g":0,"b":0,"a":0}}))).await?;
-                on_page(automation::cdp(tab, "Page.captureScreenshot", json!({
-                    "format":"png", "captureBeyondViewport":true,
-                    "clip":{"x":0,"y":0,"width":value["width"],"height":value["height"],"scale":1}
-                }))).await
-            };
-            tokio::pin!(made);
-            let reply = match tokio::time::timeout(CAPTURE_TURN, &mut made).await {
-                Ok(reply) => reply?,
-                Err(_) => {
-                    drop(turn);
-                    drop(slots.split(slots.num_permits() - 1));
-                    made.await?
-                }
-            };
-            let bytes = reply["data"].as_str().ok_or_else(|| Unrendered::Refused("Missing canvas file".into()))?;
-            return Ok(json!({"data":{"bytes":bytes},"repaired":value["repaired"]}).to_string());
-        }
-        value.as_str().map(str::to_owned).ok_or_else(|| Unrendered::Refused("Missing Canvas renderer result".into()))
-    }.await;
-    // A page that closed under its command refuses nothing.
-    let result = result.map_err(|e| match e {
-        Unrendered::TimedOut(_) => e,
-        _ if !live(tab) => Unrendered::Lost("Chromium closed while working on this canvas. Nothing was saved, so you can run the command again.".into()),
-        _ => e,
-    });
-    let _ = close_tab(&CANVAS_PROFILE, tab).await;
-    result
 }
 
 /// What `carbon artifact preview` saw of a page.
@@ -1484,13 +1305,6 @@ pub fn close_session(session: &str) {
     set_active(session, None);
 }
 
-#[cfg(test)]
-#[test]
-fn a_larger_canvas_takes_more_of_the_renderer() {
-    let slots = |bytes: usize| canvas_slots(&json!(["x".repeat(bytes), "{}", "", [1440, 900]]));
-    assert_eq!([1 << 10, 10 << 20, 16 << 20, 64 << 20].map(slots), [1, 1, 2, CANVAS_SLOTS]);
-}
-
 #[cfg(all(test, unix))]
 #[path = "fake_chromium_tests.rs"]
 mod fake_chromium_tests;
@@ -1733,20 +1547,5 @@ async fn logins_outlive_every_state_of_the_keyring() {
         assert_eq!(open(session, "/").await.unwrap(), "login=yes");
         quit(session).await;
         std::fs::remove_dir_all(profile(session)).unwrap();
-    }
-}
-
-#[cfg(test)]
-mod canvas_message_tests {
-    use super::*;
-
-    #[test]
-    fn a_canvas_is_measured_as_its_message_carries_it() {
-        let all: String = (0..0x80u8).map(char::from).chain("é🌱".chars()).collect();
-        let twice = json!(json!(all).to_string()).to_string();
-        // Less the outer quotes, and the inner pair with its two escapes.
-        assert_eq!(quoted_twice(&all), twice.len() - 6);
-        assert!(fits_canvas_renderer(&[&"a".repeat(90 << 20), "{}"]));
-        assert!(!fits_canvas_renderer(&[&"a".repeat(90 << 20), &"\"".repeat(3 << 20)]));
     }
 }

@@ -14,10 +14,3 @@ interface ImportMetaEnv {
   readonly VITE_POSTHOG_KEY?: string;
   readonly VITE_POSTHOG_HOST?: string;
 }
-
-/// React and the frame bootstrap, plus Tailwind's browser build, as script
-/// text for a React layer's sandboxed frame. Built in `vite.config.ts`.
-declare module "virtual:react-frame-runtime" {
-  export const runtime: string;
-  export const tailwind: string;
-}

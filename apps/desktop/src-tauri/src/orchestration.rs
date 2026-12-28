@@ -432,7 +432,6 @@ pub(crate) async fn on_machine(machine: &str, request: Request, ceiling: Option<
     // Before anything leaves, so a reply lost on the way back still leaves
     // the delegation for its result to be pulled by.
     let bound = collect::bind(machine, &request).await?;
-    let drafts = crate::canvas_drafting::say_first(machine, &request).await?;
     let result = async {
         // Before the receipt probe, which needs the machine answering too.
         if matches!(request, Request::CreateSession(_) | Request::StartDraft(_)) {
@@ -452,10 +451,6 @@ pub(crate) async fn on_machine(machine: &str, request: Request, ceiling: Option<
     }.await;
     if let Ok(response) = &result {
         collect::note(machine, bound.as_ref(), response).await;
-    }
-    // Whatever it answered: a command that failed on the way back may have drafted there.
-    if let Some(owner) = drafts {
-        crate::canvas_drafting::keep_told(machine, owner);
     }
     result.map_err(|error: anyhow::Error| {
         match key {
@@ -3048,24 +3043,17 @@ mod tests {
     }
 
     #[test]
-    fn an_app_before_batches_refuses_one_and_still_takes_the_edits_alone() {
+    fn an_app_before_the_design_tools_refuses_them_and_still_renames() {
         let line = |command: serde_json::Value| {
             let request = serde_json::from_value(serde_json::json!({
-                "cmd": "canvas", "project": "/p", "folder": "", "canvas": "Demo", "revision": null, "command": command,
+                "cmd": "canvas", "project": "/p", "folder": "", "canvas": "Demo", "command": command,
             })).unwrap();
             carbon_proto::encode_line(&carbon_proto::Envelope::new(request)).unwrap()
         };
-        let rename = serde_json::json!({"group": "layer", "args": {"op": "rename", "id": "a", "name": "A"}});
-        let batch = serde_json::json!({"edits": [{"command": rename}]});
-        for command in [
-            serde_json::json!({"group": "batch", "args": batch}),
-            serde_json::json!({"group": "preview", "args": {"session": "s", "action": {"op": "batch", "args": batch}}}),
-        ] {
-            let line = line(command);
-            assert!(refusal_at(&line, 49).unwrap().contains("speaks protocol v50, the app speaks v49 — update the Carbon app"));
-            assert_eq!(refusal(&line), None);
-        }
-        assert_eq!(refusal_at(&line(rename), 23), None);
+        let tool = line(serde_json::json!({"group": "tool", "args": {"name": "context", "arguments": {"op": "getSelection"}}}));
+        assert!(refusal_at(&tool, 52).unwrap().contains("speaks protocol v53, the app speaks v52 — update the Carbon app"));
+        assert_eq!(refusal(&tool), None);
+        assert_eq!(refusal_at(&line(serde_json::json!({"group": "rename", "args": {"name": "A"}})), 32), None);
     }
 
     /// CLI 0.9.0 stamps v6 on everything a stable 0.26.0 app can run, and

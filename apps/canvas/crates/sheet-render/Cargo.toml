@@ -1,0 +1,42 @@
+[package]
+name = "sheet-render"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+glam = { version = "0.34", default-features = false, features = ["std"] }
+sheet-model = { workspace = true }
+sheet-css = { workspace = true }
+sheet-layout = { workspace = true }
+sheet-shaders = { workspace = true }
+rune = { workspace = true, features = ["layer-effects"] }
+rune-fx = { workspace = true }
+rune-font = { workspace = true }
+rune-host = { workspace = true, features = ["cpu-boot"] }
+sheet-db = { workspace = true }
+serde = { workspace = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rune = { workspace = true, features = ["default"] }
+rune-image = { workspace = true }
+rune-staging = { workspace = true }
+rayon = "1.12"
+image = { version = "0.25", default-features = false, features = ["gif"] }
+webp = { version = "0.3.1", default-features = false }
+ureq = "2.12"
+
+# Pictures a person pastes or uploads are read in the page.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen-futures = "0.4"
+
+[dev-dependencies]
+naga = { version = "27", features = ["wgsl-in"] }
+serde_json = { workspace = true }
+resvg = { version = "0.51.0", default-features = false, features = ["raster-images"] }
+roxmltree = "0.21.3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+sheet-appkit = { workspace = true }
+objc2 = "0.6"

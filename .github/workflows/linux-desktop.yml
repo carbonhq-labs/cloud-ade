@@ -10,6 +10,7 @@ on:
       - ".github/scripts/*linux*"
       - "apps/desktop/**"
       - "apps/cli/**"
+      - "apps/canvas/**"
       - "crates/carbon-proto/**"
       - "apps/web/src/lib/linux-download.ts"
       - "pnpm-lock.yaml"
@@ -93,6 +94,7 @@ jobs:
           shared-key: linux-desktop-${{ matrix.arch }}
           workspaces: |
             apps/cli
+            apps/canvas
             apps/desktop/src-tauri
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -119,8 +121,12 @@ jobs:
         if: ${{ !inputs.release }}
         shell: bash
         run: printf '\n[profile.release.package.carbon]\nopt-level = 0\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
-      - name: Build native CLI sidecar
+      - name: Build the native CLI and canvas editor
         run: bash apps/desktop/scripts/linux-packaging/build-cli.sh '${{ matrix.target }}'
+      - name: Test the canvas editor
+        if: ${{ !inputs.release }}
+        working-directory: apps/canvas
+        run: cargo test --locked --release --target "$TARGET" -p carbon-canvas
       - name: Set the Linux beta version in this checkout
         if: inputs.release && startsWith(github.ref, 'refs/tags/linux-v')
         working-directory: apps/desktop

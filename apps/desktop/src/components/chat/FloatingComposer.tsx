@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ChatBubbleOvalLeftIcon } from "@heroicons/react/16/solid";
 import { ChevronDown, MessageCircle, Minus } from "lucide-react";
 
 import AgentIcon from "@/components/AgentIcon";
 import Orb from "@/components/Orb";
 import SessionMenu, { type SessionActions } from "@/components/chat/SessionMenu";
 import { ChatBubbleOutline18 } from "@/components/icons/nucleo/ChatBubbleOutline18";
+import { useComposerMotion } from "@/components/canvases/composerMotion";
 import { HeaderIconButton } from "@/components/layout/IssueTabs";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -142,6 +144,7 @@ export function FloatingComposerCard({
   const room = useRoom(card, hidden, canvas);
   const conversation = session && !canvas ? (expanded ? "expanded" : "folded") : null;
   useBrowserHole(surface, hidden, !canvas);
+  const foldAway = useComposerMotion(surface, { on: canvas, hidden, expanded, dragging: !!dragging });
   const toolbarFloor = useToolbarFloor(surface, hidden, session);
   // Conversation controls scroll, so the card can fit a split pane narrower than its usual minimum.
   const minWidth = toolbarFloor === null
@@ -206,7 +209,7 @@ export function FloatingComposerCard({
             >
               {/* The hover fill sits inset from the rim, a disc inside the disc. */}
               <span className="flex size-full items-center justify-center rounded-full transition-colors group-hover:bg-foreground/12">
-                <MessageCircle className="size-4" />
+                {canvas ? <ChatBubbleOvalLeftIcon className="size-[18px]" /> : <MessageCircle className="size-4" />}
               </span>
               {busy && (
                 <span data-composer-orb className="absolute -top-0.5 -right-0.5 flex rounded-full bg-background">
@@ -264,7 +267,7 @@ export function FloatingComposerCard({
 
         {/* The toggle lies under the row's controls, so a click anywhere on
             the row that is not one of them folds the conversation. */}
-        <div className={cn("relative flex shrink-0 items-center gap-1 pr-2 pl-3.5", conversation ? "floating-heading h-10" : "h-12")}>
+        <div className={cn("relative flex shrink-0 items-center gap-1 pr-2 pl-3.5", conversation ? "floating-heading h-10" : "h-12", canvas && "ce-composer-head")}>
           {transcript && (
             <button
               type="button"
@@ -287,7 +290,7 @@ export function FloatingComposerCard({
             </Button>
           )}
           <span className="relative">
-            <HeaderIconButton label="Minimise" onClick={() => setHidden(true)}>
+            <HeaderIconButton label="Minimise" onClick={() => foldAway(() => setHidden(true))}>
               <Minus className="size-4" />
             </HeaderIconButton>
           </span>

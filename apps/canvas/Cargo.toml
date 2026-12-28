@@ -1,0 +1,146 @@
+# Sheet, native: the whole app in Rust on Rune.
+#
+# crates/sheet-model   the web document (nodes, stylesheets, transactions), same JSON as the TS app
+# crates/sheet-css     CSS values, selectors and the cascade: computed style per node
+# crates/sheet-layout  our own CSS layout (block, flex, grid, inline text) on Taffy
+# crates/sheet-setup   connect agents: their MCP configs and the design skill
+# crates/sheet-db      the SQLite file the desktop app already keeps
+# crates/sheet-icons   Hugeicons, Lucide and Phosphor: search, svg nodes, restyling
+# crates/sheet-kits    UI kits from shadcn registries: read, drawn once, placed as layers
+# crates/sheet-shaders Paper shaders: registry, params, GLSL compiled by naga, GPU frames
+# crates/sheet-paper   layers copied in Paper, as HTML for the importer
+# crates/sheet-render  laid-out boxes drawn as Rune elements; offscreen PNG/JPG/WebP captures
+# crates/sheet-appkit  the few unsafe AppKit calls (macOS), behind safe functions
+# crates/sheet-mcp-launcher  the `sheet-mcp` shipped beside the app: runs `sheet mcp`
+# apps/sheet           the Rune desktop app
+# crates/sheet-web     the web version's connection to the desktop, and pictures
+# apps/web-editor      the web version: the desktop app as WebAssembly
+
+[workspace]
+resolver = "3"
+exclude = [".rune"]
+members = [
+  "crates/sheet-appkit",
+  "crates/sheet-model",
+  "crates/sheet-jsx",
+  "crates/sheet-css",
+  "crates/sheet-layout",
+  "crates/sheet-db",
+  "crates/sheet-icons",
+  "crates/sheet-kits",
+  "crates/sheet-figma",
+  "crates/sheet-penpot",
+  "crates/sheet-sketch",
+  "crates/sheet-paper",
+  "crates/sheet-render",
+  "crates/sheet-shaders",
+  "crates/sheet-server",
+  "crates/sheet-mcp-launcher",
+  "crates/sheet-setup",
+  "crates/sheet-updates",
+  "crates/sheet-web",
+  "crates/carbon-canvas",
+  "apps/sheet",
+  "apps/web-editor",
+]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+version = "1.7.1"
+
+[workspace.dependencies]
+sheet-model = { path = "crates/sheet-model" }
+sheet-jsx = { path = "crates/sheet-jsx" }
+sheet-css = { path = "crates/sheet-css" }
+sheet-layout = { path = "crates/sheet-layout" }
+sheet-db = { path = "crates/sheet-db" }
+sheet-icons = { path = "crates/sheet-icons" }
+sheet-kits = { path = "crates/sheet-kits" }
+sheet-appkit = { path = "crates/sheet-appkit" }
+sheet-figma = { path = "crates/sheet-figma" }
+sheet-penpot = { path = "crates/sheet-penpot" }
+sheet-sketch = { path = "crates/sheet-sketch" }
+sheet-paper = { path = "crates/sheet-paper" }
+sheet-render = { path = "crates/sheet-render" }
+sheet-shaders = { path = "crates/sheet-shaders" }
+sheet-server = { path = "crates/sheet-server" }
+sheet-setup = { path = "crates/sheet-setup" }
+sheet-updates = { path = "crates/sheet-updates" }
+sheet-web = { path = "crates/sheet-web" }
+
+rune = { git = "https://github.com/anomalyco/rune", rev = "af5ce6e7c3c487d66afcb47040914f4d8419bacd", default-features = false, features = ["svg-text"] }
+rune-font = { git = "https://github.com/anomalyco/rune", rev = "af5ce6e7c3c487d66afcb47040914f4d8419bacd" }
+rune-host = { git = "https://github.com/anomalyco/rune", rev = "af5ce6e7c3c487d66afcb47040914f4d8419bacd", default-features = false }
+rune-window = { git = "https://github.com/anomalyco/rune", rev = "af5ce6e7c3c487d66afcb47040914f4d8419bacd" }
+rune-image = { git = "https://github.com/anomalyco/rune", rev = "af5ce6e7c3c487d66afcb47040914f4d8419bacd", default-features = false, features = ["svg"] }
+rune-staging = { git = "https://github.com/anomalyco/rune", rev = "af5ce6e7c3c487d66afcb47040914f4d8419bacd" }
+rune-kit-core = { git = "https://github.com/anomalyco/rune", rev = "af5ce6e7c3c487d66afcb47040914f4d8419bacd", default-features = false, features = ["code-editor", "extra-widgets", "syntax"] }
+rune-i18n = { git = "https://github.com/anomalyco/rune", rev = "af5ce6e7c3c487d66afcb47040914f4d8419bacd" }
+rune-fx = { git = "https://github.com/anomalyco/rune", rev = "af5ce6e7c3c487d66afcb47040914f4d8419bacd" }
+rune-update = { git = "https://github.com/anomalyco/rune", rev = "af5ce6e7c3c487d66afcb47040914f4d8419bacd" }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid", "block_layout", "calc", "content_size"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.44", features = ["fallible_uint", "bundled"] }
+
+[patch.crates-io]
+# Grafta 0.7.1 pins the affected decoder. Use the fixed decoder for Figma imports.
+grafta-figfile = { path = "vendor/grafta-figfile" }
+
+[profile.dev]
+debug = "line-tables-only"
+# Layout, CSS and painting run per frame; unoptimized they make `cargo run` janky.
+opt-level = 1
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 2
+
+[profile.release]
+# Single codegen unit with thin LTO eliminates cross-crate dead code and duplicate
+# monomorphizations, shrinking the shipped binaries and enabling cross-crate inlining
+# across sheet-model, sheet-css, sheet-layout, sheet-render, and rune without stalling CI.
+codegen-units = 1
+incremental = false
+lto = "thin"
+opt-level = 3
+# No unwind tables or landing pads: about 6 MiB off `sheet`. Image decodes stay bounded by
+# `IMAGE_LIMITS`, and a panic still prints its message before the process exits.
+panic = "abort"
+strip = true
+
+# Optimize cold importers, parsers, TLS/HTTP, and IPC dependencies for minimum binary size
+# while keeping hot canvas/layout/CSS/render/DB/MCP crates at opt-level = 3.
+[profile.release.package.sheet-mcp-launcher]
+opt-level = "z"
+[profile.release.package.sheet-figma]
+opt-level = "z"
+[profile.release.package.sheet-sketch]
+opt-level = "z"
+[profile.release.package.sheet-jsx]
+opt-level = "z"
+[profile.release.package.sheet-setup]
+opt-level = "z"
+[profile.release.package.sheet-icons]
+opt-level = "z"
+[profile.release.package.tree-sitter]
+opt-level = "z"
+[profile.release.package.tree-sitter-typescript]
+opt-level = "z"
+[profile.release.package.grafta-figfile]
+opt-level = "z"
+[profile.release.package.grafta-kiwi]
+opt-level = "z"
+[profile.release.package.grafta-model]
+opt-level = "z"
+[profile.release.package.grafta-schema]
+opt-level = "z"
+[profile.release.package.zip]
+opt-level = "z"
+[profile.release.package.rustls]
+opt-level = "z"
+[profile.release.package.ureq]
+opt-level = "z"
+[profile.release.package.naga]
+opt-level = "z"

@@ -86,12 +86,6 @@ export function useCanvasChat(key: string | null) {
 }
 export type CanvasChatDock = NonNullable<ReturnType<typeof useCanvasChat>>;
 
-export const CanvasCommentTarget = createContext<{
-  draftKey: string;
-  reveal?: () => void;
-  send: (text: string, image: () => Promise<string>) => Promise<void>;
-} | null>(null);
-
 export function tabTitle(tab: CanvasChatTab, dock: CanvasChatDock, items: SessionIndexItem[]) {
   if (tab.id === dock.tabs[0].id) return "Canvas chat";
   return (
@@ -110,9 +104,8 @@ export function canvasDraftKey(file: CanvasFile, dock: Pick<CanvasChatDock, "act
 /// stage, so it sits on the canvas it talks about rather than beside it.
 export const CanvasComposerSlot = createContext<ReactNode>(null);
 
-/// What the editor's inspector draws under Page while nothing is selected: the
-/// canvas chat's pinned summary, drawn by `App` like the composer.
-export const CanvasInspectorSlot = createContext<ReactNode>(null);
+/// The chat Ask's notes go to, and how to bring it up. `null` where there is none, and then there is no Ask.
+export const CanvasAskTarget = createContext<{ draftKey: string; reveal: () => void } | null>(null);
 
 /// The project's conversations that a dock could open, read while `open`.
 export function useCanvasConversationChoices(project: string, open: boolean) {

@@ -290,8 +290,9 @@ mkdir -p "$INSTALL_DIR"
 # `carbon` just installed.
 SERVER=
 [ -f "$TMP/carbon-serve" ] && SERVER=1
-# Whatever the archive holds: `carbon`, and `carbon-serve` beside it.
-for bin in carbon carbon-serve; do
+# Whatever the archive holds: `carbon`, `carbon-serve` beside it, and the canvas
+# editor it starts, which releases before it do not carry.
+for bin in carbon carbon-canvas carbon-serve; do
   [ -f "$TMP/$bin" ] || continue
   chmod +x "$TMP/$bin"
   # `mv` within one filesystem is atomic, so an upgrade never leaves a truncated

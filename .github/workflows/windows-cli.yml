@@ -8,6 +8,7 @@ on:
       - "apps/web/public/install.ps1"
       - "apps/desktop/src-tauri/src/ssh/connect-windows.ps1"
       - "apps/cli/**"
+      - "apps/canvas/**"
       - "crates/carbon-proto/**"
       - "apps/desktop/src-tauri/src/bin/carbon_serve.rs"
   workflow_dispatch:
@@ -38,7 +39,7 @@ jobs:
       - id: inputs
         shell: bash
         run: |
-          key=$(git ls-files -s -- apps/cli apps/desktop/src-tauri crates/carbon-proto .github/workflows/windows-cli.yml ':!apps/cli/scripts/windows-test.ps1' | git hash-object --stdin)
+          key=$(git ls-files -s -- apps/cli apps/canvas apps/desktop/src-tauri crates/carbon-proto .github/workflows/windows-cli.yml ':!apps/cli/scripts/windows-test.ps1' | git hash-object --stdin)
           echo "key=standalone-windows-x64-$key" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v4
         id: package
@@ -57,6 +58,7 @@ jobs:
           shared-key: windows-server
           workspaces: |
             apps/cli -> ../target/cli
+            apps/canvas
             apps/desktop/src-tauri
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -77,6 +79,14 @@ jobs:
         if: steps.package.outputs.cache-hit != 'true'
         working-directory: apps/desktop/src-tauri
         run: cargo build --locked --release --no-default-features --features serve --bin carbon-serve
+      - name: Fetch the canvas editor's Rune sources
+        if: steps.package.outputs.cache-hit != 'true'
+        shell: bash
+        run: bash apps/canvas/scripts/rune.sh
+      - name: Build the canvas editor
+        if: steps.package.outputs.cache-hit != 'true'
+        working-directory: apps/canvas
+        run: cargo build --locked --release -p carbon-canvas
       - name: Package the matching executables and checksum
         if: steps.package.outputs.cache-hit != 'true'
         working-directory: apps/cli

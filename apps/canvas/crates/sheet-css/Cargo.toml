@@ -1,0 +1,9 @@
+[package]
+name = "sheet-css"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+sheet-model = { workspace = true }
+unicode-bidi = "0.3"

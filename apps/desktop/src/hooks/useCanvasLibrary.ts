@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { canvasKey, type CanvasFile } from "@/lib/canvasFile";
 import { listenForCanvasActivity } from "@/lib/canvasActivity";
-import { flushCanvasDocument, relocateCanvasDocument } from "@/components/canvases/useCanvasDocument";
 import { moveCanvasChat } from "@/lib/canvasChat";
 import { projectLabel, serverConnected, useServers } from "@/lib/servers";
 import { invoke, listen, qualify, serverOfPath } from "@/lib/transport";
@@ -37,10 +36,9 @@ export function useCanvasLibrary(projects: Project[], visible: boolean) {
   const [busy, setBusy] = useState(false);
   const [renameError, setRenameError] = useState("");
 
-  /** Point the open tab, its chat and its loaded document at a canvas's new place. */
+  /** Point the open tab and its chat at a canvas's new place. */
   const follow = useCallback((from: CanvasFile, to: CanvasFile) => {
     const old = canvasKey(from);
-    relocateCanvasDocument(from, to, false);
     moveCanvasChat(old, canvasKey(to));
     setTabs((prev) => prev.map((tab) => (canvasKey(tab) === old ? to : tab)));
     select((prev) => (prev === old ? canvasKey(to) : prev));
@@ -60,9 +58,6 @@ export function useCanvasLibrary(projects: Project[], visible: boolean) {
         follow(file, {...file, folder: command.args.destination});
       } else if (command?.group === "rename" && command.args) {
         follow(file, {...file, name: command.args.name});
-      } else if (payload.command?.group === "archive" || payload.command?.group === "restore") {
-        const archive = payload.command.group === "archive";
-        relocateCanvasDocument(file, file, archive, !archive);
       }
       refresh();
     });
@@ -151,21 +146,13 @@ export function useCanvasLibrary(projects: Project[], visible: boolean) {
     setBusy(true);
     try {
       if (action.kind === "removeFolder") {
-        const affected = tabs.filter((tab) =>
-          tab.project === project && (tab.folder === action.folder || tab.folder.startsWith(action.folder + "/")),
-        );
-        await Promise.all(affected.map(flushCanvasDocument));
         await invoke("remove_canvas_folder", { projectPath: project, folder: action.folder });
         return true;
       }
       const name = await invoke<string>("change_canvas_library", { projectPath: project, action });
       if (action.kind === "create") open({ project, folder: action.folder, name });
       const file = { project, folder: action.folder, name };
-      if (action.kind === "restore") relocateCanvasDocument(file, file, false, true);
-      if (action.kind === "archive") {
-        relocateCanvasDocument(file, file, true);
-        close(canvasKey(file));
-      }
+      if (action.kind === "archive") close(canvasKey(file));
       if (action.kind === "move") follow(file, { project, folder: action.destination, name });
       if (action.kind === "rename" && name !== action.name) follow({ ...file, name: action.name }, file);
       refresh();

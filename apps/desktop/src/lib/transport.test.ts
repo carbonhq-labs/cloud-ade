@@ -130,8 +130,8 @@ describe("invoke", () => {
   });
 
   it("sends half an emoji as a replacement character, since Rust refuses the call otherwise", async () => {
-    await invoke("save_svg_file", { title: "Hi \ud83d", markup: "<svg>\ude00 😀</svg>" });
-    expect(calls[0].args).toEqual({ title: "Hi \ufffd", markup: "<svg>\ufffd 😀</svg>" });
+    await invoke("save_markdown_files", { name: "Hi \ud83d", data: "<svg>\ude00 😀</svg>" });
+    expect(calls[0].args).toEqual({ name: "Hi \ufffd", data: "<svg>\ufffd 😀</svg>" });
   });
 
   it("refuses one call naming two servers", async () => {

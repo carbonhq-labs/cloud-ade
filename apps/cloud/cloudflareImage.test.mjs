@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { parseEnv } from "node:util";
 import pg from "pg";
 import { edge, sendmail, settings } from "./cloudflare/image/start.mjs";
@@ -110,6 +113,17 @@ test("verification mail goes to Resend over HTTPS and needs an accepted message 
   for (const response of [Response.json({ id: " " }), Response.json({ id: "unexpected" }, { status: 429 })]) {
     await assert.rejects(sendmail(mail, async () => response)({ email, code }), /Mail submission failed/);
   }
+});
+
+test("the older canvas model loads in plain Node from the files the image gets", async t => {
+  const root = new URL("../../", import.meta.url);
+  const allowed = await readFile(new URL("apps/cloud/cloudflare/image/Dockerfile.dockerignore", root), "utf8");
+  const files = [...allowed.matchAll(/^!(apps\/cloud\/canvas\/.+)$/gm)].map(line => line[1]);
+  const image = await mkdtemp(join(tmpdir(), "cloud-image-"));
+  t.after(() => rm(image, { recursive: true, force: true }));
+  for (const file of [...files, "package.json"]) await cp(new URL(file, root), join(image, file), { recursive: true });
+  const { readDocument } = await import(pathToFileURL(join(image, "apps/cloud/canvas/model.js")));
+  assert.equal(readDocument('{"version":1,"elements":[]}').elements.length, 0);
 });
 
 const socket = process.env.CARBON_TEST_PG_SOCKET;

@@ -10,4 +10,7 @@ patches/*.patch -text
 # ts-rs emits trailing spaces in generated type declarations.
 apps/desktop/src/types/events.ts whitespace=-blank-at-eol
 
-apps/desktop/src-tauri/src/canvas_agent.generated.js linguist-generated=true
+apps/desktop/src-tauri/src/canvas_convert.generated.js linguist-generated=true
+
+# Sheet's source, kept byte for byte as its own repository has it.
+apps/canvas/** linguist-vendored

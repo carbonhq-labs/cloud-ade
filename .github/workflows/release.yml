@@ -118,7 +118,8 @@ jobs:
       # matching it (cli.rs copies it out on launch). Built here and not as
       # `beforeBundleCommand`: tauri-build copies the sidecar while compiling the
       # app, before that hook runs.
-      - name: Build the carbon CLI
+      # The canvas editor is built beside it and ships the same way.
+      - name: Build the carbon CLI and the canvas editor
         run: apps/desktop/scripts/cli-sidecar.sh apps/desktop/src-tauri/target/cli
 
       - id: bundle
@@ -210,6 +211,15 @@ jobs:
           codesign --verify --strict "$CLI"
           codesign -d --verbose=2 "$CLI" 2>&1 | grep -q 'flags=.*runtime'
           "$CLI" --version
+
+      # Without it no canvas opens, and nothing else in the app would say so.
+      - name: Verify the bundled canvas editor
+        run: |
+          APP="apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/$(jq -r .productName apps/desktop/src-tauri/tauri.conf.json).app"
+          CANVAS="$APP/Contents/MacOS/carbon-canvas"
+          codesign --verify --strict "$CANVAS"
+          codesign -d --verbose=2 "$CANVAS" 2>&1 | grep -q 'flags=.*runtime'
+          "$CANVAS" --licenses | grep -q "Sheet"
 
       - name: Check first launch from the installed DMG
         env:

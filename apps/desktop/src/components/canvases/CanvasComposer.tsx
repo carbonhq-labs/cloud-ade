@@ -1,15 +1,12 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { ImagePlus, Check, ChevronDown, ExternalLink, MessageSquare, Plus, X } from "lucide-react";
+import { Check, ChevronDown, ExternalLink, Plus, X } from "lucide-react";
+import { ChatBubbleOvalLeftIcon } from "@heroicons/react/16/solid";
 import ComposerToolbar from "@/components/composer/ComposerToolbar";
-import { invoke, serverOfPath } from "@/lib/transport";
-import { GENERATION_DISCLOSURE, submitCanvasGeneration } from "@/lib/canvasGeneration";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { serverOfPath } from "@/lib/transport";
 import ChatInput from "@/components/ChatInput";
 import { DEFAULT_FLOATING_SIZE, FloatingComposerCard } from "@/components/chat/FloatingComposer";
-import { useCanvasWindowPart } from "@/lib/canvasWindow";
 import { restoreAnnotations, useAnnotations, type PendingAnnotation } from "@/hooks/useAnnotations";
-import { HeaderIconButton } from "@/components/layout/IssueTabs";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -115,17 +112,6 @@ export function CanvasComposer({
   const { commands, loading } = useSlashCommands(cwd, harness);
   const mcpServers = useMcpMentions(cwd, harness);
   const [size, setSize] = useLocalStorage("carbon.canvas.composerSize", DEFAULT_FLOATING_SIZE);
-  useCanvasWindowPart("chat", ({ command }) => {
-    if (command.group === "view" && command.args.op === "width") {
-      const width = command.args.pixels;
-      setSize(previous => ({ ...previous, width }));
-    }
-  });
-  const [generating, setGenerating] = useState(false);
-  const [imageSubmittedFor, setImageSubmittedFor] = useState<string | null>(null);
-  const [imagePrompt, setImagePrompt] = useState("");
-  const [imageError, setImageError] = useState("");
-  const [submittingImage, setSubmittingImage] = useState(false);
   const [picking, setPicking] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [sending, setSending] = useState<Record<string, boolean>>({});
@@ -181,7 +167,7 @@ export function CanvasComposer({
   const others = choices?.filter(c => !openTabs.has(c.sessionId));
   const heading = (
     <>
-      <MessageSquare className="pointer-events-none relative size-4 shrink-0 text-muted-foreground" />
+      <ChatBubbleOvalLeftIcon className="pointer-events-none relative size-4 shrink-0" />
       <span className="pointer-events-none relative ml-1 min-w-0 truncate text-ui font-medium">{title}</span>
       <DropdownMenu open={picking} onOpenChange={setPicking}>
         <DropdownMenuTrigger asChild>
@@ -195,11 +181,11 @@ export function CanvasComposer({
             <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="max-h-80 w-72 overflow-y-auto">
+        <DropdownMenuContent align="start" sideOffset={6} className="ce-menu max-h-80 w-72 overflow-y-auto">
           <DropdownMenuLabel>Conversations on this canvas</DropdownMenuLabel>
           {dock.tabs.map((tab) => (
             <DropdownMenuItem key={tab.id} onSelect={() => dock.select(tab.id)}>
-              <MessageSquare />
+              <ChatBubbleOvalLeftIcon />
               <span className="truncate">{tabTitle(tab, dock, items)}</span>
               {tab.id === active.id && <Check className="ml-auto" />}
             </DropdownMenuItem>
@@ -251,45 +237,13 @@ export function CanvasComposer({
     }
   }
 
-  async function generateImage() {
-    setSubmittingImage(true);
-    setImageError("");
-    try {
-      const receipt = await submitCanvasGeneration(() => invoke("canvas_generate_image", {
-        sessionId: active.id, project: file.project, folder: file.folder, canvas: file.name,
-        prompt: imagePrompt, harness, acceptPlanUsage: true, layer: null, fill: null,
-      }), task => send(task, [], []));
-      setImageSubmittedFor(receipt.sessionId);
-      dock.setOpen(true);
-      setMinimized(false);
-      setGenerating(false);
-      setImagePrompt("");
-    } catch (e) {
-      setImageError(String(e));
-    } finally {
-      setSubmittingImage(false);
-    }
-  }
-
-  return <><Dialog open={generating} onOpenChange={open => { if (!submittingImage) setGenerating(open); }}>
-    <DialogContent dismissible={!submittingImage} showClose={!submittingImage}>
-      <DialogHeader><DialogTitle>Generate an image</DialogTitle>
-        <DialogDescription>{GENERATION_DISCLOSURE}</DialogDescription>
-      </DialogHeader>
-      <label className="grid gap-2 text-sm">Describe your image
-        <textarea className="min-h-28 rounded-md border bg-transparent p-3" value={imagePrompt} onChange={e => setImagePrompt(e.target.value)} disabled={submittingImage} />
-      </label>
-      {imageError && <p role="alert" className="text-sm text-destructive">{imageError}</p>}
-      <div className="flex justify-end"><Button disabled={busy || submittingImage || !imagePrompt.trim()} onClick={() => void generateImage()}>{submittingImage ? "Submitting…" : "Generate image"}</Button></div>
-    </DialogContent>
-  </Dialog><FloatingComposerCard
+  return <FloatingComposerCard
     canvas heading={heading} busy={busy} transcript={transcript} session={active.id}
     hidden={!!dock.minimized} setHidden={setMinimized} expanded={dock.open} setExpanded={dock.setOpen}
     stored={size} setStored={setSize}
     composer={<div className="relative">
-      {imageSubmittedFor === active.id && <p role="status" className="px-3 pt-3 text-sm text-muted-foreground">Image task submitted. The image is saved only after the agent reports successful placement.</p>}
-      {dragging && <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-b-2xl bg-background/80">Drop to attach</div>}
-      <ChatInput floating sessionId={active.id} draftKey={key} canvasInputRef={registerCanvasComposer}
+      {dragging && <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-b-[24px] bg-background/80">Drop to attach</div>}
+      <ChatInput floating actionsBelow sessionId={active.id} draftKey={key} canvasInputRef={registerCanvasComposer}
         cwd={cwd} sessions={items} commands={commands} commandsLoading={loading} mcpServers={mcpServers}
         issueTrackers={issueTrackers} issuesConnected={issueTrackers.linear || issueTrackers.github}
         placeholder={busy ? "Steer this turn…" : "Ask about this canvas…"}
@@ -310,9 +264,8 @@ export function CanvasComposer({
           permissionMode={picker.permissionMode} onPermissionModeChange={permissionMode => picker.onPick({ permissionMode })}
           onAttach={attachFiles} contextUsage={picker.contextUsage}
           isNewSession={false} busy={busy} sessionId={active.draft ? null : active.id}
-          extra={<HeaderIconButton label="Generate an image" onClick={() => setGenerating(true)}><ImagePlus className="size-4" /></HeaderIconButton>}
         />}
       />
     </div>}
-  /></>;
+  />;
 }

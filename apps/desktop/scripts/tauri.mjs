@@ -46,6 +46,18 @@ if (args[0] === "dev" && !args.some((a) => a === "-c" || a === "--config")) {
   args.push("--config", JSON.stringify({ build: { devUrl: `http://localhost:${port}` } }));
 }
 
+if (args[0] === "dev") {
+  // Canvases are drawn by a program of their own, which the dev server looks for in its workspace.
+  // Beside the app's build rather than ahead of it: the first one takes minutes.
+  const canvas = spawn("bash", ["-c", "bash scripts/rune.sh && cargo build --locked -p carbon-canvas"], {
+    cwd: new URL("../../canvas", import.meta.url),
+    stdio: ["ignore", "inherit", "inherit"],
+  });
+  const failed = () => console.error("  Error the canvas editor did not build, so canvases will not open");
+  canvas.on("error", failed);
+  canvas.on("exit", (code) => code && failed());
+}
+
 const cli = createRequire(import.meta.url).resolve("@tauri-apps/cli/tauri.js");
 const child = spawn(process.execPath, [cli, ...args], { stdio: "inherit", env });
 child.on("exit", (code, signal) => {

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Play in Sheet</title>
+<style nonce="@NONCE@">
+:root{--width:@WIDTH@px;--height:@HEIGHT@px;color-scheme:light dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:grid;grid-template-rows:auto minmax(0,1fr);font:14px system-ui;background:Canvas}
+header{display:flex;align-items:center;gap:16px;padding:8px 16px;border-bottom:1px solid color-mix(in srgb,CanvasText 15%,transparent)}
+header label{display:flex;align-items:center;gap:6px}
+header button,select{font:inherit}
+#scroller{overflow:auto}
+main{display:flex;justify-content:safe center;align-items:flex-start;gap:24px;min-width:100%;width:max-content;padding:16px}
+figure{margin:0}
+figcaption{margin:0 0 8px}
+.screen{display:block;width:var(--width);height:var(--height);border:0;background:white;box-shadow:0 0 0 1px color-mix(in srgb,CanvasText 18%,transparent)}
+[hidden]{display:none!important}
+#status:not(:empty){margin-inline-start:auto}
+</style>
+</head><body>
+<header>
+  <label>Viewport <select id="device">
+    <option value="frame">Frame size</option>
+    <option value="phone">Phone</option>
+    <option value="tablet">Tablet</option>
+    <option value="desktop">Desktop</option>
+  </select></label>
+  <button type="button" id="restart">Restart</button>
+  <button type="button" id="hotspots" aria-pressed="false">Hotspots</button>
+  <span id="status" role="status"></span>
+</header>
+<div id="scroller"><main>
+  <figure id="reference" hidden>
+    <figcaption>Native capture</figcaption>
+    <img id="native" class="screen" alt="Native capture of the current frame">
+  </figure>
+  <figure>
+    <figcaption id="browser-caption" hidden>Browser Play</figcaption>
+    <iframe class="screen" id="design" title="Interactive design preview" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" src="@BASE@/@FRAME@?device=@DEVICE@"></iframe>
+  </figure>
+</main></div>
+<script nonce="@NONCE@">
+const design = document.getElementById("design");
+const status = document.getElementById("status");
+const device = document.getElementById("device");
+const hotspots = document.getElementById("hotspots");
+const native = document.getElementById("native");
+const comparing = @COMPARE@;
+document.getElementById("reference").hidden = !comparing;
+document.getElementById("browser-caption").hidden = !comparing;
+device.value = "@DEVICE@";
+let revision = @REVISION@, position = { x: 0, y: 0 }, frame, trail = [], retries = 0, loads = 0;
+function encoded(value) {
+  const bytes = new TextEncoder().encode(value);
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function route(path, extra = {}) {
+  const query = new URLSearchParams({ device: device.value, r: String(revision), ...extra });
+  return "@BASE@/" + path + "?" + query;
+}
+function reference() {
+  if (!comparing) return;
+  const src = route("native", { ...(frame ? { frame: encoded(frame) } : {}), attempt: retries });
+  if (native.getAttribute("src") !== src) native.src = src;
+}
+function refresh() {
+  retries = 0;
+  design.src = route("@FRAME@", { load: ++loads });
+}
+function viewport(size) {
+  if (!Array.isArray(size)) return;
+  const [width, height] = size;
+  if (width >= 1 && width <= 4096 && height >= 1 && height <= 4096) {
+    document.documentElement.style.setProperty("--width", width + "px");
+    document.documentElement.style.setProperty("--height", height + "px");
+  }
+}
+function showHotspots() {
+  return hotspots.getAttribute("aria-pressed") === "true";
+}
+function send(message) {
+  design.contentWindow.postMessage(message, "*");
+}
+window.addEventListener("message", event => {
+  if (event.source !== design.contentWindow) return;
+  if (event.data?.type === "sheet-play-scroll") position = event.data.position;
+  if (event.data?.type === "sheet-play-frame") {
+    frame = typeof event.data.frame === "string" && event.data.frame.length <= 512 ? event.data.frame : undefined;
+    if (Array.isArray(event.data.trail)) {
+      trail = event.data.trail.filter(id => typeof id === "string" && id.length <= 512).slice(-128);
+    }
+    viewport(event.data.size);
+    reference();
+  }
+  if (event.data?.type === "sheet-play-ready") {
+    send({ type: "sheet-play-restore", position, frame, trail, hotspots: showHotspots() });
+  }
+});
+device.addEventListener("change", () => {
+  const url = new URL(location.href);
+  url.searchParams.set("device", device.value);
+  history.replaceState(null, "", url);
+  refresh();
+});
+document.getElementById("restart").addEventListener("click", () => {
+  frame = undefined;
+  trail = [];
+  position = { x: 0, y: 0 };
+  refresh();
+});
+hotspots.addEventListener("click", () => {
+  const show = !showHotspots();
+  hotspots.setAttribute("aria-pressed", String(show));
+  send({ type: "sheet-play-hotspots", show });
+});
+native.addEventListener("error", () => {
+  if (++retries <= 2) setTimeout(reference, retries * 300);
+  else status.textContent = "The native capture is unavailable.";
+});
+native.addEventListener("load", () => {
+  if (status.textContent === "The native capture is unavailable.") status.textContent = "";
+});
+function showRevision(next) {
+  if (!Number.isSafeInteger(next) || next === revision) return;
+  revision = next;
+  refresh();
+}
+const expired = () => { status.textContent = "This preview expired. Open Play in browser again from Sheet."; };
+async function update() {
+  try {
+    const response = await fetch("@BASE@/revision", { cache: "no-store" });
+    if (response.status === 404) {
+      expired();
+      return;
+    }
+    if (!response.ok) throw new Error("unavailable");
+    const next = await response.json();
+    status.textContent = "";
+    showRevision(next);
+  } catch {
+    status.textContent = "Waiting for Sheet to reconnect.";
+  }
+  setTimeout(update, 250);
+}
+const stream = new EventSource("@BASE@/events");
+stream.addEventListener("revision", event => {
+  status.textContent = "";
+  showRevision(Number(event.data));
+});
+stream.addEventListener("expired", () => { stream.close(); expired(); });
+stream.addEventListener("error", () => { stream.close(); update(); });
+</script>
+</body></html>

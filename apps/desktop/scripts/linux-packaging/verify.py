@@ -27,7 +27,7 @@ arch, machine = {"x86_64-unknown-linux-gnu": ("x86_64", 62),
 debug = args.debug
 release = root / "apps/desktop/src-tauri/target" / ("debug" if debug else Path(target) / "release")
 config = json.loads((root / "apps/desktop/src-tauri/tauri.conf.json").read_text())
-sidecar = root / "apps/desktop/src-tauri/target/cli" / f"carbon-cli-{target}"
+sidecars = root / "apps/desktop/src-tauri/target/cli"
 
 
 def run(*args, **kwargs):
@@ -66,20 +66,25 @@ def test_update(temp, package, public_key):
 
 
 def inspect(directory, kind):
-    cli = list(directory.rglob("carbon-cli"))
-    assert len(cli) == 1, f"expected one bundled CLI: {cli}"
-    if kind == "appimage":
-        # linuxdeploy changes ELF search paths when it adds bundled libraries.
-        assert machine_code(cli[0]) == machine_code(sidecar) != b"", "AppImage CLI code differs"
-    else:
-        assert cli[0].read_bytes() == sidecar.read_bytes(), "bundled CLI differs from built CLI"
+    bundled = []
+    for name in ("carbon-cli", "carbon-canvas"):
+        found, built = list(directory.rglob(name)), sidecars / f"{name}-{target}"
+        assert len(found) == 1, f"expected one bundled {name}: {found}"
+        if kind == "appimage":
+            # linuxdeploy changes ELF search paths when it adds bundled libraries.
+            assert machine_code(found[0]) == machine_code(built) != b"", f"AppImage {name} code differs"
+        else:
+            assert found[0].read_bytes() == built.read_bytes(), f"bundled {name} differs from the built one"
+        bundled += found
+    cli, canvas = bundled
     desktop = [p for p in directory.rglob("carbon-desktop") if p.is_file() and not p.is_symlink()]
     assert len(desktop) == 1, f"expected one desktop executable: {desktop}"
     # Tauri embeds all format names, then patches one extra marker for the updater.
     marker = b"__TAURI_BUNDLE_TYPE_VAR_" + {"appimage": b"APP", "rpm": b"RPM", "deb": b"DEB"}[kind]
     original = (release / "carbon").read_bytes().count(marker)
     assert desktop[0].read_bytes().count(marker) == original + 1, f"wrong updater format in {kind}"
-    for binary in (cli[0], desktop[0]):
+    assert canvas.parent == desktop[0].parent, "the server looks for the canvas editor beside itself"
+    for binary in (cli, canvas, desktop[0]):
         with binary.open("rb") as source:
             data = source.read(20)
         assert data[:4] == b"\x7fELF" and int.from_bytes(data[18:20], "little") == machine, binary
@@ -88,7 +93,8 @@ def inspect(directory, kind):
     assert (cef / "carbon-helper").is_file() and (cef / "icudtl.dat").is_file()
     assert (cef / "locales").is_dir()
     assert any((cef / name).is_file() for name in ("LICENSE", "LICENSE.txt")), "CEF license missing"
-    run(str(cli[0]), "--version")
+    run(str(cli), "--version")
+    run(str(canvas), "--licenses", stdout=subprocess.DEVNULL)
     run("/usr/bin/python3", str(Path(__file__).with_name("test-server.py")), str(desktop[0]))
 
 

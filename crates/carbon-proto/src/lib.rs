@@ -105,7 +105,9 @@ use std::path::PathBuf;
 /// keeps the raw position either way and answers success, so every form of it requires v51, and so
 /// does a batch holding one.
 /// v52 adds `carbon artifact preview` and `render`, which an older app cannot parse.
-pub const PROTOCOL_VERSION: u32 = 52;
+/// v53 replaces the canvas document commands of v23 to v51 with `canvas tools` and `canvas tool`,
+/// which run the design tools of the editor canvases now open in.
+pub const PROTOCOL_VERSION: u32 = 53;
 
 /// The version a request needs once the server must hold it under the calling
 /// session's permission ceiling. One name, so a renumber is one edit.
@@ -210,20 +212,7 @@ impl Request {
             | Request::ListShares(_) => 10,
             Request::SetRemoteAccess(_) => 11,
             Request::WriteIssue(_) => 13,
-            Request::Canvas(canvas) if canvas.command.needs_move_in_place() => 51,
-            Request::Canvas(canvas) if canvas.command.is_batch() => 50,
-            Request::Canvas(canvas) if canvas.command.needs_layer_arranging() => 49,
-            Request::Canvas(canvas) if canvas.command.needs_partial_read() => 47,
-            Request::Canvas(canvas) if canvas.command.needs_preview_theme() => 46,
-            Request::Canvas(canvas::CanvasRequest { command: canvas::CanvasCommand::Rename { .. }, .. }) => 32,
-            Request::Canvas(canvas) if canvas.command.needs_code_round_trip() => 31,
-            Request::Canvas(canvas) if canvas.command.needs_design_verbs() => 29,
-            Request::Canvas(canvas::CanvasRequest { command: canvas::CanvasCommand::Generate { .. }, .. }) => 28,
-            Request::Canvas(canvas) if canvas.command.needs_react() => 27,
-            Request::Canvas(canvas) if canvas.viewport.is_some() || canvas.board_size.is_some() || canvas.board_font.is_some() || canvas.command.needs_inspector() => 26,
-            Request::Canvas(canvas) if canvas.command.needs_vectors() => 25,
-            Request::Canvas(canvas::CanvasRequest { command: canvas::CanvasCommand::Preview { .. }, .. }) => 24,
-            Request::Canvas(_) => 23,
+            Request::Canvas(canvas) => canvas.command.version(),
             Request::Pages(PageRequest::CreateDeck { .. }) => 22,
             Request::Pages(_) => 14,
             Request::Secret(_) => 15,
@@ -2102,180 +2091,12 @@ mod tests {
             assert!(matches!(decoded.request, Request::LookupReceipt(ReceiptLookup { request }) if matches!(*request, Request::CreateSession(_) | Request::SendMessage(_))));
             assert!(wire.contains("lookup_receipt"));
         }
-        let canvas = canvas::CanvasRequest { session_id: None, viewport: None, board_size: None, board_font: None, project: ".".into(), folder: String::new(), canvas: None, revision: None, command: canvas::CanvasCommand::Read(Default::default()) };
-        assert_eq!(Request::Canvas(canvas.clone()).version(), 23);
-        let fonts = |used| Request::Canvas(canvas::CanvasRequest {
-            command: canvas::CanvasCommand::Fonts { families: if used { vec![] } else { vec!["serif".into()] }, used },
-            ..canvas.clone()
+        let canvas = |command| Request::Canvas(canvas::CanvasRequest {
+            session_id: None, project: ".".into(), folder: String::new(), canvas: None, command,
         });
-        let lookup = fonts(false);
-        assert_eq!(lookup.version(), 29);
-        assert_eq!(fonts(true).version(), 29);
-        let styles = Request::Canvas(canvas::CanvasRequest {
-            command: canvas::CanvasCommand::Styles { ids: vec!["layer".into()] }, ..canvas.clone()
-        });
-        assert_eq!(styles.version(), 29);
-        let figma = [canvas::CanvasCommand::ConnectFigma, canvas::CanvasCommand::ImportFigma {
-            page: "page".into(), url: "https://www.figma.com/design/file?node-id=1-2".into(),
-        }].map(|command| Request::Canvas(canvas::CanvasRequest { command, ..canvas.clone() }));
-        for request in &figma {
-            assert_eq!(request.version(), 29);
-        }
-        let preview = Request::Canvas(canvas::CanvasRequest {
-            command: canvas::CanvasCommand::Preview { session: Some("agent".into()), action: canvas::PreviewAction::Save },
-            ..canvas.clone()
-        });
-        assert_eq!(preview.version(), 24);
-        let svg = Request::Canvas(canvas::CanvasRequest {
-            command: canvas::CanvasCommand::ExportSvg(canvas::ExportSvg { id: "layer".into(), out: None }),
-            ..canvas.clone()
-        });
-        assert_eq!(svg.version(), 25);
-        let measure = Request::Canvas(canvas::CanvasRequest { command: canvas::CanvasCommand::Layer(canvas::LayerAction::Measure { id: "layer".into() }), ..canvas.clone() });
-        assert_eq!(measure.version(), 26);
-        let react = Request::Canvas(canvas::CanvasRequest {
-            command: canvas::CanvasCommand::Preview {
-                session: None,
-                action: canvas::PreviewAction::Layer(canvas::LayerAction::Code { id: "layer".into(), code: Some("x".into()), file: None, stdin: None }),
-            },
-            ..canvas.clone()
-        });
-        assert_eq!(react.version(), 27);
-        let generate = Request::Canvas(canvas::CanvasRequest {
-            command: canvas::CanvasCommand::Generate { prompt: "forest".into(), accept_plan_usage: true, layer: None, fill: None },
-            ..canvas.clone()
-        });
-        assert_eq!(generate.version(), 28);
-        let duplicate = canvas::LayerAction::Duplicate {
-            id: "row".into(), count: 1, parent: None, x: None, y: None, offset: None,
-        };
-        let saved_duplicate = Request::Canvas(canvas::CanvasRequest {
-            command: canvas::CanvasCommand::Layer(duplicate.clone()), ..canvas.clone()
-        });
-        assert_eq!(saved_duplicate.version(), 29);
-        let preview_duplicate = Request::Canvas(canvas::CanvasRequest {
-            command: canvas::CanvasCommand::Preview { session: None, action: canvas::PreviewAction::Layer(duplicate) },
-            ..canvas.clone()
-        });
-        assert_eq!(preview_duplicate.version(), 29);
-        let info = Request::Canvas(canvas::CanvasRequest {
-            command: canvas::CanvasCommand::Layer(canvas::LayerAction::Info { id: "layer".into(), no_images: false }),
-            ..canvas.clone()
-        });
-        assert_eq!(info.version(), 29);
-        for (parent, version) in [(None, 23), (Some("parent".into()), 29)] {
-            let list = Request::Canvas(canvas::CanvasRequest {
-                command: canvas::CanvasCommand::Layer(canvas::LayerAction::List { parent, page: None }),
-                ..canvas.clone()
-            });
-            assert_eq!(list.version(), version);
-        }
-        let page_list = Request::Canvas(canvas::CanvasRequest {
-            command: canvas::CanvasCommand::Page(canvas::PageAction::List),
-            ..canvas.clone()
-        });
-        assert_eq!(page_list.version(), 23);
-        let page_icon = Request::Canvas(canvas::CanvasRequest {
-            command: canvas::CanvasCommand::Page(canvas::PageAction::Icon { id: "page".into(), icon: "flag".into() }),
-            ..canvas.clone()
-        });
-        assert_eq!(page_icon.version(), 29);
-        let style = |property: &str, value: &str| canvas::LayerAction::Style {
-            id: "layer".into(), property: property.into(), value: Some(value.into()), pairs: vec![], also: vec![],
-        };
-        let version = |command| Request::Canvas(canvas::CanvasRequest { command, ..canvas.clone() });
-        let html_of = |markup: &str, replace: Option<&str>| version(canvas::CanvasCommand::Layer(canvas::LayerAction::Html {
-            page: Some("page".into()), parent: None, replace: replace.map(str::to_owned), markup: Some(markup.into()), file: None, stdin: None,
-        }));
-        let html = html_of("<div/>", None);
-        assert_eq!(html.version(), 29);
-        assert_eq!(html_of("<div style={{width: 1}} />", None).version(), 31);
-        let replace = html_of("<div/>", Some("layer"));
-        assert_eq!(replace.version(), 31);
-        assert_eq!(version(canvas::CanvasCommand::View(canvas::ViewAction::Selection)).version(), 31);
-        let rename = version(canvas::CanvasCommand::Rename { name: "Home".into() });
-        assert_eq!(rename.version(), 32);
-        let preview_of = |action| version(canvas::CanvasCommand::Preview { session: None, action });
-        let preview_token = preview_of(canvas::PreviewAction::Token(canvas::TokenAction::List { query: None }));
-        assert_eq!(preview_token.version(), 46);
-        // The saved form of a page move is v29; inside a preview no app before v46 reads it.
-        assert_eq!(preview_of(canvas::PreviewAction::Page(canvas::PageAction::Icon { id: "page".into(), icon: "flag".into() })).version(), 46);
-        assert_eq!(version(canvas::CanvasCommand::Layer(style("width", "100px"))).version(), 23);
-        assert_eq!(version(canvas::CanvasCommand::Preview { session: None,
-            action: canvas::PreviewAction::Layer(style("width=100px", "height=80px")) }).version(), 29);
-        let comment_list = |page: Option<&str>, status: Option<&str>| Request::Canvas(canvas::CanvasRequest {
-            command: canvas::CanvasCommand::Comment(canvas::CommentAction::List {
-                page: page.map(str::to_owned),
-                status: status.map(str::to_owned),
-            }),
-            ..canvas.clone()
-        });
-        let threads = comment_list(None, None);
-        assert_eq!(threads.version(), 29);
-        assert_eq!(comment_list(Some("page"), Some("resolved")).version(), 29);
-        assert_eq!(comment_list(Some("page"), None).version(), 23);
-        let screenshot = Request::Canvas(canvas::CanvasRequest {
-            command: canvas::CanvasCommand::Screenshot { id: "frame".into(), scale: 2, out: None },
-            ..canvas.clone()
-        });
-        assert_eq!(screenshot.version(), 29);
-        for command in [
-            canvas::CanvasCommand::Preview {
-                session: None,
-                action: canvas::PreviewAction::Screenshot { id: "frame".into(), scale: 1, out: None },
-            },
-            canvas::CanvasCommand::Export {
-                layers: vec![], page: Some("page".into()), format: "pdf".into(), scale: 1.0, out: String::new(),
-            },
-        ] {
-            assert_eq!(Request::Canvas(canvas::CanvasRequest { command, ..canvas.clone() }).version(), 29);
-        }
-        let persist = Request::Canvas(canvas::CanvasRequest {
-            command: canvas::CanvasCommand::StoreGenerated { page: "page-1".into(), file: None, image: Some("bytes".into()), layer: None, fill: None },
-            ..canvas.clone()
-        });
-        assert_eq!(persist.version(), 29);
-        let vector = Request::Canvas(canvas::CanvasRequest {
-            command: canvas::CanvasCommand::Preview {
-                session: None,
-                action: canvas::PreviewAction::Layer(canvas::LayerAction::Path { id: "layer".into(), d: "M0 0".into() }),
-            },
-            ..canvas
-        });
-        assert_eq!(vector.version(), 25);
-        let scoped_read = Request::Canvas(canvas::CanvasRequest {
-            session_id: None, viewport: None, board_size: None, board_font: None,
-            project: ".".into(), folder: String::new(), canvas: None, revision: None,
-            command: canvas::CanvasCommand::Read(canvas::ReadOptions { page: None, no_images: true }),
-        });
-        assert_eq!(scoped_read.version(), 47);
-        let edits = canvas::Batch { text: None, file: None, stdin: None, edits: vec![] };
-        let batches = [
-            canvas::CanvasCommand::Batch(edits.clone()),
-            canvas::CanvasCommand::Preview { session: None, action: canvas::PreviewAction::Batch(edits) },
-        ].map(|command| Request::Canvas(canvas::CanvasRequest {
-            session_id: None, viewport: None, board_size: None, board_font: None,
-            project: ".".into(), folder: String::new(), canvas: None, revision: None, command,
-        }));
-        assert_eq!(batches.each_ref().map(Request::version), [50, 50]);
-        let moving = canvas::CanvasCommand::Layer(canvas::LayerAction::Parent { id: "a".into(), parent: None, x: None, y: None });
-        let moves = canvas::Batch {
-            text: None, file: None, stdin: None,
-            edits: vec![canvas::BatchEdit { name: None, line: None, command: moving }],
-        };
-        let moves = [
-            canvas::CanvasCommand::Batch(moves.clone()),
-            canvas::CanvasCommand::Preview { session: None, action: canvas::PreviewAction::Batch(moves) },
-        ].map(|command| Request::Canvas(canvas::CanvasRequest {
-            session_id: None, viewport: None, board_size: None, board_font: None,
-            project: ".".into(), folder: String::new(), canvas: None, revision: None, command,
-        }));
-        assert_eq!(moves.each_ref().map(Request::version), [51, 51]);
-        let grouping = Request::Canvas(canvas::CanvasRequest {
-            session_id: None, viewport: None, board_size: None, board_font: None,
-            project: ".".into(), folder: String::new(), canvas: None, revision: None,
-            command: canvas::CanvasCommand::Layer(canvas::LayerAction::Group { ids: vec!["a".into(), "b".into()] }),
-        });
+        assert_eq!(canvas(canvas::CanvasCommand::Create).version(), 23);
+        assert_eq!(canvas(canvas::CanvasCommand::Rename { name: "Home".into() }).version(), 32);
+        let design = canvas(canvas::CanvasCommand::Tools { name: None });
         let newest = old
             .iter()
             .chain(&drafts)
@@ -2288,10 +2109,9 @@ mod tests {
             .chain([&Request::Task(TaskRequest::Status { task_id: "task".into() })])
             .chain([&Request::Recovery(RecoveryRequest::List { session_id: None })])
             .chain([&Request::SendMessage(SendMessage { durable: true, request_id: Some("durable".into()), ..Default::default() })])
-            .chain([&preview, &svg, &vector, &measure, &react, &generate, &saved_duplicate, &info, &page_icon, &html, &lookup, &styles, &threads, &screenshot, &persist])
+            .chain([&design])
             .chain([&Request::Discover(DiscoveryRequest::Harnesses)])
             .chain([&Request::Automation(AutomationRequest::List)])
-            .chain([&replace, &rename, &preview_token])
             .chain([&Request::Video(VideoRequest::Save { path: "/tmp/a.mp4".into(), session_id: None })])
             .chain([&Request::Board(BoardRequest { session_id: None, action: BoardAction::Whoami })])
             .chain([&Request::Board(BoardRequest {
@@ -2313,9 +2133,6 @@ mod tests {
             .chain([&Request::CreateSession(CreateSession { permission_mode: Some("plan".into()), ..Default::default() })])
             .chain([&Request::Simulator(SimulatorRequest { session_id: "s".into(), action: SimulatorAction::Open })])
             .chain([&Request::Routine(RoutineRequest { session_id: None, atom: None, action: RoutineAction::List })])
-            .chain([&scoped_read, &grouping])
-            .chain(&batches)
-            .chain(&moves)
             .chain([&Request::Artifact(ArtifactRequest::Preview { html: String::new(), width: 720, dark: false })])
             .map(Request::version)
             .max();
@@ -2324,38 +2141,17 @@ mod tests {
     }
 
     #[test]
-    fn a_plain_canvas_read_keeps_the_shape_older_servers_parse() {
-        use canvas::{CanvasCommand, ReadOptions};
-        let plain = serde_json::to_value(CanvasCommand::Read(ReadOptions::default())).unwrap();
-        assert_eq!(plain, serde_json::json!({"group": "read", "args": null}));
-        // What every CLI before v47 sent.
-        let old: CanvasCommand = serde_json::from_str(r#"{"group":"read"}"#).unwrap();
-        assert!(matches!(old, CanvasCommand::Read(o) if o == ReadOptions::default()));
-        let scoped = CanvasCommand::Read(ReadOptions { page: Some("page-2".into()), no_images: true });
-        let wire = serde_json::to_string(&scoped).unwrap();
-        assert_eq!(wire, r#"{"group":"read","args":{"page":"page-2","no_images":true}}"#);
-        assert!(matches!(serde_json::from_str(&wire).unwrap(), CanvasCommand::Read(o) if o.page.as_deref() == Some("page-2") && o.no_images));
-
-        // The same shapes inside a preview, and on the two reads that ignore an absent flag.
-        let old: canvas::PreviewAction = serde_json::from_str(r#"{"op":"read"}"#).unwrap();
-        assert!(matches!(old, canvas::PreviewAction::Read(o) if o == ReadOptions::default()));
-        let old: canvas::EffectAction = serde_json::from_str(r#"{"op":"list","layer":"l"}"#).unwrap();
-        assert_eq!(serde_json::to_string(&old).unwrap(), r#"{"op":"list","layer":"l"}"#);
-        let version = |command| Request::Canvas(canvas::CanvasRequest {
-            session_id: None, viewport: None, board_size: None, board_font: None,
-            project: ".".into(), folder: String::new(), canvas: None, revision: None, command,
-        }).version();
-        let preview = |action| CanvasCommand::Preview { session: None, action };
-        let lean = ReadOptions { page: None, no_images: true };
-        assert_eq!(version(CanvasCommand::Effect(old.clone())), 23);
-        assert_eq!(version(preview(canvas::PreviewAction::Read(ReadOptions::default()))), 24);
-        for command in [
-            preview(canvas::PreviewAction::Read(lean)),
-            CanvasCommand::Effect(canvas::EffectAction::List { layer: "l".into(), no_images: true }),
-            preview(canvas::PreviewAction::Effect(canvas::EffectAction::List { layer: "l".into(), no_images: true })),
-        ] {
-            assert_eq!(version(command), 47);
-        }
+    fn a_design_tool_goes_out_whole_and_its_local_flags_stay_behind() {
+        use canvas::{CanvasCommand, CanvasRequest};
+        let command = CanvasCommand::Tool {
+            name: "writeHtml".into(), arguments: serde_json::json!({ "html": "<b>Hi</b>" }),
+            file: None, stdin: false, html: None, out: Some("a.png".into()),
+        };
+        let request = Request::Canvas(CanvasRequest { session_id: None, project: ".".into(), folder: String::new(), canvas: Some("Demo".into()), command });
+        let line = encode_line(&Envelope::new(request)).unwrap();
+        assert!(line.contains(r#""v":53"#) && line.contains(r#"{"group":"tool","args":{"name":"writeHtml","arguments":{"html":"<b>Hi</b>"}}}"#), "{line}");
+        let back: Envelope = serde_json::from_str(&line).unwrap();
+        assert!(matches!(back.request, Request::Canvas(CanvasRequest { command: CanvasCommand::Tool { out: None, .. }, .. })));
     }
 
     #[test]
@@ -2478,76 +2274,6 @@ mod tests {
         }
         let line = serde_json::to_value(Request::Board(BoardRequest { session_id: None, action: BoardAction::DeleteChannel { channel: "old".into() } })).unwrap();
         assert_eq!(line["action"], serde_json::json!({ "kind": "delete_channel", "channel": "old" }));
-    }
-
-    #[test]
-    fn canvas_html_requires_v31_for_jsx_and_large_markup_on_both_routes() {
-        use canvas::{CanvasCommand, CanvasRequest, LayerAction, PreviewAction};
-
-        let at_limit = format!("<p>{}</p>", "x".repeat((512 << 10) - 7));
-        let over_limit = format!("<p>{}</p>", "é".repeat(256 << 10));
-        for (markup, version) in [
-            ("<p> {\"Inbox\"}</p>", 31),
-            ("<p>\n\t{\"Inbox\"}</p>", 31),
-            ("<p id={\"title\"}>Inbox</p>", 31),
-            ("export default function App() { return <p>Inbox</p>; }", 31),
-            ("<p>Inbox</p>", 29),
-            (&at_limit, 29),
-            (&over_limit, 31),
-        ] {
-            let action = LayerAction::Html {
-                page: Some("page".into()), parent: None, markup: Some(markup.into()),
-                replace: None, file: None, stdin: None,
-            };
-            for command in [
-                CanvasCommand::Layer(action.clone()),
-                CanvasCommand::Preview { session: None, action: PreviewAction::Layer(action) },
-            ] {
-                let request = Request::Canvas(CanvasRequest {
-                    session_id: None, project: ".".into(), folder: String::new(), canvas: Some("demo".into()),
-                    revision: None, viewport: None, board_size: None, board_font: None, command,
-                });
-                assert_eq!(Envelope::new(request).v, version);
-            }
-        }
-    }
-
-    #[test]
-    fn styled_text_requires_its_protocol_on_every_route() {
-        use canvas::{CanvasCommand, CanvasRequest, LayerAction, PreviewAction};
-        let id = String::from("layer");
-        let text = |runs| LayerAction::Text { id: id.clone(), text: "Hello".into(), runs };
-        for (action, floor, preview_floor) in [
-            (text(None), 23, 24),
-            (LayerAction::StyledText { id: id.clone(), text: "Hello".into(), runs: "[]".into() }, 29, 29),
-            (text(Some("[]".into())), 29, 29),
-            (LayerAction::TextRange { id: id.clone(), start: 0, end: 5, style: "{}".into() }, 29, 29),
-            (LayerAction::Info { id: id.clone(), no_images: false }, 29, 29),
-            (LayerAction::Info { id: id.clone(), no_images: true }, 47, 47),
-            (LayerAction::Flip { id: id.clone(), direction: "horizontal".into() }, 26, 26),
-            (LayerAction::Order { id: id.clone(), to: Some("front".into()), before: None, after: None }, 49, 49),
-            (LayerAction::Group { ids: vec![id.clone(), "b".into()] }, 49, 49),
-            (LayerAction::Frame { ids: vec![id.clone(), "b".into()] }, 49, 49),
-            (LayerAction::Parent { id: id.clone(), parent: None, x: None, y: None }, 51, 51),
-            (LayerAction::Parent { id: id.clone(), parent: Some("b".into()), x: Some(1.), y: Some(2.) }, 51, 51),
-            (LayerAction::Remove { id: id.clone(), also: vec![] }, 23, 24),
-            (LayerAction::Remove { id: id.clone(), also: vec!["b".into()] }, 49, 49),
-            (LayerAction::Style { id: id.clone(), property: "width".into(), value: Some("1px".into()), pairs: vec![], also: vec![] }, 23, 24),
-            (LayerAction::Style { id: id.clone(), property: "width".into(), value: Some("1px".into()), pairs: vec![], also: vec!["b".into()] }, 49, 49),
-        ] {
-            for (command, version) in [
-                (CanvasCommand::Layer(action.clone()), floor),
-                (CanvasCommand::Preview { session: None, action: PreviewAction::Layer(action) }, preview_floor),
-            ] {
-                let local = Request::Canvas(CanvasRequest {
-                    session_id: None, project: ".".into(), folder: String::new(), canvas: Some("demo".into()),
-                    revision: None, viewport: None, board_size: None, board_font: None, command,
-                });
-                let remote = Request::OnMachine(OnMachine { machine: "vps".into(), request: Box::new(local.clone()) });
-                assert_eq!(Envelope::new(local).v, version);
-                assert_eq!(Envelope::new(remote).v, version);
-            }
-        }
     }
 
     /// A unit variant inside a flattened, internally tagged enum: the one shape

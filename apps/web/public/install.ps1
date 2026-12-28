@@ -65,6 +65,9 @@
                 if (!$entry -or !$entry.Length) { throw "The release is missing $name." }
                 [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $Stage $name))
             }
+            # Releases before the canvas editor do not carry it.
+            $entry = $archive.GetEntry('carbon-canvas.exe')
+            if ($entry) { [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $Stage 'carbon-canvas.exe')) }
         } finally { $archive.Dispose() }
         $version = $Tag.Substring(5)
         foreach ($binary in 'carbon','carbon-serve') {
@@ -78,7 +81,8 @@
         $saved = @()
         $placed = @()
         try {
-            foreach ($name in 'carbon-serve.exe','carbon.exe') {
+            foreach ($name in 'carbon-canvas.exe','carbon-serve.exe','carbon.exe') {
+                if (![IO.File]::Exists((Join-Path $Stage $name))) { continue }
                 $dest = Join-Path $dir $name
                 if ([IO.File]::Exists($dest)) {
                     [IO.File]::Move($dest, (Join-Path $Stage "$name.old"))
@@ -112,7 +116,7 @@
                 [IO.File]::WriteAllText((Join-Path $stage 'retired'), '')
                 Write-Output "Installed Carbon $tag in $dir."
             } finally {
-                foreach ($name in $asset, "$asset.sha256", 'carbon.exe', 'carbon-serve.exe') {
+                foreach ($name in $asset, "$asset.sha256", 'carbon.exe', 'carbon-serve.exe', 'carbon-canvas.exe') {
                     Remove-Item -LiteralPath (Join-Path $stage $name) -Force -ErrorAction SilentlyContinue
                 }
                 if (![IO.Directory]::GetFileSystemEntries($stage).Length) { [IO.Directory]::Delete($stage) }
@@ -126,6 +130,7 @@
             try {
                 [IO.File]::Delete((Join-Path $old 'carbon.exe.old'))
                 [IO.File]::Delete((Join-Path $old 'carbon-serve.exe.old'))
+                [IO.File]::Delete((Join-Path $old 'carbon-canvas.exe.old'))
                 [IO.File]::Delete((Join-Path $old 'retired'))
                 [IO.Directory]::Delete($old)
             } catch [IO.IOException] { continue } catch [UnauthorizedAccessException] { continue }

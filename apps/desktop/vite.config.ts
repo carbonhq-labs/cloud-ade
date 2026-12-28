@@ -1,4 +1,3 @@
-import { reactFrameRuntime } from "./scripts/reactFrameRuntime";
 import { execFileSync } from "node:child_process";
 import { cpSync, readdirSync, readFileSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
@@ -80,7 +79,7 @@ function testWorkers(): number {
 
 // https://vite.dev/config/
 export default defineConfig(async ({ command }) => ({
-  plugins: [react(), tailwindcss(), fileIcons(), reactFrameRuntime(), {
+  plugins: [react(), tailwindcss(), fileIcons(), {
     name: "carbon-slide-fonts",
     configResolved() {
       copyPreviewFonts({ outDir: url("./public/opf-fonts"), cwd: url(".") });

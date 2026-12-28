@@ -18,12 +18,28 @@ pub async fn handle_command() -> Option<Result<()>> {
     match std::env::args_os().nth(1)?.to_str()? {
         "--background" => Some(supervise(true).await),
         "--recover-server" => Some(supervise(false).await),
-        "--prepare-update" => Some(stop_server(true).await.map(|_| ())),
+        "--prepare-update" => Some(match stop_server(true).await {
+            Ok(_) => canvas_editor_gone().await,
+            Err(e) => Err(e),
+        }),
         "--stop-server" => Some(stop().await),
         "--install-cli" => Some(crate::cli::configure(true)),
         "--uninstall-cli" => Some(crate::cli::configure(false)),
         _ => None,
     }
+}
+
+/// The canvas editor outlives its server while it saves, and Windows won't replace a running program.
+async fn canvas_editor_gone() -> Result<()> {
+    let editor = std::env::current_exe()?.with_file_name("carbon-canvas.exe");
+    for _ in 0..200 {
+        match OpenOptions::new().append(true).open(&editor) {
+            Ok(_) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(_) => sleep(Duration::from_millis(100)).await,
+        }
+    }
+    bail!("Carbon's canvas editor is still saving")
 }
 
 fn acquire(home: &Path, name: &str) -> Result<Option<File>> {

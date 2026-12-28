@@ -1,6 +1,7 @@
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { AppWindow, ChevronRight } from "lucide-react";
 
+import CanvasThumbnail from "@/components/canvases/CanvasThumbnail";
 import EventRow from "@/components/chat/EventRow";
 import { PenNib2Outline18 } from "@/components/icons/nucleo";
 import { useChatSession, useSessionPath } from "@/hooks/useChatSession";
@@ -10,8 +11,6 @@ import type { ToolGroup } from "@/lib/transcript";
 import { fileSrc } from "@/lib/transport";
 import { cn } from "@/lib/utils";
 import type { FileEdit, ToolResult } from "@/types/events";
-
-const CanvasThumbnail = lazy(() => import("@/components/canvases/sdk/CanvasThumbnail"));
 
 /// A turn's `carbon browser` calls, or its calls on one canvas, drawn as the
 /// page the agent is working on (CBN-337): what it is doing, where, and the
@@ -76,9 +75,7 @@ export default function SurfaceCard({
         folded ? "h-full" : "aspect-[1.75] rounded-lg border border-hairline",
       )}
     >
-      <Suspense fallback={glyph}>
-        <CanvasThumbnail file={canvas} archived={canvas.archived} modified={view.revision} />
-      </Suspense>
+      <CanvasThumbnail file={canvas} archived={canvas.archived} modified={view.revision} />
     </span>
   ) : folded ? glyph : null;
 

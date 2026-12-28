@@ -18,7 +18,7 @@ import ReactDOM from "react-dom/client";
 import "streamdown/styles.css";
 import { setSessions } from "@/lib/sessionStore";
 import { canvas, welcomeFrame, chatEvent, chatHistory, chats, layoutChat, reportChats, completed, prompt, type Chat } from "./threadChats";
-import { welcomeImage, welcomeDocument } from "./threadWelcome";
+import { welcomeImage } from "./threadWelcome";
 import { browserCommand } from "./threadBrowser";
 import { terminalCommand } from "./threadTerminal";
 import { branchPulls, documentCommand, repoCommand, workspace, workspacePulls } from "./threadWorkspace";
@@ -39,7 +39,6 @@ const projects: (Project & { code: string })[] = ["ade", "carbon-web", "forge"].
 }));
 const minutesAgo = [0, 3, 7, 12, 35, 68, 156, 240, 410];
 const workspaces = new Map<string, ReturnType<typeof workspace>>();
-let savedCanvas: string | undefined;
 const logs = new Map<string, AgentEvent[]>();
 function thread(title: string, project: Project, harness: Harness, i: number, sessionId: string = crypto.randomUUID(),
   sample?: { chat: Chat; age: number }): SessionIndexItem {
@@ -274,10 +273,8 @@ function answer(cmd: string, args: Record<string, unknown>, server = "local"): u
       issue.state = issue.states.find(s => s.id === args.stateId) ?? issue.state;
       if (args.priority) issue.priority = args.priority as typeof issue.priority;
       return issue;
-    case "read_canvas_document": return savedCanvas ??= JSON.stringify(welcomeDocument());
-    case "save_canvas_document":
-      savedCanvas = String(args.content);
-      return null;
+    case "canvas_open": throw "This page has no canvas engine.";
+    case "canvas_thumbnail": return welcomeImage;
     case "list_local_servers": return [{ port: 5173, process: "vite", mine: true, share: null }];
     case "context_breakdown": return { usedTokens: 12400, maxTokens: 200000, categories: [
       { id: "system", name: "Instructions", kind: "used", tokens: 3600 },

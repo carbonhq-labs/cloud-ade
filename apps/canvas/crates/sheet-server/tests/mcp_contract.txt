@@ -1,0 +1,107 @@
+# Public MCP signatures. Each section gives the tool name and access hints.
+# ? marks an optional flat field; a standalone tool repeats its name as its operation.
+
+[context] readOnlyHint
+listDesigns(name?)
+getSelection(compact?,cursor?,designId?,limit?,maxBytes?,strict?)
+listPages(designId)
+listAgents(designId)
+listShares(designId?)
+
+[inspect] readOnlyHint
+getTreeSummary(cursor?,depth?,designId,field?,limit?,maxBytes?,pageId?,property?,query?,rootId?)
+getWebDocument(cursor?,designId,fields?,ifChangedSince?,limit?,maxBytes?,nodeIds?,nodesOnly?,rootId?)
+getWebHTML(designId,maxBytes?,rootId?)
+getWebCSS(designId,maxBytes?,rootId?)
+getComputedStyles(designId,includeSources?,nodeIds,partial?)
+listVariables(designId)
+getPlayState(designId)
+getPlayUrl(compare?,designId,device?,rootId)
+
+[catalog] readOnlyHint
+listFramePresets(group?)
+listIconLibraries()
+searchIcons(library?,limit?,query?,variant?)
+previewIcons(icons,size?)
+listShaders(compact?,shader?)
+listAssets(designId?)
+listUiKits(component?,find?,kit?)
+checkFonts(families,sample?,style?,weight?)
+listComponents(designId)
+getComponent(componentId?,designId,format?,includeCode?,instanceId?)
+previewComponentSync(code,componentId?,designId,includeSlots?,instanceId?,proposedDefinition?,scope,usageCode?,variantName?,variantValue?)
+
+[review] readOnlyHint
+listComments(agent?,author?,designId,includeHtml?,nodeId?,pageId?,status?)
+waitForComments(agent?,author?,designId,includeImage?,nodeId?,pageId?,timeoutMs?)
+getCommentContext(attachmentId?,commentId?,designId,includeActivity?,includeImage?,threadId?)
+
+[getWebScreenshot] readOnlyHint
+getWebScreenshot(designId,maxPixels?,pixelRatio?,previewScale?,region?,rootId?,width?)
+
+[exportCode] readOnlyHint
+exportCode(designId,format?,fullCss?,language?,path?,rootId?)
+
+[design]
+createDesign(name,project?)
+renameDesign(designId,name)
+createPage(background?,designId,height?,name?,open?,width?)
+createFrame(designId,height?,left?,name?,pageId?,preset?,statusBar?,top?,width?)
+createHandOffLink(designId)
+shareDesign(designId)
+finishWork(designId)
+
+[writeHtml]
+writeHtml(cssScope?,designId,expectedRevision?,html,idempotencyKey?,label?,pageId?,parentId?,preview?,replaceId?)
+
+[setText]
+setText(designId,expectedRevision?,idempotencyKey?,nodeId,text)
+
+[edit]
+editLayer(action,designId,expectedRevision,idempotencyKey?,mapIds?,nodeId,position?,targetId?)
+styleTextRange(color?,designId,end,expectedRevision,fontWeight?,idempotencyKey,nodeId,start)
+applyWebTransaction(checkOverflowIn?,designId,dryRun?,expectedRevision,transaction,verbose?)
+setVariables(changedOnly?,deleteModes?,designId,modes?,rename?,variables?)
+setInteractions(designId,expectedRevision?,interactions,nodeId)
+styleIcon(color?,designId,nodeId,size?,strokeWidth?,variant?)
+styleShader(designId,height?,nodeId,params?,width?)
+
+[insert]
+insertIcon(color?,designId,library,name,pageId?,parentId?,size?,strokeWidth?,variant?)
+insertThree(code,designId,expectedRevision?,height?,idempotencyKey?,left?,name?,pageId?,parentId?,replaceId?,top?,width?)
+insertShader(designId,height?,left?,pageId?,params?,parentId?,shader,top?,width?)
+insertSvg(color?,designId,left?,name?,pageId?,parentId?,size?,svg,top?)
+captureWebsite(designId,expectedRevision?,fullPage?,height?,pageId?,replaceId?,url,waitMs?,width?)
+addUiKit(registry)
+insertUiKit(code?,component?,designId,example?,expectedRevision?,idempotencyKey?,kit?,left?,open?,pageId?,parentId?,preview?,props?,top?,width?)
+
+[comment]
+createComment(anchor?,body,designId,markup?,nodeId?)
+replyToComment(body,commentId,designId)
+editCommentMessage(body,commentId,designId,messageId)
+reactToComment(agree?,commentId,designId,messageId)
+claimComment(commentId?,commentIds?,designId)
+resolveComment(commentId,designId,resolved?,transactionIds?)
+
+[sync]
+importComponent(baseRevision?,code,componentId?,confirmed?,css?,defaults?,dependencies?,designId,expectedRevision,options?,path?,repository?,reviewedBaseline?,symbol)
+linkComponentUsage(baseRevision?,code?,confirmed?,designId,expectedRevision,instanceId,key?,owner?,path?,tag?,unlink?)
+confirmComponentSync(appliedFiles,code,componentId?,confirmed,designId,expectedRevision,includeSlots?,instanceId?,previewId,proposedDefinition?,scope,usageCode?,variantName?,variantValue?)
+
+[deleteDesign] destructiveHint
+deleteDesign(confirmed,designId)
+
+[resetInstance] destructiveHint
+resetInstance(confirmed?,designId,dryRun?,expectedRevision,instanceId,slot?)
+
+[exportDesign] destructiveHint
+exportDesign(confirmed?,designId,embedFonts?,format,fullCss?,path?,pixelRatio?,rootId?,rootIds?,styling?,width?)
+
+[stopSharing] destructiveHint
+stopSharing(confirmed,designId)
+
+[replaceIcon] destructiveHint
+replaceIcon(confirmed,designId,expectedRevision,library,name,nodeId,variant?)
+
+[uploadAsset]
+uploadAsset(data,designId,idempotencyKey?,name)

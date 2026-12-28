@@ -46,7 +46,7 @@ runs:
           echo 'paths<<EOF'
           printf '%s\n' '~/.cargo/registry/index' '~/.cargo/registry/cache' \
             '~/.cargo/registry/src' '~/.cargo/git/db' '~/.cache/cef' \
-            'apps/desktop/src-tauri/target'
+            'apps/desktop/src-tauri/target' 'apps/canvas/target' 'apps/canvas/.rune'
           echo 'EOF'
         } >> "$GITHUB_OUTPUT"
 
@@ -60,7 +60,7 @@ runs:
       uses: actions/cache/restore@v4
       with:
         path: ${{ steps.paths.outputs.paths }}
-        key: darwin-arm64-cargo-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+        key: darwin-arm64-cargo-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock', 'apps/canvas/Cargo.lock') }}
         restore-keys: darwin-arm64-cargo-${{ steps.rust.outputs.cachekey }}-
 
     - shell: bash

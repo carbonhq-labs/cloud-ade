@@ -192,7 +192,7 @@ if ($refused -notcontains 'The Windows installer transfer was incomplete.') {
 }
 $null = Invoke-SSHScript "`$expected = '$hash'; $receiver" $installer[0].FullName
 try {
-    foreach ($file in @('carbon-helper.exe', 'CarbonDesktop.exe', 'bin/carbon.exe', 'bin/carbon-serve.exe')) {
+    foreach ($file in @('carbon-helper.exe', 'CarbonDesktop.exe', 'carbon-canvas.exe', 'bin/carbon.exe', 'bin/carbon-serve.exe')) {
         if (!(Test-Path (Join-Path $install $file))) { throw "Missing $file" }
     }
     $config = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json

@@ -1,0 +1,22 @@
+[package]
+name = "sheet-db"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+base64 = "0.22"
+sheet-model = { workspace = true }
+rusqlite = { workspace = true }
+sha2 = "0.10"
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = "3"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# Gives SQLite the page's clock and random numbers.
+sqlite-wasm-rs = { version = "0.7", features = ["wasm-bindgen"] }
+web-time = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+sheet-appkit = { workspace = true }

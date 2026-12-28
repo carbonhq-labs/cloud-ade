@@ -68,4 +68,4 @@ class LinuxPackagingTest(unittest.TestCase):
             overlay = json.loads((root / "src-tauri/tauri.cli.conf.json").read_text())
             self.assertEqual(overlay["version"], "1.2.3")
             self.assertEqual(overlay["bundle"]["linux"]["rpm"]["release"], "0.beta.4")
-            self.assertEqual(overlay["bundle"]["externalBin"], ["target/cli/carbon-cli"])
+            self.assertEqual(overlay["bundle"]["externalBin"], ["target/cli/carbon-cli", "target/cli/carbon-canvas"])

@@ -1,163 +1,42 @@
+/* The app's sidebar colour, which `canvasLook` gives the editor's panels too. */
 .ce-editor {
-  display: flex;
-  flex: 1;
-  position: relative;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  outline: none;
-  font-size: var(--text-ui, 13px);
-  color: var(--foreground);
-  container-type: inline-size;
+  /* `solid` in Sheet's theme.rs: what floats over the board. */
+  --ce-float:
+    0 0 0 1px light-dark(rgb(0 0 0 / 7%), rgb(255 255 255 / 8%)),
+    inset 0 1px light-dark(rgb(255 255 255 / 70%), rgb(255 255 255 / 6%)),
+    0 1px 2px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 40%)),
+    0 10px 28px -8px light-dark(rgb(0 0 0 / 16%), rgb(0 0 0 / 55%));
+  /* `gloss` there: the tool in hand, and Send. */
+  --ce-gloss: linear-gradient(color-mix(in srgb, var(--button-primary), white 10%), color-mix(in srgb, var(--button-primary), white 1.2%) 18%, var(--button-primary) 44%, color-mix(in srgb, var(--button-primary), black 18%));
+  --ce-gloss-edge:
+    inset 0 1px rgb(255 255 255 / 46%),
+    inset 0 -1px rgb(0 0 0 / 24%),
+    inset 0 0 0 1px rgb(255 255 255 / 9%),
+    0 1px 2px light-dark(rgb(0 0 0 / 12%), rgb(0 0 0 / 32%)),
+    0 2px 6px -1px color-mix(in srgb, var(--button-primary) 32%, transparent);
+  background:
+    linear-gradient(color-mix(in srgb, var(--surface-frame) 50%, transparent) 0 0),
+    linear-gradient(var(--surface-sheet) 0 0),
+    var(--background);
 }
-.ce-row > span{
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+
+/* Most canvases are here before it could be read. */
+.ce-opening { animation: ce-opening 200ms 400ms both; }
+@keyframes ce-opening { from { opacity: 0; } }
+
+.ce-composer-place { container-type: size; }
+/* On a board too narrow for the open card beside the tool bar, the folded button still fits there. */
+@container (min-width: 366px) {
+  .ce-composer-place:not([data-beside]) > .ce-composer { --ce-drop: 58px; }
 }
-.ce-heading strong,
-.ce-section h3 {
-  font-weight: 550;
-}
-.ce-row svg {
-  flex-shrink: 0;
-  color: var(--muted-foreground);
-}
-.ce-tabs {
-  margin: 12px 10px 4px;
-}
-.ce-tabs,
-.ce-tabs > span,
-.ce-tabs > button {
-  border-radius: var(--radius-md);
-}
-.ce-scroll {
-  min-height: 0;
-  overflow: auto;
-  scrollbar-width: thin;
-}
-.ce-heading,
-.ce-notice {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.ce-heading {
-  min-height: 32px;
-  padding: 3px 10px;
-}
-.ce-heading > :first-child{
-  flex: 1;
-}
-.ce-group summary {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  text-align: left;
-}
-.ce-pages {
-  padding: 0 0 6px;
-  border-bottom: 1px solid var(--hairline);
-  margin-bottom: 5px;
-}
-.ce-row{
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-.ce-row{
-  gap: 7px;
-  text-align: left;
-  width: 100%;
-  min-height: 28px;
-}
-.ce-row {
-  padding: 2px 12px 2px 20px;
-}
-.ce-pages > .ce-row {
-  display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) 24px;
-  column-gap: 7px;
-  padding-inline: 10px;
-}
-.ce-pages > .ce-row svg {
-  justify-self: center;
-}
-.ce-row > span {
-  flex: 1;
-}
-.ce-row small{
-  color: var(--muted-foreground);
-  font-size: 11px;
-}
-.ce-row:hover{
-  background: var(--sidebar-accent);
-}
-.ce-row[aria-pressed="true"],
-.ce-icon[aria-pressed="true"] {
-  background: var(--surface-thumb);
-  color: var(--foreground);
-}
-.ce-group summary,
-.ce-section summary {
-  cursor: pointer;
-  color: var(--muted-foreground);
-}
-.ce-group summary {
-  padding: 6px 10px;
-}
-.ce-group:not([open]) summary svg {
-  transform: rotate(-90deg);
-}
-.ce-group {
-  border-top: 1px solid var(--hairline);
-}
-.ce-group summary::-webkit-details-marker {
-  display: none;
-}
-.ce-empty {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: safe center;
-  gap: 7px;
-  padding: 18px;
-  text-align: center;
-  border-top: 1px solid var(--hairline);
-}
-.ce-empty > svg {
-  color: var(--muted-foreground);
-  opacity: 0.65;
-  margin-bottom: 6px;
-}
-.ce-empty h3 {
-  font-weight: 550;
-  font-size: 15px;
-}
-.ce-empty p {
-  max-width: 20ch;
-  color: var(--muted-foreground);
-  margin-bottom: 5px;
-}
-.ce-stage {
-  position: relative;
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  container: ce-stage / inline-size;
-}
-.ce-palette-track {
-  flex: 1 0 auto;
-  min-width: 0;
-}
+
+/* The floating composer places itself at a corner everywhere else. Here the editor places it. */
 .ce-composer {
   display: flex;
   justify-content: flex-end;
-  min-height: 0;
   min-width: 0;
+  min-height: 0;
+  max-height: 100%;
 }
 .ce-composer > :is(section, button) {
   position: relative;
@@ -165,180 +44,119 @@
   max-height: 100%;
   pointer-events: auto;
 }
-.ce-composer [data-composer-toolbar] { flex-wrap: wrap; }
 .ce-composer > section > :last-child {
   min-height: 0;
   flex-shrink: 1;
 }
-.ce-icon {
-  width: 24px;
-  height: 24px;
-  display: inline-grid;
-  place-items: center;
-  flex-shrink: 0;
-  border-radius: var(--radius-md);
-  color: var(--muted-foreground);
-  cursor: pointer;
-}
-.ce-icon svg {
-  width: 15px;
-  height: 15px;
-  stroke-width: 1.65;
-}
-.ce-icon:hover{
-  background: var(--sidebar-accent);
+
+/* The editor's own button chip (`chip_shell` and `rim` in Sheet), for its File button in the app's rail. */
+.ce-chip {
+  border-radius: 10px;
   color: var(--foreground);
+  border: 0;
+  background:
+    linear-gradient(light-dark(rgb(255 255 255 / 55%), rgb(255 255 255 / 10%)), var(--ce-chip-fill)),
+    var(--ce-chip-fill);
+  --ce-chip-fill: light-dark(rgb(255 255 255 / 34%), rgb(255 255 255 / 6.5%));
+  transition: filter 0.15s, scale 0.15s;
 }
-.ce-icon:disabled {
-  opacity: 0.4;
-  cursor: default;
+.ce-chip:not(:focus-visible) {
+  box-shadow:
+    inset 0 1px light-dark(#fff, rgb(255 255 255 / 9%)),
+    inset 0 -1px light-dark(rgb(0 0 0 / 5%), transparent),
+    inset 0 0 0 1px light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 7%)),
+    0 1px 2px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 35%));
 }
-.ce-section {
-  display: grid;
-  gap: 7px;
-  padding: 11px 12px;
-  border-bottom: 1px solid var(--hairline);
+.ce-chip:is(:hover, [aria-expanded="true"]) { filter: brightness(1.15); }
+[data-mode="light"] .ce-chip:is(:hover, [aria-expanded="true"]) { filter: brightness(0.98); }
+.ce-chip:active { scale: 0.97; }
+
+.ce-status-dot { background: var(--muted-foreground); }
+.ce-status-dot[data-tone="good"] { background: light-dark(#16a34a, #4ade80); }
+.ce-status-dot[data-tone="bad"] { background: var(--destructive); }
+
+/* The editor's own menu (`surface` and `item_row` in Sheet's menu.rs), so File matches its right-click menu. Solid, where that one is glass. */
+.ce-menu {
+  padding: 6px;
+  border: 0.5px solid light-dark(rgb(0 0 0 / 11%), rgb(255 255 255 / 14%));
+  border-radius: 15px;
+  background: var(--surface-card);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow:
+    inset 0 1px light-dark(rgb(255 255 255 / 70%), rgb(255 255 255 / 6%)),
+    0 1px 2px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 40%)),
+    0 10px 28px -8px light-dark(rgb(0 0 0 / 16%), rgb(0 0 0 / 55%));
 }
-.ce-section > .ce-heading {
-  min-height: 20px;
-  padding: 0;
+[data-mode="light"] .ce-menu { --ce-menu-hover: 6%; }
+.ce-menu [data-slot="dropdown-menu-item"] {
+  height: 30px;
+  gap: 9px;
+  padding: 0 9px;
+  border-radius: 9px;
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 475;
 }
-.ce-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 5px;
+.ce-menu [data-slot="dropdown-menu-item"][data-highlighted] { background: color-mix(in srgb, var(--foreground) var(--ce-menu-hover, 9%), transparent); }
+.ce-menu [data-slot="dropdown-menu-item"] > svg { color: var(--foreground); opacity: 0.76; }
+.ce-menu [data-slot="dropdown-menu-separator"] { margin: 4px 9px; background: color-mix(in srgb, var(--foreground) 8%, transparent); }
+.ce-menu .ce-menu-keys { margin-left: auto; padding-left: 24px; color: color-mix(in srgb, var(--foreground) 64%, transparent); font-size: 12px; font-weight: 400; }
+
+/* The chat over the board wears the editor's floating bar: `solid`, `tool` and `gloss` in Sheet's theme.rs and widgets.rs. */
+.ce-composer > :is(section, button) {
+  border: 0;
+  background: var(--surface-card);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
-.ce-field {
+.ce-composer > :is(section, button:not(:focus-visible)) {
+  box-shadow: var(--ce-float);
+}
+.ce-composer > section { border-radius: 24px; }
+/* As tall as the bar it folds in beside. */
+.ce-composer > button { width: 48px; height: 48px; padding: 6px; }
+.ce-composer:has(> button) { transform: translateY(var(--ce-drop, 0px)); }
+/* Holds the text to the bottom while the card above it opens and closes. */
+.ce-composer > section > :last-child { margin-top: auto; }
+
+.ce-composer .ce-composer-head {
+  height: 44px;
+  padding: 4px 8px 0 16px;
+  & > button.absolute { border-radius: 24px 24px 0 0; }
+  & button:not(.absolute) { border-radius: 9999px; color: var(--foreground); }
+  /* Folded, the card is one surface, as the bar is. */
+  &:has(> button[aria-expanded="false"]) + div { border-top-color: transparent; }
+}
+.ce-composer .composer-input-row { padding: 4px 16px 6px; }
+.ce-composer .composer-input-row .composer-text > * { padding-inline: 0; }
+
+/* The row of round 36px tools, 6px inside the card, so its ends run with the card's corners. */
+.ce-composer :has(> [data-composer-actions]) {
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 27px;
-  min-width: 0;
-  padding: 2px 6px;
-  border-radius: var(--radius-md);
-  background: var(--muted);
-  color: var(--muted-foreground);
-  font-size: 12px;
+  gap: 2px;
+  padding: 0 6px 6px;
+  & > :not([data-composer-actions]) { flex: 1; min-width: 0; }
 }
-.ce-field > span {
-  flex-shrink: 0;
+.ce-composer [data-composer-toolbar] { flex-wrap: wrap; padding: 0; }
+.ce-composer :is([data-composer-toolbar], [data-composer-actions]) button {
+  height: 36px;
+  border-radius: 9999px;
 }
-.ce-field-icon {
-  display: grid;
-  place-items: center;
-  width: 14px;
-  font-size: 11px;
-}
-.ce-field:has(.ce-field-icon) { gap: 4px; min-height: 28px; }
-.ce-field:has(.ce-field-icon) input { font-variant-numeric: tabular-nums; }
-.ce-oblique { transform: skew(-15deg); }
-.ce-field input:not([type="color"]) {
-  min-width: 0;
-  width: 100%;
-  flex: 1;
-  background: transparent;
-  color: var(--foreground);
-  outline: none;
-}
-.ce-field:not(:has(> [data-slot="select-field-trigger"]:focus)):focus-within,
-.ce-search:focus-visible,
-.ce-section textarea:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -1px;
-}
-.ce-chip,
-.ce-swatch {
-  width: 15px;
-  height: 15px;
-  border-radius: 3px;
-  border: 1px solid var(--hairline);
-  flex-shrink: 0;
-}
-.ce-swatch,
-.ce-file {
-  position: relative;
-  display: inline-grid;
-  place-items: center;
-  overflow: hidden;
-}
-.ce-swatch input,
-.ce-file input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
-.ce-section textarea,
-.ce-search,
-.ce-file {
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-md);
-  background: var(--surface-well);
-  padding: 5px 7px;
-}
-.ce-section textarea {
-  resize: vertical;
-  min-height: 48px;
-}
-.ce-search {
-  margin: 5px 9px;
-  width: calc(100% - 18px);
-}
-.ce-notice {
-  flex-wrap: wrap;
-  padding: 6px 10px;
-  font-size: 12px;
-}
-.ce-popover {
-  z-index: 60;
-  width: min(280px, 90vw);
-  display: grid;
-  gap: 7px;
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--popover);
-  color: var(--popover-foreground);
-  box-shadow: var(--shadow-card);
-  font-size: 13px;
-}
-.ce-popover .ce-heading {
-  padding: 0;
-}
-.ce-preview {
-  display: grid;
-  place-items: center;
-  height: 95px;
-  font-size: 27px;
-  color: var(--muted-foreground);
-  background: var(--muted);
-  border-radius: var(--radius-md);
-}
-@container (max-width:750px) {
-  .ce-section {
-    padding: 8px;
+/* Only what is quiet elsewhere: Full access keeps its warning colour. */
+.ce-composer :is([data-composer-toolbar], [data-composer-actions]) button.text-muted-foreground { color: var(--foreground); }
+.ce-composer :is([data-composer-toolbar], [data-composer-actions]) button[data-size="icon-sm"] { width: 36px; }
+.ce-composer [data-composer-actions] { gap: 2px; }
+.ce-composer [data-composer-actions] button:is([aria-label^="Send"], [aria-label="Stop"]) {
+  color: var(--button-primary-foreground);
+  background: var(--ce-gloss);
+  box-shadow: var(--ce-gloss-edge);
+  &:hover { filter: brightness(1.04); }
+  &:active { scale: 0.9; }
+  &:disabled {
+    color: var(--muted-foreground);
+    background: color-mix(in srgb, var(--foreground) 6%, transparent);
+    box-shadow: none;
   }
 }
-@container (max-width:510px) {
-  .ce-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.ce-vector-anchor:hover { fill: #bad6ff; }
-.ce-vector-segment:hover { stroke: #498bff44; cursor: copy; }
-
-.ce-page-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: left;
-  touch-action: none;
-  user-select: none;
-}
-.ce-page-divider { padding: 6px 10px; }
-.ce-page-divider hr { border: 0; border-top: 1px solid var(--hairline); }
-.ce-pages [data-edge="before"] { box-shadow: inset 0 2px var(--foreground); }
-.ce-pages [data-edge="after"] { box-shadow: inset 0 -2px var(--foreground); }

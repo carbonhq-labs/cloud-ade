@@ -80,7 +80,7 @@ export function BoardTools({
   } else if (active && view === "browser") {
     body = <Suspense fallback={null}><BrowserPane sessionId={BOARD_TOOL_ROW} active mode="full" /></Suspense>;
   } else if (active && view === "design") {
-    body = <CanvasLibrary library={library} projects={projects} collapsed controlsOpen={false} visible
+    body = <CanvasLibrary library={library} projects={projects} collapsed visible
       onAttach={onAttach} onSidebarWidth={noop} />;
   }
 

@@ -511,11 +511,6 @@ pub async fn publish_status(session_id: &str, status: SessionStatus, app: &Sink)
     if let Err(e) = app.emit("session_status", &event) {
         eprintln!("[status emit err] {e}");
     }
-    // Again, after the turn's end already did: a canvas command that began in between still read
-    // the session as running, and nothing else would release its draft.
-    if status != SessionStatus::InProgress {
-        crate::canvas_commands::rest_previews(session_id).await;
-    }
 }
 
 /// How long Stop waits for Claude Code's own `result` before closing the turn
@@ -625,7 +620,6 @@ pub async fn settle_dead_child(
     // Before the slot is looked at: a creation stores the child, then reads this,
     // so one of the two always sees the other.
     status.lock().await.gone = Some(why.to_string());
-    crate::canvas_drafting::child_gone(session_id, Arc::as_ptr(status) as usize);
     let slot = manager().existing(session_id).await;
     let mut guard = match &slot {
         Some(slot) => Some(slot.lock().await),
@@ -638,7 +632,6 @@ pub async fn settle_dead_child(
     if replaced {
         return;
     }
-    crate::canvas_commands::rest_previews(session_id).await;
 
     let item = match get_session_index_item(session_id).await {
         Ok(Some(item)) => item,
@@ -2764,7 +2757,6 @@ impl SessionManager {
         crate::headless::close_session(session_id);
         crate::share::close_session(session_id);
         crate::simulator::forget(session_id);
-        crate::canvas_commands::rest_previews(session_id).await;
         // Settled is done with, so its tabs and history go too. The app's
         // logins are every session's and stay. Both, whichever browser made one.
         #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux", windows)))]
@@ -2850,8 +2842,6 @@ impl SessionManager {
                 return Err(e);
             }
         };
-        // As `publish_status` does, for a command that read the row just before it went.
-        crate::canvas_commands::rest_previews(session_id).await;
         let deleted = session_id.to_owned();
         let closed = crate::terminal::close(move |tab| tab.session == deleted).await;
         // After the terminals, which may sit in the tree. The removal drops the
@@ -3276,9 +3266,6 @@ impl Session {
         // After the write: a prompt that never reached the child starts
         // nothing, and the command's error is what the frontend acts on.
         let mut next = self.status.lock().await.on_send();
-        if next.is_some() {
-            crate::canvas_commands::prompted(&self.id);
-        }
 
         // A prompt pi handled itself starts no run, so nothing will ever close
         // the turn the send just opened — and the composer, already busy
@@ -3287,7 +3274,6 @@ impl Session {
         // the baseline: nothing ran, so the changes panel reads the turn as
         // having changed nothing rather than diffing it against "now".
         if !runs {
-            crate::canvas_commands::rest_previews(&self.id).await;
             let closed = AgentEvent::mint(
                 self.id.clone(),
                 self.harness,
@@ -4210,8 +4196,7 @@ async fn deliver_prompt(
     let sent = match canvas_target {
         Some(target) => format!(
             "{sent}\n\nCarbon canvas target: {target}. Use `carbon canvas` with these --project, --folder and --canvas values. \
-            Before editing, read `carbon canvas guide` once per session and follow it. \
-            If the guide is unavailable, build editable layers with `preview layer` and `preview effect`, then `preview save` or `preview cancel`."
+            Before editing, read `carbon canvas guide` once per session and follow it."
         ),
         None => sent,
     };
@@ -4456,7 +4441,6 @@ enum Tracking {
 
 /// [`ingest`], for a caller that may already have moved the tracker itself.
 async fn ingest_event(ctx: &Ingest<'_>, mut agent_event: AgentEvent, app: &Sink, tracking: Tracking) {
-    crate::canvas_drafting::observe(&agent_event, Arc::as_ptr(ctx.status) as usize);
     // Filled here rather than in the mapper because only the session layer
     // knows the cwd. Freezing the tree id onto the closing event is what
     // stops an idle session's diff from absorbing everything that later
@@ -4464,9 +4448,6 @@ async fn ingest_event(ctx: &Ingest<'_>, mut agent_event: AgentEvent, app: &Sink,
     // subagent's writes land after this, but its report-back turn closes
     // with its own, fresher snapshot.
     if let AgentEventPayload::TurnCompleted { ref mut head, .. } = agent_event.payload {
-        if agent_event.subagent.is_none() {
-            crate::canvas_commands::rest_previews(ctx.session_id).await;
-        }
         *head = crate::git::snapshot_tree(ctx.session_cwd).await;
         crate::simulator::turn_ended(ctx.session_id, head.clone());
     }

@@ -239,6 +239,8 @@ type ChatInputProps = {
   /// Drawn inside the floating card on a tab that is not Chat: the card is the
   /// surface, so this drops its own frame, margins and the handoff row.
   floating?: boolean;
+  /// In the floating card, Send and dictation join the toolbar's row under the text.
+  actionsBelow?: boolean;
 };
 
 const MAX_ROWS = 10;
@@ -307,10 +309,11 @@ export default function ChatInput({
   onUnarchive,
   onRemoveWorktree,
   floating = false,
+  actionsBelow = false,
 }: ChatInputProps) {
   const conversation = !!inlineContext;
   const answer = usePreviewAnswer(conversation && !floating ? sessionId : null);
-  const floatingChat = floating && conversation;
+  const floatingChat = floating && (!!conversation || actionsBelow);
   const separateActions = isNewTask || floatingChat;
   const atom = useContext(AtomConversation);
   const quote = useAtomReply(draftKey);

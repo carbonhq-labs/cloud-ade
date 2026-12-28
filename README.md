@@ -57,8 +57,8 @@ and delegate work to project sessions. Open **Activity** to review its tasks.
 ## Canvas
 
 Open **Design → New canvas** to [design alongside an agent][design]. Draw a
-frame, add text and shapes, then use **Ask** to pin feedback to a layer or
-area. Carbon saves the editable design in your project’s `canvases/` folder.
+frame, add text and shapes, and watch an agent’s changes land on the board as
+it works. Carbon saves the editable design in your project’s `canvases/` folder.
 
 ## Spaces
 

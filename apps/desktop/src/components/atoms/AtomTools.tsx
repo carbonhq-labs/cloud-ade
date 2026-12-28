@@ -22,6 +22,7 @@ import { isDocView } from "@/lib/docTabs";
 import { newDocTab } from "@/lib/newDoc";
 import { useHasSimulator } from "@/lib/simulator";
 import { serverOfPath } from "@/lib/transport";
+import { CanvasEditor } from "@/components/canvases/CanvasEditor";
 import { EmbeddedCanvas } from "@/lib/canvasWindow";
 import { isTerminalView, terminalLabel, terminalView } from "@/lib/sessionDock";
 import { buildTranscript, sessionMedia } from "@/lib/transcript";
@@ -39,7 +40,6 @@ const TerminalPane = lazy(() => import("@/components/terminal/TerminalPane"));
 const DocsPanel = lazy(() => import("@/components/DocsPanel"));
 const BrowserPane = lazy(() => import("@/components/browser/BrowserPane"));
 const SimulatorPane = lazy(() => import("@/components/simulator/SimulatorPane"));
-const CanvasEditor = lazy(() => import("@/components/canvases/sdk/CanvasEditor").then(m => ({ default: m.CanvasEditor })));
 
 const NO_EVENTS: AgentEvent[] = [];
 
@@ -212,7 +212,7 @@ export default function AtomTools({
       case "design":
         return canvas
           ? <EmbeddedCanvas.Provider value={true}>
-              <CanvasEditor key={`${canvas.project}/${canvas.folder}/${canvas.name}`} file={canvas} projects={projects} collapsed controlsOpen={false} />
+              <CanvasEditor key={`${canvas.project}/${canvas.folder}/${canvas.name}`} file={canvas} />
             </EmbeddedCanvas.Provider>
           : <Empty>No canvas yet.</Empty>;
       case "more":
