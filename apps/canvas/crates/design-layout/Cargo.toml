@@ -1,0 +1,10 @@
+[package]
+name = "design-layout"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+design-model = { workspace = true }
+design-css = { workspace = true }
+taffy = { workspace = true }

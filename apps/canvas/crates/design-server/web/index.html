@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Canvas</title>
+    <link rel="icon" href="data:,">
+    <style>
+      @font-face { font-family: Allo; font-weight: 100 900; font-display: block; src: url(/font/allo-interface.ttf?v=1.205) format("truetype") }
+      html { color-scheme: light dark }
+      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: none }
+      body { background: var(--background, light-dark(#f4f4f2, #161616)) }
+      #boot { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 24px; box-sizing: border-box;
+        font: 13px/1.5 Allo, ui-sans-serif, -apple-system, "Segoe UI", sans-serif; color: var(--muted, light-dark(#6b6b68, #9c9c99)); background: var(--background, light-dark(#f4f4f2, #161616)) }
+      #boot[hidden], #boot [hidden] { display: none }
+      #failed { max-width: 340px; text-align: center }
+      #failed p { margin: 0 0 14px; text-wrap: pretty }
+      button { height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--accent, light-dark(#171717, #e5e5e5)); color: var(--accentInk, light-dark(#fff, #161616)); font: 500 13px Allo, sans-serif }
+      #loading { opacity: 0; animation: appear .2s .4s forwards }
+      @keyframes appear { to { opacity: 1 } }
+    </style>
+  </head>
+  <body>
+    <div id="boot">
+      <div id="loading" role="status">Opening the canvas</div>
+      <div id="failed" role="alert" hidden><p id="reason"></p><button type="button" id="again">Try again</button></div>
+    </div>
+    <script type="module" src="/app.js?v=910ee59ff2729bc6" data-wasm="/app.wasm?v=910ee59ff2729bc6" data-size="39789849"></script>
+  </body>
+</html>

@@ -1,4 +1,4 @@
-# Working safely in a live Sheet design
+# Working safely in a live canvas
 
 Route operation names through the [tool mapping](mcp-tools.md#tool-mapping).
 See [web schema](web-schema.md) for transaction shapes and
@@ -64,10 +64,10 @@ else's work to recover your own.
 Use `setText` for one copy change. For mixed content, find the exact text
 node rather than removing its sibling icon or span. Use `writeHtml` to **add**,
 not update. It allocates new IDs. `replaceId` rewrites a subtree. A single plain element in its place keeps its
-ID by default, unless it reuses a descendant's `data-sheet-node` or wraps the
+ID by default, unless it reuses a descendant's `data-design-node` or wraps the
 target; multiple roots have no automatic root-ID retention (explicit eligible
-`data-sheet-node` IDs are still honored), and component layers always get new
-IDs, so use the returned `rootIds` for follow-up calls. Repeat `data-sheet-node`
+`data-design-node` IDs are still honored), and component layers always get new
+IDs, so use the returned `rootIds` for follow-up calls. Repeat `data-design-node`
 on the descendants that stay, so they keep their IDs, comments, locks and
 visibility; any other layer is new. Rules from `cssScope:"local"`
 leave with the last layer they could match; global rules stay. A
@@ -107,19 +107,19 @@ Inspect success and warnings before continuing. Writes already save.
 
 ## Version designs with Git
 
-Git is the only version history. Sheet has no versions, drafts or branches,
+Git is the only version history. Design has no versions, drafts or branches,
 and rejects `draftId`. The `listDesigns` list (omit `name`) includes each
-project design’s `files` folder, such as `designs/checkout`. Sheet writes it shortly after
+project design’s `files` folder, such as `designs/checkout`. Design writes it shortly after
 each edit and loads changes made to it, so use your own Git tools there:
 
 1. To try something risky, check out a branch or commit first. The canvas
    follows the files after a switch.
-2. Run `sheet project sync` before staging if the app may still be writing.
+2. Run `design project sync` before staging if the app may still be writing.
    Review the diff and commit the design folder with the code it belongs to.
    Commit and push only when asked.
-3. Resolve merge conflicts in the files. Sheet leaves unreadable files alone
+3. Resolve merge conflicts in the files. Design leaves unreadable files alone
    and resumes syncing when they parse. Never edit IDs by hand.
-4. Compare committed designs with `sheet git diff <base> <head> <report.html>`.
+4. Compare committed designs with `design git diff <base> <head> <report.html>`.
 
 Files win. Canvas edits that had not reached the files are kept as a separate
 design named “… (unsaved edits)”. Mention it if you caused one.
@@ -211,7 +211,7 @@ second PNG of a fixed frame doesn't prove mobile support.
 ### Without image vision
 
 If the client drops image blocks but can read local images, `exportDesign`
-with `format: "png"`, `rootId` and a new absolute `path` on the Sheet machine
+with `format: "png"`, `rootId` and a new absolute `path` on the Design machine
 can bridge the gap. Otherwise:
 
 1. Request a render when possible. Confirm dimensions, target and revision.

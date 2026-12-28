@@ -1,4 +1,4 @@
-//! Turns a canvas from before Sheet into the file `carbon-canvas` opens. The conversion is
+//! Turns a canvas from before Design into the file `carbon-canvas` opens. The conversion is
 //! `src/canvasConvert/convert.ts`, bundled by `node scripts/bundle-canvas-convert.mjs`.
 
 use std::time::{Duration, Instant};
@@ -86,7 +86,7 @@ mod tests {
         assert_eq!(new["document"]["stylesheets"]["theme"]["rules"]["root"]["declarations"]["--ink-dark"], "#111111");
         assert_eq!(new["document"]["metadata"]["layerStates"]["card"], json!({ "locked": true, "hidden": false }));
         assert_eq!(nodes["photo"]["parentId"], "page_p2");
-        assert_eq!(nodes["page_p2"]["attributes"]["data-sheet-page"], "Two");
+        assert_eq!(nodes["page_p2"]["attributes"]["data-design-page"], "Two");
         assert_eq!(new["assets"]["asset_c0"]["data"].as_str().unwrap().len(), 3 << 20);
         assert!(!nodes.to_string().contains("data:image"));
         let all: Vec<&Value> = nodes.as_object().unwrap().values().collect();

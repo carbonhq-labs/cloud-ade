@@ -7,7 +7,6 @@ the project is not a canvas edit. For critique or export alone, don't edit.
 
 ## Start in the right place
 
-The editor is built on Sheet, and this guide calls it by that name.
 Everything goes through `carbon canvas`. `list` finds a canvas and
 `carbon canvas --canvas NAME create` makes one, `view open` shows it beside the chat, and the design tools run as
 `carbon canvas --canvas NAME tool TOOL '{…}'`. Run `carbon canvas tools` once,
@@ -77,11 +76,11 @@ Show progress on the canvas without burning turns on tiny fragments or ID lookup
    or design system on the same page, leave the original intact and use
    `cssScope:"local"` for its own styles.
 3. Keep markup compact and editable: use `data-name`, semantic tags, flex/grid,
-   shared classes, `<sheet-icon name='search'/>` for editable library icons and
-   `data-sheet-repeat` for repeated marks. Check warnings and revision after
+   shared classes, `<design-icon name='search'/>` for editable library icons and
+   `data-design-repeat` for repeated marks. Check warnings and revision after
    each call. For macOS or iOS glass, use native materials (`carbon canvas guide authoring`)
-   on a box over artwork, e.g. `-sheet-material: liquid-glass` on a toolbar or
-   `-sheet-material: vibrancy-sidebar dark` on a sidebar. Check it on the canvas.
+   on a box over artwork, e.g. `-design-material: liquid-glass` on a toolbar or
+   `-design-material: vibrancy-sidebar dark` on a sidebar. Check it on the canvas.
 4. Pass `preview:"final"` on the last `writeHtml` call to receive the rendered
    frame PNG and end presence in one step. Inspect the PNG critically; if a real
    visual issue stands out, fix it in one targeted call (`writeHtml` with
@@ -109,7 +108,7 @@ IDs from HTML. Respect locks: ask the designer to unlock the layer in Layers.
 - **Icon:** inspect `getSelection` → `selection[].icon`. Use `styleIcon` for a variant, size or colour change. For a different symbol, confirm the choice before `replaceIcon`. Target the SVG root, not its paths.
 - **One layer / shared styling:** use `node.patch` / `rule.patch` inside
   `applyWebTransaction`. Check who else matches first. `replaceId` drops
-  every descendant whose `data-sheet-node` the new markup doesn't repeat
+  every descendant whose `data-design-node` the new markup doesn't repeat
   (only a single plain root keeps the target ID automatically unless it names
   a descendant or wraps the target); don't use it for routine edits.
 - **Component:** change one instance with props or `instance.setOverride`;

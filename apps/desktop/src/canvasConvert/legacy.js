@@ -1,4 +1,4 @@
-/** How Carbon read and drew a canvas before Sheet, frozen for `convert.ts`: files saved then never change. */
+/** How Carbon read and drew a canvas before Design, frozen for `convert.ts`: files saved then never change. */
 // src/canvasConvert/textRuns.js
 var hex = "(#[0-9a-f]{3,4}|#[0-9a-f]{6}|#[0-9a-f]{8})";
 var gradientPattern = new RegExp("^linear-gradient\\(90deg,\\s*" + hex + ",\\s*" + hex + "\\)$", "i");

@@ -6,14 +6,14 @@ pub fn start() {
     use wasm_bindgen::prelude::*;
     #[wasm_bindgen]
     extern "C" {
-        #[wasm_bindgen(thread_local_v2, js_namespace = window, js_name = sheetPublic)]
+        #[wasm_bindgen(thread_local_v2, js_namespace = window, js_name = designPublic)]
         static PUBLIC: JsValue;
     }
     PUBLIC.with(|base| {
         if base.is_truthy() {
-            sheet::viewer::start(base.as_string().unwrap_or_default());
+            design::viewer::start(base.as_string().unwrap_or_default());
         } else {
-            sheet::web::start();
+            design::web::start();
         }
     });
 }

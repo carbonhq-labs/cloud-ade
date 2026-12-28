@@ -1,5 +1,5 @@
 /**
- * Turns a canvas from before Sheet into the file Carbon's canvas editor opens. Runs in the server's
+ * Turns a canvas from before Design into the file Carbon's canvas editor opens. Runs in the server's
  * script engine, from `canvas_convert.generated.js`: after a change here, run
  * `node scripts/bundle-canvas-convert.mjs`.
  */
@@ -199,7 +199,7 @@ export function convert(raw: string) {
     if (n) {
       parent = "page_" + page.id;
       const styles = { position: "relative", width: "1440px", height: "900px", overflow: "visible", background: "transparent" };
-      add({ id: parent, parentId: null, order: 1e6 + n, tag: "div", attributes: { "data-sheet-page": page.name }, styles });
+      add({ id: parent, parentId: null, order: 1e6 + n, tag: "div", attributes: { "data-design-page": page.name }, styles });
     }
     if (page.background) stageColors[parent ?? "main"] = page.background;
     const layers = children.get("page:" + page.id) ?? [];

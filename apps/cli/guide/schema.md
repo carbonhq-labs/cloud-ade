@@ -112,7 +112,7 @@ type WebNode =
   numeric CSS values (`"1"`, `"16px"`), not JS style objects.
 - Use standard attributes, `aria-*` and `data-name`. Don't put `style`,
   `srcdoc`, scripts, executable URLs, event handlers or renderer identity
-  fields in `attributes`. Use Sheet operations for interactions.
+  fields in `attributes`. Use Design operations for interactions.
 - Use `class` to attach stylesheet rules. Uploaded assets are `/api/asset/<id>`
   urls (ids from `listAssets`).
 - Void tags (`img`, `input`, `br`, `hr`, …) take no children.
@@ -260,7 +260,7 @@ and a stylesheet before its rules.
 ## Pages and layer names
 
 A design holds any number of pages. A page is a root element with a
-`data-sheet-page` attribute (its value is the page name) whose own `width`,
+`data-design-page` attribute (its value is the page name) whose own `width`,
 `height` and `background` styles are the canvas. Its descendants are that page's
 layers; no page can see or select another's content. Page 1 is the original
 unnamed page: roots without the attribute. It is always listed first, starts
@@ -286,7 +286,7 @@ are bounded by default. Pass `open: true` to make one unbounded.
   the body background of the HTML export and the ground
   of a whole-document screenshot, and a named open page's paints that page when
   you capture it by `rootId`. A screenshot of one frame shows the frame alone.
-- Rename: `node.patch` the root's `data-sheet-page`. Resize: `node.patch` its
+- Rename: `node.patch` the root's `data-design-page`. Resize: `node.patch` its
   `width`/`height` styles (`page.resize` is only for the original page). Resize to correct one design's size, never to fit several variants side by side; variants are separate top-level frames on Page 1.
   Delete a named page with an authorized `node.delete` of its `pageId`.
   Use the desktop page menu for Page 1 promotion.

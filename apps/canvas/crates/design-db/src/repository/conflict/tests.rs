@@ -1,0 +1,219 @@
+use std::fs;
+use std::path::PathBuf;
+
+use design_model::{Component, Node, Operation, Transaction, ops::NodePatch, relink::LayerIndex};
+
+use super::super::projects::Scope;
+use super::super::tests::{commit, fixture, frame, git, insert};
+use super::*;
+
+fn style(db: &Db, id: &str, property: &str, value: &str) {
+    let (summary, doc) = db.current_design(id).expect("design");
+    let styles = [(property.to_owned(), Some(value.to_owned()))].into();
+    let patch = NodePatch::Element { tag: None, attributes: Default::default(), styles };
+    let node = doc.roots[0].clone();
+    db.apply(id, summary.revision, &Transaction::new("Style", vec![Operation::NodePatch { id: node, patch }]), "test").expect("style");
+}
+
+fn sync(db: &Db) {
+    db.sync_projects(Scope::Everything).expect("sync");
+}
+
+fn styled(db: &Db, id: &str, property: &str) -> Option<String> {
+    let doc = db.current_design(id).expect("design").1;
+    doc.nodes.values().find_map(|n| match n {
+        Node::Element(e) => e.styles.get(property).map(ToString::to_string),
+        _ => None,
+    })
+}
+
+fn fails(root: &Path, args: &[&str]) {
+    let output = std::process::Command::new("git").current_dir(root).args(args).output().expect("git");
+    assert!(!output.status.success(), "Git reports a conflict");
+}
+
+fn error_of(db: &Db, id: &str) -> Option<String> {
+    db.design_files(id).expect("files").expect("linked").error
+}
+
+/// `main` and `try` each change the first frame's colour, its name and one more thing.
+fn diverged() -> (tempfile::TempDir, PathBuf, Db, String) {
+    let (tmp, root, db, id) = fixture();
+    git(&root, &["switch", "-qc", "try"]);
+    style(&db, &id, "color", "red");
+    style(&db, &id, "opacity", "0.5");
+    db.rename(&id, "Payment").expect("rename");
+    let asset = db.create_asset(Some(&id), "new.png", "image/png", b"theirs").expect("asset");
+    let mut node = frame("Theirs");
+    if let Node::Element(n) = &mut node {
+        n.styles.insert("background-image".into(), format!("url(asset:{asset})"));
+    }
+    insert(&db, &id, node);
+    sync(&db);
+    commit(&root, "Try red");
+    db.switch_branch(&root, "main").expect("switch");
+    style(&db, &id, "color", "blue");
+    style(&db, &id, "z-index", "3");
+    db.rename(&id, "Checkout page").expect("rename");
+    sync(&db);
+    commit(&root, "Go blue");
+    (tmp, root, db, id)
+}
+
+#[test]
+fn a_merge_keeps_both_sides_and_asks_only_about_the_rest() {
+    for (keep, colour) in [(0, "blue"), (1, "red")] {
+        let (_tmp, root, db, id) = fixture();
+        git(&root, &["switch", "-qc", "try"]);
+        style(&db, &id, "color", "red");
+        style(&db, &id, "opacity", "0.5");
+        insert(&db, &id, frame("Theirs"));
+        sync(&db);
+        commit(&root, "Try red");
+        db.switch_branch(&root, "main").expect("switch");
+        style(&db, &id, "color", "blue");
+        style(&db, &id, "z-index", "3");
+        sync(&db);
+        commit(&root, "Go blue");
+
+        fails(&root, &["merge", "-q", "try"]);
+        sync(&db);
+        assert!(db.design_files(&id).expect("files").expect("linked").conflicted(), "{:?}", error_of(&db, &id));
+        let conflict = db.conflict(&id).expect("conflict");
+        assert_eq!((conflict.names.clone(), conflict.settled), (["main".into(), "try".into()], false));
+        db.resolve_conflict(&id, &conflict, keep).expect("resolve");
+
+        sync(&db);
+        assert_eq!(error_of(&db, &id), None);
+        assert_eq!(styled(&db, &id, "color").as_deref(), Some(colour));
+        assert_eq!((styled(&db, &id, "opacity").as_deref(), styled(&db, &id, "z-index").as_deref()), (Some("0.5"), Some("3")));
+        assert_eq!(db.current_design(&id).expect("design").1.roots.len(), 2);
+        let again = db.resolve_conflict(&id, &conflict, keep).expect_err("resolved").to_string();
+        assert!(again.contains("no conflicts any more"), "{again}");
+        commit(&root, "Merge try");
+        assert!(db.resolve_conflict(&id, &conflict, keep).is_err(), "the merge is over");
+        assert_eq!(db.design_heads(crate::Listing::Active).expect("list").len(), 1, "no copy without unsaved edits");
+    }
+}
+
+/// An outcome that does not hold together is one side as a whole, so each has to have both sides' edits.
+#[test]
+fn both_outcomes_have_the_links_and_layers_that_each_side_made() {
+    for (keep, component) in [(0, "ours"), (1, "theirs")] {
+        let (_tmp, root, db, id) = fixture();
+        let edit = |plan: &dyn Fn(&Document) -> Vec<Operation>| {
+            let (summary, doc) = db.current_design(&id).expect("design");
+            db.apply(&id, summary.revision, &Transaction::new("Edit", plan(&doc)), "test").expect("edit");
+        };
+        let link = |doc: &Document, layer: &str, to: &str| LayerIndex::new(doc).plan(doc, layer, to).expect("a link");
+        // After the first frame, which is the one that `style` edits.
+        let [card, note, row] = [("Card", 2.), ("Note", 3.), ("Row", 4.)].map(|(name, order)| {
+            let mut node = frame(name);
+            if let Node::Element(layer) = &mut node { layer.order = order; }
+            node
+        });
+        let [card_id, note_id, row_id] = [&card, &note, &row].map(|node| node.id().to_owned());
+        edit(&|_| {
+            let layers = [&card, &note, &row].map(|node| Operation::NodeInsert { node: node.clone() });
+            layers.into_iter().chain(["ours", "theirs"].map(|name| {
+                let template = frame(name);
+                let component = Component { id: name.into(), name: name.into(), template_root_ids: vec![template.id().to_owned()], stylesheet_id: None, description: None, props: Vec::new(), program: None };
+                Operation::ComponentDefine { component, template: vec![template], stylesheet: None }
+            })).collect()
+        });
+        sync(&db);
+        commit(&root, "Layers");
+        git(&root, &["switch", "-qc", "try"]);
+        style(&db, &id, "color", "red");
+        style(&db, &id, "opacity", "0.5");
+        edit(&|doc| vec![link(doc, &row_id, "theirs"), Operation::NodeMove { id: note_id.clone(), parent_id: Some(card_id.clone()), order: 1. }]);
+        sync(&db);
+        commit(&root, "Try red");
+        db.switch_branch(&root, "main").expect("switch");
+        style(&db, &id, "color", "blue");
+        style(&db, &id, "z-index", "3");
+        edit(&|doc| vec![link(doc, &row_id, "ours"), Operation::NodeDelete { id: card_id.clone() }]);
+        sync(&db);
+        commit(&root, "Go blue");
+
+        fails(&root, &["merge", "-q", "try"]);
+        sync(&db);
+        let conflict = db.conflict(&id).expect("conflict");
+        assert!(!conflict.settled);
+        db.resolve_conflict(&id, &conflict, keep).expect("resolve");
+        sync(&db);
+        assert_eq!(error_of(&db, &id), None);
+        assert_eq!((styled(&db, &id, "opacity").as_deref(), styled(&db, &id, "z-index").as_deref()), (Some("0.5"), Some("3")));
+        let doc = db.current_design(&id).expect("design").1;
+        let linked: Vec<_> = doc.instances.values().map(|link| (link.root_id.as_str(), link.component_id.as_str())).collect();
+        assert_eq!(linked, [(row_id.as_str(), component)]);
+        let frame = (keep == 1).then_some(card_id.as_str());
+        assert_eq!((doc.nodes.contains_key(&card_id), doc.nodes[&note_id].parent_id()), (keep == 1, frame));
+    }
+}
+
+#[test]
+fn renames_and_images_from_both_sides_survive_a_conflicted_header() {
+    let (_tmp, root, db, id) = diverged();
+    fails(&root, &["merge", "-q", "try"]);
+    sync(&db);
+    let conflict = db.conflict(&id).unwrap_or_else(|e| panic!("{e}: {:?}", db.design_files(&id)));
+    db.resolve_conflict(&id, &conflict, 1).expect("resolve");
+    sync(&db);
+    let files = db.design_files(&id).expect("files").expect("linked");
+    assert_eq!((files.error.clone(), files.missing), (None, false));
+    let (summary, doc) = db.current_design(&id).expect("design");
+    assert_eq!((summary.name.as_str(), doc.roots.len()), ("Payment", 2));
+    for asset in design_model::assets::references(&doc) {
+        assert!(db.asset_bytes(&asset).expect("asset").is_some());
+    }
+    let dir = files.path().expect("folder");
+    let header = fs::read_to_string(dir.join("document.json")).expect("header");
+    assert!(header.contains("Payment") && !header.contains("<<<<<<<"));
+    assert_eq!(fs::read_dir(root.join("designs")).expect("designs").count(), 1, "the other name's folder is gone");
+    assert_eq!(fs::read_dir(dir.join("assets")).expect("assets").count(), 2);
+}
+
+#[test]
+fn a_rebase_conflict_names_the_commit_and_keeps_edits_made_meanwhile() {
+    let (_tmp, root, db, id) = fixture();
+    git(&root, &["switch", "-qc", "try"]);
+    style(&db, &id, "color", "red");
+    sync(&db);
+    commit(&root, "Try red");
+    style(&db, &id, "opacity", "0.5");
+    sync(&db);
+    commit(&root, "Fade");
+    db.switch_branch(&root, "main").expect("switch");
+    style(&db, &id, "color", "blue");
+    sync(&db);
+    commit(&root, "Go blue");
+    db.switch_branch(&root, "try").expect("switch");
+    fails(&root, &["rebase", "-q", "main"]);
+    sync(&db);
+    insert(&db, &id, frame("Meanwhile"));
+    let conflict = db.conflict(&id).expect("conflict");
+    assert_eq!(conflict.names, ["main", "Try red"]);
+    db.resolve_conflict(&id, &conflict, 1).expect("resolve");
+    assert_eq!(styled(&db, &id, "color").as_deref(), Some("red"));
+    let names: Vec<_> = db.design_heads(crate::Listing::Active).expect("list").into_iter().map(|d| d.name).collect();
+    assert!(names.contains(&"Checkout (unsaved edits)".into()), "{names:?}");
+}
+
+#[test]
+fn a_project_opened_mid_merge_shows_our_side_and_can_be_resolved() {
+    let (_tmp, root, _db, id) = diverged();
+    fails(&root, &["merge", "-q", "try"]);
+    let db = Db::in_memory().expect("db");
+    db.open_project(&root).expect("open");
+    assert!(db.design_files(&id).expect("files").expect("listed").conflicted());
+    let (summary, _) = db.current_design(&id).expect("design");
+    assert_eq!((summary.name.as_str(), styled(&db, &id, "color").as_deref()), ("Checkout page", Some("blue")));
+    let conflict = db.conflict(&id).expect("conflict");
+    db.resolve_conflict(&id, &conflict, 0).expect("resolve");
+    sync(&db);
+    assert_eq!((error_of(&db, &id), styled(&db, &id, "opacity").as_deref()), (None, Some("0.5")));
+    for asset in design_model::assets::references(&db.current_design(&id).expect("design").1) {
+        assert!(db.asset_bytes(&asset).expect("asset").is_some());
+    }
+}

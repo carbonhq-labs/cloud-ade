@@ -1,4 +1,4 @@
-//! `carbon canvas` and the library: the canvas files of a project, and Sheet's tools on one.
+//! `carbon canvas` and the library: the canvas files of a project, and Design's tools on one.
 
 use std::collections::HashMap;
 #[cfg(feature = "desktop")]

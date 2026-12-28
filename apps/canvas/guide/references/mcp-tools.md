@@ -1,19 +1,19 @@
-# Sheet MCP tools
+# Design MCP tools
 
 ## Connect from any client
 
-1. Use the Sheet tools exposed by your client. They may appear as
-   `sheet.writeHtml`, `mcp__sheet__writeHtml` or a searchable catalog. Match
+1. Use the Design tools exposed by your client. They may appear as
+   `design.writeHtml`, `mcp__design__writeHtml` or a searchable catalog. Match
    the final tool name exactly, including case. Send **one arguments object**
    per call. Don't send an MCP envelope through an already-wrapped tool.
-2. If the server isn't connected, open Sheet on the same machine. Use
+2. If the server isn't connected, open Design on the same machine. Use
    **Settings → Agents** to connect the client or copy the live MCP address.
    Default: Streamable HTTP `http://127.0.0.1:4100/mcp`. Refresh the client's
    tools after setup. `GET /ready` on that origin checks the service, not
    access to a specific design. A remote runner's `127.0.0.1` is not the
    designer's computer. Don't expose the local server publicly.
-3. A stdio client can launch an installed `sheet-mcp --stdio`. A source
-   checkout can use `cargo run -p sheet-server --bin sheet-mcp -- --stdio`
+3. A stdio client can launch an installed `design-mcp --stdio`. A source
+   checkout can use `cargo run -p design-server --bin design-mcp -- --stdio`
    from `apps/native`. Use the intended database and a single session.
    Don't start another server to work around a permission denial. Never
    write the SQLite file directly.
@@ -133,7 +133,7 @@ The table lists unconditional schema requirements. Choose the other inputs by in
 
 | Operation | Required arguments | Optional arguments |
 |---|---|---|
-| `createDesign` | `name` | `project` (your working folder, when the user has it open in Sheet) |
+| `createDesign` | `name` | `project` (your working folder, when the user has it open in Design) |
 | `renameDesign` | `designId`, `name` | — |
 | `deleteDesign` | `designId`, `confirmed` | — |
 | `listPages` | `designId` | — |
@@ -193,7 +193,7 @@ The table lists unconditional schema requirements. Choose the other inputs by in
   the ID. See [nesting repair](tool-workflows.md#repair-a-deeply-nested-design).
   `blank: true` marks an empty canvas.
   The macOS app bundle also returns a local `openUrl`
-  for the design. You can always open a design by pasting its ID into Sheet’s
+  for the design. You can always open a design by pasting its ID into Design’s
   search palette (⌘K on macOS, Ctrl+K elsewhere). `getWebDocument` returns `status: "ready"`,
   `designId`, `name`, `revision`, and `document`.
 - A whole design is large. Name the parts you need with `getWebDocument` `fields`
@@ -226,11 +226,11 @@ The table lists unconditional schema requirements. Choose the other inputs by in
 - `exportDesign` returns inline SVG as UTF-8 and PDF as base64 in `data`. Pass an absolute `path` for file output and inspect `complete` before delivery. Use `pdf` for a single page.
 - For a [PDF deck](assets-and-exports.md#pick-an-export), verify `pdf-deck` and `rootIds` in the current schema via `tools/list`. Use `format: "pdf-deck"` with `rootIds` and omit `rootId`. Never fall back to `pdf`. Before delivery, check `pageCount` and `pages[].rootId` against the requested count and order.
 - `finishWork` accepts only `designId` and ends your presence for that design.
-- `shareDesign` makes a design public at its hosted `https://web.sheet.dipxsy.app/d/<device>/<id>` link; anyone with the link can view but not edit. `stopSharing` ends public access and needs `confirmed:true` after the person approves. Neither links to the loopback MCP port.
+- `shareDesign` makes a design public at its hosted `https://<relay-host>/d/<device>/<id>` link; anyone with the link can view but not edit. `stopSharing` ends public access and needs `confirmed:true` after the person approves. Neither links to the loopback MCP port.
 
 ## Local protocol recipe
 
-For an authorized client implementing MCP directly against Sheet:
+For an authorized client implementing MCP directly against Design:
 
 1. POST JSON-RPC to the live `/mcp` endpoint with `Content-Type: application/json`
    and `Accept: application/json, text/event-stream`. Use a fresh request ID
@@ -240,7 +240,7 @@ For an authorized client implementing MCP directly against Sheet:
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"design-client","version":"1.0"}}}
 ```
 
-2. Check `result.serverInfo.name` is `sheet` and read `result.instructions`.
+2. Check `result.serverInfo.name` is `design` and read `result.instructions`.
    Keep the returned `Mcp-Session-Id` header private and send it on subsequent
    requests together with `MCP-Protocol-Version` set to the negotiated version.
    Send `{"jsonrpc":"2.0","method":"notifications/initialized"}` (no `id`),

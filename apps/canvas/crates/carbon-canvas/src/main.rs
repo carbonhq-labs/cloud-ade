@@ -1,4 +1,4 @@
-//! `carbon-canvas`: runs Sheet's editor on canvas files for Carbon's server, which starts it and
+//! `carbon-canvas`: runs Design's editor on canvas files for Carbon's server, which starts it and
 //! talks to it over stdin and stdout, a JSON object a line. It ends when stdin does.
 //!
 //! In: `{"id":1,"do":"open","path":"/…/Home.canvas.json"}`. Out: `{"id":1,"ok":{…}}` or
@@ -30,18 +30,18 @@ const LICENSES: &[&str] = &[
     "\n\n# Sheet\n\n", include_str!("../../../LICENSE"),
     "\n\n# Rune\n\n", include_str!("../../../notices/LICENSE-rune"),
     "\n\n# Rune's text engine\n\n", include_str!("../../../notices/LICENSE-rune-text"),
-    "\n\n# Paper Shaders\n\n", include_str!("../../sheet-shaders/data/LICENSE-paper-shaders"),
+    "\n\n# Paper Shaders\n\n", include_str!("../../design-shaders/data/LICENSE-paper-shaders"),
     "\n\n# Grafta\n\n", include_str!("../../../vendor/grafta-figfile/LICENSE"),
     "\n\n# Allo\n\n", include_str!("../../../notices/allo-license.txt"),
-    "\n\n# Editor fonts\n\n", include_str!("../../../apps/sheet/fonts/OFL.txt"),
-    "\n\n# Canvas fonts\n\n", include_str!("../../sheet-render/fonts/OFL.txt"),
-    "\n\n# Hugeicons\n\n", include_str!("../../sheet-icons/data/LICENSE-hugeicons.md"),
-    "\n\n# Lucide\n\n", include_str!("../../sheet-icons/data/LICENSE-lucide"),
-    "\n\n# Phosphor\n\n", include_str!("../../sheet-icons/data/LICENSE-phosphor"),
-    "\n\n# Agent icons\n\n", include_str!("../../../apps/sheet/icons/agents/README.md"),
-    "\n\n# Devicon\n\n", include_str!("../../../apps/sheet/icons/agents/LICENSE-Devicon"),
-    "\n\n# LobeHub icons\n\n", include_str!("../../../apps/sheet/icons/agents/LICENSE-LobeHub"),
-    "\n\n# UI kits\n\n", include_str!("../../sheet-kits/LICENSE-bundled.txt"),
+    "\n\n# Editor fonts\n\n", include_str!("../../../apps/design/fonts/OFL.txt"),
+    "\n\n# Canvas fonts\n\n", include_str!("../../design-render/fonts/OFL.txt"),
+    "\n\n# Hugeicons\n\n", include_str!("../../design-icons/data/LICENSE-hugeicons.md"),
+    "\n\n# Lucide\n\n", include_str!("../../design-icons/data/LICENSE-lucide"),
+    "\n\n# Phosphor\n\n", include_str!("../../design-icons/data/LICENSE-phosphor"),
+    "\n\n# Agent icons\n\n", include_str!("../../../apps/design/icons/agents/README.md"),
+    "\n\n# Devicon\n\n", include_str!("../../../apps/design/icons/agents/LICENSE-Devicon"),
+    "\n\n# LobeHub icons\n\n", include_str!("../../../apps/design/icons/agents/LICENSE-LobeHub"),
+    "\n\n# UI kits\n\n", include_str!("../../design-kits/LICENSE-bundled.txt"),
 ];
 
 #[derive(Deserialize)]
@@ -145,7 +145,7 @@ impl Host {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Kits are drawn in a process of their own, which is this program again.
-    if args.iter().any(|a| a == sheet_kits::engine::WORKER) { std::process::exit(sheet_kits::engine::worker()); }
+    if args.iter().any(|a| a == design_kits::engine::WORKER) { std::process::exit(design_kits::engine::worker()); }
     if args.iter().any(|a| a == "--licenses") {
         // Whoever pipes this into a pager may close it early.
         let _ = std::io::stdout().write_all(LICENSES.concat().as_bytes());
@@ -161,7 +161,7 @@ fn main() {
         eprintln!("[carbon-canvas] {} could not be made ({why})", home.display());
         std::process::exit(1);
     }
-    sheet_kits::store::share(home.join("ui-kits"));
+    design_kits::store::share(home.join("ui-kits"));
     let out = Mutex::new(std::io::stdout());
     let say: Say = Arc::new(move |line| {
         let mut out = lock(&out);

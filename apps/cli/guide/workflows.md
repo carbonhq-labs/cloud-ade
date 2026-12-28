@@ -1,4 +1,4 @@
-# Working safely in a live Sheet design
+# Working safely in a live canvas
 
 Route operation names through the tool mapping (`carbon canvas guide tools`).
 See web schema (`carbon canvas guide schema`) for transaction shapes and
@@ -63,10 +63,10 @@ else's work to recover your own.
 Use `setText` for one copy change. For mixed content, find the exact text
 node rather than removing its sibling icon or span. Use `writeHtml` to **add**,
 not update. It allocates new IDs. `replaceId` rewrites a subtree. A single plain element in its place keeps its
-ID by default, unless it reuses a descendant's `data-sheet-node` or wraps the
+ID by default, unless it reuses a descendant's `data-design-node` or wraps the
 target; multiple roots have no automatic root-ID retention (explicit eligible
-`data-sheet-node` IDs are still honored), and component layers always get new
-IDs, so use the returned `rootIds` for follow-up calls. Repeat `data-sheet-node`
+`data-design-node` IDs are still honored), and component layers always get new
+IDs, so use the returned `rootIds` for follow-up calls. Repeat `data-design-node`
 on the descendants that stay, so they keep their IDs, comments, locks and
 visibility; any other layer is new. Rules from `cssScope:"local"`
 leave with the last layer they could match; global rules stay. A
@@ -198,7 +198,7 @@ second PNG of a fixed frame doesn't prove mobile support.
 ### Without image vision
 
 If the client drops image blocks but can read local images, `exportDesign`
-with `format: "png"`, `rootId` and a new absolute `path` on the Sheet machine
+with `format: "png"`, `rootId` and a new absolute `path` on the Design machine
 can bridge the gap. Otherwise:
 
 1. Request a render when possible. Confirm dimensions, target and revision.

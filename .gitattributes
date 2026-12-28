@@ -12,5 +12,5 @@ apps/desktop/src/types/events.ts whitespace=-blank-at-eol
 
 apps/desktop/src-tauri/src/canvas_convert.generated.js linguist-generated=true
 
-# Sheet's source, kept byte for byte as its own repository has it.
+# Keep the vendored canvas editor out of repository language statistics.
 apps/canvas/** linguist-vendored

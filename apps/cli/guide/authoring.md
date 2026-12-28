@@ -24,7 +24,7 @@ design craft (`carbon canvas guide craft`) for visual judgment.
 
 A design is an editable tree of HTML and SVG nodes with authored CSS. Use
 real tags: `header`, `nav`, `main`, `section`, `h1`–`h3`, `p`, `a`, `button`,
-`ul`, `img`, `form`, `input`. Sheet computes styles, lays out through Taffy
+`ul`, `img`, `form`, `input`. Design computes styles, lays out through Taffy
 and paints with Rune. It is **not Chromium**. A CSS declaration can survive
 import without painting as expected. Prefer simple, explicit properties and
 compare the native screenshot with browser output when both matter.
@@ -54,16 +54,16 @@ receive the enclosing frame PNG for inspection without an extra screenshot call.
 {
   "designId":"D","expectedRevision":1,"idempotencyKey":"activity-shell-1",
   "parentId":"F","label":"Add activity shell",
-  "html":"<style>:root{--ink:#172523;--paper:#faf8f1}.activity{display:flex;flex-direction:column;gap:12px;width:100%;height:100%;padding:24px;box-sizing:border-box;color:var(--ink);background:var(--paper)}.bar{display:flex;align-items:center;gap:8px}.tick{width:6px;background:currentColor}</style><main class='activity' data-name='Activity'><header class='bar' data-name='Header'><sheet-icon name='activity' size='20'/>Activity<i class='tick' data-sheet-repeat='height:8 24 12 32'/></header></main>"
+  "html":"<style>:root{--ink:#172523;--paper:#faf8f1}.activity{display:flex;flex-direction:column;gap:12px;width:100%;height:100%;padding:24px;box-sizing:border-box;color:var(--ink);background:var(--paper)}.bar{display:flex;align-items:center;gap:8px}.tick{width:6px;background:currentColor}</style><main class='activity' data-name='Activity'><header class='bar' data-name='Header'><design-icon name='activity' size='20'/>Activity<i class='tick' data-design-repeat='height:8 24 12 32'/></header></main>"
 }
 ```
 
-- `<sheet-icon name='search' size='18'/>` expands into the same editable SVG
+- `<design-icon name='search' size='18'/>` expands into the same editable SVG
   as inserting a bundled icon. Defaults are Lucide and 24 px. For Hugeicons
   use `library='hugeicons'`; for Phosphor `library='phosphor'`, with
   `variant='thin|light|regular|bold|fill|duotone'`. Check unfamiliar names with `searchIcons`.
 - Turn an empty `i`, `b`, `div` or `span` into independent sibling layers with
-  `data-sheet-repeat='6'` or `data-sheet-repeat='width:10% 30% 60%'`.
+  `data-design-repeat='6'` or `data-design-repeat='width:10% 30% 60%'`.
   Only `class`, `style` and `data-name` may accompany it (1 KiB combined).
   Use space-separated nonnegative widths or heights in px (default) or %.
   The generated size overrides that inline dimension. Each layer counts
@@ -86,7 +86,7 @@ Here's a **section** inside an existing shell, assuming the variables exist:
   appends directly to a named page, `replaceId` replaces a subtree. Without
   one, page-level elements become separate top-level objects on Page 1.
 - The response includes `rootIds`, `revision`, `nodes`, `rules` and `warnings`.
-  An HTML `id` or `data-name` is **not** a Sheet node ID. Get nested IDs via
+  An HTML `id` or `data-name` is **not** a Design node ID. Get nested IDs via
   `getTreeSummary`. Keep a map of frame → content root → important controls.
 - Write one meaningful section at a time (5,000 imported nodes maximum per call); never pack a whole multi-section screen into one monolithic `writeHtml` call.
   `cssScope:"local"` restricts new selectors to the inserted elements
@@ -113,7 +113,7 @@ position and can cover existing work. Use canvas coordinates from
 negative values place frames left of or above the origin.
 
 For a small single-element graphic or standalone card, you can also omit
-`parentId`, `replaceId` and root insets in `writeHtml` so Sheet places that
+`parentId`, `replaceId` and root insets in `writeHtml` so Design places that
 sized root in free space on the page.
 
 Extra pages (`createPage`) are for
@@ -148,12 +148,12 @@ dark photograph you can specify light icons when creating the frame.
 
 Designers can select the frame and edit **Design → Status bar**. Agents can
 use a transaction (`carbon canvas guide schema`) to change a single frame attribute. Valid
-suffixes for `data-sheet-status-` are `time` (0:00–23:59), `battery` (0–100),
+suffixes for `data-design-status-` are `time` (0:00–23:59), `battery` (0–100),
 `signal` (0–4), `wifi` (`on` or `off`) and `tone` (`auto`, `light` or `dark`).
 Use strings, or `null` to reset an override.
 
 ```json
-{"type":"node.patch","id":"F","patch":{"kind":"element","attributes":{"data-sheet-status-tone":"light"}}}
+{"type":"node.patch","id":"F","patch":{"kind":"element","attributes":{"data-design-status-tone":"light"}}}
 ```
 
 For a frame bound to a component, use `instance.setOverride` with an
@@ -286,7 +286,7 @@ files. Use a logical `repository` name (e.g. `team/dashboard`) and paths
 relative to that repo, never a user's home directory.
 
 1. Check `listComponents` for the same repository, path and symbol. Start
-   with dependencies, then their parents. Use the current **Sheet revision**
+   with dependencies, then their parents. Use the current **Design revision**
    as `expectedRevision` on each write. For example, call `sync` with:
 
    ```json
@@ -328,10 +328,10 @@ relative to that repo, never a user's home directory.
    to UTF-8 bytes `[startByte,endByte)`, checking `before`. If any file,
    target, or design changed, stop and replan. Verify the resulting files
    and run the project's checks. Call `confirmComponentSync` with the same
-   **original** preview inputs, its `previewId`, the preview's Sheet revision
+   **original** preview inputs, its `previewId`, the preview's Design revision
    as `expectedRevision`, `confirmed:true`, and `appliedFiles` mapping each
    changed path to its entire updated file text. Only this step advances
-   Sheet's links. Sheet undo does not undo separate edits to project files.
+   Design's links. Design undo does not undo separate edits to project files.
 
 In the native app **Components → + → Paste JSX or TSX** imports one copied
 definition without a source link. **Connect to code** and **Copy sync request**
@@ -396,14 +396,14 @@ use simple shapes and `currentColor`. Inspect the actual render.
 
 ## Native materials
 
-Use `-sheet-material` on the foreground box when someone asks for Liquid Glass
+Use `-design-material` on the foreground box when someone asks for Liquid Glass
 or macOS window vibrancy. The canvas and PNG preview sample the artwork behind
 the layer as you edit. A plain stage gives glass very little to refract.
 
 ```html
 <main style="position:relative;width:920px;height:560px;background:linear-gradient(125deg,#332259,#cb5d78 52%,#ffc281)">
-  <aside data-name="Sidebar" style="position:absolute;inset:0 auto 0 0;width:220px;-sheet-material:vibrancy-sidebar dark;color:white;padding:24px">Library</aside>
-  <nav data-name="Toolbar" style="position:absolute;top:24px;right:24px;padding:14px 24px;border-radius:32px;-sheet-material:liquid-glass">Edit photo</nav>
+  <aside data-name="Sidebar" style="position:absolute;inset:0 auto 0 0;width:220px;-design-material:vibrancy-sidebar dark;color:white;padding:24px">Library</aside>
+  <nav data-name="Toolbar" style="position:absolute;top:24px;right:24px;padding:14px 24px;border-radius:32px;-design-material:liquid-glass">Edit photo</nav>
 </main>
 ```
 

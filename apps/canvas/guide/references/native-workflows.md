@@ -1,14 +1,14 @@
 # Native editor workflows
 
 Use this reference when a user asks about importing a Figma design, managing
-pages, or operating a Sheet feature outside the available MCP tools. Route
+pages, or operating a Design feature outside the available MCP tools. Route
 operation names through the [tool mapping](mcp-tools.md#tool-mapping).
 
 ## Figma import
 
 The shipped importer is a desktop feature. It accepts a saved Figma Design
 `.fig` file, Figma's clipboard format, or an HTTPS Figma Design link. The
-Sheet MCP catalog has no Figma import or token tool.
+Design MCP catalog has no Figma import or token tool.
 
 - **Saved file.** Choose **Import Figma File…** in Home or the editor's File
   menu, or drop the file on the editor. Import several files if they belong
@@ -16,22 +16,22 @@ Sheet MCP catalog has no Figma import or token tool.
   batch report identifies skipped files. From Home, a successful import
   opens a design named for the source file. In an editor, imported pages
   go into the design that was open when the picker launched.
-- **Clipboard.** Copy layers in the Figma Design editor and paste in Sheet
+- **Clipboard.** Copy layers in the Figma Design editor and paste in Design
   with a design open. Use this for a selection on the current page. Keep
-  the rich clipboard intact so Sheet receives Figma's payload.
+  the rich clipboard intact so Design receives Figma's payload.
 - **Design link.** Choose **Import Figma Link…** and paste the link in the
   native dialog. A `node-id` link selects a subtree. Have the designer enter
-  a Figma personal access token with `file_content:read` directly in Sheet's
+  a Figma personal access token with `file_content:read` directly in Design's
   secure field when prompted, never in chat. Image fills and variable
   collections depend on what the API returns and the token can access.
 
 After import, read the report in Export and inspect the imported pages. Check
 the layer tree, auto layout, components that could remain linked, text,
 variable modes, and saved image URLs. Where Figma data or unsupported effects
-cannot be represented, Sheet can keep editable layers and report omissions.
+cannot be represented, Design can keep editable layers and report omissions.
 Always capture a representative frame before promising fidelity. The design
-still uses Sheet's HTML/SVG and CSS model, so continue with ordinary
-`getWebDocument` and Sheet edit tools.
+still uses Design's HTML/SVG and CSS model, so continue with ordinary
+`getWebDocument` and Design edit tools.
 
 ## Pages, frames, and the canvas
 
@@ -45,7 +45,7 @@ still uses Sheet's HTML/SVG and CSS model, so continue with ordinary
   `createFrame`, or use it as `parentId` for content directly on the page.
   Place separate frames on one page for adjacent screens. Give each
   requested separate page its own wrapper and size.
-- Use the page menu to delete Page 1 in Sheet. Its current content is removed
+- Use the page menu to delete Page 1 in Design. Its current content is removed
   and the next page is promoted, keeping the layout container of a bounded
   page. Undo and redo are available. The last page is protected. MCP has no
   Page 1 deletion operation. An existing named page node can be deleted with
@@ -84,4 +84,4 @@ mention can assign an individual thread. **Resolve** closes a thread.
 
 In Home’s grid or list, choose **Delete forever…** from the design menu.
 Check the name before confirming. Deletion permanently removes the design,
-its comments and the project files Sheet wrote. There is no Undo.
+its comments and the project files Design wrote. There is no Undo.

@@ -2,7 +2,7 @@
 var CanvasConvert = (function(exports) {
 	Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
 	// src/canvasConvert/legacy.js
-	/** How Carbon read and drew a canvas before Sheet, frozen for `convert.ts`: files saved then never change. */
+	/** How Carbon read and drew a canvas before Design, frozen for `convert.ts`: files saved then never change. */
 	var hex = "(#[0-9a-f]{3,4}|#[0-9a-f]{6}|#[0-9a-f]{8})";
 	var gradientPattern = new RegExp("^linear-gradient\\(90deg,\\s*" + hex + ",\\s*" + hex + "\\)$", "i");
 	function gradientStops(value) {
@@ -1194,7 +1194,7 @@ var CanvasConvert = (function(exports) {
 	}
 	// src/canvasConvert/convert.ts
 	/**
-	* Turns a canvas from before Sheet into the file Carbon's canvas editor opens. Runs in the server's
+	* Turns a canvas from before Design into the file Carbon's canvas editor opens. Runs in the server's
 	* script engine, from `canvas_convert.generated.js`: after a change here, run
 	* `node scripts/bundle-canvas-convert.mjs`.
 	*/
@@ -1505,7 +1505,7 @@ var CanvasConvert = (function(exports) {
 					parentId: null,
 					order: 1e6 + n,
 					tag: "div",
-					attributes: { "data-sheet-page": page.name },
+					attributes: { "data-design-page": page.name },
 					styles: {
 						position: "relative",
 						width: "1440px",

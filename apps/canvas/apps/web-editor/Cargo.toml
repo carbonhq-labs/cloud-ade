@@ -1,5 +1,5 @@
 [package]
-name = "sheet-web-editor"
+name = "design-web-editor"
 description = "The web version: the desktop app in a browser."
 edition.workspace = true
 license.workspace = true
@@ -10,5 +10,5 @@ publish = false
 crate-type = ["cdylib"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-sheet = { path = "../sheet" }
+design = { path = "../design" }
 wasm-bindgen = "0.2"

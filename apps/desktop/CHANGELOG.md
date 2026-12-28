@@ -37,7 +37,7 @@ reads:
 
 ### New
 
-- **A new canvas editor.** Canvases now open in an editor built on [Sheet](https://github.com/DeepanshuMishraa/sheet), an open-source design tool. It draws on the graphics card, so boards stay sharp when you zoom in and large ones move smoothly. On a Mac it needs macOS 26.
+- **A new canvas editor.** Design draws canvases on the graphics card, so boards stay sharp when you zoom in and large ones move smoothly. On a Mac it needs macOS 26.
 - **Shaders and components on the canvas.** Add an animated shader from the sidebar, and turn a layer into a component you can reuse.
 
 ### Improved

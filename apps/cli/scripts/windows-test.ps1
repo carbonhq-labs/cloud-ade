@@ -83,7 +83,7 @@ $remote.Wanted = $realTag
 if ((& $command --version) -ne "carbon $version" -or (& $service --version) -ne "carbon-serve $version") {
     throw 'The pinned pair did not install.'
 }
-if (!((& (Join-Path $env:CARBON_INSTALL_DIR 'carbon-canvas.exe') --licenses) -match 'Sheet')) { throw 'The canvas editor did not install.' }
+if (!((& (Join-Path $env:CARBON_INSTALL_DIR 'carbon-canvas.exe') --licenses) -match '^# Design ')) { throw 'The canvas editor did not install.' }
 if (Test-Path $receipt) { throw 'An update ran first-time setup.' }
 
 # Force the second rename to fail after the server has already moved.

@@ -25,13 +25,13 @@ function fail(reason) {
 
 function paint(look) {
   if (typeof look !== 'string') return
-  window.sheetPage.look = look
+  window.designPage.look = look
   let colours
   try { colours = JSON.parse(look) } catch { return }
   const root = document.documentElement.style
   root.colorScheme = colours.dark ? 'dark' : 'light'
   for (const [name, value] of Object.entries(colours)) if (typeof value === 'string') root.setProperty(`--${name}`, value)
-  window.dispatchEvent(new Event('sheet-look'))
+  window.dispatchEvent(new Event('design-look'))
 }
 
 /** Chords Carbon keeps for itself, which this page would otherwise swallow. */
@@ -64,8 +64,8 @@ window.addEventListener('message', ({ source, data }) => {
   if (data.kind === 'look') paint(data.look)
   else if (data.kind === 'chords') chords = data.chords
   else if (data.kind === 'command') {
-    window.sheetPage.command = String(data.id)
-    window.dispatchEvent(new Event('sheet-command'))
+    window.designPage.command = String(data.id)
+    window.dispatchEvent(new Event('design-command'))
   }
   else if (data.kind === 'focus') document.querySelector('canvas')?.focus()
   else if (data.kind === 'wheel') wheel(data)
@@ -76,7 +76,7 @@ window.addEventListener('message', ({ source, data }) => {
   }
 })
 
-const headers = () => ({ Authorization: `Bearer ${token}`, 'X-Sheet-Sync': '1' })
+const headers = () => ({ Authorization: `Bearer ${token}`, 'X-Design-Sync': '1' })
 
 /** Carbon's Ask overlay takes the pointer, and hands on what scrolls or zooms the board. */
 function wheel({ x: clientX, y: clientY, ...turn }) {
@@ -120,7 +120,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) retr
 window.open = url => { say({ kind: 'link', url: String(url) }); return null }
 
 /** The editor calls these. */
-window.sheetPage = {
+window.designPage = {
   token, select, fail, retryNow,
   look: null,
   chat: hidden.get('chat'),

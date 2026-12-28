@@ -402,12 +402,12 @@ dependencies = [
 name = "carbon-canvas"
 version = "1.7.1"
 dependencies = [
+ "design-db",
+ "design-kits",
+ "design-model",
+ "design-server",
  "serde",
  "serde_json",
- "sheet-db",
- "sheet-kits",
- "sheet-model",
- "sheet-server",
  "tempfile",
 ]
 
@@ -708,6 +708,319 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "design"
+version = "1.7.1"
+dependencies = [
+ "design-appkit",
+ "design-css",
+ "design-db",
+ "design-figma",
+ "design-icons",
+ "design-jsx",
+ "design-kits",
+ "design-layout",
+ "design-model",
+ "design-paper",
+ "design-penpot",
+ "design-render",
+ "design-server",
+ "design-setup",
+ "design-shaders",
+ "design-sketch",
+ "design-updates",
+ "design-web",
+ "embed-resource",
+ "futures-channel",
+ "image",
+ "objc2",
+ "objc2-app-kit",
+ "rune",
+ "rune-host",
+ "rune-i18n",
+ "rune-kit-core",
+ "rune-update",
+ "rune-window",
+ "rusqlite",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq 2.12.1",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "zip",
+]
+
+[[package]]
+name = "design-appkit"
+version = "1.7.1"
+dependencies = [
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+]
+
+[[package]]
+name = "design-css"
+version = "1.7.1"
+dependencies = [
+ "design-model",
+ "unicode-bidi",
+]
+
+[[package]]
+name = "design-db"
+version = "1.7.1"
+dependencies = [
+ "base64 0.22.1",
+ "design-appkit",
+ "design-model",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlite-wasm-rs",
+ "tempfile",
+ "web-time",
+]
+
+[[package]]
+name = "design-figma"
+version = "1.7.1"
+dependencies = [
+ "base64 0.22.1",
+ "design-model",
+ "flate2",
+ "grafta-figfile",
+ "grafta-model",
+ "grafta-schema",
+ "serde_json",
+ "ureq 2.12.1",
+ "url",
+ "web-time",
+ "zip",
+]
+
+[[package]]
+name = "design-icons"
+version = "1.7.1"
+dependencies = [
+ "design-model",
+ "miniz_oxide 0.8.9",
+ "serde_json",
+]
+
+[[package]]
+name = "design-jsx"
+version = "1.7.1"
+dependencies = [
+ "html-escape",
+ "serde",
+ "serde_json",
+ "tree-sitter",
+ "tree-sitter-typescript",
+]
+
+[[package]]
+name = "design-kits"
+version = "1.7.1"
+dependencies = [
+ "design-css",
+ "design-icons",
+ "design-model",
+ "design-render",
+ "futures-util",
+ "miniz_oxide 0.8.9",
+ "reqwest",
+ "rquickjs",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "ureq 2.12.1",
+ "url",
+]
+
+[[package]]
+name = "design-layout"
+version = "1.7.1"
+dependencies = [
+ "design-css",
+ "design-model",
+ "taffy",
+]
+
+[[package]]
+name = "design-mcp-launcher"
+version = "1.7.1"
+
+[[package]]
+name = "design-model"
+version = "1.7.1"
+dependencies = [
+ "design-jsx",
+ "js-sys",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "unicode-segmentation",
+ "web-time",
+]
+
+[[package]]
+name = "design-paper"
+version = "1.7.1"
+dependencies = [
+ "boa_engine",
+ "design-css",
+ "design-model",
+ "rustls",
+ "serde_json",
+ "tungstenite",
+ "web-time",
+]
+
+[[package]]
+name = "design-penpot"
+version = "1.7.1"
+dependencies = [
+ "design-model",
+ "serde",
+ "serde_json",
+ "zip",
+]
+
+[[package]]
+name = "design-render"
+version = "1.7.1"
+dependencies = [
+ "design-appkit",
+ "design-css",
+ "design-db",
+ "design-layout",
+ "design-model",
+ "design-shaders",
+ "glam",
+ "image",
+ "naga",
+ "objc2",
+ "rayon",
+ "resvg",
+ "roxmltree",
+ "rune",
+ "rune-font",
+ "rune-fx",
+ "rune-host",
+ "rune-image",
+ "rune-staging",
+ "serde",
+ "serde_json",
+ "ureq 2.12.1",
+ "wasm-bindgen-futures",
+ "webp",
+]
+
+[[package]]
+name = "design-server"
+version = "1.7.1"
+dependencies = [
+ "base64 0.22.1",
+ "brotli-decompressor",
+ "design-css",
+ "design-db",
+ "design-icons",
+ "design-kits",
+ "design-layout",
+ "design-model",
+ "design-render",
+ "design-shaders",
+ "flate2",
+ "getrandom 0.2.17",
+ "hmac 0.12.1",
+ "image",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "socket2",
+ "tempfile",
+ "tiny_http",
+ "tungstenite",
+ "ureq 2.12.1",
+ "url",
+]
+
+[[package]]
+name = "design-setup"
+version = "1.7.1"
+dependencies = [
+ "jsonc-parser",
+ "serde_json",
+ "tempfile",
+ "toml_edit",
+]
+
+[[package]]
+name = "design-shaders"
+version = "1.7.1"
+dependencies = [
+ "design-css",
+ "design-model",
+ "image",
+ "naga",
+ "rune",
+ "rune-host",
+ "rune-staging",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "design-sketch"
+version = "1.7.1"
+dependencies = [
+ "design-model",
+ "serde",
+ "serde_json",
+ "zip",
+]
+
+[[package]]
+name = "design-updates"
+version = "1.7.1"
+dependencies = [
+ "base64 0.22.1",
+ "minisign",
+ "minisign-verify",
+ "rune-update",
+ "serde_json",
+ "tempfile",
+ "ureq 3.5.2",
+ "zeroize",
+]
+
+[[package]]
+name = "design-web"
+version = "1.7.1"
+dependencies = [
+ "js-sys",
+ "rune",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
+name = "design-web-editor"
+version = "1.7.1"
+dependencies = [
+ "design",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -3669,319 +3982,6 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
  "digest 0.11.3",
-]
-
-[[package]]
-name = "sheet"
-version = "1.7.1"
-dependencies = [
- "embed-resource",
- "futures-channel",
- "image",
- "objc2",
- "objc2-app-kit",
- "rune",
- "rune-host",
- "rune-i18n",
- "rune-kit-core",
- "rune-update",
- "rune-window",
- "rusqlite",
- "rustix",
- "serde",
- "serde_json",
- "sheet-appkit",
- "sheet-css",
- "sheet-db",
- "sheet-figma",
- "sheet-icons",
- "sheet-jsx",
- "sheet-kits",
- "sheet-layout",
- "sheet-model",
- "sheet-paper",
- "sheet-penpot",
- "sheet-render",
- "sheet-server",
- "sheet-setup",
- "sheet-shaders",
- "sheet-sketch",
- "sheet-updates",
- "sheet-web",
- "tempfile",
- "ureq 2.12.1",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
- "zip",
-]
-
-[[package]]
-name = "sheet-appkit"
-version = "1.7.1"
-dependencies = [
- "libc",
- "objc2",
- "objc2-app-kit",
-]
-
-[[package]]
-name = "sheet-css"
-version = "1.7.1"
-dependencies = [
- "sheet-model",
- "unicode-bidi",
-]
-
-[[package]]
-name = "sheet-db"
-version = "1.7.1"
-dependencies = [
- "base64 0.22.1",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sheet-appkit",
- "sheet-model",
- "sqlite-wasm-rs",
- "tempfile",
- "web-time",
-]
-
-[[package]]
-name = "sheet-figma"
-version = "1.7.1"
-dependencies = [
- "base64 0.22.1",
- "flate2",
- "grafta-figfile",
- "grafta-model",
- "grafta-schema",
- "serde_json",
- "sheet-model",
- "ureq 2.12.1",
- "url",
- "web-time",
- "zip",
-]
-
-[[package]]
-name = "sheet-icons"
-version = "1.7.1"
-dependencies = [
- "miniz_oxide 0.8.9",
- "serde_json",
- "sheet-model",
-]
-
-[[package]]
-name = "sheet-jsx"
-version = "1.7.1"
-dependencies = [
- "html-escape",
- "serde",
- "serde_json",
- "tree-sitter",
- "tree-sitter-typescript",
-]
-
-[[package]]
-name = "sheet-kits"
-version = "1.7.1"
-dependencies = [
- "futures-util",
- "miniz_oxide 0.8.9",
- "reqwest",
- "rquickjs",
- "serde",
- "serde_json",
- "sheet-css",
- "sheet-icons",
- "sheet-model",
- "sheet-render",
- "tempfile",
- "tokio",
- "ureq 2.12.1",
- "url",
-]
-
-[[package]]
-name = "sheet-layout"
-version = "1.7.1"
-dependencies = [
- "sheet-css",
- "sheet-model",
- "taffy",
-]
-
-[[package]]
-name = "sheet-mcp-launcher"
-version = "1.7.1"
-
-[[package]]
-name = "sheet-model"
-version = "1.7.1"
-dependencies = [
- "js-sys",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sheet-jsx",
- "unicode-segmentation",
- "web-time",
-]
-
-[[package]]
-name = "sheet-paper"
-version = "1.7.1"
-dependencies = [
- "boa_engine",
- "rustls",
- "serde_json",
- "sheet-css",
- "sheet-model",
- "tungstenite",
- "web-time",
-]
-
-[[package]]
-name = "sheet-penpot"
-version = "1.7.1"
-dependencies = [
- "serde",
- "serde_json",
- "sheet-model",
- "zip",
-]
-
-[[package]]
-name = "sheet-render"
-version = "1.7.1"
-dependencies = [
- "glam",
- "image",
- "naga",
- "objc2",
- "rayon",
- "resvg",
- "roxmltree",
- "rune",
- "rune-font",
- "rune-fx",
- "rune-host",
- "rune-image",
- "rune-staging",
- "serde",
- "serde_json",
- "sheet-appkit",
- "sheet-css",
- "sheet-db",
- "sheet-layout",
- "sheet-model",
- "sheet-shaders",
- "ureq 2.12.1",
- "wasm-bindgen-futures",
- "webp",
-]
-
-[[package]]
-name = "sheet-server"
-version = "1.7.1"
-dependencies = [
- "base64 0.22.1",
- "brotli-decompressor",
- "flate2",
- "getrandom 0.2.17",
- "hmac 0.12.1",
- "image",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sheet-css",
- "sheet-db",
- "sheet-icons",
- "sheet-kits",
- "sheet-layout",
- "sheet-model",
- "sheet-render",
- "sheet-shaders",
- "socket2",
- "tempfile",
- "tiny_http",
- "tungstenite",
- "ureq 2.12.1",
- "url",
-]
-
-[[package]]
-name = "sheet-setup"
-version = "1.7.1"
-dependencies = [
- "jsonc-parser",
- "serde_json",
- "tempfile",
- "toml_edit",
-]
-
-[[package]]
-name = "sheet-shaders"
-version = "1.7.1"
-dependencies = [
- "image",
- "naga",
- "rune",
- "rune-host",
- "rune-staging",
- "serde",
- "serde_json",
- "sheet-css",
- "sheet-model",
-]
-
-[[package]]
-name = "sheet-sketch"
-version = "1.7.1"
-dependencies = [
- "serde",
- "serde_json",
- "sheet-model",
- "zip",
-]
-
-[[package]]
-name = "sheet-updates"
-version = "1.7.1"
-dependencies = [
- "base64 0.22.1",
- "minisign",
- "minisign-verify",
- "rune-update",
- "serde_json",
- "tempfile",
- "ureq 3.5.2",
- "zeroize",
-]
-
-[[package]]
-name = "sheet-web"
-version = "1.7.1"
-dependencies = [
- "js-sys",
- "rune",
- "serde",
- "serde_json",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
-]
-
-[[package]]
-name = "sheet-web-editor"
-version = "1.7.1"
-dependencies = [
- "sheet",
- "wasm-bindgen",
 ]
 
 [[package]]

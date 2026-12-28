@@ -1,6 +1,6 @@
 # Prototypes and Play
 
-Use Sheet's interaction records for navigation and state changes. Authored CSS
+Use Design's interaction records for navigation and state changes. Authored CSS
 handles visual states and animation. Route operation names through the
 [tool mapping](mcp-tools.md#tool-mapping).
 
@@ -14,7 +14,7 @@ handles visual states and animation. Route operation names through the
    navigation, and labeled form inputs. Keep the controls inside the device's
    safe area.
 3. Read the source element with `getWebDocument` scoped by `rootId`. Existing
-   bindings are encoded as JSON in `attributes["data-sheet-interactions"]`.
+   bindings are encoded as JSON in `attributes["data-design-interactions"]`.
    Inspect them, but edit through interaction tools. Use `setInteractions`
    to replace the complete list on one element. Send `[]` to clear it. Use
    `interaction.add`, `interaction.update`, or `interaction.remove` in a
@@ -69,7 +69,7 @@ nonempty, and at most 160 bytes without whitespace or control characters.
 |---|---|
 | `navigate` | `frame`, optional `transition` of `instant` (default), `dissolve`, `slide`, or `push` |
 | `back` | None. Uses the current session's navigation history |
-| `setAttribute` | `target`, `name`, `value`. Use a string up to 4,096 bytes or `null` to remove the attribute. Supports `data-*`, `aria-*`, `open`, `hidden`, `checked`, `disabled`, and `value`. `data-sheet-*` and event handlers are reserved |
+| `setAttribute` | `target`, `name`, `value`. Use a string up to 4,096 bytes or `null` to remove the attribute. Supports `data-*`, `aria-*`, `open`, `hidden`, `checked`, `disabled`, and `value`. `data-design-*` and event handlers are reserved |
 | `setVariant` | `instance` is the live instance **root node ID**, `prop` is a declared variant, and `value` is an existing option |
 | `toggleClass` | `target`, `class` (one class name) |
 | `setVariableMode` | `mode`, a single mode name. Define its variables with `setVariables` |
@@ -85,7 +85,7 @@ source element, while the changes they make in Play are temporary.
 
 ## Try the result
 
-- In Sheet, use **Live** to try any playable frame directly on the canvas.
+- In Design, use **Live** to try any playable frame directly on the canvas.
   Click a control or the frame label. Use the expand arrows above the active
   frame to focus it. In **Design**, select an interactive layer or frame to
   reveal the same arrows. Try pointer input, Tab traversal,
@@ -101,7 +101,7 @@ source element, while the changes they make in Play are temporary.
   **Compare**. Compare puts a native capture next to the browser rendering.
   Browser Play uses a signed loopback URL and refreshes as the design is saved.
   Don't publish that URL. Share the design ID or `openUrl` when returned.
-- Use `getPlayState { designId }` to observe native Play in the focused Sheet
+- Use `getPlayState { designId }` to observe native Play in the focused Design
   editor. It returns `{ playing, state }`; when playing, the state identifies
   the design, current frame, hovered node, and focused node. It cannot
   start Play, drive input, or inspect a browser tab.

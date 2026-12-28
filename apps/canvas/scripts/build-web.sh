@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Builds the browser editor into crates/sheet-server/web. With --check, only typechecks it.
+# Builds the browser editor into crates/design-server/web. With --check, only typechecks it.
 cd "$(dirname "$0")/.."
 bash scripts/rune.sh
 esbuild=$(ls -d ../../node_modules/.pnpm/esbuild@*/node_modules/esbuild/bin/esbuild | head -1)
@@ -20,16 +20,16 @@ export AR_wasm32_unknown_unknown=$(ls "$(rustc --print sysroot)"/lib/rustlib/*/b
 [[ -n "$AR_wasm32_unknown_unknown" ]] || { echo "Run \`rustup component add llvm-tools\` first" >&2; exit 1; }
 
 if [[ "${1:-}" == --check ]]; then
-  exec cargo check --locked -p sheet-web-editor --target $target
+  exec cargo check --locked -p design-web-editor --target $target
 fi
 
-out=crates/sheet-server/web
-work=$(mktemp -d crates/sheet-server/.web.XXXXXXXX)
+out=crates/design-server/web
+work=$(mktemp -d crates/design-server/.web.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
 
-cargo build --locked --release -p sheet-web-editor --target $target
+cargo build --locked --release -p design-web-editor --target $target
 wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-dir "$work/app" --out-name app \
-  "${CARGO_TARGET_DIR:-target}/$target/release/sheet_web_editor.wasm"
+  "${CARGO_TARGET_DIR:-target}/$target/release/design_web_editor.wasm"
 cp apps/web-editor/boot.js "$work/app/boot.js"
 "$esbuild" "$work/app/boot.js" --bundle --format=esm --minify --log-override:duplicate-object-key=silent --outfile="$work/app.js"
 # Brotli at its best makes the program about a fifth smaller than gzip does.
