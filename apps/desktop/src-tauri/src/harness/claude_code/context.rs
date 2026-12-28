@@ -112,6 +112,9 @@ fn window(response: &Value) -> Option<u64> {
     response["response"]["maxTokens"].as_u64().filter(|max| *max > 0)
 }
 
+/// The most stdout, in bytes, a held close lets pile up.
+const MAX_BACKLOG: usize = 1024 * 1024;
+
 /// The window the CLI compacts against, kept for the turn log by asking for a
 /// report of its own.
 ///
@@ -121,14 +124,16 @@ fn window(response: &Value) -> Option<u64> {
 /// the reply to that request counts, never one the panel asked for.
 #[derive(Debug, Default)]
 pub struct WindowWatch {
-    /// The model `init` named, and the one now answering this turn. Two spellings
-    /// of one model can differ, so each is compared only with its own kind.
+    /// The model `init` last named, and the one that last answered, kept across
+    /// turns: a turn can end on another model than it began on. The two spell one
+    /// model differently, so each is compared only with its own kind.
     session_model: Option<String>,
     answering: Option<String>,
     asked: bool,
     pending: Option<String>,
     reported: Option<u64>,
-    /// A report failed to come in time once, so no later turn waits for one.
+    /// This model's last report failed to come in time, so its turns are not held
+    /// again until one does.
     slow: bool,
 }
 
@@ -142,7 +147,6 @@ impl WindowWatch {
                     self.forget();
                     self.session_model = Some(model.clone());
                 }
-                self.answering = None;
                 self.asked = false;
                 None
             }
@@ -174,6 +178,7 @@ impl WindowWatch {
     fn forget(&mut self) {
         self.reported = None;
         self.pending = None;
+        self.slow = false;
     }
 
     /// Reads a `control_response`. True when it answered the request now open.
@@ -182,6 +187,7 @@ impl WindowWatch {
             return false;
         }
         self.pending = None;
+        self.slow = false;
         self.reported = window(response).or(self.reported);
         true
     }
@@ -195,7 +201,7 @@ impl WindowWatch {
     }
 
     /// Whether a turn closing now would log a window nobody has confirmed.
-    fn unsettled(&self) -> bool {
+    pub fn unsettled(&self) -> bool {
         self.pending.is_some() && self.reported.is_none() && !self.slow
     }
 
@@ -212,7 +218,10 @@ impl WindowWatch {
             return;
         }
         let deadline = tokio::time::Instant::now() + wait;
-        loop {
+        let mut held = 0;
+        // Both checked here, since `timeout_at` lets a line that is ready through
+        // past its deadline.
+        while held < MAX_BACKLOG && tokio::time::Instant::now() < deadline {
             match tokio::time::timeout_at(deadline, lines.next_line()).await {
                 Ok(Ok(Some(line))) => match parser::parse_line(&line) {
                     Ok(ClaudeCodeEvent::ControlResponse { response }) => {
@@ -222,16 +231,17 @@ impl WindowWatch {
                             return;
                         }
                     }
-                    _ => backlog.push_back(line),
+                    _ => {
+                        held += line.len();
+                        backlog.push_back(line);
+                    }
                 },
                 // The pipe closed or broke; the read loop meets that itself.
                 Ok(_) => return,
-                Err(_) => {
-                    self.slow = true;
-                    return;
-                }
+                Err(_) => break,
             }
         }
+        self.slow = true;
     }
 }
 
@@ -347,6 +357,23 @@ mod tests {
         assert_eq!(watch.reported(), None);
     }
 
+    /// `init` names the same model both times, so only the answer tells.
+    #[test]
+    fn a_window_read_after_a_switch_does_not_reach_the_next_turns_model() {
+        let mut watch = WindowWatch::default();
+        watch.due(&init("a"));
+        watch.due(&start("a", Value::Null)).unwrap();
+        let switched = watch.due(&start("b", Value::Null)).unwrap();
+        assert!(watch.take(&reply(&switched.request_id, 200_000)));
+
+        watch.due(&init("a"));
+        let back = watch.due(&start("a", Value::Null)).unwrap();
+        assert_eq!(watch.reported(), None);
+        assert!(watch.unsettled(), "the close waits for a's own window");
+        assert!(watch.take(&reply(&back.request_id, 400_000)));
+        assert_eq!(watch.reported(), Some(400_000));
+    }
+
     fn asked() -> (WindowWatch, String) {
         let mut watch = WindowWatch::default();
         watch.due(&init("a"));
@@ -384,6 +411,43 @@ mod tests {
         watch.due(&start("a", Value::Null)).unwrap();
         let second = watch.settle(&mut lines, &mut backlog, Duration::from_secs(60));
         tokio::time::timeout(Duration::from_secs(5), second).await.expect("no second wait");
+
+        watch.due(&start("b", Value::Null)).unwrap();
+        assert!(watch.unsettled(), "another model is waited for again");
+    }
+
+    #[tokio::test]
+    async fn a_late_report_lets_later_turns_wait_again() {
+        let (mut watch, id) = asked();
+        let (_child, stdout) = tokio::io::duplex(64);
+        let mut lines = BufReader::new(stdout).lines();
+        watch.settle(&mut lines, &mut VecDeque::new(), Duration::from_millis(20)).await;
+        assert!(watch.slow);
+
+        assert!(watch.take(&reply(&id, 400_000)));
+        assert!(!watch.slow);
+    }
+
+    #[tokio::test]
+    async fn a_flood_ends_the_wait_and_loses_nothing() {
+        let line = "x".repeat(1023);
+        let flood = format!("{line}\n").repeat(3000);
+        let (mut watch, _) = asked();
+        let mut lines = BufReader::new(flood.as_bytes()).lines();
+        let mut backlog = VecDeque::new();
+        watch.settle(&mut lines, &mut backlog, Duration::from_secs(60)).await;
+        assert!(backlog.len() * 1023 < MAX_BACKLOG + 1024);
+        let mut rest = 0;
+        while lines.next_line().await.unwrap().is_some() {
+            rest += 1;
+        }
+        assert_eq!(backlog.len() + rest, 3000);
+
+        let (mut watch, _) = asked();
+        let mut lines = BufReader::new(flood.as_bytes()).lines();
+        let mut backlog = VecDeque::new();
+        watch.settle(&mut lines, &mut backlog, Duration::ZERO).await;
+        assert!(backlog.is_empty(), "ready lines do not outrun the deadline");
     }
 
     #[tokio::test]

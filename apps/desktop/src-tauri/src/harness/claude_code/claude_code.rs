@@ -356,7 +356,8 @@ async fn read_stdout(
                 }
             });
         }
-        if let ClaudeCodeEvent::Result(_) = &claude_event {
+        if matches!(claude_event, ClaudeCodeEvent::Result(_)) && mapper.window.unsettled() {
+            status.lock().await.on_close_held();
             mapper.window.settle(&mut lines, &mut backlog, WINDOW_WAIT).await;
         }
 
