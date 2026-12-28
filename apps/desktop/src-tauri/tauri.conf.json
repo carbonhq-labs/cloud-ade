@@ -61,9 +61,9 @@
     "macOS": {
       "dmg": {
         "background": "icons/installer.tiff",
-        "windowSize": { "width": 460, "height": 600 },
-        "appPosition": { "x": 230, "y": 152 },
-        "applicationFolderPosition": { "x": 230, "y": 400 }
+        "windowSize": { "width": 600, "height": 640 },
+        "appPosition": { "x": 300, "y": 152 },
+        "applicationFolderPosition": { "x": 300, "y": 446 }
       },
       "signingIdentity": "-",
       "entitlements": "Entitlements.plist",
