@@ -44,6 +44,11 @@ impl Host {
         reply["ok"].clone()
     }
 
+    /// Draws `html`, again where a change came in while the tool was at work, as an agent told so does.
+    fn draw(&mut self, path: &Path, html: &str) {
+        while self.tool(path, "writeHtml", json!({ "html": html })).to_string().contains("stale") {}
+    }
+
     fn end(mut self) {
         drop(self.input.take());
         assert!(self.child.wait().unwrap().success());
@@ -109,9 +114,31 @@ fn a_change_made_outside_comes_in_and_joins_what_was_not_written() {
     host.tool(&path, "writeHtml", json!({ "html": "<div data-name=\"Card\" style=\"width:300px\">Hello</div>" }));
     let outside = std::fs::read_to_string(&path).unwrap().replace("Hello", "Bonjour");
     std::fs::write(&path, outside).unwrap();
-    host.tool(&path, "writeHtml", json!({ "html": "<div data-name=\"Second\" style=\"width:100px\">Two</div>" }));
+    host.draw(&path, "<div data-name=\"Second\" style=\"width:100px\">Two</div>");
     let saved = std::fs::read_to_string(&path).unwrap();
     assert!(saved.contains("Bonjour") && saved.contains("Second") && !saved.contains("Hello"), "{saved}");
+}
+
+/// An edit that lands just as the change is taken in was overwritten by it. The canvas looks at its
+/// file twice a second, so the rounds put the edit at every point between two looks.
+#[test]
+fn an_edit_made_while_an_outside_change_comes_in_is_kept() {
+    let round = |edits: std::ops::Range<u64>| {
+        let dir = tempfile::tempdir().unwrap();
+        let path = board(dir.path());
+        let mut host = Host::start(&dir.path().join("home"));
+        host.ask(json!({ "do": "open", "path": path }));
+        host.tool(&path, "writeHtml", json!({ "html": "<div data-name=\"Card\">Word0.</div>" }));
+        for (n, edit) in edits.enumerate() {
+            let outside = std::fs::read_to_string(&path).unwrap().replace(&format!("Word{n}."), &format!("Word{}.", n + 1));
+            std::fs::write(&path, outside).unwrap();
+            std::thread::sleep(Duration::from_millis(edit * 7 % 520));
+            host.draw(&path, &format!("<div data-name=\"Edit{edit}.\">Two</div>"));
+            let saved = std::fs::read_to_string(&path).unwrap();
+            assert!(saved.contains(&format!("Word{}.", n + 1)) && saved.contains(&format!("Edit{edit}.")), "round {edit}: {saved}");
+        }
+    };
+    std::thread::scope(|scope| for n in 0..8 { scope.spawn(move || round(n * 10..n * 10 + 10)); });
 }
 
 #[test]
