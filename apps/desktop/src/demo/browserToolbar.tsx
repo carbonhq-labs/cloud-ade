@@ -49,7 +49,20 @@ const TABS: Record<string, Tab[]> = {
   w440: [page(6, "http://localhost:5173/settings", "Settings", "rgb(250, 250, 249)")],
   w768: [page(7, "https://github.com/matthieu-pm/carbonhq/pull/70", "Pull request", "rgb(13, 17, 23)")],
   blank: [],
+  servers: [],
+  servers320: [],
+  serversShort: [],
 };
+
+/// What the new tab page lists: a thread that started many servers, and one
+/// with few enough to fit.
+const SERVERS = Array.from({ length: 24 }, (_, i) => ({
+  port: 53430 + i * 37,
+  process: ["node", "carbon-canvas", "python3.13"][i % 3],
+  mine: i < 18,
+  share: i === 2 ? "https://demo-link.example.test" : null,
+}));
+const serversOf = (id: string) => (id === "serversShort" ? SERVERS.slice(0, 3) : id.startsWith("servers") ? SERVERS : []);
 
 const downloadNames = [
   "Carbon_0.31.13_universal (1).dmg",
@@ -147,9 +160,11 @@ Object.assign(window, {
           return null;
         // What `transport` routes to the server that owns the session.
         case "server_invoke":
-          return ["list_local_servers", "browser_history"].includes(args.cmd as string) ? [] : null;
-        case "browser_extensions":
+          if (args.cmd === "list_local_servers") return serversOf((args.args as { sessionId: string }).sessionId);
+          return args.cmd === "browser_history" ? [] : null;
         case "list_local_servers":
+          return serversOf(args.sessionId as string);
+        case "browser_extensions":
         case "list_servers":
         case "browser_history":
           return [];
@@ -229,11 +244,27 @@ function Log() {
   );
 }
 
-function Frame({ id, width, mode, label }: { id: string; width?: number; mode: "panel" | "full"; label: string }) {
+function Frame({
+  id,
+  width,
+  height = 160,
+  mode,
+  label,
+}: {
+  id: string;
+  width?: number;
+  height?: number;
+  mode: "panel" | "full";
+  label: string;
+}) {
   return (
     <section className="flex flex-col gap-2" style={{ width }}>
       <h2 className="text-ui text-muted-foreground">{label}</h2>
-      <div data-session={id} className="flex h-40 flex-col overflow-hidden rounded-lg border border-border bg-card">
+      <div
+        data-session={id}
+        style={{ height }}
+        className="flex flex-col overflow-hidden rounded-lg border border-border bg-card"
+      >
         <BrowserPane sessionId={id} active mode={mode} />
       </div>
     </section>
@@ -255,6 +286,9 @@ function Demo() {
           <Frame id="w440" width={440} mode="panel" label="Right panel, 440px" />
           <Frame id="narrow" width={320} mode="panel" label="Right panel, 320px floor" />
           <Frame id="blank" width={512} mode="full" label="Nothing open" />
+          <Frame id="servers" width={640} height={600} mode="full" label="Nothing open, 24 servers" />
+          <Frame id="servers320" width={320} height={300} mode="panel" label="24 servers, a short narrow panel" />
+          <Frame id="serversShort" width={512} height={400} mode="full" label="Nothing open, 3 servers" />
         </div>
       </div>
       <FakeMenu />
