@@ -24,7 +24,7 @@ pub mod interactions;
 pub mod jsx;
 mod key;
 mod legacy;
-pub use legacy::preserve_custom_page_attributes;
+pub use legacy::{preserve_custom_page_attributes, write_v2_page_attributes};
 pub mod component_sync;
 pub mod merge;
 pub mod frames;
