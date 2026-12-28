@@ -52,7 +52,7 @@ thread_local! {
 }
 
 pub(super) fn dots(t: &Theme, ed: &Editor) -> Option<El> {
-    if ed.presenting() || ed.stage_rgba().is_some() || (ed.pixel_grid && ed.zoom >= super::PIXEL_GRID_ZOOM) {
+    if ed.presenting() || ed.stage_rgba().is_some() || (ed.pixel_grid && super::at_pixel_grid_zoom(ed.zoom)) {
         return None;
     }
     // The scale stays between 1/√2 and √2. A tile and a half before the

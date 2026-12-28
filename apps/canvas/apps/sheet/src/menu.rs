@@ -283,7 +283,7 @@ pub(crate) const PIXEL_GRID: FileAction = ("view/pixel-grid", "Pixel Grid", |s, 
         let threshold = crate::editor_view::PIXEL_GRID_ZOOM;
         e.set_notice(if !e.pixel_grid {
             notice!("Pixel grid is off.")
-        } else if e.zoom < threshold {
+        } else if !crate::editor_view::at_pixel_grid_zoom(e.zoom) {
             notice!("Pixel grid is on. Zoom to {{0}}% to see it.", threshold * 100.)
         } else {
             notice!("Pixel grid is on.")

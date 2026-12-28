@@ -1460,7 +1460,7 @@ fn overview_title(name: &str, width: f32) -> Option<String> {
 const MIN_TITLE_WIDTH: f32 = 44.;
 
 fn pan_changed(ed: &Editor, tx: &mut Tx) {
-    if ed.rulers || (ed.pixel_grid && ed.zoom >= PIXEL_GRID_ZOOM) || !ed.pan_is_covered() { return; }
+    if ed.rulers || (ed.pixel_grid && at_pixel_grid_zoom(ed.zoom)) || !ed.pan_is_covered() { return; }
     // An expand button can reach a viewport edge during an otherwise live-only pan.
     if ed.prototype.is_some() || ed.play_frame().is_some() {
         if let Some(overlay) = ed.overlay_region.mount_token() { tx.retained_only(overlay); }
@@ -2002,6 +2002,11 @@ fn pen_preview(t: &Theme, ed: &Editor) -> El {
 /// The zoom at which the pixel grid appears: one page pixel is 8 screen points.
 pub const PIXEL_GRID_ZOOM: f32 = 8.0;
 
+/// Match the percentage shown by the zoom control, including fractional wheel steps.
+pub(crate) fn at_pixel_grid_zoom(zoom: f32) -> bool {
+    (zoom * 100.).round() >= PIXEL_GRID_ZOOM * 100.
+}
+
 /// The page pixels between ruler ticks: the first step at least 50 points apart on screen.
 pub fn ruler_step(zoom: f32) -> f32 {
     [1.0, 2.0, 5.0, 10.0, 25.0, 50.0, 100.0, 250.0, 500.0, 1000.0, 2500.0, 5000.0, 10000.0, 25000.0, 50000.0]
@@ -2013,7 +2018,7 @@ fn guides(t: &Theme, ed: &Editor) -> El {
     let [_, _, vw, vh] = ed.viewport;
     let (zoom, [px, py]) = (ed.zoom, ed.pan);
     let mut layer = el().key("guides").absolute(0.0, 0.0).w_full().h_full();
-    if ed.pixel_grid && zoom >= PIXEL_GRID_ZOOM && vw > 0.0 && vh > 0.0 {
+    if ed.pixel_grid && at_pixel_grid_zoom(zoom) && vw > 0.0 && vh > 0.0 {
         // In zoomed page points and shifted by the live pan, like the overlay; a margin of
         // one screen each way keeps lines under a pan until the view is rebuilt.
         let mut grid = el().key("pixel-grid").absolute(0.0, 0.0).w_full().h_full().live_offset(&ed.live_pan);
@@ -2082,7 +2087,7 @@ pub fn ruler_label(v: f32) -> String {
 fn zoom_changed(ed: &Editor, prev_zoom: f32, tx: &mut Tx) {
     if ed.zoom == prev_zoom { return tx.live_only(); }
     if !ed.gesture.is_idle() || ed.rulers || ed.canvas_text.is_some()
-        || (ed.pixel_grid && (ed.zoom >= PIXEL_GRID_ZOOM || prev_zoom >= PIXEL_GRID_ZOOM))
+        || (ed.pixel_grid && (at_pixel_grid_zoom(ed.zoom) || at_pixel_grid_zoom(prev_zoom)))
         || ed.prototype.is_some() || ed.motion_frame.is_some() || !ed.pan_is_covered()
         || (ed.layout_grids && !ed.frame_grids.is_empty())
     {
@@ -2104,7 +2109,7 @@ fn zoom_changed(ed: &Editor, prev_zoom: f32, tx: &mut Tx) {
 }
 
 fn canvas(t: &Theme, ed: &Editor, scale: f32, zoom_held: bool, zoom_out: bool, raster_allowed: bool) -> El {
-    ed.frame_grids.sync_tiles(ed, scale);
+    let grid_pitch = ed.frame_grids.sync_tiles(ed, scale);
     let (doc, styled, layout) = ed.prototype.as_ref().and_then(|play| play.render.clone())
         .or_else(|| ed.motion_frame.clone()).unwrap_or_else(|| (ed.doc.clone(), ed.styled.clone(), ed.layout.clone()));
     let selected = if ed.live_canvas || ed.presenting() { None } else { ed.selected.clone() };
@@ -2210,7 +2215,7 @@ fn canvas(t: &Theme, ed: &Editor, scale: f32, zoom_held: bool, zoom_out: bool, r
     let stage_bits = [raster_stage.r, raster_stage.g, raster_stage.b].map(f32::to_bits);
     let frame_gens_sum = ed.frame_gens.values().copied().fold(0u64, u64::wrapping_add);
     let world_version = (
-        (&ed.design.id, &ed.page, ed.canvas_gen, frame_gens_sum, ed.layout_grids, parent),
+        (&ed.design.id, &ed.page, ed.canvas_gen, frame_gens_sum, grid_pitch, parent),
         (ed.live_root.as_deref(), ed.live_gen, ed.motion_root.as_deref(), ed.motion_gen, active),
         (selected.as_deref(), &dragged, lifted, &edited, playing, moving.map(|(r, _)| r)),
         (lod.map(f32::to_bits), raster_allowed, allow_cache, visible_hash, visible.len(), t.dark, scale.to_bits(), ed.agent_motion.has_reveal()),
@@ -2228,7 +2233,7 @@ fn canvas(t: &Theme, ed: &Editor, scale: f32, zoom_held: bool, zoom_out: bool, r
             Some(wrapper)
         };
         let wrap = |id: &str, rect, clips, content| {
-            let content = ed.frame_grids.paint(ed, id, rect, content);
+            let content = ed.frame_grids.paint(ed, id, rect, content, grid_pitch);
             paint.with_device(id, rect, clips, content, (selected.as_deref() == Some(id)).then_some(t.selection))
         };
         let mut world = el().key("canvas/world").size(layout.size.0, layout.size.1);
@@ -2284,7 +2289,7 @@ fn canvas(t: &Theme, ed: &Editor, scale: f32, zoom_held: bool, zoom_out: bool, r
                 });
             let version = (
                 (&ed.design.id, &ed.page, ed.canvas_gen, frame_gen, live_gen, motion_gen, holds_selection, t.dark, (lifting, editing)),
-                (scale.to_bits(), lod.map(f32::to_bits), raster_allowed, cache_frame, ed.layout_grids, play_gen),
+                (scale.to_bits(), lod.map(f32::to_bits), raster_allowed, cache_frame, grid_pitch, play_gen),
                 use_raster.then_some((raster_scale.to_bits(), raster_gen, stage_bits)),
             );
             let paint_awaits = &ed.paint_awaits;
