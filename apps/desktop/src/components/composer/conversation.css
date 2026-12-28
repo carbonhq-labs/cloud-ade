@@ -112,11 +112,10 @@
       flex-wrap: nowrap;
       overflow-x: auto;
       scrollbar-width: none;
-      & .conversation-branch { min-width: 50px; }
+      & .conversation-machine-name, & .conversation-branch { display: none; }
       @container floating-toolbar (max-width: 480px) {
         & > button { padding-inline: 3px; }
         & [data-composer-model] { gap: 4px; }
-        & .conversation-branch { padding-inline: 2px; }
       }
       @container floating-toolbar (max-width: 450px) {
         &, & > button { font-size: var(--text-xs); }
