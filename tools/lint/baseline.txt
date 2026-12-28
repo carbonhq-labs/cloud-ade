@@ -60,7 +60,6 @@ apps/desktop/src/App.tsx typescript(no-misused-promises) 63af0f5654b3fd74
 apps/desktop/src/App.tsx typescript(no-misused-promises) 9da89d7578f92eda
 apps/desktop/src/components/Chat.tsx react-hooks(exhaustive-deps) 1b32ba4dbb3f680b
 apps/desktop/src/components/Chat.tsx react-hooks(exhaustive-deps) 2fff7771b7ec21f8
-apps/desktop/src/components/Chat.tsx react-hooks(exhaustive-deps) 4aa91e7c5c24856c
 apps/desktop/src/components/Chat.tsx react-hooks(exhaustive-deps) 7b27ae34acf90c7f
 apps/desktop/src/components/Chat.tsx react-hooks(exhaustive-deps) af3260c6c79deb22
 apps/desktop/src/components/ChatInput.tsx react-hooks(exhaustive-deps) 59c90bed3e1a962c
