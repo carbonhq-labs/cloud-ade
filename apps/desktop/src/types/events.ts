@@ -1598,8 +1598,8 @@ export type ModelUsage = {
  */
 model: string, inputTokens: number | null, outputTokens: number | null, cachedInputTokens: number | null, cacheWriteTokens: number | null, webSearchRequests: number | null, costUsd: number | null, 
 /**
- * This model's context window. Also what the composer's gauge measures
- * against — see `context_window` in the Claude Code mapper.
+ * This model's own context window. The composer's gauge measures against it
+ * only where Claude Code has not reported a smaller one.
  */
 contextWindow: number | null, maxOutputTokens: number | null, };
 
