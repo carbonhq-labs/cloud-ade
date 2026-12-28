@@ -145,6 +145,7 @@ impl WindowWatch {
             ClaudeCodeEvent::System(SystemEvent::Init { model, .. }) => {
                 if self.session_model.as_ref() != Some(model) {
                     self.forget();
+                    self.answering = None;
                     self.session_model = Some(model.clone());
                 }
                 self.asked = false;
@@ -352,7 +353,9 @@ mod tests {
         assert_eq!(watch.reported(), Some(400_000));
         let late = watch.due(&start("a", Value::Null)).unwrap();
 
+        assert_eq!(watch.answering(), Some("a"));
         watch.due(&init("b"));
+        assert_eq!(watch.answering(), None, "the log's fallback must not name the old model");
         assert!(!watch.take(&reply(&late.request_id, 400_000)));
         assert_eq!(watch.reported(), None);
     }
