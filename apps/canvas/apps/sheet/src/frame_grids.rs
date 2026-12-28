@@ -205,6 +205,17 @@ impl Editor {
         }
     }
 
+    pub(crate) fn has_page_grids(&self) -> bool {
+        self.frame_grids.frames.keys().any(|id| is_board(self, id))
+    }
+
+    fn show_design_grids(&mut self) {
+        if !self.layout_grids {
+            self.layout_grids = true;
+            self.set_notice(notice!("Design grids are on."));
+        }
+    }
+
     fn change_grids(&mut self, db: &Db, frame: &str, edit: impl FnOnce(&mut Vec<Guide>) -> Result<(), String>) {
         if !is_board(self, frame) { return; }
         let guides = self.frame_grids.frames.entry(frame.to_owned()).or_default();
@@ -317,16 +328,23 @@ pub(crate) fn controls(t: &Theme, ed: &Editor, frame: &str) -> Option<El> {
     let grids = ed.frame_grids.frames.get(frame).map(Vec::as_slice).unwrap_or_default();
     let button = icon_button(t, "grids/add", "plus", tr!("Add a design grid to this frame"))
         .label(tr!("Add design grid")).disabled(grids.len() == LIMIT)
-        .on_press(move |s: &mut App| s.with_editor(|e, db| e.change_grids(db, &target, add)));
+        .on_press(move |s: &mut App| s.with_editor(|e, db| {
+            e.show_design_grids();
+            e.change_grids(db, &target, add);
+        }));
     let mut body = col().w_full().gap(6.);
     for (i, grid) in grids.iter().enumerate() {
         let (toggle, remove) = (frame.to_owned(), frame.to_owned());
-        let (eye, name) = if grid.spec.visible { ("eye", tr!("Hide grid {{0}}", i + 1)) } else { ("eye-off", tr!("Show grid {{0}}", i + 1)) };
+        let visible = ed.layout_grids && grid.spec.visible;
+        let (eye, name) = if visible { ("eye", tr!("Hide grid {{0}}", i + 1)) } else { ("eye-off", tr!("Show grid {{0}}", i + 1)) };
         let visibility = icon_button(t, &format!("grids/toggle/{i}"), eye, &name).label(name)
-            .on_press(move |s: &mut App| s.with_editor(|e, db| e.change_grids(db, &toggle, |rows| {
-                if let Some(row) = rows.get_mut(i) { row.spec.visible = !row.spec.visible; }
-                Ok(())
-            })));
+            .on_press(move |s: &mut App| s.with_editor(|e, db| {
+                if !visible { e.show_design_grids(); }
+                e.change_grids(db, &toggle, |rows| {
+                    if let Some(row) = rows.get_mut(i) { row.spec.visible = !visible; }
+                    Ok(())
+                });
+            }));
         let remove = icon_button(t, &format!("grids/remove/{i}"), "minus", tr!("Remove grid"))
             .label(tr!("Remove grid {{0}}", i + 1))
             .on_press(move |s: &mut App| s.with_editor(|e, db| e.change_grids(db, &remove, |rows| {
@@ -364,6 +382,73 @@ pub(crate) fn controls(t: &Theme, ed: &Editor, frame: &str) -> Option<El> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::menu::{LAYOUT_GRIDS, PIXEL_GRID};
+
+    #[test]
+    fn grid_commands_report_changes_when_there_are_no_lines_to_draw() {
+        let mut app = App::init_at(":memory:".into(), true);
+        app.create();
+        let mut rt = rune::Runtime::new(app, crate::view, (1440., 900.), rune::Env::default());
+        rt.frame(0.);
+        for (id, _, run) in [LAYOUT_GRIDS, PIXEL_GRID] {
+            for enabled in [false, true] {
+                rt.update(run);
+                rt.frame(0.016);
+                let ed = rt.state.editor().expect("editor");
+                assert!(rt.find("status/close").is_some(), "{id} enabled={enabled}");
+                let message = ed.status.as_deref().expect("notice");
+                let hint = if !enabled { "off" } else if id == LAYOUT_GRIDS.0 { "frame" } else { "800%" };
+                assert!(message.contains(hint), "{message}");
+            }
+        }
+    }
+
+    #[test]
+    fn adding_a_design_grid_after_hiding_grids_shows_it() {
+        let mut app = App::init_at(":memory:".into(), true);
+        app.create();
+        app.with_editor(|ed, db| ed.add_frame(db, 600., 400., "Poster"));
+        let frame = app.editor().unwrap().selected.clone().unwrap();
+        let mut rt = rune::Runtime::new(app, crate::view, (1440., 1000.), rune::Env::default());
+        rt.frame(0.);
+        rt.update(LAYOUT_GRIDS.2);
+        rt.frame(0.016);
+        rt.click("grids/add");
+        rt.frame(0.016);
+        let grid = format!("frame-grid/{frame}/0");
+        assert!(rt.find(&grid).is_some());
+        rt.update(LAYOUT_GRIDS.2);
+        rt.frame(0.016);
+        assert!(rt.find(&grid).is_none());
+        rt.click("grids/toggle/0");
+        rt.frame(0.016);
+        assert!(rt.find(&grid).is_some());
+    }
+
+    #[test]
+    fn pixel_grid_can_be_reached_and_toggled_on_a_large_frame() {
+        let mut app = App::init_at(":memory:".into(), true);
+        app.create();
+        app.with_editor(|ed, db| {
+            ed.add_frame(db, 1440., 1024., "Desktop");
+            ed.fitted = true;
+            ed.set_camera([0., 0.], 1111. / 1440.);
+        });
+        let mut rt = rune::Runtime::new(app, crate::view, (1440., 900.), rune::Env::default());
+        rt.frame(0.);
+        assert!(rt.find("pixel-grid").is_none());
+        rt.click("zoom/menu");
+        rt.frame(0.016);
+        rt.click("menu/item/7/8");
+        rt.frame(0.016);
+        assert_eq!(rt.state.editor().unwrap().zoom, crate::editor_view::PIXEL_GRID_ZOOM);
+        assert!(rt.find("pixel-grid").is_some());
+        for visible in [false, true] {
+            rt.update(PIXEL_GRID.2);
+            rt.frame(0.016);
+            assert_eq!(rt.find("pixel-grid").is_some(), visible);
+        }
+    }
 
     #[test]
     fn tracks_round_absolute_edges_and_refuse_overflow() {

@@ -27,7 +27,7 @@ pub fn say(s: &App, ed: &Editor, layers: bool, single_panel: bool) {
         "layers": layers,
         "page": editor_view::page_shown(ed, single_panel && layers),
         "status": status::state(s, ed),
-        "menu": menu::entries(&s.prefs.shortcuts),
+        "menu": menu::entries(&s.prefs.shortcuts, ed),
     }).to_string();
     SAID.with_borrow_mut(|said| if *said != bar {
         sheet_web::bar(&bar);

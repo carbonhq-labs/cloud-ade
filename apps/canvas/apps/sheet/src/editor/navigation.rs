@@ -26,8 +26,7 @@ impl Siblings {
             for &i in indices {
                 let b = &boxes[i];
                 widest = widest.max(b.rect[2]);
-                // SVG overflow is unbounded. Distance to a transformed
-                // frame is measured in its own coordinates when zooming.
+                // Local bounds cannot exclude overflowing SVG or transformed artwork.
                 if b.unclipped_svg || !ed.styled.nodes[b.styled].style.transforms().is_empty() {
                     bounds = [f32::NEG_INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::INFINITY];
                     continue;
@@ -83,26 +82,6 @@ impl Editor {
         self.frame_blocks(parent)?.filter(&self.layout.boxes[parent].children, |[x0, y0, x1, y1]| {
             x1 >= l && y1 >= t && x0 <= r && y0 <= b
         })
-    }
-
-    /// The closest frame in any one block bounds the distance we need to
-    /// search. A screen-sized query would cover every frame at fit zoom.
-    pub(super) fn zoom_candidates(&self, parent: usize, [x, y]: [f32; 2]) -> Option<Vec<usize>> {
-        let index = self.frame_blocks(parent)?;
-        let frames = &self.layout.boxes[parent].children;
-        let distance = |[l, t, r, b]: [f32; 4]| {
-            let dx = (l - x).max(x - r).max(0.);
-            let dy = (t - y).max(y - b).max(0.);
-            dx * dx + dy * dy
-        };
-        let (block, _) = index.blocks.iter().enumerate()
-            .min_by(|(_, a), (_, b)| distance(**a).total_cmp(&distance(**b)))?;
-        let start = block * Siblings::BLOCK;
-        let sample = &frames[start..frames.len().min(start + Siblings::BLOCK)];
-        let (nearest, _) = self.nearest_zoom_limit([x, y], sample);
-        // Include ties and allow for rounding in the block's right/bottom edges.
-        let radius = nearest.sqrt() + 0.5;
-        index.filter(frames, |bounds| distance(bounds) <= radius * radius)
     }
 
     pub fn layer_has_children(&self, id: &str) -> bool {

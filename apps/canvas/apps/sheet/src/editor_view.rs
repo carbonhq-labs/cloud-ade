@@ -945,8 +945,6 @@ fn zoom_pill(t: &Theme, ed: &Editor, keys: &Bindings) -> El {
                     let Some(ed) = s.editor() else { return };
                     let percent = (ed.zoom * 100.0).round() as i32;
                     let selection = ed.selection_area().is_some();
-                    let center = [ed.viewport[2] * 0.5, ed.viewport[3] * 0.5];
-                    let limit = ed.zoom_limit_at(ed.to_page(center));
                     let menu = Menu::new("zoom/menu", |s: &mut App, picked, tx| {
                         let Some(e) = s.editor_mut() else { return };
                         e.agent_motion.camera_input(tx);
@@ -956,7 +954,7 @@ fn zoom_pill(t: &Theme, ed: &Editor, keys: &Bindings) -> El {
                             e.zoom_to_selection();
                         } else if let Ok(z) = picked.parse::<f32>() {
                             let c = [e.viewport[2] / 2.0, e.viewport[3] / 2.0];
-                            e.zoom_about(c, z / e.zoom);
+                            e.zoom_to(c, z);
                         }
                     })
                     .item(Item::new("fit", tr!("Zoom to fit")).keys(&s.prefs.shortcuts, Command::Fit))
@@ -964,7 +962,10 @@ fn zoom_pill(t: &Theme, ed: &Editor, keys: &Bindings) -> El {
                     .separator()
                     .item(Item::new("0.5", "50%").checked(percent == 50))
                     .item(Item::new("1", "100%").keys(&s.prefs.shortcuts, Command::ActualSize).checked(percent == 100))
-                    .item(Item::new("2", "200%").checked(percent == 200).enabled(limit >= 2. || ed.zoom > 2.));
+                    .item(Item::new("2", "200%").checked(percent == 200))
+                    .item(Item::new("4", "400%").checked(percent == 400))
+                    .item(Item::new("8", "800%").checked(percent == 800))
+                    .item(Item::new("16", "1600%").checked(percent == 1600));
                     s.open_menu(menu);
                 }),
         )

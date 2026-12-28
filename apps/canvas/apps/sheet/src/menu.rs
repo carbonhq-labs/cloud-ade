@@ -225,7 +225,7 @@ pub fn menu_bar() -> Vec<rune::MenuItem<App>> {
         }).id("view/selection").menu("View"),
         rune::MenuItem::new(tr!("Actual Size"), |s: &mut App, _| {
             if let Some(e) = s.editor_mut() {
-                e.zoom_about([e.viewport[2] * 0.5, e.viewport[3] * 0.5], 1.0 / e.zoom);
+                e.zoom_to([e.viewport[2] * 0.5, e.viewport[3] * 0.5], 1.);
             }
         }).id("view/actual-size").menu("View"),
         rune::MenuItem::separator().menu("View"),
@@ -271,14 +271,23 @@ pub(crate) const LAYOUT_GRIDS: FileAction = ("view/layout-grids", "Design grids"
     if let Some(e) = s.editor_mut() {
         e.layout_grids = !e.layout_grids;
         e.refresh_snap_lines(tx.mods());
+        let state = if e.layout_grids { notice!("Design grids are on.") } else { notice!("Design grids are off.") };
+        e.set_notice(if e.has_page_grids() { state } else {
+            crate::i18n::Message::Series(vec![state, notice!("Select a frame and click + next to Design grids in the inspector.")])
+        });
     }
 });
 pub(crate) const PIXEL_GRID: FileAction = ("view/pixel-grid", "Pixel Grid", |s, _| {
     if let Some(e) = s.editor_mut() {
         e.pixel_grid = !e.pixel_grid;
-        if e.pixel_grid && e.zoom < crate::editor_view::PIXEL_GRID_ZOOM {
-            e.status = Some(format!("The pixel grid shows from {:.0}% zoom. Zoom in to see it.", crate::editor_view::PIXEL_GRID_ZOOM * 100.0));
-        }
+        let threshold = crate::editor_view::PIXEL_GRID_ZOOM;
+        e.set_notice(if !e.pixel_grid {
+            notice!("Pixel grid is off.")
+        } else if e.zoom < threshold {
+            notice!("Pixel grid is on. Zoom to {{0}}% to see it.", threshold * 100.)
+        } else {
+            notice!("Pixel grid is on.")
+        });
     }
 });
 pub(crate) const TOGGLE_UI: FileAction = ("view/toggle-ui", "Show/Hide UI", |s, _| {
@@ -311,9 +320,14 @@ pub fn file_button(t: &Theme) -> El {
 
 /// The File menu for Carbon to draw in its own top bar: a separator is null.
 #[cfg(target_arch = "wasm32")]
-pub fn entries(keys: &Bindings) -> Vec<serde_json::Value> {
+pub fn entries(keys: &Bindings, ed: &crate::editor::Editor) -> Vec<serde_json::Value> {
     file_menu(keys, true, true).entries.iter().map(|entry| match entry {
-        Entry::Item(item) => serde_json::json!({ "id": item.id, "label": item.label, "keys": item.detail }),
+        Entry::Item(item) => {
+            let checked = if item.id == LAYOUT_GRIDS.0 { Some(ed.layout_grids) }
+                else if item.id == PIXEL_GRID.0 { Some(ed.pixel_grid) }
+                else { None };
+            serde_json::json!({ "id": item.id, "label": item.label, "keys": item.detail, "checked": checked })
+        }
         Entry::Separator | Entry::Heading(_) => serde_json::Value::Null,
     }).collect()
 }
