@@ -22,6 +22,8 @@ const REST: Duration = Duration::from_millis(250);
 /// The longest they wait while more keep coming.
 const LONGEST: Duration = Duration::from_millis(1500);
 const LOOK: Duration = Duration::from_millis(500);
+/// Two writes this close can carry one time: Linux counts in 4ms steps, a USB stick in 2s ones.
+const FRESH: Duration = Duration::from_millis(2500);
 
 pub type Say = Arc<dyn Fn(Value) + Send + Sync>;
 
@@ -35,6 +37,21 @@ impl Stamp {
     fn of(path: &Path) -> Option<Stamp> { Stamp::read(&std::fs::metadata(path).ok()?) }
 
     fn read(meta: &std::fs::Metadata) -> Option<Stamp> { Some(Stamp(meta.modified().ok()?, meta.len())) }
+
+    /// Whether a later write is sure to carry another time.
+    fn settled(self) -> bool { self.0.elapsed().map_or(true, |age| age > FRESH) }
+}
+
+fn digest(bytes: &[u8]) -> u64 {
+    use std::hash::Hasher;
+    let mut hasher = std::hash::DefaultHasher::new();
+    hasher.write(bytes);
+    hasher.finish()
+}
+
+/// Whether the file is still the one stamped, by its contents too while `fresh` holds their digest.
+fn unmoved(path: &Path, stamp: Stamp, fresh: Option<u64>) -> bool {
+    Stamp::of(path) == Some(stamp) && fresh.is_none_or(|known| std::fs::read(path).is_ok_and(|bytes| digest(&bytes) == known))
 }
 
 /// The library as it was when it last equalled the file.
@@ -48,6 +65,8 @@ struct Synced {
 struct State {
     synced: Synced,
     stamp: Option<Stamp>,
+    /// The digest of the file's bytes, until its stamp alone can be trusted.
+    fresh: Option<u64>,
     /// Pictures some layer has used. One that was never used was uploaded for later and is kept.
     used: HashSet<String>,
     /// The bytes of a converted file, copied aside before the first write replaces them.
@@ -100,6 +119,7 @@ struct Library {
     db: Db,
     db_path: PathBuf,
     folder: tempfile::TempDir,
+    digest: u64,
     /// The file's bytes, where it was converted to be read.
     original: Option<Vec<u8>>,
 }
@@ -109,6 +129,7 @@ impl Library {
         let name = name_of(path);
         let id = sheet_model::new_id("canvas");
         let bytes = std::fs::read(path).map_err(|e| format!("{name} could not be read ({e})."))?;
+        let digest = digest(&bytes);
         let (contents, original) = match (file::read(&bytes, &id, &name), converted) {
             (Err(Unread::Legacy), Some(converted)) => (file::parse(converted, &id, &name)?, Some(bytes)),
             (read, _) => (read?, None),
@@ -122,7 +143,7 @@ impl Library {
         let db = Db::open(&db_path).map_err(fail)?;
         db.seed(&id, &contents.document).map_err(fail)?;
         take(&db, &id, contents)?;
-        Ok(Library { id, db, db_path, folder, original })
+        Ok(Library { id, db, db_path, folder, digest, original })
     }
 }
 
@@ -138,7 +159,7 @@ impl Canvas {
     /// until the first edit.
     pub fn open(path: &Path, home: &Path, converted: Option<Value>, say: Say) -> Result<Arc<Canvas>, Unread> {
         let stamp = Stamp::of(path);
-        let Library { id, db, db_path, folder, original } = Library::of(path, home, converted)?;
+        let Library { id, db, db_path, folder, digest, original } = Library::of(path, home, converted)?;
         let state = synced(&db, &id)?;
         let (port, web) = Port::claim(home, |port| Web::start(&db_path, format!("127.0.0.1:{port}"), port))?;
         let token = web.embed()?;
@@ -151,7 +172,7 @@ impl Canvas {
             db_path,
             kept: home.to_owned(),
             web,
-            state: Mutex::new(State { used: used(&state.document).collect(), synced: state, stamp, original, error: None }),
+            state: Mutex::new(State { used: used(&state.document).collect(), synced: state, stamp, fresh: Some(digest), original, error: None }),
             db: Mutex::new(db),
             closed: AtomicBool::new(false),
             touched: AtomicI64::new(sheet_db::now_ms()),
@@ -224,16 +245,19 @@ impl Canvas {
     }
 
     fn read_file(&self, db: &Db, state: &mut State) -> Result<(), String> {
-        let stamp = Stamp::of(&self.path);
-        if stamp == state.stamp { return Ok(()); }
         // Gone, as while Git switches branches. It is not written back; it may return.
-        let Some(found) = stamp else { return Ok(()) };
+        let Some(found) = Stamp::of(&self.path) else { return Ok(()) };
+        let settled = found.settled();
+        if state.stamp == Some(found) && unmoved(&self.path, found, state.fresh) {
+            if settled { state.fresh = None; }
+            return Ok(());
+        }
         let bytes = std::fs::read(&self.path).map_err(|e| e.to_string())?;
         let theirs = match file::read(&bytes, &self.id, &name_of(&self.path)) {
             Ok(contents) => contents,
             Err(Unread::Legacy) => {
                 (self.say)(json!({ "event": "legacy", "path": self.path }));
-                state.stamp = Some(found);
+                (state.stamp, state.fresh) = (Some(found), Some(digest(&bytes)));
                 return Ok(());
             }
             Err(Unread::Broken(why)) => return Err(why),
@@ -241,7 +265,7 @@ impl Canvas {
         // An edit made between reading the library and replacing it would be lost.
         state.synced = db.alone(&self.id, || self.take_file(db, state, &bytes, theirs))?;
         state.used.extend(used(&state.synced.document));
-        state.stamp = Some(found);
+        (state.stamp, state.fresh) = (Some(found), Some(digest(&bytes)));
         state.original = None;
         (self.say)(json!({ "event": "changed", "path": self.path }));
         Ok(())
@@ -282,11 +306,12 @@ impl Canvas {
         if let Some(original) = &state.original {
             self.set_aside(original, "originals")?;
         }
-        let written = replace(&self.path, file::write(&contents).as_bytes(), expected)
+        let text = file::write(&contents);
+        let written = replace(&self.path, text.as_bytes(), || unmoved(&self.path, expected, state.fresh))
             .map_err(|e| format!("{} could not be saved ({e}). Your edits are kept here until it can be.", name_of(&self.path)))?;
         let Some(stamp) = written else { return Ok(false) };
         state.original = None;
-        state.stamp = Some(stamp);
+        (state.stamp, state.fresh) = (Some(stamp), Some(digest(text.as_bytes())));
         state.synced = now;
         (self.say)(json!({ "event": "saved", "path": self.path }));
         Ok(true)
@@ -376,8 +401,8 @@ pub fn name_of(path: &Path) -> String {
 }
 
 /// Puts the new contents in place whole, with the file's own permissions, and answers their stamp.
-/// `None` where the file is no longer the `expected` one, which is left alone.
-fn replace(path: &Path, bytes: &[u8], expected: Stamp) -> std::io::Result<Option<Stamp>> {
+/// `None` where the file is not `unmoved`, which is left alone.
+fn replace(path: &Path, bytes: &[u8], unmoved: impl Fn() -> bool) -> std::io::Result<Option<Stamp>> {
     use std::io::Write;
     // A canvas may be a link into another folder, which has to stay one.
     let path = path.canonicalize()?;
@@ -387,7 +412,7 @@ fn replace(path: &Path, bytes: &[u8], expected: Stamp) -> std::io::Result<Option
     temp.as_file().sync_all()?;
     // Read off the new file before it is in place: after, it could be someone else's.
     let stamp = Stamp::read(&temp.as_file().metadata()?);
-    if Stamp::of(&path) != Some(expected) { return Ok(None); }
+    if !unmoved() { return Ok(None); }
     temp.persist(&path).map_err(|e| e.error)?;
     Ok(stamp)
 }

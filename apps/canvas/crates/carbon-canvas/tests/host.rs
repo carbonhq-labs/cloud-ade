@@ -119,6 +119,23 @@ fn a_change_made_outside_comes_in_and_joins_what_was_not_written() {
     assert!(saved.contains("Bonjour") && saved.contains("Second") && !saved.contains("Hello"), "{saved}");
 }
 
+/// Two writes in one tick of the disk's clock carry the same time, and here the same length.
+#[test]
+fn a_change_that_leaves_the_files_time_and_length_alone_comes_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = board(dir.path());
+    let mut host = Host::start(&dir.path().join("home"));
+    host.ask(json!({ "do": "open", "path": path }));
+    host.tool(&path, "writeHtml", json!({ "html": "<div data-name=\"Card\">Hello</div>" }));
+    let time = std::fs::metadata(&path).unwrap().modified().unwrap();
+    let outside = std::fs::read_to_string(&path).unwrap().replace("Hello", "Salut");
+    std::fs::write(&path, outside).unwrap();
+    std::fs::File::options().write(true).open(&path).unwrap().set_modified(time).unwrap();
+    host.draw(&path, "<div data-name=\"Second\">Two</div>");
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("Salut") && saved.contains("Second"), "{saved}");
+}
+
 /// An edit that lands just as the change is taken in was overwritten by it. The canvas looks at its
 /// file twice a second, so the rounds put the edit at every point between two looks.
 #[test]
