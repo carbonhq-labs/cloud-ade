@@ -90,15 +90,19 @@ impl Guide {
         }
     }
 
-    fn sync_tile(&self, scale: f32) {
-        let pixels = (f32::from(self.spec.spacing) * scale).round().clamp(1., 4096.) as u32;
+    /// Skip alternate lines at low zoom without moving them off the frame's snap grid.
+    fn pitch(&self, minimum: u32) -> f32 {
+        let spacing = u32::from(self.spec.spacing).max(1);
+        (spacing * minimum.div_ceil(spacing).next_power_of_two()) as f32
+    }
+
+    fn sync_tile(&self, scale: f32, minimum: u32) {
+        let pixels = (self.pitch(minimum) * scale).round().clamp(3., 4096.) as u32;
         if self.vertical.size().0 == pixels {
             return;
         }
         let mut strip = vec![0; pixels as usize * 4];
-        if pixels >= 3 {
-            strip[..4].fill(255);
-        }
+        strip[..4].fill(255);
         let strip: Arc<[u8]> = strip.into();
         self.vertical.set_shared(pixels, 1, strip.clone());
         self.horizontal.set_shared(1, pixels, strip);
@@ -150,18 +154,22 @@ impl FrameGrids {
         self.visible(id).map(|(_, guide)| guide.spec)
     }
 
-    pub fn sync_tiles(&self, ed: &Editor, scale: f32) {
-        if !ed.layout_grids || ed.prototype.is_some() { return; }
+    /// The minimum pitch belongs in the paint cache key because it changes the tile's page size.
+    pub fn sync_tiles(&self, ed: &Editor, scale: f32) -> u32 {
+        if !ed.layout_grids || ed.prototype.is_some() || self.is_empty() { return 0; }
+        let scale = ed.zoom * scale;
+        let minimum = min_pitch(scale);
         for (frame, grids) in &self.frames {
             if ed.layout.by_node.contains_key(frame) {
                 for guide in grids.iter().filter(|g| g.spec.visible && g.spec.kind == GridKind::Grid) {
-                    guide.sync_tile(ed.zoom * scale);
+                    guide.sync_tile(scale, minimum);
                 }
             }
         }
+        minimum
     }
 
-    pub fn paint(&self, ed: &Editor, id: &str, [_, _, w, h]: [f32; 4], mut content: El) -> El {
+    pub fn paint(&self, ed: &Editor, id: &str, [_, _, w, h]: [f32; 4], mut content: El, minimum: u32) -> El {
         if !ed.layout_grids || ed.prototype.is_some() || !self.frames.contains_key(id)
             || !is_board(ed, id) || w <= 0. || h <= 0.
         {
@@ -173,7 +181,7 @@ impl FrameGrids {
             let key = format!("frame-grid/{id}/{index}");
             let mut overlay = el().key(key.clone()).absolute(0., 0.).size(w, h).clip_rounded(0.).inert().a11y_hidden();
             if grid.kind == GridKind::Grid {
-                let size = f32::from(grid.spacing);
+                let size = guide.pitch(minimum);
                 let lines = |strip| el().absolute(0., 0.).size(w, h)
                     .pixels_tile(strip, [size, size]).pixels_tint(colour);
                 overlay = overlay.child(lines(&guide.vertical)).child(lines(&guide.horizontal));
@@ -194,6 +202,10 @@ impl FrameGrids {
     }
 }
 
+fn min_pitch(scale: f32) -> u32 {
+    (3. / scale).ceil().clamp(1., 4096.) as u32
+}
+
 impl Editor {
     pub(crate) fn load_frame_grids(&mut self, db: &Db) {
         match db.frame_grids(&self.design.id) {
@@ -202,6 +214,17 @@ impl Editor {
                     .map(|(id, specs)| (id, specs.into_iter().map(Guide::new).collect())).collect();
             }
             Err(e) => self.status = Some(tr!("Could not read frame grids ({{0}}). Reopen the design to try again.", e)),
+        }
+    }
+
+    pub(crate) fn has_page_grids(&self) -> bool {
+        self.frame_grids.frames.keys().any(|id| is_board(self, id))
+    }
+
+    fn show_design_grids(&mut self) {
+        if !self.layout_grids {
+            self.layout_grids = true;
+            self.set_notice(notice!("Design grids are on."));
         }
     }
 
@@ -317,16 +340,23 @@ pub(crate) fn controls(t: &Theme, ed: &Editor, frame: &str) -> Option<El> {
     let grids = ed.frame_grids.frames.get(frame).map(Vec::as_slice).unwrap_or_default();
     let button = icon_button(t, "grids/add", "plus", tr!("Add a design grid to this frame"))
         .label(tr!("Add design grid")).disabled(grids.len() == LIMIT)
-        .on_press(move |s: &mut App| s.with_editor(|e, db| e.change_grids(db, &target, add)));
+        .on_press(move |s: &mut App| s.with_editor(|e, db| {
+            e.show_design_grids();
+            e.change_grids(db, &target, add);
+        }));
     let mut body = col().w_full().gap(6.);
     for (i, grid) in grids.iter().enumerate() {
         let (toggle, remove) = (frame.to_owned(), frame.to_owned());
-        let (eye, name) = if grid.spec.visible { ("eye", tr!("Hide grid {{0}}", i + 1)) } else { ("eye-off", tr!("Show grid {{0}}", i + 1)) };
+        let visible = ed.layout_grids && grid.spec.visible;
+        let (eye, name) = if visible { ("eye", tr!("Hide grid {{0}}", i + 1)) } else { ("eye-off", tr!("Show grid {{0}}", i + 1)) };
         let visibility = icon_button(t, &format!("grids/toggle/{i}"), eye, &name).label(name)
-            .on_press(move |s: &mut App| s.with_editor(|e, db| e.change_grids(db, &toggle, |rows| {
-                if let Some(row) = rows.get_mut(i) { row.spec.visible = !row.spec.visible; }
-                Ok(())
-            })));
+            .on_press(move |s: &mut App| s.with_editor(|e, db| {
+                if !visible { e.show_design_grids(); }
+                e.change_grids(db, &toggle, |rows| {
+                    if let Some(row) = rows.get_mut(i) { row.spec.visible = !visible; }
+                    Ok(())
+                });
+            }));
         let remove = icon_button(t, &format!("grids/remove/{i}"), "minus", tr!("Remove grid"))
             .label(tr!("Remove grid {{0}}", i + 1))
             .on_press(move |s: &mut App| s.with_editor(|e, db| e.change_grids(db, &remove, |rows| {
@@ -364,6 +394,94 @@ pub(crate) fn controls(t: &Theme, ed: &Editor, frame: &str) -> Option<El> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::menu::{LAYOUT_GRIDS, PIXEL_GRID};
+
+    #[test]
+    fn zoomed_out_grids_keep_a_visible_line_in_each_tile() {
+        let guide = Guide::new(Grid::default());
+        for (scale, pitch) in [(1., 8.), (0.25, 16.), (0.125, 32.), (0.05, 64.), (1., 8.)] {
+            let minimum = min_pitch(scale);
+            assert_eq!(guide.pitch(minimum), pitch);
+            guide.sync_tile(scale, minimum);
+            for strip in [&guide.horizontal, &guide.vertical] {
+                let (w, h, rgba) = strip.to_rgba().expect("tile");
+                assert_eq!(rgba[3], 255, "missing grid at scale {scale}");
+                assert!(w * h >= 3);
+                assert!(rgba[4..].iter().all(|v| *v == 0));
+            }
+        }
+    }
+
+    #[test]
+    fn grid_commands_report_changes_when_there_are_no_lines_to_draw() {
+        let mut app = App::init_at(":memory:".into(), true);
+        app.create();
+        let mut rt = rune::Runtime::new(app, crate::view, (1440., 900.), rune::Env::default());
+        rt.frame(0.);
+        for (id, _, run) in [LAYOUT_GRIDS, PIXEL_GRID] {
+            for enabled in [false, true] {
+                rt.update(run);
+                rt.frame(0.016);
+                let ed = rt.state.editor().expect("editor");
+                assert!(rt.find("status/close").is_some(), "{id} enabled={enabled}");
+                let message = ed.status.as_deref().expect("notice");
+                let hint = if !enabled { "off" } else if id == LAYOUT_GRIDS.0 { "frame" } else { "800%" };
+                assert!(message.contains(hint), "{message}");
+            }
+        }
+    }
+
+    #[test]
+    fn adding_a_design_grid_after_hiding_grids_shows_it() {
+        let mut app = App::init_at(":memory:".into(), true);
+        app.create();
+        app.with_editor(|ed, db| ed.add_frame(db, 600., 400., "Poster"));
+        let frame = app.editor().unwrap().selected.clone().unwrap();
+        let mut rt = rune::Runtime::new(app, crate::view, (1440., 1000.), rune::Env::default());
+        rt.frame(0.);
+        rt.update(LAYOUT_GRIDS.2);
+        rt.frame(0.016);
+        rt.click("grids/add");
+        rt.frame(0.016);
+        let grid = format!("frame-grid/{frame}/0");
+        assert!(rt.find(&grid).is_some());
+        rt.update(LAYOUT_GRIDS.2);
+        rt.frame(0.016);
+        assert!(rt.find(&grid).is_none());
+        rt.click("grids/toggle/0");
+        rt.frame(0.016);
+        assert!(rt.find(&grid).is_some());
+    }
+
+    #[test]
+    fn pixel_grid_can_be_reached_and_toggled_on_a_large_frame() {
+        let mut app = App::init_at(":memory:".into(), true);
+        app.create();
+        app.with_editor(|ed, db| {
+            ed.add_frame(db, 1440., 1024., "Desktop");
+            ed.fitted = true;
+            ed.set_camera([0., 0.], 1111. / 1440.);
+        });
+        let mut rt = rune::Runtime::new(app, crate::view, (1440., 900.), rune::Env::default());
+        rt.frame(0.);
+        assert!(rt.find("pixel-grid").is_none());
+        rt.update(|s, _| s.editor_mut().unwrap().set_camera([0., 0.], 7.9998));
+        rt.frame(0.016);
+        assert!(rt.find("pixel-grid").is_some(), "the zoom label already reads 800%");
+        rt.update(|s, _| s.editor_mut().unwrap().set_camera([0., 0.], 1111. / 1440.));
+        rt.frame(0.016);
+        rt.click("zoom/menu");
+        rt.frame(0.016);
+        rt.click("menu/item/7/8");
+        rt.frame(0.016);
+        assert_eq!(rt.state.editor().unwrap().zoom, crate::editor_view::PIXEL_GRID_ZOOM);
+        assert!(rt.find("pixel-grid").is_some());
+        for visible in [false, true] {
+            rt.update(PIXEL_GRID.2);
+            rt.frame(0.016);
+            assert_eq!(rt.find("pixel-grid").is_some(), visible);
+        }
+    }
 
     #[test]
     fn tracks_round_absolute_edges_and_refuse_overflow() {
@@ -529,9 +647,9 @@ mod tests {
         assert!(Field::Size.apply(&mut fine.spec, "0").is_err());
         assert!(Field::Colour.apply(&mut fine.spec, "000000ff").is_err());
         assert_eq!(fine.spec, Grid { spacing: 12, rgb: 0x33bbdd, opacity: 25, ..Grid::default() });
-        fine.sync_tile(1.);
+        fine.sync_tile(1., min_pitch(1.));
         assert_eq!(fine.vertical.size(), (12, 1));
-        fine.sync_tile(2.);
+        fine.sync_tile(2., min_pitch(2.));
         assert_eq!(fine.horizontal.size(), (1, 24));
         assert_eq!(guides[1].spec, second);
     }

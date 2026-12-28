@@ -1,6 +1,6 @@
 import { createContext, useContext, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Users } from "lucide-react";
+import { Check, Users } from "lucide-react";
 
 import PanelLeftIcon from "@/components/icons/PanelLeftIcon";
 import { HeaderIconButton } from "@/components/layout/IssueTabs";
@@ -33,7 +33,7 @@ export type CanvasBarState = {
   layers: boolean;
   page: boolean | null;
   status: { tone: "good" | "busy" | "bad"; text: string; help: string; people: number; press: boolean } | null;
-  menu: ({ id: string; label: string; keys: string | null } | null)[];
+  menu: ({ id: string; label: string; keys: string | null; checked?: boolean | null } | null)[];
 };
 
 /// How wide the editor's layers open, their hairline included.
@@ -112,8 +112,12 @@ function FileMenu({ entries, run, focus }: { entries: CanvasBarState["menu"]; ru
         }}
       >
         {entries.map((entry, index) => entry ? (
-          <DropdownMenuItem key={entry.id} onSelect={() => { picked.current = true; run(entry.id); }}>
-            {MENU_ICONS[entry.id] && <Glyph d={MENU_ICONS[entry.id]} />}
+          <DropdownMenuItem
+            key={entry.id}
+            {...(entry.checked != null && { role: "menuitemcheckbox", "aria-checked": entry.checked })}
+            onSelect={() => { picked.current = true; run(entry.id); }}
+          >
+            {entry.checked ? <Check aria-hidden /> : MENU_ICONS[entry.id] && <Glyph d={MENU_ICONS[entry.id]} />}
             {entry.label}
             {entry.keys && <span className="ce-menu-keys">{entry.keys}</span>}
           </DropdownMenuItem>

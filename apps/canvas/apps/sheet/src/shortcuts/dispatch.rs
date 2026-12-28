@@ -97,8 +97,8 @@ impl Command {
             ZoomIn | ZoomOut | ActualSize => {
                 if let Some(e) = s.editor_mut() {
                     e.agent_motion.camera_input(tx);
-                    let factor = if self == ZoomIn { ZOOM_STEP } else if self == ZoomOut { 1.0 / ZOOM_STEP } else { 1.0 / e.zoom };
-                    e.zoom_about([e.viewport[2] * 0.5, e.viewport[3] * 0.5], factor);
+                    let zoom = if self == ZoomIn { e.zoom * ZOOM_STEP } else if self == ZoomOut { e.zoom / ZOOM_STEP } else { 1. };
+                    e.zoom_to([e.viewport[2] * 0.5, e.viewport[3] * 0.5], zoom);
                 }
             }
             Fit | ZoomSelection => {

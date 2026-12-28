@@ -1785,7 +1785,6 @@ impl Editor {
         match self.page_cameras.get(&self.page).copied() {
             Some((pan, zoom)) => {
                 self.set_camera(pan, zoom);
-                self.limit_restored_zoom();
                 self.fitted = true;
             }
             None => self.fit(),
@@ -1936,9 +1935,6 @@ impl Editor {
         }
         self.restore_page_layout(cached);
         self.live_canvas = self.has_playable_frames();
-        if self.fitted {
-            self.limit_restored_zoom();
-        }
     }
 
     pub(crate) fn set_play_page(&mut self, page: PageId) {
@@ -2025,61 +2021,17 @@ impl Editor {
         })
     }
 
-    /// Stop when the frame fills both dimensions of the canvas, always allowing
-    /// actual size. Use the nearest frame in a gutter, and paint order for overlaps.
-    pub(crate) fn zoom_limit_at(&self, point: [f32; 2]) -> f32 {
-        let [_, _, vw, vh] = self.viewport;
-        if vw <= 0. || vh <= 0. { return MAX_ZOOM; }
-        let page = self.page.as_ref().and_then(|id| self.layout.by_node.get(id)).copied().unwrap_or(0);
-        let Some(root) = self.layout.boxes.get(page) else { return MAX_ZOOM };
-        let point = unproject_hit_point(&self.layout, &self.styled, page, point).unwrap_or(point);
-        let near = self.zoom_candidates(page, point);
-        self.nearest_zoom_limit(point, near.as_deref().unwrap_or(&root.children)).1
-    }
-
-    fn nearest_zoom_limit(&self, point: [f32; 2], frames: &[usize]) -> (f32, f32) {
-        let [_, _, vw, vh] = self.viewport;
-        let mut nearest = f32::INFINITY;
-        let mut limit = MAX_ZOOM;
-        for &i in sheet_render::paint::in_paint_order(&self.layout, &self.styled, frames).iter().rev() {
-            let b = &self.layout.boxes[i];
-            let [x, y, w, h] = b.rect;
-            let style = &self.styled.nodes[b.styled].style;
-            if b.anonymous || !style.visible || style.opacity <= 0.001 || w <= 0. || h <= 0. { continue; }
-            let Some([px, py]) = unproject_hit_point(&self.layout, &self.styled, i, point) else { continue };
-            let dx = (x - px).max(px - x - w).max(0.);
-            let dy = (y - py).max(py - y - h).max(0.);
-            let distance = dx * dx + dy * dy;
-            if distance < nearest {
-                nearest = distance;
-                limit = (vw / w).max(vh / h).clamp(1., MAX_ZOOM);
-                if distance == 0. { break; }
-            }
-        }
-        (nearest, limit)
-    }
-
-    /// A camera saved in a larger window can exceed the current frame's limit.
-    fn limit_restored_zoom(&mut self) {
-        if self.zoom <= 1. { return; }
-        let center = [self.viewport[2] * 0.5, self.viewport[3] * 0.5];
-        let point = self.to_page(center);
-        let limit = self.zoom_limit_at(point);
-        if self.zoom > limit {
-            self.set_camera([center[0] - point[0] * limit, center[1] - point[1] * limit], limit);
-        }
-    }
-
     /// Zooms by `factor` keeping canvas point `about` still.
     pub fn zoom_about(&mut self, about: [f32; 2], factor: f32) {
         if !factor.is_finite() { return; }
+        self.zoom_to(about, self.zoom * factor);
+    }
+
+    /// Keep presets exact. A round trip through a factor can put 800% just below the pixel grid threshold.
+    pub(crate) fn zoom_to(&mut self, about: [f32; 2], zoom: f32) {
         self.agent_motion.pause_follow();
         let before = self.to_page(about);
-        let mut zoom = (self.zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
-        if zoom > self.zoom && zoom > 1. {
-            // Panning onto a larger frame must never turn a zoom-in into a zoom-out.
-            zoom = zoom.min(self.zoom_limit_at(before).max(self.zoom));
-        }
+        let zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
         if zoom == self.zoom { return; }
         self.set_camera([about[0] - before[0] * zoom, about[1] - before[1] * zoom], zoom);
     }
@@ -3470,11 +3422,10 @@ impl Editor {
         self.doc.instances.values().filter(move |i| i.component_id == component && self.doc.template_owner(&i.root_id).is_none())
     }
 
-    /// Centres the selection without exceeding its frame's zoom limit.
+    /// Centres the selection, stopping at 400% for small details.
     pub fn zoom_to_selection(&mut self) {
         let Some(rect) = self.selection_area() else { return };
-        let limit = self.zoom_limit_at([rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5]).min(4.);
-        let Some((pan, zoom)) = camera_fitting_rect(self.viewport, rect, limit, [96.0, 152.0]) else { return };
+        let Some((pan, zoom)) = camera_fitting_rect(self.viewport, rect, 4., [96.0, 152.0]) else { return };
         self.agent_motion.pause_follow();
         self.set_camera(pan, zoom);
         self.fitted = true;
@@ -3482,8 +3433,7 @@ impl Editor {
 
     /// Fits a page-space rectangle into the viewport (Z + drag marquee). Camera only — no document write.
     pub fn zoom_to_rect(&mut self, rect: [f32; 4]) {
-        let limit = self.zoom_limit_at([rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5]);
-        let Some((pan, zoom)) = camera_fitting_rect(self.viewport, rect, limit, [64.0, 64.0]) else { return };
+        let Some((pan, zoom)) = camera_fitting_rect(self.viewport, rect, MAX_ZOOM, [64.0, 64.0]) else { return };
         self.agent_motion.pause_follow();
         self.set_camera(pan, zoom);
         self.fitted = true;
@@ -6352,7 +6302,7 @@ mod tests {
     }
 
     #[test]
-    fn large_page_queries_keep_stacking_nearest_frames_and_new_layouts() {
+    fn large_page_queries_keep_stacking_and_new_layouts() {
         let (db, mut ed) = editor();
         ed.add_page(&db);
         ed.viewport = [0., 0., 800., 600.];
@@ -6368,20 +6318,15 @@ mod tests {
         let near = ed.frame_candidates(page, [0., 0., 800., 600.]).expect("skipped blocks");
         assert!(near.len() < 200);
         assert_eq!(ed.hit([80., 80.]).as_ref(), roots.last());
-        for point in [[80., 80.], [260., 80.], [80_000., 100.], [500_000., 300.]] {
-            let all = &ed.layout.boxes[page].children;
-            assert_eq!(ed.zoom_limit_at(point), ed.nearest_zoom_limit(point, all).1);
-        }
         // A previously omitted block must reappear after an edit.
         ed.patch_styles(&db, &roots[800], [
             ("left".into(), Some("50px".into())), ("z-index".into(), Some("3".into())),
         ].into(), "Move screen");
         assert_eq!(ed.hit([80., 80.]).as_ref(), Some(&roots[800]));
-        assert_eq!(ed.zoom_limit_at([80., 80.]), 5.);
     }
 
     #[test]
-    fn zoom_stops_at_the_frame_under_the_pointer_and_keeps_the_anchor() {
+    fn zoom_keeps_the_anchor_and_reaches_the_same_maximum_over_every_frame() {
         let (db, mut ed) = editor();
         ed.viewport = [276., 8., 1000., 900.];
         ed.add_page(&db);
@@ -6391,17 +6336,20 @@ mod tests {
         ed.add_rect(&db, [6000., 5120., 1440., 1200.]);
         ed.select(None);
 
-        for (x, limit) in [(5230., 900. / 384.), (5570., 900. / 384.), (5700., 5.), (6100., 1.)] {
+        for x in [5230., 5570., 5700., 6100.] {
             let anchor = [153., 276.];
             ed.set_camera([anchor[0] - x, anchor[1] - 5230.], 1.);
             ed.zoom_about(anchor, 32.);
-            assert_eq!(ed.zoom, limit);
+            assert_eq!(ed.zoom, MAX_ZOOM);
             assert_eq!(ed.to_page(anchor), [x, 5230.]);
             let pan = ed.pan;
             ed.zoom_about(anchor, ZOOM_STEP);
-            assert_eq!((ed.zoom, ed.pan), (limit, pan));
+            assert_eq!((ed.zoom, ed.pan), (MAX_ZOOM, pan));
             ed.zoom_about(anchor, 0.5);
-            assert_eq!(ed.zoom, limit / 2.);
+            assert_eq!(ed.zoom, MAX_ZOOM / 2.);
+            ed.page_cameras.insert(ed.page.clone(), (ed.pan, ed.zoom));
+            ed.fit_or_restore();
+            assert_eq!(ed.zoom, MAX_ZOOM / 2.);
         }
     }
 
@@ -6428,6 +6376,8 @@ mod tests {
         assert_eq!((ed.undo.len(), ed.redo.len()), (undo_len, redo_len));
         let expect = ((800.0_f32 - 64.0) / 200.0).min((600.0 - 64.0) / 150.0);
         assert!((ed.zoom - expect).abs() < 1e-3);
+        ed.zoom_to_rect([20., 20., 10., 10.]);
+        assert_eq!(ed.zoom, MAX_ZOOM);
         ed.gesture = Gesture::ZoomMarquee { start: [0., 0.], now: [40., 30.] };
         ed.cancel_zoom_marquee();
         assert!(matches!(ed.gesture, Gesture::Idle));
