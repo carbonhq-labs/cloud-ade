@@ -111,7 +111,7 @@ fn rewrite_selector(css: String, rename: impl Fn(&str) -> Option<String>) -> Str
 /// Before Design, a site could use the new page marker as an ordinary custom attribute.
 /// Move those values and their selectors aside before parsing the editor's own page names.
 pub fn preserve_custom_page_attributes(doc: &mut serde_json::Value) {
-    let Some(nodes) = doc["nodes"].as_object_mut() else { return };
+    let Some(nodes) = doc["nodes"].as_object() else { return };
     let attributes = |node: &serde_json::Value| node["attributes"].get(crate::PAGE_ATTRIBUTE).is_some();
     if !nodes.values().any(attributes) { return; }
     let keys: std::collections::HashSet<_> = nodes.values().filter_map(|n| n["attributes"].as_object())
@@ -121,11 +121,21 @@ pub fn preserve_custom_page_attributes(doc: &mut serde_json::Value) {
         if !keys.contains(&custom) { break; }
         custom = format!("data-user-design-page-{i}");
     }
-    for node in nodes.values_mut().filter(|n| attributes(n)) {
-        if let Some(attrs) = node["attributes"].as_object_mut()
+    rename_page_attributes(doc, &custom);
+}
+
+/// Older version 2 readers use the original attribute to distinguish pages from ordinary layers.
+pub fn write_v2_page_attributes(doc: &mut serde_json::Value) {
+    rename_page_attributes(doc, "data-sheet-page");
+}
+
+fn rename_page_attributes(doc: &mut serde_json::Value, target: &str) {
+    let Some(nodes) = doc.get_mut("nodes").and_then(|v| v.as_object_mut()) else { return };
+    for node in nodes.values_mut() {
+        if let Some(attrs) = node.get_mut("attributes").and_then(|v| v.as_object_mut())
             && let Some(value) = attrs.remove(crate::PAGE_ATTRIBUTE)
         {
-            attrs.insert(custom.clone(), value);
+            attrs.insert(target.to_owned(), value);
         }
     }
     let Some(sheets) = doc.get_mut("stylesheets").and_then(|v| v.as_object_mut()) else { return };
@@ -133,7 +143,7 @@ pub fn preserve_custom_page_attributes(doc: &mut serde_json::Value) {
         let Some(rules) = sheet.get_mut("rules").and_then(|v| v.as_object_mut()) else { continue };
         for rule in rules.values_mut() {
             if let Some(serde_json::Value::String(css)) = rule.get_mut("selector") {
-                *css = rewrite_selector(std::mem::take(css), |name| (name == crate::PAGE_ATTRIBUTE).then(|| custom.clone()));
+                *css = rewrite_selector(std::mem::take(css), |name| (name == crate::PAGE_ATTRIBUTE).then(|| target.to_owned()));
             }
         }
     }

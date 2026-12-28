@@ -129,6 +129,7 @@ fn sheet(value: &Value, out: &mut String) {
 /// The document without what belongs to one open copy of it: its id, name and edit time.
 fn portable(document: &Document) -> Value {
     let mut value = serde_json::to_value(document).unwrap_or_default();
+    design_model::write_v2_page_attributes(&mut value);
     if let Some(map) = value.as_object_mut() {
         map.remove("id");
         map.remove("name");
@@ -328,6 +329,30 @@ mod tests {
         assert_eq!(doc.element("b").unwrap().attributes["data-user-design-page"], "plans");
         assert_eq!(doc.stylesheets["s"].rules["r"].selector, "[data-design-page] [data-user-design-page]");
         assert_eq!(doc, &board.document);
+    }
+
+    #[test]
+    fn version_two_pages_survive_an_edit_in_an_older_editor() {
+        let mut page = layer("b", "30px");
+        page["attributes"] = json!({"data-design-page":"Plans"});
+        let board = parse(json!({ "version":2, "editor":"design", "document":{
+            "model":"web", "schemaVersion":3, "nodes":{"a":layer("a", "20px"),"b":page}, "roots":["a","b"],
+            "stylesheets":{"s":{"id":"s","name":"Theme","order":1,"rules":{
+                "r":{"id":"r","order":1,"selector":r#"[data-design-page][title="[data-design-page]"]"#}
+            }}}
+        }}), "d", "Board").unwrap();
+        let mut saved: Value = serde_json::from_str(&write(&board)).unwrap();
+        saved.as_object_mut().unwrap().remove("editor");
+        let doc = &mut saved["document"];
+        assert_eq!(doc["stylesheets"]["s"]["rules"]["r"]["selector"], r#"[data-sheet-page][title="[data-design-page]"]"#);
+        let attrs = &mut doc["nodes"]["b"]["attributes"];
+        assert_eq!(attrs["data-sheet-page"], "Plans");
+        assert!(attrs.get("data-design-page").is_none());
+        attrs["data-sheet-page"] = json!("Pricing");
+        let reopened = parse(saved, "d", "Board").unwrap().document;
+        assert_eq!(reopened.visible_roots(&None), ["a"]);
+        assert_eq!(reopened.pages()[1].name, "Pricing");
+        assert_eq!(reopened.stylesheets, board.document.stylesheets);
     }
 
     #[test]
