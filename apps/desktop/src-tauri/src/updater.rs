@@ -133,8 +133,14 @@ pub async fn check_update(
         if bundle.as_ref().is_some_and(|(source, ..)| *source != channel) {
             *bundle = None;
         }
-        bundle.as_ref().map(|(_, update, _)| update.version.clone())
+        bundle.as_ref().map(|(_, update, _)| (update.version.clone(), update.body.clone()))
     };
+    // Said again on every check, since a reloaded page has forgotten the offer
+    // and the check below finds nothing newer than the bundle (#334).
+    let pending = pending.map(|(version, notes)| {
+        emit_status(&app, channel, UpdateStatus::Ready { version: version.clone(), notes });
+        version
+    });
     // A newer bundle downloads under the one already ready, so its row keeps
     // its button rather than turning into a bar that a failed download strands.
     let quiet = pending.is_some();
