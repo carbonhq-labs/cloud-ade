@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { FIRST_MOUNT, MOUNT_CAP, MOUNT_STEP, around, firstMount, holdSpan, newest, resolveSpan, stepNewer, stepOlder } from "./turnWindow";
+import { FIRST_MOUNT, MOUNT_CAP, MOUNT_STEP, anchoredScrollTop, around, firstMount, holdSpan, newest, resolveSpan, stepNewer, stepOlder } from "./turnWindow";
 
 describe("firstMount", () => {
   it("starts FIRST_MOUNT turns from the end", () => {
@@ -39,6 +39,12 @@ describe("stepOlder", () => {
 });
 
 describe("stepNewer", () => {
+  it("limits the correction when a rail jump skipped unmeasured history", () => {
+    const span = around(2, 120);
+    expect(stepNewer(span, 120, false)).toEqual({ start: 1, end: MOUNT_CAP + 1 });
+    expect(stepNewer(span, 120, true)).toEqual({ start: MOUNT_STEP, end: MOUNT_CAP + MOUNT_STEP });
+  });
+
   it("rejoins the live end and never mounts more than the cap", () => {
     let span = { start: 0, end: MOUNT_CAP };
     while (span.end < 583) {
@@ -86,5 +92,17 @@ describe("holdSpan and resolveSpan", () => {
 
   it("holds nothing past the last turn", () => {
     expect(holdSpan({ start: 5, end: 5 }, keys(0, 5))).toBeNull();
+  });
+});
+
+describe("anchoredScrollTop", () => {
+  it("does not apply the browser's correction twice when a reply below shrinks", () => {
+    expect(anchoredScrollTop(-7400, -6542, -6542, 858)).toBe(-6542);
+    expect(anchoredScrollTop(-7270, -6542, -6542, 858)).toBe(-6412);
+  });
+
+  it("preserves a concurrent scroll when the browser did not clamp it", () => {
+    expect(anchoredScrollTop(-7400, -6000, -6542, 858)).toBe(-5142);
+    expect(anchoredScrollTop(-6300, -6400, -7400, -858)).toBe(-7258);
   });
 });

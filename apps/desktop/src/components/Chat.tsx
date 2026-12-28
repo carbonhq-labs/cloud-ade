@@ -39,7 +39,7 @@ import { useAskClaimed } from "@/lib/askClaims";
 import type { ChildAsk } from "@/lib/atomAsks";
 import { splitIssueProposal, useIssueReview } from "@/lib/issueDraft";
 import { loadOlder } from "@/lib/olderPages";
-import { around, holdSpan, newest, resolveSpan, stepNewer, stepOlder, type HeldSpan, type Span } from "@/lib/turnWindow";
+import { anchoredScrollTop, around, holdSpan, newest, resolveSpan, stepNewer, stepOlder, type HeldSpan, type Span } from "@/lib/turnWindow";
 import type { SessionSnapshot } from "@/types/events";
 import { OPENS_TAB } from "@/lib/newTabIntent";
 
@@ -652,7 +652,7 @@ function ChatImpl({
 
   // Adding scrollTop cancels the reader's own movement. Only a layout change
   // below the anchor, such as a growing reply, needs a correction.
-  const topTurn = useRef<{ node: HTMLElement; offset: number } | null>(null);
+  const topTurn = useRef<{ node: HTMLElement; offset: number; scrollTop: number } | null>(null);
   const offsetOf = (node: HTMLElement, scroller: HTMLElement) =>
     node.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
   const turnAtTop = (scroller: HTMLElement) => {
@@ -673,7 +673,13 @@ function ChatImpl({
     const held = topTurn.current;
     if (!held?.node.isConnected) return;
     const offset = offsetOf(held.node, scroller);
-    if (Math.abs(offset - held.offset) >= 0.5) scroller.scrollTop += offset - held.offset;
+    const shift = offset - held.offset;
+    if (Math.abs(shift) >= 0.5) {
+      scroller.scrollTop = anchoredScrollTop(
+        held.scrollTop, scroller.scrollTop, scroller.clientHeight - scroller.scrollHeight, shift,
+      );
+    }
+    held.scrollTop = scroller.scrollTop;
     held.offset = offset;
   };
   // Settles any move still owed before taking the new reading, or a turn that
@@ -682,7 +688,7 @@ function ChatImpl({
   const holdTopTurn = (scroller: HTMLElement) => {
     keepTopTurn(scroller);
     const node = turnAtTop(scroller);
-    topTurn.current = node && { node, offset: offsetOf(node, scroller) };
+    topTurn.current = node && { node, offset: offsetOf(node, scroller), scrollTop: scroller.scrollTop };
   };
   // A rail jump aimed at a turn not mounted yet, honoured once it is.
   const pendingJump = useRef<string | null>(null);
@@ -722,7 +728,7 @@ function ChatImpl({
       else if (olderBefore != null) loadOlder(session.sessionId);
     }
     if (!next && below < margin && !attached) {
-      next = stepNewer(span, turns.length);
+      next = stepNewer(span, turns.length, space > 0);
       // A scrollbar drag can cross many batches of already measured turns.
       while (next.end < turns.length && (spaceAfter.current.get(turns[next.end - 1].key) ?? 0) > fromBottom) {
         next = stepNewer(next, turns.length);
@@ -801,14 +807,18 @@ function ChatImpl({
   // re-taken; unpinned, the keeper moves the view by exactly what the turn
   // being read moved.
   useLayoutEffect(() => {
+    const stepped = stepping.current;
     stepping.current = false;
     const el = scrollRef.current;
     if (!el) return;
+    const key = pendingJump.current;
+    if (!followRef.current) keepTopTurn(el);
+    // A drag through the bottom margin can land at zero before the live turns
+    // mount. No second scroll event will arrive to restore the pin.
+    if (stepped && !key && attachedRef.current && -el.scrollTop < AT_BOTTOM_PX) followRef.current = true;
     if (followRef.current) pin(el);
-    else keepTopTurn(el);
     syncAtBottom();
 
-    const key = pendingJump.current;
     if (key && contentRef.current?.querySelector(`[data-turn="${key}"]`)) {
       pendingJump.current = null;
       jumpToTurn(key, "instant");
@@ -872,7 +882,10 @@ function ChatImpl({
       if (index >= 0 && tail == null) {
         pendingJump.current = key;
         followRef.current = false;
-        setSpan(around(index, turns.length));
+        const target = around(index, turns.length);
+        // Measurements beyond an unvisited gap have no shared scroll origin.
+        if (!spaceAfter.current.has(turns[target.end - 1].key)) spaceAfter.current.clear();
+        setSpan(target);
       }
       return;
     }
