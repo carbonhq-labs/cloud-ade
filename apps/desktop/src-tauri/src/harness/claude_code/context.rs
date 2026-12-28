@@ -4,9 +4,16 @@
 //! mid-turn included. Only that child holds the conversation, so a session
 //! with no child has no breakdown and the reader keeps the total alone.
 
+use super::control::{ControlLine, ControlRequest};
+use super::parser::{self, ClaudeCodeEvent, StreamFrame, SystemEvent};
 use serde::Serialize;
 use serde_json::Value;
-use std::{collections::HashMap, sync::Mutex};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::Mutex,
+    time::Duration,
+};
+use tokio::io::{AsyncBufRead, Lines};
 use tokio::sync::oneshot;
 use ts_rs::TS;
 
@@ -97,17 +104,141 @@ pub fn parse(response: &Value) -> Option<ContextBreakdown> {
     })
 }
 
-/// The window size alone, for the turn log. `None` for a plain ack.
-pub fn window(response: &Value) -> Option<u64> {
+/// The window size alone. `None` for a plain ack.
+fn window(response: &Value) -> Option<u64> {
     if response["subtype"] != "success" {
         return None;
     }
     response["response"]["maxTokens"].as_u64().filter(|max| *max > 0)
 }
 
+/// The window the CLI compacts against, kept for the turn log by asking for a
+/// report of its own.
+///
+/// Asked at a turn's first main-thread `message_start`, not at `init`: the
+/// server settles the limit with the first model response, so a new child asked
+/// any earlier answers with the model's own window. For the same reason only
+/// the reply to that request counts, never one the panel asked for.
+#[derive(Debug, Default)]
+pub struct WindowWatch {
+    /// The model `init` named, and the one now answering this turn. Two spellings
+    /// of one model can differ, so each is compared only with its own kind.
+    session_model: Option<String>,
+    answering: Option<String>,
+    asked: bool,
+    pending: Option<String>,
+    reported: Option<u64>,
+    /// A report failed to come in time once, so no later turn waits for one.
+    slow: bool,
+}
+
+impl WindowWatch {
+    /// The request to send on this line, if it is one to ask at: once a turn,
+    /// and again when another model takes the turn over.
+    pub fn due(&mut self, event: &ClaudeCodeEvent) -> Option<ControlLine<'static>> {
+        match event {
+            ClaudeCodeEvent::System(SystemEvent::Init { model, .. }) => {
+                if self.session_model.as_ref() != Some(model) {
+                    self.forget();
+                    self.session_model = Some(model.clone());
+                }
+                self.answering = None;
+                self.asked = false;
+                None
+            }
+            ClaudeCodeEvent::StreamEvent {
+                event: StreamFrame::MessageStart { message },
+                parent_tool_use_id: None,
+                ..
+            } => {
+                if let Some(model) = &message.model {
+                    if self.answering.as_ref().is_some_and(|before| before != model) {
+                        self.forget();
+                        self.asked = false;
+                    }
+                    self.answering = Some(model.clone());
+                }
+                if std::mem::replace(&mut self.asked, true) {
+                    return None;
+                }
+                let ask = ControlLine::new(ControlRequest::GetContextUsage);
+                self.pending = Some(ask.request_id.clone());
+                Some(ask)
+            }
+            _ => None,
+        }
+    }
+
+    /// Another model has another window, and a reply still on its way is about
+    /// the old one.
+    fn forget(&mut self) {
+        self.reported = None;
+        self.pending = None;
+    }
+
+    /// Reads a `control_response`. True when it answered the request now open.
+    pub fn take(&mut self, response: &Value) -> bool {
+        if self.pending.is_none() || response["request_id"].as_str() != self.pending.as_deref() {
+            return false;
+        }
+        self.pending = None;
+        self.reported = window(response).or(self.reported);
+        true
+    }
+
+    pub fn reported(&self) -> Option<u64> {
+        self.reported
+    }
+
+    pub fn answering(&self) -> Option<&str> {
+        self.answering.as_deref()
+    }
+
+    /// Whether a turn closing now would log a window nobody has confirmed.
+    fn unsettled(&self) -> bool {
+        self.pending.is_some() && self.reported.is_none() && !self.slow
+    }
+
+    /// Holds a turn's `result` until its report lands, since a short turn beats
+    /// it and the log is never rewritten. Stdout keeps draining into `backlog`,
+    /// which the read loop takes before anything newer.
+    pub async fn settle<R: AsyncBufRead + Unpin>(
+        &mut self,
+        lines: &mut Lines<R>,
+        backlog: &mut VecDeque<String>,
+        wait: Duration,
+    ) {
+        if !self.unsettled() {
+            return;
+        }
+        let deadline = tokio::time::Instant::now() + wait;
+        loop {
+            match tokio::time::timeout_at(deadline, lines.next_line()).await {
+                Ok(Ok(Some(line))) => match parser::parse_line(&line) {
+                    Ok(ClaudeCodeEvent::ControlResponse { response }) => {
+                        let ours = self.take(&response);
+                        deliver(&response);
+                        if ours {
+                            return;
+                        }
+                    }
+                    _ => backlog.push_back(line),
+                },
+                // The pipe closed or broke; the read loop meets that itself.
+                Ok(_) => return,
+                Err(_) => {
+                    self.slow = true;
+                    return;
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use serde_json::json;
 
     const CAPTURE: &str = include_str!("fixtures/context_usage.jsonl");
@@ -159,5 +290,108 @@ mod tests {
         assert_eq!(mine.await.unwrap()["request_id"], "ctx-mine");
         forget("ctx-other");
         assert!(other.await.is_err());
+    }
+
+    fn event(line: Value) -> ClaudeCodeEvent {
+        parser::parse_line(&line.to_string()).unwrap()
+    }
+
+    fn start(model: &str, parent: Value) -> ClaudeCodeEvent {
+        event(json!({
+            "type": "stream_event", "session_id": "s", "parent_tool_use_id": parent,
+            "event": { "type": "message_start", "message": { "id": "m", "model": model } },
+        }))
+    }
+
+    fn init(model: &str) -> ClaudeCodeEvent {
+        let line = include_str!("fixtures/compaction.jsonl")
+            .lines()
+            .find(|line| line.contains(r#""subtype":"init""#))
+            .unwrap();
+        let mut init: Value = serde_json::from_str(line).unwrap();
+        init["model"] = model.into();
+        event(init)
+    }
+
+    fn reply(id: &str, max: u64) -> Value {
+        json!({"subtype": "success", "request_id": id, "response": {"maxTokens": max}})
+    }
+
+    #[test]
+    fn a_turn_asks_once_and_again_for_another_model() {
+        let mut watch = WindowWatch::default();
+        for _turn in 0..2 {
+            assert!(watch.due(&init("a[1m]")).is_none());
+            assert!(watch.due(&start("sub", json!("toolu_1"))).is_none(), "a subagent has its own window");
+            assert!(watch.due(&start("a", Value::Null)).is_some());
+            assert!(watch.due(&start("a", Value::Null)).is_none());
+        }
+        assert!(watch.due(&start("b", Value::Null)).is_some());
+        assert!(watch.due(&start("b", Value::Null)).is_none());
+    }
+
+    #[test]
+    fn a_window_outlives_its_turn_but_not_its_model() {
+        let mut watch = WindowWatch::default();
+        watch.due(&init("a"));
+        let ask = watch.due(&start("a", Value::Null)).unwrap();
+        assert!(!watch.take(&reply("panel", 1_000_000)));
+        assert!(watch.take(&reply(&ask.request_id, 400_000)));
+
+        watch.due(&init("a"));
+        assert_eq!(watch.reported(), Some(400_000));
+        let late = watch.due(&start("a", Value::Null)).unwrap();
+
+        watch.due(&init("b"));
+        assert!(!watch.take(&reply(&late.request_id, 400_000)));
+        assert_eq!(watch.reported(), None);
+    }
+
+    fn asked() -> (WindowWatch, String) {
+        let mut watch = WindowWatch::default();
+        watch.due(&init("a"));
+        let ask = watch.due(&start("a", Value::Null)).unwrap();
+        (watch, ask.request_id)
+    }
+
+    #[tokio::test]
+    async fn a_closing_turn_waits_for_its_report_and_keeps_every_other_line() {
+        let (mut watch, id) = asked();
+        let (mut child, stdout) = tokio::io::duplex(4096);
+        let line = json!({"type": "control_response", "response": reply(&id, 400_000)});
+        child.write_all(format!("one\ntwo\n{line}\nthree\n").as_bytes()).await.unwrap();
+        let mut lines = BufReader::new(stdout).lines();
+        let mut backlog = VecDeque::new();
+
+        watch.settle(&mut lines, &mut backlog, Duration::from_secs(5)).await;
+
+        assert_eq!(watch.reported(), Some(400_000));
+        assert_eq!(backlog, ["one", "two"]);
+        assert_eq!(lines.next_line().await.unwrap().as_deref(), Some("three"));
+    }
+
+    #[tokio::test]
+    async fn a_silent_child_is_waited_for_once() {
+        let (mut watch, _) = asked();
+        let (_child, stdout) = tokio::io::duplex(64);
+        let mut lines = BufReader::new(stdout).lines();
+        let mut backlog = VecDeque::new();
+
+        watch.settle(&mut lines, &mut backlog, Duration::from_millis(20)).await;
+        assert_eq!(watch.reported(), None);
+
+        watch.due(&init("a"));
+        watch.due(&start("a", Value::Null)).unwrap();
+        let second = watch.settle(&mut lines, &mut backlog, Duration::from_secs(60));
+        tokio::time::timeout(Duration::from_secs(5), second).await.expect("no second wait");
+    }
+
+    #[tokio::test]
+    async fn a_child_that_dies_ends_the_wait() {
+        let (mut watch, _) = asked();
+        let mut lines = BufReader::new(tokio::io::empty()).lines();
+        let mut backlog = VecDeque::new();
+        let settled = watch.settle(&mut lines, &mut backlog, Duration::from_secs(60));
+        tokio::time::timeout(Duration::from_secs(5), settled).await.expect("ends with the pipe");
     }
 }

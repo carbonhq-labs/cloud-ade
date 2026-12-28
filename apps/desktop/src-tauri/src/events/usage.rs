@@ -61,8 +61,8 @@ pub struct ModelUsage {
     pub cache_write_tokens: Option<u64>,
     pub web_search_requests: Option<u64>,
     pub cost_usd: Option<f64>,
-    /// This model's context window. Also what the composer's gauge measures
-    /// against — see `context_window` in the Claude Code mapper.
+    /// This model's own context window. The composer's gauge measures against it
+    /// only where Claude Code has not reported a smaller one.
     pub context_window: Option<u64>,
     pub max_output_tokens: Option<u64>,
 }
