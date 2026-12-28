@@ -93,8 +93,16 @@ pub fn parse(response: &Value) -> Option<ContextBreakdown> {
     Some(ContextBreakdown {
         categories,
         used_tokens: body["totalTokens"].as_u64()?,
-        max_tokens: body["maxTokens"].as_u64().filter(|max| *max > 0)?,
+        max_tokens: window(response)?,
     })
+}
+
+/// The window size alone, for the turn log. `None` for a plain ack.
+pub fn window(response: &Value) -> Option<u64> {
+    if response["subtype"] != "success" {
+        return None;
+    }
+    response["response"]["maxTokens"].as_u64().filter(|max| *max > 0)
 }
 
 #[cfg(test)]
@@ -132,6 +140,13 @@ mod tests {
     #[test]
     fn an_error_reply_is_no_breakdown() {
         assert_eq!(parse(&json!({"subtype": "error", "request_id": "r", "error": "nope"})), None);
+    }
+
+    #[test]
+    fn only_a_context_report_carries_a_window() {
+        assert_eq!(window(&capture()), Some(1_000_000));
+        assert_eq!(window(&json!({"subtype": "success", "request_id": "r", "response": {}})), None);
+        assert_eq!(window(&json!({"subtype": "error", "request_id": "r", "error": "nope"})), None);
     }
 
     #[tokio::test]

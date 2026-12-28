@@ -54,6 +54,12 @@ pub struct Mapper {
     /// the reading is taken per message and handed to `turn_completed` when the
     /// turn closes.
     last_occupancy: Option<u64>,
+    /// The window the CLI compacts against, from its own context report. It can
+    /// be well under the model's: `modelUsage` said 1M on a session compacting
+    /// at 400k (v2.1.358).
+    reported_window: Option<u64>,
+    /// Whether this turn has asked for that report. See [`Self::window_due`].
+    window_asked: bool,
     /// Events the app synthesizes itself (the user's own prompt) must be
     /// numbered through this same counter, or `seq` develops gaps.
     seq: Arc<AtomicU64>,
@@ -83,11 +89,38 @@ impl Mapper {
             block_indices: HashMap::new(),
             model: None,
             last_occupancy: None,
+            reported_window: None,
+            window_asked: false,
             seq,
             subagent_seq: HashMap::new(),
             pending_permissions,
             session_id: None,
         }
+    }
+
+    /// True once per turn, on the line that says the window can be asked for.
+    ///
+    /// That is the turn's first main-thread `message_start`, not `init`: the
+    /// server settles the limit with the first model response, so a new child
+    /// asked any earlier answers with the model's own window.
+    pub fn window_due(&mut self, event: &ClaudeCodeEvent) -> bool {
+        match event {
+            ClaudeCodeEvent::System(SystemEvent::Init { .. }) => {
+                self.window_asked = false;
+                false
+            }
+            ClaudeCodeEvent::StreamEvent {
+                event: StreamFrame::MessageStart { .. },
+                parent_tool_use_id: None,
+                ..
+            } => !std::mem::replace(&mut self.window_asked, true),
+            _ => false,
+        }
+    }
+
+    /// Takes the window out of a context report, whoever asked for it.
+    pub fn note_window(&mut self, window: u64) {
+        self.reported_window = Some(window);
     }
 
     /// Map one parsed line. `Ok(None)` means the line only advanced state.
@@ -380,6 +413,10 @@ impl Mapper {
                 fast_mode_state,
                 ..
             } => {
+                // Another model has another window, and its report is still to come.
+                if self.model.as_ref() != Some(&model) {
+                    self.reported_window = None;
+                }
                 self.model = Some(model.clone());
 
                 let settings = Settings {
@@ -825,8 +862,10 @@ impl Mapper {
         model_usage: &Value,
     ) -> Usage {
         let per_model = map_model_usage(model_usage);
-        let window = match (self.last_occupancy, context_window(&per_model, self.model.as_deref()))
-        {
+        let max_tokens = self
+            .reported_window
+            .or_else(|| context_window(&per_model, self.model.as_deref()));
+        let window = match (self.last_occupancy, max_tokens) {
             (Some(used_tokens), Some(max_tokens)) if used_tokens > 0 => Some(ContextWindow {
                 used_tokens,
                 max_tokens,
@@ -2177,6 +2216,80 @@ mod tests {
 
         assert_eq!(summed, 401_103);
         assert!(summed > 9 * 41_102, "the overshoot is a multiple, not a drift");
+    }
+
+    /// The windows a session's turns closed with, given what the CLI reported
+    /// before the first and between the two.
+    fn windows_with_reports(reports: [Option<u64>; 2]) -> Vec<u64> {
+        let mut mapper = Mapper::default();
+        let mut reports = reports.into_iter();
+        let mut windows = Vec::new();
+
+        for line in include_str!("fixtures/compaction.jsonl").lines().filter(|line| !line.trim().is_empty()) {
+            let event = parser::parse_line(line).unwrap();
+            if let ClaudeCodeEvent::Result(_) = &event {
+                if let Some(window) = reports.next().flatten() {
+                    mapper.note_window(window);
+                }
+            }
+            if let Ok(Some(AgentEvent {
+                payload: AgentEventPayload::TurnCompleted { usage: Some(usage), .. },
+                ..
+            })) = mapper.map(event)
+            {
+                windows.extend(usage.context_window.map(|window| window.max_tokens));
+            }
+        }
+        windows
+    }
+
+    #[test]
+    fn the_reported_window_beats_the_models_own() {
+        assert_eq!(windows_with_reports([Some(120_000), None]), [120_000, 120_000]);
+        assert_eq!(windows_with_reports([None, Some(120_000)]), [200_000, 120_000]);
+    }
+
+    #[test]
+    fn a_model_switch_drops_the_old_models_window() {
+        let init = include_str!("fixtures/compaction.jsonl")
+            .lines()
+            .find(|line| line.contains(r#""subtype":"init""#))
+            .unwrap();
+        let mut other: Value = serde_json::from_str(init).unwrap();
+        other["model"] = "another-model".into();
+        let mut mapper = Mapper::default();
+
+        mapper.map(parser::parse_line(init).unwrap()).unwrap();
+        mapper.note_window(400_000);
+        mapper.map(parser::parse_line(init).unwrap()).unwrap();
+        assert_eq!(mapper.reported_window, Some(400_000));
+
+        mapper.map(parser::parse_line(&other.to_string()).unwrap()).unwrap();
+        assert_eq!(mapper.reported_window, None);
+    }
+
+    #[test]
+    fn the_window_is_asked_for_once_a_turn_when_the_model_answers() {
+        let init = include_str!("fixtures/compaction.jsonl")
+            .lines()
+            .find(|line| line.contains(r#""subtype":"init""#))
+            .unwrap();
+        let start = |parent: Value| {
+            serde_json::json!({
+                "type": "stream_event", "session_id": "s", "parent_tool_use_id": parent,
+                "event": { "type": "message_start", "message": { "id": "m" } },
+            })
+            .to_string()
+        };
+        let mut mapper = Mapper::default();
+        let mut due = |line: &str| mapper.window_due(&parser::parse_line(line).unwrap());
+
+        for _turn in 0..2 {
+            assert!(!due(init));
+            assert!(!due(&start("toolu_1".into())), "a subagent has a window of its own");
+            assert!(due(&start(Value::Null)));
+            assert!(!due(&start(Value::Null)), "one report a turn is enough");
+        }
     }
 
     /// A window keyed by a model this session never ran is not this session's

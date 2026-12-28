@@ -21,6 +21,7 @@ pub mod control;
 pub mod mapper;
 pub mod models;
 pub mod permissions;
+use control::{ControlLine, ControlRequest};
 use permissions::PendingPermissions;
 
 /// Appended to the CLI's own system prompt, never replacing it — `--system-prompt`
@@ -327,10 +328,21 @@ async fn read_stdout(
         }
 
         // A reply to a request of ours. Most are acks; one asked for by
-        // `context_breakdown` has a caller waiting on it.
+        // `context_breakdown` has a caller waiting on it, and any context
+        // report says which window the turn log should carry.
         if let ClaudeCodeEvent::ControlResponse { response } = &claude_event {
+            if let Some(window) = context::window(response) {
+                mapper.note_window(window);
+            }
             context::deliver(response);
             continue;
+        }
+
+        if mapper.window_due(&claude_event) {
+            let ask = ControlLine::new(ControlRequest::GetContextUsage);
+            if let Err(err) = crate::session::write_line(&stdin, &ask).await {
+                eprintln!("[claude context window err] {err}");
+            }
         }
 
         // Parsed, but only by a catch-all — the line is a subtype this build
