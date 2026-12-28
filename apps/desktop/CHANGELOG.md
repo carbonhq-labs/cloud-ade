@@ -33,11 +33,31 @@ reads:
   roadmap's vote store from `apps/web/.env.local` (`vercel env pull`) and
   freezes the counts here.
 
-## Unreleased
+## 0.1.9 · 2026-12-28
+
+### New
+
+- **A new canvas editor.** Canvases now open in an editor built on [Sheet](https://github.com/DeepanshuMishraa/sheet), an open-source design tool. It draws on the graphics card, so boards stay sharp when you zoom in and large ones move smoothly. On a Mac it needs macOS 26.
+- **Shaders and components on the canvas.** Add an animated shader from the sidebar, and turn a layer into a component you can reuse.
 
 ### Improved
 
+- **Your canvases convert when you edit them.** Opening one changes nothing. The first edit saves it in the new format and keeps a copy of the original in `~/.carbon/canvas/originals`. Older versions of Carbon can't open a converted canvas. React layers become empty boxes and videos become still pictures.
+- **Agent edits land on the board right away.** There are no drafts to keep or discard. Undo takes an agent's edit back.
+- **New canvas commands for agents.** They now design with `carbon canvas tools` and `carbon canvas tool`, which replace the old editing commands. You can still paste layers from Figma, but importing a Figma link is gone.
 - **Carbon for Mac now needs Apple silicon.** 0.1.8 is the last version for Intel Macs. It keeps working there but gets no more updates, and you can still get it from the [download page](https://carbonhq.sh/download).
+
+### Fixed
+
+- The context ring measures Claude Code threads against the limit they compact at, not the model's full window.
+- Carbon keeps offering an update it has already downloaded, instead of saying it's up to date until you quit.
+- Numbered options in a reply no longer link to unrelated pull requests.
+- A long list of dev servers scrolls inside the browser's new tab page and no longer covers the address bar.
+- Setup no longer offers the Agoragentic agent, whose package was withdrawn.
+
+### Contributors
+
+@matthieu-pm
 
 ## 0.1.8 · 2026-12-27
 

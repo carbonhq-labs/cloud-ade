@@ -613,6 +613,22 @@ impl Db {
         Ok(())
     }
 
+    /// Runs `work` with every other writer of the library waiting, so what it writes can rest on
+    /// what it read. All of it is kept, or none where it fails.
+    pub fn alone<T>(&self, design: &str, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        let writer = self.shared.writer();
+        let write = self.write("begin update").map_err(|e| e.to_string())?;
+        // What was not kept may be remembered under the revision another edit takes next.
+        let done = work().inspect_err(|_| self.release_snapshots(design))?;
+        self.commit(write, "update the shared design").map_err(|e| {
+            self.release_snapshots(design);
+            e.to_string()
+        })?;
+        drop(writer);
+        self.signal_if_committed();
+        Ok(done)
+    }
+
     /// Replaces the copy with `doc`. False when it already says the same.
     pub fn take_document(&self, design: &str, mut doc: Document) -> Result<bool, DbError> {
         let (head, current) = self.current_design(design)?;
@@ -633,12 +649,12 @@ impl Db {
 
     /// Replaces the copy's comments, grids and asset list. Bytes it already has are kept.
     pub fn take_beside(&self, design: &str, beside: &Beside) -> Result<(), DbError> {
-        let write = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate).map_err(sql("begin update"))?;
+        let write = self.write("begin update")?;
         let mut drawn: HashMap<String, (Vec<u8>, Vec<u8>)> = self.conn.prepare("SELECT id, png, thumbnail FROM comment_image WHERE length(png) > 0")
             .and_then(|mut stmt| stmt.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect())
             .map_err(sql("keep comment pictures"))?;
         let run = |statement: &str, values: &[&dyn rusqlite::ToSql]| {
-            write.prepare_cached(statement).and_then(|mut stmt| stmt.execute(values)).map(|_| ()).map_err(sql("update the shared design"))
+            self.conn.prepare_cached(statement).and_then(|mut stmt| stmt.execute(values)).map(|_| ()).map_err(sql("update the shared design"))
         };
         run("DELETE FROM comment_thread WHERE design_id = ?1", &[&design])?;
         for t in &beside.threads {
@@ -671,7 +687,7 @@ impl Db {
             run("INSERT OR IGNORE INTO asset (id, user_id, name, media_type, size, created_at, design_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 &[&a.id, &LOCAL_USER, &a.name, &a.media_type, &a.size, &(newest - age as i64), &design])?;
         }
-        write.commit().map_err(sql("update the shared design"))?;
+        self.commit(write, "update the shared design")?;
         self.signal_if_committed();
         Ok(())
     }
@@ -691,6 +707,36 @@ fn import<'a>(asset: &'a AssetInfo, bytes: &'a [u8]) -> Result<ImportAsset<'a>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn work_done_alone_holds_other_writers_off_and_leaves_nothing_where_it_fails() {
+        let dir = tempfile::tempdir().expect("folder");
+        let path = dir.path().join("sheet.db");
+        let db = Db::open(&path).expect("db");
+        let id = db.create("Design").expect("design").id;
+        let (before, named) = (db.live_document(&id).expect("read"), |name: &str| Document { name: name.into(), ..(*db.live_document(&id).expect("read").1).clone() });
+        let failed = db.alone(&id, || {
+            db.take_document(&id, named("Dropped")).map_err(|e| e.to_string())?;
+            Err::<(), _>("stop".to_owned())
+        });
+        assert_eq!(failed, Err("stop".into()));
+        assert_eq!(db.live_document(&id).expect("read"), before);
+
+        let (done, waited) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            db.alone(&id, || {
+                let (path, id) = (&path, &id);
+                scope.spawn(move || {
+                    let other = Db::open_worker(path).expect("worker");
+                    let _writer = other.shared.writer();
+                    done.send(other.live_document(id).expect("read").1.name.clone()).expect("send");
+                });
+                assert!(waited.recv_timeout(std::time::Duration::from_millis(100)).is_err());
+                db.take_document(id, named("Kept")).map_err(|e| e.to_string())
+            }).expect("kept");
+        });
+        assert_eq!(waited.recv().expect("other"), "Kept");
+    }
 
     #[test]
     fn snapshots_and_outgoing_edits_round_trip_grid_patterns() {
