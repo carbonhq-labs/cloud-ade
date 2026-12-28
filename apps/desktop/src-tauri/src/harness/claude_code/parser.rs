@@ -742,6 +742,9 @@ impl ToolResultContent {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StreamMessage {
     pub id: String,
+    /// The model answering, which a switch or a fallback moves mid-turn.
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 /// A content block's identity, known when the block opens.

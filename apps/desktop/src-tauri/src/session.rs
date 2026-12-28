@@ -247,8 +247,9 @@ pub struct StatusTracker {
     /// end by [`Self::take_limit_reset`], which schedules the auto-continue.
     limit_reset: Option<String>,
     skip_limit_retry: bool,
-    /// Moves on every turn opening or closing. What Stop's watchdog compares,
-    /// so it closes only a turn nothing has moved since the interrupt.
+    /// Moves on every turn opening or closing, and when a close is held. What
+    /// Stop's watchdog compares, so it closes only a turn nothing has moved
+    /// since the interrupt.
     epoch: u64,
     /// A new session's first prompt is going out and no slot holds its child yet.
     /// One that dies here is settled by the creation, once there is a slot to
@@ -266,6 +267,13 @@ impl StatusTracker {
         self.model_call_open = true;
         self.epoch += 1;
         self.set(SessionStatus::InProgress)
+    }
+
+    /// The CLI has closed the turn and its close is held for a moment before
+    /// [`ingest`]. Said now, or Stop's watchdog would close the turn too and
+    /// open the next, which the held close would then end.
+    pub fn on_close_held(&mut self) {
+        self.epoch += 1;
     }
 
     /// Moves on every turn opening or closing.
@@ -5416,6 +5424,20 @@ mod tests {
         assert!(!tracker.turn_in_flight());
         assert_eq!(tracker.status(), SessionStatus::Completed);
         assert_ne!(tracker.epoch(), at_stop);
+    }
+
+    #[test]
+    fn a_held_close_is_left_alone_by_the_watchdog_and_still_ends_the_turn() {
+        let mut tracker = StatusTracker::default();
+        tracker.on_send();
+        let at_stop = tracker.epoch();
+
+        tracker.on_close_held();
+        assert_ne!(tracker.epoch(), at_stop);
+        assert!(tracker.turn_in_flight(), "a prompt sent now still queues behind it");
+
+        tracker.on_event(&closing_turn("aborted", None));
+        assert!(!tracker.turn_in_flight());
     }
 
     /// The fixture's second turn spawns a background agent: its `result`

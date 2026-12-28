@@ -4,9 +4,11 @@ use crate::models::{Effort, Model};
 use crate::session::{QueuedMessages, Session, StatusTracker};
 use crate::store::next_seq_by_session_id;
 use anyhow::{Context, Result};
+use std::collections::VecDeque;
 use std::process::Stdio;
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
+use std::time::Duration;
 use crate::sink::Sink;
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
@@ -249,6 +251,10 @@ pub async fn init(
     })
 }
 
+/// How long a turn's close waits for the window it is measured against. Replies
+/// took under half a second.
+const WINDOW_WAIT: Duration = Duration::from_secs(2);
+
 /// Reads the child's stdout line by line: parses, maps, emits, and saves each
 /// one. Logs and skips a bad line instead of stopping the loop.
 async fn read_stdout(
@@ -264,6 +270,8 @@ async fn read_stdout(
 ) -> Result<()> {
     let reader = BufReader::new(stdout);
     let mut lines = reader.lines();
+    // Lines read while a turn's close was held, still to be handled in order.
+    let mut backlog = VecDeque::new();
     // One mapper per session: it carries state across lines (the open message
     // id, the seq counter), so it must outlive the loop body. It shares `seq`
     // with the flush, which numbers the prompts it delivers through the same
@@ -285,13 +293,16 @@ async fn read_stdout(
     // A read error ends the loop like a closed pipe, never with `?`: either way
     // no more of this turn is coming, and the cleanup below has to run.
     loop {
-        let line = match lines.next_line().await {
-            Ok(Some(line)) => line,
-            Ok(None) => break,
-            Err(err) => {
-                eprintln!("[claude stdout err] {err}");
-                break;
-            }
+        let line = match backlog.pop_front() {
+            Some(line) => line,
+            None => match lines.next_line().await {
+                Ok(Some(line)) => line,
+                Ok(None) => break,
+                Err(err) => {
+                    eprintln!("[claude stdout err] {err}");
+                    break;
+                }
+            },
         };
         if line.trim().is_empty() {
             continue;
@@ -327,10 +338,27 @@ async fn read_stdout(
         }
 
         // A reply to a request of ours. Most are acks; one asked for by
-        // `context_breakdown` has a caller waiting on it.
+        // `context_breakdown` has a caller waiting on it, and one is the
+        // window this turn's log should carry.
         if let ClaudeCodeEvent::ControlResponse { response } = &claude_event {
+            mapper.window.take(response);
             context::deliver(response);
             continue;
+        }
+
+        // Written off this loop: a big prompt can fill the pipe while the child
+        // waits for its stdout to be read, and only this loop reads it.
+        if let Some(ask) = mapper.window.due(&claude_event) {
+            let stdin = stdin.clone();
+            tokio::spawn(async move {
+                if let Err(err) = crate::session::write_line(&stdin, &ask).await {
+                    eprintln!("[claude context window err] {err}");
+                }
+            });
+        }
+        if matches!(claude_event, ClaudeCodeEvent::Result(_)) && mapper.window.unsettled() {
+            status.lock().await.on_close_held();
+            mapper.window.settle(&mut lines, &mut backlog, WINDOW_WAIT).await;
         }
 
         // Parsed, but only by a catch-all — the line is a subtype this build
