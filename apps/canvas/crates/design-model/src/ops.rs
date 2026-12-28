@@ -17,9 +17,9 @@ pub enum NodePatch {
     Element {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tag: Option<String>,
-        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        #[serde(default, deserialize_with = "crate::legacy::attributes", skip_serializing_if = "BTreeMap::is_empty")]
         attributes: BTreeMap<String, Option<String>>,
-        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        #[serde(default, deserialize_with = "crate::legacy::styles", skip_serializing_if = "BTreeMap::is_empty")]
         styles: BTreeMap<String, Option<String>>,
     },
     Text {
@@ -37,9 +37,9 @@ pub struct StylesheetPatch {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 pub struct RulePatch {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "crate::legacy::optional_selector", skip_serializing_if = "Option::is_none")]
     pub selector: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "crate::legacy::optional_styles", skip_serializing_if = "Option::is_none")]
     pub declarations: Option<BTreeMap<String, Option<String>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditions: Option<Vec<crate::Condition>>,

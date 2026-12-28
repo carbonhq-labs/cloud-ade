@@ -4480,27 +4480,39 @@ impl Editor {
         }
         use design_css::style::Position;
         let wrapper = self.styled.by_id.get(&id).map(|&i| &self.styled.nodes[i].style);
-        let free = wrapper.is_some_and(|s| s.position == Position::Absolute);
+        let free = wrapper.map_or_else(|| g.styles.get("position").is_some_and(|p| p == "absolute"), |s| s.position == Position::Absolute);
         let layout = wrapper.is_some_and(|s| s.display.is_flex() || s.display.is_grid());
         let step = 1.0 / (kids.len() as f64 + 1.0);
         let mut ops = Vec::new();
         for (k, kid) in kids.iter().enumerate() {
             ops.push(Operation::NodeMove { id: kid.id().to_owned(), parent_id: g.parent_id.clone(), order: g.order + step * k as f64 });
-            if !free || !matches!(kid, Node::Element(_)) { continue; }
-            let Some(&i) = self.styled.by_id.get(kid.id()) else { continue };
-            let position = self.styled.nodes[i].style.position;
-            if position != Position::Absolute && !(layout && matches!(position, Position::Relative | Position::Static)) {
+            let Node::Element(child) = kid else { continue };
+            if !free { continue; }
+            let position = self.styled.by_id.get(&child.id).map(|&i| self.styled.nodes[i].style.position);
+            let mut at = BTreeMap::new();
+            if let Some([x, y]) = self.spans_in(&child.id, &id) {
+                if layout && matches!(position, Some(Position::Relative | Position::Static)) {
+                    // Flex and grid can supply both dimensions even when the child declares zero.
+                    at.insert("position".into(), Some("absolute".into()));
+                    at.insert("inset".into(), None);
+                    at.insert("right".into(), Some("auto".into()));
+                    at.insert("bottom".into(), Some("auto".into()));
+                    at.insert("box-sizing".into(), Some("border-box".into()));
+                    at.insert("width".into(), Some(fmt_px(x.size)));
+                    at.insert("height".into(), Some(fmt_px(y.size)));
+                } else if position != Some(Position::Absolute) {
+                    continue;
+                }
+                at.insert("left".into(), Some(fmt_px(x.at)));
+                at.insert("top".into(), Some(fmt_px(y.at)));
+            } else if child.styles.get("position").is_some_and(|p| p == "absolute") {
+                // Hidden layers have no layout box. Keep their authored offsets for when they reappear.
+                for key in ["left", "top"] {
+                    let offset = px(g.styles.get(key)).unwrap_or_default() + px(child.styles.get(key)).unwrap_or_default();
+                    at.insert(key.into(), Some(fmt_px(offset)));
+                }
+            } else {
                 continue;
-            }
-            let Some([x, y]) = self.spans_in(kid.id(), &id) else { continue };
-            let mut at = BTreeMap::from([
-                ("left".into(), Some(fmt_px(x.at))), ("top".into(), Some(fmt_px(y.at))),
-            ]);
-            if position != Position::Absolute {
-                at.insert("position".into(), Some("absolute".into()));
-                at.insert("inset".into(), None);
-                at.insert("right".into(), Some("auto".into()));
-                at.insert("bottom".into(), Some("auto".into()));
             }
             let Some(op) = style_operation(&self.doc, kid.id(), at) else { return };
             ops.push(op);
@@ -5175,6 +5187,10 @@ impl Editor {
     pub fn align_boxes(&self) -> Option<([f32; 4], [f32; 4])> {
         let id = self.style_target()?;
         self.movable(&id)?;
+        // A legacy frame in page flow moves by relative offsets, not parent coordinates.
+        if self.styled.nodes[*self.styled.by_id.get(&id)?].style.position == design_css::style::Position::Relative {
+            return None;
+        }
         let parent = self.doc.nodes.get(&id)?.parent_id()?;
         let own = self.layout.boxes[*self.layout.by_node.get(&id)?].rect;
         let outer = self.layout.boxes[*self.layout.by_node.get(parent)?].rect;

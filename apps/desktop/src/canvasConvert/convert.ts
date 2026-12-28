@@ -222,6 +222,7 @@ export function convert(raw: string) {
   const declarations = Object.fromEntries(doc.tokens.map((token) => [names.get(token.id), token.value]));
   return {
     version: 2,
+    editor: "design",
     document: {
       model: "web", schemaVersion: 3, nodes, roots,
       stylesheets: { theme: { id: "theme", name: "theme", order: 0, rules: { root: { id: "root", selector: ":root", declarations, conditions: [], order: 0 } }, ruleOrder: ["root"] } },

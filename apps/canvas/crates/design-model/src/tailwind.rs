@@ -223,7 +223,7 @@ fn looks_like_length(v: &str) -> bool {
 /// imported separately. Put transform rules in breakpoint order within their slots.
 pub(crate) fn order_transform_rules(rules: &mut [&crate::StyleRule]) {
     let mut transforms: Vec<_> = rules.iter().enumerate().filter_map(|(i, &rule)| {
-        if !rule.declarations.contains_key("transform") || !rule.declarations.keys().any(|key| key.starts_with("--design-tw-transform-")) {
+        if !rule.declarations.contains_key("transform") || !rule.declarations.keys().any(|key| key.starts_with("--design-tw-transform-") || key.starts_with("--sheet-tw-transform-")) {
             return None;
         }
         let width = rule.conditions.iter().filter_map(|condition| match condition {

@@ -69,7 +69,11 @@ pub enum PropKind {
     },
     /// An attribute of a template element (an image's `src`, a link's `href`); the
     /// template's value is the default.
-    Attribute { target: NodeId, attribute: String },
+    Attribute {
+        target: NodeId,
+        #[serde(deserialize_with = "crate::legacy::attribute")]
+        attribute: String,
+    },
     /// The target element's children belong to each instance: free layers, not bound.
     Slot { target: NodeId },
 }
@@ -246,12 +250,16 @@ pub enum Override {
     Text { text: String },
     #[serde(rename = "attributes")]
     Attributes {
+        #[serde(deserialize_with = "crate::legacy::attributes")]
         attributes: BTreeMap<String, Option<String>>,
-        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        #[serde(default, deserialize_with = "crate::legacy::styles", skip_serializing_if = "BTreeMap::is_empty")]
         properties: BTreeMap<String, Option<String>>,
     },
     #[serde(rename = "custom-properties")]
-    CustomProperties { properties: BTreeMap<String, Option<String>> },
+    CustomProperties {
+        #[serde(deserialize_with = "crate::legacy::styles")]
+        properties: BTreeMap<String, Option<String>>,
+    },
 }
 
 impl Override {

@@ -288,3 +288,46 @@ fn ungrouping_a_moved_auto_layout_restores_independent_frames_in_one_step() {
         assert_eq!(rect(ed, &ids[0])[0], before[0][0] + 14.);
     });
 }
+
+#[test]
+fn ungroup_preserves_a_hidden_absolute_child_when_shown_again() {
+    let mut app = scene("<div style='position:absolute;left:100px;top:80px;width:200px;height:120px'><div style='position:absolute;left:10px;top:20px;width:30px;height:40px'></div></div>");
+    app.with_editor(|ed, db| {
+        let group = ed.selected.clone().unwrap();
+        let child = ed.index.children(&group)[0].clone();
+        let before = rect(ed, &child);
+        ed.toggle_layer_state(db, &child, false);
+        ed.select(Some(group));
+        ed.ungroup(db);
+        assert!(ed.doc.layer_state(&child).hidden);
+        ed.toggle_layer_state(db, &child, false);
+        assert_eq!(rect(ed, &child), before);
+    });
+}
+
+#[test]
+fn ungroup_keeps_the_size_that_auto_layout_gave_a_child() {
+    let mut app = scene("<div style='position:absolute;display:flex;left:100px;top:80px;width:200px;height:120px'><div style='flex:1;background:red'></div></div>");
+    app.with_editor(|ed, db| {
+        let group = ed.selected.clone().unwrap();
+        let child = ed.index.children(&group)[0].clone();
+        let before = rect(ed, &child);
+        ed.ungroup(db);
+        assert_eq!(rect(ed, &child), before);
+    });
+}
+
+#[test]
+fn a_legacy_relative_frame_on_an_open_page_moves_without_absolute_alignment() {
+    let mut app = scene("<div></div>");
+    app.with_editor(|ed, db| {
+        ed.add_page(db);
+        let html = "<div style='position:relative;inset:auto;overflow:hidden;width:100px;height:80px'></div>".repeat(2);
+        let plan = ed.doc.import_html(&html, Target::Append { parent: ed.page.as_deref() }).unwrap();
+        ed.transact(db, Transaction::new("Fixture", plan.operations));
+        ed.select(Some(plan.roots[1].clone()));
+        ed.set_style(db, "position", Some("relative".into()));
+        assert!(ed.movable(&plan.roots[1]).is_some());
+        assert!(ed.align_boxes().is_none());
+    });
+}

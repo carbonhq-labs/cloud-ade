@@ -206,7 +206,7 @@ impl Action {
 /// Attribute actions are limited to state. Resource URLs and event handlers are never actions.
 pub fn state_attribute(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    !lower.starts_with("data-design-")
+    !lower.strip_prefix("data-design-").is_some_and(|suffix| crate::legacy::ATTRIBUTES.contains(&suffix))
         && (lower.starts_with("data-")
             || lower.starts_with("aria-")
             || matches!(

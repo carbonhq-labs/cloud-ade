@@ -69,7 +69,7 @@ nonempty, and at most 160 bytes without whitespace or control characters.
 |---|---|
 | `navigate` | `frame`, optional `transition` of `instant` (default), `dissolve`, `slide`, or `push` |
 | `back` | None. Uses the current session's navigation history |
-| `setAttribute` | `target`, `name`, `value`. Use a string up to 4,096 bytes or `null` to remove the attribute. Supports `data-*`, `aria-*`, `open`, `hidden`, `checked`, `disabled`, and `value`. `data-design-*` and event handlers are reserved |
+| `setAttribute` | `target`, `name`, `value`. Use a string up to 4,096 bytes or `null` to remove the attribute. Supports `data-*`, `aria-*`, `open`, `hidden`, `checked`, `disabled`, and `value`. Editor attributes such as `data-design-page` and `data-design-interactions` are reserved, as are event handlers |
 | `setVariant` | `instance` is the live instance **root node ID**, `prop` is a declared variant, and `value` is an existing option |
 | `toggleClass` | `target`, `class` (one class name) |
 | `setVariableMode` | `mode`, a single mode name. Define its variables with `setVariables` |

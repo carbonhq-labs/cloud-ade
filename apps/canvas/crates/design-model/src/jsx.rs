@@ -31,9 +31,9 @@ pub struct Program {
 pub struct Part {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<Expr>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default, deserialize_with = "crate::legacy::attributes", skip_serializing_if = "BTreeMap::is_empty")]
     pub attrs: BTreeMap<String, Expr>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default, deserialize_with = "crate::legacy::styles", skip_serializing_if = "BTreeMap::is_empty")]
     pub styles: BTreeMap<String, Expr>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show: Option<Expr>,

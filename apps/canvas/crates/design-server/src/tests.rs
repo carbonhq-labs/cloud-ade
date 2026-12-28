@@ -1310,6 +1310,7 @@ fn write_html_resolves_bundled_icons_and_rejects_invalid_requests_atomically() {
     let write = |html, preview| ctx.call("writeHtml", &json!({"designId":design,"html":html,"preview":preview,"expectedRevision":0}));
     for (html, preview) in [
         ("<div/>", "invalid"), ("<div/><div/>", "final"), ("<style>p{color:blue}</style>", "frame"),
+        ("<div><sheet-icon name='missing-icon-xyz'/></div>", "final"),
         ("<div><design-icon name='missing-icon-xyz'/></div>", "final"),
         ("<div><design-icon name='search'>lost</design-icon></div>", "frame"),
         ("<div><design-icon name='search' size='-1'/></div>", "frame"),

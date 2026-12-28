@@ -373,10 +373,16 @@ CREATE TABLE IF NOT EXISTS editor_session (
 /// Explicit paths still take precedence, including for headless runs.
 pub fn default_path() -> PathBuf {
     if let Some(dir) = std::env::var_os("DESIGN_DATA_DIR") {
-        return PathBuf::from(dir).join("design.db");
+        return database_in(&PathBuf::from(dir));
     }
     if let Some(p) = std::env::var_os("DESIGN_SQLITE_PATH") {
         return PathBuf::from(p);
+    }
+    if let Some(dir) = std::env::var_os("SHEET_DATA_DIR") {
+        return PathBuf::from(dir).join("sheet.db");
+    }
+    if let Some(path) = std::env::var_os("SHEET_SQLITE_PATH") {
+        return PathBuf::from(path);
     }
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     let root = if cfg!(target_os = "macos") {
@@ -387,6 +393,12 @@ pub fn default_path() -> PathBuf {
         std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/share"))
     };
     library_path(&root, cfg!(debug_assertions))
+}
+
+fn database_in(dir: &Path) -> PathBuf {
+    let path = dir.join("design.db");
+    let previous = dir.join("sheet.db");
+    if !path.exists() && previous.is_file() { previous } else { path }
 }
 
 fn library_path(root: &Path, dev: bool) -> PathBuf {
@@ -1509,6 +1521,18 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_explicit_library_directory_keeps_its_existing_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("sheet.db");
+        let new = dir.path().join("design.db");
+        assert_eq!(database_in(dir.path()), new);
+        std::fs::write(&old, []).unwrap();
+        assert_eq!(database_in(dir.path()), old);
+        std::fs::write(&new, []).unwrap();
+        assert_eq!(database_in(dir.path()), new);
+    }
 
     #[test]
     fn dev_library_keeps_the_release_database_and_its_siblings_separate() {

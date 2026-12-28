@@ -1552,6 +1552,7 @@ var CanvasConvert = (function(exports) {
 		});
 		return {
 			version: 2,
+			editor: "design",
 			document: {
 				model: "web",
 				schemaVersion: 3,

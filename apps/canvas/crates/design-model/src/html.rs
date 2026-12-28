@@ -160,7 +160,15 @@ fn push_raw(out: &mut Vec<Raw>, mut raw: Raw, remaining: &mut usize, icons: Opti
         out.push(raw);
         return Ok(());
     };
-    if tag == "design-icon" && let Some(resolve) = icons {
+    const OLD_PREFIX: &str = "data-sheet-";
+    for (name, _) in attrs.iter_mut() {
+        if name.get(..OLD_PREFIX.len()).is_some_and(|s| s.eq_ignore_ascii_case(OLD_PREFIX))
+            && let Some(new) = crate::legacy::renamed(&name.to_ascii_lowercase())
+        {
+            *name = new;
+        }
+    }
+    if matches!(tag.as_str(), "design-icon" | "sheet-icon") && let Some(resolve) = icons {
         expand_icon(attrs, children, resolve, remaining)?;
         *tag = "svg".into();
     }
@@ -434,7 +442,8 @@ pub fn parse_declarations(s: &str) -> crate::Props {
             continue;
         }
         let k = if k.starts_with("--") { k.to_owned() } else { k.to_ascii_lowercase() };
-        out.insert(k.into(), v.to_owned());
+        let key = if k == "-sheet-material" { crate::material::PROPERTY } else { &k };
+        out.insert(key.into(), v.to_owned());
     }
     out
 }
@@ -679,7 +688,8 @@ fn rules_in(s: &str, conditions: &[Condition], out: &mut Vec<(String, crate::Pro
         }
         let decls = parse_declarations(body);
         if !decls.is_empty() {
-            out.push((prelude.split_whitespace().collect::<Vec<_>>().join(" "), decls, conditions.to_vec()));
+            let selector = prelude.split_whitespace().collect::<Vec<_>>().join(" ");
+            out.push((crate::legacy::selector_names(selector), decls, conditions.to_vec()));
         }
     }
 }

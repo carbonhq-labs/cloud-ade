@@ -233,6 +233,7 @@ pub fn scene(app: &mut App) {
 
 impl App {
     pub(crate) fn set_visibility(&mut self, id: &str, public: bool) {
+        if public && HOST.is_empty() { return self.show_error("This build has no sharing relay.".into()); }
         let Ok(db) = &self.db else { return };
         if let Err(e) = db.set_public(id, public) { return self.show_error(e.to_string()); }
         if public && matches!(self.pairing.phase, Phase::Idle | Phase::Failed(_)) {
@@ -241,6 +242,7 @@ impl App {
     }
 
     pub(crate) fn design_link(&self, id: &str) -> Option<String> {
+        if HOST.is_empty() { return None; }
         let device = device_id(self.db.as_ref().ok()?).ok()?;
         Some(format!("https://{HOST}/d/{device}/{id}"))
     }

@@ -95,6 +95,7 @@ impl CanvasCommand {
     /// The oldest protocol whose servers can answer this.
     pub fn version(&self) -> u32 {
         match self {
+            Self::Tool { name, .. } if matches!(name.as_str(), "writeHtml" | "applyWebTransaction" | "editLayer") => 54,
             Self::Tools { .. } | Self::Tool { .. } => 53,
             Self::Rename { .. } => 32,
             _ => 23,

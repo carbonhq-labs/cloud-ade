@@ -250,6 +250,7 @@ fn repeated_cards_match_the_uncached_inspection_cascade() {
 fn feature_queries_only_apply_supported_values_and_remain_in_exports() {
     use crate::cascade::supports_matches;
     for yes in [
+        "(-sheet-material: liquid-glass)", "(-design-material: liquid-glass)",
         "(display:grid)", "(display:flex) and (gap: 1rem)", "(unknown:x) or (color: #2248e8)",
         "not (not-a-css-prop:abc)", "((display: flex) and (font-weight:700)) or (unsupported:no)",
         "(width: calc(100% - 12px))", "(--brand: blue)", "selector(.kicker:hover)",

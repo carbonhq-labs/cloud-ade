@@ -107,7 +107,8 @@ use std::path::PathBuf;
 /// v52 adds `carbon artifact preview` and `render`, which an older app cannot parse.
 /// v53 replaces the canvas document commands of v23 to v51 with `canvas tools` and `canvas tool`,
 /// which run the design tools of the editor canvases now open in.
-pub const PROTOCOL_VERSION: u32 = 53;
+/// v54 uses Design markup and property names. Older editors silently ignore them on write.
+pub const PROTOCOL_VERSION: u32 = 54;
 
 /// The version a request needs once the server must hold it under the calling
 /// session's permission ceiling. One name, so a renumber is one edit.
@@ -2096,7 +2097,10 @@ mod tests {
         });
         assert_eq!(canvas(canvas::CanvasCommand::Create).version(), 23);
         assert_eq!(canvas(canvas::CanvasCommand::Rename { name: "Home".into() }).version(), 32);
-        let design = canvas(canvas::CanvasCommand::Tools { name: None });
+        assert_eq!(canvas(canvas::CanvasCommand::Tools { name: None }).version(), 53);
+        let design = canvas(canvas::CanvasCommand::Tool {
+            name: "writeHtml".into(), arguments: serde_json::json!({}), file: None, stdin: false, html: None, out: None,
+        });
         let newest = old
             .iter()
             .chain(&drafts)
@@ -2149,7 +2153,7 @@ mod tests {
         };
         let request = Request::Canvas(CanvasRequest { session_id: None, project: ".".into(), folder: String::new(), canvas: Some("Demo".into()), command });
         let line = encode_line(&Envelope::new(request)).unwrap();
-        assert!(line.contains(r#""v":53"#) && line.contains(r#"{"group":"tool","args":{"name":"writeHtml","arguments":{"html":"<b>Hi</b>"}}}"#), "{line}");
+        assert!(line.contains(r#""v":54"#) && line.contains(r#"{"group":"tool","args":{"name":"writeHtml","arguments":{"html":"<b>Hi</b>"}}}"#), "{line}");
         let back: Envelope = serde_json::from_str(&line).unwrap();
         assert!(matches!(back.request, Request::Canvas(CanvasRequest { command: CanvasCommand::Tool { out: None, .. }, .. })));
     }

@@ -138,7 +138,7 @@ fn portable(document: &Document) -> Value {
 }
 
 pub fn write(contents: &Contents) -> String {
-    let mut out = format!("{{\n\"version\":{VERSION},\n\"document\":{{");
+    let mut out = format!("{{\n\"version\":{VERSION},\n\"editor\":\"design\",\n\"document\":{{");
     let document = portable(&contents.document);
     for (i, (k, v)) in document.as_object().map(sorted).unwrap_or_default().into_iter().enumerate() {
         if i > 0 { out.push(','); }
@@ -198,6 +198,9 @@ pub fn parse(mut value: Value, id: &str, name: &str) -> Result<Contents, String>
     let version = value.get("version").and_then(Value::as_u64).unwrap_or(VERSION);
     if version > VERSION { return Err("This canvas was saved by a newer Carbon. Update Carbon to open it.".into()); }
     let mut document = value.get_mut("document").map(Value::take).ok_or("This file holds no canvas.")?;
+    if value.get("version").and_then(Value::as_u64) == Some(2) && value.get("editor").is_none() {
+        design_model::preserve_custom_page_attributes(&mut document);
+    }
     let map = document.as_object_mut().ok_or("This file holds no canvas.")?;
     map.insert("id".into(), id.into());
     map.insert("name".into(), name.into());
@@ -302,6 +305,29 @@ mod tests {
         assert_eq!(again.assets, board.assets);
         assert_eq!(again.pictures, board.pictures);
         assert_eq!(write(&again), written);
+    }
+
+    #[test]
+    fn old_custom_page_attributes_do_not_create_or_rename_pages() {
+        let mut a = layer("a", "20px");
+        let mut b = layer("b", "30px");
+        a["attributes"] = json!({"data-design-page":"pricing"});
+        b["attributes"] = json!({"data-sheet-page":"Plans", "data-design-page":"plans"});
+        let file = json!({ "version": 2, "document": {
+            "model":"web", "schemaVersion":3, "nodes":{"a":a,"b":b}, "roots":["a","b"],
+            "stylesheets":{"s":{"id":"s","name":"Theme","order":1,"rules":{
+                "r":{"id":"r","order":1,"selector":"[data-sheet-page] [data-design-page]"}
+            }}}
+        }});
+        let board = parse(file, "d", "Board").unwrap();
+        let reopened = read(write(&board).as_bytes(), "d", "Board").ok().unwrap();
+        let doc = &reopened.document;
+        assert_eq!(doc.visible_roots(&None), ["a"]);
+        assert_eq!(doc.pages()[1].name, "Plans");
+        assert_eq!(doc.element("a").unwrap().attributes["data-user-design-page"], "pricing");
+        assert_eq!(doc.element("b").unwrap().attributes["data-user-design-page"], "plans");
+        assert_eq!(doc.stylesheets["s"].rules["r"].selector, "[data-design-page] [data-user-design-page]");
+        assert_eq!(doc, &board.document);
     }
 
     #[test]

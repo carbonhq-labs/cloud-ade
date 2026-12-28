@@ -1,8 +1,9 @@
-function mountSheetPrototype(
+function mountDesignPrototype(
   find = (selector = "") => document.querySelectorAll(selector),
   theme = document.documentElement,
 ) {
   const attr = "data-design-interactions", id = "data-design-play-id";
+  const reserved = /^data-design-(?:page|device|status-time|status-battery|status-signal|status-wifi|status-tone|three|interactions|play-id|export|canvas|key|node|repeat|play-frame|play-still|play-size|play-hit|play-hotspots)$/;
   const items = Array.from(find("[" + id + "]"));
   const nodes = new Map(items.map(node => [node.getAttribute(id), node]));
   const frames = items.filter(node => node.hasAttribute("data-design-play-frame"));
@@ -51,7 +52,7 @@ function mountSheetPrototype(
       case "back": select(history.pop()); break;
       case "setAttribute": {
         const key = action.name.toLowerCase();
-        if (!/^(?:(?:data|aria)-[a-z0-9_-]+|open|hidden|checked|disabled|value)$/.test(key) || key.startsWith("data-design-")) break;
+        if (!/^(?:(?:data|aria)-[a-z0-9_-]+|open|hidden|checked|disabled|value)$/.test(key) || reserved.test(key)) break;
         if (node instanceof HTMLInputElement && key === "checked") node.checked = action.value !== null;
         if ((node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) && key === "value") node.value = action.value ?? "";
         if (action.value === null) node?.removeAttribute(key);
@@ -60,7 +61,7 @@ function mountSheetPrototype(
       }
       case "setVariant": {
         const prop = action.prop.replace(/[A-Z]/g, letter => "-" + letter.toLowerCase());
-        if (/^[a-z][a-z0-9_-]*$/.test(prop) && !prop.startsWith("design-")) {
+        if (/^[a-z][a-z0-9_-]*$/.test(prop) && !reserved.test("data-" + prop)) {
           nodes.get(action.instance)?.setAttribute("data-" + prop, action.value);
         }
         break;

@@ -160,3 +160,14 @@ fn a_dropped_connection_is_tried_again_without_the_panel() {
     assert_eq!(app.pairing.retry_at, Some(5. + RETRY));
     assert!(!app.pairing.shown);
 }
+
+#[test]
+fn an_unconfigured_relay_cannot_publish_or_copy_a_link() {
+    if !HOST.is_empty() { return; }
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = app(&dir);
+    let id = app.db.as_ref().unwrap().create("Private").unwrap().id;
+    assert!(app.design_link(&id).is_none());
+    app.set_visibility(&id, true);
+    assert!(!app.db.as_ref().unwrap().is_public(&id).unwrap());
+}

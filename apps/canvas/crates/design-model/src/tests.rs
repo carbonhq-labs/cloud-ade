@@ -492,6 +492,25 @@ mod components {
     }
 
     #[test]
+    fn legacy_instance_overrides_survive_a_template_edit() {
+        let doc = run(&with_button(), vec![
+            Operation::InstanceCreate { id: Some("i".into()), root_id: Some("button".into()), component_id: "c".into(), parent_id: Some("f".into()), order: 1.0, props: Default::default(), slots: Default::default() },
+            Operation::InstanceSetOverride { instance_id: "i".into(), id: "button".into(), value: Override::Attributes {
+                attributes: [("data-sheet-export".into(), Some("png".into()))].into(),
+                properties: [("-sheet-material".into(), Some("liquid-glass".into()))].into(),
+            }},
+        ]).document;
+        let reopened = Document::parse(doc.to_json()).unwrap();
+        let edited = run(&reopened, vec![Operation::NodePatch { id: "t".into(), patch: NodePatch::Element {
+            tag: None, attributes: Default::default(), styles: [(crate::material::PROPERTY.into(), Some("vibrancy-sidebar dark".into()))].into(),
+        }}]).document;
+        let button = edited.element("button").unwrap();
+        assert_eq!(button.styles.get(crate::material::PROPERTY).map(String::as_str), Some("liquid-glass"));
+        assert_eq!(button.attributes.get("data-design-export").map(String::as_str), Some("png"));
+        assert!(!edited.to_json().contains("sheet-material"));
+    }
+
+    #[test]
     fn instances_follow_their_template_and_keep_overrides() {
         let doc = with_button();
         let r = run(&doc, vec![
@@ -1757,6 +1776,8 @@ fn repeated_html_leaves_become_ordered_independently_editable_nodes() {
         assert!(plan.warnings.is_empty());
         blank.apply(&Transaction::new("Import", plan.operations)).expect("import")
     };
+    let legacy = import("<main><i data-sheet-repeat='3'/></main>");
+    assert_eq!(legacy.document.index().children(&legacy.document.roots[0]).len(), 3);
     let repeated = import("<main><i class='bar' data-design-repeat='height:8 12.5 5'/><b data-design-repeat='2'/><p>End</p></main>");
     let expanded = import("<main><i class='bar' style='height:8px'/><i class='bar' style='height:12.5px'/><i class='bar' style='height:5px'/><b/><b/><p>End</p></main>");
     let doc = &repeated.document;
@@ -2095,6 +2116,8 @@ fn prototype_links_follow_remapped_ids_after_html_export_and_import() {
     assert_eq!(added.document.interactions("b"), [item.clone()]);
     assert_eq!(added.document.apply(&added.inverse).expect("undo").document.interactions("b"), []);
     let html = added.document.to_page();
+    assert!(html.contains("function mountDesignPrototype("));
+    assert!(html.contains("mountDesignPrototype();"));
     let empty = Document::empty("imported", "Imported", 0.0);
     let imported = empty.import_html(&html, crate::html::Target::Append { parent: None }).expect("import exported prototype");
     let imported = empty.apply(&Transaction::new("Import prototype", imported.operations)).expect("apply imported prototype").document;
@@ -2110,6 +2133,11 @@ fn prototype_links_follow_remapped_ids_after_html_export_and_import() {
 fn prototype_actions_reject_handlers_and_nonweb_urls() {
     use crate::interactions::{Action, Interaction, Trigger};
 
+    assert!(crate::interactions::state_attribute("data-design-state"));
+    for key in crate::legacy::ATTRIBUTES {
+        assert!(!crate::interactions::state_attribute(&format!("data-design-{key}")));
+    }
+    assert!(crate::interactions::RUNTIME.contains(&crate::legacy::ATTRIBUTES.join("|")));
     for action in [
         Action::SetAttribute { target: "b".into(), name: "onfocus".into(), value: Some("alert(1)".into()) },
         Action::OpenUrl { url: "javascript:alert(1)".into() },
@@ -6206,6 +6234,15 @@ fn section(ids: [&str; 3], title: &str, padding: u32) -> String {
         "<style>.card{{padding:{padding}px}}</style>\
          <section data-design-node='{root}' data-name='Plans'><div class='card' data-design-node='{card}'><h2 data-design-node='{heading}'>{title}</h2></div></section>"
     )
+}
+
+#[test]
+fn replacing_with_legacy_html_preserves_the_named_layers() {
+    let (doc, [root, card, heading]) = plans();
+    let markup = section([&root, &card, &heading], "Next", 10).replace("data-design-node", "data-sheet-node");
+    let (next, _) = replaced(&doc, &root, &markup);
+    assert_eq!(next.document.index().children(&root), &[card.clone()]);
+    assert_eq!(next.document.index().children(&card), &[heading]);
 }
 
 fn scoped_rules(doc: &Document, class: &str) -> Vec<String> {
