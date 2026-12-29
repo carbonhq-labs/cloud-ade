@@ -13,4 +13,6 @@ interface ImportMetaEnv {
   /// PostHog's write-only key for a web client build. Absent, the web client reports nothing.
   readonly VITE_POSTHOG_KEY?: string;
   readonly VITE_POSTHOG_HOST?: string;
+  /// "1" keeps the sample Brain in a packaged private beta build.
+  readonly VITE_CARBON_BRAIN?: string;
 }
