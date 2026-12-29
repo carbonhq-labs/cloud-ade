@@ -1048,9 +1048,13 @@ test("an offline v7 migration adds workspace settings, audit subjects and domain
   } finally { await client.end(); }
 });
 
-test("an offline v7 migration lets the API save settings", options, async t => {
+test("an offline v7 migration lets the API save settings and keeps pull request jobs", options, async t => {
   const f = await hostedFixture({ mail() {}, delivery: true, deferWorker: true });
   t.after(f.close);
+  await f.owner.store.exec(`INSERT INTO "user"(id,name,email,"emailVerified","createdAt","updatedAt") VALUES('sam','Sam','sam@studio.test',true,now(),now());
+    INSERT INTO workspaces(id,name,owner) VALUES('studio','Studio','sam');
+    INSERT INTO dispatch_jobs(id,workspace,member,issuer,request,action,digest,position,created,deadline,state,finished)
+      VALUES('pr','studio','sam','sam','pr','delivery','digest',1,0,1,'succeeded',1)`);
   const api = `carbon_${f.workerConfig.deployment}_api`;
   await f.owner.store.exec(`REVOKE INSERT, UPDATE ON workspace_instructions, workspace_profile, sharing_defaults, workflow, git_defaults, workspace_domains FROM ${api};
     REVOKE DELETE ON sharing_defaults, workspace_domains FROM ${api}; REVOKE INSERT ON workspace_log_subjects FROM ${api};
