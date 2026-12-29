@@ -33,6 +33,8 @@ export type Machine = Resource & {
   accessRevision?: number;
   handoff?: { grant: string; email?: string };
   pull?: { number: number; status: string };
+  lastRan?: number;
+  /// Never sent by the hosted Cloud.
   lease?: {
     heartbeat: number; activity: number; awakeUntil: number | null; reason: string | null;
     working: boolean; waiting: boolean; job: boolean; deadline: number | null;

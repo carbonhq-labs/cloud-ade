@@ -74,6 +74,14 @@ test("hosted invitations are verified, single use and scoped to the current memb
     await run("INSERT INTO project_details VALUES('project','Secret','main',NULL,'',0,1)");
     await run(`INSERT INTO machines(id,workspace,creator,name,project,audience,kind,size,weight,state,created)
       VALUES('task',?,?,'Private','project','private','task','default',1,'running',1)`, workspace, owner.id);
+    const lastRan = async () => (await directory()).machines[0].lastRan;
+    assert.equal(await lastRan(), 1);
+    const use = (started, end) => run(`INSERT INTO usage(machine,workspace,period,started,"end",weight) VALUES('task',?,0,?,?,1)`, workspace, started, end);
+    await use(5, 9);
+    await use(4, 7);
+    assert.equal(await lastRan(), 9);
+    await use(20, 2_000_000_000);
+    assert.equal(await lastRan(), 20);
     assert.deepEqual((await admin.post("overview")).workspaces[0].machines, []);
     await admin.post("desktop/read", { workspace, project: "project", id: "task" }, 403);
     await admin.post("onboarding/setup", { workspace }, 403);
