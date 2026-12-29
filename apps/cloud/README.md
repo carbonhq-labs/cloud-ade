@@ -394,3 +394,5 @@ In **Settings → PR reviews**, the project creator chooses Off (default), Once 
 
 After upgrading, save older settings again to confirm the GitHub and model connections and the displayed machine rate. Reviews pause if the connections, setup version, machine size or rate no longer match. The local demo simulates PR 1 with test GitHub and Anthropic connections. The hosted preview has no compute worker. Run the preview migration before deploying the schema change.
 - Slack and Paper use the local Carbon MCP configuration. Slack needs a Slack MCP user token in an environment variable available to Carbon. Paper uses browser sign-in. These grants stay on the local device.
+
+Each cloud thread works in its own Git worktree.
