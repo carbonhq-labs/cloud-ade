@@ -40,7 +40,7 @@ import { useAskClaimed } from "@/lib/askClaims";
 import type { ChildAsk } from "@/lib/atomAsks";
 import { splitIssueProposal, useIssueReview } from "@/lib/issueDraft";
 import { loadOlder } from "@/lib/olderPages";
-import { around, holdSpan, newest, resolveSpan, stepNewer, stepOlder, type HeldSpan, type Span } from "@/lib/turnWindow";
+import { anchoredScrollTop, around, holdSpan, newest, resolveSpan, stepNewer, stepOlder, type HeldSpan, type Span } from "@/lib/turnWindow";
 import type { SessionSnapshot } from "@/types/events";
 import { OPENS_TAB } from "@/lib/newTabIntent";
 
@@ -382,34 +382,12 @@ function ChatImpl({
   // Whether to keep pinning to the bottom. Cleared once the user scrolls up, so
   // reading back through a transcript isn't yanked forward by incoming deltas.
   const followRef = useRef(true);
-  // Where the last pin left the scroller, for telling a scroll the reader made
-  // from one the pin's own write queued — see `onScroll`. Every pin goes
-  // through `pin` so the two cannot disagree.
-  const pinnedTop = useRef(-1);
-
-  // Pads the top so the newest turn starts on a whole pixel. WebKit scrolls in
-  // whole pixels, so every backfill step mounting a fractional height above put
-  // the turns on screen a different fraction off the grid, and the rounding
-  // moved them a pixel per step — a wobble for as long as backfill ran. Measured
-  // in an offscreen WKWebView: snapping to device pixels instead still wobbles.
-  // The pad rides the node as `--snap`, since the empty state remounts it.
-  const lastTurnRef = useRef<HTMLDivElement>(null);
-  const snapToPixel = () => {
-    const content = contentRef.current;
-    const last = lastTurnRef.current;
-    if (!content || !last) return;
-    const held = parseFloat(content.style.getPropertyValue("--snap")) || 0;
-    const offset = last.getBoundingClientRect().top - content.getBoundingClientRect().top - held;
-    const extra = Math.max(0, Math.ceil(offset - 1e-3) - offset);
-    if (Math.abs(extra - held) < 1e-3) return;
-    content.style.setProperty("--snap", `${extra}px`);
-  };
+  // Only the scroll container is reversed. Messages stay in reading order,
+  // with scrollTop zero at the live end and negative toward older turns.
   const pin = (el: HTMLElement) => {
     // A pinned view keeps no reading; the next scroll away takes a fresh one.
     topTurn.current = null;
-    snapToPixel();
-    el.scrollTop = el.scrollHeight;
-    pinnedTop.current = el.scrollTop;
+    el.scrollTop = 0;
   };
 
   // The same fact as the pin, but as state because the button renders from it.
@@ -426,7 +404,7 @@ function ChatImpl({
   const setSpanRef = useRef<(span: Span) => void>(() => {});
   const syncAtBottom = () => {
     const el = scrollRef.current;
-    if (el) setAtBottom(attachedRef.current && el.scrollHeight - el.scrollTop - el.clientHeight < AT_BOTTOM_PX);
+    if (el) setAtBottom(attachedRef.current && -el.scrollTop < AT_BOTTOM_PX);
   };
 
   const { events, turns, subagentById, commandTaskIds, resultByCallId, editsByCallId, pendingAsks, needsEarlierTasks } = useMemo(
@@ -542,6 +520,10 @@ function ChatImpl({
     syncActive();
   }, [session?.sessionId, events.length, streamingKind]);
 
+  // Preserve the measured height of trimmed turns below the reader. A correction
+  // of several screens can leave WebKit showing blank tiles during a fling.
+  const spaceAfter = useRef(new Map<string, number>());
+
   // Which turns are mounted. Opening a long session mounts only what fits on
   // screen, and more mount as the reader scrolls toward either edge — see
   // `FIRST_MOUNT` and `MOUNT_CAP` for the measurements. Keyed on the session
@@ -552,7 +534,8 @@ function ChatImpl({
   // at the live end (`end: null`) without moving it, and a page of older turns
   // landing above stays unmounted until the reader scrolls up to it, where an
   // index would have shifted onto the page and mounted it whole.
-  const [mount, setMount] = useState<HeldSpan & { sessionId: string | null }>({
+  const [mount, setMount] = useState<HeldSpan & { sessionId: string | null; space: number }>({
+    space: 0,
     sessionId: null,
     start: null,
     end: null,
@@ -569,17 +552,23 @@ function ChatImpl({
   const attached = span.end >= turns.length;
   attachedRef.current = attached;
   turnCountRef.current = turns.length;
+  const space = attached || mount.sessionId !== session?.sessionId ? 0 : mount.space;
   const setSpan = (next: Span) => {
     const held = session && holdSpan(next, turns);
-    if (held) setMount({ sessionId: session.sessionId, ...held });
+    if (!held) return;
+    setMount({
+      sessionId: session.sessionId,
+      ...held,
+      space: held.end == null ? 0 : spaceAfter.current.get(held.end) ?? 0,
+    });
   };
   setSpanRef.current = setSpan;
   // The opening window is a count from the end until something holds it, so
   // held as keys at once: otherwise, with no step ever needed, each turn the
   // session appended unmounted the oldest one drawn and lost what it had open.
   useLayoutEffect(() => {
-    if (tail == null && session && mount.sessionId !== session.sessionId && turns.length) setSpan(span);
-  }, [session?.sessionId, turns.length]);
+    if (tail == null && sessionId && mount.sessionId !== sessionId && turns.length) setSpanRef.current(span);
+  }, [tail, sessionId, mount.sessionId, turns.length, span]);
   // A turn that only ran tools, under no prompt or one the user did not type,
   // draws nothing here, and an empty wrapper would still take a gap and a date.
   // Memoized with the stamps below, so a render the turns did not cause — the
@@ -658,19 +647,15 @@ function ChatImpl({
   useLayoutEffect(() => {
     stepping.current = false;
     pendingJump.current = null;
+    spaceAfter.current.clear();
     stopGlide();
   }, [session?.sessionId]);
 
-  // The turn at the top of the view and where it sits in the content, so
-  // anything that moves it — a step mounting turns above, a turn above growing
-  // as a highlight or an image lands — is taken back out of the scroll
-  // position and the text being read stays put. Content coordinates, not the
-  // pane's: the reader's own scroll moves the pane, and reading it as a move
-  // undid the scroll. WebKit has no scroll anchoring to do this, and
-  // Chromium's is off on `.chat-scroll`, so the two never both correct one move.
-  const topTurn = useRef<{ node: HTMLElement; offset: number } | null>(null);
-  const offsetOf = (node: HTMLElement) =>
-    node.getBoundingClientRect().top - (contentRef.current?.getBoundingClientRect().top ?? 0);
+  // Adding scrollTop cancels the reader's own movement. Only a layout change
+  // below the anchor, such as a growing reply, needs a correction.
+  const topTurn = useRef<{ node: HTMLElement; offset: number; scrollTop: number } | null>(null);
+  const offsetOf = (node: HTMLElement, scroller: HTMLElement) =>
+    node.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
   const turnAtTop = (scroller: HTMLElement) => {
     const nodes = contentRef.current?.querySelectorAll<HTMLElement>("[data-turn]");
     if (!nodes?.length) return null;
@@ -688,8 +673,14 @@ function ChatImpl({
   const keepTopTurn = (scroller: HTMLElement) => {
     const held = topTurn.current;
     if (!held?.node.isConnected) return;
-    const offset = offsetOf(held.node);
-    if (Math.abs(offset - held.offset) >= 0.5) scroller.scrollTop += offset - held.offset;
+    const offset = offsetOf(held.node, scroller);
+    const shift = offset - held.offset;
+    if (Math.abs(shift) >= 0.5) {
+      scroller.scrollTop = anchoredScrollTop(
+        held.scrollTop, scroller.scrollTop, scroller.clientHeight - scroller.scrollHeight, shift,
+      );
+    }
+    held.scrollTop = scroller.scrollTop;
     held.offset = offset;
   };
   // Settles any move still owed before taking the new reading, or a turn that
@@ -698,7 +689,7 @@ function ChatImpl({
   const holdTopTurn = (scroller: HTMLElement) => {
     keepTopTurn(scroller);
     const node = turnAtTop(scroller);
-    topTurn.current = node && { node, offset: offsetOf(node) };
+    topTurn.current = node && { node, offset: offsetOf(node, scroller), scrollTop: scroller.scrollTop };
   };
   // A rail jump aimed at a turn not mounted yet, honoured once it is.
   const pendingJump = useRef<string | null>(null);
@@ -729,14 +720,21 @@ function ChatImpl({
     // A hidden pane measures zero and asks for nothing.
     if (el.clientHeight === 0) return;
     const margin = Math.max(el.clientHeight * REACH_SCREENS, REACH_MIN_PX);
-    const above = el.scrollTop;
-    const below = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const fromBottom = -el.scrollTop;
+    const above = el.scrollHeight - el.clientHeight - fromBottom;
+    const below = fromBottom - space;
     let next: Span | null = null;
     if (above < margin) {
       if (span.start > 0) next = stepOlder(span, followRef.current);
       else if (olderBefore != null) loadOlder(session.sessionId);
     }
-    if (!next && below < margin && !attached) next = stepNewer(span, turns.length);
+    if (!next && below < margin && !attached) {
+      next = stepNewer(span, turns.length, space > 0);
+      // A scrollbar drag can cross many batches of already measured turns.
+      while (next.end < turns.length && (spaceAfter.current.get(turns[next.end - 1].key) ?? 0) > fromBottom) {
+        next = stepNewer(next, turns.length);
+      }
+    }
     if (!next) return;
     // Past the cap, a step unmounts turns at the far end — but only turns
     // several screens away. The messages view hides most turns and an Atom's
@@ -749,8 +747,10 @@ function ChatImpl({
     // view draws no node for most: a hidden turn costs nothing mounted, and
     // trimming one let a short window trade turns between its edges forever.
     if (next.end < span.end || next.start > span.start) {
+      const content = contentRef.current;
+      if (!content) return;
       const nodes = new Map<string, HTMLElement>();
-      contentRef.current?.querySelectorAll<HTMLElement>("[data-turn]").forEach((n) => nodes.set(n.dataset.turn!, n));
+      content.querySelectorAll<HTMLElement>("[data-turn]").forEach((n) => nodes.set(n.dataset.turn!, n));
       const view = el.getBoundingClientRect();
       let end = span.end;
       for (let i = next.end; i < span.end; i++) {
@@ -760,10 +760,29 @@ function ChatImpl({
           break;
         }
       }
+      if (end < span.end) {
+        const bottom = content.getBoundingClientRect().bottom - parseFloat(getComputedStyle(content).paddingBottom);
+        // A hidden turn shares the previous visible turn's bottom.
+        let first = end - 1;
+        while (first > span.start && !nodes.has(turns[first].key)) first--;
+        let distance = space;
+        for (let i = first; i < span.end; i++) {
+          const key = turns[i].key;
+          const node = nodes.get(key);
+          if (node) distance = space + bottom - node.getBoundingClientRect().bottom;
+          spaceAfter.current.set(key, distance);
+        }
+      }
       let start = span.start;
       for (let i = next.start - 1; i >= span.start; i--) {
-        const n = nodes.get(turns[i].key);
-        if (n && view.top - n.getBoundingClientRect().bottom >= far) {
+        // A drag through the bottom margin can skip the whole mounted window.
+        const key = turns[i].key;
+        const node = nodes.get(key);
+        if (!node && i < span.end) continue;
+        const distance = node
+          ? view.top - node.getBoundingClientRect().bottom
+          : (spaceAfter.current.get(key) ?? 0) - fromBottom - el.clientHeight;
+        if (distance >= far) {
           start = i + 1;
           break;
         }
@@ -789,15 +808,18 @@ function ChatImpl({
   // re-taken; unpinned, the keeper moves the view by exactly what the turn
   // being read moved.
   useLayoutEffect(() => {
+    const stepped = stepping.current;
     stepping.current = false;
     const el = scrollRef.current;
     if (!el) return;
-    snapToPixel();
+    const key = pendingJump.current;
+    if (!followRef.current) keepTopTurn(el);
+    // A drag through the bottom margin can land at zero before the live turns
+    // mount. No second scroll event will arrive to restore the pin.
+    if (stepped && !key && attachedRef.current && -el.scrollTop < AT_BOTTOM_PX) followRef.current = true;
     if (followRef.current) pin(el);
-    else keepTopTurn(el);
     syncAtBottom();
 
-    const key = pendingJump.current;
     if (key && contentRef.current?.querySelector(`[data-turn="${key}"]`)) {
       pendingJump.current = null;
       jumpToTurn(key, "instant");
@@ -837,7 +859,7 @@ function ChatImpl({
       // At the bottom the final turn often starts below the line and is what
       // the reader is looking at regardless — a short last turn would otherwise
       // never be markable.
-      if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 8) {
+      if (-scroller.scrollTop < 8) {
         key = nodes[nodes.length - 1].dataset.turn ?? key;
       }
 
@@ -861,7 +883,10 @@ function ChatImpl({
       if (index >= 0 && tail == null) {
         pendingJump.current = key;
         followRef.current = false;
-        setSpan(around(index, turns.length));
+        const target = around(index, turns.length);
+        // Measurements beyond an unvisited gap have no shared scroll origin.
+        if (!spaceAfter.current.has(turns[target.end - 1].key)) spaceAfter.current.clear();
+        setSpan(target);
       }
       return;
     }
@@ -874,8 +899,8 @@ function ChatImpl({
 
     followRef.current = false;
     setActiveTurn(key);
-    if (behavior === "smooth") glide(scroller, Math.max(top, 0));
-    else scroller.scrollTo({ top: Math.max(top, 0), behavior });
+    if (behavior === "smooth") glide(scroller, Math.min(top, 0));
+    else scroller.scrollTo({ top: Math.min(top, 0), behavior });
   };
 
   useEffect(() => () => {
@@ -938,35 +963,9 @@ function ChatImpl({
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
-    const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < AT_BOTTOM_PX;
-    // **Only a scroll that moved the view can drop the pin.** A pin is a write
-    // to `scrollTop`, and the browser answers that write with a scroll event a
-    // frame later — by which time anything landing async in the transcript, a
-    // highlight, an image, a backfill step, has grown the content under a view
-    // that has not moved. That event reads a position short of the end that
-    // nobody scrolled to, and judged on its own it dropped the pin with
-    // nothing left to re-arm it: the ResizeObserver a moment behind it re-pins
-    // only while the pin holds. Measured on an open landing 66px short with the
-    // arrow up, and 550px short on a warm switch. So the event is judged by
-    // where it finds the scroller: exactly where the last pin left it means
-    // the reader did not touch it. An upward wheel and the rail still clear the
-    // pin themselves, and a scrollbar or touch drag moves the position, so
-    // every gesture the reader can make is honoured, streaming or not — which
-    // is what a height-based reading of the same fact could not manage, since
-    // a streaming turn grows on nearly every frame.
-    const moved = el.scrollTop !== pinnedTop.current;
-    // The end of a window cut off from the live end is not the end: the pin
-    // would hold the reader at an old turn while new ones land out of sight.
-    if (atEnd && attached) {
-      // Re-arming records the position too, or the next event is judged
-      // against where an earlier pin left the scroller rather than where the
-      // reader just put it.
-      followRef.current = true;
-      pinnedTop.current = el.scrollTop;
-    } else if (moved) {
-      followRef.current = false;
-    }
-    setAtBottom(atEnd && attached);
+    const atEnd = attached && -el.scrollTop < AT_BOTTOM_PX;
+    followRef.current = atEnd;
+    setAtBottom(atEnd);
     syncActive();
     if (!followRef.current) holdTopTurn(el);
     reach();
@@ -990,8 +989,8 @@ function ChatImpl({
       setSpan(newest(turns.length));
       return;
     }
-    if (busy) el.scrollTo({ top: el.scrollHeight, behavior: "auto" });
-    else glide(el, el.scrollHeight);
+    if (busy) el.scrollTo({ top: 0, behavior: "auto" });
+    else glide(el, 0);
   };
 
   // Bound whether or not the button is drawn: the button is the affordance for
@@ -1054,11 +1053,12 @@ function ChatImpl({
           onScroll={onScroll}
           onWheel={onWheel}
           onDoubleClick={selectInlineCode}
-          className="chat-scroll h-full overflow-y-auto"
+          className="chat-scroll flex h-full flex-col-reverse overflow-y-auto"
         >
           <div
             ref={contentRef}
-            className="chat-messages mx-auto flex max-w-3xl flex-col gap-4 px-6 pt-[calc(1.5rem+var(--snap,0px))] pb-6"
+            style={{ marginBottom: space || "auto" }}
+            className="chat-messages mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-4 px-6 py-6"
           >
             {shownTurns.map((turn, i) => (
               // The wrapper is what the rail measures and scrolls to, and stands in
@@ -1067,7 +1067,6 @@ function ChatImpl({
                 key={turn.key}
                 data-turn={turn.key}
                 className="chat-turn"
-                ref={i === shownTurns.length - 1 ? lastTurnRef : undefined}
               >
                 <TurnBlock
                   turn={turn}
