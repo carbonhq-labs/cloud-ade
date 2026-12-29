@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, expect, it, vi } from "vitest";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import type { Machine, Overview, Workspace } from "./workspaceCloud";
 
 const { invoke, request, state } = vi.hoisted(() => ({
@@ -166,6 +168,20 @@ it("takes a deleted thread away at once and puts it back where that failed", asy
   answer({ state: "failed", status: 500 });
   await expect(deleted).rejects.toThrow("couldn’t be deleted");
   expect(lib.isHostedThread("cloud-s1")).toBe(true);
+});
+
+it("dates a sleeping thread and Atom by when the machine last ran", async () => {
+  await lib.syncCloudThreads(account([machine({ state: "stopped", lastRan: 1_800_000_000 }),
+    machine({ id: "atom", kind: "atom", project: null, session: "a1", state: "stopped", lastRan: 1_800_000_060 })]));
+  expect(lib.sleepingThread("cloud-s1", "s1")?.modified).toBe("2027-01-15T08:00:00.000Z");
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let atom: string | undefined;
+  const Probe = () => { atom = lib.useCloudAtoms()[0]?.placeholder?.created; return null; };
+  const root = createRoot(document.createElement("div"));
+  act(() => root.render(createElement(Probe)));
+  act(() => root.unmount());
+  vi.unstubAllGlobals();
+  expect(atom).toBe("2027-01-15T08:01:00.000Z");
 });
 
 it("draws a sleeping thread from what Cloud kept, with the flags set here", async () => {

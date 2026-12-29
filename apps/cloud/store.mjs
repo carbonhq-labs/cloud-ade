@@ -210,10 +210,13 @@ export function open(file, databaseUrl) {
     const projects = (await all(`SELECT p.*,d.name,d.branch,d.size,d.instructions,d.archived,d.updated,f.count AS "fileCount",f.updated AS "copyVersion",
       (SELECT MAX(version) FROM project_recipes WHERE project=p.id) AS "setupVersion" FROM projects p
       LEFT JOIN project_details d ON d.project=p.id LEFT JOIN project_copies f ON f.project=p.id WHERE p.workspace=?`, workspace)).filter(visible).map(decorate);
-    const rows = await all(`SELECT id,name,project,kind,size,state,session,deadline,creator,audience,harness,"modelProvider" FROM machines
+    // A running machine's end is a reservation that keeps moving, so it is dated by its start.
+    const ran = new Map((await all(`SELECT machine,MAX(CASE WHEN "end">? THEN started ELSE "end" END) AS last FROM usage
+      WHERE workspace=? GROUP BY machine`, now(), workspace)).map(r => [r.machine, Number(r.last)]));
+    const rows = await all(`SELECT id,name,project,kind,size,state,session,deadline,creator,audience,harness,"modelProvider",created FROM machines
       WHERE workspace=? AND state!='deleted' AND kind IN ('atom','task') ORDER BY created DESC`, workspace);
     const machines = await Promise.all(rows.filter(m => visible(m) && (!m.project || projects.some(p => p.id === m.project)))
-      .map(async ({ session, ...m }) => ({ ...decorate(m), ...session && m.creator === uid && { session }, needsKey: await needsKey?.(m.creator, m.modelProvider) ?? false })));
+      .map(async ({ session, created, ...m }) => ({ ...decorate(m), lastRan: ran.get(m.id) ?? created, ...session && m.creator === uid && { session }, needsKey: await needsKey?.(m.creator, m.modelProvider) ?? false })));
     const transcripts = (await all("SELECT id,name,creator,audience,updated FROM transcripts WHERE workspace=? ORDER BY updated DESC", workspace)).filter(visible).map(decorate);
     return { projects, machines, transcripts };
   }

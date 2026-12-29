@@ -84,6 +84,8 @@ export const isMachinesThread = (session: string, server: ServerId) => cloudServ
 export const useCloudThreads = () => useSyncExternalStore(changed.subscribe, () => threads);
 export const useCloudAtoms = () => useSyncExternalStore(changed.subscribe, () => cloudAtoms);
 
+const lastActive = (machine: Machine) => machine.lease?.activity ?? machine.lastRan;
+
 function placeholder(server: ServerId, { name, look, harness }: AtomSketch, created: number): Atom {
   const id = sessionOf(server);
   return { id, name, role: "", look, harness, sessionId: id, folder: qualify(`/home/user/.carbon/atoms/${id}`, server),
@@ -104,7 +106,7 @@ export function hideCloudAtom(server: ServerId, hide: boolean) {
 function announceAtoms() {
   const next = [
     ...atoms.map(({ server, machine }) => ({ server, placeholder: arriving.has(server) ? null : placeholder(server,
-      { name: machine.name, look: "carbon-blue", harness: machine.harness as Harness, ...starting.get(server)?.atom }, machine.lease?.activity ?? starting.get(server)?.since ?? 0) })),
+      { name: machine.name, look: "carbon-blue", harness: machine.harness as Harness, ...starting.get(server)?.atom }, lastActive(machine) ?? starting.get(server)?.since ?? 0) })),
     ...[...starting].flatMap(([server, { atom, since }]) => atom && !atoms.some(a => a.server === server) ? [{ server, placeholder: placeholder(server, atom, since) }] : []),
   ];
   if (JSON.stringify(next) === JSON.stringify(cloudAtoms)) return;
@@ -358,7 +360,7 @@ export function takeUnsentFlags(session: string): CloudFlags | null {
 
 /// The sidebar row for a thread this Mac has never read from its machine.
 export function sleepingRow({ server, machine, branch }: CloudThread): SessionIndexItem {
-  return row(server, machine.name, machine.harness as Harness, branch, machine.lease?.activity ?? 0);
+  return row(server, machine.name, machine.harness as Harness, branch, lastActive(machine) ?? 0);
 }
 
 function row(server: ServerId, name: string, harness: Harness, branch: string | null, active: number): SessionIndexItem {
