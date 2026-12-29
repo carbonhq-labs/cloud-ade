@@ -111,6 +111,12 @@ function runtimePolicies(hosted, workflows, delivery) {
       schedule_events: "id schedule delivery source context received ready attempt reason",
     });
     api.columns.update.schedules = "split_guard";
+    // Settings need no machine, so the API saves them even while the worker is off.
+    for (const op of ["insert","update"]) api[op] += " workspace_instructions workspace_profile sharing_defaults workflow git_defaults workspace_domains";
+    api.insert += " workspace_log_subjects";
+    api.delete += " sharing_defaults workspace_domains";
+    api.columns.update.workspaces += " name";
+    api.columns.update.project_details = "instructions updated";
     api.sequences += " schedule_runs_rowid_seq";
     for (const op of ["select","insert"]) worker[op] += " review_people";
     worker.columns.update.review_people = "own login connection";

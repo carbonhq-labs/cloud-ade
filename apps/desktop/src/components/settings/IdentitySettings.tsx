@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { Building2, Check, CircleCheck, Clock, Copy, Ellipsis, Plus, TriangleAlert, UserKey, X } from "lucide-react";
-import { readWorkflow } from "@/components/cloud/PrivateWorkflow";
+import { saveSetting } from "@/components/cloud/PrivateWorkflow";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -20,25 +20,12 @@ const shape = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]
 /// Tidies typed input the way the server does, so the hint names the domain that will be saved.
 export const domainName = (value: string) => value.trim().toLowerCase().replace(/^@/, "").replace(/\.$/, "");
 
-/// What a hosted refusal meant, since the worker's receipt carries a status and no sentence.
-const refusals: Partial<Record<Action, Record<number, string>>> = {
-  domainAdd: { 400: "Enter a domain such as example.com.", 409: "That domain is already listed, or this organization has 20 domains." },
-  domainVerify: { 409: "No matching TXT record yet, or another organization already verified this domain. DNS changes can take a few minutes.",
-    503: "DNS didn’t answer. Try again in a minute." },
-};
-
-/// One domain call, through the hosted worker's queue where the service has one, then a fresh overview.
+/// One domain call, then a fresh overview.
 async function call(overview: Overview, w: Workspace, action: Action, domain: string) {
-  try {
-    const result = overview.hosted ? await readWorkflow<Domain>(w.id, action, { domain }, () => true)
-      : await request<Domain>(action, { workspace: w.id, domain });
-    await loadOverview().catch(() => {});
-    return result;
-  } catch (e) {
-    const { status, receipt } = e as { status?: number; receipt?: boolean };
-    const known = receipt && status ? refusals[action]?.[status] : undefined;
-    throw known ? new Error(known) : e;
-  }
+  const result = overview.hosted ? await saveSetting<Domain>(w.id, action, { domain })
+    : await request<Domain>(action, { workspace: w.id, domain });
+  await loadOverview().catch(() => {});
+  return result;
 }
 
 /// Why domains can't be changed here, or nothing when they can.

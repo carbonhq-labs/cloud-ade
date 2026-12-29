@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { readWorkflow } from "@/components/cloud/PrivateWorkflow";
+import { saveSetting } from "@/components/cloud/PrivateWorkflow";
 import {
   hasHostedDelivery, hasPrivateWorkflows, loadOverview, request, selectWorkspace, useCloudAccount,
   type Overview, type Workspace,
@@ -90,9 +90,8 @@ function Page({ section, w, overview }: Props & { section: Section }) {
 
 const DEFAULT_PREFIX = "ISS";
 
-/// Saves organization fields through the hosted worker's queue where the service has one, and directly otherwise.
 async function saveOrganization(overview: Overview, w: Workspace, data: object) {
-  if (overview.hosted) await readWorkflow(w.id, "organization", data, () => true);
+  if (overview.hosted) await saveSetting(w.id, "organization", data);
   else await request("organization", { workspace: w.id, ...data });
   await loadOverview();
 }

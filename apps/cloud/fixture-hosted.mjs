@@ -66,7 +66,7 @@ export async function hostedFixture({ mail, manual = true, workflows = false, up
     }
     const owner = await deployment(migration);
     services.push(owner);
-    const apiConfig = { ...common, role: "api", databaseUrl: db("api"), dispatchSecret, identitySecret, billingUrl: url, mail };
+    const apiConfig = { ...common, role: "api", databaseUrl: db("api"), dispatchSecret, identitySecret, billingUrl: url, mail, resolveTxt };
     const setupConfig = { ...common, role: "setup", databaseUrl: db("setup"), encryptionSecret };
     const billingConfig = { ...common, role: "billing", databaseUrl: db("billing"), proofKeys: { publicKey, privateKey },
       billingUrl: url, polar };

@@ -77,15 +77,14 @@ it("adds a domain, shows its TXT record, verifies it and says so", async () => {
   expect(text()).toContain("Google Workspace, Okta");
 });
 
-it("names a hosted refusal by its status, since the worker's receipt carries no sentence", async () => {
+it("shows a hosted refusal's own sentence", async () => {
   const { render } = fixture({ hosted: true, domains: [record("acme.test")] });
-  const read = vi.spyOn(workflows, "readWorkflow").mockRejectedValue(
-    Object.assign(new Error("Check the current project, connections and machine rate before trying again."), { status: 409, receipt: true }));
+  const read = vi.spyOn(workflows, "saveSetting").mockRejectedValue(new Error("No matching TXT record yet."));
   await render();
   await act(async () => document.querySelector<HTMLButtonElement>(".identity-domain")!.click());
   await click("Verify");
-  expect(read).toHaveBeenCalledWith("studio", "domainVerify", { domain: "acme.test" }, expect.any(Function));
-  expect(document.querySelector("[role=dialog] [role=alert]")?.textContent).toMatch(/^No matching TXT record yet/);
+  expect(read).toHaveBeenCalledWith("studio", "domainVerify", { domain: "acme.test" });
+  expect(document.querySelector("[role=dialog] [role=alert]")?.textContent).toBe("No matching TXT record yet.");
 });
 
 it("warns before verification lapses, says when Cloud stopped checking, and keeps domains away from members", async () => {

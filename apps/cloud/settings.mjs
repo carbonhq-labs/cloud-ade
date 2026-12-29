@@ -215,7 +215,7 @@ export async function setInstructions(store, w, uid, data) {
   }
   const p = await store.one("SELECT * FROM projects WHERE workspace=? AND id=?", w.id, field(data.project, "project"));
   requireThat(p && (p.creator === uid || manager), "Only the project creator, owner and admins can change these instructions.", 403);
-  // Update first: the hosted worker may change these two columns of an existing row and nothing else.
+  // Update first: the hosted API may change these two columns of an existing row and nothing else.
   const { changes } = await store.run("UPDATE project_details SET instructions=?,updated=? WHERE project=?", text, now(), p.id);
   if (!Number(changes)) await store.run("INSERT INTO project_details VALUES(?,?,NULL,NULL,?,0,?)", p.id, p.repo, text, now());
 }

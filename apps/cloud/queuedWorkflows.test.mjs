@@ -939,12 +939,14 @@ test("hosted sign-out confirms deletion and withdraws outstanding billing links"
   assert.equal((await fetch(f.billing + new URL(url).pathname, { redirect: "manual" })).status, 404);
 });
 
-test("hosted owners save workspace and project instructions through the worker, which alone may write them", options, async t => {
-  const { f, run, post, project, store } = await fixture(t);
-  await run("instructions", { text: "Write tests." });
-  await run("instructions", { project, text: "Use pnpm." });
-  await run("instructions", { text: "x".repeat(8001) }, 400);
-  await run("instructions", { project: "missing", text: "" }, 403);
+test("hosted owners save workspace and project instructions while the worker is off", options, async t => {
+  const { f, submit, command, post, project, store } = await fixture(t);
+  await f.worker.close();
+  const save = (data, status) => submit(command("instructions", data), status ?? 200);
+  await save({ text: "Write tests." });
+  await save({ project, text: "Use pnpm." });
+  await save({ text: "x".repeat(8001) }, 400);
+  await save({ project: "missing", text: "" }, 403);
   const [w] = (await post("overview", {})).workspaces;
   const changes = (await post("activity", { workspace: w.id })).filter(e => e.action === "Changed instructions");
   assert.equal(changes.length, 2);
@@ -955,8 +957,9 @@ test("hosted owners save workspace and project instructions through the worker, 
   assert.equal((await store.one("SELECT branch FROM project_details WHERE project=?", project)).branch, "main");
   for (const [role, sql, denied] of [
     ["api", "SELECT text FROM workspace_instructions", false],
-    ["api", "UPDATE workspace_instructions SET text=''", true],
-    ["api", "UPDATE project_details SET instructions=''", true],
+    ["api", "UPDATE workspace_instructions SET text=''", false],
+    ["api", "UPDATE project_details SET instructions=''", false],
+    ["api", "UPDATE project_details SET branch='other'", true],
     ["worker", "SELECT text FROM workspace_instructions", false],
     ["worker", "UPDATE project_details SET branch='other'", true],
   ]) {
@@ -969,22 +972,31 @@ test("hosted owners save workspace and project instructions through the worker, 
   }
 });
 
-test("hosted owners save organization settings and Git defaults through the worker, which alone may write them", options, async t => {
-  const { f, run, post } = await fixture(t);
+test("hosted owners save organization settings and Git defaults while the worker is off", options, async t => {
+  const { f, run, post, submit, command, store, workspace, teammate } = await fixture(t);
   const logo = "data:image/png;base64,iVBORw0KGgo=";
-  await run("organization", { name: "Atelier", logo, prefix: "atx", sharing: "workspace", mySharing: "private", privateWork: false });
-  await run("organization", { logo: "data:image/svg+xml;base64,PHN2Zz4=" }, 400);
+  await f.worker.close();
+  const saved = await submit(command("organization",
+    { name: "Atelier", logo, prefix: "atx", sharing: "workspace", mySharing: "private", privateWork: false }), 200);
+  assert.deepEqual([saved.state, saved.result], ["succeeded", {}]);
+  await submit(command("organization", { mySharing: "inherit" }), 200);
+  await submit(command("organization", { mySharing: "private" }), 200);
+  await submit(command("organization", { name: "Other", logo: "data:image/svg+xml;base64,PHN2Zz4=" }), 400);
+  const stranger = await teammate("ana@example.test");
+  await stranger("workflows/submit", command("organization", { name: "Mine" }), 403);
+  assert.equal((await post("activity", { workspace })).filter(e => e.action === "Changed organization settings").length, 3);
   const settings = { pull: "draft", openLink: true, human: true, ci: false, conflict: true, bots: true, conflictMaxDays: 7, botList: ["coderabbitai"] };
-  await run("gitDefaults", { settings });
+  await submit(command("gitDefaults", { settings }), 200);
+  assert.equal(await store.one("SELECT 1 FROM dispatch_jobs"), undefined);
   const [w] = (await post("overview", {})).workspaces;
   assert.deepEqual([w.name, w.logo, w.workflow.prefix, w.defaultSharing, w.mySharing, w.privateWork],
     ["Atelier", logo, "ATX", "workspace", "private", false]);
   assert.deepEqual([w.git.pull, w.git.saved, w.git.botList], ["draft", true, ["coderabbitai"]]);
   for (const [role, sql, denied] of [
     ["api", "SELECT logo FROM workspace_profile", false],
-    ["api", "UPDATE workspace_profile SET logo=NULL", true],
-    ["api", "UPDATE git_defaults SET settings='{}'", true],
-    ["api", "UPDATE workspaces SET name='x'", true],
+    ["api", "UPDATE workspace_profile SET logo=NULL", false],
+    ["api", "UPDATE git_defaults SET settings='{}'", false],
+    ["api", "UPDATE workspaces SET plan=NULL", true],
     ["worker", "UPDATE workspaces SET plan=NULL", true],
   ]) {
     const client = new pg.Client({ connectionString: f.db(role) });
@@ -1036,13 +1048,28 @@ test("an offline v7 migration adds workspace settings, audit subjects and domain
   } finally { await client.end(); }
 });
 
-test("hosted owners verify domains through the worker, which alone writes them, and the API joins people on them", options, async t => {
+test("an offline v7 migration lets the API save settings", options, async t => {
+  const f = await hostedFixture({ mail() {}, delivery: true, deferWorker: true });
+  t.after(f.close);
+  const api = `carbon_${f.workerConfig.deployment}_api`;
+  await f.owner.store.exec(`REVOKE INSERT, UPDATE ON workspace_instructions, workspace_profile, sharing_defaults, workflow, git_defaults, workspace_domains FROM ${api};
+    REVOKE DELETE ON sharing_defaults, workspace_domains FROM ${api}; REVOKE INSERT ON workspace_log_subjects FROM ${api};
+    REVOKE UPDATE (name) ON workspaces FROM ${api}; REVOKE UPDATE (instructions, updated) ON project_details FROM ${api}`);
+  await f.stop();
+  await assert.rejects(deployment(f.apiConfig), /privileges/);
+  const { workerSecret, dispatchSecret } = f.workerConfig;
+  const migration = { ...f.setupConfig, role: "migrate", databaseUrl: f.db(), workerSecret, dispatchSecret, identitySecret: f.apiConfig.identitySecret };
+  for (const config of [migration, migration, f.setupConfig, f.apiConfig, f.workerConfig]) await (await deployment(config)).close();
+});
+
+test("hosted owners verify domains through the API, which joins people on them, and the worker rechecks them", options, async t => {
   const published = new Map();
   const resolveTxt = async host => {
     if (!published.has(host)) throw Object.assign(new Error("none"), { code: "ENOTFOUND" });
     return [[published.get(host)]];
   };
-  const { f, run, post, store, teammate } = await fixture(t, undefined, undefined, resolveTxt);
+  const { f, submit, command, post, store, teammate } = await fixture(t, undefined, undefined, resolveTxt);
+  const run = async (action, data, status = 200) => (await submit(command(action, data), status)).result;
   const added = await run("domainAdd", { domain: "acme.test" });
   assert.equal(added.host, "_carbon-verification.acme.test");
   await run("domainVerify", { domain: "acme.test" }, 409);
@@ -1060,7 +1087,7 @@ test("hosted owners verify domains through the worker, which alone writes them, 
   assert((await store.one("SELECT missing FROM workspace_domains")).missing > 0);
   for (const [role, sql, denied] of [
     ["api", "SELECT domain FROM workspace_domains", false],
-    ["api", "UPDATE workspace_domains SET verified=NULL", true],
+    ["api", "UPDATE workspace_domains SET verified=NULL", false],
     ["api", "DELETE FROM domain_joins", true],
     ["worker", "UPDATE workspace_domains SET checked=0", false],
     ["worker", "SELECT member FROM domain_joins", true],

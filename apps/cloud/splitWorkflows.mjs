@@ -12,8 +12,9 @@ import { hostedPreviews } from "./splitPreviews.mjs";
 import { teamCommands } from "./splitTeam.mjs";
 
 const commands = new Set(["scheduleList", "scheduleCreate", "scheduleRun", "scheduleEnable", "schedulePause",
-  "scheduleDelete", "reviewSettings", "reviewRules", "instructions", "organization", "gitDefaults",
-  "domainAdd", "domainVerify", "domainRemove"]);
+  "scheduleDelete", "reviewSettings", "reviewRules"]);
+// These need no machine, so the API saves them itself, whether or not the worker runs.
+const settings = new Set(["instructions", "organization", "gitDefaults", "domainAdd", "domainVerify", "domainRemove"]);
 const taskCommands = new Set(["deliveryStatus", "deliveryDiff", "deliveryPublish", "deliveryHold", "deliveryReply", "deliveryMerge",
   "previewList", "previewCreate", "previewOpen", "previewShare", "previewRevoke", "teamGrant", "teamReply", "taskStop", "taskResume", "taskDelete"]);
 const delegated = new Set(["teamReply", "previewList", "previewOpen"]);
@@ -21,6 +22,15 @@ const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-
 const issuer = (workspace, member, session) => "workflow:" + hash(JSON.stringify([workspace, member, session]));
 const box = ({ store, workflowSecret }) => automationQueue(store,
   hkdfSync("sha256", workflowSecret, "", "carbon/workflow-results/v1", 32));
+
+function checkCommand(data) {
+  requireThat(data && typeof data === "object" && !Array.isArray(data) &&
+    !["workspace","session","requestId"].some(k => Object.hasOwn(data, k)), "Check the workflow command.");
+  for (const key of ["name","prompt","instructions","testCommand","body"]) {
+    if (data[key] != null) requireThat(typeof data[key] === "string" && !credential.test(data[key]),
+      "Remove credentials from workflow instructions.");
+  }
+}
 
 async function authorize(app, workspace, member, session, action, data) {
   const task = app.team && taskCommands.has(action) ? await app.team.task(workspace, member, data.id, !delegated.has(action), action) : null;
@@ -32,7 +42,7 @@ async function authorize(app, workspace, member, session, action, data) {
   return { w, expires, grant: task?.m.handoffGrant, login: { id: session, expiresAt: login.expiresAt } };
 }
 
-export async function workflowApi(app, models, catalog, url) {
+export async function workflowApi(app, models, catalog, { url, resolveTxt }) {
   const { store, queue, workflowSecret } = app;
   const results = box(app);
   const ingress = await automations({
@@ -54,20 +64,39 @@ export async function workflowApi(app, models, catalog, url) {
       ),0))`, id, id, workspace);
   }
 
-  function request(route, member, session, body) {
+  async function save(workspace, member, session, action, data) {
+    // DNS can take seconds, so it is asked before the transaction, and only for someone allowed to.
+    let looked;
+    if (action === "domainVerify") {
+      await store.atomic(() => authorize(app, workspace, member, session));
+      looked = await domainLookup(store, workspace, data, resolveTxt);
+    }
+    return store.atomic(async () => {
+      const { w } = await authorize(app, workspace, member, session);
+      const result = action === "instructions" ? await setInstructions(store, w, member, data)
+        : action === "organization" ? await setOrganization(store, w, member, data)
+        // `authorize` admits the owner alone, who is always an admin.
+        : action === "gitDefaults" ? await setGitDefaults(store, { ...w, admin: true }, data)
+        : await domains(store, w, member, action, data, resolveTxt, looked);
+      await recordActivity(store, action, member, { ...data, workspace }, result);
+      return result ?? {};
+    });
+  }
+
+  async function request(route, member, session, body) {
     const { workspace, requestId, action, data, ...extra } = body;
     requireThat(typeof requestId === "string" && uuid.test(requestId) && !Object.keys(extra).length, "Check the workflow request.");
+    if (route === "submit" && settings.has(action)) {
+      checkCommand(data);
+      return { action: "workflow", state: "succeeded", status: 200, requestId, result: await save(workspace, member, session, action, data) };
+    }
     return store.atomic(async () => {
       const identity = { workspace, member, requestId, keyId: issuer(workspace, member, session) };
       let receipt;
       if (route === "submit") {
-        requireThat((commands.has(action) || (app.team && taskCommands.has(action))) && data && typeof data === "object" && !Array.isArray(data) &&
-          !["workspace","session","requestId"].some(k => Object.hasOwn(data, k)), "Check the workflow command.");
+        requireThat(commands.has(action) || (app.team && taskCommands.has(action)), "Check the workflow command.");
+        checkCommand(data);
         const { expires, grant } = await authorize(app, workspace, member, session, action, data);
-        for (const key of ["name","prompt","instructions","testCommand","body"]) {
-          if (data[key] != null) requireThat(typeof data[key] === "string" && !credential.test(data[key]),
-            "Remove credentials from workflow instructions.");
-        }
         const hold = action === "deliveryHold" && data.hold === true;
         receipt = await queue.enqueue({ ...identity, expires, action: "workflow", workflow: { session, action, data, grant } },
           hold ? () => reserveHold(workspace, data.id) : undefined);
@@ -213,16 +242,10 @@ export async function workerWorkflows(app, store, fleet, models, catalog, config
       } else result = await team.dispatch(command, w, member, input, check);
       return store.atomic(() => finish(result));
     }
-    const looked = command === "domainVerify" ? await domainLookup(store, workspace, input, config.resolveTxt).catch(() => undefined) : undefined;
     await store.atomic(async () => {
       const { w } = await authorize(app, workspace, member, session);
       const result = command === "reviewSettings" ? await reviewer.dispatch(w, member, input)
         : command === "reviewRules" ? await reviewer.rules(w, member, input)
-        : command === "instructions" ? await setInstructions(store, w, member, input)
-        : command === "organization" ? await setOrganization(store, w, member, input)
-        // `authorize` admits the owner alone, who is always an admin.
-        : command === "gitDefaults" ? await setGitDefaults(store, { ...w, admin: true }, input)
-        : command.startsWith("domain") ? await domains(store, w, member, command, input, config.resolveTxt, looked)
         : await scheduler.dispatch(command, w, { id: member }, input);
       await finish(result);
     });

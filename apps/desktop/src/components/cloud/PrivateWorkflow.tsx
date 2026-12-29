@@ -45,12 +45,19 @@ function failure(r: Receipt<unknown>) {
   return "The private worker couldn’t complete this request. Check the history before trying again.";
 }
 
+/// Saves a setting on hosted Cloud, which answers at once: these need no machine, so nothing is queued.
+export async function saveSetting<T>(workspace: string,
+  action: "instructions" | "organization" | "gitDefaults" | "domainAdd" | "domainVerify" | "domainRemove", data: object) {
+  const r = await request<Receipt<T>>("workflows/submit", { workspace, requestId: crypto.randomUUID(), action, data });
+  if (r.state !== "succeeded" || !r.result) throw new Error("Couldn’t confirm the change. Refresh and try again.");
+  return r.result;
+}
+
 export async function readWorkflow<T>(workspace: string,
-  action: "scheduleList" | "reviewSettings" | "reviewRules" | "instructions" | "organization" | "gitDefaults" | "domainAdd" | "domainVerify" | "domainRemove",
+  action: "scheduleList" | "reviewSettings" | "reviewRules",
   data: object, live: () => boolean) {
   const r = await receipt(workspace, submit<T>(workspace, action, data), live);
-  // The status rides along: a hosted refusal carries no sentence, so a caller with a better one picks it by status.
-  if (r.state !== "succeeded" || !r.result) throw Object.assign(new Error(failure(r)), { status: r.status, receipt: !r.message });
+  if (r.state !== "succeeded" || !r.result) throw new Error(failure(r));
   return r.result;
 }
 

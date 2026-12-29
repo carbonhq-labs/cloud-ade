@@ -491,9 +491,9 @@ async function type(id: string, value: string) {
   });
 }
 
-it("saves each General row through the hosted queue, and only when it changed", async () => {
+it("saves each General row, and only when it changed", async () => {
   const { render, refresh } = fixture();
-  const save = vi.spyOn(flow, "readWorkflow").mockResolvedValue({});
+  const save = vi.spyOn(flow, "saveSetting").mockResolvedValue({});
   await render("workspace");
   expect(input("issue-prefix").value).toBe("ST");
   await type("organization-name", "Studio");
@@ -501,7 +501,7 @@ it("saves each General row through the hosted queue, and only when it changed", 
   await type("organization-name", "Atelier");
   await type("issue-prefix", "at-1x");
   await act(async () => (document.querySelector("#private-work") as HTMLButtonElement).click());
-  expect(save.mock.calls.map(call => call.slice(0, 3))).toEqual([
+  expect(save.mock.calls).toEqual([
     ["org", "organization", { name: "Atelier" }],
     ["org", "organization", { prefix: "ATX" }],
     ["org", "organization", { privateWork: false }],
