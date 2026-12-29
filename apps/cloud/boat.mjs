@@ -2,7 +2,7 @@ import { routeProvider } from "./modelSettings.mjs";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createServer } from "node:net";
 import { once } from "node:events";
@@ -13,14 +13,16 @@ import { checkGateway, probeServer, runtime } from "./runtime.mjs";
 import { proxy, verifyProvider } from "./proxy.mjs";
 import { now, secret } from "./store.mjs";
 import { requireThat, Refusal, sizes } from "./plans.mjs";
-import { captureChanges } from "./taskChanges.mjs";
+import { captureChanges, projectRoot } from "./taskChanges.mjs";
 import { captureArtifact } from "./artifactCapture.mjs";
 import { boatSetup, checkout } from "./boatSetup.mjs";
 import { launchAgent } from "./boatSetupGuest.mjs";
+import { installGithub } from "./githubGuest.mjs";
 import { inspect } from "./inspection.mjs";
 import { crewReader } from "./crewReader.mjs";
 import { screen } from "./screens.mjs";
 import { portRelay } from "./portRelay.mjs";
+import { boatLinks, hostedAddress } from "./boatLink.mjs";
 import { hostedAllocation } from "./boatInventory.mjs";
 import { checkWorkerLimits, checkTime, supervisedBoat } from "./boatWindow.mjs";
 
@@ -29,6 +31,8 @@ export { checkout };
 const env = { HOME: process.env.HOME, PATH: process.env.PATH, BOAT_NO_UPDATE: "1" };
 const home = "/home/user";
 const maxSeconds = 30 * 86400;
+// Finding the latest release asks GitHub's API, which allows 60 calls an hour per address, and machines share theirs.
+const knownCarbon = "cli-v0.1.9";
 
 async function runBoat(...args) {
   const timeout = args[0] === "snapshot" ? 900_000 : 150_000;
@@ -63,30 +67,6 @@ async function upload(boat, vm, file, content, destination = home + "/" + file) 
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
-export function tunnel(vm, remote, local, reverse = false) {
-  const listener = reverse ? remote : local;
-  const destination = reverse ? local : remote;
-  const group = process.platform !== "win32";
-  const child = spawn("boat", ["forward", vm, "--remote", String(destination), "--local", String(listener),
-    "--bind", "127.0.0.1", ...(reverse ? ["--reverse"] : [])], { env, detached: group, stdio: ["pipe","ignore","ignore"] });
-  if (group && child.pid) {
-    const stop = signal => {
-      try { return process.kill(-child.pid, signal); }
-      catch (error) {
-        if (error.code !== "ESRCH") throw error;
-        return false;
-      }
-    };
-    child.kill = (signal = "SIGTERM") => {
-      if (child.exitCode !== null || child.signalCode || child.killed) return false;
-      child.killed = stop(signal);
-      return child.killed;
-    };
-    child.once("exit", () => { if (!child.killed) stop("SIGTERM"); });
-  }
-  child.on("error", () => child.kill());
-  return child;
-}
 async function availablePort() {
   const socket = createServer();
   socket.listen(0, "127.0.0.1");
@@ -146,7 +126,7 @@ export function privateCleanupDriver(guard, config, teamId, reconcile, boat = ru
   };
 }
 
-export async function privateTaskDriver(guard, { boat = runBoat, forward = fetch, openTunnel = tunnel, api, github = fetch, onLimit } = {}, config) {
+export async function privateTaskDriver(guard, { boat = runBoat, forward = fetch, openTunnel, api, github = fetch, onLimit } = {}, config) {
   const window = config.boatWindow;
   const fenced = (fn, cleanup = false) => async (...args) => {
     await guard();
@@ -162,9 +142,9 @@ export async function privateTaskDriver(guard, { boat = runBoat, forward = fetch
     requireThat(["activeSandboxes", "creationRatePerMinute", "creationRequestsPerHour", "creationRequestsPerDay"]
       .every(key => Number.isSafeInteger(fleetLimits?.[key]) && fleetLimits[key] > 0), "Check Boat fleet limits.", 503);
   }
-  const { start, stop, reconnect, connected, providerInfo, renew, forget, pulse, taskSignals, chat, close, skillRpc, changes, testTask, previewPort } =
-    boatDriver(fenced(forward), command, fenced(openTunnel), api, allocation, config.syncSkills);
-  return { start, stop, reconnect, connected, providerInfo, renew, forget, pulse, taskSignals, chat, close, skillRpc,
+  const { start, stop, reconnect, connected, providerInfo, renew, forget, pulse, taskSignals, chat, close, skillRpc, address, changes, testTask, previewPort } =
+    boatDriver(fenced(forward), command, fenced(openTunnel ?? machineLinks(command)), api, allocation, config.syncSkills);
+  return { start, stop, reconnect, connected, providerInfo, renew, forget, pulse, taskSignals, chat, close, skillRpc, address,
     ...config.delivery && { changes, testTask, previewPort },
     github: fenced(async (url, init) => {
       requireThat(new URL(url).origin === "https://api.github.com" && init.method === "GET" && init.redirect === "error",
@@ -174,7 +154,9 @@ export async function privateTaskDriver(guard, { boat = runBoat, forward = fetch
     sizes, fleetLimits, operatingUntil: window?.end, requiresModel: true, requiresVerifiedLease: true, setup: true, reviewCheckout: true, savedSnapshots: false };
 }
 
-export function boatDriver(forward, boat = runBoat, openTunnel = tunnel, api = carbon, allocation, syncSkills) {
+const machineLinks = boat => boatLinks(boat, (...args) => upload(boat, ...args));
+
+export function boatDriver(forward, boat = runBoat, openTunnel = machineLinks(boat), api = carbon, allocation, syncSkills) {
   const connections = new Map();
   const ports = portRelay(openTunnel, availablePort);
   function taskVM(m) {
@@ -193,11 +175,11 @@ export function boatDriver(forward, boat = runBoat, openTunnel = tunnel, api = c
     const conn = connections.get(id);
     return !!conn && [conn.incoming, conn.outgoing].every(proc => proc?.exitCode === null && !proc.signalCode);
   }
-  async function connect(m, vm, credential, deadline, startup) {
+  async function connect(m, vm, credential, deadline, startup, login) {
     disconnect(m.id);
     const clone = startup?.repo && !m.session ? { repo: startup.repo, credential: startup.github, token: secret() } : null;
     const subscription = personalAgent(m.harness, m.modelProvider);
-    const gateway = await proxy(credential, deadline, forward, subscription ? null : routeProvider(m.modelProvider) || m.modelProvider, clone, m.gatewayToken, m.kind === "review");
+    const gateway = await proxy(credential, deadline, forward, subscription ? null : routeProvider(m.modelProvider) || m.modelProvider, clone, m.gatewayToken, m.kind === "review", login);
     const conn = { gateway, home, deadline };
     connections.set(m.id, conn);
     try {
@@ -227,6 +209,9 @@ export function boatDriver(forward, boat = runBoat, openTunnel = tunnel, api = c
       if (startup) {
         if (clone) await checkout(boat, vm, m, clone.repo, { token: clone.token, finishClone: gateway.finishClone });
         await upload(boat, vm, ".carbon-gateway", gateway.token);
+        // A thread without GitHub still works, so a failure here is reported and never fatal.
+        if (await login?.()) await boat("exec", vm, "--timeout", "120", "--", "python3", "-I", "-c", installGithub)
+          .catch(() => console.error("Could not sign the machine in to GitHub", m.id));
         const launch = m.config ? ["python3", "-I", "-c", launchAgent, m.id, startup.launch] : ["sh", "-ec", startup.launch];
         await boat("exec", vm, "--detach", "--", ...launch);
       }
@@ -252,13 +237,13 @@ export function boatDriver(forward, boat = runBoat, openTunnel = tunnel, api = c
     }
     throw new Refusal(502, "Cloud couldn’t reach Carbon on this machine.");
   }
-  async function reconnect(m, credential) {
+  async function reconnect(m, credential, login) {
     const vm = machineId(m);
     remaining(m.deadline);
     requireThat(m.session && m.gatewayToken && await credential(), "Machine connection unavailable.", 409);
-    return connect(m, vm, credential, m.deadline);
+    return connect(m, vm, credential, m.deadline, undefined, login);
   }
-  async function start(m, repo, deadline, credential, save, github) {
+  async function start(m, repo, deadline, credential, save, github, login) {
     const config = m.config;
     if (!config?.build && !(m.session && (m.recoverCrew || m.recoverApi))) requireThat(await credential(), "The owner must connect this provider first.", 409);
     const ttl = remaining(deadline);
@@ -303,13 +288,13 @@ print(json.dumps([int(p) for p in sys.argv[1:] if missing(p)]))`;
             upload: (...args) => upload(boat, vm, ...args), checkpoint, deadline: () => deadline,
           }).startup(restart);
         }
-        return connect(m, vm, credential, deadline);
+        return connect(m, vm, credential, deadline, undefined, login);
       }
       requireThat(state === "cold" || state === "warm", "Couldn’t check the machine.", 502);
     }
     if (config) {
       setup = boatSetup(boat, vm, m, {
-        upload: (...args) => upload(boat, vm, ...args), openTunnel, forward, github, checkpoint, deadline: () => deadline,
+        upload: (...args) => upload(boat, vm, ...args), openTunnel, forward, github, login, checkpoint, deadline: () => deadline,
       });
       if (m.session) await setup.reset();
       else plan = await setup.prepare(repo).catch(preflightFailed);
@@ -319,7 +304,8 @@ print(json.dumps([int(p) for p in sys.argv[1:] if missing(p)]))`;
     if (!m.session && agent) {
       const install = () => boat("exec", vm, "--timeout", "120", "--", "sh", "-ec", `
         curl -fsSL https://carbonhq.sh/install.sh -o /tmp/install-carbon.sh
-        CARBON_UPDATING=1 sh /tmp/install-carbon.sh >/dev/null 2>&1
+        CARBON_UPDATING=1 sh /tmp/install-carbon.sh >/dev/null 2>&1 ||
+          CARBON_VERSION=${knownCarbon} CARBON_UPDATING=1 sh /tmp/install-carbon.sh >/dev/null 2>&1
         test -x "$HOME/.local/bin/carbon-serve"
         ${agent.install}
       `);
@@ -330,10 +316,16 @@ print(json.dumps([int(p) for p in sys.argv[1:] if missing(p)]))`;
       }
     }
     if (plan?.info) await m.onCheckout?.(plan.info);
+    if (!m.session && m.kind === "task" && plan?.info && !carbon.ownWorktree(m)) {
+      // A moved thread carries on from its own commit, which is often not the branch's newest.
+      const branch = boat("exec", vm, "--", "git", "-C", home + "/project", "checkout", "-q", "-b", "carbon/" + m.id.slice(0, 8), ...m.transfer ? [m.transfer.head] : []);
+      if (m.transfer) await branch.catch(() => { throw new Refusal(409, "Push this thread’s commits, then try again."); });
+      else await branch;
+    }
     await setup?.startup();
     if (config?.build) return "build";
     if (!m.gatewayToken) Object.defineProperty(m, "gatewayToken", { value: secret() });
-    return connect(m, vm, credential, deadline, { repo: setup ? null : repo, github, launch: agent.launch });
+    return connect(m, vm, credential, deadline, { repo: setup ? null : repo, github, launch: agent.launch }, login);
   }
   async function providerInfo(m) {
     try {
@@ -381,6 +373,16 @@ print(json.dumps([int(p) for p in sys.argv[1:] if missing(p)]))`;
     inspect: (m, data) => ["desktop", "browser"].includes(data.op)
       ? screen(boat, machineId(m), data) : inspect(boat, machineId(m), data),
     previewPort: (m, port) => ports.port(m, port),
+    /** Where the owner's own app reaches this machine's Carbon server, and the two tokens it needs. */
+    async address(m) {
+      const conn = connections.get(m.id);
+      requireThat(conn?.token && connected(m.id), "Reconnecting to the machine.", 503);
+      if (!conn.address) {
+        const { host, token: access } = await hostedAddress(boat, machineId(m), 7317);
+        conn.address = { url: "wss://" + host, access, token: conn.token };
+      }
+      return conn.address;
+    },
     capture: m => api.rpc(connections.get(m.id), "managed_capture", { sessionId: m.session }),
     async restore(m, checkpoint, operation) {
       const session = await api.rpc(connections.get(m.id), "managed_install", { cwd: home + "/project", checkpoint, operation });
@@ -434,8 +436,8 @@ print(json.dumps([int(p) for p in sys.argv[1:] if missing(p)]))`;
     async testTask(m, command) {
       requireThat(typeof command === "string" && command.trim() && command.length <= 16384 && !command.includes("\0"), "Check the test command.");
       const result = await boat("exec", taskVM(m), "--timeout", "120", "--json", "--", "sh", "-ec",
-        'cd "$HOME/project"; if bash -eo pipefail -c -- "$1" </dev/null >/dev/null 2>&1; then printf passed; else printf failed; fi',
-        "carbon", command);
+        'cd "$(python3 -I -c "$2")"; if bash -eo pipefail -c -- "$1" </dev/null >/dev/null 2>&1; then printf passed; else printf failed; fi',
+        "carbon", command, projectRoot + "\nprint(project_root())");
       return JSON.parse(result).stdout === "passed";
     },
     forget: disconnect,

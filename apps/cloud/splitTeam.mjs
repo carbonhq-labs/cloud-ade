@@ -22,13 +22,18 @@ export const teamSchema = `
 const privateTask = `FROM machines m JOIN projects p ON p.id=m.project AND p.workspace=m.workspace AND p.creator=m.creator
   JOIN project_details d ON d.project=p.id JOIN workspaces w ON w.id=m.workspace AND w.owner=m.creator
   WHERE m.kind='task' AND m.audience='private' AND p.audience='private' AND d.archived=0 AND m.state NOT IN ('deleted','deleting')`;
+const privateAtom = `FROM machines m JOIN workspaces w ON w.id=m.workspace AND w.owner=m.creator
+  WHERE m.kind='atom' AND m.project IS NULL AND m.audience='private' AND m.state NOT IN ('deleted','deleting')`;
+/** What an owner may ask of an Atom's machine. The rest is about a task's code. */
+const atomCommands = new Set(["taskStop", "taskResume", "taskDelete"]);
 
 export function teamAccess(app) {
   const { store } = app;
   const { one, all, run } = store;
   const shared = id => one("SELECT grant_id FROM hosted_handoffs WHERE machine=?", id);
-  async function task(workspace, uid, id, ownerOnly = false) {
-    const m = await one(`SELECT m.* ${privateTask} AND m.workspace=? AND m.id=?`, workspace, id);
+  async function task(workspace, uid, id, ownerOnly = false, action) {
+    const m = await one(`SELECT m.* ${privateTask} AND m.workspace=? AND m.id=?`, workspace, id) ??
+      (atomCommands.has(action) ? await one(`SELECT m.* ${privateAtom} AND m.workspace=? AND m.id=? AND m.creator=?`, workspace, id, uid) : null);
     requireThat(m, "Private task unavailable.", 403);
     if (m.creator !== uid) {
       const grant = !ownerOnly && await one("SELECT grant_id FROM hosted_handoffs WHERE machine=? AND recipient=?", id, uid);
@@ -98,16 +103,17 @@ export function teamAccess(app) {
 export function teamCommands({ app, store, fleet, models, driver, environment }) {
   const { one, run } = store;
   const { task } = app.team;
-  async function access(workspace, uid, id, ownerOnly) {
-    const { m } = await task(workspace, uid, id, ownerOnly);
+  async function access(workspace, uid, id, ownerOnly, action) {
+    const { m } = await task(workspace, uid, id, ownerOnly, action);
     const current = await fleet.access(workspace, m.creator, id, true);
     return { ...current, handoffGrant: m.handoffGrant };
   }
   async function dispatch(action, w, member, data, check) {
     const id = field(data.id, "task");
-    const m = await access(w.id, member, id, action !== "teamReply");
+    const m = await access(w.id, member, id, action !== "teamReply", action);
     const rate = driver.sizes.find(s => s.id === m.size);
     if (action === "taskStop") return fleet.act(w, { id: member }, "stop", { id });
+    if (action === "taskDelete") return fleet.act(w, { id: member }, "delete", { id });
     requireThat(rate && rate.weight === m.weight && canRun(w.plan, rate), "Machine rate unavailable.", 409);
     if (action === "teamReply") {
       const prompt = field(data.prompt, "message", 16000);

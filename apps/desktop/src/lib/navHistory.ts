@@ -1,6 +1,7 @@
 /// Back and forward over the places visited in the Coding and Design workspaces.
 
 import type { SettingsTab } from "@/components/SettingsPage";
+import type { Page as BrainPage } from "@/demo/brain/store";
 import type { CanvasFile, CanvasLocation } from "@/hooks/useCanvasLibrary";
 
 export type PagePlace =
@@ -8,6 +9,7 @@ export type PagePlace =
   // One place however the Atoms page moves: each of its tabs keeps its own
   // trail (atomTabs.ts), and Back steps that first.
   | { page: "atoms"; sessionId: string | null }
+  | { page: "brain"; view: BrainPage }
   | { page: "design-spaces" | "design-issues" }
   | { page: "canvas"; location: CanvasLocation; file: CanvasFile | null };
 export type Place = PagePlace
@@ -26,6 +28,7 @@ export function placeKey(place: Place): string {
     const { location, file } = place;
     return JSON.stringify(["canvas", location.project, location.folder, location.archived, file?.project, file?.folder, file?.name]);
   }
+  if (place.page === "brain") return `brain:${JSON.stringify(place.view)}`;
   if (place.page === "settings") return `settings:${place.tab}`;
   if (place.page === "tasks") return `tasks:${place.sessionId ?? ""}`;
   return place.page;

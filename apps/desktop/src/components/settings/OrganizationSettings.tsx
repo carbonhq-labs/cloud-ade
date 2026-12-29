@@ -1,7 +1,6 @@
 import Members from "./Members";
 import { useRef, useState, type ReactNode } from "react";
 import { Check, Copy, RefreshCw, SquarePen, X } from "lucide-react";
-import { ManageLogins } from "@/components/cloud/HostedLogins";
 import UsageSettings from "./usage/UsageSettings";
 import WorkspaceSetup from "@/components/cloud/WorkspaceSetup";
 import { Button } from "@/components/ui/button";
@@ -76,9 +75,6 @@ function Page({ section, w, overview }: Props & { section: Section }) {
     {error && <p role="alert" className="px-4 text-destructive">{error}</p>}
     {section === "workspace" && <General w={w} overview={overview} run={run} />}
     {identity && <IdentitySettings w={w} overview={overview}>
-      {w.owner && w.plan && overview.macLogins && overview.hosted?.setup && <Group title="Cloud connections">
-        <div className={row}><span>Your GitHub and agent accounts</span><ManageLogins workspace={w.id} overview={overview} /></div>
-      </Group>}
       {w.owner && hasHostedDelivery(overview) && <Grants w={w} run={run} />}
     </IdentitySettings>}
     {section === "workspaceIssues" && <Issues w={w} />}

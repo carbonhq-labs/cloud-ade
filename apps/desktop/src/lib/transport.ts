@@ -197,6 +197,7 @@ export const APP_COMMANDS = new Set([
   "connect_cloud_claude",
   "forget_cloud_claude",
   "add_server",
+  "sync_cloud_threads",
   "remove_server",
   "reconnect_servers",
   "server_invoke",

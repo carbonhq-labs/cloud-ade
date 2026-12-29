@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHmac, randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { readdirSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, request } from "node:http";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import pg from "pg";
@@ -14,6 +15,8 @@ import { previews } from "./previews.mjs";
 import { service } from "./service.mjs";
 import { now, secret } from "./store.mjs";
 import { captureChanges } from "./taskChanges.mjs";
+
+const worktree = project => join(project, ".claude/worktrees", readdirSync(join(project, ".claude/worktrees"))[0]);
 
 async function database(t) {
   const host = process.env.CARBON_TEST_PG_SOCKET;
@@ -52,7 +55,7 @@ async function machine(github) {
       const session = await guest.start(m, null, deadline, null, save);
       app = createServer((req, res) => {
         assert(!req.headers.authorization && !req.headers.cookie);
-        const label = execFileSync(process.execPath, ["-p", "require('./label.cjs')(2)"], { cwd: github.project, env: {} });
+        const label = execFileSync(process.execPath, ["-p", "require('./label.cjs')(2)"], { cwd: worktree(github.project), env: {} });
         res.end(label);
       });
       await listen(app);
@@ -82,7 +85,7 @@ async function machine(github) {
     async testTask(m, command) {
       assert.equal(command, "node check.cjs");
       counts.tests++;
-      execFileSync(process.execPath, ["check.cjs"], { cwd: github.project, env: {} });
+      execFileSync(process.execPath, ["check.cjs"], { cwd: worktree(github.project), env: {} });
       return true;
     },
   };

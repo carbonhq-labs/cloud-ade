@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronRight, ChevronUp, Cloud, Server, Laptop, Link2, MonitorSmartphone } from "lucide-react";
+import { ChevronRight, ChevronUp, Cloud, Server, Laptop, Link2, LoaderCircle, MonitorSmartphone } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator,
   DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
@@ -25,6 +25,10 @@ export type MachineMenu = {
   link?: () => void;
   settings?: () => void;
   progress?: string;
+  /// Moving to Cloud, which the selector shows as already picked.
+  toCloud?: boolean;
+  /// Said where there is nowhere to go.
+  empty?: string;
   blocked?: string;
 };
 
@@ -47,7 +51,7 @@ function Destinations({ menu, localName }: { menu: MachineMenu; localName: strin
         </span>
       </DropdownMenuItem>;
     })}
-    {!menu.choices.length && <DropdownMenuLabel>Link this project on another machine to continue.</DropdownMenuLabel>}
+    {!menu.choices.length && <DropdownMenuLabel className="whitespace-normal">{menu.empty ?? "Link this project on another machine to continue."}</DropdownMenuLabel>}
     {!!menu.choices.length && (menu.link || manage) && <DropdownMenuSeparator />}
     {menu.link && <DropdownMenuItem className={row} onSelect={menu.link}><Link2 />Link another machine</DropdownMenuItem>}
     {manage && <DropdownMenuItem className={row} onSelect={manage}><MonitorSmartphone />Manage machines</DropdownMenuItem>}
@@ -68,11 +72,11 @@ export default function ConversationMachine({ server, menu }: { server: string; 
   const remotes = useServers();
   const machine = server === LOCAL ? local : remotes.find(s => s.id === server);
   const [localName, setLocalName] = useState("");
-  const cloud = server.startsWith("cloud-");
-  const Icon = server === LOCAL ? Laptop : cloud ? Cloud : Server;
+  const cloud = server.startsWith("cloud-") || !!menu?.toCloud;
+  const Icon = menu?.toCloud ? LoaderCircle : cloud ? Cloud : server === LOCAL ? Laptop : Server;
   const name = cloud ? "Cloud" : server === LOCAL && localName ? localName : serverName(server);
-  const label = [name, machine?.status].filter(Boolean).join(" · ");
-  const status = menu?.progress ?? (machine?.status === "waking" ? "Waking" : machine?.status === "connecting" ? "Connecting" : null);
+  const label = [name, menu?.toCloud ? "starting" : machine?.status].filter(Boolean).join(" · ");
+  const status = menu?.toCloud ? null : menu?.progress ?? (machine?.status === "waking" ? "Waking" : machine?.status === "connecting" ? "Connecting" : null);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const [inline, setInline] = useState(false);
@@ -99,7 +103,7 @@ export default function ConversationMachine({ server, menu }: { server: string; 
     return () => window.removeEventListener("resize", measure);
   }, [open]);
   const connected = machine?.status === "connected";
-  const dot = machine?.status && <span className={cn("size-1.5 shrink-0 rounded-full", connected ? "bg-accent-add" : "bg-muted-foreground")} />;
+  const dot = !menu?.toCloud && machine?.status && <span className={cn("size-1.5 shrink-0 rounded-full", connected ? "bg-accent-add" : "bg-muted-foreground")} />;
   const action = server === LOCAL ? "Continue on another machine" : "Move to a device";
   const destinations = menu && <Destinations menu={menu} localName={localName} />;
   return (
@@ -109,7 +113,7 @@ export default function ConversationMachine({ server, menu }: { server: string; 
           <DropdownMenuTrigger asChild>
             <Button ref={trigger} type="button" variant="ghost" size="sm" aria-label={label}
               className="conversation-machine min-w-0 max-w-52 gap-1.5 px-1.5 text-ui text-muted-foreground aria-expanded:bg-muted aria-expanded:text-foreground">
-              <Icon className="size-3.5" />
+              <Icon className={cn("size-3.5", menu?.toCloud && "motion-safe:animate-spin")} />
               <span className={cn("truncate", !status && "conversation-machine-name")}>{status ?? name}</span>
               {dot}<ChevronUp className="size-3! opacity-60" />
             </Button>
@@ -121,7 +125,7 @@ export default function ConversationMachine({ server, menu }: { server: string; 
         style={{ width: menuWidth }} className="p-0 text-ui shadow-lg">
         <div className="flex items-center gap-1.5 px-3 py-2">
           <span className="mr-auto truncate font-medium">{name}</span>
-          {dot}<span className="text-muted-foreground">{status ?? (connected ? "Awake" : machine ? "Offline" : null)}</span>
+          {dot}<span className="text-muted-foreground">{status ?? (menu?.toCloud ? "Starting" : connected ? "Awake" : machine ? "Offline" : null)}</span>
         </div>
         {connected && server !== LOCAL && <MachineUsage key={server} server={server} />}
         {menu && <div className="border-t p-1">

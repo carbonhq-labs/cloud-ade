@@ -283,8 +283,10 @@ function PrRow({ cwd, prs, refresh, select, newThread, dictation, act, acting }:
   const thread = workspace?.items.find(t => t.sessionId === workspace.pullOwner);
   const open = useContext(PreviewNavigation);
   const [displays] = useState(() => new Map<string, Display>());
-  const paid = !!useCloudAccount(true).w?.plan;
-  const tabs: View[] = paid ? ["Overview", "Guide", "Diff"] : ["Overview", "Diff"];
+  const { w, overview } = useCloudAccount(true);
+  const paid = !!w?.plan;
+  const reviews = paid && !!overview?.codeReviews;
+  const tabs: View[] = reviews ? ["Overview", "Guide", "Diff"] : ["Overview", "Diff"];
   const [view, setView] = useState<View>("Overview");
   if (!tabs.includes(view)) setView("Overview");
   const [filter, setFilter] = useState("All");
@@ -364,7 +366,7 @@ function PrRow({ cwd, prs, refresh, select, newThread, dictation, act, acting }:
         <DropdownMenuContent align="end" className="pull-menu min-w-52 max-w-80">
           <DropdownMenuItem onSelect={() => void openUrl(pr.url)}><ExternalLink/>Open in GitHub</DropdownMenuItem>
           <PullSub label="Copy" icon={<Copy/>}>
-            {paid && <DropdownMenuItem disabled><Link/>Copy link to guide · Unavailable</DropdownMenuItem>}
+            {reviews && <DropdownMenuItem disabled><Link/>Copy link to guide · Unavailable</DropdownMenuItem>}
             <DropdownMenuItem onSelect={() => void copy(pr.url)}><Link/>Copy GitHub link</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void copy(pr.headRefName)}><GitBranch/>Copy branch name</DropdownMenuItem>
           </PullSub>
@@ -427,7 +429,7 @@ function PrRow({ cwd, prs, refresh, select, newThread, dictation, act, acting }:
         <summary>Checks <ChevronDown/><span className="ml-auto">{checkLabel(pr)}</span></summary>
         {pr.checks.map((check,i) => <CheckRow key={check.name + i} check={check}/>)}
       </details>}
-      {paid && <div ref={review}><PullReview pr={pr}/></div>}
+      {reviews && <div ref={review}><PullReview pr={pr}/></div>}
       <PullActivity pr={pr} info={info} filter={filter} setFilter={setFilter} render={comment => <CommentCard comment={comment}/>}/>
       <PullComment {...controls} dictation={dictation} sent={() => {
         if (filter === "Agents & bots") setFilter("Comments");

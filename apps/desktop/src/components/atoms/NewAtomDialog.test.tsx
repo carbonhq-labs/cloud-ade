@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { BoardOverview } from "@/lib/board/types";
 import { invoke } from "@/lib/transport";
-import { cloudDialog, loadOverview, openCloudSettings, request, signOut, signedIn } from "@/lib/workspaceCloud";
+import { signOut, signedIn } from "@/lib/workspaceCloud";
 
 import NewAtomDialog from "./NewAtomDialog";
 
@@ -16,6 +16,18 @@ vi.mock("@/lib/transport", async (original) => ({
   invoke: vi.fn(),
   listen: vi.fn(async () => () => {}),
 }));
+const cloud = vi.hoisted(() => ({
+  machines: [{ id: "local", name: "This Mac" }] as object[], offered: false, terms: {} as object | string,
+  create: vi.fn(async () => {}), awake: vi.fn(async () => {}),
+}));
+vi.mock("./useAtomMove", () => ({
+  useAtomMachines: () => ({ machines: cloud.machines, cloud: cloud.offered, workspace: "w1" }),
+  cloudPlace: async () => ({ terms: cloud.terms }),
+}));
+vi.mock("@/lib/atomMoves", () => ({ createCloudAtom: cloud.create, awake: cloud.awake }));
+vi.mock("@/lib/cloudThreads", async (original) => ({ ...await original<object>(), atomTerms: () => cloud.terms }));
+vi.mock("@/lib/workspaceCloud", async (original) => ({ ...await original<object>(),
+  useCloudAccount: () => ({ overview: { agents: { claude_code: ["anthropic"] } }, w: { id: "w1" } }) }));
 vi.mock("./AtomAvatar", () => ({ default: () => null }));
 
 /** What `board_overview` answers: an overview, or an error to throw. */
@@ -32,6 +44,9 @@ beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   actions.mockClear();
   created.mockClear();
+  cloud.create.mockClear();
+  cloud.awake.mockClear();
+  Object.assign(cloud, { machines: [{ id: "local", name: "This Mac" }], offered: false, terms: {} });
   vi.mocked(invoke).mockImplementation(async (command: string) => {
     if (command === "board_overview") {
       if (board instanceof Error) throw board;
@@ -84,7 +99,7 @@ it("shows a failed first Board read on step one and still creates the Atom", asy
   expect(document.body.textContent).not.toContain("Step 1 of 2");
   await type("Atom name", "Offie");
   await click(button("Create"));
-  expect(actions).toHaveBeenCalledWith("atom_create", expect.objectContaining({ name: "Offie", follows: [] }));
+  expect(actions).toHaveBeenCalledWith("atom_create", expect.objectContaining({ name: "Offie", follows: [] }), "local");
   expect(actions).not.toHaveBeenCalledWith("atom_own_channel", expect.anything());
   expect(created).toHaveBeenCalledWith("new-id");
 });
@@ -96,12 +111,12 @@ it("retries the thread reference without creating a second Atom", async () => {
   actions.mockResolvedValueOnce("new-id").mockRejectedValueOnce(new Error("Write failed"));
   await click(button("Create"));
   expect(created).not.toHaveBeenCalled();
-  expect(actions).toHaveBeenCalledWith("atom_create", expect.objectContaining({ name: "Review", harness: "claude_code" }));
+  expect(actions).toHaveBeenCalledWith("atom_create", expect.objectContaining({ name: "Review", harness: "claude_code" }), "local");
   await click(button("Retry"));
   expect(actions.mock.calls.map(([command]) => command)).toEqual(["atom_create", "atom_write_memory", "atom_write_memory"]);
   expect(actions).toHaveBeenLastCalledWith("atom_write_memory", expect.objectContaining({
     id: "new-id", text: expect.stringContaining("carbon session read source-id"),
-  }));
+  }), "local");
   expect(created).toHaveBeenCalledWith("new-id");
 });
 
@@ -126,30 +141,60 @@ it("leaves the new Atom's own channel out of the Board step", async () => {
   expect(options).toEqual(["Private channel, atoms/rover", "Private channel, dev"]);
 });
 
-it("shows Cloud on paid plans and sends missing connections to Models", async ({ onTestFinished }) => {
-  board = { state: "off", channels: [], counts: { inbox: 0, threads: 0, mentions: 0, tasks: 0 } };
-  let paid = false;
-  const connections: string[] = [];
-  vi.stubGlobal("fetch", async () => Response.json({
-    user: { id: "user" }, plans: [{ id: "plus" }], agents: { claude_code: ["anthropic"] }, connections,
-    workspaces: [{ id: "team", plan: paid ? "plus" : null }],
-  }, { headers: { "set-auth-token": "fixture" } }));
-  const settings = vi.fn();
-  const launch = vi.fn();
-  onTestFinished(openCloudSettings.subscribe(settings));
-  onTestFinished(cloudDialog.subscribe(launch));
-  await request("api/auth/sign-in/email", {});
-  await loadOverview();
+const off: BoardOverview = { state: "off", channels: [], counts: { inbox: 0, threads: 0, mentions: 0, tasks: 0 } };
+/** Radix opens a menu on the pointer or a key, never on a bare click. */
+async function pickMachine(name: string) {
+  const trigger = document.querySelector<HTMLElement>('[aria-label^="Machine: "]')!;
+  await act(async () => { trigger.focus(); trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  await click([...document.querySelectorAll('[role="menuitemradio"]')].find((o) => o.textContent?.startsWith(name)));
+}
+
+it("asks for a machine only where there is a choice", async () => {
+  board = off;
   await open();
-  expect(button("Create in Carbon Cloud")).toBeUndefined();
-  paid = true;
-  await act(async () => { await loadOverview(); });
-  await click(button("Create in Carbon Cloud"));
-  expect(settings).toHaveBeenCalledWith("models");
-  expect(launch).not.toHaveBeenCalled();
-  connections.push("anthropic");
-  await act(async () => { await loadOverview(); });
+  expect(document.querySelector('[aria-label^="Machine: "]')).toBeNull();
+});
+
+it("creates the Atom on another connected machine, with no Board step", async () => {
+  board = { ...off, state: "on" };
+  cloud.machines = [{ id: "local", name: "This Mac" }, { id: "vps", name: "Studio" }];
+  await open();
   await type("Atom name", "Scout");
-  await click(button("Create in Carbon Cloud"));
-  expect(launch).toHaveBeenCalledWith({ kind: "atom", name: "Scout" });
+  expect(button("Next")).toBeDefined();
+  await pickMachine("Studio");
+  await click(button("Create"));
+  expect(cloud.awake).toHaveBeenCalledWith("vps");
+  expect(actions).toHaveBeenCalledWith("atom_create", expect.objectContaining({ name: "Scout" }), "vps");
+  expect(created).toHaveBeenCalledWith("new-id");
+});
+
+it("opens a Cloud Atom at once, while its machine starts", async () => {
+  board = off;
+  cloud.offered = true;
+  await open();
+  await type("Atom name", "Scout");
+  await pickMachine("Cloud");
+  await click(button("Create"));
+  const [session, sketch] = cloud.create.mock.calls[0] as unknown as [string, object];
+  expect(sketch).toEqual({ name: "Scout", look: "carbon-blue", harness: "claude_code" });
+  expect(created).toHaveBeenCalledWith(session);
+  expect(actions).not.toHaveBeenCalled();
+});
+
+it("says why Cloud can't run the agent, and creates nothing", async () => {
+  board = off;
+  cloud.offered = true;
+  cloud.terms = "Connect GitHub in Settings → Models to use Cloud.";
+  await open();
+  await type("Atom name", "Scout");
+  await pickMachine("Cloud");
+  expect(document.querySelector('[role="note"]')?.textContent).toBe(cloud.terms);
+  expect(button("Create")!.disabled).toBe(true);
+});
+
+it("keeps Cloud out when a thread becomes an Atom, since it can't read that thread", async () => {
+  board = off;
+  cloud.offered = true;
+  await open({ title: "Review", sessionId: "source-id", projectPath: "/demo/ade" });
+  expect(document.querySelector('[aria-label^="Machine: "]')).toBeNull();
 });

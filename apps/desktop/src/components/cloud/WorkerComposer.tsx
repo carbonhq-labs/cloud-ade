@@ -1,7 +1,6 @@
 import { pendingCloudSkills } from "@/hooks/useSkillSync";
 import { useCloudMoves } from "@/lib/threadMoves";
 import { transferScope } from "@/lib/workspaceCloud";
-import { ManageLogins } from "./HostedLogins";
 import ChatInput from "@/components/ChatInput";
 import AgentIcon from "@/components/AgentIcon";
 import { useAttachments } from "@/hooks/useAttachments";
@@ -9,7 +8,7 @@ import { useAnnotations } from "@/hooks/useAnnotations";
 import { useDraft } from "@/hooks/useDraft";
 import { AGENT_NAMES } from "@/lib/model";
 import type { Harness } from "@/types/events";
-import { useEffect, useImperativeHandle, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ArrowUp, Atom, Cloud, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -17,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { invoke, LOCAL } from "@/lib/transport";
 import { readLocalStorage } from "@/hooks/useLocalStorage";
-import { canLaunchOnSize, organize, sizeAllowed, type Checkout, type TaskOptions } from "@/lib/taskOptions";
+import { sizeAllowed } from "@/lib/taskOptions";
 import { CloudSpend, type CloudUsage } from "./CloudSpend";
 import { hasHostedDelivery, loadOverview, openCloudTask, request, type Machine, type Overview, type Workspace } from "@/lib/workspaceCloud";
 import { PrivateProjectSetup } from "./PrivateProjectSetup";
@@ -29,10 +28,6 @@ type Receipt = { requestId: string; action: "create" | "reply"; state: "queued" 
   status: number | null; taskId: string | null; workerOnline?: boolean; login?: unknown };
 const storage = (overview: Overview, workspace: string, id?: string) =>
   `carbon.dispatch.${import.meta.env.VITE_CARBON_CLOUD_URL}.${overview.user.id}.${workspace}.${id ?? "new"}`;
-
-export function hasPendingTask(overview: Overview, workspace: string) {
-  return !!readLocalStorage<Pending | null>(storage(overview, workspace), null);
-}
 
 export function NewWorkerTask({ w, overview, setupOnly, atom }: { w: Workspace; overview: Overview; setupOnly?: boolean; atom?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -60,7 +55,6 @@ export function NewWorkerTask({ w, overview, setupOnly, atom }: { w: Workspace; 
 }
 
 type ComposerProps = {
-  continuation?: { project: string; harness: string; source: { id: string; version: string } };
   spend?: CloudUsage;
   overview: Overview; workspace: string; machine?: Machine; disabled?: boolean; working?: boolean; atom?: boolean;
 };
@@ -128,20 +122,7 @@ function WorkerReply({ machine, draftKey, prompt, send, working, spend }: {
   </div>;
 }
 
-type PrivateSettings = {
-  model?: string; effort?: string; checkouts?: Checkout[]; labels: TaskOptions;
-};
-export type PrivateDispatch = (message: string, settings: PrivateSettings) => Promise<boolean>;
-type Launch = {
-  dispatch: React.RefObject<PrivateDispatch | null>;
-  project: string; size?: string; harness?: string;
-};
-
-export function PrivateLaunch({ overview, workspace, ...launch }: Pick<ComposerProps, "overview" | "workspace"> & Launch) {
-  return <OwnerComposer overview={overview} workspace={workspace} launch={launch} />;
-}
-
-function OwnerComposer({ overview, workspace, continuation, machine, disabled, working, atom, launch, spend }: ComposerProps & { launch?: Launch }) {
+function OwnerComposer({ overview, workspace, machine, disabled, working, atom, spend }: ComposerProps) {
   const key = storage(overview, workspace, atom ? "new-atom" : machine?.id);
   const w = overview.workspaces.find(item => item.id === workspace);
   const projects = w?.projects.filter(p => !p.archived && (!atom || (p.audience === "private" && p.creator === overview.user.id))) ?? [];
@@ -157,8 +138,8 @@ function OwnerComposer({ overview, workspace, continuation, machine, disabled, w
   const [checking, setChecking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const sending = useRef(false);
-  const project = projects.find(p => p.id === (continuation?.project ?? launch?.project ?? machine?.project ?? (selected || projects[0]?.id)));
-  const size = sizes.find(s => s.id === (machine?.size ?? (launch ? launch.size : sizeId)));
+  const project = projects.find(p => p.id === (machine?.project ?? (selected || projects[0]?.id)));
+  const size = sizes.find(s => s.id === (machine?.size ?? sizeId));
   const hosted = !!overview.hosted;
   const routes = atom ? [] : w?.modelSettings?.routes ?? [];
   const choices = [
@@ -168,7 +149,7 @@ function OwnerComposer({ overview, workspace, continuation, machine, disabled, w
       ...(overview.versions.anthropic ? [{ value: "claude_code", label: "Claude Code · Anthropic API key", harness: "claude_code" }] : []),
     ]),
     ...routes.map(r => ({ value: r.pin, label: r.model + " · Cloud", harness: r.harness })),
-  ].filter(c => !(continuation || launch) || c.harness === (continuation ?? launch)?.harness);
+  ];
   const [agent, setAgent] = useState("");
   const connection = choices.find(c => c.value === agent) ?? choices[0];
   const selectedAgent = machine ? machine.modelProvider === "claude_subscription" || machine.modelProvider?.startsWith("route:") ?
@@ -183,20 +164,16 @@ function OwnerComposer({ overview, workspace, continuation, machine, disabled, w
   const resume = hosted && machine?.kind === "atom" && machine.state === "stopped";
   const action = machine ? "reply" : "create";
 
-  const organization = useRef<{ requestId: string; labels: TaskOptions } | null>(null);
-  const completion = useRef<((sent: boolean) => void) | null>(null);
-  function finish(sent: boolean) {
-    completion.current?.(sent);
-    completion.current = null;
-  }
-  useEffect(() => () => finish(false), []);
-
-  function clear(item: Pending, sent = false) {
-    finish(sent);
+  function clear(item: Pending) {
     if (readLocalStorage<Pending | null>(key, null)?.requestId === item.requestId) localStorage.removeItem(key);
     setPending(null);
     setStatus("");
   }
+  const machineId = machine?.id;
+  const settle = useEffectEvent((item: Pending, delivered: boolean) => {
+    clear(item);
+    if (delivered) setPrompt("");
+  });
   useEffect(() => {
     if (!pending || submitting) return;
     let live = true, timer: number;
@@ -221,28 +198,22 @@ function OwnerComposer({ overview, workspace, continuation, machine, disabled, w
           return;
         }
         if (r.state === "failed" || r.state === "expired") {
-          clear(pending);
+          settle(pending, false);
           setError(r.status === 408 ? "Keep Carbon open on the Mac that connected Claude and try again." :
             r.status === 402 || r.status === 403 ? "Access changed. Check your plan and project." :
             r.status === 429 ? "Worker limit reached. Try again later." :
             "Delivery wasn’t confirmed. Check your tasks before sending again.");
           return;
         }
-        if (r.state !== "succeeded" || !r.taskId || (machine && r.taskId !== machine.id)) throw new Error();
+        if (r.state !== "succeeded" || !r.taskId || (machineId && r.taskId !== machineId)) throw new Error();
         const latest = await loadOverview();
         if (!live) return;
         if (latest.user.id !== overview.user.id || !latest.workspaces.find(w => w.id === workspace)?.machines.some(m => m.id === r.taskId)) throw new Error();
-        if (organization.current?.requestId === pending.requestId) {
-          organize(r.taskId, organization.current.labels);
-          organization.current = null;
-        }
-        clear(pending, true);
-        setPrompt("");
-        if (!machine) openCloudTask.emit(r.taskId);
+        settle(pending, true);
+        if (!machineId) openCloudTask.emit(r.taskId);
         else setStatus("Delivered to the worker.");
       } catch {
         if (!live) return;
-        finish(false);
         setStatus("");
         setError(pending.needsMac ? "Can’t connect Claude. Check the receipt on the Mac that saved this login." :
           "Can’t confirm delivery. Check the receipt before sending again.");
@@ -250,10 +221,10 @@ function OwnerComposer({ overview, workspace, continuation, machine, disabled, w
     };
     void check();
     return () => { live = false; clearTimeout(timer); };
-  }, [pending, checking, submitting, action, key, workspace, machine?.id, overview.user.id, hosted]);
+  }, [pending, checking, submitting, action, key, workspace, machineId, overview.user.id, hosted]);
 
-  async function send(queue: boolean, promptOverride = prompt, settings?: PrivateSettings) {
-    if (pending || sending.current || disabled || !project || !size || !promptOverride.trim()) return false;
+  async function send(queue: boolean) {
+    if (pending || sending.current || disabled || !project || !size || !prompt.trim()) return false;
     const existing = readLocalStorage<Pending | null>(key, null);
     if (existing) { setPending(existing); return false; }
     const item = { project: project.id, requestId: crypto.randomUUID() };
@@ -280,7 +251,6 @@ function OwnerComposer({ overview, workspace, continuation, machine, disabled, w
     try {
       const receipt = !machine && claude ? { ...item, needsMac: true } : item;
       localStorage.setItem(key, JSON.stringify(receipt));
-      if (settings) organization.current = { requestId: item.requestId, labels: settings.labels };
       setPending(receipt);
     } catch {
       sending.current = false;
@@ -290,12 +260,11 @@ function OwnerComposer({ overview, workspace, continuation, machine, disabled, w
     }
     setSubmitting(true);
     try {
-      await request(`desktop/${action}`, { ...item, workspace, id: machine?.id, prompt: promptOverride, size: size.id, ...(atom && { kind: "atom" }),
-        move: continuation ? { source: continuation.source, returnToDevice: !!moves.move?.returnToDevice } : moves.move,
+      await request(`desktop/${action}`, { ...item, workspace, id: machine?.id, prompt: prompt, size: size.id, ...(atom && { kind: "atom" }),
+        move: moves.move,
         delivery: machine && (working || queue) ? queue ? "queue" : "steer" : undefined,
         ...((subscription || route) && { agent: selectedAgent }),
-        ...(launch && overview.privateCheckouts && settings?.checkouts && { checkouts: settings.checkouts }),
-        ...(route && !machine ? { model: route.model } : launch && overview.privateModels && settings?.model && { model: settings.model, effort: settings.effort }),
+        ...(route && !machine && { model: route.model }),
         consent: { model, github: overview.versions.github ?? null, weight: size.weight,
           setup: project.setupVersion ?? 0, copy: project.copyVersion ?? null, branch: project.branch ?? "" } });
     } catch (e) {
@@ -309,25 +278,13 @@ function OwnerComposer({ overview, workspace, continuation, machine, disabled, w
   }
 
   const plan = hosted && overview.plans.find(p => p.id === w?.plan);
-  const blocked = launch && (!w?.owner || !hosted || !overview.privateTasks || !overview.macLogins ||
-    project?.creator !== overview.user.id || project.audience !== "private") ? "Choose your own private Cloud project." :
-    launch && !connection ? "Choose a connected agent or connect one here." :
-    launch && !canLaunchOnSize(overview, size) ? "Cloud compute is unavailable." :
-    machine && machine.state !== "running" && !resume ? `Machine ${machine.state}.` :
+  const blocked = machine && machine.state !== "running" && !resume ? `Machine ${machine.state}.` :
     !project || !model || (hosted && !overview.versions.github) ? hosted
       ? "Check your project and connections in Projects & setup." : "Waiting for a sandbox project and test connection." :
     hosted && (!plan || !sizes.length || (machine && !size)) ? "No machine is available for this plan." :
     disabled ? "Waiting for the worker to update this conversation…" : "";
-  useImperativeHandle(launch?.dispatch, () => (message, settings) => {
-    if (blocked || pending || sending.current || completion.current) return Promise.resolve(false);
-    return new Promise<boolean>(resolve => {
-      completion.current = resolve;
-      void send(false, message, settings).then(started => { if (!started) finish(false); }, () => finish(false));
-    });
-  });
-  if (launch && !canLaunchOnSize(overview, size) && !pending && !error && !status) return null;
-  return <div className={launch ? "mb-2 px-2 text-xs text-muted-foreground" : "grid gap-3"}>
-    {!continuation && !pending && !blocked && moves.list.length > 0 && <SelectField size="sm" label="Continue a thread" value={moves.selected || "new"}
+  return <div className="grid gap-3">
+    {!pending && !blocked && moves.list.length > 0 && <SelectField size="sm" label="Continue a thread" value={moves.selected || "new"}
       onChange={moves.select} options={[{ value:"new", label:"New Thread" }, ...moves.list.map(item => ({
         value:item.id, label:"Continue from device · " + new Date(item.date*1000).toLocaleString(),
       }))]} />}
@@ -336,19 +293,12 @@ function OwnerComposer({ overview, workspace, continuation, machine, disabled, w
     {pending ? error && <div className="flex gap-2">
       <Button type="button" size="sm" onClick={() => setChecking(value => !value)}>Check receipt</Button>
       <Button type="button" size="sm" variant="ghost" onClick={() => clear(pending)}>Dismiss receipt</Button>
-    </div> : blocked ? <div className="flex flex-wrap items-center gap-2">
-      <p role="status">{blocked}</p>
-      {launch && (!connection || !overview.versions.github) && <ManageLogins overview={overview} workspace={workspace} />}
-    </div> :
-      launch ? <><div className="flex items-center gap-2">
-        {choices.length > 1 && routes.length ? <SelectField size="sm" label="Cloud model" value={selectedAgent ?? null} onChange={setAgent} options={choices} /> : connection?.label} · {size?.weight}× minutes.</div><p>
-        {" "}{!overview.privateModels && "Model selection unavailable. Uses the agent’s default model. "}{claude && "Keep Carbon open during setup. "}
-        {route ? "Uses the connected model shown above." : subscription ? "Only run trusted projects. Machine code can read your login." : "Anthropic bills API usage separately."}</p></> :
+    </div> : blocked ? <p role="status">{blocked}</p> :
       <div className="grid min-w-0 grid-cols-1 gap-3">
         {!machine && <div className="flex flex-wrap items-center gap-2">
           {hosted && overview.macLogins && <SelectField label="Agent" value={selectedAgent ?? null} onChange={setAgent} options={choices} />}
-          {!continuation && <SelectField label="Project" value={project?.id ?? ""} onChange={setSelected}
-            options={projects.map(p => ({ value: p.id, label: p.name || p.repo || p.id }))} />}
+          <SelectField label="Project" value={project?.id ?? ""} onChange={setSelected}
+            options={projects.map(p => ({ value: p.id, label: p.name || p.repo || p.id }))} />
           <SelectField label="Machine size" value={size?.id ?? null} placeholder="Choose a size" onChange={setSize}
             options={sizes.map(s => ({ value: s.id, label: `${s.cpu} CPU / ${s.ram} GB · ${s.weight}×` }))} />
         </div>}

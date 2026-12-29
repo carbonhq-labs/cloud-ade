@@ -2,21 +2,49 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { atomActivity, RESTING, type AtomActivity } from "@/components/atoms/activity";
 import { applyMove, type AtomMove } from "@/components/atoms/atomOrder";
+import { atomServer, fromServer, mergeInventories, serverMove, type Inventories } from "@/components/atoms/atomServers";
 import type { AtomInventory } from "@/components/atoms/types";
-import { invoke, listen, LOCAL } from "@/lib/transport";
+import { readLocalStorage, writeLocalStorage } from "@/hooks/useLocalStorage";
+import { cloudAnswers, isCloudAtom, useCloudAtoms, wakeCloudThread } from "@/lib/cloudThreads";
+import { deleteCloudAtom } from "@/lib/atomMoves";
+import { serverConnected, useServers } from "@/lib/servers";
+import { invoke, listen, LOCAL, noteSession, serverOfSession, type ServerId } from "@/lib/transport";
 import type { AgentEvent, SessionIndexItem } from "@/types/events";
 
 const timezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-/// Atoms live on This Mac's server. Read once at start, so the sidebar can
-/// leave their chats out, then polled while the page is open.
+/// Other machines' Atoms as last read, so one that is asleep or offline keeps its place.
+const SEEN = "carbon.atoms.seen";
+const ORDER = "carbon.atoms.order";
+export type ActOnAtom = <T>(command: string, args: Record<string, unknown>, server?: ServerId) => Promise<T>;
+
+/// Atoms live on every connected machine and on Cloud. Read once at start, so
+/// the sidebar can leave their chats out, then polled while the page is open.
 ///
 /// `listed` says the sidebar already holds the active list. When it shows the
 /// settled one, the Atoms' chats and tasks are in neither, so the active list
 /// is read here on the same clock and returned as `active`, null until this
 /// stint's first read lands.
 export function useAtoms(open: boolean, listed: boolean) {
-  const [inventory, setInventory] = useState<AtomInventory | null>(null);
+  const servers = useServers();
+  const cloud = useCloudAtoms();
+  // A Cloud thread's machine holds no Atoms and is never asked.
+  const known = servers.filter(s => !s.id.startsWith("cloud-") || cloud.some(a => a.server === s.id));
+  const knownKey = known.map(s => s.id).join("\n");
+  const connectedKey = [LOCAL, ...known.filter(s => s.status === "connected").map(s => s.id)].join("\n");
+  const [seen, setSeen] = useState<Inventories>(() => readLocalStorage<Inventories>(SEEN, {}));
+  const [order, setOrder] = useState(() => readLocalStorage<string[]>(ORDER, []));
+  const inventory = useMemo(() => {
+    // Until This Mac answers there is no list, only a memory of the others'.
+    if (!seen[LOCAL]) return null;
+    const ids = new Set([LOCAL, ...knownKey.split("\n").filter(Boolean)]);
+    const held = Object.fromEntries(Object.entries(seen).filter(([id]) => ids.has(id) || cloud.some(a => a.server === id)));
+    for (const { server, placeholder } of cloud) if (placeholder && !held[server]?.atoms.length) held[server] = { root: "", atoms: [placeholder] };
+    return mergeInventories(held, order);
+  }, [seen, order, knownKey, cloud]);
+  const atomsRef = useRef(inventory?.atoms ?? []);
+  atomsRef.current = inventory?.atoms ?? [];
+  for (const atom of atomsRef.current) noteSession(atom.sessionId, atomServer(atom));
   // A new object each time the sidebar changes side, so a read made while it
   // last showed settled sessions can't stand in for this stint's.
   const stint = useMemo(() => ({ listed }), [listed]);
@@ -35,10 +63,11 @@ export function useAtoms(open: boolean, listed: boolean) {
     if (!ids.size) return;
     // Tool completions can be missed while disconnected. A new connection starts with live_state.
     const reconnect = listen("live_state", ({ server }) => {
-      if (server === LOCAL) setActivity(prev => prev.size ? new Map() : prev);
+      setActivity(prev => [...prev.keys()].some(id => serverOfSession(id) === server)
+        ? new Map([...prev].filter(([id]) => serverOfSession(id) !== server)) : prev);
     });
-    const events = listen<AgentEvent>("agent_event", ({ server, payload: event }) => {
-      if (server !== LOCAL || !ids.has(event.sessionId) || event.subagent) return;
+    const events = listen<AgentEvent>("agent_event", ({ payload: event }) => {
+      if (!ids.has(event.sessionId) || event.subagent) return;
       if (event.payload.type === "delta" && event.payload.delta !== "block_start") return;
       setActivity(prev => {
         const current = prev.get(event.sessionId) ?? RESTING;
@@ -53,25 +82,35 @@ export function useAtoms(open: boolean, listed: boolean) {
   }, [sessionKey]);
   const refresh = useCallback(async () => {
     const read = ++generation.current;
-    try {
-      const next = await invoke<AtomInventory>(
-        "atom_list",
-        { harness: null, timezone: timezone() },
-        LOCAL,
-      );
-      const items = listed
+    const connected = connectedKey.split("\n");
+    // Another machine that does not answer keeps what it last said; This Mac's failure is the page's.
+    const answers = connected.map(async server => {
+      const list = invoke<AtomInventory>("atom_list", { harness: null, timezone: timezone() }, server)
+        .then(answer => fromServer(answer, server));
+      const next = server === LOCAL ? await list : await list.catch(() => null);
+      const items = listed || (server !== LOCAL && !next?.atoms.length)
         ? null
-        : await invoke<SessionIndexItem[]>("list_session_index_items", { archived: false }, LOCAL).catch(() => null);
-      if (generation.current === read && !moving.current) {
-        // Kept when unchanged: each new object re-renders all of App, every 3s.
-        setInventory((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
-        if (items) setRead((prev) => (prev?.stint === stint && JSON.stringify(prev.items) === JSON.stringify(items) ? prev : { stint, items }));
-        setError("");
-      }
-    } catch (e) {
-      if (generation.current === read) setError(String(e));
-    }
-  }, [listed, stint]);
+        : await invoke<SessionIndexItem[]>("list_session_index_items", { archived: false }, server).catch(() => null);
+      return { server, next, items };
+    });
+    // Each lands as it answers, so a slow machine never holds up This Mac's.
+    for (const answer of answers) void answer.then(({ server, next }) => {
+      if (generation.current !== read || moving.current || !next) return;
+      // Kept when unchanged: each new object re-renders all of App, every 3s.
+      setSeen(prev => JSON.stringify(prev[server]) === JSON.stringify(next) ? prev : { ...prev, [server]: next });
+      if (server === LOCAL) setError("");
+    }, e => { if (generation.current === read) setError(String(e)); });
+    const all = await Promise.allSettled(answers);
+    if (generation.current !== read || moving.current || listed) return;
+    const own = all[0].status === "fulfilled" ? all[0].value.items : null;
+    if (!own) return;
+    const items = [...own, ...all.slice(1).flatMap(a => a.status === "fulfilled" ? a.value.items ?? [] : [])];
+    setRead((prev) => (prev?.stint === stint && JSON.stringify(prev.items) === JSON.stringify(items) ? prev : { stint, items }));
+  }, [listed, stint, connectedKey]);
+  useEffect(() => {
+    const { [LOCAL]: _, ...others } = seen;
+    writeLocalStorage(SEEN, others);
+  }, [seen]);
   useEffect(() => {
     let live = true;
     let timer: number;
@@ -89,9 +128,7 @@ export function useAtoms(open: boolean, listed: boolean) {
   // Another client's move or edit, so this one redraws now rather than at its
   // next poll, up to a minute away while the page is closed.
   useEffect(() => {
-    const changed = listen("atoms_changed", ({ server }) => {
-      if (server === LOCAL) void refresh();
-    });
+    const changed = listen("atoms_changed", () => void refresh());
     return () => void changed.then((remove) => remove());
   }, [refresh]);
 
@@ -100,22 +137,49 @@ export function useAtoms(open: boolean, listed: boolean) {
   const move = useCallback(async (next: AtomMove) => {
     moving.current++;
     generation.current++;
-    setInventory((prev) => prev && { ...prev, atoms: [...applyMove(prev.atoms, next)] });
+    const atoms = atomsRef.current;
+    const atom = atoms.find(a => a.id === next.id);
+    const server = atom ? atomServer(atom) : LOCAL;
+    const sent = serverMove(atoms, next);
+    const arranged = applyMove(atoms, next).map(a => a.id);
+    setOrder(arranged);
+    setSeen(prev => prev[server] ? { ...prev, [server]: { ...prev[server], atoms: [...applyMove(prev[server].atoms, sent)] } } : prev);
     try {
-      await invoke("atom_move", next, LOCAL);
+      await invoke("atom_move", sent, server);
+      writeLocalStorage(ORDER, arranged);
     } finally {
       moving.current--;
       void refresh();
     }
   }, [refresh]);
 
-  const act = useCallback(async <T,>(command: string, args: Record<string, unknown>): Promise<T> => {
-    const out = await invoke<T>(command, args, LOCAL);
+  /// Sent to the machine holding the Atom it names, or to `server`.
+  const act = useCallback<ActOnAtom>(async (command, args, server) => {
+    const id = args.atom ?? args.id;
+    const atom = atomsRef.current.find(a => a.id === id);
+    const at = server ?? (atom ? atomServer(atom) : LOCAL);
+    if (isCloudAtom(at)) {
+      // Its machine holds nothing else, so the two go together.
+      if (command === "atom_delete") return await deleteCloudAtom(at) as never;
+      if (!serverConnected(at) || !await cloudAnswers(at)) await wakeCloudThread(at);
+    }
+    const out = await invoke<never>(command, args, at);
     await refresh();
     return out;
   }, [refresh]);
 
-  return { inventory, active: currentRead(read, stint), activity, error, refresh, act, move };
+  const latest = useRef(refresh);
+  latest.current = refresh;
+  const landed = useCallback(async (id: string, server: ServerId) => {
+    for (let i = 0; i < 20; i++) {
+      await latest.current();
+      // The list is read on the render that follows.
+      await new Promise(resolve => setTimeout(resolve, 100 + i * 50));
+      if (atomsRef.current.some(a => a.id === id && atomServer(a) === server)) return;
+    }
+  }, []);
+
+  return { inventory, active: currentRead(read, stint), activity, error, refresh, act, move, landed };
 }
 
 type ActiveRead = { stint: object; items: SessionIndexItem[] };

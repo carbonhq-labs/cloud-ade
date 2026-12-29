@@ -88,7 +88,11 @@ export function skillLibrary(store, secret, workspace, member) {
     let bytes = 0;
     async function flush() {
       if (!batch.length) return;
-      await rpc({ op: "applyMany", changes: batch });
+      const { failed } = await rpc({ op: "applyMany", changes: batch, partial: true }) ?? {};
+      for (const key of Object.keys(failed ?? {})) {
+        if (base[key]) agreed[key] = base[key];
+        else delete agreed[key];
+      }
       batch = [];
       bytes = 0;
     }

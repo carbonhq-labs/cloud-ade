@@ -104,6 +104,7 @@ export async function prepareMove(store, secret, machine, move) {
     const data = await checkpoint(store,secret,workspace,creator,move.source);
     requireThat(data.from === "device" && data.repo === p.repo && data.checkpoint.harness === harness, missing, 409);
     machine.transfer = data.checkpoint;
+    machine.idleTransfer = move.idle === true;
   }
   if (move.returnToDevice) {
     const row = { workspace, member:creator, scope:"return/"+id, version:randomUUID(), catalog:"{}" };

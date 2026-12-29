@@ -52,7 +52,7 @@ async function fixture() {
     if (cmd === "save_hosted_login") return save();
   });
   vi.mocked(loadOverview).mockResolvedValue(overview);
-  await act(() => root.render(<StrictMode><HostedLogins workspace="one" overview={overview} done={() => {}} manage /></StrictMode>));
+  await act(() => root.render(<StrictMode><HostedLogins workspace="one" overview={overview} done={() => {}} /></StrictMode>));
   await click("CodexConnect");
   expect(start).not.toHaveBeenCalled();
   return { start, poll, save };

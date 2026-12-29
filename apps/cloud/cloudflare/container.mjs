@@ -51,7 +51,7 @@ export async function environment({ ROLE, SHARED, BUILD, ROLE_ENV, MAIL_TOKEN, B
       Object.assign(env, { BETA_MODE, BETA_EMAILS });
     } else if (BETA_MODE !== undefined || BETA_EMAILS !== undefined) return null;
     if (worker) {
-      if (settings.CARBON_BOAT_PUBLISH_APPROVE || typeof BOAT_WINDOW !== "string") return null;
+      if (typeof BOAT_WINDOW !== "string") return null;
       try {
         const window = boatWindow(BOAT_WINDOW, name);
         env.BOAT_WINDOW = JSON.stringify(window, Object.keys(window).sort());

@@ -46,7 +46,7 @@ export function taskApi(store, fleet, models, catalog, authSecret, split) {
 
   async function target({ key, w, member, policy }, id, write = false) {
     const m = await fleet.access(w.id, member, id, write);
-    requireThat(m.project === key.project && ["task","atom"].includes(m.kind) &&
+    requireThat(m.project === key.project && (m.kind === "atom" || (m.kind === "task" && key.project)) &&
       !["deleted","deleting"].includes(m.state), unavailable, 403);
     if (key.desktop) requireThat((m.kind === "task" || workflows) && m.creator === member && m.audience === "private" &&
       (!write || m.size === policy.size), unavailable, 403);
@@ -69,7 +69,8 @@ export function taskApi(store, fleet, models, catalog, authSecret, split) {
     const atom = workflows && key.desktop && claim?.job.desktop?.kind === "atom";
     const options = key.desktop && !id && !atom ? taskOptions(policy.harness, claim.job.desktop) : undefined;
     // Omit absent settings so pending requests keep their pre-upgrade fingerprints.
-    const settings = atom ? ["atom"] : options ? [options] : [];
+    const hosted = atom && key.project === null;
+    const settings = hosted ? ["host"] : atom ? ["atom"] : options ? [options] : [];
     const move = claim?.job.desktop?.move;
     if (move) settings.push(move);
     if (policy.checkouts) settings.push(policy.checkouts);
@@ -91,6 +92,8 @@ export function taskApi(store, fleet, models, catalog, authSecret, split) {
         if (claim && !id) await split.capacity(current.w.id);
         if (move && !reserved) await prepareMove(store, authSecret, m, move);
         if (current.policy.checkouts) m.privateCheckouts = current.policy.checkouts;
+        // The app already draws the thread under this id, so the machine opens it under the same one.
+        if (!id && key.desktop && (m.kind === "task" || hosted)) m.requestedSession = requestId;
         if (id) {
           const live = await target(current, id, true);
           requireThat(live.session === m.session && (resuming ? live.state === "stopped" :
@@ -178,10 +181,14 @@ export function taskApi(store, fleet, models, catalog, authSecret, split) {
 
   async function desktopTask(action, workspace, member, session, body) {
     requireThat(split?.chats, unavailable, 404);
-    const { workspace: _, project, id, size, consent, kind, agent, model, effort, checkouts, move, ...data } = body;
+    const { workspace: _, project: named, id, size, consent, kind, agent, model, effort, checkouts, move, ...data } = body;
     requireThat(kind === undefined || (workflows && action === "create" && kind === "atom"), "Invalid machine kind.");
+    // Only an Atom works without a project. The app sends none, or "" when it asks for the machine's address.
+    const project = named || null;
+    requireThat(project || (workflows && (action !== "create" || kind === "atom")), "Check project.");
     requireThat(move === undefined || (catalog.modelSettings && action === "create" && !kind &&
-      typeof move?.returnToDevice === "boolean" && Object.keys(move).every(k => k === "returnToDevice" || k === "source") &&
+      typeof move?.returnToDevice === "boolean" && Object.keys(move).every(k => ["returnToDevice", "source", "idle"].includes(k)) &&
+      (move.idle === undefined || (move.idle === true && move.source !== undefined)) &&
       (move.source === undefined ||
         (typeof move.source?.id === "string" && typeof move.source.version === "string" &&
         uuid.test(move.source.id) && uuid.test(move.source.version) && Object.keys(move.source).length === 2))), "Invalid thread move.");
@@ -195,13 +202,14 @@ export function taskApi(store, fleet, models, catalog, authSecret, split) {
         const input = message(data, reply);
         if (kind === "atom") field(input.prompt, "Atom name");
         const context = await desktop(workspace, member, { session, project, size, consent, agent, model, checkouts, startingTask: !reply && !kind }, true);
-        requireThat(!kind || !routeProvider(agent), "Choose a task for this model.");
+        requireThat(!kind || !project || !routeProvider(agent), "Choose a task for this model.");
         const options = reply ? undefined : taskOptions(context.policy.harness, { model, effort, agent });
         return enqueue(context, id, input, { session, project, size, consent: context.policy.consent, kind, agent, ...options, move, checkouts: context.policy.checkouts });
       }
       const { w, key } = await desktop(workspace, member, { session, project }, false, true);
       if (action === "read") {
         const m = await target({ w, member, key }, id);
+        if (body.connect === true) return { state: m.state, address: await split.chats.address(m) };
         return split.chats.read(m, body.usageOnly === true);
       }
       requireThat(action === "receipt" && typeof data.requestId === "string" && uuid.test(data.requestId), "Unknown request.", 404);

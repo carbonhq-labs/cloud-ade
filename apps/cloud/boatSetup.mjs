@@ -12,7 +12,11 @@ const gitScript = String.raw`
   url=http://127.0.0.1:7412/repo.git
   branch=$2
   path="$HOME/$4"
-  if test -n "$5"; then
+  direct=$8
+  if test -n "$direct"; then
+    url="https://github.com/$1.git"
+    if test -n "$5"; then key=$(cat "$5"); rm "$5"; fi
+  elif test -n "$5"; then
     key=$(cat "$5")
     rm "$5"
     for n in $(seq 1 40); do
@@ -24,7 +28,10 @@ const gitScript = String.raw`
     key=$6
   fi
   auth() {
-    HEADER="Authorization: Bearer $key" git --config-env=http.extraHeader=HEADER -c core.hooksPath=/dev/null "$@"
+    if test -n "$direct" && test -z "$key"; then git -c core.hooksPath=/dev/null "$@"; return; fi
+    if test -n "$direct"; then HEADER="Authorization: Basic $(printf 'x-access-token:%s' "$key" | base64 | tr -d '\n')"
+    else HEADER="Authorization: Bearer $key"; fi
+    HEADER="$HEADER" git --config-env=http.extraHeader=HEADER -c core.hooksPath=/dev/null "$@"
   }
   if test -n "$branch"; then git check-ref-format "refs/heads/$branch"; fi
   if test "$3" = restore; then
@@ -44,6 +51,7 @@ const gitScript = String.raw`
     cd "$path"
     if test -n "$branch"; then git -c core.hooksPath=/dev/null checkout -q -B "$branch" "refs/remotes/origin/$branch"; fi
   fi
+  if test -n "$7"; then git cat-file -e "$7^{commit}" 2>/dev/null || auth fetch -q --no-tags "$url" "$7" || true; fi
   git remote set-url origin "https://github.com/$1.git"
   git symbolic-ref HEAD
   git rev-parse --verify HEAD^{commit}
@@ -58,9 +66,9 @@ export async function checkout(boat, vm, m, repo, gateway, path = "project") {
   let raw;
   try {
     raw = await boat("exec", vm, "--timeout", "120", "--json", "--", "sh", "-ec", gitScript,
-      "carbon", repo, m.branch ?? "", m.config?.restore ? "restore" : "fresh", path, gateway.file ?? "", gateway.token ?? "");
+      "carbon", repo, m.branch ?? "", m.config?.restore ? "restore" : "fresh", path, gateway.file ?? "", gateway.token ?? "", m.head ?? "", ...gateway.direct ? ["direct"] : []);
   } finally { gateway.finishClone(); }
-  if (!m.onCheckout && !gateway.file) return;
+  if (!m.onCheckout && !gateway.file && !gateway.direct) return;
   const match = /^refs\/heads\/([^\s\x00-\x1f]{1,240})\n([a-f0-9]{40})(?:\n(moved|dependencies))?\n?$/.exec(JSON.parse(raw).stdout);
   requireThat(match && (!m.branch || match[1] === m.branch), "Couldn’t identify the task’s pushed branch.", 502);
   const info = { base: match[1], baseSha: match[2] };
@@ -68,7 +76,7 @@ export async function checkout(boat, vm, m, repo, gateway, path = "project") {
   return { info, moved: match[3] };
 }
 
-export function boatSetup(boat, vm, m, { upload, openTunnel, forward, github, checkpoint, deadline }) {
+export function boatSetup(boat, vm, m, { upload, openTunnel, forward, github, login, checkpoint, deadline }) {
   const config = m.config;
   const repos = config.repositories;
   const baking = config.build === "bake";
@@ -91,7 +99,9 @@ export function boatSetup(boat, vm, m, { upload, openTunnel, forward, github, ch
       if (interrupted) throw interrupted;
       await config.log?.(`${label}: passed (${Date.now() - start} ms)`);
       return result;
-    } catch {
+    } catch (error) {
+      // Our own refusals name no command output or credential, so the cause is safe to keep.
+      if (error instanceof Refusal) console.error(`Machine setup failed at ${label.split(" ")[0]}: ${error.message}`);
       await config.log?.(`${label}: failed (${Date.now() - start} ms)`);
       throw interrupted ?? new Refusal(502, `Cloud setup failed: ${label}. Check the configuration and timeout.`);
     } finally {
@@ -108,6 +118,16 @@ export function boatSetup(boat, vm, m, { upload, openTunnel, forward, github, ch
       return dir + ".file";
     } finally { await exec("rmdir", dir); }
   }
+  /** A public repository needs no login, so the machine fetches it from GitHub itself, several times faster than through us. */
+  async function isPublic(repo, credential) {
+    const key = await credential(repo);
+    try {
+      const answer = await forward("https://api.github.com/repos/" + repo, { method: "GET", redirect: "error", signal: AbortSignal.timeout(5000),
+        headers: { accept: "application/vnd.github+json", "user-agent": "carbon-cloud", ...key && { authorization: "Bearer " + key } } });
+      const found = answer.ok && await answer.json();
+      return found.private === false && found.full_name?.toLowerCase() === repo.toLowerCase();
+    } catch { return false; }
+  }
   async function clone(recipe, i) {
     const credential = m.privateCheckouts ? async repo => {
       const expected = m.privateCheckouts[i];
@@ -116,6 +136,18 @@ export function boatSetup(boat, vm, m, { upload, openTunnel, forward, github, ch
       requireThat(key, "Reconnect GitHub.", 403);
       return key;
     } : github;
+    const target = { head: i ? undefined : m.transfer?.head, branch: (!i && !config.build && m.branch) || recipe.branch, config: { restore: config.restore && !recipe.lazy } };
+    const verified = result => {
+      requireThat(!baking || result.info.baseSha === config.heads?.[recipe.repo], "Snapshot source changed.", 409);
+      return result;
+    };
+    const key = m.kind !== "review" && await login?.() ? await credential(recipe.repo) : null;
+    if (key || m.kind !== "review" && await isPublic(recipe.repo, credential)) {
+      // GitHub can turn away a machine's shared address, which our own route is not subject to.
+      const result = await checkout(boat, vm, target, recipe.repo, { direct: true, file: key && await put(key), finishClone() {} }, pathFor(recipe, i))
+        .catch(() => { if (interrupted) throw interrupted; });
+      if (result) return verified(result);
+    }
     const gateway = await proxy(null, deadline(), forward, null, { repo: recipe.repo, credential });
     let tunnel;
     try {
@@ -124,12 +156,7 @@ export function boatSetup(boat, vm, m, { upload, openTunnel, forward, github, ch
       if (m.kind === "review") {
         return await reviewCheckout(boat, vm, m.reviewSource, { file, finishClone: gateway.finishClone });
       }
-      const branch = (!i && !config.build && m.branch) || recipe.branch;
-      const restore = config.restore && !recipe.lazy;
-      const result = await checkout(boat, vm, { branch, config: { restore } }, recipe.repo,
-        { file, finishClone: gateway.finishClone }, pathFor(recipe, i));
-      requireThat(!baking || result.info.baseSha === config.heads?.[recipe.repo], "Snapshot source changed.", 409);
-      return result;
+      return verified(await checkout(boat, vm, target, recipe.repo, { file, finishClone: gateway.finishClone }, pathFor(recipe, i)));
     } finally {
       gateway.close();
       if (tunnel?.kill() && tunnel.exitCode === null && tunnel.once) {

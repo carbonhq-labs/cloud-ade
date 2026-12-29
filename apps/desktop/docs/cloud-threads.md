@@ -1,0 +1,16 @@
+# Cloud threads
+
+A reader's own thread on Carbon Cloud is an ordinary thread whose server is a machine Carbon runs. [cloudThreads.ts](../src/lib/cloudThreads.ts) is all that differs, with [thread.rs](../src-tauri/src/cloud/hosted/thread.rs) reaching the machine. Composer, project, Cloud, thread: no other screen.
+
+- **The agent works as it does on a Mac.** `send_msg` runs with `useWorktree`, so each thread has its own worktree and branch, and `carbon.json` setup runs there. A project with setup scripts or startup servers of its own keeps `~/project`, on a branch `carbon/<id>`, since those already ran there (`ownWorktree` in `apps/cloud/carbon.mjs`).
+- **`git` and `gh` use the owner's saved GitHub login**, asked of Carbon on every use through the machine's gateway (`githubGuest.mjs`). It is never kept on the machine. `githubLogin` in `machines.mjs` refuses it for reviews, workspace-visible machines and anything handed to a teammate, since whoever can prompt the agent can use the login.
+- **A machine asleep still reads as connected** for up to 45 seconds, since it drops its socket silently. A message sent then was lost. So a send to a quiet thread asks `cloudAnswers` first, and a wake always opens a new connection (`wake_server` with `fresh`).
+- **A machine on its way to sleep still answers**, and cuts the reply short. `cloudAnswers` reads the account as well, and `wakeCloudThread` waits for the stop before it resumes.
+- **A sleeping machine is no error.** `machineGone` names the failures that only mean that. The pull request panel keeps its last answer instead of drawing them.
+- **Moving a thread to Cloud shows in the chat, never in a dialog** ([cloudHandoff.ts](../src/lib/cloudHandoff.ts), drawn by [CloudHandoff.tsx](../src/components/chat/CloudHandoff.tsx)). Picking Cloud in the machine menu saves the thread, starts its machine and opens the new Cloud thread. The thread stays as it was where it ran. A reader who has gone elsewhere is not pulled back: the first thread then offers **Open**.
+- **A moved thread sends no prompt** (`move.idle`). The machine waits for its owner's next message, so nothing is said on their behalf.
+- **A moved thread starts from its own commit, which GitHub must have.** `managed_capture` with `pushed` refuses a commit no remote holds, before a machine is paid for. The machine then checks that commit out on `carbon/<id>` rather than in a worktree, since the uncommitted changes go on top of it.
+- **What travels is what was said and what was changed**: messages without tool rows, and up to 200 KB of uncommitted changes in 100 files, with no dotfiles.
+- **A missing local agent only offers Cloud.** Starting a machine uses the plan's minutes, so the reader presses the button.
+- **A thread moves in every direction.** From This Mac or a connected machine to Cloud, `managed_capture` runs on the machine holding the thread. From Cloud to a machine, or between machines, it is an ordinary continuation into a linked checkout, and `moveConversation` wakes a sleeping Cloud machine before reading it.
+- **An Atom's Cloud machine is not a thread's.** It carries no project, and the sessions its Atom starts live on it. Deleting one of those deletes the session alone (`isMachinesThread`). See *Machines* in [atoms.md](atoms.md).

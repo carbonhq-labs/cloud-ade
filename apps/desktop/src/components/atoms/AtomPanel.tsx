@@ -24,7 +24,9 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input, inputClassName } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { Switch } from "@/components/ui/switch";
+import { machineGone } from "@/lib/cloudThreads";
 import { invoke, LOCAL } from "@/lib/transport";
+import { atomServer } from "./atomServers";
 import { cn } from "@/lib/utils";
 import { OPENS_TAB } from "@/lib/newTabIntent";
 import { BOARD_FOLLOW_MODES } from "./newAtomFollows";
@@ -466,14 +468,15 @@ function Memory({ atom, filter, alphabetical, visible }: { atom: Atom; filter: s
   const [files, setFiles] = useState<MemoryFile[] | null>(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  const server = atomServer(atom);
   const load = useCallback(async () => {
     try {
-      setFiles(await invoke<MemoryFile[]>("atom_memory", { id: atom.id }, LOCAL));
+      setFiles(await invoke<MemoryFile[]>("atom_memory", { id: atom.id }, server));
       setError("");
     } catch (e) {
-      setError(String(e));
+      setError(machineGone(server, e) ? "Its memory shows once the Atom is awake. Send it a message to wake it." : String(e));
     }
-  }, [atom.id]);
+  }, [atom.id, server]);
   useEffect(() => {
     if (!visible) return;
     void load();
@@ -481,7 +484,7 @@ function Memory({ atom, filter, alphabetical, visible }: { atom: Atom; filter: s
     return () => window.clearInterval(timer);
   }, [load, visible]);
   const write = async (path: string, text: string | null, expected: string | null) => {
-    await invoke("atom_write_memory", { id: atom.id, path, text, expected }, LOCAL);
+    await invoke("atom_write_memory", { id: atom.id, path, text, expected }, server);
     await load();
   };
   const matches = files?.filter(f => (memoryLabel(f.path) + " " + f.path + " " + (f.text ?? "")).toLocaleLowerCase().includes(filter));
@@ -490,9 +493,9 @@ function Memory({ atom, filter, alphabetical, visible }: { atom: Atom; filter: s
     <div className="grid grid-cols-1 gap-2">
       <div className="flex items-center justify-between px-1">
         <h3 className="atom-section-label" title="Memory">Memory</h3>
-        <Button variant="ghost" size="icon-sm" aria-label="Show folder" onClick={() => void revealItemInDir(atom.folder + "/AGENTS.md")}>
+        {atomServer(atom) === LOCAL && <Button variant="ghost" size="icon-sm" aria-label="Show folder" onClick={() => void revealItemInDir(atom.folder + "/AGENTS.md")}>
           <FolderOpen />
-        </Button>
+        </Button>}
       </div>
       {error && <p role="alert" className="px-1 text-ui text-destructive">{error}</p>}
       {matches?.length === 0 && <p className="atom-panel-empty">{filter ? "No matching memory." : "No saved memory yet."}</p>}

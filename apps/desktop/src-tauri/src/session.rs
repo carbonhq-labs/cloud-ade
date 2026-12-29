@@ -1514,6 +1514,10 @@ impl SessionManager {
             bail!("the delegated task is being canceled; wait for cleanup before sending new work");
         }
 
+        if crate::atoms::transfer::moving(session_id).await {
+            bail!("This Atom is moving to another machine. Send again when it is ready.");
+        }
+
         // A child that exited on its own still sits in the slot, and writing to
         // it fails. Dropped here, so this send resumes it like any idle session.
         if slot_guard
@@ -1980,6 +1984,9 @@ impl SessionManager {
         let slot = self.slot(&receipt.session_id).await;
         let _guard = slot.lock().await;
         get_session_index_item(&receipt.session_id).await?.context("the recipient no longer exists")?;
+        if crate::atoms::transfer::moving(&receipt.session_id).await {
+            bail!("that Atom is moving to another machine; read ../roster.md or ask the user where it went");
+        }
         let _fence = crate::orchestration::tasks::acceptance(&receipt.session_id, &receipt.operation_id).await?;
         crate::orchestration::inbox::accept(receipt, prompt, sender).await
     }

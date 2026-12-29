@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronRight, Cloud, Copy, Ellipsis, Lock, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, Copy, Ellipsis, Lock, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import GitHubIcon from "@/components/GitHubIcon";
 import ProfileIcon from "@/components/ProfileIcon";
-import { ManageLogins } from "@/components/cloud/HostedLogins";
-import { PrivateProjectSetup } from "@/components/cloud/PrivateProjectSetup";
 import { panels, ProjectEnvironment, type Panel } from "@/components/cloud/ProjectEnvironment";
 import NewProjectDialog from "@/components/composer/NewProjectDialog";
 import EditProjectDialog, { type ProjectEdit } from "@/components/sidebar/EditProjectDialog";
@@ -14,10 +12,10 @@ import { Input } from "@/components/ui/input";
 import type { DeletedProject } from "@/hooks/useDeletedProjects";
 import { relativeTime } from "@/lib/format";
 import { projectAppearance, projectMark, type ProjectAppearance, type ProjectMark } from "@/lib/projectAppearance";
-import { machinesOf, remoteOf, sharedProject, type MachineProject } from "@/lib/projectMachines";
+import { machinesOf, sharedProject, type MachineProject } from "@/lib/projectMachines";
 import { serverName } from "@/lib/servers";
 import { LOCAL, readablePath, serverOfPath, type ServerId } from "@/lib/transport";
-import { external, loadOverview, nativeMac, request, useCloudAccount, type Project as CloudProject, type ProjectSetup } from "@/lib/workspaceCloud";
+import { external, loadOverview, request, useCloudAccount, type Project as CloudProject, type ProjectSetup } from "@/lib/workspaceCloud";
 import type { Project } from "@/types/events";
 import { drawer } from "./ConnectionCard";
 import ProjectAppearancePicker from "./ProjectAppearancePicker";
@@ -45,14 +43,12 @@ export default function ProjectsSettings(props: Props) {
 function Projects({ overview, w, projects: attached = noProjects, projectSetup, actions }: Props & Pick<ReturnType<typeof useCloudAccount>, "overview" | "w">) {
   const classic = overview && !overview.hosted && !overview.sandbox && w?.plan;
   const hosted = overview?.hosted && overview.privateTasks && w?.owner && w.plan;
-  const canSetup = hosted && nativeMac && overview.macLogins && overview.hosted?.setup;
   const [search, setSearch] = useState("");
   const [descending, setDescending] = useState(true);
   const [creating, setCreating] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [editing, setEditing] = useState<MachineProject | null>(null);
   const [removing, setRemoving] = useState<ProjectRow>();
-  const [setup, setSetup] = useState<string | undefined>(projectSetup && (projectSetup.repo ?? ""));
   const [workspaceOpen, setWorkspaceOpen] = useState(!!projectSetup);
   const [panel, setPanel] = useState<{ project: CloudProject; panel: Panel }>();
   const [notice, setNotice] = useState("");
@@ -108,10 +104,8 @@ function Projects({ overview, w, projects: attached = noProjects, projectSetup, 
         <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input className="pl-8" aria-label="Search projects" placeholder="Search projects" value={search} onChange={e => setSearch(e.target.value)} />
       </div>
-      <Button data-setting="New project" variant="outline" className="h-8 text-ui" disabled={!actions && !canSetup} onClick={() => {
-        setNotice(""); setError("");
-        if (actions) { setHidden(false); setCreating(true); }
-        else setSetup("");
+      <Button data-setting="New project" variant="outline" className="h-8 text-ui" disabled={!actions} onClick={() => {
+        setNotice(""); setError(""); setHidden(false); setCreating(true);
       }}><Plus />New project</Button>
     </div>
     {notice && <p role="status" className="mb-2 text-muted-foreground">{notice}</p>}
@@ -128,7 +122,6 @@ function Projects({ overview, w, projects: attached = noProjects, projectSetup, 
       const { name, local, cloud: project, repositories, snapshot } = row;
       const repos = repositories.join(", ") || "No repositories";
       const version = project?.setupVersion;
-      const slug = local && remoteOf(local);
       const edit = () => { if (local) setEditing(sharedProject(local)); };
       const configure = () => {
         if (local) edit();
@@ -165,8 +158,6 @@ function Projects({ overview, w, projects: attached = noProjects, projectSetup, 
               onSelect={() => void run(() => external("https://github.com/" + repo))}>
               <GitHubIcon /><span className="truncate">Open {repo}</span>
             </DropdownMenuItem>)}
-            {canSetup && !project && slug?.startsWith("github.com/") &&
-              <DropdownMenuItem onSelect={() => setSetup(slug.slice(11))}><Cloud />Set up in Cloud</DropdownMenuItem>}
             {project && (Object.keys(panels) as Panel[]).map(key => {
               const { label, icon: Icon } = panels[key];
               return <DropdownMenuItem key={key} disabled={!classic} onSelect={() => setPanel({ project, panel: key })}><Icon />{label}</DropdownMenuItem>;
@@ -194,13 +185,9 @@ function Projects({ overview, w, projects: attached = noProjects, projectSetup, 
       <GitHubIcon className="size-3.5 shrink-0" />Don’t see a repository? Manage the GitHub installation
       <ChevronRight className="ml-auto size-3.5 shrink-0" />
     </button>
-    <div className="mt-3 flex flex-wrap items-center justify-end gap-2 text-muted-foreground empty:hidden">
-      {classic && <Button variant="ghost" size="sm" data-setting="Issue sources" onClick={() => setWorkspaceOpen(true)}>Workspace projects</Button>}
-      {canSetup && overview && w && <>
-        <Button variant="ghost" size="sm" onClick={() => setSetup("")}>Set up in Cloud</Button>
-        <ManageLogins overview={overview} workspace={w.id} />
-      </>}
-    </div>
+    {classic && <div className="mt-3 flex justify-end text-muted-foreground">
+      <Button variant="ghost" size="sm" data-setting="Issue sources" onClick={() => setWorkspaceOpen(true)}>Workspace projects</Button>
+    </div>}
     {creating && actions && <NewProjectDialog initialQuery={search.trim()} initialServer={LOCAL}
       hidden={hidden} setHidden={setHidden} projects={attached.flatMap(machinesOf)}
       onClose={() => setCreating(false)} onAttached={(server, list) => { setSearch(""); setDescending(true); actions.onAttached(server, list); }} />}
@@ -227,14 +214,6 @@ function Projects({ overview, w, projects: attached = noProjects, projectSetup, 
     </Dialog>}
     {classic && w && overview && panel && <ProjectEnvironment {...panel} w={w} overview={overview} owner={panel.project.creator === overview.user.id}
       workspace={w.id} simulated={overview.local} close={() => setPanel(undefined)} />}
-    {canSetup && w && overview && setup !== undefined && <Dialog open onOpenChange={() => setSetup(undefined)}>
-      <DialogContent className={`${drawer} content-start`}>
-        <DialogTitle>Set up in Cloud</DialogTitle>
-        <DialogDescription>Set up a private repository in {w.name}.</DialogDescription>
-        <PrivateProjectSetup overview={overview} workspace={w.id} initialRepo={setup}
-          onCreated={repo => { setSearch(""); setNotice(`${repo} added to ${w.name}.`); setSetup(undefined); }} />
-      </DialogContent>
-    </Dialog>}
   </div>;
 }
 

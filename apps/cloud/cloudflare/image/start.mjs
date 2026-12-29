@@ -97,6 +97,7 @@ async function start() {
     betaEmails: BETA_EMAILS,
     mail: MAIL_TOKEN ? sendmail(MAIL_TOKEN) : undefined,
     automationEvents: false,
+    codeReviews: false,
     listen(server) {
       edge(server, env, INSTANCE, build);
       server.listen(8080, "0.0.0.0");

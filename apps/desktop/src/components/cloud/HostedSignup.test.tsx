@@ -263,7 +263,7 @@ it("reuses saved credentials from project setup and abandons an outstanding tick
   expect(document.body.textContent).toContain("Start task");
 });
 
-it("keeps the hosted sidebar for conversations and restores pending delivery from the account", async () => {
+it("keeps the hosted sidebar for conversations and starts tasks from the composer alone", async () => {
   const { state, catalog, calls } = fixture();
   Object.assign(state, { connected: true, name: "Studio", paid: true, project: true, task: true });
   Object.assign(catalog, { macLogins: true });
@@ -278,8 +278,6 @@ it("keeps the hosted sidebar for conversations and restores pending delivery fro
   localStorage.setItem("carbon.dispatch.https://cloud.example.test.sam.team.new", JSON.stringify({ project: "repo", requestId: "pending" }));
   await act(async () => { await loadOverview(); });
   expect(rows.textContent).toBe("Inspect");
-  await click("Check task delivery");
-  expect(calls.find(c => c.path === "/desktop/receipt")?.data).toEqual({ workspace: "team", project: "repo", requestId: "pending" });
+  expect(document.body.textContent).not.toMatch(/New private task|Check task delivery/);
   expect(calls.some(c => c.path === "/desktop/create")).toBe(false);
-  expect(document.body.textContent).toContain("Ready to go");
 });

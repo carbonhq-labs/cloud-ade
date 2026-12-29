@@ -17,6 +17,7 @@ import { betaInvites, onboarding } from "./splitOnboarding.mjs";
 import { hostedMembers } from "./splitMembers.mjs";
 import { modelCatalog } from "./modelSettings.mjs";
 import { setupTicket } from "./splitSetup.mjs";
+import { requireReviews } from "./reviews.mjs";
 import { workflowApi } from "./splitWorkflows.mjs";
 import { joinByDomain } from "./domains.mjs";
 
@@ -80,7 +81,8 @@ export async function hostedApi(config) {
   }
   const api = taskApi(store, { access }, models, { ...catalog, availableSizes, privateCheckouts: hosted && !loginOnly }, config.identitySecret, app);
   const workflows = !loginOnly && app.workflowSecret && await workflowApi(app, models, catalog, config.url);
-  if (workflows) Object.assign(catalog, { workflows: true, automationEvents: config.automationEvents !== false, checkoutReviews: true });
+  if (workflows) Object.assign(catalog, { workflows: true, automationEvents: config.automationEvents !== false,
+    codeReviews: config.codeReviews === true, checkoutReviews: true });
   async function capabilities() {
     if (loginOnly || !app.team) return catalog;
     const active = await store.one("SELECT publishing FROM split_runtime WHERE id=1 AND expires>? AND available_sizes IS NOT NULL", now());
@@ -230,6 +232,7 @@ export async function hostedApi(config) {
         if (!catalog.automationEvents && body.action === "scheduleCreate") {
           requireThat(["manual", "interval"].includes(body.data?.trigger?.type), "External automation events are disabled.", 403);
         }
+        if (["reviewSettings", "reviewRules"].includes(body.action)) requireReviews(catalog);
         const receipt = await workflows.request(workflow[1], id, session.session.id, body);
         return json(receipt, ["queued","claimed"].includes(receipt.state) ? 202 : 200);
       }

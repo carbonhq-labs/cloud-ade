@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { channel } from "@/lib/channel";
 import { remoteServers, useServers } from "@/lib/servers";
 import { invoke, LOCAL } from "@/lib/transport";
-import { serverSkills, syncPair, type SkillPeer } from "@/lib/skillSync";
+import { serverSkills, skippedSkills, syncPair, type SkillPeer } from "@/lib/skillSync";
 import { request, useCloudAccount } from "@/lib/workspaceCloud";
 import { readLocalStorage, writeLocalStorage } from "./useLocalStorage";
 
@@ -57,10 +57,10 @@ export function useSkillSync() {
       async function pair(id: string, label: string, peer: SkillPeer) {
         const key = "carbon.skills.base." + id;
         try {
-          const { pulled, errors: skipped } = await syncPair(local, peer, readLocalStorage(key, {}),
+          const { pulled, errors: skipped, tooLarge } = await syncPair(local, peer, readLocalStorage(key, {}),
             versions => writeLocalStorage(key, versions), active);
           if (pulled) skillsChanged.emit();
-          if (skipped.length) errors.push(`${label} skipped ${skipped.join(", ")}`);
+          if (skipped.length) errors.push(skippedSkills(label, skipped, tooLarge));
         } catch (error) {
           errors.push(`${label} — ${String(error)}`);
         }

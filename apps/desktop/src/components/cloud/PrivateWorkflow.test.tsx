@@ -49,7 +49,7 @@ function fixture() {
   const w = { id: "team", name: "Studio", plan: "plus", owner: true, reserved: 0, members: [user],
     machines: [atom, { ...atom, id: "other", name: "Other", creator: "guest" }, { ...atom, id: "shared", name: "Shared", audience: "workspace" }],
     projects: [{ id: "app", repo: "sam/app", creator: user.id, audience: "private", branch: "trunk", setupVersion: 3 }] } as cloud.Workspace;
-  const overview: cloud.Overview = { user, workspaces: [w], hosted: { setup: true, checkout: true, enrollment: true }, privateTasks: true, workflows: true, compute: false,
+  const overview: cloud.Overview = { user, workspaces: [w], hosted: { setup: true, checkout: true, enrollment: true }, privateTasks: true, workflows: true, codeReviews: true, compute: false,
     sizes: [{ id: "small", weight: 2, cpu: 2, ram: 8 }], plans: [{ id: "plus", name: "Plus", minutes: 30000, dollars: 20 }],
     local: false, demo: false, providers: [], connections: ["anthropic", "github"], agents: { claude_code: ["anthropic"] },
     versions: { anthropic: consent.model, github: consent.github } };
@@ -237,6 +237,14 @@ it("only exposes the signed webhook secret in the delivery dialog when advertise
   expect(JSON.stringify(stored.mock.calls)).not.toContain("fixture-signing-secret");
   await click("Done");
   expect(document.querySelector('[aria-label="Signing secret"]')).toBeNull();
+});
+
+it("offers no private reviews while Cloud has them off", async () => {
+  const { overview, render } = fixture();
+  overview.codeReviews = false;
+  await render();
+  expect(button("Automations")).toBeDefined();
+  expect(button("Private reviews")).toBeUndefined();
 });
 
 it("sends only a versioned private review policy, supports manual review and triage, and turns it off", async () => {

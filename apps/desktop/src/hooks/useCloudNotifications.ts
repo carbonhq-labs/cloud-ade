@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { dismissNotice, pushNotice } from "@/hooks/useNotices";
+import { cloudSession } from "@/lib/cloudThreads";
 import { isWindowFocused } from "@/lib/focus";
 import { notifyOS } from "@/lib/notify";
 import { openCloudUpdate, updateMachine } from "@/lib/openCloudUpdate";
@@ -45,7 +46,9 @@ export function useCloudNotifications(navGen: RefObject<number>, visibleTask?: s
     if (!prefs.remote || !(focused ? prefs.inApp : prefs.desktop)) return;
     const fresh = feed.latest.filter(item =>
       item.id > cursor && item.unread && item.alert && (item.alert === "asking" ? prefs.asking : prefs.completed)
-      && (!focused || item.machine !== visibleTask) && updateMachine(w, item));
+      && (!focused || item.machine !== visibleTask) && updateMachine(w, item)
+      // The reader's own thread is an ordinary one, which gives its own notice.
+      && !cloudSession(item.machine));
     const item = fresh[0];
     if (!item) return;
     const kind = item.alert === "asking" ? "asking" : "completed";

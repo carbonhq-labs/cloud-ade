@@ -1,4 +1,4 @@
-import { Fragment, useState, type PointerEvent, type ReactNode } from "react";
+import { Fragment, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { contribution, type Report } from "./report";
 
@@ -58,11 +58,11 @@ function MetricCell({ name, note, now, last, values, unit }: Metric) {
   </div>;
 }
 
-export function Summary({ report: { current: c, last: l, bins } }: { report: Report }) {
-  return <section className="activity-summary settings-card" aria-label="Period comparison">
+export function Summary({ report: { current: c, last: l, bins }, reviews }: { report: Report; reviews: boolean }) {
+  return <section className="activity-summary settings-card" style={{ "--metrics": reviews ? 6 : 5 } as CSSProperties} aria-label="Period comparison">
     <MetricCell name="Carbon contribution" note="Share of merged pull requests linked to Carbon sessions, deliveries or reviews."
       now={contribution(c)} last={contribution(l)} unit="%" values={bins.map(b => contribution(b) ?? 0)} />
-    <MetricCell name="Issues detected" note="Distinct findings last seen in Carbon code reviews during this period." now={c.issues} last={l.issues} />
+    {reviews && <MetricCell name="Issues detected" note="Distinct findings last seen in Carbon code reviews during this period." now={c.issues} last={l.issues} />}
     <MetricCell name="PRs contributed to" note="Distinct pull requests linked to Carbon branches, reviews or deliveries."
       now={c.pulls.size} last={l.pulls.size} />
     <MetricCell name="PRs merged" note="Pull requests merged with Carbon contributions." now={c.merged} last={l.merged} values={bins.map(b => b.merged)} />

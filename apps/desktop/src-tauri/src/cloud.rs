@@ -5,7 +5,7 @@ use std::process::Stdio;
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::process::{Child, Command};
+use tokio::process::Command;
 use tokio::sync::oneshot;
 use tokio::time::{sleep, timeout};
 use uuid::Uuid;
@@ -366,11 +366,45 @@ pub(crate) async fn resume(machine: &str) -> Result<(), String> {
 pub(crate) struct Forward {
     pub url: String,
     pub token: String,
-    _child: Child,
+    /// What carries it, which ends when this is dropped.
+    _keep: Box<dyn std::any::Any + Send>,
+}
+
+/// Why a machine has no address right now.
+pub(crate) enum Refused {
+    /// Trying again changes nothing until the reader does something.
+    Stop(String),
+    /// It may answer in a moment.
+    Retry(String),
+}
+
+impl From<String> for Refused {
+    fn from(message: String) -> Self {
+        Refused::Stop(message)
+    }
+}
+
+/// How a hosted thread's address starts, after `cloud://`.
+const HOSTED: &str = "hosted/";
+
+/// `None` for a machine this app started with the reader's own Boat login.
+pub(crate) fn hosted_thread(url: &str) -> Option<&str> {
+    url.strip_prefix("cloud://")?.strip_prefix(HOSTED)
+}
+
+/// Opens whatever `cloud://` address a server carries.
+pub(crate) async fn forward(machine: &str) -> Result<Forward, Refused> {
+    match machine.strip_prefix(HOSTED) {
+        #[cfg(target_os = "macos")]
+        Some(thread) => hosted::thread::open(thread).await,
+        #[cfg(not(target_os = "macos"))]
+        Some(_) => Err(Refused::Stop(CONNECT.into())),
+        None => Ok(forward_boat(machine).await?),
+    }
 }
 
 /// Listing first keeps reconnects and app launches from waking a stopped machine.
-pub(crate) async fn forward(machine: &str) -> Result<Forward, String> {
+async fn forward_boat(machine: &str) -> Result<Forward, String> {
     if !running(machine).await? {
         return Err("Resume Cloud to continue this task.".into());
     }
@@ -419,7 +453,7 @@ pub(crate) async fn forward(machine: &str) -> Result<Forward, String> {
             return Ok(Forward {
                 url: format!("ws://{addr}"),
                 token,
-                _child: child,
+                _keep: Box::new(child),
             });
         }
     }

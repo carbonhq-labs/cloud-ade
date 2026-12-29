@@ -1,12 +1,12 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { writeFile, mkdir, mkdtemp, copyFile, chmod, readFile, rm, symlink } from "node:fs/promises";
+import { writeFile, mkdir, mkdtemp, copyFile, chmod, readFile, realpath, rm, symlink } from "node:fs/promises";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { initialize, chat, control, pulse, taskSignals } from "./carbon.mjs";
 
 export async function local(agent = new URL("fixture-agent.mjs", import.meta.url), prepare) {
-  const root = await mkdtemp("/tmp/carbon-cloud-");
+  const root = await realpath(await mkdtemp("/tmp/carbon-cloud-"));
   const live = new Map();
   const binary = fileURLToPath(new URL("../desktop/src-tauri/target/debug/carbon-serve", import.meta.url));
   await copyFile(agent, root + "/claude");
@@ -34,7 +34,12 @@ export async function local(agent = new URL("fixture-agent.mjs", import.meta.url
       const home = root + "/" + m.id;
       const path = home + "/project";
       await mkdir(path, { recursive: true });
-      if (!m.session) await prepare?.(m, path);
+      if (!m.session && prepare) await prepare(m, path);
+      else if (!m.session) {
+        // A real machine's project is always a clone, and a thread's worktree starts from its commit.
+        execFileSync("git", ["init", "-q", "-b", "main", path]);
+        execFileSync("git", ["-C", path, "-c", "user.name=Carbon", "-c", "user.email=test@example.test", "commit", "-q", "--allow-empty", "-m", "Start"]);
+      }
       for (const file of m.session ? [] : m.config?.files ?? []) {
         const target = path + "/" + file.path;
         await mkdir(target.slice(0, target.lastIndexOf("/")), { recursive: true });
@@ -63,6 +68,10 @@ export async function local(agent = new URL("fixture-agent.mjs", import.meta.url
     chat: (m, prompt, task, delivery) => chat(live.get(m.id), m, prompt, task, delivery),
     control: (m, task, data) => control(live.get(m.id), m, task, data),
     pulse: m => pulse(live.get(m.id), m),
+    async address(m) {
+      const { port, token } = live.get(m.id);
+      return { url: "ws://127.0.0.1:" + port, access: "local-machine", token };
+    },
     taskSignals: (m, after) => taskSignals(live.get(m.id), m, after),
     stop,
     async close() {

@@ -418,12 +418,32 @@ async fn settled(cwd: &str) -> Result<Vec<crate::session::TaskActivity>> {
     Ok(guards)
 }
 
+/// Cloud clones the repository, so it can only carry on from a commit the remote has.
+async fn on_remote(cwd: &str) -> Result<bool> {
+    let refs = git::command()
+        .args([
+            "for-each-ref",
+            "--count=1",
+            "--contains=HEAD",
+            "refs/remotes",
+        ])
+        .current_dir(cwd)
+        .output()
+        .await?;
+    Ok(refs.status.success() && !refs.stdout.is_empty())
+}
+
 /// Keep the session idle while checking that the working files stayed put.
-pub(crate) async fn capture(id: &str) -> Result<Checkpoint> {
+/// `pushed` refuses work whose commits are on this machine alone.
+pub(crate) async fn capture(id: &str, pushed: bool) -> Result<Checkpoint> {
     let item = store::get_session_index_item(id)
         .await?
         .context("Conversation unavailable.")?;
     let _guards = settled(&item.cwd).await?;
+    ensure!(
+        !pushed || on_remote(&item.cwd).await?,
+        "Push this thread’s commits, then try again."
+    );
     let (head, changes) = snapshot(&item.cwd).await?;
     let mut checkpoint = Checkpoint {
         head,
@@ -831,7 +851,7 @@ mod tests {
         let source = restore(dst, initial, true, sink.clone()).await?;
         let id = &source.index_item.session_id;
         let guard = manager().task_activity(id).await.unwrap();
-        assert!(capture(id).await.is_err());
+        assert!(capture(id, false).await.is_err());
         drop(guard);
         for (path, data) in [
             (".env.local", "hidden"),
@@ -839,14 +859,14 @@ mod tests {
             ("keys", "password=abcdefghij"),
         ] {
             fs::write(cloud.join(path), data).await?;
-            assert!(capture(id).await.is_err());
+            assert!(capture(id, false).await.is_err());
             fs::remove_file(cloud.join(path)).await?;
         }
         symlink(&home, cloud.join("link"))?;
-        assert!(capture(id).await.is_err());
+        assert!(capture(id, false).await.is_err());
         fs::remove_file(cloud.join("link")).await?;
         run(dst, &["update-index", "--assume-unchanged", "edit"]).await?;
-        assert!(capture(id).await.is_err());
+        assert!(capture(id, false).await.is_err());
         run(dst, &["update-index", "--no-assume-unchanged", "edit"]).await?;
         fs::write(cloud.join("edit"), "staged").await?;
         run(dst, &["add", "edit"]).await?;
@@ -857,7 +877,7 @@ mod tests {
         fs::write(cloud.join("new/with space"), "added\r\n").await?;
         fs::write(cloud.join("empty"), "").await?;
         let index = fs::read(cloud.join(".git/index")).await?;
-        let checkpoint = capture(id).await?;
+        let checkpoint = capture(id, true).await?;
         assert_eq!(checkpoint.changes.len(), 4);
         assert_eq!(index, fs::read(cloud.join(".git/index")).await?);
         let wire = serde_json::to_value(&checkpoint)?;
@@ -883,6 +903,8 @@ mod tests {
         assert_eq!(fs::read(local.join("edit")).await?, b"leave alone");
         assert_eq!(moved.index_item.permission_mode, ApprovalPolicy::Manual);
         assert!(moved.index_item.handoff_pending);
+        let unpushed = capture(&moved.index_item.session_id, true).await;
+        assert!(unpushed.err().unwrap().to_string().starts_with("Push this"));
         assert!(with_history(&moved.index_item.session_id, "next")
             .await?
             .contains("continue"));
@@ -918,7 +940,7 @@ mod tests {
             .original = Some(STANDARD.encode("stale"));
         assert!(restore(dst, stale, true, sink.clone()).await.is_err());
         fs::write(cloud.join(".git/MERGE_HEAD"), target(dst).await?).await?;
-        assert!(capture(id).await.is_err());
+        assert!(capture(id, false).await.is_err());
         fs::remove_file(cloud.join(".git/MERGE_HEAD")).await?;
         let restored = restore(dst, serde_json::from_value(wire)?, true, sink).await?;
         assert!(restored.index_item.worktree_name.is_none());

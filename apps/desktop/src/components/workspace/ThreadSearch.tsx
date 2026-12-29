@@ -3,6 +3,7 @@ import {
   House, PanelsTopLeft, PenTool, CircleDot, Archive, Atom as AtomIcon, CornerDownLeft, FileText, GitPullRequest, Link2, MessageSquare,
   MessageSquareDot, MessagesSquare, Pin, PinOff, RotateCw, SquarePen, Zap,
 } from "lucide-react";
+import { BrainGlyph18 } from "@/components/icons/nucleo";
 import type { PreviewSearchProps } from "@/components/WorkspacePreview";
 import AtomAvatar from "@/components/atoms/AtomAvatar";
 import { useVisibleSettingsTabs } from "@/components/settings/SettingsNavigation";
@@ -147,6 +148,7 @@ export function ThreadSearch(props: Props) {
       { group: "Actions", label: "Open Design", icon: <PenTool />, run: props.pages.design },
       { group: "Actions", label: "Open Issues", icon: <CircleDot />, run: props.pages.issues },
     );
+    if (props.pages.brain) items.push({ group: "Actions", label: "Open Brain", icon: <BrainGlyph18 />, run: props.pages.brain });
     if (props.pages.spaces) items.push({ group: "Actions", label: "Open Spaces", icon: <PanelsTopLeft />, run: props.pages.spaces });
   }
   for (const { id, label, Icon, rows } of settings) {

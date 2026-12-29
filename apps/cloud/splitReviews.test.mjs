@@ -69,13 +69,13 @@ async function fixture(t, source) {
     },
     async discardReview(id) { f.stopped.push(id); },
   };
-  const catalog = { compute: true, checkoutReviews: true, privateWorkflows: true, local: false,
+  const catalog = { compute: true, codeReviews: true, checkoutReviews: true, privateWorkflows: true, local: false,
     agents: { claude_code: ["anthropic"] }, sizes };
   const reviewer = reviews(store, fleet, models, catalog, github, secret(), { enqueue: job => f.queued.push(job) });
   const settings = data => reviewer.dispatch(w, "owner", { project: "app", ...data });
   const enable = extra => settings({ enabled: true, mode: "manual", expectedSetup: 0, cap: 5,
     harness: "claude_code", provider: "anthropic", consent: { size: "small", weight: 1, github: "read-only", model: "model" }, ...extra });
-  return Object.assign(f, { reviewer, settings, enable });
+  return Object.assign(f, { reviewer, catalog, settings, enable });
 }
 
 test("a hosted scan queues the exact fork head and saves findings privately with read-only access", async t => {
@@ -152,6 +152,31 @@ test("manual dispatch redelivery uses the same round and terminal failure cancel
   assert.equal(history.length, 1);
   assert.equal(history[0].state, "Cancelled");
   assert.equal(f.starts.length, 0);
+});
+
+test("reviews switched off start nothing, keep saved settings and let a running round finish", async t => {
+  const f = await fixture(t);
+  await f.enable({ mode: "always" });
+  await f.reviewer.provision();
+  await f.reviewer.runQueued(f.queued[0]);
+  assert.equal(f.starts.length, 1);
+  await f.store.run(`INSERT INTO review_rounds(id,project,version,pr,sha,started,state)
+    SELECT 'waiting',project,version,8,sha,started,'Queued' FROM review_rounds LIMIT 1`);
+  f.catalog.codeReviews = false;
+  f.queued.length = 0;
+  await f.store.run("UPDATE review_settings SET due=0");
+  await assert.rejects(f.settings(), { status: 403, message: "Code reviews are off." });
+  await assert.rejects(f.reviewer.rules({ id: f.workspace }, "owner", {}), { status: 403 });
+  await f.reviewer.runQueued({ workspace: f.workspace, member: "owner", project: "app", id: "waiting" });
+  await f.reviewer.provision();
+  assert.equal(f.queued.length, 0);
+  assert.equal(f.starts.length, 1);
+  await f.reviewer.complete();
+  assert.equal(f.stopped.length, 1);
+  f.catalog.codeReviews = true;
+  const saved = await f.settings();
+  assert.equal(saved.enabled, true);
+  assert.deepEqual(saved.history.map(r => r.state).sort(), ["Cancelled", "Completed"]);
 });
 
 test("private settings reject publication, missing consent and projects outside the connected repository", async t => {

@@ -45,9 +45,9 @@ beforeEach(() => {
   const w = { id: "studio", name: "Studio", plan: "plus", owner: true, projects: [
     repo, { ...repo, id: "other", repo: "other/app", creator: "other" },
     { ...repo, id: "archived", repo: "sam/old", archived: 1 }, { ...repo, id: "team", repo: "sam/team", audience: "workspace" },
-  ] } as unknown as cloud.Workspace;
-  const overview = { hosted: { setup: true }, privateTasks: true, macLogins: true, workflows: true, privateModels: true,
-    user: { id: "sam" }, workspaces: [w], plans: [{ id: "plus" }], connections: [], versions: {}, agents: {}, sizes: [{ id: "small", weight: 1, available: true }] } as unknown as cloud.Overview;
+  ], machines: [] } as unknown as cloud.Workspace;
+  const overview = { hosted: { setup: true }, codeReviews: true, privateTasks: true, macLogins: true, workflows: true, privateModels: true,
+    user: { id: "sam" }, workspaces: [w], plans: [{ id: "plus" }], connections: [], versions: { github: "git", chatgpt: "sub" }, agents: {}, sizes: [{ id: "small", weight: 1, available: true }] } as unknown as cloud.Overview;
   vi.spyOn(cloud, "useCloudAccount").mockReturnValue({ w, overview, ready: true, plan: overview.plans[0], hasSession: true, signup: null });
 });
 
@@ -132,14 +132,11 @@ it("keeps workspace and project files out of Cloud prompts, which the server add
   }
   await act(() => root.render(<Composer />));
   await act(() => task.destination.pick("app"));
-  const dispatch = vi.fn(async () => true);
-  task.privateLaunch!.dispatch.current = dispatch;
-  await act(async () => {
-    expect(await task.sendCloud("x".repeat(16000), "codex", {})).toBe(false);
-    expect(await task.sendCloud("Hi", "codex", { model: "gpt6_astra" })).toBe(true);
-  });
+  expect(task.cloudStart!("x".repeat(16000), { model: "", effort: null })).toBeNull();
   expect(error).toHaveBeenCalledWith(expect.stringContaining("16,000"));
-  expect(dispatch).toHaveBeenCalledExactlyOnceWith("Hi\n\n---\nMy Carbon instructions\nCheck tests.", expect.objectContaining({ model: "gpt-6-astra" }));
+  expect(task.cloudStart!("Hi", { model: "gpt6_astra", effort: null })).toMatchObject({
+    prompt: "Hi\n\n---\nMy Carbon instructions\nCheck tests.", model: "gpt-6-astra",
+  });
 });
 
 it("checks branch prefixes and applies signed commits to built-in actions only", async () => {

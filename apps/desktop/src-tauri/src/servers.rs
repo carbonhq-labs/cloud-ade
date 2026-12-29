@@ -264,6 +264,10 @@ fn info(conn: &Conn) -> ServerInfo {
 /// The newer release out on a server's channel, unless it is the one the
 /// reader ignored or the server is not behind it.
 fn latest(conn: &Conn) -> Option<String> {
+    // Carbon Cloud picks what its own machines run.
+    if hosted(conn) {
+        return None;
+    }
     let releases = releases();
     let newest = releases.newest(conn.saved.beta)?.to_string();
     let behind = conn.met.as_ref().is_some_and(|w| behind(w, conn.saved.beta, &releases));
@@ -418,7 +422,7 @@ pub(crate) async fn local_address() -> Result<(String, String, bool), String> {
 }
 
 async fn save() -> Result<(), String> {
-    let list: Vec<Saved> = conns().iter().filter(|c| c.saved.id != LOCAL).map(|c| c.saved.clone()).collect();
+    let list: Vec<Saved> = conns().iter().filter(|c| c.saved.id != LOCAL && !hosted(c)).map(|c| c.saved.clone()).collect();
     crate::machines::save(&list).await
 }
 
@@ -430,7 +434,7 @@ pub async fn reload() {
     {
         let mut list = conns();
         list.retain_mut(|conn| {
-            let kept = conn.saved.id == LOCAL || saved.iter().any(|s| s.id == conn.saved.id);
+            let kept = conn.saved.id == LOCAL || hosted(conn) || saved.iter().any(|s| s.id == conn.saved.id);
             if !kept {
                 if let Some(task) = conn.task.take() {
                     task.abort();
@@ -581,9 +585,14 @@ async fn run(id: String) {
         let cloud = if let Some(machine) = saved.url.strip_prefix("cloud://") {
             match crate::cloud::forward(machine).await {
                 Ok(forward) => Some(forward),
-                Err(e) => {
+                Err(crate::cloud::Refused::Stop(e)) => {
                     set_status(&id, ServerStatus::Disconnected, Some(e));
                     return;
+                }
+                Err(crate::cloud::Refused::Retry(e)) => {
+                    set_status(&id, ServerStatus::Disconnected, Some(e));
+                    tokio::time::sleep(backoff.after(Ended::Failed)).await;
+                    continue;
                 }
             }
         } else { None };
@@ -901,6 +910,76 @@ pub(crate) async fn add_cloud(id: &str, machine: &str) -> Result<(), String> {
     connected_by(id, "Cloud", tokio::time::Instant::now() + Duration::from_secs(45)).await
 }
 
+/// A thread on Carbon Cloud. Its server lives in this list alone: the account
+/// says which threads there are, so nothing is written to `servers.json`.
+fn hosted(conn: &Conn) -> bool {
+    crate::cloud::hosted_thread(&conn.saved.url).is_some()
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CloudThread {
+    server: String,
+    workspace: String,
+    project: String,
+    /// Absent while its machine is still being made.
+    task: Option<String>,
+    running: bool,
+}
+
+/// Brings the list in line with the signed-in account's Cloud threads: adds
+/// new ones, drops gone ones, and connects to each whose machine runs.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub fn sync_cloud_threads(threads: Vec<CloudThread>) -> Result<(), String> {
+    let plain = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
+    let fits = |t: &CloudThread| {
+        t.server.strip_prefix("cloud-").is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+            && plain(&t.workspace) && (t.project.is_empty() || plain(&t.project)) && t.task.as_deref().is_none_or(plain)
+    };
+    if !threads.iter().all(fits) {
+        return Err("Invalid Cloud thread.".into());
+    }
+    let mut changed = false;
+    {
+        let mut list = conns();
+        list.retain_mut(|conn| {
+            let kept = !hosted(conn) || threads.iter().any(|t| t.server == conn.saved.id);
+            if !kept {
+                conn.saved.off = true;
+                conn.restart();
+                changed = true;
+            }
+            kept
+        });
+        for thread in threads {
+            let url = format!("cloud://hosted/{}/{}/{}", thread.workspace, thread.project, thread.task.unwrap_or_default());
+            let conn = match list.iter().position(|c| c.saved.id == thread.server) {
+                Some(at) => &mut list[at],
+                None => {
+                    changed = true;
+                    let mut conn = Conn::new(Saved {
+                        id: thread.server.clone(), name: "Cloud".into(), url: url.clone(), ssh: None,
+                        off: true, beta: false, ignored: None, wake: None, unknown: Default::default(),
+                    });
+                    // Parked rather than off, so a wake is all it takes.
+                    conn.saved.off = false;
+                    list.push(conn);
+                    list.last_mut().expect("just pushed")
+                }
+            };
+            conn.saved.url = url;
+            let idle = conn.task.as_ref().is_none_or(|t| t.is_finished());
+            if thread.running && idle {
+                conn.restart();
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        announce();
+    }
+    Ok(())
+}
+
 /// Points a server added by address at a new one, keeping its token: what a
 /// quick tunnel restarting asks of the reader. Admitted before it is saved,
 /// like an add.
@@ -1159,9 +1238,19 @@ async fn connected_by(id: &str, name: &str, deadline: tokio::time::Instant) -> R
 /// app's connection to it. A new session's send calls this before anything
 /// else it asks of the server, uploads and agent options included.
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn wake_server(server: String) -> Result<(), String> {
+pub async fn wake_server(server: String, fresh: Option<bool>) -> Result<(), String> {
     if server == LOCAL {
         return Ok(());
+    }
+    // Carbon Cloud has started the machine by now; only the connection is left.
+    let cloud = conns().iter_mut().find(|c| c.saved.id == server && hosted(c)).map(|c| {
+        // A machine that slept drops its socket silently, so the old one still reads as connected.
+        if fresh == Some(true) {
+            c.restart();
+        }
+    });
+    if cloud.is_some() {
+        return connected_by(&server, "Cloud", tokio::time::Instant::now() + Duration::from_secs(90)).await;
     }
     let machine = conns().iter().find(|c| c.saved.id == server && c.outgoing.is_none())
         .and_then(|c| c.saved.url.strip_prefix("cloud://").map(str::to_owned));
@@ -1226,6 +1315,9 @@ const GH_LOGIN: &str = "gh auth login --hostname github.com --git-protocol https
 async fn run_on_server(server: &str, command: &str) -> Result<(), String> {
     let saved = conns().iter().find(|c| c.saved.id == server)
         .ok_or("no such server")?.saved.clone();
+    if crate::cloud::hosted_thread(&saved.url).is_some() {
+        return Err("Connect this account in Settings → Models, then start a new Cloud thread.".into());
+    }
     if let Some(machine) = saved.url.strip_prefix("cloud://") {
         let boat = crate::binpath::resolve("boat").await.ok_or("Install the Cloud CLI first.")?;
         let login = match command {
@@ -1251,7 +1343,7 @@ async fn run_on_server(server: &str, command: &str) -> Result<(), String> {
 /// every one of them.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub fn reconnect_servers() {
-    for conn in conns().iter_mut().filter(|c| c.saved.id != LOCAL) {
+    for conn in conns().iter_mut().filter(|c| c.saved.id != LOCAL && (c.task.is_some() || !hosted(c))) {
         conn.restart();
     }
     announce();
@@ -1307,8 +1399,8 @@ pub async fn server_invoke(server: String, cmd: String, args: Value) -> Result<V
         let Some(outgoing) = &conn.outgoing else {
             return Err(json!(format!("{} is not connected", conn.saved.name)));
         };
-        if (created.is_some() && server.starts_with("cloud-") && !crate::cloud::claim(&server))
-            || (restoring && !crate::cloud::is_draft(&server)) {
+        if !hosted(conn) && ((created.is_some() && server.starts_with("cloud-") && !crate::cloud::claim(&server))
+            || (restoring && !crate::cloud::is_draft(&server))) {
             return Err(json!("Select Cloud again to start a fresh task."));
         }
         let frame = json!({ "id": call, "cmd": cmd, "args": args }).to_string();

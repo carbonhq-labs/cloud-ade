@@ -21,9 +21,10 @@ try {
   requireThat(walletStatus?.autoTopUp?.enabled === false && walletStatus.balanceDollars === 0,
     "Verify automatic top-up is off and the wallet is empty.");
   const { items } = inventory(CARBON_SPLIT_NAME, read("list", "--all"), now());
-  requireThat(!items.length && limits.activeSandboxes === 0, "Reconcile the whole Boat fleet before testing.");
+  // A sleeping thread keeps its stopped machine. The worker checks its signature before any start.
+  requireThat(items.every(item => item.machine && item.state === "stopped") && limits.activeSandboxes === 0, "Reconcile the whole Boat fleet before testing.");
   checkIncluded(limits, window);
-  console.log("Boat preflight passed. Empty fleet, no wallet funding or extra starts. No machine created.");
+  console.log("Boat preflight passed. Nothing running, no wallet funding or extra starts. No machine created.");
 } catch (error) {
   console.error("Keep compute off.", error instanceof Refusal ? error.message : "Check the window and operator access.");
   process.exitCode = 1;

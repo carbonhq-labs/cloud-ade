@@ -8,7 +8,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { UserProfile } from "@/lib/userProfile";
 import { useIntegrations } from "@/hooks/useIntegrations";
 
-const backend = vi.hoisted(() => ({ status: null as Promise<unknown> | null, localOnly: false, signedIn: false, plan: null as string | null, workspace: true, request: vi.fn() }));
+const backend = vi.hoisted(() => ({ status: null as Promise<unknown> | null, localOnly: false, signedIn: false, plan: null as string | null, workspace: true, codeReviews: false, request: vi.fn() }));
 
 vi.mock("@/lib/workspaceCloud", async original => {
   const cloud = await original<typeof import("@/lib/workspaceCloud")>();
@@ -18,7 +18,7 @@ vi.mock("@/lib/workspaceCloud", async original => {
     get localOnlyBuild() { return backend.localOnly; },
     get managedCloud() { return backend.signedIn; },
     useCloudAccount: () => backend.signedIn ? {
-      overview: { user: { name: "Sam Lee", email: "sam@example.test", id: "sam-id" }, hosted: {}, workspaces: [], apiAccess: true },
+      overview: { user: { name: "Sam Lee", email: "sam@example.test", id: "sam-id" }, hosted: {}, workspaces: [], apiAccess: true, codeReviews: backend.codeReviews },
       w: backend.workspace ? { id: "studio", name: "Studio", projects: [], plan: backend.plan } : undefined,
     } : {},
   };
@@ -67,6 +67,7 @@ afterEach(() => {
   backend.localOnly = false;
   backend.signedIn = false;
   backend.plan = null;
+  backend.codeReviews = false;
   backend.workspace = true;
   vi.unstubAllGlobals();
 });
@@ -269,6 +270,17 @@ it("keeps a paid user's Organization section, greying what they cannot open", as
   expect(headings()).toContain("Organization");
   expect(names.indexOf("Usage")).toBeLessThan(names.indexOf("Agents"));
   expect(Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(t => t.textContent === "Docks")?.disabled).toBe(true);
+});
+
+it.each([false, true])("shows code reviews only once Cloud turns them on (%s)", async codeReviews => {
+  Object.assign(backend, { signedIn: true, plan: "plus", codeReviews });
+  await act(async () => root.render(<Page />));
+  expect(headings().includes("Review")).toBe(codeReviews);
+  for (const name of ["Repositories", "Agent config"]) expect(tabNames().includes(name)).toBe(codeReviews);
+  await type("Issues detected");
+  expect(Array.from(host.querySelectorAll("nav button"), b => b.textContent).includes("Issues detected")).toBe(codeReviews);
+  await type("Review bot feedback");
+  expect(host.querySelector("nav button")).not.toBeNull();
 });
 
 it("opens settings across groups and highlights individual controls", async () => {

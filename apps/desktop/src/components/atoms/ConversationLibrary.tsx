@@ -4,7 +4,7 @@ import { FileText, Globe, Image, Video } from "lucide-react";
 import ImageLightbox, { type LightboxImage } from "@/components/chat/ImageLightbox";
 import { openFile } from "@/lib/openWith";
 import { openLink } from "@/lib/openLink";
-import { fileSrc, invoke, LOCAL } from "@/lib/transport";
+import { fileSrc, invoke, qualify, splitPath } from "@/lib/transport";
 import type { AgentEvent, SessionSnapshot } from "@/types/events";
 import { useSession } from "@/lib/sessionStore";
 import { conversationItems } from "./conversationItems";
@@ -19,6 +19,8 @@ export default function ConversationLibrary({ atom, session: handed, filter, alp
   atom: Atom; session?: LibrarySession; filter: string; alphabetical: boolean;
 }) {
   const session = useSession(atom.sessionId) ?? handed;
+  const { server, path: folder } = splitPath(atom.folder);
+  const there = (path: string) => qualify(path, server);
   const [history, setHistory] = useState<AgentEvent[] | null>(null);
   const [error, setError] = useState("");
   const [media, setMedia] = useState<LightboxImage | null>(null);
@@ -27,18 +29,18 @@ export default function ConversationLibrary({ atom, session: handed, filter, alp
     if (!needsHistory) return;
     let live = true;
     setError("");
-    void invoke<SessionSnapshot | null>("get_session_by_id", { sessionId: atom.sessionId }, LOCAL).then(
+    void invoke<SessionSnapshot | null>("get_session_by_id", { sessionId: atom.sessionId }, server).then(
       result => { if (live) setHistory(result?.events ?? empty); },
       reason => { if (live) setError(String(reason)); },
     );
     return () => { live = false; };
-  }, [atom.sessionId, needsHistory]);
+  }, [atom.sessionId, needsHistory, server]);
   const tail = session?.events ?? empty;
   const items = useMemo(() => {
-    if (!needsHistory || !history?.length) return conversationItems(tail, atom.folder);
+    if (!needsHistory || !history?.length) return conversationItems(tail, folder);
     const ids = new Set(tail.map(event => event.id));
-    return conversationItems([...history.filter(event => !ids.has(event.id)), ...tail], atom.folder);
-  }, [history, tail, needsHistory, atom.folder]);
+    return conversationItems([...history.filter(event => !ids.has(event.id)), ...tail], folder);
+  }, [history, tail, needsHistory, folder]);
   const matches = items.filter(item => (item.label + " " + (item.target.startsWith("data:") ? "" : item.target)).toLocaleLowerCase().includes(filter));
   if (alphabetical) matches.sort((a, b) => a.label.localeCompare(b.label));
   return (
@@ -51,11 +53,11 @@ export default function ConversationLibrary({ atom, session: handed, filter, alp
           return <li key={item.target}>
             <button type="button" className="atom-library-row" onClick={event => {
               if (item.kind === "link") openLink(item.target, event);
-              else if (item.kind === "file") void openFile(item.target, item.line);
-              else setMedia({ src: isAbsolutePath(item.target) ? fileSrc(item.target) : item.target, name: item.label, video: item.kind === "video" });
+              else if (item.kind === "file") void openFile(there(item.target), item.line);
+              else setMedia({ src: isAbsolutePath(item.target) ? fileSrc(there(item.target)) : item.target, name: item.label, video: item.kind === "video" });
             }}>
               {item.kind === "image" && isAbsolutePath(item.target)
-                ? <img alt="" loading="lazy" src={fileSrc(item.target)} className="size-5 shrink-0 rounded object-cover" />
+                ? <img alt="" loading="lazy" src={fileSrc(there(item.target))} className="size-5 shrink-0 rounded object-cover" />
                 : <Icon className="size-4 shrink-0 text-muted-foreground" />}
               <span className="truncate" title={item.label}>{item.label}</span></button>
           </li>;

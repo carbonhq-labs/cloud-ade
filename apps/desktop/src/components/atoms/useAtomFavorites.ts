@@ -4,6 +4,7 @@ import { readLocalStorage } from "@/hooks/useLocalStorage";
 import { invoke, LOCAL } from "@/lib/transport";
 
 import { legacyFavorites } from "./atomOrder";
+import { atomServer } from "./atomServers";
 import type { AtomInventory } from "./types";
 
 /// Where builds before #311 kept favorites, one list per device.
@@ -20,7 +21,7 @@ export function useLegacyFavorites(inventory: AtomInventory | null) {
     done.current = true;
     const local = readLocalStorage<unknown>(LEGACY_KEY, null);
     if (!Array.isArray(local)) return;
-    const ids = legacyFavorites(inventory.atoms, local.filter((id): id is string => typeof id === "string"));
+    const ids = legacyFavorites(inventory.atoms.filter(a => atomServer(a) === LOCAL), local.filter((id): id is string => typeof id === "string"));
     void (ids.length ? invoke("atom_import_favorites", { ids }, LOCAL) : Promise.resolve())
       .then(() => localStorage.removeItem(LEGACY_KEY))
       .catch(() => (done.current = false));

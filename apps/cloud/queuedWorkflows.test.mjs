@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
+import { readFile } from "node:fs/promises";
 import { request } from "node:http";
 import test from "node:test";
 import pg from "pg";
+import { rpc } from "./carbon.mjs";
 import { deliveryGithub } from "./fixture-delivery-github.mjs";
 import { hostedFixture } from "./fixture-hosted.mjs";
 import { checkHostedRestore } from "./fixture-hosted-restore.mjs";
 import { deployment } from "./splitDeployment.mjs";
 import { skillLibrary } from "./skillLibrary.mjs";
 import { now, secret } from "./store.mjs";
+
+process.env.CARBON_REVIEW_GATEWAY_KEY ??= "vck_review_test";
 
 const options = { skip: !process.env.CARBON_TEST_PG_SOCKET };
 
@@ -34,9 +38,9 @@ test("hosted v5 upgrades offline with separate worker and ingress privileges", o
   }
 });
 
-async function fixture(t, createGuest, delivery, resolveTxt) {
+async function fixture(t, createGuest, delivery, resolveTxt, codeReviews) {
   let code, session;
-  const f = await hostedFixture({ workflows: !delivery, createGuest, delivery, upgrade: !!delivery, resolveTxt, mail: message => { code = message.code; } });
+  const f = await hostedFixture({ workflows: !delivery, createGuest, delivery, upgrade: !!delivery, resolveTxt, codeReviews, mail: message => { code = message.code; } });
   t.after(f.close);
   const { store } = f.owner;
   async function post(path, body, status = 200, token = session) {
@@ -95,7 +99,7 @@ async function fixture(t, createGuest, delivery, resolveTxt) {
 }
 
 test("v7 leaves a burst queued without a claim or charge and permits a stop to free capacity", options, async t => {
-  const { f, desktop, post, run, store } = await fixture(t, undefined, await deliveryGithub(t));
+  const { f, desktop, post, run, store, submit, command } = await fixture(t, undefined, await deliveryGithub(t));
   const boat = f.transport.boat;
   f.transport.boat = async (op, ...args) => op === "limits" ? JSON.stringify({
     machineTypes: [{ type: "small", available: true }],
@@ -134,6 +138,10 @@ test("v7 leaves a burst queued without a claim or charge and permits a stop to f
   await f.worker.drain();
   assert.equal((await receipt(fourth)).status, 201);
   assert.equal(f.launches.length, 4);
+  await run("taskDelete", { id: taskId });
+  const row = await store.one("SELECT state,provider,session FROM machines WHERE id=?", taskId);
+  assert.deepEqual({ ...row }, { state: "deleted", provider: null, session: null });
+  await submit(command("taskDelete", { id: taskId }), 403);
 });
 
 test("a full v7 queue admits an owner stop and cancels earlier queued resumes of that task only", options, async t => {
@@ -258,7 +266,7 @@ test("a hosted hold fences an active automatic test before the worker can push",
   const { boat } = f.transport;
   let requested = false;
   f.transport.boat = async (...args) => {
-    if (args.at(-1) === "node check.cjs") {
+    if (args.includes("node check.cjs")) {
       await submit(hold);
       requested = true;
     }
@@ -292,7 +300,7 @@ for (const limit of ["workspace", "global"]) {
     const { boat } = f.transport;
     let admission;
     f.transport.boat = async (...args) => {
-      if (args.at(-1) === "node check.cjs") {
+      if (args.includes("node check.cjs")) {
         const total = limit === "global" ? 255 : 31;
         if (limit === "global") await store.exec(`INSERT INTO workspaces(id,name)
           SELECT 'load-'||n,'Load' FROM generate_series(0,7) n`);
@@ -557,6 +565,68 @@ test("private Atoms and their messages are session-bound queued work, including 
   assert.equal(f.launches.length, 1);
 });
 
+test("an Atom needs no project, is put on its machine by the app, and wakes for a due routine", options, async t => {
+  const { f, post, store, desktop, run, teammate } = await fixture(t, undefined, await deliveryGithub(t));
+  const host = { ...desktop, project: null, consent: { ...desktop.consent, branch: "" } };
+  const requestId = randomUUID();
+  const create = { ...host, kind: "atom", requestId, prompt: "Release lead" };
+  await post("desktop/create", { ...create, kind: undefined }, 400);
+  await post("desktop/create", create, 202);
+  await f.worker.drain();
+  const { taskId: id, status } = await post("desktop/receipt", { ...host, requestId });
+  assert.equal(status, 201);
+  const machine = () => store.one("SELECT project,session,state FROM machines WHERE id=?", id);
+  assert.deepEqual({ ...await machine() }, { project: null, session: requestId, state: "running" });
+  const read = (fields = {}) => post("desktop/read", { ...host, project: "", id, ...fields });
+  assert.deepEqual((await read()).messages, []);
+
+  const address = await f.guest.address({ id });
+  const conn = { port: Number(new URL(address.url).port), token: address.token };
+  await rpc(conn, "atom_projects", { projects: [{ name: "Demo", repo: "studio/demo" }] });
+  await rpc(conn, "atom_create", { name: "Release lead", harness: "claude_code" });
+  const { root, atoms: [atom] } = await rpc(conn, "atom_list");
+  assert.match(await readFile(root + "/roster.md", "utf8"), /git clone https:\/\/github\.com\/studio\/demo\.git ~\/projects\/studio\/demo/);
+  assert.notEqual(atom.sessionId, requestId);
+  const spec = { name: "Morning brief", prompt: "Summarize new issues", schedule: { frequency: "daily", time: "09:00", timezone: "UTC", weekday: 1 } };
+  await rpc(conn, "atom_save_routine", { atom: atom.id, id: null, spec });
+  const [{ routines: [routine] }] = (await rpc(conn, "atom_list")).atoms;
+  const at = Math.floor(Date.parse(routine.nextRun) / 1000);
+  const { chat } = f.transport.api;
+  let wake;
+  f.transport.api.chat = async (...args) => {
+    const result = await chat(...args);
+    assert.equal(result.wake, at);
+    return { ...result, wake: wake ?? result.wake };
+  };
+  await f.worker.maintain();
+  const greeted = await read();
+  assert(!greeted.pending && !("wake" in greeted));
+
+  // Another member can neither see nor steer it.
+  const other = await teammate("alex@example.test");
+  await other("desktop/read", { ...host, id }, 403);
+
+  await run("taskStop", { id });
+  assert.equal((await machine()).state, "stopped");
+  assert.equal((await read({ connect: true })).address, null);
+  await f.worker.maintain();
+  assert.equal((await machine()).state, "stopped", "nothing is due yet");
+  await run("taskResume", { id, confirm: true, size: "small", weight: 1 });
+  wake = now() - 1;
+  await f.worker.maintain();
+  await run("taskStop", { id });
+  // A new worker reads when the routine is due from storage.
+  await f.restart();
+  await f.worker.maintain();
+  for (let i = 0; (await machine()).state !== "running"; i++) {
+    assert(i < 100, "The Atom never woke");
+    await wait(100);
+  }
+  assert.equal((await machine()).session, requestId);
+  await run("taskDelete", { id });
+  assert.equal((await machine()).state, "deleted");
+});
+
 async function stoppedAtom({ f, post, desktop, store }) {
   const requestId = randomUUID();
   await post("desktop/create", { ...desktop, kind: "atom", requestId, prompt: "Release lead" }, 202);
@@ -728,6 +798,21 @@ test("automation events use a worker claim, suppress duplicate delivery and resp
   await f.worker.drain();
   assert.equal(f.launches.length, 1);
   assert.equal((await run("scheduleList", {}))[0].state, "Paused");
+});
+
+test("Cloud refuses review requests and still runs automations while reviews are off", options, async t => {
+  const { f, post, submit, command, run, schedule, policy, project, store } = await fixture(t, undefined, undefined, undefined, false);
+  assert.equal((await post("overview", {})).codeReviews, false);
+  for (const [action, data] of [["reviewSettings", { ...policy, enabled: true, mode: "manual" }], ["reviewSettings", { project }], ["reviewRules", {}]]) {
+    assert.equal((await submit(command(action, data), 403)).message, "Code reviews are off.");
+  }
+  const { id } = await run("scheduleCreate", schedule);
+  await run("scheduleRun", { id });
+  await f.worker.maintain();
+  await f.worker.drain();
+  await f.worker.drain();
+  assert.equal(f.launches.length, 1);
+  assert.deepEqual(await store.all("SELECT id FROM review_rounds"), []);
 });
 
 test("idle results survive shutdown and an automation only finishes on a saved conversation", options, async t => {

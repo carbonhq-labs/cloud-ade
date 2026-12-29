@@ -3,6 +3,10 @@
 One paragraph per kept demo page. The rules for writing one live in the repo's
 [CLAUDE.md](../../../CLAUDE.md#demo-pages). Add a paragraph here with every new page.
 
+[cloud-handoff.html](../demo/cloud-handoff.html) shows a thread moving to Cloud: the separator in the chat with its progress, and the machine selector's spinner. Pick **Cloud** in the machine menu to play it. The buttons hold one state each: saving, starting, ready while the reader was elsewhere, failed, and the offer when the agent is missing here. No machine starts.
+
+[atom-machines.html](../demo/atom-machines.html) runs the real Atom list, New Atom dialog and machine menu against fake machines, so an Atom can be made, moved, put to sleep, woken and deleted. **Moves work** switches to moves that fail. Serve it with `VITE_CARBON_CLOUD_URL=http://127.0.0.1:4719` to see Cloud, whose account the page fakes too. Open menus are hidden from `carbon browser snapshot`; drive them with the keyboard.
+
 [agent-handoff.html](../demo/agent-handoff.html) mounts the recovery and expired-login notices with the real agent handoff dialog. Choose an agent and model, then select **Switch and continue**. The demo simulates both handoffs. Choosing pi shows the permission confirmation. To exercise the server with a simulated pi process, build `carbon-serve` and run `python3 scripts/test-recovery.py --handoff`.
 
 [onboarding.html](../demo/onboarding.html) opens in dark mode with the Carbon mark forming the wordmark and then the welcome message. Reduced motion skips both particle transitions. Enter a name, optionally choose a photo, and take or skip the six-stop tour. Set up an agent, pick one, attach a project and connect a server or skip to New Thread. The server form dissolves into dots that assemble the titlebar, navigation rail, project sidebar and composer. The rail opens tour previews in a second tab. Agent setup, projects, SSH and sending are simulated. **Theme** opens the palette controls. **Replay** clears the demo and restarts the animation.
@@ -112,3 +116,25 @@ Open Search in the [thread demo](../demo/new-task-home.html) with the magnifying
 [chat-stream.html](../demo/chat-stream.html) replays a reply through the real assistant renderer. Check word fades, the interactive chart, math, Mermaid and code previews. **Save to Spaces** opens the real Page editor. The default chart, Page storage and save sheet use demo data and browser downloads. With `?server=ws://127.0.0.1:PORT&token=TOKEN&session=SESSION&artifact=UUID`, the chart and Pages use that server and saves persist.
 
 [usage-history.html](../demo/usage-history.html) mounts Settings → Usage over two years of made-up sessions, some deleted, beside runs outside Carbon (#315). Pick each date range to check its bars, labels and tooltips. The buttons switch what the server answers about outside runs: counted, not allowed, still counting, or a server from before the question.
+
+[brain.html](../demo/brain.html) opens Carbon Brain (#350) at its overview: sources, areas and agents, with lines between them. It and the ten pages below open one connected app at different places, on real facts about Carbon and its team, with made-up contacts, customers and counts, all held in memory, so every link inside works and a reload starts over. Nothing is read or sent. The dev app shows the same pages behind the rail's Brain button. A release build leaves them out, unless it is built with `VITE_CARBON_BRAIN=1`, which only the private beta sets. The strip on top belongs to the demo: Owner or Member, a person with no workspace, the Mac offline, a full plan, Reset and the theme. The rail is the app's, with Brain slotted in after Home, since it takes no extra place. The titlebar is the app's, with tabs per place and Back and Forward that work. ⌘F searches the Brain from any page. Its search copies the app's main search, sharing its styles and matching, since that menu has no groups for facts, documents or people.
+
+[brain-start.html](../demo/brain-start.html) is the Brain's part of first-run setup: website, documents, then who writes the facts. **Try a site that can't be read** fills in one that refuses. Finishing opens a new Brain holding only that website, which is the way to see the empty states.
+
+[brain-sources.html](../demo/brain-sources.html) lists the sources, one with an expired sign-in and one mid-import. **Add a source** opens every way in: files and notes, a website (a real address shows that site's own icon), Spaces, Canvas by project, a folder, another AI's memory, and apps synced or read live. **Fill the plan** makes new pages wait.
+
+[brain-areas.html](../demo/brain-areas.html) opens Business. Edit, add or draft facts and open the item behind each one. The other areas are in the sidebar. In Customers, **Integrations** connects a CRM or billing app and fills Accounts.
+
+[brain-people.html](../demo/brain-people.html) opens the contacts, with search, groups and a sheet per person. Org chart leads to people and Atoms on one zoomable board.
+
+[brain-review.html](../demo/brain-review.html) holds a new fact, two sources that disagree and a fact whose source is gone. Keep, edit or drop each, with Undo. Member shows it read-only.
+
+[brain-threads.html](../demo/brain-threads.html) shows the Brain from outside it: an ordinary thread that looks things up and offers to save a decision. The Brain has no chat of its own. **New thread** and the Atom chats read it too. Home's sidebar is the app's own, Atoms above Threads, with the rows faked. Answers are written by hand in `src/demo/brain/answers.ts`, so pick one from **Try a question** in the demo strip or ask about a person in the list. The composers are the app's own, with files, settings and adding a project left out. Anything else says it doesn't know.
+
+[brain-connect.html](../demo/brain-connect.html) connects AIs outside Carbon, by key or by signing in. The address and key are placeholders, and the key shows once.
+
+[brain-access.html](../demo/brain-access.html) opens the app's real Settings on **Brain settings**, listed with the app's own pages by `brain/settingsTab.ts`: which projects may read it, pages used, plans, buying more, which Atom looks after the Brain, whose plan writes the facts, rights, the change log, export and delete. Press **Fill the plan** first to see waiting pages continue after buying.
+
+[brain-artifacts.html](../demo/brain-artifacts.html) is Spaces with audio, documents, and text and code added, filtered by kind and maker. Files the Brain reads are tagged, and a file's menu leaves it out or saves it. **What the Brain reads** picks the kinds; remove the Spaces source to see it added from nothing.
+
+[brain-marketplace.html](../demo/brain-marketplace.html) lists ready-made Atoms and teams. **Describe one** and **From past chats** end in a proposal to approve. It opens from **New Atom** in Home's sidebar. Added Atoms join that list and the org chart until reload.

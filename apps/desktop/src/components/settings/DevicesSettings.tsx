@@ -66,7 +66,7 @@ export default function DevicesSettings({ reveal }: { reveal?: string }) {
           <Switch aria-label="Cloud checkpoints" checked={!!checkpoints} disabled={!w?.modelSettings} onCheckedChange={on => update({ checkpoints: on ? Date.now() : 0 })} />
         </label>
         <label className="flex items-center justify-between gap-6">
-          <span>Let Carbon move threads between this device and the cloud<span className="mt-0.5 block text-muted-foreground">If the local agent is missing, Carbon uploads the thread and uncommitted changes to Cloud. The next message starts a metered task. Finished work returns in a new worktree when commits match.</span></span>
+          <span>Let Carbon move threads between this device and the cloud<span className="mt-0.5 block text-muted-foreground">If the local agent is missing, the thread offers to continue in Cloud on a metered machine. Finished work returns in a new worktree when commits match.</span></span>
           <Switch aria-label="Let Carbon move threads" checked={automatic} disabled={!w?.modelSettings} onCheckedChange={automatic => update({ automatic })} />
         </label>
       </div>

@@ -68,7 +68,7 @@ async function checkScope(store, id, email) {
     `task_delivery WHERE ${machine}`, `port_previews WHERE ${machine}`,
     `hosted_holds h JOIN dispatch_jobs j ON h.job=j.id WHERE ${machine} OR ${workspace}`,
     `hosted_work h JOIN dispatch_jobs j ON h.job=j.id WHERE (${machine}) IS DISTINCT FROM (${workspace})
-      OR (${machine} AND (grant_id IS NOT NULL OR h.action NOT IN ('taskStop','taskResume')))`,
+      OR (${machine} AND (grant_id IS NOT NULL OR h.action NOT IN ('taskStop','taskResume','taskDelete')))`,
     `schedules WHERE creator=uid OR runner=uid OR ${workspace} OR atom IN (SELECT id FROM machine_ids)`,
     `schedule_projects WHERE ${project}`, `schedule_runs WHERE ${machine}`,
     `review_settings WHERE ${project}`, `review_findings WHERE ${project}`, `review_guides WHERE ${project}`,

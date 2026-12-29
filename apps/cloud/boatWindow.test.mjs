@@ -53,8 +53,14 @@ test("beta configs have no scheduled starts and pin one worker-only, non-renewin
     { deployment: "other" }, { end: window.start + 3601 }, { extra: 1 }].map(patch => JSON.stringify({ ...window, ...patch }))]) {
     assert.equal(await environment({ ...env, BOAT_WINDOW: value }), null);
   }
-  assert.equal(await environment({ ...env, ROLE_ENV: JSON.stringify({ ...role, CARBON_BOAT_PUBLISH_APPROVE: deployment,
-    CARBON_BOAT_APP_ID: "123", CARBON_BOAT_APP_SLUG: "test", CARBON_BOAT_APP_PRIVATE_KEY: "test" }) }), null);
+  const publishing = { ...role, CARBON_BOAT_PUBLISH_APPROVE: deployment, CARBON_BOAT_APP_ID: "123",
+    CARBON_BOAT_APP_SLUG: "test", CARBON_BOAT_APP_PRIVATE_KEY: "test" };
+  const publisher = await environment({ ...env, ROLE_ENV: JSON.stringify(publishing) });
+  assert.equal(JSON.parse(publisher.ROLE_ENV).CARBON_BOAT_APP_ID, "123");
+  for (const patch of [{ CARBON_BOAT_PUBLISH_APPROVE: "other" }, { CARBON_BOAT_PUBLISH_APPROVE: undefined },
+    { CARBON_BOAT_APP_PRIVATE_KEY: undefined }, { CARBON_BOAT_APP_ID: "" }]) {
+    assert.equal(await environment({ ...env, ROLE_ENV: JSON.stringify({ ...publishing, ...patch }) }), null);
+  }
   const state = new Map();
   state.put = state.set;
   const port = { fetch: async () => new Response(null, { status: 204,
@@ -218,6 +224,10 @@ esac`, { mode: 0o700 });
   assert.equal(await check(false), 0);
   assert.equal(await check(true), 1);
   assert.equal(await check(false, [{ id: vm, state: "stopped" }]), 1);
+  const labels = { carbon_cloud: machine };
+  assert.equal(await check(false, [{ id: vm, state: "stopped", labels }]), 0);
+  assert.equal(await check(false, [{ id: vm, state: "running", labels }]), 1);
+  assert.equal(await check(false, [{ id: vm, state: "provisioning", labels }]), 1);
 });
 
 test("a fresh v7 worker restricts its catalog and releases the lease at the original cutoff",

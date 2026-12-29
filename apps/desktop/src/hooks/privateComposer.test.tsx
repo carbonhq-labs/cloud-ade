@@ -4,10 +4,9 @@ import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import * as cloud from "@/lib/workspaceCloud";
-import { PrivateLaunch } from "@/components/cloud/WorkerComposer";
 import { useComposerTask } from "./useComposerTask";
 
-it("routes the main composer to a private worker only after selecting Cloud and receiving a matching receipt", async ({ onTestFinished }) => {
+it("offers a Cloud start only once Cloud is picked and everything it needs is there", async ({ onTestFinished }) => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");
   const root = createRoot(host);
@@ -25,60 +24,43 @@ it("routes the main composer to a private worker only after selecting Cloud and 
     versions: { github: "git", chatgpt: "sub", anthropic: "api" },
     sizes: [{ id: "small", weight: 1, cpu: 1, ram: 4, plan: "plus" }] } as cloud.Overview;
   vi.spyOn(cloud, "useCloudAccount").mockReturnValue({ w, overview, ready: false, plan: overview.plans[0], hasSession: true, signup: null });
-  const opened = vi.spyOn(cloud.openCloudTask, "emit");
-  vi.spyOn(cloud, "loadOverview").mockResolvedValue(overview);
-  const request = vi.spyOn(cloud, "request").mockImplementation(async (path, body) => {
-    if (path === "desktop/create") return { state: "queued" };
-    if (path !== "desktop/receipt") throw new Error(path);
-    w.machines.push({ id: "task" } as cloud.Machine);
-    return { ...body, action: "create", state: "succeeded", taskId: "task" };
-  });
+  const request = vi.spyOn(cloud, "request");
+  const start = () => task.cloudStart?.("Check", { model: "gpt-6-astra", effort: "high" });
   let task!: ReturnType<typeof useComposerTask>;
   function Composer({ harness }: { harness: string }) {
     task = useComposerTask({ projects: [], path: null, local: true, update: vi.fn(), error: vi.fn(), harness, branches: null });
-    return task.privateLaunch && <PrivateLaunch {...task.privateLaunch} />;
+    return null;
   }
   await act(() => root.render(<Composer harness="codex" />));
   await act(() => task.destination.select(true));
   expect(task.destination.active).toBe(true);
   expect(task.destination.cloudReady).toBe(true);
   expect(task.held).toMatch(/unavailable/);
-  expect(await task.sendCloud("Check", "codex", {})).toBe(false);
-  expect(request).not.toHaveBeenCalled();
+  expect(start()).toBeNull();
   overview.sizes[0].available = true;
   overview.privateModels = true;
   await act(() => task.destination.repositories!.onChange!("sam/app", "release"));
   expect(task.held).toMatch(/needs an update/);
-  expect(await task.sendCloud("Check", "codex", {})).toBe(false);
-  expect(request).not.toHaveBeenCalled();
+  expect(start()).toBeNull();
   await act(() => task.destination.repositories!.onChange!("sam/app", "main"));
   expect(task.held).toBeNull();
   overview.privateCheckouts = true;
   w.projects.push({ ...w.projects[0], id: "docs", repo: "sam/docs", branch: "trunk" });
   await act(() => root.render(<Composer harness="pi" />));
-  expect(await task.sendCloud("Check", "pi", {})).toBe(false);
-  expect(request).not.toHaveBeenCalled();
+  expect(task.held).toMatch(/Settings → Models/);
+  expect(start()).toBeNull();
   await act(() => root.render(<Composer harness="codex" />));
   await act(() => task.destination.repositories!.onChange!("sam/docs", "trunk"));
   await act(() => task.destination.repositories!.onChange!("sam/app", "release"));
   expect(task.destination.fixedBranch).toBe("release");
-  expect(host.querySelector("textarea, [role=textbox]")).toBeNull();
-  expect(host.textContent).toContain("ChatGPT subscription");
-  let sent!: Promise<boolean>;
-  await act(async () => {
-    sent = task.sendCloud("Check", "codex", { model: "gpt-6-astra", effort: "high", fast: true, permissionMode: "bypassPermissions" });
-    expect(await task.sendCloud("Check", "codex", {})).toBe(false);
-  });
-  expect(await sent).toBe(true);
-  expect(request).toHaveBeenCalledWith("desktop/create", expect.objectContaining({
+  expect(start()).toMatchObject({
+    prompt: "Check", model: "gpt-6-astra", effort: "high",
     checkouts: [{ repo: "sam/app", branch: "release" }, { repo: "sam/docs", branch: "trunk" }],
-    model: "gpt-6-astra", effort: "high", prompt: "Check", agent: "codex", workspace: "team", project: "repo", size: "small",
-    consent: { model: "sub", github: "git", setup: 3, weight: 1, branch: "main", copy: null },
-  }));
-  expect(request.mock.calls[0][1]).not.toHaveProperty("permissionMode");
-  expect(request.mock.calls[0][1]).not.toHaveProperty("fast");
-  expect(request).toHaveBeenCalledTimes(2);
-  expect(opened).toHaveBeenCalledExactlyOnceWith("task");
+    terms: { workspace: "team", project: "repo", repo: "sam/app", branch: "main", claude: null, body: { agent: "codex", size: "small",
+      consent: { model: "sub", github: "git", setup: 3, weight: 1, branch: "main", copy: null } } },
+  });
+  expect(host.textContent).toBe("");
+  expect(request).not.toHaveBeenCalled();
 });
 
 it("sets up the selected checkout inline, preserves the draft and never starts compute", async ({ onTestFinished }) => {
@@ -142,7 +124,7 @@ it("sets up the selected checkout inline, preserves the draft and never starts c
   expect(request).toHaveBeenCalledTimes(4);
   w.projects.push({ ...w.projects[0], repo: "sam/app", id: "mine", branch: "trunk" });
   await render();
-  expect(task.privateLaunch?.project).toBe("mine");
+  expect(task.project?.id).toBe("mine");
   expect(task.destination.fixedBranch).toBe("trunk");
   expect(task.destination.configuring).toBeUndefined();
   expect(task.destination.cloudReady).toBe(true);
@@ -153,8 +135,15 @@ it("sets up the selected checkout inline, preserves the draft and never starts c
   w.projects.push({ ...w.projects[0], repo: "sam/second", id: "second", branch: "stable" });
   await render();
   expect(task.options.checkouts).toEqual([{ repo: "sam/app", branch: "trunk" }, { repo: "sam/second", branch: "stable" }]);
-  expect(task.privateLaunch?.project).toBe("mine");
+  expect(task.project?.id).toBe("mine");
   expect(host.querySelector("textarea")!.value).toBe("Draft text");
   expect(navigation).not.toHaveBeenCalled();
+
+  overview.versions = {};
+  await render("github.com/sam/third");
+  await act(() => task.destination.select(false));
+  await act(() => task.destination.select(true));
+  await act(() => host.querySelector("button")!.click());
+  expect(navigation).toHaveBeenCalledExactlyOnceWith("models");
   expect(request).toHaveBeenCalledTimes(6);
 });

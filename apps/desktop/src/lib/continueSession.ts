@@ -1,5 +1,6 @@
 import { groupFor, machinesOf, type MachineProject } from "./projectMachines";
-import { invoke, LOCAL, serverOfPath } from "./transport";
+import { cloudAnswers, isHostedThread, wakeCloudThread } from "./cloudThreads";
+import { invoke, LOCAL, serverOfPath, serverOfSession } from "./transport";
 import type { AgentAvailability, Harness, SessionSnapshot } from "@/types/events";
 
 export function continuationProject(projects: MachineProject[], path: string) {
@@ -34,6 +35,12 @@ export async function moveConversation(
   if (!current()) return;
   const agent = agents.find(a => a.harness === harness);
   if (!agent?.available) throw Error(agent?.reason || "The agent is unavailable on this machine.");
+  const source = serverOfSession(sessionId);
+  if (isHostedThread(source) && !await cloudAnswers(source)) {
+    stage("Waking Cloud");
+    await wakeCloudThread(source);
+    if (!current()) return;
+  }
   stage("Capturing");
   const transfer = await invoke("capture_continuation", { sessionId, target });
   if (!current()) return;

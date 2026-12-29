@@ -26,10 +26,13 @@ export function hostedDelivery({ app, store, fleet, driver, models, activity, pu
       (starting && m.state === "starting")), unavailable, 403);
     return { w, m, project };
   }
+  /** Judges what the task adds. The original is on GitHub already, where setup docs and code trip this broad pattern. */
   function checkFiles(files) {
-    for (const { content, original } of files) for (const value of [content, original]) {
-      requireThat(value === null || !credential.test(Buffer.from(value, "base64").toString()),
-        "Remove credentials from the task changes.");
+    const found = value => value === null ? [] :
+      Buffer.from(value, "base64").toString().match(new RegExp(credential.source, credential.flags + "g")) ?? [];
+    for (const { content, original } of files) {
+      const known = new Set(found(original));
+      requireThat(found(content).every(match => known.has(match)), "Remove credentials from the task changes.");
     }
   }
   async function resume(w, user, id, check) {

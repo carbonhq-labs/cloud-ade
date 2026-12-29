@@ -120,7 +120,7 @@ export function PullOverview({ pr, info, children, copy, onChecks, onDiff, statu
 function useReviewProject(pr: PullRequest) {
   const { w, overview, ready } = useCloudAccount();
   const repo = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/\d+\/?$/.exec(pr.url)?.[1];
-  const project = ready && w && overview && repo && !overview.preview && !overview.local && !overview.demo &&
+  const project = ready && w && overview?.codeReviews && repo && !overview.preview && !overview.local && !overview.demo &&
     (!overview.hosted || hasPrivateWorkflows(overview)) && w.projects.find(p =>
       p.repo.toLowerCase() === repo.toLowerCase() && p.creator === overview.user.id && !p.archived &&
       (!overview.hosted || p.audience === "private")) || undefined;

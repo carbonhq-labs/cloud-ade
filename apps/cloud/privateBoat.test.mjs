@@ -102,6 +102,7 @@ async function fixture(t) {
       if (op === "info") return JSON.stringify({ sandbox: { state: stopped ? "stopped" : "running",
         archiveAfter: new Date(Date.now() + 1800000).toISOString() } });
       if (op === "extend") return;
+      if (op === "host") return '{"url":"https://calm-owl-7317.on.boat.dev?_token=hosted-token"}\n';
       if (op === "stop") { stopped = true; return; }
       assert.equal(op, "exec");
       if (args.includes(checkGateway)) {
@@ -262,6 +263,11 @@ test("a private Boat worker reattaches to one guest, fences the old gateway and 
   await next.drain();
   assert.equal((await app.queue.lookup(reply)).status, 202);
   assert.equal(sends.length, 2);
+  assert.equal(original.session, body.requestId);
+  const address = { url: "wss://calm-owl-7317.on.boat.dev", access: "hosted-token", token: "a".repeat(64) };
+  assert.deepEqual(await app.chats.address(original), address);
+  assert.equal(calls.filter(c => c === "host").length, 2);
+  assert(!JSON.stringify(await app.chats.read(original)).includes("hosted-token"));
   assert.equal((await app.chats.read(original)).messages.filter(m => m.text.includes(reply.prompt)).length, 1);
   assert.equal(calls.filter(c => c === "new").length, 1);
   assert.equal((await app.store.all("SELECT id FROM usage")).length, 1);
@@ -270,6 +276,7 @@ test("a private Boat worker reattaches to one guest, fences the old gateway and 
   assert.equal(upstream.length, 2);
   await next.maintain();
   assert.equal((await machine()).state, "stopped");
+  assert.equal(await app.chats.address(await machine()), null);
   assert.equal(calls.filter(c => c === "stop").length, 1);
   assert((await app.store.one('SELECT "end" AS until FROM usage')).until <= now());
 });

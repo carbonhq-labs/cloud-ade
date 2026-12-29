@@ -8,6 +8,7 @@ import { ArrowDown, MonitorSmartphone } from "lucide-react";
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import AssistantMessage from "@/components/chat/AssistantMessage";
 import BackgroundTasksIndicator from "@/components/chat/BackgroundTasksIndicator";
+import CloudHandoff, { CloudHandoffMark, CloudReady } from "@/components/chat/CloudHandoff";
 import CheckpointRail, { type Checkpoint } from "@/components/chat/CheckpointRail";
 import ApiRetryIndicator from "@/components/chat/ApiRetryIndicator";
 import PermissionRequest from "@/components/chat/PermissionRequest";
@@ -434,7 +435,7 @@ function ChatImpl({
   );
   const shownTaskCount = backgroundTaskCount - [...commandTaskIds].filter((id) => liveTaskIds?.has(id)).length;
 
-  const move = useMemo(() => readLocalStorage<{ event: string; name: string; worktree?: string } | null>(
+  const move = useMemo(() => readLocalStorage<{ event: string; name: string; worktree?: string; handoff?: boolean } | null>(
     "carbon.move." + session?.sessionId, null), [session?.sessionId]);
   const cards = useLingeringCards(pendingAsks);
   const view = session && preview && !preview.demo && preview.isAtom(session.sessionId) ? "messages" : requestedView;
@@ -1097,9 +1098,10 @@ function ChatImpl({
                     review={reviewState.value} error={reviewState.error} saving={reviewState.saving} busy={busy} /></div>
                 )}
                 {move?.event && (turn.completed?.id === move.event || turn.prompt?.id === move.event || turn.work.some(item => "id" in item && item.id === move.event)) &&
-                  <div className="machine-move mt-4"><span><MonitorSmartphone size={13}/>
-                    Moved to {move.name}{move.worktree && " in a new worktree · " + move.worktree}
-                  </span></div>}
+                  <div className="mt-4">{move.handoff ? <CloudHandoffMark><CloudReady /></CloudHandoffMark> :
+                    <div className="machine-move"><span><MonitorSmartphone size={13}/>
+                      Moved to {move.name}{move.worktree && " in a new worktree · " + move.worktree}
+                    </span></div>}</div>}
               </div>
             ))}
 
@@ -1111,6 +1113,7 @@ function ChatImpl({
               <div className="mt-4"><IssueReview sessionId={session.sessionId} proposal={proposal?.proposal ?? reviewState.value.draft}
                 review={reviewState.value} error={reviewState.error} saving={reviewState.saving} busy={busy} /></div>
             )}
+            <CloudHandoff sessionId={session.sessionId} />
             <SecretRequests sessionId={session.sessionId} active={active} />
             {requests.map(({ key, ask }) => (
               <div key={key} className="workspace-decision atom-merge" ref={expanded === key ? decision : null}>

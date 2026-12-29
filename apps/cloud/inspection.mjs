@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Refusal, requireThat } from "./plans.mjs";
-import { captureChanges } from "./taskChanges.mjs";
+import { captureChanges, projectRoot } from "./taskChanges.mjs";
 
 const fileLimit = 128 * 1024;
 const entryLimit = 200;
@@ -21,15 +21,15 @@ function allowed(name) {
     !/[. ]$/.test(name) && !sensitive.test(name) && !credential.test(name);
 }
 
-const files = String.raw`
+const files = projectRoot + String.raw`
 import base64, json, os, re, stat, subprocess, sys
 op, path = sys.argv[1:]
 directory = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 def inspect():
-    fd = os.open(os.path.expanduser("~/project"), directory)
+    fd = os.open(project_root(), directory)
     if op == "diff":
         os.fchdir(fd)
-        os.open(".git", directory)
+        os.open(".git", os.O_RDONLY | os.O_NOFOLLOW)
         head = subprocess.check_output(["git", "rev-parse", "--verify", "HEAD"], stderr=subprocess.DEVNULL)
         return {"head": head.decode().strip()}
     parts = path.split("/") if path else []

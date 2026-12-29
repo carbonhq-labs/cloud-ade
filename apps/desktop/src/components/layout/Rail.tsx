@@ -5,7 +5,7 @@ import AtomAvatar from "@/components/atoms/AtomAvatar";
 import type { AtomPresence } from "@/components/atoms/types";
 import { CircleDot } from "lucide-react";
 
-import { FilesGlyph18, House3Glyph18, MsgSmileGlyph18, PenNib2Glyph18, QuickTimerGlyph18 } from "@/components/icons/nucleo";
+import { BrainGlyph18, FilesGlyph18, House3Glyph18, MsgSmileGlyph18, PenNib2Glyph18, QuickTimerGlyph18 } from "@/components/icons/nucleo";
 
 import ShortcutKeys from "@/components/ShortcutKeys";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 /// off first, since the rail is drawn whatever else is open.
 export const RAIL_W = 52;
 
-export type RailPlace = "home" | "atoms" | "design" | "spaces" | "issues" | "automations" | "settings";
+export type RailPlace = "home" | "brain" | "atoms" | "design" | "spaces" | "issues" | "automations" | "settings";
 
 export function useSidebarPeek() {
   const [peek, setPeek] = useState<RailPlace | null>(null);
@@ -48,6 +48,8 @@ export default function Rail({
   place,
   spaces,
   onHome,
+  onBrain,
+  brainNeedsYou,
   onAtoms,
   board,
   atomsNeedYou,
@@ -64,6 +66,9 @@ export default function Rail({
   /// door to a page that refuses to open.
   spaces: boolean;
   onHome: () => void;
+  /// Dev builds alone, while the Brain is a sample (#350).
+  onBrain?: () => void;
+  brainNeedsYou?: boolean;
   onAtoms?: () => void;
   board?: BoardOverview;
   /// An Atom, or a session one started, is waiting on the reader.
@@ -97,6 +102,9 @@ export default function Rail({
       >
         <House3Glyph18 />
       </RailButton>
+      {onBrain && <RailButton label="Brain" current={place === "brain"} onClick={onBrain} dot={brainNeedsYou}>
+        <BrainGlyph18 />
+      </RailButton>}
       {onAtoms && !hiddenPages.includes("Atoms") && (
         <RailButton label={preview ? "Board" : "Atoms"} shortcut="atoms.open" current={place === "atoms"} onClick={onAtoms} dot={preview ? boardUnread : atomsNeedYou}>
           {preview ? <MsgSmileGlyph18 /> : <AtomAvatar look="carbon-blue" presence={atomsPresence} size={24} railIcon />}

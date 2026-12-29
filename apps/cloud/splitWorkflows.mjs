@@ -15,7 +15,7 @@ const commands = new Set(["scheduleList", "scheduleCreate", "scheduleRun", "sche
   "scheduleDelete", "reviewSettings", "reviewRules", "instructions", "organization", "gitDefaults",
   "domainAdd", "domainVerify", "domainRemove"]);
 const taskCommands = new Set(["deliveryStatus", "deliveryDiff", "deliveryPublish", "deliveryHold", "deliveryReply", "deliveryMerge",
-  "previewList", "previewCreate", "previewOpen", "previewShare", "previewRevoke", "teamGrant", "teamReply", "taskStop", "taskResume"]);
+  "previewList", "previewCreate", "previewOpen", "previewShare", "previewRevoke", "teamGrant", "teamReply", "taskStop", "taskResume", "taskDelete"]);
 const delegated = new Set(["teamReply", "previewList", "previewOpen"]);
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const issuer = (workspace, member, session) => "workflow:" + hash(JSON.stringify([workspace, member, session]));
@@ -23,7 +23,7 @@ const box = ({ store, workflowSecret }) => automationQueue(store,
   hkdfSync("sha256", workflowSecret, "", "carbon/workflow-results/v1", 32));
 
 async function authorize(app, workspace, member, session, action, data) {
-  const task = app.team && taskCommands.has(action) ? await app.team.task(workspace, member, data.id, !delegated.has(action)) : null;
+  const task = app.team && taskCommands.has(action) ? await app.team.task(workspace, member, data.id, !delegated.has(action), action) : null;
   const w = task ? task.w : await app.store.access(workspace, member, true, true);
   const { verifiedUntil } = await app.verify(w, member);
   const login = await app.store.one(`SELECT "expiresAt" FROM session WHERE id=? AND "userId"=?`, session, member);
@@ -114,7 +114,8 @@ export async function workerWorkflows(app, store, fleet, models, catalog, config
       expires: now() + 900, workflow: ref });
     if (["failed","expired"].includes(result.state)) await engines[action].expireQueued(ref);
   };
-  const capabilities = { ...catalog, privateWorkflows: true, compute: true, checkoutReviews: true, automationEvents: true };
+  const capabilities = { ...catalog, privateWorkflows: true, compute: true, codeReviews: config.codeReviews === true, checkoutReviews: true,
+    automationEvents: true };
   const scheduler = await automations(store, fleet, capabilities, {
     models, url: config.url, authSecret: workflowSecret, enqueue: enqueue("automation"),
   });
@@ -181,6 +182,16 @@ export async function workerWorkflows(app, store, fleet, models, catalog, config
         claim.id, input.id, grant ?? null, command, now());
       requireThat(recorded.changes, "Outcome unconfirmed. Inspect the task before retrying.", 409);
       let result;
+      if (command === "taskDelete") {
+        await team.dispatch(command, w, member, input, check);
+        // The task is gone, so `finish` could no longer read who may see it.
+        return store.atomic(async () => {
+          await guard();
+          await queue.validate(claim);
+          await store.run("INSERT INTO workflow_results VALUES(?,?,?)", claim.id, now() + 900, results.seal(claim.id, "{}"));
+          await queue.finish(claim, { status: 200 });
+        });
+      }
       if (command.startsWith("delivery")) {
         requireThat(delivery, "Publishing disabled.", 403);
         if (await paused(input.id)) {

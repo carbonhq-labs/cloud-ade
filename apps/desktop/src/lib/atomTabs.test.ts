@@ -9,6 +9,7 @@ import {
   coerceAtomsTabs,
   editAtomsTabs,
   follow,
+  followMove,
   land,
   forgetAtomsTabs,
   giveBack,
@@ -128,6 +129,14 @@ describe("Atoms tabs", () => {
   it("place a dragged tab around the lit tab's block of views", () => {
     expect(reorderRow(["a", "b"], "lit", ["c"], "c", 0)).toEqual(["c", "a", "b", "lit"]);
     expect(reorderRow(["a", "b"], "lit", ["c"], "a", 2)).toEqual(["b", "lit", "a", "c"]);
+  });
+
+  it("follow a thread moved to another machine, in the tab showing it alone", () => {
+    const s = go(initialTabs(), task("mac"));
+    const moved = followMove(s, "mac", "cloud");
+    expect(activeView(moved)).toEqual({ ...task("mac"), sessionId: "cloud" });
+    expect(moved.tabs[0].history.stack).toHaveLength(s.tabs[0].history.stack.length);
+    expect(followMove(s, "other", "cloud")).toBe(s);
   });
 
   it("settle a view without a history entry", () => {

@@ -161,7 +161,7 @@ function SharedConnections({ overview, workspace }: { overview: Overview; worksp
       <DialogContent className={`${drawer} content-start`}>
         <DialogTitle>Connections</DialogTitle>
         <DialogDescription>{overview.user.email ?? overview.user.name}</DialogDescription>
-        {initial && <HostedLogins overview={overview} workspace={workspace} initial={initial} manage done={() => setInitial(undefined)} />}
+        {initial && <HostedLogins overview={overview} workspace={workspace} initial={initial} done={() => setInitial(undefined)} />}
       </DialogContent>
     </Dialog>
   </section>;

@@ -50,7 +50,7 @@ export function portRelay(openTunnel, availablePort) {
   }
   async function port(m, remote) {
     requireThat(/^bx_\w+$/.test(m.provider), "Resume this machine first.", 503);
-    requireThat(validPort(remote) && ![7317, 7412].includes(remote), "Invalid preview port.");
+    requireThat(validPort(remote) && ![7317, 7412, 7413].includes(remote), "Invalid preview port.");
     const key = `${m.id}:${remote}`;
     let entry = tunnels.get(key);
     if (entry && (entry.vm !== m.provider || (entry.child && !alive(entry.child)))) {

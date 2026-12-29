@@ -25,7 +25,9 @@ import { useChord } from "@/hooks/useShortcuts";
 import type { Chord } from "@/lib/shortcuts";
 import { changesOrder, favoriteMove, FAVORITES_FULL, favoritesFull, fullRefusal, sendMove, stepMove, type AtomMove } from "./atomOrder";
 import { useAtomDrag, ZONE_ATTR } from "./useAtomDrag";
+import type { ActOnAtom } from "@/hooks/useAtoms";
 import AtomAvatar from "./AtomAvatar";
+import AtomMachine from "./AtomMachine";
 import NewAtomDialog from "./NewAtomDialog";
 import { atomPresence, atomPreview, type Atom, type AtomInventory, type AtomPresence, type AtomTask } from "./types";
 import { useSessionDerived } from "@/lib/sessionStore";
@@ -45,7 +47,7 @@ export type AtomsPageProps = {
   onMoveAtom: (move: AtomMove) => Promise<void>;
   inventory: AtomInventory | null;
   error: string;
-  act: <T>(command: string, args: Record<string, unknown>) => Promise<T>;
+  act: ActOnAtom;
   /// The agent a new thread would start on, offered first for a new Atom.
   harness: Harness;
   agents: Harness[];
@@ -180,7 +182,8 @@ export function AtomList({ active = true, ...props }: AtomsPageProps & {
   const scroller = useRef<HTMLDivElement>(null);
   const filter = query.trim().toLocaleLowerCase();
   const { w } = useCloudAccount();
-  const cloudAtoms = w?.machines.filter(m => m.kind === "atom" && m.name.toLocaleLowerCase().includes(filter)) ?? [];
+  // Atoms made for one project before they could move. The others are in the list.
+  const cloudAtoms = w?.machines.filter(m => m.kind === "atom" && m.project && m.name.toLocaleLowerCase().includes(filter)) ?? [];
   const matches = roster.filter(({ atom }) => (atom.name + " " + atom.role).toLocaleLowerCase().includes(filter));
   const closeSearch = () => {
     setSearching(false);
@@ -249,7 +252,7 @@ export function AtomList({ active = true, ...props }: AtomsPageProps & {
                 <AtomAvatar look={item.look} size={pinned ? 54 : 36} presence={presence} />
               </span>
               <span className="min-w-0">
-                <span className="block truncate">{item.name}</span>
+                <span className="flex min-w-0 items-center gap-1"><span className="truncate">{item.name}</span><AtomMachine atom={item} /></span>
                 {!pinned && <span className="block truncate text-xs text-muted-foreground"><AtomPreview sessionId={item.sessionId} preview={props.preview} fallback={item.role || AGENT_NAMES[item.harness]} /></span>}
               </span>
             </button>

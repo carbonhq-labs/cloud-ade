@@ -24,7 +24,7 @@ AGENTS.md holds your name (its `# ` heading), your role (the line under it) and 
 
 Answer directly when you can. For work in a repo, start a Carbon session with the `carbon` CLI. Read the carbon skill before your first `carbon` command.
 
-- Your folder is not a repo, so always pass `--project`. `../roster.md` lists the attached projects.
+- Your folder is not a repo, so always pass `--project`. `../roster.md` lists the attached projects, and on a Cloud machine the user's GitHub projects with how to clone each one.
 - Start one session per piece of work: `carbon session new --task --project <path> "<prompt>"`. Brief it as you would a colleague who has not read this chat. It runs in its own worktree and branch.
 - With `--task`, Carbon messages you when the session's turn finishes. Don't poll.
 - When a session waits on the user (a question or a permission card), tell the user in one line which session and why. When one has a PR ready, say so with the link.

@@ -1,3 +1,4 @@
+import { gzipSync } from "node:zlib";
 import { test } from "node:test";
 import { tmpdir } from "node:os";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -42,7 +43,7 @@ async function setup(t, driver = {}, file = ":memory:", extra = {}) {
   const polar = fixturePolar("");
   const config = {
     url: "http://127.0.0.1:4719", origins: ["tauri://localhost"], file, databaseUrl: database?.url, authSecret: secret(),
-    polar, driver, social: { github: { clientId: "test", clientSecret: secret() }, google: { clientId: "test", clientSecret: secret() } },
+    codeReviews: true, polar, driver, social: { github: { clientId: "test", clientSecret: secret() }, google: { clientId: "test", clientSecret: secret() } },
     ...extra,
   };
   let app, url;
@@ -458,6 +459,18 @@ test("GitHub read access ends after checkout and never authorizes push or anothe
   assert.equal((await call("/other.git/git-upload-pack")).status, 403);
   relay.finishClone();
   assert.equal((await call("/repo.git/git-upload-pack")).status, 403);
+});
+
+test("a compressed clone request reaches GitHub still marked as compressed", async t => {
+  const body = gzipSync("want ".repeat(500));
+  let sent;
+  const relay = await proxy(null, now() + 60, async (_, opts) => { sent = opts; return new Response("ok"); }, null, { repo: "acme/demo", credential: () => null });
+  t.after(() => relay.close());
+  const answer = await fetch("http://127.0.0.1:" + relay.port + "/repo.git/git-upload-pack",
+    { method: "POST", headers: { authorization: "Bearer " + relay.token, "content-encoding": "gzip" }, body });
+  assert.equal(answer.status, 200);
+  assert.equal(sent.headers["content-encoding"], "gzip");
+  assert.deepEqual(Buffer.from(sent.body), body);
 });
 
 test("the model connection is for fresh inference only", async t => {

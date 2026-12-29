@@ -11,10 +11,10 @@ import { PullComment, usePullOptions, PullFields } from "./PullControls";
 
 vi.mock("@/lib/transport", () => ({ invoke: vi.fn() }));
 vi.mock("@/hooks/useHighlighter", () => ({ useHighlighter: () => false }));
-const account = vi.hoisted(() => ({ plan: "plus" as string | null }));
+const account = vi.hoisted(() => ({ plan: "plus" as string | null, codeReviews: true }));
 vi.mock("@/lib/workspaceCloud", async original => ({
   ...await original<typeof import("@/lib/workspaceCloud")>(),
-  useCloudAccount: () => ({ w: { id: "studio", plan: account.plan } }),
+  useCloudAccount: () => ({ w: { id: "studio", plan: account.plan }, overview: { codeReviews: account.codeReviews } }),
 }));
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 const mock = vi.mocked(invoke);
@@ -27,6 +27,7 @@ afterEach(() => {
   act(() => root.unmount());
   vi.resetAllMocks();
   account.plan = "plus";
+  account.codeReviews = true;
 });
 
 it("keeps paid controls out of the free PR panel even when access changes on Guide", async () => {
@@ -50,6 +51,12 @@ it("keeps paid controls out of the free PR panel even when access changes on Gui
   };
   await show(null);
   expectFree();
+  account.codeReviews = false;
+  await show("plus");
+  expect(tabs().map(t => t.textContent)).toEqual(["Overview", "Diff"]);
+  expect(container.textContent).not.toMatch(/Carbon Review|Review settings/);
+  expect(container.textContent).toContain("Add reviewers");
+  account.codeReviews = true;
   await show("plus");
   expect(container.textContent).toContain("Add reviewers");
   expect(container.textContent).toContain("Add labels");

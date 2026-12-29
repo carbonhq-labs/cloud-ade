@@ -166,6 +166,13 @@ test("the task needs its confirmed reservation, original project and a safe diff
   const f = await fixture(t);
   f.state.content = "password = abcdefghijkl";
   await assert.rejects(f.call("deliveryDiff"), /Remove credentials/);
+  const setup = "AUTH_SECRET=\nGITHUB_CLIENT_ID=\n";
+  const file = added => [{ path: "README.md", original: b64(setup), content: b64(setup + added) }];
+  f.state.files = file("One more line.\n");
+  assert.match((await f.call("deliveryDiff")).change.diff, /One more line/);
+  f.state.files = file("password = abcdefghijkl\n");
+  await assert.rejects(f.call("deliveryDiff"), /Remove credentials/);
+  f.state.files = undefined;
   await f.db.run("UPDATE projects SET repo='fixture/other'");
   await assert.rejects(f.call("deliveryStatus"), { status: 403 });
   await f.db.run("UPDATE projects SET repo=?", repo);

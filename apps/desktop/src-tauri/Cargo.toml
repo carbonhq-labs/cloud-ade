@@ -98,6 +98,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # The system's roots for `wss://`, read once per process (machines.rs `tls`).
 # Already in the tree under `tokio-tungstenite`.
 rustls-native-certs = { version = "0.8", optional = true }
+# TLS to a Cloud thread's machine (cloud/hosted/thread.rs), on those same roots.
+tokio-rustls = { version = "0.26", optional = true, default-features = false }
 
 # Local speech-to-text. The engine is `transcribe-cpp` (MIT, "The transcribe.cpp
 # authors") — its own repo, not the Handy app's; `cpal` captures the microphone
@@ -250,6 +252,7 @@ desktop = [
   "tokio-tungstenite/connect",
   "tokio-tungstenite/rustls-tls-native-roots",
   "dep:rustls-native-certs",
+  "dep:tokio-rustls",
   "dep:form_urlencoded",
   # The app's binary is also the Mac's background server (`carbon --serve`),
   # which falls back to headless Chromium while the app is closed. See

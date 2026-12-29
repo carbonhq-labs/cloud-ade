@@ -54,9 +54,9 @@ Carbon keeps replaced and deleted versions in local history under `atoms-shared-
 
 **An Atom's chat puts a time line above a message after a quiet hour** (#284): above the first row drawn, the first row of each local day, and any row coming an hour or more after the row drawn before it. `timeStamps` in [transcript.ts](../src/lib/transcript.ts) places them over `messageRows`, which is `messageView`'s own output, so a row the view hides neither opens a gap nor breaks one. Labels read "Today 12:51 PM", "Yesterday 3:20 PM", "Tue, Nov 3 12:51 PM", with the year outside this one (`stampTime`), in the system's locale and clock. `useToday` re-renders `Chat` at midnight, once a minute and when the window wakes, keyed on the day, the time zone and its offset, so Today, Yesterday and a moved zone all redraw without a reload. **A reply is timed from when it began streaming, the same live and on replay.** Its own `ts` is when it committed, seconds later, and the stream is never persisted, so `reply_start::stamp` in `ingest` writes its `block_start`'s `ts` onto the committed `assistant_text` as `startedAt`, for every harness that streams. The preview still streaming is placed from that same time (`useStreamingSince`), so the line keeps its place and minute through the commit and after a reload. A reply with no `startedAt` (nothing streamed it, or an older log) is read by its `ts`. The oldest mounted row always gets one, so a long chat's first stamp can drop once backfill mounts an older row close above it. A task's chat draws none.
 
-**Atom chats stay out of the Tasks sidebar and the home cards by path.** Every Atom's `project_path` is `<home>/atoms/<v7 id>`. `isAtomSession` matches This Mac's `root` from `atom_list`, and that folder shape for any other server, since every server runs Atoms and `root` names only one home. A path rather than a flag on the index, so a reset Atom's old chat stays out too, and the index and the iOS wire stay unchanged.
+**Atom chats stay out of the Tasks sidebar and the home cards by path.** Every Atom's `project_path` is `<home>/atoms/<id>`. `isAtomSession` matches This Mac's `root` from `atom_list`, and that folder shape for any other server, since every server runs Atoms and `root` names only one home. A path rather than a flag on the index, so a reset Atom's old chat stays out too, and the index and the iOS wire stay unchanged.
 
-**The Atom composer is its own.** Dictation targets it while the page is up (`atomComposerKey`), its model picker loads and refreshes This Mac's list for the Atom's agent (`loadModelsFor`), never the Tasks view's, and its picks clear only once the list it reads holds the send's record. Plan and subagent rows still open in the Tasks view, which is where those panels live.
+**The Atom composer is its own.** Dictation targets it while the page is up (`atomComposerKey`), its model picker loads and refreshes the list of the Atom's own machine for its agent (`loadModelsFor`), never the Tasks view's, and its picks clear only once the list it reads holds the send's record. Plan and subagent rows still open in the Tasks view, which is where those panels live.
 
 **The page reads Atom chats off the active list, whichever list the sidebar shows.** The sidebar holds one side of the settled split at a time. While it shows settled sessions, `useAtoms` reads the active list itself on its own clock (`active`), or the Atom's chat would never load and its Tasks tab would empty.
 
@@ -77,7 +77,30 @@ The same cards are posted in the Atom's private Board channel too (see *Asks on 
 
 **The drag is its own** ([useAtomDrag.ts](../src/components/atoms/useAtomDrag.ts)), since `useDragReorder` moves along one axis of one list and this crosses a grid and a list. Nothing moves until the drop: a line marks the landing place and a ghost follows the pointer, so the grid never reflows under an Atom crossing sides. A drop that would change nothing draws no line. Move up and down step among the Atoms on screen, so a search moves past what the reader sees. The keys listen only while an Atom in the list has focus, and focus follows the Atom to its new place.
 
-**Atoms live on This Mac's server only.** Every call goes to `LOCAL`. A poll that reads what the last one did keeps the old object, since each new one re-renders all of `App`. That keeps "always on while the app is on" true: the server outlives the window, so routines keep firing after Quit and stop with Quit and stop sessions.
+**An always-on Atom needs an always-on machine.** On This Mac the server outlives the window, so routines keep firing after Quit and stop with Quit and stop sessions. A poll that reads what the last one did keeps the old object, since each new one re-renders all of `App`.
+
+## Machines
+
+**An Atom lives on one machine at a time**: This Mac, any connected `carbon-serve`, or a Cloud machine of its own (#364). [useAtoms.ts](../src/hooks/useAtoms.ts) reads `atom_list` from each and draws one list ([atomServers.ts](../src/components/atoms/atomServers.ts)). An Atom's machine is read off its qualified folder (`atomServer`), and `act` sends each command there. **Never send an Atom's call to `LOCAL`.** A machine that is offline keeps its last list. Order across machines is this app's alone (`carbon.atoms.order`); each server still orders its own.
+
+**Board belongs to This Mac.** An Atom elsewhere has no channel, so New Atom skips the Board step there and `fromServer` drops `board`.
+
+**A move is export, import, finish** ([atomMoves.ts](../src/lib/atomMoves.ts), [transfer.rs](../src-tauri/src/atoms/transfer.rs)), carried by the app, since two servers cannot reach each other.
+
+- `atom_export` holds the Atom still on the old machine (`moving`): no routine, no message. `atom_import` makes it on the new one. `atom_finish` removes the old one. So it never runs twice, and never on neither for longer than the copy takes.
+- Every step carries one `operation` id and can be repeated. The move is kept in local storage until settled, so an app that quits halfway finishes it at the next start (`settleAtomMoves`).
+- **A failure asks the new machine first.** If it has the Atom, the move is finished. If not, `atom_release` puts the Atom back to work. If it cannot be asked, the Atom waits, since guessing could run it twice.
+- The old one is removed only once the list shows the new one (`landed`), or the open chat would find its Atom gone and leave.
+- Memory, rules, routines, reactions, files and what was said travel. Tool rows and files over the limit do not. A Cloud Atom with files that cannot travel stays put, since its machine is deleted after the move.
+- The Atom keeps its id and gets a new session id. The app follows it by Atom id.
+
+**A Cloud Atom has a machine to itself, and no project.** The session id the app picks names the machine (`cloud-<id>`), the first chat and, for one made there, the Atom. That id is a v4 where a server's own is a v7, so `isAtomSession` takes both.
+
+- It is drawn from a placeholder until its machine has been read. While an Atom is on its way there the machine is hidden (`hideCloudAtom`), or it would be drawn twice.
+- It sleeps when idle. A message or any change from the panel wakes it. For a routine, Carbon Cloud reads the earliest `nextRun` as the machine goes to sleep and wakes it when due (`wakeAtoms` in `apps/cloud/splitWorker.mjs`). The overdue routine then runs by itself.
+- It may work on every project with a GitHub repository. The app sends the list each time the machine connects (`atom_projects`, [useAtomProjects.ts](../src/components/atoms/useAtomProjects.ts)), names and repositories alone, and the Atom clones what it needs.
+- Deleting it deletes its machine.
+- Transform into Atom offers no Cloud, since the new Atom could not read the original thread from there.
 
 ## Routines
 
@@ -90,7 +113,7 @@ A routine is a scheduled prompt sent into the Atom's own session, unlike an auto
 - **Who may act.** The caller is the session the kernel places it under, or the one it claims (`target`). An Atom's chat reaches its own routines alone; `--atom` naming another is refused. Any other session is refused, tasks an Atom started included. A caller under no session is a terminal and names one with `--atom`. A process cut loose from its agent's tree with `CARBON_SESSION_ID` cleared reads as a terminal, the edge [orchestration.md](orchestration.md) already accepts.
 - **A check needs `auto` or `bypassPermissions`** (`allow_check`). The server runs it with no permission card, so a narrower chat could otherwise hand over a command it would have had to ask for. The rule reads the routine as it would be saved, so on a narrower chat `new`, `edit`, `run` and `resume` are all refused while there is a check, and `edit --no-check` is allowed. Pause and remove run nothing. The page has no such rule, since the user is the one saving there. On `auto` a check still skips the classifier that would have judged the same command.
 - **A routine is on the clock or on Board, never both.** Naming the other kind moves it: `--board` drops the check, `--schedule` drops the trigger. `--board` is refused while Board is off, where the routine would save and never run.
-- **This machine only**, like the Atoms themselves (`this_machine_only`), so `--machine` is refused.
+- **This machine only** (`this_machine_only`): an Atom runs it where it lives, so `--machine` is refused.
 
 ## Handoff
 
@@ -127,5 +150,7 @@ Atoms hand work to each other with `carbon session send <session id>`, reading i
 - PR flow on Board tasks (step 3): an Atom claiming a task, opening a PR and completing the task with its link.
 - Vercel's hosted Board behind the `Board` trait.
 - Opening an Atom's channel to other people from the Atoms page. Carbon then refuses the Atom's posts there until the user allows it per channel.
-- Atoms on other machines, and on the iOS app.
+- Atoms on the iOS app.
+- Board channels for an Atom on another machine.
+- Handoffs between Atoms on different machines: `roster.md` lists one machine's.
 - Group chats of several Atoms, as in Grok Bot.

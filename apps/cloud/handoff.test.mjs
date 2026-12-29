@@ -151,4 +151,17 @@ test("an imported thread can be checkpointed and continued on a private machine"
   const result = await chat(cloud, task);
   assert.equal(result.messages[0].text, input.messages[0].text);
   assert(result.messages.some(m => m.text.includes(task.prompt)));
+
+  for (let i = 0; i < 100 && (await chat(cloud, task)).working; i++) await wait(80);
+  await assert.rejects(rpc(local, "managed_capture", { sessionId, pushed: true }), { status: 409 });
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  const waiting = { ...task, transfer: await rpc(local, "managed_capture", { sessionId, pushed: true }), idleTransfer: true,
+    requestedSession: randomUUID(), session: undefined };
+  await writeFile(join(target, "example.txt"), "");
+  execFileSync("git", ["clean", "-qfd"], { cwd: target });
+  waiting.session = await initialize(cloud, waiting, target);
+  assert.equal(waiting.session, waiting.requestedSession);
+  const { messages, working } = await chat(cloud, waiting);
+  assert.equal(working, false);
+  assert.deepEqual(messages.map(m => m.text), transfer.history.map(e => e.payload.text));
 });

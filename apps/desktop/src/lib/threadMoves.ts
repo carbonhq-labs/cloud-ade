@@ -26,6 +26,9 @@ export function useMoveOptions(scope: string) {
   } };
 }
 
+/// Whether a new Cloud thread comes back to this device by itself.
+export const automaticMove = (scope: string) => options(scope).automatic ? { returnToDevice: true } : undefined;
+
 export function useCloudMoves(scope: string, repo?: string, harness?: string) {
   const { automatic } = useMoveOptions(scope);
   const [list, set] = useState<Reference[]>([]);

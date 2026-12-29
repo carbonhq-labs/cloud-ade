@@ -55,7 +55,11 @@ function fixture(t, arch) {
     return push;
   }
   async function forward(url, { headers, body, method }) {
-    const { pathname, search } = new URL(url);
+    const { pathname, search, origin } = new URL(url);
+    if (origin === "https://api.github.com" && state.visibility) {
+      assert.equal(headers.authorization, "Bearer " + githubKey);
+      return Response.json({ full_name: pathname.slice("/repos/".length), ...state.visibility });
+    }
     assert.equal(headers.authorization, "Basic " + Buffer.from("x-access-token:" + githubKey).toString("base64"));
     routes.push(pathname);
     const result = execFileSync("git", ["http-backend"], {
@@ -123,7 +127,9 @@ function fixture(t, arch) {
       mkdirSync(join(HOME, ".local/bin"), { recursive: true });
       return writeFileSync(join(HOME, ".local/bin/carbon-serve"), '#!/bin/sh\nprintf %s "$MY_VALUE" > "$HOME/received"', { mode: 0o700 });
     }
-    const [bin, ...argv] = args.slice(args.indexOf("--") + 1).map(a => guest(a).replaceAll("127.0.0.1:7412", "127.0.0.1:" + active));
+    const [bin, ...argv] = args.slice(args.indexOf("--") + 1).map(a => guest(a).replaceAll("127.0.0.1:7412", "127.0.0.1:" + active)
+      .replace('HEADER="Auth', args.at(-1) === "direct" && !state.login ? 'exit 9; HEADER="Auth' : 'HEADER="Auth')
+      .replace('url="https://github.com/', `url="${state.blocked ? "/missing" : dir}/`));
     if (flag === "--detach" && args.includes("--json")) {
       assert.equal(tunnels.size, 0);
       const child = spawn(bin, argv, { env, stdio: ["ignore", "pipe", "pipe"] });
@@ -140,8 +146,9 @@ function fixture(t, arch) {
       return JSON.stringify({ processId: child.pid });
     }
     const result = await promisify(execFile)(bin, argv, { env, timeout: 10000 });
-    if (mac && bin === "sh" && argv.at(-4) === "fresh") {
-      const cwd = join(HOME, argv.at(-3));
+    const checkout = argv.indexOf("fresh");
+    if (mac && bin === "sh" && checkout > 0) {
+      const cwd = join(HOME, argv[checkout + 1]);
       for (const key of ["core.ignorecase", "core.precomposeunicode"]) {
         try { execFileSync("git", ["config", "--local", "--unset-all", key], { cwd, env }); }
         catch (e) { if (e.status !== 5) throw e; }
@@ -157,7 +164,7 @@ function fixture(t, arch) {
     const m = state.machine = { id: randomUUID(), project: "p", creator: "owner", harness: "claude_code",
       size: "small", config, ...overrides };
     const answer = await driver.start(m, repositories[0].repo, now() + 60,
-      () => { assert(!config.build); return modelKey; }, vm => { m.provider = vm; }, () => githubKey);
+      () => { assert(!config.build); return modelKey; }, vm => { m.provider = vm; }, () => githubKey, state.login && (() => githubKey));
     driver.forget(m.id);
     assert(checks > 0);
     return answer;
@@ -174,6 +181,53 @@ test("an unsupported guest architecture is rejected before setup", async t => {
   const f = fixture(t, "aarch64");
   await assert.rejects(f.start([recipe("")]), /Machine architecture/);
   assert(!existsSync(join(f.home, "project")));
+});
+
+test("a public repository comes straight from GitHub with no login, and anything else through us", async t => {
+  const f = fixture(t);
+  const sha = f.source("owner/main")("source", "app", "feature/one");
+  const start = async visibility => {
+    f.visibility = visibility;
+    f.routes.length = f.calls.length = 0;
+    const callbacks = [];
+    await f.start([{ ...recipe("owner/main"), branch: "feature/one" }], {}, { branch: "feature/one", onCheckout: info => callbacks.push(info) });
+    assert.deepEqual(callbacks, [{ base: "feature/one", baseSha: sha }]);
+    assert.equal(f.read("project/source"), "app");
+    assert.match(f.read("project/.git/config"), /url = https:\/\/github\.com\/owner\/main\.git/);
+    return f.calls.filter(args => args.some(arg => arg.includes("git remote set-url"))).map(args => args.at(-1) === "direct");
+  };
+  assert.deepEqual(await start({ private: false }), [true]);
+  assert.deepEqual(f.routes, []);
+  for (const visibility of [{ private: true }, {}, { private: false, full_name: "owner/other" }]) {
+    assert.deepEqual(await start(visibility), [false]);
+    assert(f.routes.length);
+  }
+  f.blocked = true;
+  assert.deepEqual(await start({ private: false }), [true, false]);
+  assert(f.routes.length);
+  f.blocked = false;
+  f.login = true;
+  assert.deepEqual(await start({ private: true }), [true]);
+  assert.deepEqual(f.routes, []);
+});
+
+test("a moved thread starts from its own commit, or says to push it", async t => {
+  const f = fixture(t);
+  const push = f.source("owner/main");
+  const head = push("work", "mine", "feature/mine");
+  push("later", "theirs");
+  for (const login of [undefined, true]) {
+    f.login = login;
+    const callbacks = [];
+    const move = head => f.start([recipe("owner/main")], {}, { kind: "task", transfer: { head }, onCheckout: info => callbacks.push(info) });
+    await move(head);
+    assert.equal(callbacks[0].base, "main");
+    assert.notEqual(callbacks[0].baseSha, head);
+    assert.equal(f.read("project/work"), "mine");
+    assert(!existsSync(join(f.home, "project/later")));
+    assert.equal(f.read("project/.git/HEAD"), `ref: refs/heads/carbon/${f.machine.id.slice(0, 8)}\n`);
+    await assert.rejects(move("a".repeat(40)), { status: 409, message: /Push this thread/ });
+  }
 });
 
 test("private branches clone independently and only the primary checkout sets the PR base", async t => {

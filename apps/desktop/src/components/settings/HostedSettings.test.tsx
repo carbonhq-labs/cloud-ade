@@ -46,11 +46,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-function button(label: string) {
-  return Array.from(document.querySelectorAll("button")).find(b => b.textContent === label)!;
-}
-
-it("filters private projects by owner and search, then provisions a second repository with the saved account", async () => {
+it("filters private projects by owner and search, and leaves Cloud setup to the composer", async () => {
   await act(() => root.render(<ProjectsSettings />));
   expect(document.body.textContent).toContain("sam/web");
   expect(document.body.textContent).not.toMatch(/other\/app|sam\/shared|sam\/old/);
@@ -61,21 +57,7 @@ it("filters private projects by owner and search, then provisions a second repos
   });
   expect(document.body.textContent).toContain("sam/app");
   expect(document.body.textContent).not.toContain("sam/web");
-  await act(() => button("New project").click());
-  const repo = document.querySelector<HTMLInputElement>('[name="repo"]')!;
-  repo.value = "sam/extra";
-  await act(() => button("Create private project").click());
-  expect(canProvision).toHaveBeenLastCalledWith(overview, "one", "sam/extra");
-  expect(request).toHaveBeenLastCalledWith("provision", { repo: "sam/extra", useAccounts: true, branch: "", initialize: "", variables: {} }, "ticket");
-  expect(document.body.textContent).toContain("sam/extra added");
-});
-
-it("stops if access changes while obtaining a setup ticket", async () => {
-  vi.mocked(canProvision).mockReturnValueOnce(true).mockReturnValueOnce(false);
-  await act(() => root.render(<ProjectsSettings projectSetup={{ projects: true, repo: "sam/extra", localPath: "/tmp/example" }} />));
-  await act(() => button("Create private project").click());
-  expect(request).toHaveBeenCalledTimes(1);
-  expect(document.body.textContent).toContain("Setup changed");
+  expect(document.body.textContent).not.toMatch(/Set up in Cloud|Cloud connections/);
 });
 
 function ComposerReader() {
