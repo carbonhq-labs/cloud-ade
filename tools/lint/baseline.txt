@@ -40,11 +40,11 @@ apps/desktop/src-tauri/src/cef/extensions/bridge/worker.js typescript(no-floatin
 apps/desktop/src-tauri/src/cef/extensions/bridge/worker.js typescript(no-floating-promises) a8c7afca594d4cc9
 apps/desktop/src-tauri/src/cef/extensions/bridge/worker.js typescript(no-floating-promises) b31b05babd9b27b5
 apps/desktop/src-tauri/src/cef/extensions/bridge/worker.js typescript(no-floating-promises) c512759d46d02ce5
+apps/desktop/src/App.tsx react-hooks(exhaustive-deps) 1b7926e218618060
 apps/desktop/src/App.tsx react-hooks(exhaustive-deps) 1b7c78608ee93ec8
 apps/desktop/src/App.tsx react-hooks(exhaustive-deps) 3d12fa8d44047afc
 apps/desktop/src/App.tsx react-hooks(exhaustive-deps) 5a981011b79b7fb0
 apps/desktop/src/App.tsx react-hooks(exhaustive-deps) 6003c5b3ed616829
-apps/desktop/src/App.tsx react-hooks(exhaustive-deps) 1b7926e218618060
 apps/desktop/src/App.tsx react-hooks(exhaustive-deps) c16413119039203f
 apps/desktop/src/App.tsx react-hooks(exhaustive-deps) c3075908a2b70d6e
 apps/desktop/src/App.tsx react-hooks(exhaustive-deps) c37c7f1c2c84880a
@@ -58,7 +58,6 @@ apps/desktop/src/components/Chat.tsx react-hooks(exhaustive-deps) 1b32ba4dbb3f68
 apps/desktop/src/components/Chat.tsx react-hooks(exhaustive-deps) 2fff7771b7ec21f8
 apps/desktop/src/components/Chat.tsx react-hooks(exhaustive-deps) 7b27ae34acf90c7f
 apps/desktop/src/components/Chat.tsx react-hooks(exhaustive-deps) af3260c6c79deb22
-apps/desktop/src/components/Chat.tsx react-hooks(exhaustive-deps) f3db1c26215bbfd3
 apps/desktop/src/components/ChatInput.tsx react-hooks(exhaustive-deps) 59c90bed3e1a962c
 apps/desktop/src/components/ChatInput.tsx typescript(no-floating-promises) 988156ebeb3d486a
 apps/desktop/src/components/ChatInput.tsx typescript(no-floating-promises) ddf177e49521cd04
