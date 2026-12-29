@@ -237,7 +237,7 @@ export async function deployment(config) {
           await automations(store, null, { automationEvents: true }, { authSecret: config.dispatchSecret });
           await store.exec(`ALTER TABLE dispatch_jobs DROP CONSTRAINT IF EXISTS dispatch_jobs_action_check;
             ALTER TABLE dispatch_jobs ADD CONSTRAINT dispatch_jobs_action_check
-              CHECK(action IN ('create','reply','workflow','automation','review'));
+              CHECK(action IN ('create','reply','workflow','automation','review'${config.delivery ? ",'delivery'" : ""}));
             CREATE TABLE IF NOT EXISTS workflow_results(
               job TEXT PRIMARY KEY REFERENCES dispatch_jobs ON DELETE CASCADE,
               expires INTEGER NOT NULL, payload TEXT NOT NULL
@@ -248,10 +248,7 @@ export async function deployment(config) {
         if (config.delivery) {
           await store.exec(`${teamSchema}\n${previewGrantSchema}
             ALTER TABLE split_manifest ADD COLUMN IF NOT EXISTS preview_domain TEXT;
-            ALTER TABLE split_runtime ADD COLUMN IF NOT EXISTS publishing BOOLEAN;
-            ALTER TABLE dispatch_jobs DROP CONSTRAINT IF EXISTS dispatch_jobs_action_check;
-            ALTER TABLE dispatch_jobs ADD CONSTRAINT dispatch_jobs_action_check
-              CHECK(action IN ('create','reply','workflow','automation','review','delivery'));`);
+            ALTER TABLE split_runtime ADD COLUMN IF NOT EXISTS publishing BOOLEAN;`);
           await store.run("UPDATE split_manifest SET preview_domain=? WHERE id=1", config.previewDomain);
         }
         await installRoles(store, config.deployment, hosted, config.workflows, config.delivery);
