@@ -210,7 +210,10 @@ export async function deployment(config) {
     const addReviewAccounts = store.initializeSchema && config.workflows && installed === version &&
       !(await store.one(`SELECT has_table_privilege(?, to_regclass('public.review_people'), 'SELECT') AS ready`,
         login(config.deployment, "worker"))).ready;
-    if (store.initializeSchema && (installed !== version || updateHosted || addSettings || addReviewAccounts)) {
+    const addApiSettings = store.initializeSchema && config.workflows && installed === version &&
+      !(await store.one(`SELECT has_table_privilege(?, to_regclass('public.workspace_profile'), 'INSERT') AS ready`,
+        login(config.deployment, "api"))).ready;
+    if (store.initializeSchema && (installed !== version || updateHosted || addSettings || addReviewAccounts || addApiSettings)) {
       requireThat((await store.one("SELECT expires FROM split_runtime WHERE id=1")).expires === 0, "Stop the worker before migration.", 409);
       if (!installed) {
         await migrateCore(store, signInConfig(store, config));

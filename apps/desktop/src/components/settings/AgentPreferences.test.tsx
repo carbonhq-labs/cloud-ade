@@ -271,11 +271,11 @@ it("starts a Cloud pull request as a draft until the reader or their workspace p
   expect(startsDraft(own({ git: true, pr: { pull: "ready" } }), { ...PR_DEFAULTS, pull: "draft" })).toBe(false);
 });
 
-it("saves Org defaults to the workspace through the hosted worker and shows them inherited on the You tab", async () => {
+it("saves Org defaults to the workspace and shows them inherited on the You tab", async () => {
   const w = cloud.useCloudAccount(true).w!;
   Object.assign(w, { admin: true, git: { pull: "ready", openLink: true, human: true, ci: true, conflict: true, conflictMaxDays: 3, bots: false, botList: [], saved: true } });
   const request = vi.spyOn(cloud, "request").mockResolvedValue(undefined);
-  const queued = vi.spyOn(flow, "readWorkflow").mockResolvedValue({});
+  const saved = vi.spyOn(flow, "saveSetting").mockResolvedValue({});
   vi.spyOn(cloud, "loadOverview").mockResolvedValue(undefined as never);
   await act(() => root.render(<AgentPreferences section="git" />));
   expect(document.body.textContent).toContain("Commit author");
@@ -292,8 +292,8 @@ it("saves Org defaults to the workspace through the hosted worker and shows them
   await click("Add");
   await click("Save changes");
   expect(request).not.toHaveBeenCalledWith("gitDefaults", expect.anything());
-  expect(queued).toHaveBeenCalledExactlyOnceWith("studio", "gitDefaults", { settings: expect.objectContaining({
-    conflictMaxDays: 7, botList: ["coderabbitai"] }) }, expect.any(Function));
+  expect(saved).toHaveBeenCalledExactlyOnceWith("studio", "gitDefaults", { settings: expect.objectContaining({
+    conflictMaxDays: 7, botList: ["coderabbitai"] }) });
 });
 
 it("lists every owned private repository through the private worker and keeps review runs out of agent configuration", async () => {

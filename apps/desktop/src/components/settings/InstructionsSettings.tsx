@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
-import { readWorkflow } from "@/components/cloud/PrivateWorkflow";
+import { saveSetting } from "@/components/cloud/PrivateWorkflow";
 import { agentKey, cloudScope, readAgentPreferences, type AgentPreferences } from "@/lib/agentPreferences";
 import { LOCAL, serverOfPath } from "@/lib/transport";
 import { localOnlyBuild, hasPrivateWorkflows, linkedProject, loadOverview, request, useCloudAccount, type Overview, type Workspace } from "@/lib/workspaceCloud";
@@ -37,10 +37,9 @@ function sharedLock(overview: Overview, may: boolean, who: string) {
   return may ? undefined : `Only ${who} can change these.`;
 }
 
-/// Saves through the hosted worker's queue where the service has one, and directly otherwise, then reloads the
-/// overview so every row and the next thread read the new text.
+/// Saves, then reloads the overview so every row and the next thread read the new text.
 async function saveShared(overview: Overview, w: Workspace, data: { text: string; project?: string }) {
-  if (overview.hosted) await readWorkflow(w.id, "instructions", data, () => true);
+  if (overview.hosted) await saveSetting(w.id, "instructions", data);
   else await request("instructions", { workspace: w.id, ...data });
   await loadOverview();
 }

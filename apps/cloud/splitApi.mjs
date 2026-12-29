@@ -80,7 +80,7 @@ export async function hostedApi(config) {
     return sizes.map(s => ({ ...s, available: s.available !== false && !!worker?.available_sizes?.includes(s.id) }));
   }
   const api = taskApi(store, { access }, models, { ...catalog, availableSizes, privateCheckouts: hosted && !loginOnly }, config.identitySecret, app);
-  const workflows = !loginOnly && app.workflowSecret && await workflowApi(app, models, catalog, config.url);
+  const workflows = !loginOnly && app.workflowSecret && await workflowApi(app, models, catalog, config);
   if (workflows) Object.assign(catalog, { workflows: true, automationEvents: config.automationEvents !== false,
     codeReviews: config.codeReviews === true, checkoutReviews: true });
   async function capabilities() {

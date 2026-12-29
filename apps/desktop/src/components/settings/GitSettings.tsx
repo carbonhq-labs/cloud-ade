@@ -11,7 +11,7 @@ import {
 import { relativeTime } from "@/lib/format";
 import { botsSeen, orgDefaults, prFeedbackChanged } from "@/lib/prFeedback";
 import { loadOverview, request, type Workspace } from "@/lib/workspaceCloud";
-import { readWorkflow } from "@/components/cloud/PrivateWorkflow";
+import { saveSetting } from "@/components/cloud/PrivateWorkflow";
 import SettingRow from "./SettingRow";
 
 const AUTHORS: { value: Author; label: string; description: string }[] = [
@@ -244,8 +244,7 @@ export function GitOrg({ w, hosted = false }: { w: Workspace; hosted?: boolean }
     event.preventDefault();
     setBusy(true);
     try {
-      // Hosted Cloud writes settings only through its worker's queue.
-      if (hosted) await readWorkflow(w.id, "gitDefaults", { settings: value }, () => true);
+      if (hosted) await saveSetting(w.id, "gitDefaults", { settings: value });
       else await request("gitDefaults", { workspace: w.id, settings: value });
       await loadOverview();
       prFeedbackChanged();
