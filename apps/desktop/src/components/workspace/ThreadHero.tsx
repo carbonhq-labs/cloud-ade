@@ -53,7 +53,7 @@ function useWorkspaces() {
   const enrollment = overview?.hosted ?? overview?.sandbox;
   const canCreate = !!overview && !overview.demo && !overview.preview && !overview.local &&
     (!enrollment || (enrollment.enrollment && !overview.workspaces.some(item => item.owner)));
-  const live = overview?.workspaces.map(({ id, name }) => ({ id, name, avatar: images[id] ?? "carbon" })) ?? [];
+  const live = overview?.workspaces.map(({ id, name, logo }) => ({ id, name, avatar: logo ?? images[id] ?? "carbon" })) ?? [];
   const current = live.find(item => item.id === w?.id) ?? { id: "local", name: "Carbon", avatar: images.local ?? "carbon" };
   return { list: live.length ? live : [current], current, canCreate, select: (item: Workspace) => {
     if (item.id !== current.id) selectWorkspace(item.id);

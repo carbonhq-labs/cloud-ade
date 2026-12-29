@@ -45,7 +45,7 @@ const press = (node: HTMLElement, key: string) => act(async () => {
 async function open(account: "hosted" | "shared" | "free" | "signedOut" | "local", setup = true) {
   managedCloud = account !== "local";
   const plan = { id: "plus", name: "Carbon Plus", minutes: 100 };
-  const w = { id: "one", plan: plan.id, name: "First Workspace", owner: true, projects: setup ? [{}] : [], used: 120, reserved: 300 };
+  const w = { id: "one", plan: plan.id, name: "First Workspace", logo: "data:image/png;base64,AA==", owner: true, projects: setup ? [{}] : [], used: 120, reserved: 300 };
   const overview = {
     plans: [plan, { id: "pro", name: "Carbon Pro", minutes: 200 }],
     workspaces: account === "free" ? [] : [w, { id: "two", name: "Other workspace", owner: false, plan: "pro" }],
@@ -67,7 +67,8 @@ it("switches between hosted workspaces, including shared ones, without offering 
   await press(item("Switch organization"), "ArrowRight");
   const rows = items().filter(row => row.role === "menuitemradio" || row.getAttribute("role") === "menuitemradio");
   expect(rows.map(row => row.getAttribute("aria-checked"))).toEqual(["true", "false"]);
-  expect(rows[0].textContent).toBe("FWFirst WorkspacePlus");
+  expect(rows[0].textContent).toBe("First WorkspacePlus");
+  expect(rows[0].querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,AA==");
   expect(rows[1].textContent).toBe("OWOther workspacePro");
   expect(item("My account")).toBeUndefined();
   expect(item("Workspace settings")).toBeUndefined();

@@ -189,9 +189,10 @@ export default function ProfileMenu({ profile, current, onOpen, onProfile, onSet
                 const workspacePlan = overview.plans.find(p => p.id === item.plan);
                 return (
                   <DropdownMenuRadioItem key={item.id} value={item.id} textValue={item.name}>
-                    <span aria-hidden className="grid size-4 shrink-0 place-items-center rounded-full bg-foreground/10 text-[9px] font-medium">
-                      {profileInitials(item.name)}
-                    </span>
+                    {item.logo ? <img src={item.logo} alt="" className="size-4 shrink-0 rounded-[22%] object-cover" /> :
+                      <span aria-hidden className="grid size-4 shrink-0 place-items-center rounded-full bg-foreground/10 text-[9px] font-medium">
+                        {profileInitials(item.name)}
+                      </span>}
                     <span className="truncate">{item.name}</span>
                     {workspacePlan && <span className={cn("ml-auto shrink-0 rounded-full px-1.5 text-[11px] leading-[18px] font-medium whitespace-nowrap",
                       workspacePlan.id === "plus" && "bg-blue-500/15 text-blue-700 dark:text-blue-300",

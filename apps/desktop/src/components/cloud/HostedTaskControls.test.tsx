@@ -326,9 +326,11 @@ it("lets a verified recipient continue without buying a plan and switch workspac
   await act(async () => option!.click());
   expect(select).toHaveBeenCalledWith("mine");
   select.mockClear();
+  w.logo = "data:image/png;base64,AA==";
   await act(async () => root.render(<TooltipProvider><ThreadHero atoms={[]} selected={null} onSelect={vi.fn()}
     onCreate={vi.fn()} onNew={vi.fn()} onSettings={vi.fn()} onSearch={vi.fn()} /></TooltipProvider>));
   expect(cloud.useCloudAccount).toHaveBeenLastCalledWith("tasks");
+  expect(button("Studio workspace")!.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,AA==");
   await act(async () => { button("Studio workspace")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
   const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(o => o.textContent === "Personal");
   await act(async () => item!.click());
