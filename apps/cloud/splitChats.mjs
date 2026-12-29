@@ -10,7 +10,7 @@ export function splitChats(store, secret) {
   const key = hkdfSync("sha256", secret, "", "carbon/desktop-chat/v1", 32);
   const binding = m => Buffer.from(JSON.stringify([m.workspace, m.project, m.creator, m.id, m.session]));
 
-  async function save(m, chat) {
+  async function save(m, chat, address) {
     requireThat(chat.session === m.session && Array.isArray(chat.messages), "Conversation unavailable.", 503);
     const messages = [];
     let remaining = 128 * 1024;
@@ -32,7 +32,8 @@ export function splitChats(store, secret) {
     const nonce = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", key, nonce);
     cipher.setAAD(binding(m));
-    const body = cipher.update(JSON.stringify({ messages, working: !!chat.working, spend, history, partial, updated: now() }));
+    const body = cipher.update(JSON.stringify({ messages, working: !!chat.working, spend, history, partial, updated: now(), wake: chat.wake ?? null,
+      address: address ?? previous?.address }));
     const end = cipher.final();
     await store.run(`INSERT INTO split_chats(machine,payload) VALUES(?,?)
       ON CONFLICT(machine) DO UPDATE SET payload=excluded.payload`, m.id, Buffer.concat([nonce, cipher.getAuthTag(), body, end]));
@@ -51,10 +52,18 @@ export function splitChats(store, secret) {
   async function read(m, usageOnly = false) {
     const saved = await snapshot(m);
     if (!saved) return usageOnly ? { pending: true } : { tasks: [], messages: [], working: false, pending: true };
-    const { history, partial, ...chat } = saved;
+    const { history, partial, address, wake: _wake, ...chat } = saved;
     if (usageOnly) return { spend: history?.length && chat.spend
       ? { ...chat.spend, turns: history, partial } : chat.spend };
     return { ...chat, tasks: [], stale: m.state !== "running" || chat.updated < now() - 20 };
   }
-  return { save, read };
+
+  /** Opens the machine itself, so only its owner's app may ask. `null` while it is stopped or still connecting. */
+  async function address(m) {
+    if (m.state !== "running" || m.deadline <= now()) return null;
+    return (await snapshot(m))?.address ?? null;
+  }
+  /** When a sleeping Atom's next routine is due, as its machine last said. */
+  const wake = async m => (await snapshot(m))?.wake ?? null;
+  return { save, read, address, wake };
 }

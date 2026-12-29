@@ -180,9 +180,6 @@ export default function ProjectSelector({
               {configuring && <button type="button" className={row} onClick={() => { setOpen(null); configuring.cancel(); }}>
                 <span className="truncate">Cancel setup for {configuring.repo}</span>
               </button>}
-              {managed?.privateTask && <button type="button" className={row} onClick={() => { setOpen(null); openCloudSettings.emit("models"); }}>
-                <Link2 />Cloud connections
-              </button>}
               {current?.canLink && <button type="button" className={row} onClick={() => { setOpen(null); setLink(current.project); }}>
                 <Link2 />Link another machine
               </button>}

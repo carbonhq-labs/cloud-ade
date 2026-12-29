@@ -5,6 +5,7 @@ import { WorkspaceData } from "./data";
 import { ThreadActivity } from "./ThreadActivity";
 import AgentIcon from "@/components/AgentIcon";
 import AtomAvatar from "@/components/atoms/AtomAvatar";
+import AtomMachine from "@/components/atoms/AtomMachine";
 import { atomPreview, type Atom } from "@/components/atoms/types";
 import LogoOrb from "@/components/LogoOrb";
 import { HoverCard } from "radix-ui";
@@ -18,6 +19,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useSessionDerived } from "@/lib/sessionStore";
 import { channel } from "@/lib/channel";
 import { relativeTime } from "@/lib/format";
+import { useCloudAtoms } from "@/lib/cloudThreads";
+import { serverOfPath } from "@/lib/transport";
 import { useCloud } from "../cloud/useCloud";
 import { readLocalStorage, writeLocalStorage } from "@/hooks/useLocalStorage";
 
@@ -178,15 +181,22 @@ function Action({ label, icon, onClick }: { label: string; icon: ReactNode; onCl
   </TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>;
 }
 
+/// What each Atom last said, kept because its chat leaves memory when nobody reads it.
+const lastPreviews = new Map<string, string>();
+
 function AtomRow({ atom, selected, onSelect }: Pick<PreviewHeroProps, "selected" | "onSelect"> & { atom: Atom }) {
-  const preview = useSessionDerived(atom.sessionId, atomPreview);
+  const latest = useSessionDerived(atom.sessionId, atomPreview);
+  if (latest) lastPreviews.set(atom.sessionId, latest);
+  const preview = latest ?? lastPreviews.get(atom.sessionId);
   const last = useSessionDerived(atom.sessionId, events => events.at(-1)?.ts);
   const workspace = useContext(WorkspaceData);
   const item = workspace?.items.find(t => t.sessionId === atom.sessionId);
   const loadedStatus = useSessionDerived(atom.sessionId, (_, session) => session?.status);
   const active = (workspace?.status[atom.sessionId] ?? loadedStatus ?? item?.status) === "in_progress";
-  const age = relativeTime(last ?? item?.modified ?? atom.created);
-  const listed = !!item;
+  // What Cloud kept of a sleeping Atom's chat carries no times.
+  const age = relativeTime(last || item?.modified || atom.created);
+  const server = serverOfPath(atom.folder);
+  const listed = useCloudAtoms().some(a => a.server === server) || !!item;
   const warm = useEffectEvent(() => workspace?.prefetch(atom.sessionId));
   useEffect(() => {
     if (listed) warm();
@@ -204,7 +214,7 @@ function AtomRow({ atom, selected, onSelect }: Pick<PreviewHeroProps, "selected"
         </span>
         <span className="grid min-w-0 flex-1 gap-0.5">
           <span className="flex items-center justify-between gap-2 text-sm leading-5 text-foreground/80">
-            <span className="truncate">{atom.name}</span>
+            <span className="flex min-w-0 items-center gap-1"><span className="truncate">{atom.name}</span><AtomMachine atom={atom} /></span>
             {active ? <ThreadActivity sessionId={atom.sessionId} label="Working" /> : <span className="text-xs text-muted-foreground">{age}</span>}
           </span>
           <span className="thread-fade text-xs leading-4 text-muted-foreground">{(preview || atom.role || "Start a conversation").replace(/\[([^\]]+)\]\((?:thread|report):[^)]+\)/g, "$1")}</span>

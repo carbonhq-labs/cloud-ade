@@ -3,7 +3,7 @@ import { Check, ChevronDown, Terminal } from "lucide-react";
 import AgentIcon from "@/components/AgentIcon";
 import GitHubIcon from "@/components/GitHubIcon";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog } from "@/components/ui/dialog";
 import CloudClaudeSetup from "@/components/settings/CloudClaudeSetup";
 import CommandChip from "@/components/settings/CommandChip";
 import { cloudAccountState, cloudProviders, providerIds, type CloudProvider } from "@/lib/cloudAccounts";
@@ -16,19 +16,7 @@ type Props = { overview: Overview; workspace: string };
 type Checked = { pin: string; label: string };
 const endpoint = import.meta.env.VITE_CARBON_CLOUD_URL?.replace(/\/$/, "");
 
-export function ManageLogins(props: Props) {
-  const [open, setOpen] = useState(false);
-  return <Dialog open={open} onOpenChange={setOpen}>
-    <Button type="button" variant="outline" onClick={() => setOpen(true)}>Cloud connections</Button>
-    <DialogContent className="grid max-h-[90dvh] w-[94vw] grid-cols-1 gap-4 overflow-y-auto text-ui">
-      <DialogTitle>Cloud connections</DialogTitle>
-      <DialogDescription>{props.overview.user.email ?? props.overview.user.name}</DialogDescription>
-      {open && <HostedLogins {...props} done={() => setOpen(false)} manage />}
-    </DialogContent>
-  </Dialog>;
-}
-
-export function HostedLogins({ overview, workspace, done, manage, initial }: Props & { done: () => void; manage?: boolean; initial?: CloudProvider }) {
+export function HostedLogins({ overview, workspace, done, initial }: Props & { done: () => void; initial?: CloudProvider }) {
   const [agents, setAgents] = useState<AgentAccounts[]>();
   const [extra, setExtra] = useState<string[]>([]);
   const [active, setActive] = useState<CloudProvider | null>(initial ?? "github");
@@ -78,7 +66,7 @@ export function HostedLogins({ overview, workspace, done, manage, initial }: Pro
   }
   function next(id: CloudProvider) {
     if (initial) return done();
-    show(manage ? null : ids[ids.indexOf(id) + 1] ?? null);
+    show(ids[ids.indexOf(id) + 1] ?? null);
   }
   async function run(action: () => Promise<void>) {
     if (busy) return;
@@ -99,7 +87,7 @@ export function HostedLogins({ overview, workspace, done, manage, initial }: Pro
   }
 
   return <fieldset disabled={busy} className="grid min-w-0 gap-3">
-    {!manage && <p className="text-pretty text-muted-foreground">Start with GitHub, then choose which accounts to use in Cloud.</p>}
+    {!initial && <p className="text-pretty text-muted-foreground">Start with GitHub, then choose which accounts to use in Cloud.</p>}
     <div className="min-w-0 divide-y divide-hairline rounded-lg border border-border">
       {ids.map(id => {
         const card = cloudProviders[id];
@@ -109,7 +97,7 @@ export function HostedLogins({ overview, workspace, done, manage, initial }: Pro
         const state = cloudAccountState(agents?.find(a => a.harness === id));
         const connected = !!saved && (!isClaude || !!label);
         const open = active === id;
-        const locked = !manage && id !== "github" && !versions.github;
+        const locked = !initial && id !== "github" && !versions.github;
         return <div key={id}>
           <button type="button" className="flex w-full items-center gap-2 px-3 py-3 text-left hover:bg-foreground/4 disabled:opacity-60"
             aria-expanded={open} disabled={locked} onClick={() => {
@@ -132,7 +120,7 @@ export function HostedLogins({ overview, workspace, done, manage, initial }: Pro
             {connected && <p className="text-xs text-muted-foreground">Keep Carbon open on this Mac while a new Cloud machine starts.</p>}
             <div className="flex gap-2">
               <Button type="button" size="sm" onClick={() => setDrawer(true)}>{saved ? "Manage Claude" : "Connect Claude"}</Button>
-              {!manage && <Button type="button" size="sm" variant="ghost" onClick={() => next(id)}>{saved ? "Next" : "Skip for now"}</Button>}
+              {!initial && <Button type="button" size="sm" variant="ghost" onClick={() => next(id)}>{saved ? "Next" : "Skip for now"}</Button>}
             </div>
             <Dialog open={drawer} onOpenChange={setDrawer}>
               {drawer && <CloudClaudeSetup label={saved ? label ?? "Claude subscription" : null}
@@ -183,14 +171,14 @@ export function HostedLogins({ overview, workspace, done, manage, initial }: Pro
               close={() => setCodexOpen(false)} save={pin => save("codex", "chatgpt", pin)} />}
             <p className="text-xs text-pretty text-muted-foreground">{!provider
               ? "This login stays on your Mac. Carbon can’t carry it to hosted machines."
-              : id === "github" ? "Cloud saves your GitHub CLI token encrypted. Its permissions may cover more than this project. Machines get repository access through Carbon."
+              : id === "github" ? "Cloud saves your GitHub CLI token encrypted. Its permissions may cover more than this project. Your private machines use it to push and open pull requests as you."
               : "Cloud saves an encrypted copy for your private Codex machines. Trusted project code can read it. Reconnect here when it expires. Your refresh token stays on this Mac."}</p>
             {checked && provider && <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="wrap-anywhere">{checked.label}</span>
               <Button type="button" size="sm" onClick={() => void run(() => save(id, provider, checked.pin))}>
                 {saved ? "Replace Cloud login" : "Use in Cloud"}</Button>
             </div>}
-            {saved && provider && manage && <div className="grid gap-1">
+            {saved && provider && initial && <div className="grid gap-1">
               {removing && <p>Future tasks lose access. Existing machines may retain a copy until it expires.</p>}
               <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => {
                 setChecked(undefined);
@@ -198,7 +186,7 @@ export function HostedLogins({ overview, workspace, done, manage, initial }: Pro
                 else setRemoving(true);
               }}>{removing ? "Confirm disconnect" : "Disconnect from Cloud"}</Button>
             </div>}
-            {!manage && (id !== "github" || saved) && <Button type="button" size="sm" variant="ghost" className="justify-self-start"
+            {!initial && (id !== "github" || saved) && <Button type="button" size="sm" variant="ghost" className="justify-self-start"
               onClick={() => next(id)}>{saved || state === "connected" && !provider ? "Next" : "Skip for now"}</Button>}
           </div>}
         </div>;
@@ -206,11 +194,11 @@ export function HostedLogins({ overview, workspace, done, manage, initial }: Pro
     </div>
     {!initial && !agents && !error && <p role="status">Checking installed agents…</p>}
     {!initial && extra.length > 0 && <p className="text-muted-foreground">Use each agent’s own sign-in for {extra.join(", ")}. These ACP agents stay on your Mac.</p>}
-    {!manage && !versions.chatgpt && !versions.claude_subscription && !versions.anthropic && <p className="text-muted-foreground">You can save a project now. Connect {overview.claudeSubscriptions ? "a Codex or Claude subscription" : "Codex"} to run private tasks.</p>}
+    {!initial && !versions.chatgpt && !versions.claude_subscription && !versions.anthropic && <p className="text-muted-foreground">You can save a project now. Connect {overview.claudeSubscriptions ? "a Codex or Claude subscription" : "Codex"} to run private tasks.</p>}
     {error && <p role="alert" className="text-destructive">{error}</p>}
     <div className="flex justify-end gap-2">
       {!initial && <Button type="button" variant="ghost" onClick={() => { show("github"); setRefresh(n => n + 1); }}>Check installed agents</Button>}
-      <Button type="button" disabled={!manage && (!versions.github || !agents)} onClick={done}>{manage ? "Done" : "Continue to project"}</Button>
+      <Button type="button" disabled={!initial && (!versions.github || !agents)} onClick={done}>{initial ? "Done" : "Continue to project"}</Button>
     </div>
   </fieldset>;
 }

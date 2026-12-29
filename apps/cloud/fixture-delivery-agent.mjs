@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { realpath, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 
 if (process.argv.includes("--version")) {
@@ -15,7 +16,9 @@ for await (const line of createInterface({ input: process.stdin })) {
   const message = JSON.parse(line);
   if (message.type !== "user") continue;
   const input = JSON.stringify(message.message.content);
-  assert.equal(process.cwd(), await realpath(process.env.HOME + "/project"));
+  // A project with setup scripts runs in its checkout, any other in a worktree of its own.
+  const project = await realpath(process.env.HOME + "/project");
+  assert(process.cwd() === project || dirname(process.cwd()) === project + "/.claude/worktrees");
   let text;
   if (input.includes("Fix the failure or review finding")) {
     assert.match(input, /Failed check:/);

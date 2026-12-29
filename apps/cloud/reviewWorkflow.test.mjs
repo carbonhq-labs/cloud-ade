@@ -105,7 +105,7 @@ async function setup(t, source) {
     async stop(m, remove) { if (remove) f.removed.push(m.id); },
   };
   const app = await service({ url: "http://127.0.0.1:4719", origins: ["tauri://localhost"],
-    file: ":memory:", databaseUrl, authSecret: secret(), driver, polar: {} });
+    file: ":memory:", databaseUrl, authSecret: secret(), driver, polar: {}, codeReviews: true });
   t.after(async () => { await app.close(); await drop?.(); });
   app.server.listen(0, "127.0.0.1");
   await once(app.server, "listening");

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { invoke } from "@/lib/transport";
+import { machineGone } from "@/lib/cloudThreads";
+import { invoke, serverOfPath } from "@/lib/transport";
 
 import { useWindowFocused } from "@/lib/focus";
 import { isSettling } from "@/lib/pr";
@@ -210,8 +211,9 @@ export function usePullRequest(
       } catch (e) {
         if (latest.get(key) !== seq) return;
         // The previous answer stays up: a failed refresh is a refresh that
-        // failed, not the PR going away.
-        commit(key, (prev) => ({ ...prev, error: asUnavailable(e), loading: false }));
+        // failed, not the PR going away. A Cloud machine asleep is no failure.
+        const error = machineGone(serverOfPath(cwd), e) ? null : asUnavailable(e);
+        commit(key, (prev) => ({ ...prev, error, loading: false }));
       }
     },
     [cwd, branch, key, commit],

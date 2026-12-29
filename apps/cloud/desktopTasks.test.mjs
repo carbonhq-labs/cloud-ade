@@ -4,6 +4,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import test from "node:test";
 import { desktopFixture, prepareTasks } from "./fixture-desktop.mjs";
 import { local } from "./local.mjs";
+import { rpc } from "./carbon.mjs";
 import { privateWorker } from "./splitWorker.mjs";
 import { secret } from "./store.mjs";
 
@@ -64,6 +65,12 @@ test("a desktop session dispatches private work, recovers receipts and loses acc
     const id = created.taskId;
     const read = () => post("desktop/read", { ...scope, id });
     assert.equal((await read()).messages[0]?.text, task.prompt);
+    const connect = status => post("desktop/read", { ...scope, id, connect: true }, status);
+    const { state, address } = await connect();
+    assert.equal(state, "running");
+    const [open] = await rpc({ port: Number(new URL(address.url).port), token: address.token }, "list_session_index_items", { archived: false });
+    assert.equal(open.sessionId, task.requestId);
+    assert.equal((await post("overview", {})).workspaces[0].machines[0].session, task.requestId);
     async function conversation(count) {
       for (let i = 0; i < 30; i++) {
         await worker.maintain();
@@ -111,7 +118,7 @@ test("a desktop session dispatches private work, recovers receipts and loses acc
     assert.equal(report.messages, undefined);
     assert.equal(report.tasks, undefined);
     const chat = await f.store.one("SELECT payload FROM split_chats WHERE machine=?", id);
-    assert(!chat.payload.includes(task.prompt));
+    assert(!chat.payload.includes(task.prompt) && !chat.payload.includes(address.token));
     await post("desktop/read", { ...scope, id, project: randomUUID() }, 403);
     const owner = session;
     const second = { email: "other@example.test", password: secret() };
@@ -123,6 +130,7 @@ test("a desktop session dispatches private work, recovers receipts and loses acc
     await f.store.run("UPDATE projects SET audience='workspace' WHERE id=?", project);
     await post("desktop/read", { ...scope, id }, 403);
     await post("desktop/read", { ...scope, id, usageOnly: true }, 403);
+    await connect(403);
     assert.deepEqual(await post("usage", { workspace }), []);
     await post("desktop/receipt", { ...scope, requestId: task.requestId }, 404);
     await f.store.run("UPDATE projects SET audience='private' WHERE id=?", project);

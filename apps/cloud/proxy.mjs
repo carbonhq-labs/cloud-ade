@@ -36,7 +36,7 @@ function referencesAccountData(value) {
     || referencesAccountData(child));
 }
 
-export async function proxy(credential, deadline, forward = fetch, provider = "anthropic", clone, token = secret(), review = false) {
+export async function proxy(credential, deadline, forward = fetch, provider = "anthropic", clone, token = secret(), review = false, login) {
   const [origin, ...paths] = provider === null ? [] : destinations[provider];
   if (clone) requireThat(/^[a-z0-9][a-z0-9-]*\/[a-z0-9_][a-z0-9._-]*$/i.test(clone.repo), "Invalid GitHub repository.");
   requireThat(typeof token === "string" && /^[\w-]+$/.test(token) && Number.isSafeInteger(deadline), "Invalid machine gateway.");
@@ -52,6 +52,10 @@ export async function proxy(credential, deadline, forward = fetch, provider = "a
       (provider === "anthropic" && req.headers["x-api-key"] === token);
     if (now() >= deadline || !authenticated) return res.writeHead(403).end();
     if (req.method === "GET" && req.url === "/health") return res.writeHead(200).end(probe);
+    if (login && req.method === "GET" && req.url === "/github-login") {
+      const key = await Promise.resolve().then(login).catch(() => null);
+      return key && now() < deadline ? res.writeHead(200, { "Cache-Control": "no-store" }).end(key) : res.writeHead(403).end();
+    }
     if (!git && (req.method !== "POST" || !paths.includes(path))) return res.writeHead(403).end();
     if (active >= 8 || ++requests > 600) return res.writeHead(429).end();
     active++;
@@ -76,6 +80,8 @@ export async function proxy(credential, deadline, forward = fetch, provider = "a
         if (!clone || now() >= deadline || abort.signal.aborted) return res.writeHead(403).end();
         if (key) headers.authorization = "Basic " + Buffer.from("x-access-token:" + key).toString("base64");
         if (body) headers["content-type"] = "application/x-git-upload-pack-request";
+        // Git compresses the request once a repository has more than a few branches.
+        if (body && req.headers["content-encoding"] === "gzip") headers["content-encoding"] = "gzip";
       } else {
         let payload;
         try { payload = JSON.parse(body); }

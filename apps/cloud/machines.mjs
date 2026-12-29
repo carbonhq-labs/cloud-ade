@@ -11,7 +11,7 @@ import { jobs } from "./jobs.mjs";
 import { checkPort, handoff, pendingHandoff, reconcileHandoff } from "./machineTools.mjs";
 import { reviewGatewayKey } from "./reviewModel.mjs";
 
-export function machines(store, driver, models, configApi, { checkout, authSecret, clock = now, builds, pendingCompletion, tools, pauseDelivery, crewPins, removeCrew, activity, workerGuard, workerCapacity, onReserved }) {
+export function machines(store, driver, models, configApi, { checkout, authSecret, clock = now, builds, pendingCompletion, tools, pauseDelivery, crewPins, removeCrew, activity, workerGuard, workerCapacity, onReserved, shared }) {
   const { one, all, run, atomic, allowed } = store;
   const busy = new Map();
   const changingAccess = new Set();
@@ -79,6 +79,14 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
       return routeProvider(provider) ? modelAccess(m) : models.read(m.creator, provider);
     };
   }
+  /** The owner's saved GitHub login, for machines nobody else can prompt. */
+  function githubLogin(m) {
+    if (!["task", "atom"].includes(m.kind)) return;
+    return async () => {
+      const current = await access(m.workspace, m.creator, m.id);
+      return current.audience === "private" && !await shared?.(m.id) ? credential(m, "github")() : null;
+    };
+  }
   async function create(w, uid, data) {
     const kind = data.kind;
     requireThat(kind === "atom" || kind === "task", "Choose a machine or an Atom.");
@@ -87,7 +95,7 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
     const modelProvider = data.modelProvider ?? agents[harness][0];
     const subscription = workerGuard && personalAgent(harness, modelProvider) &&
       data.audience === "private" && w.owner === uid;
-    const routed = models.gateway && kind === "task" && data.audience === "private" && agentFor[routeProvider(modelProvider)] === harness;
+    const routed = models.gateway && (kind === "task" || !data.project) && data.audience === "private" && agentFor[routeProvider(modelProvider)] === harness;
     requireThat(routed || subscription || agents[harness].includes(modelProvider), "Choose a supported provider.");
     const size = (driver.sizes ?? sizes).find(s => s.id === data.size);
     requireThat(size, "Choose a size.");
@@ -192,7 +200,7 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
       await m.config?.checkpoint();
       if (m.session && crewPins) m.recoverCrew = (await crewPins(m.id)).length > 0;
       if (m.session) m.recoverApi = !!await one("SELECT 1 FROM api_pins WHERE machine=?", m.id);
-      return driver.start(m, repo, m.deadline, credential(m), save, credential(m, "github"));
+      return driver.start(m, repo, m.deadline, credential(m), save, credential(m, "github"), githubLogin(m));
     };
     try { return await launch(); }
     catch (error) {
@@ -246,9 +254,9 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
       const id = fresh ? await create(w, uid, automation && data.scheduleName ? { ...data, name: data.scheduleName } : data) : field(data.id, "machine");
       const m = await access(w.id, uid, id);
       if (routeProvider(m.modelProvider)) requireThat(api && !automation && !review && m.creator === uid &&
-        m.audience === "private" && m.kind === "task", "Connected models require a private task.", 403);
+        m.audience === "private" && (m.kind === "task" || (m.kind === "atom" && !m.project)), "Connected models require a private task.", 403);
       if (personalAgent(m.harness, m.modelProvider)) requireThat(api && !automation && !review && m.creator === uid &&
-        m.audience === "private" && projectRow?.creator === uid && projectRow.audience === "private",
+        m.audience === "private" && (projectRow ? projectRow.creator === uid && projectRow.audience === "private" : m.kind === "atom"),
         "Subscription tasks must stay private.", 403);
       requireThat(m.kind !== "review", "Review machines are disposable.", 409);
       requireThat(m.state === "stopped" && !busy.has(id), "Machine already started.", 409);
@@ -308,7 +316,7 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
               await api?.check(true);
               const saved = await run("UPDATE machines SET session=? WHERE id=? AND state='starting'", session, m.id);
               requireThat(saved.changes, "Startup cancelled.", 409);
-              return lease.journal(m.id, m.prompt, session);
+              return m.idleTransfer ? undefined : lease.journal(m.id, m.prompt, session);
             });
             m.session = session;
           };
@@ -507,7 +515,7 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
     m.gatewayToken = lease.token(m.id);
     if (lost) {
       if (!driver.reconnect) return "Machine connection lost.";
-      await driver.reconnect(m, credential(m));
+      await driver.reconnect(m, credential(m), githubLogin(m));
     }
     if (jobEnabled) await work.tick(m);
     const job = testing.has(m.id) || (jobEnabled && await work.active(m.id));
@@ -515,7 +523,7 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
     try { pulse = await driver.pulse?.(m) ?? {}; }
     catch (error) {
       if (lost || !driver.reconnect) throw error;
-      await driver.reconnect(m, credential(m));
+      await driver.reconnect(m, credential(m), githubLogin(m));
       pulse = await driver.pulse(m);
     }
     await workerGuard?.();

@@ -122,7 +122,7 @@ test("app responses preserve the origin for same-origin form posts", async t => 
 
 test("stable links require a current session and both grants, survive wake and revoke immediately", async t => {
   const { owner, guest, calls, browse, open, project, store } = await fixture(t);
-  for (const port of [22, 7317, 7412, 99999]) await owner.call("previewCreate", { port }, 400);
+  for (const port of [22, 7317, 7412, 7413, 99999]) await owner.call("previewCreate", { port }, 400);
   await owner.call("previewCreate", { port: 3000 });
   const [link] = await owner.call("previewList");
   assert.equal(link.shared, false);

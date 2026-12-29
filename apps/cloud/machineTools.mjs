@@ -18,7 +18,7 @@ export const toolsSchema = `
   );`;
 
 export function checkPort(port) {
-  requireThat(Number.isInteger(port) && port >= 1024 && port <= 65535 && ![7317, 7412].includes(port),
+  requireThat(Number.isInteger(port) && port >= 1024 && port <= 65535 && ![7317, 7412, 7413].includes(port),
     "Choose an application port from 1024 to 65535, excluding Carbon’s ports.");
 }
 

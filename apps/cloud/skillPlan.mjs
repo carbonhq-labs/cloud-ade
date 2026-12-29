@@ -1,3 +1,7 @@
+/// The key a link stands for: the same name in the other shared folder.
+export const linkTarget = key => key.replace(/^personal\/\.(agents|claude)\//, (_, root) =>
+  root === "agents" ? "personal/.claude/" : "personal/.agents/");
+
 /// The desktop takes precedence over the library, and the library over a guest.
 export function planSkills(primary, other, base) {
   const keys = new Set([...Object.keys(primary.versions), ...Object.keys(other.versions), ...Object.keys(base)]);
@@ -10,9 +14,11 @@ export function planSkills(primary, other, base) {
   const conflicts = new Set();
   for (const key of keys) {
     if (winner(key) !== "link") continue;
-    const target = key.replace(/^personal\/\.(agents|claude)\//, (_, root) =>
-      root === "agents" ? "personal/.claude/" : "personal/.agents/");
-    if (unavailable(key) || unavailable(target)) {
+    const target = linkTarget(key);
+    const real = version => version && version !== "link";
+    // A library can hold a link to a skill too large for it, which nothing can install.
+    const dangling = primary.versions[key] === "link" && !real(primary.versions[target]);
+    if (unavailable(key) || unavailable(target) || dangling) {
       blocked.add(key);
       blocked.add(target);
     } else if (!winner(target) || winner(target) === "link") {

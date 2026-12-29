@@ -45,7 +45,7 @@ async function fixture(t) {
     if (url.includes("/pulls/")) return Response.json(pr(Number(url.split("/").pop())));
     return Response.json({ permissions: { push: true } });
   };
-  const reviewer = reviews(store, fleet, models, { compute: true, agents: { claude_code: ["anthropic"] }, sizes }, github);
+  const reviewer = reviews(store, fleet, models, { compute: true, codeReviews: true, agents: { claude_code: ["anthropic"] }, sizes }, github);
   const setup = recipes(store, models, secret(), github);
   const save = () => setup.dispatch(w, "owner", { project: "app", edit: "save", expected: 0, snapshots: false,
     repositories: [{ repo: "org/app", branch: "main", lazy: false, fromFile: true }] });

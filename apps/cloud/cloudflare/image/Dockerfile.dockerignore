@@ -14,6 +14,7 @@
 !apps/cloud/accountMail.mjs
 !apps/cloud/apiEvents.mjs
 !apps/cloud/apiKeys.mjs
+!apps/cloud/appearance.mjs
 !apps/cloud/artifactCapture.mjs
 !apps/cloud/artifactPolicy.mjs
 !apps/cloud/artifacts.mjs
@@ -21,13 +22,17 @@
 !apps/cloud/automationTriggers.mjs
 !apps/cloud/automations.mjs
 !apps/cloud/billing.mjs
+!apps/cloud/board.mjs
 !apps/cloud/boat.mjs
 !apps/cloud/boatInventory.mjs
+!apps/cloud/boatLink.mjs
+!apps/cloud/githubGuest.mjs
 !apps/cloud/boatSetup.mjs
 !apps/cloud/boatSetupGuest.mjs
 !apps/cloud/boatWindow.mjs
 !apps/cloud/carbon.mjs
 !apps/cloud/connections.mjs
+!apps/cloud/domains.mjs
 !apps/cloud/hostedLogins.mjs
 !apps/cloud/crew.mjs
 !apps/cloud/crewProtocol.mjs
@@ -42,6 +47,8 @@
 !apps/cloud/local.mjs
 !apps/cloud/machineTools.mjs
 !apps/cloud/machines.mjs
+!apps/cloud/modelEndpoint.mjs
+!apps/cloud/modelSettings.mjs
 !apps/cloud/oauth.mjs
 !apps/cloud/plans.mjs
 !apps/cloud/portRelay.mjs
@@ -52,7 +59,10 @@
 !apps/cloud/recipes.mjs
 !apps/cloud/reviewCheckout.mjs
 !apps/cloud/reviewFindings.mjs
+!apps/cloud/reviewGuides.mjs
+!apps/cloud/reviewModel.mjs
 !apps/cloud/reviewPasses.mjs
+!apps/cloud/reviewRules.mjs
 !apps/cloud/reviews.mjs
 !apps/cloud/runtime.mjs
 !apps/cloud/screens.mjs
@@ -84,4 +94,5 @@
 !apps/cloud/taskApi.mjs
 !apps/cloud/taskChanges.mjs
 !apps/cloud/tasks.mjs
+!apps/cloud/threadTransfer.mjs
 !apps/cloud/visibility.mjs

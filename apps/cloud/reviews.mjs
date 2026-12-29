@@ -104,6 +104,11 @@ export function matchesReview(pr, config) {
   return !pr.draft && pr.state === "open" && !pr.user?.login?.endsWith("[bot]") && !skippedByRules(pr, config.filters ?? []);
 }
 
+/// Reviews stay off until a deployment passes `codeReviews: true`. Saved settings and findings are kept.
+export function requireReviews(catalog) {
+  requireThat(catalog.codeReviews, "Code reviews are off.", 403);
+}
+
 export function reviews(store, fleet, models, catalog, github = fetch, authSecret, { enqueue } = {}) {
   const { one, all, run } = store;
   const exact = catalog.checkoutReviews === true;
@@ -219,6 +224,7 @@ export function reviews(store, fleet, models, catalog, github = fetch, authSecre
       !repo.disabled && repo.permissions?.pull !== false, "Check the GitHub repository and read access.", 403);
   }
   async function dispatch(w, uid, data) {
+    requireReviews(catalog);
     if (data.project === undefined && data.own === undefined) {
       await githubLogin(uid).catch(() => null);
       return person(uid);
@@ -446,6 +452,7 @@ export function reviews(store, fleet, models, catalog, github = fetch, authSecre
     await takeQueued(identity, "Cancelled");
   }
   async function runQueued(identity) {
+    if (!catalog.codeReviews) return expireQueued(identity);
     const job = await takeQueued(identity, "Starting");
     if (!job) return;
     try {
@@ -648,6 +655,8 @@ export function reviews(store, fleet, models, catalog, github = fetch, authSecre
   }
   let cursor;
   async function provision() {
+    // Rounds already on a machine still finish through `complete`.
+    if (!catalog.codeReviews) return run("UPDATE review_rounds SET state='Cancelled' WHERE state='Queued'");
     if (!catalog.compute) return;
     const until = cursor?.until ?? now();
     const queued = await all(`SELECT p.workspace,p.creator AS member,r.project,r.id,r.started FROM review_rounds r JOIN projects p ON p.id=r.project
@@ -681,6 +690,9 @@ export function reviews(store, fleet, models, catalog, github = fetch, authSecre
     }
   }
   /// Review rules for the workspace; only GitHub projects this member owns can carry one.
-  const ruleDispatch = (w, uid, data) => rules.dispatch(w, uid, data, ruleProject);
+  const ruleDispatch = async (w, uid, data) => {
+    requireReviews(catalog);
+    return rules.dispatch(w, uid, data, ruleProject);
+  };
   return { dispatch, rules: ruleDispatch, tick, complete, provision, recover, runQueued, expireQueued };
 }

@@ -5,11 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { canProvision, hasPrivateWorkflows, loadOverview, request, type Overview } from "@/lib/workspaceCloud";
 
-export function PrivateProjectSetup({ overview, workspace, initialRepo, onCreated }: {
+export function PrivateProjectSetup({ overview, workspace }: {
   overview: Overview;
   workspace: string;
-  initialRepo?: string;
-  onCreated?: (repo: string) => void;
 }) {
   const [rows, setRows] = useState<number[]>([]);
   const next = useRef(0);
@@ -17,7 +15,7 @@ export function PrivateProjectSetup({ overview, workspace, initialRepo, onCreate
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const { versions, macLogins } = overview;
-  const [accountsDone, setAccountsDone] = useState(!!onCreated && !!versions.github);
+  const [accountsDone, setAccountsDone] = useState(false);
   if (macLogins && (!accountsDone || !versions.github)) {
     return <HostedLogins overview={overview} workspace={workspace} done={() => setAccountsDone(true)} />;
   }
@@ -30,8 +28,7 @@ export function PrivateProjectSetup({ overview, workspace, initialRepo, onCreate
     if (!/^[a-z0-9][a-z0-9-]*\/[a-z0-9_][a-z0-9._-]*$/i.test(repo)) {
       return setError("Use a GitHub repository in the form owner/repo.");
     }
-    const target = macLogins && onCreated ? repo : undefined;
-    if (!canProvision(overview, workspace, target)) {
+    if (!canProvision(overview, workspace)) {
       return setError("Check your workspace and choose a repository you haven’t connected yet.");
     }
     const variables: Record<string, string> = Object.create(null);
@@ -46,7 +43,7 @@ export function PrivateProjectSetup({ overview, workspace, initialRepo, onCreate
     setError("");
     try {
       const { ticket } = await request<{ ticket: string }>("onboarding/setup", { workspace });
-      if (!form.isConnected || !canProvision(overview, workspace, target) || typeof ticket !== "string" || !ticket.trim()) {
+      if (!form.isConnected || !canProvision(overview, workspace) || typeof ticket !== "string" || !ticket.trim()) {
         return setError("Setup changed. Check your account and workspace before trying again.");
       }
       await request<{ id: string }>("provision", {
@@ -56,7 +53,7 @@ export function PrivateProjectSetup({ overview, workspace, initialRepo, onCreate
       }, ticket);
       form.reset();
       setSaved(true);
-      await loadOverview().then(() => onCreated?.(repo)).catch(() => {});
+      await loadOverview().catch(() => {});
     } catch (error) {
       const status = error instanceof Error && "status" in error ? error.status : null;
       setError(error instanceof Error && (status === 400 || status === 409 || status === 429)
@@ -74,7 +71,7 @@ export function PrivateProjectSetup({ overview, workspace, initialRepo, onCreate
     <fieldset className="grid min-w-0 gap-3" disabled={busy}>
       <div className="grid grid-cols-[3fr_2fr] gap-2">
         <label className="grid min-w-0 gap-1">GitHub repository
-          <Input autoFocus required name="repo" defaultValue={initialRepo} placeholder="owner/repo" maxLength={180} spellCheck={false} />
+          <Input autoFocus required name="repo" placeholder="owner/repo" maxLength={180} spellCheck={false} />
         </label>
         <label className="grid min-w-0 gap-1">Branch
           <Input name="branch" placeholder="Default" maxLength={200} spellCheck={false} />

@@ -69,7 +69,7 @@ async function fixture(t) {
       return JSON.stringify(await promisify(execFile)("python3", ["-c", script], { env, timeout: 3000 }));
     } else if (args.some(arg => arg.includes("git remote"))) {
       const response = await fetch(state.base + "/repo.git/git-upload-pack", {
-        method: "POST", headers: { authorization: "Bearer " + args.at(-1) },
+        method: "POST", headers: { authorization: "Bearer " + args[args.indexOf("carbon") + 6] },
       });
       assert.equal(response.status, 200);
     }

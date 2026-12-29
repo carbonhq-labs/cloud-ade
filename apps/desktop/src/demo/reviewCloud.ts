@@ -14,7 +14,7 @@ const workspace = {
   instructions: "", projects,
 };
 const overview = {
-  local: false, compute: true, checkoutReviews: true, projectSetup: true, agents: {}, providers: [], demo: false,
+  local: false, compute: true, codeReviews: true, checkoutReviews: true, projectSetup: true, agents: {}, providers: [], demo: false,
   plans: [{ id: "plus", name: "Plus", minutes: 0, dollars: 0 }], sizes: [{ id: "default", cpu: 2, ram: 8, weight: 2 }],
   versions: { github: "gh-1" }, connections: ["github"], user: { id: "sam", name: "Sam" }, workspaces: [workspace],
 };

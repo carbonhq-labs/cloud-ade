@@ -1,10 +1,13 @@
 import { track } from "@/lib/analytics";
 import { messageProperties } from "@/lib/messageEvent";
 import { moveConversation, continuationProject, otherCheckouts } from "@/lib/continueSession";
+import { handingOff, moveToCloud, setCloudHandoff } from "@/lib/cloudHandoff";
 import { readDraft, writeDraft } from "@/hooks/useDraft";
 import { taskPreferences } from "@/lib/taskPreferences";
 import { firstPrompt, promptScope } from "@/lib/agentPreferences";
-import { useCloudAccount } from "@/lib/workspaceCloud";
+import { loadOverview, useCloudAccount } from "@/lib/workspaceCloud";
+import { editAtomsTabs, followMove } from "@/lib/atomTabs";
+import { CLOUD_FOLDER, cloudAnswers, cloudProject, cloudServer, cloudTerms, deleteCloudThread, holdCloudFlags, isCloudAtom, isHostedThread, isSavedMessage, nameCloudProjects, isMachinesThread, releaseCloudThread, reserveCloudThread, savedMessages, sleepingRow, sleepingThread, startCloudThread, syncCloudThreads, takeUnsentFlags, unsentFlagSessions, useCloudThreads, wakeCloudThread, withCloudFlags, type CloudStart } from "@/lib/cloudThreads";
 import { discardCloud, useCloud } from "@/hooks/useCloud";
 import { supportsAgent } from "@/lib/agentPlatform";
 import type { ProjectMark } from "@/lib/projectAppearance";
@@ -13,7 +16,7 @@ import { saveProjectMachines, saveProjectMark } from "@/lib/saveProjectMachines"
 import { canvasPath, type CanvasFile } from "@/lib/canvasFile";
 import { displayPath, forgetSessionServer, invoke, listen, LOCAL, noteSession, qualify, serverOfPath, serverOfSession, type ServerId } from "@/lib/transport";
 import { mergeFrom, remoteServers, serverConnected, serverName, useServers } from "@/lib/servers";
-import { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef } from "react";
 import { flushSync } from "react-dom";
 import type { ProjectEdit } from "@/components/sidebar/EditProjectDialog";
 import { restoreAttachments } from "@/hooks/useAttachments";
@@ -58,7 +61,7 @@ import { deliverAnswer } from "@/lib/askClaims";
 import { usePendingSecretSessions, type SecretHandoff } from "@/lib/secrets";
 import { mergeMissed, missedEvents, replayedQueueIds, resetToTail, type LiveState, type SessionRecovery } from "@/lib/resync";
 import { forgetTranscript, keepTranscript, takeTranscript } from "@/lib/keptTranscripts";
-import { getSessions, setSessions, setWorking, similar, useSessionDerived, useSessionShapes, type SessionShape } from "@/lib/sessionStore";
+import { getSession, getSessions, setSessions, setWorking, similar, useSessionDerived, useSessionShapes, type SessionShape } from "@/lib/sessionStore";
 import { shorten } from "@/lib/shorten";
 import { playNotification } from "@/lib/sound";
 import { moveProjectPath, orderProjects, PROJECT_ORDER_KEY } from "@/lib/space";
@@ -176,6 +179,9 @@ const removed = (server: ServerId): boolean =>
 const connectedRemotes = (): ServerId[] =>
   remoteServers().flatMap((s) => (s.status === "connected" ? [s.id] : []));
 
+/// Whether `server` is a Cloud thread whose machine cannot be asked now.
+const asleep = (server: ServerId) => isHostedThread(server) && !serverConnected(server);
+
 /// One shared empty set, so a session with no tasks keeps its transcript memo.
 const NO_TASKS: ReadonlySet<string> = new Set();
 /// `working` restarted at zero tokens for `sessionId`, or `prev` itself where it
@@ -258,7 +264,8 @@ type UnsentPick = Partial<Pick<SessionIndexItem, "model" | "effort" | "permissio
 };
 
 export function useSessions() {
-    const preferenceOwner = useCloudAccount().overview?.user.id;
+    const { overview: cloudOverview, hasSession: cloudSignedIn } = useCloudAccount();
+    const preferenceOwner = cloudOverview?.user.id;
 
     // The sticky defaults. Live state below seeds from these and writes back on
     // every user-initiated change; restoring a session writes live state only.
@@ -332,7 +339,8 @@ export function useSessions() {
     const servers = useServers();
     const [projects, setProjects] = useState<Project[]>([]);
     const [projectOrder, setProjectOrder] = useLocalStorage<string[]>(PROJECT_ORDER_KEY, []);
-    const orderedProjects = useMemo(() => orderProjects(projects, projectOrder), [projects, projectOrder]);
+    const cloudThreads = useCloudThreads();
+    const orderedProjects = useMemo(() => orderProjects(nameCloudProjects(projects, cloudThreads), projectOrder), [projects, cloudThreads, projectOrder]);
     const [recentMachines, setRecentMachines] = useLocalStorage<string[]>("ade.recentProjectMachines", []);
     const [folderRoots, setFolderRoots] = useLocalStorage<Record<string, string>>("ade.projectFolderRoots", {});
     const mergeProjects = (server: ServerId, list: Project[]) =>
@@ -450,7 +458,8 @@ export function useSessions() {
 // follows the pick, which is per session and names its provider. See
 // `fxListFor` for the bug that is.
 const models = useMemo(() => {
-  const active = modelsByHarness[modelsKey(activeServer, harness)] ?? [];
+  // A Cloud thread lists this computer's models until its machine answers.
+  const active = modelsByHarness[modelsKey(activeServer, harness)] ?? (isHostedThread(activeServer) ? modelsByHarness[harness] : undefined) ?? [];
   return harness === "fx" && activeServer === LOCAL ? fxListFor(readFxModelCache(), modelId, active) : active;
 }, [modelsByHarness, harness, modelId, activeServer]);
 
@@ -900,12 +909,15 @@ const handleSendMsg = async (
   // Steer or queue, for a prompt sent while a turn runs (#402). Absent leaves
   // the choice to the backend's per-harness default.
   delivery?: PromptDelivery,
+  // Starts the new thread on Carbon Cloud instead of on a checkout.
+  hosted?: CloudStart,
 ): Promise<boolean> => {
-  const startingCloud = !target && !selectedSessionId && !!cloud.state;
+  const startingCloud = !hosted && !target && !selectedSessionId && !!cloud.state;
   const machine = startingCloud ? cloud.take() : null;
   if (startingCloud && !machine) return false;
   const { harness, modelId, effort, fast, permissionMode, projectPath, branch, useWorktree } = target?.pick ??
-    (machine ? { ...composerPick, projectPath: machine.path, branch: machine.branch, useWorktree: false }
+    (hosted ? { ...composerPick, projectPath: qualify(CLOUD_FOLDER, cloudServer(newTaskId)), branch: hosted.checkouts?.[0].branch ?? hosted.terms.branch, useWorktree: false }
+      : machine ? { ...composerPick, projectPath: machine.path, branch: machine.branch, useWorktree: false }
       : { ...composerPick, useWorktree: !!composerPick.projectPath && composerPick.useWorktree });
   const attachmentPaths = attachments.map((a) => a.path);
 
@@ -916,7 +928,7 @@ const handleSendMsg = async (
   // replaces the map entry, and must survive this send landing.
   const sentPick = !target && sessionId ? unsentPicks.current.get(sessionId) : undefined;
 
-  const tree = isNewSession && !target && !machine ? existingWorktree : null;
+  const tree = isNewSession && !target && !machine && !hosted ? existingWorktree : null;
   const existing = sessionId ? sessions.find((s) => s.sessionId === sessionId) : undefined;
   // The backend reads the recorded cwd on resume, so this only has to be right
   // for a new session.
@@ -927,7 +939,9 @@ const handleSendMsg = async (
     return false;
   }
   const typed = message;
-  if (isNewSession) {
+  if (hosted) {
+    message = hosted.prompt;
+  } else if (isNewSession) {
     message = firstPrompt(message, preferenceOwner, promptScope(serverOfPath(cwd), cwd), projects.find((p) => p.path === cwd)?.remote, sessionId ?? newTaskId);
   }
   if (!sessionId) {
@@ -1010,6 +1024,7 @@ const handleSendMsg = async (
       continueOff: false,
     };
     upsertSession(shell);
+    if (hosted) setProjects((prev) => [...prev, cloudProject(serverOfPath(cwd), hosted.terms.repo, prev)]);
     // The sidebar row too, or the session shows under its project only once
     // the spawn and first prompt have run — seconds after Enter. The server's
     // `session_created` and the reply replace it with the real entry.
@@ -1018,6 +1033,7 @@ const handleSendMsg = async (
       setSessionIndexItems((prev) => (prev.some((i) => i.sessionId === sessionId) ? prev : [...prev, row]));
     }
   } else {
+    setCloudHandoff(sessionId, null);
     // The same row for a session already on screen, whose child may have to be
     // spawned and resumed before anything can mint the real one.
     setSessions((prev) =>
@@ -1048,6 +1064,17 @@ const handleSendMsg = async (
     // so the send names the copy uploaded when it was pinned — its bubble
     // dimmed here until any still on its way lands.
     const server = serverOfPath(cwd);
+    if (hosted) {
+      await reserveCloudThread(sessionId, hosted);
+      await startCloudThread(sessionId, hosted);
+      const snapshot = await invoke<SessionSnapshot | null>("get_session_by_id", { sessionId, turns: FIRST_MOUNT }, server).catch(() => null);
+      if (snapshot) upsertSession(snapshot);
+      track("message_sent", messageProperties(message, attachments, "new", harness));
+      return true;
+    }
+    if (!isNewSession && isHostedThread(server) && (asleep(server) || (!wasBusy && !await cloudAnswers(server)))) {
+      await wakeCloudThread(server);
+    }
     // A stopped machine with a wake command is woken before the uploads and
     // agent options below ask anything of it, or they fail first (#417).
     if (isNewSession && server !== LOCAL) await invoke("wake_server", { server }, LOCAL);
@@ -1254,10 +1281,12 @@ const handleSendMsg = async (
     if (isNewSession) {
       // A late failure can leave an indexed session behind. Only give its id
       // back to New Thread if the server confirms it is still free.
-      const indexed = await invoke<SessionIndexItem | null>("session_index_item", { sessionId })
+      const indexed = hosted ? null : await invoke<SessionIndexItem | null>("session_index_item", { sessionId })
         .catch(() => undefined);
       if (machine && !indexed) discardCloud(machine.server);
-      const unused = selectionRequestRef.current === sessionId && indexed === null;
+      if (hosted) releaseCloudThread(sessionId);
+      // Cloud answers a repeated id with the first try's receipt, so it is spent.
+      const unused = !hosted && selectionRequestRef.current === sessionId && indexed === null;
       setSessions((prev) => prev.filter((s) => s.sessionId !== sessionId));
       // The optimistic row stays only for a session the server confirms it wrote.
       setSessionIndexItems((prev) =>
@@ -1279,7 +1308,7 @@ const handleSendMsg = async (
       dropProvisional(sessionId, provisional);
     }
     if (target) throw e;
-    fail(e);
+    fail(isHostedThread(serverOfPath(cwd)) || hosted ? (e as Error).message ?? e : e);
     return false;
   }
 };
@@ -1599,7 +1628,7 @@ const handleSelectSessionIndexItem = async (sessionId: string): Promise<boolean>
   if (indexItem) {
     restoreSessionControls(indexItem);
     const server = serverOfPath(indexItem.cwd);
-    if (server.startsWith("cloud-") && !serverConnected(server)) return true;
+    if (server.startsWith("cloud-") && !serverConnected(server) && !isHostedThread(server)) return true;
   }
 
   if (sessions.some((s) => s.sessionId === sessionId)) {
@@ -1829,6 +1858,13 @@ const setSessionFlags = async (
   flags: { archived?: boolean; pinned?: boolean; hidden?: boolean; aside?: boolean },
 ): Promise<boolean> => {
   const fail = failUnlessLeft();
+  const server = serverOfSession(sessionId);
+  const item = sessionIndexItems.find((i) => i.sessionId === sessionId);
+  if (item && asleep(server)) {
+    holdCloudFlags(sessionId, flags, true);
+    applyIndexItem({ ...item, ...flags });
+    return true;
+  }
   try {
     const updated = await invoke<SessionIndexItem | null>("set_session_flags", {
       sessionId,
@@ -1840,6 +1876,7 @@ const setSessionFlags = async (
     // Null is the backend finding no such session, which is a write that did
     // not happen like any other.
     if (!updated) return false;
+    if (isHostedThread(server)) holdCloudFlags(sessionId, flags, false);
     applyIndexItem(updated);
     // A hidden child is drawn in this session's crew alone, so it goes where
     // the parent goes. Awaited, so a caller that refetches the other side
@@ -2070,7 +2107,16 @@ const forkSession = async (sessionId: string, worktree: boolean) => {
 // is the one path that also restores the user's own defaults.
 const deleteSession = async (sessionId: string) => {
   const fail = failUnlessLeft();
-  try {
+  const server = serverOfSession(sessionId);
+  // The machine is the thread, and takes a while to go. The row leaves at once
+  // and comes back with the reason if it could not.
+  if (isMachinesThread(sessionId, server)) {
+    void deleteCloudThread(server).catch((e) => {
+      deletedRef.current.delete(sessionId);
+      setError((e as Error).message);
+    });
+  } else try {
+    if (asleep(server)) await wakeCloudThread(server);
     await invoke<boolean>("delete_session", { sessionId });
   } catch (e) {
     fail(e);
@@ -2139,11 +2185,14 @@ useEffect(() => {
   for (const server of servers) readServer(server);
 }, [showArchived])
 
+// A Cloud thread's machine can answer only once it is up.
+const machineAsleep = asleep(activeServer);
 useEffect(() => {
   let cancelled = false;
   setLoadingModels(true);
 
   const server = activeServer;
+  if (machineAsleep) return setLoadingModels(false);
   invoke<Model[]>("list_models", { harness }, server)
     .then((list) => {
       // Guarded because pi's read spawns a child and can take a moment, so a
@@ -2175,7 +2224,7 @@ useEffect(() => {
   return () => {
     cancelled = true;
   };
-}, [harness, modelsGeneration, activeServer])
+}, [harness, modelsGeneration, activeServer, machineAsleep])
 
 /// Drops whatever the harnesses cached and reads again.
 ///
@@ -2278,6 +2327,22 @@ const readServer = (server: ServerId) => {
     .catch(() => {});
 };
 
+/// Settled or pinned while its machine slept: the machine hears of it now,
+/// before its own answer is read over the row.
+const sendHeldFlags = async (server: ServerId) => {
+  if (!isHostedThread(server)) return;
+  for (const sessionId of unsentFlagSessions()) if (serverOfSession(sessionId) === server) await sendFlags(sessionId, server);
+};
+const sendFlags = async (sessionId: string, server: ServerId) => {
+  const flags = takeUnsentFlags(sessionId);
+  if (!flags) return;
+  const { archived = null, pinned = null, hidden = null, aside = null } = flags;
+  await invoke("set_session_flags", { sessionId, archived, pinned, hidden, aside }, server).catch((e) => {
+    holdCloudFlags(sessionId, flags, true);
+    console.error(e);
+  });
+};
+
 // Keep sleeping machines available to Wake across launches. Never restore an
 // attachment before the app confirms that its server is still configured.
 const knownServers = useRef(new Set<string>());
@@ -2292,7 +2357,10 @@ useEffect(() => {
   for (const id of knownServers.current) {
     if (!listed.has(id)) {
       writeLocalStorage(`ade.machineProjects.${id}`, []);
-      if (id.startsWith("cloud-")) writeLocalStorage(`ade.cloudIndex.${id}`, []);
+      if (id.startsWith("cloud-")) {
+        localStorage.removeItem(`ade.machineProjects.${id}`);
+        localStorage.removeItem(`ade.cloudIndex.${id}`);
+      }
     }
   }
   // A stopped Cloud machine has no live index until the user chooses Resume.
@@ -2304,7 +2372,7 @@ useEffect(() => {
       if (typeof item?.cwd !== "string" || serverOfPath(item.cwd) !== id) return false;
       noteSession(item.sessionId, id);
       return true;
-    });
+    }).map(withCloudFlags).filter((item) => !item.archived);
   });
   knownServers.current = listed;
   const kept = (path: string) => serverOfPath(path) === LOCAL || listed.has(serverOfPath(path));
@@ -2322,9 +2390,39 @@ useEffect(() => {
   if (showArchived) return;
   for (const id of knownServers.current) {
     if (!id.startsWith("cloud-") || !serverConnected(id)) continue;
-    writeLocalStorage(`ade.cloudIndex.${id}`, sessionIndexItems.filter((i) => serverOfPath(i.cwd) === id));
+    const items = sessionIndexItems.filter((i) => serverOfPath(i.cwd) === id);
+    // A settled Cloud thread keeps its last row, for the settled list to draw asleep.
+    if (items.length || !isHostedThread(id)) writeLocalStorage(`ade.cloudIndex.${id}`, items);
   }
 }, [sessionIndexItems, showArchived]);
+
+// Cloud threads come from the account, so they are listed whether or not their
+// machines are up. After the caches above, whose rows know nothing of a flag
+// set while the machine slept.
+useEffect(() => {
+  if (cloudOverview || !cloudSignedIn) void syncCloudThreads(cloudOverview).catch(console.error);
+}, [cloudOverview, cloudSignedIn]);
+useEffect(() => {
+  const sleeping = cloudThreads.filter((t) => servers.some((s) => s.id === t.server && s.status !== "connected"));
+  if (!sleeping.length) return;
+  setProjects((prev) => {
+    const missing = sleeping.filter((t) => !prev.some((p) => serverOfPath(p.path) === t.server));
+    return missing.length ? [...prev, ...missing.map((t) => cloudProject(t.server, t.repo, prev))] : prev;
+  });
+  setSessionIndexItems((prev) => {
+    const rows = sleeping.flatMap((thread) => {
+      const known = [...prev.filter((i) => serverOfPath(i.cwd) === thread.server),
+        ...readLocalStorage<SessionIndexItem[]>(`ade.cloudIndex.${thread.server}`, [])];
+      const row = known.find((i) => i.sessionId === thread.machine.session) ?? sleepingRow(thread);
+      const flagged = withCloudFlags(row);
+      if (flagged.archived !== showArchived) return [];
+      return [!thread.running && flagged.status === "in_progress" ? { ...flagged, status: "idle" as const } : flagged];
+    });
+    const ids = new Set(sleeping.map((t) => t.machine.session));
+    const next = [...prev.filter((i) => !ids.has(i.sessionId)), ...rows];
+    return next.length === prev.length && rows.every((r) => prev.some((i) => i.sessionId === r.sessionId && similar(i, r))) ? prev : next;
+  });
+}, [cloudThreads, servers, showArchived]);
 
 useEffect(() => {
   for (const id of knownServers.current) {
@@ -2805,6 +2903,7 @@ const readRecovery = async (sessionId: string, held: AgentEvent[]): Promise<Sess
 ///
 /// Only the sending server's sessions are touched: another server's cards and
 /// statuses are that server's to say, and its socket never dropped.
+const readTail = useEffectEvent((id: string) => loadTail(id));
 useEffect(() => {
   const listenerPromise = listen<LiveState>("live_state", ({ payload, server }) => {
     const { asks, tasks } = payload;
@@ -2856,18 +2955,24 @@ useEffect(() => {
         void applyQueue(id, queued);
       }
     }
-    readServer(server);
+    void sendHeldFlags(server).finally(() => readServer(server));
 
+    // What Cloud kept of a sleeping thread gives way to its machine's own log.
+    // A prompt just typed there stays until that log has it.
+    const saved = new Set(getSessions().filter((s) => ours(s.sessionId) && s.events.some(isSavedMessage)).map((s) => s.sessionId));
+    if (saved.size) {
+      setSessions((prev) => prev.map((s) => saved.has(s.sessionId) ? { ...s, events: s.events.filter((e) => !isSavedMessage(e)) } : s));
+    }
     for (const s of getSessions()) {
       if (!ours(s.sessionId)) continue;
       retireStreamingBlock(s.sessionId);
-      catchUp(s.sessionId, undefined, !!payload.queued).catch((e) => console.error("could not catch up", s.sessionId, e));
+      catchUp(s.sessionId, saved.has(s.sessionId) ? [] : undefined, !!payload.queued).catch((e) => console.error("could not catch up", s.sessionId, e));
     }
     // A transcript opened while this server was down never loaded, so there is
     // nothing above to catch up — it is read now rather than left blank.
     for (const id of [selectedSessionIdRef.current, ...onScreenRef.current]) {
       if (!id || !ours(id) || getSessions().some((s) => s.sessionId === id)) continue;
-      loadTail(id)
+      readTail(id)
         .then((found) => {
           // Deleted on the server while it was down: leave the selection on
           // it and the composer resumes a session that is gone. Selecting
@@ -3007,6 +3112,25 @@ const deletedRef = useRef(new Set<string>());
 const loadTail = (sessionId: string, touch = true): Promise<boolean> => {
   const running = tailReads.current.get(sessionId);
   if (running) return running;
+  const server = serverOfSession(sessionId);
+  if (asleep(server)) {
+    const item = sessionIndexItemsRef.current.find((i) => i.sessionId === sessionId) ?? sleepingThread(server, sessionId);
+    if (!item) return Promise.resolve(false);
+    const read = (!isCloudAtom(server) || item.cwd.includes("/.carbon/atoms/") || item.sessionId === server.slice(6) ? savedMessages(server, sessionId) : Promise.resolve([])).catch(() => []).then((events) => {
+      tailReads.current.delete(sessionId);
+      if (getSessions().some((s) => s.sessionId === sessionId)) return true;
+      // Its machine woke meanwhile, so the log itself can be read.
+      if (!asleep(server)) return loadTail(sessionId, touch);
+      const copy = takeTranscript(sessionId) ?? { events, olderBefore: null };
+      if (touch) lastViewedRef.current.set(sessionId, Date.now());
+      upsertSession({ ...copy, ...item });
+      // One only warmed is idle by the sweep's clock, and would go before it drew.
+      if (touch) evictSessionsRef.current();
+      return true;
+    });
+    tailReads.current.set(sessionId, read);
+    return read;
+  }
   // An evicted remote transcript draws now and asks only for what is new. Its
   // index fields are taken from the live index, which may have moved since.
   const copy = takeTranscript(sessionId);
@@ -3043,7 +3167,7 @@ const loadTail = (sessionId: string, touch = true): Promise<boolean> => {
       // being a neighbour.
       if (touch) lastViewedRef.current.set(sessionId, Date.now());
       upsertSession(snapshot);
-      evictSessionsRef.current();
+      if (touch) evictSessionsRef.current();
       return true;
     })
     .finally(() => tailReads.current.delete(sessionId));
@@ -3592,6 +3716,7 @@ const continueSession = async (path: string, prepared?: { server: string; branch
     if (!current()) return;
     selectionRequestRef.current = snapshot.sessionId;
     setSelectedSessionId(snapshot.sessionId);
+    editAtomsTabs((s) => followMove(s, source, snapshot.sessionId));
     navGen.current++;
     restoreSessionControls(snapshot);
   } catch (error) {
@@ -3601,6 +3726,48 @@ const continueSession = async (path: string, prepared?: { server: string; branch
     if (prepared) discardCloud(prepared.server);
     transferring.current = false;
     setMoving(null);
+  }
+};
+
+// Its Open button outlives the render that made it.
+const selectThread = useRef(handleSelectSessionIndexItem);
+selectThread.current = handleSelectSessionIndexItem;
+/// Moves a local thread to a Cloud machine of its own, and opens it there once
+/// the machine is ready if the reader is still on it.
+const handoffToCloud = async (source: string, workspace: string, project: string): Promise<void> => {
+  const item = sessionIndexItems.find(i => i.sessionId === source) ?? getSession(source);
+  if (!item || handingOff(source)) return;
+  setCloudHandoff(source, { stage: "saving" });
+  const session = crypto.randomUUID();
+  try {
+    const overview = await loadOverview();
+    const w = overview.workspaces.find(w => w.id === workspace);
+    const terms = w ? cloudTerms(overview, w, project, undefined, item.harness) : "This Cloud workspace is unavailable.";
+    if (typeof terms === "string") throw new Error(terms);
+    await moveToCloud(source, item.title, session, terms);
+    const server = cloudServer(session);
+    setProjects(prev => prev.some(p => serverOfPath(p.path) === server) ? prev : [...prev, cloudProject(server, terms.repo, prev)]);
+    writeDraft(session, readDraft(source));
+    unsentPicks.current.set(session, { permissionMode: item.permissionMode, ...unsentPicks.current.get(source) });
+    setCloudHandoff(source, { stage: "ready", act: () => void selectThread.current(session) });
+    const snapshot = await invoke<SessionSnapshot | null>("get_session_by_id", { sessionId: session, turns: FIRST_MOUNT }, server).catch(() => null);
+    if (!snapshot) return;
+    writeLocalStorage("carbon.move." + session, { event: snapshot.events.at(-1)?.id, name: "Cloud", handoff: true });
+    upsertSession(snapshot);
+    if (!showArchivedRef.current) {
+      const { events: _events, olderBefore: _older, ...row } = snapshot;
+      setSessionIndexItems(prev => [...prev.filter(i => i.sessionId !== session), row]);
+    }
+    if (selectionRequestRef.current !== source) return;
+    selectionRequestRef.current = session;
+    setSelectedSessionId(session);
+    editAtomsTabs((s) => followMove(s, source, session));
+    navGen.current++;
+    restoreSessionControls(snapshot);
+  } catch (e) {
+    releaseCloudThread(session);
+    setCloudHandoff(source, { stage: "failed", text: e instanceof Error ? e.message : String(e),
+      act: () => void handoffToCloud(source, workspace, project) });
   }
 };
 
@@ -3692,6 +3859,6 @@ const fastNote = useSessionDerived(selectedSessionId, fastNotice);
 
 const contextUsage = useSessionDerived(selectedSessionId, contextUsageOf, similar);
 
-return {cloud, continueSession, moving, mergeProjects, existingWorktree, selectExistingWorktree, harness, setHarness, switchAgent, switchingAgents, sessions, selectedSessionId, selectedSession, newTaskId, sessionIndexItems, statusBySession, askingSessions, asksBySession, archivedShown, archivedRequested: showArchived, setShowArchived, models, refreshModels, reloadModels, seedFxModels, loadingModels, modelId, effort, fast, setFast, fastNote, permissionMode, projects: orderedProjects, machineProjects, deletedProjects, projectPath, branches, branch, worktreeBase, setWorktreeBase, useWorktree, busy, backgroundTasks, liveTaskIds, tasksBySession, contextUsage, error, setError, handleModelChange, loadModelsFor, setPermissionMode, handleAttachProject, handleSelectProject, handleRemoveProject, updateProject, updateProjectMark, setProjectPinned, moveProject, handleSelectBranch, refreshBranches, pendingBranch, setPendingBranch, runCheckout, setUseWorktree, handleSendMsg, sendCanvasMessage, canvasModelFor, handleInterrupt, handleStopTask, queuedMessages, handleCancelQueued, handleSteerQueued, handleRespondPermission, handleAnswerQuestions, handleSelectSessionIndexItem, handleNewSession, restoreDraftControls, markSessionRead, markSessionUnread, setSessionFlags, forkSession, unlinkIssue, detachSession, deleteSession, removeWorktree, ensureLoaded, setNeighbours, dropNeighbours, setOnScreen, setCrewSeen, setQuietSessions, paneState, indexSide, navGen, activeServer};
+return {cloud, continueSession, handoffToCloud, moving, mergeProjects, existingWorktree, selectExistingWorktree, harness, setHarness, switchAgent, switchingAgents, sessions, selectedSessionId, selectedSession, newTaskId, sessionIndexItems, statusBySession, askingSessions, asksBySession, archivedShown, archivedRequested: showArchived, setShowArchived, models, refreshModels, reloadModels, seedFxModels, loadingModels, modelId, effort, fast, setFast, fastNote, permissionMode, projects: orderedProjects, machineProjects, deletedProjects, projectPath, branches, branch, worktreeBase, setWorktreeBase, useWorktree, busy, backgroundTasks, liveTaskIds, tasksBySession, contextUsage, error, setError, handleModelChange, loadModelsFor, setPermissionMode, handleAttachProject, handleSelectProject, handleRemoveProject, updateProject, updateProjectMark, setProjectPinned, moveProject, handleSelectBranch, refreshBranches, pendingBranch, setPendingBranch, runCheckout, setUseWorktree, handleSendMsg, sendCanvasMessage, canvasModelFor, handleInterrupt, handleStopTask, queuedMessages, handleCancelQueued, handleSteerQueued, handleRespondPermission, handleAnswerQuestions, handleSelectSessionIndexItem, handleNewSession, restoreDraftControls, markSessionRead, markSessionUnread, setSessionFlags, forkSession, unlinkIssue, detachSession, deleteSession, removeWorktree, ensureLoaded, setNeighbours, dropNeighbours, setOnScreen, setCrewSeen, setQuietSessions, paneState, indexSide, navGen, activeServer};
 
 }

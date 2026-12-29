@@ -98,6 +98,12 @@ export function settle(state: AtomsTabsState, view: AtomsView, tabId = state.act
   return replaceTab(state, { ...tab, history: { ...tab.history, stack } });
 }
 
+/// A thread moved to another machine goes on under a new id, in the tab it was in.
+export function followMove(state: AtomsTabsState, from: string, to: string): AtomsTabsState {
+  const view = activeView(state);
+  return view.kind === "task" && view.sessionId === from ? settle(state, { ...view, sessionId: to }) : state;
+}
+
 /// A new tab right of the lit one, or of `beside`, as a browser's link
 /// opened in a tab lands. `background` (⌘-click, middle-click) leaves the
 /// reader where they are.

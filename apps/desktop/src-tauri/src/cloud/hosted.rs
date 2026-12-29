@@ -11,6 +11,8 @@ use zeroize::Zeroizing;
 
 #[path = "hosted/device.rs"]
 mod device;
+#[path = "hosted/thread.rs"]
+pub(crate) mod thread;
 
 const RECHECK: &str = "Check your Mac sign-in again.";
 const RETRY: &str = "Couldn’t save this connection. Refresh your Cloud account and try again.";

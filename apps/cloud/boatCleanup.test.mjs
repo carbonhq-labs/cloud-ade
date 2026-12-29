@@ -66,7 +66,7 @@ async function fixture(t) {
     await deliver(f.polar.signed(workspace));
     await post("desktop/read", { workspace, project, id: machine }, 402);
     await post("workflows/submit", { workspace, action: "taskResume", requestId: randomUUID(), data: { id: machine } }, 402);
-    await post("workflows/submit", { workspace, action: "taskDelete", requestId: randomUUID(), data: { id: machine } }, 400);
+    await post("workflows/submit", { workspace, action: "taskDelete", requestId: randomUUID(), data: { id: machine } }, 402);
     await f.worker.maintain();
     await f.worker.close();
     for (const id of [machine, sibling]) assert.equal((await read(id)).state, "stopped");

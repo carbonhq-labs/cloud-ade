@@ -75,6 +75,8 @@ Each private Worker takes a `ROLE_ENV` secret containing a JSON object of **stri
 | `boat-billing` | `CARBON_BOAT_POLAR_TOKEN`, `CARBON_BOAT_POLAR_WEBHOOK`, `CARBON_BOAT_PROOF_PRIVATE_KEY` | None |
 | `boat-worker` | `CARBON_DISPATCH_SECRET`, `CARBON_WORKER_SECRET`, `CARBON_ENCRYPTION_SECRET` | `BOAT_CREDENTIAL` restricted to this organization, `BOAT_WINDOW`, and optionally `REVIEW_GATEWAY_KEY`, Carbon's Vercel AI Gateway key for pull request reviews |
 
+To publish pull requests, add `CARBON_BOAT_APP_ID`, `CARBON_BOAT_APP_SLUG`, `CARBON_BOAT_APP_PRIVATE_KEY` and `CARBON_BOAT_PUBLISH_APPROVE` equal to the deployment name to the worker's `ROLE_ENV`. All four or none. An invite-only worker may publish too, inside its supervised window.
+
 For approved activation only, add `CARBON_BOAT_HOSTED_APPROVE` equal to the deployment name inside the API, setup and billing objects. The worker instead requires `CARBON_BOAT_APPROVE` equal to the deployment name. A scheduled worker can start even if the edge is closed. Leave all GitHub App and publishing settings absent. A catalog-management token is not a runtime billing token.
 
 ## Supervised Boat check

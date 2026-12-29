@@ -1,8 +1,7 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { CircleAlert, Cloud, LoaderCircle } from "lucide-react";
-import { ManageLogins } from "@/components/cloud/HostedLogins";
 import { Button } from "@/components/ui/button";
-import { canProvision, loadOverview, request, type Overview } from "@/lib/workspaceCloud";
+import { canProvision, loadOverview, openCloudSettings, request, type Overview } from "@/lib/workspaceCloud";
 
 type Props = {
   overview: Overview;
@@ -67,7 +66,7 @@ export function ComposerProjectSetup({ overview, workspace, repo, path, auto, ca
     {error ? <CircleAlert className="size-4 shrink-0 text-destructive" /> :
       start ? <LoaderCircle className="size-4 shrink-0 motion-safe:animate-spin" /> : <Cloud className="size-4 shrink-0" />}
     <span role={error ? "alert" : "status"} className="min-w-0 flex-1 break-words">{message}</span>
-    {repo && enabled && !github && <ManageLogins overview={overview} workspace={workspace} />}
+    {repo && enabled && !github && <Button type="button" size="sm" onClick={() => openCloudSettings.emit("models")}>Connect GitHub</Button>}
     {repo && enabled && github && (!start || error) && <Button type="button" size="sm"
       onClick={() => retry(n => n + 1)}>{saved ? "Refresh" : error ? "Retry" : "Set up"}</Button>}
     <Button type="button" size="sm" variant="ghost" onClick={cancel}>Cancel</Button>

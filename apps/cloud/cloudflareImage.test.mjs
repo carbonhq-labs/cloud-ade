@@ -23,6 +23,18 @@ const fingerprint = "c".repeat(64);
 const mail = "re_" + secret();
 const boat = "boat_" + secret();
 
+test("the worker starts with every setting its container can pass", () => {
+  const env = settings("worker", { ROLE: "boat-worker", INSTANCE: instance, BOAT_CREDENTIAL: boat,
+    REVIEW_GATEWAY_KEY: "vck_" + secret(), ROLE_ENV: JSON.stringify({ ...base, CARBON_BOAT_PREVIEW_PORT: "4722",
+      CARBON_BOAT_CLAUDE_SUBSCRIPTIONS: base.CARBON_SPLIT_NAME,
+      CARBON_SPLIT_DATABASE_URL: `postgres://${login(base.CARBON_SPLIT_NAME, "worker")}:x@db.invalid/beta?sslmode=verify-full` }) });
+  const { stdout, stderr } = spawnSync(process.execPath, ["--input-type=module", "-e",
+    'const { run } = await import("./split.mjs"); await run().catch(error => console.log(error.message));'],
+  { cwd: import.meta.dirname, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env }, encoding: "utf8" });
+  // Reaching the approval check means no setting was refused; without approval it goes no further.
+  assert.equal(stdout.trim(), "Boat needs explicit approval for this deployment.", stderr);
+});
+
 test("a container accepts only its role, v7 settings and dedicated credential", () => {
   const env = { ROLE: "boat-api", INSTANCE: instance, ROLE_ENV: JSON.stringify(api), MAIL_TOKEN: mail };
   assert.deepEqual(settings("service", env), { ROLE: env.ROLE, ...api });

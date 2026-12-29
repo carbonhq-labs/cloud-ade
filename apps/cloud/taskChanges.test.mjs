@@ -117,6 +117,19 @@ test("the service only uses validated bytes, never a supplied diff or Git metada
   assert.throws(() => validate(change("one", "x".repeat(60000), "y".repeat(60000))), /200 KB/);
 });
 
+test("a thread's own worktree is what gets captured and tested, and a link out of the project is refused", async t => {
+  const { home, project, git, write, driver, read } = fixture(t);
+  write("edit.txt", "left in the project folder\n");
+  const tree = join(project, ".claude/worktrees/calm-owl");
+  git("worktree", "add", "-q", "-b", "worktree-calm-owl", tree);
+  writeFileSync(join(tree, "thread.md"), "from the thread\n");
+  assert.deepEqual((await read()).changes.map(f => f.path), ["thread.md"]);
+  assert.equal(await driver.testTask(machine, "test -f thread.md"), true);
+  git("worktree", "move", tree, join(home, "elsewhere"));
+  symlinkSync(join(home, "elsewhere"), tree);
+  await assert.rejects(read(), /Only regular text files/);
+});
+
 test("owner test commands stay in the project and return only a success flag", async t => {
   const { driver, project } = fixture(t);
   const command = `test -f edit.txt && printf "%s" "$(pwd)" > result; echo hidden; echo hidden >&2`;

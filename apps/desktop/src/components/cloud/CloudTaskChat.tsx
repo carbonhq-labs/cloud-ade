@@ -9,6 +9,7 @@ import {
 } from "@/lib/workspaceCloud";
 import { ThreadActivity } from "@/components/workspace/ThreadActivity";
 import { ThreadContent } from "@/components/sidebar/ThreadContent";
+import { isOwnStart, isOwnThread } from "@/lib/cloudThreads";
 import { matchesThread, type ThreadView } from "@/hooks/useThreadView";
 import { AGENT_NAMES } from "@/lib/model";
 import type { Harness } from "@/types/events";
@@ -20,12 +21,13 @@ import { TaskDelivery } from "./TaskDelivery";
 import { HostedTaskControls } from "./HostedTaskControls";
 import { Access, Conversation } from "./Workspace";
 
-// Keep Cloud IDs out of the local session list. Its actions include file reads, edits and automation.
+/// Cloud conversations that are not threads of the reader's own: a teammate's,
+/// and Atoms. Their ids stay out of the session list, whose actions they cannot take.
 export function cloudThreads(w: Workspace, overview: Overview | undefined, labels: ThreadView["grouping"]["labels"]) {
   if (!overview?.workspaces.includes(w) || !hasTaskAccess(w, overview)) return [];
   const projects = new Map(w.projects.map(p => [p.id, p]));
   const manage = !hasHostedDelivery(overview) || w.owner;
-  return w.machines.filter(m => isCloudConversation(m, overview, w)).map(m => {
+  return w.machines.filter(m => isCloudConversation(m, overview, w) && !isOwnThread(m, overview, w) && !isOwnStart(m, overview, w)).map(m => {
     const project = m.project ? projects.get(m.project) : undefined;
     const projectName = project?.name || project?.repo?.split("/").pop() || w.name;
     const local = labels[m.id];

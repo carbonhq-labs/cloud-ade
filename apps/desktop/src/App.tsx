@@ -5,9 +5,9 @@ import { useDesktopWorkspace, WorkspaceData } from "@/components/workspace/Deskt
 import { WorkspacePreview, PreviewNavigation, useInspectedThread, useWorkspacePreview, type PreviewSearchProps } from "@/components/WorkspacePreview";
 import TaskControls from "@/components/composer/TaskControls";
 import { MachineSetupLaunch } from "@/components/cloud/MachineSetupLaunch";
-import { PrivateLaunch } from "@/components/cloud/WorkerComposer";
 import { useComposerTask } from "@/hooks/useComposerTask";
 import { hasTaskAccess, isCloudConversation, openCloudSettings, openCloudTask, useCloudAccount, type ProjectSetup } from "@/lib/workspaceCloud";
+import { cloudAtomMade, cloudSession, isHostedThread, sleepingThread, useCloudThreads, type CloudStart } from "@/lib/cloudThreads";
 import { useSkillSync } from "@/hooks/useSkillSync";
 import { usePrFeedbackSync } from "@/lib/prFeedback";
 import { useThreadSettingsSync } from "@/lib/threadSettings";
@@ -17,7 +17,7 @@ import { ComposerProjectSetup } from "@/components/composer/ComposerProjectSetup
 import CloudSetup from "@/components/composer/CloudSetup";
 import { IS_MAC } from "@/lib/platform";
 import { useCanvasDesktop } from "@/hooks/useCanvasDesktop";
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { Suspense, lazy, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
 import { displayPath, invoke, listen, LOCAL, noteSession, serverOfPath, serverOfSession } from "@/lib/transport";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -71,6 +71,8 @@ const NO_ITEMS: SessionIndexItem[] = [];
 const IssuePanel = lazy(() => import("@/components/IssuePanel"));
 const PageMentionPicker = lazy(() => import("@/components/spaces/PageMentionPicker"));
 const SpacesView = preloadable(() => import("@/components/spaces/SpacesView"));
+/// The Brain on sample data, for judging how it fits (#350). A release build drops it; a private beta sets this to keep it.
+const AppBrain = import.meta.env.DEV || import.meta.env.VITE_CARBON_BRAIN === "1" ? preloadable(() => import("@/demo/brain/AppBrain")) : null;
 const IssuesView = preloadable(() => import("@/components/IssuesView"));
 const IssueTabView = lazy(() => import("@/components/IssueTabView"));
 const PrPanel = lazy(() => import("@/components/PrPanel"));
@@ -152,6 +154,9 @@ import DictateControl from "@/components/composer/DictateControl";
 import AppShell, { FloatingSidebar } from "@/components/layout/AppShell";
 import AutomationsPage from "@/components/automations/AutomationsPage";
 import { useLegacyFavorites } from "@/components/atoms/useAtomFavorites";
+import { atomServer } from "@/components/atoms/atomServers";
+import { useAtomMove } from "@/components/atoms/useAtomMove";
+import { useAtomProjects } from "@/components/atoms/useAtomProjects";
 import { FAVORITES_FULL, favoritesFull, toggleFavorite } from "@/components/atoms/atomOrder";
 import AtomPanel from "@/components/atoms/AtomPanel";
 import AtomTools, { AtomToolButtons } from "@/components/atoms/AtomTools";
@@ -206,6 +211,7 @@ import { canvasPath, type CanvasFile } from "@/lib/canvasFile";
 import { canvasKey, canvasRoot, useCanvasLibrary } from "@/hooks/useCanvasLibrary";
 import AttachProjectDialog from "@/components/composer/AttachProjectDialog";
 import WindowToolbar from "@/components/layout/WindowToolbar";
+import type { Page as BrainPage } from "@/demo/brain/store";
 import { placeKey, step as stepHistory, visit as visitPlace, type NavHistory, type PagePlace, type Place } from "@/lib/navHistory";
 import { addListTab, closeIssueTab, editIssueTabs, newListTabId, openIssueTab, updateListTab, useIssueTabs } from "@/lib/issueTabs";
 import { CaretMaximizeDiagonalOutline12 } from "@/components/icons/nucleo";
@@ -264,7 +270,7 @@ import AgentMissingNotice from "@/components/composer/AgentMissingNotice";
 import ServerOfflineNotice from "@/components/composer/ServerOfflineNotice";
 import TranscriptSkeleton from "@/components/chat/TranscriptSkeleton";
 import { canSimulate, useHasSimulator } from "@/lib/simulator";
-import { serverName, useLocalServer, useServer } from "@/lib/servers";
+import { serverConnected, serverName, useLocalServer, useServer } from "@/lib/servers";
 import AgentUpdateLine from "@/components/composer/AgentUpdateLine";
 import { useAgentUpdates } from "@/hooks/useAgentUpdates";
 import LoginExpiredNotice from "@/components/composer/LoginExpiredNotice";
@@ -356,7 +362,7 @@ function App() {
     permissionMode,
     projects,
     machineProjects, deletedProjects,
-    continueSession, moving, mergeProjects,
+    continueSession, handoffToCloud, moving, mergeProjects,
     cloud,
     projectPath,
     branches,
@@ -452,7 +458,7 @@ function App() {
   useThreadMoves(cloudTeam, cloudOverview?.user.id);
   const [cloudTaskId, selectCloudTask] = useState("");
   const taskAccess = cloudTeam && hasTaskAccess(cloudTeam, cloudOverview);
-  const cloudTask = !selectedSessionId && taskAccess && cloudTeam.machines.find(m => m.id === cloudTaskId && isCloudConversation(m, cloudOverview, cloudTeam));
+  const cloudTask = !selectedSessionId && taskAccess && cloudTeam.machines.find(m => m.id === cloudTaskId && !cloudSession(m.id) && isCloudConversation(m, cloudOverview, cloudTeam));
   useEffect(() => {
     if (selectedSessionId || openDraftId || !taskAccess || !cloudTeam.machines.some(m => m.id === cloudTaskId)) selectCloudTask("");
   }, [selectedSessionId, openDraftId, cloudTeam, cloudTaskId, taskAccess]);
@@ -504,14 +510,14 @@ function App() {
   /// send, since the composer clears its text straight after handing it over
   /// and that clear would otherwise be saved as the draft's prompt. It goes
   /// once a session exists, and comes back open if none was made.
-  const sendFromComposer = async (message: string, attachments: Attachment[], annotations: PendingAnnotation[] = [], delivery?: PromptDelivery) => {
+  const sendFromComposer = async (message: string, attachments: Attachment[], annotations: PendingAnnotation[] = [], delivery?: PromptDelivery, hosted?: CloudStart) => {
     const id = openDraftRef.current;
     if (!id || selectedSessionId) {
       const trayKey = attachmentKey(selectedSessionId, composerProject);
       const quote = readAtomReply(selectedSessionId);
       const inAtom = !!selectedSessionId && isAtomSession({ projectPath: composerCwd ?? "" }, atomRoot);
       const prompt = quote || inAtom ? formatAtomReply(quote, message) : message;
-      const sending = handleSendMsg(prompt, attachments, worktreeBase, undefined, annotations, undefined, delivery);
+      const sending = handleSendMsg(prompt, attachments, worktreeBase, undefined, annotations, undefined, delivery, hosted);
       const nav = navGen.current;
       // The composer cleared both on handing them over, and a failed upload
       // is no reason to type the message or pick the files again.
@@ -533,7 +539,7 @@ function App() {
     // empty-draft sweep would delete a draft whose send may yet fail.
     leftDraft.current = null;
     setOpenDraftId(null);
-    const sending = handleSendMsg(message, attachments, worktreeBase, undefined, annotations);
+    const sending = handleSendMsg(message, attachments, worktreeBase, undefined, annotations, undefined, undefined, hosted);
     // Taken after the send's own bump, so only a move the reader makes while
     // it is out counts as leaving.
     const nav = navGen.current;
@@ -604,8 +610,9 @@ function App() {
   const missingAgent = useMissingAgent(harness, activeServer);
   // The open session's server, while it cannot be reached. Shown in place of
   // the error a read or send would raise, and cleared by the reconnect itself.
+  // Not for a Cloud thread, whose sleeping machine wakes on the next message.
   const currentServer = useServer(activeServer);
-  const offlineServer = selectedSessionId && currentServer?.status !== "connected" ? currentServer : undefined;
+  const offlineServer = selectedSessionId && currentServer?.status !== "connected" && !isHostedThread(activeServer) ? currentServer : undefined;
   // Held on a new thread for every agent, so the session starts on the new
   // version. A live session only for pi and fx, whose update overwrites files
   // its child reads; the other three install beside the running binary.
@@ -617,7 +624,7 @@ function App() {
   const move = useConversationMove({
     blockedLocally: !!missingAgent && !backgroundTasks.length && !selectedSession?.forkFrom,
     source: selectedSession, harness, projects: machineProjects, busy: busy || queuedMessages.length > 0 || !!switchingTo,
-    moving, continueSession, mergeProjects, settings: () => openSettings("servers"),
+    moving, continueSession, handoffToCloud, mergeProjects, settings: () => openSettings("servers"),
   });
   const sendHeld = switchingTo ? "Switching agent…" : move.progress ?? (!selectedSessionId && task.held ? task.held : managedTask ? null :
     !selectedSessionId && cloud.state && !cloud.state.ready
@@ -719,11 +726,18 @@ function App() {
   // selection: it is a place the reader goes and comes back from, and the
   // session they were in is still there when they do.
   const Automations = demoUI?.Automations ?? AutomationsPage;
-  const [fullPage, setFullPage] = useState<"automations" | "atoms" | null>(demoUI?.startOnAutomations ? "automations" : null);
+  const [fullPage, setFullPage] = useState<"automations" | "atoms" | "brain" | null>(demoUI?.startOnAutomations ? "automations" : null);
   const setAutomationPlace = (on: boolean) => setFullPage(on ? "automations" : null);
   const automationsOpen = !designOpen && fullPage === "automations";
   const automationSidebar = automationsOpen;
   const atomsOpen = !designOpen && fullPage === "atoms";
+  const brainOpen = !!AppBrain && !designOpen && fullPage === "brain";
+  const [brainPage, setBrainPage] = useState<BrainPage>({ at: "overview" });
+  const [brainWidth, setBrainWidth] = useState(0);
+  const [brainNeedsYou, setBrainNeedsYou] = useState(false);
+  const [brainTabsHost, setBrainTabsHost] = useState<HTMLElement | null>(null);
+  // Its code also lists its page in Settings.
+  useEffect(() => { void AppBrain?.preload(); }, []);
   // The Atoms page's tabs, each a trail of what it showed (atomTabs.ts). The
   // lit tab's view is what the page shows: the Board on a view or channel —
   // its Inbox at rest — an Atom's chat, or a task.
@@ -811,7 +825,7 @@ function App() {
   // The Atoms page showing an Atom's own chat, rather than one of its tasks.
   const atomChatOpen = atomsOpen && !atomTaskId;
   // A page that takes the whole column, with no session tools around it.
-  const fullPageOpen = automationsOpen || atomChatOpen;
+  const fullPageOpen = automationsOpen || atomChatOpen || brainOpen;
   const [codingIssuesOpen, setIssuesOpen] = useState(false);
   const [codingSpacesOpen, setSpacesOpen] = useState(false);
   const [designPlace, setDesignPlace] = useState<"home" | "spaces" | "issues">("home");
@@ -939,6 +953,9 @@ function App() {
   const atoms = useAtoms(atomsOpen || dock.active === "atom" || viewTab === "atom", indexSide === false);
   // Atom chats and their tasks live on the active side, whichever side the sidebar shows.
   const atomItems = indexSide === false ? sessionIndexItems : atoms.active ?? NO_ITEMS;
+  // A sleeping Cloud machine lists no sessions, and its Atom can still be written to.
+  const atomItem = (atom: Atom) => atomItems.find((i) => i.sessionId === atom.sessionId) ??
+    (cloudAtomMade(atomServer(atom)) && !serverConnected(atomServer(atom)) ? sleepingThread(atomServer(atom), atom.sessionId) : null) ?? null;
   const workspaceItems = useMemo(() => indexSide === false ? sessionIndexItems : [...atomItems, ...sessionIndexItems],
     [atomItems, indexSide, sessionIndexItems]);
   const desktopUI = useDesktopWorkspace(atoms.inventory?.atoms, workspaceItems);
@@ -1000,14 +1017,16 @@ function App() {
     [atomComposerKey, atomItems, asksBySession, pendingSecrets, atomChildCards],
   );
   visibleAtom.current = atomComposerKey;
+  const shownAtomServer = shownAtom ? atomServer(shownAtom) : LOCAL;
+  const shownAtomConnected = shownAtomServer === LOCAL || serverConnected(shownAtomServer);
   // An Atom's agent and server are its own, never the Tasks view's, so its picker reads its own list.
   const atomHarness = atomComposerKey
     ? (atomItems.find((i) => i.sessionId === atomComposerKey)?.harness ?? shownAtom?.harness ?? null)
     : null;
   useEffect(() => {
-    if (atomHarness) void loadModelsFor(LOCAL, atomHarness);
+    if (atomHarness) void loadModelsFor(shownAtomServer, atomHarness);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [atomHarness]);
+  }, [atomHarness, shownAtomServer, shownAtomConnected]);
   const openCanvasHome = () => {
     setDesignPlace("home");
     setCanvasHomeVisit((n) => n + 1);
@@ -1420,7 +1439,7 @@ function App() {
   // Only once the index has it: a load tried before the server's first turn
   // lands finds nothing, and the key would never change to try again.
   const atomChatId = atomsOpen && !settingsOpen && shownAtom
-    && atomItems.some((i) => i.sessionId === shownAtom.sessionId) ? shownAtom.sessionId : null;
+    && atomItem(shownAtom) ? shownAtom.sessionId : null;
   const inspectedOwner = visibleTool("threads") ? selectedSessionId : null;
   const demoThread = useInspectedThread(inspectedOwner);
   const inspectedThread = demoUI ? demoThread : inspectedOwner && desktopUI.threadDock.active(inspectedOwner);
@@ -1430,7 +1449,7 @@ function App() {
   useEffect(() => {
     const ids = [...new Set(onScreenKey.split("\n").filter(Boolean))];
     if (canvasChatId && canvasFile) noteSession(canvasChatId, serverOfPath(canvasFile.project));
-    if (atomChatId) noteSession(atomChatId, LOCAL);
+    if (atomChatId) noteSession(atomChatId, shownAtomServer);
     setOnScreen(ids);
     ids.forEach((id) => void ensureLoaded(id));
     // Both are rebuilt every render; the key is what changes.
@@ -2061,16 +2080,18 @@ function App() {
   // render — and the session id rides along because `busy` is the *selected*
   // session's: switching from a running session to an idle one drops it without
   // any turn having ended.
+  const { refresh: refreshPullRequests } = pullRequests;
+  const { refresh: refreshMarks, refreshAfterWrite: refreshMarksAfterWrite } = prMarks;
   const lastTurn = useRef({ sessionId: selectedSessionId, busy });
   const [turnsEnded, setTurnsEnded] = useState(0);
   useEffect(() => {
     const prev = lastTurn.current;
     lastTurn.current = { sessionId: selectedSessionId, busy };
     if (prev.sessionId !== selectedSessionId || !prev.busy || busy) return;
-    pullRequests.refresh();
-    prMarks.refresh();
+    refreshPullRequests();
+    refreshMarks();
     setTurnsEnded((n) => n + 1);
-  }, [selectedSessionId, busy, pullRequests.refresh, prMarks.refresh]);
+  }, [selectedSessionId, busy, refreshPullRequests, refreshMarks]);
 
   // The same reads, mid-turn, where Claude Code says what moved: an agent that
   // opens a PR and then spends minutes on CI no longer hides it until the turn
@@ -2079,12 +2100,12 @@ function App() {
   useEffect(
     () =>
       repoChanged.subscribe(({ sessionId, pullRequest }) => {
-        if (pullRequest) prMarks.refreshAfterWrite();
+        if (pullRequest) refreshMarksAfterWrite();
         if (sessionId !== selectedSessionId) return;
         refreshWorkStatus();
-        if (pullRequest) pullRequests.refresh();
+        if (pullRequest) refreshPullRequests();
       }),
-    [selectedSessionId, prMarks.refreshAfterWrite, pullRequests.refresh, refreshWorkStatus],
+    [selectedSessionId, refreshMarksAfterWrite, refreshPullRequests, refreshWorkStatus],
   );
 
   // A doc arriving on screen is re-read, because the watcher behind `DocsPanel`
@@ -2591,6 +2612,14 @@ function App() {
     showNewTaskComposer();
     selectCloudTask(id);
   })));
+  // The reader's own is an ordinary thread. An effect, since a task just
+  // started is named here before the account's list has it.
+  const cloudOwn = useCloudThreads();
+  useEffect(() => {
+    const own = cloudTaskId && cloudSession(cloudTaskId);
+    if (own) void handleSelectSessionIndexItem(own);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the pick and the list alone
+  }, [cloudTaskId, cloudOwn]);
 
   // Back and forward over pages and sessions. Every move is recorded off what
   // ends up on screen, so no route in has to remember to; a step marks where
@@ -2600,7 +2629,7 @@ function App() {
   // lent task that the Tasks page never showed.
   const loan = selectionLoan.current;
   const codingSession = loan && loan.task === selectedSessionId ? loan.from.session : selectedSessionId;
-  const codingPlace: PagePlace = atomsOpen ? { page: "atoms", sessionId: codingSession } : {
+  const codingPlace: PagePlace = brainOpen ? { page: "brain", view: brainPage } : atomsOpen ? { page: "atoms", sessionId: codingSession } : {
     page: automationsOpen ? "automations" : codingSpacesOpen ? "spaces" : codingIssuesOpen ? "issues" : "tasks",
     sessionId: codingSession,
   };
@@ -2667,7 +2696,8 @@ function App() {
       setSettingsOpen(true);
     } else closeSettings();
     const page = target.page === "settings" || target.page === "profile" ? target.returnTo : target;
-    setFullPage(page.page === "automations" || page.page === "atoms" ? page.page : null);
+    setFullPage(page.page === "automations" || page.page === "atoms" || page.page === "brain" ? page.page : null);
+    if (page.page === "brain") setBrainPage(page.view);
     if (page.page === "canvas" || page.page === "design-spaces" || page.page === "design-issues") {
       setDesignOpen(true);
       setDesignPlace(page.page === "canvas" ? "home" : page.page === "design-spaces" ? "spaces" : "issues");
@@ -2682,7 +2712,7 @@ function App() {
     setDesignOpen(false);
     setSpacesOpen(page.page === "spaces");
     setIssuesOpen(page.page === "issues");
-    if (page.page === "atoms") return;
+    if (page.page === "atoms" || page.page === "brain") return;
     if (page.page !== "tasks" || page.sessionId === selectedSessionId) return;
     if (returnsToLoan(selectionLoan.current, selectedSessionId, page.sessionId)) return;
     setOpenDraftId(null);
@@ -2897,7 +2927,7 @@ function App() {
   };
   useHotkey("sidebar.toggle", toggleSidebar);
   // Full-window pages suspend the shell shortcuts and share the same sidebar switch.
-  useHotkey("sidebar.toggle", toggleSidebar, { enabled: !profileOpen && !canvasEditorOpen && (spacesOpen || canvasHome || settingsOpen || atomChatOpen), page: true });
+  useHotkey("sidebar.toggle", toggleSidebar, { enabled: !profileOpen && !canvasEditorOpen && (spacesOpen || canvasHome || settingsOpen || atomChatOpen || brainOpen), page: true });
   // Takes the sidebar with it: the field lives there, and a chord that opened a
   // search nobody can see would be worse than no chord. `autoFocus` covers the
   // field this press mounts; the select covers the one already on screen, which
@@ -3096,6 +3126,15 @@ function App() {
   // two — a toggle written when there were two silently never reached pi.
   const enabledAgents = useEnabledAgents(activeServer);
   const atomAgents = useEnabledAgents(LOCAL);
+  const detailsAtom = shownAtom ?? atoms.inventory?.atoms.find(a => a.sessionId === selectedSessionId);
+  const detailsAgents = useEnabledAgents(detailsAtom ? atomServer(detailsAtom) : LOCAL);
+  useAtomProjects(machineProjects);
+  const atomMove = useAtomMove({ atoms: atoms.inventory?.atoms, landed: atoms.landed, settings: () => openSettings("servers"),
+    onMoved: (atom, sessionId) => {
+      writeDraft(sessionId, readDraft(atom.sessionId));
+      writeDraft(atom.sessionId, "");
+      setAtomPicks(({ [atom.sessionId]: picked, ...rest }) => picked ? { ...rest, [sessionId]: picked } : rest);
+    } });
   useHotkey("harness.next", () => setHarness(nextHarness(harness, enabledAgents)), {
     enabled: composingNewSession,
   });
@@ -3223,9 +3262,18 @@ function App() {
     showBoardWorkspace();
   };
   useHotkey("atoms.open", openBoard, { enabled: boardOn });
+  const openBrain = (page?: BrainPage) => {
+    closeSettings();
+    closePeek();
+    setDesignOpen(false);
+    setSpacesOpen(false);
+    setIssuesOpen(false);
+    if (page) setBrainPage(page);
+    setFullPage("brain");
+  };
   // Docked beside the content unless ⌘B put it away or Spaces, which brings
   // a sidebar of its own, holds the sheet.
-  const sidebarMode = !collapsed && !spacesOpen ? "docked" : "hidden";
+  const sidebarMode = !collapsed && !spacesOpen && !brainOpen ? "docked" : "hidden";
   const fullscreen = useFullscreen();
   useGlass(fullscreen);
 
@@ -3381,7 +3429,7 @@ function App() {
   const openAtomPanel = (atom: Atom, tab: PanelTab, subagent?: string) =>
     atomDocks.change(atom, (dock) => showAtomTool(subagent ? { ...dock, subagentId: subagent } : dock, tab));
   const stopAtom = (atom: Atom) =>
-    void invoke("interrupt_session", { sessionId: atom.sessionId }, LOCAL).catch((e) => setError(String(e)));
+    void invoke("interrupt_session", { sessionId: atom.sessionId }, atomServer(atom)).catch((e) => setError(String(e)));
   // `inCard` is the floating card's fold, on screen exactly when the page's
   // own chat is not; both keep an Atom's rules (#282, #286).
   const atomChat = (atom: Atom, inCard = false) => (
@@ -3417,8 +3465,10 @@ function App() {
   };
 
   const atomComposer = (atom: Atom, floating = false) => {
-    const item = atomItems.find((i) => i.sessionId === atom.sessionId) ?? null;
-    const model = canvasModelFor(LOCAL, item, atomPicks[atom.sessionId]);
+    const server = atomServer(atom);
+    const item = atomItem(atom);
+    const model = canvasModelFor(server, item, atomPicks[atom.sessionId]);
+    const machine = atomMove(atom, paneState(atom.sessionId).busy || paneState(atom.sessionId).queuedMessages.length > 0);
     const pane = paneState(atom.sessionId);
     const pickAgent = agentPickerFor(atom);
     const switchingTo = switchingAgents[atom.sessionId];
@@ -3465,7 +3515,7 @@ function App() {
         issuesConnected={issuesConnected}
         floating={floating}
         placeholder={`Message ${atom.name}…`}
-        held={!item ? "Starting…" : switchingTo ? "Switching agent…" : null}
+        held={machine.progress ?? (atom.moving ? "Moving…" : null) ?? (!item ? "Starting…" : switchingTo ? "Switching agent…" : null)}
         busy={pane.busy}
         modelTakesImages={model.model?.acceptsImages ?? true}
         onSend={send}
@@ -3478,17 +3528,17 @@ function App() {
         toolbar={
           <ComposerToolbar
             {...NO_PLACE}
-            server={LOCAL} projectPath={atom.folder} harness={model.harness} onHarnessChange={pickAgent ?? (() => {})}
+            server={server} projectPath={atom.folder} harness={model.harness} onHarnessChange={pickAgent ?? (() => {})}
             models={model.models} modelId={model.modelId} effort={model.effort}
             fast={model.fast} fastNote={atom.sessionId === shownAtom?.sessionId ? shownAtomFastNote : fastNotice(getSession(atom.sessionId)?.events ?? [])}
             onFastChange={(fast) => pick({ fast })}
             onModelChange={(modelId, effort) => pick({ modelId, effort })}
-            onRefreshModels={() => void loadModelsFor(LOCAL, model.harness, true)}
-            onReloadModels={() => void loadModelsFor(LOCAL, model.harness)}
+            onRefreshModels={() => void loadModelsFor(server, model.harness, true)}
+            onReloadModels={() => void loadModelsFor(server, model.harness)}
             onSeedProvider={seedFxModels} loadingModels={false}
             permissionMode={model.permissionMode} onPermissionModeChange={(permissionMode) => pick({ permissionMode })}
             conversation={{
-              branch: item ? sessionBranch(item) : null, tokens: item?.tokens, switchingTo,
+              branch: item ? sessionBranch(item) : null, tokens: item?.tokens, switchingTo, machine,
               handoffLocked: !pickAgent && !switchingTo,
             }}
             contextUsage={atom.sessionId === shownAtom?.sessionId ? shownAtomContext : contextUsageOf(getSession(atom.sessionId)?.events ?? [])}
@@ -3610,7 +3660,7 @@ function App() {
       onForward={() => goHistory(1)}
     />
   );
-  const headerSidebarWidth = canvasEditorOpen ? canvasLayersWidth : canvasHome ? (collapsed ? 0 : canvasSidebarWidth) : spacesOpen ? spacesDrawn : sidebarDrawn;
+  const headerSidebarWidth = canvasEditorOpen ? canvasLayersWidth : canvasHome ? (collapsed ? 0 : canvasSidebarWidth) : spacesOpen ? spacesDrawn : brainOpen ? (collapsed ? 0 : brainWidth) : sidebarDrawn;
   const breadcrumb = !atomsOpen && !fullPageOpen && !designOpen && !spacesOpen && !issuesOpen && shownSession && hiddenParent;
   // A narrow sidebar can end inside the toolbar controls. Let the divider follow them there.
   const separatorX = !breadcrumb && headerSidebarWidth >= SIDEBAR_MIN ? RAIL_W + headerSidebarWidth : 0;
@@ -3618,13 +3668,15 @@ function App() {
   const tabsStart = separatorRight ? separatorRight + TABS_PAST_SEPARATOR : 0;
   const rail = (
     <Rail
-      place={settingsOpen ? "settings" : automationsOpen ? "automations" : atomsOpen ? "atoms" : spacesOpen ? "spaces" : issuesOpen ? "issues" : canvasHome ? "design" : "home"}
+      place={settingsOpen ? "settings" : brainOpen ? "brain" : automationsOpen ? "automations" : atomsOpen ? "atoms" : spacesOpen ? "spaces" : issuesOpen ? "issues" : canvasHome ? "design" : "home"}
       spaces={pagesEnabled}
       onHome={openRailHome}
       onDesign={openDesign}
       onSpaces={openSpaces}
       onIssues={openIssues}
       onAutomations={openAutomations}
+      onBrain={AppBrain ? () => openBrain(brainOpen && !settingsOpen ? { at: "overview" } : undefined) : undefined}
+      brainNeedsYou={brainNeedsYou}
       onAtoms={boardOn ? openBoard : undefined}
       board={boardOverview.data}
       atomsNeedYou={!atomsOpen && atomStates.some(atom => atom.needsYou)}
@@ -3671,13 +3723,15 @@ function App() {
   const activeAtom = atomStates.find(({ atom }) => atom.sessionId === previewAtom);
   // A reset replaces the session ID. Follow it only while the same chat is selected.
   const previousAtom = useRef<Atom | undefined>(undefined);
+  const followAtom = useEffectEvent((replacement: string | undefined) => {
+    if (replacement) void selectAndLeaveCrew(replacement);
+    else handleNewSession();
+  });
   useLayoutEffect(() => {
     const previous = previousAtom.current;
     previousAtom.current = activeAtom?.atom;
     if (!previous || previous.sessionId !== selectedSessionId || activeAtom?.atom || !atoms.inventory) return;
-    const replacement = atoms.inventory.atoms.find(atom => atom.id === previous.id);
-    if (replacement) void selectAndLeaveCrew(replacement.sessionId);
-    else handleNewSession();
+    followAtom(atoms.inventory.atoms.find(atom => atom.id === previous.id)?.sessionId);
   }, [activeAtom?.atom, selectedSessionId, atoms.inventory]);
   const atomContext = useAtomConversation(demoUI ? undefined : activeAtom?.atom, activeAtom?.presence ?? "idle", atoms.act);
   const composer = (floating: boolean) => (
@@ -3693,6 +3747,10 @@ function App() {
         if (attachments.length || annotations.length) {
           setError("Remove local attachments and annotations before sending to Cloud.");
           return false;
+        }
+        if (task.cloudStart) {
+          const start = task.cloudStart(message, { model: modelId, effort });
+          return start ? void sendFromComposer(message, attachments, annotations, delivery, start) : false;
         }
         void task.sendCloud(message, harness, { model: modelId, effort, fast, permissionMode }).then(sent => {
           if (!sent || readDraft(composerKey).trim() !== message) return;
@@ -3785,13 +3843,10 @@ function App() {
         {managedTask && task.privateSetup && <ComposerProjectSetup
           key={JSON.stringify([task.privateSetup.overview.user.id, task.privateSetup.workspace, composerKey, task.privateSetup.path, task.privateSetup.repo])}
           {...task.privateSetup} />}
-        {managedTask && task.privateLaunch && <PrivateLaunch
-          key={JSON.stringify([task.privateLaunch.overview.user.id, task.privateLaunch.workspace, composerKey])}
-          {...task.privateLaunch} />}
         {managedTask && task.launch && <div className="mb-2 px-2">
           <MachineSetupLaunch key={`${composerKey}:${task.overview?.user.id}:${task.launch.w.id}:${task.launch.project}:${task.project?.setupVersion}`} {...task.launch} />
         </div>}
-        {selectedSessionId && <RecoveryNotice key={`${activeServer}:${selectedSessionId}`} sessionId={selectedSessionId} server={activeServer} busy={busy}
+        {selectedSessionId && (!isHostedThread(activeServer) || currentServer?.status === "connected") && <RecoveryNotice key={`${activeServer}:${selectedSessionId}`} sessionId={selectedSessionId} server={activeServer} busy={busy}
           onHandoff={item => openAgentHandoff({ kind: "interruption", id: item.id })} handoffBlocked={handoffBlocked} />}
         {selectedItem?.continueAt && (
           <AutoContinueNotice
@@ -3806,7 +3861,7 @@ function App() {
         )}
         </>
       }
-      held={sendHeld}
+      held={(activeAtom && atomMove(activeAtom.atom, busy).progress) ?? sendHeld}
       hideHeldHint={!!(managedTask && task.destination.configuring)}
       activity={{ open: activityOpen, toggle: () => setActivityOpen((open) => !open) }}
       draftHint={
@@ -3862,7 +3917,7 @@ function App() {
           {...(conversation ? { conversation: {
             branch: prBranch ?? sessionBranch(conversation),
             tokens: selectedItem?.tokens ?? conversation.tokens,
-            machine: move.menu,
+            machine: activeAtom ? atomMove(activeAtom.atom, busy || queuedMessages.length > 0) : move.menu,
             switchingTo,
             handoffLocked: !!conversation.forkFrom || !!backgroundTasks.length || !!queuedMessages.length,
           } } : contextActions)}
@@ -3900,7 +3955,7 @@ function App() {
         onCreate={() => setAtomSource(null)} onSettings={() => openSettings("workspace")}
         onSearch={() => setCommandMenu("All")} onNew={() => goToSession(handleNewSession)} />}
       cloudTasks={taskAccess && (cloudOverview?.privateTasks
-        ? cloudTeam.machines.some(m => isCloudConversation(m, cloudOverview, cloudTeam))
+        ? cloudThreads(cloudTeam, cloudOverview, grouping.labels).length
         : cloudTeam.feed || cloudTeam.machines.some(m => m.kind === "task")) ?
         <CloudTaskRows threads={threads} w={cloudTeam} search={search} selected={cloudTaskId} /> : null}
       threads={threads}
@@ -4034,7 +4089,7 @@ function App() {
   const atomDetails = (atom: Atom, open: boolean, onOpenSession: (id: string) => void) => {
     const state = atomStates.find(state => state.atom.id === atom.id);
     return <AtomPanel atom={atom} tasks={state?.tasks ?? []} open={open} presence={state?.presence ?? "idle"}
-      agents={atomAgents} onSwitchAgent={agentPickerFor(atom)}
+      agents={detailsAgents} onSwitchAgent={agentPickerFor(atom)}
       favorite={atom.favorite} onToggleFavorite={() => toggleFavorite(atoms.inventory?.atoms ?? [], atom, atoms.move)}
       favoriteRefusal={favoritesFull(atoms.inventory?.atoms ?? []) ? FAVORITES_FULL : undefined}
       act={atoms.act} onOpenSession={onOpenSession} />;
@@ -4351,7 +4406,7 @@ function App() {
     // The task's own card, menu cut to what suits an Atom (no `actions`).
     floating: (atom: Atom) => (
       <FloatingComposer
-        item={atomItems.find((i) => i.sessionId === atom.sessionId) ?? null}
+        item={atomItem(atom)}
         title={atom.name}
         busy={paneState(atom.sessionId).busy}
         transcript={() => atomChat(atom, true)}
@@ -4470,13 +4525,16 @@ function App() {
     }));
   };
 
+  const openCreatedAtom = useEffectEvent((sessionId: string | undefined) => {
+    if (sessionId) goToSession(() => void selectAndLeaveCrew(sessionId));
+    else setError(atoms.error);
+  });
   useEffect(() => {
     if (!createdAtom) return;
     const sessionId = previewUI.atomSession(createdAtom);
     if (!sessionId && !atoms.error) return;
     setCreatedAtom(undefined);
-    if (sessionId) goToSession(() => void selectAndLeaveCrew(sessionId));
-    else setError(atoms.error);
+    openCreatedAtom(sessionId ?? undefined);
   }, [createdAtom, previewUI, atoms.error]);
 
   const activityCards = (heatmap?: ProfileHeatmap) => (
@@ -4514,7 +4572,7 @@ function App() {
         focusComposerEnd();
       })}
       onOpen={openPreviewThread}
-      pages={{ home: openRailHome, design: openDesign, issues: openIssues, spaces: pagesEnabled ? openSpaces : undefined }}
+      pages={{ home: openRailHome, design: openDesign, issues: openIssues, spaces: pagesEnabled ? openSpaces : undefined, brain: AppBrain ? () => openBrain() : undefined }}
       onFlags={handleSetSessionFlags} onUnread={markSessionUnread} onAtom={setAtomSource} onBoard={boardOn ? openBoard : undefined}
       onAutomations={id => id ? void automateSession(id) : openAutomations()} onSettings={openSettings} onError={setError} />}
     {atomSource !== undefined && <NewAtomDialog source={atomSource ?? undefined} act={atoms.act} agents={atomAgents} harness={atomSource?.harness ?? harness}
@@ -4543,6 +4601,16 @@ function App() {
       sidebarMode={sidebarMode}
       page={<>
         {atomsOpen && <AtomsPage {...atomPageProps} active={atomChatOpen} fullView={atomFullView} mainHost={setAtomMainHost} boardActive={boardShown || newTabShown} boardBody={newTabShown ? atomsNewTab : boardBody} />}
+        {AppBrain && <MountOnce when={brainOpen || (settingsOpen && settingsTab === ("brain" as SettingsTab))}>
+          <AppBrain active={brainOpen && !settingsOpen} collapsed={collapsed} tabsHost={brainTabsHost} tabsStart={tabsStart} onWidth={setBrainWidth} onNeedsYou={setBrainNeedsYou}
+            page={brainPage} go={openBrain} projects={machineProjects} settings={settingsOpen && settingsTab !== "profile" ? settingsTab : null}
+            openSettings={openSettings} openSpaces={openSpaces} newAtom={() => setAtomSource(null)}
+            compose={words => goToSession(() => {
+              handleNewSession();
+              if (words) appendToDraft(null, words);
+              focusComposerEnd();
+            })} />
+        </MountOnce>}
         {automationsOpen && <Automations key={activeServer} server={activeServer} projects={projects}
           viewsHost={atomViewsHost} alignX={tabsStart}
           scoped={false} onSession={openAutomationSession}
@@ -4648,6 +4716,7 @@ function App() {
           />
           {/* An Atom's chat draws its row here, from `AtomTools`. */}
           <div ref={setAtomViewsHost} className="contents" />
+          <div ref={setBrainTabsHost} className="contents" />
           {pagesEnabled && (
             <SpaceTabs state={spaceTabs} projects={projects} active={spacesOpen && !settingsOpen}
               onClose={(id) => spaceTabCloser.current(id)}
@@ -4740,7 +4809,7 @@ function App() {
           // Per chat, not per Atom: a reset is a new chat, and the pane's shells
           // and tool bodies are the old one's.
           key={`${shownAtom.id}:${shownAtom.sessionId}`} atom={shownAtom} dock={shownAtomDock} onDock={changeAtomDock}
-          pane={paneState(shownAtom.sessionId)} item={atomItems.find((i) => i.sessionId === shownAtom.sessionId) ?? null}
+          pane={paneState(shownAtom.sessionId)} item={atomItem(shownAtom)}
           rail={sideRail} mainHost={boardOwnRow ? null : atomMainHost} viewsHost={boardOwnRow ? null : atomViewsHost}
           siblings={atomsRow} onNewTab={openAtomsTab} closeChat={closeLitAtomsTab} alignX={tabsStart} visible={!settingsOpen && !boardShown} projects={projects}
           onStopTask={(taskId) => void handleStopTask(taskId, shownAtom.sessionId)}
@@ -4943,7 +5012,7 @@ function App() {
       >
         {/* A transcript its server has not answered for yet; the reconnect
             loads it. One already loaded keeps drawing what it has. */}
-        {offlineServer && !selectedSession && mainSessionId === selectedSessionId ? (
+        {(offlineServer || isHostedThread(activeServer)) && !selectedSession && mainSessionId === selectedSessionId ? (
           <TranscriptSkeleton />
         ) : (
           <AtomConversation value={mainSessionId === selectedSessionId ? atomContext : null}>

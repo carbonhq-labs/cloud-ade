@@ -221,6 +221,13 @@ const FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 /// the local view: stale beats empty.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn fetch_branches(cwd: &str) -> Result<BranchList, Fail> {
+    refresh_origin(cwd).await;
+    list_branches(cwd).await
+}
+
+/// Fetches `origin` unless that was just done. A failure is not reported: what
+/// this checkout last heard still stands.
+pub async fn refresh_origin(cwd: &str) {
     let due = {
         let mut last = LAST_FETCH.lock().unwrap_or_else(|e| e.into_inner());
         let last = last.get_or_insert_with(HashMap::new);
@@ -243,8 +250,6 @@ pub async fn fetch_branches(cwd: &str) -> Result<BranchList, Fail> {
             .kill_on_drop(true);
         let _ = tokio::time::timeout(FETCH_TIMEOUT, cmd.status()).await;
     }
-
-    list_branches(cwd).await
 }
 
 /// Every local branch, gone upstream or not. What a name must not collide with,

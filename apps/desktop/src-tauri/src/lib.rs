@@ -1236,6 +1236,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             cloud::claude::forget_cloud_claude,
             servers::add_server,
+            servers::sync_cloud_threads,
             servers::remove_server,
             servers::reconnect_servers,
             servers::server_invoke,

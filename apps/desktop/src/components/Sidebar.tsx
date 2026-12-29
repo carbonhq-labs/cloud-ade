@@ -1,4 +1,5 @@
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
+import { isHostedThread } from "@/lib/cloudThreads";
 import { Cog6ToothIcon } from "@heroicons/react/16/solid";
 import { HoverCard } from "radix-ui";
 import { memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -478,9 +479,10 @@ export default function Sidebar({
   const servers = useServers();
   /// What a remote project's heading says while its server cannot answer —
   /// "waking…", "wakes on start", a failed wake with its reason — or null.
+  /// A Cloud thread's machine sleeps between messages, which is nothing to say.
   const offline = (path: string): Offline | null => {
     const id = serverOfPath(path);
-    return serverConnected(id) ? null : (offlineOf(servers.find((s) => s.id === id)) ?? { note: "disconnected", reason: null });
+    return serverConnected(id) || isHostedThread(id) ? null : (offlineOf(servers.find((s) => s.id === id)) ?? { note: "disconnected", reason: null });
   };
   const serverLabel = (path: string) =>
     serverOfPath(path) !== LOCAL ? serverName(serverOfPath(path)) : null;

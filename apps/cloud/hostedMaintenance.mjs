@@ -46,10 +46,11 @@ export async function lockHostedTables(store) {
 }
 
 export async function verifyDeletionPaths(store) {
-  // Older databases can lack either pair. Partial upgrades must still fail closed.
-  const { reviews, appearance } = await store.one(`SELECT
+  // Older databases can lack any of these groups. Partial upgrades must still fail closed.
+  const { reviews, appearance, board } = await store.one(`SELECT
     count(*) FILTER (WHERE tablename IN ('review_people','review_statuses'))=2 AS reviews,
-    count(*) FILTER (WHERE tablename IN ('appearance','wallpapers'))=2 AS appearance
+    count(*) FILTER (WHERE tablename IN ('appearance','wallpapers'))=2 AS appearance,
+    count(*) FILTER (WHERE tablename IN ('boards','board_channels','board_posts','board_reads','board_reactions'))=5 AS board
     FROM pg_tables WHERE schemaname='public'`);
   const allowed = [...tables], expected = [...edges];
   if (reviews) {
@@ -63,6 +64,18 @@ export async function verifyDeletionPaths(store) {
     expected.push(
       { table: "appearance", definition: 'FOREIGN KEY (owner) REFERENCES "user"(id) ON DELETE CASCADE' },
       { table: "wallpapers", definition: "FOREIGN KEY (owner) REFERENCES appearance(owner) ON DELETE CASCADE" },
+    );
+  }
+  if (board) {
+    await store.run(`LOCK TABLE public.boards, public.board_channels, public.board_posts, public.board_reads,
+      public.board_reactions IN ACCESS EXCLUSIVE MODE NOWAIT`);
+    allowed.push("boards", "board_channels", "board_posts", "board_reads", "board_reactions");
+    expected.push(
+      { table: "boards", definition: "FOREIGN KEY (workspace) REFERENCES workspaces(id) ON DELETE CASCADE" },
+      { table: "board_channels", definition: "FOREIGN KEY (workspace) REFERENCES boards(workspace) ON DELETE CASCADE" },
+      { table: "board_posts", definition: "FOREIGN KEY (workspace, channel) REFERENCES board_channels(workspace, path) ON DELETE CASCADE" },
+      { table: "board_reads", definition: 'FOREIGN KEY (workspace, member) REFERENCES members(workspace, "user") ON DELETE CASCADE' },
+      { table: "board_reactions", definition: "FOREIGN KEY (workspace, post) REFERENCES board_posts(workspace, id) ON DELETE CASCADE" },
     );
   }
   requireThat(!await store.one(`SELECT 1 FROM pg_tables WHERE schemaname='public' AND NOT (tablename=ANY(?::text[]))

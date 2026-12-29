@@ -142,7 +142,7 @@ it("hands only a claimed Claude receipt to the native Mac on the user's behalf",
 it("checks the Cloud binding before marking Claude connected, even after changing versions", async () => {
   const overview = fixture();
   overview.versions = { claude_subscription: "first", github: "git", chatgpt: "codex" };
-  const render = () => root.render(<HostedLogins manage overview={overview} workspace="one" done={() => {}} />);
+  const render = () => root.render(<HostedLogins overview={overview} workspace="one" done={() => {}} />);
   const row = () => [...document.querySelectorAll("button[aria-expanded]")].find(b => b.textContent?.startsWith("Claude"))!;
   await act(async () => render());
   expect(row().textContent).toContain("Saved in Cloud");

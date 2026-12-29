@@ -118,7 +118,7 @@ function cluster(projects: Checkout[]): Project[][] {
 function taskGroup(task: Checkout, groups: Project[][]): Project[] | undefined {
   const joins = (group: Project[]) => {
     const remote = group.find((p) => p.remote)?.remote;
-    return task.remote && remote ? task.remote === remote : group.some((p) => nameKey(p) === nameKey(task));
+    return task.remote && remote ? task.remote.toLowerCase() === remote.toLowerCase() : group.some((p) => nameKey(p) === nameKey(task));
   };
   const found = groups.filter(joins);
   const named = found.length > 1 ? found.filter((group) => group.some((p) => p.name === task.name)) : found;

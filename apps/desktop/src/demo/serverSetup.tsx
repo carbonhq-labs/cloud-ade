@@ -857,7 +857,7 @@ const GROUPS: { title: string; scenarios: Scenario[] }[] = [
     title: "Models",
     scenarios: [
       {
-        id: "accounts-cloud", label: "Cloud connections", tab: "models",
+        id: "accounts-cloud", label: "Accounts on a server", tab: "models",
         setup: () => {
           const id = "cloud-demo";
           servers = [serverInfo({ id, name: "Cloud demo", url: "cloud://demo" })];

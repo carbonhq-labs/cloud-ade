@@ -95,13 +95,16 @@ GOOGLE_CLIENT_SECRET=
 
 Run `pnpm start` in apps/cloud. Use the same frontend command as the demo. Set `DATABASE_URL` to use a separate Postgres database. Without it this mode persists data in cloud.sqlite. The listener defaults to loopback. Only override `HOST` behind a private network boundary. It cannot load the demo checkout. To smoke-test a disposable real small VM with a simulated Anthropic response, run `node check-boat.mjs --bill-boat`. It stops, resumes and deletes the test machine. Inspect Boat usage after any interrupted test.
 
-### Check private Boat forwarding
+### How the worker reaches a machine
 
-The private host needs [Boat SSH access](https://docs.boat.dev/ssh-access#forward-a-port). With CLI 1.0.151, `--local` names the **listening** port even with `--reverse`. This differs from the CLI help. Before changing CLI versions, check the `forward` JSON event and verify a round trip with synthetic data:
+The worker never opens SSH to a Boat machine. A machine's own address is often IPv6 only, and the worker's network may have none. Everything goes through one private HTTPS address instead (`boatLink.mjs`):
 
-- The reverse model and checkout gateway uses `--reverse --local 7412 --remote <gateway-port>`. Expect `sandboxPort: 7412` and `localPort` equal to the worker's gateway port.
-- The regular guest connection uses `--local <worker-port> --remote 7317`. Expect `sandboxPort: 7317`. Keep both listeners on loopback.
-- Confirm the authenticated gateway probe succeeds. After disconnecting, the guest must stop listening on 7412 before a new gateway takes over. On Linux and macOS Carbon closes the CLI and its SSH process together. A running CLI alone does not prove the tunnel works.
+- The worker starts a small relay on the machine and asks `boat host <id> 7413 --private --localhost` for its address. Port 7413 is the only one it needs.
+- The machine's gateway on 127.0.0.1:7412 answers through WebSockets the worker keeps waiting there. Worker calls to 7317 and to app previews use the same address.
+- Boat can also open a hosted port without its token, so the relay asks for a key of its own, renewed on each connect. A new key retires the previous worker's connections.
+- A task's owner opens `carbon-serve` on 7317 straight from their own app. The worker saves that address and its two tokens encrypted beside the task's chat, and `desktop/read` with `connect: true` hands them to the owner alone, while the machine runs.
+
+Boat needs `host` access on the worker's key. Before changing CLI versions, check that `boat host --json` still prints the `_token` address.
 
 ## Give an integration scoped API access
 
@@ -217,7 +220,7 @@ Leave `CARBON_PREVIEW_DOMAIN` unset to disable links. To enable them on a privat
 
 1. Use a dedicated wildcard HTTPS domain on a **different registrable domain** from Carbon and other trusted apps. For `*.apps.example.test`, set `CARBON_PREVIEW_DOMAIN=apps.example.test`. No scheme or wildcard in the setting.
 2. Terminate TLS at the private reverse proxy. Forward only those wildcard hosts to `127.0.0.1:4720` (`CARBON_PREVIEW_PORT` overrides it). Preserve the original Host without a port. Never route preview requests to the API, trust this origin for sign-in, log cookies or request bodies, or cache responses.
-3. Start an HTTP app on an IPv4 port from 1024 to 65535, excluding 7317 and 7412. **Create link** starts private. **Share** allows people who also have machine and project access to use the application, including writes. Never share admin, debug or credential-bearing services. **Make private** ends browser grants; **Revoke** retires the link without stopping the server.
+3. Start an HTTP app on an IPv4 port from 1024 to 65535, excluding 7317, 7412 and 7413. **Create link** starts private. **Share** allows people who also have machine and project access to use the application, including writes. Never share admin, debug or credential-bearing services. **Make private** ends browser grants; **Revoke** retires the link without stopping the server.
 
 The stable URL alone grants nothing. Choose **Open** in Carbon to authorize a browser for up to 30 minutes via a one-use code. A service restart requires opening again. Each request checks the session, membership, project and task grants, preview and running lease. Requests keep the VM awake at normal rates. Resume in Carbon, then reload the same URL. A missing server restarts on wake if the pinned setup has a startup command with that port. Restart ad hoc commands yourself. The relay uses Boat loopback forwarding, not a public Boat host. Limits: eight links per machine, HTTP only, 1 MiB request, 8 MiB response, 15 seconds. No application cookies, authorization headers, service workers, WebSockets or streaming.
 
@@ -383,6 +386,8 @@ This test service supports the six built-in agents through the providers above. 
 - A project can start empty. The creator can upload a folder copy after confirming the file list. Up to 2,000 files and 12 MiB are encrypted with the project configuration. Review the list for secrets. Members with project access can read the files on new Cloud tasks. Removing the copy leaves existing checkouts intact. Uploaded copies bypass snapshots.
 
 ### PR reviews
+
+Reviews are off. Pass `codeReviews: true` to `service` in `server.mjs`, or to `run` in `cloudflare/image/start.mjs` for hosted Cloud, to turn them on. While off, Carbon hides their settings, Cloud refuses review requests and queued reviews are cancelled. A review already on a machine finishes. Saved settings and findings are kept.
 
 In **Settings → PR reviews**, the project creator chooses Off (default), Once per PR, On every push or Manual only. Enabling reviews requires repository write access and consent to comment as that GitHub account. Check the machine rate, workspace and model before saving. Each run uses the normal weighted workspace minutes on one disposable machine, with separate model billing. Manual reviews and full rechecks count toward the same 1–50 starts per UTC day. Retrying a request with its original ID does not start another machine.
 

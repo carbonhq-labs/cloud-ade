@@ -220,10 +220,14 @@ thread_local! {
 fn tls() -> Result<Connector, String> {
     #[cfg(test)]
     TLS_CALLS.with(|calls| calls.set(calls.get() + 1));
+    Ok(Connector::Rustls(tls_config()?))
+}
+
+/// The config behind [`tls`], for a connection that is not a WebSocket.
+pub(crate) fn tls_config() -> Result<Arc<rustls::ClientConfig>, String> {
     static CACHE: Mutex<RootCache> = Mutex::new(RootCache { held: None });
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    let config = cache.get(std::time::Instant::now(), || rustls_native_certs::load_native_certs().certs)?;
-    Ok(Connector::Rustls(config))
+    cache.get(std::time::Instant::now(), || rustls_native_certs::load_native_certs().certs)
 }
 
 /// Opens a socket to a server, saying nothing on it yet.

@@ -49,6 +49,8 @@ export type Atom = {
   favorite: boolean;
   board?: AtomBoard;
   reactions?: Record<string, MessageReaction[]>;
+  /** Being handed to another machine: held still until that one has it. */
+  moving?: { operation: string } | null;
 };
 
 export type BoardFollowMode = "mentions" | "thread" | "all";
@@ -83,8 +85,9 @@ export type AtomInventory = { root: string; sharedFolder?: string; atoms: Atom[]
 
 export type MemoryFile = { path: string; text: string | null; modified: string | null };
 
-/// The local inventory cannot identify remote chats, so also recognize `<home>/atoms/<v7 id>`.
-const ATOM_FOLDER = /\/atoms\/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/// The local inventory cannot identify remote chats, so also recognize `<home>/atoms/<id>`:
+/// v7 from a server, v4 for one made on Cloud, whose id the app chose.
+const ATOM_FOLDER = /\/atoms\/[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /// Current and reset Atom chats belong under Atoms, outside the Threads list.
 export function isAtomSession(item: Pick<SessionIndexItem, "projectPath">, root: string | null): boolean {

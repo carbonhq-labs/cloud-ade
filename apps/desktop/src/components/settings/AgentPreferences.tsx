@@ -85,7 +85,7 @@ export default function AgentPreferences({ section, projects = [] }: { section: 
   const { w, overview } = useCloudAccount(true);
   const user = overview?.user.id;
   if (section === "reviewRepositories" || section === "reviewAgent") {
-    if (!w?.plan || !overview || overview.sandbox || (overview.hosted && (!w.owner || !hasPrivateWorkflows(overview)))) {
+    if (!w?.plan || !overview?.codeReviews || overview.sandbox || (overview.hosted && (!w.owner || !hasPrivateWorkflows(overview)))) {
       return <div className="settings-card settings-rows text-ui"><div className="flex flex-wrap items-center justify-between gap-2">
         <p>{!managedCloud ? "Reviews require Carbon Cloud." : !user ? "Sign in to configure Cloud reviews." :
           !w?.plan ? "Reviews require an active Cloud plan." : "Reviews are unavailable in this workspace."}</p>

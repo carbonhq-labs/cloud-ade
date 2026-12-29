@@ -38,7 +38,8 @@ async function setup(t) {
   const w = await store.access(id, user.id);
   const driver = {
     requiresModel: true,
-    async start(m, repo, deadline, key, save) {
+    async start(m, repo, deadline, key, save, github, login) {
+      f.login = login;
       await save("bx_" + m.id);
       f.live.set(m.id, { token: m.gatewayToken, deadline, connected: true });
       if (m.beforeInitialSend) {
@@ -90,7 +91,7 @@ async function setup(t) {
     async jobStatus() { return f.jobStatus ?? { running: true }; },
   };
   const authSecret = secret();
-  const build = () => machines(store, driver, { read: async () => f.credentials }, {}, { authSecret });
+  const build = () => machines(store, driver, { read: async () => f.credentials }, {}, { authSecret, shared: async () => f.shared });
   let fleet = build();
   return Object.assign(f, {
     w,
@@ -331,4 +332,19 @@ test("automation history recovers on restart and completion leaves a concurrent 
   assert.equal(f.cancellations, 0);
   assert.equal(f.live.size, 1);
   assert.equal(f.launches, 1);
+});
+
+test("a machine gets its owner's GitHub login only while nobody else can prompt it", async t => {
+  const f = await setup(t);
+  await f.create({ audience: "private" });
+  const login = f.login;
+  assert.equal(await login(), true);
+  f.shared = true;
+  assert.equal(await login(), null);
+  f.shared = false;
+  assert.equal(await login(), true);
+  await f.create({ audience: "workspace" });
+  assert.equal(await f.login(), null);
+  f.credentials = null;
+  assert(!await login());
 });

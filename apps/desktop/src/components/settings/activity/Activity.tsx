@@ -16,7 +16,7 @@ export default function Activity({ w, overview }: { w: Workspace; overview: Over
   return <>
     {overview.workspaces.length > 1 && <div className="px-4"><SelectField label="Workspace" value={w.id} size="sm"
       options={overview.workspaces.map(item => ({ value: item.id, label: item.name }))} onChange={selectWorkspace} /></div>}
-    <Dashboard items={items} entries={entries} members={w.members} notice={
+    <Dashboard items={items} entries={entries} members={w.members} reviews={!!overview.codeReviews} notice={
       loading ? "Loading activity…" : errors.length ? <>{errors.join(" and ")} activity may be incomplete. <button onClick={retry}>Retry</button></>
         : !overview.activityReport ? "Update Carbon Cloud to include organization activity." : null
     } />
@@ -99,8 +99,8 @@ function Dates({ filters, now, apply }: { filters: Filters; now: number; apply: 
   </div>;
 }
 
-export function Dashboard({ items, members, entries, notice }: {
-  items: Option[]; members: Option[]; entries: Entry[]; notice?: ReactNode;
+export function Dashboard({ items, members, entries, reviews, notice }: {
+  items: Option[]; members: Option[]; entries: Entry[]; reviews: boolean; notice?: ReactNode;
 }) {
   const now = useMemo(() => Date.now(), [entries]);
   const [filters, set] = useState(() => defaults(now));
@@ -117,7 +117,7 @@ export function Dashboard({ items, members, entries, notice }: {
       </div>
       {notice && <p role="status">{notice}</p>}
     </div>
-    <Summary report={report} />
+    <Summary report={report} reviews={reviews} />
     <Calendar annual={report.annual} />
     <Chart title="Pull requests merged with Carbon vs without" report={report} names={names} kind="pulls" />
     <Chart title="Feedback loops" report={report} names={names} kind="loops" />

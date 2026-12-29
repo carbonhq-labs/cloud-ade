@@ -40,7 +40,6 @@ apps/desktop/src-tauri/src/cef/extensions/bridge/worker.js typescript(no-floatin
 apps/desktop/src-tauri/src/cef/extensions/bridge/worker.js typescript(no-floating-promises) a8c7afca594d4cc9
 apps/desktop/src-tauri/src/cef/extensions/bridge/worker.js typescript(no-floating-promises) b31b05babd9b27b5
 apps/desktop/src-tauri/src/cef/extensions/bridge/worker.js typescript(no-floating-promises) c512759d46d02ce5
-apps/desktop/src/App.tsx react-hooks(exhaustive-deps) 4e2f8b9434d66291
 apps/desktop/src/App.tsx react-hooks(exhaustive-deps) 1b7926e218618060
 apps/desktop/src/App.tsx react-hooks(exhaustive-deps) 1b7c78608ee93ec8
 apps/desktop/src/App.tsx react-hooks(exhaustive-deps) 3d12fa8d44047afc
@@ -51,9 +50,6 @@ apps/desktop/src/App.tsx react-hooks(exhaustive-deps) c3075908a2b70d6e
 apps/desktop/src/App.tsx react-hooks(exhaustive-deps) c37c7f1c2c84880a
 apps/desktop/src/App.tsx react-hooks(exhaustive-deps) c4d37a5a60de5376
 apps/desktop/src/App.tsx react-hooks(exhaustive-deps) ca50d3b98c41603d
-apps/desktop/src/App.tsx react-hooks(exhaustive-deps) c5b2db9e244d0fe6
-apps/desktop/src/App.tsx react-hooks(exhaustive-deps) a698ff690802eadd
-apps/desktop/src/App.tsx react-hooks(exhaustive-deps) e83e9d99ab703fe8
 apps/desktop/src/App.tsx typescript(no-misused-promises) 424636724f8ef332
 apps/desktop/src/App.tsx typescript(no-misused-promises) 55167b6091a2b815
 apps/desktop/src/App.tsx typescript(no-misused-promises) 63af0f5654b3fd74
@@ -115,7 +111,6 @@ apps/desktop/src/components/cloud/SharedAutomations.tsx typescript(no-misused-pr
 apps/desktop/src/components/cloud/SharedItems.tsx react-hooks(exhaustive-deps) bf06a9b50cc4895f
 apps/desktop/src/components/cloud/SharedTranscript.tsx typescript(no-misused-promises) db8724b6b48b8b88
 apps/desktop/src/components/cloud/TrackerSources.tsx typescript(no-misused-promises) 464fcf203e75a82c
-apps/desktop/src/components/cloud/WorkerComposer.tsx react-hooks(exhaustive-deps) 9f371b4a3b41a012
 apps/desktop/src/components/cloud/WorkerComposer.tsx typescript(no-misused-promises) caa37389bf7dbd3b
 apps/desktop/src/components/cloud/Workspace.tsx react-hooks(exhaustive-deps) 4cc621fc419663c0
 apps/desktop/src/components/cloud/Workspace.tsx typescript(no-misused-promises) 4dbd11d1c881128f

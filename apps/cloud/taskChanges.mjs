@@ -82,8 +82,23 @@ const errors = {
   git: "Couldn’t read the task’s Git checkout. Check the base commit and try again.",
 };
 
+/** A thread's own worktree, the oldest under the project, or the project folder where it has none. */
+export const projectRoot = String.raw`
+import os
+def project_root():
+    root = os.path.expanduser("~/project")
+    trees = os.path.join(root, ".claude", "worktrees")
+    try:
+        found = sorted((os.lstat(os.path.join(trees, name, ".git")).st_mtime, name) for name in os.listdir(trees)
+            if os.path.isfile(os.path.join(trees, name, ".git")))
+    except OSError:
+        return root
+    tree = os.path.join(trees, found[0][1]) if found else root
+    return tree if os.path.realpath(tree) == os.path.join(os.path.realpath(root), os.path.relpath(tree, root)).removesuffix("/.") else root
+`;
+
 // The index and its new blobs live only for this read. The user's staging area stays intact.
-const snapshot = String.raw`
+const snapshot = projectRoot + String.raw`
 import base64, json, os, re, subprocess, sys, tempfile
 def fail(code):
     print(json.dumps({"error": code}))
@@ -104,7 +119,7 @@ def blob(sha):
         fail("path")
     return base64.b64encode(data).decode()
 try:
-    os.fchdir(os.open(os.path.expanduser("~/project"), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW))
+    os.fchdir(os.open(project_root(), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW))
     with tempfile.TemporaryDirectory() as tmp:
         os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"
         os.environ["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = git("rev-parse", "--path-format=absolute", "--git-path", "objects").decode().strip()

@@ -6,6 +6,7 @@ pub(crate) mod asks;
 pub(crate) mod board;
 pub(crate) mod routines;
 pub(crate) mod shared;
+pub(crate) mod transfer;
 #[cfg(windows)]
 pub(crate) mod windows_fs;
 #[cfg(windows)]
@@ -80,6 +81,11 @@ struct Atom {
     board: AtomBoard,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     reactions: MessageReactions,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    moving: Option<transfer::Moving>,
+    /// The move that brought it here, so a retry of that move is recognised.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    arrived: Option<String>,
 }
 
 type MessageReactions = BTreeMap<String, BTreeSet<MessageReaction>>;
@@ -319,6 +325,35 @@ struct State {
     /// Board sweep retries each, and no Atom is given one meanwhile.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     retiring: Vec<String>,
+    /// The owner's GitHub projects, on a machine where none is checked out. An
+    /// Atom in Cloud belongs to no project and clones the one a task needs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    projects: Vec<GithubProject>,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub(crate) struct GithubProject {
+    name: String,
+    /// `owner/repo`.
+    repo: String,
+}
+
+impl GithubProject {
+    /// Both land in a file the Atom reads as instructions, and the repo in a
+    /// command it runs, so neither may carry anything but a name.
+    fn valid(&self) -> bool {
+        let part = |s: &str| {
+            !matches!(s, "" | "." | "..") && s.len() <= 100 && !s.starts_with('-') && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        };
+        self.repo.split_once('/').is_some_and(|(owner, repo)| part(owner) && part(repo))
+            && !self.name.trim().is_empty()
+            && self.name.len() <= 200
+            && !self.name.chars().any(|c| c.is_control() || c == '`')
+    }
+
+    fn folder(&self) -> String {
+        format!("~/projects/{}", self.repo)
+    }
 }
 
 /// What the page draws per Atom: the record joined with what its folder says.
@@ -339,6 +374,8 @@ pub(crate) struct AtomView {
     /// Its channel, follows, profile and the listener's word on it.
     board: serde_json::Value,
     reactions: MessageReactions,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    moving: Option<transfer::Moving>,
 }
 
 #[derive(Serialize)]
@@ -486,14 +523,23 @@ impl Service {
             .cloned()
             .context("That Atom no longer exists.")
     }
+
+    /// An Atom that may be changed: one being moved away may not.
+    async fn settled_atom(&self, id: &str) -> Result<Atom> {
+        let atom = self.atom(id).await?;
+        atom.settled()?;
+        Ok(atom)
+    }
 }
 
 fn atom_mut<'a>(state: &'a mut State, id: &str) -> Result<&'a mut Atom> {
-    state
+    let atom = state
         .atoms
         .iter_mut()
         .find(|a| a.id == id)
-        .context("That Atom no longer exists.")
+        .context("That Atom no longer exists.")?;
+    atom.settled()?;
+    Ok(atom)
 }
 
 /// `# Name` on the first heading, the role on the first line of prose under it.
@@ -581,7 +627,10 @@ async fn read_identity(folder: &Path, fallback: &str) -> (String, String) {
 /// attached projects. A file rather than part of `ATOM.md`, since a session
 /// reads its instructions once and Atoms come and go while it runs.
 async fn write_roster(service: &Service) -> Result<()> {
-    let atoms = service.state.lock().await.atoms.clone();
+    let (atoms, github) = {
+        let state = service.state.lock().await;
+        (state.atoms.clone(), state.projects.clone())
+    };
     let mut out = String::from(
         "# Atoms\n\nHand a request to another Atom with `carbon session send <session id> \"…\"`.\n\n",
     );
@@ -603,6 +652,18 @@ async fn write_roster(service: &Service) -> Result<()> {
     out.push_str("\n# Projects\n\nPass one of these to `carbon session new --project`.\n\n");
     for project in crate::projects::read_projects().await.unwrap_or_default() {
         out.push_str(&format!("- {} — `{}`\n", project.name, project.path));
+    }
+    if !github.is_empty() {
+        out.push_str(
+            "\n# Projects on GitHub\n\nWork in any of these. If its folder is missing, clone it first with the command beside it. If the folder is there, run `git -C <folder> fetch origin`. Then pass the folder to `carbon session new --project`.\n\n",
+        );
+        for project in &github {
+            let folder = project.folder();
+            out.push_str(&format!(
+                "- {} — `{folder}` — `git clone https://github.com/{}.git {folder}`\n",
+                project.name, project.repo
+            ));
+        }
     }
     let _one_writer = ROSTER.lock().await;
     let path = service.root().join("roster.md");
@@ -635,7 +696,11 @@ async fn default_model(harness: Harness) -> ModelId {
 
 /// Opens the Atom's session with a first turn of its own, so the session
 /// exists before anyone messages it: routines and other Atoms address it by id.
-async fn bootstrap(service: &Service, atom: &Atom, prompt: &str) -> Result<()> {
+async fn bootstrap(service: &Service, atom: &Atom, model: Option<ModelId>, prompt: &str) -> Result<()> {
+    let model = match model {
+        Some(model) => model,
+        None => default_model(atom.harness).await,
+    };
     let folder = service.folder(&atom.id);
     let (name, _) = read_identity(&folder, &atom.name).await;
     let outcome = session::manager()
@@ -647,7 +712,7 @@ async fn bootstrap(service: &Service, atom: &Atom, prompt: &str) -> Result<()> {
             &[],
             &[],
             atom.harness,
-            default_model(atom.harness).await,
+            model,
             None,
             auto_or_first(atom.harness),
             false,
@@ -718,7 +783,7 @@ fn unique_name(atoms: &[Atom], name: &str) -> String {
     out
 }
 
-async fn create_atom(service: &Service, name: String, look: String, harness: Harness, follows: &[NewFollow]) -> Result<Atom> {
+async fn create_atom(service: &Service, id: Option<Uuid>, name: String, look: String, harness: Harness, model: Option<ModelId>, follows: &[NewFollow]) -> Result<Atom> {
     let name = name.trim();
     ensure!(!name.is_empty() && !name.chars().any(char::is_control), "Enter a name on one line.");
     validate_look(&look)?;
@@ -729,17 +794,19 @@ async fn create_atom(service: &Service, name: String, look: String, harness: Har
         harness.label()
     );
     let mut atom = Atom {
-        id: Uuid::now_v7().to_string(),
+        id: id.unwrap_or_else(Uuid::now_v7).to_string(),
         name: name.to_owned(),
         look,
         harness,
-        session_id: Uuid::now_v7().to_string(),
+        session_id: id.unwrap_or_else(Uuid::now_v7).to_string(),
         template: None,
         created: Utc::now().to_rfc3339(),
         routines: Vec::new(),
         favorite: false,
         board,
         reactions: BTreeMap::new(),
+        moving: None,
+        arrived: None,
     };
     let mut shared = BTreeMap::new();
     for channel in &atom.board.follows {
@@ -778,7 +845,7 @@ async fn create_atom(service: &Service, name: String, look: String, harness: Har
     }
     write_roster(service).await?;
     board::reconcile();
-    bootstrap(service, &atom, "Read ATOM.md and AGENTS.md in your folder. Greet the user in one line and ask what they want you to do.").await?;
+    bootstrap(service, &atom, model, "Read ATOM.md and AGENTS.md in your folder. Greet the user in one line and ask what they want you to do.").await?;
     Ok(atom)
 }
 
@@ -807,6 +874,7 @@ async fn view(service: &Service) -> Result<Inventory> {
             favorite: atom.favorite,
             board,
             reactions: atom.reactions,
+            moving: atom.moving,
         });
     }
     Ok(Inventory {
@@ -964,10 +1032,10 @@ pub(crate) async fn shared_folder_for(cwd: &str) -> Option<String> {
 /// stopped between the two leaves an Atom routines and handoffs can't reach.
 async fn restore_chats(service: &'static Service) {
     let atoms = service.state.lock().await.atoms.clone();
-    for atom in atoms {
+    for atom in atoms.into_iter().filter(|a| a.moving.is_none()) {
         if matches!(store::get_session_index_item(&atom.session_id).await, Ok(None)) {
             eprintln!("[atoms] restoring the missing chat of {}", atom.id);
-            if let Err(e) = bootstrap(service, &atom, RESET_PROMPT).await {
+            if let Err(e) = bootstrap(service, &atom, None, RESET_PROMPT).await {
                 eprintln!("[atoms restore] {e:#}");
             }
         }
@@ -982,6 +1050,7 @@ async fn tick(service: &'static Service) {
         .await
         .atoms
         .iter()
+        .filter(|a| a.moving.is_none())
         .flat_map(|a| {
             a.routines
                 .iter()
@@ -1185,11 +1254,38 @@ pub(crate) async fn list() -> Result<Inventory, Fail> {
     Ok(view(service()?).await?)
 }
 
+/// Replaces the GitHub projects this machine's Atoms may clone and work in.
+/// One with a name that can't be written safely is left out rather than losing the rest.
+pub(crate) async fn set_projects(mut projects: Vec<GithubProject>) -> Result<(), Fail> {
+    let service = loaded()?;
+    projects.retain(GithubProject::valid);
+    projects.truncate(500);
+    if service.state.lock().await.projects == projects {
+        return Ok(());
+    }
+    service
+        .update(|s| {
+            s.projects = projects;
+            Ok(())
+        })
+        .await?;
+    Ok(write_roster(service).await?)
+}
+
 /// Saves the chosen identity and Board follows before the first greeting reads them.
-pub(crate) async fn create(name: Option<String>, look: Option<String>, harness: Harness, follows: Option<Vec<NewFollow>>) -> Result<String, Fail> {
+/// `id` names both the Atom and its chat, so the app can draw one before its
+/// machine exists, and asking twice makes one Atom.
+pub(crate) async fn create(id: Option<Uuid>, name: Option<String>, look: Option<String>, harness: Harness, model: Option<ModelId>, follows: Option<Vec<NewFollow>>) -> Result<String, Fail> {
+    static NAMED: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one_at_a_time = NAMED.lock().await;
+    if let Some(id) = id.map(|id| id.to_string()) {
+        if service()?.state.lock().await.atoms.iter().any(|a| a.id == id) {
+            return Ok(id);
+        }
+    }
     let name = name.unwrap_or_else(|| "New Atom".into());
     let look = look.unwrap_or_else(|| format!("auto-{}", Uuid::new_v4()));
-    Ok(create_atom(service()?, name, look, harness, &follows.unwrap_or_default()).await?.id)
+    Ok(create_atom(service()?, id, name, look, harness, model, &follows.unwrap_or_default()).await?.id)
 }
 
 /// The private Board channel an Atom named `name` would be given if created
@@ -1209,7 +1305,7 @@ pub(crate) async fn rename(id: String, name: String) -> Result<(), Fail> {
         return Err(anyhow!("Enter a name.").into());
     }
     // First, so an id naming no Atom (or a path) never reaches the disk.
-    service.atom(&id).await?;
+    service.settled_atom(&id).await?;
     let path = service.folder(&id).join("AGENTS.md");
     let text = match read_private(&path, u64::MAX).await {
         Ok(text) => text,
@@ -1274,7 +1370,7 @@ pub(crate) async fn set_look(id: String, look: String) -> Result<(), Fail> {
 /// which then goes after 30 days like any other. Sessions it started stay.
 pub(crate) async fn delete(id: String) -> Result<(), Fail> {
     let service = service()?;
-    let atom = service.atom(&id).await?;
+    let atom = service.settled_atom(&id).await?;
     // First, or the delete takes every hidden session it started with it.
     store::detach_children(&atom.session_id).await?;
     session::manager().delete(&atom.session_id).await?;
@@ -1441,7 +1537,7 @@ pub(crate) async fn forget_channel(channel: &str) -> Result<()> {
 /// and so its role and memory, carry over; the old transcript is deleted.
 pub(crate) async fn reset(id: String, harness: Option<Harness>) -> Result<(), Fail> {
     let service = service()?;
-    let old = service.atom(&id).await?;
+    let old = service.settled_atom(&id).await?;
     let harness = harness.unwrap_or(old.harness);
     if !crate::binpath::agent_available(harness).await {
         return Err(anyhow!("{} isn't installed on this machine.", harness.label()).into());
@@ -1457,7 +1553,7 @@ pub(crate) async fn reset(id: String, harness: Option<Harness>) -> Result<(), Fa
         })
         .await?;
     write_roster(service).await?;
-    bootstrap(service, &atom, RESET_PROMPT).await?;
+    bootstrap(service, &atom, None, RESET_PROMPT).await?;
     // Only once the new chat exists: the sessions the Atom started move to it,
     // or they leave its Tasks tab, their results go to a deleted chat, and the
     // delete below takes every hidden one with it.
@@ -1632,7 +1728,7 @@ pub(crate) async fn write_memory(
     expected: Option<String>,
 ) -> Result<(), Fail> {
     let service = service()?;
-    service.atom(&id).await?;
+    service.settled_atom(&id).await?;
     let rel = safe_relative(&path)?;
     let folder = service.folder(&id);
     let full = folder.join(&rel);
@@ -1842,7 +1938,7 @@ async fn run_routine_as(atom: String, id: String, mode: Option<crate::events::Ap
     let Some(run) = claim_run(service, &id) else {
         return Err(anyhow!("That routine is already running.").into());
     };
-    let found = service.atom(&atom).await?;
+    let found = service.settled_atom(&atom).await?;
     let routine = found.routines.into_iter().find(|r| r.id == id).context("That routine no longer exists.")?;
     if routine.spec.board.is_some() {
         return Err(anyhow!("This routine runs on Board messages.").into());
@@ -1935,7 +2031,22 @@ mod tests {
                 })
                 .collect(),
             retiring: Vec::new(),
+            projects: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_github_project_carries_nothing_but_names() {
+        let ok = |name: &str, repo: &str| GithubProject { name: name.into(), repo: repo.into() }.valid();
+        assert!(ok("Carbon site", "acme/site.js"));
+        assert!(ok("Defaults", "acme/.github"));
+        for repo in ["acme", "acme/a b", "acme/$(id)", "acme/..", "../x", "acme/a/b", "-c/x", "acme/--upload-pack=x", ""] {
+            assert!(!ok("Site", repo), "{repo}");
+        }
+        assert!(!ok("Two\nlines", "acme/site"));
+        assert!(!ok("`id`", "acme/site"));
+        // Records saved before the list existed still load.
+        assert!(serde_json::from_str::<State>(r#"{"atoms":[]}"#).unwrap().projects.is_empty());
     }
 
     fn sides(state: &State) -> (String, String) {

@@ -50,7 +50,7 @@ for (const claudeSubscriptions of [false, true]) {
       createGuest: async () => ({
         async start(m) {
           starts.push([m.harness, m.modelProvider, m.model, m.effort]);
-          if (m.transfer) transfers.push(m.transfer);
+          if (m.transfer) transfers.push([m.transfer, m.idleTransfer]);
           return randomUUID();
         },
         async chat(m) { return { session: m.session, messages: [{ role: "assistant", text: "Ready" }], working: false, tasks: [], asks: [], queued: [] }; },
@@ -137,13 +137,17 @@ for (const claudeSubscriptions of [false, true]) {
       const { versions } = await overview();
       const route = catalog.routes[0];
       const job = { workspace, project, requestId: randomUUID() };
+      for (const move of [{ returnToDevice: true, idle: true }, { source: { id, version }, returnToDevice: true, idle: false }]) {
+        await post("desktop/create", { workspace, project, requestId: randomUUID(), prompt: "Start", size: "small", move,
+          consent: { model: route.pin, github: versions.github, weight: 1, setup: 0, copy: null, branch: "main" } }, 400);
+      }
       await post("desktop/create", { ...job, agent: route.pin, model: route.model, prompt: "Start", size: "small",
-        move: { source: { id, version }, returnToDevice: true },
+        move: { source: { id, version }, returnToDevice: true, idle: true },
         consent: { model: route.pin, github: versions.github, weight: 1, setup: 0, copy: null, branch: "main" } }, 202);
       await f.worker.drain();
       const receipt = await post("desktop/receipt", job);
       assert.equal(receipt.status, 201, JSON.stringify(receipt));
-      assert.deepEqual(transfers, [checkpoint]);
+      assert.deepEqual(transfers, [[checkpoint, true]]);
       assert.deepEqual(starts[0].slice(0, 3), ["codex", route.pin, route.model]);
       await configure({ op: "policy", revision: saved.revision, patch: { disabled: ["gpt-6.1-sol"] } });
       await post("desktop/create", { workspace, project, requestId: randomUUID(), agent: "codex", prompt: "Start", size: "small",

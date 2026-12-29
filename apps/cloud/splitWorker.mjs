@@ -27,7 +27,7 @@ export async function privateBoatWorker(config, transport) {
   requireThat(config.profile === "boat" && config.approveBoat === config.deployment && config.deployment,
     "Boat needs explicit approval for this deployment.", 503);
   if (config.boatWindow !== undefined) {
-    requireThat(config.delivery === true && !config.publisher, "Supervised compute cannot publish.", 503);
+    requireThat(config.delivery === true, "Supervised compute needs task delivery.", 503);
     config = { ...config, boatWindow: boatWindow(config.boatWindow, config.deployment) };
   }
   return runWorker(config, (guard, syncSkills) => privateTaskDriver(guard, transport, { ...config, syncSkills }));
@@ -139,7 +139,7 @@ async function runWorker(config, connect) {
     });
     const lastSync = new Map();
     async function syncSkills(m, rpc) {
-      if (!hosted || !m.project || m.audience !== "private" || !["task", "atom"].includes(m.kind)) return;
+      if (!hosted || !(m.project ? ["task", "atom"].includes(m.kind) : m.kind === "atom") || m.audience !== "private") return;
       try {
         // Revoking access cannot undo files a teammate left on the machine.
         const privateMachine = async () => !config.delivery || !!await store.one(
@@ -187,7 +187,7 @@ async function runWorker(config, connect) {
     const fleet = machines(guarded, driver, models, environment, { activity, authSecret, builds, workerGuard: owner.guard,
       onReserved: workspace => pendingStarts.delete(workspace),
       checkout: config.publisher ? (...args) => workflows.delivery.checkout(...args) : undefined,
-      pendingCompletion, workerCapacity: app.workflowSecret ? owner.capacity : undefined });
+      shared: id => app.team?.shared(id), pendingCompletion, workerCapacity: app.workflowSecret ? owner.capacity : undefined });
     const catalog = { apiAccess: true, modelSettings: !!models.gateway, privateCheckouts: hosted && !driver.simulated, claudeSubscriptions: config.claudeSubscriptions === true, macLogins: config.profile === "boat" && !driver.simulated, agents: driver.simulated ? { claude_code: agents.claude_code } : agents,
       sizes: driver.sizes ?? sizes, local: !!driver.simulated };
     workflows = app.workflowSecret && await workerWorkflows(app, guarded, fleet, models,
@@ -207,10 +207,14 @@ async function runWorker(config, connect) {
       return fleet.exclusive(id, async () => {
         const m = await fleet.access(workspace, creator, id, true);
         if (m.state !== "running" || m.deadline <= Date.now() / 1000 || !(m.kind === "task" || (workflows && m.kind === "atom")) ||
-          m.audience !== "private" || !m.project) return;
+          m.audience !== "private" || (!m.project && m.kind !== "atom")) return;
         const chat = await driver.chat(m);
+        const address = m.kind === "task" || !m.project ? await driver.address?.(m).catch(() => {
+          console.error("Could not read a machine address");
+        }) : undefined;
         await owner.guard();
-        await app.chats.save(m, chat);
+        await app.chats.save(m, chat, address);
+        if (m.kind === "atom") due.set(m.id, chat.wake ?? null);
         if (driver.skillRpc && now() - (lastSync.get(m.id) ?? 0) >= 30) {
           await syncSkills(m, request => driver.skillRpc(m, request));
         }
@@ -296,7 +300,7 @@ async function runWorker(config, connect) {
       const saved = new Map();
       if (app.chats) {
         const tasks = await store.all(`SELECT id,workspace,creator FROM machines WHERE state='running'
-          AND kind IN ('task','atom') AND audience='private' AND project IS NOT NULL`);
+          AND audience='private' AND (kind='atom' OR (kind='task' AND project IS NOT NULL))`);
         const updates = await Promise.allSettled(tasks.map(async row => {
           const chat = await refreshChat(row.workspace, row.creator, row.id);
           if (chat) saved.set(row.id, chat);
@@ -304,6 +308,31 @@ async function runWorker(config, connect) {
         if (updates.some(result => result.status === "rejected")) console.error("Could not refresh a desktop conversation");
       }
       if (workflows) await workflows.maintain(saved);
+      if (hosted && workflows) await wakeAtoms();
+    }
+    // When each sleeping Atom next has a routine to run, read from storage once and kept from then on.
+    const due = new Map();
+    const waking = new Map();
+    /** Starts a sleeping Atom's machine when a routine is due. The machine then runs it by itself. */
+    async function wakeAtoms() {
+      const rows = await store.all(`SELECT m.* FROM machines m JOIN workspaces w ON w.id=m.workspace AND w.owner=m.creator
+        WHERE m.kind='atom' AND m.project IS NULL AND m.audience='private' AND m.state='stopped' AND m.session IS NOT NULL
+        AND m.provider IS NOT NULL`);
+      for (const m of rows) {
+        if (!due.has(m.id)) due.set(m.id, await app.chats.wake(m).catch(() => null));
+        const at = due.get(m.id);
+        if (closing || at === null || at > now() || waking.has(m.id)) continue;
+        if (!await owner.available(m.workspace, pendingStarts.size, {})) continue;
+        // A refusal, such as a used-up plan, is tried again later rather than on every pass.
+        due.set(m.id, now() + 300);
+        pendingStarts.add(m.workspace);
+        const check = () => owner.guard();
+        const start = guarded.access(m.workspace, m.creator, true)
+          .then(w => fleet.apiResume(w, { id: m.creator }, m.id, { admit: check, check, release: async () => {} }))
+          .catch(() => console.error("Could not wake an Atom for its routine", m.id))
+          .finally(() => { pendingStarts.delete(m.workspace); waking.delete(m.id); });
+        waking.set(m.id, start);
+      }
     }
     const heartbeat = setInterval(() => {
       renewing ??= renew().catch(() => {
@@ -325,7 +354,7 @@ async function runWorker(config, connect) {
           await closed;
         }
         await Promise.allSettled([polling, maintaining]);
-        await Promise.allSettled(running.values());
+        await Promise.allSettled([...running.values(), ...waking.values()]);
         if (await owner.held()) await fleet.sweep(true);
       } finally {
         clearInterval(heartbeat);

@@ -35,7 +35,7 @@ test("invalid operations, ports and non-local paths never reach the guest", asyn
   let calls = 0;
   const boat = () => calls++;
   for (const data of [null, {}, { op: "capture" },
-    ...[0, 65536, 7412, 7317, -1, "3000", 3000.5].map(port => ({ ...browser, port })),
+    ...[0, 65536, 7412, 7413, 7317, -1, "3000", 3000.5].map(port => ({ ...browser, port })),
     ...[null, "https://example.org", "//example.org", "/\\example.org", "/\0", "/\n", "/" + "a".repeat(2048)].map(path => ({ ...browser, path })),
   ]) await assert.rejects(screen(boat, vm, data), { status: 400 });
   assert.equal(calls, 0);

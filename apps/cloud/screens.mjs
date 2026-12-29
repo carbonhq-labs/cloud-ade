@@ -95,7 +95,7 @@ export async function screen(boat, vm, data) {
   const args = [data.op];
   if (data.op === "browser") {
     const { port, path } = data;
-    requireThat(Number.isInteger(port) && port > 0 && port <= 65535 && ![7317, 7412].includes(port), "Check the preview port.");
+    requireThat(Number.isInteger(port) && port > 0 && port <= 65535 && ![7317, 7412, 7413].includes(port), "Check the preview port.");
     requireThat(typeof path === "string" && path.length <= 2048 && /^\/(?!\/)/.test(path) &&
       !/[\\\x00-\x1f\x7f]/.test(path), "Enter a preview path starting with /.");
     args.push(String(port), path);

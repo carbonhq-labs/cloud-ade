@@ -52,7 +52,7 @@ it("syncs on reconnect, excludes standalone Boat and pauses the member library w
   await render();
   expect(backend.invoke).toHaveBeenCalledWith("skill_sync", { request: { op: "applyMany", changes: [
     { key, previous: null, value: { version: "abc", data: "example" } },
-  ] } }, "personal");
+  ], partial: true } }, "personal");
   expect(backend.invoke.mock.calls.some(call => call[2] === "cloud-123")).toBe(false);
   backend.invoke.mockClear();
   await act(() => toggle(false));

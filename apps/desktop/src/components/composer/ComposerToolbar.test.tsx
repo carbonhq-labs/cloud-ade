@@ -154,6 +154,18 @@ it("keeps the machine menu available during a turn and only offers destinations 
   expect(select).toHaveBeenCalledWith("Cloud");
 });
 
+it("shows Cloud with a spinner while the thread moves there", async () => {
+  const render = (toCloud: boolean) => act(() => root.render(
+    <TooltipProvider><ConversationMachine server="local" menu={{ choices: [], toCloud }} /></TooltipProvider>,
+  ));
+  await render(true);
+  expect(container.querySelector("button")!.textContent).toBe("Cloud");
+  expect(container.querySelector(".lucide-loader-circle")).toBeTruthy();
+  await render(false);
+  expect(container.textContent).not.toContain("Cloud");
+  expect(container.querySelector(".lucide-loader-circle")).toBeNull();
+});
+
 it("offers installed agents from the conversation model picker only while idle", async () => {
   const change = vi.fn();
   const options = { branch: "main" };

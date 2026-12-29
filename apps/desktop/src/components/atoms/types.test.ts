@@ -6,6 +6,10 @@ import { atomPresence, atomPreview, channelAccess, isAtomSession, rosterPresence
 const id = "01a2485b-e7bc-7623-9b50-40e739b2304f";
 
 describe("isAtomSession", () => {
+  it("knows a Cloud Atom's chat, whose id the app chose", () => {
+    expect(isAtomSession({ projectPath: "carbon://cloud-s1/home/user/.carbon/atoms/3f2b8c1e-7d4a-4c9b-8e21-5a6f7b8c9d0e" }, "/Users/a/.carbon/atoms")).toBe(true);
+  });
+
   const windowsRoot = String.raw`C:\Users\a\.carbon\atoms`;
 
   it("knows This Mac's Atoms by their root", () => {

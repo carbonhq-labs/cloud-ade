@@ -62,6 +62,7 @@ function hostedEnvironment() {
   if (!offline && role === "boat-worker") {
     allowed.add("CARBON_BOAT_APPROVE");
     allowed.add("CARBON_BOAT_PUBLISH_APPROVE");
+    allowed.add("CARBON_REVIEW_GATEWAY_KEY");
   }
   if (!offline && role === "boat-cleanup") {
     for (const key of ["APPROVE", "TEAM", "WORKSPACE", "MACHINE", "PROVIDER", "VERIFIED", "CONFIRM"]) allowed.add("CARBON_BOAT_CLEANUP_" + key);
@@ -87,7 +88,7 @@ function hostedEnvironment() {
   }
 }
 
-export async function run({ mail, betaMode, betaEmails, boatWindow, onBoatLimit, automationEvents = true, listen = (server, port) => server.listen(port, "127.0.0.1") } = {}) {
+export async function run({ mail, betaMode, betaEmails, boatWindow, onBoatLimit, automationEvents = true, codeReviews = false, listen = (server, port) => server.listen(port, "127.0.0.1") } = {}) {
   if (role === "boat-cleanup" && (!import.meta.main || process.argv.length !== (offline ? 4 : 3))) {
     throw new Error("Use the exact cleanup command without additional arguments.");
   }
@@ -179,7 +180,7 @@ export async function run({ mail, betaMode, betaEmails, boatWindow, onBoatLimit,
     const port = Number(hosted ? env.CARBON_BOAT_LISTEN_PORT : role === "api" ? new URL(config.url).port : env.CARBON_SPLIT_BILLING_PORT);
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Choose a loopback port.");
     if (config.role === "setup") app = await setupService(config);
-    else app = config.role === "api" ? await hostedApi({ ...config, betaMode, betaEmails, automationEvents }) : await billingService(config);
+    else app = config.role === "api" ? await hostedApi({ ...config, betaMode, betaEmails, automationEvents, codeReviews }) : await billingService(config);
     try { listen(app.server, port); await once(app.server, "listening"); }
     catch (error) { await app.close(); throw error; }
   } else if (boat && role === "boat-cleanup") {
@@ -193,7 +194,7 @@ export async function run({ mail, betaMode, betaEmails, boatWindow, onBoatLimit,
   } else if (boat && role === "boat-worker") {
     const port = Number(env.CARBON_BOAT_PREVIEW_PORT);
     if (config.delivery && !(Number.isInteger(port) && port > 0 && port <= 65535)) throw new Error("Choose a preview port.");
-    app = await privateBoatWorker({ ...config, boatWindow, approveBoat: env.CARBON_BOAT_APPROVE }, { onLimit: onBoatLimit });
+    app = await privateBoatWorker({ ...config, codeReviews, boatWindow, approveBoat: env.CARBON_BOAT_APPROVE }, { onLimit: onBoatLimit });
     if (config.delivery) {
       try { listen(app.previewServer, port); await once(app.previewServer, "listening"); }
       catch (error) { await app.close(); throw error; }

@@ -66,7 +66,7 @@ export function deleteWorkspaceData(store, builds, id) {
 }
 
 export async function service({ url, origins, file, databaseUrl, authSecret, polar, driver, social = {}, previewCode, stateless = false,
-  publisher, webhookSecret, previewGateway, resolveTxt }) {
+  publisher, webhookSecret, previewGateway, resolveTxt, codeReviews = false }) {
   if (stateless && (!databaseUrl || !driver.disabled)) throw new Error("Workers require Postgres and disabled compute.");
   const store = open(file, databaseUrl);
   const config = {
@@ -122,7 +122,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
   const collaborate = await shared(store, fleet);
   const catalog = { preview: !!previewCode, compute: !driver.disabled, publishing, lifecycle: !driver.disabled, jobs: fleet.jobEnabled,
     artifacts: true, artifactCapture: setupEnabled && !!driver.captureArtifact, activityReport: true, usageHistory: true, taskActivity: activityEnabled, apiAccess: activityEnabled,
-    checkoutReviews: setupEnabled && !!driver.reviewCheckout, automationEvents: setupEnabled && !!driver.requiresModel, delegation,
+    codeReviews, checkoutReviews: setupEnabled && !!driver.reviewCheckout, automationEvents: setupEnabled && !!driver.requiresModel, delegation,
     inspection: setupEnabled && !!driver.inspect, handoff: setupEnabled && !!driver.capture && !!driver.restore, portPreviews: !!ports,
     projectSetup: true, setupBuilds: setupEnabled && driver.savedSnapshots !== false,
     agents: driver.simulated ? { claude_code: agents.claude_code } : agents, plans, sizes: driver.sizes ?? sizes,

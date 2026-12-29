@@ -10,9 +10,8 @@ import { SelectField } from "@/components/ui/select-field";
 import { hasHostedDelivery, hasPrivateWorkflows, request, selectWorkspace, type Overview, type Workspace } from "@/lib/workspaceCloud";
 import Plans from "./Plans";
 import { Schedules } from "./SharedAutomations";
-import { ManageLogins } from "./HostedLogins";
 import { CloudActivity } from "./CloudActivity";
-import { hasPendingTask, NewWorkerTask } from "./WorkerComposer";
+import { NewWorkerTask } from "./WorkerComposer";
 import { useCloud, type Run } from "./useCloud";
 
 function PrivateWorkflows({ w, overview }: { w: Workspace; overview: Overview }) {
@@ -22,9 +21,9 @@ function PrivateWorkflows({ w, overview }: { w: Workspace; overview: Overview })
     <Button variant="ghost" size="sm" onClick={() => setView("automations")}>
       <CalendarClock />Automations
     </Button>
-    <Button variant="ghost" size="sm" onClick={() => setView("reviews")}>
+    {overview.codeReviews && <Button variant="ghost" size="sm" onClick={() => setView("reviews")}>
       <GitPullRequest />Private reviews
-    </Button>
+    </Button>}
     <Dialog open={!!view} onOpenChange={show => { if (!show) setView(undefined); }}>
       {view === "automations" && <Schedules w={w} overview={overview} />}
       {view === "reviews" && <DialogContent className="max-h-[90dvh] w-[92vw] max-w-xl grid-cols-[minmax(0,1fr)] gap-3 overflow-auto text-ui motion-reduce:animate-none">
@@ -42,7 +41,7 @@ export function WorkspaceActions({ w, overview }: { w: Workspace; overview: Over
   if (hasHostedDelivery(overview) && !w.owner) return null;
   const hasProject = w.projects.some(p => !p.archived);
   return <div key={JSON.stringify([overview.user.id, w.id])} className="flex flex-wrap items-center justify-center gap-2 empty:hidden">
-    {overview.privateTasks && (hasPendingTask(overview, w.id) || !overview.hosted || (!overview.macLogins && hasProject)) &&
+    {overview.privateTasks && (!overview.hosted || (!overview.macLogins && hasProject)) &&
       <NewWorkerTask w={w} overview={overview} />}
     {hasPrivateWorkflows(overview) && <PrivateWorkflows w={w} overview={overview} />}
     <CloudActivity w={w} overview={overview} />
@@ -164,7 +163,6 @@ export default function WorkspaceSetup({ onFree }: { onFree?: () => void }) {
             : <p className="text-muted-foreground">Private project setup is unavailable for this workspace.</p>)}
         {!onFree && <WorkspaceActions w={w} overview={overview} />}
         <div className="flex flex-wrap justify-center gap-2">
-          {w.owner && overview.macLogins && hosted?.setup && <ManageLogins key={w.id} overview={overview} workspace={w.id} />}
           {w.owner && onboarding.checkout && <Button variant="outline" onClick={() => run(() => portal(w.id))}>Manage subscription</Button>}
           {onFree ? <Button onClick={onFree}>Continue<ArrowRight /></Button> : <Button onClick={again}><RefreshCw />Refresh</Button>}
         </div>

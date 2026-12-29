@@ -28,6 +28,8 @@ export type Project = Resource & { repo: string; name?: string; branch?: string;
 export type Machine = Resource & {
   unread?: number;
   publishable?: boolean;
+  /// The thread it runs, sent to its creator alone.
+  session?: string;
   accessRevision?: number;
   handoff?: { grant: string; email?: string };
   pull?: { number: number; status: string };
@@ -66,7 +68,7 @@ export type Catalog = {
   artifacts?: boolean; artifactCapture?: boolean;
   inspection?: boolean; portPreviews?: boolean; handoff?: boolean; delegation?: boolean;
   preview?: boolean; compute?: boolean; publishing?: boolean; lifecycle?: boolean; jobs?: boolean;
-  projectSetup?: boolean; setupBuilds?: boolean; checkoutReviews?: boolean; automationEvents?: boolean;
+  projectSetup?: boolean; setupBuilds?: boolean; codeReviews?: boolean; checkoutReviews?: boolean; automationEvents?: boolean;
   agents: Record<string, Provider[]>;
   plans: { id: string; name: string; minutes: number; dollars: number; concurrentSandboxes?: number; startsPerMinute?: number }[];
   sizes: { id: string; ram: number; cpu: number; weight: number; plan?: string; available?: boolean }[];
@@ -322,7 +324,7 @@ export async function loadOverview() {
 
 function hostedOrigin() {
   if (!endpoint || new URL(endpoint).origin !== endpoint) return false;
-  return endpoint.startsWith("https://") || (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window) &&
+  return endpoint.startsWith("https://") || (import.meta.env.DEV &&
     /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(endpoint));
 }
 

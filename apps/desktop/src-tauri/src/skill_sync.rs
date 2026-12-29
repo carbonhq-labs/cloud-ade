@@ -1,5 +1,6 @@
 use super::{
-    home, make_link, managed_skill, original, partner, remove_link, GLOBAL_ROOTS, WRITE_LOCK,
+    home, make_link, managed_skill, original, partner, remove_link, Harness, GLOBAL_ROOTS,
+    WRITE_LOCK,
 };
 use crate::{
     store::{is_link, rename_exclusive},
@@ -26,7 +27,13 @@ pub(crate) enum Request {
     List,
     Read { key: String, version: String },
     Apply(Change),
-    ApplyMany { changes: Vec<Change> },
+    ApplyMany {
+        changes: Vec<Change>,
+        /// Asks for the refused changes by key rather than a stop at the first. Opt-in,
+        /// since a caller that ignores the answer records a skill that never landed.
+        #[serde(default)]
+        partial: bool,
+    },
 }
 
 #[derive(Deserialize)]
@@ -385,9 +392,32 @@ impl Roots {
         Ok(path)
     }
 
+    /// A link to a skill that syncs from a folder every reader of `path`'s own folder
+    /// reads too, so leaving it out loses nothing.
+    fn covered(&self, path: &Path) -> bool {
+        let readers = |folder: &Path| {
+            let of = |(rel, _, _): &&(&str, &[Harness], bool)| self.home.join(rel) == folder;
+            GLOBAL_ROOTS.iter().find(of).map(|(_, readers, _)| *readers)
+        };
+        let real = |p: &Path| fs::canonicalize(p).ok();
+        let Some(own) = path.parent().and_then(readers) else {
+            return false;
+        };
+        path.symlink_metadata().is_ok_and(|meta| is_link(&meta))
+            && super::EVERYONE.iter().any(|rel| {
+                let folder = self.home.join(rel);
+                let shared = folder.join(path.file_name().unwrap_or_default());
+                readers(&folder).is_some_and(|all| own.iter().all(|h| all.contains(h)))
+                    && shared.symlink_metadata().is_ok_and(|meta| meta.is_dir() && !is_link(&meta))
+                    && real(&shared).is_some()
+                    && real(&shared) == real(path)
+            })
+    }
+
     fn list(&self) -> Result<Value> {
         let mut versions = BTreeMap::new();
         let mut blocked = Vec::new();
+        let mut covered = Vec::new();
 
         for &(rel, _, _) in GLOBAL_ROOTS {
             let Ok(root) = self.directory(rel) else {
@@ -423,11 +453,16 @@ impl Roots {
                     Ok(Some(version)) => {
                         versions.insert(key, version);
                     }
-                    _ => blocked.push(key),
+                    _ => {
+                        if self.covered(&path) {
+                            covered.push(key.clone());
+                        }
+                        blocked.push(key);
+                    }
                 }
             }
         }
-        Ok(json!({"versions":versions, "blocked":blocked}))
+        Ok(json!({"versions":versions, "blocked":blocked, "covered":covered}))
     }
 
     fn install(&self, change: Change) -> Result<()> {
@@ -456,12 +491,19 @@ impl Roots {
                 self.install(change)?;
                 Ok(Value::Null)
             }
-            Request::ApplyMany { changes } => {
+            Request::ApplyMany { changes, partial } => {
                 ensure!(changes.len() <= 256, "Too many changes");
+                let mut failed = BTreeMap::new();
                 for change in changes {
-                    self.install(change)?;
+                    let key = change.key.clone();
+                    match self.install(change) {
+                        Err(error) if partial => {
+                            failed.insert(key, format!("{error:#}"));
+                        }
+                        result => result?,
+                    }
                 }
-                Ok(Value::Null)
+                Ok(if partial { json!({ "failed": failed }) } else { Value::Null })
             }
         }
     }

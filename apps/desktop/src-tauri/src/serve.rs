@@ -1608,11 +1608,16 @@ async fn dispatch_agents(cmd: &str, args: Value, sink: Sink) -> Result<Value, Va
         atom_list() => crate::atoms::list().await;
         atom_shared_sync(request: crate::atoms::shared::Request) => crate::atoms::shared::request(request).await;
         atom_own_channel(name: String) => crate::atoms::own_channel(name).await;
-        atom_create(name: Option<String>, look: Option<String>, harness: crate::harness::Harness, follows: Option<Vec<crate::atoms::NewFollow>>) => crate::atoms::create(name, look, harness, follows).await;
+        atom_create(id: Option<uuid::Uuid>, name: Option<String>, look: Option<String>, harness: crate::harness::Harness, model: Option<crate::models::ModelId>, follows: Option<Vec<crate::atoms::NewFollow>>) => crate::atoms::create(id, name, look, harness, model, follows).await;
+        atom_projects(projects: Vec<crate::atoms::GithubProject>) => crate::atoms::set_projects(projects).await;
         atom_rename(id: String, name: String) => crate::atoms::rename(id, name).await;
         atom_look(id: String) => crate::atoms::change_look(id).await;
         atom_set_look(id: String, look: String) => crate::atoms::set_look(id, look).await;
         atom_delete(id: String) => crate::atoms::delete(id).await;
+        atom_export(id: String, operation: String) => crate::atoms::transfer::export(id, operation).await.map_err(crate::Fail::from);
+        atom_import(bundle: crate::atoms::transfer::Bundle, operation: String, session: Option<String>) => crate::atoms::transfer::import(bundle, operation, session).await.map_err(crate::Fail::from);
+        atom_release(id: String, operation: String) => crate::atoms::transfer::release(id, operation).await.map_err(crate::Fail::from);
+        atom_finish(id: String, operation: String) => crate::atoms::transfer::finish(id, operation).await.map_err(crate::Fail::from);
         atom_reset(id: String, harness: Option<crate::harness::Harness>) => crate::atoms::reset(id, harness).await;
         atom_react(id: String, session_id: String, message_id: String, emoji: crate::atoms::MessageReaction, on: bool) => crate::atoms::react(id, session_id, message_id, emoji, on).await.map_err(crate::Fail::from);
         atom_memory(id: String) => crate::atoms::memory(id).await;
@@ -1712,7 +1717,7 @@ async fn dispatch_core(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<
         capture_continuation(session_id: String, target: String) => crate::continuation::capture(&session_id, &target).await.map_err(crate::Fail::from);
         restore_continuation(cwd: String, transfer: crate::continuation::Transfer) => crate::continuation::restore(&cwd, transfer, sink).await.map_err(crate::Fail::from);
         import_thread(project: String, harness: crate::session::Harness, title: String, messages: Vec<serde_json::Value>, source: String) => crate::continuation::import_thread(&project, harness, title, messages, source, sink).await.map_err(crate::Fail::from);
-        managed_capture(session_id: String) => crate::continuation::managed::capture(&session_id).await.map_err(crate::Fail::from);
+        managed_capture(session_id: String, pushed: Option<bool>) => crate::continuation::managed::capture(&session_id, pushed.unwrap_or_default()).await.map_err(crate::Fail::from);
         managed_restore(cwd: String, checkpoint: crate::continuation::managed::Checkpoint, in_place: bool) => crate::continuation::managed::restore(&cwd, checkpoint, in_place, sink).await.map_err(crate::Fail::from);
         managed_install(cwd: String, checkpoint: crate::continuation::managed::Checkpoint, operation: String) => crate::continuation::managed::install_cloud(&cwd, checkpoint, operation, sink).await.map_err(crate::Fail::from);
         managed_outcome(operation: String) => crate::continuation::managed::outcome(operation).await.map_err(crate::Fail::from);

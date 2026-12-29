@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { parseEnv } from "node:util";
 import { buildContext, configurations } from "./cloudflare/configure.mjs";
@@ -88,6 +89,24 @@ test("Wrangler gets an isolated build context even when Docker reads its Dockerf
   assert(entries.includes(join("apps", "cloud", "cloudflare", "image", "start.mjs")));
   assert(!entries.some(p => /\.env|\.wrangler|node_modules|\.test\.|\.dev\.vars|fixture/.test(p)));
   assert.equal(configurations(shared, { context, build })["boat-worker"].containers[0].image_build_context, context);
+});
+
+// The image test loads the real container, but it needs Docker and skips without it.
+test("the build context holds every module the container imports", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "carbon-cf-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const cloud = join((await buildContext(dir)).context, "apps", "cloud");
+  const files = new Set([join(cloud, "split.mjs"), join(cloud, "cloudflare", "image", "start.mjs")]);
+  const missing = [];
+  for (const file of files) {
+    if (!existsSync(file)) {
+      missing.push(relative(cloud, file));
+      continue;
+    }
+    for (const [, path] of (await readFile(file, "utf8")).matchAll(/(?:from|import)\s*\(?\s*"(\.[^"]+)"/g)) files.add(join(dirname(file), path));
+  }
+  assert.deepEqual(missing, []);
+  assert(files.size > 50);
 });
 
 function fixture(bindings = service("boat-billing")) {

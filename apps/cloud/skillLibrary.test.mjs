@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -124,6 +125,79 @@ test("a linked root cannot erase its peer and independent skills keep syncing", 
   assert.deepEqual((await sync()).errors, ["personal/.agents/skills/"]);
   assert.equal(await readFile(join(remote,"SKILL.md"),"utf8"), "only on b");
   assert.equal(await readFile(join(b.home, ".codex/skills/other/SKILL.md"),"utf8"), "separate");
+});
+
+async function memoryLibrary(t) {
+  const db = database(":memory:");
+  t.after(() => db.close());
+  await db.exec('CREATE TABLE members(workspace TEXT,"user" TEXT, PRIMARY KEY(workspace,"user")); INSERT INTO members VALUES(1,1);' + threadSchema);
+  const library = skillLibrary(db, "test-secret", "1", "1");
+  return { library, cloud: {
+    list: () => library.desktop({ op:"list" }),
+    read: keys => library.desktop({ op:"read", keys }),
+    apply: changes => db.atomic(() => library.desktop({ op:"apply", changes })),
+  } };
+}
+
+test("a skill too large to send leaves its link behind and every other skill arrives", async t => {
+  const a = await server(t), guest = await server(t);
+  const { library, cloud } = await memoryLibrary(t);
+  const big = await skill(a.home, "big", "big");
+  await writeFile(join(big, "film.bin"), randomBytes(16 << 20));
+  await skill(a.home, "fine");
+  await mkdir(join(a.home, ".claude/skills"), { recursive: true });
+  for (const name of ["big", "example"]) await symlink(join("../../.agents/skills", name), join(a.home, ".claude/skills", name));
+  let base = {};
+  const { errors } = await syncPair(a.peer, cloud, base, v => base = v, () => true);
+  assert.deepEqual(errors, ["personal/.agents/skills/big"]);
+  assert.deepEqual(Object.keys((await cloud.list()).versions).sort(), [key, "personal/.claude/skills/example"].sort());
+  await library.machine("guest", guest.call);
+  assert.equal(await readFile(join(guest.home, ".claude/skills/example/SKILL.md"), "utf8"), "fine");
+});
+
+test("a library already holding a link to nothing still reaches the machine", async t => {
+  const a = await server(t), guest = await server(t);
+  const { library, cloud } = await memoryLibrary(t);
+  await skill(a.home, "fine");
+  await syncPair(a.peer, cloud, {}, () => {}, () => true);
+  await cloud.apply([{ key: "personal/.claude/skills/big", previous: null, value: { version: "link", data: "KLUv/SQAAQAAmenYUQ==" } }]);
+  await library.machine("guest", guest.call);
+  assert.equal(await readFile(join(guest.home, ".agents/skills/example/SKILL.md"), "utf8"), "fine");
+});
+
+test("a machine that refuses one skill takes the rest and gets the refused one next time", async t => {
+  const a = await server(t), guest = await server(t);
+  const { library, cloud } = await memoryLibrary(t);
+  for (const name of ["example", "later", "stuck"]) await skill(a.home, name, name);
+  await syncPair(a.peer, cloud, {}, () => {}, () => true);
+  const stuck = join(guest.home, ".agents/skills/stuck");
+  await mkdir(stuck, { recursive: true });
+  let base = {};
+  const direct = () => syncPair(a.peer, guest.peer, base, v => base = v, () => true);
+  await library.machine("guest", guest.call);
+  for (const name of ["example", "later"]) assert.equal(await readFile(join(guest.home, ".agents/skills", name, "SKILL.md"), "utf8"), name);
+  assert.deepEqual((await direct()).errors, ["personal/.agents/skills/stuck"]);
+  assert.equal(base["personal/.agents/skills/stuck"], undefined);
+  await rm(stuck, { recursive: true });
+  await library.machine("guest", guest.call);
+  assert.equal(await readFile(join(stuck, "SKILL.md"), "utf8"), "stuck");
+  assert.deepEqual((await direct()).errors, []);
+  assert.equal(await readFile(join(a.home, ".agents/skills/stuck/SKILL.md"), "utf8"), "stuck");
+});
+
+test("shortcuts to a synced skill are not reported, unless their agent cannot read it there", async t => {
+  const a = await server(t), b = await server(t);
+  await skill(a.home, "shared");
+  await skill(a.home, "claude alone", "claude", ".claude/skills");
+  const link = async (root, name, target) => {
+    await mkdir(join(a.home, root), { recursive: true });
+    await symlink(target, join(a.home, root, name));
+  };
+  await link(".grok/skills", "example", "../../.agents/skills/example");
+  await link(".vibe/skills", "example", "../../.agents/skills/example");
+  await link(".vibe/skills", "claude", "../../.claude/skills/claude");
+  const { errors } = await syncPair(a.peer, b.peer, {}, () => {}, () => true);
+  assert.deepEqual(errors, ["personal/.vibe/skills/claude"]);
 });
 
 test("private Cloud installs before use and returns changes only to the same member", async t => {

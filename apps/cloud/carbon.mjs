@@ -36,10 +36,16 @@ export function rpc({ port, token }, cmd, args = {}, timeout = 30_000) {
     };
   });
 }
+/** A thread works in a worktree of its own, as on a Mac. One whose setup or servers already ran in the project folder stays there. */
+export function ownWorktree({ kind, transfer, config }) {
+  const { repo, scripts = {}, startup = [] } = config?.repositories?.[0] ?? {};
+  return kind === "task" && !transfer && !!repo && !startup.length && !Object.values(scripts).some(Boolean);
+}
 async function send(conn, id, cwd, prompt, fresh, harness, model, options = {}, delivery) {
   return rpc(conn, "send_msg", {
     sessionId: id, cwd, prompt, harness, model, delivery, attachmentPaths: [],
-    permissionMode: options.permissionMode ?? "auto", effort: options.effort, fast: options.fast ?? false, useWorktree: false, isNewSession: fresh,
+    permissionMode: options.permissionMode ?? "auto", effort: options.effort, fast: options.fast ?? false, isNewSession: fresh,
+    ...fresh && ownWorktree(options) ? { useWorktree: true, baseRef: "HEAD" } : { useWorktree: false },
   });
 }
 export async function initialize(conn, machine, path) {
@@ -56,18 +62,31 @@ export async function initialize(conn, machine, path) {
   if (machine.session) return machine.session;
   if (machine.kind === "atom") {
     await machine.beforeInitialSend?.();
+    // The app puts the Atom there itself, so its role and memory never pass through Cloud.
+    if (machine.requestedSession) return machine.requestedSession;
     const id = await rpc(conn, "atom_create", { name: machine.name, harness });
     const { atoms } = await rpc(conn, "atom_list");
     return atoms.find(a => a.id === id).sessionId;
   }
-  const id = randomUUID();
+  const id = machine.requestedSession ?? randomUUID();
   if (machine.transfer) {
     await rpc(conn, "managed_install", { cwd:path, checkpoint:machine.transfer, operation:id });
-    machine.prompt = "Moved from your device to Carbon Cloud.\n\n" + machine.prompt;
+    if (!machine.idleTransfer) machine.prompt = "Moved from your device to Carbon Cloud.\n\n" + machine.prompt;
   }
   await machine.beforeInitialSend?.(id);
+  // The thread is there for its owner's next message, so nothing is said on their behalf.
+  if (machine.idleTransfer) return id;
   await send(conn, id, path ?? conn.home, machine.prompt ?? machine.name, !machine.transfer, harness, machine.model ?? defaultTaskModels[harness] ?? "", machine);
   return id;
+}
+/** An Atom's machine keeps its first session as its own name, while a reset or a move gives the Atom another chat.
+ * `null` until the app has put an Atom there. */
+async function currentChat(conn, machine, timeout) {
+  if (machine.kind !== "atom") return { session: machine.session };
+  const [atom] = (await rpc(conn, "atom_list", {}, timeout)).atoms;
+  if (!atom) return null;
+  const runs = (atom.routines ?? []).filter(r => r.enabled && r.nextRun).map(r => Math.floor(Date.parse(r.nextRun) / 1000));
+  return { session: atom.sessionId, wake: runs.length ? Math.min(...runs) : null };
 }
 async function scope(conn, machine, task) {
   requireThat(conn && machine.session, "Session unavailable.", 409);
@@ -90,6 +109,9 @@ async function liveState(conn, sessions) {
 }
 
 export async function pulse(conn, machine) {
+  const current = await currentChat(conn, machine);
+  if (!current) return { working: false, waiting: false, queued: [] };
+  machine = { ...machine, session: current.session };
   const { sessions } = await scope(conn, machine);
   const { asks, queued } = await liveState(conn, sessions);
   return { working: queued.length > 0 || sessions.some(s => s.status === "in_progress"), waiting: asks.length > 0, queued };
@@ -97,6 +119,14 @@ export async function pulse(conn, machine) {
 
 export async function chat(conn, machine, prompt, task, delivery, crewTurn) {
   requireThat(delivery === undefined || delivery === "steer" || delivery === "queue", "Check message delivery.");
+  const name = machine.session;
+  const current = await currentChat(conn, machine);
+  if (!current) {
+    requireThat(!prompt, "Session unavailable.", 409);
+    return { session: name, tasks: [], messages: [], working: false, queued: [], asks: [], wake: null };
+  }
+  if (task === name) task = current.session;
+  machine = { ...machine, session: current.session };
   const { target, sessions } = await scope(conn, machine, task);
   let sent;
   if (prompt) {
@@ -106,6 +136,7 @@ export async function chat(conn, machine, prompt, task, delivery, crewTurn) {
   }
   const result = await transcript(conn, machine, target, sessions, crewTurn);
   if (sent?.queued) result.queuedId = sent.queued.id;
+  if (machine.kind === "atom") Object.assign(result, { wake: current.wake }, target.sessionId === machine.session && { session: name });
   return result;
 }
 
@@ -123,6 +154,10 @@ function checkAnswers(questions, answers) {
 }
 
 export async function control(conn, machine, task, data) {
+  const current = await currentChat(conn, machine);
+  requireThat(current, "Session unavailable.", 409);
+  if (task === machine.session) task = current.session;
+  machine = { ...machine, session: current.session };
   const { target, sessions } = await scope(conn, machine, task);
   const { sessionId } = target;
   const { op, messageId, requestId, optionId, answers } = data ?? {};
@@ -213,9 +248,10 @@ async function taskTurns(read, sessionId, after) {
 }
 
 export async function taskSignals(conn, machine, after = null) {
-  const sessionId = machine.session;
-  requireThat(conn && sessionId, "Session unavailable.", 409);
+  requireThat(conn && machine.session, "Session unavailable.", 409);
   const deadline = performance.now() + 5000;
+  const sessionId = machine.kind === "atom" ? (await currentChat(conn, machine, 5000))?.session : machine.session;
+  if (!sessionId) return { cursor: after, events: [] };
   const read = (cmd, args) => rpc(conn, cmd, args, Math.max(1, deadline - performance.now()));
   const { cursor, turns } = await taskTurns(read, sessionId, after);
   const live = await read("live_state");
@@ -259,6 +295,9 @@ async function messagePage(conn, machine, sessionId, before) {
 
 export async function history(conn, machine, before) {
   requireThat(conn && machine.session, "Session unavailable.", 409);
+  const current = await currentChat(conn, machine);
+  if (!current) return { messages: [], olderBefore: null };
+  machine = { ...machine, session: current.session };
   requireThat(before === undefined || validCursor(before), "Check the conversation cursor.");
   const { messages, olderBefore } = await messagePage(conn, machine, machine.session, before);
   requireThat(olderBefore === null || (validCursor(olderBefore) && (before === undefined || olderBefore < before)),

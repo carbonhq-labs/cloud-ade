@@ -5,10 +5,10 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { invoke, LOCAL } from "@/lib/transport";
 import { groupFor, machinesOf, remoteOf, type MachineProject } from "@/lib/projectMachines";
 import { canPublish, cloudDialog, openCloudSettings, loadOverview, request } from "@/lib/workspaceCloud";
-import { canLaunchOnSize, cloudBranches, organize, publishTask, sharedLabels, sizeAllowed, useTranscriptSync, type TaskOptions } from "@/lib/taskOptions";
+import { cloudBranches, organize, publishTask, sharedLabels, sizeAllowed, useTranscriptSync, type TaskOptions } from "@/lib/taskOptions";
 import type { BranchList, GithubRepo, Project } from "@/types/events";
 import type { Draft } from "./useDrafts";
-import type { PrivateDispatch } from "@/components/cloud/WorkerComposer";
+import { cloudTerms, type CloudStart } from "@/lib/cloudThreads";
 import type { LaunchSetup } from "@/components/cloud/MachineSetupLaunch";
 import { uniqueProject, useSetupReview } from "@/components/cloud/SetupReview";
 
@@ -24,7 +24,6 @@ export function useComposerTask({ projects, path, branches, draft, update, local
   update: (id: string, value: Partial<Draft>) => void; local: boolean; error: (message: string) => void;
 }) {
   const { w, overview, plan, ready, privateCloud, projectsInScope } = useComposerAccount();
-  const dispatch = useRef<PrivateDispatch | null>(null);
   useTranscriptSync(overview);
   const [fresh, setFresh] = useState<TaskOptions>({});
   const options = draft ? draft.taskOptions ?? {} : fresh;
@@ -145,6 +144,8 @@ export function useComposerTask({ projects, path, branches, draft, update, local
   } : undefined;
   const configuring = setupBusy && privateSetup?.repo
     ? { repo: privateSetup.repo, cancel: privateSetup.cancel } : undefined;
+  const terms = privateTask && !mismatch && team && overview && project && harness
+    ? cloudTerms(overview, team, project.id, size, harness) : undefined;
   const problem = options.cloud && !ready ? "This destination is unavailable. Choose a local machine to continue." :
     mismatch ? "Switch back to this task’s workspace or reset its destination." :
     privateTask && !project ? repo ? "Finish Cloud setup before sending." : "Choose a GitHub project." :
@@ -153,7 +154,8 @@ export function useComposerTask({ projects, path, branches, draft, update, local
     privateTask && checkouts && !overview?.privateCheckouts ? "This Cloud service needs an update to run the selected repositories and branches." :
     privateTask && options.audience !== "private" ? "Reset the Cloud destination to start a private task." :
     options.audience === "specific" && !options.users?.length ? "Choose members under Access." :
-    options.cloud && (!team || !overview || (privateTask ? !canLaunchOnSize(overview, available.find(s => s.id === size)) : overview.compute === false)) ? "Cloud compute is unavailable. Choose a local machine." :
+    options.cloud && (!team || !overview || (!privateTask && overview.compute === false)) ? "Cloud compute is unavailable. Choose a local machine." :
+    typeof terms === "string" ? terms :
     options.cloud && (path || options.project) && !project ? "Choose a workspace project." :
     launch && review.expectedSetup === undefined ? "Review the project setup before sending." : null;
 
@@ -167,28 +169,20 @@ export function useComposerTask({ projects, path, branches, draft, update, local
     } catch (e) { error("Couldn’t sync this local task. " + (e as Error).message); }
   }
 
+  /// What a new thread needs to start on Cloud, or null after saying why not.
+  function cloudStart(name: string, settings: { model: string; effort: string | null }): CloudStart | null {
+    if (problem || !overview || !team || !project || !terms || typeof terms === "string") return null;
+    const prompt = firstPrompt(name, overview.user.id, cloudScope(team.id, project.id));
+    if (prompt.length > 16000) {
+      error("Shorten the message or your instructions to fit the 16,000-character Cloud limit.");
+      return null;
+    }
+    const model = harness === "codex" && settings.model === "gpt6_astra" ? "gpt-6-astra" : settings.model;
+    return { terms, prompt, model, effort: settings.effort ?? undefined, checkouts };
+  }
+
   async function sendCloud(name: string, harness: string, settings: object) {
     if (sending.current || !ready || !team || !overview || problem) return false;
-    if (privateTask) {
-      if (!dispatch.current || !project) return false;
-      sending.current = true;
-      setPending(true);
-      try {
-        const selected = "model" in settings && typeof settings.model === "string" ? settings.model : undefined;
-        const model = harness === "codex" && selected === "gpt6_astra" ? "gpt-6-astra" : selected;
-        const effort = "effort" in settings && typeof settings.effort === "string" ? settings.effort : undefined;
-        const prompt = firstPrompt(name, overview.user.id, cloudScope(team.id, project.id));
-        if (prompt.length > 16000) {
-          error("Shorten the message or your instructions to fit the 16,000-character Cloud limit.");
-          return false;
-        }
-        const sent = await dispatch.current(prompt, {
-          ...(overview.privateModels && model && { model, effort }), checkouts, labels: options,
-        });
-        if (sent && !draft) setFresh(current => current === options ? {} : current);
-        return sent;
-      } finally { sending.current = false; setPending(false); }
-    }
     const providers = overview.agents[harness];
     if (!providers) { error("Choose an agent supported by this Cloud workspace."); return false; }
     const modelProvider = providers.find(p => overview.connections.includes(p));
@@ -215,9 +209,7 @@ export function useComposerTask({ projects, path, branches, draft, update, local
   const picked = ready && options.cloud && !(privateTask && path) ? project : undefined;
   return { options, overview, team, project, pushed,
     privateSetup,
-    privateLaunch: privateTask && !mismatch && team && overview && project ? {
-      dispatch, workspace: team.id, overview, project: project.id, size, harness,
-    } : undefined, change, sentLocal, sendCloud, launch, reset: () => setFresh({}),
+    cloudStart: privateTask ? cloudStart : undefined, change, sentLocal, sendCloud, launch, reset: () => setFresh({}),
     held: pending ? "Starting Cloud task…" : problem, destination: { active: ready && !!options.cloud, select,
       privateTask, repositories, configuring,
       cloudReady: !!primary && !extra && !!overview?.versions?.github && validCheckouts,

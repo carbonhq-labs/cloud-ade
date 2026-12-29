@@ -8,7 +8,7 @@ import { secret } from "./store.mjs";
 test("private task checkouts are scoped, rechecked at dispatch, and isolated from secondary setup",
   { skip: !process.env.CARBON_TEST_PG_SOCKET }, async t => {
     let code, session, port, gateway;
-    const clones = [], requests = [], starts = [];
+    const direct = [], clones = [], requests = [], starts = [];
     const github = secret();
     const f = await hostedFixture({ workflows: true, delivery: true, mail: data => { code = data.code; }, deferWorker: true,
       createGuest: async () => ({
@@ -26,6 +26,7 @@ test("private task checkouts are scoped, rechecked at dispatch, and isolated fro
       return openTunnel(vm, remote, local, reverse);
     };
     f.transport.forward = async (url, init) => {
+      if (url.startsWith("https://api.github.com/")) return Response.json({ private: true });
       requests.push(url);
       assert.equal(init.redirect, "error");
       assert(init.headers.authorization === "Basic " + Buffer.from("x-access-token:" + github).toString("base64"));
@@ -34,7 +35,11 @@ test("private task checkouts are scoped, rechecked at dispatch, and isolated fro
     f.transport.boat = async (op, ...args) => {
       if (op === "files" && args[3].endsWith("/data")) gateway = await readFile(args[2], "utf8");
       if (op === "exec" && args.some(arg => arg.includes("git remote set-url"))) {
-        const [repo, branch, , path] = args.slice(-6);
+        const [repo, branch, , path] = args.slice(args.indexOf("carbon") + 1);
+        if (args.at(-1) === "direct") {
+          direct.push({ repo, branch, path });
+          throw Error("GitHub turned this address away");
+        }
         clones.push({ repo, branch, path });
         assert(!gateway.includes(github));
         const response = await fetch(`http://127.0.0.1:${port}/repo.git/info/refs?service=git-upload-pack`,
@@ -97,6 +102,7 @@ test("private task checkouts are scoped, rechecked at dispatch, and isolated fro
     const result = await receipt();
     assert.equal(result.status, 201);
     assert.deepEqual(clones, [{ ...primary, path: "project" }, { ...secondary, path: "repos/studio/library" }]);
+    assert.deepEqual(direct, clones);
     assert.deepEqual(requests, checkouts.map(c => `https://github.com/${c.repo}.git/info/refs?service=git-upload-pack`));
     assert.equal(starts.length, 1);
     assert.equal(starts[0].branch, primary.branch);

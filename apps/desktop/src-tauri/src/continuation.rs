@@ -68,9 +68,20 @@ pub(crate) async fn target(cwd: &str) -> Result<String> {
             .any(|p| p.path == cwd),
         "Link this project on the destination first."
     );
-    git::resolve_commit(cwd, "HEAD")
+    git::refresh_origin(cwd).await;
+    newest(cwd)
         .await
         .context("The destination needs a Git checkout with a commit.")
+}
+
+/// The commit to pack against. A checkout left on an old commit still holds what
+/// it fetched since, and packing from that old commit would send all of it again.
+async fn newest(cwd: &str) -> Option<String> {
+    let head = git::resolve_commit(cwd, "HEAD").await?;
+    let Some(base) = git::default_base(cwd).await else { return Some(head) };
+    let Some(origin) = git::resolve_commit(cwd, &base).await else { return Some(head) };
+    let ahead = run(cwd, &["merge-base", "--is-ancestor", &origin, &head]).await.is_ok();
+    Some(if ahead { head } else { origin })
 }
 
 async fn trees(cwd: &str) -> Result<(String, String, String)> {
@@ -140,7 +151,9 @@ async fn pack(cwd: &str, target: &str) -> Result<Repo> {
         .stdin
         .take()
         .unwrap()
-        .write_all(format!("{head}\n{index}\n{work}\n^{base}\n").as_bytes())
+        // Excluding the commit alone leaves its files in when nothing was committed since,
+        // and the whole project then goes over.
+        .write_all(format!("{head}\n{index}\n{work}\n^{base}\n^{base}^{{tree}}\n").as_bytes())
         .await?;
     let mut bytes = Vec::new();
     child
@@ -310,11 +323,55 @@ pub(crate) async fn capture(id: &str, target: &str) -> Result<Transfer> {
     })
 }
 
+/// An idle chat's dialogue without what only exists on this machine. The oldest
+/// messages are dropped past `limit`.
+pub(crate) async fn settled_dialogue(id: &str, limit: usize) -> Result<Vec<AgentEvent>> {
+    let mut history = dialogue(store::list_session_events(id).await?);
+    for event in &mut history {
+        if let Payload::UserMessage { images, annotations, baseline, cwd, .. } = &mut event.payload {
+            images.clear();
+            annotations.clear();
+            *baseline = None;
+            *cwd = None;
+        }
+    }
+    let mut left = limit;
+    let mut start = history.len();
+    for event in history.iter().rev() {
+        // Room for the newline and the longer id and `seq` the new log gives it.
+        let Some(rest) = left.checked_sub(serde_json::to_vec(event)?.len() + 64) else { break };
+        left = rest;
+        start -= 1;
+    }
+    Ok(history.split_off(start))
+}
+
+/// Adds a chat that arrived from another machine, ready to carry on with its
+/// next message.
+pub(crate) async fn install_chat(
+    item: SessionIndexItem,
+    mut history: Vec<AgentEvent>,
+    limit: usize,
+    sink: Sink,
+) -> Result<()> {
+    ensure!(
+        history.iter().all(|e| message(e).is_some()),
+        "Invalid conversation."
+    );
+    let log = write_log(&item.session_id, &mut history, limit)?;
+    publish(item, history, log, sink).await?;
+    Ok(())
+}
+
 fn prepare_log(id: &str, history: &mut [AgentEvent]) -> Result<Vec<u8>> {
     ensure!(
         !history.is_empty() && history.iter().all(|e| message(e).is_some()),
         "Invalid conversation."
     );
+    write_log(id, history, MAX_HISTORY)
+}
+
+fn write_log(id: &str, history: &mut [AgentEvent], limit: usize) -> Result<Vec<u8>> {
     let mut log = Vec::new();
     for (i, event) in history.iter_mut().enumerate() {
         event.session_id = id.to_owned();
@@ -322,7 +379,7 @@ fn prepare_log(id: &str, history: &mut [AgentEvent]) -> Result<Vec<u8>> {
         serde_json::to_writer(&mut log, event)?;
         log.push(b'\n');
     }
-    ensure!(log.len() <= MAX_HISTORY, "Conversation too large.");
+    ensure!(log.len() <= limit, "Conversation too large.");
     Ok(log)
 }
 
@@ -467,6 +524,12 @@ pub(crate) async fn restore(
 mod tests {
     use super::*;
 
+    /// How many objects a move carries, from the pack's header.
+    fn packed(repo: &Repo) -> u32 {
+        let bytes = STANDARD.decode(&repo.pack).unwrap();
+        u32::from_be_bytes(bytes[8..12].try_into().unwrap())
+    }
+
     #[test]
     fn handoffs_only_include_the_visible_version_of_an_edited_turn() {
         use serde_json::json;
@@ -552,6 +615,25 @@ mod tests {
         let back = pack(&restored, &snapshot.head).await.unwrap();
         let returned = checkout(src, "move-back", &back).await.unwrap();
         assert_eq!(trees(src).await.unwrap(), trees(&returned).await.unwrap());
+        // The checkout stays on its old commit while what it fetched moves on.
+        run(dst, &["fetch", "-q", "origin"]).await.unwrap();
+        let held = run(dst, &["rev-parse", "origin/main"]).await.unwrap();
+        assert_ne!(held, run(dst, &["rev-parse", "HEAD"]).await.unwrap());
+        assert_eq!(newest(dst).await.unwrap(), held);
+        assert_eq!(newest(src).await.unwrap(), run(src, &["rev-parse", "HEAD"]).await.unwrap());
+        assert_eq!(pack(src, &held).await.unwrap().base, held);
+        // Nothing committed since the shared commit: only the uncommitted file goes over.
+        fs::write(b.join("file"), "local commit").await.unwrap();
+        run(dst, &["reset", "-q", "--hard", &held]).await.unwrap();
+        let empty = pack(dst, &held).await.unwrap();
+        assert_eq!(packed(&empty), 0);
+        let same = checkout(src, "move-empty", &empty).await.unwrap();
+        assert_eq!(trees(dst).await.unwrap(), trees(&same).await.unwrap());
+        fs::write(b.join("new"), "new").await.unwrap();
+        let one = pack(dst, &held).await.unwrap();
+        assert_eq!(packed(&one), 2);
+        let same = checkout(src, "move-one", &one).await.unwrap();
+        assert_eq!(trees(dst).await.unwrap(), trees(&same).await.unwrap());
         let mut broken = back;
         broken.pack = STANDARD.encode(b"bad");
         assert!(checkout(src, "broken", &broken).await.is_err());

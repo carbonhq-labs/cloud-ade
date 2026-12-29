@@ -231,7 +231,7 @@ test("concurrent opens share a tunnel; stale children and changed VMs never shar
   assert.equal(children[2].child.exitCode, null);
   tunnels.disconnect(machine.id);
   assert.equal(children[2].child.exitCode, 0);
-  for (const remote of [7317, 7412, 0, 65536]) await assert.rejects(tunnels.port(machine, remote), { status: 400 });
+  for (const remote of [7317, 7412, 7413, 0, 65536]) await assert.rejects(tunnels.port(machine, remote), { status: 400 });
 });
 
 test("disconnect cancels pending opens; failed binds and idle tunnels kill their children", async t => {

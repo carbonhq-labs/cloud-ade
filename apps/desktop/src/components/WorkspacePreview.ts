@@ -60,7 +60,7 @@ export type PreviewSearchProps = {
   onFlags: (id: string, flags: { pinned?: boolean; aside?: boolean; archived?: boolean }) => void;
   onUnread: (id: string) => void;
   onAtom: (item: SessionIndexItem | null) => void;
-  pages?: { home: () => void; design: () => void; issues: () => void; spaces?: () => void };
+  pages?: { home: () => void; design: () => void; issues: () => void; spaces?: () => void; brain?: () => void };
   /// Absent while Board is off.
   onBoard?: () => void;
   onAutomations: (id?: string) => void;

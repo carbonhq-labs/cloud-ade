@@ -76,6 +76,7 @@ function useSettingsCatalog() {
   const { w, overview } = useCloudAccount(true);
   const split = !!(overview?.sandbox || overview?.hosted);
   const catalog = SETTINGS_TABS.filter(page => {
+    if ((page.group === "Review" || page.id === "workspaceReviews") && !overview?.codeReviews) return false;
     if (page.id === "workspaceMachines" || page.id === "workspaceReviews") return !split && !!w?.plan;
     return true;
   }).map(page => {
@@ -130,7 +131,8 @@ function Results({ query, onPick }: { query: string; onPick: PickResult }) {
   const matches = (text: string) => terms.every(term => text.toLowerCase().includes(term));
   const { w, overview } = useCloudAccount(true);
   const results = useVisibleSettingsTabs().flatMap(page => {
-    const rows: string[] = page.rows.filter(row => (!localOnlyBuild || !HOSTED_ROWS.has(row)) && (!BROWSER_ROWS.has(row) || chromium) && (!MAC_BROWSER_ROWS.has(row) || IS_MAC) && (boardOn || row !== "Carbon Board"));
+    const rows: string[] = page.rows.filter(row => (!localOnlyBuild || !HOSTED_ROWS.has(row)) && (!BROWSER_ROWS.has(row) || chromium) && (!MAC_BROWSER_ROWS.has(row) || IS_MAC) && (boardOn || row !== "Carbon Board") &&
+      (overview?.codeReviews || row !== "Issues detected"));
     if (page.id === "personalProfile" && managedCloud) {
       rows.push("My account");
       if (overview) rows.push("Display name", "Email", "User ID", "Log out");

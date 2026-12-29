@@ -89,6 +89,7 @@ type Props = {
   prs: PullRequest[];
   prsLoading: boolean;
   prsError: PrUnavailable | null;
+  /// How a Cloud thread proposes its changes, drawn under them.
   subagents: SubagentRun[];
   crew?: ReactNode;
   crewVisible?: boolean;

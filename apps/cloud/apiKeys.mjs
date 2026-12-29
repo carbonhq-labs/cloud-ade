@@ -57,6 +57,8 @@ export function apiKeys(store, models, catalog, verify) {
     const { harness, modelProvider, size, consent } = config;
     const subscription = desktopLogin && catalog.macLogins && personalAgent(harness, modelProvider);
     const routed = desktopLogin && catalog.modelSettings && routeProvider(modelProvider);
+    // An Atom belongs to its owner and to no project.
+    project ??= { creator: member, audience: "private", setup: 0, copy: null };
     if (subscription) requireThat(w.owner === member && project.creator === member && project.audience === "private",
       "Choose your own private project.", 403);
     requireThat(routed || subscription || (typeof harness === "string" && Object.hasOwn(catalog.agents, harness) &&
@@ -178,8 +180,8 @@ export function apiKeys(store, models, catalog, verify) {
     const login = await one(`SELECT "expiresAt" FROM session WHERE id=? AND "userId"=?`, session, member);
     const expires = login && Math.floor(new Date(login.expiresAt).getTime() / 1000);
     requireThat(expires > now(), "This sign-in has ended.", 403);
-    requireThat(field(project, "project") === project, "Check project.");
-    const p = await projectFor(workspace, member, project);
+    const p = project === null ? null : await projectFor(workspace, member, field(project, "project"));
+    requireThat(p ? p.id === project : w.owner === member, "Check project.", 403);
     const key = { id: "desktop:" + digest(JSON.stringify([workspace, member, project])), project, expires, desktop: true };
     if (readOnly) return { w, member, key };
     const settings = catalog.modelSettings && await modelCatalog(store, w, member);

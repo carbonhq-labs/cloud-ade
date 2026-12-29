@@ -38,13 +38,13 @@ async function renderPicker(onTestFinished: (cleanup: () => Promise<void>) => vo
     { ...repo, id: "archived", archived: 1 },
   ] } as unknown as cloud.Workspace;
   const overview = { hosted: { setup: true }, privateTasks: true, macLogins: true, compute: false,
-    user: { id: "sam" }, workspaces: [w], plans: [{ id: "plus" }], sizes: [] } as unknown as cloud.Overview;
+    user: { id: "sam" }, workspaces: [w], plans: [{ id: "plus" }], sizes: [], versions: { github: "git", chatgpt: "sub" } } as unknown as cloud.Overview;
   vi.spyOn(cloud, "useCloudAccount").mockReturnValue({ w, overview, ready: false, plan: overview.plans[0], hasSession: true, signup: null });
   let task!: ReturnType<typeof useComposerTask>;
   function Picker() {
     const [path, setPath] = useState<string | null>(null);
     const [projects, setProjects] = useState<Project[]>([checkout]);
-    task = useComposerTask({ projects, path, local: true, update: vi.fn(), error: vi.fn(), branches: null });
+    task = useComposerTask({ projects, path, local: true, update: vi.fn(), error: vi.fn(), branches: null, harness: "codex" });
     return <ProjectSelector projects={projects} value={path} managed={task.destination} onSelect={setPath}
       onAttached={(_, list) => { setProjects(list); setPath(lastSelected(list)?.path ?? null); }} />;
   }
@@ -141,12 +141,12 @@ it("searches and selects private Cloud projects with the keyboard and keeps Clou
 it("uses the hosted worker's live sizes and blocks again when its lease ends", async ({ onTestFinished }) => {
   const { overview, current } = await renderPicker(onTestFinished);
   await act(() => current().destination.pick("one"));
-  expect(current().held).toMatch(/compute is unavailable/);
+  expect(current().held).toMatch(/machines are unavailable/);
   overview.sizes = [{ id: "small", cpu: 1, ram: 4, weight: 1, plan: "plus", available: true }];
   await act(() => current().change({ size: undefined }));
-  expect(current().privateLaunch?.size).toBe("small");
   expect(current().held).toBeNull();
+  expect(current().cloudStart!("Hi", { model: "", effort: null })?.terms.body).toMatchObject({ size: "small" });
   overview.sizes[0].available = false;
   await act(() => current().change({ size: "small" }));
-  expect(current().held).toMatch(/compute is unavailable/);
+  expect(current().held).toMatch(/machines are unavailable/);
 });
