@@ -417,7 +417,7 @@ function ChatImpl({
     "carbon.move." + session?.sessionId, null), [session?.sessionId]);
   const cards = useLingeringCards(pendingAsks);
   const view = session && preview && !preview.demo && preview.isAtom(session.sessionId) ? "messages" : requestedView;
-  const { turns, updates } = useMemo(() => chatTurns(allTurns, view), [allTurns, view]);
+  const { turns, updates, needsEarlierAnswer } = useMemo(() => chatTurns(allTurns, view), [allTurns, view]);
   const [expanded, setExpanded] = useState<string>();
   const requests = [
     ...cards.map(ask => ({ ask, owner: session?.sessionId ?? "", child: undefined })),
@@ -713,8 +713,8 @@ function ChatImpl({
   };
   useEffect(() => {
     if (!active || !sessionId || olderBefore == null) return;
-    if (needsEarlierTasks || (tail == null && railReached === sessionId)) loadOlder(sessionId);
-  }, [active, needsEarlierTasks, sessionId, olderBefore, tail, railReached]);
+    if (needsEarlierTasks || (tail == null && (needsEarlierAnswer || railReached === sessionId))) loadOlder(sessionId);
+  }, [active, needsEarlierTasks, needsEarlierAnswer, sessionId, olderBefore, tail, railReached]);
   const reach = () => {
     const el = scrollRef.current;
     if (!el || !session || tail != null || stepping.current || gliding.current) return;

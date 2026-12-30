@@ -1565,6 +1565,34 @@ describe("messageView", () => {
     expect(updates.size).toBe(0);
   });
 
+  it("requests the preceding answer if the loaded page contains only crew results", () => {
+    const reports = Array.from({ length: 8 }, (_, i) => [
+      relayed(2 + 2 * i, taskResult, "Task t1"), completed(3 + 2 * i, "Included."),
+    ]).flat();
+    const page = buildTranscript(reports).turns;
+    expect(chatTurns(page, "work").needsEarlierAnswer).toBe(true);
+    const full = buildTranscript([prompt(0, "Compare all.", false), completed(1, "Combined answer."), ...reports]);
+    const { turns, updates, needsEarlierAnswer } = chatTurns(full.turns, "work");
+    expect(needsEarlierAnswer).toBe(false);
+    expect(turns.map(t => t.finalText)).toEqual(["Combined answer."]);
+    expect(updates.get(turns[0].key)).toHaveLength(8);
+  });
+
+  it.each(["interrupted", "cancelled"])("keeps a %s reply and the answer after a failed or stopped turn visible", reason => {
+    const stopped = completed(5);
+    if (stopped.payload.type === "turn_completed") stopped.payload.stopReason = reason;
+    const log = [
+      prompt(0, "Compare both.", false), completed(1, "Combined answer."),
+      relayed(3, taskResult, "Task t1"), text(4, "Checking."), stopped,
+      relayed(6, taskResult, "Task t1"), completed(7, "After stop."),
+      prompt(8, "Try again.", false), failed(9, "Could not finish."),
+      relayed(10, taskResult, "Task t1"), completed(11, "After failure."),
+    ];
+    const { turns, updates } = chatTurns(buildTranscript(log).turns, "work");
+    expect(turns.map(t => t.completed?.seq)).toEqual([1, 5, 7, 9, 11]);
+    expect(updates.size).toBe(0);
+  });
+
   it("leaves typed and ordinary relayed messages alone and surfaces a failed task", () => {
     const log = [
       prompt(0, taskResult, false), completed(1, "Answer."),
