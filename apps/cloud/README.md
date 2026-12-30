@@ -193,7 +193,7 @@ One Polar customer per workspace pays for unlimited members. The workspace owner
 
 At [Boat's published rates](https://docs.boat.dev/pricing), a 4 GB machine costs $0.018/hour. 8 GB and 16 GB consume 2× and 4× minutes. The estimate excludes storage, network, fees and other overhead.
 
-Free stays local. These are workspace ceilings shared by all members, not reserved fleet capacity. Each new machine reservation or resume counts once for 60 seconds, even if stopped early. Renewals do not count as starts. Starting and stopping machines keep their slots until cleanup confirms the stop. The hosted v7 queue waits for capacity without charging minutes. The supervised beta still permits only one small machine across the fleet.
+Free stays local. These are workspace ceilings shared by all members, not reserved fleet capacity. Each new machine reservation or resume counts once for 60 seconds, even if stopped early. Renewals do not count as starts. Starting and stopping machines keep their slots until cleanup confirms the stop. The hosted v7 queue waits for capacity without charging minutes. The supervised beta still permits only one running machine across the fleet, of any size it offers.
 
 Saved snapshots require a capable provider and worker. The hosted worker keeps them off. Where enabled, an activation reserves a slot while it builds. A replacement for the same project, creator, size and harness reuses that slot. A downgrade preserves existing slots but blocks new ones until usage falls below the new limit. Test builds do not retain a saved snapshot.
 

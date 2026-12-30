@@ -24,7 +24,7 @@ import { screen } from "./screens.mjs";
 import { portRelay } from "./portRelay.mjs";
 import { boatLinks, hostedAddress } from "./boatLink.mjs";
 import { hostedAllocation } from "./boatInventory.mjs";
-import { checkWorkerLimits, checkTime, supervisedBoat } from "./boatWindow.mjs";
+import { checkWorkerLimits, checkTime, coversSize, supervisedBoat } from "./boatWindow.mjs";
 
 export { checkout };
 
@@ -80,7 +80,7 @@ export async function availableFleet(boat = runBoat, window, onLimit) {
   const limits = JSON.parse(await boat("limits", "--all", "--json"));
   if (window) await checkWorkerLimits(limits, window, false, onLimit);
   const { machineTypes, features } = limits;
-  const available = sizes.filter(s => s.available !== false && (!window || s.id === "small") &&
+  const available = sizes.filter(s => s.available !== false && (!window || coversSize(limits, window, s)) &&
     machineTypes.some(m => m.type === s.id && m.available === true));
   requireThat(available.length, "No supported Boat machine sizes available.");
   return {
@@ -284,6 +284,7 @@ export function boatDriver(forward, boat = runBoat, openTunnel = machineLinks(bo
     } else {
       requireThat(m.session && !config?.build, "Machine setup is incomplete.", 409);
       disconnect(m.id);
+      allocation?.expectSize(m);
       await boat("resume", machineId(m), "--ttl", ttl);
       await m.beforeResume?.();
       const raw = await boat("exec", vm, "--json", "--", "python3", "-c", probeServer);
@@ -412,6 +413,7 @@ print(json.dumps([int(p) for p in sys.argv[1:] if missing(p)]))`;
       await boat("snapshot", "rm", name);
     },
     async renew(m, deadline) {
+      allocation?.expectSize(m);
       await boat("extend", machineId(m), "--ttl", remaining(deadline));
       connections.get(m.id)?.gateway.renew(deadline);
     },

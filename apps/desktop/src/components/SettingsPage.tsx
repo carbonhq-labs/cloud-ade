@@ -272,6 +272,7 @@ export default function SettingsPage({
         reviewAgent: <AgentPreferences section="reviewAgent" projects={projects} />,
         workspaceIdentity: <OrganizationSettings section="workspaceIdentity" />,
         workspaceDocks: null,
+        workspaceCloud: <OrganizationSettings section="workspaceCloud" />,
         workspaceAudit: overview && w && <AuditLog key={JSON.stringify([overview.user.id, w.id])} w={w} overview={overview} />,
         appearance: (
           <>
@@ -944,6 +945,7 @@ const TAB_SUBTITLES: Partial<Record<SettingsTab, string>> = {
   import: "Bring sessions from other coding agents into Carbon",
   workspaceActivity: "What Carbon got done for this organization",
   workspaceAudit: "Who changed what in this organization",
+  workspaceCloud: "Defaults for work this organization runs on Cloud",
   workspaceBilling: "Plan, machine minutes, and invoices for this organization",
   workspaceProjects: "Manage projects, setup, snapshots, and environment variables, or create new projects from repositories.",
   agents: "Choose ACP agents for the agent picker, or add your own command.",

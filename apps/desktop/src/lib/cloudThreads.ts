@@ -6,7 +6,7 @@ import { readLocalStorage, writeLocalStorage } from "@/hooks/useLocalStorage";
 import { channel } from "./channel";
 import { PROVISIONAL_PREFIX } from "./provisional";
 import { shorten } from "./shorten";
-import { canLaunchOnSize, sizeAllowed, type Checkout } from "./taskOptions";
+import { canLaunchOnSize, defaultSize, sizeAllowed, type Checkout } from "./taskOptions";
 import { automaticMove } from "./threadMoves";
 import { invoke, LOCAL, noteSession, qualify, serverOfPath, type ServerId } from "./transport";
 import {
@@ -201,8 +201,8 @@ function signInFor(overview: Overview, harness: string, model?: string | null) {
 
 function terms(overview: Overview, w: Workspace, project: Workspace["projects"][number] | undefined, sizeId: string | undefined, harness: string, wanted?: string | null): CloudTerms | string {
   const sizes = overview.sizes.filter(s => sizeAllowed(w, s));
-  const size = sizeId ? sizes.find(s => s.id === sizeId) :
-    sizes.find(s => s.id === project?.size) ?? sizes.find(s => s.id === "large") ?? sizes[0];
+  const size = sizeId ? sizes.find(s => s.id === sizeId) : defaultSize(sizes, w, project);
+  if (sizeId && !size && canLaunchOnSize(overview, sizes[0])) return "This machine size is unavailable. Choose another in Task options.";
   if (!canLaunchOnSize(overview, size)) return "Cloud machines are unavailable right now.";
   const { versions } = overview;
   const personal = w.modelSettings?.allowPersonal !== false;
@@ -317,7 +317,8 @@ export function wakeCloudThread(server: ServerId): Promise<void> {
     if (!thread.running) {
       const { size } = thread.machine;
       const rate = overview.sizes.find(s => s.id === size);
-      if (!rate) throw new Error("Cloud machines are unavailable right now.");
+      if (!rate || !overview.sizes.some(s => s.available !== false)) throw new Error("Cloud machines are unavailable right now.");
+      if (rate.available === false) throw new Error("This thread’s machine size is unavailable right now. Try again later.");
       await order(thread, "taskResume", { confirm: true, size, weight: rate.weight }, "The Cloud machine couldn’t wake. Try again.");
       await syncCloudThreads(await loadOverview());
     }

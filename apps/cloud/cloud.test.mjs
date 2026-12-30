@@ -959,6 +959,15 @@ test("organization settings save per field, owner-only except each member's own 
   await owner.call("organization", { workspace, privateWork: true, logo: null });
   await owner.call("share", { workspace, id, audience: "specific", users: [member.id] });
   assert.equal((await read(owner)).logo, null);
+  assert.equal((await read(member)).machineSize, null);
+  await owner.call("organization", { workspace, machineSize: "default" });
+  await member.call("organization", { workspace, machineSize: "small" }, 403);
+  for (const machineSize of ["huge", "xlarge", ""]) await owner.call("organization", { workspace, machineSize }, 400);
+  await owner.call("organization", { workspace, logo });
+  w = await read(member);
+  assert.deepEqual([w.machineSize, w.logo, w.privateWork], ["default", logo, true]);
+  await owner.call("organization", { workspace, machineSize: null });
+  assert.equal((await read(owner)).machineSize, null);
 });
 
 test("review worker only posts a completed review once, against the matching PR head", async t => {

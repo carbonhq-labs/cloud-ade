@@ -82,11 +82,30 @@ it("moves a thread without sending a message, and asks for a push when Cloud lac
   await expect(lib.startCloudThread("s5", { terms, prompt: "Hi" })).rejects.toThrow("couldn’t start");
 });
 
+it("starts on the project's size, then the workspace's, then the smallest offered", () => {
+  const overview = account([]);
+  const [w] = overview.workspaces;
+  const [small] = overview.sizes;
+  overview.sizes.push({ ...small, id: "default", weight: 2 }, { ...small, id: "large", weight: 4 });
+  const size = () => {
+    const both = [lib.cloudTerms(overview, w, "app", undefined, "claude_code"), lib.atomTerms(overview, w, "claude_code")];
+    return both.map(terms => typeof terms === "string" ? terms : (terms.body as { size: string }).size);
+  };
+  expect(size()).toEqual(["small", "small"]);
+  w.machineSize = "default";
+  expect(size()).toEqual(["default", "default"]);
+  w.projects[0].size = "large";
+  expect(size()).toEqual(["large", "default"]);
+  for (const s of overview.sizes) s.available = s === small;
+  expect(size()).toEqual(["small", "small"]);
+});
+
 it("says plainly why a start cannot go ahead", async () => {
   const overview = account([]);
   const [w] = overview.workspaces;
   expect(lib.cloudTerms(overview, w, "app", "small", "codex")).toMatch(/Settings → Models/);
   expect(lib.cloudTerms({ ...overview, sizes: [] }, w, "app", "small", "claude_code")).toMatch(/unavailable right now/);
+  expect(lib.cloudTerms(overview, w, "app", "large", "claude_code")).toMatch(/size is unavailable. Choose another/);
   const terms = lib.cloudTerms(overview, w, "app", "small", "claude_code");
   if (typeof terms === "string") throw new Error(terms);
   await expect(lib.startCloudThread("s3", { terms, prompt: "Hi" })).rejects.toThrow("Reconnect Claude");
@@ -126,6 +145,17 @@ it("wakes a sleeping machine once however many messages wait on it", async () =>
   expect(request.mock.calls.filter(([path]) => path === "workflows/submit").map(([, body]) => [body.action, body.data]))
     .toEqual([["taskResume", { id: "task", confirm: true, size: "small", weight: 1 }]]);
   expect(synced().at(-1)[0].running).toBe(true);
+});
+
+it("says when the size of a sleeping machine is gone, and asks for no start", async () => {
+  const overview = account([machine({ state: "stopped" })]);
+  const [small] = overview.sizes;
+  const gone = { ...small, available: false };
+  state.overview = { ...overview, sizes: [gone, { ...small, id: "default", weight: 2 }] };
+  await expect(lib.wakeCloudThread("cloud-s1")).rejects.toThrow("machine size is unavailable");
+  state.overview = { ...overview, sizes: [gone] };
+  await expect(lib.wakeCloudThread("cloud-s1")).rejects.toThrow("Cloud machines are unavailable");
+  expect(request).not.toHaveBeenCalled();
 });
 
 it("waits for a machine on its way to sleep, then wakes it on a new connection", async () => {

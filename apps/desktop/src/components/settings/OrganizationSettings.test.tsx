@@ -509,6 +509,32 @@ it("saves each General row, and only when it changed", async () => {
   expect(refresh).toHaveBeenCalledTimes(3);
 });
 
+it("lets the owner pick the default machine size, even while Cloud is off", async () => {
+  const { render, w, overview } = fixture();
+  const save = vi.spyOn(flow, "saveSetting").mockResolvedValue({});
+  overview.sizes = [{ id: "small", cpu: 1, ram: 4, weight: 1, available: false }, { id: "default", cpu: 2, ram: 8, weight: 2, available: false },
+    { id: "xlarge", cpu: 8, ram: 32, weight: 12, plan: "pro", available: false }];
+  w.machineSize = null;
+  await render("workspaceCloud");
+  expect(button("Default machine size")?.textContent).toBe("1 CPU / 4 GB");
+  await pick("Default machine size", "2 CPU / 8 GB");
+  expect(save.mock.calls).toEqual([["org", "organization", { machineSize: "default" }]]);
+  w.machineSize = "default";
+  overview.sizes[0].available = true;
+  await render("workspaceCloud");
+  expect(text()).toContain("2 CPU / 8 GB is unavailable right now, so new Cloud threads start on 1 CPU / 4 GB.");
+  overview.sizes[1].available = true;
+  w.owner = false;
+  await render("workspaceCloud");
+  expect(button("Default machine size")?.disabled).toBe(true);
+  expect(text()).toContain("Only the owner can change it.");
+  w.owner = true;
+  delete w.machineSize;
+  await render("workspaceCloud");
+  expect(button("Default machine size")?.disabled).toBe(true);
+  expect(text()).toContain("can’t save a default size yet");
+});
+
 it("locks owner rows for members and explains why, and keeps hosted deletion offline", async () => {
   const { render, w, overview } = fixture();
   await render("workspace");

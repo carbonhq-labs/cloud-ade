@@ -980,7 +980,7 @@ test("hosted owners save organization settings and Git defaults while the worker
   const logo = "data:image/png;base64,iVBORw0KGgo=";
   await f.worker.close();
   const saved = await submit(command("organization",
-    { name: "Atelier", logo, prefix: "atx", sharing: "workspace", mySharing: "private", privateWork: false }), 200);
+    { name: "Atelier", logo, prefix: "atx", sharing: "workspace", mySharing: "private", privateWork: false, machineSize: "default" }), 200);
   assert.deepEqual([saved.state, saved.result], ["succeeded", {}]);
   await submit(command("organization", { mySharing: "inherit" }), 200);
   await submit(command("organization", { mySharing: "private" }), 200);
@@ -992,8 +992,8 @@ test("hosted owners save organization settings and Git defaults while the worker
   await submit(command("gitDefaults", { settings }), 200);
   assert.equal(await store.one("SELECT 1 FROM dispatch_jobs"), undefined);
   const [w] = (await post("overview", {})).workspaces;
-  assert.deepEqual([w.name, w.logo, w.workflow.prefix, w.defaultSharing, w.mySharing, w.privateWork],
-    ["Atelier", logo, "ATX", "workspace", "private", false]);
+  assert.deepEqual([w.name, w.logo, w.workflow.prefix, w.defaultSharing, w.mySharing, w.privateWork, w.machineSize],
+    ["Atelier", logo, "ATX", "workspace", "private", false, "default"]);
   assert.deepEqual([w.git.pull, w.git.saved, w.git.botList], ["draft", true, ["coderabbitai"]]);
   for (const [role, sql, denied] of [
     ["api", "SELECT logo FROM workspace_profile", false],
@@ -1048,6 +1048,27 @@ test("an offline v7 migration adds workspace settings, audit subjects and domain
     await client.query("SELECT settings FROM git_defaults");
     await client.query("SELECT logo FROM workspace_profile");
     await client.query("SELECT domain FROM workspace_domains");
+  } finally { await client.end(); }
+});
+
+test("an offline v7 migration adds the default machine size and keeps the saved settings", options, async t => {
+  const f = await hostedFixture({ mail() {}, delivery: true, deferWorker: true });
+  t.after(f.close);
+  const { store } = f.owner;
+  await store.exec(`INSERT INTO "user"(id,name,email,"emailVerified","createdAt","updatedAt") VALUES('sam','Sam','sam@studio.test',true,now(),now());
+    INSERT INTO workspaces(id,name,owner) VALUES('studio','Studio','sam');
+    ALTER TABLE workspace_profile DROP COLUMN machine_size;
+    INSERT INTO workspace_profile VALUES('studio','logo',0)`);
+  await f.stop();
+  const { workerSecret, dispatchSecret } = f.workerConfig;
+  const migration = { ...f.setupConfig, role: "migrate", databaseUrl: f.db(), workerSecret, dispatchSecret, identitySecret: f.apiConfig.identitySecret };
+  for (const config of [migration, migration, f.setupConfig, f.apiConfig, f.workerConfig]) await (await deployment(config)).close();
+  const client = new pg.Client({ connectionString: f.db("api") });
+  await client.connect();
+  try {
+    await client.query("UPDATE workspace_profile SET machine_size='default'");
+    const { rows } = await client.query("SELECT logo,private_work,machine_size FROM workspace_profile");
+    assert.deepEqual(rows, [{ logo: "logo", private_work: 0, machine_size: "default" }]);
   } finally { await client.end(); }
 });
 

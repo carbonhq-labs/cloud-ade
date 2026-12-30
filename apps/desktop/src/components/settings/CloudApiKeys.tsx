@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { cloudProviders, type CloudProvider } from "@/lib/cloudAccounts";
-import { sizeAllowed } from "@/lib/taskOptions";
+import { defaultSize, sizeAllowed } from "@/lib/taskOptions";
 import { request, type Overview, type Provider, type Workspace } from "@/lib/workspaceCloud";
 
 type Props = { w: Workspace; overview: Overview };
@@ -147,7 +147,7 @@ function NewKey({ w, overview, created, cancel }: Props & { created: (result: Cr
   const [scopes, setScopes] = useState<string[]>([]);
   const [projectId, setProject] = useState(projects.length === 1 ? projects[0].id : "");
   const [agentId, setAgent] = useState(agents[0]?.value ?? "");
-  const [sizeId, setSize] = useState(sizes[0]?.id ?? "");
+  const [sizeId, setSize] = useState(defaultSize(sizes, w)?.id ?? "");
   const [limit, setLimit] = useState("5");
   const [accepted, setAccepted] = useState("");
   const [busy, setBusy] = useState(false);

@@ -22,7 +22,7 @@ const full = { ...limits, canStart: false, nextStartDollars: null, startWindowFu
 const api = { ROLE: "boat-api", INVITE_ONLY: true, SHARED: { CARBON_SPLIT_NAME: deployment },
   MAIL_TOKEN: randomUUID(), BOAT_ALERT_EMAIL: "owner@example.test" };
 const guard = async () => {};
-const allocation = { verifyFleet: async () => {} };
+const allocation = { verifyFleet: async () => "small" };
 const start = send => send("new", "--type", "small", "--ttl", "180");
 
 test("only the supervised worker can reach the private plan alert; no mail settings enter its container", async () => {

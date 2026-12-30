@@ -18,7 +18,7 @@ vi.mock("@/lib/workspaceCloud", async original => {
     get localOnlyBuild() { return backend.localOnly; },
     get managedCloud() { return backend.signedIn; },
     useCloudAccount: () => backend.signedIn ? {
-      overview: { user: { name: "Sam Lee", email: "sam@example.test", id: "sam-id" }, hosted: {}, workspaces: [], apiAccess: true, codeReviews: backend.codeReviews },
+      overview: { user: { name: "Sam Lee", email: "sam@example.test", id: "sam-id" }, hosted: {}, workspaces: [], plans: [], sizes: [{ id: "small", cpu: 1, ram: 4, weight: 1 }], apiAccess: true, codeReviews: backend.codeReviews },
       w: backend.workspace ? { id: "studio", name: "Studio", projects: [], plan: backend.plan } : undefined,
     } : {},
   };
@@ -233,7 +233,7 @@ it("hides paid pages from a free user and files Usage and Billing under Carbon",
   await act(async () => root.render(<Page />));
   const names = tabNames();
   expect(names.slice(0, 4)).toEqual(["General", "Appearance", "Profile", "Experiments"]);
-  for (const hidden of ["Security", "Referrals", "Repositories", "Agent config", "Identity & access", "Issue states", "Docks",
+  for (const hidden of ["Security", "Referrals", "Repositories", "Agent config", "Identity & access", "Issue states", "Docks", "Cloud",
     "Members", "Activity", "Audit log", "Profiles", "Accounts"]) expect(names).not.toContain(hidden);
   expect(names.filter(name => name === "General")).toHaveLength(1);
   expect(headings()).not.toContain("Organization");
@@ -247,6 +247,16 @@ it("hides paid pages from a free user and files Usage and Billing under Carbon",
   expect(title()).toBe("Experiments");
   await type("Referrals");
   expect(host.querySelector("nav button")).toBeNull();
+});
+
+it("finds the default machine size on a paid workspace's Cloud page", async () => {
+  Object.assign(backend, { signedIn: true, plan: "plus" });
+  await act(async () => root.render(<Page />));
+  expect(tabNames()).toContain("Cloud");
+  await type("default machine");
+  await act(async () => host.querySelector<HTMLButtonElement>(".settings-result")!.click());
+  expect(title()).toBe("Cloud");
+  expect(host.querySelector('[data-setting="Default machine size"]')?.textContent).toContain("1 CPU / 4 GB");
 });
 
 it("gives a user with no workspace the free list, and hides Billing until they sign in", async () => {

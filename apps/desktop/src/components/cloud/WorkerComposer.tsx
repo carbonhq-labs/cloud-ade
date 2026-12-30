@@ -17,7 +17,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { savedSignIns } from "@/lib/cloudAccounts";
 import { invoke, LOCAL } from "@/lib/transport";
 import { readLocalStorage } from "@/hooks/useLocalStorage";
-import { sizeAllowed } from "@/lib/taskOptions";
+import { defaultSize, sizeAllowed } from "@/lib/taskOptions";
 import { CloudSpend, type CloudUsage } from "./CloudSpend";
 import { hasHostedDelivery, loadOverview, openCloudTask, request, type Machine, type Overview, type Workspace } from "@/lib/workspaceCloud";
 import { PrivateProjectSetup } from "./PrivateProjectSetup";
@@ -130,7 +130,7 @@ function OwnerComposer({ overview, workspace, machine, disabled, working, atom, 
   const sizes = overview.sizes.filter(s => w && sizeAllowed(w, s));
   const [pending, setPending] = useState(() => readLocalStorage<Pending | null>(key, null));
   const [selected, setSelected] = useState("");
-  const [sizeId, setSize] = useState(sizes[0]?.id ?? "");
+  const [sizeId, setSize] = useState((w && defaultSize(sizes, w)?.id) ?? "");
   const taskDraft = useState("");
   const replyDraft = useDraft(key);
   const [prompt, setPrompt] = machine ? replyDraft : taskDraft;

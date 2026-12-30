@@ -1,4 +1,4 @@
-import { now, requireThat } from "./plans.mjs";
+import { now, requireThat, sizes } from "./plans.mjs";
 
 export function boatWindow(value, deployment) {
   const window = JSON.parse(value);
@@ -16,22 +16,30 @@ export function checkTime(window) {
   requireThat(window.start <= at && at < window.end, "Outside the supervised Boat window.", 503);
 }
 
-export function checkIncluded(limits, window, extending = false) {
+/** Whether included time lasts the whole window on this size. Boat charges half a second per unit of weight, so this keeps twice what it needs. */
+export function coversSize(limits, window, size) {
+  const reserve = (window.end - now() + 300) * size.weight;
+  return [limits.subscriptionRemainingSeconds, limits.creditBalanceSeconds]
+    .every(left => Number.isSafeInteger(left) && left >= reserve);
+}
+
+const smallestOn = limits => sizes.find(s => s.available !== false &&
+  limits?.machineTypes?.some(m => m.type === s.id && m.available === true)) ?? sizes[0];
+
+export function checkIncluded(limits, window, extending = false, size = smallestOn(limits)) {
   checkTime(window);
   requireThat(limits?.teamId === window.teamId, "Boat organization mismatch.", 503);
   requireThat(limits.keepGoing?.mode === "fail" && limits.keepGoing.enabled === false,
     "Require Boat extra starts to fail, not use the wallet or invoice.", 503);
   requireThat(limits.wallet?.balanceDollars === 0 && limits.packBalanceSeconds === 0 &&
     limits.nextStartDollars === 0, "Require an empty wallet, no packs and included starts.", 503);
-  const reserve = window.end - now() + 300;
   requireThat(limits.hasSubscription === true && limits.subscriptionStatus === "active" &&
     Date.parse(limits.subscriptionCurrentPeriodEnd) >= (window.end + 300) * 1000 &&
-    Number.isSafeInteger(limits.subscriptionRemainingSeconds) && limits.subscriptionRemainingSeconds >= reserve &&
-    Number.isSafeInteger(limits.creditBalanceSeconds) && limits.creditBalanceSeconds >= reserve,
+    coversSize(limits, window, size),
   "Insufficient included Boat time for this window.", 503);
-  requireThat(limits.machineTypes?.some(m => m.type === "small" && m.available === true) &&
+  requireThat(limits.machineTypes?.some(m => m.type === size.id && m.available === true) &&
     (extending || (limits.canStart === true && limits.startWindowFull === null)),
-  "Small Boat machines or included starts unavailable.", 503);
+  "This Boat machine size or included starts unavailable.", 503);
 }
 
 async function notifyStartLimit(limits, window, onLimit) {
@@ -43,9 +51,9 @@ async function notifyStartLimit(limits, window, onLimit) {
   catch { console.error("Boat plan alert submission failed."); }
 }
 
-export async function checkWorkerLimits(limits, window, extending, onLimit) {
+export async function checkWorkerLimits(limits, window, extending, onLimit, size) {
   if (!extending) await notifyStartLimit(limits, window, onLimit);
-  checkIncluded(limits, window, extending);
+  checkIncluded(limits, window, extending, size);
 }
 
 export function supervisedBoat(boat, guard, allocation, window, onLimit) {
@@ -67,10 +75,13 @@ export function supervisedBoat(boat, guard, allocation, window, onLimit) {
       const ttl = args.indexOf("--ttl") + 1;
       const deadline = at + Number(args[ttl]);
       requireThat(ttl && Number.isSafeInteger(deadline) && deadline <= window.end &&
-        (op !== "new" || (args[0] === "--type" && args[1] === "small")), "Unapproved Boat allocation.", 503);
-      await allocation.verifyFleet(op, op === "new" ? undefined : args[0]);
+        (op !== "new" || args[0] === "--type") &&
+        args.filter(arg => arg?.startsWith("--type")).length === (op === "new" ? 1 : 0), "Unapproved Boat allocation.", 503);
+      const type = await allocation.verifyFleet(op, op === "new" ? undefined : args[0]);
+      const size = sizes.find(s => s.id === (op === "new" ? args[1] : type) && s.available !== false);
+      requireThat(size, "Unknown Boat machine size.", 503);
       const limits = JSON.parse(await boat("limits", "--all", "--json"));
-      await checkWorkerLimits(limits, window, op === "extend", onLimit);
+      await checkWorkerLimits(limits, window, op === "extend", onLimit, size);
       requireThat(limits.activeSandboxes === (op === "extend" ? 1 : 0), "Boat fleet count changed.", 503);
       await guard();
       checkTime(window);
