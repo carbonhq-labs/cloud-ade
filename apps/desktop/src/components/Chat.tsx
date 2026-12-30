@@ -17,7 +17,7 @@ import QuestionRequest from "@/components/chat/QuestionRequest";
 import IssueReview from "@/components/chat/IssueReview";
 import SecretRequests from "@/components/chat/SecretRequests";
 import { OrbLine } from "@/components/chat/WorkingIndicator";
-import TurnBlock, { TimeStamp } from "@/components/chat/TurnBlock";
+import TurnBlock, { CrewUpdates, TimeStamp } from "@/components/chat/TurnBlock";
 import { SentMessageEditorProvider } from "@/components/chat/SentMessageEditor";
 import { Button } from "@/components/ui/button";
 import ShortcutKeys from "@/components/ShortcutKeys";
@@ -35,7 +35,7 @@ import { useStreamingBlock, useStreamingKind, useStreamingSince } from "@/hooks/
 import { loadBoardPlan } from "@/lib/board/asks";
 import { planAsked, savePlans } from "@/lib/plan";
 import { toolArgument } from "@/lib/tools";
-import { buildTranscript, messageView, previewKey, transcriptStamps, type PendingAsk, type TranscriptView } from "@/lib/transcript";
+import { buildTranscript, chatTurns, messageView, previewKey, transcriptStamps, type PendingAsk, type TranscriptView } from "@/lib/transcript";
 import { useAskClaimed } from "@/lib/askClaims";
 import type { ChildAsk } from "@/lib/atomAsks";
 import { splitIssueProposal, useIssueReview } from "@/lib/issueDraft";
@@ -407,7 +407,7 @@ function ChatImpl({
     if (el) setAtBottom(attachedRef.current && -el.scrollTop < AT_BOTTOM_PX);
   };
 
-  const { events, turns, subagentById, commandTaskIds, resultByCallId, editsByCallId, pendingAsks, needsEarlierTasks } = useMemo(
+  const { events, turns: allTurns, subagentById, commandTaskIds, resultByCallId, editsByCallId, pendingAsks, needsEarlierTasks } = useMemo(
     () => buildTranscript(session?.events ?? [], busy, liveTaskIds),
     [session?.events, busy, liveTaskIds],
   );
@@ -417,6 +417,7 @@ function ChatImpl({
     "carbon.move." + session?.sessionId, null), [session?.sessionId]);
   const cards = useLingeringCards(pendingAsks);
   const view = session && preview && !preview.demo && preview.isAtom(session.sessionId) ? "messages" : requestedView;
+  const { turns, updates } = useMemo(() => chatTurns(allTurns, view), [allTurns, view]);
   const [expanded, setExpanded] = useState<string>();
   const requests = [
     ...cards.map(ask => ({ ask, owner: session?.sessionId ?? "", child: undefined })),
@@ -1022,6 +1023,19 @@ function ChatImpl({
   }, []);
   const openSession = useCallback((id: string) => callbacks.current.onOpenSession(id), []);
 
+  const turnProps = {
+    subagentById, resultByCallId, editsByCallId, onOpenSubagent: openSubagent,
+    onStopTask: stopTask, onOpenSession: openSession, view,
+  };
+  const showUpdates = useCallback((button: HTMLButtonElement) => {
+    // The reverse scroller would otherwise land on the last report.
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    followRef.current = false;
+    button.scrollIntoView({ block: "start" });
+    topTurn.current = { node: button, offset: offsetOf(button, scroller), scrollTop: scroller.scrollTop };
+  }, []);
+
   // With no session there is no transcript to draw; AppShell centers the
   // composer and skips this pane entirely. A session still being read draws the
   // same nothing, but inside the arrangement it is about to fill — see
@@ -1070,13 +1084,7 @@ function ChatImpl({
               >
                 <TurnBlock
                   turn={turn}
-                  subagentById={subagentById}
-                  resultByCallId={resultByCallId}
-                  editsByCallId={editsByCallId}
-                  onOpenSubagent={openSubagent}
-                  onStopTask={stopTask}
-                  onOpenSession={openSession}
-                  view={view}
+                  {...turnProps}
                   stamps={stampsByTurn?.get(turn.key)}
                   live={turn === waitingTurn}
                   streamingActivity={turn === waitingTurn && (streamingKind === "thinking" || streamingKind === "tool")}
@@ -1092,6 +1100,9 @@ function ChatImpl({
                   ) : undefined}
                 />
                 {i === lastAnswerIndex && turn.finalText && <ThreadPullSummary text={turn.finalText} />}
+                {updates.has(turn.key) && (
+                  <CrewUpdates {...turnProps} updates={updates.get(turn.key)!} onExpand={showUpdates} />
+                )}
                 {proposal?.turnKey === turn.key && reviewState.value && (
                   <div className="mt-4"><IssueReview sessionId={session.sessionId} proposal={proposal.proposal}
                     review={reviewState.value} error={reviewState.error} saving={reviewState.saving} busy={busy} /></div>

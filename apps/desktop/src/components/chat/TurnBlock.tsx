@@ -4,7 +4,8 @@ import { ThreadWork } from "./ThreadWork";
 import { StreamingActivity, ThreadActivityRow } from "./ThreadActivityRow";
 import { turnStartedAt } from "@/lib/transcript";
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
-import { Fragment, memo, useContext, type ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
+import { Fragment, memo, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import AtomAvatar from "../atoms/AtomAvatar";
 import { AtomConversation } from "../atoms/AtomConversation";
 
@@ -53,6 +54,32 @@ export function TimeStamp({ ts, label }: { ts: string; label: string }) {
     <time className="block py-1 text-center text-xs text-muted-foreground" dateTime={ts}>
       {label}
     </time>
+  );
+}
+
+export function CrewUpdates({ updates, onExpand, ...props }: Omit<TurnBlockProps, "turn"> & {
+  updates: Turn[];
+  onExpand: (button: HTMLButtonElement) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    // Let long reports finish measuring their "Show more" rows first.
+    const frame = requestAnimationFrame(() => {
+      if (button.current) onExpand(button.current);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, onExpand]);
+  return (
+    <section className="thread-turn mt-4">
+      <button ref={button} type="button" className="work-toggle self-start scroll-mt-6"
+        aria-expanded={open} onClick={() => setOpen(!open)}>
+        {updates.length === 1 ? "1 crew update" : `${updates.length} crew updates`}
+        <ChevronRight size={13} className={open ? "rotate-90" : undefined} />
+      </button>
+      {open && updates.map(turn => <WorkTurn key={turn.key} {...props} turn={turn} />)}
+    </section>
   );
 }
 
