@@ -34,10 +34,10 @@ const button = (label: string) => [...document.querySelectorAll("button")].find(
 const click = (label: string) => act(async () => button(label).click());
 const row = (name: string) => document.querySelector(`fieldset [data-setting="${name}"]`);
 
-async function render(props: Partial<Props> = {}) {
+async function render(props: Partial<Props> = {}, over: Partial<Props["read"]> = {}) {
   await act(() => loadAcpAgents());
   const read = { agents, busy: false, error: null, refresh, addAccount: vi.fn(), signOut: vi.fn(), askIn: "",
-    github: { account: false, busy: false, error: null, refresh, signIn: vi.fn() } } as unknown as Props["read"];
+    github: { account: false, busy: false, error: null, refresh, signIn: vi.fn() }, ...over } as unknown as Props["read"];
   await act(async () => root.render(<TooltipProvider><YourConnections read={read} retryKeys={() => {}}
     keys={{ state, catalog: [], change, check: async () => ["k2"] }} {...props} /></TooltipProvider>));
 }
@@ -82,7 +82,7 @@ it("lists only what is connected, accounts before keys, and offers the rest from
   expect(document.body.textContent).toContain("3 connections");
   expect(document.body.textContent).toContain("My key");
   await click("Add a connection");
-  for (const name of ["Codex", "Claude Code", "GitHub", "Grok Build", "pi", "Google Antigravity", "Devin", "Kimi Code", "OpenCode Go"]) {
+  for (const name of ["Codex, connected", "Claude Code", "GitHub", "Grok Build", "pi, connected", "Google Antigravity", "Devin", "Kimi Code", "OpenCode Go"]) {
     expect(button(name), name).toBeTruthy();
   }
   expect([...document.querySelectorAll("[role=dialog] h3")].map(h => h.textContent)).toEqual(["Sign in", "Coding plans", "API keys"]);
@@ -131,7 +131,7 @@ it("never replaces a sign-in pi already has unless asked", async () => {
   agents[3] = agent("pi", [account("Kimi For Coding", "logged_in", "kimi-coding")]);
   await render();
   await addKimi();
-  expect(document.body.textContent).toContain("Replaces the sign-in pi already has");
+  expect(document.body.textContent).toContain("Replaces any sign-in pi already has");
   await click("Connect");
   expect(change).toHaveBeenCalledOnce();
   expect(invoke).not.toHaveBeenCalledWith("add_agent_account", expect.anything(), expect.anything());
@@ -157,4 +157,77 @@ it("keeps keys removable but offers no new ones when the organization turns them
   expect(change).not.toHaveBeenCalled();
   await click("Remove");
   expect(change).toHaveBeenCalledWith({ op: "remove", id: "mine" });
+});
+
+const here = () => document.querySelector<HTMLInputElement>("form fieldset section:first-child input[type=checkbox]")!;
+const inCloud = { workspace: "one", overview: { user: { id: "sam" }, versions: { chatgpt: "sub", github: "git" } } as unknown as Overview };
+const unread = (error: string | null) => ({ agents: null, error, github: { account: null, busy: false, error, refresh, signIn: vi.fn() } }) as unknown as Partial<Props["read"]>;
+
+it("says pi has the key when only Cloud refused it, and sends a corrected key to both", async () => {
+  await render();
+  await addKimi();
+  change.mockRejectedValueOnce(new Error("Cloud refused"));
+  await click("Connect");
+  expect(document.querySelector("[role=dialog] [role=alert]")?.textContent).toBe("Saved in pi, but not in Cloud. Cloud refused");
+  agents[3] = agent("pi", [account("Kimi For Coding", "logged_in", "kimi-coding")]);
+  await render();
+  expect(here().checked).toBe(true);
+  await fill("API key", "better-key");
+  await click("Connect");
+  expect(invoke).toHaveBeenLastCalledWith("add_agent_account", { harness: "pi", provider: "kimi-coding", auth: "api_key", key: "better-key" }, "local");
+  expect(change).toHaveBeenCalledTimes(2);
+});
+
+it("offers an edited key to pi only once it is typed again", async () => {
+  state = { ...state, personal: [{ ...key, name: "Kimi", provider: "kimi" }] };
+  await render();
+  await act(async () => button("Manage Kimi").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  await act(async () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(el => el.textContent === "Edit connection")!.click());
+  expect([here().checked, here().disabled]).toEqual([false, true]);
+  expect(document.body.textContent).toContain("Paste the key again to use it here.");
+  await fill("API key", "new-key");
+  expect([here().checked, here().disabled]).toEqual([false, false]);
+});
+
+it("waits for pi before saying it is missing, then takes its usual answer", async () => {
+  await render({}, unread(null));
+  await click("Add a connection");
+  await click("Kimi Code");
+  expect(document.body.textContent).toContain("Checking pi…");
+  expect(here().disabled).toBe(true);
+  await render();
+  expect([here().checked, here().disabled]).toEqual([true, false]);
+});
+
+it("warns before a key replaces pi's sign-in without a workspace", async () => {
+  agents[3] = { ...agent("pi", [{ ...account("Kimi For Coding", "logged_in", "kimi-coding"), authType: "OAuth" }]),
+    providers: [{ id: "kimi-coding", label: "Kimi For Coding" }] };
+  vi.mocked(invoke).mockImplementation(async cmd => cmd === "agent_auth_options"
+    ? [{ id: "oauth", label: "Sign in with the provider", needsKey: false, command: "pi", hint: null }, { id: "api_key", label: "API key", needsKey: true, command: null, hint: null }]
+    : cmd === "list_acp_agents" ? { agents: acp, error: null } : null);
+  await render({ keys: undefined });
+  await click("Add a connection");
+  await click("Kimi Code");
+  expect(document.body.textContent).toContain("A new key replaces the sign-in pi already has");
+  expect(document.querySelector("[role=radio][aria-checked=true]")?.textContent).toContain("in use");
+});
+
+it("never calls an account Cloud only before this computer has answered", async () => {
+  await render({ cloud: inCloud }, unread(null));
+  for (const name of ["Codex", "GitHub"]) expect(row(name)?.textContent).toContain("Checking this");
+  expect(document.body.textContent).toContain("Checking connections…");
+  await render({ cloud: inCloud }, unread("no server"));
+  for (const name of ["Codex", "GitHub"]) expect(row(name)?.textContent).toContain("Couldn’t check this");
+  expect(document.body.textContent).not.toContain("Cloud only");
+  expect(document.body.textContent).not.toContain("Checking connections…");
+});
+
+it("puts focus back and leaves a managed account with no picker behind it", async () => {
+  await render();
+  button("Manage Codex").focus();
+  await click("Manage Codex");
+  expect(button("Back to connections")).toBeUndefined();
+  await click("Close");
+  await act(() => new Promise(done => setTimeout(done, 20)));
+  expect(document.activeElement).toBe(button("Manage Codex"));
 });

@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-Each agent CLI keeps its own login. Settings → Models asks each one who it is signed in as, so you can check before a turn fails on an expired login. Carbon stores no agent credential: a sign-in lands in the CLI's own store.
+Each agent CLI keeps its own login. Settings → Models asks each one who it is signed in as, so you can check before a turn fails on an expired login. A sign-in on your Mac lands in the CLI's own store, and Carbon keeps no copy of it. What you save for Cloud is separate: Carbon Cloud stores it encrypted, so your Cloud threads can use it.
 
 ## Where it is
 
@@ -19,7 +19,7 @@ Settings → Models. Open Settings with the gear in the sidebar or `⌘,`.
 Press **+** in **Your connections** and pick one:
 
 - **Sign in** connects an account. Google Antigravity and Devin use their own sign-in, and ask for it on your first thread if they need to. Install them first.
-- **Coding plans** and **API keys** take a key and need a Carbon Cloud workspace. Your Cloud threads use them. For Kimi Code and OpenCode Go, leave **Use on this Mac too** on to save the key in pi as well, which runs those models on your Mac.
+- **Coding plans** and **API keys** take a key and need a Carbon Cloud workspace. Your Cloud threads use them. For Kimi Code and OpenCode Go, **Use on this Mac too** saves the key in pi as well, which runs those models on your Mac. It starts off if pi already has a sign-in for that provider, since saving replaces it.
 
 Without a workspace, the panel offers Kimi Code and OpenCode Go alone, through pi.
 
@@ -97,7 +97,7 @@ Terminal sign-ins always open in Terminal.app, whatever terminal you use elsewhe
 
 ### API keys
 
-Only Codex and pi take a key in Carbon. The field says where it goes: a Codex key is handed to Codex's own store, and a pi key is written into pi's own credential file. Carbon keeps no copy. pi then checks the key, and a key pi refuses is reported under the form.
+For agents on your Mac, only Codex and pi take a key in Carbon. The field says where it goes: a Codex key is handed to Codex's own store, and a pi key is written into pi's own credential file. Carbon keeps no copy of either. pi then checks the key, and a key pi refuses is reported under the form.
 
 ## Add a pi provider
 
@@ -117,7 +117,7 @@ Sign out is offered for Claude Code, Codex, each fx provider and Grok Build. For
 
 ## Hide an agent from the picker
 
-The switch beside each agent's name decides whether the composer's agent picker offers it. Off folds that agent's rows away. At least one agent has to stay on.
+The switch beside each agent's name decides whether the composer's agent picker offers it. In **Your connections** the row stays when the switch is off, and in **Local agents** the agent's accounts fold away. At least one agent has to stay on. Google Antigravity and Devin have no switch: press **Manage**, then **Disconnect**.
 
 ## Limits
 

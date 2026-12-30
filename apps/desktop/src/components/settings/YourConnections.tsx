@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, Plus } from "lucide-react";
 import AgentIcon from "@/components/AgentIcon";
 import GitHubIcon from "@/components/GitHubIcon";
@@ -30,6 +30,10 @@ const ACP: Record<string, { name: string; host: string }> = {
   "acp:devin": { name: "Devin", host: "devin.ai" },
 };
 
+/// What search can name here whether or not it is connected.
+const ROWS = [...CONNECTION_AGENTS.map(h => AGENT_NAMES[h]), "GitHub", ...Object.values(ACP).map(a => a.name),
+  ...plans.filter(p => PI_PLANS[p.id]).map(p => p.name)].join("|");
+
 type Cloud = { overview: Overview; workspace: string };
 type Keys = {
   state: ModelState;
@@ -37,7 +41,8 @@ type Keys = {
   change: (action: Action) => Promise<void>;
   check: (draft: Draft, id?: string) => Promise<string[]>;
 };
-type View = { signIn: string } | { provider: Provider; initial?: Connection } | "picker";
+/// `managed` came from a row, so there is no picker behind it to go back to.
+type View = { signIn: string; managed?: boolean } | { provider: Provider; initial?: Connection } | "picker";
 type Row = SignIn & { harness?: Harness; detail: string; where: string };
 
 /// Everything the reader's agents run on: accounts signed in to, then keys pasted in.
@@ -51,11 +56,27 @@ export default function YourConnections({ read, cloud, keys, keysError, retryKey
   retryKeys: () => void;
 }) {
   const [view, setView] = useState<View>();
+  const add = useRef<HTMLButtonElement>(null);
+  const opener = useRef<Element | null>(null);
+  const shown = !!view;
+  // The dialog has no trigger of its own, so nothing else puts focus back.
+  useEffect(() => {
+    if (!shown) return;
+    const from = opener.current;
+    const fallback = add.current;
+    return () => {
+      (from instanceof HTMLElement && from.isConnected ? from : fallback)?.focus();
+    };
+  }, [shown]);
+  function open(view: View) {
+    opener.current = document.activeElement;
+    setView(view);
+  }
   const enabled = useEnabledAgents();
   const acp = useAcpAgents();
   const { busy, error, run } = useModelAction(keys?.change);
   const { agents, github } = read;
-    const state = keys?.state;
+  const state = keys?.state;
   const versions = cloud?.overview.versions;
   const savesToCloud = (id: string) => id === "codex" || id === "github" || id === "claude_code" && !!cloud?.overview.claudeSubscriptions;
   const saved: Record<string, string | undefined> = {
@@ -63,10 +84,13 @@ export default function YourConnections({ read, cloud, keys, keysError, retryKey
     claude_code: cloud?.overview.claudeSubscriptions ? versions?.claude_subscription : undefined,
   };
 
-  function row(id: string, name: string, host: string, icon: ReactNode, accounts: Account[], harness?: Harness, failed = false): Row {
+  function row(id: string, name: string, host: string, icon: ReactNode, accounts: Account[] | null, harness?: Harness, failed = false): Row {
+    const inCloud = !!saved[id];
+    // Not read yet, or not readable: nothing is known about this computer either way.
+    if (!accounts) return { id, name, host, icon, harness, connected: inCloud, where: "Saved in Cloud",
+      detail: failed ? `Couldn’t check ${LOCAL_MACHINE_LOWER}` : `Checking ${LOCAL_MACHINE_LOWER}…` };
     // A check that failed is not a sign-out, so the row stays and says so.
     const known = accounts.filter(a => a.state !== "logged_out");
-    const inCloud = !!saved[id];
     const onHere = known.length > 0 || failed;
     const detail = failed || known.some(a => a.state === "unknown") ? "Couldn’t check this sign-in"
       : harness === "pi" ? known.map(a => a.label).join(", ")
@@ -78,22 +102,37 @@ export default function YourConnections({ read, cloud, keys, keysError, retryKey
     ...CONNECTION_AGENTS.map(h => {
       const agent = agents?.find(a => a.harness === h);
       return row(h, AGENT_NAMES[h], cloudProviders[h as "codex"].host, <AgentIcon harness={h} brand className="size-5" />,
-        agent?.accounts ?? [], h, !!agent?.error);
+        agents && (agent?.accounts ?? []), h, agents ? !!agent?.error : !!read.error);
     }),
-    row("github", "GitHub", "github.com", <GitHubIcon className="size-5" />, github.account ? [github.account] : []),
-    ...Object.entries(ACP).map(([id, { name, host }]) => ({
-      id, name, host, icon: <AgentIcon harness={id as Harness} brand className="size-5" />,
-      connected: acp.some(a => a.harness === id && a.enabled), detail: "", where: cloud ? `${LOCAL_MACHINE} only` : "",
-    })),
+    row("github", "GitHub", "github.com", <GitHubIcon className="size-5" />,
+      github.account === null ? null : github.account ? [github.account] : [], undefined, github.account === null && !!github.error),
+    ...Object.entries(ACP).map(([id, { name, host }]) => {
+      const agent = acp.find(a => a.harness === id);
+      return { id, name, host, icon: <AgentIcon harness={id as Harness} brand className="size-5" />, connected: !!agent?.enabled,
+        detail: agent && !agent.installed ? "Not installed" : "", where: cloud ? `${LOCAL_MACHINE} only` : "" };
+    }),
   ];
   const connected = signIns.filter(s => s.connected);
   const personal = state?.personal ?? [];
   const allowed = !!state?.allowPersonal;
   const pi = agents?.find(a => a.harness === "pi");
+  const holds = (provider: string) => !!pi?.accounts.some(a => a.provider === provider && a.state !== "logged_out");
+  const checking = agents === null && !read.error || github.account === null && !github.error || keys === null && !keysError;
   const close = () => { setView(undefined); void read.refresh(); };
   const back = () => setView("picker");
   // Without a workspace there is nowhere to keep a key but pi's own store.
   const offered = keys === undefined ? plans.filter(p => PI_PLANS[p.id]) : allowed ? undefined : [];
+
+  function saveHere(provider: string) {
+    const off = (note: string) => ({ on: false, note });
+    if (!agents) return off(read.error ? "Couldn’t check pi, which runs these models here." : "Checking pi…");
+    if (!pi?.installed) return off("Install pi to run these models here.");
+    // A pi that couldn't be read may hold a sign-in, so saving over it is asked for, never assumed.
+    const replaces = !!pi.error || holds(provider);
+    return { on: !replaces, note: replaces ? "Replaces any sign-in pi already has for this provider."
+      : "Also saves the key in pi, which runs these models here.",
+      save: (key: string) => invoke<void>("add_agent_account", { harness: "pi", provider, auth: "api_key", key }, LOCAL) };
+  }
 
   function drawer(view: View) {
     if (view === "picker") return <ProviderList signIns={signIns} chooseSignIn={signIn => setView({ signIn })}
@@ -103,7 +142,7 @@ export default function YourConnections({ read, cloud, keys, keysError, retryKey
     if ("signIn" in view) {
       const { id, name, icon, harness } = signIns.find(s => s.id === view.signIn)!;
       const agent = acp.find(a => a.harness === id);
-      return <Panel title={name} icon={icon} back={back}>
+      return <Panel title={name} icon={icon} back={view.managed ? undefined : back}>
         {id in ACP ? <AcpPanel agent={agent} close={close} />
           : harness ? <AccountList read={read} only={LOCAL} focusAgent={harness} /> : <GithubAccount github={github} />}
         {cloud && savesToCloud(id) && <section className="space-y-2">
@@ -116,20 +155,18 @@ export default function YourConnections({ read, cloud, keys, keysError, retryKey
     const { provider, initial } = view;
     const inPi = PI_PLANS[provider.id];
     if (!keys) return <Panel title={provider.name} icon={<ProviderIcon provider={provider.id} />} back={back}>
-      <p className="text-muted-foreground">pi runs these models on {LOCAL_MACHINE_LOWER}.</p>
+      <p className="text-muted-foreground">pi runs these models on {LOCAL_MACHINE_LOWER}.
+        {holds(inPi) && " A new key replaces the sign-in pi already has for this provider."}</p>
       <AccountList read={read} only={LOCAL} focusAgent="pi" provider={inPi} />
     </Panel>;
     return <Endpoint provider={provider} initial={initial} back={back} close={close} catalog={keys.catalog}
       check={draft => keys.check(draft, initial?.id)}
       save={draft => keys.change({ op: "save", scope: "personal", id: initial?.id, draft })}
-      saveHere={!inPi ? undefined : !pi?.installed ? null : {
-        replaces: pi.accounts.some(a => a.provider === inPi && a.state !== "logged_out"),
-        save: key => invoke("add_agent_account", { harness: "pi", provider: inPi, auth: "api_key", key }, LOCAL),
-      }} />;
+      saveHere={inPi ? saveHere(inPi) : undefined} />;
   }
 
   return <fieldset disabled={busy} className="min-w-0 text-ui wrap-anywhere">
-    <section className="settings-section" data-setting="Your connections">
+    <section className="settings-section" data-setting="Your connections" data-setting-rows={ROWS}>
       <header>
         <h2>Your connections</h2>
         <p className="text-muted-foreground">Accounts, coding plans and API keys your agents use.</p>
@@ -137,8 +174,8 @@ export default function YourConnections({ read, cloud, keys, keysError, retryKey
       {error && <p role="alert" className="px-4 text-destructive">{error}</p>}
       <div className="settings-card settings-rows">
         <div className="flex min-h-14 items-center justify-between gap-2">
-          {agents === null || keys === null && !keysError ? "Checking connections…" : connectionCount(connected.length + personal.length)}
-          <Button size="icon-sm" variant="ghost" aria-label="Add a connection" onClick={back}><Plus /></Button>
+          {checking ? "Checking connections…" : connectionCount(connected.length + personal.length + (versions?.anthropic ? 1 : 0))}
+          <Button size="icon-sm" variant="ghost" aria-label="Add a connection" ref={add} onClick={() => open("picker")}><Plus /></Button>
         </div>
         {connected.map(({ id, name, icon, harness, detail, where }) => {
           const on = !!harness && enabled.includes(harness);
@@ -148,7 +185,7 @@ export default function YourConnections({ read, cloud, keys, keysError, retryKey
               <p className="truncate font-medium">{name}</p>
               <p className="truncate text-muted-foreground">{[detail, where].filter(Boolean).join(" · ")}</p>
             </div>
-            <Button size="sm" variant="outline" aria-label={`Manage ${name}`} onClick={() => setView({ signIn: id })}>Manage</Button>
+            <Button size="sm" variant="outline" aria-label={`Manage ${name}`} onClick={() => open({ signIn: id, managed: true })}>Manage</Button>
             {harness && <Switch aria-label={`Show ${name} in the agent picker`} checked={on}
               disabled={on && enabled.length === 1} onCheckedChange={value => setAgentEnabled(harness, value)} />}
           </div>;
@@ -159,7 +196,7 @@ export default function YourConnections({ read, cloud, keys, keysError, retryKey
         </div>}
         {personal.map((connection, index) => <ConnectionRow key={connection.id} connection={connection}
           first={index === 0} last={index === personal.length - 1} run={run} editable={allowed} personal
-          edit={() => setView({ provider: providerOf(connection), initial: connection })} />)}
+          edit={() => open({ provider: providerOf(connection), initial: connection })} />)}
         {state && <SettingRow label="Spread usage across my subscriptions" id="spread-usage"
           description="Spread threads across your keys and plans for the same model. Each thread keeps the one it starts with.">
           <Switch id="spread-usage" disabled={!allowed} checked={allowed && state.spread}
@@ -175,11 +212,11 @@ export default function YourConnections({ read, cloud, keys, keysError, retryKey
   </fieldset>;
 }
 
-function Panel({ title, icon, back, children }: { title: string; icon: ReactNode; back: () => void; children: ReactNode }) {
+function Panel({ title, icon, back, children }: { title: string; icon: ReactNode; back?: () => void; children: ReactNode }) {
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   return <DialogContent className={frame}>
     <div className="flex items-center gap-2 px-5 py-4 pr-11">
-      <Button variant="ghost" size="icon-sm" className="-ml-2" aria-label="Back to connections" onClick={back}><ChevronLeft /></Button>
+      {back && <Button variant="ghost" size="icon-sm" className="-ml-2" aria-label="Back to connections" onClick={back}><ChevronLeft /></Button>}
       {icon}
       <DialogTitle className="truncate text-sm">{title}</DialogTitle>
       <DialogDescription className="sr-only">Connect {title} or change its sign-in.</DialogDescription>

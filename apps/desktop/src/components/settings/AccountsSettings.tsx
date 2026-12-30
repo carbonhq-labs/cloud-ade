@@ -616,20 +616,23 @@ export function AccountList({ read, only, focusAgent, provider, onFormOpen }: Li
   const [signingIn, setSigningIn] = useState<{
     harness: Harness;
     provider: string | null;
-    currentAuth: string | null;
+    /// Absent where the caller named the provider rather than a row, so what
+    /// is in use is looked up once the read lands.
+    currentAuth?: string | null;
     /// Whether this is redoing a credential already in place, decided by the
     /// row that opened the form rather than inferred inside it. Inferred from
     /// "the picked method is the one in use" it read false wherever the CLI
     /// reports no method at all — every fx row — so a reauthorize there
     /// announced itself as a fresh sign-in.
-    reauth: boolean;
-  } | null>(focusAgent && provider ? { harness: focusAgent, provider, currentAuth: null, reauth: false } : null);
+    reauth?: boolean;
+  } | null>(focusAgent && provider ? { harness: focusAgent, provider } : null);
   // Which row is asking "sign out?", as one id rather than a flag per row: one
   // press should leave one question on screen. `harness:provider`, since a
   // provider name alone repeats across harnesses.
   const [confirming, setConfirming] = useState<string | null>(null);
 
   const agent = agents?.find((a) => a.harness === signingIn?.harness && a.installed) ?? null;
+  const held = agent?.accounts.find((a) => a.provider === signingIn?.provider);
   const enabledAgents = useEnabledAgents(server);
   const formOpen = signingIn !== null;
   useEffect(() => {
@@ -714,8 +717,8 @@ export function AccountList({ read, only, focusAgent, provider, onFormOpen }: Li
           agent={agent}
           busy={busy}
           initialProvider={signingIn.provider}
-          currentAuth={signingIn.currentAuth}
-          reauth={signingIn.reauth}
+          currentAuth={signingIn.currentAuth === undefined ? authIdOf(held?.authType ?? null) : signingIn.currentAuth}
+          reauth={signingIn.reauth ?? held?.state === "logged_in"}
           cwd={askIn}
           server={server}
           onSubmit={addAccount}
@@ -890,9 +893,8 @@ export function GithubAccount({ github, server = LOCAL }: { github: ReturnType<t
 /// `gh` and a signed-out one for its life, and this row exists to notice a
 /// sign-in that just happened.
 ///
-/// ponytail: `get_integrations` folds a failed `gh api user` into "nobody", so
-/// a network blip reads as signed out. A command answering three states is the
-/// upgrade if that ever shows up.
+/// A `gh` that failed to answer reads as unknown, never as signed out. A server
+/// from before `githubError` still says nobody there.
 export function useGithub(server: ServerId) {
   // `false` is no `gh` there, `null` not read yet.
   const [account, setAccount] = useState<Account | false | null>(null);
@@ -913,8 +915,8 @@ export function useGithub(server: ServerId) {
         found && {
           provider: null,
           label: "github.com",
-          state: who ? "logged_in" : "logged_out",
-          detail: who?.userId ?? null,
+          state: who ? "logged_in" : view?.githubError ? "unknown" : "logged_out",
+          detail: who?.userId ?? view?.githubError ?? null,
           authType: null,
           canSignOut: false,
           canChangeMethod: false,

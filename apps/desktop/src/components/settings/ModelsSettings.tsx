@@ -55,6 +55,7 @@ function WorkspaceConnections({ workspace, read, cloud }: Pick<ComponentProps<ty
   const [details, list] = useState<Model[]>([]);
   const [error, fail] = useState("");
   const [generation, refresh] = useState(0);
+  const [saving, setSaving] = useState(false);
   const retry = () => refresh(n => n + 1);
   useEffect(() => {
     let live = true;
@@ -71,21 +72,23 @@ function WorkspaceConnections({ workspace, read, cloud }: Pick<ComponentProps<ty
   const keys = state && {
     state, catalog: details.map(m => m.id),
     change: async (action: Action) => {
+      setSaving(true);
       try {
         set(await configure<SavedModels>(workspace, { ...action, revision }));
         void loadOverview().catch(() => fail("Refresh to see your new model choices."));
       } catch (e) {
         if ((e as { status?: number }).status === 409) retry();
         throw e;
-      }
+      } finally { setSaving(false); }
     },
     check: async (draft: Draft, id?: string) =>
       (await configure<{ models: string[] }>(workspace, { op: "check", draft, id, revision })).models,
   };
-  return <>
+  // Both halves save against one revision, so a change to either holds the other.
+  return <fieldset disabled={saving} className="contents">
     <YourConnections read={read} cloud={cloud} keys={keys ?? null} keysError={error} retryKeys={retry} />
     {keys && <OrganizationModels {...keys} details={details} />}
-  </>;
+  </fieldset>;
 }
 
 function DefaultModel() {

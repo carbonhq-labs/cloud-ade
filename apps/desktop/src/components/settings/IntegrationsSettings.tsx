@@ -348,6 +348,7 @@ function GithubPage({ projects }: { projects: Project[] }) {
           account === null ? "Checking the GitHub CLI…"
             : account === false ? "Install the GitHub CLI to see pull requests, checks, and issues."
               : login ? `Signed in as ${login}. Carbon reads pull requests, checks, and issues as you.`
+                : account.state === "unknown" ? "Couldn’t check your GitHub sign-in."
                 : "Sign in with the GitHub CLI so Carbon can read pull requests, checks, and issues."
         }>
           {account === null ? <Spinner className="size-4 text-muted-foreground" />

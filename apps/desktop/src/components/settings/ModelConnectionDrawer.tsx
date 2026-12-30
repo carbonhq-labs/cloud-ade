@@ -102,7 +102,7 @@ export function ProviderList({ choose, signIns = NONE, chooseSignIn, offered = p
       {groups.map(({ title, items }) => <section key={title}>
         <h3 className="mb-2 font-medium">{title}</h3>
         <div className="grid gap-2 min-[540px]:grid-cols-2">
-          {items.map(({ id, name, host, icon, connected, pick }) => <button key={id} type="button" aria-label={name}
+          {items.map(({ id, name, host, icon, connected, pick }) => <button key={id} type="button" aria-label={connected ? `${name}, connected` : name}
             className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-xl border border-border bg-card p-3 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
             onClick={pick}>
             <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-hairline bg-background" aria-hidden>{icon}</span>
@@ -137,11 +137,12 @@ export default function ModelConnectionDrawer(props: Props) {
   </Dialog>;
 }
 
-/// `saveHere` also keeps the key on this computer, or is `null` where pi, which would hold it, is missing.
+/// `saveHere` also keeps the key on this computer, and carries no `save` where that can't be done now.
+/// `on` is its starting answer, which can arrive after the form opens.
 export function Endpoint({ provider, initial, back, close, check, save, saveHere, catalog }: Props & {
   provider: Provider;
   back: () => void;
-  saveHere?: { save: (key: string) => Promise<void>; replaces: boolean } | null;
+  saveHere?: { save?: (key: string) => Promise<void>; on: boolean; note: string };
 }) {
   const [name, setName] = useState(initial?.name ?? provider.name);
   const [baseUrl, setBaseUrl] = useState(initial?.baseUrl ?? (provider.base ? "https://" + provider.base : ""));
@@ -154,7 +155,10 @@ export function Endpoint({ provider, initial, back, close, check, save, saveHere
   const [busy, setBusy] = useState<"check" | "save">();
   const [error, setError] = useState("");
   const [checked, setChecked] = useState(false);
-  const [here, setHere] = useState(!!saveHere && !saveHere.replaces);
+  const [picked, setHere] = useState<boolean>();
+  // Cloud never hands a saved key back, so an edit can only save here a key typed again.
+  const retype = !!initial && !apiKey.trim();
+  const here = !!saveHere?.save && !retype && (picked ?? (!initial && saveHere.on));
   const base = baseUrl.trim().replace(/\/+$/, "");
   const keep = !!initial && base === initial.baseUrl;
   const path = provider.id === "openai" ? "responses" : provider.id === "anthropic" ? "messages" : "chat/completions";
@@ -185,6 +189,7 @@ export function Endpoint({ provider, initial, back, close, check, save, saveHere
     if (busy || (action === "save" ? !canSave : !canCheck)) return;
     setBusy(action);
     setError("");
+    let savedHere = false;
     const draft: Draft = { name: name.trim(), provider: provider.id, baseUrl: base, apiKey: apiKey.trim(), headers, models };
     try {
       if (action === "check") {
@@ -195,12 +200,18 @@ export function Endpoint({ provider, initial, back, close, check, save, saveHere
         setChecked(true);
       } else {
         // Here first: this can be repeated safely, where a second save adds a second connection.
-        if (here && saveHere && draft.apiKey) await saveHere.save(draft.apiKey);
+        if (here && saveHere?.save) {
+          await saveHere.save(draft.apiKey);
+          // pi now holds this key, which would turn the box off for a retry with a corrected one.
+          setHere(true);
+          savedHere = true;
+        }
         await save(draft);
         close();
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : typeof reason === "string" ? reason : "Couldn’t reach this provider.");
+      const why = reason instanceof Error ? reason.message : typeof reason === "string" ? reason : "Couldn’t reach this provider.";
+      setError(savedHere ? `Saved in pi, but not in Cloud. ${why}` : why);
     } finally { setBusy(undefined); }
   }
   function help() {
@@ -248,13 +259,12 @@ export function Endpoint({ provider, initial, back, close, check, save, saveHere
                   Get a key from {provider.name} <ArrowUpRight className="size-3" />
                 </button>}
               </div>
-              {saveHere !== undefined && <label className="flex items-start gap-2">
-                <input type="checkbox" className="mt-0.5" checked={here} disabled={!saveHere}
+              {saveHere && <label className="flex items-start gap-2">
+                <input type="checkbox" className="mt-0.5" checked={here} disabled={!saveHere.save || retype}
                   onChange={e => setHere(e.target.checked)} />
                 <span>Use on {LOCAL_MACHINE_LOWER} too
-                  <span className="block text-xs text-muted-foreground">{!saveHere ? "Install pi to run these models here."
-                    : saveHere.replaces ? "Replaces the sign-in pi already has for this provider."
-                    : "Also saves the key in pi, which runs these models here."}</span>
+                  <span className="block text-xs text-muted-foreground">{saveHere.save && retype
+                    ? "Paste the key again to use it here." : saveHere.note}</span>
                 </span>
               </label>}
               <div className="grid gap-2">Headers

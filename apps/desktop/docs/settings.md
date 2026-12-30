@@ -69,9 +69,11 @@ The cost, stated: a `.command` handed to `open` is run by **Terminal.app alone**
 
 - **`ModelsSettings` reads once, with `useAccounts`**, and hands that read to Your connections and to Local agents (`AccountList`). A second hook is a second child process per agent. `CONNECTION_AGENTS` is what Local agents leaves out.
 - **Only Codex, Claude and GitHub save to Cloud.** Every other sign-in reads "This Mac only", since Cloud has no store for it.
-- **A check that failed keeps its row** and says so. Dropped, it would read as signed out.
+- **A check that failed keeps its row** and says so. Dropped, it would read as signed out. A `gh` that could not answer arrives as `githubError`, apart from nobody being signed in. Before the first read lands, an account saved in Cloud says "Checking this Mac…", never "Cloud only".
 - **Antigravity and Devin are ACP agents, so connecting one is switching it on.** Carbon cannot ask who they are signed in as. They ask for their own sign-in on the first thread.
-- **Kimi Code and OpenCode Go run on this Mac through pi** (`PI_PLANS`). The key form saves the key in pi first and Cloud second: the first can be repeated, where a second Cloud save adds a second connection. Where pi already has that provider the box starts off, since saving replaces it. Without a workspace, pi is the only place for the key and those two are the only plans offered.
+- **Kimi Code and OpenCode Go run on this Mac through pi** (`PI_PLANS`). The key form saves the key in pi first and Cloud second: the first can be repeated, where a second Cloud save adds a second connection. Where pi already has that provider the box starts off, since saving replaces it. It starts off on an edit too, and stays disabled until the key is typed again, since Cloud never hands a saved key back. Without a workspace, pi is the only place for the key and those two are the only plans offered.
+- **Your connections and the organization's settings save against one `revision`**, so `WorkspaceConnections` disables both while either saves. Two at once and the second is refused with a 409.
+- **Search finds a provider that is not connected** through `data-setting-rows` on the section, since its own row does not exist yet.
 - **A mark with brand colours is drawn in them** ([ProviderLogo.tsx](../src/components/ProviderLogo.tsx)). A black mark needs a `-dark` file or a place in `BLACK`, or it vanishes in dark mode.
 
 ## MCP and Skills
