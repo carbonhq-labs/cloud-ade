@@ -24,6 +24,7 @@ pub mod message_edit;
 pub mod subscription_usage;
 pub mod agent_updates;
 pub mod analytics;
+mod product_metrics;
 pub mod apps;
 #[cfg(all(feature = "desktop", windows))]
 mod windows_window;
@@ -92,6 +93,8 @@ pub mod files;
 pub mod fonts;
 mod continuation;
 mod machine_usage;
+#[cfg(feature = "desktop")]
+mod resource_usage;
 pub mod git;
 pub mod github;
 #[path = "harness/harness.rs"]
@@ -146,6 +149,7 @@ mod session_import;
 #[cfg(feature = "desktop")]
 mod cloud;
 pub mod session;
+mod session_expiry;
 pub mod worktree_removal;
 pub mod worktree_setup;
 pub mod share;
@@ -160,9 +164,11 @@ pub mod skills;
 pub mod store;
 mod profile_usage;
 mod session_usage;
+mod request_usage;
 mod session_log;
 mod organization_activity;
 mod token_ledger;
+mod storage_usage;
 mod terminal;
 #[cfg(feature = "desktop")]
 mod terminal_client;
@@ -347,7 +353,7 @@ async fn send_msg(
 
     let canvas_target = canvas_prompt.as_ref().map(|canvas| serde_json::json!(&canvas.target).to_string());
     let prompt = canvas_prompt.as_ref().map_or(prompt, |canvas| canvas.text.as_str());
-    let mut outcome = manager()
+    let send = manager()
         .send_msg(
             session_id,
             prompt,
@@ -377,8 +383,8 @@ async fn send_msg(
             None,
             delivery,
             &sink,
-        )
-        .await?;
+        );
+    let mut outcome = product_metrics::composer(harness, send).await?;
     if let Some(canvas) = canvas_prompt {
         let target = canvas.target;
         let file = session_canvases::CanvasLink { project: target.project, folder: target.folder, name: target.canvas, archived: false };
@@ -561,21 +567,12 @@ async fn set_fx_provider(provider: String) -> Result<(), String> {
 }
 
 
-/// Reports a feature whose only chokepoint is in the frontend.
-///
-/// The backend reports its own — this exists for the handful, like the handoff
-/// row's buttons, where the thing being measured is a click handler and nothing
-/// in Rust can see it happen. Consent and the install id are still read inside
-/// [`analytics::track`], so a call from the webview cannot report anything a
-/// call from here would not.
-///
-/// Takes the feature as a `String` and does not validate it. The only caller is
-/// this app's own frontend, and a list of permitted names here would be a
-/// second copy of one the call sites already are. `target` is the one property
-/// it carries, and it is an enum so the webview can only ever send its two
-/// words — never a URL or a host.
+/// Browser targets are coarse tags so a URL never reaches analytics.
 #[cfg_attr(feature = "desktop", tauri::command)]
 fn track_feature(feature: String, target: Option<BrowserTarget>) {
+    if feature != "browser_open" {
+        return;
+    }
     let mut props = serde_json::json!({ "feature": feature });
     if let Some(target) = target {
         props["target"] = serde_json::json!(target);
@@ -592,22 +589,9 @@ enum BrowserTarget {
     Site,
 }
 
-/// Reports a render error the frontend's crash screen caught: React's error
-/// code and the component stack as `name@bundle:line:col` frames of our own
-/// bundle. The frontend already drops anything else; this keeps only frames
-/// spelled from that alphabet too, so no message text or path can reach the
-/// event whatever the caller sends (see [`analytics::error`]).
+/// Only frames from Carbon's bundle survive the analytics filter.
 #[cfg_attr(feature = "desktop", tauri::command)]
 fn track_render_error(code: Option<u32>, frames: Vec<String>) {
-    let frames: Vec<String> = frames
-        .into_iter()
-        .filter(|f| {
-            f.len() <= 120
-                && f.contains(".js:")
-                && f.chars().all(|c| c.is_ascii_alphanumeric() || "_$.@:-".contains(c))
-        })
-        .take(8)
-        .collect();
     analytics::error("render", serde_json::json!({ "react_code": code, "frames": frames }));
 }
 
@@ -1195,7 +1179,13 @@ pub fn run() {
             simulator::bridge::simulator_input,
             simulator::bridge::simulator_unwatch,
             app_activation::app_active,
+            analytics::analytics_preference,
+            analytics::set_analytics_level,
+            analytics::analytics_identity,
+            analytics::track_active_day,
             analytics::track_event,
+            track_render_error,
+            track_feature,
             window_fill::set_window_fill,
             refresh_rate::high_refresh_rate,
             refresh_rate::set_high_refresh_rate,

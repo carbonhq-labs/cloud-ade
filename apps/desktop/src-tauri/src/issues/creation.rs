@@ -15,7 +15,7 @@ static WRITING: LazyLock<Mutex<HashMap<String, Weak<Mutex<()>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Serializes one conversation or receipt without blocking unrelated sessions.
-pub(super) async fn writing(key: &str) -> tokio::sync::OwnedMutexGuard<()> {
+pub(crate) async fn writing(key: &str) -> tokio::sync::OwnedMutexGuard<()> {
     let lock = {
         let mut locks = WRITING.lock().await;
         locks.retain(|_, lock| lock.strong_count() > 0);

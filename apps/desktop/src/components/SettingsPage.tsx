@@ -11,6 +11,12 @@ import ProjectsSettings, { type ProjectActions } from "./settings/ProjectsSettin
 import AgentPreferences from "./settings/AgentPreferences";
 import ImportSettings from "./settings/ImportSettings";
 import ThreadsSettings from "./settings/ThreadsSettings";
+import PullRequestOutcomes from "./settings/usage/PullRequestOutcomes";
+import RequestUsage from "./settings/usage/RequestUsage";
+import ResourceSettings from "./settings/ResourceSettings";
+import StorageSettings from "./settings/StorageSettings";
+import SessionExpirySettings from "./settings/SessionExpirySettings";
+import TelemetrySettings from "./settings/TelemetrySettings";
 import BoardExperimentRow from "./settings/BoardExperimentRow";
 import { IntegrationHeading, IntegrationPage, IntegrationsList } from "./settings/IntegrationsSettings";
 import { InterfaceSettings, DesktopSettings } from "./settings/GeneralSettings";
@@ -293,6 +299,13 @@ export default function SettingsPage({
         workspaceUsage: split ? <OrganizationSettings section="workspaceUsage" /> : <WorkspaceSettings section="Usage" />,
         workspaceBilling: split ? <OrganizationSettings section="workspaceBilling" /> : <WorkspaceSettings section="Billing" />,
         agents: <AgentsSettings cwd={cwd} />,
+        requests: <><RequestUsage /><PullRequestOutcomes projects={projects} /></>,
+        resources: <ResourceSettings />,
+        dataPrivacy: <>
+          <TelemetrySettings />
+          <StorageSettings />
+          <SessionExpirySettings />
+        </>,
         mcp: <><McpSettings projects={projects} focus={focus?.tab === "mcp" ? focus : undefined} onFocused={onFocused} />
           <Unavailable title="Plugins" items={["Plugin marketplace"]} /></>,
         skills: <SkillsSettings focus={focus?.tab === "skills" ? focus : undefined} onFocused={onFocused} />,

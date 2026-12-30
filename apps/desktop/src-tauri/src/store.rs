@@ -192,6 +192,10 @@ pub struct SessionIndexItem {
     pub created: String,
     pub modified: String,
     pub archived: bool,
+    /// Absent on legacy rows. Creation and last activity can both predate settlement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub settled_at: Option<String>,
     pub pinned: bool,
     /// Left out of the sidebar and drawn only in its parent's crew — a review
     /// session nobody means to read on its own. `carbon new --hidden` sets it,
@@ -1008,16 +1012,26 @@ pub(crate) mod windows_files {
         file_identity(&file)
     }
 
+    /// Refuse to modify a log that also names a file outside Carbon.
+    pub(crate) fn single_link(file: &File) -> io::Result<bool> {
+        Ok(file_info(file)?.nNumberOfLinks == 1)
+    }
+
     /// Read the ID from the same handle that supplies the file bytes.
     pub(crate) fn file_identity(file: &File) -> io::Result<(u32, u64)> {
-        let mut info = BY_HANDLE_FILE_INFORMATION::default();
-        if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
+        let info = file_info(file)?;
         Ok((
             info.dwVolumeSerialNumber,
             (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
         ))
+    }
+
+    fn file_info(file: &File) -> io::Result<BY_HANDLE_FILE_INFORMATION> {
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(info)
     }
 
     #[cfg(test)]
@@ -1318,6 +1332,13 @@ pub(crate) fn worktree_parts(path: &str, innermost: bool) -> Option<(&str, &str)
 }
 
 impl SessionIndexItem {
+    fn set_archived(&mut self, archived: bool) {
+        if self.archived != archived {
+            self.archived = archived;
+            self.settled_at = archived.then(now_rfc3339);
+        }
+    }
+
     pub(crate) fn needs_checkout_setup(&self) -> bool {
         self.handoff_pending && self.thread_id.is_none()
     }
@@ -1401,6 +1422,7 @@ impl SessionIndexItem {
             created: now.clone(),
             modified: now,
             archived: false,
+            settled_at: None,
             pinned: false,
             hidden: false,
             aside: false,
@@ -1503,6 +1525,7 @@ impl SessionIndexItem {
             created: now.clone(),
             modified: now,
             archived: false,
+            settled_at: None,
             pinned: false,
             hidden: false,
             aside: false,
@@ -1905,7 +1928,7 @@ pub async fn detach_children(parent: &str) -> Result<Vec<String>> {
 /// Archives one session for the idle sweep. Apart from [`set_session_flags`],
 /// which counts what the reader pressed.
 pub(crate) async fn archive_idle(session_id: &str) -> Result<()> {
-    update_item(session_id, |item| item.archived = true).await.map(drop)
+    update_item(session_id, |item| item.set_archived(true)).await.map(drop)
 }
 
 /// Records that the reader has a session on screen, at most once an hour: idle
@@ -1929,7 +1952,7 @@ pub(crate) async fn mark_seen(session_id: &str) -> Result<()> {
 pub async fn archive_hidden_descendants(parent_id: &str, archived: bool) -> Result<Vec<String>> {
     let ids = hidden_descendants(parent_id).await?;
     for id in &ids {
-        update_item(id, |item| item.archived = archived).await?;
+        update_item(id, |item| item.set_archived(archived)).await?;
     }
     Ok(ids)
 }
@@ -1976,7 +1999,7 @@ pub async fn set_session_flags(
                     item.seen_at = Some(now_rfc3339());
                 }
             }
-            item.archived = v;
+            item.set_archived(v);
         }
         if let Some(v) = pinned {
             if item.pinned != v {
@@ -2079,21 +2102,34 @@ pub async fn unlink_session_issue(session_id: &str, key: &str) -> Result<Vec<Iss
 /// Index first: a log with no entry is invisible, an entry with no log reads
 /// back as a session with no events. Only one of those is a lie the UI shows.
 pub async fn delete_session(session_id: &str) -> Result<bool> {
-    let existed = {
-        let _guard = INDEX_LOCK.lock().await;
+    let existed = remove_session_if(session_id, |_| true).await?;
+    delete_session_log(session_id).await?;
+    if uuid::Uuid::parse_str(session_id).is_ok() {
+        crate::issues::drafting::delete_conversation(session_id).await.map_err(anyhow::Error::msg)?;
+    }
+    Ok(existed)
+}
 
-        let mut sessions = read_index().await?;
-        let before = sessions.len();
-        sessions.retain(|i| i.session_id != session_id);
+/// Check pins, settlement and family links in the same critical section as removal.
+pub(crate) async fn remove_session_if(
+    session_id: &str,
+    allow: impl FnOnce(&[SessionIndexItem]) -> bool,
+) -> Result<bool> {
+    let _guard = INDEX_LOCK.lock().await;
+    let mut sessions = read_index().await?;
+    if !allow(&sessions) {
+        return Ok(false);
+    }
+    let before = sessions.len();
+    sessions.retain(|i| i.session_id != session_id);
+    if sessions.len() == before {
+        return Ok(false);
+    }
+    write_session_index(sessions).await?;
+    Ok(true)
+}
 
-        if sessions.len() == before {
-            false
-        } else {
-            write_session_index(sessions).await?;
-            true
-        }
-    };
-
+pub(crate) async fn delete_session_log(session_id: &str) -> Result<()> {
     let path = get_session_path(session_id).await?;
     match fs::remove_file(&path).await {
         Ok(()) => {}
@@ -2101,10 +2137,7 @@ pub async fn delete_session(session_id: &str) -> Result<bool> {
         Err(e) => return Err(e).context("failed to delete session log"),
     }
 
-    if uuid::Uuid::parse_str(session_id).is_ok() {
-        crate::issues::drafting::delete_conversation(session_id).await.map_err(anyhow::Error::msg)?;
-    }
-    Ok(existed)
+    Ok(())
 }
 
 /// Sets one entry's status. Returns the entry as written, or `None` if the id
@@ -3318,21 +3351,10 @@ pub async fn record_parse_failure(
         raw: raw.to_string(),
     };
 
-    let path = get_home_app_dir().await?.join("parse_failures.jsonl");
+    let home = get_home_app_dir().await?;
     let line = format!("{}\n", serde_json::to_string(&failure)?);
-
     let _guard = FAILURES_LOCK.lock().await;
-
-    let mut file = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .await
-        .context("failed to open parse failure log")?;
-
-    file.write_all(line.as_bytes()).await?;
-
-    Ok(())
+    tokio::task::spawn_blocking(move || crate::storage_usage::append_failure(&home, &line)).await?
 }
 
 /// Reads the log's highest `seq` to continue its counter on resume.
@@ -4298,6 +4320,7 @@ mod tests {
             turn_id: None,
             subagent: None,
             payload,
+            prompt_info: None,
         };
 
         let mut events = vec![

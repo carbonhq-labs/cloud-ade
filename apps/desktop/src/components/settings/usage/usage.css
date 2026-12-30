@@ -1,4 +1,4 @@
-.settings-page[data-page="workspaceUsage"] {
+.settings-page[data-page="workspaceUsage"], .settings-page[data-page="requests"] {
   width: min(100% - 48px, 1008px);
   & .settings-heading { margin-bottom: 40px; }
   & [data-slot="button"] { border-radius: 6px; color: var(--muted-foreground); }

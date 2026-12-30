@@ -428,3 +428,20 @@ it("opens General at a new control and keeps Carbon input defaults", async () =>
   expect(host.querySelector('[data-setting="Pages at top"]')).toBeNull();
   expect(host.querySelector('[data-setting="Issue details position"]')).toBeTruthy();
 });
+
+it("opens the reports and privacy controls directly from settings search", async () => {
+  for (const [label, page] of [
+    ["Agent and model comparisons", "Requests"],
+    ["Tool reliability", "Requests"],
+    ["Pull request outcomes", "Requests"],
+    ["Resource usage", "Resources"],
+    ["Analytics", "Data & privacy"],
+    ["Storage usage", "Data & privacy"],
+    ["Session expiry", "Data & privacy"],
+  ]) {
+    await type(label);
+    await press("Enter");
+    expect(title()).toBe(page);
+    expect(document.activeElement?.getAttribute("data-setting")).toBe(label);
+  }
+});

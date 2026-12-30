@@ -312,6 +312,7 @@ pub(crate) async fn target_deleted(session_id: &str) -> Result<bool> {
 /// another process wrote is seen. Records land by rename, which moves it.
 #[derive(Default)]
 struct Inbox {
+    complete: bool,
     stamp: Option<store::FileStamp>,
     known: HashMap<OsString, DeliverySummary>,
     all: Arc<Vec<DeliverySummary>>,
@@ -338,6 +339,7 @@ impl Inbox {
         self.pending = Arc::new(all.iter().filter(|d| is_pending(d.state)).cloned().collect());
         self.all = Arc::new(all);
         self.known = found;
+        self.complete = whole;
         self.stamp = stamp.filter(|stamp| whole && stamp.settled());
         Ok(())
     }
@@ -384,8 +386,14 @@ fn list(
         };
         match serde_json::from_slice::<Record>(&bytes) {
             Ok(record) if record.version == 1 => { found.insert(name, record.summary); }
-            Ok(_) => eprintln!("[inbox record {}] unsupported inbox version; update Carbon", path.display()),
-            Err(error) => eprintln!("[inbox record {}] {error:#}", path.display()),
+            Ok(_) => {
+                whole = false;
+                eprintln!("[inbox record {}] unsupported inbox version; update Carbon", path.display());
+            }
+            Err(error) => {
+                whole = false;
+                eprintln!("[inbox record {}] {error:#}", path.display());
+            }
         }
     }
     Ok((found, whole))
@@ -524,6 +532,16 @@ pub(crate) async fn retry_failed(session_id: &str, message_id: &str) -> Result<D
     let mut dispatch = load(&root().await?, message_id).await?.context("delivery not found")?;
     if dispatch.session_id() != session_id { bail!("delivery belongs to another session"); }
     manager().retry_delivery(&mut dispatch).await
+}
+
+/// An unreadable message could belong to any session. Defer expiry until it can be checked.
+pub(crate) async fn expiry_deliveries() -> Result<Arc<Vec<DeliverySummary>>> {
+    let mut inbox = INBOX.lock().await;
+    inbox.refresh(&root().await?).await?;
+    if !inbox.complete {
+        bail!("Could not verify queued messages.");
+    }
+    Ok(inbox.all.clone())
 }
 
 /// Diagnostic reads include terminal failures without changing worker ownership.

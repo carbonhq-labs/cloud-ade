@@ -262,10 +262,7 @@ pub async fn run_desktop() -> Result<()> {
     // launchd appends stdout and stderr here for the life of the login, so
     // past 10MB it starts over. The fd launchd opened is `O_APPEND`, so the
     // next line lands at the start of the emptied file.
-    let log = home.join(SERVER_LOG);
-    if std::fs::metadata(&log).is_ok_and(|m| m.len() > 10 << 20) {
-        let _ = std::fs::OpenOptions::new().write(true).open(&log).and_then(|f| f.set_len(0));
-    }
+    crate::storage_usage::limit_server_log(&home);
 
     let (token, _) = mint_token().await?;
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.context("could not bind a local port")?;
@@ -552,6 +549,7 @@ async fn start_core(sink: Sink) -> Result<PathBuf> {
     crate::auto_continue::rearm(&sink).await;
     crate::worktree_setup::recover().await;
     crate::worktree_removal::recover().await;
+    crate::session_expiry::start(sink.clone());
     let page_sync_sink = sink.clone();
     tokio::spawn(async move {
         loop {
@@ -593,6 +591,11 @@ impl Hub {
     pub(crate) fn awaiting_input(&self, session: &str) -> bool {
         let asked = self.live.lock().unwrap_or_else(|e| e.into_inner()).asks.iter().any(|ask| ask["sessionId"] == session);
         asked || crate::secrets::awaiting_input(session)
+    }
+
+    pub(crate) fn has_session_work(&self, id: &str) -> bool {
+        let live = self.live.lock().unwrap_or_else(|e| e.into_inner());
+        live.running.contains(id) || live.tasks.contains_key(id) || live.queued.contains_key(id)
     }
 
     /// Records state before publishing under the same lock a subscriber takes.
@@ -860,6 +863,8 @@ fn judge_hello(raw: &str, token: &str) -> Option<String> {
 #[derive(Deserialize)]
 struct Call {
     id: Value,
+    #[serde(default, rename = "analyticsLevel")]
+    analytics_level: crate::settings::AnalyticsLevel,
     cmd: String,
     #[serde(default)]
     args: Value,
@@ -1036,20 +1041,22 @@ async fn upload(stream: TcpStream, token: &str) -> Result<()> {
         stream.write_all(refuse("413 Content Too Large").as_bytes()).await?;
         return Ok(());
     }
-    let Ok(path) = crate::attachments::upload_path(&name).await else {
+    let Some(name) = Path::new(&name).file_name().and_then(|n| n.to_str()) else {
         stream.write_all(refuse("400 Bad Request").as_bytes()).await?;
         return Ok(());
     };
 
-    let mut out = tokio::fs::File::create(&path).await?;
+    let home = store::get_home_app_dir().await?;
+    let Ok((upload, file)) = crate::storage_usage::Upload::start(&home) else {
+        stream.write_all(refuse("507 Insufficient Storage").as_bytes()).await?;
+        return Ok(());
+    };
+    let mut out = tokio::fs::File::from_std(file);
     let mut body = (&early[..]).chain(&mut stream).take(length);
-    // A dropped connection leaves no half a file behind to be named.
-    let written = tokio::io::copy(&mut body, &mut out).await.unwrap_or(0);
-    if written != length {
-        let _ = tokio::fs::remove_file(&path).await;
-        anyhow::bail!("upload ended at {written} of {length} bytes");
-    }
+    let written = tokio::io::copy(&mut body, &mut out).await?;
+    anyhow::ensure!(written == length, "upload ended at {written} of {length} bytes");
     out.flush().await?;
+    let path = upload.finish(&home, name)?;
 
     let path = path.to_string_lossy();
     let reply = format!(
@@ -1394,6 +1401,10 @@ async fn connection(
                 continue;
             }
         };
+        if call.cmd == "request_usage" && !hosts {
+            replies.reply(call.id.clone(), json!({"id": call.id, "err": "Request details are only available on the local desktop."}));
+            continue;
+        }
         if call.cmd == "board_session" && host().as_ref().is_some_and(|h| h.connection == connection) {
             let result = crate::board::backend::organization::select(call.args);
             let response = match result {
@@ -1436,7 +1447,15 @@ async fn connection(
         let watch = (call.cmd == "watch_docs").then(|| canvas_watch.clone());
         tokio::spawn(crate::analytics::CLIENT_COUNTS.scope(counts, async move {
             let _permit = permit;
-            let reply = match dispatch(&call.cmd, call.args, sink, watch, figma_credentials).await {
+            #[cfg(feature = "desktop")]
+            if call.cmd == "resource_usage" && host().as_ref().is_some_and(|h| h.connection == connection) {
+                let reset = call.args.get("reset").and_then(Value::as_bool).unwrap_or(false);
+                let reading = crate::resource_usage::sample(reset).await;
+                replies.reply(call.id.clone(), json!({ "id": call.id, "ok": reading }));
+                return;
+            }
+            let request = dispatch(&call.cmd, call.args, sink, watch, figma_credentials);
+            let reply = match crate::analytics::CLIENT_LEVEL.scope(call.analytics_level, request).await {
                 Ok(ok) => json!({ "id": call.id, "ok": ok }),
                 Err(err) => json!({ "id": call.id, "err": err }),
             };
@@ -1712,6 +1731,9 @@ async fn dispatch_core(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<
         has_worktree_setup(cwd: String) => crate::worktree_setup::has_setup(&cwd).await.map_err(crate::Fail::from);
         rerun_worktree_setup(session_id: String) => crate::rerun_worktree_setup(&session_id).await;
         delete_session(session_id: String) => crate::delete_session(&session_id).await;
+        session_expiry() => crate::session_expiry::read().await.map_err(crate::Fail::from);
+        preview_session_expiry(days: u32) => crate::session_expiry::preview(days).await.map_err(crate::Fail::from);
+        set_session_expiry(days: u32) => crate::session_expiry::save(days).await.map_err(crate::Fail::from);
         machine_usage() => ok(crate::machine_usage::sample().await);
         continuation_target(cwd: String) => crate::continuation::target(&cwd).await.map_err(crate::Fail::from);
         capture_continuation(session_id: String, target: String) => crate::continuation::capture(&session_id, &target).await.map_err(crate::Fail::from);
@@ -1744,8 +1766,11 @@ async fn dispatch_core(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<
         list_session_index_items(archived: bool) => store::list_session_index_items(archived).await;
         profile_usage() => crate::profile_usage::profile_usage().await;
         session_usage(since: i64, after: Option<String>) => crate::session_usage::session_usage(since, after).await;
+        request_usage(since: i64) => crate::request_usage::request_usage(since).await;
         local_activity() => crate::organization_activity::local_activity().await;
         activity_pulls(repo: String) => crate::organization_activity::activity_pulls(repo).await;
+        storage_usage() => crate::storage_usage::storage_usage().await;
+        cleanup_storage(preview: String, confirmed: bool) => crate::storage_usage::cleanup_storage(preview, confirmed).await;
         token_activity() => crate::token_ledger::token_activity().await;
         outside_usage(since: i64) => crate::token_ledger::outside_usage(since).await;
         agent_records_reading() => crate::token_ledger::agent_records_reading().await;
@@ -1825,6 +1850,7 @@ async fn dispatch_core(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<
         update_project(path: String, name: String, icon: Option<String>, color: Option<String>, folders: Vec<String>, replace_appearance: Option<bool>) => crate::projects::update_project(&path, name, icon, color, folders, replace_appearance).await;
         set_project_appearance(path: String, icon: Option<String>, color: Option<String>) => crate::projects::set_project_appearance(&path, icon, color).await;
         set_project_pinned(path: String, pinned: bool) => crate::projects::set_project_pinned(&path, pinned).await;
+        analytics_preference() => crate::analytics::analytics_preference().await;
         analytics_identity() => ok(crate::analytics::analytics_identity().await);
         track_feature(feature: String, target: Option<crate::BrowserTarget>) => ok(crate::track_feature(feature, target));
         track_render_error(code: Option<u32>, frames: Vec<String>) => ok(crate::track_render_error(code, frames));
@@ -2583,6 +2609,8 @@ mod tests {
         let sink = Sink::new(|_, _| {});
         let err = dispatch("browser_open", Value::Null, sink.clone(), None, false).await.unwrap_err();
         assert_eq!(err, json!("unknown command browser_open"));
+        let err = dispatch("resource_usage", Value::Null, sink.clone(), None, false).await.unwrap_err();
+        assert_eq!(err, json!("unknown command resource_usage"));
         let err = dispatch("stop_task", json!({ "sessionId": 1 }), sink, None, false).await.unwrap_err();
         assert!(err.as_str().unwrap().starts_with("invalid arguments to stop_task"));
     }

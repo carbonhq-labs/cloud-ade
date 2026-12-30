@@ -25,7 +25,7 @@ The folder is readable by your user alone. Connecting another device lets it rea
 | `attachments/pages/<page-id>/` | A Page's attachments and their metadata. These survive session and worktree deletion. |
 | `drafts.json` | Tasks you saved with `⌘S` and have not started. |
 | `projects.json` | Attached projects, and which one was last selected. |
-| `settings.json` | The analytics install id, your dictation model and microphone, the Linear account name, and whether Remote access is on. |
+| `settings.json` | The analytics level and install id, your dictation model and microphone, the Linear account name, and whether Remote access is on. |
 | `credentials.json` | Your Linear API key and the tokens for servers you added by address. Readable by your user alone (`0600`). |
 | `servers.json` | The remote servers in Settings → Servers: name, address, channel. Tokens are in `credentials.json`, not here. |
 | `models/` | Dictation models you downloaded in Settings → Transcription. |
@@ -42,6 +42,7 @@ The folder is readable by your user alone. Connecting another device lets it rea
 | `opentunnel/`, `tunnel-url` | The identity behind your Remote access and share addresses, and the current address. Deleting `opentunnel/` gives you new addresses. |
 | `serve-token` | This server's token, used by the app and devices connecting by address (`0600`). |
 | `serve-port`, `serve.lock`, `carbon.sock` | The running server's port, its lock, and the socket the `carbon` command talks to. |
+| `session-expiry.json` | The automatic deletion age on this server. Missing or zero means disabled. |
 | `server.log` | The background server's log. See [Troubleshooting](/reference/troubleshooting). |
 | `parse_failures.jsonl` | Lines from an agent CLI that Carbon could not read, with the raw line. Safe to delete. |
 | `secret-handoffs/` | Temporary files for one-use secret requests. Carbon removes them after use and clears crash leftovers when the server starts. A file you explicitly keep is written in the project instead. |
@@ -57,6 +58,22 @@ Outside `~/.carbon`, Carbon also writes:
 ### Development builds
 
 A development build uses `~/.carbon-dev`. A build compiled in a worktree uses `~/.carbon-worktrees/<name>` for its sessions, Pages, drafts and server. These worktree builds share projects, settings and credentials from `~/.carbon-dev`. Their browser profiles are separate from the release app's.
+
+## Local reports
+
+**Settings → Requests** reads recent Carbon logs on this device, including settled sessions. Compare completion rates, durations, tokens and estimated API value by agent or model. The rate divides completed requests by all completed, failed and stopped requests. An intervention means you steered or stopped a request. Queue time and answered permission waits are shown separately when recorded. Older logs can lack delivery or model details. Crew threads count separately. A plus sign marks a partial estimate. Provider invoices and subscriptions can differ.
+
+The report reads up to 256 recent sessions, 128 MiB of logs and 150,000 lines. It reports skipped and unreadable data. **Check GitHub** uses the signed-in GitHub CLI to retrieve pull request metadata for the chosen repository. The comparison uses unique worktree branch matches and the last recorded agent and model. Branch matches cannot prove authorship.
+
+**Settings → Resources** samples CPU, RAM and disk activity on demand. Up to 30 readings stay in memory while the panel is open. Missing counters appear as unavailable. These readings stay local.
+
+## Storage and automatic deletion
+
+**Settings → Data & privacy** lists storage by category and the five largest sessions. Cleanup previews the parse log and interrupted uploads and checks the preview again before removal. Completed uploads, recordings and sessions stay. The parse log stops accepting entries at 10 MiB. The Mac background server resets an oversized server log at startup. Up to 64 uploads can be pending at once.
+
+**Session expiry** is off by default. Choose 1 to 3,650 days and review the preview before enabling it. The server checks hourly, beginning about five minutes after startup. A settled session must have a recorded settlement date and no recent activity. Carbon skips protected work such as pinned sessions, drafts, crews, worktrees, sessions with media and checkouts with uncommitted or unverified changes. Older sessions without a settlement date stay. Turn expiry off to stop future deletions.
+
+Expiry permanently removes eligible sessions and their logs. Project files, provider histories and retained usage totals stay. The analytics switch operates independently.
 
 ## What goes when you delete a session
 
@@ -74,7 +91,7 @@ Its dates, models and token counts stay in `deleted-usage.jsonl`, and Settings �
 
 It does not remove the agent's own record of the conversation. Claude Code, Codex, fx, Mistral Vibe and Grok Build keep their own transcripts in their own folders (below). A pushed branch and any pull request stay on GitHub.
 
-**Settling** a session is not deleting it. Settle stops it and removes its iOS simulator and its own browser profile, if it had one. Sign-ins in the Mac app's browser are shared by every session, so they stay. The transcript, attachments and worktree stay until you delete the worktree or the session. See [Sessions](/using-carbon/sessions).
+**Settling** a session is not deleting it. Settle stops it and removes its iOS simulator and its own browser profile, if it had one. Sign-ins in the Mac app's browser are shared by every session, so they stay. The transcript stays until deletion, including any expiry you enable. Settling alone keeps attachments and the worktree. See [Sessions](/using-carbon/sessions).
 
 Pages belong to Spaces, independently of a session or worktree. Deleting a session does not delete its linked Pages or their attachments. Moving a Page to Trash keeps its content and history; it does not delete a linked document in Linear.
 
@@ -91,7 +108,7 @@ Before changing these variables, use Quit → **Quit completely** so the existin
 | Variable | Read by | What it does |
 |---|---|---|
 | `CARBON_HOME` | App, server, `carbon` | Uses another folder instead of `~/.carbon`, with its own server data, settings and socket. Only one server can own a home; a second is refused. In a release Mac app, embedded browser profiles and its Chromium framework stay under `~/.carbon`; headless browser data follows the chosen home. |
-| `CARBON_NO_ANALYTICS` | App, server | Turns analytics off for that run, and is the only way to. Any value counts, even `0`. See [Privacy](/reference/privacy). |
+| `CARBON_NO_ANALYTICS` | App, server | Forces analytics off for that run, overriding Settings. Any value counts, even `0`. See [Privacy](/reference/privacy). |
 | `CARBON_ENDPOINT` | `carbon` | Which Carbon the CLI talks to: a socket path. Carbon sets it for every agent it runs, so an agent's `carbon` calls reach the right app. |
 | `CARBON_SESSION_ID` | `carbon` | The session the CLI acts for. Carbon sets it for every agent it runs. |
 | `CARBON_CHANNEL` | `install.sh` | `stable` (default) or `beta`. Which releases the installer picks. |
@@ -123,7 +140,7 @@ See [Accounts](/settings/accounts).
 
 ## Limits
 
-- Nothing cleans up `parse_failures.jsonl`; it grows until you delete it.
+- An existing large parse log stays until you clear it in Data & privacy.
 - A dictation model removed from Carbon's list in a later version stays in `models/` with no button to delete it. Delete the file by hand.
 - If removing a worktree fails while deleting its session, the folder stays behind. Remove it with `git worktree remove <path>` in the project.
 - A copy of `~/.carbon` does not include project files, all agent history or interface preferences. See [Back up and restore](/reference/backups).

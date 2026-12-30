@@ -58,6 +58,7 @@ export function trackRenderError(error: unknown, componentStack: string) {
   // boundary's catch: a throw here would take the Reload screen down too.
   const message = String((error as { message?: unknown } | null)?.message ?? "");
   const code = /Minified React error #(\d+)/.exec(message)?.[1];
+  if (isWebClient()) return sendFromWebClient("error", { react_code: code ? Number(code) : null });
   const frames = componentStack
     .split("\n")
     .map((line) => /^\s*at (\S+) \(tauri:\/\/localhost\/assets\/([\w.-]+\.js):(\d+):(\d+)\)$/.exec(line))

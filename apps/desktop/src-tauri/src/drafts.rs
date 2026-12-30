@@ -20,7 +20,7 @@ use crate::{
 /// the trap the index's own enums keep falling in. [`StoredDraft`] is the shape
 /// for the places that have to read the picks; it matches `Draft` in
 /// `useDrafts.ts` field for field.
-static DRAFTS_LOCK: Mutex<()> = Mutex::const_new(());
+pub(crate) static DRAFTS_LOCK: Mutex<()> = Mutex::const_new(());
 
 /// Ids removed this run. An autosave already queued when the CLI removes or
 /// starts its draft would otherwise write it straight back; no caller ever

@@ -26,19 +26,30 @@ use crate::{
 /// would drop the other's field — same bargain `projects.json` makes.
 static SETTINGS_LOCK: Mutex<()> = Mutex::const_new(());
 
+/// Ordered from least to most restrictive so the stricter preference wins.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "events.ts")]
+#[serde(rename_all = "lowercase")]
+pub enum AnalyticsLevel {
+    #[default]
+    Full,
+    Minimal,
+    #[serde(other)]
+    Off,
+}
+
 /// What is on disk.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "events.ts")]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
-    /// The old in-app analytics switch, **read by nothing**: Settings offers no
-    /// opt-out any more, so a stored `false` is ignored and `CARBON_NO_ANALYTICS`
-    /// is the only way off. Kept so an older build sharing `~/.carbon` still finds
-    /// the field it reads, and so a rewrite here carries its value through.
+    /// A legacy opt-out still takes precedence over the default level.
     #[serde(default = "enabled_by_default")]
     pub analytics_enabled: bool,
+    #[serde(default)]
+    pub analytics_level: AnalyticsLevel,
     /// A random id for this install, or `None` where nothing has ever been
-    /// reported from it. Minted lazily by [`ensure_install_id`] on the first
+    /// reported from it. Minted lazily by [`analytics_identity`] on the first
     /// event.
     #[serde(default)]
     pub install_id: Option<String>,
@@ -271,6 +282,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             analytics_enabled: enabled_by_default(),
+            analytics_level: AnalyticsLevel::Full,
             install_id: None,
             linear_account: None,
             transcription: TranscriptionSettings::default(),
@@ -335,7 +347,7 @@ pub async fn update(edit: impl FnOnce(&mut AppSettings)) -> Result<AppSettings> 
         Ok(settings) => settings,
         Err(e) if is_malformed(&e) => {
             eprintln!("[settings read err] {e:#}");
-            AppSettings::default()
+            AppSettings { analytics_enabled: false, ..AppSettings::default() }
         }
         Err(e) => return Err(e),
     };
@@ -346,38 +358,42 @@ pub async fn update(edit: impl FnOnce(&mut AppSettings)) -> Result<AppSettings> 
     Ok(settings)
 }
 
-/// This install's id, minted and persisted on first use.
-///
-/// Every install gets one, a stored `analytics_enabled: false` included: the
-/// only opt-out is `CARBON_NO_ANALYTICS`, which [`crate::analytics`] checks before
-/// asking. Minting goes through [`update`], so a malformed file is recovered
-/// rather than silencing analytics for good, and an unreadable one is left
-/// untouched.
-///
-/// **A failed write answers `None`**: nothing caches this, so an id that did not
-/// reach disk would be re-minted on the very next event and every event would
-/// arrive as a different person. No events beats a fabricated population.
-pub async fn ensure_install_id() -> Option<String> {
-    // The common case, without the lock. Ids are never cleared, so a read that
-    // finds one is right however stale; one that finds none re-checks under it.
-    if let Some(id) = read().await.install_id {
-        return Some(id);
+impl AppSettings {
+    pub(crate) fn reporting_level(&self) -> AnalyticsLevel {
+        if self.analytics_enabled { self.analytics_level } else { AnalyticsLevel::Off }
     }
 
-    let minted = update(|settings| {
-        settings
-            .install_id
-            .get_or_insert_with(|| Uuid::new_v4().to_string());
-    })
-    .await;
-
-    match minted {
-        Ok(settings) => settings.install_id,
-        Err(e) => {
-            eprintln!("[settings write err] install id not persisted: {e:#}");
-            None
-        }
+    #[cfg(any(feature = "desktop", test))]
+    pub(crate) fn set_reporting_level(&mut self, level: AnalyticsLevel) {
+        self.analytics_enabled = level != AnalyticsLevel::Off;
+        self.analytics_level = level;
     }
+}
+
+/// A failed read must never turn a saved opt-out into the default.
+pub(crate) async fn analytics_settings() -> Result<AppSettings> {
+    read_from(&config_dir().await?).await
+}
+
+/// Recheck permission under the write lock in case an opt-out raced the first event.
+pub(crate) async fn analytics_identity(limit: AnalyticsLevel) -> Option<(AnalyticsLevel, String)> {
+    let mut settings = analytics_settings().await.ok()?;
+    if settings.reporting_level() > limit {
+        return None;
+    }
+    if settings.install_id.is_none() {
+        settings = update(|s| {
+            if s.reporting_level() <= limit {
+                s.install_id.get_or_insert_with(|| Uuid::new_v4().to_string());
+            }
+        }).await.ok()?;
+    }
+    let level = settings.reporting_level();
+    let id = settings.install_id?;
+    if level > limit || Uuid::parse_str(&id).is_err() {
+        return None;
+    }
+    Some((level, id))
 }
 
 /// Rewrites the file whole, landing via write-temp + `rename` like the session
@@ -440,10 +456,83 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn reporting_defaults_to_full_and_respects_legacy_opt_outs() {
+        use AnalyticsLevel::*;
+        let dir = tempdir();
+        assert_eq!(read_from(&dir).await.unwrap().reporting_level(), Full);
+        for (saved, expected) in [
+            (r#"{"analyticsEnabled":true}"#, Full),
+            (r#"{"analyticsEnabled":false}"#, Off),
+            (r#"{"analyticsEnabled":false,"analyticsLevel":"full"}"#, Off),
+            (r#"{"analyticsLevel":"minimal"}"#, Minimal),
+            (r#"{"analyticsLevel":"future"}"#, Off),
+        ] {
+            std::fs::write(path_in(&dir), saved).unwrap();
+            assert_eq!(read_from(&dir).await.unwrap().reporting_level(), expected);
+        }
+        let mut settings = read_from(&dir).await.unwrap();
+        for level in [Off, Minimal, Full] {
+            settings.set_reporting_level(level);
+            write_to(&dir, &settings).await.unwrap();
+            let saved = read_from(&dir).await.unwrap();
+            assert_eq!(saved.reporting_level(), level);
+            assert_eq!(saved.analytics_enabled, level != Off);
+            assert_eq!(saved.install_id, None);
+        }
+    }
+
+    #[tokio::test]
+    async fn live_analytics_preference() {
+        use AnalyticsLevel::*;
+        const PROBE: &str = "CARBON_TEST_ANALYTICS_HOME";
+        if let Some(home) = std::env::var_os(PROBE) {
+            assert_eq!(config_dir().await.unwrap(), PathBuf::from(home));
+            if std::env::var_os("CARBON_NO_ANALYTICS").is_some() {
+                let preference = crate::analytics::analytics_preference().await.unwrap();
+                assert_eq!(serde_json::to_value(preference).unwrap(), serde_json::json!({
+                    "level": "off", "locked": true
+                }));
+                assert!(crate::analytics::analytics_identity().await.is_none());
+                return;
+            }
+
+            let path = path_in(&config_dir().await.unwrap());
+            std::fs::write(&path, r#"{"analyticsEnabled":false}"#).unwrap();
+            assert!(analytics_identity(Minimal).await.is_none());
+            assert!(read().await.install_id.is_none());
+            update(|s| s.set_reporting_level(Minimal)).await.unwrap();
+            assert!(analytics_identity(Full).await.is_none());
+            let (level, id) = analytics_identity(Minimal).await.unwrap();
+            assert_eq!(level, Minimal);
+            update(|s| s.set_reporting_level(Full)).await.unwrap();
+            assert_eq!(analytics_identity(Full).await, Some((Full, id)));
+            update(|s| s.set_reporting_level(Off)).await.unwrap();
+            assert!(analytics_identity(Minimal).await.is_none());
+            std::fs::write(&path, "{").unwrap();
+            assert!(analytics_identity(Minimal).await.is_none());
+            return;
+        }
+
+        // CARBON_HOME is cached process-wide, so each probe needs a fresh process.
+        for locked in [true, false] {
+            let dir = tempdir();
+            let mut probe = std::process::Command::new(std::env::current_exe().unwrap());
+            probe.args(["--exact", "settings::tests::live_analytics_preference"])
+                .env(PROBE, &dir).env("CARBON_HOME", &dir).env_remove("CARBON_NO_ANALYTICS");
+            if locked {
+                probe.env("CARBON_NO_ANALYTICS", "1");
+            }
+            assert!(probe.status().unwrap().success());
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[tokio::test]
     async fn round_trips() {
         let dir = tempdir();
         let off = AppSettings {
             analytics_enabled: false,
+            analytics_level: AnalyticsLevel::Off,
             pages_enabled: false,
             install_id: Some("2f1c…".into()),
             linear_account: None,
