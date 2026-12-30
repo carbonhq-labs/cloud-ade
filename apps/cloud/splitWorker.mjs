@@ -173,7 +173,7 @@ async function runWorker(config, connect, renewLogin) {
         return w;
       },
     };
-    const models = await connections(store, authSecret, renewLogin);
+    const models = await connections(store, authSecret, renewLogin, config.agentLogins ?? []);
     if (hosted && !driver.simulated) models.gateway = modelGateway(guarded, authSecret);
     const recipe = recipes(guarded, models, authSecret, driver.github);
     const builds = setupBuilds(guarded, driver, recipe, false);

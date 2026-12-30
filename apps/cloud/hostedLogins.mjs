@@ -94,6 +94,12 @@ export function readLogin(connection, value) {
   return Object.hasOwn(readers, connection) ? readers[connection](value) : null;
 }
 
+/** Whether what pi has on Cloud covers this model, whose id starts with its provider's. */
+export function piServes(connection, value, model) {
+  const provider = model.split("/")[0];
+  return connection === "grok_subscription" ? provider === "xai" : Object.hasOwn(parse(value) ?? {}, provider);
+}
+
 export function enabledLogins(value = "") {
   const names = value.split(",").filter(Boolean);
   requireThat(names.every(name => optionalLogins.includes(name)), "Unknown agent sign-in.", 503);

@@ -167,6 +167,7 @@ async function settled(read: () => Promise<Receipt>, each?: (receipt: Receipt) =
 
 function refusal({ status }: Receipt, fallback: string) {
   return new Error(status === 402 || status === 403 ? "Cloud refused this. Check your plan and connections in Settings." :
+    status === 424 ? "Cloud has no key for this model. Add one in pi and save it again in Settings → Models, or pick another model." :
     status === 408 ? "Claude couldn’t be connected on the Cloud machine. Try again." :
     status === 429 ? "All your Cloud machines are busy. Try again shortly." : fallback);
 }

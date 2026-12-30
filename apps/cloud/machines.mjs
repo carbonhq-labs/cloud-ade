@@ -1,5 +1,5 @@
 import { agentFor, routeProvider } from "./modelSettings.mjs";
-import { personalAgent } from "./hostedLogins.mjs";
+import { personalAgent, piServes } from "./hostedLogins.mjs";
 import { saveLabels } from "./tasks.mjs";
 import { randomUUID } from "node:crypto";
 import { cut, field, requireThat, sizes, Refusal } from "./plans.mjs";
@@ -39,8 +39,8 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
     return m;
   }
   async function connected(m, review) {
-    // Reading a renewed sign-in can call its provider, which must never happen inside a transaction.
-    return personalAgent(m.harness, m.modelProvider)
+    // Reading this one can call its provider, which must never happen inside a transaction.
+    return m.modelProvider === "grok_subscription"
       ? (await models.versions(m.creator))[m.modelProvider] : modelAccess(m, review);
   }
   function modelAccess(m, review = m.kind === "review") {
@@ -265,8 +265,12 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
         "Subscription tasks must stay private.", 403);
       requireThat(m.kind !== "review", "Review machines are disposable.", 409);
       requireThat(m.state === "stopped" && !busy.has(id), "Machine already started.", 409);
-      if (driver.requiresModel) requireThat(await connected(m, review), review ? "Carbon's review model is unavailable on this server."
+      const model = !driver.requiresModel || await connected(m, review);
+      requireThat(model, review ? "Carbon's review model is unavailable on this server."
         : "The owner must connect this provider in Connections.", review ? 503 : 409);
+      if (driver.requiresModel && fresh && data.model && m.harness === "pi" && personalAgent(m.harness, m.modelProvider)) {
+        requireThat(piServes(m.modelProvider, model, data.model), "No saved key or sign-in serves this model.", 424);
+      }
       if (fresh && m.kind === "task") {
         m.prompt = data.name.trim();
         const shared = !review && await sharedInstructions(store, w.id, projectRow?.id);

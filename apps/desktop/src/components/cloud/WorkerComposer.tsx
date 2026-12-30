@@ -161,7 +161,9 @@ function OwnerComposer({ overview, workspace, machine, disabled, working, atom, 
     !machine && !atom && project?.audience === "private" && project.creator === overview.user.id ? project.repo : undefined, connection?.harness);
   const claude = selectedAgent === "claude_subscription";
   const signIn = signIns.find(s => s.agent === selectedAgent);
-  const model = route?.pin ?? signIn?.version ?? (selectedAgent === "claude_code" ? overview.versions.anthropic : undefined);
+  // A machine made on a sign-in that is gone never falls back to a key, which bills somewhere else.
+  const onKey = selectedAgent === "claude_code" && (machine?.modelProvider ?? "anthropic") === "anthropic";
+  const model = route?.pin ?? signIn?.version ?? (onKey ? overview.versions.anthropic : undefined);
   const resume = hosted && machine?.kind === "atom" && machine.state === "stopped";
   const action = machine ? "reply" : "create";
 

@@ -223,8 +223,10 @@ it("never calls an account Cloud only before this computer has answered", async 
 });
 
 it("offers a Cloud sign-in only for the agents this service runs", async () => {
-  const cloud = (agentLogins?: string[]) => ({ workspace: "one", overview: { user: { id: "sam" }, versions: { devin: "v1", pi_keys: "v1" }, agentLogins } as unknown as Overview });
-  await render({ cloud: cloud() });
+  const cloud = (agentLogins?: string[], versions: object = { devin: "v1", pi_keys: "v1" }) => ({ workspace: "one", overview: { user: { id: "sam" }, versions, agentLogins } as unknown as Overview });
+  await render({ cloud: cloud([]) });
+  expect(row("Devin")?.textContent).toContain("Cloud only");
+  await render({ cloud: cloud(undefined, {}) });
   expect(row("Devin")).toBeNull();
   expect(row("pi")?.textContent).toContain("only");
   await render({ cloud: cloud(["devin", "pi_keys"]) });

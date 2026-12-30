@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import CloudClaudeSetup from "@/components/settings/CloudClaudeSetup";
 import CommandChip from "@/components/settings/CommandChip";
-import { acpSignIns, agentLogins, cloudAccountState, cloudAgentName, cloudProviders, providerIds, takesAgentLogin, type AcpSignIn, type CloudProvider } from "@/lib/cloudAccounts";
+import { acpSignIns, agentLogins, cloudAccountState, cloudAgentName, cloudProviders, providerIds, savedSignIns, takesAgentLogin, type AcpSignIn, type CloudProvider } from "@/lib/cloudAccounts";
 import { invoke, LOCAL } from "@/lib/transport";
 import { loadOverview, nativeMac, type Overview } from "@/lib/workspaceCloud";
 import type { AcpAgent, AcpAgentCatalog, AgentAccounts } from "@/types/events";
@@ -203,7 +203,7 @@ export function HostedLogins({ overview, workspace, done, initial }: Props & { d
     </div>
     {!initial && !agents && !error && <p role="status">Checking installed agents…</p>}
     {!initial && onMac.length > 0 && <p className="text-muted-foreground">Use each agent’s own sign-in for {onMac.join(", ")}. These ACP agents stay on your Mac.</p>}
-    {!initial && !versions.chatgpt && !versions.claude_subscription && !versions.anthropic && <p className="text-muted-foreground">You can save a project now. Connect {overview.claudeSubscriptions ? "a Codex or Claude subscription" : "Codex"} to run private tasks.</p>}
+    {!initial && !savedSignIns(overview).length && !versions.anthropic && <p className="text-muted-foreground">You can save a project now. Connect {overview.claudeSubscriptions ? "a Codex or Claude subscription" : "Codex"} to run private tasks.</p>}
     {error && <p role="alert" className="text-destructive">{error}</p>}
     <div className="flex justify-end gap-2">
       {!initial && <Button type="button" variant="ghost" onClick={() => { show("github"); setRefresh(n => n + 1); }}>Check installed agents</Button>}

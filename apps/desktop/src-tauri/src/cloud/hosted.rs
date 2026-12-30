@@ -137,6 +137,16 @@ pub fn cancel_hosted_login(id: String) {
     device::cancel(&id);
 }
 
+/// Ends every pending sign-in and deletes what its CLI wrote, before the app exits.
+pub(crate) fn stop_logins() {
+    device::stop_all();
+}
+
+/// Deletes sign-in homes a crash or a power cut left behind.
+pub(crate) fn sweep_logins() {
+    device::sweep(&std::env::temp_dir(), device::LIFETIME);
+}
+
 /// Pin the exact sign-in the user reviewed without sending it to the webview.
 #[tauri::command]
 pub async fn hosted_login(provider: String) -> Option<Value> {

@@ -6,8 +6,9 @@ import { invoke, LOCAL } from "@/lib/transport";
 import { groupFor, machinesOf, remoteOf, type MachineProject } from "@/lib/projectMachines";
 import { canPublish, cloudDialog, openCloudSettings, loadOverview, request } from "@/lib/workspaceCloud";
 import { cloudBranches, organize, publishTask, sharedLabels, sizeAllowed, useTranscriptSync, type TaskOptions } from "@/lib/taskOptions";
-import type { BranchList, GithubRepo, Project } from "@/types/events";
+import type { BranchList, GithubRepo, Harness, Project } from "@/types/events";
 import type { Draft } from "./useDrafts";
+import { isAcp } from "@/lib/acpAgents";
 import { cloudTerms, type CloudStart } from "@/lib/cloudThreads";
 import type { LaunchSetup } from "@/components/cloud/MachineSetupLaunch";
 import { uniqueProject, useSetupReview } from "@/components/cloud/SetupReview";
@@ -178,7 +179,7 @@ export function useComposerTask({ projects, path, branches, draft, update, local
       return null;
     }
     const model = harness === "codex" && settings.model === "gpt6_astra" ? "gpt-6-astra" : settings.model;
-    return { terms, prompt, model, effort: settings.effort ?? undefined, checkouts };
+    return { terms, prompt, model, effort: harness && isAcp(harness as Harness) ? undefined : settings.effort ?? undefined, checkouts };
   }
 
   async function sendCloud(name: string, harness: string, settings: object) {

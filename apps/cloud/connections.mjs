@@ -14,7 +14,9 @@ export const agents = {
   fx: ["vercel"],
 };
 
-export async function connections(store, secret, send) {
+/** `offered` names the optional sign-ins this deployment runs. One left out reads as not connected, though it stays saved. */
+export async function connections(store, secret, send, offered = optionalLogins) {
+  const off = provider => optionalLogins.includes(provider) && !offered.includes(provider);
   const encryptionKey = hkdfSync("sha256", secret, "", "carbon/provider/v1", 32);
   const grok = grokTokens(store, encryptionKey, send);
   if (store.initializeSchema) await store.exec(`CREATE TABLE IF NOT EXISTS provider_connections(
@@ -45,6 +47,7 @@ export async function connections(store, secret, send) {
     return nonce.toString("hex");
   }
   async function read(owner, provider, version) {
+    if (off(provider)) return null;
     const row = await store.one("SELECT * FROM provider_connections WHERE owner=? AND provider=?", owner, provider);
     if (version && (!row || Buffer.from(row.nonce).toString("hex") !== version)) return null;
     const value = decode(owner, provider, row);
@@ -69,7 +72,7 @@ export async function connections(store, secret, send) {
   return {
     save, read,
     versions: async owner => Object.fromEntries((await store.all("SELECT * FROM provider_connections WHERE owner=?", owner))
-      .filter(row => decode(owner, row.provider, row)).map(row => [row.provider, Buffer.from(row.nonce).toString("hex")])),
+      .filter(row => !off(row.provider) && decode(owner, row.provider, row)).map(row => [row.provider, Buffer.from(row.nonce).toString("hex")])),
     remove: (owner, provider) => store.run("DELETE FROM provider_connections WHERE owner=? AND provider=?", owner, provider),
   };
 }

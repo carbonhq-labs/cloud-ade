@@ -2,7 +2,8 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { loadOverview, request, type Overview } from "@/lib/workspaceCloud";
+import { loadOverview, request, type Machine, type Overview } from "@/lib/workspaceCloud";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { invoke } from "@/lib/transport";
 import { PrivateProjectSetup } from "./PrivateProjectSetup";
 import { HostedLogins } from "./HostedLogins";
@@ -10,7 +11,7 @@ import { WorkerComposer } from "./WorkerComposer";
 
 vi.hoisted(() => vi.stubEnv("VITE_CARBON_CLOUD_URL", "https://cloud.example.test"));
 vi.mock("@/lib/transport", async importOriginal => ({
-  ...await importOriginal<typeof import("@/lib/transport")>(), invoke: vi.fn(),
+  ...await importOriginal<typeof import("@/lib/transport")>(), invoke: vi.fn(), listen: async () => () => {},
 }));
 vi.mock("@/lib/workspaceCloud", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/workspaceCloud")>(), canProvision: () => true,
@@ -109,6 +110,25 @@ it.each([["chatgpt","codex"],["claude_subscription","claude_subscription"]])("pi
   expect(request).toHaveBeenCalledWith("desktop/create", expect.objectContaining({
     agent, consent: expect.objectContaining({ model: "subscription-version", github: "git-version" }),
   }));
+});
+
+it("never bills the API key for a machine whose own sign-in is gone", async () => {
+  const overview = fixture();
+  overview.versions = { anthropic: "api-version", github: "git-version" };
+  const machine = { id: "atom", kind: "atom", state: "stopped", creator: "sam", size: "small", project: "project", harness: "claude_code", modelProvider: "claude_subscription" };
+  const show = (modelProvider: string) => act(() => root.render(<TooltipProvider><WorkerComposer key={modelProvider} overview={overview} workspace="one" machine={{ ...machine, modelProvider } as Machine} /></TooltipProvider>));
+  await show("anthropic");
+  expect(document.body.textContent).toContain("Anthropic bills");
+  await show("claude_subscription");
+  expect(document.body.textContent).not.toContain("Anthropic bills");
+});
+
+it("says to connect an agent only while none is saved", async () => {
+  const overview = fixture();
+  await act(() => root.render(<HostedLogins overview={overview} workspace="one" done={() => {}} />));
+  expect(document.body.textContent).toContain("to run private tasks");
+  await act(() => root.render(<HostedLogins overview={{ ...overview, agentLogins: ["devin"], versions: { devin: "v" } }} workspace="one" done={() => {}} />));
+  expect(document.body.textContent).not.toContain("to run private tasks");
 });
 
 it("keeps a missing Claude login from starting compute or falling back to an API key", async () => {

@@ -48,10 +48,12 @@ export function grokTokens(store, key, send = fetch) {
     }
     const next = { access: access_token, expires: now() + Math.floor(expires_in),
       refresh: typeof refresh_token === "string" && refresh_token ? refresh_token : refresh };
-    await store.run(`INSERT INTO agent_tokens(owner,provider,version,sealed) VALUES(?,?,?,?)
+    // An answer that lands after the sign-in was replaced must not overwrite what the new one keeps.
+    const kept = await store.run(`INSERT INTO agent_tokens(owner,provider,version,sealed)
+      SELECT owner,provider,CAST(? AS TEXT),CAST(? AS TEXT) FROM provider_connections WHERE owner=? AND provider=? AND nonce=?
       ON CONFLICT(owner,provider) DO UPDATE SET version=excluded.version, sealed=excluded.sealed`,
-      owner, provider, version, seal(owner, version, next));
-    return next;
+      version, seal(owner, version, next), owner, provider, Buffer.from(version, "hex"));
+    return kept.changes ? next : null;
   }
 
   /** Never call this inside a transaction: a rollback would lose a refresh token xAI already replaced. */

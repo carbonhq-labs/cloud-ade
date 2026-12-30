@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use std::fs::Permissions;
 use std::future::Future;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -18,7 +19,7 @@ use zeroize::Zeroizing;
 const URL: &str = "https://auth.openai.com/codex/device";
 const FAILED: &str = "Couldn’t start device sign-in. Update Codex and try again.";
 const EXPIRED: &str = "This sign-in ended. Start it again.";
-const LIFETIME: Duration = Duration::from_secs(15 * 60);
+pub(super) const LIFETIME: Duration = Duration::from_secs(15 * 60);
 
 pub(super) struct Account {
     pin: String,
@@ -46,6 +47,25 @@ struct Login {
     _cancel: oneshot::Sender<()>,
 }
 
+const HOME_PREFIX: &str = "carbon-sign-in-";
+static RUNNING: AtomicUsize = AtomicUsize::new(0);
+
+/// Counts one sign-in until its CLI is gone and its home deleted.
+struct Running;
+
+impl Running {
+    fn enter() -> Self {
+        RUNNING.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        RUNNING.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 static LOGINS: LazyLock<Mutex<HashMap<String, Login>>> = LazyLock::new(Default::default);
 
 pub(super) fn poll(id: &str) -> Result<Option<Value>, String> {
@@ -63,6 +83,38 @@ pub(super) fn poll(id: &str) -> Result<Option<Value>, String> {
 pub(super) fn cancel(id: &str) {
     if let Ok(mut logins) = LOGINS.lock() {
         logins.remove(id);
+    }
+}
+
+/// Ends every sign-in before the app exits, which skips destructors and would leave a CLI
+/// running that could still write a credential into its home.
+pub(super) fn stop_all() {
+    if let Ok(mut logins) = LOGINS.lock() {
+        logins.clear();
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(1);
+    while RUNNING.load(Ordering::SeqCst) > 0 && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The throwaway home one sign-in runs in.
+pub(super) fn home() -> Option<tempfile::TempDir> {
+    tempfile::Builder::new()
+        .prefix(HOME_PREFIX)
+        .permissions(Permissions::from_mode(0o700))
+        .tempdir()
+        .ok()
+}
+
+/// Deletes homes a crash left behind. One younger than a sign-in lasts may be another Carbon's.
+pub(super) fn sweep(dir: &Path, older_than: Duration) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let ours = entry.file_name().to_string_lossy().starts_with(HOME_PREFIX);
+        let Some(meta) = entry.metadata().ok().filter(|m| ours && m.is_dir()) else { continue };
+        if meta.modified().ok().and_then(|at| at.elapsed().ok()).is_some_and(|age| age >= older_than) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
     }
 }
 
@@ -142,7 +194,9 @@ where
         },
     );
     let key = id.clone();
+    let running = Running::enter();
     tokio::spawn(async move {
+        let _running = running;
         let run = async {
             if let Some(account) = work.await {
                 if let Ok(mut logins) = LOGINS.lock() {
@@ -173,10 +227,7 @@ async fn authorize(
     codex_home: PathBuf,
     prompt: oneshot::Sender<String>,
 ) -> Option<Account> {
-    let home = tempfile::Builder::new()
-        .permissions(Permissions::from_mode(0o700))
-        .tempdir()
-        .ok()?;
+    let home = home()?;
     let mut command = binpath::command(&bin);
     command
         .env_clear()
@@ -342,6 +393,19 @@ read -r wait
         cancel(id);
         assert!(poll(id).is_err());
         removed(&dir).await;
+    }
+
+    #[test]
+    fn sweeps_only_old_homes_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, other) = (dir.path().join("carbon-sign-in-a"), dir.path().join("other"));
+        fs::create_dir(&old).unwrap();
+        fs::write(old.join("auth.json"), "secret").unwrap();
+        fs::create_dir(&other).unwrap();
+        sweep(dir.path(), LIFETIME);
+        assert!(old.exists());
+        sweep(dir.path(), Duration::ZERO);
+        assert!(!old.exists() && other.exists());
     }
 
     #[tokio::test]

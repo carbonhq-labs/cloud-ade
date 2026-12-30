@@ -414,6 +414,14 @@ test("agent sign-ins are saved, renewed, used by private threads and removed", {
     ["acp:antigravity-acp", "antigravity", undefined, undefined],
     ["acp:devin", "devin", undefined, undefined],
   ]);
+  // No key saved for this model's provider, so no machine is made for it.
+  const unserved = task("pi", versions.pi_keys, { model: "openai/gpt-6.1-sol" });
+  await store.run("UPDATE machines SET state='stopped'");
+  await store.run("UPDATE usage SET started=started-60");
+  await post("desktop/create", unserved, 202);
+  await f.worker.drain();
+  assert.equal((await post("desktop/receipt", { workspace, project, requestId: unserved.requestId })).status, 424);
+  assert.equal(starts.length, 5);
   // One renewal serves both threads, and its replacement token is what the next renewal sends.
   assert.deepEqual(renewals, [grok.refresh_token]);
   const antigravity = join(home, "bx_onboarding3/.gemini/antigravity-cli/antigravity-oauth-token");
@@ -427,6 +435,12 @@ test("agent sign-ins are saved, renewed, used by private threads and removed", {
   await connect("grok_subscription", null, versions.grok_subscription);
   assert.deepEqual(await store.all("SELECT * FROM agent_tokens"), []);
   await post("desktop/create", task("grok", versions.grok_subscription), 409);
+  // Switched off for the whole service, a saved sign-in can be taken off and not put back.
+  f.setupConfig.agentLogins.splice(0);
+  await store.run("DELETE FROM split_setup_tickets");
+  await connect("devin", devin, versions.devin, 403);
+  await connect("devin", null, versions.devin);
+  assert.equal((await post("overview", {})).versions.devin, undefined);
 });
 
 test("a Grok sign-in renews once, keeps its newest token and survives a failed renewal",
@@ -460,6 +474,25 @@ test("a Grok sign-in renews once, keeps its newest token and survives a failed r
     t.mock.timers.setTime(Date.now() + 290_000);
     assert.equal(await models.read("sam", "grok_subscription", version), null);
     assert.deepEqual(sent, [login.refresh_token, "second-refresh-token", "second-refresh-token", "second-refresh-token"]);
+    // A renewal still in flight when the sign-in is replaced leaves the new one's token alone.
+    let release;
+    const slow = new Promise(resolve => { release = resolve; });
+    const late = (await connections(store, key, async () => {
+      await slow;
+      return Response.json({ access_token: "c".repeat(20), refresh_token: "late-refresh-token", expires_in: 3600 });
+    })).read("sam", "grok_subscription", version);
+    await wait(100);
+    await models.remove("sam", "grok_subscription");
+    const replaced = await models.save("sam", "grok_subscription", JSON.stringify(grokLogin()), undefined, true);
+    answer = () => ({ access_token: "d".repeat(20), refresh_token: "third-refresh-token", expires_in: 3600 });
+    await models.read("sam", "grok_subscription", replaced);
+    release();
+    assert.equal(await late, null);
+    assert.equal((await store.one("SELECT version FROM agent_tokens")).version, replaced);
+    // A deployment that no longer offers it reads it as not connected.
+    const off = await connections(store, key, undefined, []);
+    assert.equal(await off.read("sam", "grok_subscription", replaced), null);
+    assert.deepEqual(await off.versions("sam"), {});
   });
 
 test("an offline v7 migration adds the login tables and grants once",

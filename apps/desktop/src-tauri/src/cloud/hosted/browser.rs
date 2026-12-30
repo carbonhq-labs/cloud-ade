@@ -4,8 +4,6 @@
 use super::device::{self, Account};
 use crate::{binpath, harness, local_servers::ProcessTree};
 use serde_json::{json, Map, Value};
-use std::fs::Permissions;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -142,10 +140,7 @@ async fn authorize(
     prompt: oneshot::Sender<Prompt>,
     answer: oneshot::Receiver<String>,
 ) -> Option<Account> {
-    let home = tempfile::Builder::new()
-        .permissions(Permissions::from_mode(0o700))
-        .tempdir()
-        .ok()?;
+    let home = device::home()?;
     let mut command = binpath::command(&bin);
     command
         .env_clear()
@@ -189,7 +184,8 @@ async fn authorize(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::PermissionsExt;
     use std::time::Duration;
 
     fn fake(dir: &tempfile::TempDir, script: &str) -> PathBuf {

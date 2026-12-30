@@ -76,9 +76,10 @@ export async function setupService(config, send = fetch) {
   async function connect(grant, digest, data) {
     const { member, workspace } = grant;
     const { connection, previous, value } = data;
-    requireThat(connection !== "claude_subscription" || config.claudeSubscriptions === true,
+    // A sign-in switched off here can still be taken off by its owner.
+    requireThat(value === null || connection !== "claude_subscription" || config.claudeSubscriptions === true,
       "Claude subscription setup is unavailable.", 403);
-    requireThat(!optionalLogins.includes(connection) || config.agentLogins?.includes(connection),
+    requireThat(value === null || !optionalLogins.includes(connection) || config.agentLogins?.includes(connection),
       "This sign-in is unavailable on Carbon Cloud.", 403);
     requireThat(data.owner === member && data.workspace === workspace, "Check the Cloud account.", 403);
     requireThat(Object.keys(data).every(key => ["connection","owner","workspace","previous","value"].includes(key)) &&

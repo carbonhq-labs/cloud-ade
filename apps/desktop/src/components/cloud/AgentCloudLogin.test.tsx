@@ -94,6 +94,15 @@ it("takes pi's keys from this Mac, says when there are none, and shows why Cloud
   expect(document.querySelector("[role=alert]")?.textContent).toBe("xAI key saved in pi: Check this key.");
 });
 
+it("only disconnects a sign-in Cloud no longer offers", async () => {
+  overview.versions = { devin: "v1" };
+  overview.agentLogins = [];
+  await show("acp:devin");
+  expect(document.body.textContent).toContain("Devin isn’t available on Cloud right now");
+  expect(button("Check for changes")).toBeUndefined();
+  expect(button("Disconnect from Cloud")).toBeDefined();
+});
+
 it("asks before taking a sign-in off Cloud", async () => {
   overview.versions = { devin: "v1" };
   await show("acp:devin");

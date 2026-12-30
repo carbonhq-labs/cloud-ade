@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { savedSignIns } from "./cloudAccounts";
+import { savedSignIns, takesAgentLogin } from "./cloudAccounts";
 import type { Overview } from "./workspaceCloud";
 
 const every = ["chatgpt", "claude_subscription", "grok_subscription", "pi_keys", "antigravity", "devin"];
@@ -17,4 +17,11 @@ it("names every sign-in the way the Cloud service does", () => {
 it("leaves out what the service has not switched on", () => {
   expect(savedSignIns(account({ agentLogins: undefined, claudeSubscriptions: false })).map(s => s.agent)).toEqual(["codex"]);
   expect(savedSignIns(account({ macLogins: false }))).toEqual([]);
+});
+
+it("keeps a saved sign-in in reach once the service stops offering it", () => {
+  const off = account({ agentLogins: [], versions: { devin: "v" } });
+  expect(takesAgentLogin(off, "acp:devin")).toBe(true);
+  expect(takesAgentLogin(off, "grok")).toBe(false);
+  expect(takesAgentLogin(off, "toString")).toBe(false);
 });

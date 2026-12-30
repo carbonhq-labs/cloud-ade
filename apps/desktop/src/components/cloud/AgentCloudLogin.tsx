@@ -4,7 +4,7 @@ import { Check, LoaderCircle } from "lucide-react";
 import { ExternalLinkOutline18 } from "@/components/icons/nucleo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { agentLogins, cloudAgentName, type LoginAgent } from "@/lib/cloudAccounts";
+import { agentLogins, cloudAgentName, offersAgentLogin, type LoginAgent } from "@/lib/cloudAccounts";
 import { invoke, LOCAL } from "@/lib/transport";
 import { loadOverview, nativeMac, type Overview } from "@/lib/workspaceCloud";
 
@@ -36,6 +36,7 @@ export default function AgentCloudLogin({ overview, workspace, id }: { overview:
   const [code, setCode] = useState("");
   const provider = agentLogins[id];
   const saved = overview.versions[provider];
+  const offered = offersAgentLogin(overview, id);
   const { browser, about, kept, missing } = DETAILS[id];
   const name = cloudAgentName(id);
   const owner = overview.user.id;
@@ -116,13 +117,13 @@ export default function AgentCloudLogin({ overview, workspace, id }: { overview:
   }, "Couldn’t send this code. Start again.");
 
   return <div className="grid min-w-0 gap-2">
-    <p className="text-pretty text-muted-foreground">{about}</p>
+    <p className="text-pretty text-muted-foreground">{offered ? about : `${name} isn’t available on Cloud right now. You can still disconnect it.`}</p>
     {saved && !step && <p className="flex items-center gap-1.5"><Check className="size-3.5" />Saved in Cloud</p>}
     {id === "pi" && overview.agentLogins?.includes("grok_subscription") && <p className="text-pretty text-muted-foreground">
       {overview.versions.grok_subscription ? "Grok models in pi use your Grok Build sign-in on Cloud." : "Connect Grok Build too, and pi can use your Grok subscription on Cloud."}</p>}
     {(!step || step.state === "starting") && <div className="flex flex-wrap gap-2">
-      <Button type="button" size="sm" variant={saved ? "outline" : "default"} disabled={busy} onClick={() => void start()}>
-        {step ? "Starting…" : saved ? browser ? "Sign in again" : "Check for changes" : browser ? "Sign in" : "Check sign-in"}</Button>
+      {offered && <Button type="button" size="sm" variant={saved ? "outline" : "default"} disabled={busy} onClick={() => void start()}>
+        {step ? "Starting…" : saved ? browser ? "Sign in again" : "Check for changes" : browser ? "Sign in" : "Check sign-in"}</Button>}
       {saved && !step && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setStep({ state: "removing" })}>Disconnect from Cloud</Button>}
     </div>}
     {step?.state === "pending" && <>

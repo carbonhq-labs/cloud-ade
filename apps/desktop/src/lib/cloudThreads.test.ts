@@ -93,6 +93,8 @@ it("says plainly why a start cannot go ahead", async () => {
   invoke.mockResolvedValue("Sam");
   request.mockImplementation(async (path: string) => path === "desktop/create" ? {} : { state: "failed", status: 502 });
   await expect(lib.startCloudThread("s3", { terms, prompt: "Hi" })).rejects.toThrow("couldn’t start");
+  request.mockImplementation(async (path: string) => path === "desktop/create" ? {} : { state: "failed", status: 424 });
+  await expect(lib.startCloudThread("s3", { terms, prompt: "Hi" })).rejects.toThrow("no key for this model");
 });
 
 it("runs each agent on the sign-in saved for it, and lets pi's model pick between its two", () => {

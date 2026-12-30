@@ -61,8 +61,10 @@ export const agentLogins = {
 } as const;
 export type LoginAgent = keyof typeof agentLogins;
 
+export const offersAgentLogin = (overview: Overview, id: LoginAgent) => !!overview.agentLogins?.includes(agentLogins[id]);
+/// One saved before the service stopped offering it can still be taken off.
 export const takesAgentLogin = (overview: Overview, id: string): id is LoginAgent =>
-  !!overview.agentLogins?.includes(agentLogins[id as LoginAgent]);
+  Object.hasOwn(agentLogins, id) && (offersAgentLogin(overview, id as LoginAgent) || !!overview.versions[agentLogins[id as LoginAgent]]);
 
 /// What the service calls each saved sign-in when a thread starts on it.
 const signIns = [
