@@ -1,74 +1,97 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowUpRight, ChevronDown, ChevronLeft, Database, Plus, Search, X } from "lucide-react";
-import {
-  siAnthropic, siCloudflare, siGoogle, siKimi, siMeta, siNeon, siNvidia,
-  siOllama, siOpencode, siOpenrouter, siVercel, type SimpleIcon,
-} from "simple-icons";
+import { siAnthropic, siOllama, siOpencode, siVercel, type SimpleIcon } from "simple-icons";
 import AgentIcon from "@/components/AgentIcon";
+import ProviderLogo, { hasLogo } from "@/components/ProviderLogo";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
+import { LOCAL_MACHINE_LOWER } from "@/lib/platform";
+import { cn } from "@/lib/utils";
 import { drawer } from "./ConnectionCard";
 import type { Connection, Draft } from "./modelConnections";
 
-type Provider = {
+export type Provider = {
   id: string;
   name: string;
   base: string;
   help?: string;
+  /// Only for a brand whose mark is black alone, drawn on `currentColor`.
   icon?: SimpleIcon;
   placeholder?: string;
 };
 
-const plans: Provider[] = [
+export const plans: Provider[] = [
   { id: "opencode", name: "OpenCode Go", base: "opencode.ai/zen/go/v1", help: "opencode.ai/go", icon: siOpencode },
   { id: "glm", name: "GLM Coding Plan", base: "api.z.ai/api/coding/paas/v4", help: "z.ai/manage-apikey/apikey-list" },
   { id: "ollama", name: "Ollama Cloud", base: "ollama.com/v1", help: "ollama.com/settings/keys", icon: siOllama },
-  { id: "kimi", name: "Kimi Code", base: "api.kimi.ai/coding/v1", help: "www.kimi.com/code/console", icon: siKimi },
+  { id: "kimi", name: "Kimi Code", base: "api.kimi.ai/coding/v1", help: "www.kimi.com/code/console" },
   { id: "morph", name: "Morph Ultra", base: "api.morphllm.com/v1", help: "www.morphllm.com/dashboard" },
 ];
 const keys: Provider[] = [
   { id: "anthropic", name: "Anthropic", base: "api.anthropic.com/v1", help: "platform.claude.com/settings/keys", icon: siAnthropic },
   { id: "openai", name: "OpenAI", base: "api.openai.com/v1", help: "platform.openai.com/api-keys" },
-  { id: "openrouter", name: "OpenRouter", base: "openrouter.ai/api/v1", help: "openrouter.ai/settings/keys", icon: siOpenrouter },
-  { id: "google", name: "Google", base: "generativelanguage.googleapis.com/v1beta/openai", help: "aistudio.google.com/apikey", icon: siGoogle },
+  { id: "openrouter", name: "OpenRouter", base: "openrouter.ai/api/v1", help: "openrouter.ai/settings/keys" },
+  { id: "google", name: "Google", base: "generativelanguage.googleapis.com/v1beta/openai", help: "aistudio.google.com/apikey" },
   { id: "xai", name: "xAI", base: "api.x.ai/v1", help: "console.x.ai" },
   { id: "baseten", name: "Baseten", base: "inference.baseten.co/v1", help: "app.baseten.co/settings/api_keys" },
   { id: "vercel", name: "Vercel AI Gateway", base: "ai-gateway.vercel.sh/v1", help: "vercel.com/ai-gateway", icon: siVercel },
-  { id: "nvidia", name: "NVIDIA", base: "integrate.api.nvidia.com/v1", help: "build.nvidia.com", icon: siNvidia },
+  { id: "nvidia", name: "NVIDIA", base: "integrate.api.nvidia.com/v1", help: "build.nvidia.com" },
   { id: "fireworks", name: "Fireworks", base: "api.fireworks.ai/inference/v1", help: "fireworks.ai/account/api-keys" },
   { id: "bedrock", name: "Amazon Bedrock", base: "bedrock-mantle.us-east-1.api.aws/v1", help: "console.aws.amazon.com/bedrock/" },
-  { id: "meta", name: "Meta Model API", base: "api.meta.ai/v1", help: "api.meta.ai", icon: siMeta },
-  { id: "cloudflare", name: "Cloudflare AI Gateway", base: "", placeholder: "gateway.ai.cloudflare.com/v1/{account}/{gateway}/compat", help: "dash.cloudflare.com", icon: siCloudflare },
-  { id: "neon", name: "Neon AI Gateway", base: "", placeholder: "{project}-api.ai.{region}.aws.neon.tech/ai-gateway/openai/v1", help: "console.neon.tech", icon: siNeon },
+  { id: "meta", name: "Meta Model API", base: "api.meta.ai/v1", help: "api.meta.ai" },
+  { id: "cloudflare", name: "Cloudflare AI Gateway", base: "", placeholder: "gateway.ai.cloudflare.com/v1/{account}/{gateway}/compat", help: "dash.cloudflare.com" },
+  { id: "neon", name: "Neon AI Gateway", base: "", placeholder: "{project}-api.ai.{region}.aws.neon.tech/ai-gateway/openai/v1", help: "console.neon.tech" },
   { id: "ramp", name: "Ramp Router", base: "api.router.com/v1", help: "docs.router.com" },
   { id: "together", name: "Together AI", base: "api.together.ai/v1", help: "api.together.ai/settings/api-keys" },
   { id: "deepinfra", name: "DeepInfra", base: "api.deepinfra.com/v1/openai", help: "deepinfra.com/dash/api_keys" },
   { id: "custom", name: "Custom endpoint", base: "" },
 ];
 const providers = [...plans, ...keys];
+export const providerOf = (c: Connection) => providers.find(p => p.id === c.provider) ?? keys.at(-1)!;
 
-export function ProviderIcon({ provider }: { provider: string }) {
-  const match = providers.find(p => p.id === provider);
-  const icon = match?.icon;
-  if (icon) return <svg className="size-4 shrink-0" fill="currentColor" aria-hidden viewBox="0 0 24 24"><path d={icon.path} /></svg>;
-  if (provider === "openai" || provider === "xai") return <AgentIcon harness={provider === "openai" ? "codex" : "grok"} />;
-  if (!match || provider === "custom") return <Database className="size-4" />;
-  return <span aria-hidden className="text-sm font-bold tracking-tighter">{match.name.split(" ").map(w => w[0]).slice(0, 2).join("")}</span>;
+export function ProviderIcon({ provider, className = "size-4" }: { provider: string; className?: string }) {
+  if (hasLogo(provider)) return <ProviderLogo id={provider} className={className} />;
+  const icon = providers.find(p => p.id === provider)?.icon;
+  if (icon) return <svg className={cn("shrink-0", className)} fill="currentColor" aria-hidden viewBox="0 0 24 24"><path d={icon.path} /></svg>;
+  if (provider === "openai" || provider === "xai") return <AgentIcon harness={provider === "openai" ? "codex" : "grok"} className={className} />;
+  return <Database className={className} />;
 }
 
-const input = "text-ui md:text-ui";
-const frame = drawer + " min-w-0 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0";
+/// Something the panel signs in to, or sets up, rather than taking a key for.
+export type SignIn = { id: string; name: string; host: string; icon: ReactNode; connected?: boolean };
 
-function ProviderList({ choose }: { choose: (provider: Provider) => void }) {
+const input = "text-ui md:text-ui";
+export const frame = drawer + " min-w-0 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0";
+
+const NONE: SignIn[] = [];
+
+export function ProviderList({ choose, signIns = NONE, chooseSignIn, offered = providers, note }: {
+  choose: (provider: Provider) => void;
+  signIns?: SignIn[];
+  chooseSignIn?: (id: string) => void;
+  /// The providers to offer a key form for, where not all of them can be.
+  offered?: Provider[];
+  note?: string;
+}) {
   const [query, setQuery] = useState("");
-  const matches = (p: Provider) => [p.name, p.id, p.base, p.placeholder].join(" ").toLowerCase().includes(query.trim().toLowerCase());
+  const term = query.trim().toLowerCase();
+  const matches = (...fields: (string | undefined)[]) => fields.join(" ").toLowerCase().includes(term);
+  const cards = (items: Provider[]) => items.filter(p => offered.includes(p) && matches(p.name, p.id, p.base, p.placeholder)).map(p => ({
+    id: p.id, name: p.name, connected: false, icon: <ProviderIcon provider={p.id} className="size-5" />, pick: () => choose(p),
+    host: p.id === "neon" ? "neon.tech" : (p.base || p.placeholder)?.split("/")[0] || "Your own base URL",
+  }));
+  const groups = [
+    { title: "Sign in", items: signIns.filter(s => matches(s.name, s.id, s.host)).map(s => ({ ...s, pick: () => chooseSignIn?.(s.id) })) },
+    { title: "Coding plans", items: cards(plans) },
+    { title: "API keys", items: cards(keys) },
+  ].filter(group => group.items.length > 0);
   return <DialogContent className={frame}>
     <div className="space-y-5 px-5 pt-4 pb-2">
       <DialogTitle className="pr-6 text-sm">Add a connection</DialogTitle>
-      <DialogDescription className="sr-only">Choose a coding plan or API key provider.</DialogDescription>
+      <DialogDescription className="sr-only">Choose an account, coding plan or API key provider.</DialogDescription>
       <div className="relative">
         <Search className="pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-muted-foreground" />
         <Input type="search" aria-label="Search providers" placeholder="Search providers" className={input + " pl-8"}
@@ -76,29 +99,23 @@ function ProviderList({ choose }: { choose: (provider: Provider) => void }) {
       </div>
     </div>
     <div className="space-y-6 overflow-y-auto px-5 pt-2 pb-5">
-      {[plans, keys].map(group => {
-        const items = group.filter(matches);
-        const title = group === plans ? "Coding plans" : "API keys";
-        return items.length > 0 && <section key={title}>
-          <h3 className="mb-2 font-medium">{title}</h3>
-          <div className="grid gap-2 min-[540px]:grid-cols-2">
-            {items.map(p => <button key={p.id} type="button" aria-label={p.name}
-              className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-xl border border-border bg-card p-3 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => choose(p)}>
-              <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-hairline bg-background" aria-hidden>
-                <ProviderIcon provider={p.id} />
-              </span>
-              <span className="min-w-0">
-                <span className="block truncate">{p.name}</span>
-                <span className="block truncate text-xs text-muted-foreground">
-                  {p.id === "neon" ? "neon.tech" : (p.base || p.placeholder)?.split("/")[0] || "Your own base URL"}
-                </span>
-              </span>
-            </button>)}
-          </div>
-        </section>;
-      })}
-      {!providers.some(matches) && <p role="status" className="text-muted-foreground">No matching providers.</p>}
+      {groups.map(({ title, items }) => <section key={title}>
+        <h3 className="mb-2 font-medium">{title}</h3>
+        <div className="grid gap-2 min-[540px]:grid-cols-2">
+          {items.map(({ id, name, host, icon, connected, pick }) => <button key={id} type="button" aria-label={name}
+            className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-xl border border-border bg-card p-3 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={pick}>
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-hairline bg-background" aria-hidden>{icon}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">{name}</span>
+              <span className="block truncate text-xs text-muted-foreground">{host}</span>
+            </span>
+            {connected && <span className="text-xs text-muted-foreground">Connected</span>}
+          </button>)}
+        </div>
+      </section>)}
+      {!groups.length && <p role="status" className="text-muted-foreground">No matching providers.</p>}
+      {note && <p className="text-muted-foreground">{note}</p>}
     </div>
   </DialogContent>;
 }
@@ -120,7 +137,12 @@ export default function ModelConnectionDrawer(props: Props) {
   </Dialog>;
 }
 
-function Endpoint({ provider, initial, back, close, check, save, catalog }: Props & { provider: Provider; back: () => void }) {
+/// `saveHere` also keeps the key on this computer, or is `null` where pi, which would hold it, is missing.
+export function Endpoint({ provider, initial, back, close, check, save, saveHere, catalog }: Props & {
+  provider: Provider;
+  back: () => void;
+  saveHere?: { save: (key: string) => Promise<void>; replaces: boolean } | null;
+}) {
   const [name, setName] = useState(initial?.name ?? provider.name);
   const [baseUrl, setBaseUrl] = useState(initial?.baseUrl ?? (provider.base ? "https://" + provider.base : ""));
   const [apiKey, setKey] = useState("");
@@ -132,6 +154,7 @@ function Endpoint({ provider, initial, back, close, check, save, catalog }: Prop
   const [busy, setBusy] = useState<"check" | "save">();
   const [error, setError] = useState("");
   const [checked, setChecked] = useState(false);
+  const [here, setHere] = useState(!!saveHere && !saveHere.replaces);
   const base = baseUrl.trim().replace(/\/+$/, "");
   const keep = !!initial && base === initial.baseUrl;
   const path = provider.id === "openai" ? "responses" : provider.id === "anthropic" ? "messages" : "chat/completions";
@@ -171,6 +194,8 @@ function Endpoint({ provider, initial, back, close, check, save, catalog }: Prop
         setExpanded(true);
         setChecked(true);
       } else {
+        // Here first: this can be repeated safely, where a second save adds a second connection.
+        if (here && saveHere && draft.apiKey) await saveHere.save(draft.apiKey);
         await save(draft);
         close();
       }
@@ -223,6 +248,15 @@ function Endpoint({ provider, initial, back, close, check, save, catalog }: Prop
                   Get a key from {provider.name} <ArrowUpRight className="size-3" />
                 </button>}
               </div>
+              {saveHere !== undefined && <label className="flex items-start gap-2">
+                <input type="checkbox" className="mt-0.5" checked={here} disabled={!saveHere}
+                  onChange={e => setHere(e.target.checked)} />
+                <span>Use on {LOCAL_MACHINE_LOWER} too
+                  <span className="block text-xs text-muted-foreground">{!saveHere ? "Install pi to run these models here."
+                    : saveHere.replaces ? "Replaces the sign-in pi already has for this provider."
+                    : "Also saves the key in pi, which runs these models here."}</span>
+                </span>
+              </label>}
               <div className="grid gap-2">Headers
                 {headers.map((header, i) => <div key={i} className="flex items-center gap-2">
                   <Input className={input} aria-label={`Header ${i+1} name`} placeholder="Name" value={header.name} required

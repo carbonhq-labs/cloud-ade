@@ -43,14 +43,12 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("checks and saves a connection in the chosen scope and keeps billing disabled", async () => {
+it("checks and saves an organization connection and keeps billing disabled", async () => {
   await render();
-  for (const scope of ["personal", "organization"]) {
-    await click(button(`Add ${scope} connection`));
-    await click(button("Accept"));
-    expect(check).toHaveBeenLastCalledWith(draft, undefined);
-    expect(change).toHaveBeenLastCalledWith({ op: "save", scope, draft });
-  }
+  await click(button("Add organization connection"));
+  await click(button("Accept"));
+  expect(check).toHaveBeenLastCalledWith(draft, undefined);
+  expect(change).toHaveBeenLastCalledWith({ op: "save", scope: "organization", draft });
   expect(button("Included usage fallback").disabled).toBe(true);
 });
 
@@ -58,17 +56,12 @@ it("applies member rules without hiding existing connections", async () => {
   state = { ...state, admin: false, allowPersonal: false, allowOverride: true };
   await render();
   expect(button("Add organization connection").disabled).toBe(true);
-  expect(button("Add personal connection").disabled).toBe(true);
   expect(button("Organization fallback").disabled).toBe(true);
   expect(button("My fallback").disabled).toBe(false);
   expect(document.querySelector<HTMLButtonElement>("#members-override")?.disabled).toBe(true);
   expect(input("Enable opus").disabled).toBe(true);
   expect(document.querySelector("tbody")?.textContent).not.toContain("My key");
   expect(document.querySelector("tbody")?.textContent).toContain("Team");
-  await click(button("Remove My key"));
-  expect(change).not.toHaveBeenCalled();
-  await click(button("Remove"));
-  expect(change).toHaveBeenLastCalledWith({ op: "remove", id: "mine" });
 });
 
 it("uses the chosen order and disables models for every connection serving them", async () => {
@@ -81,8 +74,6 @@ it("uses the chosen order and disables models for every connection serving them"
   expect(input("Enable all models").indeterminate).toBe(true);
   await click(input("Enable all models"));
   expect(change).toHaveBeenLastCalledWith({ op: "policy", patch: { disabled: [] } });
-  await click(document.getElementById("spread-usage")!);
-  expect(change).toHaveBeenLastCalledWith({ op: "policy", patch: { spread: true } });
   await click(document.getElementById("members-personal")!);
   expect(change).toHaveBeenLastCalledWith({ op: "policy", patch: { allowPersonal: false } });
 });

@@ -1,5 +1,3 @@
-import { useCloudPlan } from "@/lib/workspaceCloud";
-import { ProviderSettings } from "@/components/cloud/Connections";
 import { supportsAgent } from "@/lib/agentPlatform";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke, LOCAL, serverOfPath, type ServerId } from "@/lib/transport";
@@ -372,7 +370,7 @@ function SignInForm({
           looks to get out of something. A cross here said "close" a few pixels
           from the one that closes the dialog. */}
       <span className="flex items-center gap-2 text-ui font-medium">
-        <AgentIcon harness={agent.harness} className="size-4 text-muted-foreground" />
+        <AgentIcon harness={agent.harness} brand className="size-4" />
         {again ? "Reauthorize" : "Sign in to"} {agent.label}
       </span>
 
@@ -568,48 +566,53 @@ function MissingAgent({ agent, server }: { agent: AgentAccounts; server: ServerI
 /// capability made four differently-shaped blocks out of one list. So every row
 /// is status plus a ⋯ menu, and every way *in* is the one form.
 ///
-/// Cloud connections also support a separately saved Claude setup token.
-export default function AccountsSettings({
-  cwd,
-  shared,
-  only,
-  focusAgent,
-  onFormOpen,
-}: {
-  shared?: { claude: boolean };
+/// Mounted, it reads: `AccountList` draws a read its caller already made.
+export default function AccountsSettings({ cwd, ...props }: Omit<ListProps, "read"> & {
   /// Where the terminal button opens. The selected session's directory where
   /// there is one. A courtesy, and the whole of what the directory decides: all
   /// four stores live under the reader's home, so a sign-in run in one tree is
   /// a sign-in everywhere.
   cwd: string;
+}) {
+  return <AccountList {...props} read={useAccounts(cwd, props.only)} />;
+}
+
+/// The agents and GitHub that Your connections lists, so Local agents leaves them out.
+export const CONNECTION_AGENTS: Harness[] = ["codex", "claude_code", "grok", "pi"];
+
+/// Who every agent on `server` is signed in as, and GitHub.
+///
+/// Called by a page only while it is on screen: each read is a child process
+/// per agent.
+export function useAccounts(cwd: string, server: ServerId = LOCAL) {
+  const askIn = serverOfPath(cwd) === server ? cwd : "";
+  const accounts = useAgentAccounts(askIn, server);
+  const github = useGithub(server);
+  const refreshAgents = accounts.refresh;
+  const refreshGithub = github.refresh;
+  const refresh = useCallback(() => Promise.all([refreshAgents(), refreshGithub()]), [refreshAgents, refreshGithub]);
+  // A sign-in in Terminal sends nothing back, but coming back to this window
+  // is the reader saying it is done.
+  useEffect(() => onFocusChange((focused) => focused && void refresh()), [refresh]);
+  return { ...accounts, github, refresh, askIn, busy: accounts.busy || github.busy };
+}
+
+type ListProps = {
+  read: ReturnType<typeof useAccounts>;
   /// One server's installed agents and nothing else: the sign-in step of
   /// installing Carbon there, drawn inside a dialog rather than on the page.
   only?: ServerId;
   focusAgent?: Harness;
+  /// Opens on `focusAgent`'s sign-in form for this provider.
+  provider?: string;
   /// Told when a sign-in form opens and closes, so the install dialog can
   /// withhold Done while one agent's form is up.
   onFormOpen?: (open: boolean) => void;
-}) {
-  // Owned here rather than in `App`, unlike the issue tracker's, and the
-  // dialog's own bargain is what makes that safe: bodies are *switched*, not
-  // hidden, so this component exists only while its tab is the one on screen —
-  // which is the gate. Four child processes on every settings open, whichever
-  // tab the reader wanted, is the cost the external-app scan next door is
-  // deliberately not paying either.
-  const hasPlan = useCloudPlan();
+};
+
+export function AccountList({ read, only, focusAgent, provider, onFormOpen }: ListProps) {
   const server = only ?? LOCAL;
-  const askIn = serverOfPath(cwd) === server ? cwd : "";
-  const { agents, busy: agentsBusy, error, refresh: refreshAgents, addAccount, signOut } = useAgentAccounts(askIn, server);
-  const github = useGithub(server);
-  const busy = agentsBusy || github.busy;
-  const refresh = () => Promise.all([refreshAgents(), github.refresh()]);
-  // A sign-in in Terminal sends nothing back, but coming back to this window
-  // is the reader saying it is done.
-  const refreshGithub = github.refresh;
-  useEffect(
-    () => onFocusChange((focused) => focused && void Promise.all([refreshAgents(), refreshGithub()])),
-    [refreshAgents, refreshGithub],
-  );
+  const { agents, github, busy, error, refresh, addAccount, signOut, askIn } = read;
   const [signingIn, setSigningIn] = useState<{
     harness: Harness;
     provider: string | null;
@@ -620,13 +623,13 @@ export default function AccountsSettings({
     /// reports no method at all — every fx row — so a reauthorize there
     /// announced itself as a fresh sign-in.
     reauth: boolean;
-  } | null>(null);
+  } | null>(focusAgent && provider ? { harness: focusAgent, provider, currentAuth: null, reauth: false } : null);
   // Which row is asking "sign out?", as one id rather than a flag per row: one
   // press should leave one question on screen. `harness:provider`, since a
   // provider name alone repeats across harnesses.
   const [confirming, setConfirming] = useState<string | null>(null);
 
-  const agent = agents?.find((a) => a.harness === signingIn?.harness) ?? null;
+  const agent = agents?.find((a) => a.harness === signingIn?.harness && a.installed) ?? null;
   const enabledAgents = useEnabledAgents(server);
   const formOpen = signingIn !== null;
   useEffect(() => {
@@ -692,7 +695,6 @@ export default function AccountsSettings({
         )}
       </SettingsHeaderAction>
 
-      {hasPlan && !shared && !signingIn && !only && <ProviderSettings />}
       {!signingIn && !only && <div className="settings-card settings-rows"><AgentRecordsRow /></div>}
       {error && <p className="text-ui text-destructive">{error}</p>}
 
@@ -721,7 +723,8 @@ export default function AccountsSettings({
         />
       ) : (
         <div className={only ? "flex flex-col gap-5" : "settings-card settings-rows"}>
-        {agents.filter((agent) => (!shared || (agent.harness !== "codex" && (!shared.claude || agent.harness !== "claude_code"))) && supportsAgent(agent.harness, server) && (focusAgent ? agent.harness === focusAgent : !only || agent.installed)).map((agent) => {
+        {agents.filter((agent) => supportsAgent(agent.harness, server)
+          && (focusAgent ? agent.harness === focusAgent : only ? agent.installed : !CONNECTION_AGENTS.includes(agent.harness))).map((agent) => {
           const on = only !== undefined || enabledAgents.includes(agent.harness);
           // pi's rows are the providers it is *configured* for, and its own
           // list is a seed rather than a catalogue — a name this build never
@@ -734,7 +737,7 @@ export default function AccountsSettings({
           return (
             <div key={agent.harness} data-setting={agent.label} className="flex flex-col gap-1.5">
               <div className="flex items-center gap-2">
-                <AgentIcon harness={agent.harness} className="size-4 text-muted-foreground" />
+                <AgentIcon harness={agent.harness} brand className="size-4" />
                 <span className="text-ui font-medium">{agent.label}</span>
                 {/* Whether the composer's picker offers this harness. Off
                     folds its accounts away but keeps the title, which is the
@@ -844,34 +847,39 @@ export default function AccountsSettings({
         </div>
       )}
 
-      {!shared && !focusAgent && !signingIn && (!only || github.account || github.error) && (
-        <div data-setting="GitHub" className={cn("flex flex-col gap-1.5", !only && "settings-card p-4")}>
-          <div className="flex items-center gap-2">
-            <GitHubIcon className="size-4 text-muted-foreground" />
-            <span className="text-ui font-medium">GitHub</span>
-          </div>
-          {github.account ? (
-            <AccountRow
-              account={github.account}
-              busy={busy}
-              confirming={false}
-              onChange={() => void github.signIn()}
-              onAskSignOut={() => {}}
-              onCancelSignOut={() => {}}
-              onSignOut={() => {}}
-            />
-          ) : github.account === false ? (
-            <div className="flex items-center gap-3 py-1.5">
-              <StateDot state="logged_out" />
-              <p className="min-w-0 flex-1 truncate text-ui text-muted-foreground">
-                {server === LOCAL ? "The GitHub CLI is not installed." : "The GitHub CLI is not installed on this server."}
-              </p>
-              {server === LOCAL && <CommandChip command="brew install gh" />}
-            </div>
-          ) : null}
-          {github.error && <p className="text-ui text-destructive">{github.error}</p>}
+      {only && !focusAgent && !signingIn && (github.account || github.error) && <GithubAccount github={github} server={server} />}
+    </div>
+  );
+}
+
+export function GithubAccount({ github, server = LOCAL }: { github: ReturnType<typeof useGithub>; server?: ServerId }) {
+  const local = server === LOCAL;
+  return (
+    <div data-setting="GitHub" className="flex flex-col gap-1.5">
+      <div className="flex items-center gap-2">
+        <GitHubIcon className="size-4" />
+        <span className="text-ui font-medium">GitHub</span>
+      </div>
+      {github.account ? (
+        <AccountRow
+          account={github.account}
+          busy={github.busy}
+          confirming={false}
+          onChange={() => void github.signIn()}
+          onAskSignOut={() => {}}
+          onCancelSignOut={() => {}}
+          onSignOut={() => {}}
+        />
+      ) : github.account === false ? (
+        <div className="flex items-center gap-3 py-1.5">
+          <StateDot state="logged_out" />
+          <p className="min-w-0 flex-1 truncate text-ui text-muted-foreground">
+            {local ? "The GitHub CLI is not installed." : "The GitHub CLI is not installed on this server."}
+          </p>
+          {local && <CommandChip command="brew install gh" />}
         </div>
-      )}
+      ) : null}
+      {github.error && <p className="text-ui text-destructive">{github.error}</p>}
     </div>
   );
 }

@@ -21,8 +21,7 @@ type Props = {
   catalog: string[];
   details?: Model[];
 };
-type Scope = "personal" | "organization";
-type Edit = { scope: Scope; initial?: Connection };
+type Edit = { initial?: Connection };
 type Policy = Extract<Action, { op: "policy" }>["patch"];
 
 const fallbackOptions = [
@@ -40,7 +39,7 @@ function Section({ title, note, children }: { title: string; note: string; child
   </section>;
 }
 
-function ConnectionRow({ connection, editable, personal, first, last, edit, run }: {
+export function ConnectionRow({ connection, editable, personal, first, last, edit, run }: {
   connection: Connection;
   editable: boolean;
   personal: boolean;
@@ -56,7 +55,7 @@ function ConnectionRow({ connection, editable, personal, first, last, edit, run 
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
         className="flex min-w-32 flex-1 cursor-pointer items-center gap-3 text-left">
-        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted"><ProviderIcon provider={provider} /></span>
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted"><ProviderIcon provider={provider} className="size-5" /></span>
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium" title={name}>{name}</span>
           <span className="text-muted-foreground">{enabled && (!personal || editable) ? "" : "Off · "}{models.length} {models.length === 1 ? "model" : "models"}</span>
@@ -155,49 +154,40 @@ function ModelTable({ state, catalog, details, patch }: Pick<Props, "state" | "c
   </>;
 }
 
-export default function OrganizationModels({ state, change, check, catalog, details }: Props) {
-  const [editing, setEditing] = useState<Edit>();
+export const connectionCount = (n: number) => n ? n === 1 ? "1 connection" : `${n} connections` : "No connections";
+
+/// One change to the workspace's model settings at a time, and what went wrong with it.
+export function useModelAction(change?: Props["change"]) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const { admin, allowOverride, allowPersonal } = state;
   async function run(action: Action) {
     setError("");
     setBusy(true);
-    try { await change(action); }
+    try { await change?.(action); }
     catch (e) { setError(e instanceof Error ? e.message : "Couldn’t update model settings. Try again."); }
     finally { setBusy(false); }
   }
+  return { busy, error, run };
+}
+
+export default function OrganizationModels({ state, change, check, catalog, details }: Props) {
+  const [editing, setEditing] = useState<Edit>();
+  const { busy, error, run } = useModelAction(change);
+  const { admin, allowOverride, allowPersonal, organization } = state;
   const patch = (patch: Policy) => void run({ op: "policy", patch });
-  function list(scope: Scope) {
-    const rows = state[scope];
-    const editable = scope === "personal" ? allowPersonal : admin;
-    return <>
-      <div className="flex min-h-14 items-center justify-between gap-2">
-        {rows.length ? rows.length === 1 ? "1 connection" : `${rows.length} connections` : "No connections"}
-        <Button size="icon-sm" variant="ghost" aria-label={`Add ${scope} connection`}
-          disabled={!editable} onClick={() => setEditing({ scope })}><Plus /></Button>
-      </div>
-      {rows.map((connection, index) => <ConnectionRow key={connection.id} connection={connection}
-        first={index === 0} last={index === rows.length - 1} run={run} editable={editable} personal={scope === "personal"}
-        edit={() => setEditing({ scope, initial: connection })} />)}
-    </>;
-  }
   return <fieldset disabled={busy} className="settings-stack min-w-0 text-ui wrap-anywhere">
     {error && <p role="alert" className="sticky top-1 z-10 rounded-lg bg-background px-4 py-2 text-destructive">{error}</p>}
-    <Section title="Personal connections" note={allowPersonal
-      ? "Your threads use your coding plans and API keys first."
-      : "Your organization has turned off personal connections."}>
-      {list("personal")}
-      <SettingRow label="Spread usage across my subscriptions" id="spread-usage"
-        description="Spread threads across your connections for the same model. Each thread starts with the same connection for each request.">
-        <Switch id="spread-usage" disabled={!allowPersonal} checked={allowPersonal && state.spread}
-          onCheckedChange={spread => patch({ spread })} />
-      </SettingRow>
-    </Section>
     <Section title="Organization connections" note={allowPersonal
       ? "Threads try these in order after the member’s own connections."
       : "Every member’s threads use these connections in order."}>
-      {list("organization")}
+      <div className="flex min-h-14 items-center justify-between gap-2">
+        {connectionCount(organization.length)}
+        <Button size="icon-sm" variant="ghost" aria-label="Add organization connection"
+          disabled={!admin} onClick={() => setEditing({})}><Plus /></Button>
+      </div>
+      {organization.map((connection, index) => <ConnectionRow key={connection.id} connection={connection}
+        first={index === 0} last={index === organization.length - 1} run={run} editable={admin} personal={false}
+        edit={() => setEditing({ initial: connection })} />)}
       <div className="flex items-center gap-3 opacity-50" aria-disabled="true">
         <span className="grid size-8 place-items-center rounded-lg bg-muted"><CarbonIcon /></span>
         <div><p className="font-medium">Carbon credits</p>
@@ -238,6 +228,6 @@ export default function OrganizationModels({ state, change, check, catalog, deta
     </Section>
     {editing && <ModelConnectionDrawer initial={editing.initial} close={() => setEditing(undefined)} catalog={catalog}
       check={draft => check(draft, editing.initial?.id)}
-      save={draft => change({ op: "save", scope: editing.scope, id: editing.initial?.id, draft })} />}
+      save={draft => change({ op: "save", scope: "organization", id: editing.initial?.id, draft })} />}
   </fieldset>;
 }

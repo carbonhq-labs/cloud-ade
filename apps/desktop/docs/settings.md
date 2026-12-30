@@ -63,6 +63,17 @@ The cost, stated: a `.command` handed to `open` is run by **Terminal.app alone**
 
 **Counting runs outside Carbon is the one switch on Accounts that is not about an account** ([AgentRecordsRow.tsx](../src/components/settings/AgentRecordsRow.tsx), #10). The token ledger reads Claude Code's and Codex's own session folders only once it is on. It sits above the server picker because it writes to **every** connected server, each of which reads its own machine and keeps its own `readAgentRecords`; it reads on only where every server that answered says yes, and names the ones that disagree or predate the question. Off deletes each server's ledger. The Activity card and profile link here while it is off.
 
+### Your connections
+
+**One list holds accounts and keys** ([YourConnections.tsx](../src/components/settings/YourConnections.tsx), #389). It replaced Personal connections, which readers could not tell apart from it. It shows only what is connected, accounts first, and everything else is behind **+**.
+
+- **`ModelsSettings` reads once, with `useAccounts`**, and hands that read to Your connections and to Local agents (`AccountList`). A second hook is a second child process per agent. `CONNECTION_AGENTS` is what Local agents leaves out.
+- **Only Codex, Claude and GitHub save to Cloud.** Every other sign-in reads "This Mac only", since Cloud has no store for it.
+- **A check that failed keeps its row** and says so. Dropped, it would read as signed out.
+- **Antigravity and Devin are ACP agents, so connecting one is switching it on.** Carbon cannot ask who they are signed in as. They ask for their own sign-in on the first thread.
+- **Kimi Code and OpenCode Go run on this Mac through pi** (`PI_PLANS`). The key form saves the key in pi first and Cloud second: the first can be repeated, where a second Cloud save adds a second connection. Where pi already has that provider the box starts off, since saving replaces it. Without a workspace, pi is the only place for the key and those two are the only plans offered.
+- **A mark with brand colours is drawn in them** ([ProviderLogo.tsx](../src/components/ProviderLogo.tsx)). A black mark needs a `-dark` file or a place in `BLACK`, or it vanishes in dark mode.
+
 ## MCP and Skills
 
 **MCP uses one Carbon-owned list for every agent.** Existing user definitions are discovered automatically. Original files stay intact for terminal agents; project imports respect existing trust. New definitions, edits and removal go to Carbon's private catalog. The reader signs in once in Settings, and each chat gets a separate upstream connection. See [mcp-proxy.md](mcp-proxy.md) for discovery, credentials and launch adapters.

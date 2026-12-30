@@ -14,7 +14,7 @@ export const cloudProviders = {
     command: "codex login", remote: "codex login --device-auth",
     step: "Choose Sign in with ChatGPT. Complete the sign-in in your browser.",
     help: "https://developers.openai.com/codex/auth" },
-  claude_code: { name: "Claude", host: "api.anthropic.com", title: "Connect your Claude subscription",
+  claude_code: { name: "Claude", host: "claude.ai", title: "Connect your Claude subscription",
     command: "claude auth login", remote: "claude auth login",
     step: "Choose your Claude subscription and follow the link in Terminal.",
     help: "https://code.claude.com/docs/en/authentication#generate-a-long-lived-token" },

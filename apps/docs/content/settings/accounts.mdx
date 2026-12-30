@@ -1,25 +1,33 @@
 ---
 title: Accounts
-description: See which account Claude Code, Codex, pi, fx, Grok Build and gh are signed in as, sign in through Terminal or with an API key, reauthorize, sign out, and hide an agent from the picker.
+description: See which accounts, coding plans and API keys your agents use, add one, sign in through Terminal or with an API key, reauthorize, sign out, and hide an agent from the picker.
 sidebar:
   order: 1
 ---
 
-Each agent CLI keeps its own login. The Accounts tab asks each one who it is signed in as, so you can check before a turn fails on an expired login. Carbon stores no agent credential: a sign-in lands in the CLI's own store.
+Each agent CLI keeps its own login. Settings → Models asks each one who it is signed in as, so you can check before a turn fails on an expired login. Carbon stores no agent credential: a sign-in lands in the CLI's own store.
 
 ## Where it is
 
-Settings → Accounts. Open Settings with the gear in the sidebar or `⌘,`.
+Settings → Models. Open Settings with the gear in the sidebar or `⌘,`.
 
-There is one block per agent — Claude Code, Codex, pi, fx, Mistral Vibe and Grok Build — and one for GitHub at the bottom. If you have added a server, an **Accounts on** menu at the top picks which machine's accounts you are looking at.
+- **Your connections** lists what is connected: Codex, Claude Code, Grok Build, pi, GitHub, Google Antigravity and Devin, then your coding plans and API keys. Press **Manage** on a row to change its sign-in.
+- **Local agents** holds fx and Mistral Vibe.
 
-{/* screenshot: the Accounts tab with Claude Code signed in and pi showing two providers */}
+## Add a connection
 
-## Choose the machine
+Press **+** in **Your connections** and pick one:
 
-When you have remote servers, the machine picker at the top switches between **This Mac** and those servers. Accounts initially follows the selected session's machine. Sign-ins and sign-outs affect the machine you pick, not every connected server.
+- **Sign in** connects an account. Google Antigravity and Devin use their own sign-in, and ask for it on your first thread if they need to. Install them first.
+- **Coding plans** and **API keys** take a key and need a Carbon Cloud workspace. Your Cloud threads use them. For Kimi Code and OpenCode Go, leave **Use on this Mac too** on to save the key in pi as well, which runs those models on your Mac.
 
-For an SSH server, **Run in Terminal** opens a terminal connected to that server. A server reached only by address and token cannot use that SSH login route; use its own terminal or a supported API-key method. See [Connect a server](/server).
+Without a workspace, the panel offers Kimi Code and OpenCode Go alone, through pi.
+
+With Carbon Cloud, each account says where it works. Codex, Claude Code and GitHub can be saved for Cloud. The others work on your Mac only.
+
+## On a server
+
+You sign in to a server's agents while adding the server. For an SSH server, **Run in Terminal** opens a terminal connected to that server. A server reached only by address and token cannot use that SSH login route; use its own terminal or a supported API-key method. See [Connect a server](/server).
 
 ## Read a row
 
