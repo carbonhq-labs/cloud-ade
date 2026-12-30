@@ -9,7 +9,8 @@ pub(crate) struct Organization {
 }
 
 struct Session {
-    client: RwLock<reqwest::Client>,
+    client: reqwest::Client,
+    ipv4: RwLock<Option<reqwest::Client>>,
     endpoint: String,
     token: String,
     workspace: String,
@@ -65,7 +66,8 @@ fn select_at(args: Value, endpoint: &str) -> Result<()> {
             return Ok(());
         }
         let session = Session {
-            client: RwLock::new(crate::http().clone()),
+            client: crate::http().clone(),
+            ipv4: RwLock::new(None),
             endpoint: format!("{endpoint}/board"),
             token: token.into(),
             workspace: workspace.into(),
@@ -106,30 +108,32 @@ impl Session {
         data["workspace"] = json!(self.workspace);
         data["expectedMember"] = json!(self.member);
         data["command"] = json!(command);
-        let send = |client: &reqwest::Client| {
-            client.post(&self.endpoint).bearer_auth(&self.token).timeout(Duration::from_secs(20)).json(&data).send()
+        let send = async |client: &reqwest::Client| -> reqwest::Result<_> {
+            let response = client.post(&self.endpoint).bearer_auth(&self.token).timeout(Duration::from_secs(20)).json(&data).send().await?;
+            let ipv6 = response.remote_addr().is_some_and(|peer| peer.is_ipv6());
+            Ok((response.status(), response.json::<Value>().await?, ipv6))
         };
-        let client = self.client.read().unwrap_or_else(|e| e.into_inner()).clone();
-        let response = send(&client).await.inspect_err(|error| {
-            if error.is_connect() {
-                *self.client.write().unwrap_or_else(|e| e.into_inner()) = crate::http().clone();
+        let pinned = self.ipv4.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let remember = |client| *self.ipv4.write().unwrap_or_else(|e| e.into_inner()) = client;
+        let (mut status, mut body, ipv6) = send(pinned.as_ref().unwrap_or(&self.client)).await.inspect_err(|_| {
+            if pinned.is_some() {
+                remember(None);
             }
         })?;
-        let ipv6 = response.remote_addr().is_some_and(|peer| peer.is_ipv6());
-        let mut status = response.status();
-        let mut body: Value = response.json().await?;
         // The Cloud edge refuses an unlisted IP before dispatch. Other failures may follow a committed write.
-        if ipv6 && status == reqwest::StatusCode::FORBIDDEN && body["message"] == "Cloud request unavailable." {
+        let refused_route = status == reqwest::StatusCode::FORBIDDEN && body["message"] == "Cloud request unavailable.";
+        if refused_route && pinned.is_some() {
+            remember(None);
+            (status, body, _) = send(&self.client).await?;
+        } else if refused_route && ipv6 {
             let ipv4 = reqwest::Client::builder()
                 .local_address(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
                 .user_agent(concat!("Carbon/", env!("CARGO_PKG_VERSION")))
                 .redirect(reqwest::redirect::Policy::none())
                 .build()?;
-            let response = send(&ipv4).await?;
-            status = response.status();
-            body = response.json().await?;
+            (status, body, _) = send(&ipv4).await?;
             if status.is_success() {
-                *self.client.write().unwrap_or_else(|e| e.into_inner()) = ipv4;
+                remember(Some(ipv4));
             }
         }
         if !status.is_success() {
@@ -487,10 +491,11 @@ mod tests {
         let v6 = TcpListener::bind("[::1]:0").await?;
         let addr = v6.local_addr()?;
         let v4 = TcpListener::bind(("127.0.0.1", addr.port())).await?;
-        let denied = Router::new().route(
+        let primary = Router::new().route(
             "/board",
             post(|Json(data): Json<Value>| async move {
                 let (status, message) = match data["command"].as_str() {
+                    Some("board_overview" | "board_mark_read" | "board_revision") => return (StatusCode::OK, Json(json!("ipv6"))),
                     Some("board_inbox") => (StatusCode::FORBIDDEN, "Cloud request unavailable."),
                     Some("board_reply") => (StatusCode::BAD_GATEWAY, "Cloud request unavailable."),
                     _ => (StatusCode::FORBIDDEN, "Account changed."),
@@ -498,13 +503,23 @@ mod tests {
                 (status, Json(json!({ "message": message })))
             }),
         );
-        let allowed = Router::new().route("/board", post(|Json(data): Json<Value>| async move { Json(data) }));
-        tokio::spawn(async move { axum::serve(v6, denied).await });
-        tokio::spawn(async move { axum::serve(v4, allowed).await });
+        let fallback = Router::new().route(
+            "/board",
+            post(|Json(data): Json<Value>| async move {
+                match data["command"].as_str() {
+                    Some("board_overview") => (StatusCode::FORBIDDEN, Json(json!({"message":"Cloud request unavailable."}))),
+                    Some("board_mark_read") => std::future::pending().await,
+                    _ => (StatusCode::OK, Json(data)),
+                }
+            }),
+        );
+        tokio::spawn(async move { axum::serve(v6, primary).await });
+        tokio::spawn(async move { axum::serve(v4, fallback).await });
 
         crate::http();
         let session = Session {
-            client: RwLock::new(reqwest::Client::builder().resolve("localhost", addr).build()?),
+            client: reqwest::Client::builder().resolve("localhost", addr).build()?,
+            ipv4: RwLock::new(None),
             endpoint: format!("http://localhost:{}/board", addr.port()),
             token: "test".into(),
             workspace: "workspace".into(),
@@ -518,6 +533,13 @@ mod tests {
         let inbox = session.request("board_inbox", json!({})).await?;
         assert_eq!(inbox, json!({"command":"board_inbox","workspace":"workspace","expectedMember":"member"}));
         assert_eq!(session.request("board_list", json!({})).await?["command"], "board_list");
+        assert_eq!(session.request("board_overview", json!({})).await?, "ipv6");
+        session.request("board_inbox", json!({})).await?;
+        tokio::time::pause();
+        let error = session.request("board_mark_read", json!({})).await.unwrap_err();
+        tokio::time::resume();
+        assert!(error.downcast_ref::<reqwest::Error>().unwrap().is_timeout());
+        assert_eq!(session.request("board_revision", json!({})).await?, "ipv6");
         Ok(())
     }
 
@@ -546,7 +568,8 @@ mod tests {
         select_at(args, endpoint)?;
         let board = active().unwrap();
         let owner = Session {
-            client: RwLock::new(crate::http().clone()),
+            client: crate::http().clone(),
+            ipv4: RwLock::new(None),
             endpoint: format!("{endpoint}/board"),
             token: data["owner"]["token"].as_str().unwrap().into(),
             workspace: board.session.workspace.clone(),
