@@ -6,7 +6,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { privateTaskDriver } from "./boat.mjs";
+import { availableFleet, privateTaskDriver } from "./boat.mjs";
 import { hostedAllocation } from "./boatInventory.mjs";
 import { boatWindow, checkIncluded, supervisedBoat } from "./boatWindow.mjs";
 import { betaConfigurations, buildContext } from "./cloudflare/configure.mjs";
@@ -95,9 +95,57 @@ test("missing limits, wallet fallback and exhausted included time all fail close
   }
   const driver = await privateTaskDriver(async () => {}, { boat: async () => JSON.stringify(limits) },
     { deployment, workerSecret: randomUUID(), boatWindow: window });
-  assert.deepEqual(driver.sizes.filter(s => s.available).map(s => s.id), ["small"]);
+  assert.deepEqual(driver.sizes.filter(s => s.available).map(s => s.id), ["small", "default"]);
   assert.equal(driver.operatingUntil, window.end);
   await driver.close();
+});
+
+test("a worker offers the sizes Boat has, while included time covers them for the whole window", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: window.start * 1000 });
+  const machineTypes = ["small", "default", "large", "xlarge", "xxlarge"].map(type => ({ type, available: type !== "large" }));
+  const reserve = window.end - window.start + 300;
+  async function offered(seconds) {
+    const left = { ...limits, machineTypes, subscriptionRemainingSeconds: seconds, creditBalanceSeconds: seconds };
+    const { sizes } = await availableFleet(async () => JSON.stringify(left), window);
+    return sizes.filter(s => s.available).map(s => s.id);
+  }
+  assert.deepEqual(await offered(reserve * 12), ["small", "default", "xlarge"]);
+  assert.deepEqual(await offered(reserve * 12 - 1), ["small", "default"]);
+  assert.deepEqual(await offered(reserve * 2 - 1), ["small"]);
+  await assert.rejects(offered(reserve - 1), /Insufficient/);
+});
+
+test("each start, resume and extension is checked against the size it runs on", async () => {
+  let fleet = [], policy = { ...limits, creditBalanceSeconds: 1500 };
+  const commands = [];
+  const boat = async (op, ...args) => {
+    if (op === "list") return JSON.stringify({ ...page, sandboxes: fleet });
+    if (op === "limits") return JSON.stringify(policy);
+    commands.push([op, args[0] === "--type" ? args[1] : args[0]]);
+    return "";
+  };
+  const allocation = hostedAllocation(boat, { deployment, workerSecret: randomUUID() });
+  const send = supervisedBoat(boat, async () => {}, allocation, window);
+  const start = type => send("new", "--type", type, "--ttl", "120");
+  await start("small");
+  await assert.rejects(start("default"), /Insufficient/);
+  policy = { ...limits, machineTypes: [{ type: "small", available: true }] };
+  await assert.rejects(start("default"), /size/);
+  for (const type of ["huge", "xxlarge", undefined]) await assert.rejects(start(type), /Unknown/);
+  policy = limits;
+  await start("default");
+  const labels = { carbon_cloud: machine, carbon_allocation: allocation.label(machine).split("=")[1] };
+  fleet = [{ id: vm, access: "owner", state: "stopped", labels, type: "default" }];
+  await send("resume", vm, "--ttl", "120");
+  await assert.rejects(send("resume", vm, "--ttl", "120", "--type", "xlarge"), /Unapproved/);
+  policy = { ...limits, creditBalanceSeconds: 1500 };
+  await assert.rejects(send("resume", vm, "--ttl", "120"), /Insufficient/);
+  fleet[0].state = "running";
+  policy.activeSandboxes = 1;
+  await assert.rejects(send("extend", vm, "--ttl", "120"), /Insufficient/);
+  delete fleet[0].type;
+  await assert.rejects(send("extend", vm, "--ttl", "120"), /Unknown/);
+  assert.deepEqual(commands, [["new", "small"], ["new", "default"], ["resume", vm]]);
 });
 
 test("spending rechecks ownership, inventory, policy and remaining TTL; expiry still allows verified cleanup", async t => {
@@ -129,7 +177,7 @@ test("spending rechecks ownership, inventory, policy and remaining TTL; expiry s
   await Promise.all([start(), assert.rejects(start(), /pending/)]);
   assert.deepEqual(commands, [["new", "--type", "small", "--ttl", "118"]]);
   const labels = { carbon_cloud: machine, carbon_allocation: allocation.label(machine).split("=")[1] };
-  const row = { id: vm, access: "owner", state: "stopped", labels };
+  const row = { id: vm, access: "owner", state: "stopped", labels, type: "small" };
   fleet = [{ ...row, labels: { carbon_cloud: machine } }];
   await assert.rejects(send("resume", vm, "--ttl", "120"), /Unrecognized/);
   fleet = [row];
@@ -240,7 +288,7 @@ test("a fresh v7 worker restricts its catalog and releases the lease at the orig
     const end = now() + 4;
     f.workerConfig.boatWindow = JSON.stringify({ ...window, deployment: f.workerConfig.deployment, end });
     await f.restart();
-    assert.deepEqual((await store.one("SELECT available_sizes FROM split_runtime")).available_sizes, ["small"]);
+    assert.deepEqual((await store.one("SELECT available_sizes FROM split_runtime")).available_sizes, ["small", "default"]);
     await new Promise(resolve => setTimeout(resolve, Math.max(0, end * 1000 - Date.now()) + 500));
     const runtime = await store.one("SELECT owner,expires FROM split_runtime");
     assert.equal(runtime.owner, null);
@@ -283,7 +331,7 @@ esac`, { mode: 0o755 });
     const exit = once(child, "exit");
     const [ready] = await Promise.race([once(child.stdout, "data"), exit]);
     assert.equal(String(ready).trim(), "Private boat-worker ready");
-    assert.deepEqual((await f.owner.store.one("SELECT available_sizes FROM split_runtime")).available_sizes, ["small"]);
+    assert.deepEqual((await f.owner.store.one("SELECT available_sizes FROM split_runtime")).available_sizes, ["small", "default"]);
     assert.deepEqual(await exit, [0, null]);
     assert.equal((await f.owner.store.one("SELECT expires FROM split_runtime")).expires, 0);
   });

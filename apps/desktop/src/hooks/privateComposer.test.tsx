@@ -59,6 +59,13 @@ it("offers a Cloud start only once Cloud is picked and everything it needs is th
     terms: { workspace: "team", project: "repo", repo: "sam/app", branch: "main", claude: null, body: { agent: "codex", size: "small",
       consent: { model: "sub", github: "git", setup: 3, weight: 1, branch: "main", copy: null } } },
   });
+  overview.sizes.push({ id: "default", weight: 2, cpu: 2, ram: 8, plan: "plus", available: true });
+  await act(() => task.change({ size: "default" }));
+  expect(start()).toMatchObject({ terms: { body: { size: "default", consent: { weight: 2 } } } });
+  overview.sizes[1].available = false;
+  await act(() => root.render(<Composer harness="codex" />));
+  expect(task.held).toMatch(/Choose another/);
+  expect(start()).toBeNull();
   expect(host.textContent).toBe("");
   expect(request).not.toHaveBeenCalled();
 });

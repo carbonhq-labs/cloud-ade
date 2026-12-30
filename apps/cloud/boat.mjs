@@ -24,7 +24,7 @@ import { screen } from "./screens.mjs";
 import { portRelay } from "./portRelay.mjs";
 import { boatLinks, hostedAddress } from "./boatLink.mjs";
 import { hostedAllocation } from "./boatInventory.mjs";
-import { checkWorkerLimits, checkTime, supervisedBoat } from "./boatWindow.mjs";
+import { checkWorkerLimits, checkTime, coversSize, supervisedBoat } from "./boatWindow.mjs";
 
 export { checkout };
 
@@ -80,7 +80,7 @@ export async function availableFleet(boat = runBoat, window, onLimit) {
   const limits = JSON.parse(await boat("limits", "--all", "--json"));
   if (window) await checkWorkerLimits(limits, window, false, onLimit);
   const { machineTypes, features } = limits;
-  const available = sizes.filter(s => s.available !== false && (!window || s.id === "small") &&
+  const available = sizes.filter(s => s.available !== false && (!window || coversSize(limits, window, s)) &&
     machineTypes.some(m => m.type === s.id && m.available === true));
   requireThat(available.length, "No supported Boat machine sizes available.");
   return {

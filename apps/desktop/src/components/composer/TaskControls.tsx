@@ -109,7 +109,7 @@ export default function TaskControls({ options, change, overview, w, project, ba
             <Item onSelect={() => change({ size: undefined })}>Default<span className="ml-auto text-muted-foreground">{specs(standard)}</span>{!options.size && <Check />}</Item>
             <Divider />
             {sizes.map(s => <Item key={s.id} disabled={!sizeAllowed(w, s)} onSelect={() => change({ size: s.id })}>
-              {specs(s)}<span className="ml-auto text-muted-foreground">{s.available === false ? "Unavailable" : s.weight + "× min"}</span>
+              {specs(s)}<span className="ml-auto text-muted-foreground">{s.available === false && "Unavailable"}</span>
               {!sizeAllowed(w, { ...s, available: true }) && <span className="flex items-center gap-1 rounded-full border border-border px-1.5 text-xs capitalize"><LockKeyhole className="size-3" />{s.plan}</span>}
               {options.size === s.id && <Check />}
             </Item>)}

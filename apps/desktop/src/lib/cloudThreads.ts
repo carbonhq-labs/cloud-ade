@@ -195,6 +195,7 @@ function terms(overview: Overview, w: Workspace, project: Workspace["projects"][
   const sizes = overview.sizes.filter(s => sizeAllowed(w, s));
   const size = sizeId ? sizes.find(s => s.id === sizeId) :
     sizes.find(s => s.id === project?.size) ?? sizes.find(s => s.id === "large") ?? sizes[0];
+  if (sizeId && !size && canLaunchOnSize(overview, sizes[0])) return "This machine size is unavailable. Choose another in Task options.";
   if (!canLaunchOnSize(overview, size)) return "Cloud machines are unavailable right now.";
   const { versions } = overview;
   const personal = w.modelSettings?.allowPersonal !== false;

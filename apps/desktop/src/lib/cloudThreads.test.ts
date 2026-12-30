@@ -87,6 +87,7 @@ it("says plainly why a start cannot go ahead", async () => {
   const [w] = overview.workspaces;
   expect(lib.cloudTerms(overview, w, "app", "small", "codex")).toMatch(/Settings → Models/);
   expect(lib.cloudTerms({ ...overview, sizes: [] }, w, "app", "small", "claude_code")).toMatch(/unavailable right now/);
+  expect(lib.cloudTerms(overview, w, "app", "large", "claude_code")).toMatch(/size is unavailable. Choose another/);
   const terms = lib.cloudTerms(overview, w, "app", "small", "claude_code");
   if (typeof terms === "string") throw new Error(terms);
   await expect(lib.startCloudThread("s3", { terms, prompt: "Hi" })).rejects.toThrow("Reconnect Claude");

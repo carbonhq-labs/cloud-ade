@@ -130,12 +130,12 @@ export async function hostedFixture({ mail, manual = true, workflows = false, up
         if (op === "new") {
           const id = "bx_onboarding" + nextMachine++;
           const labels = Object.fromEntries(args.flatMap((arg, i) => arg === "--label" ? [args[i + 1].split("=")] : []));
-          machines.set(id, { labels });
+          machines.set(id, { labels, type: args[args.indexOf("--type") + 1] });
           return JSON.stringify({ event: "ready", id });
         }
         if (op === "list") {
-          const sandboxes = [...machines].map(([id, { labels, stopped }]) =>
-            ({ id, labels, access: "owner", state: stopped ? "stopped" : "running" }));
+          const sandboxes = [...machines].map(([id, { labels, type, stopped }]) =>
+            ({ id, labels, type, access: "owner", state: stopped ? "stopped" : "running" }));
           const items = args[0] === "--all" ? sandboxes : sandboxes.filter(s => `carbon_cloud=${s.labels.carbon_cloud}` === args[1]);
           return JSON.stringify({ sandboxes: items, pageInfo: { hasMore: false, nextCursor: null, limit: 200 } });
         }
